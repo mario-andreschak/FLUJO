@@ -21,7 +21,6 @@
 .paper.paper {
   width: min(360px, calc(100vw - 24px));
   margin-top: -8px;
-  padding: 6px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--raised);
@@ -29,42 +28,9 @@
 }
 
 .content {
-  display: flex;
   max-height: min(440px, 60dvh);
-  flex-direction: column;
-}
-
-.search {
-  min-height: 36px;
-  flex: none;
-  margin-bottom: 4px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--line);
-  font-size: var(--font-interface);
-}
-
-.options {
-  min-height: 0;
-  flex: 1;
+  padding: 6px;
   overflow-y: auto;
-}
-
-.remark {
-  margin: 0;
-  padding: 8px 10px;
-  color: var(--text-2);
-  font-size: 13px;
-  line-height: 19px;
-}
-
-.footer {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
 }
 
 @media (pointer: coarse) {

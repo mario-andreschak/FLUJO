@@ -1,6 +1,7 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
+import { useKeyedState } from '@/frontend/components/Chat/hooks/useKeyedState';
 import { useHydrated } from '@/frontend/hooks/useBrowserValue';
 import { canvasKey } from '@/frontend/components/Chat/canvasState';
 import { readUiPreference, writeUiPreference } from '@/frontend/hooks/useUiPreference';
@@ -13,6 +14,8 @@ export interface DetailsItem {
   kind: 'chat' | 'team' | 'workflow' | 'map' | 'file' | 'request';
   id: string;
   title: string;
+  /** The chat it belongs to, when that is another one than the opened one. */
+  chat?: string;
 }
 
 export interface DetailsPlace {
@@ -78,25 +81,29 @@ function writeWindow(chatId: string, place: InThisWindow): void {
 
 function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
   const hydrated = useHydrated();
-  const [device, setDevice] = useState<OnThisDevice>(() => ({
-    ...closed,
-    ...readUiPreference<Partial<OnThisDevice>>(DEVICE_KEY, {}),
-    ...(startsAt ? { isOpen: true, part: startsAt } : {}),
-  }));
-  const [saved, setSaved] = useState(() => readWindow()[chatId] ?? nothingOpened);
+  const first = useMemo(() => ({
+    device: {
+      ...closed,
+      ...readUiPreference<Partial<OnThisDevice>>(DEVICE_KEY, {}),
+      ...(startsAt ? { isOpen: true, part: startsAt } : {}),
+    },
+    saved: readWindow()[chatId] ?? nothingOpened,
+  }), [chatId, startsAt]);
+  const [device, setDevice] = useKeyedState<OnThisDevice>(chatId, first.device);
+  const [saved, setSaved] = useKeyedState<InThisWindow>(chatId, first.saved);
   /** Somebody asked for a place, so the keyboard goes there. */
-  const [call, setCall] = useState<Call>();
+  const [call, setCall] = useKeyedState<Call | undefined>(chatId, undefined);
   const here = hydrated ? saved : nothingOpened;
 
   const changeDevice = useCallback((change: Partial<OnThisDevice>) => {
     setDevice(before => ({ ...before, ...change }));
     writeUiPreference(DEVICE_KEY, { ...readUiPreference<Partial<OnThisDevice>>(DEVICE_KEY, {}), ...change });
-  }, []);
+  }, [setDevice]);
   const changeHere = useCallback((change: (before: InThisWindow) => Partial<InThisWindow>) => setSaved(before => {
     const next = { ...before, ...change(before) };
     writeWindow(chatId, next);
     return next;
-  }), [chatId]);
+  }), [chatId, setSaved]);
 
   const close = useCallback(() => changeDevice({ isOpen: false }), [changeDevice]);
   /** The talk of this chat stands beside the panel already, so the way to it leads out of the panel. */
@@ -133,7 +140,7 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
     /** Keeps what somebody writes until it is saved or given up. */
     writeGoal: (goalText: string | undefined) => changeHere(() => ({ goalText })),
     setWidth: (width: number) => changeDevice({ width }),
-  }), [changeDevice, changeHere, close, isThisTalk]);
+  }), [changeDevice, changeHere, close, isThisTalk, setCall]);
 
   const part = device.part === 'apps' && !here.apps.length ? 'progress' : device.part;
   return useMemo(() => ({

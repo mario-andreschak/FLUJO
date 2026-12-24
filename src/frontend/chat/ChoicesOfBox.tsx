@@ -1,0 +1,53 @@
+'use client';
+
+import { QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { BoxChoice } from './box/MessageBox';
+import { AnswererChooser } from './setup/AnswererChooser';
+import { FolderChooser } from './setup/FolderChooser';
+import { isSamePath } from './setup/folders';
+import { LevelChooser } from './setup/LevelChooser';
+import type { SetupPlace } from './setup/SetupSheet';
+import type { SetupInHand } from './setup/useSetup';
+
+/** What opens above the buttons of the message box. It is the same as in the setup sheet, which holds the rest. */
+export function ChoicesOfBox({ choice, inHand: { setup, change }, onDone, onOpenSetup }: {
+  choice: BoxChoice;
+  inHand: Pick<SetupInHand, 'setup' | 'change'>;
+  onDone: () => void;
+  onOpenSetup: (place: SetupPlace) => void;
+}) {
+  const { t } = useI18n();
+  const open = (place: SetupPlace) => {
+    onDone();
+    onOpenSetup(place);
+  };
+  const take = (next: Parameters<typeof change>[0]) => {
+    void change(next);
+    onDone();
+  };
+  return (
+    <>
+      {choice === 'answerer' && (
+        <AnswererChooser
+          chosen={setup.answerer}
+          onChoose={answerer => take({ answerer })}
+          onConnect={() => open('connect')}
+          onInOrder={() => open('order')}
+        />
+      )}
+      {choice === 'folder' && (
+        <FolderChooser
+          folder={setup.folder}
+          onChange={folder => {
+            const mayChooseBranch = folder?.branch !== undefined && !(setup.folder && isSamePath(folder.path, setup.folder.path));
+            if (mayChooseBranch) void change({ folder });
+            else take({ folder });
+          }}
+        />
+      )}
+      {choice === 'level' && <LevelChooser level={setup.level} onChange={level => take({ level })} />}
+      <QuietButton onClick={() => open('setup')}>{t('chat.box.wholeSetup')}</QuietButton>
+    </>
+  );
+}

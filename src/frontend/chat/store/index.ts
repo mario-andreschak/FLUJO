@@ -15,6 +15,7 @@ import { createMatters } from './matters';
 import { createSending } from './sending';
 import { matterOfBox, type ProblemAbout, type ReadingPlace } from './state';
 import { createTalkActions } from './talkActions';
+import { createUndos } from './undo';
 import { createUploads } from './uploads';
 import { createChatWork } from './work';
 
@@ -26,6 +27,7 @@ export { freeName, withNames, withWords, wordsForAddress } from './mentions';
 export type { FirstMessage, MessageToSend } from './sending';
 export { problemOf, type Waiting } from './asking';
 export { OTHER_NOT_TAKEN } from './talkActions';
+export type { ChangeOffer } from './undo';
 export type { WorkTopic } from './work';
 
 /** How long a chat waits for the reading place this device has for it. What the device says later still counts. */
@@ -89,10 +91,11 @@ export function createChatStore(
     onArrived: (fileId, reference) => drafts.fileArrived(fileId, reference),
   });
   const drafts = createDrafts({ core, device, asking, uploads });
-  const sending = createSending({ api, asking, core, changes, lanes, device, drafts, uploads, chats });
+  const undos = createUndos(core);
+  const sending = createSending({ api, asking, core, changes, lanes, device, drafts, uploads, chats, undos });
   const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts, list, sending });
-  const work = createChatWork({ api, asking, core });
-  const talk = createTalkActions({ api, asking, core, changes, chats, lanes, drafts, sending, actions, work });
+  const work = createChatWork({ api, asking, core, chats });
+  const talk = createTalkActions({ api, asking, core, changes, chats, lanes, drafts, sending, actions, work, undos });
 
   const forgetClosedCards = () => {
     if (matters.copy.position() === undefined) return;
@@ -122,7 +125,7 @@ export function createChatStore(
     switch (word.type) {
       case 'list': return list.copy.take(word.data.from, word.data.version, word.data);
       case 'matters': return matters.copy.take(word.data.from, word.data.version, word.data);
-      case 'chat': work.hear(word.data.event); return chats.take(word);
+      case 'chat':
       case 'chat-reset':
       case 'outbox':
       case 'setup': return chats.take(word);
@@ -148,7 +151,6 @@ export function createChatStore(
       list.copy.reset();
       matters.copy.reset();
       chats.resetAll();
-      work.lookAgain();
     },
   });
 
@@ -195,10 +197,8 @@ export function createChatStore(
       });
       const onVisibility = () => {
         core.publish();
-        if (document.visibilityState === 'visible') {
-          asking.wake();
-          work.lookAgain();
-        } else keepOnDevice();
+        if (document.visibilityState === 'visible') asking.wake();
+        else keepOnDevice();
       };
       document.addEventListener('visibilitychange', onVisibility);
       window.addEventListener('online', asking.wake);
@@ -228,6 +228,10 @@ export function createChatStore(
     readMessages: (chatId: string, query: MessagePageQuery) => api.messages(chatId, query),
 
     ask: asking.ask,
+
+    offerUndo: undos.offer,
+    undo: undos.undo,
+    letUndoGo: undos.letGo,
 
     openChat: chats.open,
     showBeside: chats.showBeside,
@@ -270,8 +274,6 @@ export function createChatStore(
     firstToTakeOut: talk.firstToTakeOut,
     previewGoBack: api.previewGoBack,
     goBack: talk.goBack,
-    undoGoBack: talk.undoGoBack,
-    keepGoneBack: talk.keepGoneBack,
     branchChat: talk.branchChat,
     sendInBranch: talk.sendInBranch,
     answerers: api.answerers,
@@ -282,6 +284,7 @@ export function createChatStore(
     actOnWorkflow: talk.actOnWorkflow,
     actOnTeam: talk.actOnTeam,
 
+    setAppContext: sending.setAppContext,
     startChat: sending.start,
     send: sending.send,
     sendBeside: sending.sendBeside,

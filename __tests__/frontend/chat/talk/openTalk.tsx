@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import { ChatTalk } from '@/frontend/chat/talk/ChatTalk';
+import { Undos } from '@/frontend/chat/Undos';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Matter } from '@/shared/types/chatPage';
@@ -36,7 +37,7 @@ async function openPage(server: StandInServer, device: StandInDevice) {
   const onShow = jest.fn();
   function Page({ chat }: { chat: string }) {
     useEffect(() => store.openChat(chat), [chat]);
-    return <ChatTalk chatId={chat} onOpenChat={onOpenChat} onShow={onShow} />;
+    return <><ChatTalk chatId={chat} onOpenChat={onOpenChat} onMoved={onOpenChat} onShow={onShow} /><Undos /></>;
   }
   const talkOf = (chat: string) => (
     <I18nProvider><ChatStoreProvider create={() => store}><Page chat={chat} /></ChatStoreProvider></I18nProvider>

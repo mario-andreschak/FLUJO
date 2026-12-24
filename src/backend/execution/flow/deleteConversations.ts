@@ -72,7 +72,7 @@ export async function deleteConversations(
   const ofPersona = (id: string) => Boolean(chats.get(id)?.personaOwned)
     || isPersonaOwnedConversationState(getConversationStates().get(id));
   const stateOf = async (id: string) => getConversationStates().get(id)
-    ?? (chats.has(id) && !ofPersona(id) ? undefined : await loadConversationFileMetadata<SharedState>(id));
+    ?? (chats.get(id) && !ofPersona(id) ? undefined : await loadConversationFileMetadata<SharedState>(id));
   const isHeldByPersona = async (id: string) => {
     const state = await stateOf(id);
     return isAnsweredByPersona(state) || (personaChats === 'never' && isPersonaOwnedConversationState(state));

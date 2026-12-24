@@ -9,8 +9,10 @@ import type {
   OutboxEntry,
   SeenMessage,
 } from '@/shared/types/chatPage';
+import type { I18nContextValue } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { ChatGoal } from '@/shared/types/chatGoal';
 import type { TodoEventItem } from '@/shared/types/execution/events';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
@@ -129,16 +131,17 @@ export interface NewWords {
   files?: readonly FileReference[];
 }
 
-/** The person went back in this chat and may undo it. */
-export interface WentBack {
-  chat: string;
-  operationId: string;
-  /** What went from the talk into the message box. */
-  written?: WrittenBefore;
+/** Something this person did a moment ago and can still take back. */
+export interface UndoOffer {
+  says: (words: Pick<I18nContextValue, 't' | 'tp'>) => string;
+  undo: () => void | Promise<void>;
+  /** The person did not undo it. */
+  letGo?: () => void;
 }
 
 /** Work beside the talk of a chat, as the server told it last. */
 export interface ChatWork {
+  goal?: ChatGoal | null;
   workflows?: readonly WorkflowRunView[];
   teams?: readonly UltrateamView[];
   /** Other AIs that read the chat now. */
@@ -183,8 +186,8 @@ export interface ChatPageState {
   /** Per chat, the parts the person opened. */
   unfolded: ReadonlyMap<string, ReadonlySet<string>>;
   problems: ReadonlyMap<string, ChatProblem>;
-  /** By the id of the operation. */
-  wentBack: ReadonlyMap<string, WentBack>;
+  /** Oldest first. */
+  undos: ReadonlyMap<string, UndoOffer>;
   /** Per chat, what somebody looked at. */
   work: ReadonlyMap<string, ChatWork>;
   connected: boolean;

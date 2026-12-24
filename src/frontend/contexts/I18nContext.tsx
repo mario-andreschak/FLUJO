@@ -21,7 +21,7 @@ import {
 } from '@/frontend/i18n/locales';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 
-interface I18nContextValue {
+export interface I18nContextValue {
   locale: SupportedLocale;
   localeInfo: LocaleInfo;
   setLocale: (locale: SupportedLocale) => void;

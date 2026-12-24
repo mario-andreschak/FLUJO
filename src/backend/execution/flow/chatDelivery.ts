@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { FlujoChatMessage, McpAppModelContextMap } from '@/shared/types/chat';
 import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import { submitPersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
 import { endWaitsForNewMessage } from '@/backend/services/pendingInputs/openMatters';
@@ -120,6 +120,11 @@ async function giveToPersona(chat: string, state: SharedState, outbox: Outbox): 
   }
 }
 
+/** An app that has nothing to say any more says it with an empty context. */
+const withNewAppContexts = (known: McpAppModelContextMap | undefined, news: McpAppModelContextMap): McpAppModelContextMap =>
+  Object.fromEntries(Object.entries({ ...known, ...news })
+    .filter(([, { content, structuredContent }]) => content !== undefined || structuredContent !== undefined));
+
 function turnOf(state: SharedState, waiting: WaitingMessage, message: FlujoChatMessage) {
   return {
     mode: 'conversation' as const,
@@ -129,7 +134,7 @@ function turnOf(state: SharedState, waiting: WaitingMessage, message: FlujoChatM
     userTurn: !waiting.from,
     requireApproval: requireApprovalOf(state.requireApproval),
     source: isWorkerMode() ? 'internal' as const : 'chat' as const,
-    mcpAppContexts: waiting.appContexts,
+    mcpAppContexts: waiting.appContexts && withNewAppContexts(state.mcpAppContexts, waiting.appContexts),
     mcpSkillSelections: skillSelectionsOf(waiting.skills),
   };
 }

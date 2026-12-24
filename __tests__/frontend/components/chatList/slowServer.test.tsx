@@ -189,7 +189,7 @@ describe('Undo', () => {
 
 describe('the page of a chat', () => {
   it('has no title until it is known', async () => {
-    window.history.replaceState(null, '', '/chat/new?conversation=First');
+    window.history.replaceState(null, '', '/chat?conversation=First');
     const { network } = await openPage(threeChats(), { page: <ChatPage />, prepare: page => { page.held = []; } });
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
     act(() => network.release());

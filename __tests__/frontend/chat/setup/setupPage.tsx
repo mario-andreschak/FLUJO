@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import { act, render } from '@testing-library/react';
-import { createDemoServices } from '@/frontend/chat/setup/demo/demoServices';
 import { SetupServicesContext, type SetupServices } from '@/frontend/chat/setup/services';
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { StandInDevice, StandInNetwork, StandInServer } from '../standInServer';
+import { standInServices } from './standInServices';
 
 export function letTheBrowserMeasure() {
   global.ResizeObserver = class {
@@ -21,7 +21,7 @@ export async function showPart(part: ReactNode, { server = new StandInServer(), 
   isNew?: boolean;
   services?: Partial<SetupServices>;
 } = {}) {
-  const installation = { ...createDemoServices({ isNew }), ...services };
+  const installation = { ...standInServices({ isNew }), ...services };
   const network = new StandInNetwork(server);
   let store!: ChatStore;
   const createStore = () => (store = createChatStore(network.api(), new StandInDevice().storage()));

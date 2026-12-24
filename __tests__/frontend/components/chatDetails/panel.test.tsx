@@ -311,8 +311,7 @@ describe('app views opened large', () => {
 
   it('show the newest result of the app, and what is said in them reaches the AI', async () => {
     const { server, show } = chatWithApps();
-    const onAppContext = jest.fn();
-    const page = await show({ onAppContext });
+    const page = await show();
     await doing(() => page.details().openApp(chart));
     await waitFor(() => expect(screen.getByTestId('Chart').textContent).toBe('{}'));
     await doing(() => server.addMessage('a', { id: 'three', role: 'tool', content: 'newer', ui: { uri: 'ui://two', serverName: 'Map' } } as never));
@@ -320,7 +319,11 @@ describe('app views opened large', () => {
     expect(screen.getByTestId('Chart').textContent).toBe('4 rows');
     expect(appsAlive.get('Chart')).toBe(1);
     await click(screen.getByRole('button', { name: 'Mark rows' }));
-    expect(onAppContext).toHaveBeenCalledWith('Chart::ui://one', { content: [{ type: 'text', text: 'Three rows are marked' }] });
+    const sent = jest.spyOn(server, 'send');
+    await doing(() => page.store.send('a', { text: 'Go on', when: 'now' }));
+    expect(sent.mock.calls[0][1].appContexts).toEqual({
+      'Chart::ui://one': { content: [{ type: 'text', text: 'Three rows are marked' }] },
+    });
   });
 
   it('leave the talk where the person reads, also when their message stands far away', async () => {

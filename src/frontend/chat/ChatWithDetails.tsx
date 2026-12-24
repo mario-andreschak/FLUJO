@@ -8,7 +8,7 @@ import { WithDetails } from './details/Details';
 import { Quiet, Trouble } from './details/pieces';
 import { DetailsProvider, type DetailsPart } from './details/place';
 import type { TalkForDetails, WorkTurn } from './details/types';
-import { problemId } from './store';
+import { NEW_CHAT, problemId } from './store';
 import { useChatActions, useChatStore } from './store/react';
 import { textOf } from './talk/messageContent';
 import { GoBackSheet } from './talk/places/GoBackSheet';
@@ -55,26 +55,27 @@ function ChatBeside({ chatId, children }: { chatId: string; children: ReactNode 
   );
 }
 
-/** A chat, and beside it the panel with everything that belongs to it. */
-export function ChatWithDetails({ chatId, startsAt, renderTalk, onAppMessage, onAppContext, children }: {
-  chatId: string;
+/**
+ * A chat, and beside it the panel with everything that belongs to it. What stands in it stays while the chat changes, also
+ * on Start, where there is no chat yet.
+ */
+export function ChatWithDetails({ chatId, startsAt, renderTalk, children }: {
+  chatId: string | undefined;
   /** Opens the panel here, whatever the person had open last. */
   startsAt?: DetailsPart;
   /** The talk of a chat with its cards. The panel shows the chats of helpers with it. */
   renderTalk: (chatId: string) => ReactNode;
   children: ReactNode;
-} & Pick<TalkForDetails, 'onAppMessage' | 'onAppContext'>) {
+}) {
   const talk = useMemo((): TalkForDetails => ({
     renderChat: other => <ChatBeside key={other} chatId={other}>{renderTalk(other)}</ChatBeside>,
-    renderGoBack: (message, onClose) => (
+    renderGoBack: (message, onClose) => chatId !== undefined && (
       <GoBackSheet chatId={chatId} message={message} isMine={isFromPerson(message)} onClose={onClose} onDone={onClose} />
     ),
     createWorkReader,
-    onAppMessage,
-    onAppContext,
-  }), [chatId, renderTalk, onAppMessage, onAppContext]);
+  }), [chatId, renderTalk]);
   return (
-    <DetailsProvider key={chatId} chatId={chatId} startsAt={startsAt}>
+    <DetailsProvider chatId={chatId ?? NEW_CHAT} startsAt={startsAt}>
       <WithDetails chatId={chatId} talk={talk}>{children}</WithDetails>
     </DetailsProvider>
   );

@@ -400,7 +400,7 @@ describe('Files', () => {
     await waitFor(() => expect(goBack.queryByText('Make it blue')).toBeNull());
     expect(goBack.getByText('Make a page')).toBeVisible();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(chat.page.store.getState().wentBack.size).toBe(1);
+    expect(chat.page.store.getState().undos.size).toBe(1);
   });
 });
 

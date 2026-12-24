@@ -10,7 +10,7 @@ const beginningBefore = /^(?:\/(?:goal|ultrateam|ultracode)|ultracode)\s+/;
 
 interface Options {
   boxText: BoxTextState;
-  setup: Partial<ChatSetup> | undefined;
+  setup: ChatSetup | undefined;
   onRun: (command: SlashCommandSpec) => void;
   onChooseSetup: (next: Partial<ChatSetup>) => void;
 }
@@ -48,8 +48,8 @@ export function usePicks({ boxText: { text, draft, insert, write }, setup, onRun
       const mentions = draft?.mentions ?? {};
       const free = freeName(name, words, mentions);
       write(writeFound(text, search, `@${free}`), { mentions: { ...mentions, [free]: words } });
-      if (kind !== 'app' || setup?.answerer?.kind !== 'ai') return;
-      const { apps = [] } = setup;
+      if (kind !== 'app' || setup?.answerer.kind !== 'ai') return;
+      const { apps } = setup;
       if (!apps.some(app => app.server === id)) onChooseSetup({ apps: [...apps, { server: id }] });
     },
   };

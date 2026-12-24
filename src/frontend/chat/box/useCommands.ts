@@ -28,12 +28,10 @@ interface Options {
   box: string;
   /** Missing while there is no chat yet. */
   chatId: string | undefined;
-  setup: Partial<ChatSetup> | undefined;
+  setup: ChatSetup | undefined;
   /** Sends a text as the Send button does. Returns the chat it went to. */
   onSend: (text: string) => string | undefined;
   onNewChat?: () => void;
-  /** A goal or a workflow of the chat changed. */
-  onChanged: () => void;
 }
 
 /** What only the server knows, asked for when a command wants to say it. */
@@ -58,7 +56,7 @@ const countOf = (chat: ChatContent | undefined) =>
   (chat?.pages ?? []).reduce((sum, page) => sum + page.messages.length, 0) + (chat?.outbox.length ?? 0);
 
 /** The commands behind "/": the ones of FLUJO and the workflows people saved as commands. */
-export function useCommands({ box, chatId, setup, onSend, onNewChat, onChanged }: Options) {
+export function useCommands({ box, chatId, setup, onSend, onNewChat }: Options) {
   const { t, tp, formatNumber } = useI18n();
   const store = useChatActions();
   const [workflowCommands, setWorkflowCommands] = useState<ChatSlashContext['workflowCommands']>();
@@ -88,8 +86,6 @@ export function useCommands({ box, chatId, setup, onSend, onNewChat, onChanged }
     }, {
       startNewConversation: () => onNewChat?.(),
       forkConversation: () => null,
-      goalChanged: onChanged,
-      workflowsChanged: onChanged,
       sendMessage: send,
     }, chatSlashServices, { t, tp, formatNumber });
   };

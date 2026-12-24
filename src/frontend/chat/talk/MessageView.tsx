@@ -10,6 +10,7 @@ import type { OwnMessage } from '../store';
 import { Media } from './cards/Media';
 import { MessageActions } from './MessageActions';
 import { mediaOf, remarkOf, textOf } from './messageContent';
+import { speakerOf } from './speaker';
 import { useTalk } from './talkContext';
 import { TalkText } from './TalkText';
 import styles from './ReadingColumn.module.css';
@@ -24,20 +25,6 @@ function Content({ message }: { message: FlujoChatMessage }) {
       {remark && <p className={styles.remark}>{t(remark)}</p>}
     </>
   );
-}
-
-/** Who speaks when it is neither the person nor the AI that answers here. */
-function useSpeaker({ agentMessage, triggerEvent, goalTurn, flujoNotice }: FlujoChatMessage): string | undefined {
-  const { t } = useI18n();
-  if (agentMessage) {
-    const sender = agentMessage.senderName ?? t('chat.messages.agent');
-    return t(agentMessage.kind === 'completion' ? 'chat.messages.agentCompletion' : 'chat.messages.agentMessage', { sender });
-  }
-  if (triggerEvent) {
-    return t('chat.messages.triggerEvent', { server: triggerEvent.executionName ?? triggerEvent.serverName });
-  }
-  if (goalTurn) return t('chat.messages.goalTurn', { round: goalTurn.round });
-  return flujoNotice && t('chat.messages.flujoNotice');
 }
 
 function useMessageTime(timestamp: number): { time: string; when: string } {
@@ -90,7 +77,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
   const { t } = useI18n();
   const { editor } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
-  const speaker = useSpeaker(message);
+  const speaker = speakerOf(message, t);
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && speaker === undefined;

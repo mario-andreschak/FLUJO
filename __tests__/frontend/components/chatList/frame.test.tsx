@@ -18,8 +18,7 @@ function server() {
 
 describe('the frame', () => {
   it('stands only around the pages one place names', () => {
-    expect(['/chat/new', '/chat', '/', '/settings', '/chat/new/more'].map(usesNewFrame))
-      .toEqual([true, false, false, false, false]);
+    expect(['/', '/chat', '/settings', '/chat/more'].map(usesNewFrame)).toEqual([true, true, false, false]);
   });
 });
 

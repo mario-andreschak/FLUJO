@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { InputAdornment, TextField, Typography } from '@mui/material';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
@@ -8,14 +8,17 @@ import { modelProviderLabel } from '@/frontend/components/models/providerLabel';
 import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
-import { answererOfAi, isFirstThisThenThat, nameOfAi, type Answerer } from './answerers';
-import { useSetupServices } from './services';
+import { distinctModelNames, distinctNames } from '@/utils/shared/distinctNames';
+import { answererOfAi, isFirstThisThenThat, type Answerer } from './answerers';
+import { useSetupServices, type AgentChoice } from './services';
 import { Loaded, useLoaded } from './useLoaded';
 import { useWhenAisChange } from './useWhenAisChange';
 import styles from './Setup.module.css';
 
 interface Row {
   answerer: Answerer;
+  /** Tells those apart that have the same name. */
+  name: string;
   about?: string;
 }
 
@@ -30,12 +33,12 @@ function Group({ title, rows, chosen, onChoose, more }: {
   return (
     <section aria-label={title} className={styles.group}>
       <Typography component="h3" variant="body2" color="textSecondary" className={styles.groupTitle}>{title}</Typography>
-      {rows.map(({ answerer, about }) => {
+      {rows.map(({ answerer, name, about }) => {
         const isChosen = answerer.id === chosen.id;
         return (
           <ItemRow
             key={answerer.id}
-            primary={answerer.name}
+            primary={name}
             secondary={about}
             selected={isChosen}
             trailing={isChosen ? <CheckRounded color="primary" fontSize="small" /> : undefined}
@@ -64,19 +67,28 @@ export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
 
   const wanted = search.trim().toLocaleLowerCase();
   const found = (rows: Row[]) => wanted
-    ? rows.filter(({ answerer, about }) => `${answerer.name} ${about ?? ''}`.toLocaleLowerCase().includes(wanted))
+    ? rows.filter(({ name, about }) => `${name} ${about ?? ''}`.toLocaleLowerCase().includes(wanted))
     : rows;
-  const nameById = useMemo(
-    () => new Map((ais.value ?? []).map(model => [model.id, nameOfAi(model)])),
-    [ais.value],
-  );
-  const rowOfAi = (model: Model): Row => ({ answerer: answererOfAi(model), about: modelProviderLabel(model, t) });
+  const nameById = useMemo(() => distinctModelNames(ais.value ?? []), [ais.value]);
+  const rowOfAi = (model: Model): Row => ({
+    answerer: answererOfAi(model), name: nameById.get(model.id)!, about: modelProviderLabel(model, t),
+  });
   const rowOfOrder = (model: Model): Row => ({
     answerer: answererOfAi(model),
+    name: nameById.get(model.id)!,
     about: (model.fallbackPolicy?.modelIds ?? []).map(id => nameById.get(id) ?? id).join(' → '),
   });
-  const rows = (kind: Answerer['kind'], choices: ReadonlyArray<{ id: string; name: string; description?: string }>) =>
-    found(choices.map(({ id, name, description }) => ({ answerer: { kind, id, name }, about: description })));
+  const rows = (kind: Answerer['kind'], choices: readonly AgentChoice[]) => {
+    const names = distinctNames(choices, ({ name }) => name, [({ folder }) => folder]);
+    return found(choices.map(({ id, name, description }) => (
+      { answerer: { kind, id, name }, name: names.get(id)!, about: description }
+    )));
+  };
+  const takeFirst = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Enter' || !wanted) return;
+    event.preventDefault();
+    event.currentTarget.parentElement?.querySelector<HTMLElement>('section button')?.click();
+  };
   const shared = { chosen, onChoose };
 
   return (
@@ -87,6 +99,7 @@ export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
         type="search"
         value={search}
         onChange={event => setSearch(event.target.value)}
+        onKeyDown={takeFirst}
         placeholder={t('common.search')}
         slotProps={{
           htmlInput: { 'aria-label': t('chat.setup.searchAnswerer') },

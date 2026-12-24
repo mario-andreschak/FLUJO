@@ -1,7 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { useEffect, useState } from 'react';
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { createDemoServices } from '@/frontend/chat/setup/demo/demoServices';
 import { SetupSheetOfChat } from '@/frontend/chat/setup/SetupSheet';
 import { useChatActions } from '@/frontend/chat/store/react';
 import type { SetupServices } from '@/frontend/chat/setup/services';
@@ -12,6 +11,7 @@ import type { Model } from '@/shared/types/model';
 import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import { StandInServer } from '../standInServer';
 import { heldAnswer, letTheBrowserMeasure, showPart, tryAgainNow } from './setupPage';
+import { standInServices } from './standInServices';
 
 beforeAll(letTheBrowserMeasure);
 beforeEach(() => window.localStorage.clear());
@@ -383,7 +383,7 @@ test('an AI that is ready after its page was left is in the list', async () => {
   const { sheet, saved } = await openSetup({}, {
     connectWithKey: async kind => {
       await connecting.answer;
-      return createDemoServices({ isNew: true }).connectWithKey(kind, { apiKey: '' });
+      return standInServices({ isNew: true }).connectWithKey(kind, { apiKey: '' });
     },
     ais: jest.fn(async () => [{ id: 'late', name: 'late', displayName: 'Late one', ApiKey: '' }]).mockResolvedValueOnce([]),
   });

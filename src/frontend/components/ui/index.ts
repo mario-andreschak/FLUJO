@@ -38,5 +38,6 @@ export { default as Fold } from './Fold';
 export type { FoldProps } from './Fold';
 export { default as Section } from './Section';
 export type { SectionProps } from './Section';
+export { default as Raw } from './Raw';
 export { default as LongList } from './LongList';
 export type { LongListProps } from './LongList';

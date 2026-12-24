@@ -3,14 +3,13 @@
 import { useCallback, useMemo, useState } from 'react';
 import isEqual from 'lodash/isEqual';
 import maxBy from 'lodash/maxBy';
-import omit from 'lodash/omit';
-import { readWorkspaceUiPreference, writeWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
+import { useKeyChange } from '@/frontend/components/Chat/hooks/useKeyedState';
 import { chatTimeOf, type ChatSetup, type ConversationListItem } from '@/shared/types/chatPage';
-import { NEW_CHAT_SETUP } from '../store/newChatSetup';
 import { NEW_CHAT, problemId, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import { answererOfAi, isSomebody, NOBODY, type Answerer } from './answerers';
 import { folderAt, folderOf, isSamePath, projectOf, type Folder } from './folders';
+import { readLastSetup, rememberSetup } from './lastSetup';
 import { useSetupServices, type SetupServices } from './services';
 import { useLoaded } from './useLoaded';
 import { useWhenAisChange } from './useWhenAisChange';
@@ -25,20 +24,6 @@ export interface SetupInHand {
   /** Somebody answers in this chat right now, so a change counts from the next message. */
   isWorking: boolean;
   problem?: ChatProblem;
-}
-
-type LastSetup = Partial<Pick<ChatSetup, 'answerer' | 'folder' | 'level'>>;
-
-const readLastSetup = () => readWorkspaceUiPreference<LastSetup>(NEW_CHAT_SETUP, {});
-
-/** The next new chat starts with this: with the newest version of an agent, and on the branch its folder is on then. */
-function remember(news: LastSetup): void {
-  const { answerer, folder, level } = { ...readLastSetup(), ...news };
-  writeWorkspaceUiPreference<LastSetup>(NEW_CHAT_SETUP, {
-    answerer: answerer && omit(answerer, 'version'),
-    folder: folder && omit(folder, 'branch'),
-    level,
-  });
 }
 
 /** The message box keeps only what the person chose. The rest is as in the last new chat. */
@@ -84,8 +69,8 @@ async function placeNow({ projects }: SetupServices, chosen: Folder): Promise<{ 
 }
 
 function rememberFolder(services: SetupServices, folder: Folder | undefined): void {
-  if (folder) placeNow(services, folder).then(place => remember({ folder: place?.project }), () => undefined);
-  else remember({ folder: undefined });
+  if (folder) placeNow(services, folder).then(place => rememberSetup({ folder: place?.project }), () => undefined);
+  else rememberSetup({ folder: undefined });
 }
 
 /** The chat this person started or used last. */
@@ -95,7 +80,8 @@ const lastOwnChat = (rows: Iterable<ConversationListItem>) => maxBy(
   chatTimeOf,
 );
 
-export function useSetupOfNewChat(): SetupInHand & {
+/** While it is not wanted nothing is asked, and afterwards it begins with what the last new chat left. */
+export function useSetupOfNewChat(isWanted = true): SetupInHand & {
   /** Whether an AI is connected is not known yet. */
   isLooking: boolean;
   /** The next new chat starts like this one. */
@@ -105,12 +91,13 @@ export function useSetupOfNewChat(): SetupInHand & {
   const { changeDraft, getState, setupOf } = useChatActions();
   const own = useChatStore(({ drafts }) => drafts.get(NEW_CHAT)?.setup);
   const listIsRead = useChatStore(({ list }) => list.loaded);
-  const [last] = useState(readLastSetup);
+  const [last, setLast] = useState(readLastSetup);
+  useKeyChange(isWanted, () => setLast(readLastSetup()));
 
   const usualLevel = useLoaded(useCallback(async () => {
     const chat = lastOwnChat(getState().rows.values());
     return chat ? (await setupOf(chat.id)).level : 'matters';
-  }, [getState, setupOf]), listIsRead && !last.level ? 'level' : null).value ?? 'matters';
+  }, [getState, setupOf]), isWanted && listIsRead && !last.level ? 'level' : null).value ?? 'matters';
   const first = useMemo(
     (): ChatSetup => ({ answerer: NOBODY, apps: [], level: usualLevel, ...last }),
     [last, usualLevel],
@@ -119,12 +106,12 @@ export function useSetupOfNewChat(): SetupInHand & {
 
   const { value: answerer, readAgain: lookAgain } = useLoaded(
     useCallback((known: string) => answererNow(services, JSON.parse(known) as Answerer), [services]),
-    JSON.stringify(chosen.answerer),
+    isWanted ? JSON.stringify(chosen.answerer) : null,
   );
-  useWhenAisChange(lookAgain, answerer !== undefined && !isSomebody(answerer));
+  useWhenAisChange(lookAgain, isWanted && answerer !== undefined && !isSomebody(answerer));
   const place = useLoaded(
     useCallback((known: string) => placeNow(services, JSON.parse(known) as Folder), [services]),
-    chosen.folder ? JSON.stringify(chosen.folder) : null,
+    isWanted && chosen.folder ? JSON.stringify(chosen.folder) : null,
   ).value;
 
   const asItIsNow = useCallback((setup: ChatSetup) => withChange(setup, {
@@ -144,24 +131,24 @@ export function useSetupOfNewChat(): SetupInHand & {
     isWorking: false,
     isLooking: !isSomebody(setup.answerer) && answerer === undefined,
     rememberSetup: () => {
-      remember({ answerer: setup.answerer, level: setup.level });
-      if (place) remember({ folder: place.project });
+      rememberSetup({ answerer: setup.answerer, level: setup.level });
+      if (place) rememberSetup({ folder: place.project });
       else rememberFolder(services, setup.folder);
     },
   };
 }
 
 /** `undefined` while the chat is not loaded. */
-export function useSetupOfChat(chatId: string): SetupInHand | undefined {
+export function useSetupOfChat(chatId: string | undefined): SetupInHand | undefined {
   const services = useSetupServices();
   const { changeSetup, getState } = useChatActions();
-  const setup = useChatStore(({ chats }) => chats.get(chatId)?.setup);
-  const isWorking = useChatStore(({ chats }) => chats.get(chatId)?.run !== undefined);
-  const problem = useChatStore(({ problems }) => problems.get(problemId('setup', chatId)));
+  const setup = useChatStore(({ chats }) => chats.get(chatId ?? '')?.setup);
+  const isWorking = useChatStore(({ chats }) => chats.get(chatId ?? '')?.run !== undefined);
+  const problem = useChatStore(({ problems }) => problems.get(problemId('setup', chatId ?? '')));
   const change = useCallback(async (next: SetupChange) => {
-    const now = getState().chats.get(chatId)?.setup;
-    if (!now || !await changeSetup(chatId, withChange(now, next))) return false;
-    if (next.answerer) remember({ answerer: next.answerer });
+    const now = chatId === undefined ? undefined : getState().chats.get(chatId)?.setup;
+    if (chatId === undefined || !now || !await changeSetup(chatId, withChange(now, next))) return false;
+    if (next.answerer) rememberSetup({ answerer: next.answerer });
     if ('folder' in next) rememberFolder(services, next.folder);
     return true;
   }, [services, changeSetup, getState, chatId]);

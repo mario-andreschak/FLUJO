@@ -21,6 +21,8 @@ export interface AgentChoice {
   id: string;
   name: string;
   description?: string;
+  /** Where it stands on the page of the agents. */
+  folder?: string;
 }
 
 export interface AppChoice {
@@ -96,7 +98,7 @@ export function createSetupServices(): SetupServices {
     ...createConnecting(),
 
     async agents() {
-      return (await flowService.readFlows()).map(({ id, name, description }) => ({ id, name, description }));
+      return (await flowService.readFlows()).map(({ id, name, description, folder }) => ({ id, name, description, folder }));
     },
 
     async agentsWithMemory() {

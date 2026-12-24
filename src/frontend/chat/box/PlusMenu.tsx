@@ -70,7 +70,7 @@ export function PlusMenu({ onFiles, onBegin, onFolder, onLevel, onClosed }: Plus
     { icon: <TerminalRounded fontSize="small" />, name: 'chat.box.allCommands', act: () => onBegin('/') },
     ...(isNarrow ? [
       { icon: <FolderOpenRounded fontSize="small" />, name: 'chat.box.folder' as const, isApart: true, act: onFolder },
-      { icon: <ShieldOutlined fontSize="small" />, name: 'chat.box.level' as const, act: onLevel },
+      { icon: <ShieldOutlined fontSize="small" />, name: 'chat.setup.level' as const, act: onLevel },
     ] : []),
   ];
 

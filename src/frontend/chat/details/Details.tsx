@@ -43,7 +43,7 @@ const items: Record<Exclude<DetailsItem['kind'], 'chat'>, ComponentType<ItemProp
 function OpenedItem({ item, chatId, talk }: PartProps & { item: DetailsItem }) {
   if (item.kind === 'chat') return talk.renderChat(item.id);
   const Item = items[item.kind];
-  return <Item chatId={chatId} id={item.id} />;
+  return <Item chatId={item.chat ?? chatId} id={item.id} />;
 }
 
 /** Items that fill the panel to its edges and scroll by themselves. */
@@ -144,7 +144,7 @@ function Panel({ chatId, talk, coversTalk, page }: PartProps & {
           hidden={!showsApps}
           className={`${styles.pane} ${styles.filled}`}
         >
-          <Apps chatId={chatId} talk={talk} />
+          <Apps chatId={chatId} />
         </div>
       )}
     </aside>
@@ -156,7 +156,8 @@ function Panel({ chatId, talk, coversTalk, page }: PartProps & {
  * its own on a phone. Only the styles know the difference, so nothing in either of the two starts anew.
  */
 export function WithDetails({ chatId, talk, children }: {
-  chatId: string;
+  /** Without a chat there are no details of it. */
+  chatId: string | undefined;
   talk: TalkForDetails;
   children: ReactNode;
 }) {
@@ -166,8 +167,8 @@ export function WithDetails({ chatId, talk, children }: {
   useLayoutEffect(() => page.current?.style.setProperty('--details-width', `${width}px`), [width]);
   return (
     <div ref={page} className={styles.page}>
-      <div className={styles.talk} inert={isOpen && coversTalk}>{children}</div>
-      <Panel key={chatId} chatId={chatId} talk={talk} coversTalk={coversTalk} page={page} />
+      <div className={styles.talk} inert={chatId !== undefined && isOpen && coversTalk}>{children}</div>
+      {chatId !== undefined && <Panel key={chatId} chatId={chatId} talk={talk} coversTalk={coversTalk} page={page} />}
     </div>
   );
 }

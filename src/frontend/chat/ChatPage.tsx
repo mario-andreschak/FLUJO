@@ -1,21 +1,31 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useSyncExternalStore, type CSSProperties } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { useKeyedState } from '@/frontend/components/Chat/hooks/useKeyedState';
-import { CutText, MenuButton } from '@/frontend/components/ui';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import { MenuButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatNewsAt } from '@/shared/types/chatPage';
-import { chatAddress } from './addresses';
 import { MessageBox, type MessageBoxHandle } from './box/MessageBox';
 import { useKeyboardHeight } from './box/useKeyboardHeight';
-import { messageOf, problemId } from './store';
+import { ChatHead } from './ChatHead';
+import { ChatWithDetails } from './ChatWithDetails';
+import { ChoicesOfBox } from './ChoicesOfBox';
+import { useDetails, type DetailsPart } from './details/place';
+import { SetupSheetOfChat, type SetupPlace } from './setup/SetupSheet';
+import { useSetupOfChat } from './setup/useSetup';
+import { problemId } from './store';
 import { useChatActions, useChatStore } from './store/react';
-import { TalkOfChat } from './talk/TalkOfChat';
-import type { MessageAction } from './talk/types';
+import type { ChatTalkHandle } from './talk/ChatTalk';
+import { TalkHere } from './TalkHere';
+import { useOpenedChat, type OpenedPlace } from './useOpenedChat';
+import { useStart } from './useStart';
 import styles from './ChatPage.module.css';
+
+const parts = ['progress', 'files', 'steps', 'ai', 'test'] satisfies DetailsPart[];
+const partOf = (name: string | undefined): DetailsPart | undefined => parts.find(part => part === name);
+
+const sectionOf = { goal: 'goal', team: 'team', workflow: 'workflows' } as const;
 
 function onVisibility(callback: () => void) {
   document.addEventListener('visibilitychange', callback);
@@ -33,44 +43,97 @@ function useSeen(chatId: string | undefined) {
   useEffect(() => { if (chatId !== undefined && newsAt && isSeen) void store.markSeen(chatId); }, [store, chatId, newsAt, isSeen]);
 }
 
-/** The page of one chat, or the box of a new one. */
-export function ChatPage() {
+interface Ways {
+  onOpen: (chatId?: string) => void;
+  onBecome: (chatId?: string) => void;
+}
+
+/** What is wrong with the whole chat. */
+function Problem({ chatId, own }: { chatId: string; own: TranslationKey | undefined }) {
   const { t } = useI18n();
-  const store = useChatActions();
-  const address = useSearchParams().get('conversation') ?? undefined;
-  const [chatId, setChatId] = useKeyedState(address, address);
-  const title = useChatStore(({ rows }) => chatId === undefined ? undefined : rows.get(chatId)?.title);
-  const problem = useChatStore(({ problems }) => problems.get(problemId('chat', chatId)));
+  const { restoreChats } = useChatActions();
+  const key = useChatStore(({ problems }) => problems.get(problemId('chat', chatId))?.key) ?? own;
+  if (!key) return null;
+  return (
+    <p className={styles.problem} role="status">
+      {t(key)}
+      {key === 'chat.page.chatDeleted' && (
+        <QuietButton onClick={() => void restoreChats([chatId])}>{t('chat.list.restore')}</QuietButton>
+      )}
+    </p>
+  );
+}
+
+function Page({ place: { chatId, messageId, details: wish }, onOpen, onBecome }: Ways & { place: OpenedPlace }) {
+  const { t } = useI18n();
+  const isStart = chatId === undefined;
   const box = useRef<MessageBoxHandle>(null);
-  const keyboardHeight = useKeyboardHeight();
-  useEffect(() => store.openChat(chatId), [store, chatId]);
+  const talk = useRef<ChatTalkHandle>(null);
+  const { open: openDetails } = useDetails();
+  const [setupAt, setSetupAt] = useKeyedState<SetupPlace | undefined>(chatId, undefined);
+  const [notExported, setNotExported] = useKeyedState<TranslationKey | undefined>(chatId, undefined);
+  const start = useStart({ isShown: isStart, box, onStarted: onBecome, onOpenChat: onOpen });
+  const inHandOfChat = useSetupOfChat(chatId);
+  const inHand = isStart ? start.inHand : inHandOfChat;
+  const isLoaded = inHandOfChat !== undefined;
   useSeen(chatId);
 
-  const show = useCallback((next: string | undefined) => {
-    setChatId(next);
-    window.history.replaceState(null, '', chatAddress(next));
-  }, [setChatId]);
-  const act = useCallback((action: MessageAction, messageId: string) => {
-    if (action === 'edit') box.current?.edit(messageId);
-    else if (action === 'take-back') box.current?.takeBack(messageId);
-    else if (action === 'try-again') box.current?.focus();
-    else if (action === 'copy' && chatId !== undefined) {
-      const content = messageOf(store.getState(), chatId, messageId)?.content;
-      if (typeof content === 'string') void copyText(content);
-    }
-  }, [store, chatId]);
+  useEffect(() => { if (isStart) box.current?.focus(); }, [isStart]);
+  useEffect(() => { if (messageId !== undefined && isLoaded) talk.current?.goTo(messageId); }, [messageId, isLoaded]);
+  const mapOf = wish === 'map' ? chatId : undefined;
+  useEffect(() => {
+    if (mapOf) openDetails({ part: 'progress', item: { kind: 'map', id: mapOf, title: t('chat.details.connected') } });
+  }, [mapOf, openDetails, t]);
 
   return (
-    <div className={styles.page} style={{ '--keyboard-height': `${keyboardHeight}px` } as CSSProperties} data-new={chatId === undefined || undefined}>
-      <header className={styles.head}>
-        <MenuButton />
-        {title && <CutText component="h1" variant="h3">{title}</CutText>}
-      </header>
-      {problem && <p className={styles.problem} role="status">{t(problem.key as TranslationKey)}</p>}
-      {chatId === undefined
-        ? <h1 className={styles.question}>{t('chat.box.whatToDo')}</h1>
-        : <div className={styles.talk}><TalkOfChat chatId={chatId} onAction={act} /></div>}
-      <MessageBox ref={box} chatId={chatId} onStarted={show} onNewChat={() => show(undefined)} />
+    <div className={styles.chat} data-new={isStart || undefined}>
+      {isStart ? <header className={styles.headOfStart}><MenuButton /></header> : (
+        <ChatHead
+          key={chatId}
+          chatId={chatId}
+          onOpen={onOpen}
+          onFind={() => talk.current?.find()}
+          onOpenSetup={setSetupAt}
+          onExport={worked => setNotExported(worked === false ? 'chat.head.notExported' : undefined)}
+        />
+      )}
+      {!isStart && <Problem chatId={chatId} own={notExported} />}
+      {isStart ? start.above : (
+        <div className={styles.talk}><TalkHere ref={talk} chatId={chatId} onOpen={onOpen} onMoved={onBecome} /></div>
+      )}
+      <MessageBox
+        ref={box}
+        chatId={chatId}
+        setup={inHand?.setup}
+        onChange={change => void inHand?.change(change)}
+        renderChoices={(choice, onDone) => inHand && (
+          <ChoicesOfBox choice={choice} inHand={inHand} onDone={onDone} onOpenSetup={isStart ? start.openSetup : setSetupAt} />
+        )}
+        isLooking={isStart && start.isLooking}
+        onStarted={start.onStarted}
+        onNewChat={isStart ? undefined : () => onOpen()}
+        onMoved={onBecome}
+        onNoAnswerer={start.onNoAnswerer}
+        onOpenDetails={part => openDetails({ part: 'progress', section: sectionOf[part] })}
+      />
+      {isStart ? start.below : <SetupSheetOfChat chatId={chatId} at={setupAt} onClose={() => setSetupAt(undefined)} />}
+    </div>
+  );
+}
+
+/** Start, where a new chat begins, or the chat the address names. */
+export function ChatPage() {
+  const { openChat } = useChatActions();
+  const { place, open, becomes } = useOpenedChat();
+  const { chatId, details } = place;
+  const keyboardHeight = useKeyboardHeight();
+  useEffect(() => openChat(chatId), [openChat, chatId]);
+  const renderTalk = useCallback((other: string) => <TalkHere chatId={other} isInPanel onOpen={open} />, [open]);
+  return (
+    <div className={styles.page} style={{ '--keyboard-height': `${keyboardHeight}px` } as CSSProperties}>
+      <ChatWithDetails chatId={chatId} startsAt={partOf(details)} renderTalk={renderTalk}>
+        <Page place={place} onOpen={open} onBecome={becomes} />
+      </ChatWithDetails>
     </div>
   );
 }

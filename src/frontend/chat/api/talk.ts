@@ -4,6 +4,7 @@ import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
 import { workflowService, type WorkflowAction } from '@/frontend/services/workflows';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
+import type { ChatGoal } from '@/shared/types/chatGoal';
 import type { ChangeAnswer, ChatFindAnswer, ChatSetup } from '@/shared/types/chatPage';
 import type { MeetingStatus, MeetingSummary } from '@/shared/types/meeting';
 import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
@@ -34,6 +35,7 @@ export interface TalkApi {
   /** The ones that are not finished. What the others said stands in the chat. */
   secondOpinions(chatId: string): Promise<SecondOpinion[]>;
   stopSecondOpinion(id: string): Promise<void>;
+  goal(chatId: string): Promise<ChatGoal | null>;
   workflows(chatId: string): Promise<WorkflowRunView[]>;
   actOnWorkflow(chatId: string, runId: string, action: WorkflowAction): Promise<void>;
   teams(chatId: string): Promise<UltrateamView[]>;
@@ -69,6 +71,7 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
       `${meetings}?${new URLSearchParams({ originConversationId: chatId })}`,
     )).filter(({ origin, status }) => origin?.conversationId === chatId && underWay.has(status)),
     stopSecondOpinion: id => ask(`${meetings}/${encodeURIComponent(id)}/cancel`, 'POST'),
+    goal: chatId => chatService.getChatGoal(chatId),
     workflows: chatId => workflowService.listRuns(chatId),
     actOnWorkflow: (chatId, runId, action) => workflowService.act(chatId, runId, action),
     teams: chatId => readChatTeams(chatId),

@@ -1,0 +1,115 @@
+'use client';
+
+import { useState } from 'react';
+import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
+import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
+import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
+import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
+import SaveOutlined from '@mui/icons-material/SaveOutlined';
+import SearchRounded from '@mui/icons-material/SearchRounded';
+import TuneRounded from '@mui/icons-material/TuneRounded';
+import { IconButton } from '@mui/material';
+import { CutText, MenuButton, QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { saveFile } from '@/frontend/utils/saveFile';
+import { chatAddress } from './addresses';
+import { DetailsButton } from './details/Details';
+import { fileNameOf, writtenTalk } from './exportTalk';
+import { actionsFor, NameField, RowMenu, useListActions, type MenuEntry } from './list';
+import type { SetupPlace } from './setup/SetupSheet';
+import { useChatActions, useChatStore } from './store/react';
+import styles from './ChatPage.module.css';
+
+const nothingMore = () => undefined;
+
+/** One line above the talk: what this chat is, where it works, and what can be done with it. */
+export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onExport }: {
+  chatId: string;
+  onOpen: (chatId?: string) => void;
+  onFind: () => void;
+  onOpenSetup: (place: SetupPlace) => void;
+  /** Called when a file of the chat is asked for, and again with whether there is one. */
+  onExport: (worked?: boolean) => void;
+}) {
+  const { t, formatDate } = useI18n();
+  const { readMessages } = useChatActions();
+  const row = useChatStore(({ rows }) => rows.get(chatId));
+  const asker = useChatStore(({ rows }) => row?.parentConversationId && rows.get(row.parentConversationId));
+  const folder = useChatStore(({ chats }) => chats.get(chatId)?.setup?.folder);
+  const { actions } = useListActions({ openedChat: chatId, addressOf: chatAddress, onOpen }, nothingMore);
+  const [isRenaming, setRenaming] = useState(false);
+  const [menuAt, setMenuAt] = useState<HTMLElement>();
+  if (!row) return <header className={styles.head}><MenuButton /></header>;
+
+  const can = actionsFor([row]);
+  const exportTalk = async () => {
+    onExport();
+    const blob = await writtenTalk(chatId, row.title, readMessages, { t, formatDate }).catch(() => undefined);
+    if (blob) saveFile({ blob, filename: fileNameOf(row.title) });
+    onExport(blob !== undefined);
+  };
+  const more: MenuEntry[] = can.has('restore') ? [] : [
+    { key: 'find', name: t('chat.find.title'), icon: <SearchRounded />, act: onFind },
+    { key: 'setup', name: t('chat.head.setup'), icon: <TuneRounded />, act: () => onOpenSetup('setup') },
+    { key: 'agent', name: t('chat.setup.saveAsAgent'), icon: <SaveOutlined />, act: () => onOpenSetup('agent') },
+    { key: 'export', name: t('chat.head.export'), icon: <FileDownloadOutlined />, act: () => void exportTalk() },
+  ];
+
+  return (
+    <header className={styles.head}>
+      <MenuButton />
+      {isRenaming ? (
+        <div className={styles.rename}>
+          <NameField
+            title={row.title}
+            onEnd={title => {
+              setRenaming(false);
+              if (title !== undefined) actions.rename(chatId, title);
+            }}
+          />
+        </div>
+      ) : (
+        <h1 className={styles.title}>
+          {can.has('rename') ? (
+            <button type="button" aria-description={t('chat.list.rename')} onClick={() => setRenaming(true)}>
+              <CutText variant="h3">{row.title}</CutText>
+            </button>
+          ) : <CutText variant="h3">{row.title}</CutText>}
+        </h1>
+      )}
+      {asker && (
+        <QuietButton size="small" className={styles.where} onClick={() => onOpen(asker.id)}>
+          <CutText variant="inherit">{t('chat.head.askedBy', { name: asker.title })}</CutText>
+        </QuietButton>
+      )}
+      {folder && (
+        <span className={styles.where} title={folder.path}>
+          <FolderOpenRounded aria-hidden />
+          <span>{folder.name}</span>
+          {folder.branch && <AccountTreeOutlined aria-hidden />}
+          {folder.branch && <span>{folder.branch}</span>}
+        </span>
+      )}
+      <span className={styles.space} />
+      <DetailsButton />
+      <IconButton
+        aria-label={t('chat.list.actionsOf', { name: row.title })}
+        aria-haspopup="menu"
+        aria-expanded={menuAt !== undefined}
+        onClick={event => setMenuAt(event.currentTarget)}
+      >
+        <MoreHorizRounded fontSize="small" />
+      </IconButton>
+      {menuAt && (
+        <RowMenu
+          place={{ id: chatId, anchor: menuAt }}
+          rows={[row]}
+          actions={actions}
+          before={more}
+          onRename={() => setRenaming(true)}
+          onClose={() => setMenuAt(undefined)}
+        />
+      )}
+    </header>
+  );
+}

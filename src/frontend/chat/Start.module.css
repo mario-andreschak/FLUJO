@@ -1,27 +1,24 @@
-.page {
-  display: flex;
-  overflow-y: auto;
-  height: 100%;
-  min-height: 0;
-  flex-direction: column;
+.title {
+  flex: none;
+  margin: 24px auto 22px;
+  padding: 0 24px;
   color: var(--text);
+  font-size: 26px;
+  font-weight: 620;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  text-align: center;
 }
 
-/* The box keeps its place. What comes and goes stands below it. */
-.page::before {
-  flex: 0 0 20%;
-  content: '';
-}
-
-.start {
+.below {
   display: flex;
   width: 100%;
-  max-width: 768px;
+  max-width: 808px;
   flex: none;
   flex-direction: column;
   align-items: center;
   margin: 0 auto;
-  padding: 24px 24px 90px;
+  padding: 0 24px 90px;
 }
 
 .notices {
@@ -38,19 +35,6 @@
 .waits.waits {
   width: 100%;
   margin-top: 14px;
-}
-
-.title {
-  margin: 0 0 22px;
-  font-size: 26px;
-  font-weight: 620;
-  letter-spacing: -0.02em;
-  line-height: 1.25;
-  text-align: center;
-}
-
-.box {
-  width: 100%;
 }
 
 .examples {
@@ -83,8 +67,8 @@
 }
 
 @media (max-width: 600px) {
-  .start {
-    padding: 16px 14px 40px;
+  .below {
+    padding: 0 14px 40px;
   }
 
   .examples button {

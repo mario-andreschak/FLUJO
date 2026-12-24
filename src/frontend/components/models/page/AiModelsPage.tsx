@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Typography } from '@mui/material';
 import { v4 as uuid } from 'uuid';
-import { forgetLastAnswerer } from '@/frontend/chat/store/newChatSetup';
 import { Failed } from '@/frontend/chat/setup/Failed';
+import { forgetLastAnswerer } from '@/frontend/chat/setup/lastSetup';
 import { useSetupServices } from '@/frontend/chat/setup/services';
 import { useLoaded } from '@/frontend/chat/setup/useLoaded';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';

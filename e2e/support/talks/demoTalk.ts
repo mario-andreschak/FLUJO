@@ -1,6 +1,6 @@
 import type { TalkApi } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { hitsIn } from '../places/findWords';
+import { hitsIn } from '@/frontend/chat/talk/places/findWords';
 import type { DemoChat } from './demoServer';
 
 interface DemoTalk {

@@ -2,12 +2,11 @@ import difference from 'lodash/difference';
 import isEqual from 'lodash/isEqual';
 import { useMemo, useState } from 'react';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
-import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useI18n, type I18nContextValue } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { getSelectedWorkspace, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
 import type { ChatListQuery } from '@/shared/types/chatPage';
 import { useChatActions } from '../store/react';
-import type { OfferUndo } from './useUndo';
 
 /** More chats than this are asked about before they are deleted. Fewer go at once, with Undo. */
 const WITHOUT_QUESTION = 10;
@@ -21,20 +20,19 @@ export interface ListPlace {
   addressOf: (chatId: string) => string;
   /** Opens a chat, or without one the page for a new chat. */
   onOpen: (chatId?: string) => void;
-  offerUndo: OfferUndo;
 }
 
 /** What a person does with the chats of the list. `onDone` is called with the chats that were changed. */
 export function useListActions(place: ListPlace, onDone: (ids: readonly string[]) => void) {
   const store = useChatActions();
-  const { t, tp } = useI18n();
-  const latest = useLatest({ ...place, onDone, t, tp });
+  const { t } = useI18n();
+  const latest = useLatest({ ...place, onDone, t });
   const [question, setQuestion] = useState<ListQuestion>();
 
   const actions = useMemo(() => {
     const done = (ids: readonly string[]) => latest.current.onDone(ids);
     const deleteNow = async (ids: readonly string[]) => {
-      const { openedChat, onOpen, offerUndo, tp: say } = latest.current;
+      const { openedChat, onOpen } = latest.current;
       const left = openedChat !== undefined && ids.includes(openedChat) ? openedChat : undefined;
       const answer = store.deleteChats(ids);
       done(ids);
@@ -44,13 +42,13 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
         if (left !== undefined && window.location.href === address) latest.current.onOpen(left);
       };
       const offer = (deleted: readonly string[]) => ({
-        message: say('chat.list.deleted', deleted.length),
+        says: ({ tp }: Pick<I18nContextValue, 'tp'>) => tp('chat.list.deleted', deleted.length),
         undo() {
           void store.restoreChats(deleted);
           goBack();
         },
       });
-      const change = offerUndo(offer(ids));
+      const change = store.offerUndo(offer(ids));
       const kept = await answer;
       if (!kept.length) return;
       done(kept);
@@ -72,8 +70,8 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
         const ids = chosen.filter(id => rows.get(id)?.archivedAt === undefined);
         const answer = store.markChats(ids, { archivedAt: Date.now() });
         done(chosen);
-        const change = latest.current.offerUndo({
-          message: latest.current.tp('chat.list.archived', ids.length),
+        const change = store.offerUndo({
+          says: ({ tp }) => tp('chat.list.archived', ids.length),
           undo: () => void store.markChats(ids, { archivedAt: null }),
         });
         if ((await answer).length) change();

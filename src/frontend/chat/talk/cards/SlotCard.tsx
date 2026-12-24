@@ -4,7 +4,7 @@ import isEqual from 'lodash/isEqual';
 import { memo } from 'react';
 import type { TalkSlot, TalkTarget } from '../types';
 import { AnsweredCard } from './AnsweredCard';
-import { AppCard, type AppContext } from './AppCard';
+import { AppCard } from './AppCard';
 import { ChecklistCard } from './ChecklistCard';
 import { FilesCard } from './FilesCard';
 import { MatterCard } from './MatterCard';
@@ -19,11 +19,10 @@ export interface SlotCardProps {
   /** The time of the newest message when the person opened the chat. */
   openedAt: number;
   onShow: (target: TalkTarget) => void;
-  onAppContext?: AppContext;
 }
 
 /** Everything in the talk that is more than text and steps. It is not painted again for every word the AI writes. */
-export const SlotCard = memo(function SlotCard({ slot, chatId, openedAt, onShow, onAppContext }: SlotCardProps) {
+export const SlotCard = memo(function SlotCard({ slot, chatId, openedAt, onShow }: SlotCardProps) {
   switch (slot.kind) {
     case 'matter': return <MatterCard matter={slot.matter} />;
     case 'answered': return <AnsweredCard id={slot.id} step={slot.step} answered={slot.answered} />;
@@ -39,7 +38,6 @@ export const SlotCard = memo(function SlotCard({ slot, chatId, openedAt, onShow,
         message={slot.message}
         step={slot.step}
         isNew={slot.message.timestamp > openedAt}
-        onAppContext={onAppContext}
       />
     );
   }

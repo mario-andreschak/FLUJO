@@ -1,11 +1,11 @@
 'use client';
 
-import { CutText, QuietButton } from '@/frontend/components/ui';
+import { CutText, QuietButton, Raw } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { useChatStore } from '../../store/react';
 import { useCostWords } from '../Cost';
-import { Buttons, EarlierWork, Fold, Mark, Quiet, Raw, Took, Trouble, Waiting } from '../pieces';
+import { Buttons, EarlierWork, Fold, Mark, Quiet, Took, Trouble, Waiting } from '../pieces';
 import { useDetails } from '../place';
 import type { TalkForDetails, WorkStep, WorkTurn } from '../types';
 import { useUsage } from '../useUsage';

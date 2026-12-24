@@ -2,15 +2,12 @@
 
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
-import { UndoToast } from '@/frontend/components/ui';
-import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { magicLinkUrl } from '@/frontend/utils/magicLink';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { isFromPerson } from '@/shared/utils/talkTurns';
 import { messageOf, NEW_CHAT, problemOf, type ChatPageState, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
-import type { AppContext } from './cards/AppCard';
 import { SlotCard } from './cards/SlotCard';
 import { useEndCards } from './cards/useEndCards';
 import { textOf } from './messageContent';
@@ -20,10 +17,12 @@ import { GoBackSheet } from './places/GoBackSheet';
 import { MessageEditor } from './places/MessageEditor';
 import { useMarkedWords } from './places/useMarkedWords';
 import { useReadAloud } from './places/useReadAloud';
+import { StepResult } from './StepResult';
 import { TalkNotice } from './TalkNotice';
 import { TalkOfChat } from './TalkOfChat';
 import { messageElement } from './talkScroll';
 import type { MessageAction, ReadingColumnProps, TalkHandle, TalkSlot, TalkTarget } from './types';
+import { useHelperTalks } from './useHelperTalks';
 import styles from './ChatTalk.module.css';
 
 const SAYS_COPIED = 2000;
@@ -32,14 +31,14 @@ export interface ChatTalkHandle extends TalkHandle {
   find(): void;
 }
 
-interface ChatTalkProps extends Pick<ReadingColumnProps, 'helpers' | 'renderStep' | 'onReadHelper'> {
+interface ChatTalkProps {
   ref?: Ref<ChatTalkHandle>;
   chatId: string;
-  /** Without an id: the chat that does not exist yet. */
-  onOpenChat: (chatId: string | undefined) => void;
+  onOpenChat: (chatId: string) => void;
+  /** The message that would have made this chat left it, or came back: its words are in the box of this chat now. */
+  onMoved?: (chatId: string | undefined) => void;
   /** Shows something of the talk in full beside it. */
-  onShow: (target: TalkTarget) => void;
-  onAppContext?: AppContext;
+  onShow: (target: TalkTarget) => void | Promise<void>;
 }
 
 function newestIn(state: ChatPageState, chatId: string): number | undefined {
@@ -61,8 +60,9 @@ export function ChatTalk(props: ChatTalkProps) {
   return <Talk key={props.chatId} {...props} />;
 }
 
-function Talk({ ref, chatId, onOpenChat, onShow, onAppContext, ...rest }: ChatTalkProps) {
-  const { t } = useI18n();
+const renderStep: ReadingColumnProps['renderStep'] = step => <StepResult step={step} />;
+
+function Talk({ ref, chatId, onOpenChat, onMoved, onShow }: ChatTalkProps) {
   const store = useChatActions();
   const talk = useRef<TalkHandle>(null);
   const element = useRef<HTMLDivElement>(null);
@@ -72,8 +72,8 @@ function Talk({ ref, chatId, onOpenChat, onShow, onAppContext, ...rest }: ChatTa
   const [copied, setCopied] = useState<string>();
   const [problem, setProblem] = useState<ChatProblem>();
   const [isAsking, setAsking] = useState(false);
-  const wentBack = useChatStore(state => [...state.wentBack.values()].filter(({ chat }) => chat === chatId));
   const end = useEndCards(chatId, isAsking);
+  const { helpers, onReadHelper } = useHelperTalks();
   const { messageId: readAloud, read, stop } = useReadAloud();
   const isFinding = words !== undefined;
 
@@ -117,7 +117,7 @@ function Talk({ ref, chatId, onOpenChat, onShow, onAppContext, ...rest }: ChatTa
   const act = useCallback((action: MessageAction, messageId: string) => {
     const message = messageOf(store.getState(), chatId, messageId);
     if (!message) {
-      const onMove = (box: string) => onOpenChat(box === NEW_CHAT ? undefined : box);
+      const onMove = (box: string) => onMoved?.(box === NEW_CHAT ? undefined : box);
       if (action === 'edit') void store.editMessage(chatId, messageId, onMove);
       if (action === 'take-back') void store.removeMessage(chatId, messageId, onMove);
       return;
@@ -136,18 +136,20 @@ function Talk({ ref, chatId, onOpenChat, onShow, onAppContext, ...rest }: ChatTa
       case 'take-in': void store.leaveOut(chatId, messageId, action === 'leave-out'); break;
       case 'read-aloud': read(messageId, textOf(message)); break;
       case 'stop-reading': stop(); break;
-      case 'open-request': onShow({ kind: 'request', messageId }); break;
+      case 'open-request':
+        void Promise.resolve(onShow({ kind: 'request', messageId })).catch(error => setProblem(problemOf(error)));
+        break;
       case 'compare':
         setAsking(true);
         store.askAnotherAi(chatId, messageId)
           .catch(error => setProblem(problemOf(error)))
           .finally(() => setAsking(false));
     }
-  }, [store, chatId, onOpenChat, onShow, read, stop]);
+  }, [store, chatId, onMoved, onShow, read, stop]);
 
   const renderSlot = useCallback((slot: TalkSlot) => (
-    <SlotCard slot={slot} chatId={chatId} openedAt={openedAt} onShow={onShow} onAppContext={onAppContext} />
-  ), [chatId, openedAt, onShow, onAppContext]);
+    <SlotCard slot={slot} chatId={chatId} openedAt={openedAt} onShow={onShow} />
+  ), [chatId, openedAt, onShow]);
 
   const openedAbout = opened?.message.id;
   const close = useCallback(() => {
@@ -182,13 +184,15 @@ function Talk({ ref, chatId, onOpenChat, onShow, onAppContext, ...rest }: ChatTa
       )}
       <div className={styles.column}>
         <TalkOfChat
-          {...rest}
           ref={talk}
           chatId={chatId}
           editor={editor}
           readAloud={readAloud}
           copied={copied}
+          helpers={helpers}
           renderSlot={renderSlot}
+          renderStep={renderStep}
+          onReadHelper={onReadHelper}
           onAction={act}
           end={end}
         />
@@ -206,12 +210,6 @@ function Talk({ ref, chatId, onOpenChat, onShow, onAppContext, ...rest }: ChatTa
       {opened?.as === 'branch' && (
         <BranchSheet chatId={chatId} messageId={opened.message.id} onClose={close} onDone={goToBranch} />
       )}
-      <UndoToast
-        items={wentBack.map(({ operationId }) => ({
-          id: operationId, message: t('chat.goBack.done'), onUndo: id => void store.undoGoBack(id),
-        }))}
-        onDismiss={store.keepGoneBack}
-      />
     </div>
   );
 }

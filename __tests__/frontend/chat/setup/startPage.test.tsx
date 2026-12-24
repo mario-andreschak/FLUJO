@@ -1,7 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { DemoBoxOfNewChat } from '@/frontend/chat/StartDemo';
-import { StartPage } from '@/frontend/chat/StartPage';
+import { ChatPage } from '@/frontend/chat/ChatPage';
 import { NEW_CHAT } from '@/frontend/chat/store';
 import type { ProjectInfo } from '@/frontend/hooks/useProjects';
 import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
@@ -13,18 +12,17 @@ import { StandInServer } from '../standInServer';
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
+jest.mock('next/navigation', () => jest.requireActual('../../components/chatList/navigation'));
 
 beforeAll(letTheBrowserMeasure);
 beforeEach(() => window.localStorage.clear());
 
+const opened = () => new URLSearchParams(window.location.search).get('conversation');
+
 async function start(options: Parameters<typeof showPart>[1] = {}) {
-  const onOpenChat = jest.fn();
-  const part = await showPart(
-    <StartPage onOpenChat={onOpenChat} renderBox={box => <DemoBoxOfNewChat {...box} />} />,
-    options,
-  );
-  const opened = () => onOpenChat.mock.calls.at(-1)?.[0] as string;
-  return { ...part, onOpenChat, setupOf: () => part.server.openChat(opened(), {}).setup };
+  window.history.replaceState(null, '', '/');
+  const part = await showPart(<ChatPage />, options);
+  return { ...part, setupOf: () => part.server.openChat(opened()!, {}).setup };
 }
 
 const box = () => screen.getByLabelText('Message');
@@ -40,21 +38,21 @@ async function useOnce(options?: Parameters<typeof showPart>[1], before?: () => 
   await before?.();
   write('Hello');
   send();
-  await waitFor(() => expect(page.onOpenChat).toHaveBeenCalled());
+  await waitFor(() => expect(opened()).not.toBeNull());
   page.unmount();
 }
 
 test('a message starts a chat with the best connected AI and opens it at once', async () => {
-  const { onOpenChat, server, setupOf } = await start();
+  const { server, setupOf } = await start();
   write('Tidy up my desktop');
   send();
-  await waitFor(() => expect(onOpenChat).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(opened()).not.toBeNull());
   await waitFor(() => expect(server.gotText('Tidy up my desktop')).toBe(true));
   expect(setupOf()).toMatchObject({ answerer: { kind: 'ai', id: 'claude', name: 'Claude Sonnet' }, level: 'matters', apps: [] });
 });
 
 test('without an AI the person types first, and one more click connects and sends', async () => {
-  const { onOpenChat, server, setupOf } = await start({ isNew: true });
+  const { server, setupOf } = await start({ isNew: true });
   expect(screen.queryByRole('region', { name: 'Who should answer?' })).toBeNull();
   write('What is in this folder?');
   send();
@@ -62,7 +60,7 @@ test('without an AI the person types first, and one more click connects and send
   const ways = within(await question());
   expect(ways.getAllByRole('listitem')[0].textContent).toContain('Your sign-in was found on this computer');
   expect(document.activeElement).toBe(ways.getByRole('heading', { name: 'Who should answer?' }));
-  expect(onOpenChat).not.toHaveBeenCalled();
+  expect(opened()).toBeNull();
   expect(box()).toHaveProperty('value', 'What is in this folder?');
 
   fireEvent.click(ways.getByRole('button', { name: 'Claude: Use and send' }));
@@ -82,20 +80,20 @@ test('words changed while the question is open are the words that are sent', asy
 });
 
 test('who chooses an AI before writing sends nothing with it', async () => {
-  const { onOpenChat, store } = await start({ isNew: true });
+  const { store } = await start({ isNew: true });
   write('Not finished yet');
   fireEvent.click(screen.getByRole('button', { name: 'Who answers: Choose an AI' }));
   await question();
   expect(screen.queryByRole('button', { name: /Use and send/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Claude: Use' }));
   await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });
-  expect(onOpenChat).not.toHaveBeenCalled();
+  expect(opened()).toBeNull();
   expect(store.getState().drafts.get(NEW_CHAT)?.text).toBe('Not finished yet');
   expect(document.activeElement).toBe(box());
 });
 
 test('an AI that needs a sign-in opens the way to it, and the words wait', async () => {
-  const { onOpenChat, server } = await start({ isNew: true });
+  const { server } = await start({ isNew: true });
   write('Hello');
   send();
   await question();
@@ -104,14 +102,14 @@ test('an AI that needs a sign-in opens the way to it, and the words wait', async
   expect(sheet.getByText('codex login')).toBeTruthy();
   fireEvent.click(sheet.getByRole('button', { name: 'I am signed in' }));
   expect(await sheet.findByText(/does not see your sign-in on this computer yet/)).toBeTruthy();
-  expect(onOpenChat).not.toHaveBeenCalled();
+  expect(opened()).toBeNull();
 
   fireEvent.click(sheet.getByRole('button', { name: 'Back' }));
   fireEvent.click(sheet.getByRole('button', { name: /^OpenRouter/ }));
   fireEvent.change(sheet.getByLabelText(/OpenRouter/, { selector: 'input' }), { target: { value: 'made-up' } });
   fireEvent.click(sheet.getByRole('button', { name: 'Connect' }));
   await screen.findByRole('button', { name: 'Who answers: openrouter-paid' });
-  expect(onOpenChat).not.toHaveBeenCalled();
+  expect(opened()).toBeNull();
   expect(box()).toHaveProperty('value', 'Hello');
   send();
   await waitFor(() => expect(server.gotText('Hello')).toBe(true));
@@ -143,7 +141,7 @@ test('the next new chat starts like the last one', async () => {
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   write('Sort my mail');
   send();
-  await waitFor(() => expect(first.onOpenChat).toHaveBeenCalled());
+  await waitFor(() => expect(opened()).not.toBeNull());
   first.unmount();
 
   await start();
@@ -159,10 +157,10 @@ test('an answerer that is gone is replaced by one that is there', async () => {
 
 test('a message sent before it is known who answers goes out as soon as it is', async () => {
   const looking = heldAnswer<Model[]>();
-  const { onOpenChat, server } = await start({ services: { ais: () => looking.answer } });
+  const { server } = await start({ services: { ais: () => looking.answer } });
   write('Quick');
   send();
-  expect(onOpenChat).not.toHaveBeenCalled();
+  expect(opened()).toBeNull();
   expect(screen.getByRole('status').textContent).toContain('Your message goes out by itself');
   expect(screen.queryByRole('region', { name: 'Who should answer?' })).toBeNull();
   await looking.give([ai('claude', 'Claude Sonnet')]);
@@ -171,13 +169,13 @@ test('a message sent before it is known who answers goes out as soon as it is', 
 
 test('words written after such a message are not sent with it, and wait in the new chat', async () => {
   const looking = heldAnswer<Model[]>();
-  const { onOpenChat, server, store } = await start({ services: { ais: () => looking.answer } });
+  const { server, store } = await start({ services: { ais: () => looking.answer } });
   write('Quick');
   send();
   write('Quick and one more thing');
   await looking.give([ai('claude', 'Claude Sonnet')]);
   await waitFor(() => expect(server.gotText('Quick')).toBe(true));
-  expect(store.getState().drafts.get(onOpenChat.mock.calls[0][0])?.text).toBe('and one more thing');
+  expect(store.getState().drafts.get(opened()!)?.text).toBe('and one more thing');
   expect(server.gotText('Quick and one more thing')).toBe(false);
 });
 
@@ -194,12 +192,12 @@ test('a look-up that fails is not an installation without an AI', async () => {
 
 test('only when it is known that nobody is there, the question comes and the message waits', async () => {
   const looking = heldAnswer<Model[]>();
-  const { onOpenChat } = await start({ isNew: true, services: { ais: () => looking.answer } });
+  await start({ isNew: true, services: { ais: () => looking.answer } });
   write('Hello');
   send();
   await looking.give([]);
   expect(within(await question()).getByRole('button', { name: 'Claude: Use and send' })).toBeTruthy();
-  expect(onOpenChat).not.toHaveBeenCalled();
+  expect(opened()).toBeNull();
 });
 
 test('the setup opens while the AIs are looked up', async () => {
@@ -210,7 +208,7 @@ test('the setup opens while the AIs are looked up', async () => {
 
 test('an answer that comes after the person went back changes nothing', async () => {
   const connecting = heldAnswer<Model>();
-  const { onOpenChat, store } = await start({ isNew: true, services: { connectWithKey: () => connecting.answer } });
+  const { store } = await start({ isNew: true, services: { connectWithKey: () => connecting.answer } });
   write('Hello');
   send();
   await question();
@@ -223,7 +221,7 @@ test('an answer that comes after the person went back changes nothing', async ()
   await connecting.give(ai('late', 'Late one'));
   expect(sheet.getByRole('button', { name: /^OpenRouter/ })).toBeTruthy();
   expect(store.getState().drafts.get(NEW_CHAT)?.setup).toBeUndefined();
-  expect(onOpenChat).not.toHaveBeenCalled();
+  expect(opened()).toBeNull();
 });
 
 /** The way to an AI with a key, and a connection that ends when the test lets it end. */
@@ -248,39 +246,39 @@ async function connectSlowly() {
 }
 
 test('an AI that is ready after its sheet was closed answers, and nothing is sent by itself', async () => {
-  const { sheet, isSaved, onOpenChat, server } = await connectSlowly();
+  const { sheet, isSaved, server } = await connectSlowly();
   fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await isSaved();
   expect(await screen.findByRole('button', { name: 'Who answers: Late one' })).toBeTruthy();
   expect(screen.queryByRole('region', { name: 'Who should answer?' })).toBeNull();
   expect(document.activeElement).toBe(box());
-  expect(onOpenChat).not.toHaveBeenCalled();
+  expect(opened()).toBeNull();
   send();
   await waitFor(() => expect(server.gotText('Hello')).toBe(true));
 });
 
 test('an AI that was connected in another window answers when the person comes back', async () => {
-  const { sheet, ais, onOpenChat } = await connectSlowly();
+  const { sheet, ais } = await connectSlowly();
   fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   ais.push(ai('elsewhere', 'From another window'));
   fireEvent.focus(window);
   expect(await screen.findByRole('button', { name: 'Who answers: From another window' })).toBeTruthy();
-  expect(onOpenChat).not.toHaveBeenCalled();
+  expect(opened()).toBeNull();
 });
 
 test('a message that waited while the AIs were looked up is not sent by an AI that comes much later', async () => {
   const looking = heldAnswer<Model[]>();
   const ais = jest.fn(async () => [ai('later', 'Later one')]).mockReturnValueOnce(looking.answer);
-  const { onOpenChat } = await start({ isNew: true, services: { ais } });
+  await start({ isNew: true, services: { ais } });
   write('Hello');
   send();
   await looking.give([]);
   await question();
   fireEvent.focus(window);
   expect(await screen.findByRole('button', { name: 'Who answers: Later one' })).toBeTruthy();
-  expect(onOpenChat).not.toHaveBeenCalled();
+  expect(opened()).toBeNull();
 });
 
 test('a sheet shows what it was about until it is gone', async () => {
@@ -353,10 +351,10 @@ async function chooseFolder() {
   return { sheet, leave };
 }
 
-async function folderOfStartedChat({ onOpenChat, setupOf }: Awaited<ReturnType<typeof start>>) {
+async function folderOfStartedChat({ setupOf }: Awaited<ReturnType<typeof start>>) {
   write('Go on');
   send();
-  await waitFor(() => expect(onOpenChat).toHaveBeenCalled());
+  await waitFor(() => expect(opened()).not.toBeNull());
   return waitFor(() => setupOf().folder);
 }
 
@@ -436,20 +434,20 @@ test('the next new chat works in the folder itself and not in the separate copy 
     await leave();
   });
 
-  const { onOpenChat, setupOf } = await start({ services });
+  const { setupOf } = await start({ services });
   await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });
   write('Next');
   send();
-  await waitFor(() => expect(onOpenChat).toHaveBeenCalled());
+  await waitFor(() => expect(opened()).not.toBeNull());
   await waitFor(() => expect(setupOf().folder).toEqual({ path: '/projects/website', name: 'website', branch: 'main' }));
 });
 
 test('an example fills the box and sends nothing', async () => {
-  const { onOpenChat } = await start();
+  await start();
   fireEvent.click(await screen.findByRole('button', { name: 'Build a small website' }));
   expect(box()).toHaveProperty('value', 'Build a small website');
   expect(document.activeElement).toBe(box());
-  expect(onOpenChat).not.toHaveBeenCalled();
+  expect(opened()).toBeNull();
 });
 
 test('examples are not in the way of what the person has written', async () => {
@@ -468,7 +466,7 @@ test('three things that wait or go on stand on Start, the one that waits longest
   }
   server.ask('Three', 'later', { title: 'Three', text: 'Asked first' });
   server.ask('One', 'latest', { title: 'One', text: 'Asked second' });
-  const { onOpenChat } = await start({ server });
+  await start({ server });
 
   const goesOn = within(await screen.findByRole('region', { name: 'Waiting or working' }));
   const rows = goesOn.getAllByRole('button').map(button => button.textContent);
@@ -479,5 +477,5 @@ test('three things that wait or go on stand on Start, the one that waits longest
   expect(goesOn.getByText('1 more is in your chat list.')).toBeTruthy();
   expect(screen.queryByRole('group', { name: 'Examples' })).toBeNull();
   fireEvent.click(goesOn.getByRole('button', { name: /Asked first/ }));
-  expect(onOpenChat).toHaveBeenCalledWith('Three');
+  expect(opened()).toBe('Three');
 });

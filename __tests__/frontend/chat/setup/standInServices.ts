@@ -3,7 +3,7 @@ import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import type { Model } from '@/shared/types/model';
 import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
-import type { SetupServices } from '../services';
+import type { SetupServices } from '@/frontend/chat/setup/services';
 
 const model = (id: string, displayName: string, more: Partial<Model> = {}): Model =>
   ({ id, name: id, displayName, ApiKey: '', ...more });
@@ -45,7 +45,7 @@ const tools = ['search_files', 'read_file', 'write_file', 'send_message'];
 const options: ModelConfigurationCapabilities = { maxOutputTokens: true, effortLevels: ['low', 'medium', 'high'] };
 
 /** An installation that is made up. `isNew` has no AI yet, only sign-ins on the computer. */
-export function createDemoServices({ isNew }: { isNew: boolean }): SetupServices {
+export function standInServices({ isNew }: { isNew: boolean }): SetupServices {
   const ais: Model[] = isNew ? [] : [claude, chatgpt, local];
   const connected = (ai: Model) => {
     if (!ais.includes(ai)) ais.push(ai);

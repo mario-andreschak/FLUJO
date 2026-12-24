@@ -79,13 +79,6 @@ export function a2aModelId(peerId: string, skillId?: string): string {
   return skillId ? `a2a:${peerId}:${createHash('sha256').update(skillId).digest('hex').slice(0, 12)}` : `a2a:${peerId}`;
 }
 
-function freeName(wanted: string, models: readonly Model[]): string {
-  const taken = new Set(models.map((model) => model.displayName?.trim().toLowerCase()));
-  let name = wanted;
-  for (let number = 2; taken.has(name.toLowerCase()); number += 1) name = `${wanted} (${number})`;
-  return name;
-}
-
 /** The saved AI that asks an agent, or one skill of it. It is made when it is not there yet. */
 export async function a2aModelFor(peerId: string, skillId?: string): Promise<Model> {
   const record = await getStoredA2APeer(peerId);
@@ -99,7 +92,7 @@ export async function a2aModelFor(peerId: string, skillId?: string): Promise<Mod
   const added = await modelService.addModel({
     id,
     name: skill?.id ?? record.name,
-    displayName: freeName(skill ? `${record.name}: ${skill.name}` : record.name, models),
+    displayName: skill ? `${record.name}: ${skill.name}` : record.name,
     description: (skill?.description || record.card.description).trim(),
     provider: A2A_MODEL_PROVIDER,
     adapter: A2A_MODEL_PROVIDER,

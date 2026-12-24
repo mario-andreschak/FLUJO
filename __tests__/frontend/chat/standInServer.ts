@@ -8,6 +8,7 @@ import type {
 } from '@/frontend/chat/api';
 import type { DeviceNews, DeviceStorage, SavedList, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { ChatGoal } from '@/shared/types/chatGoal';
 import { isEmptyDraft, type ChatDraft, type DraftFile } from '@/frontend/chat/store/state';
 import {
   chatGroupOf,
@@ -99,6 +100,7 @@ export class StandInServer {
   changedFiles: RevertPreview['files'] = [];
   opinions = new Map<string, SecondOpinion[]>();
   workflows = new Map<string, WorkflowRunView[]>();
+  goals = new Map<string, ChatGoal>();
   teams = new Map<string, UltrateamView[]>();
   private wentBack = new Map<string, { taken: FlujoChatMessage[]; head: string[]; isUndone?: true }>();
   /** While set, messages wait before the agent takes them, as when every place for work is taken. */
@@ -916,6 +918,7 @@ export class StandInNetwork {
         if (!run) throw new StandInApiError('This workflow is gone.', 404);
         run.status = action === 'pause' ? 'paused' : action === 'stop' ? 'stopped' : 'running';
       }),
+      goal: id => ask('goal', () => server.goals.get(id) ?? null),
       teams: id => ask('teams', () => server.teams.get(id) ?? []),
       actOnTeam: (teamId, { action }) => ask('actOnTeam', () => {
         const team = [...server.teams.values()].flat().find(one => one.teamId === teamId);

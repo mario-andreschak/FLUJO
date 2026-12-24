@@ -277,12 +277,6 @@
   }
 }
 
-@media (min-width: 600px) and (min-height: 480px) {
-  .dock[data-new] {
-    margin-bottom: auto;
-  }
-}
-
 @media (pointer: coarse) {
   .behind,
   .field {

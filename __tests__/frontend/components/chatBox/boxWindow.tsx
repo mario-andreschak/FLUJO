@@ -1,6 +1,8 @@
 import React, { Profiler, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MessageBox, type MessageBoxProps } from '@/frontend/chat/box/MessageBox';
+import { ChoicesOfBox } from '@/frontend/chat/ChoicesOfBox';
+import { useSetupOfChat, useSetupOfNewChat, type SetupInHand } from '@/frontend/chat/setup/useSetup';
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -92,35 +94,52 @@ export const user = {
   },
 };
 
+const boxOf = (inHand: SetupInHand | undefined) => ({
+  setup: inHand?.setup,
+  onChange: (change: Partial<ChatSetup>) => void inHand?.change(change),
+  renderChoices: ((choice, onDone) => inHand && (
+    <ChoicesOfBox choice={choice} inHand={inHand} onDone={onDone} onOpenSetup={() => undefined} />
+  )) satisfies MessageBoxProps['renderChoices'],
+});
+
 export async function openBox({ server = new StandInServer(), chat, device = new StandInDevice(), prepare, onRender = () => undefined, ...props }: {
   server?: StandInServer;
   chat?: string;
   device?: StandInDevice;
   prepare?: (parts: { network: StandInNetwork }) => void;
   onRender?: () => void;
-} & Omit<MessageBoxProps, 'chatId'> = {}) {
+} & Partial<Omit<MessageBoxProps, 'chatId'>> = {}) {
   const network = new StandInNetwork(server);
   prepare?.({ network });
   const store: ChatStore = createChatStore(network.api(), device.storage());
   if (chat !== undefined) store.openChat(chat);
   const started: string[] = [];
   let show: (chatId: string) => void;
+  function BoxOfNewChat() {
+    const inHand = useSetupOfNewChat();
+    return (
+      <MessageBox
+        onStarted={next => {
+          started.push(next);
+          show(next);
+        }}
+        {...boxOf(inHand)}
+        isLooking={inHand.isLooking}
+        {...props}
+      />
+    );
+  }
+  function BoxOfChat({ chatId }: { chatId: string }) {
+    const inHand = useSetupOfChat(chatId);
+    return <MessageBox chatId={chatId} {...boxOf(inHand)} {...props} />;
+  }
   function Box() {
     const [chatId, setChatId] = useState(chat);
     show = next => {
       setChatId(next);
       store.openChat(next);
     };
-    return (
-      <MessageBox
-        {...props}
-        chatId={chatId}
-        onStarted={next => {
-          started.push(next);
-          show(next);
-        }}
-      />
-    );
+    return chatId === undefined ? <BoxOfNewChat /> : <BoxOfChat chatId={chatId} />;
   }
   const view = render(
     <ChatStoreProvider create={() => store}><Profiler id="box" onRender={onRender}><Box /></Profiler></ChatStoreProvider>,

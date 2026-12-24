@@ -37,7 +37,7 @@ let restoreMedia: () => void;
 export function openBrowser({ wide = true, touch = false } = {}) {
   jest.useFakeTimers({ now: today });
   window.localStorage.clear();
-  window.history.replaceState(null, '', '/chat/new');
+  window.history.replaceState(null, '', '/');
   restoreMedia = stubMatchMedia(query =>
     (query.includes('min-width: 1000px') && wide) || (query.includes('coarse') && touch));
 }

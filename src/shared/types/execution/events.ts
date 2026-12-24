@@ -163,6 +163,7 @@ export type ExecutionEventType =
   | 'workflow:update'
   | 'goal:update'
   | 'team:update'
+  | 'opinion:update'
   | 'breakpoint:hit'
   | 'error';
 
@@ -656,6 +657,10 @@ export interface TeamUpdateEvent extends ExecutionEventBase {
   type: 'team:update';
   teamId: string;
 }
+/** An AI that was asked from this chat what it thinks began, went on or finished. Live-view only. */
+export interface OpinionUpdateEvent extends ExecutionEventBase {
+  type: 'opinion:update';
+}
 export interface ErrorEvent extends ExecutionEventBase {
   type: 'error';
   node?: NodeRef;
@@ -703,6 +708,7 @@ export type ExecutionEvent =
   | WorkflowUpdateEvent
   | BreakpointHitEvent
   | GoalUpdateEvent
+  | OpinionUpdateEvent
   | TeamUpdateEvent
   | ErrorEvent;
 

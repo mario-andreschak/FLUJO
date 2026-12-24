@@ -18,7 +18,7 @@ beforeAll(() => {
 beforeEach(() => {
   completeWindow();
   window.localStorage.clear();
-  window.history.replaceState(null, '', '/chat/new');
+  window.history.replaceState(null, '', '/');
   answerRequests();
 });
 
@@ -26,7 +26,7 @@ async function openPage(chatId?: string) {
   const server = new StandInServer();
   const network = new StandInNetwork(server);
   const store = createChatStore(network.api(), new StandInDevice().storage());
-  if (chatId) window.history.replaceState(null, '', `/chat/new?conversation=${chatId}`);
+  if (chatId) window.history.replaceState(null, '', `/chat?conversation=${chatId}`);
   render(<ChatStoreProvider create={() => store}><FrameWithChats><ChatPage /></FrameWithChats></ChatStoreProvider>);
   await act(async () => {});
   const setOnline = (isOnline: boolean) => act(async () => {
