@@ -517,7 +517,16 @@ describe('compileFlowSpec — subflow resolution', () => {
       newSubflowDefaults: true,
     }).flow!.nodes.find((node) => node.type === 'subflow')!.data.properties!;
     expect(properties).not.toHaveProperty('resultPresentation');
-    expect(properties).not.toHaveProperty('sessionScope');
+    expect(properties.sessionScope).toBe('per-visit');
+  });
+
+  it('keeps "fresh every visit" when a saved agent is read as a spec and compiled as a new one', () => {
+    const spec = subflowSpec('flow-1');
+    Object.assign(spec.nodes[1], { sessionScope: 'per-visit' });
+    const saved = compileFlowSpec(spec, context, { newSubflowDefaults: true }).flow!;
+
+    const again = compileFlowSpec(flowToSpec(saved), context, { newSubflowDefaults: true }).flow!;
+    expect(again.nodes.find((node) => node.type === 'subflow')!.data.properties!.sessionScope).toBe('per-visit');
   });
 });
 

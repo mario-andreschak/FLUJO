@@ -82,7 +82,7 @@ explicit app/tool selections and creates a saved flow.
 - **[Running Flows](./flows/running-flows.md)**: How to run and monitor flows
 - **[FlowSpec ↔ FlowBuilder UI Coverage](./flowspec-ui-coverage.md)**: Which DSL capabilities the visual FlowBuilder can author vs. what still requires the generator / `POST /api/flow/compile` (Issue #186)
 - **[Flow Templates](./flows/templates.md)**: Using and creating flow templates
-- **[Resumable Subflow Sessions](./subflow-session-scope.md)**: Experimental `per-run` and caller-addressable `per-key` scopes that let a Subflow resume a child conversation across repeat visits inside one parent run (Issue #363/#391)
+- **[Resumable Subflow Sessions](./subflow-session-scope.md)**: `per-run` and caller-addressable `per-key` scopes that let a Subflow resume a child conversation across repeat visits inside one parent run (Issue #363/#391)
 
 ### Process Node vs Subflow Node: input/output modes
 
@@ -143,16 +143,14 @@ does **not** do this — it keeps the current turn's tool exchange.
   is omitted and `task` overrides it when supplied. Process-to-Process handoffs keep
   their existing caller-prompt behavior.
 
-#### Session scope (experimental)
+#### Session scope
 
-By default, every visit to a Subflow node starts a brand-new, memory-less child
-conversation. An experimental **session scope** setting lets a node opt into resuming
-the same child conversation across repeat visits within one parent run — useful for
-retry loops (e.g. produce → validate → re-produce) where re-stating the whole task on
-every retry is wasteful. `per-run` keeps one conversation for the node; `per-key` lets
-an incoming Process handoff choose a stable `sessionKey` and later send follow-ups to
-that specific finished child chat. It is off by default and requires both an
-experimental-features toggle and a `sessionScope` set on the node. See
+The **session scope** of a Subflow node decides whether repeat visits within one parent
+run go on in the same child conversation — useful for retry loops (e.g. produce →
+validate → re-produce) where re-stating the whole task on every retry is wasteful. New
+nodes use `per-key`: an incoming Process handoff can choose a stable `sessionKey` and
+later send follow-ups to that specific finished child chat. `per-run` keeps one
+conversation for the node, and `per-visit` starts a new one every time. See
 [Resumable Subflow Sessions](./subflow-session-scope.md) for the full picture, including
 current limitations.
 

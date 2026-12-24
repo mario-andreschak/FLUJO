@@ -4,19 +4,20 @@
 
 A Subflow node can be visited more than once inside a single parent run — a retry loop
 that re-invokes a "produce" child after a "validate" step reports a failure is the
-canonical example. Legacy nodes with no saved `sessionScope` start the child flow from
-zero on every visit. Newly created and generated Subflow nodes default to `per-key`, so
-calling Process nodes can reuse a named child conversation. For flows that repeat
-expensive work (long tool chains, large media generation, multi-step research), this
-avoids re-doing the whole job when only a small correction is needed.
+canonical example. Every new Subflow node, however it is made, keeps one conversation
+per caller-chosen key (`per-key`), so calling Process nodes can reuse a named child
+conversation. For flows that repeat expensive work (long tool chains, large media
+generation, multi-step research), this avoids re-doing the whole job when only a small
+correction is needed.
 
 Session scope lets a Subflow node **resume the same child conversation** across repeat
 visits inside one parent run, so the second (and later) visit can say "here is what to
 fix" instead of re-stating the entire task from scratch.
 
-Session memory works immediately from the node's saved scope. No Experimental
-settings switch is required. New nodes already default to one conversation per
-session key; nodes without a saved scope retain their fresh-child behavior.
+Every saved node names its scope, and nothing else has to be switched on. A node saved
+before nodes named one starts a fresh child on every visit, as it always did: FLUJO
+reads it as `per-visit` and writes that down with the next save
+(`withSavedSessionScopes` in `src/shared/utils/subflowSessions.ts`).
 
 Inline `call_subflow_*` calls honor the saved memory choice inside a persisted
 parent run. For keyed memory they accept the same optional `sessionKey` as a graph
@@ -31,9 +32,9 @@ For messages while a child is running, see [Subflow communication](../SUBFLOW_CO
 
 | `sessionScope` | Behaviour | Status |
 |---|---|---|
-| `per-visit` (legacy/absent fallback) | Every handoff/queue visit starts a brand-new child run with no memory of any prior visit. | Available |
+| `per-visit` | Every handoff/queue visit starts a brand-new child run with no memory of any prior visit. | Available |
 | `per-run` | All visits to this Subflow node within one parent run share **one** child conversation; the second and later visits resume it. | Available |
-| `per-key` | One conversation per `sessionKey`. An incoming Process handoff may choose the key; reusing it sends the new task as a follow-up turn to that finished child conversation. Different keys remain independent. | Available |
+| `per-key` (every new node) | One conversation per `sessionKey`. An incoming Process handoff may choose the key; reusing it sends the new task as a follow-up turn to that finished child conversation. Different keys remain independent. | Available |
 
 ## Session input mode
 
@@ -54,10 +55,9 @@ their results are never split.
 ## Configuring a node
 
 In the Subflow properties modal, use **Child conversation memory**. New Subflow nodes
-start on **One per session key**; existing nodes with no saved scope keep their historical
-fresh-per-visit behavior.
+start on **One per session key**.
 
-- **Fresh every visit** stores no `sessionScope` property.
+- **Fresh every visit** stores `sessionScope: "per-visit"`.
 - **One per parent run** stores `sessionScope: "per-run"`.
 - **One per session key** stores `sessionScope: "per-key"`. Leave the fixed-key field
   blank when the calling Process should choose `sessionKey` on each handoff.

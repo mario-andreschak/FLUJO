@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { Flow, FlowNode, HistoryEntry } from '@/shared/types/flow';
 import type { FlowLabelsChange } from '@/shared/types/flow/flowLabels';
 import { Edge } from '@xyflow/react';
+import { NEW_SUBFLOW_PROPERTIES } from '@/shared/utils/subflowSessions';
 import { createLogger } from '@/utils/logger';
 import { baseRevisionHeaders, editConflictFrom, flowRevision, type EditConflict } from '@/frontend/services/sharedItems';
 import type {
@@ -728,10 +729,7 @@ class FlowService {
             : type === 'human'
             ? { mode: 'approval', prompt: '' }
             : type === 'subflow'
-            ? {
-                resultPresentation: 'separate',
-                sessionScope: 'per-key',
-              }
+            ? { ...NEW_SUBFLOW_PROPERTIES }
             : {},
       },
     };
