@@ -16,7 +16,9 @@ import { FleetError, fleetProblem, problemFrom } from './errors';
 import { noteDescriptionChanged } from './describeFreshness';
 import { recordFleetEvent } from './events';
 import { getLink } from './links';
-import { shapeFlow, shapeModel, shapeServer } from './copyShape';
+import { askToSendKeys } from './agentCopy';
+import { idByName, type Named } from './byName';
+import { shapeFlow, shapeModel, shapeServer, type Shaped } from './copyShape';
 import { envelopeOf, readCodexLogin } from './codexLogin';
 import { noteLoginCopied, readRoamingState } from './loginRoaming';
 import { receivePath } from './routes';
@@ -54,7 +56,8 @@ export function validateCopyRequest(value: unknown): FleetCopyRequest {
     }
     items.push({ kind: item.kind as FleetCopyItemKind, id: item.id });
   }
-  return { items, withSecrets: body.withSecrets === true };
+  const run = body.agent && typeof body.agent.run === 'string' ? { run: body.agent.run } : {};
+  return { items, withSecrets: body.withSecrets === true, ...(body.agent ? { agent: run } : {}) };
 }
 
 interface Catalog {
@@ -70,6 +73,16 @@ async function readCatalog(): Promise<Catalog> {
   return { models, servers };
 }
 
+/** What an agent named, by id. */
+async function itemsByName(items: readonly FleetCopyItem[], catalog: Catalog): Promise<FleetCopyItem[]> {
+  const named: Partial<Record<FleetCopyItemKind, Named[]>> = {
+    model: catalog.models.map(model => ({ id: model.id, names: [model.displayName, model.name] })),
+    'mcp-server': catalog.servers.map(server => ({ id: server.name, names: [server.name] })),
+    flow: (await flowService.loadFlows()).map(flow => ({ id: flow.id, names: [flow.name] })),
+  };
+  return items.map(({ kind, id }) => ({ kind, id: named[kind] ? idByName(kind, id, named[kind]) : id }));
+}
+
 function failed(item: FleetCopyItem, problem: ReturnType<typeof fleetProblem>, neededBy?: FleetCopyItem): FleetCopyResultItem {
   return { item, ok: false, problem, ...(neededBy ? { neededBy } : {}) };
 }
@@ -82,7 +95,8 @@ export interface Gathered {
 /** Reads and shapes every picked item and what it needs. Exported for tests. */
 export async function gatherCopy(request: FleetCopyRequest): Promise<Gathered> {
   const catalog = await readCatalog();
-  const queue: Array<{ item: FleetCopyItem; neededBy?: FleetCopyItem }> = request.items.map(item => ({ item }));
+  const picked = request.agent ? await itemsByName(request.items, catalog) : request.items;
+  const queue: Array<{ item: FleetCopyItem; neededBy?: FleetCopyItem }> = picked.map(item => ({ item }));
   const seen = new Set<string>();
   const items: FleetTransferItem[] = [];
   const failures: FleetCopyResultItem[] = [];
@@ -128,12 +142,19 @@ function findModel(id: string, catalog: Catalog): Model {
   return model;
 }
 
+function shapedItem(item: FleetCopyItem, name: string, { data, secrets, leftOut }: Shaped<unknown>): FleetTransferItem {
+  return {
+    item, name, data, carriesSecrets: secrets.length > 0,
+    ...(secrets.length ? { secrets } : {}), ...(leftOut.length ? { leftOut } : {}),
+  };
+}
+
 async function gatherModel(item: FleetCopyItem, withSecrets: boolean, catalog: Catalog, need: Need): Promise<FleetTransferItem> {
   const model = findModel(item.id, catalog);
   const shaped = await shapeModel(model, withSecrets);
   for (const member of model.fallbackPolicy?.modelIds ?? []) need({ kind: 'model', id: member }, item);
   let notice: string | undefined;
-  if (model.adapter === 'claude-cli' && shaped.carriesSecrets) notice = CLAUDE_LOGIN_NOTICE;
+  if (model.adapter === 'claude-cli' && shaped.secrets.length > 0) notice = CLAUDE_LOGIN_NOTICE;
   if (model.adapter === 'codex-cli' && !model.ApiKey) {
     if (withSecrets) need({ kind: 'login', id: 'codex' }, item);
     else notice = 'This model uses the Codex login. Copy with secrets to send the login too, or sign in to Codex on that machine.';
@@ -141,10 +162,7 @@ async function gatherModel(item: FleetCopyItem, withSecrets: boolean, catalog: C
   if (model.adapter === 'antigravity-cli' && !model.ApiKey) {
     notice = 'Antigravity sign-ins are never copied (Google\'s terms). Sign in on that machine.';
   }
-  return {
-    item, name: model.displayName || model.name, data: shaped.data, carriesSecrets: shaped.carriesSecrets,
-    ...(shaped.leftOut.length ? { leftOut: shaped.leftOut } : {}), ...(notice ? { notice } : {}),
-  };
+  return { ...shapedItem(item, model.displayName || model.name, shaped), ...(notice ? { notice } : {}) };
 }
 
 async function gatherServer(item: FleetCopyItem, withSecrets: boolean, catalog: Catalog, need: Need): Promise<FleetTransferItem> {
@@ -153,10 +171,7 @@ async function gatherServer(item: FleetCopyItem, withSecrets: boolean, catalog: 
   const shaped = await shapeServer(config, withSecrets);
   const samplingModel = config.sampling?.modelId;
   if (samplingModel) need({ kind: 'model', id: samplingModel }, item);
-  return {
-    item, name: config.name, data: shaped.data, carriesSecrets: shaped.carriesSecrets,
-    ...(shaped.leftOut.length ? { leftOut: shaped.leftOut } : {}),
-  };
+  return shapedItem(item, config.name, shaped);
 }
 
 async function gatherFlow(item: FleetCopyItem, need: Need): Promise<FleetTransferItem> {
@@ -170,8 +185,7 @@ async function gatherFlow(item: FleetCopyItem, need: Need): Promise<FleetTransfe
   for (const modelId of models) need({ kind: 'model', id: modelId }, item);
   for (const server of references.mcpServerNames ?? []) need({ kind: 'mcp-server', id: server }, item);
   for (const flowId of references.flowIds ?? []) if (flowId !== flow.id) need({ kind: 'flow', id: flowId }, item);
-  const shaped = shapeFlow(flow);
-  return { item, name: flow.name, data: shaped.data, carriesSecrets: false };
+  return shapedItem(item, flow.name, shapeFlow(flow));
 }
 
 /** `GET /api/fleet/copyable-settings`: the allow-listed settings that have a value in this workspace. */
@@ -225,7 +239,7 @@ async function gatherLogin(item: FleetCopyItem, withSecrets: boolean, catalog: C
         action: 'Sign in to Codex with your ChatGPT account here first.',
       });
     }
-    return { item, name: 'Codex (ChatGPT)', data: envelopeOf(login), carriesSecrets: true };
+    return { item, name: 'Codex (ChatGPT)', data: envelopeOf(login), carriesSecrets: true, secrets: ['Sign-in'] };
   }
   const claude = /^claude:(.+)$/.exec(item.id);
   if (claude) {
@@ -236,13 +250,13 @@ async function gatherLogin(item: FleetCopyItem, withSecrets: boolean, catalog: C
       });
     }
     const shaped = await shapeModel(model, true);
-    return { item, name: model.displayName || model.name, data: shaped.data, carriesSecrets: true, notice: CLAUDE_LOGIN_NOTICE };
+    return { ...shapedItem(item, model.displayName || model.name, shaped), notice: CLAUDE_LOGIN_NOTICE };
   }
   throw FleetError.of('INVALID_REQUEST', 'This login cannot be copied.', { detail: item.id, action: 'Copy "codex" or "claude:<model id>".' });
 }
 
-/** `POST /api/fleet/machines/[machineId]/copy`. */
-export async function copyToMachine(machineId: string, request: FleetCopyRequest): Promise<FleetCopyResult> {
+/** `POST /api/fleet/machines/[machineId]/copy`. `signal` ends the wait for the person's yes when the caller is gone. */
+export async function copyToMachine(machineId: string, request: FleetCopyRequest, signal?: AbortSignal): Promise<FleetCopyResult> {
   const link = await getLink(machineId);
   if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the Fleet page first.' });
   const name = link.localName || link.card.name;
@@ -253,6 +267,7 @@ export async function copyToMachine(machineId: string, request: FleetCopyRequest
     });
   }
   const { items, failures } = await gatherCopy(request);
+  if (request.agent) await askToSendKeys(request.agent, name, items, signal);
   const delivered: FleetCopyResultItem[] = [];
   for (let from = 0; from < items.length; from += ITEMS_PER_REQUEST) {
     const part = items.slice(from, from + ITEMS_PER_REQUEST);
@@ -260,7 +275,7 @@ export async function copyToMachine(machineId: string, request: FleetCopyRequest
       const answer = await fleetJson<FleetCopyResult>(machineId, receivePath(part.some(item => item.carriesSecrets)), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ withSecrets: request.withSecrets, items: part }),
+        body: JSON.stringify({ withSecrets: request.withSecrets, ...(request.agent ? { byAgent: true } : {}), items: part }),
         timeoutMs: RECEIVE_TIMEOUT_MS,
       });
       if (Array.isArray(answer?.results)) delivered.push(...answer.results);

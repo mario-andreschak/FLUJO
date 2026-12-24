@@ -5,10 +5,11 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
-  FLEET_TOOL_NAMES, POWER_WAIT_MS, callFleetTool, fleetToolDefinitions, isFleetTool, patientFetch, setFleetFetchForTests,
+  COPY_WAIT_MS, FLEET_TOOL_NAMES, POWER_WAIT_MS, callFleetTool, fleetToolDefinitions, isFleetTool, patientFetch, setFleetFetchForTests,
 } from '../../mcp-servers/flujo/src/fleetTools';
 import { fleetToolsEnabled, withFleetCaller } from '../../mcp-servers/flujo/src/client';
-import { FLEET_TOOL_SECONDS, toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
+import { LIVE_APPROVAL_WAIT_MS } from '@/backend/execution/flow/toolApprovalGate';
+import { FLEET_TOOL_NAMES as GUARDED_TOOL_NAMES, FLEET_TOOL_SECONDS, toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
 import { SHIPPED_MCP_SERVERS, createShippedServerConfig } from '@/backend/services/mcp/shippedServers';
 import { fleetActionLimitMs } from '@/shared/types/fleet';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -18,6 +19,15 @@ describe('how long a fleet tool may wait', () => {
     expect(POWER_WAIT_MS).toBeGreaterThan(fleetActionLimitMs('wake'));
     expect(POWER_WAIT_MS).toBeGreaterThan(fleetActionLimitMs('sleep'));
     expect((FLEET_TOOL_SECONDS.fleet_power ?? 0) * 1000).toBeGreaterThan(POWER_WAIT_MS);
+  });
+
+  it('fleet_copy waits longer than the person may take to allow keys, and FLUJO lets the tool call run longer still', () => {
+    expect(COPY_WAIT_MS).toBeGreaterThan(LIVE_APPROVAL_WAIT_MS);
+    expect((FLEET_TOOL_SECONDS.fleet_copy ?? 0) * 1000).toBeGreaterThan(COPY_WAIT_MS);
+  });
+
+  it('knows the same fleet tools on both sides, so none is open to work another machine started', () => {
+    expect([...FLEET_TOOL_NAMES]).toEqual([...GUARDED_TOOL_NAMES]);
   });
 
   it('FLUJO lets fleet_ask run longer than its longest wait (an hour, plus a minute)', () => {

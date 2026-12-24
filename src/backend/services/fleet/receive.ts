@@ -14,6 +14,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, fleetProblem, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
+import { asWorkOf } from './fleetCaller';
 import type { FleetPrincipal } from './internalAuth';
 import { getLink } from './links';
 import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS, RETIRED_SETTINGS } from './copyRules';
@@ -43,7 +44,7 @@ function validate(body: unknown): FleetReceiveRequest {
       throw FleetError.of('INVALID_REQUEST', 'The items to copy did not arrive complete.');
     }
   }
-  return { withSecrets: body.withSecrets === true, items: body.items as FleetTransferItem[] };
+  return { withSecrets: body.withSecrets === true, byAgent: body.byAgent === true, items: body.items as FleetTransferItem[] };
 }
 
 interface Outcome {
@@ -61,11 +62,12 @@ export async function receiveItems(principal: FleetPrincipal | null, body: unkno
   }
   const request = validate(body);
   const from = (await getLink(principal.peerId).catch(() => null))?.card.name ?? 'another machine';
-  const results = await runWithWorkspace(DEFAULT_WORKSPACE, async () => {
+  const receiveAll = async () => {
     const out: FleetCopyResultItem[] = [];
     for (const transfer of request.items) out.push(await receiveOne(principal, request, transfer, from));
     return out;
-  });
+  };
+  const results = await runWithWorkspace(DEFAULT_WORKSPACE, () => request.byAgent ? asWorkOf(principal.peerId, receiveAll) : receiveAll());
   const stored = results.filter(result => result.ok).length;
   if (results.length > 0) noteDescriptionChanged();
   recordFleetEvent({ kind: 'copy', machineId: principal.peerId, text: `Received ${stored} of ${results.length} items from ${from}.` });

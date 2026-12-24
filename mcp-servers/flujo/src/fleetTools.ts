@@ -1,16 +1,16 @@
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
-import { fleetCallerHeaders, flujoBaseUrl, flujoWorkspace } from './client.js';
+import { askingRun, fleetCallerHeaders, flujoBaseUrl, flujoWorkspace } from './client.js';
 
 /**
  * Fleet tools (#1890): an agent on this FLUJO can see the person's other machines, ask their agents and models,
- * start a team there, look after it, and wake or put a machine to sleep. Each tool calls this FLUJO's own
+ * start a team there, look after it, copy things there, delete things there, and wake or put a machine to sleep. Each tool calls this FLUJO's own
  * `/api/fleet/*` routes, which reach the other machine through the signed fleet link. A failure comes back as
  * readable text: what went wrong, the other side's own words and what to do.
  */
 
-export const FLEET_TOOL_NAMES = ['fleet_machines', 'fleet_ask', 'fleet_start_team', 'fleet_team', 'fleet_power'] as const;
+export const FLEET_TOOL_NAMES = ['fleet_machines', 'fleet_ask', 'fleet_start_team', 'fleet_team', 'fleet_copy', 'fleet_remove', 'fleet_power'] as const;
 export type FleetToolName = (typeof FLEET_TOOL_NAMES)[number];
 
 export function isFleetTool(name: string): name is FleetToolName {
@@ -22,6 +22,10 @@ const TEAM_ACTIONS = [
   'status', 'message', 'pause', 'resume', 'stop', 'add-member', 'set-member', 'replace-member', 'retire-member', 'stop-member',
 ] as const;
 type TeamAction = (typeof TEAM_ACTIONS)[number];
+
+/** What fleet_copy and fleet_remove call things, and FLUJO's own word for each. */
+const REMOVE_KINDS = { agent: 'flow', model: 'model', app: 'mcp-server' } as const;
+const COPY_KINDS = { ...REMOVE_KINDS, setting: 'setting' } as const;
 
 const MACHINE = {
   type: 'string',
@@ -122,6 +126,56 @@ export function fleetToolDefinitions(): Tool[] {
       annotations: { openWorldHint: true },
     },
     {
+      name: 'fleet_copy',
+      description: 'Copy agents, AI models, apps (MCP servers) or settings from this FLUJO to another linked machine. What '
+        + 'an agent needs (its models, apps and the agents it calls) goes along. Something that is there already is '
+        + 'updated, so change it here and copy again to change it there. The person can take every change back on that '
+        + 'machine. Without with_keys no key or sign-in travels and the answer lists what was left out. With with_keys the '
+        + 'person is asked in this chat first and sees every key that would go. To make something new only on that '
+        + 'machine, ask one of its agents with fleet_ask.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          machine: MACHINE,
+          items: {
+            type: 'array',
+            minItems: 1,
+            description: 'What to copy.',
+            items: {
+              type: 'object',
+              properties: {
+                kind: { type: 'string', enum: Object.keys(COPY_KINDS) },
+                name: { type: 'string', description: 'Its name or id on this FLUJO; for a setting its key, e.g. "theme".' },
+              },
+              required: ['kind', 'name'],
+              additionalProperties: false,
+            },
+          },
+          with_keys: { type: 'boolean', description: 'Send the API keys and sign-ins too. The person must say yes. Default false.' },
+        },
+        required: ['machine', 'items'],
+        additionalProperties: false,
+      },
+      annotations: { openWorldHint: true, destructiveHint: true, idempotentHint: true },
+    },
+    {
+      name: 'fleet_remove',
+      description: 'Delete an agent, an AI model or an app (MCP server) on another linked machine. Whatever uses it there '
+        + 'goes on without it; the answer names it, so you can repair it. The person can take the deletion back on that '
+        + 'machine. Use it only when the person wants the thing gone.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          machine: MACHINE,
+          kind: { type: 'string', enum: Object.keys(REMOVE_KINDS) },
+          name: { type: 'string', description: 'Its name or id on that machine.' },
+        },
+        required: ['machine', 'kind', 'name'],
+        additionalProperties: false,
+      },
+      annotations: { openWorldHint: true, destructiveHint: true },
+    },
+    {
       name: 'fleet_power',
       description: 'Wake a sleeping cloud or Docker machine before giving it work, or put it to sleep when the work is '
         + 'done so it stops costing money. Desktop machines cannot be woken from here.',
@@ -162,6 +216,9 @@ const DEFAULT_TIMEOUT_MS = 60_000;
  * 8 minutes, plus 10) and a minute more, so a slow wake is reported by FLUJO, never cut off here.
  */
 export const POWER_WAIT_MS = 19 * 60_000;
+
+/** How long fleet_copy waits: as long as the person may take to allow keys, and the copy itself. */
+export const COPY_WAIT_MS = 61 * 60_000;
 
 export interface FleetAnswer { ok: boolean; status: number; text(): Promise<string> }
 export type FleetFetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<FleetAnswer>;
@@ -319,6 +376,34 @@ function teamChange(action: Exclude<TeamAction, 'status'>, args: Record<string, 
   return { action, name, ...seat };
 }
 
+function kindOf<T extends string>(kinds: Record<string, T>, value: unknown): T {
+  if (typeof value === 'string' && Object.hasOwn(kinds, value)) return kinds[value];
+  throw new FleetToolError(`"kind" must be one of: ${Object.keys(kinds).join(', ')}.`);
+}
+
+function nameOf(value: unknown): string {
+  const name = optionalText(value, 'name');
+  if (!name?.trim()) throw new FleetToolError('Say which one ("name").');
+  return name;
+}
+
+interface CopyAnswer {
+  results: Array<{ item: { kind: string; id: string }; ok: boolean; name?: string; neededBy?: { id: string }; notice?: string; leftOut?: string[]; problem?: Problem }>;
+}
+
+function copied({ results }: CopyAnswer) {
+  const kinds = Object.fromEntries(Object.entries(COPY_KINDS).map(([word, kind]) => [kind, word]));
+  return results.map(({ item, ok, name, neededBy, notice, leftOut, problem }) => ({
+    kind: kinds[item.kind] ?? item.kind,
+    name: name ?? item.id,
+    result: ok ? 'copied' : 'failed',
+    ...(problem ? { problem: describeProblem(problem, 'It could not be copied.') } : {}),
+    ...(neededBy ? { goesWith: results.find(other => other.item.id === neededBy.id)?.name ?? neededBy.id } : {}),
+    ...(leftOut?.length ? { leftOut } : {}),
+    ...(notice ? { note: notice } : {}),
+  }));
+}
+
 async function run(name: FleetToolName, args: Record<string, unknown>): Promise<CallToolResult> {
   switch (name) {
     case 'fleet_machines': {
@@ -370,6 +455,25 @@ async function run(name: FleetToolName, args: Record<string, unknown>): Promise<
         ? await fleetRequest<{ team: unknown }>(path, { timeoutMs: 90_000 })
         : await fleetRequest<{ team: unknown }>(path, { method: 'PATCH', body: teamChange(action as Exclude<TeamAction, 'status'>, args), timeoutMs: 90_000 });
       return text({ machine: machine.name, team: answer.team });
+    }
+    case 'fleet_copy': {
+      const machine = await resolveMachine(args.machine);
+      if (!Array.isArray(args.items) || args.items.length === 0) throw new FleetToolError('Say what to copy (items).');
+      const items = (args.items as Array<Record<string, unknown> | null>).map(item => ({ kind: kindOf(COPY_KINDS, item?.kind), id: nameOf(item?.name) }));
+      const answer = await fleetRequest<CopyAnswer>(`/api/fleet/machines/${machine.machineId}/copy`, {
+        method: 'POST', body: { items, withSecrets: args.with_keys === true, agent: { run: askingRun() } }, timeoutMs: COPY_WAIT_MS,
+      });
+      return text({ machine: machine.name, items: copied(answer) }, answer.results.every(result => !result.ok));
+    }
+    case 'fleet_remove': {
+      const machine = await resolveMachine(args.machine);
+      const removed = await fleetRequest<{ name: string; usedBy: string[] }>(`/api/fleet/machines/${machine.machineId}/remove`, {
+        method: 'POST', body: { kind: kindOf(REMOVE_KINDS, args.kind), name: nameOf(args.name) },
+      });
+      return text({
+        machine: machine.name, deleted: removed.name,
+        ...(removed.usedBy.length ? { usedBy: removed.usedBy, note: 'These used it until now and go on without it. Check whether they need something in its place.' } : {}),
+      });
     }
     case 'fleet_power': {
       const machine = await resolveMachine(args.machine);

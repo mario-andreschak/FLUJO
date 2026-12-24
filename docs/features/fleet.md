@@ -317,6 +317,7 @@ Every path Fleet itself reaches on another machine has its rule (#1894,
 `/api/ultrateam/**` need `read`; changing a team (`/api/ultrateam/**`) and
 `POST /api/fleet/swarms/*/action` need `operate`; a fresh Codex login
 (`POST /api/fleet/logins/codex`) needs `logins`; `POST /api/fleet/receive`,
+`POST /api/fleet/remove`,
 `POST /api/fleet/introductions/*` and `PATCH /api/fleet/this` (a machine's
 name) need `manage` (#1945, #1946).
 
@@ -337,7 +338,7 @@ linked machine starts here runs marked as that machine's
   the dispatcher's pump itself and every other dispatch run unmarked.
 
 In such work, unless its mark ends in `+person`, the fleet tools of the built-in FLUJO tool server (`fleet_ask`,
-`fleet_start_team`, `fleet_team`, `fleet_power`, `fleet_machines`) answer
+`fleet_start_team`, `fleet_team`, `fleet_copy`, `fleet_remove`, `fleet_power`, `fleet_machines`) answer
 403 with a plain refusal instead of running (`answerWithoutServer` in
 `src/backend/services/mcp/callWithoutServer.ts`), so text a linked machine
 sends an agent here cannot make it act on this machine's other machines.
@@ -1027,14 +1028,37 @@ its answer), `fleet_start_team` (start a team on a machine: exactly one
 `instructions`), `fleet_team` (status, message, pause, resume, stop, and the
 member changes `add-member`, `set-member`, `replace-member`, `retire-member`,
 `stop-member` with `name`, `model`, `effort`, `memberMachineId`,
-`instructions`), `fleet_power` (wake or sleep a machine). They call this
+`instructions`), `fleet_copy` and `fleet_remove` (below), `fleet_power`
+(wake or sleep a machine). They call this
 FLUJO's own `/api/fleet/*` routes and mark every change as the person's own
 (`X-Flujo-Owner-Action: 1`), which those routes require (#1894).
 
-The default FLUJO agent lists them from version 4
-(`DEFAULT_FLUJO_AGENT_VERSION`, `DEFAULT_FLUJO_AGENT_FLEET_TOOLS` in
-`src/backend/services/flow/defaultAgent.ts`). Saved agents move up one
-version at a time (no tools, then the shell note, then the fleet tools); an
+An agent changes another machine with two tools (#1917):
+
+- `fleet_copy {machine, items: [{kind, name}], with_keys?}` copies agents,
+  models, apps and settings of this FLUJO there, with what they need. What is
+  there already is updated, so an agent changes a thing here and copies it
+  again. Making something only there stays with `fleet_ask`.
+- `fleet_remove {machine, kind, name}` deletes an agent, a model or an app
+  there. Being in use is no reason to refuse: what uses it goes on without it
+  and the answer names it (`usedBy`). Only a required part of an agent with
+  memory stays, with its name in the answer.
+- Both need `manage` on that machine, and keys also `logins`. A name that
+  fits nothing or several things answers with what there is.
+- With `with_keys` the copy is put together first. Then FLUJO asks the person
+  in the chat of the run that called the tool, with the machine and every key
+  that would go (the card `send_keys`, through the one approval gate), also
+  when that chat needs no approvals. Without a yes nothing is copied; a run
+  nobody watches is refused. When no key would travel nobody is asked.
+- What they change counts as this machine's work there: it is in "Changed by
+  other machines" on the other machine and can be taken back, also when the
+  link allows `impersonate` (`byAgent` in `FleetReceiveRequest`,
+  `asWorkOf` in `fleetCaller.ts`).
+
+The default FLUJO agent lists them from version 4, copying and deleting from
+version 5 (`DEFAULT_FLUJO_AGENT_VERSION` in
+`src/backend/services/flow/defaultAgent.ts`). Saved agents move up on their
+own (no tools, then the shell note, then the fleet tools); an
 agent the person changed keeps its own tool list. The server still hides the
 fleet tools in worker mode and for a bundled workload credential, and a tool
 the server does not offer is never given to the model.
@@ -1707,6 +1731,9 @@ default one.
   model's address or a tool server's address count as a login: without
   secrets they are left out and listed, with secrets the copy needs an
   encrypted route.
+- `fleet_copy` sends `agent: {run?}` with it (#1917): each `id` may then be a
+  name, and keys leave only after the person's yes in the chat of that run
+  (`agentCopy.ts`). `byAgent` goes along to the receiver.
 - The receiver, `POST /api/fleet/receive` (peer), takes `FleetReceiveRequest`
   `{withSecrets, items: FleetTransferItem[]}` (up to 400) and needs `manage`;
   each item carrying a key or login also needs `logins`. Everything lands in
@@ -1991,6 +2018,7 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds while a creation runs | #1885 |
 | `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` (`{ action: 'update' }` from "Update to <version>", offered when a machine Fleet made runs an older FLUJO than this one; on or off as the machine's `update` control says) | `FleetMachineActionResult` | #1885, #1894 |
 | `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult`, always 200: when some items did not arrive it carries `problem` (`COPY_PARTIAL`) and each item says why | #1887 |
+| `POST /api/fleet/machines/[machineId]/remove` | `FleetRemoveRequest` `{kind: model \| mcp-server \| flow, name}` (name or id), passed on to that machine's `POST /api/fleet/remove` (peer, `manage`) | `FleetRemoveResult` `{kind, id, name, usedBy[]}` | #1917 |
 | `GET /api/fleet/copyable-settings` | | `FleetCopyableSettings`: the storage keys of the allowed settings (`COPYABLE_SETTINGS`) that have a value in this workspace, which the picker offers under "Settings" | #1887 |
 | `POST /api/fleet/machines/[machineId]/teams` | `FleetTeamStartRequest` ("Start a team" on a machine's panel; needs `operate` held there) | 201 `FleetTeamStartResult`; the page selects the team on the map | #1890, #1894 |
 | `GET /api/ultrateam/models?machineId=[&through=]` | | `{ models: UltrateamModelChoice[] }`: the AIs a team member can use on that machine (`through` asks it through the team's own machine) | #1889, #1894 |

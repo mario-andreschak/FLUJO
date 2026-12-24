@@ -2,22 +2,20 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
-import type { MachineChangeDetail, MachineChangeValue } from '@/shared/types/fleet';
-import type { DeletePlan } from '@/shared/types/deletePlan';
+import type { FleetRemoveKind, MachineChangeDetail, MachineChangeValue } from '@/shared/types/fleet';
 import { personaSettings, type PersonaSettings } from '@/backend/services/enduringAgents/personaChangeNotes';
 import { restorePersonaSettings } from '@/backend/services/enduringAgents/personaAdmin';
 import { PersonaDomainBusyError } from '@/backend/services/enduringAgents/domainMutation';
 import { deletePersona, previewPersonaDeletion } from '@/backend/services/enduringAgents/personaDeletion';
 import { getPersona } from '@/backend/services/enduringAgents/store';
 import { flowService } from '@/backend/services/flow';
-import { deleteFlowAndMoveUses, findFlowUsage } from '@/backend/services/flow/flowDeletion';
 import { mcpService } from '@/backend/services/mcp';
-import { deleteMcpServerAndMoveUses, findMcpServerUsage } from '@/backend/services/mcp/serverDeletion';
 import { modelService } from '@/backend/services/model';
 import { historySnapshot, maskSecretsDeep, MCP_SIGN_IN_FIELDS } from '@/backend/services/sharedItems/secrets';
 import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { isRecord } from '@/shared/utils/records';
+import { deleteItem } from './deleteItem';
 import { FleetError } from './errors';
 import { contentOf, forgetMachineChanges, getMachineChange, machineChangeView, type MachineChange } from './machineChanges';
 
@@ -154,9 +152,10 @@ function refused(what: string, reason: string | undefined): FleetError {
   });
 }
 
-const letGo = (uses: ReadonlyArray<{ key: string }> | undefined): DeletePlan => ({
-  choices: Object.fromEntries((uses ?? []).map(use => [use.key, { remove: true as const }])),
-});
+async function undoCreation(kind: FleetRemoveKind, change: MachineChange, what: string): Promise<void> {
+  const outcome = await deleteItem(kind, change.itemId);
+  if (!outcome.deleted) throw refused(`${what} "${change.name}"`, outcome.reason);
+}
 
 /** `before` as an update of `current`: values the change added are taken out again. */
 function replacing<T extends object>(before: T, current: object): T {
@@ -164,36 +163,22 @@ function replacing<T extends object>(before: T, current: object): T {
 }
 
 async function undoAgent(change: MachineChange): Promise<void> {
-  if (change.before === null) {
-    const outcome = await deleteFlowAndMoveUses(change.itemId, letGo((await findFlowUsage(change.itemId))?.uses), null);
-    if (outcome.status === 'in-use') throw refused(`The agent "${change.name}"`, 'Something needs it. Delete it on the Agents page, where you can choose what to use instead.');
-    if (outcome.status === 'refused') throw refused(`The agent "${change.name}"`, outcome.error);
-    return;
-  }
+  if (change.before === null) return undoCreation('flow', change, 'The agent');
   const saved = await flowService.saveFlow(structuredClone(change.before as Flow));
   if (!saved.success) throw refused(`The agent "${change.name}"`, saved.error);
 }
 
 async function undoModel(change: MachineChange): Promise<void> {
+  if (change.before === null) return undoCreation('model', change, 'The AI model');
   const current = await currentItem(change);
-  if (change.before === null) {
-    const removed = current ? await modelService.deleteModel(change.itemId) : { success: true };
-    if (!removed.success) throw refused(`The AI model "${change.name}"`, removed.error);
-    return;
-  }
   const before = change.before as Model;
   const saved = current ? await modelService.updateModel(replacing(before, current)) : await modelService.addModel(before);
   if (!saved.success) throw refused(`The AI model "${change.name}"`, saved.error);
 }
 
 async function undoApp(change: MachineChange): Promise<void> {
+  if (change.before === null) return undoCreation('mcp-server', change, 'The app');
   const current = await currentItem(change) as (MCPServerConfig & { serverUrl?: string; headers?: object }) | null;
-  if (change.before === null) {
-    const outcome = await deleteMcpServerAndMoveUses(change.itemId, letGo((await findMcpServerUsage(change.itemId))?.uses), null);
-    if (outcome.status === 'refused') throw refused(`The app "${change.name}"`, outcome.error);
-    if (outcome.status === 'in-use') throw refused(`The app "${change.name}"`, 'Something started using it just now.');
-    return;
-  }
   const before = change.before as MCPServerConfig & { serverUrl?: string; headers?: object };
   const update = current ? replacing(before, current) : { ...before };
   if (current?.headers && !before.headers) update.headers = {};

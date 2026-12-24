@@ -703,6 +703,31 @@ export interface FleetCopyItem {
 export interface FleetCopyRequest {
   items: FleetCopyItem[];
   withSecrets: boolean;
+  /** Set when an agent asks: each `id` may then be a name, and keys leave only after the person's yes in the chat. */
+  agent?: FleetAgentCall;
+}
+
+/** Which run an agent's fleet tool works for (`_meta.flujo.ownerScope`), so its chat can ask the person. */
+export interface FleetAgentCall {
+  run?: string;
+}
+
+export type FleetRemoveKind = 'model' | 'mcp-server' | 'flow';
+export const FLEET_REMOVE_KINDS: readonly FleetRemoveKind[] = ['model', 'mcp-server', 'flow'];
+
+/** `POST /api/fleet/machines/[machineId]/remove`, passed on to that machine's `POST /api/fleet/remove`. */
+export interface FleetRemoveRequest {
+  kind: FleetRemoveKind;
+  /** Name or id. */
+  name: string;
+}
+
+export interface FleetRemoveResult {
+  kind: FleetRemoveKind;
+  id: string;
+  name: string;
+  /** What used it until now, in words. Those places go on without it. */
+  usedBy: string[];
 }
 
 /** `GET /api/fleet/copyable-settings`: the settings of this workspace that can be copied to another machine. */
@@ -742,6 +767,8 @@ export interface FleetTransferItem {
   data: unknown;
   /** True when `data` holds secrets (a key, a password, a login). The receiver then needs the `logins` scope. */
   carriesSecrets: boolean;
+  /** What those secrets are, in plain words ("API key"). */
+  secrets?: string[];
   neededBy?: FleetCopyItem;
   notice?: string;
   leftOut?: string[];
@@ -749,6 +776,8 @@ export interface FleetTransferItem {
 
 export interface FleetReceiveRequest {
   withSecrets: boolean;
+  /** An agent on the sending machine made this copy, so it belongs in the list of changes made by other machines. */
+  byAgent?: boolean;
   items: FleetTransferItem[];
 }
 

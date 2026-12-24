@@ -32,6 +32,7 @@ jest.mock('@/backend/services/fleet/use', () => ({
 import { callFleetTool, setFleetFetchForTests } from '../../mcp-servers/flujo/src/fleetTools';
 import * as askRoute from '@/app/api/fleet/machines/[machineId]/ask/route';
 import * as copyRoute from '@/app/api/fleet/machines/[machineId]/copy/route';
+import * as removeRoute from '@/app/api/fleet/machines/[machineId]/remove/route';
 import * as useRoute from '@/app/api/fleet/machines/[machineId]/use/route';
 import * as teamsRoute from '@/app/api/fleet/machines/[machineId]/teams/route';
 import * as teamRoute from '@/app/api/fleet/machines/[machineId]/teams/[teamId]/route';
@@ -142,11 +143,12 @@ describe('the routes refuse writes without the owner\'s mark', () => {
     const refused = [
       await askRoute.POST(post(`/api/fleet/machines/${MACHINE}/ask`, headers, { message: 'hi' }), params(machine)),
       await copyRoute.POST(post(`/api/fleet/machines/${MACHINE}/copy`, headers, { items: [{ kind: 'login', id: 'codex' }], withSecrets: true }), params(machine)),
+      await removeRoute.POST(post(`/api/fleet/machines/${MACHINE}/remove`, headers, { kind: 'flow', name: 'Writer' }), params(machine)),
       await useRoute.POST(post(`/api/fleet/machines/${MACHINE}/use`, headers, { kind: 'model', id: 'q' }), params(machine)),
       await teamsRoute.POST(post(`/api/fleet/machines/${MACHINE}/teams`, headers, { goal: 'x', members: TEAM_MEMBERS }), params(machine)),
       await teamRoute.PATCH(post(`/api/fleet/machines/${MACHINE}/teams/${TEAM}`, headers, { action: 'stop' }, 'PATCH'), params({ ...machine, teamId: TEAM })),
     ];
-    expect(refused.map(answer => answer.status)).toEqual([403, 403, 403, 403, 403]);
+    expect(refused.map(answer => answer.status)).toEqual([403, 403, 403, 403, 403, 403]);
     for (const mock of Object.values(mockWork)) expect(mock).not.toHaveBeenCalled();
   });
 

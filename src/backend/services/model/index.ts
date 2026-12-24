@@ -628,10 +628,6 @@ class ModelService {
       // Load current models
       const models = await this.loadModels();
 
-      if (models.some(item => item.fallbackPolicy?.modelIds.includes(id))) {
-        return { success: false, error: 'Remove this model from its fallback policies before deleting it' };
-      }
-
       // Check if model exists
       const existingModel = models.find(m => m.id === id);
       if (!existingModel) {
@@ -646,9 +642,15 @@ class ModelService {
       });
       
       // Remove the model
-      const updatedModels = models.filter(m => m.id !== id);
+      const remaining = models.filter(m => m.id !== id);
+      const updatedModels = remaining.map(model => model.fallbackPolicy?.modelIds.includes(id)
+        ? { ...model, fallbackPolicy: { ...model.fallbackPolicy, modelIds: model.fallbackPolicy.modelIds.filter(member => member !== id) } }
+        : model);
       await saveItem(StorageKey.MODELS, updatedModels);
       await noteModelSave(existingModel, null);
+      for (const [index, model] of updatedModels.entries()) {
+        if (model !== remaining[index]) await noteModelSave(remaining[index], model);
+      }
 
       // Log successful deletion
       log.debug('deleteModel: Model deleted successfully', {
