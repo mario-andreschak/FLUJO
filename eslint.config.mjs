@@ -196,6 +196,7 @@ export default defineConfig([
   {
     files: ['src/app/**/route.{js,ts}'],
     rules: {
+      'flujo/route-origin-through-helper': 'error',
       'flujo/route-request-required': 'error',
     },
   },

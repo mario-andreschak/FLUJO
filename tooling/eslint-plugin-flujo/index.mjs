@@ -22,6 +22,7 @@ import noUnboundedChildWait from './rules/no-unbounded-child-wait.mjs';
 import noWorkaroundComment from './rules/no-workaround-comment.mjs';
 import ownerOnlyModeThroughHelper from './rules/owner-only-mode-through-helper.mjs';
 import platformSkipNeedsBaseline from './rules/platform-skip-needs-baseline.mjs';
+import routeOriginThroughHelper from './rules/route-origin-through-helper.mjs';
 import routeRequestRequired from './rules/route-request-required.mjs';
 import singleToolApprovalGate from './rules/single-tool-approval-gate.mjs';
 import visuallyHiddenFromMui from './rules/visually-hidden-from-mui.mjs';
@@ -51,6 +52,7 @@ export default {
     'no-workaround-comment': noWorkaroundComment,
     'owner-only-mode-through-helper': ownerOnlyModeThroughHelper,
     'platform-skip-needs-baseline': platformSkipNeedsBaseline,
+    'route-origin-through-helper': routeOriginThroughHelper,
     'route-request-required': routeRequestRequired,
     'single-tool-approval-gate': singleToolApprovalGate,
     'visually-hidden-from-mui': visuallyHiddenFromMui,
