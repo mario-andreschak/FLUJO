@@ -149,7 +149,7 @@ it('shows an earlier text that was brought back as the text of the note, and und
   fireEvent.click(within(sheet).getByRole('button', { name: 'Earlier texts (1)' }));
   fireEvent.click(within(sheet).getByRole('button', { name: 'Bring back' }));
   await waitFor(() => expect(within(sheet).getByRole('textbox', { name: /What should it know/ })).toHaveValue('Due after 10 days'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Undo', hidden: true }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
   await waitFor(() => expect(restore).toHaveBeenLastCalledWith('ada', 'second'));
 });
 
