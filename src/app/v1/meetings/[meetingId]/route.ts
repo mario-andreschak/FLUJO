@@ -1,16 +1,17 @@
 import { NextResponse } from 'next/server';
 
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
 import { meetingEngine } from '@/backend/execution/meeting';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import {
   getMeeting,
   isPersonaScopedMeeting,
-  sanitizeMeetingForApi,
   saveMeeting,
 } from '@/backend/services/meetings/store';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
+import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 
@@ -86,7 +87,7 @@ async function GET_handler(
       if (notLocal) return notLocal;
     }
     return NextResponse.json({
-      meeting: sanitizeMeetingForApi(detail.meeting),
+      meeting: await meetingForApi(detail.meeting),
       events: detail.events,
     });
   } catch (error) {
@@ -99,4 +100,28 @@ async function GET_handler(
   }
 }
 
+/** `{ "putAway": true }` takes the line of a finished second opinion out of its chat; the answers stay. */
+async function PATCH_handler(
+  request: Request,
+  { params }: { params: Promise<{ meetingId: string }> },
+) {
+  const locked = await assertUnlocked({ openai: true });
+  if (locked) return locked;
+  const body = await readJsonBody(request);
+  if (!body.ok) return body.response;
+  if ((body.value as { putAway?: unknown } | null)?.putAway !== true) {
+    return NextResponse.json({ error: 'Expected { "putAway": true }.' }, { status: 400 });
+  }
+  const { meetingId } = await params;
+  return withMeetingControlLock(meetingId, async () => {
+    const meeting = await getMeeting(meetingId);
+    if (!meeting?.origin) return NextResponse.json({ error: 'There is no second opinion with this id.' }, { status: 404 });
+    const notLocal = isPersonaScopedMeeting(meeting) ? assertLocalRequest(request, { strictLoopback: true }) : null;
+    if (notLocal) return notLocal;
+    await saveMeeting({ ...meeting, origin: { ...meeting.origin, putAway: true } });
+    return NextResponse.json({ putAway: true });
+  });
+}
+
 export const GET = withWorkspaceRoute(GET_handler);
+export const PATCH = withWorkspaceRoute(PATCH_handler);

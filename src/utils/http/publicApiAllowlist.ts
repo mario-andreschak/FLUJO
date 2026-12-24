@@ -86,12 +86,22 @@ export function isPublicApiPath(pathname: string): boolean {
  * for public and a hypothetical `/v1/models-evil` is never opened.
  */
 export const PUBLIC_OPENAI_EXACT_PATHS: readonly string[] = [
+  '/v1/a2a',
+  '/v1/a2a/card',
   '/v1/chat/completions',
   '/v1/messages',
   '/v1/messages/count_tokens',
   '/v1/models',
   '/v1/responses',
 ];
+
+export const PUBLIC_WELL_KNOWN_EXACT_PATHS: readonly string[] = [
+  '/.well-known/agent-card.json',
+];
+
+export function isPublicWellKnownPath(pathname: string): boolean {
+  return PUBLIC_WELL_KNOWN_EXACT_PATHS.includes(normalizePath(pathname));
+}
 
 /**
  * Whether `pathname` is an intentionally-public OpenAI-compatible `/v1` endpoint

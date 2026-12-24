@@ -101,6 +101,7 @@ jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
   MAX_MCP_APP_CONTEXT_BYTES: 1_000_000,
   jsonUtf8ByteLength: () => 0,
 }));
+jest.mock('@/frontend/components/Chat/ChatConsultCard', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/ChatHistory', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/ChatMessages', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/ChatInput', () => ({
