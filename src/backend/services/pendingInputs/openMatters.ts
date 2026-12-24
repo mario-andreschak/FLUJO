@@ -10,7 +10,6 @@ import type { PendingApprovalInput, PendingInput } from '@/backend/execution/flo
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { listLiveApprovals, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { allowForGood } from '@/backend/services/approvals/permissions';
 import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult } from '@/backend/services/humanTasks/answerHumanTask';
 import { listAllPendingElicitations, listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
 import { listAllPendingQuestions, listPendingQuestions } from '@/backend/services/questionRegistry';
@@ -187,7 +186,12 @@ function personAnswerFor(input: PendingInput | undefined, { action, answers, con
     if (action === 'decline') return { kind, resolution: { action } };
     return action === 'answer' && answers ? { kind, resolution: { action, answers } } : undefined;
   }
-  if (kind === 'approval') return DECISIONS.has(action) ? { kind, approved: action !== 'reject', ...(action === 'reject' && reason?.trim() ? { said: reason.trim() } : {}) } : undefined;
+  if (kind === 'approval') {
+    if (action === 'reject') return { kind, approved: false, ...(reason?.trim() ? { said: reason.trim() } : {}) };
+    if (action !== 'always' || !input) return DECISIONS.has(action) ? { kind, approved: true } : undefined;
+    const always = input.kind === 'approval' ? input.toolCall.asks?.always : undefined;
+    return always && { kind, approved: true, always };
+  }
   if (action === 'submit') return content ? { kind, result: { action: 'accept', content: content as ElicitResult['content'] } } : undefined;
   if (action === 'done') return { kind, result: { action: 'accept' } };
   return action === 'decline' || action === 'cancel' ? { kind, result: { action } } : undefined;
@@ -217,12 +221,6 @@ export async function answerMatter(
     if (held.some((input) => input.id === inputId)) state.pendingInputs = [...(state.pendingInputs ?? []), ...held];
   }
   const input = state?.pendingInputs?.find(({ id: asked }) => asked === inputId) ?? liveInputs(conversationId).find(({ id: asked }) => asked === inputId);
-  const always = answer.action === 'always' && input?.kind === 'approval' ? input.toolCall.asks?.always : undefined;
-  if (answer.action === 'always' && input && !always) return undefined;
   const given = personAnswerFor(input, answer);
-  const taken = given && await answerPendingInput(conversationId, inputId, given);
-  if (always && taken?.outcome === 'answered' && !taken.repeat) {
-    await allowForGood(always).catch((error) => log.warn('A permission could not be kept; its next call asks again', { conversationId, error }));
-  }
-  return taken && { input: taken };
+  return given && { input: await answerPendingInput(conversationId, inputId, given) };
 }

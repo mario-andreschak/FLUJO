@@ -209,6 +209,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/packages/scan-targets': 'workspace',
   '/api/packages/search': 'workspace',
   '/api/packages/uninstall': 'workspace',
+  '/api/permissions': 'workspace', // what the signed-in person allowed for good; how often the computer asks is checked in the route
   '/api/persona-recovery': 'workspace',
   '/api/planned-executions': 'workspace',
   '/api/planned-executions/[id]': 'workspace',

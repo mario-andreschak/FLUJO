@@ -31,6 +31,10 @@ const mockSkill = {
 };
 const mockUpdateServerConfig = jest.fn();
 let mockServerConfigs: unknown[] = [];
+/** The app `srv`: one tool that only reads, one that says nothing about itself. */
+const mockListedTools = () => ['read_it', 'send_it'].map((name) => ({
+  name, description: name, inputSchema: { type: 'object' as const, properties: {} }, annotations: { readOnlyHint: name === 'read_it' },
+}));
 jest.mock('@/backend/services/mcp', () => {
   const known: Record<string, unknown> = {
     callTool: (...args: unknown[]) => mockCallTool(...args),
@@ -41,6 +45,7 @@ jest.mock('@/backend/services/mcp', () => {
       identity: { serverName: 'srv', skillUri: mockSkill.uri }, entry: mockSkill, verification: 'sha256', trust: 'untrusted-external-content',
       manifest: { ...mockSkill.resources[0], mimeType: 'text/markdown', text: 'Step 1' }, resources: [{ ...mockSkill.resources[0], mimeType: 'text/markdown', text: 'Step 1' }],
     } }),
+    listServerTools: async () => ({ tools: mockListedTools() }),
     getClient: () => ({}),
     getClientGeneration: () => 0,
     getToolSchemaHash: () => undefined,
@@ -82,20 +87,21 @@ jest.mock('@/backend/services/model/adapters/codexRuntimeHome', () => ({
 }));
 interface ClaudeOptions {
   hooks: { PreToolUse: Array<{ hooks: Array<(input: unknown, id: string, options: { signal?: AbortSignal }) => Promise<unknown>> }> };
-  canUseTool: (name: string, input: unknown, options: { toolUseID: string; signal?: AbortSignal }) => Promise<{ behavior: string }>;
+  canUseTool: (name: string, input: unknown, options: { toolUseID: string; signal?: AbortSignal }) => Promise<{ behavior: string; message?: string }>;
   mcpServers: { flujo: { tools: Array<{ name: string; handler: (args: unknown, extra: unknown) => Promise<unknown> }> } };
 }
 jest.mock('@anthropic-ai/claude-agent-sdk', () => ({
   createSdkMcpServer: (config: unknown) => config,
   tool: (name: string, _description: string, _shape: unknown, handler: unknown) => ({ name, handler }),
   query: ({ prompt, options }: { prompt: unknown; options: ClaudeOptions }) => (async function* () {
+    let calls = 0;
     const told = typeof prompt === 'string' ? prompt : JSON.stringify((await (prompt as AsyncIterable<unknown>)[Symbol.asyncIterator]().next()).value);
     const result = await mockProgram({ told, callTool: async (name, args, signal) => {
       const { name: tool, handler } = mockBridgeTool(options.mcpServers.flujo.tools, name);
-      const id = `toolu_${tool}`;
+      const id = `toolu_${tool}_${calls += 1}`;
       await options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: 'PreToolUse', tool_name: `mcp__flujo__${tool}`, tool_input: args, tool_use_id: id }, id, { signal });
-      const { behavior } = await options.canUseTool(`mcp__flujo__${tool}`, args, { toolUseID: id, signal });
-      return behavior === 'allow' ? handler(args, { signal, _meta: { 'claudecode/toolUseId': id } }) : undefined;
+      const { behavior, message } = await options.canUseTool(`mcp__flujo__${tool}`, args, { toolUseID: id, signal });
+      return behavior === 'allow' ? handler(args, { signal, _meta: { 'claudecode/toolUseId': id } }) : message;
     } });
     yield { type: 'result', subtype: 'success', session_id: 'claude-session', result };
   })(),
@@ -141,9 +147,8 @@ function loadFlujo() {
   const names = require('@/backend/execution/flow/handlers/toolNamespace') as typeof import('@/backend/execution/flow/handlers/toolNamespace');
   jest.spyOn(ToolHandler, 'processMCPNodes').mockImplementation(async (input) => ({
     success: true,
-    value: { availableTools: ['read_it', 'send_it'].map((name) => ({
-      name: names.encodeToolName('srv', name), originalName: name, server: 'srv', nodeId: input.mcpNodes?.[0]?.id, description: name,
-      inputSchema: { type: 'object' as const, properties: {} }, annotations: { readOnlyHint: false },
+    value: { availableTools: mockListedTools().map((tool) => ({
+      ...tool, name: names.encodeToolName('srv', tool.name), originalName: tool.name, server: 'srv', nodeId: input.mcpNodes?.[0]?.id,
     })) },
   }) as never);
   return {
@@ -158,6 +163,8 @@ function loadFlujo() {
     ...require('@/backend/execution/flow/conversationStateRegistry') as typeof import('@/backend/execution/flow/conversationStateRegistry'),
     ...names,
     ...require('@/backend/execution/flow/handlers/mcpSkillTools') as typeof import('@/backend/execution/flow/handlers/mcpSkillTools'),
+    ...require('@/backend/services/accounts/outsideCaller') as typeof import('@/backend/services/accounts/outsideCaller'),
+    ...require('@/backend/services/approvals/permissions') as typeof import('@/backend/services/approvals/permissions'),
     ...require('@/backend/services/agentPermissions') as typeof import('@/backend/services/agentPermissions'),
     ...require('@/backend/services/mcp/elicitation') as typeof import('@/backend/services/mcp/elicitation'),
     ...require('@/backend/services/mcp/toolCallsInFlight') as typeof import('@/backend/services/mcp/toolCallsInFlight'),
@@ -725,6 +732,140 @@ describe('an approval', () => {
     expect(resultOf(await finished(id), 'Askmain_0_0')).toEqual([expect.stringContaining('The helper is done.')]);
     expect(toolCalls('send_it')).toHaveLength(action === 'approve' ? 1 : 0);
   });
+});
+
+describe.each(['waiting-model', 'Codex', 'Claude', 'Antigravity'])('the level of the chat with %s', (ai) => {
+  /** What the AI does one after the other, and what it is told about each call. */
+  let told: string;
+  const does = (...tools: string[]) => {
+    told = '';
+    script = { 'Ask main.': [...tools.map((name) => [{ name: flujo.encodeToolName('srv', name) }]), 'All done.'] };
+    mockProgram = async ({ callTool }) => {
+      for (const name of tools) told += JSON.stringify(await callTool(name, {}).catch((error: Error) => error.message));
+      return 'All done.';
+    };
+  };
+  const heard = () => told + JSON.stringify(requests.at(-1)?.messages ?? '');
+  const begin = (what: string, level: unknown, input: Record<string, unknown> = {}) =>
+    ({ id: `${what}-${ai}`, run: start(`${what}-${ai}`, chatFlow(`${what}-${ai}`, 'Ask main.', { step: { boundModel: ai } }), { requireApproval: level, ...input }) });
+  beforeEach(() => { mockServerConfigs = [{ name: 'srv', transport: 'stdio', command: 'node', args: ['srv.mjs'], env: {}, disabled: false }]; });
+  afterEach(async () => {
+    mockServerConfigs = [];
+    await flujo.setAtLeast('never');
+  });
+
+  it('"when it matters": what only reads runs, the rest says why it asks, and the word with a no reaches the AI', async () => {
+    does('read_it', 'send_it');
+    const { id } = begin('matters', 'matters');
+    const [open] = await matters();
+    expect(open).toMatchObject({
+      kind: 'approval', chat: id, text: 'send_it', actions: ['approve', 'always', 'reject'], takesReason: true,
+      options: { tool: 'send_it', app: 'srv', asks: { reason: 'appSend' } },
+    });
+    expect([toolCalls('read_it').length, toolCalls('send_it').length]).toEqual([1, 0]);
+    await answer(open.id, { action: 'reject', reason: 'Ask Anna first.' });
+    await finished(id);
+    expect(heard()).toContain('Ask Anna first.');
+    expect(toolCalls('send_it')).toHaveLength(0);
+  });
+
+  it('"always allow here" asks once for the kind of call and never again in this chat', async () => {
+    does('send_it', 'send_it');
+    const { id } = begin('always', 'matters');
+    const [open] = await matters();
+    await answer(open.id, { action: 'always' });
+    await finished(id);
+    expect(toolCalls('send_it')).toHaveLength(2);
+    expect((await flujo.permissionsView()).permissions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ app: 'srv', tool: 'send_it', reason: 'appSend', place: expect.objectContaining({ chat: id }) }),
+    ]));
+  });
+
+  it('"always allow here" counts also when FLUJO started again before the answer, and not after another answer', async () => {
+    does('send_it', 'send_it');
+    const { id } = begin('always-later', 'matters');
+    const [open] = await matters();
+    await restart();
+    does('send_it', 'send_it');
+    await answer(open.id, { action: 'always' });
+    await answer(open.id, { action: 'reject' });
+    await finished(id);
+    expect(toolCalls('send_it').length).toBeGreaterThanOrEqual(2);
+    expect(await openMatters()).toEqual([]);
+
+    does('send_it');
+    const { id: refused } = begin('refused-first', 'matters');
+    const [next] = await matters();
+    await answer(next.id, { action: 'reject' });
+    await answer(next.id, { action: 'always' });
+    await finished(refused);
+    expect((await flujo.permissionsView()).permissions.filter(({ place }) => 'chat' in place && place.chat === refused)).toEqual([]);
+  });
+
+  it('follows the level the person sets while the AI works', async () => {
+    does('read_it', 'read_it');
+    const { id } = begin('changed', 'never');
+    mockCallTool.mockImplementationOnce(async () => {
+      const response = await flujo.conversation.PATCH(requestFor(id, 'PATCH', '', { requireApproval: 'ask' }), { params: Promise.resolve({ conversationId: id }) });
+      expect(await response.json()).toMatchObject({ approvalLevel: 'ask', requireApproval: true });
+      return { success: true, data: { content: [{ type: 'text', text: 'read' }] } };
+    });
+    const [open] = await matters();
+    expect(open).toMatchObject({ options: { tool: 'read_it', asks: { reason: 'every' } } });
+    expect(toolCalls('read_it')).toHaveLength(1);
+    await answer(open.id, { action: 'approve' });
+    await finished(id);
+    expect(toolCalls('read_it')).toHaveLength(2);
+  });
+
+  it('asks what this computer demands also in a chat that never asks, and nobody can allow that for good', async () => {
+    does('read_it', 'send_it');
+    await flujo.setAtLeast('matters');
+    const { id } = begin('demanded', false);
+    const [open] = await matters();
+    expect(open).toMatchObject({ actions: ['approve', 'reject'], options: { tool: 'send_it' } });
+    await answer(open.id, { action: 'approve' });
+    await finished(id);
+    expect(toolCalls('send_it')).toHaveLength(1);
+  });
+
+  it('is not made freer by a program that sends another one with its request', async () => {
+    does('read_it');
+    const { id, run } = begin('outside', true);
+    const [first] = await matters();
+    await answer(first.id, { action: 'reject' });
+    await run;
+    await finished(id);
+    for (const level of [false, 'never', 'matters']) {
+      does('read_it', 'read_it', 'read_it', 'read_it');
+      const messages = [{ id: `next-${level}`, role: 'user', content: 'Ask main. again', timestamp: Date.now() }];
+      requests = [];
+      const again = flujo.runForCallerOf(new Request('http://localhost/v1/chat/completions'), true, () =>
+        start(id, mockFlows.get(id) as Flow, { requireApproval: level, prompt: undefined, messages }));
+      const [open] = await matters();
+      expect(open).toMatchObject({ options: { tool: 'read_it', asks: { reason: 'every' } } });
+      await flujo.cancel.POST(requestFor(id, 'POST', '/cancel'), { params: Promise.resolve({ conversationId: id }) });
+      await again;
+    }
+    expect(toolCalls('read_it')).toHaveLength(0);
+  });
+});
+
+it('a helper asks at the level of its chat, in its chat', async () => {
+  script = {
+    'Ask helper.': [[{ name: flujo.encodeToolName('srv', 'read_it') }], [{ name: flujo.encodeToolName('srv', 'send_it') }], 'The helper is done.'],
+    'Ask main.': [[{ name: 'call_subflow_helper_step', args: { task: 'Send it.' } }], 'Main is done.'],
+  };
+  chatFlow('helper', 'Ask helper.');
+  void start('helper-level', chatFlow('helper-level', 'Ask main.', {
+    nodes: [node('helper_step', 'subflow', { subflowId: 'helper', name: 'helper_step' })], edges: [edge('work', 'helper_step')],
+  }), { requireApproval: 'matters' });
+  const [open] = await matters();
+  expect(open).toMatchObject({ kind: 'approval', chat: 'helper-level', options: { tool: 'send_it', asks: { reason: 'appSend' } } });
+  expect(toolCalls('read_it')).toHaveLength(1);
+  await answer(open.id, { action: 'approve' });
+  expect(resultOf(await finished('helper-level'), 'Askmain_0_0')).toEqual([expect.stringContaining('The helper is done.')]);
+  expect(toolCalls('send_it')).toHaveLength(1);
 });
 
 describe('an automation', () => {

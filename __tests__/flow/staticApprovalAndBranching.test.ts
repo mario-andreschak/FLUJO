@@ -103,6 +103,16 @@ describe('real runs', () => {
       expect(srvCalls()).toHaveLength(1);
     });
 
+    it('asks only for what matters in a chat of that level', async () => {
+      const definition = flowWith('matters', [call({ toolName: 'read_it' }), call()], {});
+      definition.nodes.find(({ id }) => id === 'tools')!.data.properties.enabledTools = ['do_it', 'read_it'];
+      mockListTools.mockResolvedValue({ tools: [{ name: 'do_it' }, { name: 'read_it', annotations: { readOnlyHint: true } }] });
+      const result = await start('matters', definition, { requireApproval: 'matters', source: 'chat' });
+      expect(result.status).toBe('awaiting_tool_approval');
+      expect(srvCalls().map(([, tool]) => tool)).toEqual(['read_it']);
+      expect(FlowExecutor.conversationStates.get('matters')!.pendingToolCalls).toEqual([expect.objectContaining({ asks: expect.objectContaining({ tool: 'do_it', reason: 'appUnknown' }) })]);
+    });
+
     it('waits when the run asks for approval on every tool', async () => {
       const result = await start('run-wide', flowWith('run-wide', [call()]), { requireApproval: true });
 

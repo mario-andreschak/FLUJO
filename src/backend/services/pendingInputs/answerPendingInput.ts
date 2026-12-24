@@ -27,8 +27,9 @@ import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { reconcileScheduledRun } from '@/backend/services/humanTasks/continueHumanTask';
 import { takePermissionAnswer } from '@/backend/services/agentPermissions';
 import { formResult } from '@/backend/services/mcp/elicitation';
+import { allowForGood } from '@/backend/services/approvals/permissions';
 import { approveMcpSkill } from '@/backend/services/mcp/skillApprovalRegistry';
-import type { ToolDecision } from '@/shared/types/approval';
+import type { PermissionScope, ToolDecision } from '@/shared/types/approval';
 import {
   hasPendingElicitation, InvalidElicitationResponseError, resolveConversationElicitation, validateElicitationResponse,
 } from '@/backend/services/mcp/elicitationRegistry';
@@ -44,7 +45,8 @@ const log = createLogger('backend/services/pendingInputs/answerPendingInput');
 export type PersonAnswer =
   | { kind: 'question'; resolution: QuestionResolution }
   | { kind: 'form'; result: ElicitResult }
-  | { kind: 'approval' } & ToolDecision;
+  /** `always`: what the person also allows for good, as FLUJO saved it with the question. */
+  | { kind: 'approval'; always?: PermissionScope } & ToolDecision;
 
 export type AnswerOutcome =
   /** `answer` is the one that counts: this one, or with `repeat` the one given before. It is missing for a run that saves no chat. */
@@ -115,6 +117,12 @@ function runnableCall(state: SharedState, call: OpenAI.ChatCompletionMessageFunc
   return names.length === 1 ? { ...call, function: { ...call.function, name: names[0] } } : undefined;
 }
 
+/** What is allowed for good counts from the next call of the AI on, so it is kept before the AI goes on. */
+async function keepForGood(conversationId: string, answer: PersonAnswer): Promise<void> {
+  if (answer.kind !== 'approval' || !answer.always) return;
+  await allowForGood(answer.always).catch((error) => log.warn('A permission could not be kept; the next call asks again', { conversationId, error }));
+}
+
 /** The run that asked for a permission or a skill is gone, so its yes is kept here for the call the AI makes again. */
 async function keepPermission(state: SharedState, question: QuestionSpec, resolution: QuestionResolution): Promise<void> {
   const { permission, skill } = question;
@@ -132,6 +140,7 @@ async function answerParkedChat(
 ): Promise<PendingInputAnswer> {
   const resolution = resolutionOf(state, input, answer, true);
   if (input.kind === 'question' && answer.kind === 'question') await keepPermission(state, input.questions[0], answer.resolution);
+  await keepForGood(state.conversationId!, answer);
   if (state.status === 'running') parkWaitingChat(state);
   const { answer: receipt, changed, takeBack } = settlePendingInput(state, input.id, resolution)!;
   const held = state.pendingToolCalls ?? [];
@@ -292,6 +301,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
       const complete = async () => {
         const settled = input && settlePendingInput(state!, inputId, resolutionOf(state!, input, answer, false));
         if (settled) await saveChats(settled.changed);
+        if (settled?.first !== false) await keepForGood(chat, answer);
         return answerLive(chats, inputId, answer) || settled ? { answer: settled?.answer, repeat: settled?.first === false } : undefined;
       };
       const agrees = answer.kind === 'question' ? answer.resolution.action === 'answer' : answer.kind === 'form' && answer.result.action === 'accept';

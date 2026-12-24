@@ -63,6 +63,7 @@ const question = { ...asked, id: 'question-1', kind: 'question', toolCallId: 'ca
   questions: [{ prompt: 'Which day?', options: ['Monday'], custom: false }] };
 const form = { ...asked, id: 'form-1', kind: 'form', toolCallId: 'call-form', askedAt: 20, text: 'Contact details', mode: 'form', serverName: 'crm',
   requestedSchema: { type: 'object', properties: { email: { type: 'string' } } } };
+const always = { app: 'mail', tool: 'send_email', reason: 'appSend', place: { folder: '/home/anna/shop' }, definition: 'now' } as const;
 const approval = { ...asked, id: 'call-approval', kind: 'approval', toolCallId: 'call-approval', askedAt: 10, text: 'send_email', toolCall: call('call-approval', 'send_email') };
 
 describe('GET /api/needs-you', () => {
@@ -155,6 +156,7 @@ describe('POST /api/needs-you/{id}', () => {
     ['form-1', { action: 'decline' }, { kind: 'form', result: { action: 'decline' } }],
     ['call-approval', { action: 'approve' }, { kind: 'approval', approved: true }],
     ['call-approval', { action: 'reject' }, { kind: 'approval', approved: false }],
+    ['call-approval', { action: 'reject', reason: ' Ask Anna first. ' }, { kind: 'approval', approved: false, said: 'Ask Anna first.' }],
   ])('gives the answer to %s %j to its chat and says that it counts', async (input, body, given) => {
     mockAnswerInput.mockResolvedValue({ outcome: 'answered', conversationId: 'chat-1', answer: { action: given.kind, answeredAt: 7 } });
     expect(await post(`chat-1~${input}`, body)).toEqual(reply(body));
@@ -171,6 +173,22 @@ describe('POST /api/needs-you/{id}', () => {
   ])('gives the earlier answer back when %s gets %j after %j', async (input, body, earlier, counts) => {
     mockAnswerInput.mockResolvedValue({ outcome: 'answered', conversationId: 'chat-1', answer: { ...earlier, answeredAt: 7 }, repeat: true });
     expect(await post(`chat-1~${input}`, body)).toEqual(reply(counts));
+  });
+
+  it('allows for good exactly what FLUJO saved with the question, whatever the request says', async () => {
+    const asks = { tool: 'send_email', app: 'mail', reason: 'appSend', always };
+    await save('mail', { status: 'awaiting_tool_approval', pendingInputs: [{ ...approval, toolCall: { ...approval.toolCall, asks } }] });
+    expect((await matters()).find(({ chat }) => chat === 'mail')).toMatchObject({ actions: ['approve', 'always', 'reject'], takesReason: true, options: { tool: 'send_email', app: 'mail', asks } });
+    mockAnswerInput.mockResolvedValue({ outcome: 'answered', conversationId: 'mail', answer: { action: 'approve', answeredAt: 7 } });
+    expect((await post('mail~call-approval', { action: 'always', always: { ...always, tool: 'delete_all' }, tool: 'delete_all' })).status).toBe(200);
+    expect(mockAnswerInput).toHaveBeenCalledWith('mail', 'call-approval', { kind: 'approval', approved: true, always });
+  });
+
+  it('allows nothing for good that is asked every time', async () => {
+    await save('pay', { status: 'awaiting_tool_approval', pendingInputs: [{ ...approval, toolCall: { ...approval.toolCall, asks: { tool: 'pay', reason: 'appPay' } } }] });
+    expect((await matters()).find(({ chat }) => chat === 'pay')).toMatchObject({ actions: ['approve', 'reject'] });
+    expect((await post('pay~call-approval', { action: 'always' })).status).toBe(400);
+    expect(mockAnswerInput).not.toHaveBeenCalled();
   });
 
   it('says from which version of the list the answer is in', async () => {
