@@ -1743,7 +1743,7 @@ export async function createMemoryItem(record: MemoryItem): Promise<MemoryItem> 
   return created;
 }
 
-async function assertValidMemoryReferences(record: MemoryItem): Promise<void> {
+async function assertValidMemoryReferences(record: MemoryItem, savedTogether: ReadonlySet<string>): Promise<void> {
   await requireWritablePersona(record.personaId, `MemoryItem ${JSON.stringify(record.id)}`);
   for (const relatedId of new Set([
     ...(record.supersedes ?? []),
@@ -1752,6 +1752,7 @@ async function assertValidMemoryReferences(record: MemoryItem): Promise<void> {
     ...(record.backfillMerge?.memberIds ?? []),
     ...(record.backfillMergedInto ? [record.backfillMergedInto] : []),
   ])) {
+    if (savedTogether.has(relatedId)) continue;
     const related = await getMemoryItem(record.personaId, relatedId);
     if (!related || related.personaId !== record.personaId) {
       throw new Error(
@@ -1788,6 +1789,7 @@ export async function saveMemoryItems(
   });
   for (const { id } of records) assertSafeCollectionId(id);
   const keys = records.map(({ id }) => `enduring-agent:${ENDURING_AGENT_COLLECTIONS.memoryItems}/${id}`);
+  const savedTogether = new Set(records.map(({ id }) => id));
   return compositeMutation(keys, async () => {
     await Promise.all(records.map(async (record) => {
       const existing = await getMemoryItem(personaId, record.id);
@@ -1799,7 +1801,7 @@ export async function saveMemoryItems(
           throw new Error(`MemoryItem ${JSON.stringify(record.id)} updatedAt moved backwards.`);
         }
       }
-      await assertValidMemoryReferences(record);
+      await assertValidMemoryReferences(record, savedTogether);
     }));
     await saveIndexedCollectionItems(ENDURING_AGENT_COLLECTIONS.memoryItems, personaId, records);
     return records;

@@ -15,7 +15,7 @@ export {
   holdUltrateam, pauseUltrateam, resumeTeamOfContinuedMeeting, resumeUltrateam, stopUltrateam, stopUltrateamMember, startUltrateam, ultrateamFleetSummary,
 } from './teamRunner';
 export {
-  addUltrateamMember, memberMachineChoices, messageUltrateamLead, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember, startUltrateamTeam,
+  addUltrateamMember, addUltrateamTask, memberMachineChoices, messageUltrateamLead, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember, startUltrateamTeam,
 } from './teamMembers';
 export { attachTeamToMeeting } from './meetingSink';
 export { UltrateamActionError } from './teamErrors';

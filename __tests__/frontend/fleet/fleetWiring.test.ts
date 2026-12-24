@@ -1,5 +1,5 @@
 import { made } from '@/frontend/components/Fleet/api';
-import { adapterOf } from '@/frontend/components/Fleet/CopyPicker';
+import { adapterOf, loadLocalItems } from '@/frontend/components/Fleet/CopyPicker';
 import { noticeText } from '@/frontend/components/Fleet/CopyDialog';
 import {
   BUILDING_PREFIX, FAILED_VISIBLE_MS, buildingMachine, isBuilding, liveCreations, withBuilding,
@@ -72,6 +72,11 @@ describe('the activity list', () => {
     expect(eventLine(step, 'Modal helper', es, 'es', label)).toBe(label('boot'));
     const answered = event({ kind: 'machine.reachable', machineId: IDS.laptop, recoveredFrom: 'slow', text: 'Travel laptop answers again' });
     expect(eventLine(answered, 'Travel laptop', es, 'es', label)).toBe(es('fleet.activity.answersAgain', { name: 'Travel laptop' }));
+  });
+
+  it('says what an agent deleted on another machine', () => {
+    const deleted = event({ kind: 'change', toMachineId: IDS.laptop, changed: { kind: 'model', what: 'deleted', name: 'My GPT' }, text: 'Deleted the AI model "My GPT" on Travel laptop.' });
+    expect(eventLine(deleted, 'Travel laptop', es, 'es', label)).toBe('Eliminado en Travel laptop: Modelo de IA «My GPT»');
   });
 
   it('says who named a machine and its new name in the person\'s language', () => {
@@ -212,9 +217,20 @@ describe('map motion', () => {
 });
 
 describe('copying and using things', () => {
+  it('offers an agent with memory once, not the parts it is made of (#1916)', async () => {
+    const answers: Record<string, unknown> = {
+      '/v1/personas': [{ id: 'persona-ada', name: 'Ada', provisioningState: 'ready' }],
+      '/api/flow': [{ id: 'flow-review', name: 'Code reviewer' }, { id: 'flow-core', name: 'Ada Core', personaOwnership: { personaId: 'persona-ada', kind: 'core' } }],
+    };
+    global.fetch = jest.fn(async (url: string) => ({ ok: true, json: async () => answers[url] ?? [] })) as never;
+    const { agents, personas } = await loadLocalItems();
+    expect([agents, personas].map((list) => list.map((entry) => entry.label))).toEqual([['Code reviewer'], ['Ada']]);
+  });
+
   const items: LocalItems = {
     models: [{ item: { kind: 'model', id: 'mdl-gpt' }, label: 'GPT 6.1', hint: 'codex-cli' }, { item: { kind: 'model', id: 'mdl-agy' }, label: 'Gemini', hint: 'antigravity-cli' }],
     agents: [{ item: { kind: 'flow', id: 'flow-review' }, label: 'Code reviewer' }],
+    personas: [{ item: { kind: 'persona', id: 'persona-ada' }, label: 'Ada' }],
     tools: [{ item: { kind: 'mcp-server', id: 'github' }, label: 'github' }],
     logins: [{ item: { kind: 'login', id: 'codex' }, label: 'Codex (ChatGPT)', hint: 'codex' }],
     settings: [],

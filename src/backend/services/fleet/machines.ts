@@ -245,7 +245,10 @@ export function cleanCreateRequest(value: unknown): Omit<CreationRecord, 'creati
     if (!request.copy || !Array.isArray(request.copy.items) || request.copy.items.length > 500 || typeof request.copy.withSecrets !== 'boolean') {
       throw FleetError.of('INVALID_REQUEST', 'The items to copy are not valid.');
     }
-    copy = { items: request.copy.items, withSecrets: request.copy.withSecrets };
+    copy = {
+      items: request.copy.items, withSecrets: request.copy.withSecrets,
+      ...(request.copy.withMemories === false ? { withMemories: false } : {}),
+    };
   }
   if (request.storage !== undefined && !(FLEET_MACHINE_STORAGES as readonly unknown[]).includes(request.storage)) {
     throw FleetError.of('INVALID_REQUEST', 'Keep the data on the machine\'s own disk or on a network volume.');

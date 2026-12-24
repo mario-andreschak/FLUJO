@@ -26,6 +26,14 @@ it('reorders members, edits triggers, and saves a credential-free policy', async
   })]);
 });
 
+it('is renamed without losing a member that is in the trash', async () => {
+  const save = jest.fn(async (_draft: Model) => ({ success: true }));
+  render(<FallbackPolicyDialog model={policy} models={[models[1]]} onSave={save} onClose={jest.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(save).toHaveBeenCalled());
+  expect(save.mock.calls[0][0].fallbackPolicy?.modelIds).toEqual(['a', 'b']);
+});
+
 it('requires a primary plus a backup and preserves the draft on a save error', async () => {
   const save = jest.fn(async () => ({ success: false, error: 'Workspace save failed' }));
   render(<FallbackPolicyDialog model={policy} models={models} onSave={save} onClose={jest.fn()} />);

@@ -322,6 +322,7 @@ Every path Fleet itself reaches on another machine has its rule (#1894,
 `/api/ultrateam/**` need `read`; changing a team (`/api/ultrateam/**`) and
 `POST /api/fleet/swarms/*/action` need `operate`; a fresh Codex login
 (`POST /api/fleet/logins/codex`) needs `logins`; `POST /api/fleet/receive`,
+`POST /api/fleet/remove`,
 `POST /api/fleet/introductions/*` and `PATCH /api/fleet/this` (a machine's
 name) need `manage` (#1945, #1946).
 
@@ -342,7 +343,7 @@ linked machine starts here runs marked as that machine's
   the dispatcher's pump itself and every other dispatch run unmarked.
 
 In such work, unless its mark ends in `+person`, the fleet tools of the built-in FLUJO tool server (`fleet_ask`,
-`fleet_start_team`, `fleet_team`, `fleet_power`, `fleet_machines`) answer
+`fleet_start_team`, `fleet_team`, `fleet_copy`, `fleet_remove`, `fleet_power`, `fleet_machines`) answer
 403 with a plain refusal instead of running (`answerWithoutServer` in
 `src/backend/services/mcp/callWithoutServer.ts`), so text a linked machine
 sends an agent here cannot make it act on this machine's other machines.
@@ -377,9 +378,12 @@ sees who made it and can take it back:
   they are stored, and the difference shows them masked.
 - The activity list gets one line when a machine first changes an item, not
   one per save. An agent's version history says which machine saved a version.
-- "Undo" on an item that work added deletes it, also where it is used; on a
-  deleted one it brings it back with its key. An app that work installed is
-  taken out of the list; its downloaded files stay.
+- "Undo" on an item that work added moves it to the trash, also where it is
+  used; on a deleted one it brings it back with its key.
+- A copy to an agent with memory also notes the apps it could use and every
+  memory it changed (`PersonaParts`). "Undo" gives these back and forgets the
+  memories the copy brought. A memory that was corrected or forgotten since
+  stays that way.
 - Files are noted for each app call that can change them (`toolCallFiles.ts`),
   with apps that keep saved states of the project folder (the built-in files
   and terminal apps in a git folder). An allowed folder may hold many projects: the ones a call
@@ -1091,17 +1095,49 @@ The built-in FLUJO tool server gains: `fleet_machines` (list machines and
 what they offer), `fleet_ask` (run an agent or model on a machine and return
 its answer), `fleet_start_team` (start a team on a machine: exactly one
 `lead`, exactly one `reviewer` and at least one `builder`, each with optional
-`instructions`), `fleet_team` (status, message, pause, resume, stop, and the
+`instructions`), `fleet_team` (status, message, also about one task
+(`taskId`), `add-task` (`name`, `text`), pause, resume, stop, and the
 member changes `add-member`, `set-member`, `replace-member`, `retire-member`,
 `stop-member` with `name`, `model`, `effort`, `memberMachineId`,
-`instructions`), `fleet_power` (wake or sleep a machine). They call this
+`instructions`), `fleet_copy` and `fleet_remove` (below), `fleet_power`
+(wake or sleep a machine). They call this
 FLUJO's own `/api/fleet/*` routes and mark every change as the person's own
 (`X-Flujo-Owner-Action: 1`), which those routes require (#1894).
 
-The default FLUJO agent lists them from version 4
-(`DEFAULT_FLUJO_AGENT_VERSION`, `DEFAULT_FLUJO_AGENT_FLEET_TOOLS` in
-`src/backend/services/flow/defaultAgent.ts`). Saved agents move up one
-version at a time (no tools, then the shell note, then the fleet tools); an
+An agent changes another machine with two tools (#1917):
+
+- `fleet_copy {machine, items: [{kind, name}], with_memories?, with_keys?}`
+  copies agents, agents with memory (`agent_with_memory`),
+  models and apps of this FLUJO there, with what they need. What is
+  there already is updated, so an agent changes a thing here and copies it
+  again. Making something only there stays with `fleet_ask`. Settings are the
+  person's to copy, on the Fleet page.
+- `fleet_remove {machine, kind, name}` moves an agent, a model or an app
+  there to the trash. Being in use is no reason to refuse: what uses it keeps
+  naming it, the answer lists it (`usedBy`), and "Undo" or restoring it from
+  the trash makes all of it work as before.
+- Both need `manage` on that machine, and keys also `logins`. A name that
+  fits nothing or several things answers with what there is; the agents an
+  agent with memory is made of are not among it.
+- With `with_keys` the copy is put together first. Then FLUJO asks the person
+  in the chat of the run that called the tool, with the machine and every key
+  that would go (the card `send_keys`, through the one approval gate), also
+  when that chat needs no approvals. Without a yes nothing is copied; a run
+  nobody watches is refused. When no key would travel nobody is asked.
+- What they change counts as this machine's work there: it is in "Changed by
+  other machines" on the other machine and can be taken back, also when the
+  link allows `impersonate` (`byAgent` in `FleetReceiveRequest`,
+  `asWorkOf` in `fleetCaller.ts`). For an agent with memory that includes its
+  apps and each memory a copy changed. A Codex sign-in that replaced the one
+  there is not listed and cannot be taken back: sign in again there. An older
+  FLUJO keeps no such list, and the answer of the tool says so.
+- `fleet_copy` has no time limit of its own: it waits for the person's yes and
+  for the copy, until the run is stopped.
+
+The default FLUJO agent lists them from version 4, copying and deleting from
+version 5 (`DEFAULT_FLUJO_AGENT_VERSION` in
+`src/backend/services/flow/defaultAgent.ts`). Saved agents move up on their
+own (no tools, then the shell note, then the fleet tools); an
 agent the person changed keeps its own tool list. The server still hides the
 fleet tools in worker mode and for a bundled workload credential, and a tool
 the server does not offer is never given to the model.
@@ -1214,7 +1250,8 @@ home network, then loopback. The kind comes from `FLUJO_FLEET_KIND` (`docker`,
   starts a team without a chat command and answers `{teamId, conversationId}`
   (a new chat is created when no `conversationId` is given).
 - `PATCH /api/ultrateam/[teamId]` actions: `pause`, `resume`, `stop`,
-  `message {text}` (to the lead), `add-member {member}`, `set-member {name,
+  `message {text, taskId?}` (to the lead), `add-task {name, text}` (a further
+  part of the job for a builder), `add-member {member}`, `set-member {name,
   model?, effort?, machineId?, instructions?}`, `replace-member {name, model?,
   effort?, machineId?}`, `retire-member {name}`.
 - `GET /api/ultrateam/[teamId]/events?after=<cursor>&limit=<n>` pages the
@@ -1751,7 +1788,7 @@ fleet `problem` event and leaves the teams in the answer.
 default one.
 ### Copy and receive on the wire (#1887)
 - `POST /api/fleet/machines/[machineId]/copy` (owner) takes `FleetCopyRequest`
-  `{items[{kind, id}], withSecrets?}` (1 to 200 items) and answers
+  `{items[{kind, id}], withSecrets?, withMemories?}` and answers
   `FleetCopyResult`: one result per item, each with the name it got on the
   other machine, who needed it (`neededBy`), a `notice` and what was `leftOut`.
   When any item failed, `problem` is `COPY_PARTIAL` with the count.
@@ -1759,7 +1796,7 @@ default one.
   tool servers and sub-agents; a fallback model its member models; a tool
   server its sampling model; a Codex model the Codex login (only with
   secrets). Settings first, then logins, models (members before the model
-  that picks between them), tool servers, agents.
+  that picks between them), tool servers, agents, agents with memory.
 - Without `withSecrets` every key, secret variable, header, client secret and
   the user part of a model address is left out and listed in `leftOut`; the
   receiver keeps a key it already has. With it, keys travel in plain text
@@ -1769,16 +1806,32 @@ default one.
   server", OAuth tokens, an owner's credential binding, flow timestamps and
   persona ownership. Settings are copied only from an allow-list of plain
   settings (`copyRules.ts`).
-- Personas are refused (`COPY_PARTIAL`): there is no importer for a persona
-  without its package yet.
+- An agent with memory (a Persona, #1916; `enduringAgents/personaCopy.ts`)
+  brings its settings, its role, the agents it owns, the shared agents and
+  the apps it uses with the tools it may use there, and what it remembers.
+  `withMemories: false` leaves the memories out. It keeps its id and the ids
+  of what it owns, so the next copy updates it. After it was deleted there,
+  it gets a new id, always the same one. Everything a Persona is travels
+  encrypted, but needs only `manage`.
+- Its memories (active ones and candidates) go over 100 at a time, each batch
+  in a request of its own, so any number arrives. The newer version of a
+  memory stays, and one forgotten or replaced here since the last copy is
+  forgotten there too (only its id is sent).
+- Sign-ins of its apps, open tasks, chats and automations stay here
+  (`leftOut`). An app or agent that could not come along has its own failed
+  line. While the Persona works there, the copy waits about 15 seconds, then
+  says so.
 - A copy without keys or logins is sent to `/api/fleet/receive?keys=none`,
   so it may travel over the home network; one with keys or logins only over
   an encrypted route (see "Address check"). A user name and password inside a
   model's address or a tool server's address count as a login: without
   secrets they are left out and listed, with secrets the copy needs an
   encrypted route.
+- `fleet_copy` sends `agent: {run?}` with it (#1917): each `id` may then be a
+  name, and keys leave only after the person's yes in the chat of that run
+  (`agentCopy.ts`). `byAgent` goes along to the receiver.
 - The receiver, `POST /api/fleet/receive` (peer), takes `FleetReceiveRequest`
-  `{withSecrets, items: FleetTransferItem[]}` (up to 400) and needs `manage`;
+  `{withSecrets, items: FleetTransferItem[]}` and needs `manage`;
   each item carrying a key or login also needs `logins`. Everything lands in
   the default workspace through the normal stores. A model whose display name
   is taken gets "(from <machine>)", an agent " from <machine>". A tool server
@@ -2068,6 +2121,7 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds while a creation runs | #1885 |
 | `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` (`{ action: 'update' }` from "Update to <version>", offered when a machine Fleet made runs an older FLUJO than this one; on or off as the machine's `update` control says) | `FleetMachineActionResult` | #1885, #1894 |
 | `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult`, always 200: when some items did not arrive it carries `problem` (`COPY_PARTIAL`) and each item says why | #1887 |
+| `POST /api/fleet/machines/[machineId]/remove` | `FleetRemoveRequest` `{kind: model \| mcp-server \| flow, name}` (name or id), passed on to that machine's `POST /api/fleet/remove` (peer, `manage`) | `FleetRemoveResult` `{kind, id, name, usedBy[]}` | #1917 |
 | `GET /api/fleet/machines/[machineId]/in-step` | | `FleetKeepInStepView`: what of this workspace is kept in step there, what waits, what was left alone and what failed | #1892 |
 | `PATCH /api/fleet/machines/[machineId]/in-step` | `FleetKeepInStepChange` | `FleetKeepInStepView`; what is new goes over at once | #1892 |
 | `GET /api/fleet/copyable-settings` | | `FleetCopyableSettings`: the storage keys of the allowed settings (`COPYABLE_SETTINGS`) that have a value in this workspace, which the picker offers under "Settings" | #1887 |

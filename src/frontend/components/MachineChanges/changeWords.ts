@@ -9,7 +9,7 @@ const FIELD_KEYS: Readonly<Record<string, TranslationKey>> = {
   description: 'machineChange.field.description', step: 'machineChange.field.step', connections: 'machineChange.field.connections',
   promptTemplate: 'machineChange.field.instructions', prompt: 'machineChange.field.instructions', mission: 'machineChange.field.mission',
   boundModel: 'machineChange.field.model', modelId: 'machineChange.field.model', subflowId: 'machineChange.field.helper',
-  boundServer: 'machineChange.field.app', enabledTools: 'machineChange.field.tools',
+  boundServer: 'machineChange.field.app', enabledTools: 'machineChange.field.tools', apps: 'machineChange.field.apps', memoryRefs: 'machineChange.field.inMind',
   ApiKey: 'machineChange.field.key', baseUrl: 'machineChange.field.address', serverUrl: 'machineChange.field.address', url: 'machineChange.field.address',
   provider: 'machineChange.field.provider', temperature: 'machineChange.field.temperature', contextWindow: 'machineChange.field.contextWindow',
   command: 'machineChange.field.command', args: 'machineChange.field.arguments', rootPath: 'machineChange.field.folder',
@@ -23,6 +23,7 @@ export function fieldName(field: string, t: Translator): string {
   const parts = field.split('.').filter((part, index, all) => !WRAPPERS.has(part) || all.length === 1);
   const last = parts.at(-1) ?? field;
   if (parts.length > 1 && (parts[0] === 'env' || parts[0] === 'headers')) return parts.slice(1).join('.');
+  if (parts[0] === 'memory') return t('machineChange.field.memory');
   const key = Object.hasOwn(FIELD_KEYS, last) ? FIELD_KEYS[last] : undefined;
   if (key) return t(key);
   const words = last.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();
