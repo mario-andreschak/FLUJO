@@ -3,7 +3,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Paper, TextField, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { TranslationKey } from '@/frontend/i18n/messages';
 import { getSelectedWorkspace, isValidWorkspaceName, onWorkspaceChanged, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
 import { PERSONA_RECOVERY_MAX_ARCHIVE_BYTES, type PersonaRecoveryBackupSummary, type PersonaRecoveryRestorePreview } from '@/shared/types/personaRecovery';
 
@@ -18,26 +17,19 @@ const failureKeys = {
   restore: 'settings.personaRecovery.restoreFailed',
 } as const;
 type RecoveryAction = keyof typeof failureKeys;
-// Recognize the existing API diagnostics without displaying backend text or
-// losing the different next actions for a collision and an outdated review.
-const restoreFailureKeys = new Map<string, TranslationKey>([
-  ['The recovery destination already exists; choose a new workspace name.', 'settings.personaRecovery.destinationExists'],
-  ['A case-equivalent recovery workspace already exists.', 'settings.personaRecovery.destinationExists'],
-  ['The destination contains a different recovery or existing workspace.', 'settings.personaRecovery.destinationExists'],
-  ['Recovery preview changed; inspect the archive and destination again.', 'settings.personaRecovery.previewChanged'],
-]);
 /** Only messages translated by this UI may be presented as recovery errors. */
 class RecoveryUiError extends Error {}
 
 export default function PersonaRecoverySettings() {
-  const { t, formatDate } = useI18n();
+  const { t, formatDate, formatList } = useI18n();
   const [workspace, setWorkspace] = useState(getSelectedWorkspace);
   const [file, setFile] = useState<File | null>(null);
-  const [destination, setDestination] = useState('');
+  const [destination, setDestination] = useState(getSelectedWorkspace);
   const [backup, setBackup] = useState<{ blob: Blob; summary: PersonaRecoveryBackupSummary } | null>(null);
   const [preview, setPreview] = useState<PersonaRecoveryRestorePreview | null>(null);
   const [restored, setRestored] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busyWith, setBusyWith] = useState<RecoveryAction | null>(null);
+  const busy = busyWith !== null;
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const prepareRef = useRef<HTMLButtonElement>(null);
@@ -53,7 +45,7 @@ export default function PersonaRecoverySettings() {
       generation.current++;
       dialogWorkspaceRef.current = null;
       requestRef.current?.controller.abort();
-      setWorkspace(selected); setFile(null); setDestination(''); setBackup(null); setPreview(null); setRestored(null); setError(null); setBusy(false);
+      setWorkspace(selected); setFile(null); setDestination(selected); setBackup(null); setPreview(null); setRestored(null); setError(null); setBusyWith(null);
       if (inputRef.current) inputRef.current.value = '';
     });
     return () => { unsubscribe(); generation.current++; requestRef.current?.controller.abort(); };
@@ -66,23 +58,20 @@ export default function PersonaRecoverySettings() {
     const request = { controller: new AbortController(), generation: ++generation.current };
     requestRef.current = request;
     const current = () => generation.current === request.generation && getSelectedWorkspace() === workspace;
-    setBusy(true); setError(null); setRestored(null);
+    setBusyWith(action); setError(null); setRestored(null);
     try { await task(request.controller.signal, current); }
     catch (reason) {
       if (current() && !request.controller.signal.aborted) {
         setError(reason instanceof RecoveryUiError ? reason.message : t(failureKeys[action]));
       }
     }
-    finally { if (current()) setBusy(false); }
+    finally { if (current()) setBusyWith(null); }
   };
   const checkResponse = async (response: Response, action: RecoveryAction) => {
     if (!response.ok) {
-      const result = await response.json().catch(() => null) as { error?: unknown } | null;
-      const specificKey = action === 'restore' && typeof result?.error === 'string'
-        ? restoreFailureKeys.get(result.error) : undefined;
       const key = response.status === 423 ? 'settings.personaRecovery.locked'
         : response.status === 403 ? 'settings.personaRecovery.localOnly'
-          : response.status === 413 ? 'settings.personaRecovery.fileLimit' : specificKey ?? failureKeys[action];
+          : response.status === 413 ? 'settings.personaRecovery.fileLimit' : failureKeys[action];
       throw new RecoveryUiError(t(key));
     }
   };
@@ -107,14 +96,13 @@ export default function PersonaRecoverySettings() {
   const restore = () => run('restore', async (signal, current) => {
     if (!file || !preview) return;
     const response = await fetch(`${endpoint}&destination=${encodeURIComponent(preview.destinationWorkspace)}`, {
-      method: 'POST', headers: {
-        'Content-Type': 'application/zip', 'x-persona-recovery-action': 'restore', 'x-persona-recovery-preview': preview.previewToken,
-      }, body: file, signal,
+      method: 'POST', headers: { 'Content-Type': 'application/zip', 'x-persona-recovery-action': 'restore' }, body: file, signal,
     });
     await checkResponse(response, 'restore');
     const result = await response.json() as { workspace: string };
     if (current()) { setRestored(result.workspace); setPreview(null); }
   });
+  const working = t(busyWith === 'capture' ? 'settings.personaRecovery.capturing' : 'settings.personaRecovery.working');
   const download = () => {
     if (!backup) return;
     const url = URL.createObjectURL(backup.blob);
@@ -129,10 +117,12 @@ export default function PersonaRecoverySettings() {
     personas: counts.personas ?? 0, memories: counts['persona-memories'] ?? 0,
     tasks: counts['persona-work-items'] ?? 0, conversations: counts.conversations ?? 0, flows: counts.flows ?? 0,
   });
+  const leftOutNames = ({ count, names }: PersonaRecoveryBackupSummary['leftOut']) => formatList(
+    count > names.length ? [...names, t('settings.personaRecovery.moreLeftOut', { count: count - names.length })] : names,
+  );
   const source = (value: { sourceWorkspace: string; capturedAt: number }) => t('settings.personaRecovery.source', {
     workspace: value.sourceWorkspace, date: formatDate(value.capturedAt, { dateStyle: 'medium', timeStyle: 'medium' }),
   });
-  const destinationValid = isValidWorkspaceName(destination) && destination.toLowerCase() !== workspace.toLowerCase();
   // Preparing a preview disables its trigger during the request, so the browser
   // may move focus to body before MUI records where to restore it. Restore to an
   // explicit, still-mounted control only in the workspace that opened the dialog.
@@ -158,11 +148,11 @@ export default function PersonaRecoverySettings() {
       <TextField fullWidth label={t('settings.personaRecovery.destination')} value={destination} disabled={busy}
         helperText={t('settings.personaRecovery.destinationHelp')} slotProps={{ htmlInput: { maxLength: 64 } }}
         onChange={(event) => { setDestination(event.target.value); setPreview(null); setRestored(null); }} />
-      <Button ref={inspectRef} variant="outlined" disabled={busy || !file || !destinationValid} onClick={() => void inspect()}>{t('settings.personaRecovery.inspect')}</Button>
+      <Button ref={inspectRef} variant="outlined" disabled={busy || !file || !isValidWorkspaceName(destination)} onClick={() => void inspect()}>{t('settings.personaRecovery.inspect')}</Button>
     </Box>
     {busy && <Box role="status" sx={{ display: 'flex', gap: 1, alignItems: 'center', mt: 2 }}>
-      <CircularProgress size={20} aria-label={t('settings.personaRecovery.working')} />
-      <Typography>{t('settings.personaRecovery.working')}</Typography>
+      <CircularProgress size={20} aria-label={working} />
+      <Typography>{working}</Typography>
     </Box>}
     {/* Moving focus announces errors; a live alert would repeat the same message. */}
     {error && !preview && <Alert ref={errorRef} tabIndex={-1} aria-live="off" severity="error" sx={{ mt: 2 }}>{error}</Alert>}
@@ -177,6 +167,9 @@ export default function PersonaRecoverySettings() {
       <DialogContent sx={{ overflowWrap: 'anywhere' }}>
         {backup && <><Typography>{source(backup.summary)}</Typography><Typography sx={{ my: 2 }}>{contents(backup.summary.counts)}</Typography></>}
         {!!backup?.summary.counts.conversationLogSequenceAnomalies && <Alert severity="info" sx={{ mb: 2 }}>{t('settings.personaRecovery.historyNotice')}</Alert>}
+        {!!backup?.summary.leftOut.count && <Alert severity="info" sx={{ mb: 2 }}>
+          {t('settings.personaRecovery.leftOut', { names: leftOutNames(backup.summary.leftOut) })}
+        </Alert>}
         <Alert severity="warning">{t('settings.personaRecovery.sensitive')}</Alert>
       </DialogContent>
       <DialogActions disableSpacing sx={dialogActionsSx}><Button onClick={() => setBackup(null)}>{t('common.cancel')}</Button><Button variant="contained" onClick={download}>{t('settings.personaRecovery.download')}</Button></DialogActions>
@@ -189,7 +182,9 @@ export default function PersonaRecoverySettings() {
         {preview && <>
           <Typography>{source(preview)}</Typography>
           <Typography sx={{ my: 2 }}>{contents(preview.sourceCounts)}</Typography>
-          <Typography sx={{ mb: 2 }}>{t('settings.personaRecovery.destination')}: <strong>{preview.destinationWorkspace}</strong></Typography>
+          <Typography sx={{ mb: 2 }}>{t('settings.personaRecovery.destination')} <strong>{preview.destinationWorkspace}</strong></Typography>
+          {preview.destinationExists && <Typography sx={{ mb: 2 }}>{t('settings.personaRecovery.addsMissing')}</Typography>}
+          {preview.keptPersonas.length > 0 && <Typography sx={{ mb: 2 }}>{t('settings.personaRecovery.kept', { names: formatList(preview.keptPersonas) })}</Typography>}
           <Alert severity="info">{t('settings.personaRecovery.frozen')}</Alert>
           {!!preview.sourceCounts.conversationLogSequenceAnomalies && <Alert severity="info" sx={{ mt: 2 }}>{t('settings.personaRecovery.historyNotice')}</Alert>}
           <Typography sx={{ mt: 2 }}>{t('settings.personaRecovery.connections', { models: preview.requiredModelIds.length, apps: preview.requiredAppNames.length })}</Typography>

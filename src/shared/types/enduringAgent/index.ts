@@ -7,3 +7,4 @@ export * from './settings';
 export * from './personaCapabilityManifest';
 export * from './personaMemoryGateway';
 export * from './memoryEmbedding';
+export * from './versions';

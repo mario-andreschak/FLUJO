@@ -473,6 +473,13 @@ export class FlowService { // Add export keyword here
     }
   }
 
+  /** The flows as they are on disk now, after something else wrote them there. */
+  async reloadFlows(): Promise<Flow[]> {
+    this.flowsCache = null;
+    await this.invalidateExecutionCache();
+    return this.loadFlows();
+  }
+
   /**
    * Save the agents of a backup. Their names for programs are settled for all of them at once:
    * each gets back the one it had, whatever the order in the backup.

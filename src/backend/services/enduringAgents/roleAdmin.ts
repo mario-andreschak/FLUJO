@@ -1,4 +1,5 @@
 import { loadServerConfigs } from '@/backend/services/mcp/config';
+import { listTrash, putInTrash, readTrashItems, type TrashEntry } from '@/backend/services/trash';
 import {
   CreatePublicRoleInputSchema,
   DuplicatePublicRoleInputSchema,
@@ -20,13 +21,12 @@ import {
   type PublicRoleVersion,
   type RoleDefinition,
   type RoleImpactPreview,
-  type RoleLifecycleInput,
-  type RestorePublicRoleInput,
   type RollbackPublicRoleInput,
   type RoleSuggestedAppReference,
   type RoleVersion,
   type UpdatePublicRoleInput,
 } from '@/shared/types/enduringAgent';
+import { mergeChanges } from '@/shared/utils/mergeChanges';
 
 import { randomEnduringAgentId } from './ids';
 import { buildDefaultRoleBehaviorSlots } from './roleBehaviorDefaults';
@@ -36,10 +36,14 @@ import {
   deleteRoleDefinitionRecord,
   deleteRoleVersionRecord,
   getRoleDefinition,
+  isRoleDeleted,
+  listDeletedRoleIds,
   listRoleVersionReferences,
   listRoleDefinitionsStrict,
   listRoleVersionsStrict,
+  markRoleDeleted,
   saveRoleDefinition,
+  unmarkRoleDeleted,
 } from './store';
 
 export class RoleAdminNotFoundError extends Error {
@@ -51,19 +55,10 @@ export class RoleAdminNotFoundError extends Error {
   }
 }
 
-export interface RoleAdminConflictDetails {
-  reason?: 'STALE_CURRENT_VERSION' | 'PERSONA_REFERENCES' | 'ARCHIVED_ROLE';
-  personaCount?: number;
-  personaIds?: string[];
-}
-
 export class RoleAdminConflictError extends Error {
   readonly code = 'ROLE_ADMIN_CONFLICT' as const;
 
-  constructor(
-    message: string,
-    readonly details?: RoleAdminConflictDetails,
-  ) {
+  constructor(message: string) {
     super(message);
     this.name = 'RoleAdminConflictError';
   }
@@ -77,13 +72,6 @@ interface RoleState {
 
 function roleLock<T>(roleId: string, task: () => Promise<T>): Promise<T> {
   return withRoleDefinitionRuntimeLock(roleId, task);
-}
-
-function staleVersionConflict(): RoleAdminConflictError {
-  return new RoleAdminConflictError(
-    'This Role changed since it was read. Reload it and try again.',
-    { reason: 'STALE_CURRENT_VERSION' },
-  );
 }
 
 function roleDescription(prompt: string): string {
@@ -127,7 +115,7 @@ async function readRoleState(roleId: string): Promise<RoleState | null> {
 
 async function requireRoleState(roleId: string): Promise<RoleState> {
   const state = await readRoleState(roleId);
-  if (!state) throw new RoleAdminNotFoundError(roleId);
+  if (!state || await isRoleDeleted(roleId)) throw new RoleAdminNotFoundError(roleId);
   return state;
 }
 
@@ -180,10 +168,11 @@ function projectRole(
 export async function listPublicRoles(options: {
   includeArchived?: boolean;
 } = {}): Promise<PublicRole[]> {
-  const definitions = await listRoleDefinitionsStrict();
-  const statuses = await installedAppStatuses();
+  const [definitions, deleted, statuses] = await Promise.all([
+    listRoleDefinitionsStrict(), listDeletedRoleIds(), installedAppStatuses(),
+  ]);
   const roles = await Promise.all(definitions.map(async (definition) => {
-    if (!options.includeArchived && definition.archivedAt !== undefined) return null;
+    if (deleted.has(definition.id) || (!options.includeArchived && definition.archivedAt !== undefined)) return null;
     const versions = await listRoleVersionsStrict(definition.id);
     return projectRole({
       definition,
@@ -208,9 +197,8 @@ export async function createPublicRole(value: unknown): Promise<PublicRole> {
   const roleId = input.id ?? randomEnduringAgentId('role');
 
   return roleLock(roleId, async () => {
-    if (await getRoleDefinition(roleId)) {
-      throw new RoleAdminConflictError(`Role ${JSON.stringify(roleId)} already exists.`);
-    }
+    const existing = await readRoleState(roleId);
+    if (existing) return saveNewVersion(await broughtBack(existing), input);
 
     const now = Date.now();
     const versionId = randomEnduringAgentId('rolever');
@@ -248,47 +236,58 @@ export async function createPublicRole(value: unknown): Promise<PublicRole> {
   });
 }
 
+type RoleContent = Pick<UpdatePublicRoleInput, 'name' | 'prompt' | 'suggestedApps'>;
+
+/** Whoever still writes a Role that another window has deleted wants to keep it. */
+async function broughtBack(state: RoleState): Promise<RoleState> {
+  const { id } = state.definition;
+  if (!await isRoleDeleted(id)) return state;
+  await unmarkRoleDeleted(id);
+  return { ...state, definition: { ...state.definition, archivedAt: undefined } };
+}
+
+async function saveNewVersion(
+  { definition, versions, current }: RoleState,
+  { name = definition.name, prompt = current.mission, suggestedApps = current.suggestedApps }: RoleContent,
+): Promise<PublicRole> {
+  const now = Date.now();
+  const nextVersion = RoleVersionSchema.parse({
+    ...current,
+    id: randomEnduringAgentId('rolever'),
+    version: Math.max(...versions.map((version) => version.version)) + 1,
+    name,
+    mission: prompt,
+    suggestedApps,
+    migrationNotes: undefined,
+    createdAt: now,
+  });
+  await createRoleVersion(nextVersion);
+  await saveRoleDefinition(RoleDefinitionSchema.parse({
+    ...definition,
+    name,
+    description: roleDescription(prompt),
+    currentVersionId: nextVersion.id,
+    updatedAt: now,
+  }));
+  return getPublicRole(definition.id);
+}
+
+function contentOf({ name, mission, suggestedApps }: RoleVersion): RoleContent {
+  return { name, prompt: mission, suggestedApps };
+}
+
+/** Every save is a version of its own. What others changed since the edit started stays; for the same text the newest counts. */
 export async function updatePublicRole(
   roleId: string,
   value: unknown,
 ): Promise<PublicRole> {
-  const input = UpdatePublicRoleInputSchema.parse(value) as UpdatePublicRoleInput;
+  const { expectedCurrentVersionId, ...changes } = UpdatePublicRoleInputSchema.parse(value) as UpdatePublicRoleInput;
   return roleLock(roleId, async () => {
-    const state = await requireRoleState(roleId);
-    if (state.definition.archivedAt !== undefined) {
-      throw new RoleAdminConflictError(
-        'Archived Roles cannot be edited.',
-        { reason: 'ARCHIVED_ROLE' },
-      );
-    }
-    if (state.current.id !== input.expectedCurrentVersionId) {
-      throw staleVersionConflict();
-    }
-
-    const nextOrdinal = Math.max(...state.versions.map((version) => version.version)) + 1;
-    const now = Date.now();
-    const versionId = randomEnduringAgentId('rolever');
-    const name = input.name ?? state.definition.name;
-    const nextVersion = RoleVersionSchema.parse({
-      ...state.current,
-      id: versionId,
-      version: nextOrdinal,
-      name,
-      mission: input.prompt ?? state.current.mission,
-      suggestedApps: input.suggestedApps ?? state.current.suggestedApps,
-      migrationNotes: undefined,
-      createdAt: now,
-    });
-
-    await createRoleVersion(nextVersion);
-    await saveRoleDefinition(RoleDefinitionSchema.parse({
-      ...state.definition,
-      name,
-      description: roleDescription(input.prompt ?? state.definition.description ?? state.current.mission),
-      currentVersionId: nextVersion.id,
-      updatedAt: now,
-    }));
-    return getPublicRole(roleId);
+    const stored = await readRoleState(roleId);
+    if (!stored) throw new RoleAdminNotFoundError(roleId);
+    const state = await broughtBack(stored);
+    const base = contentOf(state.versions.find(({ id }) => id === expectedCurrentVersionId) ?? state.current);
+    return saveNewVersion(state, mergeChanges(base, { ...base, ...changes }, contentOf(state.current)));
   });
 }
 
@@ -343,10 +342,6 @@ export async function rollbackPublicRole(
   const input = RollbackPublicRoleInputSchema.parse(value) as RollbackPublicRoleInput;
   return roleLock(roleId, async () => {
     const state = await requireRoleState(roleId);
-    if (state.definition.archivedAt !== undefined) {
-      throw new RoleAdminConflictError('Archived Roles cannot be changed.', { reason: 'ARCHIVED_ROLE' });
-    }
-    if (state.current.id !== input.expectedCurrentVersionId) throw staleVersionConflict();
     const source = state.versions.find((version) => version.id === input.sourceVersionId);
     if (!source) throw new RoleAdminNotFoundError(input.sourceVersionId);
     const now = Date.now();
@@ -370,10 +365,9 @@ export async function rollbackPublicRole(
 }
 
 export async function restorePublicRole(roleId: string, value: unknown): Promise<PublicRole> {
-  const input = RestorePublicRoleInputSchema.parse(value) as RestorePublicRoleInput;
+  RestorePublicRoleInputSchema.parse(value);
   return roleLock(roleId, async () => {
     const state = await requireRoleState(roleId);
-    if (state.current.id !== input.expectedCurrentVersionId) throw staleVersionConflict();
     if (state.definition.archivedAt === undefined) return getPublicRole(roleId);
     const activeDefinition: RoleDefinition = { ...state.definition };
     delete activeDefinition.archivedAt;
@@ -419,24 +413,12 @@ export async function previewRoleImpact(roleId: string): Promise<RoleImpactPrevi
     personaIds,
     personaCount: personaIds.length,
     pinnedRoleVersionIds,
-    hardDeleteAllowed: personaIds.length === 0,
-    safeAction: 'archive',
   });
 }
 
-export async function archivePublicRole(
-  roleId: string,
-  value: unknown,
-): Promise<PublicRole> {
-  const input = RoleLifecycleInputSchema.parse(value) as RoleLifecycleInput & {
-    action: 'archive' | 'delete';
-  };
-  if (input.action !== 'archive') {
-    throw new RoleAdminConflictError('Archive operation requires action "archive".');
-  }
+export async function archivePublicRole(roleId: string): Promise<PublicRole> {
   return roleLock(roleId, async () => {
     const state = await requireRoleState(roleId);
-    if (state.current.id !== input.expectedCurrentVersionId) throw staleVersionConflict();
     if (state.definition.archivedAt !== undefined) return getPublicRole(roleId);
     const now = Date.now();
     await saveRoleDefinition(RoleDefinitionSchema.parse({
@@ -449,49 +431,52 @@ export async function archivePublicRole(
   });
 }
 
-export async function hardDeletePublicRole(
-  roleId: string,
-  value: unknown,
-): Promise<void> {
-  const input = RoleLifecycleInputSchema.parse(value) as RoleLifecycleInput & {
-    action: 'archive' | 'delete';
-  };
-  if (input.action !== 'delete') {
-    throw new RoleAdminConflictError('Hard deletion requires action "delete".');
+/** Works at once, also when agents were made from it: they live on with the versions they use. */
+export async function deletePublicRole(roleId: string): Promise<TrashEntry> {
+  if (await isRoleDeleted(roleId)) {
+    const deletedBefore = (await listTrash({ kind: 'persona-role' })).find(({ itemId }) => itemId === roleId);
+    if (deletedBefore) return deletedBefore;
   }
   return roleLock(roleId, async () => {
-    const state = await readRoleState(roleId);
-    if (!state) return;
-    if (state.current.id !== input.expectedCurrentVersionId) throw staleVersionConflict();
-    const versionIds = new Set(state.versions.map((version) => version.id));
-    const { personaIds } = await listRoleVersionReferences(versionIds);
-    if (personaIds.length > 0) {
-      throw new RoleAdminConflictError(
-        `Role is pinned by ${personaIds.length} Persona(s) or their saved history; archive it instead.`,
-        {
-          reason: 'PERSONA_REFERENCES',
-          personaCount: personaIds.length,
-          personaIds,
-        },
-      );
-    }
-    for (const version of state.versions) {
-      await deleteRoleVersionRecord(version.id);
-    }
-    await deleteRoleDefinitionRecord(roleId);
+    const { definition } = await requireRoleState(roleId);
+    const entry = await putInTrash({ kind: 'persona-role', itemId: roleId, label: definition.name, payload: definition });
+    await markRoleDeleted(roleId);
+    await saveRoleDefinition({ ...definition, archivedAt: definition.archivedAt ?? Date.now() });
+    return entry;
   });
 }
 
-export async function applyRoleLifecycle(
-  roleId: string,
-  value: unknown,
-): Promise<PublicRole | null> {
-  const input = RoleLifecycleInputSchema.parse(value) as RoleLifecycleInput & {
-    action: 'archive' | 'delete';
-  };
-  if (input.action === 'delete') {
-    await hardDeletePublicRole(roleId, input);
-    return null;
+export async function restoreRoleFromTrash({ id, archivedAt }: RoleDefinition): Promise<void> {
+  await roleLock(id, async () => {
+    const definition = await getRoleDefinition(id);
+    if (!definition) throw new RoleAdminNotFoundError(id);
+    if (!await isRoleDeleted(id)) return;
+    await saveRoleDefinition({ ...definition, archivedAt });
+    await unmarkRoleDeleted(id);
+  });
+}
+
+/** Its time in the trash is over: everything goes that no agent uses. */
+export async function forgetDeletedRole(roleId: string): Promise<void> {
+  if (!await isRoleDeleted(roleId)) return;
+  const state = await readRoleState(roleId);
+  if (!state) return unmarkRoleDeleted(roleId);
+  const { pinnedRoleVersionIds } = await listRoleVersionReferences(new Set(state.versions.map(({ id }) => id)));
+  if (pinnedRoleVersionIds.length > 0) return;
+  for (const { id } of state.versions) await deleteRoleVersionRecord(id);
+  await deleteRoleDefinitionRecord(roleId);
+  await unmarkRoleDeleted(roleId);
+}
+
+/** The last agent that used a deleted Role may be gone now. */
+export async function forgetUnusedDeletedRoles(): Promise<void> {
+  const inTrash = new Set((await readTrashItems({ kind: 'persona-role' })).map(({ itemId }) => itemId));
+  for (const roleId of await listDeletedRoleIds()) {
+    if (!inTrash.has(roleId)) await forgetDeletedRole(roleId);
   }
-  return archivePublicRole(roleId, input);
+}
+
+export async function applyRoleLifecycle(roleId: string, value: unknown): Promise<PublicRole | TrashEntry> {
+  const { action } = RoleLifecycleInputSchema.parse(value);
+  return action === 'delete' ? deletePublicRole(roleId) : archivePublicRole(roleId);
 }

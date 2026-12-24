@@ -1,7 +1,7 @@
 import { createPersonaFromRole, buildTestRoleDefinition, buildTestRoleVersion, TEST_ROLE_ID, TEST_ROLE_VERSION_ID } from './fixtures/personaFactory';
 import { createRoleVersion, deleteRoleVersionRecord, getRoleVersion, listBehaviorRevisions, saveRoleDefinition } from '@/backend/services/enduringAgents/store';
 import { updatePersonaSettings } from '@/backend/services/enduringAgents/personaAdmin';
-import { hardDeletePublicRole, previewRoleImpact } from '@/backend/services/enduringAgents/roleAdmin';
+import { deletePublicRole, forgetDeletedRole, previewRoleImpact } from '@/backend/services/enduringAgents/roleAdmin';
 import { saveCollectionItem } from '@/utils/storage/backend';
 import { runWithWorkspace } from '@/utils/workspace';
 
@@ -22,18 +22,20 @@ async function switchedPersona() {
 it('retains Role versions used by immutable Behavior history after the Persona chooses a different Role', async () => fresh(async () => {
   const persona = await switchedPersona();
   expect(await previewRoleImpact(TEST_ROLE_ID)).toMatchObject({
-    hardDeleteAllowed: false, personaIds: [persona.id], pinnedRoleVersionIds: [TEST_ROLE_VERSION_ID],
+    personaIds: [persona.id], pinnedRoleVersionIds: [TEST_ROLE_VERSION_ID],
   });
-  await expect(hardDeletePublicRole(TEST_ROLE_ID, { action: 'delete', expectedCurrentVersionId: TEST_ROLE_VERSION_ID })).rejects.toThrow('saved history');
+  await deletePublicRole(TEST_ROLE_ID);
+  await forgetDeletedRole(TEST_ROLE_ID);
   await expect(deleteRoleVersionRecord(TEST_ROLE_VERSION_ID)).rejects.toThrow('settings or history');
   expect(await getRoleVersion(TEST_ROLE_VERSION_ID)).not.toBeNull();
 }));
 
-it('does not authorize Role deletion from a partial scan when historical revision data is corrupt', async () => fresh(async () => {
+it('does not clear a Role away after a partial scan when historical revision data is corrupt', async () => fresh(async () => {
   const persona = await switchedPersona();
   const revision = (await listBehaviorRevisions(persona.id))[0];
   await saveCollectionItem('behavior-revisions', revision.id, { ...revision, contentHash: '0'.repeat(64) });
   await expect(previewRoleImpact(TEST_ROLE_ID)).rejects.toThrow();
-  await expect(hardDeletePublicRole(TEST_ROLE_ID, { action: 'delete', expectedCurrentVersionId: TEST_ROLE_VERSION_ID })).rejects.toThrow();
+  await deletePublicRole(TEST_ROLE_ID);
+  await expect(forgetDeletedRole(TEST_ROLE_ID)).rejects.toThrow();
   expect(await getRoleVersion(TEST_ROLE_VERSION_ID)).not.toBeNull();
 }));

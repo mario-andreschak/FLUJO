@@ -22,7 +22,6 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
   const body = await readJsonBodyOr(request, null) as { toReview?: unknown } | null;
   try {
     return NextResponse.json(await restoreMemory(personaId, memoryId, {
-      whileWorking: true,
       toReview: body?.toReview === true,
     }));
   } catch (error) {

@@ -43,10 +43,9 @@ function LocaleSwitch({ locale }: { locale: SupportedLocale }) {
   return <button onClick={() => setLocale(locale)}>Switch language</button>;
 }
 
-it.each(locales.filter(locale => locale !== 'en'))('keeps unsaved fields, App choices and the stale version when a conflict is translated into %s', async (locale) => {
-  const changedElsewhere = { ...role, name: 'Other-window name', prompt: 'Other-window instructions', currentVersionId: 'version-2' };
-  jest.mocked(rolesService.get).mockResolvedValueOnce(role).mockResolvedValue(changedElsewhere);
-  jest.mocked(rolesService.update).mockRejectedValue(new RolesApiError(409, 'Role changed elsewhere'));
+it.each(locales.filter(locale => locale !== 'en'))('keeps unsaved fields, App choices and the version the edit started from when a failed save is translated into %s', async (locale) => {
+  jest.mocked(rolesService.get).mockResolvedValue(role);
+  jest.mocked(rolesService.update).mockRejectedValue(new RolesApiError(500, 'Disk trouble'));
   render(<I18nProvider><LocaleSwitch locale={locale} /><RoleEditor mode="edit" roleId={role.id} /></I18nProvider>);
   fireEvent.change(await screen.findByRole('textbox', { name: catalogs.en['roles.name'] }), { target: { value: 'Unsaved name' } });
   fireEvent.change(screen.getByRole('textbox', { name: catalogs.en['roles.prompt'] }), { target: { value: 'Unsaved instructions' } });
@@ -54,9 +53,9 @@ it.each(locales.filter(locale => locale !== 'en'))('keeps unsaved fields, App ch
   fireEvent.click(screen.getByRole('checkbox', { name: 'Draft App' }));
   fireEvent.click(screen.getByRole('button', { name: 'Close Apps' }));
   fireEvent.click(screen.getByRole('button', { name: catalogs.en['roles.save'] }));
-  expect(await screen.findByText(catalogs.en['roles.changed'])).toBeInTheDocument();
+  expect(await screen.findByText(catalogs.en['roles.saveFailed'])).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Switch language' }));
-  expect(await screen.findByText(catalogs[locale]['roles.changed'])).toBeInTheDocument();
+  expect(await screen.findByText(catalogs[locale]['roles.saveFailed'])).toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: catalogs[locale]['roles.name'] })).toHaveValue('Unsaved name');
   expect(screen.getByRole('textbox', { name: catalogs[locale]['roles.prompt'] })).toHaveValue('Unsaved instructions');
   expect(screen.getByText('Draft App')).toBeInTheDocument();
@@ -64,24 +63,6 @@ it.each(locales.filter(locale => locale !== 'en'))('keeps unsaved fields, App ch
   await waitFor(() => expect(rolesService.update).toHaveBeenCalledTimes(2));
   expect(rolesService.update).toHaveBeenLastCalledWith(role.id, { expectedCurrentVersionId: 'version-1', name: 'Unsaved name', prompt: 'Unsaved instructions', suggestedApps: [{ mcpServerName: 'Draft App' }] });
   expect(rolesService.get).toHaveBeenCalledTimes(1);
-  expect(mockPush).not.toHaveBeenCalled();
-});
-
-it.each(locales)('localizes a real version-conflict response in %s without changing authored fields or publishing', async (locale) => {
-  window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
-  jest.mocked(rolesService.get).mockResolvedValue(role);
-  jest.mocked(rolesService.update).mockRejectedValue(new RolesApiError(409, 'This Role changed since it was read. Reload it and try again.'));
-  render(<I18nProvider><RoleEditor mode="edit" roleId={role.id} /></I18nProvider>);
-  const name = await screen.findByRole('textbox', { name: catalogs[locale]['roles.name'] });
-  const prompt = screen.getByRole('textbox', { name: catalogs[locale]['roles.prompt'] });
-  fireEvent.change(name, { target: { value: 'Preserved authored name' } });
-  fireEvent.change(prompt, { target: { value: 'Preserved authored instructions' } });
-  fireEvent.click(screen.getByRole('button', { name: catalogs[locale]['roles.save'] }));
-  expect((await screen.findByText(catalogs[locale]['roles.changed'])).closest('[role="alert"]')).toBeInTheDocument();
-  expect(name).toHaveValue('Preserved authored name');
-  expect(prompt).toHaveValue('Preserved authored instructions');
-  await waitFor(() => expect(screen.getByRole('button', { name: catalogs[locale]['roles.save'] })).toBeEnabled());
-  expect(rolesService.update).toHaveBeenCalledWith(role.id, { expectedCurrentVersionId: role.currentVersionId, name: 'Preserved authored name', prompt: 'Preserved authored instructions', suggestedApps: [] });
   expect(mockPush).not.toHaveBeenCalled();
 });
 

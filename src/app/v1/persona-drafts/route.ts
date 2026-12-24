@@ -3,7 +3,6 @@ import { ZodError } from 'zod';
 
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import {
-  PersonaDraftConflictError,
   createPersonaCreationDraft,
   listPersonaCreationDrafts,
 } from '@/backend/services/enduringAgents';
@@ -38,13 +37,6 @@ async function POST_handler(request: NextRequest) {
         { error: 'Invalid Persona draft.', details: error.flatten() },
         { status: 400 },
       );
-    }
-    if (error instanceof PersonaDraftConflictError) {
-      return NextResponse.json({
-        error: error.message,
-        code: error.code,
-        details: error.details,
-      }, { status: 409 });
     }
     log.error('Failed to create Persona draft', error);
     return NextResponse.json({ error: 'Failed to create Persona draft.' }, { status: 500 });
