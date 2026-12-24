@@ -60,6 +60,7 @@ import {
   getMemoryItem,
   getPersona,
   getPersonaDeletionTombstone,
+  getPersonaSetup,
   getRoleVersion,
   listBehaviorBindings,
   listPersonaBundle,
@@ -764,17 +765,17 @@ export async function reconcilePersonaRoleBehaviors(personaId?: string): Promise
     try {
       await withPersonaRuntimeLock(candidate.id, async (lock) => {
         if (await getPersonaDeletionTombstone(candidate.id)) return;
-        const bundle = await listPersonaBundle(candidate.id);
-        if (!bundle) return;
+        const setup = await getPersonaSetup(candidate.id);
+        if (!setup) return;
 
-        const roleVersion = bundle.roleVersion;
-        const inheritedRoleVersionIds = new Set(bundle.behaviorRevisions.flatMap((revision) => (
+        const roleVersion = setup.roleVersion;
+        const inheritedRoleVersionIds = new Set(setup.behaviorRevisions.flatMap((revision) => (
           revision.source.kind === 'role_template'
             ? [revision.source.roleVersionId]
             : []
         )));
         if (
-          bundle.behaviorRevisions.length > 0
+          setup.behaviorRevisions.length > 0
           && !inheritedRoleVersionIds.has(roleVersion.id)
         ) {
           // A post-create Role choice intentionally changes only the frame for
@@ -784,15 +785,15 @@ export async function reconcilePersonaRoleBehaviors(personaId?: string): Promise
           return;
         }
         const existingBindings = new Map(
-          bundle.behaviorBindings.map((binding) => [binding.slotKey, binding]),
+          setup.behaviorBindings.map((binding) => [binding.slotKey, binding]),
         );
         const missingSlots = roleVersion.behaviorSlots.filter(
           (slot) => !existingBindings.has(slot.key),
         );
         const configuredRefs = new Set(
-          bundle.persona.composition?.behaviors?.map((behavior) => behavior.ref) ?? [],
+          setup.persona.composition?.behaviors?.map((behavior) => behavior.ref) ?? [],
         );
-        const missingConfiguredSlots = bundle.persona.composition?.behaviors
+        const missingConfiguredSlots = setup.persona.composition?.behaviors
           ? roleVersion.behaviorSlots.filter((slot) => {
               const binding = existingBindings.get(slot.key);
               return binding && !configuredRefs.has(binding.id);
@@ -801,7 +802,7 @@ export async function reconcilePersonaRoleBehaviors(personaId?: string): Promise
         if (missingSlots.length === 0 && missingConfiguredSlots.length === 0) return;
 
         const inheritedModelId = roleVersion.defaultModelId
-          ?? bundle.behaviorRevisions.map((revision) => firstBoundModel(revision.flowSnapshot))
+          ?? setup.behaviorRevisions.map((revision) => firstBoundModel(revision.flowSnapshot))
             .find((modelId): modelId is string => Boolean(modelId));
         const configuredModels = inheritedModelId ? [] : await modelService.loadModels();
         const defaultModelId = inheritedModelId ?? configuredModels[0]?.id;
@@ -814,7 +815,7 @@ export async function reconcilePersonaRoleBehaviors(personaId?: string): Promise
 
         for (const [index, slot] of missingSlots.entries()) {
           await materializeBehavior(
-            bundle.persona,
+            setup.persona,
             roleVersion,
             slot,
             preparedMissingFlows[index],
@@ -835,7 +836,7 @@ export async function reconcilePersonaRoleBehaviors(personaId?: string): Promise
             );
           }
           personaFlows.set(slot.key, await savePersonaOwnedFlow({
-            persona: bundle.persona,
+            persona: setup.persona,
             source: revision.flowSnapshot,
             id: stableEnduringAgentId('personaflow', {
               personaId: candidate.id,

@@ -8,7 +8,7 @@ import {
   readModelTurnSnapshotResponse, updateModelDispatchOutcome,
 } from '@/backend/execution/flow/modelTurnArchive';
 import { packModelTurns } from '@/backend/execution/flow/modelTurnPacking';
-import { archivedTexts, forgetTurns } from '@/backend/execution/flow/modelTurnStore';
+import { archivedTexts, forgetTurns, packingLooks } from '@/backend/execution/flow/modelTurnStore';
 import { withWorkspaceRecoveryCapture, workspaceMutationStatus } from '@/backend/services/workspace/workspaceMutationGate';
 import { runWithWorkspace } from '@/utils/workspace';
 import { waitUntil } from '../helpers/waitFor';
@@ -119,11 +119,26 @@ describe('packing the archived requests of a chat', () => {
     await expectAll(texts);
   });
 
+  it('looks at a packed chat again only after a request was added', async () => {
+    await longChat();
+    await packLater();
+    const looks = jest.spyOn(fs, 'readdir');
+    const looksAtChat = () => looks.mock.calls.filter(([folder]) => folder === chat).length;
+    await packModelTurns();
+    expect(looksAtChat()).toBe(0);
+
+    await archiveModelDispatch(dispatch(21));
+    await packModelTurns();
+    expect(looksAtChat()).toBeGreaterThan(0);
+  });
+
   it('does not pack a chat that is at work', async () => {
     await longChat(0, 4);
     const before = await filesIn();
     await packModelTurns();
     expect(await filesIn()).toEqual(before);
+    await packLater();
+    expect(await withoutMedia()).toEqual(['turns.pack']);
   });
 
   /** Does something at the moment when the building of a pack begins, which goes on once that is done or far enough. */
@@ -203,6 +218,7 @@ describe('packing the archived requests of a chat', () => {
       await fs.rm(chat, { recursive: true, force: true });
       await fs.cp(original, chat, { recursive: true, preserveTimestamps: true });
       forgetTurns(chat);
+      packingLooks.clear();
       let step = 0;
       stopped = false;
       const orStop = <T extends unknown[], R>(task: (...args: T) => Promise<R>) => async (...args: T) => {

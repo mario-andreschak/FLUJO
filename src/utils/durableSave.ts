@@ -2,6 +2,7 @@ import type { SaveProblem, WaitingSave, WaitingSaveKind } from '@/shared/types/w
 import { createLogger } from '@/utils/logger';
 import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { workspaceCacheKey } from '@/utils/workspace';
+import { tellChange } from '@/utils/workspaceChanges';
 
 const log = createLogger('utils/durableSave');
 
@@ -54,10 +55,16 @@ export async function saveUntilStored<T>(
       jitterMs: 50,
       onRetry: error => {
         if (!waiting.has(entry)) log.warn('Could not store something yet; trying again until it is stored', { kind: options.kind, id: options.id, error });
-        waiting.set(entry, { kind: options.kind, id: options.id, problem: saveProblem(error), workspace });
+        const problem = saveProblem(error);
+        const known = waiting.get(entry)?.problem === problem;
+        waiting.set(entry, { kind: options.kind, id: options.id, problem, workspace });
+        if (!known) tellChange('saving');
       },
     });
   } finally {
-    if (waiting.delete(entry)) log.info('Stopped waiting for the storage', { kind: options.kind, id: options.id });
+    if (waiting.delete(entry)) {
+      tellChange('saving');
+      log.info('Stopped waiting for the storage', { kind: options.kind, id: options.id });
+    }
   }
 }

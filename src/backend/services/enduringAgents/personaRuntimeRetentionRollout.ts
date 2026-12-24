@@ -7,9 +7,12 @@
  */
 
 import { createLogger } from '@/utils/logger';
-import { getCurrentWorkspace } from '@/utils/workspace';
+import { onStoredChange } from '@/utils/storage/storedChanges';
+import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { registerWorkspaceCache } from '@/utils/workspaceCaches';
 
-import { listBehaviorCallPins } from './behaviorCallPins';
+import { BEHAVIOR_CALL_PINS_COLLECTION, listBehaviorCallPins } from './behaviorCallPins';
+import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import {
   getActivityRetentionPolicy,
   getBehaviorCallPinRetentionPolicy,
@@ -124,6 +127,21 @@ function emptyTotals(): PersonaRuntimeRetentionCollectionTotals {
   };
 }
 
+function totalsOf(plan: RetentionPlan<{ id: string }>): PersonaRuntimeRetentionCollectionTotals {
+  return {
+    ...emptyTotals(),
+    scanned: plan.scanned,
+    candidates: plan.candidateCount,
+    inUse: plan.inUse,
+    invalid: plan.invalid,
+    alreadyCompacted: plan.alreadyCompacted,
+    overCap: plan.overCap,
+    selected: plan.candidates.length,
+    bytesBefore: plan.bytesBefore,
+    projectedBytesAfter: plan.projectedBytesAfter,
+  };
+}
+
 function emptyResult(mode: PersonaRuntimeRetentionMode, startedAt: number): PersonaRuntimeRetentionSweepResult {
   return {
     mode,
@@ -146,6 +164,32 @@ function emptyResult(mode: PersonaRuntimeRetentionMode, startedAt: number): Pers
     stateUnreadable: false,
   };
 }
+
+/** What the last look at a Persona found. A saved record of that Persona ends it. */
+interface PersonaLook {
+  /** Until then it stays right by itself; it is not right at all before the look has ended. */
+  rightUntil: number;
+  candidates: number;
+  found: Array<[PersonaRuntimeRetentionCollection, PersonaRuntimeRetentionCollectionTotals]>;
+}
+
+const PERSONA_LOOK = 'persona-retention-look';
+const looks = new Map<string, PersonaLook>();
+registerWorkspaceCache(looks);
+
+const LOOKED_AT = new Set<string>([
+  ENDURING_AGENT_COLLECTIONS.activities,
+  ENDURING_AGENT_COLLECTIONS.behaviorMaintenanceRuns,
+  ENDURING_AGENT_COLLECTIONS.flowDispatches,
+  ENDURING_AGENT_COLLECTIONS.mailboxItems,
+  BEHAVIOR_CALL_PINS_COLLECTION,
+]);
+onStoredChange(({ collection, value }) => {
+  if (!LOOKED_AT.has(collection)) return;
+  const personaId = (value as { personaId?: string } | undefined)?.personaId;
+  if (personaId) looks.delete(workspaceCacheKey(PERSONA_LOOK, personaId));
+  else looks.clear();
+});
 
 interface PlannedCollection {
   collection: PersonaRuntimeRetentionCollection;
@@ -183,7 +227,7 @@ class Sweep {
   private readonly stored = new Set<PersonaRuntimeRetentionAnomaly>();
   private readonly seen = new Set<string>();
   private readonly failing = new Set<string>();
-  private readonly unfinishedPersonas = new Set<string>();
+  private readonly personasNotLookedAt = new Set<string>();
   private everyPersonaListed = true;
 
   constructor(
@@ -242,23 +286,48 @@ class Sweep {
     return false;
   }
 
-  unfinished(personaId: string): void {
-    this.unfinishedPersonas.add(personaRuntimeRetentionFailurePersona(personaId));
+  notLookedAt(personaId: string): void {
+    this.personasNotLookedAt.add(personaRuntimeRetentionFailurePersona(personaId));
   }
 
   unlisted(): void {
     this.everyPersonaListed = false;
   }
 
-  /** What failed now, plus what was known for Personas this run could not check. */
+  /** What failed now, plus what was known for Personas this run did not look at. */
   failuresToKeep(): string[] {
     const carried = [...this.knownFailures].filter((key) => (
-      !this.everyPersonaListed || this.unfinishedPersonas.has(personaRuntimeRetentionFailureKeyPersona(key))
+      !this.everyPersonaListed || this.personasNotLookedAt.has(personaRuntimeRetentionFailureKeyPersona(key))
     ));
     return [...new Set([...this.failing, ...carried])];
   }
 
+  private count(collection: PersonaRuntimeRetentionCollection, found: Partial<PersonaRuntimeRetentionCollectionTotals>): void {
+    const totals = this.result.collections[collection];
+    for (const [name, value] of Object.entries(found)) totals[name as keyof typeof totals] += value;
+  }
+
+  private async countCandidates(candidates: number): Promise<void> {
+    this.candidatesSoFar += candidates;
+    if (this.volumeBudget !== null && this.candidatesSoFar > this.volumeBudget) await this.anomaly('volume');
+  }
+
+  /** Looks at a Persona whose last look is not right any more, or left something to clean up. */
   async persona(personaId: string): Promise<void> {
+    const key = workspaceCacheKey(PERSONA_LOOK, personaId);
+    const last = looks.get(key);
+    if (last && this.now <= last.rightUntil && (this.result.mode === 'shadow' || last.candidates === 0)) {
+      this.notLookedAt(personaId);
+      for (const [collection, found] of last.found) this.count(collection, found);
+      await this.countCandidates(last.candidates);
+      return;
+    }
+    const look: PersonaLook = { rightUntil: Number.NEGATIVE_INFINITY, candidates: 0, found: [] };
+    looks.set(key, look);
+    await this.look(personaId, look);
+  }
+
+  private async look(personaId: string, look: PersonaLook): Promise<void> {
     const waitStartedAt = Date.now();
     await withPersonaRuntimeLock(personaId, async (lock) => {
       const lockedAt = Date.now();
@@ -296,11 +365,19 @@ class Sweep {
           await this.failure('invalid', personaRuntimeRetentionFailureKey(personaId, 'invalid', collection, id));
         }
       }
-      this.candidatesSoFar += collections.reduce((total, { plan }) => total + plan.candidateCount, 0);
-      if (this.volumeBudget !== null && this.candidatesSoFar > this.volumeBudget) await this.anomaly('volume');
+      look.candidates = collections.reduce((total, { plan }) => total + plan.candidateCount, 0);
+      await this.countCandidates(look.candidates);
 
       const writeGrant = this.recorded.size === 0 ? grant : null;
-      for (const entry of collections) await this.execute(personaId, entry, writeGrant);
+      for (const entry of collections) {
+        const found = totalsOf(entry.plan);
+        look.found.push([entry.collection, found]);
+        this.count(entry.collection, found);
+        await this.execute(personaId, entry, writeGrant);
+      }
+      if (collections.every(({ plan }) => plan.invalid === 0)) {
+        look.rightUntil = Math.min(...collections.map(({ plan }) => plan.completeUntil));
+      }
 
       const heldMs = Date.now() - lockedAt;
       this.result.maxLockWaitMs = Math.max(this.result.maxLockWaitMs, lockedAt - waitStartedAt);
@@ -310,7 +387,7 @@ class Sweep {
 
   private async execute(
     personaId: string,
-    { collection, plan, execute }: PlannedCollection,
+    { collection, execute }: PlannedCollection,
     grant: PersonaRuntimeRetentionWriteGrant | null,
   ): Promise<void> {
     const saveKey = (id: string) => personaRuntimeRetentionFailureKey(personaId, 'save', collection, id);
@@ -319,19 +396,7 @@ class Sweep {
     const execution = await execute(grant, (record, error) => (
       isFileSystemError(error) && !this.knownFailures.has(saveKey(record.id))
     ));
-    const totals = this.result.collections[collection];
-    totals.scanned += plan.scanned;
-    totals.candidates += plan.candidateCount;
-    totals.inUse += plan.inUse;
-    totals.invalid += plan.invalid;
-    totals.alreadyCompacted += plan.alreadyCompacted;
-    totals.overCap += plan.overCap;
-    totals.selected += execution.selected;
-    totals.compacted += execution.compacted;
-    totals.failed += execution.failed;
-    totals.stopped += execution.stopped;
-    totals.bytesBefore += plan.bytesBefore;
-    totals.projectedBytesAfter += plan.projectedBytesAfter;
+    this.count(collection, { compacted: execution.compacted, failed: execution.failed, stopped: execution.stopped });
     const newFailures = execution.failedIds.filter((id) => this.saveFailed(saveKey(id))).length;
     if (newFailures > 0) {
       log.warn(`Persona history cleanup could not rewrite ${newFailures} ${collection} record(s). `
@@ -377,7 +442,7 @@ async function runSweep(
             await sweep.persona(persona.id);
           } catch (error) {
             result.personasFailed += 1;
-            sweep.unfinished(persona.id);
+            sweep.notLookedAt(persona.id);
             if (await sweep.failure('error', personaRuntimeRetentionFailureKey(persona.id, 'unreadable'))) {
               log.warn(`Persona history cleanup could not check one Persona: ${
                 error instanceof Error ? error.name : 'unknown error'

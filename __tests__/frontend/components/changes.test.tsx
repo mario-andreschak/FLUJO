@@ -1,0 +1,182 @@
+/** A window hears on one connection what changed, and reads only that again. */
+import { act, render } from '@testing-library/react';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
+import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
+import type { ChangeTopic } from '@/shared/types/changes';
+import { ChangeStream, installChangeStream } from '../../helpers/changeStream';
+
+const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+let shown: DocumentVisibilityState = 'visible';
+const show = (state: DocumentVisibilityState) => act(async () => {
+  shown = state;
+  document.dispatchEvent(new Event('visibilitychange'));
+});
+
+let stream: ReturnType<typeof installChangeStream>;
+
+function Piece({ topics, read }: { topics: ChangeTopic[]; read: () => unknown }) {
+  useUpToDate(topics, read, { apartMs: 2_000 });
+  return null;
+}
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  shown = 'visible';
+  jest.spyOn(document, 'visibilityState', 'get').mockImplementation(() => shown);
+  stream = installChangeStream();
+});
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+it('opens one connection for the whole window and reads only what changed', async () => {
+  const goals = jest.fn();
+  const teams = jest.fn();
+  const { unmount } = render(<><Piece topics={['goals']} read={goals} /><Piece topics={['teams', 'workflows']} read={teams} /></>);
+  expect(stream.open()).toHaveLength(1);
+  await act(async () => { stream.open()[0].hello(); });
+  await passTime(5_000);
+  await act(async () => { stream.open()[0].changed('workflows'); });
+  await passTime(0);
+  expect(goals).toHaveBeenCalledTimes(1);
+  expect(teams).toHaveBeenCalledTimes(2);
+  unmount();
+  expect(stream.open()).toHaveLength(0);
+});
+
+it('stays quiet for ten minutes when nothing changes, and hears the next change', async () => {
+  const goals = jest.fn();
+  render(<Piece topics={['goals']} read={goals} />);
+  const [connection] = stream.open();
+  await act(async () => { connection.hello(); });
+  for (let minute = 0; minute < 10 * 4; minute += 1) {
+    await passTime(15_000);
+    await act(async () => { connection.ping(); });
+  }
+  expect(goals).toHaveBeenCalledTimes(1);
+  expect(ChangeStream.opened).toHaveLength(1);
+  await act(async () => { connection.changed('goals'); });
+  await passTime(0);
+  expect(goals).toHaveBeenCalledTimes(2);
+});
+
+it('never reads twice at once, keeps its distance, and reads once more for what changed meanwhile', async () => {
+  let finish = () => {};
+  const read = jest.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+  render(<Piece topics={['personas']} read={read} />);
+  const [connection] = stream.open();
+  await act(async () => { connection.hello(); finish(); });
+  await passTime(5_000);
+  for (let word = 0; word < 5; word += 1) await act(async () => { connection.changed('personas'); });
+  await passTime(10_000);
+  expect(read).toHaveBeenCalledTimes(2);
+  await act(async () => { connection.changed('personas'); connection.changed('personas'); finish(); });
+  await passTime(2_000);
+  expect(read).toHaveBeenCalledTimes(3);
+  await act(async () => { finish(); });
+  await passTime(10_000);
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
+it('holds no connection while nobody sees the window, and reads what changed meanwhile when it is seen again', async () => {
+  const goals = jest.fn();
+  const teams = jest.fn();
+  render(<><Piece topics={['goals']} read={goals} /><Piece topics={['teams']} read={teams} /></>);
+  await act(async () => { stream.open()[0].hello(); });
+  await show('hidden');
+  expect(stream.open()).toHaveLength(0);
+  await passTime(3_600_000);
+  expect(ChangeStream.opened).toHaveLength(1);
+  await show('visible');
+  await act(async () => { stream.open()[0].hello({ goals: 60_000 }); });
+  await passTime(0);
+  expect(goals).toHaveBeenCalledTimes(2);
+  expect(teams).toHaveBeenCalledTimes(1);
+});
+
+it('opens a broken or silent connection again with longer pauses, and reads for itself meanwhile', async () => {
+  const read = jest.fn();
+  render(<Piece topics={['chats']} read={read} />);
+  await act(async () => { stream.open()[0].hello(); });
+  await passTime(30_000);
+  expect(stream.open()).toHaveLength(0);
+  await passTime(1_000);
+  expect(stream.open()).toHaveLength(1);
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    await act(async () => { stream.open()[0]?.onerror?.(); });
+    await passTime(60_000);
+  }
+  const attempts = ChangeStream.opened.length;
+  expect(attempts).toBeLessThanOrEqual(20);
+  expect(read.mock.calls.length).toBeGreaterThan(5);
+  await passTime(1);
+  read.mockClear();
+  await act(async () => { stream.open()[0].hello(); });
+  await passTime(15_000);
+  await act(async () => { stream.open()[0].ping(); });
+  await passTime(15_000);
+  expect(read).not.toHaveBeenCalled();
+});
+
+it('reads what has no topic until it worked once, also while the connection is silent', async () => {
+  const read = jest.fn().mockResolvedValue(true).mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+  render(<Piece topics={[]} read={read} />);
+  await passTime(30 * 60_000);
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
+it('tries a failed read again with longer pauses, but not while nobody sees the window', async () => {
+  const read = jest.fn(async () => { throw new Error('not now'); });
+  render(<Piece topics={['chats']} read={read} />);
+  await act(async () => { stream.open()[0].hello(); });
+  await passTime(2_000 + 4_000 + 8_000);
+  expect(read).toHaveBeenCalledTimes(4);
+  await show('hidden');
+  await passTime(600_000);
+  expect(read).toHaveBeenCalledTimes(4);
+  await show('visible');
+  await passTime(0);
+  expect(read).toHaveBeenCalledTimes(5);
+});
+
+it.each<[string, () => void]>([
+  ['FLUJO answers on the connection again', () => stream.open()[0].hello()],
+  ['something changed', () => stream.open()[0].changed('chats')],
+])('does not wait out the long pause after failed reads when %s', async (_what, word) => {
+  const read = jest.fn(async () => { throw new Error('not now'); });
+  render(<Piece topics={['chats']} read={read} />);
+  await act(async () => { stream.open()[0].hello(); });
+  await stream.quiet(125_000, passTime);
+  const failed = read.mock.calls.length;
+  read.mockResolvedValue(undefined as never);
+  await act(async () => { word(); });
+  await passTime(0);
+  expect(read).toHaveBeenCalledTimes(failed + 1);
+  await stream.quiet(120_000, passTime);
+  expect(read).toHaveBeenCalledTimes(failed + 1);
+});
+
+it.each<[string, string]>([
+  ['the password was typed', ENCRYPTION_UNLOCKED_EVENT],
+  ['the computer is online again', 'online'],
+])('reads and listens again at once when %s', async (_what, event) => {
+  const read = jest.fn(async () => { throw new Error('locked'); });
+  render(<Piece topics={['chats']} read={read} />);
+  for (let minute = 0; minute < 10; minute += 1) {
+    await act(async () => { stream.open()[0]?.onerror?.(); });
+    await passTime(60_000);
+  }
+  await act(async () => { stream.open()[0]?.onerror?.(); });
+  await passTime(1);
+  expect(stream.open()).toHaveLength(0);
+  const failed = read.mock.calls.length;
+  read.mockResolvedValue(undefined as never);
+  await act(async () => { window.dispatchEvent(new Event(event)); });
+  await passTime(0);
+  expect(read).toHaveBeenCalledTimes(failed + 1);
+  expect(stream.open()).toHaveLength(1);
+  await act(async () => { stream.open()[0].hello(); });
+  await passTime(1_000);
+  expect(read).toHaveBeenCalledTimes(failed + 1);
+});

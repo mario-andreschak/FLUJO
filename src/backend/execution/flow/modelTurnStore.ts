@@ -51,8 +51,11 @@ class KnownTurns {
 const host = globalThis as typeof globalThis & {
   /** Kept while a chat is at work; the files can always tell it again. */
   __flujoModelTurnsV1?: Map<string, { known: KnownTurns; forget: ReturnType<typeof setTimeout> }>;
+  __flujoPackingLooksV1?: Map<string, { isTidy: boolean }>;
 };
 const remembered = host.__flujoModelTurnsV1 ??= new Map();
+/** What the last look into each folder found, as long as nothing was added since. After a start each one is looked at once. */
+export const packingLooks = host.__flujoPackingLooksV1 ??= new Map<string, { isTidy: boolean }>();
 
 function remember(directory: string, known: KnownTurns): void {
   clearTimeout(remembered.get(directory)?.forget);
@@ -246,6 +249,7 @@ export class ModelTurnStore {
       const frame = Buffer.concat([Buffer.from(before > read ? '\n' : ''), encodeFrame(content, texts)]);
       await handle.appendFile(frame);
       if (pieces.size || turns) await handle.datasync();
+      packingLooks.delete(this.directory);
       const end = before + frame.length;
       this.known.add({ file, content, at: end - texts.length, length: texts.length });
       this.known.files.set(file, { identity, size: end, read: end });

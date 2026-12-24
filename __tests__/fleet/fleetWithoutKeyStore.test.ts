@@ -16,7 +16,7 @@ jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: as
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: async () => [] } }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [] } }));
 jest.mock('@/backend/services/enduringAgents/store', () => ({ listPersonas: async () => [] }));
-jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({ listConversationSummaries: async () => [] }));
+jest.mock('@/backend/execution/flow/conversationIndex', () => ({ knownConversationSummaries: async () => [] }));
 jest.mock('@/backend/services/meetings/store', () => ({ listMeetingSummaries: async () => [] }));
 
 import fs from 'node:fs/promises';
@@ -28,7 +28,7 @@ import { forgetLoadedIdentity, getThisMachine } from '@/backend/services/fleet/i
 import { flushFleetEvents, recordFleetEvent } from '@/backend/services/fleet/events';
 import { createInvite } from '@/backend/services/fleet/invites';
 import { getFleetOverview } from '@/backend/services/fleet/overview';
-import { FleetKeysWaitingError, fleetSecretsView, openFleetSecret, protectFleetKey, sealFleetSecret } from '@/backend/services/fleet/sealing';
+import { FleetKeysWaitingError, fleetSecretsView, lookAfterFleetKey, openFleetSecret, protectFleetKey, sealFleetSecret } from '@/backend/services/fleet/sealing';
 import { waitUntil } from '../helpers/waitFor';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
@@ -258,6 +258,33 @@ describe('a computer without a key store', () => {
     expect(await readJson(keyFile(machine))).toMatchObject({ protection: 'system-key' });
   });
 
+  it('looks again until the key file can be read and every copy an interrupted write left is gone', async () => {
+    const machine = await makeMachine('looks-again');
+    await machine.run(getThisMachine);
+    const good = await fs.readFile(keyFile(machine), 'utf8');
+    const copy = path.join(machine.dir, 'fleet', `seal-key.json.new.${randomUUID()}`);
+    const damaged = async (text: string) => {
+      for (const file of [keyFile(machine), `${keyFile(machine)}.bak`]) await fs.writeFile(file, text);
+    };
+    await fs.writeFile(copy, good);
+    await damaged('{');
+    restart();
+    setSystemKeyStoreForTests(fakeKeyring().store);
+    await expect(machine.run(lookAfterFleetKey)).rejects.toThrow();
+    expect(await machine.run(fleetSecretsView)).toEqual({ protection: 'system-key' });
+
+    await damaged(good);
+    expect(await machine.run(lookAfterFleetKey)).toBe('something');
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now + 11 * 60_000);
+    try {
+      expect(await machine.run(lookAfterFleetKey)).toBe('nothing');
+    } finally {
+      clock.mockRestore();
+    }
+    await expect(fs.stat(copy)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('removes copies of the fleet key that an interrupted write left behind, and keeps one still being written', async () => {
     const machine = await makeMachine('leftovers');
     await machine.run(getThisMachine);
@@ -272,7 +299,7 @@ describe('a computer without a key store', () => {
 
     restart();
     setSystemKeyStoreForTests(fakeKeyring().store);
-    expect(await machine.run(protectFleetKey)).toBe('system-key');
+    expect(await machine.run(lookAfterFleetKey)).toBe('something');
     await expect(fs.stat(staged)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(fs.stat(unfinished)).rejects.toMatchObject({ code: 'ENOENT' });
     expect((await fs.stat(writing)).isFile()).toBe(true);

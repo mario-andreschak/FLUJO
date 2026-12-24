@@ -291,7 +291,7 @@ describe('guarded Persona lease-history pruning', () => {
     });
   });
 
-  it('fails closed when the strict Activity scan encounters malformed storage', async () => {
+  it('reads the Activities only when a lease may go, and fails closed when one is malformed', async () => {
     mockRetentionMode = 'active';
     const workspaceId = freshWorkspace('malformed-activity');
 
@@ -309,6 +309,7 @@ describe('guarded Persona lease-history pruning', () => {
         { schemaVersion: ENDURING_AGENT_SCHEMA_VERSION, id: 'activity_malformed' },
       );
 
+      await expect(prunePersonaLeaseHistory(personaId, { retainedCount: 1 })).resolves.toMatchObject({ examined: 2, deleted: 0 });
       await expect(prunePersonaLeaseHistory(personaId, {
         retainedCount: 0,
         maxDeletesPerSweep: 10,
