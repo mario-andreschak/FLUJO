@@ -4,6 +4,7 @@
  */
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { ExecutionEvent, RecoveryRecord } from './execution/events';
+import type { StepSentence } from '../utils/stepLineOf';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
 export type ChatWaitingFor = 'question' | 'form' | 'approval' | 'decision';
@@ -14,6 +15,9 @@ export type ChatRunStatus =
   | 'completed'
   | 'error'
   | 'capped';
+
+/** The last step of a working chat: a sentence of the catalogs, or the words of the program that works. */
+export type ChatActivity = string | StepSentence;
 
 export interface ConversationListItem {
   id: string;
@@ -32,7 +36,7 @@ export interface ConversationListItem {
   waitingFor?: ChatWaitingFor;
   waitingSince?: number;
   waitingText?: string;
-  activity?: string;
+  activity?: ChatActivity;
   finishedAt?: number;
   helpers?: {
     total: number;
