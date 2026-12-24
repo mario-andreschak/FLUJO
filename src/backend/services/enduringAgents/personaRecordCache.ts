@@ -125,11 +125,11 @@ export function invalidatePersonaRecordCache(collection: string, personaId: stri
   cache().delete(key(collection, personaId));
 }
 
-/** Called under the index write chain after a single-record mutation commits. */
+/** Called under the index write chain after a mutation of these records commits. */
 export function advancePersonaRecordCache(
   collection: string,
   personaId: string,
-  changedId: string,
+  changedIds: readonly string[],
   previousRevision: number,
   revision: number,
 ): void {
@@ -145,10 +145,10 @@ export function advancePersonaRecordCache(
   }
   // A pending read owns its generation until it finishes. Otherwise the map
   // can move to the new generation without copying the entire history for
-  // every single-record update.
+  // every update.
   const records = bucket.pendingReads > 0 ? new Map(bucket.records) : bucket.records;
   // Compaction can change content without changing updatedAt.
-  records.delete(changedId);
+  for (const id of changedIds) records.delete(id);
   target.set(cacheKey, { revision, records, touchedAt: Date.now(), pendingReads: 0 });
 }
 
