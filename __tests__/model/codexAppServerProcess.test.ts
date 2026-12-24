@@ -26,6 +26,8 @@ if(mode==='pre-admission'){
     clearInterval(tick);process.stdout.write(JSON.stringify({method:'unsolicited',params:{private:'must not publish'}})+'\\n');
   }},5);
 }
+const startHelper=(holdsOutput,script='setInterval(()=>{},1000)')=>require('node:child_process').spawn(process.execPath,['-e',script],
+  {stdio:holdsOutput?['ignore','inherit','inherit']:'ignore',detached:process.platform==='win32'}).pid;
 process.stdin.on('end',()=>process.exit(0));
 readline.createInterface({input:process.stdin}).on('line',line=>{
   fs.appendFileSync(log,line+'\\n');
@@ -46,9 +48,13 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
   }
   // Like Codex's own helpers (git): on Windows outside Node's kill-on-close
   // job, on POSIX in the same process group.
-  if(mode==='helper' && m.method==='initialize'){
-    const helper=require('node:child_process').spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore',detached:process.platform==='win32'});
-    process.stdout.write(JSON.stringify({id:m.id,result:{helperPid:helper.pid}})+'\\n');return;
+  if(mode.startsWith('helper') && m.method==='initialize'){
+    process.stdout.write(JSON.stringify({id:m.id,result:{helperPid:startHelper(mode!=='helper',mode==='helper-writing-output'?'setInterval(()=>console.log({}),1)':undefined)}})+'\\n');return;
+  }
+  if(mode.startsWith('last-words')){
+    if(mode==='last-words-with-helper')startHelper(true);
+    process.stdout.write(JSON.stringify({id:m.id,result:{}})+'\\n'+Array.from({length:200},(_,line)=>
+      JSON.stringify({method:'last',params:{line,text:'x'.repeat(1000)}})+'\\n').join(''),()=>process.exit(0));return;
   }
   if(mode==='silent')return;
   if(mode==='malformed'){process.stdout.write('{invalid\\n');return;}
@@ -228,20 +234,44 @@ it('a forced stop also ends the helpers Codex started, so cancelling leaves no o
   expect(()=>process.kill(helperPid,0)).toThrow();
 });
 
-// Windows has no process groups; there Codex's own helpers hold its pipes, so
-// the stop waits for them (scripts/packaged-codex-acceptance.mjs checks it).
-const posixGroups=process.platform==='win32'?it.skip:it;
-posixGroups('a normal stop ends the helpers Codex left running when it exited',async()=>{
-  const child=await startOwnedCodexAppServer(options('helper'));children.push(child);
+const running=(pid:number)=>{try{process.kill(pid,0);return true;}catch{return false;}};
+it.each(['helper','helper-holding-output','helper-writing-output'])('a normal stop ends at once and the %s Codex left running is ended behind it',async mode=>{
+  const child=await startOwnedCodexAppServer(options(mode));children.push(child);
   const {helperPid}=await child.request('initialize',{}) as {helperPid:number};
-  const running=()=>{try{process.kill(helperPid,0);return true;}catch{return false;}};
-  expect(running()).toBe(true);
+  expect(running(helperPid)).toBe(true);
   try {
+    const exit=child.registration.exit.then(()=>performance.now());
     await child.stop();
+    expect(performance.now()-await exit).toBeLessThan(5_000);
     expect(await child.registration.exit).toEqual({code:0,signal:null});
-    expect(running()).toBe(false);
-  } finally {if(running())process.kill(helperPid,'SIGKILL');}
-});
+    await child.registration.close;
+    expect(running(helperPid)).toBe(false);
+  } finally {if(running(helperPid))process.kill(helperPid,'SIGKILL');}
+},60_000);
+
+it('a helper that holds the output of a Codex that ended by itself does not hold up the end of the connection',async()=>{
+  const child=await startOwnedCodexAppServer(options('helper-holding-output'));children.push(child);
+  const {helperPid}=await child.request('initialize',{}) as {helperPid:number};
+  try {
+    process.kill(child.registration.identity.pid,'SIGKILL');
+    await child.registration.exit;
+    const waited=performance.now();
+    await child.registration.ended;
+    expect(performance.now()-waited).toBeLessThan(5_000);
+    await child.registration.close;
+    expect(running(helperPid)).toBe(false);
+  } finally {if(running(helperPid))process.kill(helperPid,'SIGKILL');}
+},60_000);
+
+it.each(['last-words','last-words-with-helper'])('reads everything Codex wrote before it ended (%s)',async mode=>{
+  const lines:unknown[]=[];
+  const child=await startOwnedCodexAppServer({...options(mode),onNotification:message=>{lines.push((message.params as {line:number}).line);}});
+  children.push(child);
+  await child.request('initialize',{});
+  await child.registration.ended;
+  expect(lines).toEqual(Array.from({length:200},(_,line)=>line));
+  await child.registration.close;
+},60_000);
 
 it.each(['program','working folder'])('fails at once with the real error when the %s Codex needs is missing',async missing=>{
   const input=options();const register=jest.fn(async()=>{});

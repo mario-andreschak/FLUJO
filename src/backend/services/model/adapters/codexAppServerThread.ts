@@ -289,6 +289,7 @@ export function createCodexAppServerThread(input: {
   };
   return Object.freeze({
     close,
+    /** Settles once Codex and everything it left running ended; undefined when it never started. */
     whenClosed: () => childCloseProof ?? child?.registration.close,
     usage: () => totalUsage,
     /** True when a turn recovered after a lost connection never reported its totals. */
@@ -323,7 +324,11 @@ export function createCodexAppServerThread(input: {
       const events = (async function* (): AsyncGenerator<ThreadEvent> {
         if (running) throw new Error('A Codex turn is already active.');
         running = true;
+        let stopNow!: (reason: unknown) => void;
+        const stopped = new Promise<never>((_resolve, reject) => { stopNow = reject; });
+        stopped.catch(() => {});
         const abort = () => {
+          stopNow(options.signal!.reason);
           // Interrupt targets exactly the owned turn, then close even if RPC fails.
           wake?.();
           void (async () => {
@@ -347,7 +352,7 @@ export function createCodexAppServerThread(input: {
         try {
           options.signal?.throwIfAborted();
           for (let attempt = 0; ; attempt++) {
-            try { await open(); break; } catch (error) {
+            try { await Promise.race([open(), stopped]); break; } catch (error) {
               // Nothing has been sent yet, so one fresh start is always safe.
               if (attempt || cancelled() || !transportUnavailable(error)) throw error;
               child?.registration.requestStop();
@@ -366,7 +371,7 @@ export function createCodexAppServerThread(input: {
             if (++reconnects > MAX_RECONNECTS || !threadId) {
               throw new Error('Codex lost its connection again, so FLUJO could not confirm what Codex received. FLUJO did not send the input again.');
             }
-            await reconnect();
+            await Promise.race([reconnect(), stopped]);
             const wanted = new Set([...clientIds, ...unconfirmedSteers.keys()]);
             const found = new Set<string>();
             let turn: ListedTurn | undefined;
@@ -476,7 +481,7 @@ export function createCodexAppServerThread(input: {
                 try {
                   woke = await Promise.race([
                     new Promise<void>(resolve => { wake = resolve; if (queue.length || options.signal?.aborted || closed) resolve(); }),
-                    child!.registration.close.then(() => DROPPED),
+                    child!.registration.ended.then(() => DROPPED),
                     ...(questionTerminalDeadline ? [new Promise<never>((_resolve, reject) => {
                       terminalTimer = setTimeout(() => reject(new Error('Codex question interrupt had no confirmed terminal; no answer was submitted.')),
                         Math.max(1, questionTerminalDeadline! - Date.now()));
@@ -616,7 +621,7 @@ export function createCodexAppServerThread(input: {
                   const questionAnswer = input.onAsyncQuestion!(pendingQuestion.questions, questionController!.signal)
                     .then(result => ({ result }), error => ({ error }));
                   const answered = await Promise.race([questionAnswer,
-                    child!.registration.close.then(() => { throw new Error('Codex connection closed; the user answer was not submitted.'); }),
+                    child!.registration.ended.then(() => { throw new Error('Codex connection closed; the user answer was not submitted.'); }),
                   ]);
                   options.signal?.throwIfAborted();
                   lifecycle.signal.throwIfAborted();
@@ -661,7 +666,12 @@ export function createCodexAppServerThread(input: {
           awaitingAsyncInput = false;
           for (const settle of unconfirmedSteers.values()) settle(new Error('Codex turn ended before the steering input was confirmed.'));
           unconfirmedSteers.clear();
-          if (!finished || options.signal?.aborted || activeTurnId) await close();
+          if (!finished || options.signal?.aborted || activeTurnId) {
+            const ending = close();
+            // Whoever stopped the turn does not wait for the programs to end.
+            if (options.signal?.aborted) ending.catch(() => {});
+            else await ending;
+          }
         }
       })();
       return { events };

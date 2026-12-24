@@ -347,20 +347,52 @@ describe('CodexAdapter — catalog snapshot lifetime', () => {
     expect(result.completion.usage).toBeUndefined();
   });
 
-  it('retains executable and snapshot until a failed ordinary close receives actual close proof', async () => {
+  const lastLease = async () => jest.requireMock('@/backend/services/model/adapters/codexRuntimeUpdate').acquireOrdinaryCodexExecutable.mock.results.at(-1).value;
+
+  it('a stopped run ends at once and gives its files back once Codex and its helpers ended', async () => {
     process.env.FLUJO_CODEX_APP_SERVER = '1';
+    const controller = new AbortController();
+    let codexEnded!: () => void, helpersEnded!: () => void;
+    const helpers = new Promise<void>(resolve => { helpersEnded = resolve; });
+    appServerThreadMock.mockReturnValueOnce({
+      runStreamed: async () => ({ events: (async function* () {
+        yield { type: 'turn.started' };
+        controller.abort();
+        yield { type: 'turn.started' };
+      })() }), close: jest.fn(() => new Promise<void>(resolve => { codexEnded = resolve; })), whenClosed: () => helpers,
+      canSteer: () => false, usage: () => undefined });
+    await expect(new CodexAdapter().createCompletion(baseInput({ apiKey: '', signal: controller.signal }))).rejects.toThrow('cancelled by user');
+    const { release } = await lastLease();
+    codexEnded();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(modelCatalogCleanupMock).not.toHaveBeenCalled(); expect(release).not.toHaveBeenCalled();
+    helpersEnded();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(modelCatalogCleanupMock).toHaveBeenCalledTimes(1); expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('a finished answer counts when the end of Codex cannot be confirmed, and its files stay until it is', async () => {
+    process.env.FLUJO_CODEX_APP_SERVER = '1';
+    const onCodexSessionChange = jest.fn();
     let closed!: () => void;
     const proof = new Promise<void>(resolve => { closed = resolve; });
-    const failure = new Error('Owned closure remains unconfirmed');
-    appServerThreadMock.mockReturnValueOnce({ runStreamed: runStreamedMock,
-      close: jest.fn(async () => { throw failure; }), whenClosed: () => proof,
-      canSteer: () => false, usage: () => undefined });
-    await expect(new CodexAdapter().createCompletion(baseInput({ apiKey: '' }))).rejects.toBe(failure);
-    const acquired = await jest.requireMock('@/backend/services/model/adapters/codexRuntimeUpdate').acquireOrdinaryCodexExecutable.mock.results.at(-1).value;
-    expect(modelCatalogCleanupMock).not.toHaveBeenCalled(); expect(acquired.release).not.toHaveBeenCalled();
+    appServerThreadMock.mockReturnValueOnce({ runStreamed: async () => ({ events: (async function* () {
+        yield { type: 'thread.started', thread_id: 'stuck-thread' };
+        yield agentMessage('Complete answer.');
+        yield turnCompleted({ input_tokens: 1, output_tokens: 1 });
+      })() }),
+      close: jest.fn(async () => { throw new Error('Owned closure remains unconfirmed'); }), whenClosed: () => proof,
+      canSteer: () => false, usage: () => undefined, usageUnknown: () => false });
+    const result = await new CodexAdapter().createCompletion(baseInput({ apiKey: '', conversationId: 'stuck', nodeId: 'process',
+      sessionResume: true, onCodexSessionChange }));
+    expect(result.completion.choices[0].message.content).toBe('Complete answer.');
+    // Another process could still hold this Codex thread, so the next turn starts from the saved chat.
+    expect(onCodexSessionChange).toHaveBeenLastCalledWith(undefined);
+    const { release } = await lastLease();
+    expect(modelCatalogCleanupMock).not.toHaveBeenCalled(); expect(release).not.toHaveBeenCalled();
     closed();
     await new Promise<void>(resolve => setImmediate(resolve));
-    expect(modelCatalogCleanupMock).toHaveBeenCalledTimes(1); expect(acquired.release).toHaveBeenCalledTimes(1);
+    expect(modelCatalogCleanupMock).toHaveBeenCalledTimes(1); expect(release).toHaveBeenCalledTimes(1);
   });
 
   it('passes the current model-dispatch fence into ordinary answer continuations', async () => {

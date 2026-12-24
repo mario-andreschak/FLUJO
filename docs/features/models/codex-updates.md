@@ -138,8 +138,9 @@ turn; the next turn starts fresh.
 
 Cancelling a run, or Codex dropping a tool call, ends the FLUJO tool call: a tool
 still waiting for approval stops waiting and records why, and running tool work
-receives the cancellation. A forced stop ends Codex's whole process tree,
-including helpers it started (such as git).
+receives the cancellation. A stopped run counts as stopped at once: Codex, its
+process tree and whatever it left running (such as git) end behind it, on
+Windows too, and only then are the run's temporary files removed.
 `FLUJO_CODEX_APP_SERVER=0` is only a test hook that selects the retained SDK
 route; API-key, restricted and Native routes still use their admitted paths.
 

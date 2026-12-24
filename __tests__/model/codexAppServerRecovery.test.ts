@@ -31,7 +31,7 @@ function fakeProcesses(...handlers: Handler[]) {
     };
     processes.push(fake);
     return {
-      stop: jest.fn(async () => finish()), notify: jest.fn(), registration: { close, requestStop: finish },
+      stop: jest.fn(async () => finish()), notify: jest.fn(), registration: { ended: close, close, requestStop: finish },
       request: async (method: string, params: Record<string, unknown>) => {
         if (ended) throw unavailable();
         fake.sent.push([method, params]);

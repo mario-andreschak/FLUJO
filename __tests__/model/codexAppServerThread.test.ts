@@ -27,7 +27,7 @@ beforeEach(() => {
   });
   jest.mocked(startOwnedCodexAppServer).mockReset().mockImplementation(async input => {
     emit = input.onNotification;
-    return { request, stop, notify: jest.fn(), registration: { close: closed } } as unknown as Awaited<ReturnType<typeof startOwnedCodexAppServer>>;
+    return { request, stop, notify: jest.fn(), registration: { ended: closed, close: closed } } as unknown as Awaited<ReturnType<typeof startOwnedCodexAppServer>>;
   });
 });
 const make = (extra: Partial<Parameters<typeof createCodexAppServerThread>[0]> = {}) => createCodexAppServerThread({
@@ -233,9 +233,27 @@ it('cancels owned startup before admission and drains it before reporting closur
   const { events } = await thread.runStreamed('input', { signal: controller.signal });
   const first = events.next();
   await admission; controller.abort();
-  await expect(first).rejects.toThrow('admission cancelled');
+  await expect(first).rejects.toThrow('aborted');
   await thread.close();
   expect(request).not.toHaveBeenCalled();
+});
+it('a stopped turn ends at once, however long Codex takes to end', async () => {
+  stop.mockImplementation(() => new Promise(() => {}));
+  const controller = new AbortController(), thread = make(), events = await begin(thread, controller.signal);
+  const next = events.next();
+  controller.abort();
+  await expect(next).rejects.toThrow('aborted');
+  expect(stop).toHaveBeenCalledTimes(1);
+});
+it('a run stopped while Codex is still starting ends at once', async () => {
+  let entered!: () => void;
+  const starting = new Promise<void>(resolve => { entered = resolve; });
+  jest.mocked(startOwnedCodexAppServer).mockImplementation(() => { entered(); return new Promise(() => {}); });
+  const controller = new AbortController(), thread = make();
+  const { events } = await thread.runStreamed('input', { signal: controller.signal });
+  const first = events.next();
+  await starting; controller.abort();
+  await expect(first).rejects.toThrow('aborted');
 });
 it('does not hide unconfirmed closure when admission and its process drain both fail', async () => {
   const failure = new AggregateError([new Error('admission'), new Error('close remains unconfirmed')], 'unconfirmed owned process');

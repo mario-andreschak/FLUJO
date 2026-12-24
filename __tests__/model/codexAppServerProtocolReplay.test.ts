@@ -62,7 +62,7 @@ function replayProcesses(...processes: (string | Frame[])[][]) {
     const stop = jest.fn(async () => { flush(); finish(); });
     stops.push(stop);
     return {
-      stop, notify: jest.fn(), registration: { close, requestStop: finish },
+      stop, notify: jest.fn(), registration: { ended: close, close, requestStop: finish },
       request: async (method: string, params: Record<string, unknown>) => {
         if (ended) throw unavailable();
         sent.push({ method, params });

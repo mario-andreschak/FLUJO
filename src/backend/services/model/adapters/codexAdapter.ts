@@ -1510,8 +1510,13 @@ export class CodexAdapter implements CompletionAdapter {
       if (handoffCalls.length === 0 && !endedByCaller) throw err;
     } finally {
       signal?.removeEventListener('abort', onExternalAbort);
-      let ordinaryClosureFailure: unknown;
-      try { await ordinaryThread?.close(); } catch (error) { ordinaryClosureFailure = error; }
+      const closingThread = ordinaryThread?.close().catch(error => {
+        // Another process may still hold this Codex thread, so the next turn starts from the saved chat.
+        ordinarySessionCompatible = false;
+        log.warn('Codex did not end as expected; its files stay until it has ended', { conversationId, error });
+      });
+      // Whoever stopped the run does not wait for Codex to end.
+      if (!signal?.aborted) await closingThread;
       await bridge?.close().catch(() => undefined);
       try {
         if (!ordinaryThread && runtimeHome && capturedThreadId && !nativeOriginalProcessHost) {
@@ -1532,29 +1537,21 @@ export class CodexAdapter implements CompletionAdapter {
             ? subtractKnownCodexUsage(usage, baselineSnapshot?.totalUsage) : undefined;
           unknownResumedSdkUsage = usage === undefined;
         }
-        if (scratchDir && !ordinaryClosureFailure) await fs.rm(scratchDir, { recursive: true, force: true }).catch(() => undefined);
       } finally {
         try {
           await privateRuntimeCleanup?.();
         } finally {
-          const retireOrdinaryResources = async () => {
+          const retireRunFiles = async () => {
+            if (scratchDir) await fs.rm(scratchDir, { recursive: true, force: true }).catch(() => undefined);
             await modelCatalogCleanup?.().catch(() => log.warn('Failed to remove Codex model catalog snapshot'));
             await codexLeaseCleanup?.().catch(() => log.warn('Failed to release Codex CLI lease'));
           };
-          if (!ordinaryClosureFailure) await retireOrdinaryResources();
-          else {
-            // An unconfirmed child keeps its executable retirement protection
-            // and process-needed files. Only the owned close signal may retire them.
-            log.warn('Codex runtime resources retained pending confirmed owned process closure');
-            const proof = ordinaryThread?.whenClosed();
-            if (proof) void proof.then(async () => {
-              if (scratchDir) await fs.rm(scratchDir, { recursive: true, force: true }).catch(() => undefined);
-              await retireOrdinaryResources();
-            }).catch(() => log.warn('Codex owned process closure remains unconfirmed'));
-          }
+          if (!ordinaryThread) await retireRunFiles();
+          // Codex, or a helper it left running, may still use them: they go once everything ended, and nobody waits for that.
+          else void closingThread!.then(() => ordinaryThread!.whenClosed()).then(retireRunFiles)
+            .catch(error => log.warn('Could not give back the files of a Codex run', { conversationId, error }));
         }
       }
-      if (ordinaryClosureFailure) throw ordinaryClosureFailure;
     }
 
     // Routing tool_calls / final answer — same contract as the Claude adapter:
