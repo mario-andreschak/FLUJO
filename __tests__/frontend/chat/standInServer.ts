@@ -67,6 +67,11 @@ interface Listener {
   end: () => void;
 }
 
+/** What a chat does right now stands in its row. */
+const changesRow = new Set<ExecutionEvent['type']>([
+  'node:enter', 'model:start', 'model:end', 'tool:call', 'tool:result', 'run:start', 'run:done',
+]);
+
 const copy = <Value>(value: Value): Value => JSON.parse(JSON.stringify(value)) as Value;
 
 export class StandInServer {
@@ -147,6 +152,7 @@ export class StandInServer {
     const event = { conversationId: chatId, seq: chat.seq, timestamp: this.now(), ...facts } as ExecutionEvent;
     if (event.type === 'todo:update' && !event.depth) chat.todos = event.todos;
     this.sayChat(chatId, chat.seq, { type: 'chat', data: { from, event } });
+    if (changesRow.has(event.type)) this.sayList([this.rows.get(chatId)!], []);
   }
 
   /** The AI writes. The text is kept only when the message is finished. */
@@ -508,7 +514,8 @@ export class StandInServer {
         from: { list: list.from, matters: matters.from, ...(talk ? { chat: talk.from } : {}) },
       },
     });
-    for (const word of [...list.words, ...matters.words, ...talk?.words ?? []]) deliver(word);
+    const seen = list.words.map(word => this.seenFrom(request.chat, word));
+    for (const word of [...seen, ...matters.words, ...talk?.words ?? []]) deliver(word);
     const listener: Listener = {
       chat: request.chat,
       deliver,
@@ -607,7 +614,22 @@ export class StandInServer {
     for (const listener of this.listeners) if (listener.chat === chatId) listener.deliver(copy(word));
   }
 
-  private sayList(rows: ConversationListItem[], removed: string[]): void {
+  private rootOf(id: string | undefined): string | undefined {
+    const parent = id === undefined ? undefined : this.rows.get(id)?.parentConversationId;
+    return parent && this.rows.has(parent) ? this.rootOf(parent) : id;
+  }
+
+  /** A window hears of a helper only when it has a chat of the same family open. */
+  private seenFrom<Item extends ChatPageWord>(chatId: string | undefined, word: Item): Item {
+    if (word.type !== 'list') return word;
+    const family = this.rootOf(chatId);
+    const rows = word.data.rows.filter(({ id }) => this.rootOf(id) === id || this.rootOf(id) === family);
+    return { ...word, data: { ...word.data, rows } };
+  }
+
+  private sayList(changed: ConversationListItem[], removed: string[]): void {
+    const roots = changed.map(({ id }) => this.rootOf(id)!).filter(id => !changed.some(row => row.id === id));
+    const rows = [...[...new Set(roots)].map(id => this.rows.get(id)!), ...changed];
     const from = this.listVersion;
     this.listVersion += 1;
     const word: Extract<Word, { type: 'list' }> = {
@@ -615,7 +637,7 @@ export class StandInServer {
       data: copy({ from, version: this.listVersion, rows, removed, total: this.wholeList().length }),
     };
     this.listWords.push({ to: this.listVersion, word });
-    for (const listener of this.listeners) listener.deliver(copy(word));
+    for (const listener of this.listeners) listener.deliver(copy(this.seenFrom(listener.chat, word)));
   }
 
   private sayMatters(opened: Matter[], closed: string[]): void {

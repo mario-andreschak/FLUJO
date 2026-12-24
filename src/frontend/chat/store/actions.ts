@@ -153,7 +153,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         asking.until(request, { isFinal: isRefusal }).catch(() => undefined);
       }
       const isMeant = (run: ChatRun | undefined) => run !== undefined && (work.run === undefined || run.id === work.run);
-      await changes.make({
+      const answered = await changes.make({
         chats: new Set([chatId]),
         content: now => now && isMeant(now.run) ? { ...now, stopping: true } : now,
         lanes: [workLane(chatId)],
@@ -163,6 +163,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         refused: 'chat.page.notStopped',
         isIn: () => work.run === undefined || !isMeant(core.server.content(chatId)?.run),
       });
+      return answered !== undefined;
     },
     async answerMatter(matterId: string, given: MatterAnswer) {
       const answered = await changes.make({

@@ -68,7 +68,7 @@ function useFocus(panel: { current: HTMLElement | null }, coversTalk: boolean) {
     if (!isOpen) {
       if (was.isOpen && (isInside || activeElement === document.body)) focus(opener.current);
     } else if (was.isOpen && was.part === part && path.length === 0 && was.depth > 0) {
-      focus(lastInPart.current ?? panel.current);
+      focus(lastInPart.current?.isConnected ? lastInPart.current : panel.current);
     } else if (was.isOpen && path.length !== was.depth && was.part === part) {
       focus(panel.current?.querySelector('[data-way-back]'));
     }

@@ -6,7 +6,7 @@ import { workflowService } from '@/frontend/services/workflows';
 import type { WorkflowRunStatus, WorkflowRunView } from '@/shared/types/workflow';
 import { Card, LongList, Section, Took, Waiting, type MarkState } from '../pieces';
 import { useDetails } from '../place';
-import { useChangesOf, useServerCopy } from '../useServerCopy';
+import { hasNothing, useChangesOf, useServerCopy, type ServerCopy } from '../useServerCopy';
 
 export const markOfRun: Record<WorkflowRunStatus, MarkState> = {
   running: 'working',
@@ -24,11 +24,10 @@ export function useWorkflowRuns(chatId: string) {
 const isOver = ({ status }: WorkflowRunView) => status === 'completed' || status === 'failed' || status === 'stopped';
 
 /** The workflows of this chat. One line each; a press shows phases, helpers and what can be done. */
-export function Workflows({ chatId }: { chatId: string }) {
+export function Workflows({ copy }: { copy: ServerCopy<WorkflowRunView[]> }) {
   const { t, tp } = useI18n();
   const { openItem } = useDetails();
-  const copy = useWorkflowRuns(chatId);
-  if (!copy.value?.length && (copy.refused || !copy.problem)) return null;
+  if (hasNothing(copy)) return null;
   return (
     <Section title={t('chat.details.workflow.title')} section="workflows">
       <Waiting copy={copy} />

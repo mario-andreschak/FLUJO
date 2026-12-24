@@ -7,10 +7,12 @@ import { modelTurnChatMessages } from '@/frontend/components/Chat/modelTurnChatM
 import ModelTurnJsonPreview from '@/frontend/components/Chat/ModelTurnJsonPreview';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
+import type { ModelTurnInspection } from '@/frontend/services/chat/modelTurnInspection';
+import type { ChatWord } from '../../store';
 import { Fold, LongList, Mark, Quiet, Raw, Section, Waiting } from '../pieces';
 import type { ItemProps } from '../types';
-import { useServerCopy } from '../useServerCopy';
-import { markOfRequest } from './Requests';
+import { useLiveCopy } from '../useServerCopy';
+import { markOfRequest, withOutcome } from './Requests';
 import styles from './Requests.module.css';
 
 type Content = ChatMessage['content'];
@@ -57,11 +59,16 @@ function Message({ message }: { message: ChatMessage }) {
   );
 }
 
+function withAnswer(request: ModelTurnInspection, word: ChatWord): ModelTurnInspection {
+  const entry = withOutcome(request.entry, word);
+  return entry === request.entry ? request : { ...request, entry };
+}
+
 /** One request to an AI, exactly as it was sent. */
 export default function RequestDetails({ chatId, id }: ItemProps) {
   const { t, tp, formatDate, formatNumber } = useI18n();
   const read = useCallback(() => chatService.getModelTurnInspection(chatId, id), [chatId, id]);
-  const copy = useServerCopy(read, id);
+  const { copy } = useLiveCopy(chatId, read, withAnswer);
   const request = copy.value;
   const sent = useMemo(
     () => request && modelTurnChatMessages(

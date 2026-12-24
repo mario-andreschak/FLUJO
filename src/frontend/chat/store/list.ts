@@ -16,6 +16,8 @@ interface Options {
   onMoved: () => void;
   /** The list was read again and has these chats. What the page knew about others may be old. */
   onReadAgain: (known: ReadonlySet<string>) => void;
+  /** Something happened in these chats. */
+  onChanged: (chatIds: readonly string[]) => void;
 }
 
 function rowsOf(answer: ChatListAnswer): ConversationListItem[] {
@@ -32,7 +34,7 @@ function keyOf(query: ChatListQuery): string {
  * The chat list, whole or with a search or filter. All lists share the same rows, so a list that was read once stays
  * right by the server's words and is there at once when it is shown again.
  */
-export function createChatList({ api, asking, core, openedChat, onMoved, onReadAgain }: Options) {
+export function createChatList({ api, asking, core, openedChat, onMoved, onReadAgain, onChanged }: Options) {
   const { server } = core;
   const lists = new Map<string, LoadedList>();
   const pages = new Map<string, Promise<void>>();
@@ -125,6 +127,7 @@ export function createChatList({ api, asking, core, openedChat, onMoved, onReadA
       const whole = lists.get(keyOf(everything));
       if (whole) lists.set(keyOf(everything), { ...whole, total: word.total });
       show();
+      onChanged(word.rows.map(row => row.id));
     },
     onMoved,
     onFailed: trouble,

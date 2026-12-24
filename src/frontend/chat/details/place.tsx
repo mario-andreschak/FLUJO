@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { useHydrated } from '@/frontend/hooks/useBrowserValue';
+import { canvasKey } from '@/frontend/components/Chat/canvasState';
 import { readUiPreference, writeUiPreference } from '@/frontend/hooks/useUiPreference';
 
 export type DetailsPart = 'progress' | 'files' | 'apps' | 'steps' | 'ai' | 'test';
@@ -26,13 +27,26 @@ interface OnThisDevice {
   part: DetailsPart;
 }
 
+/** The view of an app, and the message somebody opened it from. */
+export interface OpenedApp {
+  serverName: string;
+  uri: string;
+  toolName?: string;
+  messageId: string;
+}
+
+/** A new result of an app belongs into the view that is open. */
+export const appKey = ({ serverName, uri }: Pick<OpenedApp, 'serverName' | 'uri'>) => canvasKey(serverName, uri);
+
+/** What a chat has open in this window. */
 interface InThisWindow {
-  chatId: string;
   /** What was opened from what: the last one is shown, the way back goes through the others. */
   path: readonly DetailsItem[];
-  /** Messages whose app views are opened here. */
-  apps: readonly string[];
+  apps: readonly OpenedApp[];
+  /** The key of the app that is shown. */
   shownApp?: string;
+  /** A goal somebody is writing and has not saved. */
+  goalText?: string;
 }
 
 interface Call {
@@ -44,17 +58,19 @@ const DEVICE_KEY = 'flujo-chat-details';
 const WINDOW_KEY = 'flujo-chat-details-place';
 const closed: OnThisDevice = { isOpen: false, width: 380, part: 'progress' };
 
-function readWindow(): InThisWindow | undefined {
+const nothingOpened: InThisWindow = { path: [], apps: [] };
+
+function readWindow(): Record<string, InThisWindow> {
   try {
-    return JSON.parse(window.sessionStorage.getItem(WINDOW_KEY) ?? 'null') ?? undefined;
+    return JSON.parse(window.sessionStorage.getItem(WINDOW_KEY) ?? '{}');
   } catch {
-    return undefined;
+    return {};
   }
 }
 
-function writeWindow(place: InThisWindow): void {
+function writeWindow(chatId: string, place: InThisWindow): void {
   try {
-    window.sessionStorage.setItem(WINDOW_KEY, JSON.stringify(place));
+    window.sessionStorage.setItem(WINDOW_KEY, JSON.stringify({ ...readWindow(), [chatId]: place }));
   } catch {
     return;
   }
@@ -67,22 +83,18 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
     ...readUiPreference<Partial<OnThisDevice>>(DEVICE_KEY, {}),
     ...(startsAt ? { isOpen: true, part: startsAt } : {}),
   }));
-  const [saved, setSaved] = useState(readWindow);
+  const [saved, setSaved] = useState(() => readWindow()[chatId] ?? nothingOpened);
   /** Somebody asked for a place, so the keyboard goes there. */
   const [call, setCall] = useState<Call>();
-  const here = useMemo<InThisWindow>(
-    () => hydrated && saved?.chatId === chatId ? saved : { chatId, path: [], apps: [] },
-    [hydrated, saved, chatId],
-  );
+  const here = hydrated ? saved : nothingOpened;
 
   const changeDevice = useCallback((change: Partial<OnThisDevice>) => {
     setDevice(before => ({ ...before, ...change }));
     writeUiPreference(DEVICE_KEY, { ...readUiPreference<Partial<OnThisDevice>>(DEVICE_KEY, {}), ...change });
   }, []);
   const changeHere = useCallback((change: (before: InThisWindow) => Partial<InThisWindow>) => setSaved(before => {
-    const from = before?.chatId === chatId ? before : { chatId, path: [], apps: [] };
-    const next = { ...from, ...change(from) };
-    writeWindow(next);
+    const next = { ...before, ...change(before) };
+    writeWindow(chatId, next);
     return next;
   }), [chatId]);
 
@@ -102,19 +114,19 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
     /** Goes from what is shown to something in it. */
     openItem: (item: DetailsItem) => changeHere(({ path }) => ({ path: [...path, item] })),
     back: () => changeHere(({ path }) => ({ path: path.slice(0, -1) })),
-    /** Opens the app view of this message large. */
-    openApp(messageId: string) {
+    /** Opens the view of an app large. */
+    openApp(app: OpenedApp) {
+      const key = appKey(app);
       setCall(before => ({ count: (before?.count ?? 0) + 1 }));
       changeDevice({ isOpen: true, part: 'apps' });
       changeHere(({ apps }) => ({
-        path: [], shownApp: messageId, apps: apps.includes(messageId) ? apps : [...apps, messageId],
+        path: [], shownApp: key, apps: apps.some(opened => appKey(opened) === key) ? apps : [...apps, app],
       }));
     },
-    showApp: (messageId: string) => changeHere(() => ({ shownApp: messageId })),
-    closeApp: (messageId: string) => changeHere(({ apps, shownApp }) => {
-      const left = apps.filter(id => id !== messageId);
-      return { apps: left, shownApp: shownApp === messageId ? left.at(-1) : shownApp };
-    }),
+    showApp: (key: string) => changeHere(() => ({ shownApp: key })),
+    closeApp: (key: string) => changeHere(({ apps }) => ({ apps: apps.filter(app => appKey(app) !== key) })),
+    /** Keeps what somebody writes until it is saved or given up. */
+    writeGoal: (goalText: string | undefined) => changeHere(() => ({ goalText })),
     setWidth: (width: number) => changeDevice({ width }),
   }), [changeDevice, changeHere]);
 
@@ -127,6 +139,7 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
     path: here.path,
     apps: here.apps,
     shownApp: here.shownApp,
+    goalText: here.goalText,
     call,
   }), [actions, hydrated, device.isOpen, device.width, part, here, call]);
 }

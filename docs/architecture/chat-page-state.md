@@ -101,26 +101,40 @@ the end is loaded. After a gap the page around the reading place is loaded.
 ## What a part reads by itself
 
 The to-do list of the agent comes with the chat, and the stream keeps it up to
-date. Goal, AI teams, workflows, files, helpers, requests to an AI and the
-debugger do not stand in the copy: only the panel at the right shows them, and
-only while the person looks at them. For each of these topics `chat.changes`
-counts how often the stream said that something is another one. A part reads its
-answer with `ask` when it is opened and again when its count is another one, so
-nothing asks the server at rest. The server says a changed goal and a changed
-team with the live events `goal:update` and `team:update`. They are sent where
-the goal and the team are saved, carry no content and are not kept: a window
-that was away reads the chat again, and with it every topic.
+date. Goal, AI teams, workflows, files, helpers, what was used and the debugger
+do not stand in the copy: only the panel at the right shows them, and only while
+the person looks at them. For each of these topics `chat.changes` counts how
+often the stream said that something is another one. A part reads its answer with
+`ask` when it is opened and again when its count is another one, so nothing asks
+the server at rest. The server says a changed goal and a changed team with the
+live events `goal:update` and `team:update` (`executionEventBus.announce`). They
+are sent where the goal and the team are saved, carry no content, are not kept
+in the log and go nowhere when nobody has the chat open.
 
-`ask` goes on after trouble like every other request and ends with a no of the
-server or when the part is closed. `readBeside` reads the chat of a helper
-without following it; the page still follows one chat. `readAgain` starts the
-copy of a chat anew after the person went back to an earlier message.
+What grows with the chat is not read again for each change. The requests to an
+AI and the steps of the work are read once and then changed by the words of the
+stream (`listen`), and read again only after a gap. The steps have pages of
+their own (`useWork`), because the talk lets go of pages nobody looks at.
+
+`ask` goes on after trouble like every other request. It ends when the part is
+closed or with a no of the server. An error inside the server (500 and above) is
+no such no: only the server's own words "this is not here" show as nothing.
+
+The page follows one chat. For the chat of a helper that is shown beside it
+(`showBeside`) or read by a part (`listen`), the stream brings the changed rows
+of the whole family of the opened chat: its starter, its helpers and theirs. A
+changed row means that the chat is read again, once more when it changes while
+it is being read. A chat somebody shows or listens to is never let go of.
+`readAgain` starts the copy of a chat anew after the person went back to an
+earlier message.
 
 The panel in `src/frontend/chat/details` keeps on this device whether it is
-open, its part and its width, and in this window what was opened in it. The page
+open, its part and its width, and in this window, for each chat, what was opened
+in it, its app views and a goal somebody has begun to write. The page
 gives it the talk of another chat and the steps of the work (`ChatWithDetails`),
 because the parts of the page do not know each other. Other parts lead into it
-with `useDetails().open({ part, section })`, and to an app view with `openApp`.
+with `useDetails().open({ part, section })`, and to the view of an app with
+`openApp`. An app has one view, which gets each newer result.
 
 ## Drafts
 

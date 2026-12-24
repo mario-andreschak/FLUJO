@@ -6,28 +6,29 @@ import { useDetails } from './place';
 import styles from './Details.module.css';
 
 const STEP = 16;
-/** The same widths stand in Details.module.css, so a narrower window never needs the saved width changed. */
-const MIN_PANEL = 320;
-const MIN_TALK = 420;
 
 /** The edge between talk and panel. Dragging changes only the width; it is saved once, at the end. */
 export function Resizer({ page }: { page: RefObject<HTMLDivElement | null> }) {
   const { t } = useI18n();
   const { width, setWidth } = useDetails();
-  const [most, setMost] = useState(width);
+  const [limits, setLimits] = useState({ least: width, most: width });
   const [drag, setDrag] = useState<{ from: number; width: number }>();
 
+  /** Only the styles know how much room the panel has in the layout of this window. */
   const measure = (element: HTMLElement) => {
-    const room = Math.max(MIN_PANEL, page.current!.clientWidth - MIN_TALK);
-    setMost(room);
-    return { room, now: element.parentElement!.getBoundingClientRect().width };
+    const pageStyle = getComputedStyle(page.current!);
+    const least = Number.parseFloat(pageStyle.getPropertyValue('--panel-least'));
+    const most = Math.max(least, page.current!.clientWidth - Number.parseFloat(pageStyle.getPropertyValue('--talk-least')));
+    setLimits({ least, most });
+    return { least, most, now: element.parentElement!.getBoundingClientRect().width };
   };
-  const within = (wanted: number, room: number) => Math.round(Math.min(room, Math.max(MIN_PANEL, wanted)));
-  const widthAt = (event: PointerEvent) => within(drag!.width + drag!.from - event.clientX, most);
+  const within = (wanted: number, { least, most }: typeof limits) => Math.round(Math.min(most, Math.max(least, wanted)));
+  const widthAt = (event: PointerEvent) => within(drag!.width + drag!.from - event.clientX, limits);
+  const show = (shown: number) => page.current!.style.setProperty('--details-width', `${shown}px`);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const { room, now } = measure(event.currentTarget);
-    const to = { ArrowLeft: now + STEP, ArrowRight: now - STEP, Home: MIN_PANEL, End: room }[event.key];
+    const { now, ...room } = measure(event.currentTarget);
+    const to = { ArrowLeft: now + STEP, ArrowRight: now - STEP, Home: room.least, End: room.most }[event.key];
     if (to === undefined) return;
     event.preventDefault();
     setWidth(within(to, room));
@@ -38,9 +39,9 @@ export function Resizer({ page }: { page: RefObject<HTMLDivElement | null> }) {
       role="separator"
       aria-orientation="vertical"
       aria-label={t('chat.details.width')}
-      aria-valuenow={Math.min(width, most)}
-      aria-valuemin={MIN_PANEL}
-      aria-valuemax={most}
+      aria-valuenow={within(width, limits)}
+      aria-valuemin={limits.least}
+      aria-valuemax={limits.most}
       tabIndex={0}
       className={styles.resizer}
       onFocus={event => measure(event.currentTarget)}
@@ -51,14 +52,15 @@ export function Resizer({ page }: { page: RefObject<HTMLDivElement | null> }) {
         setDrag({ from: event.clientX, width: now });
       }}
       onPointerMove={event => {
-        if (drag) page.current!.style.setProperty('--details-width', `${widthAt(event)}px`);
+        if (drag) show(widthAt(event));
       }}
       onPointerUp={event => {
-        if (drag) setWidth(widthAt(event));
+        if (drag && event.clientX !== drag.from) setWidth(widthAt(event));
+        else show(width);
         setDrag(undefined);
       }}
       onPointerCancel={() => {
-        page.current!.style.setProperty('--details-width', `${width}px`);
+        show(width);
         setDrag(undefined);
       }}
     />

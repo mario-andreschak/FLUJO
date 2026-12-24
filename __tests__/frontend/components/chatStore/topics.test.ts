@@ -32,8 +32,8 @@ describe('what a part reads by itself', () => {
     [{ type: 'team:update', teamId: 'team' }, ['team']],
     [{ type: 'workflow:update', runId: 'run', change: 'phase' }, ['workflows']],
     [{ type: 'resource:write', node, server: 'flujo', uri: 'flujo://run/a/1', source: 'snapshot' }, ['files']],
-    [{ type: 'usage', node, usage: {} }, ['requests']],
-    [{ type: 'model:dispatch', node }, ['requests']],
+    [{ type: 'usage', node, usage: {} }, ['usage']],
+    [{ type: 'model:dispatch', node }, []],
     [{ type: 'subflow:start', node }, ['helpers']],
     [{ type: 'message', depth: 1, message: { id: 'h', role: 'assistant', content: 'Done' } }, ['helpers']],
     [{ type: 'breakpoint:hit', node }, ['debugger']],
@@ -79,20 +79,74 @@ describe('the to-do list', () => {
 });
 
 describe('a chat beside the opened one', () => {
-  it('is read again when somebody asks, and the page goes on following the opened chat', async () => {
+  async function besideHelper() {
     const { server, page } = await openedChat();
-    server.addMessage('b', { id: 'First', content: 'First' });
-    void page.store.readBeside('b');
+    server.addChat({ id: 'helper', parentConversationId: 'a' });
+    server.startRun('helper');
+    server.addMessage('helper', { id: 'First', content: 'First' });
+    const release = page.store.showBeside('helper');
     await settle();
-    expect(page.texts('b')).toEqual(['First']);
-    server.addMessage('b', { id: 'Second', content: 'Second' });
+    expect(page.texts('helper')).toEqual(['First']);
+    return { server, page, release };
+  }
+
+  it('is kept right while it is shown, and the page goes on following the opened chat', async () => {
+    const { server, page, release } = await besideHelper();
+    server.addMessage('helper', { id: 'Second', content: 'Second' });
+    server.callTool('helper', 'look');
     server.addMessage('a', { id: 'Here', content: 'Here' });
     await settle();
     expect(page.texts('a')).toEqual(['Here']);
-    expect(page.texts('b')).toEqual(['First']);
-    void page.store.readBeside('b');
+    expect(page.texts('helper')).toEqual(['First', 'Second']);
+    expect(page.network.lastRequests.at(-1)?.chat).toBe('a');
+
+    release();
+    const read = page.network.count('openChat');
+    server.finishRun('helper');
     await settle();
-    expect(page.texts('b')).toEqual(['First', 'Second']);
+    expect(page.network.count('openChat')).toBe(read);
+  });
+
+  it('is read once more when something happens while it is being read', async () => {
+    const { server, page } = await besideHelper();
+    page.network.held = [];
+    server.callTool('helper', 'look');
+    await settle();
+    for (const goOn of page.network.held.splice(0)) goOn();
+    await settle();
+    server.finishRun('helper');
+    await settle();
+    page.network.release();
+    await settle();
+    expect(page.content('helper')?.run).toBeUndefined();
+  });
+
+  it.each([
+    ['the connection is lost', (server: StandInServer) => server.breakStreams()],
+    ['the server starts anew', (server: StandInServer) => server.restart()],
+  ])('stays while the list is read again, and has what was missed, after %s', async (_, breaks) => {
+    const { server, page } = await besideHelper();
+    page.network.offline = true;
+    breaks(server);
+    server.addMessage('helper', { id: 'Second', content: 'Second' });
+    server.finishRun('helper');
+    server.callTool('helper', 'look');
+    server.forgetWords();
+    await settle();
+    expect(page.texts('helper')).toEqual(['First']);
+    page.network.offline = false;
+    await settle(aWhile);
+    expect(page.texts('helper')).toEqual(['First', 'Second']);
+  });
+
+  it('is not the one that is let go of when many other chats are opened', async () => {
+    const { server, page } = await besideHelper();
+    for (let index = 0; index < 60; index += 1) {
+      server.addChat({ id: `other-${index}` });
+      page.store.openChat(`other-${index}`);
+      await settle();
+    }
+    expect(page.texts('helper')).toEqual(['First']);
   });
 });
 

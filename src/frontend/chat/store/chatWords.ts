@@ -22,9 +22,7 @@ const topicsOfEvent: { [Type in ExecutionEvent['type']]?: readonly ChatTopic[] }
   'workflow:update': ['workflows'],
   'resource:write': ['files'],
   'node:changed-files': ['files'],
-  'model:dispatch': ['requests'],
-  'model:dispatch-result': ['requests'],
-  usage: ['requests'],
+  usage: ['usage'],
   'subflow:start': ['helpers'],
   'subflow:done': ['helpers'],
   'run:start': lifeOfRun,
@@ -40,7 +38,7 @@ function topicsOf(event: ExecutionEvent): readonly ChatTopic[] {
 }
 
 const untouched: Record<ChatTopic, number> = {
-  goal: 0, team: 0, workflows: 0, files: 0, requests: 0, helpers: 0, debugger: 0,
+  goal: 0, team: 0, workflows: 0, files: 0, usage: 0, helpers: 0, debugger: 0,
 };
 
 function withChanges(chat: ChatContent, topics: readonly ChatTopic[]): ChatContent {

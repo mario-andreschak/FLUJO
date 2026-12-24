@@ -133,7 +133,12 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
     }),
     '': () => json({
       id: chat, title: chat, messages: [],
-      usage: { promptTokens: 184_300, completionTokens: 9_420, totalTokens: 193_720, cacheReadTokens: 151_000, costUsd: 0.4127, byNode: {} },
+      usage: { promptTokens: 184_300, completionTokens: 9_420, totalTokens: 193_720, cacheReadTokens: 151_000, costUsd: 0.4127,
+        byNode: {
+          plan: { promptTokens: 21_100, completionTokens: 1_220, totalTokens: 22_320, costUsd: 0.0914 },
+          work: { promptTokens: 163_200, completionTokens: 8_200, totalTokens: 171_400, cacheReadTokens: 151_000, costUsd: 0.3213 },
+        },
+      },
       contextInfo: { totalTokens: 48_200, contextWindow: 200_000, modelDisplayName: 'claude-sonnet-5' },
     }),
   };

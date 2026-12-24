@@ -6,6 +6,7 @@ import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import type { DebuggerStateView } from '@/shared/types/execution/debuggerState';
+import { problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
 import { Buttons, Quiet, Section, Trouble, Waiting } from '../pieces';
 import type { PartProps } from '../types';
@@ -18,6 +19,7 @@ export default function Test({ chatId }: PartProps) {
   const { t } = useI18n();
   const { stopChat } = useChatActions();
   const isWorking = useChatStore(state => state.chats.get(chatId)?.run !== undefined);
+  const notStopped = useChatStore(({ problems }) => problems.get(problemId('stop', chatId)));
   const { isBusy, problem, start } = useDoing();
   const read = useCallback(async () => {
     const { status, breakpoints, debugState } = await chatService.getDebugState(chatId);
@@ -29,7 +31,9 @@ export default function Test({ chatId }: PartProps) {
 
   if (!copy.value) return <Waiting copy={copy} />;
   const { status, breakpoints, debugState } = copy.value;
-  const trouble = problem && <Trouble says={t('chat.details.notDone')} detail={problem} />;
+  const trouble = problem
+    ? <Trouble says={t('chat.details.notDone')} detail={problem} />
+    : notStopped && <Trouble says={t(notStopped.key)} detail={notStopped.detail} />;
 
   if (status === 'paused_debug') {
     return (

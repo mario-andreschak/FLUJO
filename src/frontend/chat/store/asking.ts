@@ -17,6 +17,11 @@ export function isRefusal(error: unknown): boolean {
   return status !== undefined && !notNow.has(status);
 }
 
+/** No to a question. A server that broke while it looked for the answer may have it the next time. */
+export function isNoAnswer(error: unknown): boolean {
+  return isRefusal(error) && statusOf(error)! < 500;
+}
+
 export function isGone(error: unknown): boolean {
   const status = statusOf(error);
   return status === 404 || status === 410;

@@ -1,3 +1,17 @@
+.progress {
+  display: flex;
+  flex-direction: column;
+}
+
+.progress section > :last-child {
+  margin-bottom: 0;
+}
+
+/* What nobody has set yet stands behind what goes on, without starting anew when it is set. */
+.last {
+  order: 1;
+}
+
 .todos {
   margin: 0;
   padding: 0;

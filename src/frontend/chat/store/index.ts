@@ -1,9 +1,10 @@
-import { createChatPageApi, type ChatPageApi } from '@/frontend/chat/api';
+import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
 import type { ChatPageWord, Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
-import { createAsking, detailOf, isRefusal, type AskOptions } from './asking';
+import { createAsking, detailOf, isNoAnswer, type AskOptions } from './asking';
 import { createChanges } from './changes';
 import { createChats } from './chats';
+import { contentOf } from './chatWords';
 import { createConnection } from './connection';
 import { createCore } from './core';
 import { createDeviceStorage, type DeviceStorage } from './deviceStorage';
@@ -15,6 +16,8 @@ import { createSending } from './sending';
 import type { ProblemAbout, ReadingPlace } from './state';
 
 export * from './state';
+export type { ChatListener } from './chats';
+export type { ChatWord } from './chatWords';
 export type { DraftChange, DraftFileChange } from './drafts';
 export type { FirstMessage, MessageToSend } from './sending';
 
@@ -47,6 +50,7 @@ export function createChatStore(
     openedChat: () => core.openedChat(),
     onMoved: settle,
     onReadAgain: known => chats.listReadAgain(known),
+    onChanged: chatIds => chats.changed(chatIds),
   });
   const matters = createMatters({ api, asking, core, onMoved: settle });
   const chats = createChats({
@@ -177,15 +181,19 @@ export function createChatStore(
     showList: list.showList,
     showMore: list.showMore,
     helpersOf: (chatId: string) => api.helpers(chatId),
+    /** The newest messages of a chat and its run, for a part that shows more of them than the talk keeps. */
+    readContent: async (chatId: string, limit: number) => contentOf(await api.openChat(chatId, { limit }), undefined),
+    readMessages: (chatId: string, query: MessagePageQuery) => api.messages(chatId, query),
 
     /** Asks the server something for a part of the page, again and again while it cannot answer. */
     ask: <Value>(request: () => Promise<Value>, { signal, onTrouble }: AskForPart = {}) => asking.until(request, {
-      isFinal: error => signal?.aborted === true || isRefusal(error),
+      isFinal: error => signal?.aborted === true || isNoAnswer(error),
       onTrouble,
     }),
 
     openChat: chats.open,
-    readBeside: chats.readBeside,
+    showBeside: chats.showBeside,
+    listen: chats.listen,
     /** The person took the chat back to an earlier state, so all of it is another one. */
     readAgain: (chatId: string) => chats.copy(chatId)?.reset(),
     readBefore: chats.readBefore,

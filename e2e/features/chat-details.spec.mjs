@@ -81,6 +81,33 @@ test('stands beside the talk from 1200 px on, over it below that, and fills the 
   expect(phone.panel).toMatchObject({ x: 0, width: 599 });
 });
 
+for (const { width, most } of [{ width: 1280, most: 860 }, { width: 768, most: 720 }]) {
+  test(`its edge goes where it is moved at ${width} px, and stays where it is when it is only pressed`, async ({ page }, { project }) => {
+    test.skip(project.name !== 'desktop', 'The size is set here.');
+    await page.setViewportSize({ width, height: 800 });
+    await open(page);
+    await button(page).click();
+    const edge = panel(page).getByRole('separator');
+    const panelWidth = async () => (await panel(page).boundingBox()).width;
+    await edge.focus();
+    await page.keyboard.press('ArrowLeft');
+    expect(await panelWidth()).toBe(396);
+    const { x } = await edge.boundingBox();
+    await page.mouse.move(x + 5, 400);
+    await page.mouse.down();
+    await page.mouse.move(x - 95, 400, { steps: 5 });
+    await page.mouse.up();
+    expect(await panelWidth()).toBe(496);
+    await page.keyboard.press('End');
+    expect(await panelWidth()).toBe(most);
+    await page.setViewportSize({ width: 700, height: 800 });
+    expect(await panelWidth()).toBe(652);
+    await page.mouse.click((await edge.boundingBox()).x + 5, 400);
+    await page.setViewportSize({ width, height: 800 });
+    expect(await panelWidth()).toBe(most);
+  });
+}
+
 test('comes back after a reload with its part, its width and what was opened', async ({ page }) => {
   await open(page);
   await button(page).click();

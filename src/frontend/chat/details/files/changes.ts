@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { chatService } from '@/frontend/services/chat';
 import type { RunResourceEntry } from '@/shared/types/runResources';
 import { useChangesOf, useServerCopy, type ServerCopy } from '../useServerCopy';
@@ -27,6 +27,8 @@ export interface FilesOfChat {
   gone: number;
   /** Steps that are older than the ones read. */
   earlier: number;
+  /** How many steps were asked for. */
+  steps: number;
 }
 
 const made: ReadonlySet<string> = new Set(['capture', 'mcp-link', 'model-output', 'tool-result']);
@@ -63,17 +65,23 @@ export const STEPS_AT_ONCE = 30;
 
 /** What the work changed and made, from the differences the server keeps of every step. */
 export function useFiles(chatId: string, steps: number): ServerCopy<FilesOfChat> {
+  /** What a step changed never becomes something else, so its differences are read once. */
+  const [known] = useState(() => new Map<string, Change[] | undefined>());
   const read = useCallback(async (): Promise<FilesOfChat> => {
     const resources = await chatService.getRunResources(chatId);
     const newestFirst = resources.toSorted((left, right) => right.createdAt - left.createdAt);
     const patches = newestFirst.filter(({ producedBy }) => producedBy.source === 'snapshot');
-    const changes = await Promise.all(patches.slice(0, steps).map(patch => changesOf(chatId, patch)));
+    const changes = await Promise.all(patches.slice(0, steps).map(async patch => {
+      if (!known.has(patch.id)) known.set(patch.id, await changesOf(chatId, patch));
+      return known.get(patch.id);
+    }));
     return {
       changed: byFile(changes.flatMap(change => change ?? [])),
       made: newestFirst.filter(isMade),
       gone: changes.filter(change => change === undefined).length,
       earlier: Math.max(0, patches.length - steps),
+      steps,
     };
-  }, [chatId, steps]);
+  }, [chatId, steps, known]);
   return useServerCopy(read, useChangesOf(chatId, 'files'));
 }

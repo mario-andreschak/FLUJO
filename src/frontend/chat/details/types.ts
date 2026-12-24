@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { McpAppFrameProps } from '@/frontend/components/Chat/McpAppFrame';
 import type { ChatRun, MessagePage } from '@/shared/types/chatPage';
 
 export interface WorkStep {
@@ -28,9 +29,12 @@ export interface WorkTurn {
 export interface TalkForDetails {
   /** The talk of another chat, to be read in the panel. */
   renderChat: (chatId: string) => ReactNode;
-  workOf: (pages: readonly MessagePage[], run: ChatRun | undefined) => readonly WorkTurn[];
-  /** What an app says to the chat: a message of the person, or what the AI should know next time. */
-  onAppMessage?: (text: string) => boolean | Promise<boolean>;
+  /** Makes the work of messages, again and again for one chat. */
+  createWorkReader: () => (pages: readonly MessagePage[], run: ChatRun | undefined) => readonly WorkTurn[];
+  /** An app says something in the name of the person. */
+  onAppMessage?: McpAppFrameProps['onAppMessage'];
+  /** What an app wants the AI to know with the next message. */
+  onAppContext?: McpAppFrameProps['onUpdateModelContext'];
 }
 
 /** Something opened inside a part. */

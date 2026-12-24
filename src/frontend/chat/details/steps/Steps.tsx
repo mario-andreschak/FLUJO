@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useMemo } from 'react';
+import { Suspense } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { lazyOptional } from '@/frontend/lazy';
 import { useChatStore } from '../../store/react';
@@ -9,20 +9,16 @@ import { Quiet, Section } from '../pieces';
 import type { PartProps } from '../types';
 import { useChangesOf } from '../useServerCopy';
 import { useUsage } from '../useUsage';
+import { useWork } from '../useWork';
 import { WorkTree } from './WorkTree';
 
 const ExecutedFlowPanel = lazyOptional(
   () => import('@/frontend/components/Chat/ExecutedFlowPanel'), { name: 'DetailsPath' });
 
 /** Where the work went through the agent. */
-function Path({ chatId, agentId }: { chatId: string; agentId: string }) {
+function Path({ chatId, agentId, visited }: { chatId: string; agentId: string; visited: string[] }) {
   const { t } = useI18n();
-  const pages = useChatStore(state => state.chats.get(chatId)?.pages);
   const runId = useChatStore(state => state.chats.get(chatId)?.run?.id);
-  const visited = useMemo(
-    () => [...new Set(pages?.flatMap(({ messages }) => messages.flatMap(({ processNodeId }) => processNodeId ?? [])))],
-    [pages],
-  );
   return (
     <Section title={t('chat.details.steps.path')}>
       <div style={{ height: 320 }}>
@@ -39,14 +35,20 @@ export default function Steps({ chatId, talk }: PartProps) {
   const { t } = useI18n();
   const costWords = useCostWords();
   const answerer = useChatStore(state => state.chats.get(chatId)?.setup?.answerer);
-  const usage = useUsage(chatId, useChangesOf(chatId, 'requests')).value?.usage;
+  const usage = useUsage(chatId, useChangesOf(chatId, 'usage')).value?.usage;
   const cost = costWords(usage);
+  const work = useWork(chatId, talk);
+  /** Every step that asked an AI counts what it used, also in work that is not read here. */
+  const visited = [...new Set([
+    ...Object.keys(usage?.byNode ?? {}),
+    ...work.pages.flatMap(({ messages }) => messages.flatMap(({ processNodeId }) => processNodeId ?? [])),
+  ])];
   return (
     <>
-      {answerer?.kind === 'agent' && <Path chatId={chatId} agentId={answerer.id} />}
+      {answerer?.kind === 'agent' && <Path chatId={chatId} agentId={answerer.id} visited={visited} />}
       <Section title={t('chat.details.steps.title')}>
         {cost && <Quiet>{cost}</Quiet>}
-        <WorkTree chatId={chatId} talk={talk} />
+        <WorkTree work={work} talk={talk} openedChatId={chatId} />
       </Section>
     </>
   );

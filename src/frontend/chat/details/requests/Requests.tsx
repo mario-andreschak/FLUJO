@@ -5,18 +5,34 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import { summarizeTokenMeter } from '@/shared/utils/tokenUsage';
 import type { ModelDispatchOutcome, ModelTurnIndexEntry } from '@/shared/types/modelTurn';
+import type { ChatWord } from '../../store';
 import { useChatStore } from '../../store/react';
 import { useCostWords } from '../Cost';
-import { Card, LongList, Quiet, Section, Waiting, type MarkState } from '../pieces';
+import { Card, Fold, LongList, Quiet, Section, Waiting, type MarkState } from '../pieces';
 import { useDetails } from '../place';
 import type { PartProps } from '../types';
-import { useChangesOf, useServerCopy } from '../useServerCopy';
+import { useChangesOf, useLiveCopy } from '../useServerCopy';
 import { useUsage } from '../useUsage';
 import styles from './Requests.module.css';
 
 export const markOfRequest: Record<ModelDispatchOutcome, MarkState> = {
   running: 'working', completed: 'done', error: 'failed', cancelled: 'stopped',
 };
+
+/** The request once its answer has come or will not come any more. */
+export function withOutcome(request: ModelTurnIndexEntry, word: ChatWord): ModelTurnIndexEntry {
+  const event = word.type === 'chat' ? word.data.event : undefined;
+  return event?.type === 'model:dispatch-result' && event.dispatchId === request.id
+    ? { ...request, outcome: event.outcome }
+    : request;
+}
+
+function withRequest(requests: ModelTurnIndexEntry[], word: ChatWord): ModelTurnIndexEntry[] {
+  const event = word.type === 'chat' ? word.data.event : undefined;
+  if (event?.type === 'model:dispatch-result') return requests.map(request => withOutcome(request, word));
+  if (event?.type !== 'model:dispatch' || requests.some(({ id }) => id === event.turn.id)) return requests;
+  return [...requests, event.turn];
+}
 
 /** Which AI answers here, and who chose it. */
 function Answerer({ chatId }: { chatId: string }) {
@@ -31,10 +47,10 @@ function Answerer({ chatId }: { chatId: string }) {
   );
 }
 
-function Usage({ chatId }: { chatId: string }) {
+function Usage({ chatId, requests }: { chatId: string; requests: readonly ModelTurnIndexEntry[] }) {
   const { t, formatNumber } = useI18n();
   const costWords = useCostWords();
-  const copy = useUsage(chatId, useChangesOf(chatId, 'requests'));
+  const copy = useUsage(chatId, useChangesOf(chatId, 'usage'));
   const { usage, contextInfo } = copy.value ?? {};
   const inContext = contextInfo?.totalTokens ?? contextInfo?.promptTokens;
   const room = contextInfo?.contextWindow;
@@ -51,6 +67,8 @@ function Usage({ chatId }: { chatId: string }) {
         })
       : t('chat.details.ai.contextOnly', { used: formatNumber(inContext) })),
   ].filter(fact => typeof fact === 'string');
+  const nameOf = new Map(requests.map(({ node }) => [node.nodeId, node.nodeName]));
+  const steps = Object.entries(usage?.byNode ?? {});
   return (
     <Section title={t('chat.details.ai.used')}>
       <Waiting copy={copy} />
@@ -61,6 +79,18 @@ function Usage({ chatId }: { chatId: string }) {
           <div style={{ width: `${Math.min(100, 100 * inContext / room)}%` }} />
         </div>
       )}
+      {steps.length > 1 && (
+        <Fold title={t('chat.details.ai.usedByStep')}>
+          <LongList
+            items={steps}
+            render={([nodeId, used]) => (
+              <li key={nodeId} className={styles.fact}>
+                {[nameOf.get(nodeId) ?? t('chat.details.steps.work'), costWords(used)].filter(Boolean).join(': ')}
+              </li>
+            )}
+          />
+        </Fold>
+      )}
     </Section>
   );
 }
@@ -70,12 +100,12 @@ export default function Requests({ chatId }: PartProps) {
   const { t, tp, formatDate, formatNumber } = useI18n();
   const { openItem } = useDetails();
   const read = useCallback(async () => (await chatService.getModelTurns(chatId)).turns, [chatId]);
-  const copy = useServerCopy(read, useChangesOf(chatId, 'requests'));
+  const { copy } = useLiveCopy(chatId, read, withRequest);
   const requests = copy.value?.toSorted((left, right) => right.timestamp - left.timestamp);
   return (
     <>
       <Answerer chatId={chatId} />
-      <Usage chatId={chatId} />
+      <Usage chatId={chatId} requests={requests ?? []} />
       <Section title={t('chat.details.ai.requests', { count: formatNumber(requests?.length ?? 0) })}>
         <Waiting copy={copy} />
         {requests?.length === 0 && <Quiet>{t('chat.details.ai.noRequests')}</Quiet>}

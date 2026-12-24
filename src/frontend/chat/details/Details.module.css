@@ -1,4 +1,8 @@
+/* The narrowest panel, and how much of the talk stays to be seen beside or behind it. Resizer.tsx reads both here. */
 .page {
+  --panel-least: 320px;
+  --talk-least: 48px;
+
   position: relative;
   display: flex;
   height: 100%;
@@ -17,7 +21,7 @@
   inset: 0 0 0 auto;
   display: flex;
   flex-direction: column;
-  width: clamp(320px, var(--details-width), calc(100% - 48px));
+  width: clamp(var(--panel-least), var(--details-width), calc(100% - var(--talk-least)));
   border-left: 1px solid var(--line);
   background: var(--page);
   box-shadow: var(--overlay-shadow);
@@ -37,11 +41,14 @@
 }
 
 @media (min-width: 1200px) {
+  .page {
+    --talk-least: 420px;
+  }
+
   .panel {
     position: relative;
     inset: auto;
     flex: none;
-    width: clamp(320px, var(--details-width), calc(100% - 420px));
     box-shadow: none;
   }
 }
@@ -143,8 +150,8 @@
   overflow: hidden;
 }
 
-.filled > .quiet {
-  margin-inline: 20px;
+.filled > :is(p, [role="alert"]) {
+  margin: 8px 20px;
 }
 
 .pane h3 {

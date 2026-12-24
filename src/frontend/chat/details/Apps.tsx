@@ -1,42 +1,53 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import { MenuItem, TextField } from '@mui/material';
 import McpAppFrame from '@/frontend/components/Chat/McpAppFrame';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { messageOf } from '../store';
-import { useChatActions, useChatStore } from '../store/react';
-import { Quiet } from './pieces';
-import { useDetails } from './place';
+import type { ChatWord } from '../store';
+import { useChatActions } from '../store/react';
+import { Quiet, Waiting } from './pieces';
+import { appKey, useDetails, type OpenedApp } from './place';
 import type { PartProps } from './types';
+import { useLiveCopy, type ServerCopy } from './useServerCopy';
 import styles from './Apps.module.css';
 
-/** The message of an app view. Once it is known it stays, also when its page of the talk is not kept any more. */
-function useMessage(chatId: string, messageId: string): FlujoChatMessage | undefined {
-  const { readAround } = useChatActions();
-  const isRead = useChatStore(state => state.chats.get(chatId)?.setup !== undefined);
-  const known = useChatStore(state => messageOf(state, chatId, messageId));
-  const [kept, setKept] = useState(known);
-  if (known && known !== kept) setKept(known);
-  const isMissing = isRead && !kept;
-  useEffect(() => {
-    if (isMissing) void readAround(chatId, messageId);
-  }, [isMissing, readAround, chatId, messageId]);
-  return known ?? kept;
+const isOf = ({ ui }: FlujoChatMessage, app: Pick<OpenedApp, 'serverName' | 'uri'>) =>
+  ui !== undefined && appKey(ui) === appKey(app);
+
+function withResult(message: FlujoChatMessage | null, word: ChatWord): FlujoChatMessage | null {
+  const event = word.type === 'chat' ? word.data.event : undefined;
+  return event?.type === 'message' && !event.depth && message?.ui && isOf(event.message, message.ui) ? event.message : message;
+}
+
+/** The newest result of this app, or null when it is gone. The talk may be elsewhere, and its pages stay as they are. */
+function useNewestResult(chatId: string, { serverName, uri, messageId }: OpenedApp): ServerCopy<FlujoChatMessage | null> {
+  const { getState, readMessages } = useChatActions();
+  const read = useCallback(async (known: FlujoChatMessage | null | undefined) => {
+    const loaded = getState().chats.get(chatId)?.pages.flatMap(({ messages }) => messages) ?? [];
+    const newest = loaded.findLast(message => isOf(message, { serverName, uri }));
+    if (newest && newest.timestamp >= (known?.timestamp ?? 0)) return newest;
+    if (known) return known;
+    const { messages } = await readMessages(chatId, { around: messageId, limit: 1 });
+    return messages.find(({ id }) => id === messageId) ?? null;
+  }, [getState, readMessages, chatId, serverName, uri, messageId]);
+  return useLiveCopy(chatId, read, withResult).copy;
 }
 
 const words = (content: FlujoChatMessage['content']) =>
   typeof content === 'string' ? content : JSON.stringify(content ?? '');
 
-function AppView({ chatId, messageId, talk, isShown, onClose }: PartProps & {
-  messageId: string;
+function AppView({ chatId, app, talk, isShown, onClose, onRegisterTeardown }: PartProps & {
+  app: OpenedApp;
   isShown: boolean;
   onClose: () => void;
+  onRegisterTeardown: (key: string, teardown: (() => Promise<void>) | null) => void;
 }) {
   const { t } = useI18n();
-  const message = useMessage(chatId, messageId);
+  const copy = useNewestResult(chatId, app);
+  const message = copy.value;
   return (
     <div className={styles.app} hidden={!isShown}>
       {message?.ui
@@ -54,51 +65,63 @@ function AppView({ chatId, messageId, talk, isShown, onClose }: PartProps & {
               toolOwnerScope={message.ui.toolOwnerScope}
               toolCancelledReason={message.ui.cancelledReason}
               toolIsError={message.ui.isError}
-              toolUpdateId={messageId}
+              toolUpdateId={message.id}
               onAppMessage={talk.onAppMessage}
+              onUpdateModelContext={talk.onAppContext}
+              onRegisterTeardown={onRegisterTeardown}
               onRequestClose={onClose}
             />
           )
-        : <Quiet>{t('chat.details.loading')}</Quiet>}
+        : <Waiting copy={copy} />}
+      {message === null && <Quiet>{t('chat.details.notThere')}</Quiet>}
     </div>
   );
 }
 
-function NameOfApp({ chatId, messageId }: { chatId: string; messageId: string }) {
-  const ui = useMessage(chatId, messageId)?.ui;
-  return ui?.toolName ? `${ui.serverName}: ${ui.toolName}` : ui?.serverName ?? messageId;
-}
+const nameOf = ({ serverName, toolName }: OpenedApp) => toolName ? `${serverName}: ${toolName}` : serverName;
 
 /** App views that are opened large. All of them stay alive while one is shown, so nothing in them is lost. */
 export default function Apps({ chatId, talk }: PartProps) {
   const { t } = useI18n();
-  const { isOpen, part, apps, shownApp = apps.at(-1), showApp, closeApp } = useDetails();
+  const { isOpen, part, apps, shownApp, showApp, closeApp } = useDetails();
+  const shown = apps.find(app => appKey(app) === shownApp) ?? apps.at(-1);
   const isShown = isOpen && part === 'apps';
+  const teardowns = useRef(new Map<string, () => Promise<void>>());
+  const onRegisterTeardown = useCallback((key: string, teardown: (() => Promise<void>) | null) => {
+    if (teardown) teardowns.current.set(key, teardown);
+    else teardowns.current.delete(key);
+  }, []);
+  /** The app gets a moment to put away its work. */
+  const close = async (key: string) => {
+    await teardowns.current.get(key)?.().catch(() => undefined);
+    closeApp(key);
+  };
   return (
     <div className={styles.apps}>
       <div className={styles.bar}>
-        {apps.length > 1 && (
+        {shown && apps.length > 1 && (
           <TextField
             select
             size="small"
             label={t('chat.details.apps.shown')}
-            value={shownApp}
+            value={appKey(shown)}
             onChange={event => showApp(event.target.value)}
             className={styles.choice}
           >
-            {apps.map(id => <MenuItem key={id} value={id}><NameOfApp chatId={chatId} messageId={id} /></MenuItem>)}
+            {apps.map(app => <MenuItem key={appKey(app)} value={appKey(app)}>{nameOf(app)}</MenuItem>)}
           </TextField>
         )}
-        <QuietButton size="small" onClick={() => shownApp && closeApp(shownApp)}>{t('chat.details.apps.close')}</QuietButton>
+        {shown && <QuietButton size="small" onClick={() => void close(appKey(shown))}>{t('chat.details.apps.close')}</QuietButton>}
       </div>
-      {apps.map(id => (
+      {apps.map(app => (
         <AppView
-          key={id}
+          key={appKey(app)}
           chatId={chatId}
           talk={talk}
-          messageId={id}
-          isShown={isShown && id === shownApp}
-          onClose={() => closeApp(id)}
+          app={app}
+          isShown={isShown && app === shown}
+          onClose={() => void close(appKey(app))}
+          onRegisterTeardown={onRegisterTeardown}
         />
       ))}
     </div>

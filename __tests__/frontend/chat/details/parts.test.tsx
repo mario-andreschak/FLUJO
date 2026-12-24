@@ -1,16 +1,25 @@
 /** @jest-environment jsdom */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { DetailsPart } from '@/frontend/chat/details/place';
+import { chatService } from '@/frontend/services/chat';
+import type { ModelTurnInspection } from '@/frontend/services/chat/modelTurnInspection';
 import type { ChatHelper } from '@/shared/types/chatPage';
 import { aWhile } from '../chatWindow';
+import { StandInApiError } from '../standInServer';
 import { chatWithDetails, click, doing } from './detailsPage';
 
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
+jest.mock('@/frontend/components/Chat/ModelTurnJsonPreview', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/DebuggerCanvas', () => ({
   __esModule: true,
-  default: ({ isHosted, onStep, breakpoints }: { isHosted: boolean; onStep: () => void; breakpoints: string[] }) => (
-    <button onClick={onStep}>{`Debugger ${isHosted ? 'without a frame' : ''} ${breakpoints.join()}`}</button>
+  default: ({ isHosted, onStep, onCancel, breakpoints }: {
+    isHosted: boolean; onStep: () => void; onCancel: () => void; breakpoints: string[];
+  }) => (
+    <>
+      <button onClick={onStep}>{`Debugger ${isHosted ? 'without a frame' : ''} ${breakpoints.join()}`}</button>
+      <button onClick={onCancel}>Stop the held work</button>
+    </>
   ),
 }));
 jest.mock('@/frontend/components/Chat/ExecutedFlowPanel', () => ({
@@ -42,6 +51,19 @@ async function openedAt(part: DetailsPart, prepare: (chat: ReturnType<typeof cha
 
 const says = (chat: Awaited<ReturnType<typeof openedAt>>, facts: Parameters<typeof chat.server.event>[1]) =>
   doing(() => chat.server.event('a', facts));
+
+/** Lets answers of the panel wait until a test lets them go on. */
+function slowly<Answer>(answer: () => Answer) {
+  const held: Array<() => void> = [];
+  const wait = { isSlow: false, release: () => { for (const goOn of held.splice(0)) goOn(); } };
+  const answers = async () => {
+    if (wait.isSlow) await new Promise<void>(resolve => { held.push(resolve); });
+    return answer();
+  };
+  return Object.assign(wait, { answers });
+}
+
+const fails = () => { throw new StandInApiError('It broke', 500); };
 
 describe('Progress', () => {
   it('shows the goal, takes a change of it, and reads it again only when it is another one', async () => {
@@ -85,6 +107,43 @@ describe('Progress', () => {
     await click(within(problem).getByText('Technical details'));
     expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
     expect(screen.getByText('Make it fast')).toBeVisible();
+  });
+
+  it('keeps a goal somebody writes, whatever happens to the goal and to the page', async () => {
+    let goal: object | null = null;
+    const chat = await openedAt('progress', ({ reads }) => {
+      reads.give('goal', () => ({ goal }));
+      reads.give('POST goal', (sent: unknown) => { goal = { id: 'g', state: 'active', rounds: 0, ...(sent as object) }; return { goal }; });
+    });
+    await press('Set a goal');
+    const field = () => screen.getByRole('textbox', { name: 'What should be reached?' });
+    expect(document.activeElement).toBe(field());
+    fireEvent.change(field(), { target: { value: 'My long text' } });
+    const written = field();
+    goal = { id: 'g', text: 'Of the agent', state: 'active', rounds: 1 };
+    await says(chat, { type: 'goal:update' });
+    expect(field()).toBe(written);
+    expect(document.activeElement).toBe(written);
+    chat.page.unmount();
+    await chat.show();
+    expect(await screen.findByDisplayValue('My long text')).toBeVisible();
+    await press('Save');
+    expect(await screen.findByText('My long text')).toBeVisible();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change' }));
+  });
+
+  it('says that the server is in trouble, not that there is nothing', async () => {
+    let isBroken = true;
+    const chat = await openedAt('progress', ({ reads }) => {
+      reads.give('goal', () => isBroken ? fails() : { goal: { id: 'g', text: 'Make it fast', state: 'active', rounds: 1 } });
+    });
+    const goal = await waitFor(() => section('Goal'));
+    expect(goal.getByText('This could not be loaded yet. FLUJO keeps trying.')).toBeVisible();
+    expect(screen.queryByText(/When the agent makes a list of tasks/)).toBeNull();
+    isBroken = false;
+    await act(async () => { await jest.advanceTimersByTimeAsync(aWhile); });
+    expect(section('Goal').getByText('Make it fast')).toBeVisible();
+    expect(chat.reads.count('/goal')).toBeGreaterThan(1);
   });
 
   it('shows the to-do list as it is now', async () => {
@@ -140,7 +199,41 @@ describe('Progress', () => {
     await press('Stop', busy);
     expect(chat.server.row('busy').status).not.toBe('running');
     await press(/Helper done/, helpers);
-    expect(screen.getByText('Talk of done')).toBeVisible();
+    expect(await screen.findByText('Talk of done')).toBeVisible();
+  });
+
+  it('says so when a helper could not be stopped, and lets the person try again', async () => {
+    const chat = await openedAt('progress', ({ server }) => {
+      server.addChat({ id: 'busy', title: 'Busy', parentConversationId: 'a' });
+      server.startRun('busy');
+    });
+    const helpers = await waitFor(() => section('Helpers · 1'));
+    chat.network.refuseNext('stopChat', 500, 'It broke');
+    await press('Stop', helpers);
+    expect(helpers.getByRole('alert').textContent).toContain('The chat could not be stopped. Try again.');
+    await press('Stop', helpers);
+    expect(helpers.queryByRole('alert')).toBeNull();
+    expect(chat.server.row('busy').status).toBe('completed');
+  });
+
+  it('shows what a helper does as it changes, and leaves the cards in their places while somebody points at them', async () => {
+    const chat = await openedAt('progress', ({ server }) => {
+      for (const id of ['first', 'second']) {
+        server.addChat({ id, title: `Helper ${id}`, parentConversationId: 'a' });
+        server.startRun(id);
+      }
+    });
+    const helpers = await waitFor(() => section('Helpers · 2'));
+    const names = () => helpers.getAllByRole('listitem').map(item => within(item).getAllByText(/^Helper /)[0].textContent);
+    expect(names()).toEqual(['Helper second', 'Helper first']);
+    const list = helpers.getByRole('list').parentElement!;
+    await doing(() => fireEvent.pointerEnter(list));
+    await doing(() => chat.server.finishRun('second'));
+    await says(chat, { type: 'subflow:done', subflowId: 'second', status: 'completed' });
+    expect(within(helpers.getAllByRole('listitem')[0]).getByText('Done', { selector: '.detail' })).toBeVisible();
+    expect(names()).toEqual(['Helper second', 'Helper first']);
+    await doing(() => fireEvent.pointerLeave(list));
+    expect(names()).toEqual(['Helper first', 'Helper second']);
   });
 });
 
@@ -180,6 +273,39 @@ describe('Files', () => {
     const differences = await screen.findByRole('group', { name: 'Differences' });
     expect(differences.textContent).toContain('three');
     expect(within(differences).getByText('Removed:')).toBeInTheDocument();
+  });
+
+  it('keeps what is shown and the keyboard while more steps are read', async () => {
+    const patches = slowly(() => patch);
+    await openedAt('files', ({ reads }) => {
+      reads.give('resources', { resources: Array.from({ length: 45 }, (_, index) => resource(`r${index}`, { createdAt: index })) });
+      for (let index = 0; index < 45; index += 1) reads.give(`resources/r${index}/content`, patches.answers);
+    });
+    const files = await waitFor(() => section('Changed files · 1'));
+    patches.isSlow = true;
+    const more = files.getByRole('button', { name: 'Show more (15)' });
+    await doing(() => more.focus());
+    await click(more);
+    expect(files.getByRole('button', { name: /page\.tsx/ })).toBeVisible();
+    expect(document.activeElement).toBe(more);
+    expect(more.getAttribute('aria-disabled')).toBe('true');
+    await doing(() => patches.release());
+    expect(more.isConnected).toBe(false);
+    expect(files.getByRole('button', { name: /page\.tsx/ })).toHaveFocus();
+  });
+
+  it('finds an earlier message of the person to go back to, however long the work behind it is', async () => {
+    await openedAt('files', ({ server, reads }) => {
+      server.addMessage('a', { id: 'asked', role: 'user', content: 'Make it blue' });
+      for (let index = 0; index < 200; index += 1) server.addMessage('a', { id: `step-${index}` });
+      reads.give('resources', { resources: [] });
+    });
+    const goBack = await waitFor(() => section('Go back'));
+    expect(goBack.queryByText('Make it blue')).toBeNull();
+    await press('Show earlier messages', goBack);
+    await doing();
+    expect(goBack.getByText('Make it blue')).toBeVisible();
+    expect(goBack.queryByRole('button', { name: 'Show earlier messages' })).toBeNull();
   });
 
   it('goes back to one of the messages of the person, but only when nobody works', async () => {
@@ -222,8 +348,34 @@ describe('Steps', () => {
     await click(screen.getAllByText('What the tool got and answered')[0]);
     expect(screen.getByLabelText('Answer of the tool').textContent).toBe('a picture');
     await press('Read this chat');
-    expect(screen.getByText('Talk of helper')).toBeVisible();
+    expect(await screen.findByText('Talk of helper')).toBeVisible();
     expect(chat.page.store.getState().openedChat).toBe('a');
+  });
+
+  it('keeps all work it has read, whatever the talk lets go of, and goes on with the newest', async () => {
+    const chat = await openedAt('steps', ({ server }) => {
+      for (let index = 0; index < 600; index += 1) {
+        server.addMessage('a', { id: `m${index}`, role: index % 4 ? 'assistant' : 'user', content: `Text ${index}` });
+      }
+    });
+    const work = await waitFor(() => section('All of the work'));
+    const asked = () => work.getAllByText(/^Text /).map(({ textContent }) => textContent);
+    await waitFor(() => expect(asked()[0]).toBe('Text 596'));
+    const before = asked();
+    await press('Show earlier work', work);
+    await press('Show earlier work', work);
+    expect(asked().length).toBeGreaterThan(before.length);
+    expect(asked().slice(0, before.length)).toEqual(before);
+    const all = asked();
+    const { keepPages, getState } = chat.page.store;
+    const pages = getState().chats.get('a')!.pages;
+    await doing(() => keepPages('a', pages.slice(-1)));
+    await doing(() => chat.server.addMessage('a', { id: 'new', role: 'user', content: 'Text new' }));
+    expect(asked()).toEqual(['Text new', ...all]);
+    await doing(() => { chat.server.forgetWords(); chat.server.breakStreams(); });
+    await doing(() => chat.server.addMessage('a', { id: 'newer', role: 'user', content: 'Text newer' }));
+    await act(async () => { await jest.advanceTimersByTimeAsync(aWhile); });
+    expect(asked()).toEqual(['Text newer', 'Text new', ...all]);
   });
 
   it('shows the path through an agent, but not for a chat with an AI', async () => {
@@ -251,9 +403,28 @@ describe('AI', () => {
     expect(await screen.findByText('The AI has 50,000 of 200,000 tokens in view (25%)')).toBeVisible();
     const requests = await waitFor(() => section('Requests · 2'));
     expect(requests.getAllByRole('listitem')[0].textContent).toMatch(/AI two.*attempt 2/);
-    turns.push(request('three', { outcome: 'running', timestamp: 3_000 }));
-    await says(chat, { type: 'model:dispatch', node: { nodeId: 'work' } });
-    expect((await waitFor(() => section('Requests · 3'))).getAllByRole('listitem')[0].textContent).toContain('AI three');
+    await says(chat, { type: 'model:dispatch', node: { nodeId: 'work' }, turn: request('three', { outcome: 'running', timestamp: 3_000 }) });
+    expect(section('Requests · 3').getAllByRole('listitem')[0].textContent).toMatch(/Working.*AI three/);
+    await says(chat, { type: 'model:dispatch-result', node: { nodeId: 'work' }, dispatchId: 'three', outcome: 'completed' });
+    expect(section('Requests · 3').getAllByRole('listitem')[0].textContent).toMatch(/Done.*AI three/);
+    expect(chat.reads.count('/model-turns')).toBe(1);
+    expect(chat.reads.asked.filter(asked => asked === 'GET /v1/chat/conversations/a')).toHaveLength(1);
+  });
+
+  it('shows in an opened request when its answer has come', async () => {
+    const entry = {
+      id: 'one', conversationId: 'a', node: { nodeId: 'work', nodeName: 'Work' }, modelId: 'm', modelName: 'AI one', timestamp: 1_000,
+      outcome: 'running', attempt: 1, canonicalMessageCount: 1, wireMessageCount: 1, mediaCount: 0, archiveVersion: 2,
+    };
+    const chat = await openedAt('ai', ({ reads }) => {
+      reads.give('', { id: 'a', messages: [] });
+      reads.give('model-turns', { conversationId: 'a', turns: [entry] });
+    });
+    jest.spyOn(chatService, 'getModelTurnInspection').mockResolvedValue({ entry, media: [], source: {} } as unknown as ModelTurnInspection);
+    await press(/AI one/);
+    expect(await screen.findByText(/^Waiting for the answer/)).toBeVisible();
+    await says(chat, { type: 'model:dispatch-result', node: { nodeId: 'work' }, dispatchId: 'one', outcome: 'completed' });
+    expect(screen.getByText(/^Answered/)).toBeVisible();
   });
 });
 
@@ -272,6 +443,18 @@ describe('Test', () => {
     await says(chat, { type: 'breakpoint:hit', node: { nodeId: 'work' } });
     await click(await screen.findByRole('button', { name: 'Debugger without a frame work' }));
     expect(await screen.findByRole('button', { name: 'Pause at my next message' })).toBeVisible();
+  });
+});
+
+describe('stopping the held work', () => {
+  it('says so when it did not work', async () => {
+    const chat = await openedAt('test', ({ server, reads }) => {
+      server.startRun('a');
+      reads.give('debug/state', { status: 'paused_debug', breakpoints: [], debugState: {} });
+    });
+    chat.network.refuseNext('stopChat', 500, 'It broke');
+    await press('Stop the held work');
+    expect((await screen.findByRole('alert')).textContent).toContain('The chat could not be stopped. Try again.');
   });
 });
 

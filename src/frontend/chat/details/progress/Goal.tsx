@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, type Ref } from 'react';
 import { TextField } from '@mui/material';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { chatGoalStateText } from '@/frontend/components/Chat/chatGoalText';
@@ -8,27 +8,29 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import type { ChatGoal } from '@/shared/types/chatGoal';
 import { Buttons, Quiet, Section, Trouble, Waiting } from '../pieces';
+import { useDetails } from '../place';
 import { useDoing } from '../useDoing';
-import { useChangesOf, useServerCopy, type ServerCopy } from '../useServerCopy';
+import { isNotForThisChat, useChangesOf, useServerCopy, type ServerCopy } from '../useServerCopy';
 
-function GoalText({ goal, isBusy, onSave, onCancel }: {
-  goal: ChatGoal | null;
+function GoalText({ ref, text, isBusy, onChange, onSave, onCancel }: {
+  ref: Ref<HTMLTextAreaElement>;
+  text: string;
   isBusy: boolean;
-  onSave: (text: string) => void;
+  onChange: (text: string) => void;
+  onSave: () => void;
   onCancel: () => void;
 }) {
   const { t } = useI18n();
-  const [text, setText] = useState(goal?.text ?? '');
   return (
-    <form onSubmit={event => { event.preventDefault(); onSave(text.trim()); }}>
+    <form onSubmit={event => { event.preventDefault(); onSave(); }}>
       <TextField
-        autoFocus
+        inputRef={ref}
         fullWidth
         multiline
         size="small"
         label={t('chat.details.goal.what')}
         value={text}
-        onChange={event => setText(event.target.value)}
+        onChange={event => onChange(event.target.value)}
         sx={{ my: 1 }}
       />
       <Buttons>
@@ -47,16 +49,36 @@ export function useGoal(chatId: string): ServerCopy<ChatGoal | null> {
 /** What the agent works towards, and everything the person can do about it. */
 export function Goal({ chatId, copy }: { chatId: string; copy: ServerCopy<ChatGoal | null> }) {
   const { t } = useI18n();
-  const [isWriting, setWriting] = useState(false);
+  const { goalText, writeGoal } = useDetails();
   const { isBusy, problem, start } = useDoing();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const change = useRef<HTMLButtonElement>(null);
+  const isWriting = goalText !== undefined;
+  const wasWriting = useRef(isWriting);
+  /** The field and the button take each other's place, and the keyboard stays with them. */
+  useLayoutEffect(() => {
+    if (isWriting !== wasWriting.current) (isWriting ? field : change).current?.focus();
+    wasWriting.current = isWriting;
+  }, [isWriting]);
   const goal = copy.value;
   const act = async (work: () => Promise<unknown>) => {
-    if (await start(work)) setWriting(false);
+    const isDone = await start(work);
     copy.reload();
+    return isDone;
   };
+  const save = async (text: string) => {
+    if (await act(() => chatService.setChatGoal(chatId, text))) writeGoal(undefined);
+  };
+  if (!goal && isNotForThisChat(copy)) {
+    return (
+      <Section title={t('chat.details.goal.title')} section="goal">
+        <Quiet>{t('chat.details.goal.notHere')}</Quiet>
+      </Section>
+    );
+  }
   return (
     <Section title={t('chat.details.goal.title')} section="goal">
-      {!copy.refused && <Waiting copy={copy} />}
+      <Waiting copy={copy} />
       {goal && !isWriting && (
         <>
           <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{goal.text}</p>
@@ -69,12 +91,14 @@ export function Goal({ chatId, copy }: { chatId: string; copy: ServerCopy<ChatGo
       )}
       {isWriting ? (
         <GoalText
-          goal={goal ?? null}
+          ref={field}
+          text={goalText}
           isBusy={isBusy}
-          onSave={text => void act(() => chatService.setChatGoal(chatId, text))}
-          onCancel={() => setWriting(false)}
+          onChange={writeGoal}
+          onSave={() => void save(goalText.trim())}
+          onCancel={() => writeGoal(undefined)}
         />
-      ) : copy.value !== undefined && (
+      ) : goal !== undefined && (
         <Buttons>
           {goal?.state === 'active' && (
             <QuietButton size="small" disabled={isBusy} onClick={() => void act(() => chatService.updateChatGoal(chatId, 'pause'))}>
@@ -86,7 +110,7 @@ export function Goal({ chatId, copy }: { chatId: string; copy: ServerCopy<ChatGo
               {t('chat.details.goOn')}
             </QuietButton>
           )}
-          <QuietButton size="small" disabled={isBusy} onClick={() => setWriting(true)}>
+          <QuietButton ref={change} size="small" disabled={isBusy} onClick={() => writeGoal(goal?.text ?? '')}>
             {t(goal ? 'chat.details.goal.change' : 'chat.details.goal.set')}
           </QuietButton>
           {goal && (
@@ -96,7 +120,6 @@ export function Goal({ chatId, copy }: { chatId: string; copy: ServerCopy<ChatGo
           )}
         </Buttons>
       )}
-      {copy.refused && copy.status !== 404 && <Quiet>{t('chat.details.goal.notHere')}</Quiet>}
       {problem && <Trouble says={t('chat.details.notDone')} detail={problem} />}
     </Section>
   );

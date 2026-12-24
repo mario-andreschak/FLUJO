@@ -8,7 +8,7 @@ import { createChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider, useChatActions } from '@/frontend/chat/store/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { settle } from '../chatWindow';
-import { StandInDevice, StandInNetwork, StandInServer } from '../standInServer';
+import { StandInApiError, StandInDevice, StandInNetwork, StandInServer } from '../standInServer';
 
 export const CHAT = 'a';
 
@@ -18,9 +18,20 @@ jest.setTimeout(60_000);
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
+function responseOf(status: number, answer: unknown): Response {
+  const text = typeof answer === 'string' ? answer : JSON.stringify(answer);
+  return {
+    ok: status < 400, status, headers: new Map([['content-type', 'application/json']]),
+    text: async () => text, json: async () => JSON.parse(text),
+  } as unknown as Response;
+}
+
 type Answer = unknown | ((sent: unknown) => unknown);
 
-/** What the server says to the reads the panel does by itself. A path without an answer does not exist there. */
+/**
+ * What the server says to the reads the panel does by itself. A path without an answer does not exist there. An answer
+ * that throws a `StandInApiError` is a no of the server, and any other error a lost connection.
+ */
 export class StandInReads {
   readonly asked: string[] = [];
   answers: Record<string, Answer> = {};
@@ -39,15 +50,15 @@ export class StandInReads {
     const { pathname } = new URL(String(address), 'http://localhost');
     const key = `${init?.method ?? 'GET'} ${pathname}`;
     this.asked.push(key);
-    const known = key in this.answers;
-    const given = this.answers[key];
     const sent = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-    const answer = known ? await (typeof given === 'function' ? given(sent) : given) : { error: 'Not found' };
-    const text = typeof answer === 'string' ? answer : JSON.stringify(answer);
-    return {
-      ok: known, status: known ? 200 : 404, headers: new Map([['content-type', 'application/json']]),
-      text: async () => text, json: async () => JSON.parse(text),
-    } as unknown as Response;
+    try {
+      if (!(key in this.answers)) throw new StandInApiError('Not found', 404);
+      const given = this.answers[key];
+      return responseOf(200, await (typeof given === 'function' ? given(sent) : given));
+    } catch (error) {
+      if (error instanceof StandInApiError) return responseOf(error.status, { error: error.message });
+      throw error;
+    }
   };
 }
 
@@ -92,7 +103,7 @@ export function chatWithDetails() {
       change: (next: typeof props) => doing(() => view.rerender(page(next))),
     };
   }
-  return { server, reads, show };
+  return { server, network, device, reads, show };
 }
 
 /** Does something, and lets answers and words that are on their way arrive. */

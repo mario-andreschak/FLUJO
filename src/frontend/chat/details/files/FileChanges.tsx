@@ -2,9 +2,8 @@
 
 import { useState } from 'react';
 import { visuallyHidden } from '@mui/utils';
-import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { Quiet, Section, Waiting } from '../pieces';
+import { MoreButton, Quiet, Section, Waiting } from '../pieces';
 import type { ItemProps } from '../types';
 import { STEPS_AT_ONCE, useFiles, type Change } from './changes';
 import { Counts } from './Counts';
@@ -36,9 +35,10 @@ function Lines({ change }: { change: Change }) {
         ))}
       </div>
       {hidden > 0 && (
-        <QuietButton size="small" onClick={() => setShown(count => count * 2)}>
-          {t('chat.details.showMore', { count: formatNumber(hidden) })}
-        </QuietButton>
+        <MoreButton
+          label={t('chat.details.showMore', { count: formatNumber(hidden) })}
+          onPress={() => setShown(count => count * 2)}
+        />
       )}
     </>
   );
@@ -69,9 +69,11 @@ export default function FileChanges({ chatId, id: path }: ItemProps) {
         </Section>
       ))}
       {copy.value && copy.value.earlier > 0 && (
-        <QuietButton size="small" onClick={() => setSteps(count => count * 2)}>
-          {t('chat.details.file.earlier', { count: formatNumber(copy.value.earlier) })}
-        </QuietButton>
+        <MoreButton
+          label={t('chat.details.file.earlier', { count: formatNumber(copy.value.earlier) })}
+          isBusy={copy.value.steps < steps}
+          onPress={() => setSteps(count => count * 2)}
+        />
       )}
     </>
   );

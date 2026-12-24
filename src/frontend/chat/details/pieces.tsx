@@ -1,6 +1,7 @@
 'use client';
 
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { CircularProgress } from '@mui/material';
 import { visuallyHidden } from '@mui/utils';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
@@ -12,6 +13,7 @@ import { CutText, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useDuration } from '@/frontend/hooks/useDuration';
+import { isGone } from '../store/asking';
 import type { ProgressSection } from './place';
 import type { ServerCopy } from './useServerCopy';
 import styles from './pieces.module.css';
@@ -95,23 +97,24 @@ export function Card({ state, title, detail, side, onOpen, children }: {
 export const Buttons = ({ children }: { children: ReactNode }) => <div className={styles.buttons}>{children}</div>;
 
 /** What did not work, in one sentence. The words of the program stand behind it. */
-export function Trouble({ says, detail }: { says: string; detail?: string }) {
+export function Trouble({ says, detail, onTryAgain }: { says: string; detail?: string; onTryAgain?: () => void }) {
   const { t } = useI18n();
   return (
     <div role="alert" className={styles.trouble}>
       <p>{says}</p>
       {detail && <Fold title={t('chat.details.technical')}><Raw text={detail} /></Fold>}
+      {onTryAgain && <QuietButton size="small" onClick={onTryAgain}>{t('chat.talk.tryAgain')}</QuietButton>}
     </div>
   );
 }
 
 /** Says that something is still on its way, or why it does not come. */
-export function Waiting({ copy }: { copy: ServerCopy<unknown> }) {
+export function Waiting({ copy: { value, problem, refused, status, reload } }: { copy: ServerCopy<unknown> }) {
   const { t } = useI18n();
-  if (copy.problem) {
-    return <Trouble says={t(copy.refused ? 'chat.details.notRead' : 'chat.details.notReadYet')} detail={copy.problem} />;
-  }
-  return copy.value === undefined ? <p className={styles.quiet}>{t('chat.details.loading')}</p> : null;
+  if (refused && isGone({ status })) return <Quiet>{t('chat.details.notThere')}</Quiet>;
+  if (refused) return <Trouble says={t('chat.details.notRead')} detail={problem} onTryAgain={reload} />;
+  if (problem) return <Trouble says={t('chat.details.notReadYet')} detail={problem} />;
+  return value === undefined ? <Quiet>{t('chat.details.loading')}</Quiet> : null;
 }
 
 export function Quiet({ children }: { children: ReactNode }) {
@@ -149,6 +152,36 @@ function prettyJson(text: string): string {
   }
 }
 
+const REACHED_BY_TAB = 'a[href], button:not(:disabled), summary, [tabindex="0"]';
+
+/**
+ * Shows more of something. While that comes the button waits without losing the keyboard, and when nothing is left the
+ * keyboard goes on from what stood in front of it.
+ */
+export function MoreButton({ label, isBusy = false, onPress }: { label: string; isBusy?: boolean; onPress: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const element = button.current;
+    return () => {
+      if (!element || element !== document.activeElement) return;
+      const inFront = [...element.closest('[role="tabpanel"], aside')?.querySelectorAll<HTMLElement>(REACHED_BY_TAB) ?? []]
+        .findLast(other => other.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING);
+      inFront?.focus({ preventScroll: true });
+    };
+  }, []);
+  return (
+    <QuietButton
+      ref={button}
+      size="small"
+      aria-disabled={isBusy}
+      endIcon={isBusy ? <CircularProgress size={14} color="inherit" /> : undefined}
+      onClick={isBusy ? undefined : onPress}
+    >
+      {label}
+    </QuietButton>
+  );
+}
+
 const ROWS_AT_ONCE = 20;
 
 /** A list of any length: the first rows, and more of them when somebody wants to see them. */
@@ -164,9 +197,10 @@ export function LongList<Item>({ items, render, label }: {
     <>
       <ul className={styles.list} aria-label={label}>{items.slice(0, shown).map(render)}</ul>
       {hidden > 0 && (
-        <QuietButton size="small" onClick={() => setShown(count => count + Math.max(ROWS_AT_ONCE, count))}>
-          {t('chat.details.showMore', { count: hidden })}
-        </QuietButton>
+        <MoreButton
+          label={t('chat.details.showMore', { count: hidden })}
+          onPress={() => setShown(count => count + Math.max(ROWS_AT_ONCE, count))}
+        />
       )}
     </>
   );

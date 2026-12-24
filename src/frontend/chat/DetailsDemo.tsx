@@ -141,8 +141,8 @@ function OpenedDemo() {
 
 function DemoHead() {
   const { open, openApp } = useDetails();
-  const appView = useChatStore(state =>
-    state.chats.get(CHAT)?.pages.flatMap(({ messages }) => messages).find(({ ui }) => ui)?.id);
+  const chart = useChatStore(state =>
+    state.chats.get(CHAT)?.pages.flatMap(({ messages }) => messages).find(({ ui }) => ui));
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 52, padding: '0 12px 0 40px' }}>
       {/* eslint-disable-next-line flujo/ui-text-from-catalogs -- this page is for tests and goes away with them */}
@@ -150,7 +150,7 @@ function DemoHead() {
       {/* eslint-disable-next-line flujo/ui-text-from-catalogs -- this page is for tests and goes away with them */}
       <button type="button" onClick={() => open({ part: 'progress', section: 'helpers' })}>Helpers</button>
       {/* eslint-disable-next-line flujo/ui-text-from-catalogs -- this page is for tests and goes away with them */}
-      {appView && <button type="button" onClick={() => openApp(appView)}>Chart</button>}
+      {chart?.ui && <button type="button" onClick={() => openApp({ ...chart.ui!, messageId: chart.id })}>Chart</button>}
       <DetailsButton />
     </div>
   );

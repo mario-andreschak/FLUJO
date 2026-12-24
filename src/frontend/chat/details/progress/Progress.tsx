@@ -7,12 +7,14 @@ import { useChatStore } from '../../store/react';
 import { Quiet, Section, sectionId } from '../pieces';
 import { useDetails } from '../place';
 import type { PartProps } from '../types';
+import { hasNothing } from '../useServerCopy';
 import { Goal, useGoal } from './Goal';
 import { Helpers } from './Helpers';
-import { Teams } from './Teams';
+import { Teams, useTeams } from './Teams';
 import { Todos } from './Todos';
 import { useHelpers } from './useHelpers';
-import { Workflows } from './Workflows';
+import { useWorkflowRuns, Workflows } from './Workflows';
+import styles from './Progress.module.css';
 
 /** Something outside led to a section here. It comes into view as soon as it stands there. */
 function useWayToSection() {
@@ -40,32 +42,40 @@ export default function Progress({ chatId }: PartProps) {
   const { t } = useI18n();
   const { openItem } = useDetails();
   const goal = useGoal(chatId);
+  const teams = useTeams(chatId);
+  const workflows = useWorkflowRuns(chatId);
   const helpers = useHelpers(chatId);
   const parent = useChatStore(state => state.rows.get(chatId)?.parentConversationId);
-  const hasNothing = useChatStore(state => !state.chats.get(chatId)?.todos?.length) && helpers.value?.length === 0;
+  const hasTodos = useChatStore(state => Boolean(state.chats.get(chatId)?.todos?.length));
+  const copies = [goal, teams, workflows, helpers];
   useWayToSection();
+  /** All of it comes at once, so nothing moves away from somebody who has begun to read. */
+  if (copies.some(({ value, problem }) => value === undefined && problem === undefined)) {
+    return <Quiet>{t('chat.details.loading')}</Quiet>;
+  }
   return (
-    <>
+    <div className={styles.progress}>
       <Todos chatId={chatId} />
-      {goal.value && <Goal chatId={chatId} copy={goal} />}
-      <Teams chatId={chatId} />
-      <Workflows chatId={chatId} />
+      <div className={goal.value ? undefined : styles.last}><Goal chatId={chatId} copy={goal} /></div>
+      <Teams copy={teams} />
+      <Workflows copy={workflows} />
       <Helpers copy={helpers} />
-      {hasNothing && <Quiet>{t('chat.details.nothingYet')}</Quiet>}
-      {!goal.value && <Goal chatId={chatId} copy={goal} />}
-      <Section title={t('chat.details.connected')}>
-        {parent && (
-          <QuietButton
-            size="small"
-            onClick={() => openItem({ kind: 'chat', id: parent, title: t('chat.details.startedBy') })}
-          >
-            {t('chat.details.openStarter')}
+      {!hasTodos && copies.every(hasNothing) && <Quiet>{t('chat.details.nothingYet')}</Quiet>}
+      <div className={styles.last}>
+        <Section title={t('chat.details.connected')}>
+          {parent && (
+            <QuietButton
+              size="small"
+              onClick={() => openItem({ kind: 'chat', id: parent, title: t('chat.details.startedBy') })}
+            >
+              {t('chat.details.openStarter')}
+            </QuietButton>
+          )}
+          <QuietButton size="small" onClick={() => openItem({ kind: 'map', id: chatId, title: t('chat.details.connected') })}>
+            {t('chat.details.openMap')}
           </QuietButton>
-        )}
-        <QuietButton size="small" onClick={() => openItem({ kind: 'map', id: chatId, title: t('chat.details.connected') })}>
-          {t('chat.details.openMap')}
-        </QuietButton>
-      </Section>
-    </>
+        </Section>
+      </div>
+    </div>
   );
 }

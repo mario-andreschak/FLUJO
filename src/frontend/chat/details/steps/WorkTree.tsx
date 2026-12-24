@@ -1,34 +1,29 @@
 'use client';
 
-import { useEffect } from 'react';
 import { CutText, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
-import { problemId } from '../../store';
-import { useChatActions, useChatStore } from '../../store/react';
+import { useChatStore } from '../../store/react';
 import { useCostWords } from '../Cost';
-import { Buttons, Fold, Mark, Quiet, Raw, Took } from '../pieces';
+import { Buttons, Fold, Mark, MoreButton, Quiet, Raw, Took, Trouble, Waiting } from '../pieces';
 import { useDetails } from '../place';
-import type { PartProps, WorkStep, WorkTurn } from '../types';
-import { useChangesOf } from '../useServerCopy';
+import type { TalkForDetails, WorkStep, WorkTurn } from '../types';
 import { useUsage } from '../useUsage';
-import { useWork } from '../useWork';
+import { useWork, type Work } from '../useWork';
 import styles from './WorkTree.module.css';
 
-interface TreeProps extends PartProps {
-  /** The chat the page follows. What its helpers do is heard there. */
-  openedChatId?: string;
+interface TreeProps {
+  talk: TalkForDetails;
+  /** Helpers work in the folder of this chat. */
+  openedChatId: string;
 }
 
-function HelperWork({ chatId, name, talk, openedChatId }: TreeProps & { name: string; openedChatId: string }) {
+function HelperWork({ chatId, name, ...rest }: TreeProps & { chatId: string; name: string }) {
   const { t } = useI18n();
-  const { readBeside } = useChatActions();
   const { openItem } = useDetails();
   const costWords = useCostWords();
-  const version = useChangesOf(openedChatId, 'helpers');
-  const cost = costWords(useUsage(chatId, version).value?.usage);
-  const problem = useChatStore(state => state.problems.get(problemId('chat', chatId)));
-  useEffect(() => void readBeside(chatId), [readBeside, chatId, version]);
+  const work = useWork(chatId, rest.talk);
+  const cost = costWords(useUsage(chatId, work.isWorking).value?.usage);
   return (
     <>
       <Buttons>
@@ -37,15 +32,14 @@ function HelperWork({ chatId, name, talk, openedChatId }: TreeProps & { name: st
         </QuietButton>
       </Buttons>
       {cost && <Quiet>{cost}</Quiet>}
-      {problem && <Quiet>{t('chat.details.notReadYet')}</Quiet>}
-      <WorkTree chatId={chatId} talk={talk} openedChatId={openedChatId} />
+      <WorkTree work={work} {...rest} />
     </>
   );
 }
 
-function Step({ step, chatId, talk, openedChatId = chatId }: TreeProps & { step: WorkStep }) {
+function Step({ step, ...rest }: TreeProps & { step: WorkStep }) {
   const { t } = useI18n();
-  const folder = useChatStore(state => state.chats.get(openedChatId)?.setup?.folder?.path);
+  const folder = useChatStore(state => state.chats.get(rest.openedChatId)?.setup?.folder?.path);
   const { key, values } = stepLineOf({ ...step, helperName: step.helpers[0]?.name }, folder);
   return (
     <li>
@@ -60,12 +54,12 @@ function Step({ step, chatId, talk, openedChatId = chatId }: TreeProps & { step:
       >
         {step.helpers.map(({ chat, name = t('chat.details.helper') }) => (
           <Fold key={chat} title={name} startsOpen={step.helpers.length === 1}>
-            <HelperWork chatId={chat} name={name} talk={talk} openedChatId={openedChatId} />
+            <HelperWork chatId={chat} name={name} {...rest} />
           </Fold>
         ))}
         <Fold title={t('chat.details.steps.raw')}>
           <Quiet>{step.toolName}</Quiet>
-          <Raw text={step.arguments ?? ''} label={t('chat.details.steps.sent')} />
+          {step.arguments && <Raw text={step.arguments} label={t('chat.details.steps.sent')} />}
           {step.result !== undefined && <Raw text={step.result} label={t('chat.details.steps.answer')} />}
         </Fold>
       </Fold>
@@ -80,12 +74,12 @@ function StepsOf({ turn, ...rest }: TreeProps & { turn: WorkTurn }) {
 }
 
 /** The work of one chat, the newest turn first. */
-export function WorkTree(props: TreeProps) {
+export function WorkTree({ work: { copy, turns, earlier }, ...rest }: TreeProps & { work: Work }) {
   const { t, tp } = useI18n();
-  const { turns, isRead, readEarlier } = useWork(props.chatId, props.talk);
-  if (!turns.length) return <Quiet>{t(isRead ? 'chat.details.steps.none' : 'chat.details.loading')}</Quiet>;
   return (
     <>
+      <Waiting copy={copy} />
+      {copy.value && !turns.length && <Quiet>{t('chat.details.steps.none')}</Quiet>}
       {turns.toReversed().map((turn, index) => (
         <Fold
           key={turn.key}
@@ -98,10 +92,13 @@ export function WorkTree(props: TreeProps) {
             </>
           )}
         >
-          <StepsOf turn={turn} {...props} />
+          <StepsOf turn={turn} {...rest} />
         </Fold>
       ))}
-      {readEarlier && <QuietButton size="small" onClick={readEarlier}>{t('chat.details.steps.earlier')}</QuietButton>}
+      {earlier.areThere && (
+        <MoreButton label={t('chat.details.steps.earlier')} isBusy={earlier.isBusy} onPress={() => earlier.read()} />
+      )}
+      {earlier.problem && <Trouble says={t('chat.details.notDone')} detail={earlier.problem} />}
     </>
   );
 }

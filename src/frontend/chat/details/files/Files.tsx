@@ -5,9 +5,10 @@ import RevertPreviewDialog from '@/frontend/components/Chat/RevertPreviewDialog'
 import { CutText, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
+import { formatBytes } from '@/shared/chatAttachments/formats';
 import type { RunResourceEntry } from '@/shared/types/runResources';
 import { useChatActions } from '../../store/react';
-import { LongList, Quiet, Section, Waiting } from '../pieces';
+import { LongList, MoreButton, Quiet, Section, Trouble, Waiting } from '../pieces';
 import { useDetails } from '../place';
 import type { PartProps } from '../types';
 import { useWork } from '../useWork';
@@ -34,16 +35,11 @@ function FileRow({ file }: { file: ChangedFile }) {
   );
 }
 
-function sizeOf(bytes: number, formatNumber: ReturnType<typeof useI18n>['formatNumber']): string {
-  const [unit, size] = bytes < 1e3 ? ['byte', bytes] : bytes < 1e6 ? ['kilobyte', bytes / 1e3] : ['megabyte', bytes / 1e6];
-  return formatNumber(size, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: size < 10 ? 1 : 0 });
-}
-
 function MadeFile({ file: { id, conversationId, name, kind, size, origin, uri, producedBy } }: { file: RunResourceEntry }) {
-  const { t, formatNumber } = useI18n();
+  const { t } = useI18n();
   const title = name ?? producedBy.toolName ?? t('chat.details.file.unnamed');
   const address = kind === 'link' ? origin?.uri ?? uri : chatService.runResourceUrl(conversationId, id);
-  const detail = [producedBy.nodeName, kind === 'link' ? address : sizeOf(size, formatNumber)].filter(Boolean).join(' · ');
+  const detail = [producedBy.nodeName, kind === 'link' ? address : formatBytes(size)].filter(Boolean).join(' · ');
   const canOpen = kind !== 'link' || /^https?:/i.test(address);
   return (
     <li>
@@ -63,10 +59,10 @@ function MadeFile({ file: { id, conversationId, name, kind, size, origin, uri, p
 function GoBack({ chatId, talk }: PartProps) {
   const { t, formatDate } = useI18n();
   const { readAgain } = useChatActions();
-  const { turns, isWorking } = useWork(chatId, talk);
+  const { turns, isWorking, earlier } = useWork(chatId, talk);
   const [messageId, setMessageId] = useState<string>();
   const points = useMemo(() => turns.flatMap(turn => turn.request ?? []).toReversed(), [turns]);
-  if (!points.length) return null;
+  if (!points.length && !earlier.areThere) return null;
   return (
     <Section title={t('chat.details.goBack.title')}>
       <Quiet>{t(isWorking ? 'chat.details.goBack.wait' : 'chat.details.goBack.what')}</Quiet>
@@ -82,6 +78,10 @@ function GoBack({ chatId, talk }: PartProps) {
           </li>
         )}
       />
+      {earlier.areThere && (
+        <MoreButton label={t('chat.details.goBack.earlier')} isBusy={earlier.isBusy} onPress={() => earlier.read('request')} />
+      )}
+      {earlier.problem && <Trouble says={t('chat.details.notDone')} detail={earlier.problem} />}
       <RevertPreviewDialog
         open={messageId !== undefined}
         conversationId={chatId}
@@ -109,9 +109,11 @@ export default function Files({ chatId, talk }: PartProps) {
             : files.gone === 0 && <Quiet>{t('chat.details.file.none')}</Quiet>}
           {files.gone > 0 && <Quiet>{tp('chat.details.file.gone', files.gone)}</Quiet>}
           {files.earlier > 0 && (
-            <QuietButton size="small" onClick={() => setSteps(count => count * 2)}>
-              {t('chat.details.showMore', { count: formatNumber(files.earlier) })}
-            </QuietButton>
+            <MoreButton
+              label={t('chat.details.showMore', { count: formatNumber(files.earlier) })}
+              isBusy={files.steps < steps}
+              onPress={() => setSteps(count => count * 2)}
+            />
           )}
         </Section>
       )}

@@ -8,13 +8,14 @@ import type {
   MessagePage,
   OutboxEntry,
 } from '@/shared/types/chatPage';
+import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { TodoEventItem } from '@/shared/types/execution/events';
 import { findMessage } from './messagePages';
 
 /** A sentence for the person: a key of the catalogs. `detail` is technical and belongs behind "Details". */
 export interface ChatProblem {
-  key: string;
+  key: TranslationKey;
   detail?: string;
 }
 
@@ -25,7 +26,7 @@ export interface OwnMessage extends Omit<OutboxEntry, 'state'> {
 }
 
 /** What belongs to a chat and does not stand in the talk. A part that shows it reads it when it is opened. */
-export type ChatTopic = 'goal' | 'team' | 'workflows' | 'files' | 'requests' | 'helpers' | 'debugger';
+export type ChatTopic = 'goal' | 'team' | 'workflows' | 'files' | 'usage' | 'helpers' | 'debugger';
 
 export interface ChatContent {
   /** Missing while the chat is not loaded: then only own messages are known. */

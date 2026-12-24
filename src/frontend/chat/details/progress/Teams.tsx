@@ -9,7 +9,7 @@ import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
 import { Buttons, Card, LongList, Section, Took, Trouble, Waiting, type MarkState } from '../pieces';
 import { useDetails } from '../place';
 import { useDoing } from '../useDoing';
-import { useChangesOf, useServerCopy } from '../useServerCopy';
+import { hasNothing, useChangesOf, useServerCopy, type ServerCopy } from '../useServerCopy';
 
 const stateOf: Record<UltrateamView['status'], MarkState> = {
   working: 'working', paused: 'paused', finished: 'done', stopped: 'stopped', failed: 'failed',
@@ -52,12 +52,15 @@ function Team({ team, onChanged }: { team: UltrateamView; onChanged: () => void 
   );
 }
 
-/** The AI teams of this chat. One line each; a press shows members, board and messages. */
-export function Teams({ chatId }: { chatId: string }) {
-  const { t } = useI18n();
+export function useTeams(chatId: string) {
   const read = useCallback(() => readChatTeams(chatId), [chatId]);
-  const copy = useServerCopy(read, useChangesOf(chatId, 'team'));
-  if (!copy.value?.length && (copy.refused || !copy.problem)) return null;
+  return useServerCopy(read, useChangesOf(chatId, 'team'));
+}
+
+/** The AI teams of this chat. One line each; a press shows members, board and messages. */
+export function Teams({ copy }: { copy: ServerCopy<UltrateamView[]> }) {
+  const { t } = useI18n();
+  if (hasNothing(copy)) return null;
   return (
     <Section title={t('chat.details.team.title')} section="team">
       <Waiting copy={copy} />

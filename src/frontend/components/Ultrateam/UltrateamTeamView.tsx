@@ -45,31 +45,46 @@ export function teamStatusColor(status: UltrateamView['status']): 'success' | 'i
   return status === 'working' ? 'success' : status === 'finished' ? 'info' : status === 'paused' ? 'warning' : status === 'failed' ? 'error' : 'default';
 }
 
+/** Reads now, and once more when somebody asks while it reads: the answer under way may be older than the change. */
+function oneAtATime(read: () => Promise<void>): () => Promise<void> {
+  let isReading = false;
+  let isAsked = false;
+  return async () => {
+    isAsked = true;
+    if (isReading) return;
+    isReading = true;
+    while (isAsked) {
+      isAsked = false;
+      await read();
+    }
+    isReading = false;
+  };
+}
+
+/** A host says when something changed, so only what could not be read is read again by itself. */
+const refreshAfter = (host: TeamViewHost | undefined, hasProblem: boolean, isWorking: boolean): number | null =>
+  (host ? hasProblem : isWorking) ? WORKING_REFRESH_MS : host ? null : RESTING_REFRESH_MS;
+
 /** The team's whole history, read once and then only what is new. */
 function useTeamHistory(teamId: string, place: TeamPlace, live: boolean, host: TeamViewHost | undefined) {
   const [state, setState] = useState<{ teamId: string; events: UltrateamEvent[]; problem: string | null }>({ teamId, events: [], problem: null });
   const cursor = useRef<{ teamId: string; value: string | null }>({ teamId, value: null });
-  const reading = useRef(false);
-  const read = useCallback(async () => {
-    if (reading.current) return null;
-    reading.current = true;
+  const load = useMemo(() => oneAtATime(async () => {
     const from = cursor.current.teamId === teamId ? cursor.current.value : null;
     try {
       const page = await readAllEvents(teamId, from, place);
       cursor.current = { teamId, value: page.cursor };
-      return { teamId, events: page.events, fresh: from === null };
-    } finally { reading.current = false; }
-  }, [teamId, place]);
-  const load = useCallback(() => read().then((page) => {
-    if (!page) return;
-    setState((current) => ({
-      teamId: page.teamId,
-      events: page.fresh || current.teamId !== page.teamId ? page.events : page.events.length ? [...current.events, ...page.events] : current.events,
-      problem: null,
-    }));
-  }, (error) => setState((current) => ({ ...current, problem: errorText(error) }))), [read]);
+      setState((current) => ({
+        teamId,
+        events: from === null || current.teamId !== teamId ? page.events : page.events.length ? [...current.events, ...page.events] : current.events,
+        problem: null,
+      }));
+    } catch (error) {
+      setState((current) => ({ ...current, problem: errorText(error) }));
+    }
+  }), [teamId, place]);
   useEffect(() => { void load(); }, [load, host?.version]);
-  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, host ? null : live ? WORKING_REFRESH_MS : RESTING_REFRESH_MS);
+  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, refreshAfter(host, state.problem !== null, live));
   return state.teamId === teamId ? state : { teamId, events: [], problem: null };
 }
 
@@ -142,12 +157,12 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
   const view = team?.teamId === teamId ? team.view : null;
   const live = view?.status === 'working' || view?.status === 'paused';
 
-  const load = useCallback(() => Promise.resolve().then(() => readTeam(teamId, place)).then(
+  const load = useMemo(() => oneAtATime(() => Promise.resolve().then(() => readTeam(teamId, place)).then(
     (next) => { setTeam({ teamId, view: next.team, machines: next.machines, machinesProblem: next.machinesProblem }); setReadProblem(null); },
     (error) => setReadProblem(errorText(error)),
-  ), [teamId, place]);
+  )), [teamId, place]);
   useEffect(() => { void load(); }, [load, host?.version]);
-  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, host ? null : view?.status === 'working' ? WORKING_REFRESH_MS : RESTING_REFRESH_MS);
+  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, refreshAfter(host, readProblem !== null, view?.status === 'working'));
   useEffect(() => {
     let cancelled = false;
     // Members can move to linked machines and the graph groups them by machine; without Fleet every member is here.
