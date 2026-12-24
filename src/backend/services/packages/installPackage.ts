@@ -159,6 +159,8 @@ interface PackageInstallRecord {
   packageName: string;
   /** The package in the registry, to look for newer versions. */
   packageId?: string;
+  /** Package model → the installed model the person chose instead of it. */
+  modelMappings?: Record<string, string>;
   version: string;
   installedAt: string;
   summary: InstallSummary;
@@ -447,6 +449,7 @@ export function buildInstallSteps(
   manifest: FlujoPackage,
   summary: InstallSummary,
   renames: { flows?: Record<string, string>; plannedExecutions?: Record<string, string> } = {},
+  modelMappings: Record<string, string> = {},
 ): InstallStep[] {
   const steps: InstallStep[] = [];
   let order = 0;
@@ -510,7 +513,9 @@ export function buildInstallSteps(
 
   for (const model of manifest.models ?? []) {
     const name = model.displayName || model.name;
-    const { status, ref } = find('model', name);
+    const found = find('model', name);
+    const status = modelMappings[model.id] ? 'adopted' : found.status;
+    const { ref } = found;
     next({
       phase: 'model',
       entityType: 'model',
@@ -626,6 +631,7 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
       package: { name: manifest.name, version: manifest.version, ...(manifest.publisher ? { publisher: manifest.publisher } : {}) },
       preview: {
         ...await buildPreview(manifest, providedOrSet, { flowRenames, executionRenames, renameErrors }),
+        modelMappings: await suggestedModels(manifest),
         missingGlobals: await computeMissingGlobals(manifest),
       },
       reviewDigest,
@@ -788,7 +794,7 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
         type: 'model',
         name: model.displayName || model.name,
         id: mappedModel.id,
-        note: `substituted with installed model "${mappedModel.displayName || mappedModel.name}"`,
+        note: `Uses your model "${mappedModel.displayName || mappedModel.name}"`,
       });
       continue;
     }
@@ -818,7 +824,7 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
   summary.steps = buildInstallSteps(manifest, summary, {
     flows: flowRenames,
     plannedExecutions: executionRenames,
-  });
+  }, input.modelMappings);
 
   for (const list of [ledgerEntities.servers, ledgerEntities.plannedExecutions, ledgerCreated.models, ledgerCreated.servers, ledgerCreated.plannedExecutions]) {
     list.splice(0, list.length, ...new Set(list));
@@ -831,6 +837,7 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
     file[manifest.name] = {
       packageName: manifest.name,
       packageId: input.packageId,
+      modelMappings: input.modelMappings,
       version: manifest.version,
       installedAt: new Date().toISOString(),
       summary,
@@ -1451,6 +1458,20 @@ function buildDependencyIndex(manifest: FlujoPackage): {
   return { secrets, globals };
 }
 
+/** An update keeps the models chosen before; a first install uses the model of the same name that is already here. */
+async function suggestedModels(manifest: FlujoPackage): Promise<Record<string, string>> {
+  const installed = await modelService.loadModels();
+  const ledger = await loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {});
+  const previous = Object.hasOwn(ledger, manifest.name) ? ledger[manifest.name] : undefined;
+  return Object.fromEntries((manifest.models ?? []).flatMap((model) => {
+    const chosen = previous?.modelMappings?.[model.id];
+    if (installed.some((candidate) => candidate.id === chosen)) return [[model.id, chosen!]];
+    if (previous?.entities && Object.hasOwn(previous.entities.models, model.displayName || model.name)) return [[model.id, '']];
+    const here = findPackagedModel(installed, model);
+    return here ? [[model.id, here.id]] : [];
+  }));
+}
+
 async function buildPreview(
   manifest: FlujoPackage,
   secretProvided: (name: string) => boolean,
@@ -1897,7 +1918,8 @@ async function installServer(
     // Remote servers are an upsert: classify created-vs-adopted from the
     // pre-install snapshot so uninstall never deletes a user's own server.
     if (!existingServerNames.has(server.name)) ledgerCreated.servers.push(server.name);
-    summary.servers.push({ localName: server.name, source, installed: true, serverName: server.name, ...(existingConfig?.disabled ? { disabled: true } : {}), ...(open.length > 0 ? { needsEnv: open } : {}) });
+    summary.servers.push({ localName: server.name, source, installed: true, serverName: server.name,
+      ...(existingConfig ? { alreadyExisted: true, ...(existingConfig.disabled ? { disabled: true } : {}) } : {}), ...(open.length > 0 ? { needsEnv: open } : {}) });
     const ref: InstallEntityRef = { type: 'server', name: server.name, id: server.name };
     if (open.length > 0) summary.disabled.push({ ...ref, note: waitsFor(open) });
     else if (existingConfig) summary.updated.push(ref);

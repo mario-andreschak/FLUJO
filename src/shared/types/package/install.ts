@@ -191,6 +191,8 @@ export interface InstallPreview {
   }>;
   models: Array<{ id: string; displayName: string; apiKeyFrom?: string; missingRequiredSecret?: boolean }>;
   installedModels: Array<{ id: string; displayName: string; name: string }>;
+  /** What to use for the package's models unless the person chooses otherwise: an installed model, or '' for its own. */
+  modelMappings?: Record<string, string>;
   flows: Array<{ name: string }>;
   plannedExecutions: Array<{ name: string }>;
   secrets: Array<{ key: string; label?: string; required: boolean; provided: boolean }>;

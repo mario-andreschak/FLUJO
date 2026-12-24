@@ -8,8 +8,9 @@
 //   before    async ({ baseUrl, dataDir, stub, root, log }) → { route?, cleanup?, ...anything after() needs }
 //   after     async ({ baseUrl, dataDir, page, prepared }) → checks what the steps changed, beyond the screen
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { freePort } from '../flujo-drive.mjs';
 import { STUB_MODEL_ID } from '../first-journey/stub-model.mjs';
 import { startStandInRegistry } from './stand-in-registry.mjs';
 
@@ -114,7 +115,7 @@ function weatherPackage(version, port, agentName = 'Weather helper') {
 }
 
 /** The weather service and a registry with its package and enough others to need scrolling. */
-async function weatherWorld({ baseUrl, stub, root, dataDir }) {
+async function weatherWorld({ baseUrl, stub, root }) {
   await connectStubModel({ baseUrl, stub });
   const port = await freePort();
   const service = spawn(process.execPath, [path.join(root, '__tests__/mcp/fixtures/httpToolServer.mjs'), '--port', String(port)],
@@ -125,7 +126,13 @@ async function weatherWorld({ baseUrl, stub, root, dataDir }) {
     [WEATHER_PACKAGE, weatherPackage('1.0.0', port)],
   ]));
   await api(baseUrl, '/api/registry/settings', { baseUrl: registry.url });
-  return { registry, port, dataDir, cleanup: async () => { service.kill(); await registry.close(); } };
+  const cleanup = async () => {
+    const { packages } = await api(baseUrl, '/api/packages/installed');
+    if (packages.some((pkg) => pkg.packageName === 'Weather package')) await api(baseUrl, '/api/packages/uninstall', { packageName: 'Weather package' });
+    service.kill();
+    await registry.close();
+  };
+  return { registry, port, cleanup };
 }
 
 const appNames = async (baseUrl) => {
@@ -143,6 +150,25 @@ export const SETUPS = {
   'connected-apps-bundle-signed.json': {
     provides: 'a FLUJO started with NODE_EXTRA_CA_CERTS naming the test signing authority, so the test signature counts as checked',
     env: { NODE_EXTRA_CA_CERTS: ({ root }) => path.join(root, '__tests__/mcp/fixtures/mcpb-signed/test-root-ca.pem') },
+  },
+  'connected-apps-over-http.json': {
+    provides: 'a local app "http-app" whose program answers over HTTP on the port FLUJO gives it',
+    async before({ baseUrl, dataDir, root }) {
+      const pidFile = path.join(dataDir, 'http-app.pids');
+      await api(baseUrl, '/api/mcp/servers', {
+        name: 'http-app', transport: 'stdio', command: 'node',
+        args: [path.join(root, '__tests__/mcp/fixtures/httpToolServer.mjs'), '--port', '${port}'],
+        env: { PID_FILE: pidFile }, http: { url: 'http://127.0.0.1:${port}/mcp', type: 'streamable' }, disabled: false,
+      });
+      return { pidFile };
+    },
+    async after({ prepared }) {
+      const pids = readFileSync(prepared.pidFile, 'utf8').trim().split('\n').map(Number);
+      expect(pids.length >= 4, `Restarting "http-app" should start its program again, but it ran ${pids.length / 2} time(s).`);
+      const running = () => pids.filter((pid) => { try { return process.kill(pid, 0); } catch { return false; } });
+      for (let tries = 0; running().length > 0 && tries < 40; tries += 1) await new Promise((resolve) => { setTimeout(resolve, 250); });
+      expect(running().length === 0, `Programs of "http-app" still run after "Delete app": ${running().join(', ')}`);
+    },
   },
   'connected-apps-delete-in-use.json': {
     provides: 'a local app "notes-app" and two agents whose steps use it',
@@ -220,16 +246,10 @@ export const SETUPS = {
     provides: 'the stand-in model, a small online app that needs a key, and a local stand-in registry with 45 packages, '
       + 'one of which ("Weather package") brings an agent that uses this app',
     before: weatherWorld,
-    async after({ baseUrl }) {
-      await api(baseUrl, '/api/packages/uninstall', { packageName: 'Weather package' });
-    },
   },
   'packages-needs-key.json': {
     provides: 'the same stand-ins as packages-install-and-use.json',
     before: weatherWorld,
-    async after({ baseUrl }) {
-      await api(baseUrl, '/api/packages/uninstall', { packageName: 'Weather package' });
-    },
   },
   'packages-update-uninstall.json': {
     provides: 'the same stand-ins as packages-install-and-use.json, with version 1.0.0 of "Weather package" installed and 1.1.0 published since',
@@ -237,7 +257,8 @@ export const SETUPS = {
       const world = await weatherWorld(context);
       try {
         const installed = await api(context.baseUrl, '/api/packages/install', {
-          source: 'registry', packageId: WEATHER_PACKAGE, secrets: { WEATHER_KEY: 'Bearer weather' }, consentGranted: true,
+          source: 'registry', packageId: WEATHER_PACKAGE, secrets: { WEATHER_KEY: 'Bearer weather' },
+          modelMappings: { [STUB_MODEL.id]: STUB_MODEL.id }, consentGranted: true,
         });
         expect(installed.ok, `The package did not install: ${JSON.stringify(installed.errors)}`);
         world.registry.packages.set(WEATHER_PACKAGE, weatherPackage('1.1.0', world.port, 'Weather helper two'));

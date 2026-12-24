@@ -1,4 +1,4 @@
-import { Alert, Stack, TextField } from '@mui/material';
+import { Alert, Stack, TextField, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isSecretEnvVar } from '@/utils/shared/common';
 import type { EnvVarValue, MCPServerConfig } from '@/shared/types/mcp';
@@ -17,9 +17,9 @@ export default function RequiredValues({ names, config, onChange }: {
   const given = config as { headers?: Record<string, EnvVarValue>; env?: Record<string, EnvVarValue> };
   const isRemote = config.transport === 'sse' || config.transport === 'streamable';
   return (
-    <Alert severity="warning" slotProps={{ message: { sx: { flex: 1 } } }}>
+    <Alert severity="warning" slotProps={{ message: { sx: { flex: 1, overflow: 'visible' } } }}>
       <Stack spacing={2}>
-        {t('mcp.configure.enterRequired')}
+        <Typography variant="body2">{t('mcp.configure.enterRequired')}</Typography>
         {names.map((name) => {
           const place = isRemote && !(name in (given.env ?? {})) ? 'headers' : 'env';
           const values = given[place];

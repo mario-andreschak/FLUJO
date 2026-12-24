@@ -521,6 +521,20 @@ describe('installPackage — an update of an installed package', () => {
     expect(summary.steps?.some((step) => step.status === 'needs-key')).toBe(false);
   });
 
+  it('offers the AI model chosen before, and the one of the same name on a first install', async () => {
+    const mine = { id: 'mine', displayName: 'My own', ApiKey: 'encrypted:k' };
+    const look = async () => (await installPackage({ source: 'registry', packageId: 'my-pkg' })).preview!.modelMappings;
+    loadModelsMock.mockResolvedValue([mine]);
+    expect(await look()).toEqual({});
+    loadModelsMock.mockResolvedValue([mine, { id: 'same-name', displayName: 'my gpt' }]);
+    expect(await look()).toEqual({ 'model-1': 'same-name' });
+    const summary = await installPackage({ source: 'registry', packageId: 'my-pkg', modelMappings: { 'model-1': 'mine' }, secrets: { API_KEY: 'k' }, consentGranted: true });
+    expect(summary.steps?.find((step) => step.phase === 'model')?.status).toBe('adopted');
+    expect(await look()).toEqual({ 'model-1': 'mine' });
+    loadModelsMock.mockResolvedValue([{ id: 'same-name', displayName: 'my gpt' }]);
+    expect(await look()).toEqual({ 'model-1': 'same-name' });
+  });
+
   it('asks again for a key that is written into a text of the package', async () => {
     installed();
     const withText = manifest();

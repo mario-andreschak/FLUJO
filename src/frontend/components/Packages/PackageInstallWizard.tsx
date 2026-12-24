@@ -239,7 +239,11 @@ export default function PackageInstallWizard({
           return;
         }
         setPreview(summary);
-        setActiveModelId(summary.preview?.models?.[0]?.id ?? null);
+        const suggested = summary.preview?.modelMappings ?? {};
+        const firstModel = summary.preview?.models?.[0]?.id ?? null;
+        setModelMappings(suggested);
+        setActiveModelId(firstModel);
+        setShowInstalledModels(Boolean(firstModel && suggested[firstModel]));
       })
       .catch((err) => {
         if (cancelled) return;
@@ -893,9 +897,9 @@ export default function PackageInstallWizard({
     if (!activeModel) return null;
     return (
       <Box>
-        <Typography variant="h6" gutterBottom>{t('packages.install.modelsMissing')}</Typography>
+        <Typography variant="h6" gutterBottom>{t('packages.install.chooseModels')}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          {t('packages.install.replaceModels')}
+          {t('packages.install.chooseModelsHelp')}
         </Typography>
 
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ alignItems: "flex-start" }}>

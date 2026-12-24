@@ -33,7 +33,7 @@ export default function PackagesManager() {
   const { t } = useI18n();
   const [wizardOpen, setWizardOpen] = useState(false);
   const [installedRefreshKey, setInstalledRefreshKey] = useState(0);
-  // Only publishing needs a registry account, so its form stays folded at the bottom until asked for.
+  // Only publishing needs a registry account, so its form stays folded until asked for.
   const [accountOpen, setAccountOpen] = useState(false);
   const openAccount = useCallback(() => setAccountOpen(true), []);
 
@@ -81,8 +81,6 @@ export default function PackagesManager() {
           </Button>
         </Paper>
 
-        <InstallPackageCard onInstalled={() => setInstalledRefreshKey((k) => k + 1)} />
-
         <InstalledPackagesList key={installedRefreshKey} />
 
         <Accordion
@@ -99,6 +97,9 @@ export default function PackagesManager() {
             <RegistryAccountSettings onSignInResult={openAccount} />
           </AccordionDetails>
         </Accordion>
+
+        {/* Last on the page: its list grows while scrolling. */}
+        <InstallPackageCard onInstalled={() => setInstalledRefreshKey((k) => k + 1)} />
       </Box>
 
       {wizardOpen && <PackageWizard open={wizardOpen} onClose={() => setWizardOpen(false)} />}

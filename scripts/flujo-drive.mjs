@@ -43,7 +43,7 @@ const STEP_KINDS = new Set([
 ]);
 const STEP_FIELDS = {
   goto: ['route'], click: ['role', 'name'], fill: ['label', 'value'], select: ['label', 'option'], check: ['role', 'name'],
-  uncheck: ['role', 'name'], press: ['key'], 'wait-for': ['role', 'name'], 'expect-text': ['text'], 'expect-no-text': ['text'],
+  uncheck: ['role', 'name'], press: ['key'], 'scroll-to': ['role', 'name'], 'wait-for': ['role', 'name'], 'expect-text': ['text'], 'expect-no-text': ['text'],
   'expect-state': ['role', 'name', 'state'], 'drop-file': ['role', 'name', 'file'], 'choose-file': ['role', 'name', 'file'],
   shot: ['out'], aria: ['out'],
 };
