@@ -407,14 +407,15 @@ export default function PersonaMemoryArea({
     }
   };
 
+  const inUse = (memory: MemoryItem) => memory.status === 'candidate' || memory.status === 'active';
   const safeConflictCounterparts = (memory: MemoryItem): MemoryItem[] => (
-    (memory.conflictsWith ?? [])
+    (inUse(memory) ? memory.conflictsWith ?? [] : [])
       .map(id => detailById.get(id))
       .filter((candidate): candidate is MemoryItem => (
         candidate !== undefined
         && candidate.id !== memory.id
         && candidate.personaId === memory.personaId
-        && candidate.status !== 'superseded'
+        && inUse(candidate)
       ))
   );
 

@@ -1407,8 +1407,6 @@ export const MemoryItemSchema = z.object({
   conflictResolutions: z.array(ConflictResolutionAuditSchema).max(256).optional(),
   reviewedAt: TimestampSchema.optional(),
   lastRecalledAt: TimestampSchema.optional(),
-  corroborationCount: z.number().int().min(0).max(10_000).optional(),
-  lastCorroboratedAt: TimestampSchema.optional(),
   expiresAt: TimestampSchema.optional(),
   lifecycleReason: z.enum(['expired', 'auto_promoted']).optional(),
   /** Durable issue #465 retry marker on the selected survivor. */

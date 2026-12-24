@@ -2,7 +2,7 @@
 import { cancelPendingElicitation, clearPendingQuestion, shouldHydratePendingInputs } from './elicitationState';
 import { isRepeatClick } from '@/frontend/utils/repeatClick';
 
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useReducer, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { Box, Paper, Typography, Divider, CircularProgress, Alert, Button, Chip, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions, Drawer, IconButton, Tooltip, TextField, ToggleButton, ToggleButtonGroup, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
@@ -916,6 +916,7 @@ const Chat: React.FC = () => {
 
   // Live execution stats, driven by the SSE event stream while a run is active.
   const [liveStats, setLiveStats] = useState<LiveRunStats | null>(null);
+  const [agentReads, readAgentAgain] = useReducer((reads: number) => reads + 1, 0);
   // Issue #400: the AI is busy or cannot be reached and the server is WAITING
   // before it replays the same model call. Carries the owning conversation so a
   // background run can never paint its wait onto whatever conversation is on
@@ -2379,6 +2380,7 @@ const Chat: React.FC = () => {
 
     switch (event.type) {
       case 'run:start':
+        readAgentAgain();
         setSdkStatus(null);
         setLiveStats({ totalTokens: 0, activeNode: null, startedAt: Date.now(), lastEventAt: Date.now() });
         setLiveActivity(EMPTY_LIVE_ACTIVITY);
@@ -3120,6 +3122,7 @@ const Chat: React.FC = () => {
       // Call the backend PATCH endpoint
       const updatedSummaryFromServer = await chatService.updateConversationFlow(currentConversationId, flowId);
       log.info('Successfully updated flowId on backend', { conversationId: currentConversationId, flowId });
+      readAgentAgain();
 
       // --- Confirm UI Update with Server Data ---
       // Use functional update to ensure we're acting on the latest state
@@ -6535,8 +6538,9 @@ const Chat: React.FC = () => {
               }}
             >
               <ExecutedFlowPanel
+                conversationId={currentConversationId}
                 flowId={detailedConversation?.flowId || currentConversationSummary?.flowId || null}
-                flowSnapshot={debugState?.flowSnapshot ?? null}
+                agentRevision={`${currentConversationSummary?.status}-${agentReads}`}
                 executedNodeIds={executedNodeIds}
                 liveActivity={liveActivity}
                 selectedNodeId={selectedPreviewNodeId}
@@ -6653,8 +6657,9 @@ const Chat: React.FC = () => {
         >
           <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
             <ExecutedFlowPanel
+              conversationId={currentConversationId}
               flowId={detailedConversation?.flowId || currentConversationSummary?.flowId || null}
-              flowSnapshot={debugState?.flowSnapshot ?? null}
+              agentRevision={`${currentConversationSummary?.status}-${agentReads}`}
               executedNodeIds={executedNodeIds}
               liveActivity={liveActivity}
               selectedNodeId={selectedPreviewNodeId}
