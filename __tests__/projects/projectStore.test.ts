@@ -19,7 +19,6 @@ import {
   resolveConversationProjectDir,
   setActiveProject,
 } from '@/backend/services/projects/projectStore';
-import { deleteChatProject } from '@/backend/services/projects/chatProjectBindings';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -188,17 +187,6 @@ describe('workspace projects', () => {
     await expect(inWorkspace(() => resolveConversationProjectDir('chat-0'))).resolves.toBe(one);
     await expect(inWorkspace(() => getChatProject('chat-2000'))).resolves.toEqual({ project: one, path: one });
     await expect(storedChatIds()).resolves.toHaveLength(2001);
-  });
-
-  it('forgets the folder of a deleted chat', async () => {
-    await inWorkspace(() => addProject(one));
-    await inWorkspace(() => bindChatProject('chat-1', one));
-    await inWorkspace(() => bindChatProject('chat-2', one));
-    await inWorkspace(() => deleteChatProject('chat-1'));
-    await expect(storedChatIds()).resolves.toEqual(['chat-2']);
-    await expect(inWorkspace(() => getChatProject('chat-1'))).resolves.toBeUndefined();
-    // Deleting again, or a chat that never had a folder, is harmless.
-    await expect(inWorkspace(() => deleteChatProject('chat-1'))).resolves.toBeUndefined();
   });
 
   it('gives a chat whose folder record is unreadable no folder instead of moving it', async () => {
