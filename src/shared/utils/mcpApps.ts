@@ -52,9 +52,6 @@ export const MCP_APP_IFRAME_SANDBOX_ALLOWED_TOKENS = [
   'allow-forms',
 ] as const;
 
-/** Hard cap on a rendered UI resource's HTML size (bytes). Guards the browser. */
-export const MAX_UI_RESOURCE_BYTES = 2 * 1024 * 1024; // 2 MiB
-
 /**
  * The `_meta.ui.csp` block a UI resource may carry per SEP-1865. Every domain
  * list maps to a CSP directive; an omitted/empty list yields the secure default
@@ -348,12 +345,11 @@ interface ResourceContentEntry {
 
 /**
  * Pull the renderable HTML string out of a ReadResourceResult, enforcing exact
- * resource URI matching, the stable `text/html;profile=mcp-app` MIME profile,
- * valid text/base64 content, and the size cap.
+ * resource URI matching, the stable `text/html;profile=mcp-app` MIME profile
+ * and valid text/base64 content.
  */
 export function extractAppHtml(
   result: unknown,
-  maxBytes: number = MAX_UI_RESOURCE_BYTES,
   requestedUri?: string,
 ): { html: string; meta?: UIResourceMeta } | { error: string } {
   const contents = (result as { contents?: ResourceContentEntry[] } | null | undefined)?.contents;
@@ -391,12 +387,5 @@ export function extractAppHtml(
     }
   }
 
-  const byteLength =
-    typeof Buffer !== 'undefined'
-      ? Buffer.byteLength(html, 'utf8')
-      : new TextEncoder().encode(html).length;
-  if (byteLength > maxBytes) {
-    return { error: `Resource exceeds the ${Math.round(maxBytes / 1024)} KiB size cap` };
-  }
   return { html, meta: appEntry._meta?.ui };
 }

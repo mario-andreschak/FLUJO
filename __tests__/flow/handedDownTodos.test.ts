@@ -20,6 +20,8 @@ describe('handed-down to-do lists (#1706 step 6)', () => {
   it('reads checklist items as a model writes them', () => {
     expect(checklistFrom(undefined)).toBeUndefined();
     expect(checklistFrom([' a ', 'a', '', { content: 'b' }])).toEqual(['a', 'b']);
+    const long = Array.from({ length: 400 }, (_, index) => `${index} ${'detail '.repeat(200)}`.trim());
+    expect(checklistFrom(long)).toEqual(long);
     expect(checklistFrom('a')).toEqual({ error: 'checklist is a list of short texts.' });
   });
 

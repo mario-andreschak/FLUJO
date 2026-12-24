@@ -1538,8 +1538,8 @@ export class MeetingEngine {
    */
   async messageParticipants(meetingId: string, content: string): Promise<MeetingEvent> {
     const normalizedContent = content.trim();
-    if (!normalizedContent || normalizedContent.length > 12_000) {
-      throw new Error('Participant message must contain between 1 and 12,000 characters.');
+    if (!normalizedContent) {
+      throw new Error('Participant message must contain text.');
     }
 
     return withControlLock(meetingId, async () => {
@@ -2383,7 +2383,7 @@ export class MeetingEngine {
           requestParticipantId: participant.id,
           participantIds: participants,
           topic: action.topic,
-          maxRounds: Math.max(1, Math.min(action.maxRounds ?? 2, 12)),
+          maxRounds: Math.max(1, action.maxRounds ?? 2),
           eventId,
         });
       }

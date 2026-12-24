@@ -25,6 +25,14 @@ describe('Ultrateam proposals (#1706)', () => {
     ]);
   });
 
+  it('takes a goal and instructions of any length', () => {
+    const goal = 'Describe every part. '.repeat(5_000).trim();
+    const instructions = 'Check each number. '.repeat(5_000).trim();
+    const checked = checkUltrateamProposal({ ...team, goal, members: [...team.members.slice(0, 3), { name: 'critic', role: 'critic', instructions }] });
+    expect(checked).toMatchObject({ ok: true, team: { goal } });
+    expect(checked.ok && checked.team.members[3].instructions).toBe(instructions);
+  });
+
   it('names every problem at once', () => {
     const checked = checkUltrateamProposal({ goal: '', members: [{ name: 'a b', role: 'lead' }, { name: 'root', role: 'builder' }, { name: 'x', role: 'singer' }, { name: 'r1', role: 'reviewer' }, { name: 'R1', role: 'reviewer' }] });
     expect(checked.ok).toBe(false);
