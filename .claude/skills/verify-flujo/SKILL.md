@@ -121,7 +121,8 @@ for text a user can see, so screen-reader-only text does not count;
 CSS classes or screen positions. Add `--viewport 360x800` to check the phone
 layout.
 
-More kinds: `select` picks `option` in the dropdown labelled `label` (a native
+More kinds: `scroll-to` scrolls until the element named by `role` and `name` is
+in view, for lists that load more while scrolling; `select` picks `option` in the dropdown labelled `label` (a native
 select or a list that opens on click); `check` and `uncheck` make sure a
 checkbox or switch is on or off; `expect-state` waits until the element named
 by `role` and `name` is `checked`, `unchecked`, `disabled`, `enabled`, `filled`
