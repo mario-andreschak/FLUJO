@@ -190,7 +190,7 @@ describe('Persona recovery capture and complete manifest preflight', () => {
     const { persona } = await fixture();
     await enqueuePersonaMailboxItem({ personaId: persona.id, idempotencyKey: 'activity', kind: 'assignment', source: { kind: 'assignment', sourceId: 'activity' } });
     const claim = (await claimNextPersonaActivity({ personaId: persona.id, ttlMs: 120_000 }))!;
-    expect(validatePersonaRecoveryArchive(decodePersonaRecoveryZip((await capturePersonaRecovery()).bytes)).manifest.counts[c.personas]).toBe(1);
+    expect((await validatePersonaRecoveryArchive(await decodePersonaRecoveryZip((await capturePersonaRecovery()).bytes))).manifest.counts[c.personas]).toBe(1);
     await completePersonaActivity({
       workspaceId: getCurrentWorkspace(), personaId: persona.id, activityId: claim.activity.id,
       leaseId: claim.lease.id, holderId: claim.lease.holderId, fencingToken: claim.lease.fencingToken, status: 'completed',
