@@ -13,9 +13,16 @@ if (out) {
   const writeStats = fs.writeFileSync; // captured before wrapping: the probe's own writes are not counted
   const stats = Object.create(null);
   const sites = Object.create(null);
-  const callSite = () => String(new Error().stack).split('\n').slice(3)
-    .filter(line => !line.includes('node:internal') && !line.includes('flow-turn-benchmark-fs-probe'))
-    .slice(0, 3).map(line => line.trim().replace(/^at /, '').replace(/\(.*[\\/](\.next|node_modules)[\\/]/, '($1/')).join(' < ');
+  const stackLines = () => {
+    const usual = Error.stackTraceLimit;
+    Error.stackTraceLimit = 40;
+    const { stack } = new Error();
+    Error.stackTraceLimit = usual;
+    return String(stack).split('\n').slice(4)
+      .filter(line => !line.includes('node:internal') && !line.includes('flow-turn-benchmark-fs-probe'));
+  };
+  /** The three nearest callers, and the three from which it all started. */
+  const callSite = () => stackLines().filter((_line, at, lines) => at < 3 || at >= lines.length - 3).map(line => line.trim().replace(/^at /, '').replace(/\(.*[\\/](\.next|node_modules)[\\/]/, '($1/')).join(' < ');
   const record = (name, started, site) => {
     const elapsed = performance.now() - started;
     const entry = stats[name] ??= { count: 0, ms: 0 };
