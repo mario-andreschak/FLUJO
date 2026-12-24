@@ -118,8 +118,6 @@ export async function executeUltrateamTool(name: string, args: Record<string, un
     const settings = await loadUltrateamSettings();
     const checked = checkUltrateamProposal(withOutsideFolders(args, settings.outsideFolder), { outsideAllowed: settings.outsideAllowed });
     if (!checked.ok) return { success: false, error: `The team was not started:\n- ${checked.errors.join('\n- ')}` };
-    const working = (await listChatUltrateams(conversationId)).find((team) => team.status === 'working' || team.status === 'paused');
-    if (working) return { success: false, error: `This chat already has a team at work (${working.teamId}). Message it with team_message, or stop it with team_stop first.` };
     try {
       for (const member of checked.team.members) if (member.machineId) await checkMemberMachine(member.machineId);
     } catch (error) {

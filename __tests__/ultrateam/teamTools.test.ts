@@ -58,15 +58,15 @@ describe('the chat\'s team tools (#1706)', () => {
     expect(startUltrateam).not.toHaveBeenCalled();
   });
 
-  it('starts a checked team, and only one at a time per chat', async () => {
+  it('starts a checked team, also next to one that is at work', async () => {
     startUltrateam.mockResolvedValue({ teamId: 'team-a-12345678', members: team.members });
     const started = await executeUltrateamTool('team_start', team, 'chat-1');
     expect(started).toMatchObject({ success: true, data: { teamId: 'team-a-12345678' } });
     expect(startUltrateam).toHaveBeenCalledWith('chat-1', expect.objectContaining({ goal: 'Write a guide' }));
     listChatUltrateams.mockResolvedValue([{ teamId: 'team-a-12345678', status: 'working', members: team.members }]);
     const again = await executeUltrateamTool('team_start', team, 'chat-1');
-    expect(again.success).toBe(false);
-    expect(again.error).toMatch(/already has a team at work/);
+    expect(again.success).toBe(true);
+    expect(startUltrateam).toHaveBeenCalledTimes(2);
   });
 
   it('refuses outside members while they are switched off', async () => {
