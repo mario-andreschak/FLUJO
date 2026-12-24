@@ -1,5 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { ToolCallSource } from './appsProtocol';
+import { getManagedMcpIsolation } from './isolation';
+import type { ToolCallFolders } from './roots';
 import { getManagedTrustedHost } from './trustedHost';
 import { approvalRefusal, valueForServer } from './valueForServer';
 import { mcpProtocolError, mcpErrorStatus } from './protocolErrors';
@@ -14,6 +16,12 @@ import {
 
 const log = createLogger('backend/services/mcp/resources');
 
+/** The calling chat's folders as they travel with a request, as with a tool call. */
+function chatFolders(client: Client, { cwd, roots }: ToolCallFolders): { _meta?: { flujo: ToolCallFolders } } {
+  if ((!cwd && !roots) || getManagedTrustedHost(client.transport) || getManagedMcpIsolation(client.transport)) return {};
+  return { _meta: { flujo: { ...(cwd ? { cwd } : {}), ...(roots ? { roots } : {}) } } };
+}
+
 /**
  * List the static resources a server publishes (resources/list).
  *
@@ -26,6 +34,7 @@ export async function listServerResources(
   client: Client | undefined,
   serverName: string,
   cursor?: string,
+  folders: ToolCallFolders = {},
 ): Promise<{ resources: MCPResource[]; nextCursor?: string; error?: string }> {
   log.debug('Entering listServerResources method');
   if (!client) {
@@ -35,7 +44,9 @@ export async function listServerResources(
 
   try {
     log.info(`Listing resources for server ${serverName}`);
-    const response = await listResourcePages(client, cursor, getManagedTrustedHost(client.transport) ? { timeout: 180_000 } : undefined);
+    const response = await listResourcePages(
+      client, cursor, getManagedTrustedHost(client.transport) ? { timeout: 180_000 } : undefined, chatFolders(client, folders),
+    );
     const resources = (response.resources || []) as MCPResource[];
     log.verbose('Processed resources:', resources);
     return { resources, ...(response.nextCursor === undefined ? {} : { nextCursor: response.nextCursor }) };

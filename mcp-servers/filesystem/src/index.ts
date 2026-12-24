@@ -75,7 +75,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
   return result;
 });
 
-server.setRequestHandler(ListResourcesRequestSchema, async () => filesystemListResources());
+server.setRequestHandler(ListResourcesRequestSchema, async (request) => (
+  runWithCallFolders(callFoldersOf(request.params?._meta), filesystemListResources)
+));
 server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({ resourceTemplates: [] }));
 server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
   const uri = request.params.uri;

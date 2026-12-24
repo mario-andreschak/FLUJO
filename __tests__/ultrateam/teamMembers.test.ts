@@ -294,7 +294,7 @@ describe('changing an Ultrateam while it works (#1870, #1880, #1889)', () => {
     it('creates a chat of its own with the lead\'s AI when no chat is given', async () => {
       const started = await startUltrateamTeam({ goal: 'Write a guide', members, title: 'Guide team' });
       expect(started.conversationId).toBe('new-chat');
-      expect(createTeamChat).toHaveBeenCalledWith({ title: 'Guide team', modelId: 'smart' });
+      expect(createTeamChat).toHaveBeenCalledWith({ title: 'Guide team', modelId: 'smart', agentTools: true });
       expect(records.get(started.teamId)).toMatchObject({ conversationId: 'new-chat', title: 'Guide team', goal: 'Write a guide', status: 'working' });
       expect(records.get(started.teamId)!.members[1]).toMatchObject({ effort: 'high' });
     });
