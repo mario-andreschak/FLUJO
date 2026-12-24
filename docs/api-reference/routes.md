@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 347.
+Route files: 349.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -282,6 +282,8 @@ Route files: 347.
 | `/v1/chat/conversations/{conversationId}/resources/{resourceId}/content` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/[resourceId]/content/route.ts) |
 | `/v1/chat/conversations/{conversationId}/respond` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/respond/route.ts) |
 | `/v1/chat/conversations/{conversationId}/revert` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/revert/route.ts) |
+| `/v1/chat/conversations/{conversationId}/save-as-agent` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/save-as-agent/route.ts) |
+| `/v1/chat/conversations/{conversationId}/setup` | PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/setup/route.ts) |
 | `/v1/chat/conversations/{conversationId}/truncate` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/truncate/route.ts) |
 | `/v1/chat/conversations/{conversationId}/ultracode` | GET, PUT | [source](../../src/app/v1/chat/conversations/[conversationId]/ultracode/route.ts) |
 | `/v1/chat/conversations/{conversationId}/wire-preview` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/wire-preview/route.ts) |
