@@ -145,6 +145,19 @@ describe('exposure-aware launcher', () => {
     });
   });
 
+  it('opens nothing for an address that was entered in Settings, only for one an old install was started with', () => {
+    const name = 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL';
+    const address = 'https://apps.example.com';
+    const env = { FLUJO_DATA_DIR: dataDir, FLUJO_RUNTIME_ENV_DIR: dataDir, [name]: address };
+    expect(evaluate(env)).toMatchObject({ mode: 'public', source: 'legacy' });
+    fs.writeFileSync(path.join(dataDir, '.env.local'), `${name}="${address}"\n`);
+    expect(evaluate(env)).toMatchObject({ mode: 'public', source: 'legacy' });
+    fs.writeFileSync(path.join(dataDir, '.env.local'),
+      `# --- FLUJO managed runtime environment ---\n${name}="${address}"\n# --- end FLUJO managed runtime environment ---\n`);
+    expect(evaluate(env)).toMatchObject({ mode: 'localhost', source: 'default' });
+    expect(evaluate({ ...env, [name]: 'https://other.example.com' })).toMatchObject({ mode: 'public', source: 'legacy' });
+  });
+
   it('migrates old hosted configuration only when no Settings choice exists', () => {
     expect(evaluate({
       FLUJO_DATA_DIR: dataDir,

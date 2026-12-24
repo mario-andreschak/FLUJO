@@ -12,7 +12,7 @@ export interface WhereUsedRef {
 interface FlowLike {
   id: string;
   name?: string;
-  nodes?: Array<{ type?: string; data?: { type?: string; properties?: Record<string, unknown> } }>;
+  nodes?: Array<{ type?: string; data?: { type?: string; properties?: Record<string, unknown> | null } | null }>;
 }
 interface ModelLike {
   id: string;
@@ -44,6 +44,13 @@ export function modelUsage(flows: readonly FlowLike[], models: readonly ModelLik
   }
   for (const list of Object.values(usage)) list.sort(byName);
   return usage;
+}
+
+/** Whether a step uses an app: the one it names, or one it was given for a run, such as a Persona's own apps. */
+export function stepUsesApp(node: NonNullable<FlowLike['nodes']>[number], serverName: string): boolean {
+  const { boundServer, mcpNodes } = node.data?.properties ?? {};
+  return boundServer === serverName
+    || (Array.isArray(mcpNodes) && mcpNodes.some((given) => given?.properties?.boundServer === serverName));
 }
 
 /** The flows one subflow step calls: its single flow and every flow it runs side by side. */

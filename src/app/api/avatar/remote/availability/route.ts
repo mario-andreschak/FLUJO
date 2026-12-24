@@ -6,7 +6,7 @@ export const runtime = 'nodejs';
 async function GET_handler(_request: Request, trusted: TrustedAvatarVoiceContext) {
   const locked = await assertUnlocked(); if (locked) return locked;
   await trusted.recheck();
-  return Response.json({ available: avatarVoiceAvailable(), transport: 'native-endpointed',
+  return Response.json({ available: await avatarVoiceAvailable(), transport: 'native-endpointed',
     provider: 'openrouter', sampleRateQualification: 'assumed' }, { headers: { 'Cache-Control': 'no-store' } });
 }
 export const GET = withRemoteAvatarRoute(GET_handler);

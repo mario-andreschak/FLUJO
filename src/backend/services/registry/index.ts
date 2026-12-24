@@ -502,7 +502,17 @@ export async function deletePublishedPackage(packageId: string): Promise<Registr
 }
 
 /** Read the (non-secret) registry settings, filling the effective default. */
-export async function getSettings(): Promise<{ baseUrl: string; usingDefault: boolean; defaultUrl: string }> {
+export async function getSettings(): Promise<{
+  baseUrl: string; usingDefault: boolean; defaultUrl: string; setByAdministrator?: boolean;
+}> {
+  if (process.env.FLUJO_REGISTRY_BASE_URL?.trim()) {
+    return {
+      baseUrl: await client.resolveRegistryBaseUrl(),
+      usingDefault: false,
+      defaultUrl: DEFAULT_REGISTRY_URL,
+      setByAdministrator: true,
+    };
+  }
   const settings = await loadItem<RegistrySettings>(StorageKey.REGISTRY_SETTINGS, {});
   const configured = settings?.baseUrl?.trim() || '';
   return {

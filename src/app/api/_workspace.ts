@@ -24,6 +24,7 @@ import { assertSnapshotBearer } from '@/backend/services/workspace/snapshotContr
 import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { bindAccountStream } from '@/backend/services/accounts/stream';
+import { runForCallerOf } from '@/backend/services/accounts/outsideCaller';
 import { actingAsPerson, declaredLinkedMachine, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { checkFleetPrincipal, fleetAccountPrincipal } from '@/backend/services/fleet/internalAuth';
 import { checkFleetRelayRequest } from '@/backend/services/fleet/relayTokens';
@@ -292,9 +293,9 @@ export function withWorkspaceRoute<A extends unknown[]>(
     }
     return withExecutionExtensionRoute((request ?? normalizedRequest) as Request, async (admittedRequest) => {
       const selected = await withWorkspace(admittedRequest, async () => {
-        const handle = () => callHandler(
+        const handle = () => runForCallerOf(normalizedRequest, fleetCall || relayCall, () => callHandler(
           admittedRequest === (request ?? normalizedRequest) ? handlerRequest : admittedRequest,
-        );
+        ));
         const peer = fleetPeer;
         const run = peer === undefined ? handle : () => runForLinkedMachine(peer, handle);
         if (accountPrincipal) return runWithAccountPrincipal(accountPrincipal, run);

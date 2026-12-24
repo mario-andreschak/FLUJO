@@ -3,6 +3,7 @@ import { OAuthClientMetadata, OAuthClientInformation, OAuthTokens, OAuthClientIn
 import { createLogger } from '@/utils/logger';
 import { MCPStreamableConfig } from '@/shared/types/mcp';
 import { loadServerConfigs, saveConfig } from './config';
+import { updateRetiringServer } from './retiringServers';
 import { withServerConfigTurn, type ServerConfigTurn } from './serverConfigTurn';
 import { resolveAndDecryptApiKey } from '@/backend/utils/resolveGlobalVars';
 import { getCurrentWorkspace, getWorkspaceDataDir, normalizeWorkspaceName } from '@/utils/workspace';
@@ -463,6 +464,10 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
       // Merge only this write into the latest record so refresh/registration
       // cannot roll back another request's pending nonce, verifier or tokens.
       const current = configMap.get(this.config.name);
+      if (!current && await updateRetiringServer(this.config.name, update)) {
+        Object.assign(this.config, update);
+        return;
+      }
       if (current?.transport !== 'streamable') throw new Error('OAuth server configuration changed');
       configMap.set(this.config.name, { ...current, ...update });
       const result = await saveConfig(configMap, turn);

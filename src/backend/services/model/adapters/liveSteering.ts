@@ -1,3 +1,5 @@
+import type OpenAI from 'openai';
+import { withFlujoLines } from '@/backend/execution/flow/messageClock';
 import type { CompletionInput, ModelSteering, SteeringDelivery } from './types';
 
 /** The transport may have accepted this input. Preserve the held delivery for
@@ -7,6 +9,20 @@ export class UncertainSteeringSubmissionError extends Error {
     super('The correction may have reached Codex. Check the saved turn before sending it again.', { cause });
     this.name = 'UncertainSteeringSubmissionError';
   }
+}
+
+/** The corrections with the lines FLUJO sends after each of them in the history. */
+export function steeringMessages({ messages }: Pick<SteeringDelivery, 'messages'>): OpenAI.ChatCompletionUserMessageParam[] {
+  return messages.map(message => ({
+    role: 'user',
+    content: withFlujoLines(message.content as OpenAI.ChatCompletionUserMessageParam['content'], message),
+  }));
+}
+
+export function steeringText(batch: Pick<SteeringDelivery, 'messages'>): string {
+  return steeringMessages(batch)
+    .map(({ content }) => typeof content === 'string' ? content : JSON.stringify(content))
+    .join('\n\n');
 }
 
 /** Keep the old direct-adapter seam usable; production supplies the fenced source. */
