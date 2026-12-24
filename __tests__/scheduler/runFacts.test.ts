@@ -1,3 +1,4 @@
+import { nextTurn, waitForCalls, waitUntil } from '../helpers/waitFor';
 import { installPrivateProfileFixture } from '../utils/privateProfileFixture';
 import { SchedulerService } from '@/backend/services/scheduler';
 import type { RunRecord, TriggerFirePayload } from '@/shared/types/plannedExecution';
@@ -103,11 +104,10 @@ it.each([
   getServerStatus.mockResolvedValue({ status });
   await scheduler.start();
   const execution = await create({ trigger: { type: 'mcp-poll', serverName: 'gmail', toolName: 'list', args: {}, cron: '* * * * * *', evaluate: { mode: 'on-change' } } });
-  while (!getServerStatus.mock.calls.length && !(isOff && scheduler.getStatus(execution).startProblem)) await new Promise(resolve => setTimeout(resolve, 20));
-  await new Promise(resolve => setImmediate(resolve));
-  const { lastTriggerError, ...shown } = scheduler.getStatus(execution);
-  expect(lastTriggerError).toBeTruthy();
-  expect(shown.startProblem).toEqual(startProblem);
+  await (startProblem ? waitUntil(() => scheduler.getStatus(execution).startProblem !== undefined) : waitForCalls(getServerStatus));
+  expect(scheduler.getStatus(execution)).toMatchObject({ lastTriggerError: expect.any(String), ...(startProblem && { startProblem }) });
+  await nextTurn();
+  expect(scheduler.getStatus(execution).startProblem).toEqual(startProblem);
   await scheduler.delete(execution.id);
 });
 

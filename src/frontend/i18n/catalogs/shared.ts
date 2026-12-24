@@ -160,7 +160,6 @@ export const sharedMessageRows = {
   'ui.showMore': ['Show more ({count})', 'Mostrar más ({count})', 'Mehr zeigen ({count})', 'Afficher plus ({count})', 'Mostra altro ({count})', 'Mostrar mais ({count})', '显示更多（{count}）'],
   'ui.bringBack': ['Bring back', 'Recuperar', 'Zurückholen', 'Récupérer', 'Recupera', 'Recuperar', '恢复'],
   'ui.delete': ['Delete', 'Eliminar', 'Löschen', 'Supprimer', 'Elimina', 'Excluir', '删除'],
-  'ui.details': ['Details', 'Detalles', 'Details', 'Détails', 'Dettagli', 'Detalhes', '详情'],
   'ui.moreOptions': ['More options', 'Más opciones', 'Weitere Optionen', 'Plus d’options', 'Altre opzioni', 'Mais opções', '更多选项'],
   'ui.tryAgain': ['Try again', 'Intentar de nuevo', 'Noch einmal versuchen', 'Réessayer', 'Riprova', 'Tentar de novo', '重试'],
   'ui.undo': ['Undo', 'Deshacer', 'Rückgängig', 'Annuler', 'Annulla', 'Desfazer', '撤销'],
