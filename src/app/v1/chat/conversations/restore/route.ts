@@ -1,0 +1,28 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { areConversationIds, openChats } from '@/backend/execution/flow/conversationList';
+import { restoreConversations } from '@/backend/execution/flow/conversationTrash';
+import { assertUnlocked } from '@/utils/encryption/lockGate';
+import { assertLocalRequest } from '@/utils/http/localRequest';
+import { readJsonBody } from '@/utils/http/jsonBody';
+
+async function POST_handler(request: NextRequest) {
+  const locked = await assertUnlocked({ openai: true });
+  if (locked) return locked;
+  const notLocal = assertLocalRequest(request);
+  if (notLocal) return notLocal;
+  const personas = assertLocalRequest(request, { strictLoopback: true }) === null;
+  const json = await readJsonBody(request);
+  if (!json.ok) return json.response;
+  const { ids } = json.value as { ids?: unknown };
+  if (!areConversationIds(ids) || ids.length === 0) {
+    return NextResponse.json({ error: 'Say which chats to bring back.' }, { status: 400 });
+  }
+  const restored = await restoreConversations(ids, summary => !summary.executionExtensionOwned && (personas || !summary.personaOwned));
+  if (restored.length === 0) {
+    return NextResponse.json({ error: 'These chats are not in the trash.' }, { status: 404 });
+  }
+  return NextResponse.json({ restored, at: { list: (await openChats(personas)).version } });
+}
+
+export const POST = withWorkspaceRoute(POST_handler);

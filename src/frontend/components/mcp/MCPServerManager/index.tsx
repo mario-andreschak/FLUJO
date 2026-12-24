@@ -30,8 +30,8 @@ import {
 } from '@/frontend/utils/quickActions';
 import { MCPServerConfig } from '@/shared/types/mcp';
 import { ServerUpdateInfo, checkServerUpdates } from './utils/serverUpdates';
-import { useServerStatus, type AddServerResult, type ServerState } from '@/frontend/hooks/useServerStatus';
-import { addServerMessage } from './addServerMessage';
+import { useServerStatus, type SaveServerResult, type ServerState } from '@/frontend/hooks/useServerStatus';
+import { addServerMessage, updateServerMessage } from './saveServerMessage';
 import { MCP_FORMATS, getMcpFormat, McpFormatId } from '@/utils/mcp/mcpFormats';
 import { createLogger } from '@/utils/logger';
 import {
@@ -463,12 +463,12 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     onServerModalToggle?.(false);
   };
 
-  const saveNewServer = async (config: MCPServerConfig): Promise<AddServerResult> => {
+  const saveNewServer = async (config: MCPServerConfig): Promise<SaveServerResult> => {
     const savedName = savedFromDialog.current;
     if (savedName) {
-      if (!(await updateServer(config, savedName))) return { ok: false, nameTaken: false };
-      savedFromDialog.current = config.name;
-      return { ok: true };
+      const updated = await updateServer(config, savedName);
+      if (updated.ok) savedFromDialog.current = config.name;
+      return updated;
     }
     const added = await addServer(config);
     if (added.ok) savedFromDialog.current = config.name;
@@ -476,14 +476,14 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   };
 
   // The dialog stays open with what the user typed until the server is saved.
-  const handleAddServer = async (config: MCPServerConfig): Promise<AddServerResult> => {
+  const handleAddServer = async (config: MCPServerConfig): Promise<SaveServerResult> => {
     log.debug(`Adding server: ${config.name}`);
     const result = await saveNewServer(config);
     if (result.ok) closeServerModal();
     return result;
   };
 
-  const handleUpdateServer = async (config: MCPServerConfig) => {
+  const handleUpdateServer = async (config: MCPServerConfig): Promise<SaveServerResult> => {
     // Pass the original name so a rename targets the existing server (PUT /{oldName})
     // instead of creating a duplicate under the new name. editingServer holds the server
     // as it was opened, so its name is the current (pre-edit) storage key.
@@ -492,8 +492,10 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       `Updating server: ${originalName ?? config.name}` +
         (originalName && originalName !== config.name ? ` -> ${config.name}` : '')
     );
-    await updateServer(config, originalName);
-    closeServerModal();
+    const result = await updateServer(config, originalName);
+    // Any other failure is shown on the app's card.
+    if (result.ok || !result.hostAccessRequired) closeServerModal();
+    return result;
   };
 
   // "Save & Authenticate" from the Add/Edit modal (remote OAuth servers). Persist the
@@ -615,8 +617,9 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     for (const config of parsedServers) {
       try {
         if (existingNames.has(config.name)) {
-          if (await updateServer(config)) updated++;
-          else failures.push(t('mcp.server.importEntryFailed', { name: config.name }));
+          const result = await updateServer(config);
+          if (result.ok) updated++;
+          else failures.push(updateServerMessage(result, config.name, t));
         } else {
           const result = await addServer(config);
           if (result.ok) {

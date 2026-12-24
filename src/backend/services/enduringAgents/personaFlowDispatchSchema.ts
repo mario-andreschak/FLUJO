@@ -8,6 +8,7 @@ import {
   PERSONA_PRIORITIES,
   PersonaInstructionContextSchema,
 } from '@/shared/types/enduringAgent';
+import { USER_ID_PATTERN } from '@/shared/types/accounts';
 import {
   MCP_SKILLS_MAX_SELECTED_PER_TURN,
   parseMcpSkillUri,
@@ -199,6 +200,7 @@ export const PersonaFlowDispatchRecordSchema = z.object({
   behaviorRevisionId: EnduringAgentIdSchema.optional(),
   instructionContext: PersonaInstructionContextSchema.optional(),
   linkedMachine: z.string().regex(/^m_[A-Za-z0-9]{26}$/).optional(),
+  startedBy: z.string().regex(USER_ID_PATTERN).optional(),
   maintenancePlan: MemoryMaintenancePlanSchema.optional(),
   maintenanceResult: MemoryMaintenanceResultSchema.optional(),
   memoryCandidateLimit: z.number().int().min(0).max(3).optional(),

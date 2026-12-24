@@ -11,7 +11,7 @@ import type { WorkflowHelperView, WorkflowRunView } from '@/shared/types/workflo
 /** Above these, a note says that the workflow is large (just a note). */
 export const LARGE_WORKFLOW_HELPERS = 25;
 export const LARGE_WORKFLOW_TOKENS = 1_500_000;
-const ACTIVE: ReadonlySet<string> = new Set(['running', 'paused', 'waiting_for_go_ahead']);
+const ACTIVE: ReadonlySet<string> = new Set(['running', 'paused']);
 
 /** A running helper's time so far is measured to the run's last change, which moves whenever something of it changes. */
 function seconds(helper: WorkflowHelperView, now: number): number {
@@ -127,7 +127,7 @@ export function WorkflowRun({ run, conversationId, onOpenConversation, onChanged
         {run.status === 'running' && (
           <Button size="small" startIcon={<PauseRoundedIcon />} disabled={busy} onClick={() => void runAction('pause')}>{t('chat.workflow.pause')}</Button>
         )}
-        {(run.status === 'paused' || run.status === 'waiting_for_go_ahead' || run.status === 'stopped' || run.status === 'failed') && (
+        {(run.status === 'paused' || run.status === 'stopped' || run.status === 'failed') && (
           <Button size="small" startIcon={<ActionIcon.Resume />} disabled={busy} onClick={() => void runAction('continue')}>{t('chat.workflow.continue')}</Button>
         )}
         {active && (

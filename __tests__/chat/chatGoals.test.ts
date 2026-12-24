@@ -39,7 +39,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { GET, PATCH, POST, DELETE } from '@/app/v1/chat/conversations/[conversationId]/goal/route';
 import { POST as CANCEL } from '@/app/v1/chat/conversations/[conversationId]/cancel/route';
 import { loadChatGoal, mutateChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
-import { checkChatGoal, type ChatGoalCheck } from '@/backend/services/chatGoals/chatGoalRuntime';
+import { checkChatGoal, scheduleChatGoalCheck, type ChatGoalCheck } from '@/backend/services/chatGoals/chatGoalRuntime';
 import { getFlowRunEventBus, isFlowSignalEvent } from '@/backend/services/scheduler/flowRunEventBus';
 import { saveCollectionItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
@@ -179,6 +179,14 @@ async function expectNoNextGoalTurn(conversationId: string, status: ChatGoalChec
 }
 
 const goalOf = (conversationId: string) => loadChatGoal(conversationId);
+async function makeGoalRetryDue(conversationId: string) {
+  const waiting = await waitFor(() => goalOf(conversationId),
+    (goal) => goal?.rounds === 1 && goal.retryAt !== undefined, 'the goal to schedule its next try');
+  expect(waiting!.retryAt).toBeGreaterThan(Date.now());
+  expect(goalChecksOf(conversationId)).toHaveLength(1);
+  await mutateChatGoal(conversationId, (goal) => ({ goal: { ...goal!, retryAt: Date.now() - 1 }, result: undefined }));
+  scheduleChatGoalCheck(conversationId, 0);
+}
 const settledIdle = async (conversationId: string) => {
   const state = await loadConversationState(conversationId);
   return state?.status !== 'running';
@@ -205,6 +213,7 @@ describe('goals in a chat with an agent', () => {
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({ goal: { state: 'active', text: 'Tidy up every file' }, running: false });
 
+    await makeGoalRetryDue(id);
     const goal = await waitFor(() => goalOf(id), (value) => value?.state === 'achieved', 'the goal to be reached');
     expect(goal).toMatchObject({ rounds: 2, quietRounds: 0, lastNote: 'Checked every file.' });
 
@@ -263,24 +272,24 @@ describe('goals in a chat with an agent', () => {
     expect(state!.messages.find((message) => message.role === 'user')?.goalTurn).toEqual({ goalId: goal!.id, round: 1 });
   });
 
-  it('pauses after turns that do nothing, and goes on once the person writes', async () => {
+  it('pauses when the same no-action answer proves a real circle, and goes on once the person writes', async () => {
     const id = 'goal-quiet';
     agentFlow(id);
     await startChat(id);
     planner = (_user, round) => (round === undefined ? 'Sure, I will try.' : 'Still thinking about it.');
     await setGoal(id, 'Write the report');
 
+    await makeGoalRetryDue(id);
     const paused = await waitFor(() => goalOf(id), (value) => value?.state === 'paused', 'the goal to pause');
-    expect(paused).toMatchObject({ rounds: 3, quietRounds: 3, pause: { reason: 'no_progress' } });
-    // The later goal turns nudge the agent to act.
-    expect(text(requests[1].messages?.at(-1)?.content)).toContain('Your last reply took no action; the goal pauses after 3 in a row.');
+    expect(paused).toMatchObject({ rounds: 2, quietRounds: 2, pause: { reason: 'no_progress' } });
+    expect(text(requests[1].messages?.at(-1)?.content)).toContain('Your last reply took no action. Do something concrete now');
     await expectNoNextGoalTurn(id, 'paused');
-    expect(requests).toHaveLength(3);
+    expect(requests).toHaveLength(2);
 
     planner = (_user, round) => (round === undefined ? 'Sure, I will try.' : 'Report written and checked.\nGOAL ACHIEVED');
     await personTurn(id, 'Use the notes in the folder.');
     const reached = await waitFor(() => goalOf(id), (value) => value?.state === 'achieved', 'the goal to go on and be reached');
-    expect(reached).toMatchObject({ rounds: 4, quietRounds: 0 });
+    expect(reached).toMatchObject({ rounds: 3, quietRounds: 0 });
   });
 
   it('waits for the person when the agent says it is blocked', async () => {

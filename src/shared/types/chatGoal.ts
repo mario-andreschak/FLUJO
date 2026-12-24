@@ -6,12 +6,6 @@
 /** Longest goal text, like Claude Code's `/goal`. */
 export const CHAT_GOAL_TEXT_LIMIT = 4_000;
 
-/** Goal turns in a row that may do nothing before the goal pauses. */
-export const CHAT_GOAL_QUIET_ROUNDS = 3;
-
-/** Failed turns in a row that FLUJO retries before the goal pauses. */
-export const CHAT_GOAL_FAILED_ROUNDS = 3;
-
 export type ChatGoalState = 'active' | 'paused' | 'achieved';
 
 /**
@@ -45,6 +39,8 @@ export interface ChatGoal {
   rounds: number;
   /** Goal turns in a row that used no tool and gave no verdict. */
   quietRounds: number;
+  /** The previous no-action answer, used to recognise a real circle. */
+  quietFingerprint?: string;
   /** Failed turns in a row. */
   failedRounds: number;
   /** FLUJO starts no turn before this time (after a failed turn or while FLUJO is busy). */

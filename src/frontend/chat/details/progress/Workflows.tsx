@@ -11,7 +11,6 @@ import { useChangesOf, useServerCopy } from '../useServerCopy';
 export const markOfRun: Record<WorkflowRunStatus, MarkState> = {
   running: 'working',
   paused: 'paused',
-  waiting_for_go_ahead: 'needs-you',
   completed: 'done',
   failed: 'failed',
   stopped: 'stopped',

@@ -41,12 +41,16 @@ import { McpIsolationError } from '../security/isolatedMcp';
 import { TrustedHostMcpError } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
 import type { ToolCallFolders } from './roots';
-import { toolTimeoutMessage } from './toolTimeout';
+import { serverGoneMessage, toolTimeoutMessage } from './toolTimeout';
+import { watchServerLife } from './serverSignOfLife';
+import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
+import { workerToolPlaces } from './workerToolPlaces';
 import {
   assertExecutionToolDispatch,
   assertExecutionExtensionCurrent,
   executionToolRequestMeta,
+  executionExtensionSignal,
   normalizeExecutionToolArguments,
   validateExecutionToolResult,
   isProtectedExecutionServer,
@@ -63,9 +67,8 @@ export interface ToolCallProgress {
   message?: string;
 }
 
-// Node's setTimeout ceiling (2^31-1 ms ≈ 24.8 days); larger values overflow and fire
-// immediately. The SDK arms a timer for EVERY request (60s when none is given), so
-// "no timeout" has to be expressed as this ceiling rather than by omitting the option.
+// The MCP SDK requires a timer. This is Node's largest representable delay,
+// and progress rearms it, so active work has no total time limit.
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 /**
@@ -127,7 +130,8 @@ export async function listServerTools(
  * the SDK arms a 60s timer for every request when none is given and rejects with
  * McpError -32001, so a local Promise.race could only ever *shorten* that window,
  * never extend it — which is exactly the bug this replaces. "No timeout" is passed
- * as the setTimeout ceiling because the SDK has no off switch for its timer.
+ * as the setTimeout ceiling because the SDK has no off switch for its timer. Instead,
+ * `watchServerLife` ends a call whose server is gone or stopped answering.
  *
  * Progress: passing `onprogress` makes the SDK attach its own `_meta.progressToken`
  * (the JSON-RPC request id) and register a handler for it — which is also what makes
@@ -169,6 +173,9 @@ export async function callTool(
   const isolated = Boolean(getManagedMcpIsolation(client.transport));
   const trustedHost = Boolean(getManagedTrustedHost(client.transport));
   let modernTaskCall = false;
+  let giveBackPlace: (() => void) | undefined;
+  const serverGone = new AbortController();
+  let life: ReturnType<typeof watchServerLife> | undefined;
 
   try {
     const privateExecution = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
@@ -234,9 +241,9 @@ export async function callTool(
     const callOptions = {
       timeout: timeoutMs,
       resetTimeoutOnProgress: true,
-      maxTotalTimeout: timeoutMs,
-      ...(signal ? { signal } : {}),
+      signal: combineAbortSignals(signal, serverGone.signal),
       onprogress: (progress: ToolCallProgress) => {
+        life?.alive();
         if (!privateExecution) {
           if (!isolated && !trustedHost) log.debug(
             `Progress for tool ${toolName}: ${progress.progress}${progress.total !== undefined ? `/${progress.total}` : ""}${progress.message ? ` — ${progress.message}` : ""}`,
@@ -260,6 +267,10 @@ export async function callTool(
       );
     }
     modernTaskCall = taskDecision.request && taskDecision.negotiation.generation === '2026-07-28';
+
+    if (privateExecution) {
+      giveBackPlace = await workerToolPlaces().take(combineAbortSignals(signal, executionExtensionSignal(executionExtensionContext!)));
+    }
 
     // The ONE v1/v2 signature difference FLUJO hits (see betaClient.ts): v1 is
     // callTool(params, resultSchema?, options?), the v2-beta SDK dropped the
@@ -301,6 +312,7 @@ export async function callTool(
     const modernTasks = taskDecision.request && taskDecision.negotiation.generation === '2026-07-28'
       ? getTasksExtensionSession(client) : undefined;
     if (modernTaskCall && !modernTasks) throw new Error('Modern MCP Tasks session retired before submission');
+    life = watchServerLife(client, () => serverGone.abort());
     const response = modernTasks
       ? await modernTasks.callTool(JSON.parse(JSON.stringify(requestParams)), { ...extensionDispatchOptions(callOptions), expectedConversationId: trustedConversationId })
       : isBetaClient(client)
@@ -312,6 +324,7 @@ export async function callTool(
           ) => ReturnType<Client["callTool"]>
         ).call(client, requestParams, callOptions)
       : await client.callTool(requestParams, undefined, callOptions);
+    life.stop();
 
     if (privateExecution) {
       await assertExecutionExtensionCurrent(executionExtensionContext);
@@ -403,6 +416,7 @@ export async function callTool(
       data: stampMcpAppOwnerScope(response, ownerScope),
     };
   } catch (error) {
+    life?.stop();
     if (error instanceof BundledFlujoWorkloadError) throw error;
     if (error instanceof TrustedHostMcpError) return { success: false, error: error.code,
       errorType: 'mcp-host-consent', statusCode: 403 };
@@ -433,6 +447,11 @@ export async function callTool(
         errorType: "cancelled",
         toolName,
       };
+    }
+
+    if (serverGone.signal.aborted) {
+      log.warn(`Stopped waiting for tool ${toolName}: ${serverName} gave no sign of life`);
+      return { success: false, error: serverGoneMessage(serverName), errorType: 'server-gone', toolName, statusCode: 504 };
     }
 
     // SDK request timer fired (-32001). The SDK has already sent a
@@ -529,5 +548,7 @@ export async function callTool(
       statusCode,
       ...(protocolError ? { protocolError } : {}),
     };
+  } finally {
+    giveBackPlace?.();
   }
 }

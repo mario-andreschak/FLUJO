@@ -12,7 +12,7 @@ import { WorkflowRun, workflowTokens } from './WorkflowRun';
 /** How often an active workflow is read again while the chat is on screen. */
 const ACTIVE_REFRESH_MS = 2_500;
 const RUNS_SHOWN = 3;
-const ACTIVE = new Set(['running', 'paused', 'waiting_for_go_ahead']);
+const ACTIVE = new Set(['running', 'paused']);
 
 interface WorkflowDockProps {
   conversationId: string;

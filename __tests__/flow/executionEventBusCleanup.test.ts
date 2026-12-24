@@ -22,6 +22,7 @@ jest.mock('@/backend/execution/flow/conversationLog', () => {
       return next;
     }),
     appendFromBus: jest.fn(),
+    releaseConversationSequence: jest.fn(),
   };
 });
 jest.mock('@/utils/logger', () => ({

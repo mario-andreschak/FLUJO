@@ -354,7 +354,7 @@ export interface MCPNodeProperties {
      * this key still load without error; do not read it. */
     env?: Record<string, string>;
     /** Per-tool-call timeout in seconds for this node's tools. -1 = no timeout;
-     *  unset = DEFAULT_TOOL_CALL_TIMEOUT_SECONDS (5 minutes). */
+     *  unset = DEFAULT_TOOL_CALL_TIMEOUT_SECONDS (no timeout). */
     toolTimeout?: number;
     /** Extra workspace folders (MCP roots, issue 46) this node contributes to its bound
      *  server. Additive: the server sees the union of its own roots and these via
@@ -924,7 +924,7 @@ export interface MCPNodeReference {
         /** @deprecated Never applied — see MCPNodeProperties.env (issue #63). Set env
          *  on the MCP server config instead. Retained only for back-compat loading. */
         env?: Record<string, string>;
-        /** Per-tool-call timeout in seconds. -1 = no timeout; unset = 5-minute default. */
+        /** Per-tool-call timeout in seconds. -1 or unset = no timeout. */
         toolTimeout?: number;
         /** Extra workspace folders (MCP roots) this node adds to the bound server — see
          *  MCPNodeProperties.roots (issue 46). */
@@ -1491,8 +1491,8 @@ export interface SharedState extends DebuggerStateView {
      * back to its (server, tool). Populated when tools are bound for a Process node
      * and persisted so a tool-approval resume (a separate request) can still decode
      * the call. Legacy `_-_-_SERVER_-_-_TOOL` names decode without this map.
-     * `timeout` is the source MCP node's per-call timeout in seconds (-1 = none;
-     * unset = 5-minute default).
+     * `timeout` is the source MCP node's per-call timeout in seconds (-1 or
+     * unset = none).
      */
     toolNameMap?: Record<string, { server: string; tool: string; timeout?: number; nodeId?: string; clientGeneration?: number; schemaHash?: string; annotations?: ToolAnnotations; requiresApproval?: boolean; uiResourceUri?: string; presetArgs?: Record<string, unknown>; context?: ToolReferenceContext }>;
 
@@ -1693,7 +1693,7 @@ export interface ToolDefinition {
     /** MCP node that advertised this tool, for per-node confinement. */
     nodeId?: string;
     /** Per-call timeout in seconds from the tool's MCP node (-1 = no timeout;
-     *  unset = 5-minute default). Carried into SharedState.toolNameMap. */
+     *  unset = none). Carried into SharedState.toolNameMap. */
     timeout?: number;
     description?: string;
     inputSchema: Record<string, unknown>;

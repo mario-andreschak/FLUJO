@@ -106,7 +106,7 @@ describe('Progress', () => {
       reads.give('GET /api/ultrateam', () => ({ teams: [{ ...team, status: acts.length ? 'paused' : 'working' }] }));
       reads.give('PATCH /api/ultrateam/t', (sent: unknown) => { acts.push(sent); return { team }; });
       reads.give('workflows', { runs: [{
-        runId: 'w', name: 'Check pages', status: 'waiting_for_go_ahead', enteredPhases: ['Measure'], phases: [], helpers: [], logs: [],
+        runId: 'w', name: 'Check pages', status: 'paused', enteredPhases: ['Measure'], phases: [], helpers: [], logs: [],
         helperCount: 2, usage: {}, createdAt: Date.now(), updatedAt: Date.now(),
       }] });
     });
@@ -115,7 +115,7 @@ describe('Progress', () => {
     await press('Pause', teams);
     expect(await teams.findByRole('button', { name: 'Go on' })).toBeVisible();
     expect(acts).toEqual([{ action: 'pause' }]);
-    expect(section('Workflow').getByRole('button', { name: /Needs you.*Check pages.*Measure · 2 helpers/ })).toBeVisible();
+    expect(section('Workflow').getByRole('button', { name: /Paused.*Check pages.*Measure · 2 helpers/ })).toBeVisible();
 
     const before = chat.reads.count('GET /api/ultrateam');
     await says(chat, { type: 'team:update', teamId: 't' });
