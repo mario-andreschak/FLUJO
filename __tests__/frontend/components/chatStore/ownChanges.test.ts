@@ -236,6 +236,31 @@ describe('deleting', () => {
       expect(page.device.unsent.size).toBe(0);
     });
 
+    it('stays deleted when another window deleted it before the answer came, also after a reload', async () => {
+      const server = new StandInServer();
+      const page = await openWindow(server);
+      page.network.loseNextAnswer('sendMessage');
+      const chat = page.store.startChat({ text: offer, setup: standInSetup });
+      await settle(20);
+      page.network.offline = true;
+      server.breakStreams();
+      server.delete([chat]);
+      server.forgetWords();
+      page.network.offline = false;
+      await settle(aWhile);
+      expect(page.state().list.order).toEqual([]);
+      expect(page.own(chat)).toEqual([[offer, 'failed']]);
+      const reloaded = await openWindow(server, { device: page.device });
+      expect(reloaded.state().list.order).toEqual([]);
+      expect(reloaded.own(chat)).toEqual([[offer, 'failed']]);
+      reloaded.store.openChat(chat);
+      void reloaded.store.restoreChats([chat]);
+      await settle(aWhile);
+      expect(reloaded.state().list.order).toEqual([chat]);
+      expect(reloaded.texts(chat)).toEqual([offer]);
+      expect(reloaded.own(chat)).toEqual([]);
+    });
+
     it('is deleted behind the message when that is under way', async () => {
       const { server, page, chat } = await newChat(network => { network.held = []; });
       void page.store.deleteChats([chat]);
