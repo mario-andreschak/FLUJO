@@ -68,6 +68,41 @@ describe('Skills over MCP for agents (#1448)', () => {
     await expect(buildMcpSkillTools(nodes)).resolves.toEqual([]);
   });
 
+  it('stops asking a server whose pages never end but bring nothing new', async () => {
+    let page = 0;
+    service.listServerSkills.mockImplementation(async (server: string) => ({
+      resultType: 'complete', serverName: server, availability: 'available', skills: [entry], nextCursor: `page-${++page}`,
+    }));
+    await expect(buildMcpSkillTools(nodes.slice(0, 1))).resolves.toHaveLength(1);
+    expect(service.listServerSkills).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops asking when the run is stopped', async () => {
+    const run = new AbortController();
+    let page = 0;
+    service.listServerSkills.mockImplementation(async (server: string) => {
+      if (++page === 3) run.abort(new Error('stopped'));
+      return { resultType: 'complete', serverName: server, availability: 'available', skills: [{ ...entry, uri: `skill://${page}/SKILL.md` }], nextCursor: `page-${page}` };
+    });
+    await expect(buildMcpSkillTools(nodes.slice(0, 1), run.signal)).rejects.toThrow('stopped');
+    expect(service.listServerSkills).toHaveBeenCalledTimes(3);
+  });
+
+  it('names the first skills of a long list and finds every other one by a word', async () => {
+    const page = (from: number) => Array.from({ length: 50 }, (_, index) => ({
+      ...entry, uri: `skill://topic-${from + index}/SKILL.md`, frontmatter: { name: `topic-${from + index}`, description: `About number ${from + index}` },
+    }));
+    service.listServerSkills.mockImplementation(async (server: string, cursor?: string) => ({
+      resultType: 'complete', serverName: server, availability: server === 'billing' ? 'available' : 'unsupported',
+      skills: server === 'billing' ? page(Number(cursor ?? 0)) : [], nextCursor: Number(cursor ?? 0) < 450 ? String(Number(cursor ?? 0) + 50) : undefined,
+    }));
+    const [tool] = await buildMcpSkillTools(nodes);
+    expect(tool.description).toContain('billing:topic-63 ');
+    expect(tool.description).toContain('and 436 more');
+    const found = await executeMcpSkillTool({ find: 'topic-499' }, { conversationId: 'conv-skill', mcpNodes: nodes });
+    expect(found).toMatchObject({ success: true, data: expect.stringContaining('skill://topic-499/SKILL.md') });
+  });
+
   it('asks the person once per conversation, then returns verified text as untrusted data', async () => {
     ask.mockResolvedValue({ action: 'answer', answers: [['Allow']] });
     const ctx = { conversationId: 'conv-skill', mcpNodes: nodes, emit: jest.fn() };

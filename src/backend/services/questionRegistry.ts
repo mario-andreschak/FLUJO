@@ -7,8 +7,6 @@ import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
  * saved with its chat (pendingInputs.ts); this only brings the answer to the live call.
  */
 
-const MAX_PROMPT_BYTES = 32 * 1024;
-
 /** One prompt the model asked, plus its offered options. */
 export interface QuestionSpec {
   /** The question text shown to the user. */
@@ -81,12 +79,11 @@ export function registerPendingQuestion(
   if (registry.has(key)) {
     throw new Error('Duplicate question ID.');
   }
-  if (!Array.isArray(questions) || questions.length < 1 || questions.length > 16
+  if (!Array.isArray(questions) || questions.length < 1
     || questions.some(question => typeof question.prompt !== 'string' || !question.prompt.trim()
-      || !Array.isArray(question.options) || question.options.length < 1 || question.options.length > 32
-      || question.options.some(option => typeof option !== 'string' || !option.trim()))
-    || Buffer.byteLength(JSON.stringify({ questions, node: metadata.node })) > MAX_PROMPT_BYTES) {
-    throw new Error('Question prompt exceeds the supported input limits.');
+      || !Array.isArray(question.options) || question.options.length < 1
+      || question.options.some(option => typeof option !== 'string' || !option.trim()))) {
+    throw new Error('A question needs a prompt and at least one option.');
   }
   const workspace = getCurrentWorkspace();
   const emit = executionEventBus.emitterFor(conversationId);
@@ -119,11 +116,10 @@ export function registerPendingQuestion(
 export function validateQuestionAnswers(questions: QuestionSpec[], answers: string[][]): void {
   if (!Array.isArray(answers) || answers.length !== questions.length
     || answers.some((selected, index) => !Array.isArray(selected) || selected.length < 1
-      || selected.length > (questions[index].multiple ? 32 : 1)
+      || (!questions[index].multiple && selected.length > 1)
       || new Set(selected).size !== selected.length
-      || selected.some(answer => typeof answer !== 'string' || !answer.trim() || answer.length > 8192
-        || (questions[index].custom === false && !questions[index].options.includes(answer))))
-    || Buffer.byteLength(JSON.stringify(answers)) > MAX_PROMPT_BYTES) {
+      || selected.some(answer => typeof answer !== 'string' || !answer.trim()
+        || (questions[index].custom === false && !questions[index].options.includes(answer))))) {
     throw new InvalidQuestionAnswerError();
   }
 }

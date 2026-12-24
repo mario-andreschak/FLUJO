@@ -5,7 +5,7 @@ import os from 'node:os';
 import {
   writeRunResource, copyRunResourceToConversation, listRunResources, getRunResourceLocalPath,
   getRunResourceCopyPressure, _setRunResourcesDirForTests, _clearRunResourceSettingsCache,
-  type CopyRunResourceResult,
+  type WriteRunResourceResult,
 } from '@/backend/services/runResources';
 import { writeFileAtomic } from '@/utils/storage/backend';
 import { withWorkspaceMutation, beginWorkspaceSnapshotBoundary } from '@/backend/services/workspace/workspaceMutationGate';
@@ -27,7 +27,7 @@ const producer = { source: 'capture' as const, nodeId: 'parent-node' };
 const destination = 'parent-copy';
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const payload = (resource: RunResourceEntry) => path.join(root, resource.conversationId, resource.id + '.dat');
-function resource(result: CopyRunResourceResult | null): RunResourceEntry {
+function resource(result: WriteRunResourceResult | null): RunResourceEntry {
   if (!result || 'skipped' in result) throw new Error('Expected a copied resource');
   return result;
 }
@@ -120,7 +120,7 @@ function instrument(hooks: {
   return counts;
 }
 
-it('copies a real 32 MiB payload without full-file or base64 allocations under default quotas', async () => {
+it('copies a real 32 MiB payload without full-file or base64 allocations', async () => {
   const size = 32 * 1024 * 1024;
   await fs.truncate(filename, size);
   const hash = createHash('sha256').update('head');
@@ -143,46 +143,6 @@ it('copies a real 32 MiB payload without full-file or base64 allocations under d
   expect((await fs.stat(payload(copied))).size).toBe(size);
   _setRunResourcesDirForTests(root);
   expect((await listRunResources(destination))[0]).toMatchObject({ id: copied.id, size, sha256: expected });
-});
-
-it('refuses an actual source above the 50 MiB cap before reading or creating a destination', async () => {
-  await fs.truncate(filename, DEFAULT_RUN_RESOURCE_SETTINGS.maxResourceBytes + 1);
-  const counts = instrument();
-  expect(await copy()).toEqual({ skipped: 'size-cap' });
-  expect(counts).toMatchObject({ readBytes: 0, destinationOpened: 0, sourceClosed: 1 });
-  expect(await listRunResources(destination)).toEqual([]);
-});
-
-async function occupyDestination(bytes: number) {
-  const entries: RunResourceEntry[] = [];
-  for (let left = bytes; left > 0; left -= DEFAULT_RUN_RESOURCE_SETTINGS.maxResourceBytes) {
-    const item = resource(await writeRunResource({ conversationId: destination, kind: 'text',
-      data: { text: 'used' }, producedBy: producer }));
-    entries.push({ ...item, size: Math.min(left, DEFAULT_RUN_RESOURCE_SETTINGS.maxResourceBytes) });
-  }
-  // Quotas use the persisted destination index; source byte size must instead
-  // come from its descriptor. This fixture records an already occupied quota.
-  await fs.writeFile(path.join(root, destination, 'index.json'), JSON.stringify(entries));
-  _setRunResourcesDirForTests(root);
-}
-it('charges actual snapshot bytes against the default conversation quota before copying', async () => {
-  await fs.truncate(filename, 128);
-  await occupyDestination(DEFAULT_RUN_RESOURCE_SETTINGS.maxConversationBytes - 16);
-  const counts = instrument();
-  expect(await copy()).toEqual({ skipped: 'conversation-cap' });
-  expect(counts).toMatchObject({ readBytes: 0, destinationOpened: 0, sourceClosed: 1 });
-});
-
-it('serializes concurrent destination quota checks, keeping the accepted complete resource', async () => {
-  await fs.truncate(filename, 32);
-  await occupyDestination(DEFAULT_RUN_RESOURCE_SETTINGS.maxConversationBytes - 32);
-  const counts = instrument();
-  const results = await Promise.all([copy(), copy()]);
-  expect(results.filter(item => item && 'skipped' in item)).toEqual([{ skipped: 'conversation-cap' }]);
-  const copied = resource(results.find(item => item && !('skipped' in item))!);
-  expect((await fs.stat(payload(copied))).size).toBe(32);
-  expect(counts.readBytes).toBe(32);
-  expect(counts.destinationOpened).toBe(1);
 });
 
 it.each([
@@ -328,7 +288,7 @@ it('preserves remote link origins without opening a payload and refuses missing/
   expect(await copyRunResourceToConversation({ uri: 'flujo://run/../../bad', conversationId: destination, producedBy: producer })).toBeNull();
 });
 
-it('refuses queue overload before opening payloads and drains twelve admitted requests', async () => {
+it('lets any number of copies wait their turn without opening their payloads', async () => {
   // All calls here are already admitted workspace work, so file-lock admission
   // timing cannot make copy-queue assertions depend on unrelated disk latency.
   await withWorkspaceMutation(async () => {
@@ -338,28 +298,21 @@ it('refuses queue overload before opening payloads and drains twelve admitted re
   const fourStarted = new Promise<void>(resolve => { started = resolve; });
   let reads = 0;
   const counts = instrument({ beforeRead: async () => { if (++reads === 4) started(); await blocked; } });
-  const rejectedBefore = getRunResourceCopyPressure().rejected;
-  const pending = Array.from({ length: 12 }, (_, i) => copy('queued-parent-' + i));
-  let overflow: ReturnType<typeof copy> | undefined;
+  const pending = Array.from({ length: 40 }, (_, i) => copy('queued-parent-' + i));
   try {
     await fourStarted;
-    expect(getRunResourceCopyPressure()).toMatchObject({ active: 4, queued: 8 });
+    expect(getRunResourceCopyPressure()).toMatchObject({ active: 4, queued: 36 });
     expect(counts.sourceOpened).toBe(4);
     expect(counts.destinationOpened).toBe(4);
-    overflow = copy('rejected-parent');
-    expect(await overflow).toEqual({ skipped: 'copy-pressure' });
-    expect(getRunResourceCopyPressure()).toMatchObject({ active: 4, queued: 8, rejected: rejectedBefore + 1 });
-    expect(counts.sourceOpened).toBe(4);
   } finally {
     release();
     const results = await Promise.all(pending);
-    if (overflow) await overflow;
     expect(results.every(result => result && !('skipped' in result))).toBe(true);
   }
-  expect(counts.sourceOpened).toBe(12);
-  expect(counts.sourceClosed).toBe(12);
+  expect(counts.sourceOpened).toBe(40);
+  expect(counts.sourceClosed).toBe(40);
   expect(counts.peakOpenSources).toBeLessThanOrEqual(4);
-  expect(counts.destinationClosed).toBe(12);
+  expect(counts.destinationClosed).toBe(40);
   });
 });
 

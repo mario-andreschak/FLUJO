@@ -20,7 +20,7 @@ import { createLiveToolApproval } from '@/backend/execution/flow/toolApprovalGat
 import { listPendingToolCalls, clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { NATIVE_COMPACTION_CARRY_HEADING } from '@/backend/execution/flow/compaction/nativeCompactionCarry';
 import { readAllowanceSnapshot } from '@/backend/services/model/allowance/store';
-import { waitUntil } from '../helpers/waitFor';
+import { waitForCalls, waitUntil } from '../helpers/waitFor';
 import { bundledCodex, descendantProcessIds, describeProcess, listProcesses, offeredTool, prepareStandInHome, RESET_AT, startStandInModel, STAND_IN_MODEL } from '../../scripts/codex-stand-in.mjs';
 
 const mockRuntime: { executable?: string; home?: string; workspace?: string; env?: Record<string, string> } = {};
@@ -168,6 +168,7 @@ it('a Codex program that is missing fails the turn with the real error and gives
   await useStandIn();
   mockRuntime.executable = path.join(place.home, 'missing-codex');
   await expect(new CodexAdapter().createCompletion(input({}))).rejects.toThrow('ENOENT');
+  await waitForCalls(mockReleaseExecutable);
   expect(mockReleaseExecutable).toHaveBeenCalledTimes(1);
 }, 10_000);
 

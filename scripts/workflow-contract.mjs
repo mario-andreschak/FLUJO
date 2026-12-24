@@ -26,6 +26,7 @@ const PRODUCTION_BUILD_PATHS = Object.freeze(['.next/', '!.next/cache/', 'mcp-se
 const QUALIFICATION_IF = '${{ !cancelled() }}';
 const isQualificationJob = (file, id, job) => file === 'verify.yml' && PRODUCTION_QUALIFICATION_JOB_IDS.includes(id) && job?.if === QUALIFICATION_IF;
 const SMOKE_COMMAND = 'set -euo pipefail\nnpm run smoke:mcp-artifacts\n';
+const WINDOWS_MCP_CHECKS = Object.freeze(['node --test mcp-servers/browser/scripts/install-browser.test.mjs', 'npm run test:mcp-process-boundary']);
 const SUPPORTED_NODES = Object.freeze([...new Set(Object.values(CI_NODE_PROFILES))].slice(1));
 /** Main's build job checks both supported Nodes at the same time; the broad run has a job for each. */
 const SMOKE_EACH_NODE = `npm run smoke:mcp-artifacts:each-node -- ${SUPPORTED_NODES.join(' ')}`;
@@ -99,15 +100,15 @@ export function assertFirstUseJourneyJob(workflow) {
   }
 }
 /**
- * A macOS machine costs GitHub ten times a Linux one, so the full check runs its macOS rows only on a release tag;
- * nights and branches run the other rows. Spelled exactly the way verify-full.yml writes it.
+ * The full check runs its macOS rows on main and on a release tag, so a release is cut only from a commit that passed on
+ * a Mac too. A run on a branch leaves them out: GitHub has few Macs. Spelled exactly the way verify-full.yml writes it.
  */
-export const releaseTagMatrix = (onTag) => {
-  const always = onTag.filter(os => os !== 'macos-latest');
-  return `\${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '${JSON.stringify(onTag)}' || '${JSON.stringify(always)}') }}`;
+export const macRowsMatrix = (withMac) => {
+  const onBranches = withMac.filter(os => os !== 'macos-latest');
+  return `\${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && '${JSON.stringify(withMac)}' || '${JSON.stringify(onBranches)}') }}`;
 };
-const MAC_AND_WINDOWS = releaseTagMatrix(['macos-latest', 'windows-latest']);
-const LINUX_AND_MAC = releaseTagMatrix(['ubuntu-latest', 'macos-latest']);
+const MAC_AND_WINDOWS = macRowsMatrix(['macos-latest', 'windows-latest']);
+const LINUX_AND_MAC = macRowsMatrix(['ubuntu-latest', 'macos-latest']);
 
 const ANTIGRAVITY_INSTALL ="node -e \"require('./bin/antigravity-runtime.cjs').resolveBinary().then(binary => console.log(binary))\"";
 const ANTIGRAVITY_SUITE = 'node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand --runTestsByPath __tests__/model/antigravityCliIntegration.test.ts';
@@ -401,6 +402,12 @@ export function assertNodeRuntimeWorkflowContract(workflows, { mainIntegration =
       throw new Error(`mcp-artifact-smoke must enforce actual packed-process acceptance of the built artifacts on Node ${profiles.slice(1).join(' and ')}, `
         + `right after selecting and verifying ${MATRIX_NODE}, with shell failure propagation ("${SMOKE_COMMAND.trim().replaceAll('\n', '; ')}").`);
     }
+    for (const command of WINDOWS_MCP_CHECKS) {
+      if (smoke.findIndex((step) => step.run === command) <= index) {
+        throw new Error(`mcp-artifact-smoke must run "${command}" on both systems. No other check runs it on Windows, and the installer is signed relying on it: `
+          + 'a release is cut only after this full check passed (scripts/release-readiness.mjs).');
+      }
+    }
     if (!keepsRuntimeEvidence(smoke)) throw new Error('mcp-artifact-smoke must retain its runtime measurement evidence even after a failure.');
   }
   if (!keepsRuntimeEvidence(steps)) {
@@ -474,7 +481,7 @@ function assertInstallerProvenance(workflow) {
   if (!build || (build.permissions && Object.values(build.permissions).some((value) => value !== 'read' && value !== 'none'))
       || build.outputs?.artifact_id !== '${{ steps.installer-artifact.outputs.artifact-id }}'
       || build.outputs?.sha256 !== '${{ steps.installer-digest.outputs.sha256 }}'
-      || attest?.if !== tagOnly || JSON.stringify(attest.needs) !== JSON.stringify(['installer-build', 'artifact-smoke', 'installer-acceptance'])
+      || attest?.if !== tagOnly || JSON.stringify(attest.needs) !== JSON.stringify(['installer-build', 'installer-acceptance'])
       || publish?.if !== tagOnly || JSON.stringify(publish.needs) !== JSON.stringify(['installer-build', 'installer-attest'])
       || attest.permissions?.['id-token'] !== 'write' || attest.permissions?.attestations !== 'write'
       || attest.permissions?.['artifact-metadata'] !== 'write' || attest.permissions?.contents !== 'read'
@@ -576,6 +583,30 @@ export function assertReleaseVerificationGates(workflows) {
   }
 }
 
+const PROOF_STEP = 'node scripts/release-preflight.mjs full-check';
+const RELEASES = '${{ !inputs.diagnose_oidc }}';
+/** The jobs of publish-npm.yml that build and publish nothing. */
+const BEFORE_THE_PROOF = ['diagnose-oidc', 'claim', 'preflight', 'proof', 'wake-release-supervisor'];
+
+/**
+ * Everything the npm release run builds, signs, publishes or tags waits for the proof of the exact commit it releases. The
+ * installer, the image and the desktop apps need nothing of their own: only that run makes the tag and starts them.
+ */
+export function assertReleaseProof(workflow) {
+  const { jobs = {} } = workflow ?? {};
+  const { proof } = jobs;
+  const steps = (proof?.steps ?? []).filter((step) => step.run === PROOF_STEP);
+  if (proof?.if !== RELEASES || proof['continue-on-error'] || steps.length !== 1 || steps[0].if !== undefined || steps[0]['continue-on-error']
+      || steps[0].env?.RELEASE_UNPROVEN !== '${{ inputs.unproven }}' || workflow.env?.RELEASE_SHA !== '${{ inputs.expected_sha }}'
+      || workflow.on?.workflow_dispatch?.inputs?.unproven?.default !== false) {
+    throw new Error(`publish-npm.yml/proof must run "${PROOF_STEP}" for the commit being released, with nothing optional but a person's "unproven".`);
+  }
+  const waitsForProof = (id) => id === 'proof' || (jobs[id]?.if === RELEASES && [jobs[id].needs ?? []].flat().some(waitsForProof));
+  for (const id of Object.keys(jobs).filter((name) => !BEFORE_THE_PROOF.includes(name))) {
+    if (!waitsForProof(id)) throw new Error(`publish-npm.yml/${id} must wait for the job "proof": people may only get a commit a full check proved.`);
+  }
+}
+
 const PACKAGED_ACCEPTANCE = 'node scripts/packaged-acceptance.mjs ';
 /**
  * What each shipped form is upgraded from. The installer and a release tag are checked after npm got the release, so there
@@ -667,7 +698,24 @@ export const RELEASE_CONTAINER_SMOKE_COMMAND = 'set -euo pipefail\nnode scripts/
  * check and published port, a first chat and the voice check against local stand-ins, and a
  * hard stop that loses no finished turn.
  */
-export function assertContainerSmoke(workflows) {
+const isImageBuild = step => step.uses?.startsWith('docker/build-push-action@');
+/** Only main's check writes this store; whoever builds the image of the same commit later takes the finished app from it. */
+const IMAGE_BUILD_STORE = 'type=gha,scope=container-smoke';
+
+function assertImageAppBuiltOnce(workflows, { mainIntegration }) {
+  for (const [file, id] of [['publish-image.yml', 'candidate'], ...(mainIntegration ? [] : [['verify.yml', 'image-acceptance']])]) {
+    const where = `${file}/${id}`;
+    const steps = workflows[file]?.jobs?.[id]?.steps ?? [];
+    const options = steps.find(isImageBuild)?.with ?? {};
+    if (options['cache-from'] !== IMAGE_BUILD_STORE || options['cache-to'] !== undefined || steps.some(step => /npm run build\b/.test(step.run ?? ''))) {
+      throw new Error(`${where} must take the image's app from what main's check of the commit stored (cache-from: ${IMAGE_BUILD_STORE}, no cache-to) `
+        + 'and must not build the app beside the image: a build writes files into the image\'s source, so the stored one no longer fits and the app is built again.');
+    }
+  }
+}
+
+export function assertContainerSmoke(workflows, { mainIntegration = false } = {}) {
+  assertImageAppBuiltOnce(workflows, { mainIntegration });
   const fail = (where, what) => {
     throw new Error(`${where} must ${what}. Run "${CONTAINER_SMOKE_COMMAND.split('\n')[1]}" right after building the image, `
       + 'with nothing optional; see docs/operations/ci-node-runtime-verification.md, section "Container smoke".');
@@ -676,7 +724,7 @@ export function assertContainerSmoke(workflows) {
   const where = 'verify.yml/container-smoke';
   const job = workflows['verify.yml']?.jobs?.['container-smoke'];
   const steps = job?.steps ?? [];
-  const build = steps.findIndex(step => step.uses?.startsWith('docker/build-push-action@'));
+  const build = steps.findIndex(isImageBuild);
   const smoke = steps.findIndex(step => step.run === CONTAINER_SMOKE_COMMAND);
   const keep = steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@') && step.with?.path === '${{ runner.temp }}/container-smoke/');
   const options = steps[build]?.with ?? {};
@@ -685,8 +733,9 @@ export function assertContainerSmoke(workflows) {
     fail(where, 'always run as its own job, and the verification gate must need it');
   }
   if (build < 0 || optional(steps[build]) || options.context !== '.' || options.load !== true || options.push !== false
-      || options.platforms !== 'linux/amd64' || options.tags !== CONTAINER_SMOKE_TAG) {
-    fail(where, `build the image from this checkout (context ".", linux/amd64, load, no push) as ${CONTAINER_SMOKE_TAG}`);
+      || options.platforms !== 'linux/amd64' || options.tags !== CONTAINER_SMOKE_TAG
+      || options['cache-from'] !== IMAGE_BUILD_STORE || !options['cache-to']?.includes(IMAGE_BUILD_STORE)) {
+    fail(where, `build the image from this checkout (context ".", linux/amd64, load, no push) as ${CONTAINER_SMOKE_TAG} and store it for the release (${IMAGE_BUILD_STORE})`);
   }
   if (smoke <= build || optional(steps[smoke]) || steps[smoke].shell !== 'bash') fail(where, 'run the container smoke on the image it built');
   if (keep <= smoke || steps[keep].if !== 'always()') fail(where, 'keep the container smoke report even after a failure');
@@ -803,9 +852,10 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
   assertReleaseSweepReportsOnly(workflows['release-sweep.yml']);
   assertReleaseSweepRunsByDefault(workflows['release-sweep.yml']);
   assertReleaseVerificationGates(workflows);
+  assertReleaseProof(workflows['publish-npm.yml']);
   assertPackagedAcceptance(workflows, { mainIntegration });
   assertPackagedCodexAcceptance(workflows);
-  assertContainerSmoke(workflows);
+  assertContainerSmoke(workflows, { mainIntegration });
   const releaseSteps = workflows['verify.yml']?.jobs?.['release-safety']?.steps ?? [];
   const installerDecisions = releaseSteps.find(step => step.name === 'Verify Windows installer decisions before publication');
   if (releaseSteps.find(step => step.uses?.startsWith('actions/checkout@'))?.with?.['fetch-depth'] !== 0

@@ -1,20 +1,19 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
-import { prepareChatAttachment, type PreparedAttachment } from '@/backend/services/chatAttachments/prepare';
-import { walkXml } from '@/backend/services/chatAttachments/textBudget';
+import { readChatAttachment, type ReadAttachment } from '@/backend/services/chatAttachments/prepare';
+import { TextBudget, walkXml, type TextStore } from '@/backend/services/chatAttachments/textBudget';
 import { extractOfficeText } from '@/backend/services/chatAttachments/officeText';
 import { openZip } from '@/backend/services/chatAttachments/zipEntries';
-import { maxPartBytes } from '@/backend/services/chatAttachments/limits';
 import type { ChatAttachmentLimits } from '@/shared/chatAttachments/limits';
 
 const FIXTURES = path.join(process.cwd(), '__tests__', 'fixtures', 'chat-attachments');
 const MiB = 1024 * 1024;
-const LIMITS: ChatAttachmentLimits = { maxFileBytes: 16 * MiB, maxInlineBytes: 8 * MiB, maxPages: 200, maxTextCharacters: 400_000 };
+const LIMITS: ChatAttachmentLimits = { maxInlineBytes: 8 * MiB, maxTextCharacters: 400_000 };
 
-async function prepare(name: string, limits: Partial<ChatAttachmentLimits> = {}, mimeType?: string): Promise<PreparedAttachment> {
+async function prepare(name: string, limits: Partial<ChatAttachmentLimits> = {}, mimeType?: string): Promise<ReadAttachment> {
   const bytes = await readFile(path.join(FIXTURES, name));
-  return prepareChatAttachment({ bytes, name, mimeType, limits: { ...LIMITS, ...limits } });
+  return readChatAttachment({ bytes, name, mimeType, limits: { ...LIMITS, ...limits } });
 }
 
 /** The unpacked size of a zip's first member, read from its central directory. */
@@ -24,7 +23,7 @@ function firstMemberSize(zip: Buffer): number {
   return zip.readUInt32LE(directory + 24);
 }
 
-function textOf(prepared: PreparedAttachment): string {
+function textOf(prepared: ReadAttachment): string {
   if (prepared.kind !== 'text') throw new Error(`expected text, got ${prepared.kind}: ${JSON.stringify(prepared.note)}`);
   return prepared.text;
 }
@@ -54,12 +53,6 @@ describe('chat attachment preparation (#1224)', () => {
     ].join('\n'));
   });
 
-  it('keeps only the first sheets when a workbook has more than the page limit', async () => {
-    const prepared = await prepare('sample.xlsx', { maxPages: 1 });
-    expect(prepared.note.shortened).toEqual({ unit: 'sheet', kept: 1, total: 2 });
-    expect(textOf(prepared)).not.toContain('Rain expected');
-  });
-
   it('reads PowerPoint slides in presentation order with speaker notes', async () => {
     const text = textOf(await prepare('sample.pptx'));
     expect(text).toBe([
@@ -83,7 +76,7 @@ describe('chat attachment preparation (#1224)', () => {
 
   it('keeps a PDF as a PDF and reports its pages', async () => {
     const prepared = await prepare('sample.pdf');
-    expect(prepared).toEqual({ kind: 'pdf', pages: 2, hasText: true, note: { code: 'pdf', values: { pages: 2 } } });
+    expect(prepared).toMatchObject({ kind: 'pdf', pages: 2, hasText: true, note: { code: 'pdf', values: { pages: 2 } } });
   });
 
   it('marks a PDF without a text layer so the person knows text-only models cannot see it', async () => {
@@ -92,9 +85,9 @@ describe('chat attachment preparation (#1224)', () => {
   });
 
   it('sends the text of a PDF that is too large to send as a file, page by page', async () => {
-    const prepared = await prepare('sample.pdf', { maxInlineBytes: 100, maxPages: 1 });
-    expect(prepared.note).toEqual({ code: 'pdf-as-text', values: { pages: 2 }, shortened: { unit: 'page', kept: 1, total: 2 } });
-    expect(textOf(prepared)).toBe('## Page 1\nQuarterly garden report\nTomatoes did well');
+    const prepared = await prepare('sample.pdf', { maxInlineBytes: 100 });
+    expect(prepared.note).toEqual({ code: 'pdf-as-text', values: { pages: 2 } });
+    expect(textOf(prepared)).toMatch(/^## Page 1\nQuarterly garden report\nTomatoes did well\n\n## Page 2\n/);
   });
 
   it('lists a ZIP file and reads the text, code and documents inside', async () => {
@@ -107,11 +100,6 @@ describe('chat attachment preparation (#1224)', () => {
     expect(text).toContain('### data/plots.csv\n```csv\nplot,owner\n7,Ana\n\n```');
     expect(text).toContain('### docs/plan.docx (Word document, text extracted)\n# Garden plan');
     expect(text).not.toContain('### photo.png');
-  });
-
-  it('opens only as many archive members as the page limit allows', async () => {
-    const prepared = await prepare('sample.zip', { maxPages: 1 });
-    expect(prepared.note.shortened).toEqual({ unit: 'file', kept: 1, total: 3 });
   });
 
   it('unpacks a .tar.gz file', async () => {
@@ -140,14 +128,14 @@ describe('chat attachment preparation (#1224)', () => {
   it('keeps an iPhone photo this computer cannot convert, for models that read it', async () => {
     // HEVC-coded HEIC needs a decoder sharp does not ship; any unreadable HEIC takes this path.
     const bytes = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypheic'), Buffer.alloc(32, 7)]);
-    const prepared = await prepareChatAttachment({ bytes, name: 'IMG_0042.HEIC', limits: LIMITS });
+    const prepared = await readChatAttachment({ bytes, name: 'IMG_0042.HEIC', limits: LIMITS });
     expect(prepared).toEqual({
       kind: 'image',
       dataUrl: `data:image/heic;base64,${bytes.toString('base64')}`,
       mimeType: 'image/heic',
       note: { code: 'image-original', values: { format: 'HEIC photo' } },
     });
-    const tooBig = await prepareChatAttachment({ bytes, name: 'IMG_0042.HEIC', limits: { ...LIMITS, maxInlineBytes: 10 } });
+    const tooBig = await readChatAttachment({ bytes, name: 'IMG_0042.HEIC', limits: { ...LIMITS, maxInlineBytes: 10 } });
     expect(tooBig).toEqual({ kind: 'note', note: { code: 'failed', values: { reason: 'image' } } });
   });
 
@@ -164,39 +152,73 @@ describe('chat attachment preparation (#1224)', () => {
   it('shrinks an image that is too large to send', async () => {
     // About 1.4 MB as PNG: far over the limit, without spending seconds on a huge source picture.
     const big = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#808080', noise: { type: 'gaussian', mean: 128, sigma: 60 } } }).png().toBuffer();
-    const prepared = await prepareChatAttachment({ bytes: big, name: 'noise.png', limits: { ...LIMITS, maxInlineBytes: 200_000 } });
+    const prepared = await readChatAttachment({ bytes: big, name: 'noise.png', limits: { ...LIMITS, maxInlineBytes: 200_000 } });
     if (prepared.kind !== 'image') throw new Error(JSON.stringify(prepared));
     expect(prepared.note.code).toBe('image-reduced');
     expect(Buffer.from(prepared.dataUrl.split(',')[1], 'base64').length).toBeLessThanOrEqual(200_000);
   });
 
-  it('cuts long text at the character limit and says so', async () => {
-    const prepared = await prepare('sample.docx', { maxTextCharacters: 20 });
-    expect(prepared.note.shortened).toEqual({ unit: 'character', kept: 20 });
-    expect(textOf(prepared).length).toBeLessThanOrEqual(20);
-  });
-
   it('turns unreadable files into notes instead of errors', async () => {
     expect(await prepare('sample.bin')).toEqual({ kind: 'note', note: { code: 'name-only' } });
-    const legacy = await prepareChatAttachment({ bytes: Buffer.from([0, 0x6f, 0x6c, 0x64, 0xff]), name: 'budget.xls', limits: LIMITS });
+    const legacy = await readChatAttachment({ bytes: Buffer.from([0, 0x6f, 0x6c, 0x64, 0xff]), name: 'budget.xls', limits: LIMITS });
     expect(legacy).toEqual({ kind: 'note', note: { code: 'legacy-office', values: { format: 'Excel 97-2003 workbook' } } });
-    const broken = await prepareChatAttachment({ bytes: Buffer.from('not a zip'), name: 'broken.docx', limits: LIMITS });
+    const broken = await readChatAttachment({ bytes: Buffer.from('not a zip'), name: 'broken.docx', limits: LIMITS });
     expect(broken).toEqual({ kind: 'note', note: { code: 'failed', values: { reason: 'damaged' } } });
-    const brokenPdf = await prepareChatAttachment({ bytes: Buffer.from('%PDF-1.4 nonsense'), name: 'broken.pdf', limits: LIMITS });
+    const brokenPdf = await readChatAttachment({ bytes: Buffer.from('%PDF-1.4 nonsense'), name: 'broken.pdf', limits: LIMITS });
     expect(brokenPdf).toEqual({ kind: 'note', note: { code: 'failed', values: { reason: 'damaged' } } });
   });
 
-  it('never unpacks more than the part limit from a tiny compressed archive member', async () => {
+  it('stops at the text it can use from a tiny compressed archive member', async () => {
     // generate.mjs builds this file once; compressing 40 MiB in every run made the test slow under load.
     const bomb = await readFile(path.join(FIXTURES, 'bomb.docx'));
     expect(bomb.length).toBeLessThan(MiB);
     expect(firstMemberSize(bomb)).toBeGreaterThan(40 * MiB);
-    // Extract directly: preparation turns any unexpected error into a "damaged" note, which would hide it here.
-    const limits = { ...LIMITS, maxTextCharacters: 1000 };
-    const extracted = await extractOfficeText(await openZip(bomb), 'word', { maxPages: limits.maxPages, maxTextCharacters: 1000, maxPartBytes: maxPartBytes(limits) });
-    expect({ length: extracted.text.length, shortened: extracted.shortened }).toEqual({ length: 1000, shortened: { unit: 'character', kept: 1000 } });
-    const prepared = await prepareChatAttachment({ bytes: bomb, name: 'bomb.docx', limits });
-    expect({ ...prepared, text: textOf(prepared).length }).toMatchObject({ kind: 'text', text: 1000, note: { code: 'text-extracted', shortened: { unit: 'character', kept: 1000 } } });
+    const out = new TextBudget({ maxCharacters: 1000, maxHeldCharacters: 16 * MiB });
+    await extractOfficeText(await openZip(bomb), 'word', out);
+    expect({ length: out.toString().length, cut: out.cut }).toEqual({ length: 1000, cut: true });
+  });
+
+  function memoryStore(): TextStore & { text: string } {
+    return { text: '', write(text) { this.text += text; }, settled: async () => undefined };
+  }
+
+  it('writes a text of any length to its store and holds only its start', async () => {
+    const store = memoryStore();
+    const out = new TextBudget({ maxCharacters: 1000, maxHeldCharacters: 64 * MiB, store });
+    await extractOfficeText(await openZip(await readFile(path.join(FIXTURES, 'bomb.docx'))), 'word', out);
+    expect(out.cut).toBe(false);
+    expect(out.toString()).toHaveLength(1000);
+    expect(store.text.length).toBe(out.length);
+    expect(out.length).toBeGreaterThan(16 * MiB);
+  });
+
+  it('says so when a document asks for more memory than there is', async () => {
+    const out = new TextBudget({ maxCharacters: 1000, maxHeldCharacters: 40, store: memoryStore() });
+    await extractOfficeText(await openZip(await readFile(path.join(FIXTURES, 'sample.xlsx'))), 'excel', out);
+    expect(out.cut).toBe(true);
+    const read = await readChatAttachment({ bytes: await readFile(path.join(FIXTURES, 'sample.xlsx')), name: 'sample.xlsx', limits: LIMITS,
+      out: new TextBudget({ maxCharacters: 1000, maxHeldCharacters: 40, store: memoryStore() }) });
+    expect(read.note.incomplete).toBe(true);
+  });
+
+  it('reads the same from XML that arrives in pieces, wherever they break', async () => {
+    const xml = '<?xml version="1.0"?><w:p w:val="a &amp; b > c"><w:t>one &lt;two&gt; &#9728;</w:t><!-- no --><w:br/><![CDATA[<raw>]]></w:p>';
+    const read = async (source: string | AsyncIterable<string>) => {
+      const seen: string[] = [];
+      let text = '';
+      await walkXml(source, token => {
+        if (token.kind === 'text') { text += token.text; return; }
+        seen.push(text, `${token.kind} ${token.name} ${token.kind === 'open' ? JSON.stringify(token.attrs) : ''}`);
+        text = '';
+      });
+      return seen;
+    };
+    const whole = await read(xml);
+    expect(whole).toContain('one <two> ☀');
+    for (const size of [1, 2, 3, 7]) {
+      const pieces = async function* () { for (let at = 0; at < xml.length; at += size) yield xml.slice(at, at + size); };
+      await expect(read(pieces())).resolves.toEqual(whole);
+    }
   });
 
   it('gives other requests a turn while walking a large XML part', async () => {

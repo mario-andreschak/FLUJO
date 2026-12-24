@@ -20,7 +20,6 @@ import {
 
 import { getPersonaRuntimeClock } from './runtimeClock';
 import { withPersonaRuntimeLock } from './runtimeLock';
-import { getPersonaRuntimeRetentionMode } from './personaRuntimeRetentionControl';
 
 const runtimeClock = getPersonaRuntimeClock();
 
@@ -275,7 +274,6 @@ const EMPTY_BUFFER = Buffer.alloc(0);
 const UNKNOWN_FILE_IDENTITY = BigInt(-1);
 const RUNTIME_EVENT_MANIFEST_VERSION = 1 as const;
 const SEGMENT_NAME = /^segment-(\d{6})\.jsonl$/;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const RuntimeEventSegmentSchema = z.object({
   name: z.string().regex(SEGMENT_NAME),
@@ -1245,111 +1243,6 @@ export async function deletePersonaRuntimeEvents(personaId: string): Promise<voi
       }
     })
   );
-}
-
-export interface PersonaRuntimeEventRetentionResult {
-  personasExamined: number;
-  segmentsExamined: number;
-  segmentsRemoved: number;
-  segmentsDeferred: number;
-  errors: number;
-}
-
-export async function sweepPersonaRuntimeEventSegments(
-  config: PersonaRuntimeEventLogConfig =
-    eventLogConfigOverride ?? PERSONA_RUNTIME_EVENT_LOG_DEFAULT_CONFIG,
-): Promise<PersonaRuntimeEventRetentionResult> {
-  const result: PersonaRuntimeEventRetentionResult = {
-    personasExamined: 0,
-    segmentsExamined: 0,
-    segmentsRemoved: 0,
-    segmentsDeferred: 0,
-    errors: 0,
-  };
-  if (config.retentionDays <= 0) return result;
-  if (!eventLogConfigOverride && await getPersonaRuntimeRetentionMode() !== 'active') return result;
-  let entries;
-  try {
-    entries = await fs.readdir(eventLogDir(), { withFileTypes: true });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return result;
-    throw error;
-  }
-  const cutoff = runtimeClock.now() - config.retentionDays * DAY_MS;
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
-    try {
-      assertSafeCollectionId(entry.name);
-    } catch {
-      result.errors += 1;
-      continue;
-    }
-    const personaId = entry.name;
-    result.personasExamined += 1;
-    try {
-      await withPersonaRuntimeLock(eventWriterLockId(personaId), () =>
-        enqueue(personaId, async () => {
-          const state = await syncState(personaId);
-          const closed = state.manifest.segments.filter(segment => segment.closedAt !== undefined);
-          result.segmentsExamined += closed.length;
-          const protectedNames = new Set(
-            config.maxClosedSegments > 0
-              ? closed.slice(-config.maxClosedSegments).map(segment => segment.name)
-              : [],
-          );
-          const candidates = closed.filter(segment =>
-            (segment.closedAt ?? Number.MAX_SAFE_INTEGER) < cutoff
-            && !protectedNames.has(segment.name));
-          if (candidates.length === 0) return;
-          const renamed: Array<{ from: string; to: string }> = [];
-          try {
-            for (const segment of candidates) {
-              const from = segmentPath(personaId, segment.name);
-              const to = trashPath(personaId, segment.name);
-              try {
-                await fs.rename(from, to);
-                renamed.push({ from, to });
-              } catch (error) {
-                if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
-                result.segmentsDeferred += 1;
-              }
-            }
-            const removedNames = new Set(
-              renamed.map(item => path.basename(item.from)),
-            );
-            const nextManifest: PersonaRuntimeEventManifest = {
-              ...state.manifest,
-              segments: state.manifest.segments.filter(
-                segment => !removedNames.has(segment.name),
-              ),
-            };
-            const identity = await writeManifest(personaId, nextManifest);
-            state.manifest = nextManifest;
-            state.manifestDev = identity.dev;
-            state.manifestIno = identity.ino;
-            state.manifestBytes = identity.bytes;
-            for (const item of renamed) {
-              try {
-                await fs.unlink(item.to);
-                result.segmentsRemoved += 1;
-              } catch {
-                result.segmentsDeferred += 1;
-              }
-            }
-          } catch (error) {
-            for (const item of renamed.reverse()) {
-              await fs.rename(item.to, item.from).catch(() => undefined);
-            }
-            throw error;
-          }
-        })
-      );
-    } catch (error) {
-      result.errors += 1;
-      log.warn(`Persona runtime event retention failed for ${personaId}.`, error);
-    }
-  }
-  return result;
 }
 
 export function _setPersonaRuntimeEventLogRootForTests(

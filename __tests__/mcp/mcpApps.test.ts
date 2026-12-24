@@ -2,7 +2,6 @@ import {
   UI_RESOURCE_SCHEME,
   MCP_APP_IFRAME_SANDBOX,
   MCP_APP_IFRAME_SANDBOX_ALLOWED_TOKENS,
-  MAX_UI_RESOURCE_BYTES,
   isUiResourceUri,
   isMcpAppMimeType,
   extractUiResourceUri,
@@ -369,7 +368,7 @@ describe('extractAppHtml', () => {
           blob: encoded,
         },
       ],
-    }, MAX_UI_RESOURCE_BYTES, 'ui://expected');
+    }, 'ui://expected');
     expect('html' in result && result.html).toBe('<h1>Blob app</h1>');
 
     const mismatch = extractAppHtml({
@@ -380,7 +379,7 @@ describe('extractAppHtml', () => {
           text: '<h1>Wrong app</h1>',
         },
       ],
-    }, MAX_UI_RESOURCE_BYTES, 'ui://expected');
+    }, 'ui://expected');
     expect('error' in mismatch && mismatch.error).toMatch(/matching ui:\/\/expected/);
   });
 
@@ -390,12 +389,9 @@ describe('extractAppHtml', () => {
     expect('error' in extractAppHtml({ contents: [{ mimeType: 'image/png', blob: 'AAAA' }] })).toBe(true);
   });
 
-  it('enforces the size cap', () => {
-    const big = 'a'.repeat(100);
-    const result = extractAppHtml({
-      contents: [{ mimeType: 'text/html;profile=mcp-app', text: big }],
-    }, 10);
-    expect('error' in result && result.error).toMatch(/size cap/);
+  it('takes an app of any size', () => {
+    const html = 'a'.repeat(5 * 1024 * 1024);
+    expect(extractAppHtml({ contents: [{ mimeType: 'text/html;profile=mcp-app', text: html }] })).toMatchObject({ html });
   });
 });
 
@@ -415,8 +411,7 @@ describe('constants', () => {
     }
   });
 
-  it('exposes the ui:// scheme and a positive size cap', () => {
+  it('exposes the ui:// scheme', () => {
     expect(UI_RESOURCE_SCHEME).toBe('ui://');
-    expect(MAX_UI_RESOURCE_BYTES).toBeGreaterThan(0);
   });
 });

@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { FactoryTeam, FactoryTeamMember } from 'flujo-factory/team';
 import type { VerificationGate } from 'flujo-factory/workflows';
 import { createLogger } from '@/utils/logger';
+import type { RunningProgram } from '@/utils/process/windowsPrograms';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
@@ -16,7 +17,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
 import type { UltrateamViewTask } from '@/shared/types/ultrateam';
 import { loadUltrateam } from './teamStore';
-import { endRunner, endTestPrograms, programsOfRunner, type RunningProgram } from './testPrograms';
+import { endRunner, endTestPrograms, programsOfRunner } from './testPrograms';
 import { recordTestResult, runnerOf } from './testRuns';
 
 /**

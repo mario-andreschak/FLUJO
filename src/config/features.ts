@@ -7,18 +7,12 @@
 export interface PersonaRuntimeEventLogConfig {
   maxSegmentBytes: number;
   maxSegmentEvents: number;
-  /** Closed segments older than this are removed once Persona cleanup is active (#481). */
-  retentionDays: number;
-  /** Newest closed segments protected from age-based retention. */
-  maxClosedSegments: number;
 }
 
 export const PERSONA_RUNTIME_EVENT_LOG_DEFAULT_CONFIG:
   PersonaRuntimeEventLogConfig = Object.freeze({
     maxSegmentBytes: 8 * 1024 * 1024,
     maxSegmentEvents: 20_000,
-    retentionDays: 90,
-    maxClosedSegments: 30,
   });
 
 export const FEATURES = {

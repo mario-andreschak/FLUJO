@@ -216,6 +216,7 @@ Route files: 330.
 | `/api/statistics` | GET | [source](../../src/app/api/statistics/route.ts) |
 | `/api/storage` | DELETE, GET, POST | [source](../../src/app/api/storage/route.ts) |
 | `/api/storage-status` | GET | [source](../../src/app/api/storage-status/route.ts) |
+| `/api/storage-usage` | GET, POST | [source](../../src/app/api/storage-usage/route.ts) |
 | `/api/team-copy` | GET, POST | [source](../../src/app/api/team-copy/route.ts) |
 | `/api/telemetry/daily-active` | GET, POST | [source](../../src/app/api/telemetry/daily-active/route.ts) |
 | `/api/tickets` | DELETE, GET, POST | [source](../../src/app/api/tickets/route.ts) |
@@ -233,6 +234,7 @@ Route files: 330.
 | `/api/ultrateam/{teamId}/events` | GET | [source](../../src/app/api/ultrateam/[teamId]/events/route.ts) |
 | `/api/ultrateam/{teamId}/members/{member}/board` | POST | [source](../../src/app/api/ultrateam/[teamId]/members/[member]/board/route.ts) |
 | `/api/update` | GET, POST | [source](../../src/app/api/update/route.ts) |
+| `/api/uploads/{uploadId}` | DELETE, PUT | [source](../../src/app/api/uploads/[uploadId]/route.ts) |
 | `/api/waves` | GET | [source](../../src/app/api/waves/route.ts) |
 | `/api/webhooks/mcp/{id}` | POST | [source](../../src/app/api/webhooks/mcp/[id]/route.ts) |
 | `/api/webhooks/{id}` | POST | [source](../../src/app/api/webhooks/[id]/route.ts) |
@@ -266,7 +268,7 @@ Route files: 330.
 | `/v1/chat/conversations/{conversationId}/model-turns/{dispatchId}` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/route.ts) |
 | `/v1/chat/conversations/{conversationId}/model-turns/{dispatchId}/media/{mediaId}` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/media/[mediaId]/route.ts) |
 | `/v1/chat/conversations/{conversationId}/recovery` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/recovery/route.ts) |
-| `/v1/chat/conversations/{conversationId}/resources` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/route.ts) |
+| `/v1/chat/conversations/{conversationId}/resources` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/route.ts) |
 | `/v1/chat/conversations/{conversationId}/resources/{resourceId}/content` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/[resourceId]/content/route.ts) |
 | `/v1/chat/conversations/{conversationId}/respond` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/respond/route.ts) |
 | `/v1/chat/conversations/{conversationId}/revert` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/revert/route.ts) |

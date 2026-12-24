@@ -2,13 +2,15 @@ import { Cron } from 'croner';
 import { verifyStorage } from '@/utils/storage/backend';
 import { mcpService } from '@/backend/services/mcp';
 import { settleMcpRuntimeRetirements } from '@/backend/services/mcp/connection';
+import { endStdioServersNow } from '@/backend/services/mcp/stdioProcess';
 import { armIdleToolServerSweep } from '@/backend/services/mcp/idleToolServerSweep';
-import { sweepOldRunResources } from '@/backend/services/runResources';
+import { tidyUpWhenDiskIsShort } from '@/backend/services/storageCare';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
+import { sweepAbandonedUploads } from '@/backend/services/uploads';
 import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
-import { reconcileOrphanedTasks, sweepOldSubflowTasks } from '@/backend/services/subflowTasks';
+import { packFinishedTasks, reconcileOrphanedTasks } from '@/backend/services/subflowTasks';
 import { loadAgentCapacitySettings } from '@/backend/services/agentCapacity';
 import { refreshSpotlightServers } from '@/backend/services/spotlight';
 import { getSchedulerService } from '@/backend/services/scheduler';
@@ -25,7 +27,6 @@ import {
   startPersonaGoalRuntime,
   stopPersonaGoalRuntime,
   sweepMemoryCandidates,
-  sweepPersonaRuntimeEventSegments,
 } from '@/backend/services/enduringAgents';
 import { migrateShippedMcpServers } from '@/backend/services/mcp/shippedServerMigration';
 import {
@@ -34,7 +35,7 @@ import {
   toolServersWaitForFirstUse,
 } from '@/backend/services/mcp/workspaceToolServerStart';
 import { migrateEnduringAgentDirectoryShards } from '@/backend/services/enduringAgents/directoryShardingMigration';
-import { sweepOldMcpRemoteTasks } from '@/backend/services/mcp/remoteTaskStore';
+import { expireMcpRemoteTasks } from '@/backend/services/mcp/remoteTaskStore';
 import { resumeRemoteMcpTasks } from '@/backend/services/mcp/remoteTaskResume';
 import { migrateWorkspaceLayout } from '@/backend/services/workspace/migration';
 import { isWorkerMode, setWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
@@ -130,7 +131,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
     } catch {
       workspaces = [DEFAULT_WORKSPACE];
     }
-    for (const workspace of workspaces) {
+    await Promise.all(workspaces.map(async workspace => {
       try {
         runWithWorkspace(workspace, () => stopPersonaGoalRuntime());
         await Promise.all([
@@ -140,7 +141,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
       } catch (error) {
         log.warn(`MCP teardown failed for workspace ${workspace}:`, error);
       }
-    }
+    }));
     // A server that stopped by itself started its cleanup without anyone
     // waiting. Finish it here, while the process may still run async work.
     await settleMcpRuntimeRetirements();
@@ -158,10 +159,10 @@ export function shutdownBackendServices(reason: string): Promise<void> {
  * The handlers exit the process themselves: installing a signal listener
  * suppresses Node's default terminate behaviour, so failing to exit would turn
  * Ctrl+C into "nothing happens". The timeout race guarantees a wedged server can
- * delay exit but never prevent it - shutdown that hangs forever is worse than
- * shutdown that force-exits with one orphan. They stay armed: Ctrl+C arrives
- * twice, from the terminal and from the launcher, and a second signal without a
- * listener would end the process in the middle of the teardown.
+ * delay exit but never prevent it: a server that still runs then is ended with
+ * everything it started. They stay armed: Ctrl+C arrives twice, from the terminal
+ * and from the launcher, and a second signal without a listener would end the
+ * process in the middle of the teardown.
  */
 function registerProcessShutdownHooks(): void {
   if (global.__flujo_shutdown_hooks_registered) return;
@@ -180,7 +181,7 @@ function registerProcessShutdownHooks(): void {
       }, SHUTDOWN_TIMEOUT_MS);
       timer.unref?.();
     });
-    void Promise.race([shutdownBackendServices(reason), timeout]).finally(() => {
+    void Promise.race([shutdownBackendServices(reason), timeout]).then(endStdioServersNow).finally(() => {
       process.exit(0);
     });
   };
@@ -241,11 +242,10 @@ function setMemo(kind: 'init' | 'secret', promise: Promise<void> | undefined): v
 }
 
 /**
- * Arm the run-resource retention sweep (issue #251) once per process: an hourly
- * croner job that deletes spilled run resources older than the configured
- * retention age. `unref: true` keeps it from holding the Node process alive; the
- * global guard survives hot-reload. The sweep itself is a no-op when
- * retentionAgeDays <= 0, so this is safe to arm unconditionally.
+ * Arm FLUJO's upkeep once per process. `unref: true` keeps a job from holding
+ * the Node process alive; the global guards survive hot-reload. Nothing is
+ * removed because it is old: when the disk is nearly full, what belongs to no
+ * chat any more goes, oldest first.
  */
 function armRetentionSweep(): void {
   // Human steps (#1095): a deadline must hold even when nobody looks, and a saved answer
@@ -303,21 +303,21 @@ function armRetentionSweep(): void {
     void sweepRecoveries();
     global.__flujo_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
       void sweepRecoveries();
-      void sweepEveryWorkspace('run-resource', () => sweepOldRunResources());
+      void sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort());
       void sweepEveryWorkspace('unsaved-run tool result', () => sweepUnsavedRunStores());
+      void sweepEveryWorkspace('abandoned upload', () => sweepAbandonedUploads());
     });
-    log.info('Armed run-resource retention sweep (hourly)');
+    log.info('Armed hourly upkeep of stored files');
   }
   if (!global.__flujo_subflow_task_retention_cron) {
     global.__flujo_subflow_task_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
-      void sweepEveryWorkspace('detached subflow task', () => sweepOldSubflowTasks());
+      void sweepEveryWorkspace('detached subflow task', () => packFinishedTasks());
     });
   }
-  // Remote MCP task records (#404) are workspace-owned too: the sweep both
-  // fails expired non-terminal records closed and prunes old terminal ones.
+  // Remote MCP task records (#404) are workspace-owned too. One the server no longer keeps is marked as expired.
   if (!global.__flujo_mcp_remote_task_retention_cron) {
     global.__flujo_mcp_remote_task_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
-      void sweepEveryWorkspace('remote MCP task', () => sweepOldMcpRemoteTasks());
+      void sweepEveryWorkspace('remote MCP task', () => expireMcpRemoteTasks());
     });
   }
   // Snapshot storage cleanup (issue #414): an hourly cron that respects the
@@ -369,21 +369,6 @@ function armRetentionSweep(): void {
       },
     );
     log.info('Armed Persona runtime retention sweep (hourly)');
-  }
-  // Runtime-event segment retention (#482) is armed unconditionally and removes
-  // old segments only while the workspace's measured Persona cleanup is active.
-  if (!global.__flujo_persona_runtime_event_retention_cron) {
-    global.__flujo_persona_runtime_event_retention_cron = new Cron(
-      '53 * * * *',
-      { unref: true },
-      () => {
-        void sweepEveryWorkspace(
-          'Persona runtime event segment',
-          () => sweepPersonaRuntimeEventSegments(),
-        );
-      },
-    );
-    log.info('Armed Persona runtime event segment retention sweep (hourly)');
   }
 }
 

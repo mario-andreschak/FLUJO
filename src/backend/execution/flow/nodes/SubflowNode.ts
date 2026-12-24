@@ -422,10 +422,6 @@ function splitItems(text: string, mode: 'json-array' | 'lines'): string[] {
   return parsed.map((el) => (typeof el === 'string' ? el : JSON.stringify(el)));
 }
 
-/** Compatibility ceiling for the deprecated variable-driven target selector.
- * Model-authored task queues are intentionally NOT capped by this value. */
-export const MAX_DYNAMIC_FANOUT_LANES = 32;
-
 function activeInvocationForNode(
   sharedState: SharedState,
   nodeId: string | undefined,
@@ -581,8 +577,7 @@ async function attachDurableInvocation(
  * variable's raw value. The value is split with the SAME `itemSplit` semantics
  * as map-over-list (`json-array` default, or `lines`), trimmed, de-duplicated
  * preserving first-seen order, empties dropped, an optional self-reference
- * removed (trivial-recursion guard — the depth cap still backstops), and capped
- * at MAX_DYNAMIC_FANOUT_LANES. Pure: refuses oversized source work before parsing. Id
+ * removed (trivial-recursion guard — the depth cap still backstops). Pure: refuses oversized source work before parsing. Id
  * EXISTENCE is validated separately against the flows store in prep().
  */
 export function resolveDynamicFanoutIds(
@@ -602,7 +597,6 @@ export function resolveDynamicFanoutIds(
       continue;
     }
     out.push(id);
-    if (out.length >= MAX_DYNAMIC_FANOUT_LANES) break;
   }
   return out;
 }
@@ -1689,7 +1683,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
             },
           });
           if ('skipped' in written) {
-            log.warn('captureResource skipped by store cap', { captureResource, reason: written.skipped });
+            log.warn('captureResource could not store', { captureResource, reason: written.skipped });
           } else {
             sharedState.emit?.({
               type: 'resource:write',

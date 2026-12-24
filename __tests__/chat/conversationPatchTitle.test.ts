@@ -89,11 +89,11 @@ describe('PATCH /v1/chat/conversations/:id title (rename)', () => {
     expect(stored['conversations/conv-2'].updatedAt).toBe(1000);
   });
 
-  it('trims surrounding whitespace and caps length at 200 chars', async () => {
+  it('trims surrounding whitespace and keeps a title of any length', async () => {
     seedConversation('conv-3', 'Old', 1000);
-    const res = await patch('conv-3', { title: `  ${'x'.repeat(250)}  ` });
+    const res = await patch('conv-3', { title: `  ${'x'.repeat(2500)}  ` });
     const summary = await res.json();
-    expect(summary.title).toBe('x'.repeat(200));
+    expect(summary.title).toBe('x'.repeat(2500));
   });
 
   it('rejects a non-string title', async () => {
