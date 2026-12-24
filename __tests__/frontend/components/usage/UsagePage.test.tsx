@@ -121,7 +121,7 @@ it('shows 2,000 rows page by page', async () => {
 }, 30_000);
 
 it('asks for the numbers again only after something was counted', async () => {
-  jest.useFakeTimers();
+  jest.useFakeTimers({ now: new Date('2026-07-28T10:00:00Z') });
   const stream = installChangeStream();
   const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
   try {
