@@ -51,8 +51,7 @@ jest.mock('@/backend/services/enduringAgents', () => ({
 }));
 jest.mock('@/backend/services/enduringAgents/store', () => ({
   listPersonaActivities: (...args: unknown[]) => mockListPersonaActivities(...args),
-}));
-jest.mock('@/backend/services/enduringAgents/store', () => ({
+  listPersonas: async () => [],
   getPersona: (personaId: string) => mockGetPersona(personaId),
   getPersonaDeletionTombstone: (personaId: string) => mockGetPersonaDeletionTombstone(personaId),
 }));
