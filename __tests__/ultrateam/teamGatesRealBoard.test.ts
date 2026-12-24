@@ -1,9 +1,11 @@
 /** @jest-environment node */
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FactoryTeam } from 'flujo-factory/team';
 import type { GatedTask } from '@/backend/services/ultrateam/teamGates';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   loadUltrateam: async () => ({ status: 'working', conversationId: 'chat-1', members: [{ name: 'boss', role: 'lead' }] }),
@@ -20,11 +22,10 @@ describe('a team\'s tests on the real board (#1965)', () => {
   let folder: string;
   let team: FactoryTeam;
   let gates: TeamGates;
-  const task = async (taskId = 'part-1'): Promise<GatedTask> => team.supervisor().call('factory_workflow', { action: 'get', taskId });
+  const task = async (): Promise<GatedTask> => team.supervisor().call('factory_workflow', { action: 'get', taskId: 'part-1' });
   const mail = async (agent: string): Promise<string> => (await team.member(agent).call('factory_inbox', { markRead: false })).messages.map((message: { text: string }) => message.text).join('\n');
-  const statusBecomes = async (status: string, taskId = 'part-1') => {
-    while ((await task(taskId)).status !== status) await new Promise((resolve) => setTimeout(resolve, 100));
-  };
+  const statusBecomes = (status: string) => waitUntil(async () => (await task()).status === status, { waitingFor: `the task to be ${status}` });
+  const hears = (agent: string, text: string) => waitUntil(async () => (await mail(agent)).includes(text), { waitingFor: `${agent} to hear "${text}"` });
   const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
   /** Gives out a task, hands `source` in as test.mjs and has the reviewer accept it. */
@@ -69,8 +70,8 @@ describe('a team\'s tests on the real board (#1965)', () => {
     await statusBecomes('revision_required');
     const helper = Number(await readFile(pidFile, 'utf8'));
     expect((await task()).verifications).toEqual([expect.objectContaining({ outcome: 'timed_out' })]);
-    while (alive(helper)) await new Promise((resolve) => setTimeout(resolve, 100));
-    while (!(await mail('ana')).includes('took too long')) await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitUntil(() => !alive(helper), { waitingFor: 'the helper to end' });
+    await hears('ana', 'took too long');
   }, 120_000);
 
   it('on a Git commit send the task back, and the builder is told to hand in files', async () => {
@@ -89,32 +90,41 @@ describe('a team\'s tests on the real board (#1965)', () => {
     await team.member('rita').call('factory_review', { candidateId: 'part-1-v1', accepted: true, rationale: 'Fine.' });
     gates.look();
     await statusBecomes('revision_required');
-    while (!(await mail('ana')).includes('Hand in the files with factory_submit_workspace')) await new Promise((resolve) => setTimeout(resolve, 100));
+    await hears('ana', 'Hand in the files with factory_submit_workspace');
   }, 60_000);
 
   it('wait for a program that is not on this computer, and only the lead is told', async () => {
     await handIn('', { command: 'no-such-program' });
     gates.look();
-    while (!(await mail('boss')).includes('no program "no-such-program"')) await new Promise((resolve) => setTimeout(resolve, 100));
+    await hears('boss', 'no program "no-such-program"');
     expect((await task()).status).toBe('verification');
     expect(await mail('ana')).toBe('');
     gates.stop();
     const before = await mail('boss');
+    const told = jest.spyOn(Object.getPrototypeOf(team.member('boss')) as { call: (name: string) => Promise<unknown> }, 'call');
     gates = new TeamGates('team-1', team, async () => undefined);
     gates.look();
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await waitUntil(() => told.mock.calls.some(([name]) => name === 'factory_message'), { waitingFor: 'the lead to be told again' });
+    await Promise.all(told.mock.results.map((result) => result.value));
+    told.mockRestore();
     expect(await mail('boss')).toBe(before);
   }, 60_000);
 
   it('go on after a restart of FLUJO in the middle of a run', async () => {
-    await handIn('setTimeout(() => {}, 3000)', { timeoutMs: 60_000 });
+    const started = path.join(folder, 'started');
+    const finish = path.join(folder, 'finish');
+    await handIn(`
+      import { appendFileSync, existsSync } from 'node:fs';
+      appendFileSync(${JSON.stringify(started)}, 'x');
+      setInterval(() => { if (existsSync(${JSON.stringify(finish)})) process.exit(0); }, 50);
+    `, { timeoutMs: 60_000 });
     gates.look();
-    while (gates.stateOf(await task()) !== 'running') await new Promise((resolve) => setTimeout(resolve, 50));
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await waitUntil(() => existsSync(started), { waitingFor: 'the test to start' });
     gates.stop();
     gates = new TeamGates('team-1', team, async () => undefined);
     gates.look();
+    await writeFile(finish, '');
     await statusBecomes('accepted');
-    expect((await task()).verifications).toHaveLength(1);
+    expect(await readFile(started, 'utf8')).toBe('x');
   }, 60_000);
 });
