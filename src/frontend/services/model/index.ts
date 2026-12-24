@@ -1,5 +1,6 @@
 import { readDeletedHeader, type DeletedSummary } from '@/shared/types/trash';
 import { Model } from '@/shared/types';
+import type { ModelChanges } from '@/shared/types/model/changes';
 import { ModelTestResult, NormalizedModel } from '@/shared/types/model/response';
 import {
   antigravityProblemReply,
@@ -22,6 +23,8 @@ export interface ModelResult {
   error?: string;
   /** Multi-user mode (#575): someone else saved this model first; nothing was saved. */
   conflict?: EditConflict;
+  /** FLUJO answered that this cannot be saved as it is. Otherwise trying again can help. */
+  refused?: boolean;
 }
 
 /** A failed request, with the answer the server gave. */
@@ -42,7 +45,7 @@ interface ModelsResult {
   error?: string;
 }
 
-class ModelService {
+export class ModelService {
   private notifyCatalogChanged(): void {
     if (typeof window !== 'undefined') window.dispatchEvent(new Event(MODEL_CATALOG_CHANGED_EVENT));
   }
@@ -292,6 +295,22 @@ class ModelService {
         success: false,
         error: errorMessage,
       };
+    }
+  }
+
+  /** Change some fields of a saved model, or its place in the list. Everything else stays as it is. */
+  async changeModel(id: string, changes: ModelChanges): Promise<ModelResult> {
+    try {
+      const model = await this.fetchWithErrorHandling<Model>(`/api/model/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(changes),
+      });
+      this.notifyCatalogChanged();
+      return { success: true, model };
+    } catch (error) {
+      const refused = error instanceof ModelRequestError && [400, 404].includes(error.status);
+      return { success: false, error: error instanceof Error ? error.message : undefined, refused };
     }
   }
 

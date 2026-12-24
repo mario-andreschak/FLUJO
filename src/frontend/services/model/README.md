@@ -10,7 +10,7 @@ The Model implementation follows a clean architecture pattern with clear separat
 ┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
 │                 │     │                 │     │                 │
 │  UI Components  │◄───►│  Frontend       │◄───►│  API Layer      │◄───┐
-│  (ModelClient)  │     │  Service        │     │  (Adapters)     │    │
+│  (AI models)    │     │  Service        │     │  (Adapters)     │    │
 └─────────────────┘     └─────────────────┘     └─────────────────┘    │
                                                         │               │
                                                         ▼               │
