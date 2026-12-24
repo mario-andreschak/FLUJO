@@ -1047,6 +1047,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       setSaveStatus('saved');
       // If the rename was reached from "Save Changes" in the unsaved-changes
       // dialog, the save is now done — continue the interrupted navigation.
+      await afterNextRender();
       runPendingNavigation();
     }
 
@@ -1065,6 +1066,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
   const handleSaveAndContinue = async () => {
     const result = await handleSave(true);
     if (result === 'saved') {
+      await afterNextRender();
       runPendingNavigation();
       handleDialogClose();
     } else if (result === 'invalid-name') {

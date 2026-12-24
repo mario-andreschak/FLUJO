@@ -67,20 +67,27 @@ export default function MeetingsManager() {
   const [submitting, setSubmitting] = useState(false);
   const [busyMeetingIds, setBusyMeetingIds] = useState<ReadonlySet<string>>(new Set());
   const [streamConnected, setStreamConnected] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [meetingErrors, setMeetingErrors] = useState<{ load?: string | null; change?: string | null }>({});
   const [wizardError, setWizardError] = useState<string | null>(null);
   const openMeetingIdRef = useRef(selectedId);
 
-  /** Every answer about a meeting goes through these two: one that arrives after the person left that meeting is dropped. */
+  /**
+   * Every answer about a meeting goes through these two: one that arrives after the person left that meeting is
+   * dropped, and so is an older version of the meeting than the one shown.
+   */
   const showMeeting = useCallback((meeting: MeetingRecord, events: MeetingEvent[] = []) => {
     if (openMeetingIdRef.current !== meeting.id) return;
-    setDetail((current) => ({
-      meeting,
-      events: mergeEvents(current?.meeting.id === meeting.id ? current.events : [], events),
-    }));
+    setDetail((current) => {
+      if (current?.meeting.id !== meeting.id) return { meeting, events: mergeEvents([], events) };
+      return {
+        meeting: current.meeting.updatedAt > meeting.updatedAt ? current.meeting : meeting,
+        events: mergeEvents(current.events, events),
+      };
+    });
   }, []);
-  const showMeetingError = useCallback((id: string, message: string | null) => {
-    if (openMeetingIdRef.current === id) setError(message);
+  const showMeetingError = useCallback((id: string, from: 'load' | 'change', message: string | null) => {
+    if (openMeetingIdRef.current === id) setMeetingErrors((current) => ({ ...current, [from]: message }));
   }, []);
 
   useEffect(() => {
@@ -98,11 +105,11 @@ export default function MeetingsManager() {
   const fetchList = useCallback(() => meetingsService.list()
     .then((items) => {
       setMeetings(items.slice().sort((a, b) => b.updatedAt - a.updatedAt));
-      setError(null);
+      setListError(null);
     })
     .catch((loadError) => {
       log.warn('Failed to load meetings', loadError);
-      setError(loadError instanceof Error ? loadError.message : t('meetings.error.load'));
+      setListError(loadError instanceof Error ? loadError.message : t('meetings.error.load'));
     })
     .finally(() => setListLoading(false)), [t]);
 
@@ -115,11 +122,11 @@ export default function MeetingsManager() {
   const loadDetail = useCallback((id: string, foreground = false) => meetingsService.get(id)
     .then((next) => {
       showMeeting(next.meeting, next.events);
-      showMeetingError(id, null);
+      showMeetingError(id, 'load', null);
     })
     .catch((loadError) => {
       log.warn('Failed to load meeting', { id, loadError });
-      showMeetingError(id, loadError instanceof Error ? loadError.message : t('meetings.error.loadOne'));
+      showMeetingError(id, 'load', loadError instanceof Error ? loadError.message : t('meetings.error.loadOne'));
     })
     .finally(() => {
       if (foreground && openMeetingIdRef.current === id) setDetailLoading(false);
@@ -169,7 +176,7 @@ export default function MeetingsManager() {
   const selectMeeting = (id: string | null) => {
     openMeetingIdRef.current = id;
     setSelectedId(id);
-    setError(null);
+    setMeetingErrors({});
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       if (id) url.searchParams.set('meeting', id);
@@ -191,7 +198,7 @@ export default function MeetingsManager() {
         showMeeting(await meetingsService.start(created.id));
         await loadDetail(created.id);
       } catch (startError) {
-        showMeetingError(created.id, startError instanceof Error ? startError.message : t('meetings.error.start'));
+        showMeetingError(created.id, 'change', startError instanceof Error ? startError.message : t('meetings.error.start'));
       }
       await loadList();
     } catch (createError) {
@@ -204,6 +211,7 @@ export default function MeetingsManager() {
   /** Asks the server to change a meeting. The meeting is busy meanwhile, also when the person leaves it and comes back. */
   const changeMeeting = async (id: string, change: () => Promise<MeetingRecord>) => {
     setBusyMeetingIds((current) => new Set(current).add(id));
+    showMeetingError(id, 'change', null);
     try {
       showMeeting(await change());
       await loadDetail(id);
@@ -219,7 +227,7 @@ export default function MeetingsManager() {
       await changeMeeting(selectedId, () => meetingsService.resume(selectedId, steeringPrompt?.trim() || undefined));
     } catch (continueError) {
       const message = continueError instanceof Error ? continueError.message : t('meetings.error.create');
-      showMeetingError(selectedId, message);
+      showMeetingError(selectedId, 'change', message);
       throw continueError instanceof Error ? continueError : new Error(message);
     }
   };
@@ -288,7 +296,7 @@ export default function MeetingsManager() {
     try {
       await changeMeeting(selectedId, () => meetingsService.start(selectedId));
     } catch (startError) {
-      showMeetingError(selectedId, startError instanceof Error ? startError.message : t('meetings.error.start'));
+      showMeetingError(selectedId, 'change', startError instanceof Error ? startError.message : t('meetings.error.start'));
     }
   };
 
@@ -297,11 +305,12 @@ export default function MeetingsManager() {
     try {
       await changeMeeting(selectedId, () => meetingsService.cancel(selectedId));
     } catch (stopError) {
-      showMeetingError(selectedId, stopError instanceof Error ? stopError.message : t('meetings.error.stop'));
+      showMeetingError(selectedId, 'change', stopError instanceof Error ? stopError.message : t('meetings.error.stop'));
     }
   };
 
   const selectedMeeting: MeetingRecord | null = detail?.meeting.id === selectedId ? detail.meeting : null;
+  const meetingError = meetingErrors.change ?? meetingErrors.load ?? null;
 
   return (
     <Box sx={{ minHeight: 'calc(100vh - var(--app-bar-height))' }}>
@@ -313,7 +322,7 @@ export default function MeetingsManager() {
         badge={<Chip size="small" color="warning" variant="outlined" label={t('meetings.experimental')} />}
         actions={(
           <>
-            {!selectedId && error && (
+            {!selectedId && listError && (
               <Button variant="outlined" startIcon={<ActionIcon.Retry />} onClick={() => void loadList()}>{t('common.tryAgain')}</Button>
             )}
             <Button variant="contained" startIcon={<AddRounded />} onClick={() => { setWizardSeed(null); setWizardError(null); setWizardOpen(true); }}>
@@ -324,7 +333,7 @@ export default function MeetingsManager() {
       />
 
       <Box component="main" sx={{ width: '100%', maxWidth: 1440, mx: 'auto', px: { xs: 2, sm: 3, lg: 4 }, py: { xs: 2.5, sm: 3.5 } }}>
-        {!selectedId && error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+        {!selectedId && listError && <Alert severity="error" sx={{ mb: 2 }}>{listError}</Alert>}
         {selectedId ? (
           detailLoading && !selectedMeeting ? (
             <Stack spacing={1.5} sx={{ alignItems: "center", justifyContent: "center",  minHeight: 430 }}>
@@ -338,7 +347,7 @@ export default function MeetingsManager() {
               events={detail?.events ?? []}
               streamConnected={streamConnected}
               busy={busyMeetingIds.has(selectedMeeting.id)}
-              error={error}
+              error={meetingError}
               onBack={() => selectMeeting(null)}
               onStart={startMeeting}
               onStop={stopMeeting}
@@ -353,7 +362,7 @@ export default function MeetingsManager() {
               severity="error"
               action={<Button color="inherit" onClick={() => selectMeeting(null)}>{t('meetings.back')}</Button>}
             >
-              {error ?? t('meetings.error.notFound')}
+              {meetingError ?? t('meetings.error.notFound')}
             </Alert>
           )
         ) : (

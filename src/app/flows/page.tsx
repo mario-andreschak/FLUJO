@@ -34,6 +34,7 @@ import PageHeader from '@/frontend/components/shared/PageHeader';
 import { setNavigationGuard, clearNavigationGuard, NavigationGuard } from '@/frontend/utils/navigationGuard';
 import { useEntityDeepLink } from '@/frontend/hooks/useEntityDeepLink';
 import { useHistoryGuard } from '@/frontend/hooks/useHistoryGuard';
+import { useLatest } from '@/frontend/hooks/useLatest';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { navigateWorkspaceRoute } from '@/frontend/utils/workspaceNavigation';
@@ -120,6 +121,7 @@ const FlowsPage = () => {
   // persisted just before the root on first save, so every subflowId resolves. Discarding
   // the draft discards these too.
   const [draftDescendants, setDraftDescendants] = useState<Flow[]>([]);
+  const latestDraft = useLatest({ flow: draftFlow, descendants: draftDescendants });
   // A delete that needs the person's choices for the places still using the flow (#1389).
   const [pendingDelete, setPendingDelete] = useState<{
     usage: FlowUsage;
@@ -296,9 +298,10 @@ const FlowsPage = () => {
       setBuilderEntryMode(undefined);
       // Leaving a generated draft without saving discards it — the root AND any
       // auto-generated subflow descendants (the dashboard only shows saved flows, so a
-      // lingering draft would be unreachable anyway).
-      if (draftFlow && draftFlow.id === selectedFlow) {
-        const hadDescendants = draftDescendants.length > 0;
+      // lingering draft would be unreachable anyway). "Save changes" may have saved it since Back was pressed.
+      const draft = latestDraft.current;
+      if (draft.flow && draft.flow.id === selectedFlow) {
+        const hadDescendants = draft.descendants.length > 0;
         setDraftFlow(null);
         setDraftDescendants([]);
         setSelectedFlow(null);
@@ -319,7 +322,7 @@ const FlowsPage = () => {
         router.replace('/flows');
       }
     });
-  }, [draftFlow, draftDescendants, selectedFlow, showSnackbar, t, historyGuard, router, leaveEditor]);
+  }, [latestDraft, selectedFlow, showSnackbar, t, historyGuard, router, leaveEditor]);
   
   // Handle banner close
   const handleSnackbarClose = useCallback(() => {

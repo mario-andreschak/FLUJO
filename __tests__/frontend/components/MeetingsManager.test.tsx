@@ -144,6 +144,68 @@ describe('MeetingsManager', () => {
     expect(openMeeting()).toBe('Alpha, completed, ready, No model');
   });
 
+  it('shows why a new meeting could not start, also after the list and the meeting have loaded', async () => {
+    const slowDetail = later<unknown>();
+    mockService.get.mockReturnValueOnce(slowDetail.promise);
+    mockService.create.mockResolvedValue(beta);
+    mockService.start.mockRejectedValue(new Error('No model'));
+    await act(async () => { render(<MeetingsManager />); });
+    await press('New meeting');
+    await press('Create');
+    expect(openMeeting()).toBe('Beta, draft, ready, No model');
+
+    await slowDetail.answer({ meeting: beta, events: [] });
+    expect(openMeeting()).toBe('Beta, draft, ready, No model');
+  });
+
+  it('keeps the error of the open meeting when the list is loaded for an earlier one', async () => {
+    const slow = later<MeetingRecord>();
+    mockService.start.mockReturnValueOnce(slow.promise).mockRejectedValueOnce(new Error('Beta has no model'));
+    await act(async () => { render(<MeetingsManager />); });
+    await press('Open Alpha');
+    await press('Start');
+    await press('Back');
+    await press('Open Beta');
+    await press('Start');
+
+    await slow.answer({ ...alpha, status: 'running' });
+
+    expect(openMeeting()).toBe('Beta, draft, ready, Beta has no model');
+  });
+
+  it('shows an error of the list only in the list', async () => {
+    const slow = later<MeetingRecord>();
+    mockService.start.mockReturnValueOnce(slow.promise);
+    await act(async () => { render(<MeetingsManager />); });
+    await press('Open Alpha');
+    await press('Start');
+    await press('Back');
+    await press('Open Beta');
+    mockService.list.mockRejectedValue(new Error('List failed'));
+
+    await slow.answer({ ...alpha, status: 'running' });
+    expect(openMeeting()).toBe('Beta, draft, ready, no error');
+
+    await press('Back');
+    expect(screen.getByRole('alert')).toHaveTextContent('List failed');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('does not go back to "running" when an older answer arrives after Stop', async () => {
+    const running = { ...alpha, status: 'running' as const, updatedAt: 2 };
+    const stopped = { ...alpha, status: 'cancelled' as const, updatedAt: 3 };
+    const olderDetail = later<unknown>();
+    mockService.get.mockResolvedValueOnce({ meeting: running, events: [] }).mockReturnValueOnce(olderDetail.promise);
+    mockService.cancel.mockResolvedValue(stopped);
+    await act(async () => { render(<MeetingsManager />); });
+    await press('Open Alpha');
+    await press('Stop');
+    expect(openMeeting()).toBe('Alpha, cancelled, busy, no error');
+
+    await olderDetail.answer({ meeting: running, events: [] });
+    expect(openMeeting()).toBe('Alpha, cancelled, ready, no error');
+  });
+
   it('starts a follow-up meeting with an empty message box', async () => {
     mockService.create.mockResolvedValue(beta);
     mockService.start.mockResolvedValue(beta);
