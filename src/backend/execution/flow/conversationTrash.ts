@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { withRunResourcesOf } from '@/backend/services/runResources';
-import { deleteChatRecords } from '@/backend/services/storageCare/chatRecords';
 import { TRASH_RETENTION_MS } from '@/backend/services/trash';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
@@ -264,6 +263,7 @@ async function throwAway(records: TrashRecord[], trash: Trash): Promise<boolean>
     }
   }
   if (gone.size) {
+    const { deleteChatRecords } = await import('@/backend/services/storageCare/chatRecords');
     await deleteChatRecords(gone);
     await forgetConversationMarks(gone);
     touchConversationsInIndex(gone);

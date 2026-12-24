@@ -18,7 +18,7 @@ const NAMES: Readonly<Record<StorageKind, TranslationKey>> = {
   other: 'settings.storageUsage.other',
 };
 
-const UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'];
+const UNITS = ['kilobyte', 'megabyte', 'gigabyte', 'terabyte'];
 
 async function ask<T>(method: 'GET' | 'POST'): Promise<T | null> {
   try {
@@ -48,8 +48,9 @@ export default function StorageUsageSettings() {
   }, [asked, t]);
 
   const size = (bytes: number) => {
-    const power = bytes < 1000 ? 0 : Math.min(UNITS.length - 1, Math.floor(Math.log10(bytes) / 3));
-    return formatNumber(bytes / 1000 ** power, { style: 'unit', unit: UNITS[power], maximumFractionDigits: power > 2 ? 1 : 0 });
+    const kilobytes = Math.ceil(bytes / 1000);
+    const power = kilobytes < 1000 ? 0 : Math.min(UNITS.length - 1, Math.floor(Math.log10(kilobytes) / 3));
+    return formatNumber(kilobytes / 1000 ** power, { style: 'unit', unit: UNITS[power], maximumFractionDigits: power > 1 ? 1 : 0 });
   };
 
   const tidy = async () => {

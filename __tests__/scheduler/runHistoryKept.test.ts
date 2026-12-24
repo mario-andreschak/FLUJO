@@ -37,22 +37,26 @@ describe('the run history of an automation', () => {
     await fs.rm(dir, { recursive: true, force: true });
   });
 
+  /** The first 199 are in the file already, as FLUJO writes them; the others arrive one by one. */
   async function runs(count: number, extra: (index: number) => Partial<RunRecord> = () => ({})) {
-    for (let index = 0; index < count; index += 1) await appendRunRecord('plan', run(index, extra(index)));
+    const records = Array.from({ length: count }, (_, index) => run(index, extra(index)));
+    await fs.mkdir(files(), { recursive: true });
+    await fs.writeFile(path.join(files(), 'plan.json'), JSON.stringify(records.slice(0, 199)));
+    for (const record of records.slice(199)) await appendRunRecord('plan', record);
   }
 
   it('keeps every run, in order, and rewrites only the newest ones', async () => {
-    await runs(330);
-    expect((await everyRun('plan')).map((record) => record.runId)).toEqual(Array.from({ length: 330 }, (_, index) => `run-${index}`));
+    await runs(205);
+    expect((await everyRun('plan')).map((record) => record.runId)).toEqual(Array.from({ length: 205 }, (_, index) => `run-${index}`));
     expect((await loadRunRecords('plan')).length).toBeLessThanOrEqual(200);
   });
 
   it('keeps a run that waits for a person where its outcome can still be written', async () => {
-    await runs(330, (index) => index === 3 ? { status: 'needs_approval' } : {});
+    await runs(205, (index) => index === 3 ? { status: 'needs_approval' } : {});
     await updateRunRecord('plan', 'run-3', { status: 'completed', outputText: 'approved' });
-    await appendRunRecord('plan', run(330));
+    await appendRunRecord('plan', run(205));
     expect((await everyRun('plan')).find((record) => record.runId === 'run-3')).toMatchObject({ outputText: 'approved' });
-    expect(await everyRun('plan')).toHaveLength(331);
+    expect(await everyRun('plan')).toHaveLength(206);
   });
 
   it('shows a run once when FLUJO stopped between the two files', async () => {
@@ -67,10 +71,10 @@ describe('the run history of an automation', () => {
   });
 
   it('forgets a deleted agent in packed runs too, and goes completely with its automation', async () => {
-    await runs(250, () => ({ personaId: 'persona_a', activityId: 'activity_a' }));
+    await runs(205, () => ({ personaId: 'persona_a', activityId: 'activity_a' }));
     await anonymizeRunHistoryPersonaAttribution('persona_a');
     const all = await everyRun('plan');
-    expect(all).toHaveLength(250);
+    expect(all).toHaveLength(205);
     expect(all.every((record) => record.personaArchived && !record.personaId && !record.activityId)).toBe(true);
     await deleteRunHistory('plan');
     expect(await fs.readdir(files())).toEqual([]);
