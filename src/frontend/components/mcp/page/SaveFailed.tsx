@@ -1,17 +1,13 @@
 'use client';
 
-import { Alert } from '@mui/material';
+import { Failed } from '@/frontend/chat/setup/Failed';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { SaveProblem } from './appsStore';
+import type { AppProblem } from './appsStore';
 
 /** Why something about an app was not saved, and what helps. */
-export default function SaveFailed({ problem }: { problem?: SaveProblem }) {
+export default function SaveFailed({ problem }: { problem?: AppProblem }) {
   const { t } = useI18n();
   if (!problem) return null;
-  return (
-    <Alert severity="error">
-      {t(problem.needsHostAccess ? 'apps.needsHostAccess' : 'apps.notSaved')}
-      {!problem.needsHostAccess && problem.message && ` ${problem.message}`}
-    </Alert>
-  );
+  if (problem.needsHostAccess) return <Failed reason="">{t('apps.needsHostAccess')}</Failed>;
+  return <Failed reason={problem.message}>{t(problem.refused ? 'apps.notSaved' : 'chat.page.notReached')}</Failed>;
 }

@@ -87,6 +87,14 @@ describe('updateServerConfig on a connected, still-enabled server', () => {
     expect(createNewClientMock).toHaveBeenCalledTimes(2);
   });
 
+  it('lets a resting app rest when only its star or folder changes, and starts it when its command changes', async () => {
+    const svc = new MCPService();
+    await svc.updateServerConfig('srv', { favorite: true, folder: 'Work' });
+    expect(createNewClientMock).not.toHaveBeenCalled();
+    await svc.updateServerConfig('srv', { command: 'y' } as any);
+    expect(createNewClientMock).toHaveBeenCalledTimes(1);
+  });
+
   it('starts the changed app for new calls and leaves a running call its connection until it ends', async () => {
     const svc = new MCPService();
     createNewClientMock.mockImplementation(makeClient);

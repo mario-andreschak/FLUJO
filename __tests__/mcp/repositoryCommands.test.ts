@@ -117,10 +117,10 @@ describe('prepareRepository', () => {
   it('takes the one app a link into a folder of the repository leads to', async () => {
     repositoryWith({ install: { success: true }, build: { success: true } });
     const answer = await prepareRepository('https://github.com/acme/apps/tree/next/src/notes', { onStep: () => undefined, onOutput: () => undefined });
-    expect(bodyOf((global.fetch as jest.Mock).mock.calls[0])).toMatchObject({ repoUrl: 'https://github.com/acme/apps.git', savePath: 'mcp-servers/acme-apps', branch: 'next' });
+    expect(bodyOf((global.fetch as jest.Mock).mock.calls[0])).toMatchObject({ repoUrl: 'https://github.com/acme/apps.git', savePath: 'mcp-servers/acme-apps@next', branch: 'next' });
     expect(answer.config).toMatchObject({
       name: 'notes',
-      rootPath: 'mcp-servers/acme-apps/src/notes',
+      rootPath: 'mcp-servers/acme-apps@next/src/notes',
       source: { repositoryUrl: 'https://github.com/acme/apps', subdirectory: 'src/notes' },
     });
   });

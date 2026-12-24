@@ -1,25 +1,19 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material';
+import { jsonOf } from '@/frontend/chat/setup/http';
+import { Loaded, useLoaded } from '@/frontend/chat/setup/useLoaded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AgentCapability, AgentPermissionsView, AgentPermissionView } from '@/shared/agentPermissions';
+
+const read = async () => jsonOf<AgentPermissionsView>(await fetch('/api/agent-permissions', { cache: 'no-store' }));
 
 /** What agents may do on this computer: use the browser and see the screen. */
 export default function ComputerPermissions() {
   const { t } = useI18n();
-  const [permissions, setPermissions] = useState<AgentPermissionsView | null>(null);
+  const permissions = useLoaded(read, 'permissions');
   const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch('/api/agent-permissions', { cache: 'no-store', signal: controller.signal })
-      .then(async response => { if (response.ok) setPermissions(await response.json()); })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, []);
-
-  if (!permissions) return null;
 
   const save = async (capability: AgentCapability, everyone: boolean, agents: string[]) => {
     const response = await fetch('/api/agent-permissions', {
@@ -28,7 +22,7 @@ export default function ComputerPermissions() {
       body: JSON.stringify({ capability, everyone, agents }),
     }).catch(() => null);
     setFailed(!response?.ok);
-    if (response?.ok) setPermissions(await response.json());
+    if (response?.ok) permissions.take(await response.json());
   };
 
   const row = (capability: AgentCapability, permission: AgentPermissionView) => {
@@ -75,8 +69,9 @@ export default function ComputerPermissions() {
 
   return (
     <Stack spacing={2}>
-      {row('browser', permissions.browser)}
-      {row('screen', permissions.screen)}
+      <Loaded from={permissions} failed={t(permissions.isForbidden ? 'mcp.computer.notAllowed' : 'mcp.computer.notLoaded')}>
+        {({ browser, screen }) => <>{row('browser', browser)}{row('screen', screen)}</>}
+      </Loaded>
       {failed && <Alert severity="error">{t('mcp.computer.saveFailed')}</Alert>}
     </Stack>
   );

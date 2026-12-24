@@ -3,10 +3,10 @@ import { useLatest } from '@/frontend/hooks/useLatest';
 
 const holdsFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') === true;
 
-/** Takes a file dropped anywhere in the window. True while one hangs over it. */
-export function useFileDrop(onFile: (file: File) => void): boolean {
+/** Takes files dropped anywhere in the window. True while one hangs over it. */
+export function useFileDrop(onFiles: (files: File[]) => void): boolean {
   const [isOver, setIsOver] = useState(false);
-  const latest = useLatest(onFile);
+  const latest = useLatest(onFiles);
   useEffect(() => {
     const over = (event: DragEvent) => {
       if (!holdsFiles(event)) return;
@@ -18,8 +18,7 @@ export function useFileDrop(onFile: (file: File) => void): boolean {
       setIsOver(false);
       if (event.defaultPrevented || !holdsFiles(event)) return;
       event.preventDefault();
-      const file = event.dataTransfer?.files[0];
-      if (file) latest.current(file);
+      latest.current([...event.dataTransfer?.files ?? []]);
     };
     window.addEventListener('dragover', over);
     window.addEventListener('dragleave', leave);

@@ -13,10 +13,24 @@ import { readNdjsonStream } from '@/frontend/utils/ndjsonReader';
 import { createLogger } from '@/utils/logger';
 import type { DeletedSummary } from '@/shared/types/trash';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
+import type { WhereUsed } from '@/utils/shared/whereUsed';
+import { isNoAnswer } from '@/frontend/chat/store/asking';
 
 export type McpServerDeleteResult =
   | { status: 'deleted'; deleted?: DeletedSummary }
   | { status: 'failed'; error: string };
+
+/** Nothing was saved. Without `isRefused` FLUJO did not answer, and the same may work a moment later. */
+export interface SaveRefusal {
+  success: false;
+  error: string;
+  isRefused: boolean;
+  /** The app is not there any more. */
+  isGone: boolean;
+  hostAccessRequired: boolean;
+}
+const NOT_SAVED: SaveRefusal = { success: false, error: '', isRefused: false, isGone: false, hostAccessRequired: false };
+
 import { announceEditConflict, baseRevisionHeaders, editConflictFrom } from '@/frontend/services/sharedItems';
 import {
   callStreamingTool,
@@ -497,7 +511,7 @@ class MCPService {
    * regardless of whether the server can connect with the new configuration.
    */
   async updateServerConfig(serverName: string, updates: Partial<MCPServerConfig>,
-    options: { baseRevision?: string | null } = {}) {
+    options: { baseRevision?: string | null } = {}): Promise<{ success: true; data: MCPServerConfig } | SaveRefusal> {
     try {
       const response = await fetch(`/api/mcp/servers/${encodeURIComponent(serverName)}`, {
         method: 'PUT',
@@ -522,10 +536,10 @@ class MCPService {
           mine: updates,
           saveMine: async () => {
             const retry = await this.updateServerConfig(serverName, updates, { baseRevision: conflict.currentRevision });
-            return 'success' in retry && retry.success === true;
+            return retry.success;
           },
         });
-        return { success: false, error: conflict.message, conflict };
+        return { ...NOT_SAVED, error: conflict.message, isRefused: true };
       }
 
       if (response.ok) {
@@ -539,9 +553,9 @@ class MCPService {
         return { success: true, data };
       }
 
-      // A server error can still mean the switch was saved and only connecting failed,
-      // so toggling a server that can't connect is no error. A refusal (4xx) saved nothing.
-      if (updates.disabled !== undefined && response.status >= 500) {
+      // An error of FLUJO itself can still mean the switch was saved and only connecting failed,
+      // so toggling a server that can't connect is no error. A FLUJO that restarts (502 to 504) saved nothing.
+      if (updates.disabled !== undefined && response.status === 500) {
         log.info(`Config update for ${serverName} treated as success for toggle operation`);
         const effectiveConfig = { ...updates, name: serverName };
         if (typeof window !== 'undefined') {
@@ -549,18 +563,20 @@ class MCPService {
             detail: { serverName, config: effectiveConfig },
           }));
         }
-        return {
-          success: true,
-          data: effectiveConfig,
-          _originalError: data.error, // Store the original error for debugging
-        };
+        return { success: true, data: effectiveConfig as MCPServerConfig };
       }
 
       log.warn(`Failed to update server config for ${serverName}:`, data.error);
-      return { success: false, error: data.error, hostAccessRequired: data.code === 'HOST_ACCESS_REQUIRED' };
+      return {
+        success: false,
+        error: data.error ?? '',
+        isRefused: isNoAnswer({ status: response.status }),
+        isGone: response.status === 404,
+        hostAccessRequired: data.code === 'HOST_ACCESS_REQUIRED',
+      };
     } catch (error) {
       log.warn(`Failed to update server config for ${serverName}:`, error);
-      return { error: 'Failed to update server config' };
+      return NOT_SAVED;
     }
   }
 
@@ -802,6 +818,16 @@ class MCPService {
     try {
       const response = await fetch('/api/mcp/status');
       return response.ok ? await response.json() as AppStatuses : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Which agents and automations use each app, by its name. */
+  async loadUsage(): Promise<WhereUsed | undefined> {
+    try {
+      const response = await fetch('/api/mcp/usage');
+      return response.ok ? await response.json() as WhereUsed : undefined;
     } catch {
       return undefined;
     }

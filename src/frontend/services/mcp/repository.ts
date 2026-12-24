@@ -52,12 +52,16 @@ export function repositoryAddress(link: string): string {
   return `https://github.com/${owner}/${repository}`;
 }
 
-async function download(repositoryUrl: string, branch: string | undefined, folder: string, signal?: AbortSignal): Promise<{ folder: string; envExample: string }> {
+async function download(repositoryUrl: string, branch: string | undefined, folder: string, signal?: AbortSignal): Promise<{ folder: string; envExample: string; keptAs?: string }> {
   const response = await askGit({ action: 'clone', repoUrl: `${repositoryUrl}.git`, savePath: folder, branch }, signal);
-  const answer = await response.json() as { error?: string; relativePath?: string; envExample?: string };
+  const answer = await response.json() as { error?: string; relativePath?: string; envExample?: string; keptAs?: string };
   if (!answer.relativePath) throw new Error(answer.error || repositoryUrl);
-  return { folder: answer.relativePath.replace(/\\/g, '/'), envExample: answer.envExample ?? '' };
+  return { folder: answer.relativePath.replace(/\\/g, '/'), envExample: answer.envExample ?? '', keptAs: answer.keptAs };
 }
+
+/** Each branch has a folder of its own, so an app from one never replaces the app from another. */
+const folderOf = ({ owner, repository, branch }: { owner: string; repository: string; branch?: string }) =>
+  `${SERVER_DIR_PREFIX}/${owner}-${repository}${branch ? `@${branch.replace(/[^\w.-]/g, '_')}` : ''}`;
 
 const variablesIn = (text: string): Record<string, string> => Object.fromEntries(text.split('\n')
   .filter(line => !line.trim().startsWith('#'))
@@ -75,11 +79,17 @@ export async function prepareRepository(link: string, { onStep, onOutput, signal
   onStep: (step: RepositoryStep) => void;
   onOutput: (chunk: string) => void;
   signal?: AbortSignal;
-}): Promise<{ config: Partial<MCPServerConfig>; isReady: boolean; output: string }> {
+}): Promise<{
+  config: Partial<MCPServerConfig>;
+  isReady: boolean;
+  output: string;
+  /** The Git branch that holds what the person had changed in an earlier download. */
+  keptAs?: string;
+}> {
   const { owner, repository, branch, subfolder } = partsOf(link);
   const repositoryUrl = repositoryAddress(link);
   onStep('download');
-  const { folder: root, envExample } = await download(repositoryUrl, branch, `${SERVER_DIR_PREFIX}/${owner}-${repository}`, signal);
+  const { folder: root, envExample, keptAs } = await download(repositoryUrl, branch, folderOf({ owner, repository, branch }), signal);
   const folder = subfolder ? `${root}/${subfolder}` : root;
   const name = subfolder.split('/').pop() || repository;
   const found = await parseRepositoryConfig({ repoPath: folder, repoName: name, owner });
@@ -95,7 +105,7 @@ export async function prepareRepository(link: string, { onStep, onOutput, signal
     if (!command?.trim()) continue;
     onStep(step);
     const result = await runRepositoryCommand(step, { folder, command: command.trim(), onOutput, signal });
-    if (!result.success) return { config, isReady: false, output: result.output };
+    if (!result.success) return { config, isReady: false, output: result.output, keptAs };
   }
-  return { config, isReady: config.transport !== 'stdio' || Boolean(config.command?.trim()), output: '' };
+  return { config, isReady: config.transport !== 'stdio' || Boolean(config.command?.trim()), output: '', keptAs };
 }

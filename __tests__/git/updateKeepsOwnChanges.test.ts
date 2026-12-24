@@ -9,9 +9,11 @@ let privateFixture: Awaited<ReturnType<typeof installPrivateProfileFixture>>;
 let folder: string;
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
-const pull = async (savePath: string) => (await POST({
-  json: async () => ({ action: 'pullUpdates', savePath }), headers: new Headers({ host: 'localhost:4200' }),
+const ask = async (body: object) => (await POST({
+  json: async () => body, headers: new Headers({ host: 'localhost:4200' }),
 } as never)).json();
+const pull = (savePath: string) => ask({ action: 'pullUpdates', savePath });
+const download = (savePath: string, branch?: string) => ask({ action: 'clone', repoUrl: 'https://github.com/acme/app.git', savePath, branch });
 
 beforeEach(async () => {
   privateFixture = await installPrivateProfileFixture();
@@ -49,4 +51,31 @@ it('makes no branch when nothing was changed here', async () => {
   expect(answer).toMatchObject({ success: true, updated: true });
   expect(answer.keptAs).toBeUndefined();
   expect(git(here, 'branch', '--format=%(refname:short)')).toBe('main');
+});
+
+it('downloads again what is there already, so an app added twice is the newest one', async () => {
+  const here = path.join(folder, 'here');
+  await fs.writeFile(path.join(here, 'app.js'), 'mine');
+  const answer = await download(here);
+  expect(answer).toMatchObject({ success: true, keptAs: expect.stringMatching(/^before-update-/) });
+  expect(await fs.readFile(path.join(here, 'app.js'), 'utf8')).toBe('second');
+});
+
+it('brings the branch a link names, also over another one', async () => {
+  const made = path.join(folder, 'made');
+  git(made, 'checkout', '-qb', 'next');
+  await fs.writeFile(path.join(made, 'app.js'), 'next');
+  git(made, 'commit', '-qam', 'next');
+  const here = path.join(folder, 'here');
+  expect(await download(here, 'next')).toMatchObject({ success: true });
+  expect(await fs.readFile(path.join(here, 'app.js'), 'utf8')).toBe('next');
+  expect(git(here, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('next');
+});
+
+it('leaves a folder alone that only stands inside another repository', async () => {
+  const inside = path.join(folder, 'here', 'inside');
+  await fs.mkdir(inside);
+  await fs.writeFile(path.join(folder, 'here', 'app.js'), 'mine');
+  expect(await download(inside)).toMatchObject({ success: true });
+  expect(await fs.readFile(path.join(folder, 'here', 'app.js'), 'utf8')).toBe('mine');
 });

@@ -33,7 +33,7 @@ export default function AppMenu({ app, folders, actions }: { app: AppConfig; fol
     <Stack direction="row" sx={{ flexShrink: 0 }}>
       <CopyToTeamButton kind="mcp-server" itemId={app.name} itemName={name} />
       <IconButton
-        aria-label={t('apps.do.more', { name })}
+        aria-label={t('ui.list.moreFor', { name })}
         aria-haspopup="menu"
         onClick={(event: MouseEvent<HTMLElement>) => { setCopied(undefined); setAnchor(event.currentTarget); }}
       >
@@ -41,13 +41,13 @@ export default function AppMenu({ app, folders, actions }: { app: AppConfig; fol
       </IconButton>
       <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
         {item(t('apps.do.restart'), actions.restart)}
-        {item(t(app.favorite ? 'apps.do.unstar' : 'apps.do.star'), actions.star)}
-        <MenuItem onClick={() => { setFolderAnchor(anchor); setAnchor(null); }}>{t('apps.do.folder')}</MenuItem>
+        {item(t(app.favorite ? 'ui.list.unstar' : 'ui.list.star'), actions.star)}
+        <MenuItem onClick={() => { setFolderAnchor(anchor); setAnchor(null); }}>{t('ui.list.folder')}</MenuItem>
         <MenuItem onClick={() => void copyText(magicLinkUrl({ kind: 'mcp-server', id: app.name })).then(setCopied)}>
           <span aria-live="polite">{t(copied === undefined ? 'magicLink.copy' : copied ? 'magicLink.copied' : 'magicLink.copyFailed')}</span>
         </MenuItem>
         <Divider />
-        {item(t('apps.do.delete'), actions.remove)}
+        {item(t('ui.list.delete'), actions.remove)}
       </Menu>
       <FolderAssignMenu
         anchorEl={folderAnchor}

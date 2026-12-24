@@ -49,11 +49,12 @@ export function useMarket(words: string) {
   const more = async () => {
     if (!found?.next) return;
     setIsLoadingMore(true);
-    const page = await read(found.search, found.next).catch((error: unknown) => ({ results: [], failed: messageOf(error), next: found.next }));
+    const { failed, ...page } = await read(found.search, found.next)
+      .then(answer => ({ ...answer, failed: undefined }), (error: unknown) => ({ results: [], next: found.next, failed: messageOf(error) }));
     setFound(before => before?.search !== found.search ? before : {
       ...before,
-      failed: undefined,
       ...page,
+      failed,
       results: [...new Map([...before.results, ...page.results].map(result => [result.server.name, result])).values()],
     });
     setIsLoadingMore(false);
@@ -64,7 +65,12 @@ export function useMarket(words: string) {
     failed: isCurrent ? found.failed : undefined,
     isLoading: words.trim() !== '' && !isCurrent,
     isLoadingMore,
-    more: isCurrent && found.next && !isLoadingMore ? () => void more() : undefined,
-    tryAgain: () => { setFound(undefined); setRound(count => count + 1); },
+    /** Missing after a page did not come: then the person says when to try again. */
+    more: isCurrent && found.next && !found.failed && !isLoadingMore ? () => void more() : undefined,
+    tryAgain: () => {
+      if (isCurrent && found.next) { void more(); return; }
+      setFound(undefined);
+      setRound(count => count + 1);
+    },
   };
 }

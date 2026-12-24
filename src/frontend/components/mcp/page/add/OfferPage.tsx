@@ -92,7 +92,7 @@ export default function OfferPage({ offer, onAdd, onDownload, onOpen }: {
           {offer.notes.map(note => <Typography component="li" variant="body2" key={note}>{note}</Typography>)}
         </Stack>
       )}
-      {[repositoryUrl, offer.website].filter(url => url !== undefined).map(url => (
+      {[...new Set([repositoryUrl, offer.website])].filter(url => url !== undefined).map(url => (
         <TextLink key={url} href={url} target="_blank" rel="noreferrer" sx={{ overflowWrap: 'anywhere' }}>{url}</TextLink>
       ))}
       {existingName ? (

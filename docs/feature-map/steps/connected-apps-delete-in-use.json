@@ -5,7 +5,7 @@
   { "do": "wait-for", "role": "button", "name": "Undo", "exact": true },
   { "do": "shot", "out": "connected-apps/delete-in-use.png" },
   { "do": "aria", "out": "connected-apps/delete-in-use.yml" },
-  { "do": "click", "role": "button", "name": "More for the list" },
+  { "do": "click", "role": "button", "name": "More for this list" },
   { "do": "click", "role": "menuitem", "name": "Recently deleted" },
   { "do": "wait-for", "role": "dialog", "name": "Recently deleted" },
   { "do": "expect-text", "text": "notes-app", "within": { "role": "dialog", "name": "Recently deleted" } },

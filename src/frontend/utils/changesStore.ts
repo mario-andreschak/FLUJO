@@ -1,0 +1,223 @@
+import { createAsking } from '@/frontend/chat/store/asking';
+
+export interface SaveProblem {
+  /** What FLUJO said, in its words. */
+  message: string;
+  /** FLUJO refused this change. Without it the save goes on by itself until FLUJO answers again. */
+  refused: boolean;
+}
+
+/** What FLUJO said to a save: the item as it is saved now, what went wrong, or that somebody deleted it elsewhere. */
+export type SaveAnswer<Item, Problem extends SaveProblem = SaveProblem> = { item?: Item } | { problem: Problem } | { isGone: true };
+
+export interface ChangesView<Item, Problem extends SaveProblem = SaveProblem> {
+  /** With what the person changed, saved already or not. */
+  items: readonly Item[];
+  isLoaded: boolean;
+  loadFailed: boolean;
+  problems: Readonly<Record<string, Problem>>;
+  /** Somebody deleted this one elsewhere while it was changed here. */
+  gone?: Item;
+}
+
+const fieldsOf = <Changes extends object>(changes: Changes, wanted: (field: keyof Changes, value: unknown) => boolean): Changes =>
+  Object.fromEntries(Object.entries(changes).filter(([field, value]) => wanted(field as keyof Changes, value))) as Changes;
+
+const hasAny = (changes: object) => Object.keys(changes).length > 0;
+
+function moveKey<Value>(all: Map<string, Value>, from: string, to: string): void {
+  const value = all.get(from);
+  all.delete(from);
+  if (value !== undefined) all.set(to, value);
+}
+
+/**
+ * A list a person changes. Changes show at once and are saved one after the other. While FLUJO is away they wait and go
+ * on by themselves, also when the page is left. What FLUJO refused does not hold back the changes made after it.
+ */
+export abstract class ChangesStore<Item, Changes extends object, Problem extends SaveProblem = SaveProblem, More extends object = object> {
+  protected saved: Item[] = [];
+  protected readonly waiting = new Map<string, Changes>();
+  protected readonly refused = new Map<string, { changes: Changes; problem: Problem }>();
+  /** Changes nobody answered to. They go on waiting. */
+  private readonly unanswered = new Map<string, Problem>();
+  private readonly sending = new Map<string, Promise<void>>();
+  private saves = 0;
+  private underWay = 0;
+  private isTryingAgain = false;
+  private readonly asking = createAsking();
+  private readonly listeners = new Set<() => void>();
+
+  private view: ChangesView<Item, Problem> & More;
+
+  protected constructor(more: More) {
+    this.view = { items: [], isLoaded: false, loadFailed: false, problems: {}, ...more };
+  }
+
+  protected abstract idOf(item: Item): string;
+  /** Nothing when FLUJO did not answer. */
+  protected abstract read(): Promise<Item[] | undefined>;
+  protected abstract save(id: string, changes: Changes): Promise<SaveAnswer<Item, Problem>>;
+  /** The list with a change that is not saved yet. */
+  protected abstract withChanges(items: readonly Item[], id: string, changes: Changes): Item[];
+  /** The list after a save. */
+  protected abstract withSaved(items: Item[], id: string, changes: Changes, item: Item | undefined): Item[];
+
+  getView = (): ChangesView<Item, Problem> & More => this.view;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  /** What the list shows on top of what is saved. */
+  protected shownChanges(): Iterable<[string, Changes]> {
+    return [...[...this.refused].map(([id, { changes }]): [string, Changes] => [id, changes]), ...this.waiting];
+  }
+
+  protected showMore(more: Partial<More>): void {
+    this.view = { ...this.view, ...more };
+    this.show();
+  }
+
+  protected show(next: Partial<Omit<ChangesView<Item, Problem>, 'items' | 'problems'>> = {}): void {
+    const items = [...this.shownChanges()].reduce<Item[]>((shown, [id, changes]) => this.withChanges(shown, id, changes), this.saved);
+    const refusals = [...this.refused].map(([id, { problem }]) => [id, problem]);
+    this.view = { ...this.view, ...next, items, problems: Object.fromEntries([...refusals, ...this.unanswered]) };
+    this.listeners.forEach(listener => listener());
+  }
+
+  protected get isSaving(): boolean {
+    return this.underWay > 0;
+  }
+
+  load = async (): Promise<boolean> => {
+    let loaded: Item[] | undefined;
+    let savesBefore: number;
+    do {
+      savesBefore = this.saves;
+      loaded = await this.read();
+    } while (savesBefore !== this.saves);
+    if (loaded) this.saved = loaded;
+    this.show(loaded ? { isLoaded: true, loadFailed: false } : { loadFailed: true });
+    return loaded !== undefined;
+  };
+
+  /** Shows the changes now. `flush` saves them. */
+  change = (id: string, changes: Changes): void => {
+    this.waiting.set(id, { ...this.waiting.get(id), ...changes });
+    const refusal = this.refused.get(id);
+    if (refusal) this.refuse(id, fieldsOf(refusal.changes, field => !(field in changes)), refusal.problem);
+    this.show();
+  };
+
+  private refuse(id: string, changes: Changes, problem: Problem): void {
+    if (hasAny(changes)) this.refused.set(id, { changes, problem });
+    else this.refused.delete(id);
+  }
+
+  private keepWaiting(id: string, changes: Changes): void {
+    if (hasAny(changes)) this.waiting.set(id, changes);
+    else this.waiting.delete(id);
+  }
+
+  /** Fields that only work together: they show once they are saved, and what waits stays as it is. */
+  saveTogether = async (id: string, changes: Changes): Promise<{ id: string; problem?: Problem }> => {
+    const answer = await this.ask(id, changes);
+    if ('problem' in answer) return { id, problem: answer.problem };
+    if (!('isGone' in answer)) return { id: this.take(id, changes, answer.item) };
+    await this.leave(id);
+    return { id };
+  };
+
+  forgetGone = (): void => this.show({ gone: undefined });
+
+  /** Tries once to save what waits. What does not get through is tried again by itself. */
+  flush = async (): Promise<void> => {
+    await this.sendAll();
+    if (this.waiting.size) void this.tryAgain();
+  };
+
+  private sendAll(): Promise<unknown> {
+    return Promise.all([...this.waiting.keys()].map(id => this.send(id)));
+  }
+
+  private async tryAgain(): Promise<void> {
+    if (this.isTryingAgain) return;
+    this.isTryingAgain = true;
+    for (let attempt = 0; this.waiting.size; attempt += 1) {
+      await this.asking.pause(attempt);
+      await this.sendAll();
+    }
+    this.isTryingAgain = false;
+  }
+
+  private async ask(id: string, changes: Changes): Promise<SaveAnswer<Item, Problem>> {
+    this.underWay += 1;
+    try {
+      return await this.save(id, changes);
+    } finally {
+      this.underWay -= 1;
+    }
+  }
+
+  /** Everything known under the old id belongs to the new one. */
+  protected follow(from: string, to: string): void {
+    moveKey(this.waiting, from, to);
+    moveKey(this.refused, from, to);
+    moveKey(this.unanswered, from, to);
+  }
+
+  private take(id: string, changes: Changes, item: Item | undefined): string {
+    this.saves += 1;
+    this.saved = this.withSaved(this.saved, id, changes, item);
+    const savedId = item ? this.idOf(item) : id;
+    if (savedId !== id) this.follow(id, savedId);
+    this.show();
+    return savedId;
+  }
+
+  private async leave(id: string): Promise<void> {
+    const gone = this.saved.find(item => this.idOf(item) === id);
+    this.waiting.delete(id);
+    this.refused.delete(id);
+    this.unanswered.delete(id);
+    this.saved = this.saved.filter(item => this.idOf(item) !== id);
+    this.show({ gone });
+    await this.load();
+  }
+
+  private send(id: string): Promise<void> {
+    const running = this.sending.get(id) ?? this.saveWaiting(id).finally(() => this.sending.delete(id));
+    this.sending.set(id, running);
+    return running;
+  }
+
+  private async saveWaiting(id: string): Promise<void> {
+    const changes = this.waiting.get(id);
+    if (!changes) return;
+    const answer = await this.ask(id, changes);
+    if ('isGone' in answer) {
+      await this.leave(id);
+      return;
+    }
+    const now = this.waiting.get(id) ?? {} as Changes;
+    const isSame = (field: keyof Changes) => now[field] === changes[field];
+    if ('problem' in answer) {
+      const { problem } = answer;
+      if (!problem.refused) {
+        this.unanswered.set(id, problem);
+        this.show();
+        return;
+      }
+      this.unanswered.delete(id);
+      this.keepWaiting(id, fieldsOf(now, field => !isSame(field)));
+      this.refuse(id, { ...this.refused.get(id)?.changes, ...fieldsOf(changes, isSame) }, problem);
+      this.show();
+      return this.saveWaiting(id);
+    }
+    this.unanswered.delete(id);
+    this.keepWaiting(id, fieldsOf(now, field => !isSame(field)));
+    return this.saveWaiting(this.take(id, changes, answer.item));
+  }
+}

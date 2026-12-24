@@ -9,12 +9,13 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 export const NEEDS_HOST_ACCESS = 'needs-host-access';
 
 /** Why an app was not added. */
-export default function AddFailed({ reason, children }: {
+export default function AddFailed({ reason, children, onClose }: {
   reason?: string;
+  onClose?: () => void;
   /** What did not work, when it is not the adding itself. */
   children?: ReactNode;
 }) {
   const { t } = useI18n();
-  if (reason === NEEDS_HOST_ACCESS) return <Alert severity="error">{t('apps.needsHostAccess')}</Alert>;
-  return <Failed reason={reason}>{children ?? t('apps.add.failed')}</Failed>;
+  if (reason === NEEDS_HOST_ACCESS) return <Alert severity="error" onClose={onClose}>{t('apps.needsHostAccess')}</Alert>;
+  return <Failed reason={reason} onClose={onClose}>{children ?? t('apps.add.failed')}</Failed>;
 }

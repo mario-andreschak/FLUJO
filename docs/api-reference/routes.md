@@ -171,6 +171,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/mcp/status` | GET | [source](../../src/app/api/mcp/status/route.ts) |
 | `/api/mcp/test-connection` | POST | [source](../../src/app/api/mcp/test-connection/route.ts) |
 | `/api/mcp/test-connection/stream` | POST | [source](../../src/app/api/mcp/test-connection/stream/route.ts) |
+| `/api/mcp/usage` | GET | [source](../../src/app/api/mcp/usage/route.ts) |
 | `/api/model` | GET, POST | [source](../../src/app/api/model/route.ts) |
 | `/api/model/allowance` | GET, POST | [source](../../src/app/api/model/allowance/route.ts) |
 | `/api/model/antigravity/sign-in` | POST | [source](../../src/app/api/model/antigravity/sign-in/route.ts) |

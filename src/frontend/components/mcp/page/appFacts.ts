@@ -7,9 +7,9 @@ export type AppConfig = MCPServerConfig;
 /** How one app is doing, as a person sees it. */
 export type AppState =
   | { kind: 'works' | 'sleeps' | 'starting' | 'off' }
-  | { kind: 'signIn'; reason?: string; isAgain: boolean }
+  | { kind: 'signIn'; isAgain: boolean }
   | { kind: 'needsValues'; names: string[] }
-  | { kind: 'broken'; reason?: string; output?: string };
+  | { kind: 'broken'; reason?: string; output?: string; errorCode?: string };
 
 /** Nothing is said about an app FLUJO has not asked yet. */
 export function stateOf(app: AppConfig, status: AppStatus | undefined, isStarting: boolean): AppState | undefined {
@@ -22,9 +22,9 @@ export function stateOf(app: AppConfig, status: AppStatus | undefined, isStartin
     case 'disconnected': return { kind: 'sleeps' };
     case 'requires_authentication': {
       const names = missingRequiredValues(app);
-      return names.length ? { kind: 'needsValues', names } : { kind: 'signIn', reason: status.message, isAgain: 'oauthTokens' in app && app.oauthTokens !== undefined };
+      return names.length ? { kind: 'needsValues', names } : { kind: 'signIn', isAgain: 'oauthTokens' in app && app.oauthTokens !== undefined };
     }
-    default: return { kind: 'broken', reason: status.message, output: status.stderrOutput };
+    default: return { kind: 'broken', reason: status.message, output: status.stderrOutput, errorCode: status.errorCode };
   }
 }
 

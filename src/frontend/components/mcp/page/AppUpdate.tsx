@@ -12,12 +12,13 @@ export type Updating = ReturnType<typeof useAppUpdate>;
 /** What an update or an installation is doing, and how it went. */
 export function UpdateProgress({ updating }: { updating: Updating }) {
   const { t } = useI18n();
-  const { step, output, failed, keptAs, isDone, stop } = updating;
+  if (!updating.job) return null;
+  const { job: { step, output, failed, keptAs, isDone }, stop } = updating;
   return (
     <>
       <Stack direction="row" useFlexGap spacing={1} aria-live="polite" sx={{ flexWrap: 'wrap', alignItems: 'center', '&:empty': { display: 'none' } }}>
         {step && <StatusLabel state="working" label={t(`apps.update.step.${step}`)} />}
-        {(step === 'install' || step === 'build') && <QuietButton onClick={stop}>{t('apps.tool.stop')}</QuietButton>}
+        {step && step !== 'start' && <QuietButton onClick={stop}>{t('apps.tool.stop')}</QuietButton>}
         {isDone && !step && <StatusLabel state="done" label={t('apps.update.done')} />}
       </Stack>
       <Failed reason={failed}>{t('apps.update.failed')}</Failed>
@@ -30,8 +31,8 @@ export function UpdateProgress({ updating }: { updating: Updating }) {
 /** A newer version is there. */
 export default function AppUpdate({ updating }: { updating: Updating }) {
   const { t, formatList } = useI18n();
-  const { found: { value: info }, step, job } = updating;
-  if (!info?.updateAvailable) return job === 'update' ? <UpdateProgress updating={updating} /> : null;
+  const { found: { value: info }, job } = updating;
+  if (!info?.updateAvailable) return job?.kind === 'update' ? <UpdateProgress updating={updating} /> : null;
   return (
     <Stack component="section" aria-label={t('apps.update.ready')} spacing={1} sx={{ alignItems: 'flex-start' }}>
       <Typography>{t('apps.update.ready')}</Typography>
@@ -41,8 +42,8 @@ export default function AppUpdate({ updating }: { updating: Updating }) {
         </Box>
       )}
       {info.hasLocalChanges && <Typography variant="body2">{t('apps.update.ownChanges', { files: formatList(info.dirtyFiles) })}</Typography>}
-      <MainButton loading={step !== undefined} onClick={updating.update}>{t('apps.update.now')}</MainButton>
-      {job === 'update' && <UpdateProgress updating={updating} />}
+      <MainButton loading={job?.step !== undefined} onClick={updating.update}>{t('apps.update.now')}</MainButton>
+      {job?.kind === 'update' && <UpdateProgress updating={updating} />}
     </Stack>
   );
 }

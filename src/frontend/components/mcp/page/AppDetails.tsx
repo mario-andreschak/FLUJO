@@ -21,29 +21,29 @@ import AppStateText from './AppStateText';
 import AppTechnical from './AppTechnical';
 import AppTrouble from './AppTrouble';
 import AppUpdate from './AppUpdate';
-import type { AppChanges, SaveProblem } from './appsStore';
+import type { AppChanges, AppJob, AppProblem } from './appsStore';
 import Part from './Part';
-import SaveFailed from './SaveFailed';
 import type { ToolToTry } from './useAppAddress';
-import { useAppLine } from './useAppLine';
-import { useAppUpdate } from './useAppUpdate';
+import { useAppUpdate, type UpdatingStore } from './useAppUpdate';
 
 export interface AppDetailsProps {
   app: AppConfig;
   status?: AppStatus;
   state?: AppState;
   line: string;
-  problem?: SaveProblem;
   usedBy?: readonly WhereUsedRef[];
+  /** An update or an installation, also one that went on while something else was open. */
+  job?: AppJob;
+  store: UpdatingStore;
   /** The tool that is open to try. */
   tool?: ToolToTry;
   /** Everything that can be done with the whole app. */
   menu: ReactNode;
   onTool: (name: string | undefined) => void;
-  /** Resolves when it is saved. */
-  onChange: (changes: AppChanges) => Promise<unknown>;
+  onSwitch: (isOn: boolean) => void;
+  onChange: (changes: AppChanges) => void;
   /** Resolves to what went wrong, or to nothing. */
-  onSave: (changes: AppChanges) => Promise<SaveProblem | undefined>;
+  onSave: (changes: AppChanges) => Promise<AppProblem | undefined>;
   onRename: (name: string) => void;
   onRestart: () => void;
   onLook: () => void;
@@ -55,14 +55,13 @@ export interface AppDetailsProps {
 const USES_THE_COMPUTER = new Set(['browser', 'screen']);
 
 /** Everything about one app. Every change is saved by itself; only what makes the app start anew has a button. */
-export default function AppDetails({ app, status, state, line, problem, usedBy, tool, menu, ...act }: AppDetailsProps) {
+export default function AppDetails({ app, status, state, line, usedBy, job, store, tool, menu, ...act }: AppDetailsProps) {
   const { t, formatList } = useI18n();
-  const lineOf = useAppLine();
   const titleId = useId();
   const { enabled: hasManyPeople, others } = useEditLease('mcp-server', app.name, true, { registerBase: false });
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [needsClient, setNeedsClient] = useState(false);
-  const updating = useAppUpdate(app, isOn => act.onChange({ disabled: !isOn }));
+  const updating = useAppUpdate(app, job, store);
   const { source } = app;
 
   return (
@@ -74,18 +73,15 @@ export default function AppDetails({ app, status, state, line, problem, usedBy, 
           <div role="status">{state && <AppStateText state={state} />}</div>
           <div aria-live="polite">
             {others.length > 0 && (
-              <Typography variant="body2" color="textSecondary">{t('aiModels.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>
+              <Typography variant="body2" color="textSecondary">{t('ui.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>
             )}
-            {problem && (problem.refused
-              ? <SaveFailed problem={problem} />
-              : <Typography variant="body2" color="error">{t('aiModels.savesLater')}</Typography>)}
           </div>
         </div>
         {menu}
       </Stack>
       <SettingRow label={t('apps.isOn')}>
         {({ id }) => (
-          <Switch data-tour="app-switch" checked={!app.disabled} onChange={event => void act.onChange({ disabled: !event.target.checked })} slotProps={{ input: { id } }} />
+          <Switch data-tour="app-switch" checked={!app.disabled} onChange={event => act.onSwitch(event.target.checked)} slotProps={{ input: { id } }} />
         )}
       </SettingRow>
       <AppSignIn
@@ -99,7 +95,7 @@ export default function AppDetails({ app, status, state, line, problem, usedBy, 
       {state?.kind === 'broken' && <AppTrouble app={app} state={state} onRestart={act.onRestart} onSave={act.onSave} />}
       <AppUpdate updating={updating} />
       <AppAbilities app={app} state={state} status={status} tool={tool} onTool={act.onTool} />
-      {usedBy && usedBy.length > 0 && <UsedByList refs={usedBy} title={lineOf(undefined, usedBy.length)} unused={t('apps.unused')} />}
+      {usedBy && usedBy.length > 0 && <UsedByList refs={usedBy} title={t('apps.usedBy')} />}
       <Stack component="section" aria-label={t('apps.settings')} spacing={2}>
         <Typography component="h3" sx={{ fontWeight: 600 }}>{t('apps.settings')}</Typography>
         <AppSettings app={app} onRename={act.onRename} onSave={act.onSave} />

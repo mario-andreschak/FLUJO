@@ -1,18 +1,16 @@
-import { useState, useSyncExternalStore } from 'react';
-import { useInterval } from '@/frontend/hooks/timing';
+import { useState } from 'react';
+import { storePerWorkspace, useChangesStore } from '@/frontend/hooks/useChangesStore';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { mcpService } from '@/frontend/services/mcp';
 import { AppsStore } from './appsStore';
 
-const AGAIN_MS = 5_000;
+const storeOfWorkspace = storePerWorkspace(() => new AppsStore(mcpService));
 
-/** The apps and how they are doing, as FLUJO says it. */
+/** The apps, how they are doing and who uses them, as FLUJO says it. Changes save themselves. */
 export function useApps() {
-  const [store] = useState(() => new AppsStore(mcpService));
-  const view = useSyncExternalStore(store.subscribe, store.getView, store.getView);
-
+  const [store] = useState(storeOfWorkspace);
+  const { view: { items: apps, ...view }, change } = useChangesStore(store);
   useUpToDate(['servers'], store.refresh);
-  useInterval(store.flush, Object.values(view.problems).some(({ refused }) => !refused) ? AGAIN_MS : null);
-
-  return { ...view, load: store.load, look: store.look, save: store.flush, change: store.change, changeNow: store.changeNow, restart: store.restart };
+  useUpToDate(['agents', 'automations', 'personas', 'servers'], store.readUsage);
+  return { store, apps, ...view, change };
 }

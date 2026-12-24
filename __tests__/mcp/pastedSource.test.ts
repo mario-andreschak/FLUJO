@@ -39,4 +39,15 @@ describe('readPastedSource', () => {
   it('takes JSON as a config', () => {
     expect(readPastedSource(' {"mcpServers":{}} ')).toEqual({ kind: 'config', text: '{"mcpServers":{}}' });
   });
+
+  it.each([
+    ['```json\n{"mcpServers":{}}\n```', '{"mcpServers":{}}'],
+    ['"mcpServers": {"a": {}},', '{"mcpServers": {"a": {}}}'],
+  ])('takes the part of a guide that shows a config: %s', (text, config) => {
+    expect(readPastedSource(text)).toEqual({ kind: 'config', text: config });
+  });
+
+  it('takes a command out of a code block', () => {
+    expect(readPastedSource('```bash\nnpx -y thing\n```')).toEqual({ kind: 'command', text: 'npx -y thing' });
+  });
 });

@@ -54,8 +54,14 @@ function isCommand(text: string): boolean {
     || /^-|[./\\:@]|^(?:run|exec|x|tool)$/.test(next);
 }
 
+const CODE_FENCE = /^```[^\n]*\n([\s\S]*?)\n?```$/;
+
+/** The part of a config file a guide shows: "mcpServers": { … }, often without the braces around it. */
+const FILE_PART = /^"(?:mcpServers|servers)"\s*:/;
+
 export function readPastedSource(value: string): PastedSource {
-  const text = value.trim();
+  const bare = value.trim().replace(CODE_FENCE, '$1').trim();
+  const text = FILE_PART.test(bare) ? `{${bare.replace(/,$/, '')}}` : bare;
   if (text.startsWith('{')) return { kind: 'config', text };
   const repositoryUrl = githubRepositoryUrl(text);
   if (repositoryUrl) return { kind: 'github', repositoryUrl };

@@ -25,6 +25,16 @@ it('takes a permission back and shows why the other one is not possible here', a
   expect(saved).toEqual([{ capability: 'browser', everyone: false, agents: [] }]);
 });
 
+it.each([
+  [403, 'Only the person at the computer of FLUJO can see and change this.', false],
+  [500, 'This could not be loaded.', true],
+])('says why nothing can be chosen when FLUJO answers %s', async (status, text, canTryAgain) => {
+  global.fetch = jest.fn(async () => ({ ok: false, status, json: async () => ({ error: 'No' }) })) as never;
+  render(<ComputerPermissions />);
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  expect(screen.queryAllByRole('button', { name: 'Try again' })).toHaveLength(canTryAgain ? 1 : 0);
+});
+
 it('answers the question in the chat with one click', () => {
   const onAnswer = jest.fn();
   render(<PermissionQuestion permission="screen" onAnswer={onAnswer} />);

@@ -11,7 +11,7 @@ describe('how an app is doing', () => {
   it('tells a missing key from a missing sign-in', () => {
     const waits = { status: 'requires_authentication', message: 'Who are you?' };
     expect(stateOf(app('mail', { requiredValues: ['KEY'] }), waits, false)).toEqual({ kind: 'needsValues', names: ['KEY'] });
-    expect(stateOf(web(), waits, false)).toEqual({ kind: 'signIn', reason: 'Who are you?', isAgain: false });
+    expect(stateOf(web(), waits, false)).toEqual({ kind: 'signIn', isAgain: false });
     expect(stateOf(web({ oauthTokens: { access_token: 'old' } }), waits, false)).toMatchObject({ isAgain: true });
   });
 

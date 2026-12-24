@@ -10,7 +10,7 @@ export interface AppSection {
   apps: AppConfig[];
 }
 
-export const APP_STATE_GROUPS = ['trouble', 'on', 'off'] as const;
+const APP_STATE_GROUPS = ['trouble', 'on', 'off'] as const;
 export type AppStateGroup = typeof APP_STATE_GROUPS[number];
 
 const groupOf = (state: AppState | undefined): AppStateGroup =>

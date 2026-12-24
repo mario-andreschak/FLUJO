@@ -2,7 +2,6 @@
 
 import { MenuItem, Switch } from '@mui/material';
 import { useLoaded } from '@/frontend/chat/setup/useLoaded';
-
 import { Field, NumberField, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { modelService } from '@/frontend/services/model';
@@ -35,7 +34,7 @@ function Sampling({ policy, onChange }: { policy: MCPSamplingPolicy; onChange: (
         name="samplingCalls"
         label={t('apps.may.ai.often')}
         min={1}
-        wrong={t('aiModels.wholeNumber')}
+        wrong={t('ui.wholeNumber')}
         placeholder="10"
         value={policy.maxCallsPerMinute}
         onNumber={often => onChange({ ...policy, maxCallsPerMinute: often === null ? undefined : Math.round(often) })}

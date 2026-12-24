@@ -14,7 +14,7 @@ import type { McpTroubleshootPatch, McpTroubleshootResult } from '@/shared/types
 import { distinctModelNames } from '@/utils/shared/distinctNames';
 import type { AppConfig } from './appFacts';
 import { changesFrom, questionAbout } from './appHelp';
-import type { AppChanges, SaveProblem } from './appsStore';
+import type { AppChanges, AppProblem } from './appsStore';
 import PlainText from './PlainText';
 import SaveFailed from './SaveFailed';
 
@@ -49,13 +49,13 @@ export default function AppHelper({ app, reason, output, onSave }: {
   reason?: string;
   output?: string;
   /** Resolves to what went wrong, or to nothing. */
-  onSave: (changes: AppChanges) => Promise<SaveProblem | undefined>;
+  onSave: (changes: AppChanges) => Promise<AppProblem | undefined>;
 }) {
   const { t } = useI18n();
   const models = useLoaded(loadModels, 'models');
   const [chosen, setChosen] = useState<string>();
   const [answer, setAnswer] = useState<McpTroubleshootResult>();
-  const [problem, setProblem] = useState<SaveProblem>();
+  const [problem, setProblem] = useState<AppProblem>();
   const { isBusy, failed, run } = useDoing();
   const modelId = chosen ?? models.value?.[0]?.id;
 

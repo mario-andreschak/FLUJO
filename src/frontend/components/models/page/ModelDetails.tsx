@@ -22,7 +22,7 @@ import MainSettings from './MainSettings';
 import { connectionLine, connectionOf } from './modelFacts';
 import { nameOfModel } from './modelOrder';
 import { useStateText, type ModelState } from './modelState';
-import type { SaveProblem } from './modelsStore';
+import type { SaveProblem } from '@/frontend/utils/changesStore';
 import MoreSettings from './MoreSettings';
 import OrderSettings from './OrderSettings';
 
@@ -106,9 +106,9 @@ export default function ModelDetails(props: ModelDetailsProps) {
           )}
           <div aria-live="polite">
             {others.length > 0 && (
-              <Typography variant="body2" color="textSecondary">{t('aiModels.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>
+              <Typography variant="body2" color="textSecondary">{t('ui.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>
             )}
-            {problem && !problem.refused && <Typography variant="body2" color="error">{t('aiModels.savesLater')}</Typography>}
+            {problem && !problem.refused && <Typography variant="body2" color="error">{t('ui.savesLater')}</Typography>}
             {problem?.refused && <Failed reason={problem.message}>{t('aiModels.notSaved')}</Failed>}
           </div>
         </div>

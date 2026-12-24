@@ -6,7 +6,7 @@ import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import type { AppConfig } from './appFacts';
-import type { AppChanges, SaveProblem } from './appsStore';
+import type { AppChanges, AppProblem } from './appsStore';
 import ConnectionFields from './ConnectionFields';
 import { connectionChanges, connectionDraftOf, keysToEnterAgain, problemsOf } from './connectionDraft';
 import SaveFailed from './SaveFailed';
@@ -16,14 +16,14 @@ export default function ConnectionForm({ app, needsClient, onSave }: {
   app: AppConfig;
   needsClient: boolean;
   /** Resolves to what went wrong, or to nothing. */
-  onSave: (changes: AppChanges) => Promise<SaveProblem | undefined>;
+  onSave: (changes: AppChanges) => Promise<AppProblem | undefined>;
 }) {
   const { t } = useI18n();
   const saved = connectionDraftOf(app);
   const [draft, setDraft] = useState(saved);
   const [isAsked, setIsAsked] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [problem, setProblem] = useState<SaveProblem>();
+  const [problem, setProblem] = useState<AppProblem>();
   const startOver = () => { setDraft(saved); setIsAsked(false); setProblem(undefined); };
   useResetOnChange(JSON.stringify(saved), startOver);
   const isChanged = JSON.stringify(draft) !== JSON.stringify(saved);

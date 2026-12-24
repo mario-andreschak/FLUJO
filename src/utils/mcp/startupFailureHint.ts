@@ -12,6 +12,8 @@
  * | Node.js file missing     | `Error: Cannot find module '/…/index.js'` (MODULE_NOT_FOUND) |
  * | Node.js package missing  | `Error: Cannot find module 'express'` / `Cannot find package` |
  * | Program missing          | `spawn uvx ENOENT`                                         |
+ * | Port in use, Node.js     | `Error: listen EADDRINUSE: address already in use :::3000`  |
+ * | Port in use, Python      | `[Errno 98] … ('0.0.0.0', 8000): address already in use`    |
  *
  * `MODULE_NOT_FOUND` is a Node.js error code; Python never prints it.
  *
@@ -23,11 +25,12 @@ export type StartupFailureKind =
   | 'pythonPackageMissing'
   | 'nodeFileMissing'
   | 'nodePackageMissing'
-  | 'programMissing';
+  | 'programMissing'
+  | 'portInUse';
 
 export interface StartupFailureHint {
   kind: StartupFailureKind;
-  /** The file path, package or program that could not be found. */
+  /** The file path, package or program that could not be found, or the port somebody else uses. */
   target: string;
 }
 
@@ -35,6 +38,7 @@ const PYTHON_SCRIPT_MISSING = /can't open file (['"])((?:\\.|(?!\1).)+)\1: \[Err
 const PYTHON_MODULE_MISSING = /ModuleNotFoundError: No module named (['"])([^'"\r\n]+)\1/;
 const PYTHON_RUN_MODULE_MISSING = /^.*python[\w.]*(?:\.exe)?: No module named ([\w.]+)\s*$/im;
 const PROGRAM_NOT_FOUND = /\bspawn ([^\r\n]+) ENOENT\b/;
+const PORT_IN_USE = /EADDRINUSE\b[^\r\n]*:(\d+)|\[(?:Errno|WinError) (?:48|98|10048)\][^\r\n]*', (\d+)\)/;
 const NODE_NOT_FOUND = /Cannot find (module|package) '([^'\r\n]+)'/;
 
 function unescapePythonRepr(text: string): string {
@@ -83,5 +87,8 @@ export function findStartupFailureHint(output: string | null | undefined): Start
   if (node) return nodeHint(node);
 
   const program = output.match(PROGRAM_NOT_FOUND);
-  return program ? { kind: 'programMissing', target: program[1] } : null;
+  if (program) return { kind: 'programMissing', target: program[1] };
+
+  const port = output.match(PORT_IN_USE);
+  return port ? { kind: 'portInUse', target: port[1] ?? port[2] } : null;
 }

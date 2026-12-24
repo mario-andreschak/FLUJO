@@ -9,12 +9,12 @@ import PlainText from './PlainText';
 import { useAppSignIn } from './useAppSignIn';
 
 /** Signing in to an app and out again. Nothing for one that needs none. */
-export default function AppSignIn({ app, state, ...rest }: {
+export default function AppSignIn({ app, state, authorization, ...rest }: {
   app: AppConfig;
   state?: AppState;
 } & Omit<Parameters<typeof useAppSignIn>[0], 'name'>) {
   const { t } = useI18n();
-  const { wanted, isBusy, failed, page, signIn, confirmPage, declinePage, signOut } = useAppSignIn({ name: app.name, ...rest });
+  const { wanted, isBusy, failed, page, signIn, confirmPage, declinePage, signOut } = useAppSignIn({ name: app.name, authorization, ...rest });
   const isNeeded = state?.kind === 'signIn';
   const isSignedIn = 'oauthTokens' in app && app.oauthTokens !== undefined;
   if (state?.kind === 'off' || (!isNeeded && !wanted && !isSignedIn && !page)) return null;
@@ -22,7 +22,11 @@ export default function AppSignIn({ app, state, ...rest }: {
 
   return (
     <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
-      {isNeeded && state.reason && <Typography color="textSecondary">{state.reason}</Typography>}
+      {isNeeded && (
+        <Typography color="textSecondary">
+          {authorization?.blockingAuthorization?.message ?? t(isAgain ? 'apps.signIn.ended' : 'apps.signIn.needed')}
+        </Typography>
+      )}
       {!isNeeded && wanted && <Typography color="textSecondary">{wanted.message ?? t('apps.signIn.canDoMore', { account: wanted.label })}</Typography>}
       {page ? (
         <Stack spacing={1.5} role="group" aria-label={t('apps.signIn')}>

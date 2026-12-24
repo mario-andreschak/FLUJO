@@ -18,7 +18,7 @@ import { runToEnd } from '@/utils/process/runToEnd';
 import { withNpmDevDependencies } from '@/utils/mcp/npmEnvironment';
 import { assertMcpHostInstallationAllowed, createMcpInstallerEnvironment, McpHostInstallationError } from '@/backend/services/mcp/installerEnvironment';
 import { loadItem } from '@/utils/storage/backend';
-import { realpath } from '@/utils/realpath';
+import { canonicalRealpath, realpath } from '@/utils/realpath';
 import { StorageKey } from '@/shared/types/storage';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -240,6 +240,23 @@ async function checkRepoUpdateStatus(savePath: string, requestId: string): Promi
     status.error = error instanceof Error ? error.message : 'Unknown error';
     return status;
   }
+}
+
+/**
+ * Brings a clone to the newest state of `wanted`, or of the branch it is on. Files Git does not know, like .env, stay.
+ * What the person changed in the others is kept in the branch `keptAs`.
+ */
+async function bringUpToDate(repoRoot: string, wanted?: string): Promise<{ oldSha: string; newSha: string; keptAs?: string }> {
+  const git = simpleGit({ baseDir: repoRoot, timeout: { block: 120000 } });
+  const oldSha = (await git.revparse(['HEAD'])).trim();
+  const current = (await git.revparse(['--abbrev-ref', 'HEAD'])).trim() || 'HEAD';
+  // Clones are shallow, where a plain `git pull` misbehaves.
+  await git.raw(['fetch', '--depth', '1', 'origin', wanted ?? current]);
+  const ownChanges = (await git.raw(['stash', 'create'])).trim();
+  const keptAs = ownChanges ? `before-update-${ownChanges.slice(0, 10)}` : undefined;
+  if (keptAs) await git.raw(['branch', keptAs, ownChanges]);
+  await git.raw(wanted && wanted !== current ? ['checkout', '--force', '-B', wanted, 'FETCH_HEAD'] : ['reset', '--hard', 'FETCH_HEAD']);
+  return { oldSha, newSha: (await git.revparse(['HEAD'])).trim(), keptAs };
 }
 
 /** The Run action: a program that is still running after ten seconds counts as started. */
@@ -509,64 +526,22 @@ async function POST_handler(request: NextRequest) {
           return NextResponse.json({ error: 'Invalid branch name' }, { status: 400 });
         }
 
-        // Get the forceClone parameter from the request
-        const forceClone = requestBody.forceClone === true;
-        log.debug(`Force clone parameter: ${forceClone} [${requestId}]`);
-
         // Ensure the parent directory exists
         log.debug(`Ensuring parent directory exists: ${path.dirname(savePath)} [${requestId}]`);
         await fs.mkdir(path.dirname(savePath), { recursive: true });
         
-        // Check if directory already exists
-        let directoryExists = false;
-        try {
-          log.debug(`Checking if directory already exists [${requestId}]`);
-          await fs.access(savePath);
-          directoryExists = true;
-          
-          // If forceClone is true, remove the existing directory
-          if (forceClone) {
-            log.info(`Force clone requested, removing existing directory at ${savePath} [${requestId}]`);
-            try {
-              // Use rimraf-like recursive removal with fs.rm
-              await fs.rm(savePath, { recursive: true, force: true });
-              log.info(`Existing directory removed successfully [${requestId}]`);
-              directoryExists = false;
-            } catch (rmError) {
-              log.error(`Error removing existing directory [${requestId}]`, rmError);
-              return NextResponse.json({ 
-                error: `Failed to remove existing directory: ${rmError instanceof Error ? rmError.message : 'Unknown error'}` 
-              }, { status: 500 });
-            }
-          } else {
-            log.debug(`Directory already exists at ${savePath}, continuing with existing repository [${requestId}]`);
-          }
-        } catch {
-          log.debug(`Directory does not exist, will clone repository [${requestId}]`);
-          // Directory doesn't exist, which is what we want
-        }
+        const folder = await canonicalRealpath(savePath).catch(() => undefined);
 
         try {
-          log.debug(`Initializing simple-git [${requestId}]`);
-          const git = simpleGit();
-          
-          // Clone options
-          const options: Record<string, string | number> = {
-            '--depth': 1,  // Shallow clone for faster download
-          };
-          log.debug(`Clone options [${requestId}]`, options);
-          
-          // Add branch if specified
-          if (branch) {
-            log.debug(`Using specific branch: ${branch} [${requestId}]`);
-            options['--branch'] = branch;
-          }
-          
-          // Clone the repository if it doesn't already exist
-          if (!directoryExists) {
+          let keptAs: string | undefined;
+          if (!folder) {
             log.info(`Cloning repository from ${repoUrl} to ${savePath} [${requestId}]`);
-            await git.clone(repoUrl, savePath, options);
-            log.info(`Repository cloned successfully [${requestId}]`);
+            await simpleGit().clone(repoUrl, savePath, { '--depth': 1, ...(branch ? { '--branch': branch } : {}) });
+          } else {
+            const repoRoot = await resolveRepoRoot(folder);
+            const isWholeRepository = repoRoot !== null && await canonicalRealpath(repoRoot) === folder && !isFlujoAppRepo(repoRoot);
+            if (isWholeRepository) ({ keptAs } = await bringUpToDate(repoRoot, branch || undefined));
+            else log.info(`${savePath} was not cloned by FLUJO, so it stays as it is [${requestId}]`);
           }
           
           // Get .env.example if it exists
@@ -590,7 +565,8 @@ async function POST_handler(request: NextRequest) {
             success: true,
             path: savePath,
             relativePath: savePath,
-            envExample
+            envExample,
+            keptAs
           };
           log.info(`Returning successful response [${requestId}]`, { 
             success: response.success,
@@ -764,23 +740,7 @@ async function POST_handler(request: NextRequest) {
         }
 
         try {
-          const git = simpleGit({ baseDir: repoRoot, timeout: { block: 120000 } });
-
-          const oldSha = (await git.revparse(['HEAD'])).trim();
-          const currentBranch = (await git.revparse(['--abbrev-ref', 'HEAD'])).trim();
-          const fetchRef = currentBranch && currentBranch !== 'HEAD' ? currentBranch : 'HEAD';
-
-          // Clones are shallow (--depth 1), where a plain `git pull` misbehaves. The
-          // shallow-safe update is: fetch the tip at depth 1, then hard-reset onto it.
-          // `reset --hard` only touches tracked files, so an untracked .env survives.
-          log.info(`Fetching origin/${fetchRef} for ${repoRoot} [${requestId}]`);
-          await git.raw(['fetch', '--depth', '1', 'origin', fetchRef]);
-          const ownChanges = (await git.raw(['stash', 'create'])).trim();
-          const keptAs = ownChanges && `before-update-${ownChanges.slice(0, 10)}`;
-          if (keptAs) await git.raw(['branch', keptAs, ownChanges]);
-          await git.raw(['reset', '--hard', 'FETCH_HEAD']);
-
-          const newSha = (await git.revparse(['HEAD'])).trim();
+          const { oldSha, newSha, keptAs } = await bringUpToDate(repoRoot);
           log.info(`Repository updated ${oldSha} -> ${newSha} [${requestId}]`);
           return NextResponse.json({
             success: true,
@@ -788,7 +748,7 @@ async function POST_handler(request: NextRequest) {
             oldSha,
             newSha,
             updated: oldSha !== newSha,
-            ...(keptAs ? { keptAs } : {})
+            keptAs
           });
         } catch (error) {
           log.error(`Pull updates failed for ${savePath} [${requestId}]`, error);

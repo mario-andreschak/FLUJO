@@ -21,8 +21,8 @@ type Page =
   | { kind: 'bundle'; file: File };
 
 export interface AddingActions {
-  /** Rejects with the reason when it did not work. `skipped` names what was pasted along and is no app. */
-  onAdd: (apps: NewApp[], skipped?: string[]) => Promise<void>;
+  /** Rejects with the reason when it did not work. `skipped` names what was pasted along and is no app, `note` is something to know. */
+  onAdd: (apps: NewApp[], skipped?: string[], note?: string) => Promise<void>;
   /** The app was added on the way, such as one from a bundle. */
   onAdded: (name: string) => Promise<void>;
   onOpen: (name: string) => void;
@@ -47,7 +47,7 @@ function Ways({ at, onAdd, onAdded, onOpen }: AddingActions & { at: AddPage | Fi
       default: return t('apps.add');
     }
   };
-  const add = (app: NewApp) => onAdd([app]);
+  const add = (app: NewApp, note?: string) => onAdd([app], undefined, note);
   const download = (repositoryUrl: string) => open({ kind: 'repository', repositoryUrl });
 
   return (

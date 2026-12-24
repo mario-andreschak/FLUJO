@@ -14,7 +14,7 @@ import { CodeCheck } from './OfferPage';
 /** Downloads an app from GitHub, finds out how it starts, and makes it ready. */
 export default function RepositoryPage({ repositoryUrl, onAdd, onMyself }: {
   repositoryUrl: string;
-  onAdd: (app: NewApp) => Promise<void>;
+  onAdd: (app: NewApp, note?: string) => Promise<void>;
   /** The person enters what FLUJO could not find out. */
   onMyself: (draft: NewApp) => void;
 }) {
@@ -32,10 +32,10 @@ export default function RepositoryPage({ repositoryUrl, onAdd, onMyself }: {
     setDraft(undefined);
     setStep('download');
     try {
-      const { config, isReady, output: words } = await prepareRepository(repositoryUrl, {
+      const { config, isReady, output: words, keptAs } = await prepareRepository(repositoryUrl, {
         onStep: setStep, onOutput: chunk => setOutput(before => before + chunk), signal,
       });
-      if (isReady) await onAdd(config);
+      if (isReady) await onAdd(config, keptAs && t('apps.update.kept', { branch: keptAs }));
       else if (!signal.aborted) {
         setFailed(words);
         setDraft(config);

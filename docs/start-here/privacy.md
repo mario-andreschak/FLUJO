@@ -24,7 +24,7 @@ Interactive MCP Apps have a separate browser sandbox. That browser boundary does
 
 ## Browser and screen
 
-**Apps → … (More for the list) → Browser and screen** decides what agents may do on the machine that runs FLUJO:
+**Apps → … (More for this list) → Browser and screen** decides what agents may do on the machine that runs FLUJO:
 
 - **Use a browser**: agents open web pages in their own window. Every agent may; choose **Ask me first** to be asked in the chat instead.
 - **See the screen**: the AI gets a picture of everything on the screen, other windows too, and the picture goes to the provider of the AI. FLUJO asks first. This works only for a person at this computer: it is off when other computers can reach FLUJO.

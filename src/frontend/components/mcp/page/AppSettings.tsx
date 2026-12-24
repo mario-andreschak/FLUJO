@@ -9,7 +9,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
 import { missingRequiredValues, withMcpValues } from '@/utils/mcp/values';
 import { nameOfApp, runsHere, type AppConfig } from './appFacts';
-import type { AppChanges, SaveProblem } from './appsStore';
+import type { AppChanges, AppProblem } from './appsStore';
 import SaveFailed from './SaveFailed';
 
 function NameField({ name, onRename }: { name: string; onRename: (name: string) => void }) {
@@ -50,10 +50,10 @@ export default function AppSettings({ app, onRename, onSave }: {
   app: AppConfig;
   onRename: (name: string) => void;
   /** Resolves to what went wrong, or to nothing. */
-  onSave: (changes: AppChanges) => Promise<SaveProblem | undefined>;
+  onSave: (changes: AppChanges) => Promise<AppProblem | undefined>;
 }) {
   const { t } = useI18n();
-  const [problem, setProblem] = useState<SaveProblem>();
+  const [problem, setProblem] = useState<AppProblem>();
   const place: ValuePlace = runsHere(app) ? 'env' : 'headers';
   const missing = missingRequiredValues(app);
   const { own, fixed } = valuesOf(app, place);

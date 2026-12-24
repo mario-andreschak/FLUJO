@@ -1,76 +1,103 @@
 import type { mcpService } from '@/frontend/services/mcp';
+import { ChangesStore, type SaveAnswer, type SaveProblem } from '@/frontend/utils/changesStore';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
+import type { WhereUsed } from '@/utils/shared/whereUsed';
 
 export type AppChanges = Partial<MCPServerConfig>;
 
-export interface SaveProblem {
-  /** What FLUJO said, in its words. */
-  message: string;
-  /** FLUJO said no. Without it the save goes on by itself as soon as FLUJO answers again. */
-  refused: boolean;
+export interface AppProblem extends SaveProblem {
   /** Only an admin may do this, because the app runs as a program on the computer of FLUJO. */
   needsHostAccess: boolean;
 }
 
-export interface AppsView {
-  /** With everything the person changed, saved already or not. */
-  apps: readonly MCPServerConfig[];
+export type JobStep = 'download' | 'install' | 'build' | 'start';
+
+/** An update or an installation. It goes on when the person looks at something else. */
+export interface AppJob {
+  kind: 'update' | 'install';
+  step?: JobStep;
+  output: string;
+  failed?: string;
+  /** The Git branch that holds what the person had changed. */
+  keptAs?: string;
+  isDone?: boolean;
+}
+
+export interface JobTools {
+  signal: AbortSignal;
+  report: (news: Partial<AppJob>) => void;
+  write: (output: string) => void;
+}
+
+export interface AppsNews {
   statuses: AppStatuses;
   /** Apps that are being switched on or restarted right now. */
   starting: ReadonlySet<string>;
-  isLoaded: boolean;
-  loadFailed: boolean;
-  problems: Readonly<Record<string, SaveProblem>>;
+  usage?: WhereUsed;
+  jobs: Readonly<Record<string, AppJob>>;
 }
 
-type Service = Pick<typeof mcpService, 'loadServerConfigs' | 'loadStatuses' | 'updateServerConfig' | 'restartServer'>;
+type Service = Pick<typeof mcpService, 'loadServerConfigs' | 'loadStatuses' | 'loadUsage' | 'updateServerConfig' | 'restartServer'>;
 
-const without = <Value>(record: Readonly<Record<string, Value>>, name: string) => {
-  const { [name]: _gone, ...rest } = record;
-  return rest;
-};
+interface RunningJob {
+  /** What the app is called by now. */
+  name: string;
+  stopping: AbortController;
+}
 
-/** The apps, how they are doing, and what the person changed. Changes show at once and are never lost. */
-export class AppsStore {
-  private saved: MCPServerConfig[] = [];
-  private readonly waiting = new Map<string, AppChanges>();
-  private readonly sending = new Map<string, Promise<string>>();
-  private readonly listeners = new Set<() => void>();
-  private view: AppsView = { apps: [], statuses: {}, starting: new Set(), isLoaded: false, loadFailed: false, problems: {} };
+const renamed = <Value>(all: Readonly<Record<string, Value>>, from: string, to: string): Record<string, Value> =>
+  Object.fromEntries(Object.entries(all).map(([name, value]) => [name === from ? to : name, value]));
 
-  constructor(private readonly service: Service) {}
+/** The apps, how they are doing, who uses them, and what the person changed. What was refused is as it was before. */
+export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProblem, AppsNews> {
+  private readonly runningJobs = new Set<RunningJob>();
 
-  getView = (): AppsView => this.view;
-
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
-  };
-
-  private show(next: Partial<AppsView> = {}): void {
-    const apps = this.saved.map(app => {
-      const changes = this.waiting.get(app.name);
-      return changes ? { ...app, ...changes, name: app.name } as MCPServerConfig : app;
-    });
-    this.view = { ...this.view, ...next, apps };
-    this.listeners.forEach(listener => listener());
+  constructor(private readonly service: Service) {
+    super({ statuses: {}, starting: new Set(), jobs: {} });
   }
 
-  load = async (): Promise<boolean> => {
+  protected idOf({ name }: MCPServerConfig): string {
+    return name;
+  }
+
+  protected async read(): Promise<MCPServerConfig[] | undefined> {
     const loaded = await this.service.loadServerConfigs();
-    if (!Array.isArray(loaded)) {
-      this.show({ loadFailed: true });
-      return false;
-    }
-    this.saved = loaded;
-    this.show({ isLoaded: true, loadFailed: false });
-    return this.look();
-  };
+    return Array.isArray(loaded) ? loaded : undefined;
+  }
+
+  protected async save(name: string, changes: AppChanges): Promise<SaveAnswer<MCPServerConfig, AppProblem>> {
+    const update = () => this.service.updateServerConfig(name, changes);
+    const answer = await (changes.disabled === false ? this.whileStarting(name, update) : update());
+    if (answer.success) return { item: answer.data };
+    const { error, isRefused, isGone, hostAccessRequired } = answer;
+    return isGone ? { isGone } : { problem: { message: error, refused: isRefused, needsHostAccess: hostAccessRequired } };
+  }
+
+  protected override shownChanges(): Iterable<[string, AppChanges]> {
+    return this.waiting;
+  }
+
+  protected withChanges(apps: readonly MCPServerConfig[], name: string, changes: AppChanges): MCPServerConfig[] {
+    return apps.map(app => app.name === name ? { ...app, ...changes, name } as MCPServerConfig : app);
+  }
+
+  protected withSaved(apps: MCPServerConfig[], name: string, changes: AppChanges, saved: MCPServerConfig | undefined): MCPServerConfig[] {
+    return apps.map(app => app.name === name ? { ...app, ...changes, ...saved } as MCPServerConfig : app);
+  }
+
+  protected override follow(from: string, to: string): void {
+    super.follow(from, to);
+    for (const job of this.runningJobs) if (job.name === from) job.name = to;
+    const { statuses, usage, jobs } = this.getView();
+    this.showMore({ statuses: renamed(statuses, from, to), usage: usage && renamed(usage, from, to), jobs: renamed(jobs, from, to) });
+  }
+
+  loadAll = async (): Promise<boolean> => await this.load() && this.look();
 
   /** Reads what FLUJO says is different. The answer to a save on its way comes first: it says which name the app has then. */
   refresh = async (): Promise<boolean> => {
-    if (!this.sending.size) return this.load();
+    if (!this.isSaving) return this.loadAll();
     await this.look();
     return false;
   };
@@ -78,33 +105,24 @@ export class AppsStore {
   /** Asks how all apps are doing. Without an answer the last one stays. */
   look = async (): Promise<boolean> => {
     const statuses = await this.service.loadStatuses();
-    if (statuses) this.show({ statuses });
+    if (statuses) this.showMore({ statuses });
     return statuses !== undefined;
   };
 
-  /** Shows the changes now and saves them one after the other. Resolves to the name the app has then. */
-  change = (name: string, changes: AppChanges): Promise<string> => {
-    this.waiting.set(name, { ...this.waiting.get(name), ...changes });
-    this.show({ problems: without(this.view.problems, name) });
-    return this.send(name);
+  readUsage = async (): Promise<boolean> => {
+    const usage = await this.service.loadUsage();
+    if (usage) this.showMore({ usage });
+    return usage !== undefined;
   };
 
-  /** For fields with a Save button. Resolves to the name afterwards or to what went wrong; then nothing of it is kept. */
-  changeNow = async (name: string, changes: AppChanges): Promise<{ name: string; problem?: SaveProblem }> => {
-    const saved = await this.change(name, changes);
-    const problem = this.view.problems[name];
-    if (problem) this.drop(name);
-    return { name: saved, problem };
+  saveRefusedAgain = (): Promise<void> => {
+    for (const [name, { changes }] of [...this.refused]) this.change(name, changes);
+    return this.flush();
   };
 
-  drop = (name: string): void => {
-    this.waiting.delete(name);
-    this.show({ problems: without(this.view.problems, name) });
-  };
-
-  /** Tries again what did not get through. */
-  flush = async (): Promise<void> => {
-    await Promise.all([...this.waiting.keys()].filter(name => !this.view.problems[name]?.refused).map(this.send));
+  forgetRefused = (): void => {
+    this.refused.clear();
+    this.show();
   };
 
   restart = (name: string): Promise<string | undefined> => this.whileStarting(name, async () => {
@@ -112,46 +130,54 @@ export class AppsStore {
     return 'error' in answer ? answer.error : undefined;
   });
 
-  private send = (name: string): Promise<string> => {
-    const running = this.sending.get(name) ?? this.save(name).finally(() => this.sending.delete(name));
-    this.sending.set(name, running);
-    return running;
-  };
-
   private async whileStarting<Result>(name: string, work: () => Promise<Result>): Promise<Result> {
-    this.show({ starting: new Set([...this.view.starting, name]) });
+    this.showMore({ starting: new Set([...this.getView().starting, name]) });
     try {
       return await work();
     } finally {
-      this.show({ starting: new Set([...this.view.starting].filter(item => item !== name)) });
+      this.showMore({ starting: new Set([...this.getView().starting].filter(item => item !== name)) });
       await this.look();
     }
   }
 
-  private async save(name: string): Promise<string> {
-    const changes = this.waiting.get(name);
-    if (!changes) return name;
-    const update = () => this.service.updateServerConfig(name, changes);
-    const answer = await (changes.disabled === false ? this.whileStarting(name, update) : update());
-    if (!('success' in answer) || !answer.success) {
-      const problem = {
-        message: 'error' in answer && answer.error ? String(answer.error) : '',
-        refused: 'success' in answer,
-        needsHostAccess: 'hostAccessRequired' in answer && answer.hostAccessRequired === true,
-      };
-      if (this.waiting.has(name)) this.show({ problems: { ...this.view.problems, [name]: problem } });
-      return name;
+  /** Does one job for an app. While it runs, no second one begins. */
+  run = async (name: string, kind: AppJob['kind'], steps: (tools: JobTools) => Promise<void>): Promise<void> => {
+    if (this.jobOf(name)) return;
+    const job: RunningJob = { name, stopping: new AbortController() };
+    this.runningJobs.add(job);
+    const report = (news: Partial<AppJob>) => {
+      const { jobs } = this.getView();
+      this.showMore({ jobs: { ...jobs, [job.name]: { ...jobs[job.name], ...news } } });
+    };
+    this.showMore({ jobs: { ...this.getView().jobs, [name]: { kind, output: '' } } });
+    const { signal } = job.stopping;
+    try {
+      await this.whileOff(job, report, () => steps({ signal, report, write: text => report({ output: this.getView().jobs[job.name].output + text }) }));
+      report({ isDone: true });
+    } catch (error) {
+      if (!signal.aborted) report({ failed: error instanceof Error ? error.message : String(error) });
     }
-    const app = answer.data as MCPServerConfig;
-    const savedName = app.name || name;
-    this.saved = this.saved.map(item => item.name === name ? { ...item, ...changes, ...app, name: savedName } as MCPServerConfig : item);
-    const later = Object.fromEntries(Object.entries(this.waiting.get(name) ?? {})
-      .filter(([field, value]) => value !== changes[field as keyof AppChanges]));
-    this.waiting.delete(name);
-    if (Object.keys(later).length) this.waiting.set(savedName, later);
-    this.show({ problems: without(this.view.problems, name) });
-    if (savedName !== name) await this.load();
-    else void this.look();
-    return Object.keys(later).length ? this.save(savedName) : savedName;
+    this.runningJobs.delete(job);
+    report({ step: undefined });
+  };
+
+  stopJob = (name: string): void => this.jobOf(name)?.stopping.abort();
+
+  private jobOf(name: string): RunningJob | undefined {
+    return [...this.runningJobs].find(job => job.name === name);
+  }
+
+  /** A program that runs can keep its files from being replaced, so it stops meanwhile. It is on again however this ends. */
+  private async whileOff(job: RunningJob, report: (news: Partial<AppJob>) => void, steps: () => Promise<void>): Promise<void> {
+    if (this.getView().items.find(({ name }) => name === job.name)?.disabled) return steps();
+    const { problem } = await this.saveTogether(job.name, { disabled: true });
+    if (problem) throw new Error(problem.message);
+    try {
+      await steps();
+    } finally {
+      report({ step: 'start' });
+      this.change(job.name, { disabled: false });
+      await this.flush();
+    }
   }
 }

@@ -12,9 +12,11 @@ const parentOf = (path: string) => {
 };
 
 /** A path on the computer of FLUJO, typed or chosen right below the field. With `several` there is one per line. */
-export default function PathField({ value, onChange, chooses = 'folder', several = false, ...field }: Omit<FieldProps, 'value' | 'onChange' | 'multiline'> & {
+export default function PathField({ value, onChange, onChoose = onChange, chooses = 'folder', several = false, ...field }: Omit<FieldProps, 'value' | 'onChange' | 'multiline'> & {
   value: string;
   onChange: (value: string) => void;
+  /** A path was chosen, so nothing is typed any more. */
+  onChoose?: (value: string) => void;
   chooses?: 'folder' | 'file' | 'both';
   several?: boolean;
 }) {
@@ -40,7 +42,7 @@ export default function PathField({ value, onChange, chooses = 'folder', several
           selectFiles={chooses !== 'folder'}
           selectFolders={chooses !== 'file'}
           onClose={() => setStartAt(undefined)}
-          onSelect={path => onChange(several && value.trim() ? `${value.trimEnd()}\n${path}` : path)}
+          onSelect={path => onChoose(several && value.trim() ? `${value.trimEnd()}\n${path}` : path)}
         />
       </Collapse>
     </Box>

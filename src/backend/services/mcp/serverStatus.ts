@@ -148,6 +148,7 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
         return {
           status: "error",
           message: `Connected, but the mcp-stdio-oauth readiness check failed: ${detail}`,
+          errorCode: 'sign_in_check',
           stderrOutput: stderrOutput || undefined,
         };
       }
@@ -245,6 +246,7 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
     return {
       status: "error",
       message: `Server ${serverName} is configured but not connected. The server process may have crashed or been terminated.`,
+      errorCode: 'stopped',
       stderrOutput: undefined,
     };
   }

@@ -30,16 +30,17 @@ export default function AppRow({ app, line, state, href, isOpen, isChosen, onSel
     <Box component="li" data-app-name={app.name}>
       <ItemRow
         roomy
-        href={href}
+        href={isChosen === undefined ? href : undefined}
+        checked={isChosen}
         onSelect={onSelect}
         selected={isChosen ?? isOpen}
         leading={isChosen === undefined
           ? <ServerLogo name={name} config={app} size={36} />
-          : <Checkbox checked={isChosen} tabIndex={-1} slotProps={{ input: { 'aria-label': name } }} sx={{ p: 0.75 }} />}
+          : <Checkbox aria-hidden="true" checked={isChosen} tabIndex={-1} slotProps={{ input: { tabIndex: -1 } }} sx={{ p: 0.75 }} />}
         primary={(
           <Stack component="span" direction="row" spacing={0.75} sx={{ alignItems: 'center', fontWeight: 600 }}>
             <Typography component="span" sx={{ fontWeight: 'inherit', overflowWrap: 'anywhere', minWidth: 0 }}>{name}</Typography>
-            {app.favorite && <StarRounded role="img" aria-label={t('apps.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
+            {app.favorite && <StarRounded role="img" aria-label={t('ui.list.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
           </Stack>
         )}
         secondary={(

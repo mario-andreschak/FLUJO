@@ -62,6 +62,12 @@ const SHOWN_ONLY = ['shownName', 'status', 'error', 'stderrOutput', 'stdioOAuth'
 const withoutShownState = <T extends Partial<MCPServerConfig>>(config: T) =>
   Object.fromEntries(Object.entries(config).filter(([field]) => !SHOWN_ONLY.includes(field))) as T;
 
+/** They change nothing about what starts an app or how it is reached, so an app that rests goes on resting. */
+const NEEDS_NO_START = new Set([
+  'folder', 'favorite', 'icons', 'source', 'requiredValues', '_installCommand', '_buildCommand', 'roots', 'sampling', 'elicitation',
+  'enableMcpApps', 'enableMcpSkills', 'exposeAsMcpServer', 'maxConcurrency', 'toolParameterPresets', 'alwaysOn',
+]);
+
 /**
  * Update an MCP server configuration
  */
@@ -146,7 +152,7 @@ export async function updateServerConfig(
     // when the person renaming it may not.
     const startedByFlujo = wasRunning && updatedConfig.transport === 'stdio' && !(await mayStartHostProgram());
     await (startedByFlujo ? runWithoutAccountPrincipal(reconnect) : reconnect());
-  } else {
+  } else if (host.getClient(updatedConfig.name) || !Object.keys(updates).every((field) => NEEDS_NO_START.has(field))) {
     await host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
   }
 

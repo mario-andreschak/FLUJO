@@ -30,7 +30,8 @@ it('keeps what it found when the next page does not come, and forgets the failur
   act(() => result.current.more!());
   await waitFor(() => expect(result.current.failed).toBe('Not now'));
   expect(namesOf(result)).toEqual(['mail']);
-  act(() => result.current.more!());
+  expect(result.current.more).toBeUndefined();
+  act(() => result.current.tryAgain());
   await waitFor(() => expect(namesOf(result)).toEqual(['mail', 'maps']));
   expect(result.current.failed).toBeUndefined();
 });

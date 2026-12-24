@@ -14,7 +14,7 @@ export default function AppInstallation({ app, updating, onChange }: {
   onChange: (changes: AppChanges) => void;
 }) {
   const { t } = useI18n();
-  const { found, step, job } = updating;
+  const { found, job } = updating;
   const hasCommand = Boolean(app._installCommand?.trim() || app._buildCommand?.trim());
   return (
     <>
@@ -33,9 +33,9 @@ export default function AppInstallation({ app, updating, onChange }: {
         onChange={event => onChange({ _buildCommand: event.target.value })}
       />
       {hasCommand && (
-        <QuietButton loading={step !== undefined} onClick={updating.installAndBuild} sx={{ alignSelf: 'flex-start' }}>{t('apps.install.now')}</QuietButton>
+        <QuietButton loading={job?.step !== undefined} onClick={updating.installAndBuild} sx={{ alignSelf: 'flex-start' }}>{t('apps.install.now')}</QuietButton>
       )}
-      {job === 'install' && <UpdateProgress updating={updating} />}
+      {job?.kind === 'install' && <UpdateProgress updating={updating} />}
       {found.value?.isGitRepo && !found.value.updateAvailable && (
         <Typography variant="body2" color="textSecondary">{t('apps.update.newest')}</Typography>
       )}

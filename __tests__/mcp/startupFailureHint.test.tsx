@@ -1,6 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import AppTrouble from '@/frontend/components/mcp/page/AppTrouble';
 import type { AppConfig } from '@/frontend/components/mcp/page/appFacts';
@@ -64,6 +64,15 @@ describe('findStartupFailureHint', () => {
     }
   });
 
+  it.each([
+    ['Error: listen EADDRINUSE: address already in use :::3000', '3000'],
+    ['Error: listen EADDRINUSE: address already in use 127.0.0.1:8931', '8931'],
+    ["[Errno 98] error while attempting to bind on address ('0.0.0.0', 8000): address already in use", '8000'],
+    ["[WinError 10048] error while attempting to bind on address ('127.0.0.1', 8000): only one usage of each socket address", '8000'],
+  ])('names the port somebody else uses: %s', (output, target) => {
+    expect(findStartupFailureHint(output)).toEqual({ kind: 'portInUse', target });
+  });
+
   it('returns null for output it does not recognise', () => {
     expect(findStartupFailureHint(undefined)).toBeNull();
     expect(findStartupFailureHint('')).toBeNull();
@@ -103,8 +112,27 @@ describe('why an app does not start', () => {
     expect(screen.getByRole('button', { name: 'What the program wrote' })).toBeInTheDocument();
   });
 
-  it('says what the app said when the cause is not known', () => {
-    show(undefined, 'Connection timeout after 30000ms');
-    expect(screen.getByText('Connection timeout after 30000ms')).toBeInTheDocument();
+  const web = { ...app, transport: 'streamable', serverUrl: 'https://web.example/mcp' } as unknown as AppConfig;
+  it.each([
+    [app, { reason: 'Connection timeout after 30000ms' }, 'The app did not answer in time. Start it again.'],
+    [app, { reason: 'MCP error -32000: Connection closed' }, /^The program ended right after it started\./],
+    [app, { reason: 'Not connected', errorCode: 'stopped' }, 'The app has stopped. Start it again.'],
+    [app, { reason: 'Readiness', errorCode: 'sign_in_check' }, /^The app runs, but FLUJO could not find out whether it is signed in\./],
+    [app, { output: 'KeyError: x', reason: 'KeyError: x' }, 'The app stopped with an error. Its details show what it wrote.'],
+    [app, {}, 'The app gave no reason.'],
+    [web, { reason: 'Error POSTing to endpoint (HTTP 503): try later' }, 'https://web.example/mcp answers, but something is wrong there. Try again later.'],
+    [web, { reason: 'Error POSTing to endpoint: <!DOCTYPE html>' }, 'https://web.example/mcp answers, but not like an app. Check the address.'],
+  ])('says in a sentence what happened and never in the words of a program: %#', (config, state, text) => {
+    render(<AppTrouble app={config} state={{ kind: 'broken', ...state }} onRestart={jest.fn()} onSave={jest.fn()} />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it('shows what a program wrote once, and nothing for one that only stopped', () => {
+    const { unmount } = show('KeyError: x', 'KeyError: x');
+    fireEvent.click(screen.getByRole('button', { name: 'What the program wrote' }));
+    expect(screen.getAllByText('KeyError: x')).toHaveLength(1);
+    unmount();
+    render(<AppTrouble app={app} state={{ kind: 'broken', reason: 'Not connected', errorCode: 'stopped' }} onRestart={jest.fn()} onSave={jest.fn()} />);
+    expect(screen.queryByRole('button', { name: 'What the program wrote' })).not.toBeInTheDocument();
   });
 });

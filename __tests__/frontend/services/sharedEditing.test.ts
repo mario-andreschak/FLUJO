@@ -117,7 +117,17 @@ describe('saving an app', () => {
   it('reports a save the server refused, also when the form carries the on/off switch', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(403, { error: 'Ask an admin.', code: 'HOST_ACCESS_REQUIRED' }));
     expect(await mcpService.updateServerConfig('files', { command: 'sh', disabled: false }))
-      .toEqual({ success: false, error: 'Ask an admin.', hostAccessRequired: true });
+      .toMatchObject({ success: false, error: 'Ask an admin.', isRefused: true, hostAccessRequired: true });
+  });
+
+  it.each([400, 503])('loses no switch FLUJO did not save: %s', async status => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(status, { error: 'Not now.' }));
+    expect(await mcpService.updateServerConfig('files', { disabled: false })).toMatchObject({ success: false, isRefused: status === 400 });
+  });
+
+  it('knows when the app was deleted meanwhile', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(404, { error: 'Server files not found' }));
+    expect(await mcpService.updateServerConfig('files', { favorite: true })).toMatchObject({ success: false, isGone: true });
   });
 
   it('still counts a switch as saved when the app could not connect', async () => {
