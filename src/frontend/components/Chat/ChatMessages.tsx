@@ -90,6 +90,7 @@ import {
 import { ChatMarkdownContent } from './ChatMarkdown';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { lastLines, useLiveToolOutput } from './liveToolOutput';
+import { fleetResultWords } from './fleetTexts';
 import FleetRunNote, { FLEET_NOTICES_SAID_ONCE } from './FleetRunNote';
 
 const log = createLogger('frontend/components/Chat/ChatMessages'); // Initialize logger
@@ -769,10 +770,11 @@ const DeferredToolResultView: React.FC<{
   content: unknown;
   payload?: LazyToolPayloadRef;
   showRaw: boolean;
-}> = ({ content, payload, showRaw }) => {
-  const { t } = useI18n();
+  fleetText?: ChatMessage['fleetText'];
+}> = ({ content, payload, showRaw, fleetText }) => {
+  const { t, formatNumber } = useI18n();
   const fallback = typeof content === 'string' ? content : '[Invalid tool content]';
-  const pageRemote = Boolean(payload && payload.size > LARGE_TOOL_RESULT_CHARS);
+  const pageRemote = Boolean(payload && payload.size > LARGE_TOOL_RESULT_CHARS && !fleetText);
   const loaded = useLazyToolPayload(pageRemote ? undefined : payload, fallback);
   if (pageRemote && payload) return <PagedRemoteToolResult payload={payload} />;
   if (loaded.loading) {
@@ -782,6 +784,7 @@ const DeferredToolResultView: React.FC<{
       </Typography>
     );
   }
+  const shown = fleetResultWords(loaded.value, showRaw ? undefined : fleetText, t, formatNumber);
   return (
     <Box>
       {loaded.error && (
@@ -789,7 +792,8 @@ const DeferredToolResultView: React.FC<{
           {t('chat.messages.payloadLoadFailed')}
         </Typography>
       )}
-      <ToolResultView content={loaded.value} showRaw={showRaw} />
+      {(shown.content || !shown.note) && <ToolResultView content={shown.content} showRaw={showRaw} />}
+      {shown.note && <Typography variant="body2" color="text.secondary">{shown.note}</Typography>}
     </Box>
   );
 };
@@ -992,6 +996,7 @@ const ToolCallDetails: React.FC<{
             content={pair.result.content}
             payload={pair.resultPayload}
             showRaw={showRaw}
+            fleetText={pair.result.fleetText}
           />
         </>
       ) : (
@@ -1662,6 +1667,7 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
                     content={message.content}
                     payload={message.toolPayloads?.[message.tool_call_id]?.result}
                     showRaw={showRaw}
+                    fleetText={message.fleetText}
                   />
                 </AccordionDetails>
               )}

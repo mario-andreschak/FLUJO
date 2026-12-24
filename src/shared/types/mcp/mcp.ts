@@ -336,6 +336,9 @@ export function isTaskCallResponse(r: unknown): r is MCPTaskCallResponse {
   );
 }
 
+/** `errorCode` when a protected server was asked with `${global:NAME}`, which it never gets. */
+export const GLOBAL_VARIABLE_NOT_SENT = 'GLOBAL_VARIABLE_NOT_SENT';
+
 export interface MCPServiceResponse<T = unknown> {
   success: boolean;
     /** Shutdown observation only; success alone never confirms process exit. */

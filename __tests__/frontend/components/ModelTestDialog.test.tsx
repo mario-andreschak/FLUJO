@@ -1,6 +1,8 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import ModelTestDialog from '@/frontend/components/models/list/ModelTestDialog';
+import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { LOCALE_STORAGE_KEY } from '@/frontend/i18n/locales';
 import type { ModelTestResult } from '@/shared/types/model/response';
 
 jest.mock('@/frontend/components/AskFlujo/AskFlujoButton', () => ({ __esModule: true, default: () => null }));
@@ -111,6 +113,15 @@ describe('plain summary (#1566)', () => {
     expect(screen.getByText('The AI did not answer.')).toBeInTheDocument();
     expect(screen.getByText('The provider said: You have hit your usage limit.')).toBeInTheDocument();
     expect(screen.queryByText(/axios|SDK/)).not.toBeInTheDocument();
+  });
+
+  it('says why a model of another machine did not answer in the person\'s language, not as words of a provider (#1967)', () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'de');
+    const attempt = { ok: false, durationMs: 5, error: { message: 'Out of credits.', fleet: { code: 'run-failed', machineName: 'Fly.io 1', said: 'Out of credits.' } as const } };
+    render(<I18nProvider><ModelTestDialog open modelLabel="Test model" loading={false} error={null} onClose={jest.fn()} onRetry={jest.fn()}
+      result={{ ...baseResult, ok: false, sdk: attempt, adapter: attempt }} /></I18nProvider>);
+    expect(screen.getByRole('alert')).toHaveTextContent('Fly.io 1 hat mit einem Fehler aufgehört, bevor eine Antwort kam. Das sagt Fly.io 1: Out of credits.');
+    window.localStorage.clear();
   });
 
   it('shows the details on request', () => {

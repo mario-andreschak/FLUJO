@@ -44,11 +44,11 @@ export function unattendedNudgeText(state: SharedState, forwardTargets: readonly
  */
 function markCircle(state: SharedState, nodeId: string, label: unknown): void {
   state.stalled = { nodeId };
-  const step = typeof label === 'string' && label.trim() ? label.trim() : 'A step';
+  const step = typeof label === 'string' && label.trim() ? label.trim() : undefined;
   addProblemReport(state, {
     kind: 'other',
-    detail: `“${step}” gave the same answer again without choosing a route. The run stopped because the step is in a real circle.`,
-    systemDetail: { kind: 'step_circle', step },
+    detail: `${step ? `“${step}”` : 'A step'} gave the same answer again without choosing a route. The run stopped because the step is in a real circle.`,
+    systemDetail: { kind: 'step_circle', ...(step ? { step } : {}) },
     canContinue: false,
     nodeId,
   });
