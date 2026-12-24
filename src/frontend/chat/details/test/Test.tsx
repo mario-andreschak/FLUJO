@@ -12,6 +12,7 @@ import { Buttons, Quiet, Section, Trouble, Waiting } from '../pieces';
 import type { PartProps } from '../types';
 import { useDoing } from '../useDoing';
 import { useChangesOf, useServerCopy } from '../useServerCopy';
+import { useStepEvents } from '../useStepEvents';
 import styles from './Test.module.css';
 
 /** Holds the work before a step, so that the person can look at everything and let it go on step by step. */
@@ -26,6 +27,7 @@ export default function Test({ chatId }: PartProps) {
     return { status, breakpoints, debugState: debugState as DebuggerStateView };
   }, [chatId]);
   const copy = useServerCopy(read, useChangesOf(chatId, 'debugger'));
+  const events = useStepEvents(chatId);
   const act = (work: () => Promise<unknown>) => void start(work).then(copy.reload);
   const setBreakpoints = (breakpoints: string[]) => act(() => chatService.setBreakpoints(chatId, breakpoints));
 
@@ -40,8 +42,8 @@ export default function Test({ chatId }: PartProps) {
       <div className={styles.paused}>
         {trouble}
         <DebuggerCanvas
-          isHosted
           debugState={debugState}
+          executionEvents={events}
           conversationId={chatId}
           isLoading={isBusy}
           breakpoints={breakpoints}

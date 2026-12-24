@@ -4,28 +4,31 @@ import { chatService } from '@/frontend/services/chat';
 import type { ModelTurnInspection } from '@/frontend/services/chat/modelTurnInspection';
 import type { ChatHelper } from '@/shared/types/chatPage';
 import { aWhile } from '../../chat/chatWindow';
-import { StandInApiError } from '../../chat/standInServer';
+import { StandInApiError, standInSetup } from '../../chat/standInServer';
 import { chatWithDetails, click, doing } from './detailsPage';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/components/Chat/ModelTurnJsonPreview', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
+  __esModule: true, default: ({ toolResultContent }: { toolResultContent: string }) => <p>{`App shows ${toolResultContent}`}</p>,
+}));
 jest.mock('@/frontend/components/Chat/DebuggerCanvas', () => ({
   __esModule: true,
-  default: ({ isHosted, onStep, onCancel, breakpoints }: {
-    isHosted: boolean; onStep: () => void; onCancel: () => void; breakpoints: string[];
+  default: ({ onStep, onCancel, breakpoints, executionEvents }: {
+    onStep: () => void; onCancel: () => void; breakpoints: string[]; executionEvents: readonly { type: string }[];
   }) => (
     <>
-      <button onClick={onStep}>{`Debugger ${isHosted ? 'without a frame' : ''} ${breakpoints.join()}`}</button>
+      <button onClick={onStep}>{`Debugger ${breakpoints.join()} ${executionEvents.map(({ type }) => type).join()}`}</button>
       <button onClick={onCancel}>Stop the held work</button>
     </>
   ),
 }));
 jest.mock('@/frontend/components/Chat/ExecutedFlowPanel', () => ({
   __esModule: true,
-  default: ({ flowId, executedNodeIds, onClose }: { flowId: string; executedNodeIds: string[]; onClose?: () => void }) => (
-    <p>{`Path of ${flowId}: ${executedNodeIds.join()}${onClose ? ' with a frame' : ''}`}</p>
+  default: ({ flowId, executedNodeIds, workingNodeId }: { flowId: string; executedNodeIds: string[]; workingNodeId?: string }) => (
+    <p>{`Path of ${flowId}: ${executedNodeIds.join()}${workingNodeId ? `, now ${workingNodeId}` : ''}`}</p>
   ),
 }));
 
@@ -65,7 +68,33 @@ function slowly<Answer>(answer: () => Answer) {
 
 const fails = () => { throw new StandInApiError('It broke', 500); };
 
+describe('Apps', () => {
+  it('an open app goes back too when the chat goes back, and says when nothing of it is left', async () => {
+    const drawn = (id: string, content: string) =>
+      ({ id, role: 'tool' as const, content, timestamp: Number(id.slice(1)), ui: { serverName: 'maps', uri: 'ui://map' } });
+    const chat = await openedAt('apps', ({ server }) => {
+      server.addMessage('a', drawn('m1', 'Rome'));
+      server.addMessage('a', drawn('m2', 'Milan'));
+    });
+    await doing(() => chat.page.details().openApp({ serverName: 'maps', uri: 'ui://map', messageId: 'm2' }));
+    expect(await screen.findByText('App shows Milan')).toBeVisible();
+    await doing(() => chat.server.goBack('a', 1));
+    expect(await screen.findByText('App shows Rome')).toBeVisible();
+    await doing(() => chat.server.goBack('a', 1));
+    expect(await screen.findByText('This is no longer there.')).toBeVisible();
+    expect(screen.queryByText(/App shows/)).toBeNull();
+  });
+});
+
 describe('Progress', () => {
+  it('leads from a chat with an agent with memory to the goals of the agent', async () => {
+    await openedAt('progress', ({ server }) => {
+      server.changeSetup('a', { ...standInSetup, answerer: { kind: 'memory', id: 'mia', name: 'Mia' } });
+    });
+    expect(await screen.findByRole('link', { name: 'Open its goals' })).toHaveAttribute('href', expect.stringMatching(/^\/personas\/mia\?area=tasks/));
+    expect(screen.queryByRole('button', { name: 'Set a goal' })).toBeNull();
+  });
+
   it('shows the goal, takes a change of it, and reads it again only when it is another one', async () => {
     const goal = { id: 'g', conversationId: 'a', text: 'Make it fast', state: 'active', rounds: 2, createdAt: 1, updatedAt: 1, quietRounds: 0, failedRounds: 0 };
     let now: Partial<typeof goal> | null = goal;
@@ -485,11 +514,14 @@ describe('Steps', () => {
 
   it('shows the path through an agent, but not for a chat with an AI', async () => {
     const agent = { kind: 'agent', id: 'web', name: 'Web pages' } as const;
-    await openedAt('steps', ({ server }) => {
+    const chat = await openedAt('steps', ({ server }) => {
       server.changeSetup('a', { ...server.openChat('a', {}).setup, answerer: agent });
       server.addMessage('a', { id: '1', role: 'assistant', content: 'Done', processNodeId: 'work' });
     });
     expect(await screen.findByText('Path of web: work')).toBeVisible();
+    await doing(() => chat.server.startRun('a'));
+    await says(chat, { type: 'node:enter', node: { nodeId: 'check' } });
+    expect(screen.getByText('Path of web: work, now check')).toBeVisible();
   });
 });
 
@@ -544,14 +576,16 @@ describe('Test', () => {
     const chat = await openedAt('test', ({ reads }) => {
       reads.give('debug/state', () => state);
       reads.give('POST debug/attach', () => { state = { ...state, debugState: { debugPauseRequested: true } }; return { paused: false }; });
-      reads.give('POST debug/step', () => { state = { status: 'completed', breakpoints: [], debugState: {} }; return {}; });
+      reads.give('POST debug/step', () => { state = { status: 'completed', breakpoints: [], debugState: {} }; chat.server.finishRun('a'); return {}; });
     });
     await click(await screen.findByRole('button', { name: 'Pause at my next message' }));
     expect(await screen.findByText('When you send your next message, the work stops before its first step.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Do not pause' })).toBeEnabled();
     state = { status: 'paused_debug', breakpoints: ['work'], debugState: {} };
+    await doing(() => chat.server.startRun('a'));
+    await says(chat, { type: 'subflow:start', subflowId: 'helper', depth: 1 });
     await says(chat, { type: 'breakpoint:hit', node: { nodeId: 'work' } });
-    await click(await screen.findByRole('button', { name: 'Debugger without a frame work' }));
+    await click(await screen.findByRole('button', { name: 'Debugger work run:start,subflow:start,breakpoint:hit' }));
     expect(await screen.findByRole('button', { name: 'Pause at my next message' })).toBeVisible();
   });
 });

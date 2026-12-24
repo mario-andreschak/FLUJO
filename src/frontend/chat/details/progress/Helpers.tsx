@@ -5,7 +5,7 @@ import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import { waitingWords } from '@/frontend/utils/waitingWords';
-import { chatStateOf, type ChatHelper } from '@/shared/types/chatPage';
+import { chatStateOf, nameOfHelper, type ChatHelper } from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
 import { problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
@@ -48,10 +48,10 @@ export function HelperCard({ helper, says, onChanged }: { helper: ChatHelper; sa
   return (
     <Card
       state={state}
-      title={helper.title}
+      title={nameOfHelper(helper)}
       detail={facts.filter(Boolean).join(' · ')}
       side={<Took from={helper.createdAt} to={isWorking ? undefined : helper.finishedAt ?? helper.updatedAt} />}
-      onOpen={() => openItem({ kind: 'chat', id: helper.id, title: helper.title })}
+      onOpen={() => openItem({ kind: 'chat', id: helper.id, title: nameOfHelper(helper) })}
     >
       {(isWorking || canResume(helper)) && (
         <Buttons>

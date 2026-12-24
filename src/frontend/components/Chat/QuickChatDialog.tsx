@@ -45,7 +45,7 @@ import type { CardGroup } from '@/utils/shared/cardGrouping';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { serverIsUsable } from '@/shared/config/mcpIdleClose';
-import { useKeyChange } from './hooks/useKeyedState';
+import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { shownServerName } from '@/frontend/utils/shownServerName';
 
 const log = createLogger('frontend/components/Chat/QuickChatDialog');

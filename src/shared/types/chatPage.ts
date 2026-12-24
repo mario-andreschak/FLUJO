@@ -103,6 +103,9 @@ export function chatGroupOf(row: ConversationListItem): ChatGroup {
   return row.pinned ? 'pinned' : 'others';
 }
 
+/** A helper that is called again and again has one chat for each thing it works on. */
+export const nameOfHelper = ({ title, sessionKey }: ConversationListItem) => sessionKey ? `${title} (${sessionKey})` : title;
+
 /** The time a chat is sorted by, and the day it stands under in the list. */
 export function chatTimeOf(row: ConversationListItem): number {
   return row.lastUserMessageAt ?? row.updatedAt;

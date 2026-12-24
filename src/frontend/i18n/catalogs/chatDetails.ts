@@ -53,6 +53,8 @@ export const chatDetailsMessageRows = {
   'chat.details.goal.save': ['Save', 'Guardar', 'Speichern', 'Enregistrer', 'Salva', 'Salvar', '保存'],
   'chat.details.goal.remove': ['Remove', 'Quitar', 'Entfernen', 'Retirer', 'Rimuovi', 'Remover', '移除'],
   'chat.details.goal.notHere': ['This chat cannot have a goal.', 'Este chat no puede tener un objetivo.', 'Dieser Chat kann kein Ziel haben.', 'Cette discussion ne peut pas avoir d’objectif.', 'Questa chat non può avere un obiettivo.', 'Este chat não pode ter um objetivo.', '此聊天不能设定目标。'],
+  'chat.details.goal.ofAgent': ['An agent with memory has its own goals, for all its chats. They stand on its page.', 'Un agente con memoria tiene sus propios objetivos, para todos sus chats. Están en su página.', 'Ein Agent mit Gedächtnis hat eigene Ziele, für alle seine Chats. Sie stehen auf seiner Seite.', 'Un agent avec mémoire a ses propres objectifs, pour toutes ses discussions. Ils se trouvent sur sa page.', 'Un agente con memoria ha obiettivi propri, per tutte le sue chat. Si trovano nella sua pagina.', 'Um agente com memória tem os próprios objetivos, para todos os seus chats. Eles ficam na página dele.', '有记忆的智能体有自己的目标，适用于它的所有聊天。目标显示在它的页面上。'],
+  'chat.details.goal.openAgent': ['Open its goals', 'Abrir sus objetivos', 'Seine Ziele öffnen', 'Ouvrir ses objectifs', 'Apri i suoi obiettivi', 'Abrir os objetivos dele', '打开它的目标'],
 
   'chat.details.team.title': ['AI team', 'Equipo de IA', 'KI-Team', 'Équipe d’IA', 'Squadra IA', 'Equipe de IA', 'AI 团队'],
   'chat.details.team.working.one': ['{count} member works', 'Trabaja {count} miembro', '{count} Mitglied arbeitet', '{count} membre travaille', '{count} membro al lavoro', '{count} membro trabalha', '{count} 名成员正在工作'],

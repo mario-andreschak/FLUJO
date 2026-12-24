@@ -4,6 +4,7 @@ import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import PauseRounded from '@mui/icons-material/PauseRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { nameOfHelper } from '@/shared/types/chatPage';
 import type { ChatDoing } from '../store/state';
 import { useChatStore } from '../store/react';
 import type { PlacedRow } from './listLayout';
@@ -104,7 +105,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
       )}
       {renaming
         ? <NameField title={row.title} onEnd={title => onRename(id, title)} />
-        : <span id={nameId} className={styles.title} data-part="title">{row.title}</span>}
+        : <span id={nameId} className={styles.title} data-part="title">{helper ? nameOfHelper(row) : row.title}</span>}
       {placed.twoLines && (
         <span className={styles.below}>
           {second && <span id={`chat-${id}-second`} className={styles.second} data-part="second">{second}</span>}

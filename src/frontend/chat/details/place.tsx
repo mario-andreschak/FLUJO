@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
-import { useKeyedState } from '@/frontend/components/Chat/hooks/useKeyedState';
+import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useHydrated } from '@/frontend/hooks/useBrowserValue';
 import { canvasKey } from '@/frontend/components/Chat/canvasState';
 import { readUiPreference, writeUiPreference } from '@/frontend/hooks/useUiPreference';
