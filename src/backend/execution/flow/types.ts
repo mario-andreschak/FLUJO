@@ -1459,10 +1459,10 @@ export interface SharedState extends DebuggerStateView {
      * turn, after tools, and before the next node).
     */
     debugPauseRequested?: boolean;
-    /** One-shot marker set by Continue after it changes paused_debug -> running.
-     * Keeps that detached resume on the same logical run even though its public
-     * status is already updated for other clients. */
-    debugResumeAfterDetach?: boolean;
+    /** One-shot marker for a pause that ended: an approval was given, or the
+     * debugger continued. The status already says `running` for other clients,
+     * and the next runFlow call goes on with the same logical run. */
+    resumesPausedRun?: boolean;
     /**
      * An action already produced by a node but deliberately not applied yet
      * because the debugger paused after the completed model turn. Resuming

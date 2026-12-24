@@ -255,7 +255,7 @@ export const ResourceNodePropertiesModal = ({ open, node, onClose, onSave, flowN
                 >
                   {isLoadingServers && <MenuItem value="" disabled>{t('flows.resource.loadingServers')}</MenuItem>}
                   {servers.map((s) => (
-                    <MenuItem key={s.name} value={s.name}>{s.name}</MenuItem>
+                    <MenuItem key={s.name} value={s.name}>{s.shownName || s.name}</MenuItem>
                   ))}
                 </Select>
               </FormControl>

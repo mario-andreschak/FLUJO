@@ -47,7 +47,7 @@ The frontend service is responsible for:
 
 ### Flow Management
 
-- `loadFlows()`: Load all flows via API
+- `loadFlows()`: Load all flows via API. A list requested before a save finished is requested again, so it never shows an older version than that save
 - `getFlow(flowId)`: Get a specific flow via API
 - `addFlow(flow)`: Create a new flow via API (`POST /api/flow`)
 - `updateFlow(flow)`: Update an existing flow via API (`PUT /api/flow/{id}`)

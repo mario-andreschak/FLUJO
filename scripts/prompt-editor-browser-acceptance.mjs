@@ -53,8 +53,8 @@ const receipt = { startedAt: new Date().toISOString(), root, baseURL, dataDir: d
   runtime: process.version, executable: process.execPath, checks: [], pageErrors: [], externalRequests: [] };
 receipt.issuerSourceSha256 = operator.issuerSourceSha256;
 let browser;
-const request = async (route, body) => {
-  const response = await fetch(baseURL + route, { method: body === undefined ? 'GET' : 'POST',
+const request = async (route, body, method = body === undefined ? 'GET' : 'POST') => {
+  const response = await fetch(baseURL + route, { method,
     headers: { ...headers, 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(30000) });
   if (!response.ok) throw new Error(`${route}: ${response.status}`);
@@ -76,9 +76,7 @@ try {
       await new Promise(resolve => setTimeout(resolve, 250));
     }
   }
-  const configs = await request('/api/storage?key=mcp_servers');
-  await request('/api/storage', { key: 'mcp_servers', value: Object.fromEntries(Object.entries(configs.value ?? {})
-    .map(([name, config]) => [name, { ...config, disabled: true }])) });
+  for (const { name } of await request('/api/mcp/servers')) await request(`/api/mcp/servers/${encodeURIComponent(name)}`, { disabled: true }, 'PUT');
   const settings = await request('/api/storage?key=speech_settings');
   await request('/api/storage', { key: 'speech_settings', value: { ...settings.value,
     telemetry: { enabled: false, notifyDaily: false }, onboarding: { completed: true } } });

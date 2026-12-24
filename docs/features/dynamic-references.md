@@ -52,6 +52,12 @@ one inserts its `${…}` expression. These are references, not extra named `@` c
 | Global variable | `${global:NAME}` | Editors supplied with global variable names |
 | Temporary run data | `${res:NAME}` | Prompt editors supplied with run resource names |
 
+FLUJO fills in global variables only for what you or your agents send. Text that an
+MCP App sends stays as written. So does text that another program or a linked machine
+sends to your tool servers: a linked FLUJO fills in its own variables before it sends.
+Protected local servers (isolated, or trusted by the owner) never get variables: write
+the value itself.
+
 Choosing a tool reference does not immediately execute the tool. Resource references
 are expanded through the flow's resource resolver. Secret globals can fill fixed
 tool parameters; their values are not expanded into model-visible prompts.
