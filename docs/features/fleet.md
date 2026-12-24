@@ -915,6 +915,10 @@ them through its own stores, so encryption stays per machine.
   `effort`. A member on another machine runs its turns there through
   `/v1/chat/conversations` over the link; its board tools come back to this
   machine's board through the link (`/api/ultrateam/[teamId]/board`).
+- A team started without a chat (from a linked machine or through
+  `POST /api/ultrateam`) gets a chat with the built-in agent's tools, so its
+  members on that machine have a shell and files. The tests a task was given
+  out with run on the machine that holds the team (`teamGates.ts`, #1965).
 - Members can be added, removed, given another model, effort or machine, or
   "replaced" (a fresh agent takes over the same board seat, which is how a
   failed member's work moves on, #1880).
@@ -1683,9 +1687,10 @@ default one.
     FLUJO runs it like any tool call of the chat (`fleetCallerTools.ts`: this
     chat's approvals, hooks, timeouts and Stop) and sends the result back as a
     `function_call_output` item with `previous_response_id`, and the run there
-    goes on. When the other machine no longer keeps that response
-    (`previous_response_not_found`, for example after a restart) the whole
-    turn is sent again. A tool the chat offers that nothing here can run is
+    goes on. Waiting responses survive a restart on that machine. When the
+    other machine no longer keeps one (`previous_response_not_found`, for
+    example after it expired or its chat was deleted) the whole turn is sent
+    again. A tool the chat offers that nothing here can run is
     refused before the turn starts, never dropped.
   - The other machine's tool steps arrive as `mcp_call` items and show in the
     chat like any agent's tool calls, named "<server> · <machine>", also in

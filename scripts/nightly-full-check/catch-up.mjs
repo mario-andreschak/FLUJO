@@ -16,6 +16,11 @@ export const NIGHTLY_UTC = Object.freeze({ hour: 2, minute: 23 });
 /** How long after the night falls due a push to main starts its full check. */
 export const SCHEDULE_GRACE_MS = 60 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
+/**
+ * How long the full checks on release tags may stand in for main's own. Only a check on main looks at the open security
+ * alerts, and docs/security/vulnerability-response.md asks for that once a week.
+ */
+export const MAIN_CHECK_MS = 7 * DAY_MS;
 const ACTIVE = ['queued', 'in_progress', 'waiting', 'pending', 'requested'];
 const VERSION_COMMIT = 'Bump version to ';
 
@@ -50,11 +55,13 @@ export function planCatchUp({ runs, now, message = '' }) {
   const since = new Date(night).toISOString();
   const tonight = onMain.find((run) => Date.parse(run.created_at) >= night && run.conclusion !== 'cancelled');
   if (tonight) return { start: false, why: `The full check on main for the night of ${since.slice(0, 10)} has run: ${tonight.html_url}` };
-  const release = runs.find((run) => isReleaseFullCheck(run) && Date.parse(run.created_at) >= night && run.conclusion !== 'cancelled');
+  const checkedMain = onMain.some((run) => Date.parse(run.created_at) > now - MAIN_CHECK_MS && run.conclusion !== 'cancelled');
+  const release = checkedMain && runs.find((run) => isReleaseFullCheck(run) && Date.parse(run.created_at) >= night && run.conclusion !== 'cancelled');
   if (release) return { start: false, why: `The release ${release.head_branch} had its full check since ${since}, which covers the night: ${release.html_url}` };
   if (message.startsWith(VERSION_COMMIT)) {
     return { start: false, why: 'This version commit is checked in full on its release tag; the next push to main starts the nightly full check.' };
   }
+  if (!checkedMain) return { start: true, why: 'main itself had no full check for a week; this push starts it.' };
   return { start: true, why: `No full check on main started since ${since}, when GitHub's schedule was due; this push starts it.` };
 }
 

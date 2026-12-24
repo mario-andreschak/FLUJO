@@ -13,6 +13,7 @@ import { supportsExplicitOpenAiPromptCaching } from './openaiPromptCaching';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { assertExecutionExtensionConcreteAdapter } from '@/backend/execution/extensions';
 import { digestCanonicalJson } from '@/backend/execution/flow/compaction/digest';
+import { credentialFingerprint } from '@/backend/services/statistics';
 import { inspectJson } from '@/backend/execution/flow/compaction/jsonInspection';
 import { validateResponsesSession, cloneResponsesJson, responsesReplayInput, MAX_RESPONSES_SESSION_CHARS,
   type ResponsesReplayRecord, type ResponsesSessionState } from './responsesSessionState';
@@ -109,21 +110,24 @@ type ReasoningInput = Pick<CompletionInput, 'model' | 'apiKey' | 'messages' | 't
 /** Capture ownership before dispatch so a late response cannot overwrite a
  * replacement route or a forgotten session. Only unchanged provider-visible
  * prefixes can carry opaque state; a call ID alone is not source lineage. */
-export function prepareResponsesReasoning(input: ReasoningInput, adapter: string): {
+export async function prepareResponsesReasoning(input: ReasoningInput, adapter: string): Promise<{
   carried: Map<string, ReasoningItem[]> | undefined;
   replay: (translated: ResponseInputItem[]) => ResponseInputItem[];
   remember: (completion: OpenAI.Chat.Completions.ChatCompletion, items: ReasoningItem[],
     output?: OpenAI.Responses.ResponseOutputItem[]) => void;
-} {
+}> {
   const key = sessionKey(input.conversationId, input.nodeId);
-  if (!key) return { carried: undefined, replay: translated => translated, remember: () => undefined };
+  // The owner is saved with the conversation, so it holds only a keyed fingerprint of the credential. Without one,
+  // this call goes on without saved provider state.
+  const credential = key && input.apiKey ? await credentialFingerprint(input.apiKey).catch(() => undefined) : '';
+  if (!key || credential === undefined) return { carried: undefined, replay: translated => translated, remember: () => undefined };
   // Capture the workspace store now, rather than rereading async context when
   // the provider eventually finishes. Credential bytes are never retained.
   const sessions = reasoningBySession();
   const workspace = getCurrentWorkspace();
   const owner = digestCanonicalJson({ policy: 'responses-output-v2', adapter,
     connection: input.model.id, model: input.model.name, provider: input.model.provider,
-    baseUrl: input.model.baseUrl, credential: input.apiKey,
+    baseUrl: input.model.baseUrl, credential,
     reasoningEffort: input.model.reasoningEffort, outputModalities: input.model.outputModalities,
     ...(input.disableReasoningForRecovery && input.model.provider === 'openrouter' ? { reasoningDisabled: true } : {}),
     tools: input.tools ?? [], toolNameMap: input.toolNameMap ?? {} });
@@ -167,7 +171,7 @@ export function prepareResponsesReasoning(input: ReasoningInput, adapter: string
   const ownedSession = session;
   const publish = () => {
     if (!input.onResponsesSessionChange || input.signal?.aborted || sessions.get(key) !== ownedSession) return;
-    const snapshot: ResponsesSessionState = { version: 1, workspace,
+    const snapshot: ResponsesSessionState = { version: 2, workspace,
       conversationId: input.conversationId!, nodeId: input.nodeId, owner,
       recordsDigest: '0'.repeat(64), records: [...ownedSession.anchors] };
     // Include record metadata in the durable limit as well as native bytes.
@@ -785,7 +789,7 @@ export class OpenAiResponsesAdapter implements CompletionAdapter {
       defaultHeaders: getProviderDefaultHeaders(model.provider),
     });
 
-    const reasoningState = prepareResponsesReasoning({ model, apiKey, messages, tools,
+    const reasoningState = await prepareResponsesReasoning({ model, apiKey, messages, tools,
       conversationId, nodeId, toolNameMap, responsesSession, onResponsesSessionChange, signal,
       disableReasoningForRecovery: assessmentInput.disableReasoningForRecovery }, 'openai-responses');
 
@@ -918,7 +922,7 @@ export class OpenAiResponsesAdapter implements CompletionAdapter {
       baseURL: model.baseUrl,
       defaultHeaders: getProviderDefaultHeaders(model.provider),
     });
-    const reasoningState = prepareResponsesReasoning({ model, apiKey, messages, tools,
+    const reasoningState = await prepareResponsesReasoning({ model, apiKey, messages, tools,
       conversationId, nodeId, toolNameMap, responsesSession, onResponsesSessionChange, signal,
       disableReasoningForRecovery }, 'openai-responses');
     const toolNames = buildProviderToolNameTranslation(tools, toolNameMap);

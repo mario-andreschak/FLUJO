@@ -48,11 +48,12 @@ describe('webhook deliveries under the current draft', () => {
     let state: PlannedExecutionState = {};
     const scheduler = {
       get: jest.fn(async () => execution),
-      isPaused: jest.fn(async (): Promise<boolean> => false),
-      isRunning: jest.fn((): boolean => false),
-      exclusiveGateFor: jest.fn((): 'queue' | 'skip' | 'error' | null => null),
-      fire: jest.fn(async () => ({ status: 'completed' } as RunRecord)),
-      admitPersonaFire: jest.fn(async () => ({ runId: 'run-p', completion: Promise.resolve() })),
+      queueFire: jest.fn(async (_execution: PlannedExecution, _payload: unknown, runId = 'run') => ({
+        runId,
+        queuedAt: new Date(NOW).toISOString(),
+        completion: Promise.resolve({ status: 'completed' } as RunRecord),
+      })),
+      isPaused: jest.fn(async () => false),
     } satisfies McpEventScheduler;
     const onNotice = jest.fn();
     const deps: McpEventDeliveryDeps = {
@@ -80,7 +81,7 @@ describe('webhook deliveries under the current draft', () => {
     const { scheduler, deliver } = setup();
     const result = await deliver('msg_verification_1', { type: 'verification', challenge: 'nonce-123' });
     expect(result).toEqual({ status: 200, body: { challenge: 'nonce-123' } });
-    expect(scheduler.fire).not.toHaveBeenCalled();
+    expect(scheduler.queueFire).not.toHaveBeenCalled();
   });
 
   it('only answers a challenge that carries a valid signature', async () => {
@@ -113,7 +114,7 @@ describe('webhook deliveries under the current draft', () => {
     expect((await deliver('wh_1', event)).status).toBe(202);
     const replay = await deliver('wh_2', event);
     expect(replay.body.duplicate).toBe(true);
-    expect(scheduler.fire).toHaveBeenCalledTimes(1);
+    expect(scheduler.queueFire).toHaveBeenCalledTimes(1);
   });
 
   it('still recognises a message remembered by its webhook id before this change', async () => {
@@ -121,15 +122,14 @@ describe('webhook deliveries under the current draft', () => {
     setState({ seenIds: ['wh_old'] });
     const result = await deliver('wh_old', { eventId: 'evt_new', name: 'message.received', data: {} });
     expect(result.body.duplicate).toBe(true);
-    expect(scheduler.fire).not.toHaveBeenCalled();
+    expect(scheduler.queueFire).not.toHaveBeenCalled();
   });
 
-  it('saves the cursor of an accepted event, and only then', async () => {
+  it('saves the cursor only after the durable start was written', async () => {
     const { scheduler, deliver, getState } = setup();
-    scheduler.isRunning.mockReturnValue(true);
-    await deliver('wh_1', { eventId: 'evt_1', name: 'message.received', data: {}, cursor: 'c-1' });
+    scheduler.queueFire.mockRejectedValueOnce(new Error('storage busy'));
+    expect((await deliver('wh_1', { eventId: 'evt_1', name: 'message.received', data: {}, cursor: 'c-1' })).status).toBe(503);
     expect(getState().eventCursor).toBeUndefined();
-    scheduler.isRunning.mockReturnValue(false);
     await deliver('wh_1', { eventId: 'evt_1', name: 'message.received', data: {}, cursor: 'c-1' });
     expect(getState().eventCursor).toBe('c-1');
   });

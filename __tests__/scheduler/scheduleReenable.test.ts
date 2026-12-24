@@ -6,6 +6,7 @@ const mockStore = new Map<string, unknown>();
 const mockRunFlow = jest.fn();
 
 jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => mockStore),
   loadItem: jest.fn(async (key: string, fallback: unknown) =>
     mockStore.has(key) ? structuredClone(mockStore.get(key)) : fallback),
   saveItem: jest.fn(async (key: string, value: unknown) => {
@@ -152,16 +153,17 @@ describe('cron occurrence accounting across re-enable/reconcile (#539)', () => {
     },
   );
 
-  it('surfaces the exact occurrence when a cursor write fails and clears it after recovery', async () => {
+  it('runs an occurrence whose place in the schedule could not be saved, names it, and clears that after recovery', async () => {
     execution = (await scheduler.create(input)).execution!;
     jest.mocked(saveItem).mockRejectedValueOnce(new Error('disk unavailable'));
     await jest.advanceTimersByTimeAsync(216000);
-    expect(mockRunFlow).not.toHaveBeenCalled();
+    await flush();
+    expect(mockRunFlow).toHaveBeenCalledTimes(1);
     expect(scheduler.getStatus(execution).lastTriggerError)
       .toMatch(/2026-10-01T13:00:00.000Z.*disk unavailable/);
     await jest.advanceTimersByTimeAsync(15 * 60 * 1000);
     await flush();
-    expect(mockRunFlow).toHaveBeenCalledTimes(1);
+    expect(mockRunFlow).toHaveBeenCalledTimes(2);
     expect(scheduler.getStatus(execution).lastTriggerError).toBeUndefined();
   });
 });

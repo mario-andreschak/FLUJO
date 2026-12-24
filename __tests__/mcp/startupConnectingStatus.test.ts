@@ -42,9 +42,6 @@ jest.mock('@/backend/services/mcp/connection', () => ({
 
 // Hit on the error-fallback path only; keep it cheap and output-less so the
 // fallback resolves to the generic "not connected" error.
-jest.mock('@/utils/mcp/directExecution', () => ({
-  executeCommand: jest.fn(async () => ({ commandOutput: '' })),
-}));
 
 import { MCPService } from '@/backend/services/mcp';
 import { NOT_RUNNING_MESSAGE } from '@/backend/services/mcp/serverStatus';

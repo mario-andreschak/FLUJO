@@ -4,10 +4,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import path from 'path';
 import fs from 'fs/promises';
-import { execSync, ExecSyncOptionsWithStringEncoding, spawn } from 'child_process';
+import { spawn } from 'child_process';
 import { createLogger } from '@/utils/logger';
 import { getInstallMode, type InstallMode } from '@/utils/paths';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { runToEnd } from '@/utils/process/runToEnd';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: updates the FLUJO installation itself.
 
@@ -35,6 +36,11 @@ const NON_GIT_UPDATE_MESSAGE: Record<Exclude<InstallMode, 'git'>, string> = {
 // Long-running build steps must not be cached or prematurely cut off.
 export const dynamic = 'force-dynamic';
 export const maxDuration = 600;
+
+async function runUpdateCommand(command: string, cwd: string): Promise<void> {
+  const { code, output } = await runToEnd(command, { cwd });
+  if (code !== 0) throw Object.assign(new Error(`${command} exited with code ${code}`), { output });
+}
 
 async function getCurrentPackage(): Promise<{ name: string; version: string }> {
   try {
@@ -214,12 +220,6 @@ export async function POST(request: NextRequest) {
   }
 
   const cwd = process.cwd();
-  const execOptions: ExecSyncOptionsWithStringEncoding = {
-    cwd,
-    stdio: 'pipe',
-    encoding: 'utf8',
-    env: { ...process.env },
-  };
 
   try {
     const git = simpleGit(cwd);
@@ -308,9 +308,9 @@ export async function POST(request: NextRequest) {
     // installs that exact tree and, unlike `npm install`, never updates the
     // dependency manifests as a side effect.
     log.info('Applying update: npm ci');
-    execSync('npm ci --include=dev', execOptions);
+    await runUpdateCommand('npm ci --include=dev', cwd);
     log.info('Applying update: npm run build');
-    execSync('npm run build', execOptions);
+    await runUpdateCommand('npm run build', cwd);
     log.info('Update build complete');
 
     return NextResponse.json({
@@ -319,9 +319,7 @@ export async function POST(request: NextRequest) {
       message: 'Update applied. Please restart FLUJO (npm start) to use the new version.',
     });
   } catch (error) {
-    // execSync errors carry stdout/stderr buffers with the real failure output.
-    const execError = error as { stdout?: Buffer; stderr?: Buffer };
-    const output = (execError.stdout?.toString() || '') + (execError.stderr?.toString() || '');
+    const output = error && typeof error === 'object' && 'output' in error ? String(error.output) : '';
     log.error('Update failed', error);
     return NextResponse.json({
       success: false,
