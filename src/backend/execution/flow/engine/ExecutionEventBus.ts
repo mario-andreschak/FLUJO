@@ -5,6 +5,7 @@ import { appendFromBus, allocateSeq } from '@/backend/execution/flow/conversatio
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { tellConversationIndex } from '../conversationNews';
 import { boundedEventSnapshot, type EventSnapshot } from './boundedEventSnapshot';
 
 const log = createLogger('backend/execution/flow/engine/ExecutionEventBus');
@@ -296,6 +297,7 @@ export class ExecutionEventBus {
     // above already delivered it (chat is unaffected); this is an extra tap for
     // all-conversations subscribers.
     this.publishGlobal(event);
+    tellConversationIndex(event);
 
     // Terminal event → the channel becomes garbage once nobody replays it.
     // Any other event (e.g. run:start of a resumed conversation) revives it.

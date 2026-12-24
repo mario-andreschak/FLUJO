@@ -126,9 +126,12 @@ Rules for the store (#574):
   `Authorization` header and keeps it next to the workspace in
   AsyncLocalStorage. It is never built from a query, header or body claim; the
   `x-flujo-workspace` header only selects.
-- `BackgroundActor` is used for schedules, triggers, personas and waves. They
-  act for the workspace owner and store `startedBy` (a person id) when they are
-  set up. `decideBackgroundAccess` pauses them when the owner or the person who
+- `BackgroundActor` is used for schedules, triggers, personas and waves.
+  Schedules and triggers store `startedBy` (a person id) when they are set up
+  and run for that person: `runForAutomationStarter` keeps the actor in the same
+  AsyncLocalStorage as the principal, so a run has one or the other, never both.
+  Personas and waves act for the workspace owner, except a persona dispatch that
+  a schedule or trigger submitted. `decideBackgroundAccess` pauses them when the owner or the person who
   set them up has lost access, and they resume by themselves once access is
   back.
 - Protocol routes (OAuth callbacks, webhooks, worker bearer, instance
@@ -181,7 +184,11 @@ Kinds of route (`ROUTE_CAPABILITIES`, 249 routes after #575; the test counts the
 - Background work in a team workspace runs while at least one active owner or
   member (not only viewers) is in the team. A schedule or trigger stores
   `startedBy` (the person who last set it up, never taken from the request
-  body) and pauses while that person lacks the `run` action there.
+  body) and pauses while that person lacks the `run` action there. The scheduler
+  itself records it in `create` and `update` (`withAutomationStarter`), so no
+  caller can forget it; a change of the folder alone does not. One without
+  `startedBy` in a team workspace runs for the team's owners, and the list
+  answers `needsStarter` so the page offers "Take over".
 
 Starting a program on the server is also checked where it starts, because a
 workspace route can lead there: a local (stdio) MCP server outside a container
@@ -190,15 +197,24 @@ workspace route can lead there: a local (stdio) MCP server outside a container
 `antigravityAcpConnection.ts`, the only place that starts `agy`), installing an MCP server from GitHub
 (`githubInstall.ts`), the system screenshot tool (`systemScreenshot.ts`) and the
 owner's native tools (`originalOwner/nativeToolEffects.ts`). In multi-user mode
-each needs host access for the person behind the request, or for the workspace
-owner when background work starts it (#574, step 574-4).
+each needs host access for the person behind the request, in a schedule or
+trigger for the person who set it up (`startedBy`), or for the workspace owner
+when other background work starts it (#574, step 574-4).
+
+Saving a local (stdio) MCP server outside a container needs the same access when
+the save changes what it starts (command, arguments, environment, folder), and
+when it adds one: `launchChangeRefused` in
+`src/backend/services/mcp/serverConfigUpdate.ts` answers 403
+`HOST_ACCESS_REQUIRED` and saves nothing. Every other change to it, and deleting
+it, needs only the right to edit the workspace.
 
 The Google sign-in of the server's Antigravity CLI belongs to one person
 (Google's terms forbid sharing it, #1478). An Antigravity run without an API key
 therefore also needs `mayUseComputerSignIn` (`hostAccess.ts`, rule
 `decideComputerSignInUse` in `access.ts`): the person behind the request must be
 the first person in `accounts.json` (the admin who turned the mode on), and
-background work must run in that person's personal workspace. While that person
+background work must run in that person's personal workspace, and an automation
+there must not be set up by somebody else. While that person
 is turned off, nobody may; the sign-in never passes to the next admin.
 `antigravityAcpConnection.ts` checks it right before `agy` starts, and the
 Antigravity pool (`antigravityAcpPool.ts`) checks it again for every turn,

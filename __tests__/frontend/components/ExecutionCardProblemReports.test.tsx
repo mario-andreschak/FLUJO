@@ -44,6 +44,7 @@ const mount = (saveConversations: boolean) => render(
       onEdit={jest.fn()}
       onDelete={jest.fn()}
       onToggleEnabled={jest.fn()}
+      onTakeOver={jest.fn()}
       onSetFolder={jest.fn()}
       onRanNow={jest.fn()}
     />

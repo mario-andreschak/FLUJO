@@ -13,6 +13,7 @@ import fs from 'fs/promises';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import { isSafeBranchName } from '@/utils/git/validation';
 import { sameFilesystemPath } from '@/utils/workspace';
+import { rememberBranches } from './projectBranches';
 
 /**
  * Inactivity limit for read-only Git queries. A query that hits it is simply
@@ -187,7 +188,7 @@ export async function readProjectGit(dir: string): Promise<ProjectGitStatus | nu
       listRefs(repo, 'refs/remotes'),
       repo.raw(['worktree', 'list', '--porcelain']),
     ]);
-    return {
+    const result = {
       repoRoot,
       branch: status.branch,
       head: status.head,
@@ -199,6 +200,8 @@ export async function readProjectGit(dir: string): Promise<ProjectGitStatus | nu
       remoteBranches: remotes.filter(ref => !ref.endsWith('/HEAD') && ref.includes('/')),
       worktrees: parseWorktreeList(worktreeOutput),
     };
+    rememberBranches([...result.worktrees, { path: repoRoot, branch: status.branch }, { path: dir, branch: status.branch }]);
+    return result;
   } catch (error) {
     throw gitFailure(error);
   }

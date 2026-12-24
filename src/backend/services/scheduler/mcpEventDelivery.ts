@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import type {
   McpEventTriggerConfig,
   PlannedExecution,
@@ -249,8 +250,9 @@ export async function admitMcpEvents<T>(
     },
   } : undefined;
   let chatHasEnded = false;
-  if (steer && deps.steer && !await scheduler.isPaused()) {
-    const outcome = await deps.steer(steer);
+  const steerNow = deps.steer;
+  if (steer && steerNow && !await scheduler.isPaused()) {
+    const outcome = await runForAutomationStarter(execution.startedBy, () => steerNow(steer));
     if (outcome.kind === 'delivered') {
       await remember();
       return { status: 200, body: { accepted: true, steered: true, conversationId: steer.conversationId } };
