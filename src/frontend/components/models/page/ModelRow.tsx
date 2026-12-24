@@ -105,7 +105,7 @@ export default function ModelRow({ model, connection, state, href, isOpen, isCho
         secondary={connectionLine(connection, { t })}
         state={state && <ModelStateText state={state} />}
         trailing={isBroken && !isChoosing ? (
-          <QuietButton size="small" color="error" onClick={onRepair}>{t(`aiModels.repair.${state.kind}`)}</QuietButton>
+          <QuietButton size="small" sx={{ color: 'error.main' }} onClick={onRepair}>{t(`aiModels.repair.${state.kind}`)}</QuietButton>
         ) : undefined}
       />
     </Box>

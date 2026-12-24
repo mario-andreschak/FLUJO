@@ -41,7 +41,7 @@ export function StartChatDialog({ model, onClose }: { model: NamedModel; onClose
 export function MakeAgentDialog({ model, onClose }: { model: NamedModel; onClose: () => void }) {
   const { t } = useI18n();
   const open = useOpenTarget();
-  const [creationId] = useState(uuidv4);
+  const [creationId] = useState(() => uuidv4());
   const create = async ({ flowName, servers, systemPrompt }: QuickChatStartSelection) => {
     if (!flowName) throw new Error(t('models.agent.invalidSelection'));
     const { flowId } = await flowService.createModelAgent({ creationId, modelId: model.id, name: flowName, servers, systemPrompt });

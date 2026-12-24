@@ -1,0 +1,49 @@
+import { useState } from 'react';
+import { useDeletedNotice } from '@/frontend/components/trash/useDeletedNotice';
+import type { UndoToastItem } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { modelService } from '@/frontend/services/model';
+import { trashService } from '@/frontend/services/trash';
+import type { DeletedSummary } from '@/shared/types/trash';
+
+interface Deleted {
+  id: string;
+  message: string;
+  trashIds: string[];
+}
+
+/** Deletes at once. Undo brings everything back that one click deleted. */
+export function useModelDeletion(reload: () => Promise<void>) {
+  const { t, tp } = useI18n();
+  const { messageOf } = useDeletedNotice();
+  const [deleted, setDeleted] = useState<Deleted[]>([]);
+  const [failed, setFailed] = useState<string>();
+
+  const remove = async (ids: readonly string[]) => {
+    setFailed(undefined);
+    const summaries: DeletedSummary[] = [];
+    let missed = 0;
+    for (const id of ids) {
+      const answer = await modelService.deleteModel(id);
+      if (answer.deleted) summaries.push(answer.deleted);
+      else if (!answer.success) missed += 1;
+    }
+    await reload();
+    if (missed) setFailed(t('models.deleteFailed'));
+    if (!summaries.length) return;
+    setDeleted(items => [...items, {
+      id: summaries[0].trashId,
+      message: summaries.length === 1 ? messageOf(summaries[0]) : tp('aiModels.deletedSeveral', summaries.length, { count: summaries.length }),
+      trashIds: summaries.map(({ trashId }) => trashId),
+    }]);
+  };
+  const dismiss = (id: string) => setDeleted(items => items.filter(item => item.id !== id));
+  const undo = async ({ id, trashIds }: Deleted) => {
+    dismiss(id);
+    const answers = await Promise.allSettled(trashIds.map(trashService.restore));
+    if (answers.some(({ status }) => status === 'rejected')) setFailed(t('trash.restoreFailed'));
+    await reload();
+  };
+  const toasts: UndoToastItem[] = deleted.map(item => ({ id: item.id, message: item.message, onUndo: () => void undo(item) }));
+  return { remove, toasts, dismiss, failed, forgetFailure: () => setFailed(undefined) };
+}

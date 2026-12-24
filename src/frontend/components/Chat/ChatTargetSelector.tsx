@@ -229,7 +229,6 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
     content: (
       <ModelCard
         model={model}
-        selectable
         selected={model.id === selectedModelId}
         onSelect={chooseModel}
       />

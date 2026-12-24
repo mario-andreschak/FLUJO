@@ -29,7 +29,7 @@ export function useModelTest(model: Pick<Model, 'id' | 'name' | 'displayName'> |
     try {
       const answer = await getModelService().testModel({ modelId: model.id });
       setResult(answer);
-      onTested?.(model.id, answer.success);
+      onTested?.(model.id, answer.ok);
     } catch (testError) {
       log.error('Model test failed', { modelId: model.id, error: testError });
       setError(testError instanceof Error ? testError.message : t('models.test.failed'));

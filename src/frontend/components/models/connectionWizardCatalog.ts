@@ -264,7 +264,3 @@ export function buildGuidedModels(input: GuidedModelInput): Model[] {
     supportsTools: template.supportsTools,
   }));
 }
-
-export function guidedBundleNames(kind: GuidedConnectionKind, apiKey?: string): string[] {
-  return buildGuidedModels({ kind, apiKey }).map((model) => model.displayName || model.name);
-}
