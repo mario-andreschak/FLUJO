@@ -2,12 +2,13 @@
 
 import React, { useCallback, useEffect, useId, useState } from 'react';
 import {
-  Alert, Box, Button, CircularProgress, Stack, TextField, Typography,
+  Alert, Box, Button, CircularProgress, Stack, Typography,
 } from '@mui/material';
 import AddRounded from '@mui/icons-material/AddRounded';
 import type { A2APeerView } from '@/shared/types/a2a';
 import ConfirmDeleteDialog from '@/frontend/components/shared/ConfirmDeleteDialog';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import Field from '@/frontend/components/ui/Field';
 import MainButton from '@/frontend/components/ui/MainButton';
 import QuietButton from '@/frontend/components/ui/QuietButton';
 import Sheet from '@/frontend/components/ui/Sheet';
@@ -80,14 +81,13 @@ function ConnectForm({ busy, setBusy, onClose, onConnected }: {
   return (
     <Stack component="form" spacing={2} onSubmit={(event: React.FormEvent) => { event.preventDefault(); void connect(); }}>
       <Typography color="text.secondary">{t('fleet.outside.connectHelp')}</Typography>
-      <TextField autoFocus required fullWidth inputMode="url" label={t('fleet.outside.address')} placeholder="https://" value={url} onChange={(event) => { setUrl(event.target.value); setFailure(null); }} disabled={busy} />
-      <TextField fullWidth label={t('fleet.outside.name')} value={name} onChange={(event) => setName(event.target.value)} disabled={busy} />
-      <TextField
-        fullWidth
+      <Field autoFocus required inputMode="url" label={t('fleet.outside.address')} placeholder="https://" value={url} onChange={(event) => { setUrl(event.target.value); setFailure(null); }} disabled={busy} />
+      <Field label={t('fleet.outside.name')} value={name} onChange={(event) => setName(event.target.value)} disabled={busy} />
+      <Field
         type="password"
         autoComplete="new-password"
         label={t('fleet.outside.accessKey')}
-        helperText={accessKey && !encrypted ? t('fleet.outside.notEncrypted') : t('fleet.outside.accessKeyHelp')}
+        help={accessKey && !encrypted ? t('fleet.outside.notEncrypted') : t('fleet.outside.accessKeyHelp')}
         value={accessKey}
         onChange={(event) => setAccessKey(event.target.value)}
         disabled={busy}

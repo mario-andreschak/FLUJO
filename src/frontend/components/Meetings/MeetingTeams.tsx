@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Box, CircularProgress, Stack, TextField } from '@mui/material';
+import { Alert, Box, CircularProgress, Stack } from '@mui/material';
 import { TeamHeader } from '@/frontend/components/Chat/UltrateamCard';
 import { ChatMarkdownContent } from '@/frontend/components/Chat/ChatMarkdown';
+import Field from '@/frontend/components/ui/Field';
 import MainButton from '@/frontend/components/ui/MainButton';
 import QuietButton from '@/frontend/components/ui/QuietButton';
 import Sheet from '@/frontend/components/ui/Sheet';
@@ -130,7 +131,7 @@ function CommissionTeamForm({ meeting, suggestedGoal, busy, setBusy, onClose, on
 
   return (
     <Stack component="form" spacing={2} onSubmit={start}>
-      <TextField autoFocus fullWidth multiline minRows={2} label={t('meetings.team.goalLabel')} value={goal} onChange={(event) => setGoal(event.target.value)} disabled={busy} />
+      <Field autoFocus multiline minRows={2} label={t('meetings.team.goalLabel')} value={goal} onChange={(event) => setGoal(event.target.value)} disabled={busy} />
       {failure && <Alert severity="error">{t('chat.remote.failed', { error: failure })}</Alert>}
       <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
         <QuietButton onClick={onClose} disabled={busy}>{t('common.cancel')}</QuietButton>
