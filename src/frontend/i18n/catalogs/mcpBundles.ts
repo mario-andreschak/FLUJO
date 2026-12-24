@@ -1,6 +1,6 @@
 import type { MessageRow } from '../schema';
 
-/** Installing an MCP bundle (.mcpb) file on the Connected Apps page (#1230). */
+/** Installing an MCP bundle (.mcpb) file on the page Apps (#1230). */
 export const mcpBundleMessageRows = {
   'mcp.bundle.byAuthor': ['by {author}', 'de {author}', 'von {author}', 'par {author}', 'di {author}', 'de {author}', '作者：{author}'],
   'mcp.bundle.version': ['Version {version}', 'Versión {version}', 'Version {version}', 'Version {version}', 'Versione {version}', 'Versão {version}', '版本 {version}'],

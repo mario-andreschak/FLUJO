@@ -16,7 +16,7 @@ Routes live under `src/app`; reusable components, hooks, services, contexts, and
 
 ## Integration Architecture
 
-Cloud model adapters send selected context to configured providers. MCP integrations may execute local code or call remote services. Tool approvals mediate requested actions, while process/network permissions remain the host operator's responsibility. See [Connected Apps](../features/mcp/overview.md) and [project status](../project-status.md) for supported and experimental scope.
+Cloud model adapters send selected context to configured providers. MCP integrations may execute local code or call remote services. Tool approvals mediate requested actions, while process/network permissions remain the host operator's responsibility. See [Apps](../features/mcp/overview.md) and [project status](../project-status.md) for supported and experimental scope.
 
 The [MCP container integration](../security/mcp-isolation-integration-v1.md)
 wires approved isolated stdio profiles into the application's transports.

@@ -147,7 +147,7 @@ export async function assertBindingOwnership(
 }
 
 /**
- * Connected Apps the Persona lists that are gone or turned off. Reading a
+ * Apps the Persona lists that are gone or turned off. Reading a
  * Persona never fails because of them (#1389): they are reported so the page
  * can say so plainly. When the app list cannot be read, nothing is reported.
  */

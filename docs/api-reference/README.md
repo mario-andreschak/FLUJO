@@ -26,7 +26,7 @@ Read the source handler and its validation schema for internal/experimental requ
 
 ## MCP API
 
-FLUJO can connect to MCP servers and expose configured servers through `/mcp-proxy/{server}` or flows through `/mcp-flows`. These transports have their own local/exposure and worker-auth gates. See [Connected Apps](../features/mcp/overview.md), [MCP Apps](../features/mcp/apps.md), and the in-app reference for the selected transport.
+FLUJO can connect to MCP servers and expose configured servers through `/mcp-proxy/{server}` or flows through `/mcp-flows`. These transports have their own local/exposure and worker-auth gates. See [Apps](../features/mcp/overview.md), [MCP Apps](../features/mcp/apps.md), and the in-app reference for the selected transport.
 
 ## Keeping the reference current
 

@@ -15,8 +15,7 @@ import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 /**
  * Shared MCP App discovery (#396).
  *
- * Extracted verbatim from `McpAppsDashboard` so the dashboard and the
- * navigation quick-actions menu cannot drift apart in what counts as an "app":
+ * One place decides for the chat and the navigation what counts as an "app":
  * the same server eligibility rules, the same `ui://` + `text/html;profile=mcp-app`
  * validation, the same tool `_meta` → resource URI association and the same
  * tool-only fallback for servers that omit UI resources from `resources/list`.

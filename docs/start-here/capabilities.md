@@ -6,7 +6,7 @@ Connect your models and tools once, build an agent around a job, and see how it 
 
 **Choose the AI that fits the job.** Save cloud API connections, supported subscription logins or local Ollama models. Reuse them across agents. Ordered fallback policies can try a backup for selected limits or outages, before output or tool activity begins. Providers still determine availability, supported inputs, allowance and charges. [Model choices](../features/models/connecting.md) · [Fallback policies](../features/model-fallback-policies.md).
 
-**Bring the right tools.** Connect a server from GitHub, the MCP Registry, a remote address or a local command. Test its tools before giving an agent access. Compatible servers can also supply reference material, reusable prompts and interactive interfaces. MCP is the shared connection standard behind these apps. [Connected Apps](../features/mcp/overview.md).
+**Bring the right tools.** Connect a server from GitHub, the MCP Registry, a remote address or a local command. Test its tools before giving an agent access. Compatible servers can also supply reference material, reusable prompts and interactive interfaces. MCP is the shared connection standard behind these apps. [Apps](../features/mcp/overview.md).
 
 **Build at your own pace.** Start in the Simple editor with plain-language steps. Use the Expert graph when you need branches, loops, handoffs or reusable subflows. AI can help draft a flow; review its steps and tool access before running it. [Agent building](../features/flows/README.md).
 
@@ -14,7 +14,7 @@ Connect your models and tools once, build an agent around a job, and see how it 
 
 **Talk, inspect and adjust.** Watch steps and tool results in chat, inspect model usage, and use optional approvals or the visual debugger. Edit a message or branch a conversation to try another direction. Supported attachments bring files and audio into the work. [Running and debugging](../features/flows/running-flows.md).
 
-**Use interactive results.** Servers that implement MCP Apps can return an interface inside chat. Enable Apps for that connection; ordinary text results remain the fallback. The Apps dashboard discovers interfaces published by enabled connections. [Apps support](../features/mcp/apps.md).
+**Use interactive results.** Servers that implement MCP Apps can return an interface inside chat. Enable Apps for that connection; ordinary text results remain the fallback. The details of an app list its views under “What it can do”. [Apps support](../features/mcp/apps.md).
 
 **Put agents together.** Use subflows to reuse a helper inside another agent, or bring multiple agents into an experimental Meeting. Each model and tool still needs the right connection and access.
 
