@@ -221,14 +221,15 @@ async function saveDay(
   directory: string, day: string, { recordStamp, added }: MadeFrom, records: DayRecords,
 ): Promise<void> {
   const made: MadeFrom = { format: FORMAT, recordStamp };
-  const { head, dimensions } = totalsOfDay(day, records);
+  const columns = columnsOf(records);
+  const { head, dimensions } = totalsOfDay(day, columns);
   await replaceStatisticsFile(
     totalsFile(directory, day),
-    [{ ...made, ...head }, ...dimensions.filter(({ rows }) => Object.keys(rows).length > 0)]
+    [{ ...made, ...head }, ...dimensions.filter(({ names, rows }) => names || Object.keys(rows).length > 0)]
       .map(line => JSON.stringify(line)).join('\n'),
   );
-  await saveColumns(directory, day, made, records);
-  // Last, because the others are made from it: whoever stops in between finds here what is left to do.
+  await saveColumns(directory, day, made, columns);
+  // Last, because everything can be made again from it: whoever stops in between finds here what is left to do.
   const { runs, skips, names } = records;
   const runsHead: RunsHead = { ...made, added, metrics: METRICS, names, skips, open: runs.filter(run => !isWhole(run)) };
   await replaceStatisticsFile(
@@ -242,8 +243,7 @@ interface ColumnsStart extends MadeFrom { headAt: number }
 const START_BYTES = 512;
 
 /** Not packed: unpacking would take longer than everything else a question does with the file. */
-async function saveColumns(directory: string, day: string, made: MadeFrom, records: DayRecords): Promise<void> {
-  const { head, body } = columnsOf(records);
+async function saveColumns(directory: string, day: string, made: MadeFrom, { head, body }: DayColumns): Promise<void> {
   const start: ColumnsStart = { ...made, headAt: START_BYTES + body.length };
   await replaceStatisticsFile(columnsFile(directory, day), Buffer.concat([
     Buffer.from(`${JSON.stringify(start).padEnd(START_BYTES - 1)}\n`), body, Buffer.from(JSON.stringify(head)),
@@ -271,7 +271,7 @@ async function readColumns(directory: string, files: DayFiles): Promise<DayColum
   }
 }
 
-/** Whether nothing is left to be made for a day; only the start of its last but one file is read. */
+/** Whether the columns of a day, and the totals saved before them, are up to date. */
 async function isBuilt(directory: string, files: DayFiles): Promise<boolean> {
   const file = await fs.open(columnsFile(directory, files.day)).catch(absentAs(undefined));
   if (!file) return false;

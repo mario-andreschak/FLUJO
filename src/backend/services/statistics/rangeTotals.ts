@@ -150,7 +150,7 @@ export class RangeTotals {
     }
   }
 
-  /** The same as {@link addRuns} for a finished day in columns. */
+  /** The same as {@link addRuns}, many times as fast, for a day in columns. */
   addColumns(day: string, { head, body }: DayColumns): void {
     const found = mayHold(head, this.filters) && new ColumnScan(head, body, this.filters, {
       total: this.total,
@@ -253,9 +253,9 @@ export class RangeTotals {
 }
 
 /** The totals of one whole UTC day, ready to be written. */
-export function totalsOfDay(day: string, records: DayRecords) {
+export function totalsOfDay(day: string, columns: DayColumns) {
   const totals = new RangeTotals(STATISTICS_DIMENSIONS, slot => String(slot));
-  totals.addRuns(day, records);
+  totals.addColumns(day, columns);
   const { head, dimensions } = totals.lines();
   return { head: { metrics: METRICS, ...head } satisfies TotalsHead, dimensions };
 }

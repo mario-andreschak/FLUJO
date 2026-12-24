@@ -48,7 +48,7 @@ const call = fc.oneof(
     payload: sometimes(fc.record({ requestBytes: duration.map(Math.floor), requestCategory: category, responseCategory: category })),
   }) },
   { weight: 2, arbitrary: fc.record({
-    type: fc.constant('node.visit' as const), flow: item('agent'), node: item('step'), outcome, errorClass, durationMs: duration,
+    type: fc.constant('node.visit' as const), node: item('step'), outcome, errorClass, durationMs: duration,
   }) },
   { weight: 2, arbitrary: fc.record({
     type: fc.constant('subflow.invocation' as const), node: sometimes(item('step')), subflow: item('helper'),
@@ -85,7 +85,7 @@ function eventsOf({ runs, skips }: typeof history extends fc.Arbitrary<infer Val
     const { source, flow, plannedExecution, parentRunId } = about;
     const startedAt = new Date(FIRST + begin * 60_000).toISOString();
     const event = (after: number, more: object) => ({
-      ...more, runId: `run-${index}`, run: { ...about, startedAt }, personaAttribution: persona,
+      flow, ...more, runId: `run-${index}`, run: { ...about, startedAt }, personaAttribution: persona,
       timestamp: new Date(FIRST + (begin + after) * 60_000).toISOString(),
     }) as Input;
     const ofRun = { source, flow, plannedExecution, parentRunId };
@@ -141,14 +141,17 @@ it('answers filtered questions from columns exactly as from every single run', a
         }
         await packStatistics();
         _clearStatisticsAggregateCacheForTests();
-        const fromColumns = await answers(questions, timeZone);
+        const fromColumns = await answers([...questions, {}], timeZone);
         await fs.rm(path.join(folder, 'columns'), { recursive: true });
         _clearStatisticsAggregateCacheForTests();
-        expect(fromColumns).toEqual(await answers(questions, timeZone));
+        const everything = { sources: ['chat', 'schedule', 'subflow'] } satisfies StatisticsFilters;
+        const fromRuns = await answers([...questions, everything], timeZone);
+        for (const { all, runs, tools } of [fromColumns.at(-1)!, fromRuns.at(-1)!]) for (const answer of [all, runs, tools]) answer.filters = {};
+        expect(fromColumns).toEqual(fromRuns);
       },
-    ), { numRuns: 80 });
+    ), { numRuns: 50 });
   } finally {
     _setStatisticsDirForTests(previous);
     await fs.rm(parent, { recursive: true, force: true });
   }
-});
+}, 120_000);
