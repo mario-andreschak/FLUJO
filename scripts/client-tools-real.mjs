@@ -6,7 +6,8 @@
 // offers the tool `read_marker`, answers the model's call with a marker only the app knows, and checks the answer
 // names it: Messages and Responses, streamed and not, for both models; Messages for both flows (flows on Responses
 // follow when the Responses route offers the app's tools). Then "Test model" runs on both cards: it must pass its
-// tool check, and Codex's check must say it worked for apps too. Screenshots of both test windows go to the proof
+// tool check, and Codex's check must say it worked for apps too. Both models also run the same check with a tool whose
+// shape the provider defines (#1980): `bash` on Messages and `shell` on Responses. Screenshots of both test windows go to the proof
 // folder. A Codex login refreshed during the check is copied back to ~/.codex/auth.json. The FLUJO and its data
 // folder are removed at the end.
 //
@@ -51,6 +52,7 @@ const TOOL = 'read_marker';
 const TOOL_DESCRIPTION = 'Reads a file of the app that is talking to you. Its answer holds the marker.';
 const TOOL_SCHEMA = { type: 'object', properties: { path: { type: 'string', description: 'The file to read' } }, required: ['path'] };
 const QUESTION = `Call the ${TOOL} tool with the path "marker.txt", then answer with the marker it returns and nothing else.`;
+const commandQuestion = (tool) => `Run the command "cat marker.txt" with the ${tool} tool, then answer with the marker it prints and nothing else.`;
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -134,10 +136,11 @@ async function saveFlow(instance, id, name, modelId) {
 // ---------- the app's side: Messages ----------
 
 const messagesTool = { name: TOOL, description: TOOL_DESCRIPTION, input_schema: TOOL_SCHEMA };
+const bashTool = { type: 'bash_20250124', name: 'bash' };
 
-function messagesCall(body, stream) {
+function messagesCall(body, stream, tool) {
   if (!stream) {
-    const call = body?.content?.find((block) => block.type === 'tool_use' && block.name === TOOL);
+    const call = body?.content?.find((block) => block.type === 'tool_use' && block.name === tool.name);
     return { call, stop: body?.stop_reason, text: (body?.content ?? []).filter((block) => block.type === 'text').map((block) => block.text).join('') };
   }
   const events = sseEvents(body);
@@ -153,19 +156,19 @@ function messagesCall(body, stream) {
   };
 }
 
-async function viaMessages(instance, model, label, marker, stream) {
-  const name = `${label} on /v1/messages${stream ? ', streamed' : ''}`;
-  const ask = (messages) => post(instance, '/v1/messages', { model, max_tokens: 2048, stream, tools: [messagesTool], messages });
-  const question = { role: 'user', content: QUESTION };
+async function viaMessages(instance, model, label, marker, stream, tool = messagesTool) {
+  const name = `${label} on /v1/messages with ${tool.name}${stream ? ', streamed' : ''}`;
+  const ask = (messages) => post(instance, '/v1/messages', { model, max_tokens: 2048, stream, tools: [tool], messages });
+  const question = { role: 'user', content: tool === bashTool ? commandQuestion('bash') : QUESTION };
   const started = Date.now();
   const first = await ask([question]);
-  const seen = messagesCall(stream ? first.text : first.json, stream);
-  if (!check(`${name}: the model's call of the app's tool comes back as a tool_use block`, first.status === 200 && seen.call && seen.stop === 'tool_use',
+  const seen = messagesCall(stream ? first.text : first.json, stream, tool);
+  if (!check(`${name}: the model's call of the app's tool comes back as a tool_use block`, first.status === 200 && seen.call?.name === tool.name && seen.stop === 'tool_use',
     `${first.status} stop ${seen.stop} call ${JSON.stringify(seen.call ?? null)} ${short(seen.error ?? seen.text ?? first.text)}`)) return;
   const assistantContent = [...(seen.text ? [{ type: 'text', text: seen.text }] : []), { type: 'tool_use', id: seen.call.id, name: seen.call.name, input: seen.call.input ?? {} }];
   const second = await ask([question, { role: 'assistant', content: assistantContent },
     { role: 'user', content: [{ type: 'tool_result', tool_use_id: seen.call.id, content: `The marker is ${marker}.` }] }]);
-  const done = messagesCall(stream ? second.text : second.json, stream);
+  const done = messagesCall(stream ? second.text : second.json, stream, tool);
   check(`${name}: the app's result continues the turn and the answer names the marker`, second.status === 200 && done.text.includes(marker) && done.stop !== 'tool_use',
     `${second.status} after ${Math.round((Date.now() - started) / 1000)} s, stop ${done.stop}: ${short(done.error ?? done.text ?? second.text)}`);
 }
@@ -173,6 +176,7 @@ async function viaMessages(instance, model, label, marker, stream) {
 // ---------- the app's side: Responses ----------
 
 const responsesTool = { type: 'function', name: TOOL, description: TOOL_DESCRIPTION, parameters: TOOL_SCHEMA };
+const shellTool = { type: 'shell', environment: { type: 'local' } };
 
 function responsesOutput(body, stream) {
   if (!stream) return { output: body?.output ?? [], status: body?.status, error: body?.error?.message };
@@ -186,22 +190,27 @@ function responsesOutput(body, stream) {
 const outputText = (output) => output.filter((item) => item.type === 'message')
   .flatMap((item) => item.content ?? []).map((part) => part.text ?? '').join('');
 
-async function viaResponses(instance, model, label, marker, stream) {
-  const name = `${label} on /v1/responses${stream ? ', streamed' : ''}`;
-  const ask = (input) => post(instance, '/v1/responses', { model, stream, tools: [responsesTool], input });
-  const question = { role: 'user', content: QUESTION };
+async function viaResponses(instance, model, label, marker, stream, tool = responsesTool) {
+  const shell = tool === shellTool;
+  const callType = shell ? 'shell_call' : 'function_call';
+  const name = `${label} on /v1/responses with ${shell ? 'shell' : TOOL}${stream ? ', streamed' : ''}`;
+  const ask = (input) => post(instance, '/v1/responses', { model, stream, tools: [tool], input });
+  const question = { role: 'user', content: shell ? commandQuestion('shell') : QUESTION };
   const started = Date.now();
   const first = await ask([question]);
   const seen = responsesOutput(stream ? first.text : first.json, stream);
-  const callItem = seen.output.find((item) => item.type === 'function_call' && item.name === TOOL);
-  if (!check(`${name}: the model's call of the app's tool comes back as a function_call item`, first.status === 200 && callItem,
+  const callItem = seen.output.find((item) => item.type === callType && (shell ? item.action?.commands?.length : item.name === TOOL));
+  if (!check(`${name}: the model's call of the app's tool comes back as a ${callType} item`, first.status === 200 && callItem,
     `${first.status} ${JSON.stringify(callItem ?? null)} ${short(JSON.stringify(seen.error ?? '') + outputText(seen.output) || first.text)}`)) return;
-  const sentBack = seen.output.filter((item) => item.type === 'message' || item.type === 'function_call');
-  const second = await ask([question, ...sentBack, { type: 'function_call_output', call_id: callItem.call_id, output: `The marker is ${marker}.` }]);
+  const sentBack = seen.output.filter((item) => item.type === 'message' || item.type === callType);
+  const result = shell
+    ? { type: 'shell_call_output', output: [{ stdout: marker, stderr: '', outcome: { type: 'exit', exit_code: 0 } }] }
+    : { type: 'function_call_output', output: `The marker is ${marker}.` };
+  const second = await ask([question, ...sentBack, { ...result, call_id: callItem.call_id }]);
   const done = responsesOutput(stream ? second.text : second.json, stream);
   const text = outputText(done.output);
   check(`${name}: the app's result continues the turn and the answer names the marker`,
-    second.status === 200 && text.includes(marker) && !done.output.some((item) => item.type === 'function_call'),
+    second.status === 200 && text.includes(marker) && !done.output.some((item) => item.type === callType),
     `${second.status} after ${Math.round((Date.now() - started) / 1000)} s: ${short(text || JSON.stringify(done.error ?? '') || second.text)}`);
 }
 
@@ -263,6 +272,8 @@ async function run(instance, marker) {
     for (const stream of [false, true]) {
       await viaMessages(instance, model, label, marker, stream);
       await viaResponses(instance, model, label, marker, stream);
+      await viaMessages(instance, model, label, marker, stream, bashTool);
+      await viaResponses(instance, model, label, marker, stream, shellTool);
     }
   }
   for (const [model, label] of [['flow-Marker flow Haiku', 'The Haiku flow'], ['flow-Marker flow Codex', 'The Codex flow']]) {

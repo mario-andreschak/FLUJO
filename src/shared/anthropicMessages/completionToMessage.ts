@@ -1,5 +1,5 @@
 import type { ToolBindings } from '../openaiResponses/toolBindings';
-import { newMessageId, stopReason, toolInput, usageFromChat, type ChatUsage, type MessageContentBlock, type MessageObject } from './wire';
+import { newMessageId, stopReason, toolInput, toolUseName, usageFromChat, type ChatUsage, type MessageContentBlock, type MessageObject } from './wire';
 
 export interface ChatCompletionBody {
   choices?: Array<{
@@ -27,7 +27,7 @@ export function completionToMessage(
     content.push({
       type: 'tool_use',
       id: call.id || newMessageId('toolu'),
-      name: bindings.resolve(name).name,
+      ...toolUseName(bindings.resolve(name)),
       input: toolInput(call.function?.arguments),
     });
   }

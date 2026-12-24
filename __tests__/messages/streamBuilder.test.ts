@@ -134,3 +134,16 @@ describe('toSse with the Messages builder', () => {
     expect(body.trim().endsWith('data: {"type":"message_stop"}')).toBe(true);
   });
 });
+
+it('names the toolset of a member the model called, streamed and not (#1980)', () => {
+  const bound = bindings();
+  const name = bound.register({ kind: 'function', name: 'left_click', namespace: 'computer' });
+  const builder = new MessagesStreamBuilder('model-Test', bound);
+  const events = [tool(0, 'toolu_1', name, '{"coordinate":[5,6]}'), finish('tool_calls')].flatMap(chunk => builder.accept(chunk)).concat(builder.finish());
+  const block = { type: 'tool_use', id: 'toolu_1', name: 'left_click', toolset_name: 'computer' };
+  expect(events[0].data.content_block).toEqual({ ...block, input: {} });
+  const message = completionToMessage({
+    choices: [{ message: { tool_calls: [{ id: 'toolu_1', function: { name, arguments: '{"coordinate":[5,6]}' } }] }, finish_reason: 'tool_calls' }],
+  }, 'model-Test', bound);
+  expect(message.content).toEqual([{ ...block, input: { coordinate: [5, 6] } }]);
+});
