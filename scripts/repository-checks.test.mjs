@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import YAML from 'yaml';
 import {
   JOBS, LEFT_OUT, LINTED_FOLDERS, MAX_LINTED_FILES, NARROWED, WHEN_CHANGED, WORKFLOW, describeFailures, lintedFolders, plannedChecks, checkedSuites,
   runChecks, withThisNode, workflowCommands,
@@ -107,6 +109,24 @@ test('the route check runs only when an API route or its inventory changed', () 
   assert.ok(commandsOf(plannedChecks(FAKE, ['src/app/api/flows/route.ts'])).includes('npm run check:routes'));
   assert.ok(commandsOf(plannedChecks(FAKE, ['docs/api-reference/routes.md'])).includes('npm run check:routes'));
   assert.ok(commandsOf(plannedChecks(FAKE, [], { removed: ['src/app/api/flows/route.ts'] })).includes('npm run check:routes'), 'a deleted route leaves the list out of date too');
+});
+
+test('code that no longer fits its types is caught before merging, whichever file made it wrong (#1984)', () => {
+  const typechecks = (paths, lint) => commandsOf(plannedChecks(workflow, paths, lint)).includes('npm run typecheck');
+  for (const file of ['src/a.ts', '__tests__/flow/callerToolsInRuns.test.ts', 'src/frontend/b.tsx', 'scripts/anthropic-stand-in.mjs', 'tsconfig.json', 'package-lock.json']) {
+    assert.ok(typechecks([file]), file);
+  }
+  assert.ok(typechecks([], { removed: ['src/gone.ts'] }), 'a deleted file breaks the ones that still import it');
+  assert.ok(!typechecks(['docs/npm-release.md', '.github/workflows/verify.yml']));
+  assert.ok(YAML.parse(workflow).jobs.typecheck.steps.some((step) => step.run === 'npm run typecheck'), 'CI runs the same command');
+});
+
+test('a change to any JSON file that TypeScript imports is type checked too', () => {
+  const imports = execFileSync('git', ['grep', '-oE', "from +['\"][^'\"]+[.]json['\"]", '--', 'src/*.ts', 'src/*.tsx', '__tests__/*.ts', '__tests__/*.tsx'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\n').filter(Boolean).map((line) => /^([^:]+):from +['"](.+)['"]$/.exec(line).slice(1));
+  const files = new Set(imports.map(([importer, name]) => (name.startsWith('@/') ? `src/${name.slice(2)}` : path.posix.join(path.posix.dirname(importer), name))));
+  assert.ok(files.has('src/shared/snapshotTransfer.json') && files.has('githubpages/oauth/client-metadata.json'), 'the search finds them');
+  for (const file of files) assert.ok(commandsOf(plannedChecks(workflow, [file])).includes('npm run typecheck'), file);
 });
 
 test('a renamed or removed CI job fails with what to change, instead of silently running nothing', () => {
