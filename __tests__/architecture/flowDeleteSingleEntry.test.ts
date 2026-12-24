@@ -41,7 +41,7 @@ const importsModule = (text: string, modulePath: string) => {
 const RAW_DELETES: readonly RawDelete[] = [
   {
     what: 'flow',
-    pattern: /\bflowService\.deleteFlow\(|\bthis\.deleteFlow\(/,
+    pattern: /\b(?:flowService|this)\.(?:deleteFlow|moveToTrash)\(/,
     // Client pages call the browser flow service, which goes through the API route.
     reaches: (relative, text) => text.includes("from '@/backend/services/flow'") || relative.startsWith('src/backend/services/flow/'),
     entry: 'deleteFlowAndMoveUses (src/backend/services/flow/flowDeletion.ts)',
