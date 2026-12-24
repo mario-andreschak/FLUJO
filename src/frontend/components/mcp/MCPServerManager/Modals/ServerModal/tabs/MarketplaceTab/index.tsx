@@ -8,9 +8,7 @@ import {
   RegistryServerResult,
   RegistryServer,
   InstallOption,
-  ManualLaunchOption,
   getInstallOptions,
-  isAutoInstallable,
   displayName,
   registryTypeLabel,
   verificationStatusOf,
@@ -258,14 +256,6 @@ const MarketplaceTab: React.FC<TabProps & { active?: boolean }> = ({
     });
   };
 
-  // Launch-and-connect (#392): save it as an HTTP server carrying its launch
-  // spec. No test run — nothing answers until the user starts the process.
-  const handleConfigureAsRemote = (server: RegistryServer, option: ManualLaunchOption) => {
-    if (!activeRef.current || registryInstall.installBlocked) return;
-    registryInstall.configureAsRemote(server, option);
-    setMessage({ type: 'success', text: t('mcp.marketplace.prepared') });
-  };
-
   // Repository URL if it points at github.com — the GitHub tab supports nothing else
   // (registry entries may also live on e.g. GitLab)
   const githubRepoUrl = (server: RegistryServer): string | null => {
@@ -497,9 +487,7 @@ const MarketplaceTab: React.FC<TabProps & { active?: boolean }> = ({
             <Grid container spacing={2}>
               {visibleResults.map(result => {
                 const server = result.server;
-                // Launch-and-connect entries are visible but not one-click
-                // installable, so they still read as "manual setup".
-                const installable = getInstallOptions(server).some(isAutoInstallable);
+                const installable = getInstallOptions(server).length > 0;
                 const verified = isVerifiedStatus(verificationStatusOf(result));
                 return (
                   <Grid size={{ xs: 12, sm: 6, md: 4 }} key={server.name}>
@@ -723,7 +711,6 @@ const MarketplaceTab: React.FC<TabProps & { active?: boolean }> = ({
                     options={selectedOptions}
                     disabled={registryInstall.installBlocked}
                     onSelect={option => handleInstall(selectedServer, option)}
-                    onConfigureAsRemote={option => handleConfigureAsRemote(selectedServer, option)}
                   />
                 </>
               ) : (

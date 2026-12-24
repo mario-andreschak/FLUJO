@@ -59,6 +59,7 @@ import { useI18n } from "@/frontend/contexts/I18nContext";
 import { useResetOnChange, useStateFromProp } from "@/frontend/hooks/useResetOnChange";
 import { useInterval, useLater, useTimeout } from "@/frontend/hooks/timing";
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { missingRequiredValues } from '@/utils/mcp/values';
 
 interface ServerCardProps {
   name: string;
@@ -169,7 +170,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
   onToggleFavorite,
   serverConfig,
 }) => {
-  const { t } = useI18n();
+  const { t, formatList } = useI18n();
   const visibleName = shownName || serverConfig?.shownName || name;
   const [showErrorModal, setShowErrorModal] = useState(false);
   const [folderAnchorEl, setFolderAnchorEl] = useState<null | HTMLElement>(
@@ -583,6 +584,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
   };
 
   const { getThemeColor } = useThemeUtils();
+  const missingValues = serverConfig ? missingRequiredValues(serverConfig) : [];
   const statusLabel = () => {
     switch (status) {
       case "connected":
@@ -596,7 +598,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
       case "initialization":
         return t("mcp.status.initialization");
       case "requires_authentication":
-        return t("mcp.card.requiresAuth");
+        return t(missingValues.length > 0 ? "mcp.card.needsKey" : "mcp.card.requiresAuth");
       case "requires_approval":
         return t("mcp.status.requiresApproval");
     }
@@ -1095,7 +1097,22 @@ const ServerCard: React.FC<ServerCardProps> = ({
           </Box>
         )}
 
+        {status === "requires_authentication" && missingValues.length > 0 && !pickerMode && (
+          <Alert
+            severity="warning"
+            sx={{ mt: 1 }}
+            action={onEdit && (
+              <Button color="inherit" size="small" onClick={(e) => { e.stopPropagation(); onEdit(); }}>
+                {t("mcp.card.enterKey")}
+              </Button>
+            )}
+          >
+            {t("mcp.card.needsKeyHelp", { names: formatList(missingValues) })}
+          </Alert>
+        )}
+
         {(status === "requires_authentication" || requiredAuthorization) &&
+          missingValues.length === 0 &&
           !pickerMode && (
             <Box sx={{ mt: 1, mb: 1 }}>
               <Box

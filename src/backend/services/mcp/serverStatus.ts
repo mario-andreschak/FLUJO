@@ -7,11 +7,15 @@ import { hasOAuthIssuer } from "./oauth";
 import { readOAuthTokens } from './oauthCredentialStorage';
 import { getExternalAuthorizationStatus, serverSupportsExternalAuthorization } from "./externalAuthorization";
 import { peekRuntime } from "./lifecycleCoordinator";
+import { missingRequiredValues } from '@/utils/mcp/values';
 
 const log = createLogger('backend/services/mcp/serverStatus');
 
 /** An enabled server that is not running starts again on its next use. */
 export const NOT_RUNNING_MESSAGE = "Not running. It starts when it is next used.";
+
+/** An app without a value it needs, such as its key, starts as soon as that value is saved. */
+export const missingValuesMessage = (names: string[]) => `It needs ${names.join(', ')} before it can start. Enter it on the Apps page.`;
 
 /** What the status report reads from the MCP service. Registries are read when used. */
 export type ServerStatusHost = {
@@ -60,6 +64,9 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
     return { status: 'requires_approval', message: approvalFailure.error,
       errorCode: approvalFailure.errorCode, requiresApproval: true };
   }
+
+  const missing = hasLiveClient ? [] : missingRequiredValues(config);
+  if (missing.length > 0) return { status: 'requires_authentication', message: missingValuesMessage(missing) };
 
   // Check if this is a disconnected streamable server that requires OAuth but has no tokens
   if (config.transport === "streamable") {

@@ -1,4 +1,4 @@
-import type { EnvVarValue } from '@/shared/types/mcp';
+import type { EnvVarValue, MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
 
 /** Accept the persisted MCP value shape without dropping explicit secret metadata. */
 export function mcpValueRecord(value: unknown, secretNames: readonly string[] = []): Record<string, EnvVarValue> {
@@ -20,6 +20,14 @@ export function mcpValueRecord(value: unknown, secretNames: readonly string[] = 
 
 export function plainMcpValues(values?: Record<string, EnvVarValue>): Record<string, string> {
   return Object.fromEntries(Object.entries(values ?? {}).map(([name, raw]) => [name, typeof raw === 'string' ? raw : raw.value]));
+}
+
+/** What a person still has to enter before the app can start, such as its key. */
+export function missingRequiredValues(config: MCPServerConfig): string[] {
+  const { headers, env, oauthTokens, oauthScopes } = config as MCPStreamableConfig;
+  const given = { ...plainMcpValues(headers), ...plainMcpValues(env) };
+  const signsIn = Boolean(oauthTokens || oauthScopes?.length);
+  return (config.requiredValues ?? []).filter(name => !given[name]?.trim() && !(signsIn && /^authorization$/i.test(name)));
 }
 
 /** Replacing a value never silently removes the registry/config's secret flag. */

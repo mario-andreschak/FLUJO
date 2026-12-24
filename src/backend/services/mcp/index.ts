@@ -1,5 +1,6 @@
 import { liveClient, scopedRegistry } from './serviceRegistries';
-import { readServerStatus } from './serverStatus';
+import { missingValuesMessage, readServerStatus } from './serverStatus';
+import { missingRequiredValues } from '@/utils/mcp/values';
 import * as serviceSkills from './serviceSkills';
 import { isUnparsableStdioLine, transportForHostInspection } from './transportInspection';
 import { clearLegacyInferredOAuthScopesForHeaderAuth, hasConfiguredAuthorizationHeader } from './headerAuthScopes';
@@ -703,6 +704,12 @@ export class MCPService {
         success: false,
         error: `Server '${config.name}' is disabled. Enable it on the MCP page to use it.`,
       };
+    }
+    const missing = missingRequiredValues(config);
+    if (missing.length > 0) {
+      this.clearRetryTimer(config.name);
+      this.connectionRetryAttempts.delete(config.name);
+      return { success: false, error: missingValuesMessage(missing) };
     }
 
     const requestId = uuidv4();

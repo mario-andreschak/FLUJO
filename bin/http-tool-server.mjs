@@ -6,7 +6,8 @@
 //   node bin/http-tool-server.mjs '{"url":"http://127.0.0.1:${port}/mcp","type":"streamable"}' <command> [args...]
 //
 // ${port} in the address, the arguments and the environment is a port of its own, chosen on every start.
-// ${env:NAME} in the address, the headers and the arguments is a variable of the environment.
+// ${env:NAME} in the address, the headers and the arguments is a variable of the environment. A header whose
+// variable is empty is not sent.
 import { randomBytes } from 'node:crypto';
 import { connect, createServer } from 'node:net';
 import path from 'node:path';
@@ -20,12 +21,13 @@ import { ProcessTree, endProcessTree, signalProgram } from './process-tree.mjs';
 const END_GRACE_MS = 1000;
 const LOOK_AGAIN_MS = 200;
 const HELD_OPEN_MS = 2000;
+const ENVIRONMENT = /\$\{env:([^}]+)\}/g;
 
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const say = (text) => process.stderr.write(`${text}\n`);
 
 export function fillIn(text, port, env) {
-  return text.replace(/\$\{port\}/g, String(port)).replace(/\$\{env:([^}]+)\}/g, (_match, name) => env[name] ?? '');
+  return text.replace(/\$\{port\}/g, String(port)).replace(ENVIRONMENT, (_match, name) => env[name] ?? '');
 }
 
 export function isThisComputer(hostname) {
@@ -88,7 +90,9 @@ async function main(endpointText, command, givenArgs) {
   for (const [name, value] of Object.entries(process.env)) if (value !== undefined) env[name] = value.replace(/\$\{port\}/g, String(port));
   const url = new URL(fillIn(endpoint.url, port, env));
   if (!isThisComputer(url.hostname)) throw new Error(`The address ${url.host} is not on this computer.`);
-  const headers = Object.fromEntries(Object.entries(endpoint.headers ?? {}).map(([name, value]) => [name, fillIn(value, port, env)]));
+  const headers = Object.fromEntries(Object.entries(endpoint.headers ?? {})
+    .filter(([, value]) => [...value.matchAll(ENVIRONMENT)].every(([, name]) => env[name]))
+    .map(([name, value]) => [name, fillIn(value, port, env)]));
   const { args, container } = withContainerName(command, givenArgs.map((arg) => fillIn(arg, port, env)));
   let child;
   let tree;

@@ -25,7 +25,6 @@ import {
   RegistryServerResult,
   RegistryServer,
   InstallOption,
-  isAutoInstallable,
   ResolvedInstallPlan,
   getInstallOptions,
   buildConfigFromOption,
@@ -116,8 +115,8 @@ export async function searchRegistry(
   const ranked = await enrichAndRank(query, results.map(toCandidate), signal ? { signal } : {});
   signal?.throwIfAborted();
   const byName = new Map(results.map(result => [result.server.name, result]));
-  return ranked.sort((left, right) => Number(getInstallOptions(right.candidate.server).some(isAutoInstallable))
-    - Number(getInstallOptions(left.candidate.server).some(isAutoInstallable)) || compareMcpRecommendationPreferences(
+  return ranked.sort((left, right) => Number(getInstallOptions(right.candidate.server).length > 0)
+    - Number(getInstallOptions(left.candidate.server).length > 0) || compareMcpRecommendationPreferences(
     bestMcpRecommendationPreference(left.candidate.server, left.score),
     bestMcpRecommendationPreference(right.candidate.server, right.score),
   )).slice(0, Math.min(Math.max(Number.isFinite(limit) ? limit : DEFAULT_SEARCH_LIMIT, 1), 30))
@@ -150,9 +149,7 @@ async function fetchRegistryResults(query: string, limit: number): Promise<Regis
 }
 
 function toSearchHit(server: RegistryServer, scored?: ScoredCandidate): RegistrySearchHit {
-  // Launch-and-connect entries (#392) are describable but not headlessly
-  // installable, so they must not make a hit look installable.
-  const options = getInstallOptions(server).filter(isAutoInstallable);
+  const options = getInstallOptions(server);
   const best = options[0];
   return {
     name: server.name,
@@ -190,7 +187,7 @@ export async function rankRegistryResults(
       );
     }
     return ranked.length === results.length ? ranked.sort((left, right) =>
-      Number(getInstallOptions(right.server).some(isAutoInstallable)) - Number(getInstallOptions(left.server).some(isAutoInstallable))
+      Number(getInstallOptions(right.server).length > 0) - Number(getInstallOptions(left.server).length > 0)
       || compareMcpRecommendationPreferences(
         bestMcpRecommendationPreference(left.server, left.quality?.score ?? 0),
         bestMcpRecommendationPreference(right.server, right.quality?.score ?? 0),
@@ -281,7 +278,6 @@ export interface InstallOptions {
 
 function optionTransport(option: InstallOption): 'stdio' | 'sse' | 'streamable' {
   if (option.kind === 'package') return 'stdio';
-  if (option.kind === 'manual-launch') return option.transport;
   return option.remote.type === 'sse' ? 'sse' : 'streamable';
 }
 
@@ -391,19 +387,9 @@ export async function prepareRegistryServerRuntime(
     return { installed: false, error: `No registry entry found for "${registryName}"` };
   }
 
-  const allOptions = getInstallOptions(server);
-  // #392: a launch-and-connect package is a process the USER starts; FLUJO does
-  // not own that lifecycle yet, so the headless installer never picks one.
-  const installOptions = allOptions.filter(isAutoInstallable);
-  const option = chooseInstallOption(installOptions, options?.preferredTransport);
+  const option = chooseInstallOption(getInstallOptions(server), options?.preferredTransport);
   if (!option) {
-    const manualOnly = installOptions.length === 0 && allOptions.length > 0;
-    return {
-      installed: false,
-      error: manualOnly
-        ? `"${server.name}" must be started manually (it runs locally but speaks HTTP); add it from the MCP server dialog instead`
-        : `"${server.name}" has no install method FLUJO supports (stdio package or HTTP remote)`,
-    };
+    return { installed: false, error: `"${server.name}" has no install method FLUJO supports` };
   }
 
   // Resolve-only / consent preview: exact command + args + required env NAMES,
@@ -462,16 +448,6 @@ export async function prepareRegistryServerRuntime(
   }
 
   const builtConfig = buildConfigFromOption(server, option);
-  // #392 guard: a `launch` spec means "a local process must be running behind
-  // this URL". Headless install cannot start it (Phase 2), so fail loudly here
-  // instead of persisting a config that would never connect.
-  if ('launch' in builtConfig && builtConfig.launch) {
-    return {
-      installed: false,
-      plan,
-      error: `"${server.name}" needs a locally launched process behind its HTTP endpoint, which FLUJO does not start yet. Add it from the MCP server dialog and start the process yourself.`,
-    };
-  }
   const builtHeaders = 'headers' in builtConfig
     ? (builtConfig.headers as Record<string, MCPHeaderValue> | undefined)
     : undefined;
@@ -485,6 +461,7 @@ export async function prepareRegistryServerRuntime(
       ? { rootPath: `mcp-servers/${requestedServerName}` }
       : {}),
     ...(option.kind === 'remote' ? { headers: policyHeaders ?? {} } : {}),
+    ...(omitOAuthAuthorization ? { requiredValues: builtConfig.requiredValues?.filter(name => !isAuthorization(name)) } : {}),
   } as Partial<MCPServerConfig>;
   const currentHeaders =
     'headers' in registryConfig
@@ -532,7 +509,7 @@ function matchesReviewedRuntime(current: MCPServerConfig, expected: Partial<MCPS
       && current.command === expected.command
       && Array.isArray(current.args) && current.args.every(arg => typeof arg === 'string')
       && Array.isArray(expected.args) && expected.args.every(arg => typeof arg === 'string')
-      && JSON.stringify(current.args) === JSON.stringify(expected.args);
+      && JSON.stringify([current.args, current.http]) === JSON.stringify([expected.args, expected.http]);
   }
   return 'serverUrl' in current && 'serverUrl' in expected
     && typeof current.serverUrl === 'string' && typeof expected.serverUrl === 'string'
@@ -720,7 +697,7 @@ export async function installBestForCapability(
       break;
     }
     // Don't spend an attempt on entries FLUJO can't run at all.
-    if (getInstallOptions(sc.candidate.server).filter(isAutoInstallable).length === 0) {
+    if (getInstallOptions(sc.candidate.server).length === 0) {
       attempts.push({ name, score: sc.score, reason: 'no supported install method' });
       continue;
     }

@@ -114,6 +114,8 @@ export type MCPManagerConfig = {
   disabled: boolean;
   rootPath: string;
   env: Record<string, EnvVarValue>
+  /** Names of environment variables or headers the app cannot start without. */
+  requiredValues?: string[];
   _buildCommand: string;
   _installCommand: string;
   /**
