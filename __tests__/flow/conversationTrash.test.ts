@@ -102,7 +102,7 @@ it('answers the same request the same way again', async () => {
 });
 
 describe('when the process ends in the middle', () => {
-  const ALL_MOVES = 6;
+  const ALL_MOVES = 7;
   const afterEachMove = Array.from({ length: ALL_MOVES + 1 }, (_none, moves) => moves);
 
   it.each(afterEachMove)('a deletion leaves the chat either there or in the trash, and never loses a part (%i moves)', async (moves) => {
