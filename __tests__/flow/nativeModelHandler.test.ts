@@ -20,7 +20,7 @@ jest.mock('@/backend/services/model/adapters', () => ({
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { _setNativeToolJournalRootForTests } from '@/backend/execution/flow/handlers/nativeToolJournal';
 import { _setModelTurnArchiveDirForTests } from '@/backend/execution/flow/modelTurnArchive';
-import { encodeFrame } from '@/backend/execution/flow/modelTurnFrames';
+import { encodeFrame, type FrameContent } from '@/backend/execution/flow/modelTurnFrames';
 import { forgetTurns } from '@/backend/execution/flow/modelTurnStore';
 import { archivedTurns } from './fixtures/archivedTurns';
 import { createNativeBrokerAuthority, nativeDigest } from '@/backend/execution/flow/handlers/nativeToolBroker';
@@ -206,8 +206,8 @@ describe('ModelHandler native SDK receipt boundary', () => {
     const { outcomes } = await archivedTurns(path.dirname(log));
     expect([...outcomes]).toEqual([[descriptor.receipt.invocationId, 'completed']]);
     const lastFrame = archived.lastIndexOf('\n{"turns":3,');
-    for (const outcome of [undefined, { id: 'foreign-dispatch', outcome: 'completed' }, { id: descriptor.receipt.invocationId, outcome: 'cancelled' }] as const) {
-      await fs.writeFile(log, Buffer.concat([archived.subarray(0, lastFrame), ...(outcome ? [encodeFrame({ outcome }, Buffer.alloc(0))] : [])]));
+    for (const outcomes of [[], [['foreign-dispatch', 'completed']], [[descriptor.receipt.invocationId, 'cancelled']]] satisfies Array<FrameContent['outcomes']>) {
+      await fs.writeFile(log, Buffer.concat([archived.subarray(0, lastFrame), encodeFrame({ outcomes }, Buffer.alloc(0))]));
       forgetTurns(path.dirname(log));
       await expect(readSavedNativeTerminal(terminalInput)).rejects.toThrow();
     }

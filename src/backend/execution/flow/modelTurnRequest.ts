@@ -19,9 +19,9 @@ export interface ArchivedRequest {
   modelInput?: ModelInputSnapshot;
 }
 
-/** Some messages in a row, whose pieces have a name together. */
-interface MessageGroup {
-  messages: readonly FlujoChatMessage[];
+/** Some items of a list in a row, whose pieces have a name together. */
+interface Group {
+  items: readonly object[];
   startsList: boolean;
   name: string;
   /** The media in it, with their place in the group. */
@@ -29,7 +29,7 @@ interface MessageGroup {
 }
 
 /** Finished messages never change. For as long as they are in memory, a long chat is recognised by them without writing it out again. */
-const groupsOfFinishedMessages = new WeakMap<FlujoChatMessage, MessageGroup>();
+const groupsOfFinishedItems = new WeakMap<object, Group>();
 
 export const mediaFile = (directory: string, sha256: string): string => path.join(directory, 'media', sha256);
 
@@ -90,18 +90,6 @@ async function keepMedia(directory: string, media: RequestMedia): Promise<KeptMe
   }
 }
 
-const pathOf = (index: number): string => `canonicalMessages[${index}]`;
-
-function* asItIs(value: unknown): Generator<RequestPart, void, KeptMedia> {
-  if (!Array.isArray(value)) {
-    yield { text: JSON.stringify(value) };
-    return;
-  }
-  yield { text: '[' };
-  for (const [index, item] of value.entries()) yield { text: (index ? ',' : '') + JSON.stringify(item) };
-  yield { text: ']' };
-}
-
 /** Puts a request into the store of its chat and tells where its parts are. Only what the chat did not hold yet is new. */
 export async function writeRequest(store: ModelTurnStore, directory: string, request: ArchivedRequest): Promise<{
   fields: Record<string, PieceTree>;
@@ -123,44 +111,52 @@ export async function writeRequest(store: ModelTurnStore, directory: string, req
     return next.value;
   };
 
-  const messages = request.canonicalMessages;
-  const groupFrom = async (start: number): Promise<MessageGroup> => {
-    const names: string[] = [], media: MessageGroup['media'] = [];
-    let end = start;
-    do {
-      const before = json.media.length, at = pathOf(end);
-      names.push(...keepText(store, (end ? ',' : '[') + await run(json.json(messages[end], at))));
-      for (const medium of json.media.splice(before)) media.push({ at: end - start, medium: { ...medium, parameterPath: medium.parameterPath.slice(at.length) } });
-      end++;
-      if (writer.needsPause) await writer.pause();
-    } while (end < messages.length && !endsGroup(names));
-    const group = { messages: messages.slice(start, end), startsList: !start, name: store.keep(names.join('')), media };
-    if (endsGroup(names) && group.messages.every(Object.isFrozen)) groupsOfFinishedMessages.set(messages[start], group);
-    return group;
+  /** A list that only grows, of items that are finished one after the other. */
+  const growing = async <T extends object>(items: readonly T[], path: string, textOf: (item: T, at: string) => Promise<string> | string): Promise<PieceTree> => {
+    const pathOf = (index: number) => `${path}[${index}]`;
+    const groupFrom = async (start: number): Promise<Group> => {
+      const names: string[] = [], media: Group['media'] = [];
+      let end = start;
+      do {
+        const before = json.media.length, at = pathOf(end);
+        names.push(...keepText(store, (end ? ',' : '[') + await textOf(items[end], at)));
+        for (const medium of json.media.splice(before)) media.push({ at: end - start, medium: { ...medium, parameterPath: medium.parameterPath.slice(at.length) } });
+        end++;
+        if (writer.needsPause) await writer.pause();
+      } while (end < items.length && !endsGroup(names));
+      const group = { items: items.slice(start, end), startsList: !start, name: store.keep(names.join('')), media };
+      if (endsGroup(names) && group.items.every(Object.isFrozen)) groupsOfFinishedItems.set(items[start], group);
+      return group;
+    };
+    const groups: string[] = [];
+    for (let start = 0; start < items.length;) {
+      const known = groupsOfFinishedItems.get(items[start]);
+      const isHere = known && store.has(known.name) && known.startsList === !start
+        && known.items.every((item, index) => item === items[start + index]);
+      const group = isHere ? known : await groupFrom(start);
+      for (const { at, medium } of group.media) json.media.push({ ...medium, parameterPath: pathOf(start + at) + medium.parameterPath });
+      groups.push(group.name);
+      start += group.items.length;
+    }
+    groups.push(store.keep(store.keep(items.length ? ']' : '[]')));
+    return treeOf(store, groups, 1);
   };
-  const groups: string[] = [];
-  for (let start = 0; start < messages.length;) {
-    const known = groupsOfFinishedMessages.get(messages[start]);
-    const isHere = known && store.has(known.name) && known.startsList === !start
-      && known.messages.every((message, index) => message === messages[start + index]);
-    const group = isHere ? known : await groupFrom(start);
-    for (const { at, medium } of group.media) json.media.push({ ...medium, parameterPath: pathOf(start + at) + medium.parameterPath });
-    groups.push(group.name);
-    start += group.messages.length;
-  }
-  groups.push(store.keep(store.keep(messages.length ? ']' : '[]')));
-  fields.canonicalMessages = treeOf(store, groups, 1);
 
+  fields.canonicalMessages = await growing(request.canonicalMessages, 'canonicalMessages', (message, at) => run(json.json(message, at)));
   for (const name of ['genericWire', 'sdkRequest'] as const) {
     if (request[name] === undefined) continue;
     await run(json.parts(request[name], name));
     fields[name] = writer.end();
   }
-  const { provenance, counts, contextCompaction } = request.modelInput ?? {};
-  for (const [name, value] of Object.entries({ media: json.media, provenance, counts, contextCompaction })) {
-    if (value === undefined) continue;
-    await run(asItIs(value));
+  const addAsItIs = (name: string, value: unknown): void => {
+    if (value === undefined) return;
+    writer.add(JSON.stringify(value));
     fields[name] = writer.end();
-  }
+  };
+  const { provenance, counts, contextCompaction } = request.modelInput ?? {};
+  addAsItIs('media', json.media);
+  if (provenance) fields.provenance = await growing(provenance, 'provenance', entry => JSON.stringify(entry));
+  addAsItIs('counts', counts);
+  addAsItIs('contextCompaction', contextCompaction);
   return { fields, media: json.media.length };
 }

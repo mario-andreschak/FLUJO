@@ -1,15 +1,17 @@
 import { hash } from 'node:crypto';
-import { gunzipSync } from 'node:zlib';
+import { constants, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import type { ModelDispatchOutcome, ModelTurnIndexEntry } from '@/shared/types/modelTurn';
 
 /**
  * How a chat keeps its requests to the AIs. A file is a row of frames, and frames are only added. Each begins with a line
- * of JSON, its head. When a frame brings text that the chat did not hold yet, the text follows as gzip data. Such a piece
- * of text is named by its content, so it is stored once, however many requests use it. Whatever does not read as a whole
- * frame, like the rest of a write that a power cut ended, is passed over.
+ * of JSON that says how long its two parts are. The first tells what the frame brings: requests, outcomes and the names
+ * of new pieces of text. The second is that text. A piece is named by its content, so it is stored once, however many
+ * requests use it. Both parts are compressed with a checksum: whatever does not read as a whole frame, like the rest of a
+ * write that a power cut ended, is passed over.
  */
 const MARK = Buffer.from('\n{"turns":3,');
 const NAME_LENGTH = 24;
+export const CHECKED = { params: { [constants.ZSTD_c_checksumFlag]: 1 } };
 
 export type FinalOutcome = Exclude<ModelDispatchOutcome, 'running'>;
 
@@ -25,17 +27,13 @@ export interface SavedTurn {
 }
 
 export interface FrameContent {
-  turn?: SavedTurn;
-  outcome?: { id: string; outcome: FinalOutcome };
-}
-
-export interface FrameHead extends FrameContent {
+  turns?: SavedTurn[];
+  outcomes?: Array<[id: string, outcome: FinalOutcome]>;
   pieces?: string;
   lengths?: number[];
-  bytes?: number;
 }
 
-export interface Frame { head: FrameHead; body: number; end: number }
+export interface Frame { content: FrameContent; texts: Buffer; end: number }
 
 export const nameOfPiece = (text: string): string => hash('sha256', text, 'base64url').slice(0, NAME_LENGTH);
 
@@ -45,34 +43,40 @@ export function pieceNames(joined: string): string[] {
   return names;
 }
 
-export function encodeFrame(head: FrameHead, body: Uint8Array): Buffer {
-  return Buffer.concat([Buffer.from(`\n${JSON.stringify({ turns: 3, ...head })}\n`), body]);
+export function encodeFrame(content: FrameContent, texts: Uint8Array): Buffer {
+  const about = zstdCompressSync(JSON.stringify(content), CHECKED);
+  return Buffer.concat([Buffer.from(`\n${JSON.stringify({ turns: 3, about: about.length, texts: texts.length })}\n`), about, texts]);
 }
-
-export const isFrameStart = (bytes: Buffer, at = 0): boolean => bytes.subarray(at, at + MARK.length).equals(MARK);
 
 /** The next place where a frame may begin, or -1. */
 export const findFrame = (bytes: Buffer, from: number): number => bytes.indexOf(MARK, from);
 export const FRAME_MARK_LENGTH = MARK.length;
 
-/** The frame at a place, `undefined` when there is none, or `'cut'` when its head goes on after these bytes. */
-export function frameAt(bytes: Buffer, at: number): Frame | 'cut' | undefined {
-  if (!isFrameStart(bytes, at)) return undefined;
+/** The frame at a place, `undefined` when there is none, or `'cut'` when it goes on after these bytes. */
+export function frameAt(bytes: Buffer, at: number, mostBytes?: number): Frame | 'cut' | undefined {
+  const mark = bytes.subarray(at, at + MARK.length);
+  if (!mark.equals(MARK.subarray(0, mark.length))) return undefined;
   const line = bytes.indexOf(10, at + 1);
   if (line < 0) return 'cut';
   try {
-    const head = JSON.parse(bytes.toString('utf8', at + 1, line)) as FrameHead;
-    return { head, body: line + 1, end: line + 1 + (head.bytes ?? 0) };
-  } catch {
+    const { about, texts } = JSON.parse(bytes.toString('utf8', at + 1, line)) as { about: number; texts: number };
+    const textsAt = line + 1 + about, end = textsAt + texts;
+    if (end > bytes.length) return 'cut';
+    const content = JSON.parse(zstdDecompressSync(bytes.subarray(line + 1, textsAt), { maxOutputLength: mostBytes }).toString('utf8')) as FrameContent;
+    return { content, texts: bytes.subarray(textsAt, end), end };
+  } catch (error) {
+    if (isTooLarge(error)) throw error;
     return undefined;
   }
 }
 
-export function readPieces(head: FrameHead, text: string): Map<string, string> {
+export const isTooLarge = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE';
+
+export function readPieces({ pieces: names = '', lengths = [] }: FrameContent, text: string): Map<string, string> {
   const pieces = new Map<string, string>();
   let at = 0;
-  for (const [index, name] of pieceNames(head.pieces ?? '').entries()) {
-    pieces.set(name, text.slice(at, at += head.lengths![index]));
+  for (const [index, name] of pieceNames(names).entries()) {
+    pieces.set(name, text.slice(at, at += lengths[index]));
   }
   if (at !== text.length) throw new Error('A piece of the archived requests is damaged.');
   return pieces;
@@ -87,31 +91,31 @@ export class TurnFiles {
 
   constructor(files: readonly Buffer[], mostBytes?: number) {
     let unpacked = 0;
-    const unpack = (bytes: Buffer, { head, body, end }: Frame) => {
-      if (!head.bytes) return new Map<string, string>();
-      let text: Buffer;
+    const room = () => mostBytes === undefined ? undefined : Math.max(1, mostBytes - unpacked);
+    const unpack = ({ content, texts }: Frame) => {
+      if (!texts.length) return new Map<string, string>();
       try {
-        text = gunzipSync(bytes.subarray(body, end), mostBytes === undefined ? {} : { maxOutputLength: Math.max(1, mostBytes - unpacked) });
+        const text = zstdDecompressSync(texts, { maxOutputLength: room() });
+        unpacked += text.length;
+        return readPieces(content, text.toString('utf8'));
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') throw error;
+        if (isTooLarge(error)) throw error;
         return undefined;
       }
-      unpacked += text.length;
-      return readPieces(head, text.toString('utf8'));
     };
     for (const bytes of files) {
       for (let at = 0; at >= 0 && at < bytes.length;) {
-        const frame = frameAt(bytes, at);
-        const pieces = frame && frame !== 'cut' && frame.end <= bytes.length ? unpack(bytes, frame) : undefined;
+        const frame = frameAt(bytes, at, room());
+        const pieces = frame && frame !== 'cut' ? unpack(frame) : undefined;
         if (!pieces) {
           at = findFrame(bytes, at + 1);
           continue;
         }
-        const { head } = frame as Frame;
+        const { content, end } = frame as Frame;
         for (const [name, text] of pieces) this.pieces.set(name, text);
-        if (head.turn) this.turns.set(head.turn.entry.id, head.turn);
-        if (head.outcome) this.outcomes.set(head.outcome.id, head.outcome.outcome);
-        at = (frame as Frame).end;
+        for (const turn of content.turns ?? []) this.turns.set(turn.entry.id, turn);
+        for (const [id, outcome] of content.outcomes ?? []) this.outcomes.set(id, outcome);
+        at = end;
       }
     }
     this.unpackedBytes = unpacked;

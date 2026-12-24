@@ -8,7 +8,7 @@ import { createLogger } from '@/utils/logger';
 import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { inModelTurnQueue, modelTurnsDirectory } from './modelTurnArchive';
-import { pieceNames, type PieceTree, type SavedTurn } from './modelTurnFrames';
+import { pieceNames, type FinalOutcome, type PieceTree, type SavedTurn } from './modelTurnFrames';
 import { decoded, oldHead, oldOutcome, oldOutcomeFile, oldTurnIn, openOldTurn } from './modelTurnOldFiles';
 import { mediaFile } from './modelTurnRequest';
 import { forgetTurns, ModelTurnStore, TURN_FILES } from './modelTurnStore';
@@ -76,9 +76,9 @@ async function hashesIn(text: AsyncIterable<string>, found: Set<string>): Promis
 }
 
 /** An old request as pieces, once what they give back is byte for byte what the file holds. */
-async function takeOver(directory: string, id: string, to: ModelTurnStore): Promise<SavedTurn | undefined> {
+async function takeOver(directory: string, id: string, to: ModelTurnStore): Promise<SavedTurn> {
   const bytes = await openOldTurn(directory, id);
-  if (!bytes) return undefined;
+  if (!bytes) throw new Error('It is gone.');
   const original = createHash('sha256'), again = createHash('sha256');
   const writer = new PieceWriter(to);
   let start = '', entry: ModelTurnIndexEntry | undefined;
@@ -93,11 +93,11 @@ async function takeOver(directory: string, id: string, to: ModelTurnStore): Prom
     writer.add(part);
     await writer.pause();
   }
-  if (entry?.id !== id) return undefined;
+  if (entry?.id !== id) throw new Error('It is not the request that its name says.');
   const turn: SavedTurn = { entry, text: writer.end() };
-  await to.save();
   for await (const part of readText(to, turn.text!)) again.update(part);
-  return original.digest('hex') === again.digest('hex') ? turn : undefined;
+  if (original.digest('hex') !== again.digest('hex')) throw new Error('It is not plain text.');
+  return turn;
 }
 
 /** Tells what the new pack holds: the old files that are no longer needed, and the pictures that still are. */
@@ -106,24 +106,25 @@ async function buildPack(directory: string, conversationId: string, found: Found
   await fs.rm(target, { recursive: true, force: true });
   await fs.mkdir(target);
   const from = await ModelTurnStore.open(directory), to = await ModelTurnStore.open(target, 'write');
+  const taken: string[] = [], media = new Set<string>(), copied = new Set<string>();
+  const turns: SavedTurn[] = [], outcomes: Array<[string, FinalOutcome]> = [];
+  const add = async (turn: SavedTurn, outcome: FinalOutcome | undefined) => {
+    turns.push(turn);
+    if (outcome) outcomes.push([turn.entry.id, outcome]);
+    const named = turn.text ?? turn.fields?.media;
+    if (named) await hashesIn(readText(to, named), media);
+    await nextTurn();
+  };
   try {
-    const taken: string[] = [], media = new Set<string>(), copied = new Set<string>();
     for (const turn of [...from.turns.values()].sort((left, right) => left.entry.timestamp - right.entry.timestamp)) {
       for (const tree of turn.text ? [turn.text] : Object.values(turn.fields ?? {})) await copyPieces(from, to, tree, copied);
-      const { id } = turn.entry, outcome = from.outcomeOf(id);
-      await to.save({ turn, ...(outcome ? { outcome: { id, outcome } } : {}) });
-      const named = turn.text ?? turn.fields?.media;
-      if (named) await hashesIn(readText(to, named), media);
-      await nextTurn();
+      await add(turn, from.outcomeOf(turn.entry.id));
     }
     for (const id of found.oldTurns) {
       try {
-        const turn = from.turns.get(id) ?? await takeOver(directory, id, to);
-        if (!turn) throw new Error('It cannot be read.');
         if (!from.turns.has(id)) {
           const outcome = from.outcomeOf(id) ?? await oldOutcome(directory, conversationId, id);
-          await to.save({ turn, ...(outcome ? { outcome: { id, outcome } } : {}) });
-          await hashesIn(readText(to, turn.text!), media);
+          await add(await takeOver(directory, id, to), outcome);
         }
         taken.push(id);
       } catch (error) {
@@ -131,12 +132,17 @@ async function buildPack(directory: string, conversationId: string, found: Found
         log.warn(`An old archived request of the chat ${conversationId} stays as it is.`, error);
       }
     }
-    return { taken, media };
+    await to.save({ turns, outcomes });
   } finally {
     await from.close();
     await to.close();
     forgetTurns(target);
   }
+  const written = await ModelTurnStore.open(target);
+  await written.close();
+  forgetTurns(target);
+  if (written.turns.size !== turns.length) throw new Error('The packed requests cannot be read back.');
+  return { taken, media };
 }
 
 async function removeUnusedMedia(directory: string, used: ReadonlySet<string>): Promise<void> {

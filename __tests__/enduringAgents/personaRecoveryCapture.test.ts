@@ -2,7 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { archiveModelDispatch, updateModelDispatchOutcome } from '@/backend/execution/flow/modelTurnArchive';
-import { encodeFrame, frameAt, type Frame, type FrameHead } from '@/backend/execution/flow/modelTurnFrames';
+import { encodeFrame, frameAt, type Frame, type FrameContent } from '@/backend/execution/flow/modelTurnFrames';
 import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
 import { PERSONA_RECOVERY_MANIFEST, inspectPersonaRecoveryFiles, validatePersonaRecoveryArchive } from '@/backend/services/enduringAgents/personaRecoveryArchive';
 import { decodePersonaRecoveryZip } from '@/backend/services/enduringAgents/personaRecoveryZip';
@@ -15,6 +15,7 @@ import { conversationMessageFiles, loadConversationFile, saveConversationFile } 
 import { appendRawForState, projectMessages } from '@/backend/execution/flow/conversationLog';
 import { persistConversationSummaryStrict } from '@/backend/execution/flow/conversationSummaryStore';
 import type { SharedState } from '@/backend/execution/flow/types';
+import type { ModelTurnIndexEntry } from '@/shared/types/modelTurn';
 import { CONVERSATION_SUMMARY_VERSION } from '@/shared/types/conversationSummary';
 import { RoleVersionSchema } from '@/shared/types/enduringAgent';
 import { loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
@@ -34,11 +35,11 @@ const modelTurn = {
 };
 const formerModelTurn = { ...modelTurn, id: 'former-dispatch', timestamp: 1, outcome: 'completed' as const };
 
-function withHeads(file: Buffer, change: (head: FrameHead) => FrameHead): Buffer {
+function withContents(file: Buffer, change: (content: FrameContent) => FrameContent): Buffer {
   const frames: Buffer[] = [];
   for (let at = 0; at < file.length;) {
-    const { head, body, end } = frameAt(file, at) as Frame;
-    frames.push(encodeFrame(change(head), file.subarray(body, end)));
+    const { content, texts, end } = frameAt(file, at) as Frame;
+    frames.push(encodeFrame(change(content), texts));
     at = end;
   }
   return Buffer.concat(frames);
@@ -237,13 +238,15 @@ describe('Persona recovery capture and complete manifest preflight', () => {
     const turns = payload.find((file) => file.path === 'model-turns/conversation_recovery/turns.log')!;
     const media = payload.find((file) => file.path.startsWith('model-turns/conversation_recovery/media/'))!;
     const inspect = (files: typeof payload) => () => inspectPersonaRecoveryFiles(files, getCurrentWorkspace());
-    const inspectWith = (change: (head: FrameHead) => FrameHead) =>
-      inspect(payload.map((file) => file === turns ? { ...file, bytes: withHeads(turns.bytes, change) } : file));
-    expect(inspectWith((head) => head)).not.toThrow();
-    expect(inspectWith((head) => head.turn ? { ...head, turn: { ...head.turn, entry: { ...head.turn.entry, mediaCount: 0 } } } : head)).toThrow('Invalid recovery model-turn archive');
-    expect(inspectWith((head) => head.outcome ? { outcome: { ...head.outcome, outcome: 'invented' as never } } : head)).toThrow('Invalid recovery model-turn archive');
-    expect(inspectWith((head) => head.turn ? { ...head, turn: { ...head.turn, entry: { ...head.turn.entry, conversationId: 'foreign' } } } : head)).toThrow('Invalid recovery model-turn archive');
-    expect(inspectWith((head) => head.pieces ? { ...head, pieces: head.pieces.replace(/^./, (first) => first === 'x' ? 'y' : 'x') } : head)).toThrow('Invalid recovery model-turn archive');
+    const inspectWith = (change: (content: FrameContent) => FrameContent) =>
+      inspect(payload.map((file) => file === turns ? { ...file, bytes: withContents(turns.bytes, change) } : file));
+    const inspectWithEntry = (change: Partial<ModelTurnIndexEntry>) =>
+      inspectWith((content) => ({ ...content, turns: content.turns?.map((turn) => ({ ...turn, entry: { ...turn.entry, ...change } })) }));
+    expect(inspectWith((content) => content)).not.toThrow();
+    expect(inspectWithEntry({ mediaCount: 0 })).toThrow('Invalid recovery model-turn archive');
+    expect(inspectWithEntry({ conversationId: 'foreign' })).toThrow('Invalid recovery model-turn archive');
+    expect(inspectWith((content) => ({ ...content, outcomes: content.outcomes?.map(([id]) => [id, 'invented' as never]) }))).toThrow('Invalid recovery model-turn archive');
+    expect(inspectWith((content) => ({ ...content, pieces: content.pieces?.replace(/^./, (first) => first === 'x' ? 'y' : 'x') }))).toThrow('Invalid recovery model-turn archive');
     expect(inspect(payload.filter((file) => file !== media))).toThrow('missing model-turns');
     expect(inspect(payload.map((file) => file === media ? { ...file, bytes: Buffer.from('cut') } : file))).toThrow('media digest');
   }));

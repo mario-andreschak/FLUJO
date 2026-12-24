@@ -86,7 +86,7 @@ export function archiveModelDispatch(input: ArchiveModelDispatchInput): Promise<
         mediaCount: media,
         archiveVersion: 3,
       };
-      await store.save({ turn: { entry: { ...entry }, fields } });
+      await store.save({ turns: [{ entry: { ...entry }, fields }] });
       return entry;
     } finally {
       await store.close();
@@ -113,7 +113,7 @@ export function updateModelDispatchOutcome(
     const store = await ModelTurnStore.open(directory, 'write');
     try {
       if (!SAFE_ID.test(dispatchId) || !await holds(store, directory, dispatchId)) throw new Error('This request was never archived.');
-      if (store.outcomeOf(dispatchId) !== outcome) await store.save({ outcome: { id: dispatchId, outcome } });
+      if (store.outcomeOf(dispatchId) !== outcome) await store.save({ outcomes: [[dispatchId, outcome]] });
     } finally {
       await store.close();
     }

@@ -13,10 +13,16 @@ const COUNT_KEY: Record<CompactionWireStatus, keyof ModelInputSnapshot['counts']
   'content-truncated': 'contentTruncated',
 };
 
+/** A copy that the functions below may change. What the messages and entries say is shared, because they replace entries. */
 export function cloneModelInputSnapshot(
   snapshot: ModelInputSnapshot | undefined,
 ): ModelInputSnapshot | undefined {
-  return snapshot ? structuredClone(snapshot) : undefined;
+  return snapshot && {
+    ...snapshot,
+    provenance: [...snapshot.provenance],
+    counts: { ...snapshot.counts },
+    ...(snapshot.contextCompaction ? { contextCompaction: structuredClone(snapshot.contextCompaction) } : {}),
+  };
 }
 
 /** Mark canonical provenance without mutating the canonical conversation. */
@@ -31,12 +37,10 @@ export function markModelInputMessages(
   if (ids.size === 0) return;
 
   let changed = 0;
-  for (const entry of snapshot.provenance) {
+  for (const [index, entry] of snapshot.provenance.entries()) {
     if (!entry.id || !ids.has(entry.id) || entry.status === 'system') continue;
-    if (entry.status === status) {
-      entry.reason = reason;
-      continue;
-    }
+    snapshot.provenance[index] = { ...entry, status, reason };
+    if (entry.status === status) continue;
     if ((entry.status === 'sent' || entry.status === 'content-truncated') && status !== 'content-truncated') {
       snapshot.counts.sent = Math.max(0, snapshot.counts.sent - 1);
     }
@@ -44,8 +48,6 @@ export function markModelInputMessages(
       const previousKey = COUNT_KEY[entry.status as CompactionWireStatus];
       snapshot.counts[previousKey] = Math.max(0, (snapshot.counts[previousKey] ?? 0) - 1);
     }
-    entry.status = status;
-    entry.reason = reason;
     changed += 1;
   }
   if (changed > 0) {
