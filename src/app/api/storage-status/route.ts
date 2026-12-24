@@ -1,0 +1,20 @@
+import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { isTurnTraceNotWritten } from '@/backend/execution/flow/turnTrace';
+import type { StorageStatus } from '@/shared/types/waitingSave';
+import { waitingSaves } from '@/utils/durableSave';
+import { assertUnlocked } from '@/utils/encryption/lockGate';
+import { assertLocalRequest } from '@/utils/http/localRequest';
+
+export const runtime = 'nodejs';
+
+/** What FLUJO could not store yet, and why. Answered from memory. */
+async function GET_handler(request: Request): Promise<Response> {
+  const locked = await assertUnlocked();
+  if (locked) return locked;
+  const notLocal = assertLocalRequest(request);
+  if (notLocal) return notLocal;
+  const status: StorageStatus = { waiting: waitingSaves(), traceNotWritten: isTurnTraceNotWritten() };
+  return Response.json(status, { headers: { 'Cache-Control': 'no-store' } });
+}
+
+export const GET = withWorkspaceRoute(GET_handler);

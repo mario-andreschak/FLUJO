@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { attemptFailures, attemptJobs, failedBefore, failedBeforeText, onlyLackedMachine, readGitHub, rerunFailedJobs, writeGitHub } from './github-run-watch.mjs';
 import { isMainFullCheck, isReleaseFullCheck } from './nightly-full-check/catch-up.mjs';
-import { finishedAttempt, GATE_JOB } from './nightly-full-check/report.mjs';
+import { ALERTS_JOB, finishedAttempt, GATE_JOB } from './nightly-full-check/report.mjs';
 import { runReleaseCommand } from './npm-release.mjs';
 import { describeFailure, readAttemptFailure } from './release-failure.mjs';
 import { RELEASE_REPOSITORY } from './release-github.mjs';
@@ -51,12 +51,13 @@ function reader({ run, write = run, repository, wait, now }) {
 
 /**
  * What failed in a run so far: `real` in words, `missing` when GitHub only had no machine for those jobs, or nothing
- * that decides. A job that waits for a machine now but really failed in an earlier attempt is a real failure.
+ * that decides. A job that waits for a machine now but really failed in an earlier attempt is a real failure. An open
+ * security alert says nothing about whether main works, so its job does not count here, as it does not for the gate.
  */
 async function whatFailed(github, item, workflow) {
   const { run, repository, wait, now } = github;
   const [runId, attempt] = [item.id, item.run_attempt ?? 1];
-  const jobs = await github.jobs(item);
+  const jobs = (await github.jobs(item)).filter((job) => job.name !== ALERTS_JOB);
   const found = await attemptFailures({ run, repository, runId, attempt, workflow, jobs, wait });
   if (onlyLackedMachine(found)) {
     const before = await failedBefore({ run, repository, runId, attempt, names: found.noMachine, wait });
@@ -68,6 +69,7 @@ async function whatFailed(github, item, workflow) {
   const red = failure.jobs.filter((job) => !job.glitch);
   return { real: red.length > 0 ? describeFailure(red) : failure.summary };
 }
+/** The gate decides, not the run: jobs outside it (the security alerts, the reports) may still go or be red. */
 const passed = async (github, item) => (await github.jobs(item)).some((job) => job.name === GATE_JOB && job.conclusion === 'success');
 const counts = (item, { head, at }) => item.head_sha === head || at - Date.parse(item.created_at) <= PROOF_LASTS_MS;
 
@@ -83,10 +85,8 @@ export async function mainCheckVerdict(github, head) {
   for (const item of runs) {
     if (!counts(item, { head, at })) break;
     if (item.conclusion === 'cancelled') continue;
-    if (item.conclusion === 'success') {
-      if (await passed(github, item)) return { state: 'green', run: item, going, headRun };
-      continue;
-    }
+    if (await passed(github, item)) return { state: 'green', run: item, going, headRun };
+    if (item.conclusion === 'success') continue;
     const { real } = await whatFailed(github, item, 'verify.yml');
     if (real) return { state: 'red', run: item, why: real, going, headRun };
     if (isActive(item)) going ??= item;
@@ -104,10 +104,11 @@ export async function fullCheckVerdict(github, head) {
   let going = null;
   for (const item of runs) {
     if (item.conclusion === 'cancelled' || !counts(item, { head, at })) continue;
-    if (item.conclusion === 'success') {
-      if (await passed(github, item) && await github.isInMain(item.head_sha, head)) return { state: 'green', run: item, going };
+    if (await passed(github, item)) {
+      if (await github.isInMain(item.head_sha, head)) return { state: 'green', run: item, going };
       continue;
     }
+    if (item.conclusion === 'success') continue;
     const { real, missing } = await whatFailed(github, item, 'verify-full.yml');
     if (real) return { state: 'red', run: item, why: real, going };
     if (isActive(item)) {

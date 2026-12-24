@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
+import { ALERTS_JOB } from './nightly-full-check/report.mjs';
 import { HEAD_CHECK_WAIT_MS, proveMain, RED_EXIT_CODE, waitingBump, WAITING_EXIT_CODE, WAITING_JOB } from './release-readiness.mjs';
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
@@ -101,6 +102,19 @@ test('without a full check one is started on main, once, and the release waits f
 test('a full check that passed with its verification job skipped proves nothing', async () => {
   const hub = github({ verify: [mainCheck({ sha: HEAD })], full: [fullCheck({ jobs: [gate('skipped')] })] });
   assert.equal((await hub.prove()).state, 'waiting');
+});
+
+test('an open security alert makes the run red but not main: the verification job decides, also while other jobs still go', async () => {
+  const verify = [mainCheck({ sha: HEAD })];
+  const [alerts] = red(ALERTS_JOB);
+  const alone = fullCheck({ conclusion: 'failure', jobs: [...green(), alerts] });
+  assert.equal((await github({ verify, full: [alone] }).prove()).state, 'proven');
+  const ending = fullCheck({ status: 'in_progress', conclusion: null, jobs: [...green(), { name: 'Continue a release', status: 'queued', conclusion: null }] });
+  assert.equal((await github({ verify, full: [ending] }).prove()).state, 'proven');
+  const early = github({ verify, full: [fullCheck({ status: 'in_progress', conclusion: null, jobs: [alerts, ...running()] })] });
+  assert.equal((await early.prove()).state, 'waiting', 'the alerts are read long before the check has decided');
+  const mac = fullCheck({ conclusion: 'failure', jobs: [alerts, ...lacked('Claude Code (macos-latest)')] });
+  assert.equal((await github({ verify, full: [mac] }).prove()).state, 'proven');
 });
 
 test('a red full check stops the release and names what failed; once main moved on, it is checked again', async () => {

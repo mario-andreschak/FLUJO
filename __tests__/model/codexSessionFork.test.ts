@@ -1,6 +1,9 @@
 import type { CodexSessionMetadata } from '@/backend/execution/flow/types';
-import { computeCodexHistoryHash, findForkableCodexSession, findReusableCodexSession,
+import { credentialFingerprint } from '@/backend/services/statistics';
+import { codexSessionAccountScope, computeCodexHistoryHash, findForkableCodexSession, findReusableCodexSession,
   requestCodexSessionFork } from '@/backend/services/model/adapters/codexSessionStore';
+
+jest.mock('@/backend/services/statistics', () => ({ credentialFingerprint: jest.fn(async () => 'cred_of_this_installation') }));
 
 const history = [{ role: 'user', content: 'first' }, { role: 'assistant', content: 'first answer' },
   { role: 'user', content: 'discarded' }, { role: 'assistant', content: 'discarded answer' }];
@@ -15,6 +18,15 @@ const session: CodexSessionMetadata = { adapter: 'codex-cli', provider: 'codex',
       totalUsage: { input_tokens: 200, output_tokens: 40 } },
   ] };
 const branch = [...history.slice(0, 2), { role: 'user', content: 'replacement' }];
+
+it('names an API key only by the fingerprint of this installation, and starts a new session when there is none', async () => {
+  await expect(codexSessionAccountScope('short-key')).resolves.toBe('cred_of_this_installation');
+  expect(credentialFingerprint).toHaveBeenCalledWith('short-key');
+  jest.mocked(credentialFingerprint).mockRejectedValue(new Error('EACCES'));
+  const scope = await codexSessionAccountScope('short-key');
+  expect(scope).toMatch(/^[0-9a-f-]{36}$/);
+  await expect(codexSessionAccountScope('short-key')).resolves.not.toBe(scope);
+});
 
 it('selects the last completed checkpoint matching the retained canonical prefix, excluding later turns', () => {
   expect(findReusableCodexSession('node', prefixHash, branch, session)).toBeUndefined();
