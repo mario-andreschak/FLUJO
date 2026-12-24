@@ -11,6 +11,7 @@ import { reconcileSubflowFold, hasSubflowFoldFence } from './subflowFoldFence';
 import { publishConversation, freezeConversationSnapshot } from './conversationPublication';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { traceSpan } from './turnTrace';
+import { freezeFinishedMessages } from './conversationMessages';
 
 const log = createLogger('backend/execution/flow/persistConversationState');
 const RUNTIME_FIELDS = new Set(['executionTrace', 'emit', 'executionAuthority', 'executionExtensionContext',
@@ -66,6 +67,7 @@ async function persistConversationStateUntraced(key: StorageKey, state: SharedSt
   }
   const authority = state.executionAuthority;
   const extension = state.executionExtensionContext;
+  freezeFinishedMessages(state.messages);
   return publishConversation(workspaceCacheKey('conversation-publication', idFromKey), hasSubflowFoldFence(state) ? null : state, async snapshot => {
     // A prior ambiguous fold owns the live state. Reconcile it before using the
     // capture; if it changed the winner, capture that resolved state afresh.

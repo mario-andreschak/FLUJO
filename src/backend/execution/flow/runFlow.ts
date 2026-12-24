@@ -41,6 +41,7 @@ import { EmitFn } from '@/shared/types/execution/events';
 import OpenAI from 'openai';
 import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION, ERROR_ACTION, STAY_ON_NODE_ACTION } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
+import { ensureMessageId } from './conversationMessages';
 import { approvalForBatch } from './approvalSetting';
 import { stepToolLoadingHooks } from './toolLoading/learnedTools';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
@@ -381,10 +382,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   );
 
   const emitNewMessages = (inputMessageIds?: ReadonlySet<string>) => {
-    for (const msg of sharedState.messages) {
-      // Strengthen the id invariant at the emission boundary: a message
-      // without an id could never be tracked (or deduped by any consumer).
-      if (!msg.id) msg.id = crypto.randomUUID();
+    for (let index = 0; index < sharedState.messages.length; index++) {
+      const msg = ensureMessageId(sharedState.messages, index);
       if (emittedMessageIds.has(msg.id)) continue;
       // The node's system prompt (prepended into the transcript by
       // ProcessNode.post's write-back) is model plumbing, not conversation
@@ -1758,8 +1757,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
   // Flush any trailing messages and signal terminal completion to live consumers.
   try {
-    for (const msg of sharedState.messages) {
-      if (!msg.id) msg.id = crypto.randomUUID();
+    for (let index = 0; index < sharedState.messages.length; index++) {
+      const msg = ensureMessageId(sharedState.messages, index);
       if (emittedMessageIds.has(msg.id) || msg.role === 'system') continue;
       await publishTerminalEvent({ type: 'message', message: msg, messageOrigin: 'internal',
         node: msg.processNodeId ? { nodeId: msg.processNodeId } : undefined });

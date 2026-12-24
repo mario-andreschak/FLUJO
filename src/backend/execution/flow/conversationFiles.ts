@@ -1,15 +1,18 @@
 import path from 'node:path';
 import type { ConversationReadReservation } from './conversationLogReadAdmission';
+import { freezeFinishedMessages } from './conversationMessages';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import {
   assertSafeCollectionId,
   deleteCollectionItem,
   getCollectionItemStats,
   listCollectionItemEntriesStrict,
-  loadCollectionItem,
-  saveCollectionItem,
+  loadItem,
+  saveItem,
   withConversationSnapshot,
 } from '@/utils/storage/backend';
 import { getWorkspaceDataDir } from '@/utils/workspace';
+import type { StorageKey } from '@/shared/types/storage';
 
 export const CONVERSATION_FILE_FOLDERS = Object.freeze({
   states: 'conversations',
@@ -64,12 +67,25 @@ export function conversationSummaryFile(conversationId: string): string {
   return path.join(conversationSummaryFiles(), `${conversationId}.json`);
 }
 
-export function saveConversationFile<T>(conversationId: string, value: T): Promise<void> {
-  return saveCollectionItem(COLLECTION, conversationId, value);
+function conversationStorageKey(conversationId: string): StorageKey {
+  assertSafeCollectionId(conversationId);
+  return `${COLLECTION}/${conversationId}` as StorageKey;
 }
 
-export function loadConversationFile<T>(conversationId: string, defaultValue: T): Promise<T> {
-  return loadCollectionItem(COLLECTION, conversationId, defaultValue);
+function freezeConversationMessages<T>(value: T): T {
+  if (value !== null && typeof value === 'object') {
+    const messages = (value as { messages?: unknown }).messages;
+    if (Array.isArray(messages)) freezeFinishedMessages(messages as FlujoChatMessage[]);
+  }
+  return value;
+}
+
+export function saveConversationFile<T>(conversationId: string, value: T): Promise<void> {
+  return saveItem(conversationStorageKey(conversationId), freezeConversationMessages(value));
+}
+
+export async function loadConversationFile<T>(conversationId: string, defaultValue: T): Promise<T> {
+  return freezeConversationMessages(await loadItem(conversationStorageKey(conversationId), defaultValue));
 }
 
 export function deleteConversationFile(conversationId: string): Promise<void> {
@@ -80,8 +96,9 @@ export function conversationFileStats(conversationId: string) {
   return getCollectionItemStats(COLLECTION, conversationId);
 }
 
-export function listConversationFileEntries<T>() {
-  return listCollectionItemEntriesStrict<T>(COLLECTION);
+export async function listConversationFileEntries<T>() {
+  const entries = await listCollectionItemEntriesStrict<T>(COLLECTION);
+  return entries.map(entry => ({ ...entry, item: freezeConversationMessages(entry.item) }));
 }
 
 export function withConversationFile<T, R>(
@@ -89,5 +106,9 @@ export function withConversationFile<T, R>(
   consume: (state: T | undefined, reservation: ConversationReadReservation) => Promise<R>,
   options: { signal?: AbortSignal } = {},
 ): Promise<R> {
-  return withConversationSnapshot(conversationId, consume, options);
+  return withConversationSnapshot<T, R>(
+    conversationId,
+    (state, reservation) => consume(freezeConversationMessages(state), reservation),
+    options,
+  );
 }

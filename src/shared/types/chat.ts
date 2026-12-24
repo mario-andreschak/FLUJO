@@ -107,11 +107,21 @@ export interface LazyToolCallPayloads {
   result?: LazyToolPayloadRef;
 }
 
+type DeepReadonly<T> = T extends (...args: never[]) => unknown
+  ? T
+  : T extends Array<infer Item>
+    ? Array<DeepReadonly<Item>>
+    : T extends ReadonlyArray<infer Item>
+      ? ReadonlyArray<DeepReadonly<Item>>
+      : T extends object
+      ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+      : T;
+
 /**
- * Extends OpenAI's chat completion message parameter type to include additional fields
- * needed for Flujo's chat functionality.
+ * The one message a stream is still assembling. Finished messages use
+ * FlujoChatMessage and cannot be changed in place.
  */
-export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
+export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   providerMetadata?: import('./openai').ModelProviderMetadata;
   /** FLUJO executes function tools only; SDK custom tools are rejected at ingress. */
   tool_calls?: FlujoFunctionToolCall[];
@@ -357,3 +367,5 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
     sessionKey?: string;
   };
 };
+
+export type FlujoChatMessage = DeepReadonly<OpenFlujoChatMessage>;

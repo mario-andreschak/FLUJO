@@ -258,7 +258,7 @@ describe('Conversation sequence safety before execution', () => {
       }
       // Retain the actual provider outcome independently of terminal logging.
       state.lastResponse = 'Actual dispatched answer';
-      state.messages[0].content = 'Actual dispatched answer';
+      state.messages[0] = { ...state.messages[0], content: 'Actual dispatched answer' };
       return { sharedState: state, action: 'FINAL_RESPONSE' };
     });
     const result = await runFlow({ flowId: FLOW_ID, conversationId: id, prompt: 'canonical input' });

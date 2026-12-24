@@ -51,7 +51,8 @@ it('captures bus messages before authority waits and keeps submission sequence o
   FlowExecutor.conversationStates.set(value.conversationId!, value);
   const first = { type: 'message', conversationId: value.conversationId!, seq: 0, timestamp: 1, message: message('first', 'before') } as ExecutionEvent;
   appendFromBus(first);
-  (first as { message: FlujoChatMessage }).message.content = 'changed';
+  const submitted = first as { message: FlujoChatMessage };
+  submitted.message = { ...submitted.message, content: 'changed' };
   appendFromBus({ type: 'message', conversationId: value.conversationId!, seq: 1, timestamp: 2, message: message('second') } as ExecutionEvent);
   blocked.release(); await flushConversationLog(value.conversationId!);
   expect((await events(value)).map(event => [event.seq, (event as { message: FlujoChatMessage }).message.content])).toEqual([[0, 'before'], [1, 'second']]);
@@ -61,9 +62,26 @@ it('captures the complete snapshot before authority waits', async () => {
   const value = state(), blocked = gate();
   value.executionAuthority = { assertCurrent: async () => blocked.promise } as SharedState['executionAuthority'];
   const saving = persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
-  value.messages[0].content = 'changed while waiting';
+  value.messages[0] = { ...value.messages[0], content: 'changed while waiting' };
   blocked.release(); await saving;
   expect(JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')).messages[0].content).toBe('old');
+});
+
+it('deep-freezes finished messages after their durable snapshot and permits replacement', async () => {
+  const value = state();
+  value.messages = [{ id: 'nested', role: 'user', content: [{ type: 'text', text: 'before' }], timestamp: 1 }];
+  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
+  const saved = value.messages[0];
+  expect(Object.isFrozen(saved)).toBe(true);
+  expect(Object.isFrozen(saved.content)).toBe(true);
+  expect(Object.isFrozen(Array.isArray(saved.content) ? saved.content[0] : undefined)).toBe(true);
+  expect(() => {
+    (saved as unknown as { content: Array<{ text: string }> }).content[0].text = 'mutated';
+  }).toThrow();
+  value.messages[0] = { ...saved, content: 'after' };
+  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
+  expect(value.messages[0]).toMatchObject({ content: 'after' });
+  expect(Object.isFrozen(value.messages[0])).toBe(true);
 });
 
 it('coalesces four large live-parent checkpoints and acknowledges every lane outcome only after the trailing snapshot', async () => {

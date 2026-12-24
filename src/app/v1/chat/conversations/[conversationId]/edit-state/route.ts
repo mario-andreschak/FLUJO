@@ -73,11 +73,12 @@ async function PATCH_handler(
     let applied = false;
 
     if (typeof body.messageId === 'string' && typeof body.content === 'string') {
-      const message = sharedState.messages.find((m) => m.id === body.messageId);
-      if (!message) {
+      const messageIndex = sharedState.messages.findIndex((message) => message.id === body.messageId);
+      if (messageIndex < 0) {
         return NextResponse.json({ error: `Message ${body.messageId} not found` }, { status: 404 });
       }
-      message.content = body.content;
+      const message = { ...sharedState.messages[messageIndex], content: body.content };
+      sharedState.messages[messageIndex] = message;
       sharedState.contextCheckpoints = checkpointsAfterEdit(sharedState.contextCheckpoints, sharedState.messages, message.id);
       applied = true;
       // Record the edit in the append-only conversation log: the projection

@@ -671,14 +671,15 @@ function projectMessageEvents(
       }
       const withRecoveredId =
         projectedId === incoming.id ? incoming : { ...incoming, id: projectedId };
-      const projected: FlujoChatMessage =
-        depth > 0 ? { ...withRecoveredId, depth } : { ...withRecoveredId };
+      const { executionOrigin: _discardedOrigin, ...untrustedFields } = withRecoveredId;
       // Provenance belongs to the log event, not its caller-controlled message.
       // Legacy events remain unknown rather than inferring origin from content.
-      delete projected.executionOrigin;
-      if (!applyContextRemovals && (event.messageOrigin === 'input' || event.messageOrigin === 'internal')) {
-        projected.executionOrigin = event.messageOrigin;
-      }
+      const projected: FlujoChatMessage = {
+        ...untrustedFields,
+        ...(depth > 0 ? { depth } : {}),
+        ...(!applyContextRemovals && (event.messageOrigin === 'input' || event.messageOrigin === 'internal')
+          ? { executionOrigin: event.messageOrigin } : {}),
+      } as FlujoChatMessage;
       if (existingIndex !== undefined) {
         messages[existingIndex] = projected;
       } else {
