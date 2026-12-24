@@ -90,7 +90,7 @@ export function eventLine(event: FleetEvent, name: string | null, t: Translator,
     case 'copy': return t('fleet.activity.copy', { name: who });
     case 'swarm': return t('fleet.activity.swarm', { name: who });
     case 'change': return event.changed
-      ? t(`fleet.activity.change.${event.changed.what}`, { name: who, item: t(`machineChange.item.${event.changed.kind}`, { name: event.changed.name }) })
+      ? t(event.toMachineId ? 'fleet.activity.deletedThere' : `fleet.activity.change.${event.changed.what}`, { name: who, item: t(`machineChange.item.${event.changed.kind}`, { name: event.changed.name }) })
       : event.text;
     case 'rpc': return t('fleet.activity.rpc', { name: who });
     case 'problem': return event.problem ? problemWords(event.problem, t, locale).title : t('fleet.problemCode.INTERNAL');

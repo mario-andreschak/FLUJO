@@ -9,7 +9,7 @@ import { settingsToSave } from '@/shared/config/savedSettings';
 import { StorageKey } from '@/shared/types/storage';
 import { loadItem } from '@/utils/storage/backend';
 import { flowService } from '@/backend/services/flow';
-import { getPersona, listPersonas } from '@/backend/services/enduringAgents/store';
+import { getPersona } from '@/backend/services/enduringAgents/store';
 import { readPersonaCopy, readPersonaMemories, type PersonaCopy, type PersonaMemoryCopy } from '@/backend/services/enduringAgents/personaCopy';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
@@ -20,7 +20,7 @@ import { noteDescriptionChanged } from './describeFreshness';
 import { recordFleetEvent } from './events';
 import { getLink } from './links';
 import { askToSendKeys } from './agentCopy';
-import { idByName, type Named } from './byName';
+import { itemByName } from './byName';
 import { shapeFlow, shapeModel, shapeServer, type Shaped } from './copyShape';
 import { envelopeOf, readCodexLogin } from './codexLogin';
 import { noteLoginCopied, readRoamingState } from './loginRoaming';
@@ -85,17 +85,6 @@ export interface FleetPersonaPart {
   memory?: PersonaMemoryCopy;
 }
 
-/** What an agent named, by id. */
-async function itemsByName(items: readonly FleetCopyItem[], catalog: Catalog): Promise<FleetCopyItem[]> {
-  const named: Partial<Record<FleetCopyItemKind, Named[]>> = {
-    model: catalog.models.map(model => ({ id: model.id, names: [model.displayName, model.name] })),
-    'mcp-server': catalog.servers.map(server => ({ id: server.name, names: [server.name] })),
-    flow: (await flowService.loadFlows()).filter(flow => !flow.personaOwnership).map(flow => ({ id: flow.id, names: [flow.name] })),
-    persona: (await listPersonas()).map(persona => ({ id: persona.id, names: [persona.name] })),
-  };
-  return items.map(({ kind, id }) => ({ kind, id: named[kind] ? idByName(kind, id, named[kind]) : id }));
-}
-
 function failed(item: FleetCopyItem, problem: ReturnType<typeof fleetProblem>, neededBy?: FleetCopyItem): FleetCopyResultItem {
   return { item, ok: false, problem, ...(neededBy ? { neededBy } : {}) };
 }
@@ -108,7 +97,9 @@ export interface Gathered {
 /** Reads and shapes every picked item and what it needs. Exported for tests. */
 export async function gatherCopy(request: FleetCopyRequest): Promise<Gathered> {
   const catalog = await readCatalog();
-  const picked = request.agent ? await itemsByName(request.items, catalog) : request.items;
+  const picked = request.agent
+    ? await Promise.all(request.items.map(async ({ kind, id }) => ({ kind, id: (await itemByName(kind, id)).id })))
+    : request.items;
   const queue: Array<{ item: FleetCopyItem; neededBy?: FleetCopyItem }> = picked.map(item => ({ item }));
   const seen = new Set<string>();
   const items: FleetTransferItem[] = [];
@@ -164,7 +155,9 @@ function shapedItem(item: FleetCopyItem, name: string, { data, secrets, leftOut 
 async function gatherModel(item: FleetCopyItem, withSecrets: boolean, catalog: Catalog, need: Need): Promise<FleetTransferItem> {
   const model = findModel(item.id, catalog);
   const shaped = await shapeModel(model, withSecrets);
-  for (const member of model.fallbackPolicy?.modelIds ?? []) need({ kind: 'model', id: member }, item);
+  for (const member of model.fallbackPolicy?.modelIds ?? []) {
+    if (catalog.models.some(({ id }) => id === member)) need({ kind: 'model', id: member }, item);
+  }
   let notice: string | undefined;
   if (model.adapter === 'claude-cli' && shaped.secrets.length > 0) notice = CLAUDE_LOGIN_NOTICE;
   if (model.adapter === 'codex-cli' && !model.ApiKey) {
@@ -330,6 +323,7 @@ export async function copyToMachine(machineId: string, request: FleetCopyRequest
   const { items, failures } = await gatherCopy(request);
   if (request.agent) await askToSendKeys(request.agent, name, items, signal);
   const delivered: FleetCopyResultItem[] = [];
+  let listedThere = false;
   for (const part of requestsOf(items)) {
     try {
       const encrypted = part.some(({ item, carriesSecrets }) => carriesSecrets || item.kind === 'persona');
@@ -340,6 +334,7 @@ export async function copyToMachine(machineId: string, request: FleetCopyRequest
         timeoutMs: RECEIVE_TIMEOUT_MS,
       });
       if (Array.isArray(answer?.results)) delivered.push(...answer.results);
+      listedThere ||= answer?.listedThere === true;
     } catch (error) {
       const problem = problemFrom(error);
       delivered.push(...part.map(item => failed(item.item, problem, item.neededBy)));
@@ -361,6 +356,7 @@ export async function copyToMachine(machineId: string, request: FleetCopyRequest
   });
   return {
     results,
+    ...(listedThere ? { listedThere } : {}),
     ...(failedCount ? {
       problem: fleetProblem('COPY_PARTIAL', `${failedCount} of ${results.length} items could not be copied.`, {
         action: 'Each item below says why and what to do.',

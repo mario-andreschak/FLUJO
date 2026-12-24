@@ -1,12 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { FleetAgentCall, FleetTransferItem } from '@/shared/types/fleet';
+import { SEND_KEYS, type FleetAgentCall, type FleetTransferItem, type SendKeysQuestion } from '@/shared/types/fleet';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
 import { createLiveToolApproval, ToolApprovalUnavailableError } from '@/backend/execution/flow/toolApprovalGate';
 import { FleetError } from './errors';
-
-/** The name of the card that asks whether keys may go to another machine. */
-export const SEND_KEYS = 'send_keys';
 
 function askingRun({ run }: FleetAgentCall) {
   const [, kind, id] = /^(run|conversation):(.+)$/.exec(run ?? '') ?? [];
@@ -30,7 +27,7 @@ export async function askToSendKeys(agent: FleetAgentCall, machine: string, item
   })!;
   let allowed: boolean;
   try {
-    allowed = await approve({ id: randomUUID(), name: SEND_KEYS, args: { machine, keys }, needsPerson: true });
+    allowed = await approve({ id: randomUUID(), name: SEND_KEYS, args: { machine, keys } satisfies SendKeysQuestion, needsPerson: true });
   } catch (error) {
     if (!(error instanceof ToolApprovalUnavailableError)) throw error;
     throw FleetError.of('INVALID_REQUEST', 'Keys leave this machine only when the person says yes, and nobody can be asked here. Nothing was copied.', {

@@ -1,23 +1,26 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import type { MemoryItem } from '@/shared/types/enduringAgent';
 import type { Model } from '@/shared/types/model';
 import type { FleetRemoveKind, MachineChangeDetail, MachineChangeValue } from '@/shared/types/fleet';
 import { personaSettings, type PersonaSettings } from '@/backend/services/enduringAgents/personaChangeNotes';
 import { restorePersonaSettings } from '@/backend/services/enduringAgents/personaAdmin';
 import { PersonaDomainBusyError } from '@/backend/services/enduringAgents/domainMutation';
 import { deletePersona, previewPersonaDeletion } from '@/backend/services/enduringAgents/personaDeletion';
-import { getPersona } from '@/backend/services/enduringAgents/store';
+import { readPersonaApps, type PersonaApps } from '@/backend/services/enduringAgents/personaCopy';
+import { getPersona, listMemoryItems } from '@/backend/services/enduringAgents/store';
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
 import { modelService } from '@/backend/services/model';
 import { historySnapshot, maskSecretsDeep, MCP_SIGN_IN_FIELDS } from '@/backend/services/sharedItems/secrets';
 import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
+import { discardTrashItem, readTrashItems } from '@/backend/services/trash';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { isRecord } from '@/shared/utils/records';
 import { deleteItem } from './deleteItem';
 import { FleetError } from './errors';
-import { contentOf, forgetMachineChanges, getMachineChange, machineChangeView, type MachineChange } from './machineChanges';
+import { contentOf, forgetMachineChanges, getMachineChange, machineChangeView, type MachineChange, type PersonaParts } from './machineChanges';
 
 /** Showing and taking back what the work of linked machines changed here (#1926). */
 
@@ -25,6 +28,8 @@ import { contentOf, forgetMachineChanges, getMachineChange, machineChangeView, t
 const NOT_SHOWN: ReadonlySet<string> = new Set([
   'id', 'position', 'positionAbsolute', 'measured', 'width', 'height', 'selected', 'dragging', 'schemaVersion', 'metadata',
 ]);
+
+const LIVE_MEMORY: ReadonlySet<MemoryItem['status']> = new Set(['active', 'candidate']);
 
 type Leaf = { value: unknown; shown: string };
 
@@ -132,7 +137,19 @@ async function itemValues(change: MachineChange): Promise<MachineChangeValue[]> 
     const content = contentOf(item);
     return leaves(content, change.kind === 'app' ? historySnapshot('mcp-server', content) : maskSecretsDeep(content), names);
   };
-  return differences(read(change.before), read(after));
+  return [...differences(read(change.before), read(after)), ...(change.parts ? await partValues(change.itemId, change.parts) : [])];
+}
+
+/** The apps an agent with memory may use and what it remembers, before and now. */
+async function partValues(personaId: string, { apps, memories }: PersonaParts): Promise<MachineChangeValue[]> {
+  const [allowed, now] = await Promise.all([readPersonaApps(personaId), listMemoryItems(personaId)]);
+  const list = (of: PersonaApps) => of.map(({ name, enabledTools }) => enabledTools ? `${name}: ${enabledTools.join(', ')}` : name).join('\n') || null;
+  const remembered = (memory: MemoryItem | null | undefined) => memory && LIVE_MEMORY.has(memory.status) ? memory.content : null;
+  return [
+    { field: 'apps', before: list(apps ?? allowed), after: list(allowed) },
+    ...Object.entries(memories).map(([id, { was }]) => (
+      { field: `memory.${id}`, before: remembered(was), after: remembered(now.find(memory => memory.id === id)) })),
+  ].filter(({ before, after }) => before !== after);
 }
 
 /** One change with what differs between now and before it. */
@@ -172,7 +189,9 @@ async function undoModel(change: MachineChange): Promise<void> {
   if (change.before === null) return undoCreation('model', change, 'The AI model');
   const current = await currentItem(change);
   const before = change.before as Model;
-  const saved = current ? await modelService.updateModel(replacing(before, current)) : await modelService.addModel(before);
+  const saved = await (current
+    ? modelService.updateModel(replacing(before, current), { withDeletedMembers: true })
+    : modelService.addModel(before, { withDeletedMembers: true }));
   if (!saved.success) throw refused(`The AI model "${change.name}"`, saved.error);
 }
 
@@ -196,7 +215,7 @@ async function undoPersona(change: MachineChange): Promise<void> {
     return;
   }
   try {
-    await restorePersonaSettings(change.itemId, change.before as PersonaSettings);
+    await restorePersonaSettings(change.itemId, change.before as PersonaSettings, change.parts);
   } catch (error) {
     if (!(error instanceof PersonaDomainBusyError)) throw refused(`"${change.name}"`, error instanceof Error ? error.message : undefined);
     throw FleetError.of('MACHINE_BUSY', `"${change.name}" is working right now, so its settings cannot change yet.`, { action: 'Try again when it is done, or stop its work first.' });
@@ -213,6 +232,14 @@ async function undoFiles(change: MachineChange): Promise<void> {
   if (left.length > 0) throw refused(`Some files in "${change.name}"`, `Another program may have them open: ${left.join(', ')}.`);
 }
 
+const TRASH_KINDS: Partial<Record<MachineChange['kind'], FleetRemoveKind>> = { agent: 'flow', model: 'model', app: 'mcp-server' };
+
+/** What is back is no longer in the trash, where restoring it again would make a second one. */
+async function leaveTrash({ kind, itemId }: MachineChange): Promise<void> {
+  const [newest] = await readTrashItems({ kind: TRASH_KINDS[kind], itemId });
+  if (newest) await discardTrashItem(newest.id);
+}
+
 /** Puts the item back to how it was before the first change; saving it settles the change. */
 export async function undoMachineChange(id: string): Promise<void> {
   const change = await getMachineChange(id);
@@ -224,6 +251,7 @@ export async function undoMachineChange(id: string): Promise<void> {
     case 'persona': await undoPersona(change); break;
     case 'files': await undoFiles(change); break;
   }
+  if (change.deleted) await leaveTrash(change);
   await forgetMachineChanges(change.kind, [change.itemId]);
 }
 

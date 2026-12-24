@@ -5,11 +5,10 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
-  COPY_WAIT_MS, FLEET_TOOL_NAMES, POWER_WAIT_MS, callFleetTool, fleetToolDefinitions, isFleetTool, patientFetch, setFleetFetchForTests,
+  FLEET_TOOL_NAMES, POWER_WAIT_MS, callFleetTool, fleetToolDefinitions, isFleetTool, patientFetch, setFleetFetchForTests,
 } from '../../mcp-servers/flujo/src/fleetTools';
 import { a2aToolDefinitions, callA2ATool } from '../../mcp-servers/flujo/src/a2aTools';
 import { fleetToolsEnabled, withFleetCaller } from '../../mcp-servers/flujo/src/client';
-import { LIVE_APPROVAL_WAIT_MS } from '@/backend/execution/flow/toolApprovalGate';
 import { FLEET_TOOL_NAMES as GUARDED_TOOL_NAMES, FLEET_TOOL_SECONDS, toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
 import { SHIPPED_MCP_SERVERS, createShippedServerConfig } from '@/backend/services/mcp/shippedServers';
 import { fleetActionLimitMs } from '@/shared/types/fleet';
@@ -20,11 +19,6 @@ describe('how long a fleet tool may wait', () => {
     expect(POWER_WAIT_MS).toBeGreaterThan(fleetActionLimitMs('wake'));
     expect(POWER_WAIT_MS).toBeGreaterThan(fleetActionLimitMs('sleep'));
     expect((FLEET_TOOL_SECONDS.fleet_power ?? 0) * 1000).toBeGreaterThan(POWER_WAIT_MS);
-  });
-
-  it('fleet_copy waits longer than the person may take to allow keys, and FLUJO lets the tool call run longer still', () => {
-    expect(COPY_WAIT_MS).toBeGreaterThan(LIVE_APPROVAL_WAIT_MS);
-    expect((FLEET_TOOL_SECONDS.fleet_copy ?? 0) * 1000).toBeGreaterThan(COPY_WAIT_MS);
   });
 
   it('knows the same fleet tools on both sides, so none is open to work another machine started', () => {
@@ -44,6 +38,7 @@ describe('how long a fleet tool may wait', () => {
     expect(toolTimeoutFor('fleet_ask', builtIn, -1)).toBe(-1);
     expect(toolTimeoutFor('fleet_machines', builtIn, undefined)).toBeUndefined();
     expect(toolTimeoutFor('a2a_invoke', builtIn, 60)).toBe(0);
+    expect(toolTimeoutFor('fleet_copy', builtIn, 60)).toBe(0);
     expect(toolTimeoutFor('a2a_invoke', other, 60)).toBe(60);
     expect(toolTimeoutFor('fleet_ask', other, undefined)).toBeUndefined();
   });

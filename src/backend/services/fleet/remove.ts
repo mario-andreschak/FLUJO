@@ -1,9 +1,6 @@
-import { FLEET_REMOVE_KINDS, type FleetRemoveKind, type FleetRemoveRequest, type FleetRemoveResult } from '@/shared/types/fleet';
-import { flowService } from '@/backend/services/flow';
-import { mcpService } from '@/backend/services/mcp';
-import { modelService } from '@/backend/services/model';
+import { FLEET_REMOVE_KINDS, type FleetRemoveKind, type FleetRemoveRequest, type FleetRemoveResult, type MachineChangeKind } from '@/shared/types/fleet';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
-import { idByName, KIND_WORDS, type Named } from './byName';
+import { itemByName, KIND_WORDS } from './byName';
 import { fleetJson } from './client';
 import { deleteItem } from './deleteItem';
 import { noteDescriptionChanged } from './describeFreshness';
@@ -23,6 +20,8 @@ export function validateRemoveRequest(value: Record<string, unknown>): FleetRemo
   }
   return { kind: kind as FleetRemoveKind, name };
 }
+
+const CHANGE_KINDS = { model: 'model', 'mcp-server': 'app', flow: 'agent' } as const satisfies Record<FleetRemoveKind, MachineChangeKind>;
 
 /** How an older FLUJO answers a path it does not know: no scope covers it, or there is no such route. */
 const UNKNOWN_THERE = /needs the "impersonate" scope|^404:/;
@@ -47,20 +46,11 @@ export async function removeFromMachine(machineId: string, request: FleetRemoveR
     });
   });
   noteDescriptionChanged(machineId);
-  recordFleetEvent({ kind: 'copy', toMachineId: machineId, text: `Deleted the ${KIND_WORDS[removed.kind]} "${removed.name}" on ${name}.` });
+  recordFleetEvent({
+    kind: 'change', toMachineId: machineId, changed: { kind: CHANGE_KINDS[removed.kind], what: 'deleted', name: removed.name },
+    text: `Deleted the ${KIND_WORDS[removed.kind]} "${removed.name}" on ${name}.`,
+  });
   return removed;
-}
-
-async function itemsOf(kind: FleetRemoveKind): Promise<Named[]> {
-  switch (kind) {
-    case 'model': return (await modelService.loadModels()).map(model => ({ id: model.id, names: [model.displayName, model.name] }));
-    case 'flow': return (await flowService.loadFlows()).map(flow => ({ id: flow.id, names: [flow.name] }));
-    case 'mcp-server': {
-      const configs = await mcpService.loadServerConfigs();
-      if (!Array.isArray(configs)) throw FleetError.of('INTERNAL', 'The apps could not be read right now.', { detail: configs.error, action: 'Try again in a moment.' });
-      return configs.map(config => ({ id: config.name, names: [config.name] }));
-    }
-  }
 }
 
 /** `POST /api/fleet/remove`: a linked machine deletes something here. The person can take it back ("Changed by other machines"). */
@@ -69,9 +59,7 @@ export async function removeHere(principal: FleetPrincipal | null, request: Flee
     throw FleetError.of('SCOPE_DENIED', 'That machine may not delete things here.', { action: 'Allow "manage" for it on the Fleet page of this machine.' });
   }
   return runWithWorkspace(DEFAULT_WORKSPACE, () => asWorkOf(principal.peerId, async () => {
-    const items = await itemsOf(request.kind);
-    const id = idByName(request.kind, request.name, items);
-    const name = items.find(item => item.id === id)!.names.find(Boolean) ?? id;
+    const { id, name } = await itemByName(request.kind, request.name);
     const outcome = await deleteItem(request.kind, id);
     if (!outcome.deleted) throw FleetError.of('INVALID_REQUEST', `The ${KIND_WORDS[request.kind]} "${name}" could not be deleted.`, { detail: outcome.reason });
     noteDescriptionChanged();

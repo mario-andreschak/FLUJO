@@ -11,7 +11,7 @@ jest.mock('@/backend/services/fleet/links', () => ({
 }));
 
 import { deletePersona, previewPersonaDeletion } from '@/backend/services/enduringAgents/personaDeletion';
-import { grantPersonaAppAccess } from '@/backend/services/enduringAgents/personaAppGrants';
+import { grantPersonaAppAccess, replacePersonaAppAccess } from '@/backend/services/enduringAgents/personaAppGrants';
 import { updatePersonaSettings } from '@/backend/services/enduringAgents/personaAdmin';
 import { readPersonaComposition } from '@/backend/services/enduringAgents/personaComposition';
 import { resolveEffectiveBehaviorRevision } from '@/backend/services/enduringAgents/behaviorFlowResolver';
@@ -19,9 +19,11 @@ import {
   getPersona, listBehaviorBindings, listMemoryItems, listPersonaAppGrants, listPersonas, saveMemoryItem, saveMemoryItems,
 } from '@/backend/services/enduringAgents/store';
 import { fleetJson } from '@/backend/services/fleet/client';
+import { itemByName } from '@/backend/services/fleet/byName';
 import { copyToMachine } from '@/backend/services/fleet/copy';
+import { recentFleetEvents } from '@/backend/services/fleet/events';
 import { listMachineChanges } from '@/backend/services/fleet/machineChanges';
-import { undoMachineChange } from '@/backend/services/fleet/machineChangeActions';
+import { describeMachineChange, undoMachineChange } from '@/backend/services/fleet/machineChangeActions';
 import { receiveItems } from '@/backend/services/fleet/receive';
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
@@ -132,7 +134,11 @@ describe('copying an agent with memory', () => {
     const facts = memories(0, 101);
     facts[0].conflictsWith = [facts[100].id];
     await onLaptop(() => saveMemoryItems(persona.id, facts));
+    const received = () => recentFleetEvents(500).filter(({ text }) => text.startsWith('Received')).length;
+    const before = received();
     const answer = await copy();
+    expect(jest.mocked(fleetJson)).toHaveBeenCalledTimes(3);
+    expect(received() - before).toBe(2);
     expect(answer.results.filter(result => result.item.kind === 'persona')).toHaveLength(1);
     expect(await remembered()).toHaveLength(102);
     const contradicting = (await onStudio(() => listMemoryItems(persona.id))).filter(item => item.conflictsWith);
@@ -184,6 +190,45 @@ describe('copying an agent with memory', () => {
     expect(change).toMatchObject({ what: 'added' });
     await onStudio(() => undoMachineChange(change!.id));
     expect(await there()).toBeNull();
+  });
+
+  it('gives back what it remembered and the apps it could use when a second copy by an agent is taken back', async () => {
+    const facts = memories(0, 3);
+    await onLaptop(() => saveMemoryItems(persona.id, facts));
+    await copy();
+    const before = await remembered();
+    expect(await onStudio(listMachineChanges)).not.toContainEqual(expect.objectContaining({ itemId: persona.id }));
+
+    await onLaptop(async () => {
+      await saveMemoryItem({ ...facts[0], status: 'forgotten', updatedAt: 9000 });
+      await saveMemoryItem({ ...facts[1], content: 'Corrected on the laptop', updatedAt: 9000 });
+      await saveMemoryItem({ ...facts[2], id: `memory_${sequence}_new`, content: 'New on the laptop' });
+      const [grant] = await listPersonaAppGrants(persona.id);
+      await replacePersonaAppAccess(persona.id, grant.id, { mcpServerName: 'notes', enabledTools: ['read', 'write'], expectedUpdatedAt: grant.updatedAt });
+    });
+    await copy({ agent: {} });
+    await onLaptop(() => saveMemoryItem({ ...facts[1], content: 'Corrected again', updatedAt: 9500 }));
+    await copy({ agent: {} });
+    expect(await remembered()).toEqual(expect.arrayContaining(['Corrected again', 'New on the laptop']));
+
+    const change = (await onStudio(listMachineChanges)).find(entry => entry.itemId === persona.id);
+    expect(change).toMatchObject({ kind: 'persona', what: 'changed' });
+    expect((await onStudio(() => describeMachineChange(change!.id))).values).toEqual(expect.arrayContaining([
+      { field: 'apps', before: 'notes: read', after: 'notes: read, write' },
+      { field: `memory.${facts[0].id}`, before: 'Fact number 0', after: null },
+      { field: `memory.${facts[1].id}`, before: 'Fact number 1', after: 'Corrected again' },
+      { field: `memory.memory_${sequence}_new`, before: null, after: 'New on the laptop' },
+    ]));
+    await onStudio(() => undoMachineChange(change!.id));
+    expect((await remembered()).sort()).toEqual(before.sort());
+    expect(await onStudio(() => listPersonaAppGrants(persona.id))).toMatchObject([{ mcpServerName: 'notes', enabledTools: ['read'] }]);
+  });
+
+  it('keeps the agents it is made of out of what another machine can name', async () => {
+    await copy();
+    const answer = onStudio(() => itemByName('flow', 'nobody')).catch(error => error.problem.action);
+    expect(await answer).toContain(`"Lookup ${sequence}"`);
+    expect(await answer).not.toContain(persona.name);
   });
 
   it('travels only encrypted, although it carries no key', async () => {

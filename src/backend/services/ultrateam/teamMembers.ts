@@ -270,6 +270,7 @@ export async function addUltrateamTask(teamId: string, input: { name?: unknown; 
   const member = memberOf(record, input.name);
   if (member.role !== 'builder') throw new UltrateamActionError(`${member.name} does not build. Give the task to a builder.`, 409);
   if (member.retired) throw new UltrateamActionError(`${member.name} left the team.`, 409);
+  if (member.stopped) throw new UltrateamActionError(`${member.name} was stopped and takes no new work. Replace it first, or give the task to another builder.`, 409);
   const problem = textOf(input.text, 'what should be done');
   await onOpenBoard(teamId, async (team) => {
     const board = team.supervisor();

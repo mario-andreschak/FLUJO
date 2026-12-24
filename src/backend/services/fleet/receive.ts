@@ -52,6 +52,11 @@ function validate(body: unknown): FleetReceiveRequest {
   return { withSecrets: body.withSecrets === true, byAgent: body.byAgent === true, items: body.items as FleetTransferItem[] };
 }
 
+/** Another batch of what an agent with memory remembers; the first part already has its line in the activity list. */
+function isFurtherPart({ item, data }: FleetTransferItem): boolean {
+  return item.kind === 'persona' && isRecord(data) && data.persona === undefined;
+}
+
 interface Outcome {
   name?: string;
   notice?: string;
@@ -75,8 +80,8 @@ export async function receiveItems(principal: FleetPrincipal | null, body: unkno
   const results = await runWithWorkspace(DEFAULT_WORKSPACE, () => request.byAgent ? asWorkOf(principal.peerId, receiveAll) : receiveAll());
   const stored = results.filter(result => result.ok).length;
   if (results.length > 0) noteDescriptionChanged();
-  recordFleetEvent({ kind: 'copy', machineId: principal.peerId, text: `Received ${stored} of ${results.length} items from ${from}.` });
-  return { results };
+  if (!request.items.every(isFurtherPart)) recordFleetEvent({ kind: 'copy', machineId: principal.peerId, text: `Received ${stored} of ${results.length} items from ${from}.` });
+  return { results, ...(request.byAgent ? { listedThere: true as const } : {}) };
 }
 
 async function receiveOne(principal: FleetPrincipal, request: FleetReceiveRequest, transfer: FleetTransferItem, from: string): Promise<FleetCopyResultItem> {
@@ -148,7 +153,7 @@ async function storeModel(transfer: FleetTransferItem, from: string): Promise<Ou
   if (display && models.some(candidate => candidate.id !== model.id && candidate.displayName?.trim().toLowerCase() === display.toLowerCase())) {
     model.displayName = fromSuffix(display, from);
   }
-  const result = existing ? await modelService.updateModel(model) : await modelService.addModel(model);
+  const result = await (existing ? modelService.updateModel(model, { withDeletedMembers: true }) : modelService.addModel(model, { withDeletedMembers: true }));
   if (!result.success) {
     throw FleetError.of('INVALID_REQUEST', 'This model could not be saved here.', { detail: result.error, action: 'Fix the model on the sending machine, then copy again.' });
   }

@@ -23,6 +23,9 @@ import { removeHere, validateRemoveRequest } from '@/backend/services/fleet/remo
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
 import { modelService } from '@/backend/services/model';
+import { getSchedulerService } from '@/backend/services/scheduler';
+import { recentFleetEvents } from '@/backend/services/fleet/events';
+import { listTrash } from '@/backend/services/trash';
 import { decryptApiKey } from '@/backend/services/model/encryption';
 import * as copyRoute from '@/app/api/fleet/machines/[machineId]/copy/route';
 import * as removeRoute from '@/app/api/fleet/machines/[machineId]/remove/route';
@@ -142,6 +145,25 @@ describe('fleet_copy', () => {
     expect(await onStudio(() => flowService.loadFlows())).toEqual([]);
   });
 
+  it('brings an agent whose list of stand-in AI models lost a member, with the ones that are left', async () => {
+    await onLaptop(async () => {
+      await modelService.addModel(gpt({ id: 'spare', displayName: 'Spare' }));
+      await modelService.addModel({ id: 'list', name: 'policy/both', displayName: 'Both', ApiKey: '', fallbackPolicy: { modelIds: ['gpt', 'spare'] } } as unknown as Model);
+      await modelService.deleteModel('spare');
+      await flowService.saveFlow(agent('writer', 'Writer', { boundModel: 'list' }));
+    });
+    for (const _again of [1, 2]) {
+      const copy = await tool('fleet_copy', { items: [{ kind: 'agent', name: 'Writer' }] });
+      expect(copy.body().items.map((item: { name: string; result: string }) => [item.name, item.result])).toEqual([['My GPT', 'copied'], ['Both', 'copied'], ['Writer', 'copied']]);
+    }
+    expect((await onStudio(() => modelService.loadModels())).find(model => model.id === 'list')?.fallbackPolicy?.modelIds).toEqual(['gpt', 'spare']);
+  });
+
+  it('says so when the FLUJO there is too old to keep a list of the changes', async () => {
+    jest.mocked(fleetJson).mockImplementationOnce(async () => ({ results: [{ item: { kind: 'model', id: 'gpt' }, name: 'My GPT', ok: true }] }));
+    expect((await tool('fleet_copy', { items: [{ kind: 'model', name: 'My GPT' }] })).body().note).toContain('cannot be taken back there');
+  });
+
   it('sends keys only after the person said yes in the chat, and names every key', async () => {
     const { card, answer } = await copyWithKeysUpToTheCard();
     expect(card).toEqual({ name: 'send_keys', args: { machine: 'Studio PC', keys: [{ of: 'My GPT', key: 'API key' }] } });
@@ -165,7 +187,7 @@ describe('fleet_copy', () => {
 
   it('says what there is when a name does not fit, and stops at what the link allows', async () => {
     expect((await tool('fleet_copy', { items: [{ kind: 'agent', name: 'Poet' }] })).text).toContain('There is no agent called "Poet". What to do: Pick one of these: "Writer" (writer).');
-    expect((await tool('fleet_copy', { items: [{ kind: 'login', name: 'codex' }] })).text).toBe('"kind" must be one of: agent, model, app, agent_with_memory, setting.');
+    expect((await tool('fleet_copy', { items: [{ kind: 'login', name: 'codex' }] })).text).toBe('"kind" must be one of: agent, model, app, agent_with_memory.');
     scopes = ['read'];
     expect((await tool('fleet_copy', { items: [{ kind: 'agent', name: 'Writer' }] })).text).toContain('allow "manage"');
     expect(await onStudio(() => flowService.loadFlows())).toEqual([]);
@@ -183,8 +205,11 @@ describe('fleet_remove', () => {
     await mcpService.updateServerConfig('search', { name: 'search', transport: 'streamable', serverUrl: 'https://search.example/mcp', disabled: true, rootPath: '', env: {} } as unknown as MCPServerConfig);
   }));
 
-  it('deletes an agent, a model and an app that are in use, names what used them, and each can be taken back', async () => {
-    expect((await tool('fleet_remove', { kind: 'agent', name: 'Writer' })).body()).toMatchObject({ machine: 'Studio PC', deleted: 'Writer', usedBy: ['Editor'] });
+  it('deletes an agent, a model and an app that are in use, names what uses them, and taking it back brings all of it back', async () => {
+    const scheduler = getSchedulerService();
+    const { execution } = await onStudio(() => scheduler.create({ name: 'Nightly', enabled: true, flowId: 'writer', prompt: 'Go', trigger: { type: 'schedule', cron: '0 3 * * *' } }));
+    expect((await tool('fleet_remove', { kind: 'agent', name: 'Writer' })).body()).toMatchObject({ machine: 'Studio PC', deleted: 'Writer', usedBy: ['Nightly', 'Editor'] });
+    expect(recentFleetEvents().at(-1)).toMatchObject({ kind: 'change', toMachineId: STUDIO, changed: { kind: 'agent', what: 'deleted', name: 'Writer' } });
     expect((await tool('fleet_remove', { kind: 'app', name: 'search' })).body()).toMatchObject({ deleted: 'search', usedBy: ['Editor'] });
     expect((await tool('fleet_remove', { kind: 'model', name: 'my gpt' })).body()).toEqual({ machine: 'Studio PC', deleted: 'My GPT' });
     await onStudio(async () => {
@@ -195,6 +220,10 @@ describe('fleet_remove', () => {
       for (const change of deleted) await undoMachineChange(change.id);
       expect((await flowService.loadFlows()).map(flow => flow.name).sort()).toEqual(['Editor', 'Writer']);
       expect(await modelService.loadModels()).toMatchObject([{ id: 'gpt' }]);
+      expect((await flowService.getFlow('editor'))!.nodes.map(node => node.data.properties).slice(2)).toMatchObject([{ subflowId: 'writer' }, { boundServer: 'search' }]);
+      expect(await scheduler.get(execution!.id)).toMatchObject({ enabled: true, flowId: 'writer' });
+      expect((await listTrash()).filter(({ itemId }) => ['writer', 'gpt', 'search'].includes(itemId))).toEqual([]);
+      await scheduler.delete(execution!.id);
     });
   });
 

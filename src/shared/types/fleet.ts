@@ -539,7 +539,7 @@ export interface FleetEvent {
    * is one) or the machine in `machineId` (`machine`), which took the name it has here.
    */
   named?: { name: string; of: 'this' | 'machine' };
-  /** `change`: what the work of the machine in `machineId` changed here. */
+  /** `change`: what the work of the machine in `machineId` changed here, or what an agent here deleted on `toMachineId`. */
   changed?: Pick<MachineChangeView, 'kind' | 'what' | 'name'>;
 }
 
@@ -714,6 +714,13 @@ export interface FleetAgentCall {
   run?: string;
 }
 
+/** The name of the card that asks the person whether keys may go to another machine, and what it is given. */
+export const SEND_KEYS = 'send_keys';
+export interface SendKeysQuestion {
+  machine: string;
+  keys: Array<{ of: string; key: string }>;
+}
+
 export type FleetRemoveKind = 'model' | 'mcp-server' | 'flow';
 export const FLEET_REMOVE_KINDS: readonly FleetRemoveKind[] = ['model', 'mcp-server', 'flow'];
 
@@ -728,7 +735,7 @@ export interface FleetRemoveResult {
   kind: FleetRemoveKind;
   id: string;
   name: string;
-  /** What used it until now, in words. Those places go on without it. */
+  /** What uses it there, by name. Those places still name it, and work as before once the deletion is taken back. */
   usedBy: string[];
 }
 
@@ -753,6 +760,8 @@ export interface FleetCopyResultItem {
 }
 
 export interface FleetCopyResult {
+  /** An agent made this copy, and the other machine keeps it in its list of changes, where the person can take it back. */
+  listedThere?: true;
   results: FleetCopyResultItem[];
   /** `COPY_PARTIAL` when some items failed; each failed item carries its own problem. */
   problem?: FleetProblem;

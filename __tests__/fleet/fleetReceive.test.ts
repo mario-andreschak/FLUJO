@@ -112,7 +112,7 @@ describe('receiveItems', () => {
       items: [transfer('model', 'haiku', { id: 'haiku', name: 'claude-haiku', displayName: 'Haiku', ApiKey: 'sk-plain' }, { carriesSecrets: true })],
     });
     expect(result.results[0]).toMatchObject({ ok: true, name: 'Haiku' });
-    expect(modelService.addModel).toHaveBeenCalledWith(expect.objectContaining({ id: 'haiku', ApiKey: 'sk-plain' }));
+    expect(modelService.addModel).toHaveBeenCalledWith(expect.objectContaining({ id: 'haiku', ApiKey: 'sk-plain' }), { withDeletedMembers: true });
   });
 
   it('refuses a key that arrives with a copy made without secrets', async () => {
@@ -126,7 +126,7 @@ describe('receiveItems', () => {
   it('keeps the key already stored here when a copy without secrets updates a model', async () => {
     store.models = [{ id: 'haiku', name: 'claude-haiku', displayName: 'Haiku', ApiKey: 'encrypted:mine' }];
     await receiveItems(principal('manage'), { items: [transfer('model', 'haiku', { id: 'haiku', name: 'claude-haiku-2', displayName: 'Haiku', ApiKey: '' })] });
-    expect(modelService.updateModel).toHaveBeenCalledWith(expect.objectContaining({ name: 'claude-haiku-2', ApiKey: MASKED_API_KEY }));
+    expect(modelService.updateModel).toHaveBeenCalledWith(expect.objectContaining({ name: 'claude-haiku-2', ApiKey: MASKED_API_KEY }), { withDeletedMembers: true });
   });
 
   it('says that the key stored here is needed again when the copy has another address', async () => {

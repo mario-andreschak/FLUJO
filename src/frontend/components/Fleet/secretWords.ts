@@ -9,7 +9,9 @@ const WORDS: Record<string, TranslationKey> = {
   'Sign-in of the model (it belongs to another account)': 'fleet.secret.modelSignIn',
   'Sign-in of the tool server (sign in again on that machine)': 'fleet.secret.appSignIn',
 };
-const NAMED: Array<[string, TranslationKey]> = [['Environment variable ', 'fleet.secret.variable'], ['Header ', 'fleet.secret.header']];
+const NAMED: Array<[string, TranslationKey]> = [
+  ['Environment variable ', 'fleet.secret.variable'], ['Start-up environment variable ', 'fleet.secret.startVariable'], ['Header ', 'fleet.secret.header'],
+];
 
 /** What a copy calls a key, a password or a sign-in (`copyShape.ts`), in the person's language. */
 export function secretWords(secret: string, t: Translator): string {

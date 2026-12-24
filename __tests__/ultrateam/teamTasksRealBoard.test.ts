@@ -60,6 +60,9 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
 
   it('go only to builders, and only until the lead handed in the whole job', async () => {
     await expect(addUltrateamTask('team-1', { name: 'rita', text: 'Fix it' })).rejects.toThrow('rita does not build. Give the task to a builder.');
+    record.members[1].stopped = true;
+    await expect(addUltrateamTask('team-1', { name: 'ana', text: 'Fix it' })).rejects.toThrow('ana was stopped and takes no new work.');
+    record.members[1].stopped = false;
     await expect(addUltrateamTask('team-1', { name: 'ana', text: ' ' })).rejects.toThrow('what should be done');
     await team.member('boss').call('factory_workflow', { action: 'claim', taskId: 'goal' });
     await team.member('boss').call('factory_submit_workspace', { taskId: 'goal', submissionId: 'goal-v1', summary: 'Done.', files: [{ path: 'tool.txt', content: 'x' }] });

@@ -287,6 +287,7 @@ export const fleetMessageRows = {
   'fleet.secret.modelSignIn': ['Sign-in of the AI model (it belongs to another account)', 'Inicio de sesión del modelo de IA (es de otra cuenta)', 'Anmeldung des KI-Modells (gehört zu einem anderen Konto)', 'Connexion du modèle d’IA (elle appartient à un autre compte)', 'Accesso del modello di IA (appartiene a un altro account)', 'Login do modelo de IA (pertence a outra conta)', 'AI 模型的登录（属于另一个账户）'],
   'fleet.secret.appSignIn': ['Sign-in of the app (sign in again on that machine)', 'Inicio de sesión de la app (vuelve a iniciar sesión en esa máquina)', 'Anmeldung der App (auf dem anderen Rechner neu anmelden)', 'Connexion de l’app (reconnectez-vous sur cette machine)', 'Accesso dell’app (accedi di nuovo su quella macchina)', 'Login do app (entre de novo nessa máquina)', '应用的登录（请在那台机器上重新登录）'],
   'fleet.secret.variable': ['Setting {name}', 'Ajuste {name}', 'Einstellung {name}', 'Réglage {name}', 'Impostazione {name}', 'Configuração {name}', '设置 {name}'],
+  'fleet.secret.startVariable': ['Start setting {name}', 'Ajuste de inicio {name}', 'Start-Einstellung {name}', 'Réglage de démarrage {name}', 'Impostazione di avvio {name}', 'Configuração de início {name}', '启动设置 {name}'],
   'fleet.secret.header': ['Header {name}', 'Cabecera {name}', 'Kopfzeile {name}', 'En-tête {name}', 'Intestazione {name}', 'Cabeçalho {name}', '请求头 {name}'],
   'fleet.copy.leftOut': ['Left out: {list}', 'Sin incluir: {list}', 'Weggelassen: {list}', 'Non inclus : {list}', 'Escluso: {list}', 'Deixado de fora: {list}', '未包含：{list}'],
 

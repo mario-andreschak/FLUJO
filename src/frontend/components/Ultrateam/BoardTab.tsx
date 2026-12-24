@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Box, Button, Chip, Collapse, MenuItem, Paper, Stack, Typography } from '@mui/material';
 import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { Translator } from '@/frontend/i18n/core';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { ULTRATEAM_GOAL_TASK, type UltrateamView, type UltrateamViewTask } from '@/shared/types/ultrateam';
 import { LeadMessage, type Act } from './LeadMessage';
@@ -33,18 +34,20 @@ const CHECK_MARK: Record<NonNullable<UltrateamViewTask['checklistItems']>[number
   pending: '○', in_progress: '◐', done: '●', cancelled: '–',
 };
 
+const taskName = (taskId: string, t: Translator) => taskId === ULTRATEAM_GOAL_TASK ? t('ultrateam.task.whole') : taskId;
+
 const TaskDetails: React.FC<{ task: UltrateamViewTask; children?: React.ReactNode }> = ({ task, children }) => {
   const { t } = useI18n();
   return (
     <Box sx={{ mt: 0.75 }} data-testid={`task-details-${task.taskId}`}>
-      {task.parentTask && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{t('ultrateam.task.part', { task: task.parentTask })}</Typography>}
+      {task.parentTask && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{t('ultrateam.task.part', { task: taskName(task.parentTask, t) })}</Typography>}
       {task.problem && (
         <>
           <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', mt: 0.5 }}>{t('ultrateam.task.problem')}</Typography>
           <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{task.problem}</Typography>
         </>
       )}
-      {task.acceptance && (
+      {task.acceptance && task.acceptance !== task.problem && (
         <>
           <Typography variant="caption" sx={{ fontWeight: 700, display: 'block', mt: 0.5 }}>{t('ultrateam.task.acceptance')}</Typography>
           <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{task.acceptance}</Typography>
@@ -104,8 +107,8 @@ export const BoardTab: React.FC<{ team: UltrateamView; act: Act; busy: boolean }
   const [adding, setAdding] = useState(false);
   const live = team.status === 'working' || team.status === 'paused';
   const job = team.tasks.find((task) => task.taskId === ULTRATEAM_GOAL_TASK);
-  const takesTasks = live && (job?.column === 'todo' || job?.column === 'doing');
-  const builders = team.members.filter((member) => member.role === 'builder' && member.state !== 'retired').map((member) => member.name);
+    const builders = team.members.filter((member) => member.role === 'builder' && member.state !== 'retired' && member.state !== 'stopped').map((member) => member.name);
+  const takesTasks = live && builders.length > 0 && (job?.column === 'todo' || job?.column === 'doing');
   return (
     <>
       {takesTasks && (adding
@@ -122,10 +125,10 @@ export const BoardTab: React.FC<{ team: UltrateamView; act: Act; busy: boolean }
                 const open = openTask === task.taskId;
                 return (
                   <Paper key={task.taskId} variant="outlined" sx={{ p: 0.75, mt: 0.75, borderRadius: 1.5 }}>
-                    <Box component="button" type="button" aria-expanded={open} aria-label={`${t('ultrateam.task.details')}: ${task.taskId}`}
+                    <Box component="button" type="button" aria-expanded={open} aria-label={`${t('ultrateam.task.details')}: ${taskName(task.taskId, t)}`}
                       onClick={() => setOpenTask(open ? null : task.taskId)}
                       sx={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
-                      <Typography variant="caption" sx={{ display: 'block', fontWeight: 700 }}>{task.taskId}</Typography>
+                      <Typography variant="caption" sx={{ display: 'block', fontWeight: 700 }}>{taskName(task.taskId, t)}</Typography>
                       <Typography variant="body2" sx={{ display: 'block' }}>{task.title}</Typography>
                       <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', mt: 0.5 }}>
                         <Chip size="small" variant="outlined" label={t('ultrateam.task.by', { name: task.assignee })} />

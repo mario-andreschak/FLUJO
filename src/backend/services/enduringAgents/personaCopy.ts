@@ -1,5 +1,7 @@
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
+import { notePersonaParts, type PersonaParts } from '@/backend/services/fleet/machineChanges';
 import { flowService } from '@/backend/services/flow';
 import {
   ENDURING_AGENT_SCHEMA_VERSION,
@@ -22,6 +24,7 @@ import { personaAppGrantId, stableEnduringAgentId } from './ids';
 import { linksBetween } from './memoryLifecycle';
 import { ensurePersonaNamespaces } from './namespaces';
 import { bindBehavior, effectiveFlowRef, normalizeBehaviorBinding, readPersonaComposition } from './personaComposition';
+import { personaSettings } from './personaChangeNotes';
 import { whenPersonaIsFree } from './personaFlowRelease';
 import {
   createPersona,
@@ -70,6 +73,8 @@ export const PersonaCopySchema = z.object({
   })),
 });
 export type PersonaCopy = z.output<typeof PersonaCopySchema>;
+/** The apps a Persona may use, with the tools it may use there. */
+export type PersonaApps = PersonaCopy['apps'];
 
 export const PersonaMemoryCopySchema = z.object({
   memories: z.array(MemoryItemSchema),
@@ -84,12 +89,17 @@ function withoutClosure<T extends { executionDependencies?: unknown }>({ executi
   return flow;
 }
 
+export async function readPersonaApps(personaId: string): Promise<PersonaApps> {
+  return (await listPersonaAppGrants(personaId)).map(({ mcpServerName, enabledTools, toolParameterPresets }) => (
+    { name: mcpServerName, enabledTools, toolParameterPresets }));
+}
+
 export async function readPersonaCopy(personaId: string): Promise<PersonaCopy> {
   await whenPersonaIsFree(() => readPersonaComposition(personaId));
   const persona = await getPersona(personaId);
   if (!persona) throw new PersonaDomainNotFoundError('Persona', personaId);
-  const [roleVersion, bindings, grants] = await Promise.all([
-    getRoleVersion(persona.roleVersionId), listBehaviorBindings(personaId), listPersonaAppGrants(personaId),
+  const [roleVersion, bindings, allowed] = await Promise.all([
+    getRoleVersion(persona.roleVersionId), listBehaviorBindings(personaId), readPersonaApps(personaId),
   ]);
   const roleDefinition = roleVersion && await getRoleDefinition(roleVersion.roleDefinitionId);
   if (!roleVersion || !roleDefinition) throw new PersonaDomainNotFoundError('RoleVersion', persona.roleVersionId);
@@ -114,10 +124,7 @@ export async function readPersonaCopy(personaId: string): Promise<PersonaCopy> {
       ...(roleVersion.coreFlowTemplate ? { coreFlowTemplate: withoutClosure(roleVersion.coreFlowTemplate) } : {}),
       behaviorSlots: roleVersion.behaviorSlots.map(slot => ({ ...slot, flowTemplate: withoutClosure(slot.flowTemplate) })),
     },
-    apps: (composition?.appRefs ?? grants.map(grant => grant.mcpServerName)).map(name => {
-      const grant = grants.find(candidate => candidate.mcpServerName === name);
-      return { name, enabledTools: grant?.enabledTools, toolParameterPresets: grant?.toolParameterPresets };
-    }),
+    apps: composition?.appRefs?.map(name => allowed.find(app => app.name === name) ?? { name }) ?? allowed,
   });
 }
 
@@ -175,7 +182,7 @@ async function storeRole({ roleDefinition, roleVersion }: PersonaCopy): Promise<
   await createRoleVersion({ ...roleVersion, version: taken.includes(roleVersion.version) ? Math.max(...taken) + 1 : roleVersion.version });
 }
 
-async function storeApps(personaId: string, apps: PersonaCopy['apps']): Promise<void> {
+async function storeApps(personaId: string, apps: PersonaApps): Promise<void> {
   const grants = await listPersonaAppGrants(personaId);
   for (const { name, ...settings } of apps) {
     const grant = grants.find(candidate => candidate.mcpServerName === name);
@@ -189,27 +196,51 @@ async function storeApps(personaId: string, apps: PersonaCopy['apps']): Promise<
 }
 
 /** The newer of two versions of a memory stays: one corrected or forgotten here since then is not undone by a copy. */
-async function storeMemories(sentId: string, personaId: string, { memories, retired }: PersonaMemoryCopy): Promise<void> {
+async function storeMemories(sentId: string, personaId: string, { memories, retired }: PersonaMemoryCopy): Promise<PersonaParts['memories']> {
   const here = (id: string) => ownedId(sentId, personaId, id);
   const incoming = await Promise.all(memories.map(async memory => {
     const existing = await getMemoryItem(personaId, here(memory.id));
     return existing && existing.updatedAt >= memory.updatedAt ? [] : [{
-      ...memory, id: here(memory.id), personaId, createdAt: existing?.createdAt ?? memory.createdAt,
-      ...(memory.conflictsWith ? { conflictsWith: memory.conflictsWith.map(here) } : {}),
+      was: existing,
+      now: {
+        ...memory, id: here(memory.id), personaId, createdAt: existing?.createdAt ?? memory.createdAt,
+        ...(memory.conflictsWith ? { conflictsWith: memory.conflictsWith.map(here) } : {}),
+      },
     }];
   }));
   const gone = await Promise.all(retired.map(async ({ id, status, updatedAt }) => {
     const existing = await getMemoryItem(personaId, here(id));
-    return existing && existing.updatedAt < updatedAt ? [{ ...existing, status, updatedAt }] : [];
+    return existing && existing.updatedAt < updatedAt ? [{ was: existing, now: { ...existing, status, updatedAt } }] : [];
   }));
-  await saveMemoryItems(personaId, [...incoming, ...gone].flat());
+  const changes = [...incoming, ...gone].flat();
+  await saveMemoryItems(personaId, changes.map(({ now }) => now));
+  return Object.fromEntries(changes.map(({ was, now }) => [now.id, { was, now: now.status }]));
+}
+
+/** Notes what a copy replaced in a Persona that was already here; a new one is taken back as a whole. */
+async function noteReplaced(persona: Persona, parts: PersonaParts): Promise<void> {
+  if (persona.provisioningState === 'pending') return;
+  await notePersonaParts({ itemId: persona.id, name: persona.name, settings: personaSettings(persona) }, parts);
+}
+
+/** Gives a Persona its apps and memories back as they were before a linked machine's work; memories it got then are forgotten. */
+export async function restorePersonaParts(personaId: string, { apps, memories }: PersonaParts): Promise<void> {
+  if (apps) await storeApps(personaId, apps);
+  const back = await Promise.all(Object.entries(memories).map(async ([id, { was, now }]) => {
+    const current = await getMemoryItem(personaId, id);
+    if (current?.status !== now) return [];
+    return [{ ...(was ?? { ...current, status: 'forgotten' as const }), updatedAt: Math.max(Date.now(), current.updatedAt + 1) }];
+  }));
+  await saveMemoryItems(personaId, back.flat());
 }
 
 /** Stores a further batch of what an already copied Persona remembers. */
 export async function storePersonaMemories(sentId: string, value: unknown): Promise<void> {
   const batch = PersonaMemoryCopySchema.parse(value);
   const personaId = await copiedPersonaId(sentId);
-  await whenPersonaIsFree(() => withPersonaDomainMutation(personaId, {}, () => storeMemories(sentId, personaId, batch)));
+  await whenPersonaIsFree(() => withPersonaDomainMutation(personaId, {}, async ({ persona }) => {
+    await noteReplaced(persona, { memories: await storeMemories(sentId, personaId, batch) });
+  }));
 }
 
 /** Creates the Persona, or gives the one an earlier copy made its new settings. Without `memory`, its memories here stay as they are. */
@@ -252,8 +283,10 @@ export async function storePersonaCopy(sentId: string, sent: PersonaCopy, memory
       behaviors.push({ ...behavior, binding });
     }
     const core = copy.core && await bindingHere(copy.core);
+    const apps = await readPersonaApps(personaId);
     await storeApps(personaId, copy.apps);
-    if (memory) await storeMemories(sentId, personaId, memory);
+    const sameApps = isDeepStrictEqual(apps, await readPersonaApps(personaId));
+    await noteReplaced(persona, { ...(sameApps ? {} : { apps }), memories: memory ? await storeMemories(sentId, personaId, memory) : {} });
     const memories = await Promise.all((memory?.core ?? []).map(id => getMemoryItem(personaId, ownedId(sentId, personaId, id))));
     const memoryRefs = memory
       ? memories.flatMap(item => item?.status === 'active' ? [item.id] : [])

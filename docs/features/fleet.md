@@ -372,9 +372,12 @@ and can take it back:
   they are stored, and the difference shows them masked.
 - The activity list gets one line when a machine first changes an item, not
   one per save. An agent's version history says which machine saved a version.
-- "Undo" on an item that work added deletes it, also where it is used; on a
-  deleted one it brings it back with its key. An app that work installed is
-  taken out of the list; its downloaded files stay.
+- "Undo" on an item that work added moves it to the trash, also where it is
+  used; on a deleted one it brings it back with its key.
+- A copy to an agent with memory also notes the apps it could use and every
+  memory it changed (`PersonaParts`). "Undo" gives these back and forgets the
+  memories the copy brought. A memory that was corrected or forgotten since
+  stays that way.
 - Files are noted for each app call that can change them (`toolCallFiles.ts`),
   with apps that keep saved states of the project folder (the built-in files
   and terminal apps in a git folder). An allowed folder may hold many projects: the ones a call
@@ -1038,15 +1041,17 @@ An agent changes another machine with two tools (#1917):
 
 - `fleet_copy {machine, items: [{kind, name}], with_memories?, with_keys?}`
   copies agents, agents with memory (`agent_with_memory`),
-  models, apps and settings of this FLUJO there, with what they need. What is
+  models and apps of this FLUJO there, with what they need. What is
   there already is updated, so an agent changes a thing here and copies it
-  again. Making something only there stays with `fleet_ask`.
-- `fleet_remove {machine, kind, name}` deletes an agent, a model or an app
-  there. Being in use is no reason to refuse: what uses it goes on without it
-  and the answer names it (`usedBy`). Only a required part of an agent with
-  memory stays, with its name in the answer.
+  again. Making something only there stays with `fleet_ask`. Settings are the
+  person's to copy, on the Fleet page.
+- `fleet_remove {machine, kind, name}` moves an agent, a model or an app
+  there to the trash. Being in use is no reason to refuse: what uses it keeps
+  naming it, the answer lists it (`usedBy`), and "Undo" or restoring it from
+  the trash makes all of it work as before.
 - Both need `manage` on that machine, and keys also `logins`. A name that
-  fits nothing or several things answers with what there is.
+  fits nothing or several things answers with what there is; the agents an
+  agent with memory is made of are not among it.
 - With `with_keys` the copy is put together first. Then FLUJO asks the person
   in the chat of the run that called the tool, with the machine and every key
   that would go (the card `send_keys`, through the one approval gate), also
@@ -1055,7 +1060,12 @@ An agent changes another machine with two tools (#1917):
 - What they change counts as this machine's work there: it is in "Changed by
   other machines" on the other machine and can be taken back, also when the
   link allows `impersonate` (`byAgent` in `FleetReceiveRequest`,
-  `asWorkOf` in `fleetCaller.ts`).
+  `asWorkOf` in `fleetCaller.ts`). For an agent with memory that includes its
+  apps and each memory a copy changed. A Codex sign-in that replaced the one
+  there is not listed and cannot be taken back: sign in again there. An older
+  FLUJO keeps no such list, and the answer of the tool says so.
+- `fleet_copy` has no time limit of its own: it waits for the person's yes and
+  for the copy, until the run is stopped.
 
 The default FLUJO agent lists them from version 4, copying and deleting from
 version 5 (`DEFAULT_FLUJO_AGENT_VERSION` in

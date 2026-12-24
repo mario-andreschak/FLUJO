@@ -5,8 +5,8 @@ import { askingRun, fleetCallerHeaders, flujoBaseUrl, flujoWorkspace } from './c
 
 /**
  * Fleet tools (#1890): an agent on this FLUJO can see the person's other machines, ask their agents and models,
- * start a team there, look after it, copy things there, delete things there, and wake or put a machine to sleep. Each tool calls this FLUJO's own
- * `/api/fleet/*` routes, which reach the other machine through the signed fleet link. A failure comes back as
+ * start a team there, look after it, copy or delete things there, and wake or put a machine to sleep. Each tool calls
+ * this FLUJO's own `/api/fleet/*` routes, which reach the other machine through the signed fleet link. A failure comes back as
  * readable text: what went wrong, the other side's own words and what to do.
  */
 
@@ -25,7 +25,7 @@ type TeamAction = (typeof TEAM_ACTIONS)[number];
 
 /** What fleet_copy and fleet_remove call things, and FLUJO's own word for each. */
 const REMOVE_KINDS = { agent: 'flow', model: 'model', app: 'mcp-server' } as const;
-const COPY_KINDS = { ...REMOVE_KINDS, agent_with_memory: 'persona', setting: 'setting' } as const;
+const COPY_KINDS = { ...REMOVE_KINDS, agent_with_memory: 'persona' } as const;
 
 const MACHINE = {
   type: 'string',
@@ -129,12 +129,13 @@ export function fleetToolDefinitions(): Tool[] {
     },
     {
       name: 'fleet_copy',
-      description: 'Copy agents, AI models, apps (MCP servers) or settings from this FLUJO to another linked machine. What '
+      description: 'Copy agents, AI models or apps (MCP servers) from this FLUJO to another linked machine. What '
         + 'an agent needs (its models, apps and the agents it calls) goes along, and an agent with memory (a persona) also '
-        + 'takes along what it remembers. Something that is there already is updated, so change it here and copy again to change it there. The person can take every change back on that '
-        + 'machine. Without with_keys no key or sign-in travels and the answer lists what was left out. With with_keys the '
-        + 'person is asked in this chat first and sees every key that would go. To make something new only on that '
-        + 'machine, ask one of its agents with fleet_ask.',
+        + 'takes along what it remembers. Something that is there already is updated, so change it here and copy again to '
+        + 'change it there. The person can take these changes back on that machine, but not a sign-in to ChatGPT Codex that '
+        + 'replaced the one there. Without with_keys no key or sign-in travels and the answer lists what was left out. '
+        + 'With with_keys the person is asked in this chat first and sees every key that would go. To make something new '
+        + 'only on that machine, ask one of its agents with fleet_ask.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -147,7 +148,7 @@ export function fleetToolDefinitions(): Tool[] {
               type: 'object',
               properties: {
                 kind: { type: 'string', enum: Object.keys(COPY_KINDS) },
-                name: { type: 'string', description: 'Its name or id on this FLUJO; for a setting its key, e.g. "theme".' },
+                name: { type: 'string', description: 'Its name or id on this FLUJO.' },
               },
               required: ['kind', 'name'],
               additionalProperties: false,
@@ -163,9 +164,9 @@ export function fleetToolDefinitions(): Tool[] {
     },
     {
       name: 'fleet_remove',
-      description: 'Delete an agent, an AI model or an app (MCP server) on another linked machine. Whatever uses it there '
-        + 'goes on without it; the answer names it, so you can repair it. The person can take the deletion back on that '
-        + 'machine. Use it only when the person wants the thing gone.',
+      description: 'Delete an agent, an AI model or an app (MCP server) on another linked machine, also while it is in use. '
+        + 'The answer names what uses it there, so you can give it something else. The person can take the deletion back '
+        + 'on that machine, and then everything that used it works as before. Use it only when the person wants the thing gone.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -219,9 +220,6 @@ const DEFAULT_TIMEOUT_MS = 60_000;
  * 8 minutes, plus 10) and a minute more, so a slow wake is reported by FLUJO, never cut off here.
  */
 export const POWER_WAIT_MS = 19 * 60_000;
-
-/** How long fleet_copy waits: as long as the person may take to allow keys, and the copy itself. */
-export const COPY_WAIT_MS = 61 * 60_000;
 
 export interface FleetAnswer { ok: boolean; status: number; text(): Promise<string> }
 export type FleetFetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<FleetAnswer>;
@@ -396,6 +394,7 @@ function nameOf(value: unknown): string {
 }
 
 interface CopyAnswer {
+  listedThere?: true;
   results: Array<{ item: { kind: string; id: string }; ok: boolean; name?: string; neededBy?: { id: string }; notice?: string; leftOut?: string[]; problem?: Problem }>;
 }
 
@@ -412,7 +411,7 @@ function copied({ results }: CopyAnswer) {
   }));
 }
 
-async function run(name: FleetToolName, args: Record<string, unknown>): Promise<CallToolResult> {
+async function run(name: FleetToolName, args: Record<string, unknown>, signal?: AbortSignal): Promise<CallToolResult> {
   switch (name) {
     case 'fleet_machines': {
       const machines = await directory();
@@ -469,9 +468,14 @@ async function run(name: FleetToolName, args: Record<string, unknown>): Promise<
       if (!Array.isArray(args.items) || args.items.length === 0) throw new FleetToolError('Say what to copy (items).');
       const items = (args.items as Array<Record<string, unknown> | null>).map(item => ({ kind: kindOf(COPY_KINDS, item?.kind), id: nameOf(item?.name) }));
       const answer = await fleetRequest<CopyAnswer>(`/api/fleet/machines/${machine.machineId}/copy`, {
-        method: 'POST', body: { items, withSecrets: args.with_keys === true, withMemories: args.with_memories !== false, agent: { run: askingRun() } }, timeoutMs: COPY_WAIT_MS,
+        method: 'POST', body: { items, withSecrets: args.with_keys === true, withMemories: args.with_memories !== false, agent: { run: askingRun() } }, timeoutMs: null, signal,
       });
-      return text({ machine: machine.name, items: copied(answer) }, answer.results.every(result => !result.ok));
+      return text({
+        machine: machine.name, items: copied(answer),
+        ...(answer.listedThere || !answer.results.some(({ ok }) => ok) ? {} : {
+          note: `The FLUJO on ${machine.name} is older and keeps no list of these changes, so they cannot be taken back there. Update it for that.`,
+        }),
+      }, answer.results.every(result => !result.ok));
     }
     case 'fleet_remove': {
       const machine = await resolveMachine(args.machine);
@@ -480,7 +484,7 @@ async function run(name: FleetToolName, args: Record<string, unknown>): Promise<
       });
       return text({
         machine: machine.name, deleted: removed.name,
-        ...(removed.usedBy.length ? { usedBy: removed.usedBy, note: 'These used it until now and go on without it. Check whether they need something in its place.' } : {}),
+        ...(removed.usedBy.length ? { usedBy: removed.usedBy, note: 'These still name it. Check whether they need something in its place; when the deletion is taken back they work as before.' } : {}),
       });
     }
     case 'fleet_power': {
@@ -495,9 +499,9 @@ async function run(name: FleetToolName, args: Record<string, unknown>): Promise<
 }
 
 /** Runs a fleet tool. Never throws: every failure becomes a readable error result for the agent. */
-export async function callFleetTool(name: FleetToolName, args: Record<string, unknown>): Promise<CallToolResult> {
+export async function callFleetTool(name: FleetToolName, args: Record<string, unknown>, signal?: AbortSignal): Promise<CallToolResult> {
   try {
-    return await run(name, args);
+    return await run(name, args, signal);
   } catch (error) {
     return text(error instanceof Error ? error.message : String(error), true);
   }

@@ -74,6 +74,11 @@ describe('the activity list', () => {
     expect(eventLine(answered, 'Travel laptop', es, 'es', label)).toBe(es('fleet.activity.answersAgain', { name: 'Travel laptop' }));
   });
 
+  it('says what an agent deleted on another machine', () => {
+    const deleted = event({ kind: 'change', toMachineId: IDS.laptop, changed: { kind: 'model', what: 'deleted', name: 'My GPT' }, text: 'Deleted the AI model "My GPT" on Travel laptop.' });
+    expect(eventLine(deleted, 'Travel laptop', es, 'es', label)).toBe('Eliminado en Travel laptop: Modelo de IA «My GPT»');
+  });
+
   it('says who named a machine and its new name in the person\'s language', () => {
     const byLaptop = event({ kind: 'machine.named', machineId: IDS.laptop, named: { name: 'Build box', of: 'this' }, text: 'Travel laptop named this FLUJO "Build box"' });
     expect(eventLine(byLaptop, 'Travel laptop', es, 'es', label)).toBe(es('fleet.activity.namedBy', { name: 'Travel laptop', newName: 'Build box' }));

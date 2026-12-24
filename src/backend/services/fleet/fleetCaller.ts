@@ -22,14 +22,13 @@ type FleetToolName = (typeof FLEET_TOOL_NAMES)[number];
 
 /**
  * The seconds a fleet tool may take: fleet_ask waits up to an hour for the other machine's answer (plus its own
- * minute), fleet_power as long as FLUJO works on a wake (`fleetActionLimitMs`) plus a minute, fleet_copy as long as the
- * person may take to allow keys (`LIVE_APPROVAL_WAIT_MS`) plus the copy itself. The tool server waits as long
- * (`POWER_WAIT_MS` and `COPY_WAIT_MS` in mcp-servers/flujo).
+ * minute), fleet_power as long as FLUJO works on a wake (`fleetActionLimitMs`) plus a minute. The tool server waits as
+ * long (`POWER_WAIT_MS` in mcp-servers/flujo).
  */
-export const FLEET_TOOL_SECONDS: Partial<Record<FleetToolName, number>> = { fleet_ask: 3600 + 120, fleet_copy: 3600 + 120, fleet_power: 20 * 60 };
+export const FLEET_TOOL_SECONDS: Partial<Record<FleetToolName, number>> = { fleet_ask: 3600 + 120, fleet_power: 20 * 60 };
 
-/** A tool that waits for an outside agent, which may work for hours; Stop ends it. */
-const TOOL_WITHOUT_TIME_LIMIT = 'a2a_invoke';
+/** Tools that wait for an outside agent, which may work for hours, or for the person to allow keys; Stop ends them. */
+const TOOLS_WITHOUT_TIME_LIMIT: ReadonlySet<string> = new Set(['a2a_invoke', 'fleet_copy']);
 
 /**
  * The time limit of a tool call, in seconds: the agent's own limit for its tools (`toolTimeout`; none by default, and
@@ -37,7 +36,7 @@ const TOOL_WITHOUT_TIME_LIMIT = 'a2a_invoke';
  */
 export function toolTimeoutFor(toolName: string, config: MCPServerConfig | null | undefined, nodeTimeout: number | undefined): number | undefined {
   const isOwnTool = isBuiltInFlujoServer(config);
-  if (isOwnTool && toolName === TOOL_WITHOUT_TIME_LIMIT) return 0;
+  if (isOwnTool && TOOLS_WITHOUT_TIME_LIMIT.has(toolName)) return 0;
   const needed = isOwnTool ? FLEET_TOOL_SECONDS[toolName as FleetToolName] : undefined;
   if (needed === undefined || nodeTimeout === undefined || nodeTimeout <= 0) return nodeTimeout;
   return Math.max(nodeTimeout, needed);
