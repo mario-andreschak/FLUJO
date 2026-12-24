@@ -47,6 +47,7 @@ export interface CallerToolOutcome {
   output: string | CallerToolOutputPart[];
   /** The tool result as this chat keeps it. */
   recorded: string;
+  failed?: true;
   ui?: FlujoChatMessage['ui'];
   /** The tool server here that ran it, for the step in this chat. */
   destination?: { serverName: string; toolName: string };
@@ -55,6 +56,7 @@ export interface CallerToolOutcome {
 }
 
 const DENIED = 'tool denied';
+const refusal = (text: string) => ({ output: text, recorded: text, failed: true as const });
 
 function argumentsOf(call: CallerToolCall): Record<string, unknown> | string {
   if (!call.arguments.trim()) return {};
@@ -71,13 +73,14 @@ function errorText(error: unknown): string {
 }
 
 /** The tool result for the model on the other machine: its text, and each picture as an image it can see. */
-function outputOf(result: CallToolResult): { output: CallerToolOutcome['output']; recorded: string } {
+function outputOf(result: CallToolResult): Pick<CallerToolOutcome, 'output' | 'recorded' | 'failed'> {
   const { mediaItems, textResult } = splitToolResultMedia(result);
   const recorded = JSON.stringify(textResult);
+  const failure = result?.isError === true ? { failed: true as const } : {};
   const text = toolResultModelText(recorded);
   const images = mediaItems.flatMap(item => (item.type === 'image' && typeof item.data === 'string' && typeof item.mimeType === 'string'
     ? [{ type: 'input_image' as const, image_url: `data:${item.mimeType};base64,${item.data}` }] : []));
-  return { output: images.length ? [{ type: 'input_text', text }, ...images] : text, recorded };
+  return { output: images.length ? [{ type: 'input_text', text }, ...images] : text, recorded, ...failure };
 }
 
 async function approved(input: CompletionInput, call: CallerToolCall, args: Record<string, unknown>): Promise<boolean> {
@@ -91,7 +94,7 @@ async function runServerTool(input: CompletionInput, call: CallerToolCall, args:
   if (input.executionExtensionContext) await assertExecutionModelTool(input.executionExtensionContext, call.name, decoded);
   if (!await approved(input, call, args)) {
     const link = await resolveInvokedToolUiLink(server, tool, uiResourceUri, undefined, args);
-    return { output: DENIED, recorded: DENIED, destination, ...(link ? { ui: { ...link, cancelledReason: DENIED, isError: true } } : {}) };
+    return { ...refusal(DENIED), destination, ...(link ? { ui: { ...link, cancelledReason: DENIED, isError: true } } : {}) };
   }
   const effectiveArgs = await applyPresetArguments(args, presetArgs, context);
   signal.throwIfAborted();
@@ -110,13 +113,13 @@ async function runServerTool(input: CompletionInput, call: CallerToolCall, args:
     await assertExecutionExtensionCurrent(input.executionExtensionContext, { conversationId: input.conversationId, runId: input.runId });
   }
   await input.afterToolDispatch?.();
-  const { output, recorded } = result.success
+  const outcome = result.success
     ? outputOf(result.data as CallToolResult)
-    : { output: `Error: ${result.error ?? 'Unknown error'}`, recorded: `Error: ${result.error ?? 'Unknown error'}` };
+    : refusal(`Error: ${result.error ?? 'Unknown error'}`);
   const link = await resolveInvokedToolUiLink(server, tool, result.errorType === 'not-allowed' ? undefined : uiResourceUri, result.data, args);
   const cancelledReason = toolCancellationReason(result);
   const ui = link ? { ...link, ...(!result.success ? { isError: true } : {}), ...(cancelledReason ? { cancelledReason } : {}) } : undefined;
-  return { output, recorded, destination, ...(ui ? { ui } : {}) };
+  return { ...outcome, destination, ...(ui ? { ui } : {}) };
 }
 
 /** Runs one call the model on the other machine made to a tool this machine's caller offered. */
@@ -124,10 +127,10 @@ export async function runCallerTool(input: CompletionInput, call: CallerToolCall
   const args = argumentsOf(call);
   const executor = input.localToolExecutors?.[call.name];
   const ownTool = executor || isHandoffName(call.name) || input.toolNameMap?.[call.name];
-  if (ownTool && typeof args === 'string') return { output: `Error: ${args}`, recorded: `Error: ${args}` };
+  if (ownTool && typeof args === 'string') return refusal(`Error: ${args}`);
   const parsed = args as Record<string, unknown>;
   if (executor) {
-    if (!await approved(input, call, parsed)) return { output: DENIED, recorded: DENIED };
+    if (!await approved(input, call, parsed)) return refusal(DENIED);
     signal.throwIfAborted();
     await input.beforeToolDispatch?.();
     try {
@@ -137,11 +140,11 @@ export async function runCallerTool(input: CompletionInput, call: CallerToolCall
     } catch (error) {
       rethrowFlowExecutionAuthorityError(error);
       signal.throwIfAborted();
-      return { output: errorText(error), recorded: errorText(error) };
+      return refusal(errorText(error));
     }
   }
   if (isHandoffName(call.name)) {
-    if (!await approved(input, call, parsed)) return { output: DENIED, recorded: DENIED };
+    if (!await approved(input, call, parsed)) return refusal(DENIED);
     await input.beforeToolDispatch?.();
     return { output: 'Handing off.', recorded: 'Handing off.', handoff: { name: call.name, args: parsed } };
   }

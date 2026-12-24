@@ -73,7 +73,7 @@ describe('applyApprovalDecision (#115)', () => {
     expect(res.outcome).toBe('ready');
     expect(processToolCallsMock).not.toHaveBeenCalled();
     const toolMsg = state.messages.find(m => m.role === 'tool');
-    expect(toolMsg?.content).toBe('tool denied');
+    expect(toolMsg).toMatchObject({ content: 'tool denied', toolFailed: true });
     expect(state.status).toBe('running');
   });
 

@@ -97,6 +97,17 @@ describe('buildNodeInformation', () => {
       .toContain('delete');
   });
 
+  it('shows an app of a renamed machine under its current name, unless the person named the step', () => {
+    const names = new Map([['github-studio-pc', 'github · Workshop']]);
+    const shown = (label: string, more = {}) => buildNodeInformation(
+      { label, properties: { boundServer: 'github-studio-pc', ...more } }, 'mcp', undefined, undefined, names,
+    );
+    expect(shown('github-studio-pc').label).toBe('github · Workshop');
+    expect(shown('github-studio-pc').summary).toContainEqual(expect.objectContaining({ key: 'server', value: 'github · Workshop' }));
+    expect(shown('Our issues').label).toBe('Our issues');
+    expect(shown('github-studio-pc', { nameIsCustom: true }).label).toBe('github-studio-pc');
+  });
+
   it('distinguishes absent and explicitly empty values and tolerates legacy data', () => {
     const information = buildNodeInformation({
       label: '',

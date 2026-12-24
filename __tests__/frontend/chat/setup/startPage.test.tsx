@@ -464,6 +464,7 @@ test('three things that wait or go on stand on Start, the one that waits longest
   for (const title of ['One', 'Two', 'Three', 'Four']) {
     server.addChat({ id: title, title });
     server.startRun(title);
+    server.changeRow(title, { activity: { key: 'chat.step.read', values: { target: 'page.tsx' } } });
   }
   server.ask('Three', 'later', { title: 'Three', text: 'Asked first' });
   server.ask('One', 'latest', { title: 'One', text: 'Asked second' });
@@ -474,6 +475,7 @@ test('three things that wait or go on stand on Start, the one that waits longest
   expect(rows).toHaveLength(3);
   expect(rows[0]).toContain('Asked first');
   expect(rows[1]).toContain('Asked second');
+  expect(rows[2]).toContain('Read page.tsx');
   expect(goesOn.getByText('1 more is in your chat list.')).toBeTruthy();
   expect(screen.queryByRole('group', { name: 'Examples' })).toBeNull();
   fireEvent.click(goesOn.getByRole('button', { name: /Asked first/ }));
