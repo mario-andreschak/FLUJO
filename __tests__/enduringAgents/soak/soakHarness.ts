@@ -29,7 +29,6 @@ import {
   readPersonaRuntimeEvents,
   routePersonaMailboxItem,
   searchPersonaMemory,
-  sweepPersonaRuntimeEventSegments,
   type BehaviorProposalCompileResult,
   type PersonaActivityClaim,
   type PersonaFlowDispatchRecord,
@@ -742,7 +741,6 @@ async function compactRuntime(personaId: string, now: number) {
     );
   }
 
-  await sweepPersonaRuntimeEventSegments();
   return {
     beforeCount: before.length,
     afterCount: after.length,
@@ -1331,8 +1329,6 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
   const previousEventConfig = _setPersonaRuntimeEventLogConfigForTests({
     maxSegmentBytes: 1_048_576,
     maxSegmentEvents: 100,
-    retentionDays: 7,
-    maxClosedSegments: 2,
   });
   workspaceSequence += 1;
   const workspaceId = `persona-soak-${process.pid}-${options.seed}-${workspaceSequence}`;

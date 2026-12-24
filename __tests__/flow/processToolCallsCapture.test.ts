@@ -222,7 +222,7 @@ describe('processToolCalls auto-capture', () => {
       toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 128, toolResultMaxLines: 0 });
     writeRunResourceMock.mockResolvedValue(spill === 'stored'
       ? { ...capturedEntry, mimeType: 'text/plain', kind: 'text', size: Buffer.byteLength(full, 'utf8') }
-      : { skipped: 'size-cap' });
+      : { skipped: 'disk-full' });
     const emit = jest.fn();
     const result = await ModelHandler.processToolCalls({
       toolCalls: [toolCall('call1', 'mcp_srv_abc123', {})], toolNameMap,
@@ -273,7 +273,7 @@ describe('processToolCalls auto-capture', () => {
     const spillUri = 'flujo://run/conv-1/error-overflow';
     writeRunResourceMock.mockResolvedValue(spill === 'stored'
       ? { ...capturedEntry, uri: spillUri, mimeType: 'text/plain', kind: 'text', size: Buffer.byteLength(full, 'utf8') }
-      : { skipped: 'size-cap' });
+      : { skipped: 'disk-full' });
     const emit = jest.fn();
     const result = await ModelHandler.processToolCalls({
       toolCalls: [toolCall('call1', 'mcp_srv_abc123', {})], toolNameMap,

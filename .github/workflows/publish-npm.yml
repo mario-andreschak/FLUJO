@@ -12,6 +12,10 @@ on:
         description: Synchronized package version (x.y.z)
         type: string
         required: true
+      unproven:
+        description: Release this commit although no full check proved it (for an urgent fix; the run says so)
+        type: boolean
+        default: false
       diagnose_oidc:
         description: Check all five trusted publisher exchanges without publishing
         type: boolean
@@ -108,9 +112,37 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  proof:
+    name: Refuse a commit no full check proved
+    # The version was raised from a proven main, but a release that did not get through at first goes out from a later
+    # commit. So the run asks for the commit it really releases, before anything is built, signed or published.
+    if: ${{ !inputs.diagnose_oidc }}
+    needs: claim
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24.22.1'
+          package-manager-cache: false
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 24.22.1 --record
+      - name: Refuse the release when no full check proved this commit
+        run: node scripts/release-preflight.mjs full-check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_UNPROVEN: ${{ inputs.unproven }}
+
   prepare:
     if: ${{ !inputs.diagnose_oidc }}
-    needs: preflight
+    needs: [preflight, proof]
     runs-on: ubuntu-latest
     timeout-minutes: 180
     outputs:
@@ -131,9 +163,9 @@ jobs:
       - run: npm install --global npm@11.21.0 --ignore-scripts
       - run: npm ci --include=dev
       # This verification builds and packs the exact version commit and smoke
-      # tests those same tarballs. The Jest suites are not repeated: verify-main,
+      # tests those same tarballs. Types, lint and tests are not repeated: verify-main,
       # attest, publish and finalize all require the exact-commit verify.yml run,
-      # including its test and test-isolated jobs.
+      # which ran them.
       - run: node scripts/npm-release.mjs prepare
         env:
           GH_TOKEN: ${{ github.token }}
@@ -154,7 +186,7 @@ jobs:
 
   verify-main:
     if: ${{ !inputs.diagnose_oidc }}
-    needs: preflight
+    needs: [preflight, proof]
     runs-on: ubuntu-latest
     # The gate waits for main's check on this commit. It refuses as soon as a job of it fails for a real reason, and
     # reruns failed jobs once, only for a passing glitch (#1659, #1823).
