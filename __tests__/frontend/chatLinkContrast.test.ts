@@ -1,27 +1,11 @@
 /**
- * Chat markdown link legibility regression test.
- *
- * Bug: in the light "modern" theme links inside chat messages were barely
- * visible. Markdown links were hard-coded to `primary.main` (#6355E8) while the
- * user bubble is filled with `primary.light` (#6C5CE2) — the same violet, so a
- * link sat at ~1.05:1 contrast against its own bubble. On the neutral assistant
- * bubble `primary.main` was legible-ish (~5.8:1 on white) but had no underline,
- * so links were still hard to spot.
- *
- * The fix publishes a `--flujo-link-color` custom property per surface:
- *   - neutral surfaces (paper/background) get the primary shade that actually
- *     contrasts with them (primary.dark in light mode, primary.light in dark),
- *   - accent-filled surfaces (user/system bubbles) inherit the bubble's own text
- *     color, which is the standard treatment for links on colored bubbles,
- * and the link renderer always underlines, so affordance no longer depends on
- * color alone (WCAG 1.4.1 "Use of Color").
+ * Links and text in chat bubbles must stay readable (WCAG AA) in both modes.
+ * Every bubble is pale: paper, a faint accent for the person's own messages,
+ * and `info.light` for the rest. Links carry the surface color and are always
+ * underlined, so they do not depend on color alone.
  */
-import { createAppTheme, createLegacyAppTheme } from '@/frontend/utils/muiTheme';
-import {
-  LINK_COLOR_VAR,
-  markdownLinkVars,
-  surfaceLinkColor,
-} from '@/frontend/components/shared/MarkdownLink';
+import { createAppTheme } from '@/frontend/utils/muiTheme';
+import { LINK_COLOR_VAR, markdownLinkVars, surfaceLinkColor } from '@/frontend/components/shared/MarkdownLink';
 
 // --- WCAG 2.1 relative luminance & contrast ratio --------------------------
 function channel(c: number): number {
@@ -57,68 +41,20 @@ function contrast(a: string, b: string): number {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
-describe.each([
-  ['modern', createAppTheme],
-  ['legacy', createLegacyAppTheme],
-] as const)('%s theme — chat link contrast', (_style, factory) => {
-  describe.each(['light', 'dark'] as const)('%s mode', (mode) => {
-    const theme = factory(mode);
-    const link = surfaceLinkColor(theme);
+describe.each(['light', 'dark'] as const)('chat bubbles in %s mode', (mode) => {
+  const theme = createAppTheme(mode);
+  const { background, info, text } = theme.palette;
 
-    it('links on the assistant bubble (paper) meet WCAG AA (>= 4.5:1)', () => {
-      expect(contrast(link, theme.palette.background.paper)).toBeGreaterThanOrEqual(4.5);
-    });
-
-    it('links on the page background meet WCAG AA (>= 4.5:1)', () => {
-      expect(contrast(link, theme.palette.background.default)).toBeGreaterThanOrEqual(4.5);
-    });
-
-    it('the surface link color beats the old hard-coded primary.main', () => {
-      const paper = theme.palette.background.paper;
-      expect(contrast(link, paper)).toBeGreaterThan(contrast(theme.palette.primary.main, paper));
-    });
-
-    it('neutral surfaces publish the accessible shade, accent surfaces inherit', () => {
-      expect(markdownLinkVars(theme)).toEqual({ [LINK_COLOR_VAR]: link });
-      // On an accent-filled bubble no brand tint can win (that was the bug), so
-      // the link takes the bubble's own contrast text color.
-      expect(markdownLinkVars(theme, true)).toEqual({ [LINK_COLOR_VAR]: 'inherit' });
-    });
-
-    it('regression: primary.main was invisible on the user bubble, inheriting is not', () => {
-      const bubble = theme.palette.primary.light; // user bubble fill
-      const inherited = theme.palette.primary.contrastText; // what `inherit` resolves to
-      expect(contrast(inherited, bubble)).toBeGreaterThan(contrast(theme.palette.primary.main, bubble));
-    });
-  });
-});
-
-describe('light modern theme — the reported surface', () => {
-  const theme = createAppTheme('light');
-
-  it('had an effectively invisible link on the user bubble before the fix', () => {
-    // Documents the original defect: violet link on violet bubble.
-    expect(contrast(theme.palette.primary.main, theme.palette.primary.light)).toBeLessThan(1.2);
+  it.each([
+    ['the assistant bubble', background.paper],
+    ['the page', background.default],
+    ['the system bubble', info.light],
+  ])('keeps links and text on %s readable', (_where, surface) => {
+    expect(contrast(surfaceLinkColor(theme), surface)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(text.primary, surface)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('now renders user-bubble links at the bubble text contrast (WCAG AA)', () => {
-    expect(
-      contrast(theme.palette.primary.contrastText, theme.palette.primary.light),
-    ).toBeGreaterThanOrEqual(4.5);
-  });
-
-  it('assistant-bubble links are comfortably readable (>= 7:1 where possible)', () => {
-    expect(
-      contrast(surfaceLinkColor(theme), theme.palette.background.paper),
-    ).toBeGreaterThanOrEqual(7);
-  });
-
-  it('system/other bubbles (info.light fill) also inherit a readable foreground', () => {
-    // Roles other than assistant/tool are accent-filled too (info.light), so they
-    // take the same `inherit` treatment; the brand tint would be a regression there.
-    const bubble = theme.palette.info.light;
-    const inherited = theme.palette.info.contrastText;
-    expect(contrast(inherited, bubble)).toBeGreaterThan(contrast(theme.palette.primary.main, bubble));
-    expect(contrast(inherited, bubble)).toBeGreaterThanOrEqual(3);
+  it('publishes the readable color for the links inside', () => {
+    expect(markdownLinkVars(theme)).toEqual({ [LINK_COLOR_VAR]: surfaceLinkColor(theme) });
   });
 });

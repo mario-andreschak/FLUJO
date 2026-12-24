@@ -1,0 +1,42 @@
+"use client";
+
+import React, { useId } from 'react';
+import { Box, FormLabel, TextField, type TextFieldProps, Typography } from '@mui/material';
+
+export interface FieldProps extends Omit<TextFieldProps, 'label' | 'helperText' | 'error'> {
+  label: React.ReactNode;
+  help?: React.ReactNode;
+  error?: React.ReactNode;
+}
+
+export default function Field({ label, help, error, id, slotProps, ...props }: FieldProps) {
+  const generatedId = useId();
+  const inputId = id ?? generatedId;
+  const labelId = `${inputId}-label`;
+
+  return (
+    <Box sx={{ minWidth: 0 }}>
+      <FormLabel
+        id={labelId}
+        htmlFor={inputId}
+        required={props.required}
+        sx={{ display: 'block', mb: 0.75, color: 'text.primary', fontWeight: 570, overflowWrap: 'anywhere' }}
+      >
+        {label}
+      </FormLabel>
+      <TextField
+        fullWidth
+        {...props}
+        id={inputId}
+        error={Boolean(error)}
+        helperText={help || error ? (
+          <>
+            {error ? <Typography component="span" variant="inherit" role="alert" sx={{ display: 'block' }}>{error}</Typography> : null}
+            {help ? <Typography component="span" variant="inherit" color="textSecondary" sx={{ display: 'block' }}>{help}</Typography> : null}
+          </>
+        ) : undefined}
+        slotProps={{ ...slotProps, select: { labelId, ...slotProps?.select } }}
+      />
+    </Box>
+  );
+}

@@ -16,7 +16,7 @@ export default function CaseEditor({ cases, disabled, onChange }: {
       <Stack spacing={2}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
           <Typography sx={{ flex: 1 }}>{index + 1}</Typography>
-          <TextField select label={t('harness.examples')} value={example.split} size="small" disabled={disabled}
+          <TextField select label={t('harness.set')} value={example.split} size="small" disabled={disabled}
             onChange={event => update(index, { split: event.target.value as HarnessCase['split'] })}>
             <MenuItem value="train">{t('harness.train')}</MenuItem><MenuItem value="holdout">{t('harness.holdout')}</MenuItem>
           </TextField>

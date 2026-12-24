@@ -12,9 +12,7 @@ import {
   Stack,
   Tooltip,
   Typography,
-  useTheme,
 } from '@mui/material';
-import { alpha } from '@mui/material/styles';
 import {
   AccountTreeRounded,
   ArrowForwardRounded,
@@ -29,6 +27,7 @@ import {
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { PageHead, QuietButton } from '@/frontend/components/ui';
 import FeedbackBanner from '@/frontend/components/FeedbackBanner';
 import { TicketsSection } from '@/frontend/components/Tickets/TicketsSection';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -76,7 +75,6 @@ interface WorkspaceStatus {
 }
 
 export default function HomePage() {
-  const theme = useTheme();
   const { t, tp } = useI18n();
   const [passwordHintDismissed, setPasswordHintDismissed] = useUiPreference(HOME_PASSWORD_HINT_DISMISSED_KEY, false);
   const { settings } = useStorage();
@@ -355,27 +353,16 @@ export default function HomePage() {
           ) : null}
         </Stack>
 
-        <Box component="section" sx={{ pt: { xs: 3, md: 4 }, pb: 3 }}>
-          <Stack
-            direction={{ xs: 'column', md: 'row' }}
-            sx={{ justifyContent: "space-between", alignItems: { xs: 'flex-start', md: 'flex-end' } }}
-            spacing={2.5}
-          >
-            <Box sx={{ maxWidth: 760 }}>
-              <Typography className="premium-eyebrow">{t('home.eyebrow')}</Typography>
-              <Typography variant="h2" sx={{ mt: 1, maxWidth: 720 }}>
-                {t('home.heading')}
-              </Typography>
-              <Typography variant="h6" color="text.secondary" sx={{ mt: 1.5, maxWidth: 700, fontWeight: 450, lineHeight: 1.55 }}>
-                {t('home.intro')}
-              </Typography>
-            </Box>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: "stretch" }}>
-              <Button variant="outlined" onClick={startTour} disabled={!canStartTour} startIcon={<AutoAwesomeRounded />}>
+        <Box sx={{ pt: { xs: 3, md: 4 }, pb: 3 }}>
+          <PageHead
+            title={t('home.heading')}
+            description={t('home.intro')}
+            action={(
+              <QuietButton onClick={startTour} disabled={!canStartTour} startIcon={<AutoAwesomeRounded />}>
                 {t('home.openGuide')}
-              </Button>
-            </Stack>
-          </Stack>
+              </QuietButton>
+            )}
+          />
         </Box>
 
         {visibleSetupSteps.length > 0 && (
@@ -395,52 +382,27 @@ export default function HomePage() {
               <Paper
                 key={step.id}
                 component="article"
-                className="stagger-in"
                 elevation={0}
                 aria-current={highlighted ? 'step' : undefined}
                 sx={{
-                  position: 'relative',
                   display: 'flex',
-                  minHeight: { xs: 220, lg: 260 },
-                  p: { xs: 2.5, sm: 3 },
-                  overflow: 'hidden',
+                  minHeight: { xs: 200, lg: 240 },
+                  p: 2.5,
                   flexDirection: 'column',
                   border: 1,
-                  borderColor: highlighted ? alpha(theme.palette.primary.main, 0.48) : 'divider',
-                  borderRadius: 4,
-                  bgcolor: alpha(theme.palette.background.paper, step.available ? 0.78 : 0.5),
-                  opacity: step.available ? 1 : 0.7,
-                  boxShadow: highlighted ? `0 22px 70px ${alpha(theme.palette.primary.main, 0.13)}` : 'none',
-                  transition: 'transform 220ms ease, border-color 220ms ease, box-shadow 220ms ease',
-                  '&:hover': step.available ? {
-                    transform: 'translateY(-4px)',
-                    boxShadow: `0 26px 74px ${alpha(theme.palette.primary.main, 0.16)}`,
-                  } : undefined,
-                  '&::before': {
-                    position: 'absolute',
-                    top: -80,
-                    right: -70,
-                    width: 190,
-                    height: 190,
-                    borderRadius: '50%',
-                    content: '""',
-                    background: `radial-gradient(circle, ${alpha(
-                      theme.palette.primary.main,
-                      highlighted ? 0.18 : 0.07,
-                    )}, transparent 68%)`,
-                  },
+                  borderColor: highlighted ? 'primary.main' : 'divider',
                 }}
               >
                 <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center" }} spacing={1}>
                   <Box
                     sx={{
                       display: 'grid',
-                      width: 46,
-                      height: 46,
+                      width: 36,
+                      height: 36,
                       placeItems: 'center',
-                      borderRadius: 3,
-                      color: step.available ? 'primary.main' : 'text.disabled',
-                      bgcolor: alpha(theme.palette.primary.main, step.available ? 0.1 : 0.05),
+                      borderRadius: 1,
+                      color: step.available ? 'primary.main' : 'text.secondary',
+                      bgcolor: step.available ? 'var(--accent-soft)' : 'var(--sunken)',
                     }}
                   >
                     <Icon />
@@ -465,11 +427,11 @@ export default function HomePage() {
                   </Stack>
                 </Stack>
 
-                <Typography variant="overline" color="text.secondary" sx={{ mt: 3 }}>
+                <Typography variant="caption" color="textSecondary" sx={{ mt: 2.5 }}>
                   {t('home.step', { number: step.number })}
                 </Typography>
-                <Typography variant="h5" sx={{ mt: 0.3 }}>{step.title}</Typography>
-                <Typography variant="body2" color="text.secondary" sx={{ mt: 1, lineHeight: 1.65 }}>
+                <Typography component="h2" variant="h3">{step.title}</Typography>
+                <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>
                   {step.description}
                 </Typography>
 
@@ -514,33 +476,31 @@ export default function HomePage() {
           elevation={0}
           sx={{
             mt: 2,
-            p: { xs: 2.2, sm: 2.5 },
+            p: 2.5,
             display: 'flex',
             flexDirection: { xs: 'column', sm: 'row' },
             alignItems: { xs: 'flex-start', sm: 'center' },
             gap: 2,
             border: 1,
             borderColor: 'divider',
-            borderRadius: 4,
-            bgcolor: alpha(theme.palette.background.paper, 0.62),
           }}
         >
           <Box
             sx={{
               display: 'grid',
-              width: 44,
-              height: 44,
+              width: 36,
+              height: 36,
               flexShrink: 0,
               placeItems: 'center',
-              borderRadius: 3,
-              color: 'secondary.main',
-              bgcolor: alpha(theme.palette.secondary.main, 0.1),
+              borderRadius: 1,
+              color: 'primary.main',
+              bgcolor: 'var(--accent-soft)',
             }}
           >
             <HubRounded />
           </Box>
           <Box sx={{ flex: 1 }}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 760 }}>{t('home.apps.title')}</Typography>
+            <Typography component="h2" variant="h3">{t('home.apps.title')}</Typography>
             <Typography variant="body2" color="text.secondary">
               {t('home.apps.description')}
             </Typography>

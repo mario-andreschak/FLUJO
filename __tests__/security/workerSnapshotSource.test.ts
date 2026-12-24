@@ -104,7 +104,7 @@ describe('explicit private worker snapshot-source admission', () => {
   });
 
   it('bounds body bytes rather than UTF-16 character count', async () => {
-    const response = await runWithWorkspace('source', () => POST(request({ body: JSON.stringify({ other: 'é'.repeat(9000) }) })));
+    const response = await runWithWorkspace('source', () => POST(request({ body: JSON.stringify({ other: 'ï¿½'.repeat(9000) }) })));
     expect(response.status).toBe(400);
     expect(await response.text()).toContain('too large');
     expect(snapshotCoordinator.begin).not.toHaveBeenCalled();
