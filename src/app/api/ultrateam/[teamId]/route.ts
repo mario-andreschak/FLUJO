@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import {
-  addUltrateamMember, addUltrateamTask, loadUltrateam, memberMachineChoices, messageUltrateamLead, pauseUltrateam, replaceUltrateamMember, resumeUltrateam,
+  addUltrateamMember, addUltrateamTask, changeUltrateamTask, loadUltrateam, memberMachineChoices, messageUltrateamLead, pauseUltrateam, replaceUltrateamMember, resumeUltrateam,
   retireUltrateamMember, setUltrateamMember, stopUltrateam, stopUltrateamMember, viewUltrateam,
 } from '@/backend/services/ultrateam';
 import type { UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
@@ -17,7 +17,7 @@ const log = createLogger('app/api/ultrateam/[teamId]');
 
 type Params = { params: Promise<{ teamId: string }> };
 const TEAM_ID = /^team-[a-z0-9]+-[a-f0-9]{8}$/;
-const ACTIONS = 'pause, resume, stop, stop-member {member}, message {text, taskId?}, add-task {name, text}, add-member {member}, set-member {name, model?, effort?, machineId?, instructions?}, replace-member {name, model?, effort?, machineId?} or retire-member {name}';
+const ACTIONS = 'pause, resume, stop, stop-member {member}, message {text, taskId?}, add-task {name, text}, change-task {taskId, text?, acceptance?, name?, takenBack?}, add-member {member}, set-member {name, model?, effort?, machineId?, instructions?}, replace-member {name, model?, effort?, machineId?} or retire-member {name}';
 
 async function admit(request: Request, { params }: Params): Promise<{ teamId: string } | NextResponse> {
   const locked = await assertUnlocked();
@@ -32,6 +32,7 @@ async function admit(request: Request, { params }: Params): Promise<{ teamId: st
 /**
  * One team as its card shows it (#1706), with `machines`: the machines a member can be placed on besides this one, as
  * this machine names them (#1894; a linked machine asking sees only itself), or `machinesProblem`, the reason they cannot be read.
+ * `?changesOf=<taskId>` adds to that task everything that was changed about it (#1918).
  */
 async function GET_handler(request: Request, context: Params) {
   const admitted = await admit(request, context);
@@ -42,12 +43,14 @@ async function GET_handler(request: Request, context: Params) {
     log.warn('Could not read the machines a team member can be placed on', { teamId: admitted.teamId, error });
     return { machinesProblem: error instanceof Error ? error.message : String(error) };
   });
-  return NextResponse.json({ team: await viewUltrateam(record), ...machines }, { headers: { 'Cache-Control': 'no-store' } });
+  const changesOf = new URL(request.url).searchParams.get('changesOf') ?? undefined;
+  return NextResponse.json({ team: await viewUltrateam(record, changesOf), ...machines }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 /**
  * The team view's buttons and the team API (#1706, #1870, #1880, #1889). Send JSON with `action`: ACTIONS above.
- * Every change answers with the team as it is now.
+ * Every change answers with the team as it is now; `change-task` also with `task`, the id of the task that was changed,
+ * or of the new one made from a task that was done.
  */
 async function PATCH_handler(request: Request, context: Params) {
   const admitted = await admit(request, context);
@@ -59,6 +62,7 @@ async function PATCH_handler(request: Request, context: Params) {
   const record = await loadUltrateam(teamId);
   if (!record) return NextResponse.json({ error: 'There is no such team.' }, { status: 404 });
   let changed: UltrateamRecord | null | undefined;
+  let task: string | undefined;
   try {
     switch (input.action) {
       case 'pause': changed = await pauseUltrateam(teamId, 'person'); break;
@@ -72,6 +76,7 @@ async function PATCH_handler(request: Request, context: Params) {
       }
       case 'message': await messageUltrateamLead(teamId, input.text, input.taskId); break;
       case 'add-task': await addUltrateamTask(teamId, input); break;
+      case 'change-task': task = (await changeUltrateamTask(teamId, input, 'person')).taskId; break;
       case 'add-member': changed = await addUltrateamMember(teamId, input.member && typeof input.member === 'object' ? { role: 'builder', ...input.member } : input.member); break;
       case 'set-member': changed = await setUltrateamMember(teamId, input); break;
       case 'replace-member': changed = await replaceUltrateamMember(teamId, input); break;
@@ -81,7 +86,7 @@ async function PATCH_handler(request: Request, context: Params) {
   } catch (error) {
     return answerUltrateamError(error, 'Changing the team');
   }
-  return NextResponse.json({ team: await viewUltrateam(changed ?? await loadUltrateam(teamId) ?? record) });
+  return NextResponse.json({ team: await viewUltrateam(changed ?? await loadUltrateam(teamId) ?? record), ...(task ? { task } : {}) });
 }
 
 export const GET = withWorkspaceRoute(GET_handler);

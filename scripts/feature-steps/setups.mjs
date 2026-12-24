@@ -180,18 +180,7 @@ const WITH_AI = {
   },
 };
 
-const WITHOUT_AI = {
-  provides: 'an empty list of AI models, whatever earlier checks connected',
-  async before({ baseUrl }) {
-    const models = await api(baseUrl, '/api/model');
-    for (const { id } of Array.isArray(models) ? models : models?.models ?? []) await api(baseUrl, `/api/model/${id}`, undefined, 'DELETE');
-    return {};
-  },
-};
-
 export const SETUPS = {
-  'ai-setup-key-stays-home.json': WITHOUT_AI,
-  'ai-setup-list.json': WITHOUT_AI,
   'improve-agents-journey.json': {
     provides: 'an AI stand-in that can improve instructions, a local app "greeter" and an agent "Shop helper" with three answered chats that used it',
     async before({ baseUrl, root }) {

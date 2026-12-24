@@ -17,7 +17,7 @@ import { repairDanglingToolCalls, appendRawForState } from '@/backend/execution/
 import { clearSteeringInbox } from '@/backend/execution/flow/steeringInbox';
 import { commitRecoveryTransition } from '@/backend/execution/flow/recoveryCheckpoint';
 import { cancelPersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { syncHumanTaskEntry, updateHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { dropWaitingChildSteps } from '@/backend/services/humanTasks/dropHumanTask';
 import { delegatedHumanTasks } from '@/backend/execution/flow/humanTask';
@@ -85,7 +85,7 @@ async function POST_handler(
         { status: 409 },
       );
     }
-    if (isPersonaOwnedConversationState(sharedState) && !sharedState.personaAttribution) {
+    if (isAnsweredByPersona(sharedState) && !sharedState.personaAttribution) {
       return NextResponse.json({
         error: 'Persona conversation attribution is incomplete; refusing an unfenced cancellation.',
       }, { status: 409 });

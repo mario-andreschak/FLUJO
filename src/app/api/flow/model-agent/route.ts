@@ -1,4 +1,6 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { RequestedOptions } from '@/backend/execution/flow/chatSetup/requestedSetup';
+import { ChatSetupError } from '@/backend/execution/flow/chatSetup/types';
 import { createModelAgent } from '@/backend/services/flow/modelAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { createLogger } from '@/utils/logger';
@@ -14,6 +16,7 @@ interface ModelAgentBody {
   name?: unknown;
   systemPrompt?: unknown;
   servers?: unknown;
+  options?: unknown;
 }
 
 /**
@@ -77,6 +80,9 @@ async function POST_handler(request: NextRequest) {
       });
     }
 
+    const options = RequestedOptions.optional().safeParse(body.options);
+    if (!options.success) return json({ error: 'The options of the AI cannot be read.' }, 400);
+
     const result = await createModelAgent({
       creationId: body.creationId,
       modelId: body.modelId,
@@ -85,6 +91,7 @@ async function POST_handler(request: NextRequest) {
       ...(typeof body.systemPrompt === 'string'
         ? { systemPrompt: body.systemPrompt.trim() || undefined }
         : {}),
+      options: options.data,
     });
     if (!result.success) {
       return json({ error: result.error }, result.statusCode);
@@ -92,6 +99,7 @@ async function POST_handler(request: NextRequest) {
 
     return json({ flowId: result.flowId, name: result.name }, result.reused ? 200 : 201);
   } catch (error) {
+    if (error instanceof ChatSetupError) return json({ error: error.message }, error.status);
     log.error('Error handling model-agent creation', error);
     return json({ error: 'Internal server error.' }, 500);
   }

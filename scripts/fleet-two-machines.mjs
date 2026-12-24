@@ -4,7 +4,7 @@
 // the fleet link and opens it through the view server. Then the work across machines: A copies a model to B
 // without and with its key, uses B's model here in a streamed Quick Chat (an app's direct call to it is refused,
 // #1954), lists B's tool servers and uses one, starts a team on B, sees it on A's map, pauses it from there, changes its members from A (add, set, replace, retire)
-// and resumes and stops it, and runs a team on A with one member on B until it finishes. Last, on A alone, the
+// and its tasks (add, another text, another owner, take back, bring back; #1918), and resumes and stops it, and runs a team on A with one member on B until it finishes. Last, on A alone, the
 // stand-in AI fails one member's agent three times: the seat gets a fresh agent, which claims and finishes the
 // seat's task on the real FACTORY board (#1880). A also keeps an agent and an AI model up to date on B: a change arrives by itself, and
 // one that was changed on both stays until it is replaced (#1892). Prints one line per check and exits 1 when any check fails. Both instances and
@@ -466,6 +466,7 @@ async function teamOnB(a, b, idB, modelId, idA) {
   };
   await act('pause', 'paused');
   await changeMembersOnB(a, b, idB, teamId, modelId, idA);
+  await changeTasksOnB(a, b, idB, teamId);
   await act('resume', 'working');
   await act('stop', 'stopped');
 }
@@ -501,6 +502,30 @@ async function changeMembersOnB(a, b, idB, teamId, modelId, idA) {
   check('A lets a builder on B leave the team', retired.status === 200 && member(afterRetire, 'nova')?.state === 'retired',
     `${retired.status} ${retired.json?.problem?.message ?? ''} ${member(afterRetire, 'nova')?.state}`);
   await writeFile(path.join(proofDir, 'team-on-b-after-member-changes.json'), `${json(afterRetire ?? null)}\n`);
+}
+
+/** A changes a task of B's team through its own Fleet route, with the same rules as on B's board (#1918). */
+async function changeTasksOnB(a, b, idB, teamId) {
+  const change = (body) => call(a.port, `/api/fleet/machines/${idB}/teams/${teamId}`, { method: 'PATCH', headers: OWNER_WRITE, body: json(body) });
+  const [first, second] = ['Draw a loaf for the cover', 'Draw a warm loaf for the cover'];
+  const added = await change({ action: 'add-task', name: B_TEAM.builder, text: first });
+  const taskId = added.json?.team?.tasks?.find((task) => task.title === first)?.taskId;
+  if (!check('A gives a builder on B a further task', added.status === 200 && Boolean(taskId), `${added.status} ${added.text.slice(0, 160)}`)) return;
+  const changes = [
+    ['A changes the text of a task on B', { text: second }, (team) => team.tasks.some((task) => task.taskId === taskId && task.title === second)],
+    ['A gives a task on B to another member', { name: B_TEAM.lead }, (team) => team.tasks.some((task) => task.taskId === taskId && task.assignee === B_TEAM.lead)],
+    ['A takes a task on B back', { takenBack: true }, (team) => !team.tasks.some((task) => task.taskId === taskId) && team.takenBack?.some((task) => task.taskId === taskId)],
+    ['A brings it back', { takenBack: false }, (team) => team.tasks.some((task) => task.taskId === taskId && task.title === second && task.assignee === B_TEAM.lead)],
+  ];
+  for (const [name, fields, holds] of changes) {
+    const changed = await change({ action: 'change-task', taskId, ...fields });
+    const team = await teamOn(b, teamId);
+    check(name, changed.status === 200 && Boolean(team && holds(team)), `${changed.status} ${changed.json?.problem?.message ?? ''} ${json([...team?.tasks ?? [], ...team?.takenBack ?? []].find((task) => task.taskId === taskId) ?? null).slice(0, 300)}`);
+  }
+  const read = await call(a.port, `/api/fleet/machines/${idB}/teams/${teamId}?changesOf=${taskId}`);
+  const made = read.json?.team?.tasks?.find((task) => task.taskId === taskId)?.changes;
+  check('A sees every change of the task, its first text, and that A made them', made?.length === changes.length && made.at(-1).before?.problem === first && made.every(({ by }) => by?.kind === 'machine' && by.name),
+    json(made ?? read.text.slice(0, 200)));
 }
 
 /**

@@ -6,7 +6,7 @@ import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { StorageKey } from '@/shared/types/storage';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -50,6 +50,8 @@ async function PUT_handler(
     if (isPersonaOwnedConversationState(sharedState)) {
       const personaNotLocal = assertLocalRequest(request);
       if (personaNotLocal) return personaNotLocal;
+    }
+    if (isAnsweredByPersona(sharedState)) {
       return NextResponse.json(
         { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
         { status: 409 },

@@ -25,6 +25,7 @@ import { settingsPageMessageRows } from './catalogs/settingsPage';
 import { settingsStartMessageRows } from './catalogs/settingsStart';
 import { settingsWordsMessageRows } from './catalogs/settingsWords';
 import { ultrateamMessageRows } from './catalogs/ultrateam';
+import { ultrateamTaskMessageRows } from './catalogs/ultrateamTasks';
 import { docsMessageRows } from './catalogs/docs';
 import { validationMessageRows } from './catalogs/validation';
 import { ticketsMessageRows } from './catalogs/tickets';
@@ -251,6 +252,7 @@ const messageRows = {
   ...settingsStartMessageRows,
   ...settingsWordsMessageRows,
   ...ultrateamMessageRows,
+  ...ultrateamTaskMessageRows,
   ...docsMessageRows,
   ...validationMessageRows,
   ...ticketsMessageRows,

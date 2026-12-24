@@ -5,13 +5,14 @@ import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, Icon
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 import { useInterval } from '@/frontend/hooks/timing';
 import type { FleetMachineView } from '@/shared/types/fleet';
-import type { UltrateamAction, UltrateamEvent, UltrateamView } from '@/shared/types/ultrateam';
+import type { UltrateamEvent, UltrateamView } from '@/shared/types/ultrateam';
 import { actOnTeam, readAllEvents, readLinkedMachines, readTeam, type TeamMachine, type TeamPlace } from './api';
 import { BoardTab } from './BoardTab';
 import { GraphTab } from './GraphTab';
-import { LeadMessage } from './LeadMessage';
+import { LeadMessage, type Act } from './LeadMessage';
 import { MembersTab, type TeamMachines } from './MembersTab';
 import { MessagesTab } from './MessagesTab';
 import { messagesOf } from './replay';
@@ -138,6 +139,7 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
   const [readProblem, setReadProblem] = useState<string | null>(null);
   const [actionProblem, setActionProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [toLead, setToLead] = useState('');
   const [fleet, setFleet] = useState<{ thisMachineId?: string; list: FleetMachineView[]; problem: string | null }>({ list: [], problem: null });
   const view = team?.teamId === teamId ? team.view : null;
   const live = view?.status === 'working' || view?.status === 'paused';
@@ -163,14 +165,14 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
   const history = useTeamHistory(teamId, place, live, host);
   const messages = messagesOf(history.events);
 
-  const act = useCallback(async (action: UltrateamAction): Promise<boolean> => {
+  const act = useCallback<Act>(async (action) => {
     setBusy(true);
     setActionProblem(null);
     try {
-      const next = await actOnTeam(teamId, action, place);
+      const { team: next, task } = await actOnTeam(teamId, action, place);
       setTeam((current) => ({ ...(current?.teamId === teamId ? current : {}), teamId, view: next }));
       onChanged?.(next);
-      return true;
+      return { task };
     } catch (error) {
       setActionProblem(t('ultrateam.action.failed', { error: errorText(error) }));
       return false;
@@ -202,14 +204,14 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
       )}
       {view && (
         <>
-          {live && <LeadMessage act={act} busy={busy} />}
+          {live && <LeadMessage act={act} busy={busy} text={toLead} onText={setToLead} />}
           <Tabs variant="scrollable" value={tab} onChange={(_event, next: TabId) => setTab(next)} aria-label={t('ultrateam.card.label')}
             sx={{ borderBottom: 1, borderColor: 'divider', mb: 1.5, ...(host && { '& .MuiTab-root': { minWidth: 0, px: 0.75 } }) }}>
             {TABS.map((entry) => <Tab key={entry.id} value={entry.id} label={t(entry.label)} id={`ultrateam-tab-${entry.id}`} aria-controls={`ultrateam-panel-${entry.id}`} />)}
           </Tabs>
           <Box role="tabpanel" id={`ultrateam-panel-${tab}`} aria-labelledby={`ultrateam-tab-${tab}`}>
             {tab === 'members' && <MembersTab team={view} act={act} busy={busy} machines={machines} machinesProblem={machinesProblem} />}
-            {tab === 'board' && <BoardTab team={view} act={act} busy={busy} />}
+            {tab === 'board' && <BoardTab team={view} act={act} busy={busy} machines={machines} />}
             {tab === 'messages' && <MessagesTab team={view} messages={messages} />}
             {tab === 'graph' && <GraphTab team={view} messages={messages} machines={machines.list} teamMachineName={machines.teamMachineName} />}
           </Box>
@@ -230,6 +232,7 @@ export function UltrateamTeamDialog({ open, onClose, ...props }: Omit<UltrateamT
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="lg" aria-labelledby={titleId(props.teamId)}>
       <DialogContent>{open && <UltrateamTeamView {...props} onClose={onClose} />}</DialogContent>
+      {open && <div ref={offerToastPlace} />}
     </Dialog>
   );
 }

@@ -45,10 +45,19 @@ export interface UltrateamViewMember {
 /** The board's task for the whole job; every other task is a part of it. */
 export const ULTRATEAM_GOAL_TASK = 'goal';
 
+/** What counts as done for a whole job without a checklist. */
+export const goalAcceptance = (goal: string): string => `The goal is met in full: ${goal}`;
+
+/** Whether what counts as done only repeats what should be done. Then a new text changes both. */
+export function repeatsText({ taskId, problem, acceptance }: { taskId: string; problem: string; acceptance: string }): boolean {
+  return acceptance === problem || (taskId === ULTRATEAM_GOAL_TASK && acceptance === goalAcceptance(problem));
+}
+
 export interface UltrateamViewTask {
   taskId: string;
   title: string;
-  assignee: string;
+  /** Left out while nobody has the task. */
+  assignee?: string;
   reviewer: string;
   status: string;
   column: 'todo' | 'doing' | 'review' | 'done';
@@ -65,6 +74,29 @@ export interface UltrateamViewTask {
   /** The reviewer's last words on the current hand-in. */
   reviewNote?: string;
   reviewAccepted?: boolean;
+  /** When it was last changed after it was given out. */
+  changedAt?: number;
+  /** Every change since it was given out, newest first. Only for the task that was asked for (`?changesOf=`). */
+  changes?: UltrateamTaskChange[];
+  /** The accepted task this one was made from, because its text was changed after it was done. */
+  madeFrom?: string;
+}
+
+/** Who changed a task: a member of the team, the person on the team's machine, the AI of the team's chat, or a linked machine. */
+export type UltrateamChangeMaker = { kind: 'member' | 'machine'; name: string } | { kind: 'person' | 'chat' };
+
+/** One change of a task that was already given out (#1918). */
+export interface UltrateamTaskChange {
+  at: number | null;
+  /** Left out when it is not known. */
+  by?: UltrateamChangeMaker;
+
+  what: Array<'given_out' | 'text' | 'assignee' | 'taken_back' | 'brought_back'>;
+  reason?: string;
+  /** Who got it, when it went to somebody. */
+  assignee?: string;
+  /** The text before this change, when the text changed. */
+  before?: { problem: string; acceptance: string };
 }
 
 export interface UltrateamViewMessage {
@@ -98,6 +130,8 @@ export interface UltrateamView {
   checklist?: string;
   members: UltrateamViewMember[];
   tasks: UltrateamViewTask[];
+  /** Tasks that are no longer to be done; each can be brought back. */
+  takenBack?: UltrateamViewTask[];
   messages: UltrateamViewMessage[];
   /** The tool calls and tests the team's chat asks the person about right now, by id. */
   waitingCalls?: string[];
@@ -160,6 +194,7 @@ export type UltrateamAction =
   | { action: 'stop-member'; member: string }
   | { action: 'message'; text: string; taskId?: string }
   | { action: 'add-task'; name: string; text: string }
+  | { action: 'change-task'; taskId: string; text?: string; acceptance?: string; name?: string | null; takenBack?: boolean }
   | { action: 'add-member'; member: UltrateamMemberInput }
   | { action: 'set-member'; name: string; model?: string | null; effort?: string | null; machineId?: string | null; instructions?: string | null }
   | { action: 'replace-member'; name: string; model?: string | null; effort?: string | null; machineId?: string | null }
