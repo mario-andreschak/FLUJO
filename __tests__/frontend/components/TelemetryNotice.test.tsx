@@ -1,5 +1,6 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Dialog } from '@mui/material';
+import { AppFrame } from '@/frontend/components/ui';
 import TelemetryNotice, { TELEMETRY_NOTICE_SECONDS } from '@/frontend/components/TelemetryNotice';
 
 const mockUpdateSettings = jest.fn();
@@ -31,6 +32,18 @@ describe('daily activity sharing notice', () => {
     await act(async () => { jest.runOnlyPendingTimers(); });
     expect(screen.queryByText('telemetry.notice.sent')).not.toBeInTheDocument();
     expect(mockUpdateSettings).not.toHaveBeenCalled();
+  });
+
+  it('stands above the page in the new frame, over nothing, until the person closes it', async () => {
+    window.matchMedia = jest.fn().mockReturnValue({ matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn() });
+    render(<AppFrame column={<nav />} waiting={0}><TelemetryNotice /><main>A chat</main></AppFrame>);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(screen.getByRole('alert').nextElementSibling).toBe(screen.getByRole('main'));
+
+    await act(async () => { jest.advanceTimersByTime((TELEMETRY_NOTICE_SECONDS + 5) * 1000); });
+    expect(screen.getByRole('alert')).toHaveTextContent('telemetry.notice.sent');
+    fireEvent.click(screen.getByRole('button', { name: 'common.close' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('never covers a dialog, and is there for its full time after the dialog closes', async () => {

@@ -7,7 +7,7 @@ let environment;
 const toolNames = Array.from({ length: 128 }, (_, index) => `fixture_tool_${String(index + 1).padStart(3, '0')}`);
 
 test.beforeEach(async () => {
-  environment = await createFeatureBrowserEnvironment({
+  environment = await createFeatureBrowserEnvironment({ firstVisit: true,
     applicationRoot: process.env.FEATURE_BROWSER_APP_DIR, initialConnections: 'ui',
   });
 });
