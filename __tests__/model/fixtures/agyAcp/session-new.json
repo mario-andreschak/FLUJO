@@ -1,6 +1,6 @@
 {
   "description": "session/new reply with models, modes and config options; available commands of the default agent and of FLUJO's agent.",
-  "recordedWith": "agy 1.5.22 (Windows x64), API-key mode, local stand-in model",
+  "recordedWith": "agy 1.5.22 (Windows x64), flujoAgentCommands agy 1.6.4 (Linux x64), API-key mode, local stand-in model",
   "request": {
     "jsonrpc": "2.0",
     "id": 3,
@@ -303,16 +303,20 @@
         "sessionUpdate": "available_commands_update",
         "availableCommands": [
           {
+            "name": "compact",
+            "description": "Compact the conversation now (summarize history to free up the context window)."
+          },
+          {
             "name": "plan",
             "description": "Plan carefully before executing a task."
           },
           {
-            "name": "grill-me",
-            "description": "Interview me to align on a plan."
-          },
-          {
             "name": "learn",
             "description": "Reflect on recent successes or corrections to capture reusable skills or rules."
+          },
+          {
+            "name": "usage",
+            "description": "Show session token usage and account quota"
           }
         ]
       }

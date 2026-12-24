@@ -153,8 +153,8 @@ test('unexpected current-file changes refuse both resume and rollback before any
   expect(await isCredentialMigrationPending()).toBe(true);
 });
 
-test.each([[1, false], [1, true], [2, false], [2, true]] as const)(
-  'closed inventory preserves absent stores and authentic v%s recovery (rollback=%s)', async (version, rollback) => {
+test.each([['v1', false], ['v1', true], ['v2 before outside agents', false], ['v2 before outside agents', true], ['v2', false], ['v2', true]] as const)(
+  'closed inventory preserves absent stores and authentic %s recovery (rollback=%s)', async (version, rollback) => {
     await fs.unlink(fileFor('registry_account'));
     sourceBytes.delete('registry_account');
     await pending('record_written');
@@ -162,11 +162,13 @@ test.each([[1, false], [1, true], [2, false], [2, true]] as const)(
     let journal;
     try { journal = JSON.parse(plaintext.toString()); } finally { plaintext.fill(0); }
     expect(journal.version).toBe(2);
-    expect(journal.inventory).toEqual(['models', 'mcp_servers', 'global_env_vars', 'registry_account', 'encryption_key']
-      .map(store => ({ store, present: store !== 'registry_account' })));
-    if (version === 1) {
-      journal.version = 1;
-      delete journal.inventory;
+    expect(journal.inventory).toEqual(['models', 'mcp_servers', 'global_env_vars', 'registry_account', 'a2a_agents', 'encryption_key']
+      .map(store => ({ store, present: store !== 'registry_account' && store !== 'a2a_agents' })));
+    if (version !== 'v2') {
+      if (version === 'v1') {
+        journal.version = 1;
+        delete journal.inventory;
+      } else journal.inventory = journal.inventory.filter(({ store }: { store: string }) => store !== 'a2a_agents');
       const legacyPlaintext = Buffer.from(JSON.stringify(journal));
       try { await fs.writeFile(credentialMigrationPath(), await sealRecipientTransfer(legacyPlaintext, recoveryPassphrase)); }
       finally { legacyPlaintext.fill(0); }

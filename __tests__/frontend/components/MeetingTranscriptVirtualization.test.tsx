@@ -24,6 +24,7 @@ const mockTranslations: Record<string, string> = {
   'meetings.motion.no': 'no',
   'meetings.motion.abstain': 'abstain',
   'meetings.transcript.you': 'You',
+  'meetings.transcript.privateFrom': 'Private: {from} to {to}',
   'meetings.transcript.waitingTitle': 'Waiting for the conversation',
   'meetings.transcript.waiting': 'Messages will appear when someone speaks.',
   'meetings.transcript.noMatches': 'No matching messages',
@@ -434,6 +435,24 @@ describe('MeetingTranscript with react-window v2', () => {
     expect(returnedAlice.style.height).toBe(estimatedAliceHeight);
     resizeRows([returnedAlice, 390], [rowFor(list, 'Ben content that wraps at phone width.'), 160]);
     expect(rowFor(list, 'Ben content that wraps at phone width.').style.transform).toBe('translateY(390px)');
+  });
+
+  it('names the machine under an answer and a failure of a Fleet participant, and says why it had no tools once', () => {
+    const run = { machineId: 'm_fly', machineName: 'Fly.io 1', conversationId: 'there', notice: 'older-machine' as const };
+    const failure = { ...spoke('ben-failed', 'ben', ''), type: 'participant:error', error: 'Out of credit.', fleetRun: { ...run, notice: undefined } } as unknown as MeetingEvent;
+    render(<MeetingTranscript meeting={meeting} events={[{ ...spoke('one', 'alice', 'First.'), fleetRun: run }, { ...spoke('two', 'alice', 'Second.'), fleetRun: run }, failure]} />);
+    flushAnimationFrames();
+    expect(screen.getAllByRole('button', { name: 'chat.fleet.openOnMachine' })).toHaveLength(3);
+    expect(screen.getAllByText('chat.fleet.olderMachine')).toHaveLength(1);
+  });
+
+  it('names the Ultrateam, not the participant it works for, as the sender of its private message', () => {
+    const privately = (eventId: string, over: object) => ({ ...eventBase(eventId), type: 'private-message', audience: ['alice'], toParticipantIds: ['alice'], fromParticipantId: 'alice', content: eventId, ...over }) as unknown as MeetingEvent;
+    render(<MeetingTranscript meeting={meeting} events={[privately('Team report.', { fromTeamId: 'team-1' }), privately('Own note.', { audience: ['ben'], toParticipantIds: ['ben'] })]} />);
+    flushAnimationFrames();
+    const list = screen.getByRole('list');
+    expect(within(rowFor(list, 'Team report.')).getByText('Private: Ultrateam to Alice')).toBeTruthy();
+    expect(within(rowFor(list, 'Own note.')).getByText('Private: Alice to Ben')).toBeTruthy();
   });
 
   it('stops following when the reader scrolls up during a live meeting (#1509)', () => {

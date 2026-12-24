@@ -1,0 +1,122 @@
+name: Newest Antigravity
+
+# Pull requests are tested with the Antigravity release in scripts/agy-checked-release.json, so a new one from Google
+# never holds them up. This tests main with Google's newest release, once a day and at once when a new one is out, and
+# keeps one issue in step with the result. GitHub skips most schedules here (#1704), so a push to main asks as well.
+# See docs/corrections/a-new-agent-program-never-turns-pull-requests-red.md.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '27 5,11,17,23 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The next push waits until a running check has left its proof, and then has nothing to do.
+concurrency:
+  group: newest-antigravity
+  cancel-in-progress: false
+
+jobs:
+  look:
+    name: Is there something to check
+    if: github.repository == 'mario-andreschak/FLUJO' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.look.outputs.version }}
+      proof: ${{ steps.look.outputs.proof }}
+      due: ${{ steps.look.outputs.due }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - name: Ask Google for its newest version
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/newest-antigravity.mjs look
+
+  check:
+    name: Antigravity ${{ needs.look.outputs.version }} (${{ matrix.os }})
+    needs: look
+    if: needs.look.outputs.due == 'true'
+    # The issue tells about a failure; the commit on main did nothing wrong.
+    continue-on-error: true
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+          cache: npm
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - run: npm ci --include=dev
+      - name: Install Google's newest Antigravity the way FLUJO does and run it against the local stand-in model
+        run: node scripts/newest-antigravity.mjs check ${{ matrix.os }}.json
+      - name: Keep the results for the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: newest-antigravity-results-${{ matrix.os }}
+          path: ${{ matrix.os }}.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+  report:
+    name: Keep the issue in step
+    needs: [look, check]
+    if: ${{ !cancelled() && needs.look.outputs.due == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: newest-antigravity-results-*
+          merge-multiple: true
+          path: results
+      - name: Open, update or close the issue
+        id: report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.look.outputs.version }}
+        run: node scripts/newest-antigravity.mjs report results
+      - name: Remember that this version was checked today
+        if: steps.report.outputs.result != 'unknown'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ needs.look.outputs.proof }}
+          path: results
+          overwrite: true
+          retention-days: 7
