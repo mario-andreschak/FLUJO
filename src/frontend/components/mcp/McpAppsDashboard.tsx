@@ -26,6 +26,8 @@ import DialogHeaderActions from '@/frontend/components/shared/DialogHeaderAction
 import { mcpAppKey as appKey, useMcpAppsDiscovery } from './useMcpAppsDiscovery';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { MainButton } from '@/frontend/components/ui';
+import { emitLaunchGlobalMcpApp } from '@/frontend/utils/quickActions';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 /** Server + `ui://` resource the dashboard should preview when it opens (#396). */
@@ -252,7 +254,21 @@ const McpAppsDashboard: React.FC<McpAppsDashboardProps> = ({
                 </Stack>
               ) : (
                 <Box>
-                  <Typography variant="h6">{t('mcp.apps.preview', { app: selectedApp.name })}</Typography>
+                  <Stack direction="row" sx={{ gap: 1.5, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <Typography variant="h6" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{t('mcp.apps.preview', { app: selectedApp.name })}</Typography>
+                    <Tooltip title={t('mcp.apps.openHelp')} describeChild>
+                      <span>
+                        <MainButton
+                          onClick={() => {
+                            emitLaunchGlobalMcpApp({ serverName: selectedApp.serverName, uri: selectedApp.uri });
+                            onClose();
+                          }}
+                        >
+                          {t('mcp.apps.open')}
+                        </MainButton>
+                      </span>
+                    </Tooltip>
+                  </Stack>
                   {selectedApp.description && (
                     <Typography color="text.secondary" sx={{ mt: 0.5 }}>{selectedApp.description}</Typography>
                   )}

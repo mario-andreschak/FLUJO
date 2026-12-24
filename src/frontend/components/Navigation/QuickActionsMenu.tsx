@@ -21,7 +21,6 @@ import {
   BuildRounded,
   ChevronRightRounded,
 } from '@mui/icons-material';
-import { alpha, useTheme } from '@mui/material/styles';
 
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import {
@@ -46,12 +45,6 @@ export interface QuickActionsMenuProps {
   pathname: string;
   /** Navigation-owned, interception-aware push. */
   onNavigate: (href: string) => void;
-  /**
-   * `floating` is the bottom-left control of the desktop layout; `drawer` is
-   * the same action pinned to the bottom of the compact navigation Drawer, so
-   * the spatial intent of issue #396 survives in compact navigation.
-   */
-  variant?: 'floating' | 'drawer';
   /** Called after an action so the compact Drawer can close itself. */
   onAction?: () => void;
 }
@@ -59,7 +52,7 @@ export interface QuickActionsMenuProps {
 type QuickActionsView = 'root' | 'mcp';
 
 /**
- * Bottom-left quick actions (#396): `New Chat` and an `MCP App` hierarchy of
+ * Quick actions (#396): `New Chat` and an `MCP App` hierarchy of
  * favorited servers → published apps, with linked tools in a child menu.
  *
  * This component owns placement and interaction only. Everything it triggers is
@@ -71,11 +64,9 @@ type QuickActionsView = 'root' | 'mcp';
 export default function QuickActionsMenu({
   pathname,
   onNavigate,
-  variant = 'floating',
   onAction,
 }: QuickActionsMenuProps) {
   const { t } = useI18n();
-  const theme = useTheme();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [view, setView] = useState<QuickActionsView>('root');
   const [toolsMenu, setToolsMenu] = useState<{
@@ -86,9 +77,9 @@ export default function QuickActionsMenu({
   const paperRef = useRef<HTMLDivElement | null>(null);
   const open = Boolean(anchorEl);
 
-  const triggerId = `quick-actions-trigger-${variant}`;
-  const menuId = `quick-actions-menu-${variant}`;
-  const toolsMenuId = `quick-actions-tools-menu-${variant}`;
+  const triggerId = 'quick-actions-trigger';
+  const menuId = 'quick-actions-menu';
+  const toolsMenuId = 'quick-actions-tools-menu';
 
   // MCP discovery is scoped to the MCP branch, so opening the menu — and
   // `New Chat` in particular — never waits for an MCP round trip.
@@ -344,7 +335,7 @@ export default function QuickActionsMenu({
     );
   }
 
-  const trigger = variant === 'drawer' ? (
+  const trigger = (
     <Button
       id={triggerId}
       fullWidth
@@ -355,30 +346,7 @@ export default function QuickActionsMenu({
       aria-expanded={open}
       aria-controls={open ? menuId : undefined}
       data-app-quick-actions
-      sx={{ justifyContent: 'flex-start', px: 1.5, py: 1, borderRadius: 2.5, fontWeight: 700 }}
-    >
-      {t('nav.quickActions')}
-    </Button>
-  ) : (
-    <Button
-      id={triggerId}
-      variant="contained"
-      color="primary"
-      startIcon={<BoltRounded />}
-      onClick={(event) => setAnchorEl(event.currentTarget)}
-      aria-haspopup="menu"
-      aria-expanded={open}
-      aria-controls={open ? menuId : undefined}
-      data-app-quick-actions
-      size="small"
-      sx={{
-        px: 1.25,
-        borderRadius: 999,
-        fontSize: '0.76rem',
-        fontWeight: 700,
-        textTransform: 'none',
-        boxShadow: `0 6px 16px ${alpha(theme.palette.primary.main, 0.28)}`,
-      }}
+      sx={{ justifyContent: 'flex-start', px: 1.5 }}
     >
       {t('nav.quickActions')}
     </Button>

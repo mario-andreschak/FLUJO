@@ -11,6 +11,7 @@ import KindLogo from './KindLogo';
 import { MEMBER_STATE_KEYS, kindName, machineSubtitle } from './fleetText';
 import { machinesInOrder, swarmsOf, type FleetSelection } from './layout';
 import { MEMBER_COLORS, STATE_COLORS } from './visuals';
+import CutText from '@/frontend/components/ui/CutText';
 
 export interface FleetTreeProps {
   overview: FleetOverview;
@@ -62,6 +63,10 @@ export default function FleetTree({ overview, selection, onSelect }: FleetTreePr
     const selected = selection?.kind === 'machine' && selection.machineId === machine.machineId;
     const stateId = `fleet-tree-${machine.machineId}-state`;
     const swarms = swarmsOf(machine, overview.swarms);
+    const machineState = [
+      machine.isThis ? machineSubtitle(machine, t, locale) : `${kindName(machine.kind, t)} · ${machineSubtitle(machine, t, locale)}`,
+      machine.introducedBy ? t('fleet.tree.introducedBy', { name: machine.introducedBy.name }) : null,
+    ].filter(Boolean).join(' · ');
     return (
       <Box component="li" key={machine.machineId} sx={{ listStyle: 'none' }}>
         <ListItemButton
@@ -73,16 +78,14 @@ export default function FleetTree({ overview, selection, onSelect }: FleetTreePr
         >
           <KindLogo kind={machine.kind} isThis={machine.isThis} size={30} dimmed={machine.state === 'sleeping' || machine.state === 'offline'} />
           <Box sx={{ minWidth: 0, flex: 1 }}>
-            <Typography variant="body2" noWrap sx={{ fontWeight: 700 }}>{machine.name}</Typography>
+            <CutText variant="body2" sx={{ fontWeight: 700 }}>{machine.name}</CutText>
             <Typography
               id={stateId}
               variant="caption"
-              noWrap
               component="div"
-              sx={{ color: machine.state === 'failed' ? 'error.main' : 'text.secondary' }}
+              sx={{ color: machine.state === 'failed' ? 'error.main' : 'text.secondary', overflowWrap: 'anywhere' }}
             >
-              {machine.isThis ? machineSubtitle(machine, t, locale) : `${kindName(machine.kind, t)} · ${machineSubtitle(machine, t, locale)}`}
-              {machine.introducedBy && ` · ${t('fleet.tree.introducedBy', { name: machine.introducedBy.name })}`}
+              {machineState}
             </Typography>
           </Box>
           <Dot color={STATE_COLORS[machine.state]} glow={machine.state === 'online' || machine.state === 'failed'} />
@@ -101,6 +104,7 @@ export default function FleetTree({ overview, selection, onSelect }: FleetTreePr
     const selected = selection?.kind === 'swarm' && selection.machineId === machine.machineId && selection.swarmId === swarm.swarmId;
     const open = isOpen(key, swarm);
     const working = swarm.members.filter((member) => member.state === 'working').length;
+    const swarmState = working > 0 ? tp('fleet.map.working', working) : tp('fleet.map.agents', swarm.members.length);
     const listId = `fleet-tree-${key.replace(/[^a-zA-Z0-9_-]/g, '-')}-agents`;
     return (
       <Box component="li" key={key} sx={{ listStyle: 'none' }}>
@@ -113,9 +117,9 @@ export default function FleetTree({ overview, selection, onSelect }: FleetTreePr
           >
             <GroupsRounded sx={{ fontSize: 18, color: '#c4b5fd' }} />
             <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Typography variant="body2" noWrap sx={{ fontWeight: 650, fontSize: '0.82rem' }}>{swarm.title}</Typography>
-              <Typography variant="caption" color="text.secondary" noWrap component="div">
-                {working > 0 ? tp('fleet.map.working', working) : tp('fleet.map.agents', swarm.members.length)}
+              <CutText variant="body2" sx={{ fontWeight: 650 }}>{swarm.title}</CutText>
+              <Typography variant="caption" color="textSecondary" component="div">
+                {swarmState}
               </Typography>
             </Box>
           </ListItemButton>
@@ -148,8 +152,8 @@ export default function FleetTree({ overview, selection, onSelect }: FleetTreePr
                     sx={rowSx(agentSelected, 2)}
                   >
                     <Dot color={MEMBER_COLORS[member.state]} glow={member.state === 'working'} />
-                    <Typography variant="body2" noWrap sx={{ fontSize: '0.8rem', flex: 1, minWidth: 0 }}>{member.name}</Typography>
-                    <Typography variant="caption" color={member.state === 'failed' ? 'error.main' : 'text.secondary'} noWrap>
+                    <CutText variant="body2" sx={{ flex: 1 }}>{member.name}</CutText>
+                    <Typography variant="caption" color={member.state === 'failed' ? 'error' : 'textSecondary'} sx={{ flexShrink: 0 }}>
                       {t(MEMBER_STATE_KEYS[member.state])}
                     </Typography>
                   </ListItemButton>

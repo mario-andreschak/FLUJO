@@ -266,7 +266,7 @@ export default function FleetPage() {
 
   return (
     <Box sx={{ height: PAGE_HEIGHT, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: { xs: 'auto', md: 'hidden' }, '& > [data-page-header]': { flexShrink: 0 } }} data-testid="fleet-page">
-      <PageHeader compact icon={SatelliteAltRounded} eyebrowKey="fleet.page.eyebrow" titleKey="fleet.page.title" descriptionKey="fleet.page.description" actions={headerActions} />
+      <PageHeader compact icon={SatelliteAltRounded} titleKey="fleet.page.title" descriptionKey="fleet.page.description" actions={headerActions} />
       {staleBanner}
       {buildingBanner}
       {secretsBanner}

@@ -1,7 +1,7 @@
 # FLUJO feature map
 
 What a user can do on each page, how to get there, and how to drive it. People
-and agents use the same names from here, so "the agent list" or "the Talk page"
+and agents use the same names from here, so "the agent list" or "the Chats page"
 means one thing. The `verify-flujo` skill (`.claude/skills/verify-flujo/SKILL.md`)
 explains how to launch a throwaway FLUJO and drive these steps.
 
@@ -104,7 +104,7 @@ while a call waits, reload and double click, Stop, a failed save, a sub-flow's
 wait in the parent chat and in the approval inbox, keyboard use, a Claude
 subscription model and a paused automation. It always starts its own FLUJO from
 the production build and removes it afterwards. Evidence lands in
-`tool-approval-journey/`. The steps are listed in [Talk](talk.md)
+`tool-approval-journey/`. The steps are listed in [Chats](talk.md)
 (`talk-tool-approval`).
 
 ## Human step journey
@@ -165,7 +165,7 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 - [AI Setup](ai-setup.md): connect and manage the AI models every agent uses.
 - [Connected Apps](connected-apps.md): connect apps (MCP tool servers) that give agents extra abilities.
 - [Agents](agents.md): the agent (flow) list and the visual builder.
-- [Talk](talk.md): chat with a saved agent, or Quick Chat straight with a model.
+- [Chats](talk.md): chat with a saved agent, or Quick Chat straight with a model.
 - [Fleet](fleet.md): every FLUJO you can reach on one map: link machines, start cloud FLUJOs, watch swarms.
 - [Automations](automations.md): triggers that run agents on their own (also at `/executions`).
 - [Waves](waves.md): a read-only picture of what automations will run and how they connect.

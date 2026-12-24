@@ -17,7 +17,7 @@ jest.mock('@/frontend/contexts/I18nContext', () => ({ useI18n: () => ({
   formatNumber: (value: number, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat('en', options).format(value),
   formatDate: (value: string, options?: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en', options).format(new Date(value)), locale: 'en',
 }) }));
-jest.mock('@/frontend/utils/theme', () => ({ useThemeUtils: () => ({ visualStyle: 'modern' }) }));
+jest.mock('@/frontend/utils/theme', () => ({ useThemeUtils: () => ({}) }));
 jest.mock('@/frontend/components/models/list/ModelTestDialog', () => ({ __esModule: true, default: () => null }));
 
 const now = Date.now();

@@ -305,12 +305,10 @@ export function ConversationChainGraph() {
       <PageHeader
         titleKey="chainChat.title"
         descriptionKey="chainChat.subtitle"
-        eyebrowKey="chainChat.eyebrow"
         icon={AccountTreeRoundedIcon}
         badge={<Chip size="small" color="secondary" variant="outlined" label={t('chainChat.experimental')} sx={{ height: 20, fontSize: '0.64rem' }} />}
         actions={actions}
         compact
-        maxWidth="none"
       />
       {body}
     </Box>

@@ -148,7 +148,7 @@ Drop in a **Subflow** node to call another flow. Choose what context it receives
 
 ### Talk and debugging
 
-- **One place for every agent:** select a saved agent in **Talk**, then start or resume a conversation.
+- **One place for every agent:** select a saved agent in **Chats**, then start or resume a conversation.
 - **Live execution view:** follow steps and tool results, with model usage and a context-window meter.
 - **Visual debugger:** set breakpoints, step through nodes, and inspect state before and after execution.
 - **Optional tool approvals:** review tool calls before they run. Approvals control actions; they do not sandbox local programs.

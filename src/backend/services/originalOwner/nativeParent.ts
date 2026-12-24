@@ -15,7 +15,7 @@ import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { getPersonaActivity } from '@/backend/services/enduringAgents/store';
 import type { FlowRunInput } from '@/backend/execution/flow/runFlow';
 import { controllerNativeSourceFor } from '@/backend/execution/extensions/controllerNativeAdapter';
-import { bindExecutionExtensionRun, bindNativeExecutionPersonaAuthority, assertExecutionExtensionCurrent } from '@/backend/execution/extensions';
+import { bindExecutionExtensionRun, bindNativeExecutionPersonaAuthority, assertExecutionExtensionCurrent, executionExtensionAdapter } from '@/backend/execution/extensions';
 import { getCapturedNativeOwnerRun, getNativeOriginalOwnerAuthority, retireNativeOriginalOwnerAuthority,
   type CapturedNativeOwnerRun, type OriginalOwnerAuthority } from './authority';
 import { installOriginalNativeProfile } from './nativeAccount';
@@ -70,7 +70,6 @@ export function createOriginalOwnerNativeParent(options: Options): OriginalOwner
   const bindingId = nativeDigest({ source: source.origin, tools: endpoint.origin, profile: options.codexProfile });
   const existing = parents.get(bindingId);
   if (existing) return existing;
-  if (parents.size >= 4) refuse('original_owner_native_parent_limit');
   installOriginalNativeProfile(options.codexProfile);
   const requester = Object.freeze({ origin: source.origin, authorization: `Bearer ${randomBytes(32).toString('base64url')}` });
   const toolAuthorization = `Bearer ${randomBytes(32).toString('base64url')}`;
@@ -419,7 +418,6 @@ export function createOriginalOwnerNativeParent(options: Options): OriginalOwner
     },
     async issueTool(context, name, args) {
       const item = get(context);
-      if (item.tickets.size >= 100 || tickets.size >= 10000) refuse('original_owner_native_ticket_limit');
       const captured = Object.freeze(structuredClone(args));
       const token = randomBytes(32).toString('base64url');
       const ticket: Ticket = { context: item, id: bytesDigest(token), name, args: captured, argsDigest: ownerDigest(captured) };
@@ -488,6 +486,8 @@ export function createOriginalOwnerNativeParent(options: Options): OriginalOwner
 export async function runOriginalOwnerNativeFlow<T>(input: FlowRunInput,
   task: (input: FlowRunInput) => Promise<T>): Promise<T> {
   if (!await getNativeOriginalOwnerAuthority(input.executionAuthority)) return task(input);
-  if (parents.size !== 1) refuse('original_owner_native_source_not_configured');
-  return [...parents.values()][0].withCapturedRun(input,task);
+  const adapter = executionExtensionAdapter();
+  const connected = [...parents.values()].find(parent => controllerNativeSourceFor(parent.transport.bindingId)?.adapter === adapter);
+  if (!connected) refuse('original_owner_native_source_not_configured');
+  return connected.withCapturedRun(input,task);
 }
