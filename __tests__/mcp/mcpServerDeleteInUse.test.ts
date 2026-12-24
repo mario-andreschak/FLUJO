@@ -46,6 +46,7 @@ jest.mock('@/backend/services/enduringAgents/personaAppGrants', () => {
 
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
+import { readAppUsage } from '@/backend/services/mcp/appUsage';
 import { deleteMcpServerAndMoveUses, findMcpServerUsage } from '@/backend/services/mcp/serverDeletion';
 import { missingTargets } from '@/backend/services/scheduler/missingTargets';
 import { listTrash } from '@/backend/services/trash';
@@ -189,6 +190,25 @@ describe('deleting a Connected App that is still used', () => {
     expect(configs.filter((config) => config.name === 'github-old')).toHaveLength(1);
   }));
 
+  it('says who uses each app, also agents with memory and automations, and hides only the names a person may not see', () => isolated(async () => {
+    await saveFlowUsing('triage', 'Triage', 'github-old');
+    const personaId = await personaWithApp('Jim', 'github-old');
+    executions.push(pollingAutomation('poll', 'Issue watch', 'github-old'));
+
+    expect(await readAppUsage({ personas: true, personaAutomations: true })).toEqual({
+      'github-old': [
+        { kind: 'automation', id: 'poll', name: 'Issue watch' },
+        { kind: 'persona', id: personaId, name: 'Jim' },
+        { kind: 'flow', id: 'triage', name: 'Triage' },
+      ],
+    });
+    expect((await readAppUsage({ personas: false, personaAutomations: false }))['github-old']).toEqual([
+      { kind: 'persona', id: '', name: '' },
+      { kind: 'automation', id: 'poll', name: 'Issue watch' },
+      { kind: 'flow', id: 'triage', name: 'Triage' },
+    ]);
+  }));
+
   it('switches every place to another app, keeping tool choices, then deletes', () => isolated(async () => {
     await saveFlowUsing('triage', 'Triage', 'github-old');
     const personaId = await personaWithApp('Jim', 'github-old');
@@ -284,7 +304,7 @@ describe('deleting a Connected App that is still used', () => {
 
     const usage = (await findMcpServerUsage('github-old'))!;
     expect(usage.uses.map((use) => use.place)).toEqual([
-      { kind: 'flow', flowId: core.id, flowName: core.name, steps: 1, personaName: 'Ana' },
+      { kind: 'flow', flowId: core.id, flowName: core.name, steps: 1, personaId: bundle.persona.id, personaName: 'Ana' },
     ]);
 
     const outcome = await deleteMcpServerAndMoveUses('github-old', {

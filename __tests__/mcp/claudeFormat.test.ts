@@ -194,6 +194,15 @@ describe('claudeFormat — import (fromClaudeFormat)', () => {
     expect((servers.find((s) => s.name === 'w2') as any).transport).toBe('websocket');
   });
 
+  it('takes an entry with only an address for an app on the web', () => {
+    const { servers, errors } = fromClaudeFormat({ web: { url: 'https://web.example/mcp' }, socket: { url: 'wss://socket.example' } });
+    expect(errors).toEqual([]);
+    expect(servers).toEqual([
+      expect.objectContaining({ transport: 'streamable', serverUrl: 'https://web.example/mcp' }),
+      expect.objectContaining({ transport: 'websocket', websocketUrl: 'wss://socket.example' }),
+    ]);
+  });
+
   it('reports an error for stdio entries missing a command, but imports the rest', () => {
     const json = JSON.stringify({
       mcpServers: {
@@ -201,7 +210,8 @@ describe('claudeFormat — import (fromClaudeFormat)', () => {
         bad: { args: ['x'] },
       },
     });
-    const { servers, errors } = fromClaudeFormat(json);
+    const { servers, errors, skipped } = fromClaudeFormat(json);
+    expect(skipped).toEqual(['bad']);
     expect(servers).toHaveLength(1);
     expect(servers[0].name).toBe('good');
     expect(errors.some((e) => e.includes('bad'))).toBe(true);

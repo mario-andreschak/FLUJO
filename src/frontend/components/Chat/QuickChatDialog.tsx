@@ -430,9 +430,6 @@ const QuickChatDialog: React.FC<QuickChatDialogProps> = ({
         path={server.rootPath || server.serverUrl || server.websocketUrl || ''}
         enabled={!server.disabled}
         transport={toCardTransport(server.transport)}
-        folder={server.folder}
-        favorite={server.favorite}
-        pickerMode
         onClick={() => addServer(server.name)}
       />
     ),

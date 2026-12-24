@@ -233,7 +233,7 @@ const useServerConnection = (open: boolean, node: Flow['nodes'][number] | null, 
     
     try {
       // Retry the server connection using the ref
-      await serverStatusRef.current.retryServer(serverName);
+      await serverStatusRef.current.refreshStatuses();
       
       // Load tools for this server
       const result = await mcpService.listServerTools(serverName);

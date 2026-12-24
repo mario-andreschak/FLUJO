@@ -1,6 +1,6 @@
 # Changes to the app list take turns, so none is lost
 
-Every change to the Connected Apps list reads the whole list, changes it and
+Every change to the app list reads the whole list, changes it and
 saves it back. Two changes at the same moment (adding two apps, or a sign-in
 finishing while an app is edited) both read the old list, and the second save
 threw the first change away (#1577).

@@ -163,6 +163,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/flujo/tools': 'workspace',
   '/api/mcp/model-risk-assessment': 'workspace',
   '/api/mcp/oauth-capability': 'workspace',
+  '/api/mcp/resolve': 'workspace',
   '/api/mcp/security-review': 'workspace',
   '/api/mcp/security-review/scanner': 'host', // builds the checking program with Docker on the server
   '/api/mcp/servers': 'workspace',
@@ -173,6 +174,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/servers/[name]/prompts/get': 'workspace',
   '/api/mcp/servers/[name]/resources': 'workspace',
   '/api/mcp/servers/[name]/resources/read': 'workspace',
+  '/api/mcp/servers/[name]/restart': 'workspace',
   '/api/mcp/servers/[name]/skills': 'workspace',
   '/api/mcp/servers/[name]/skills/approve': 'workspace',
   '/api/mcp/servers/[name]/skills/get': 'workspace',
@@ -186,6 +188,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/status': 'workspace',
   '/api/mcp/test-connection': 'workspace',
   '/api/mcp/test-connection/stream': 'workspace',
+  '/api/mcp/usage': 'workspace',
   '/api/model': 'workspace',
   '/api/model/[id]': 'workspace',
   '/api/model/allowance': 'workspace',

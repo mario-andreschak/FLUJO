@@ -29,7 +29,7 @@ import DialogHeaderActions from '@/frontend/components/shared/DialogHeaderAction
 import CardPickerDialog from '@/frontend/components/shared/CardPickerDialog';
 import CardPickerGrid, { CardPickerItem } from '@/frontend/components/shared/CardPickerGrid';
 import ServerCard from '@/frontend/components/mcp/MCPServerManager/ServerCard';
-import RootsManager from '@/frontend/components/mcp/MCPServerManager/Modals/ServerModal/tabs/ConfigureTab/RootsManager';
+import RootsManager from '@/frontend/components/mcp/RootsManager';
 import { FlowNode } from '@/frontend/types/flow/flow';
 import { useServerStatus, type ServerState } from '@/frontend/hooks/useServerStatus';
 import { useServerTools } from '@/frontend/hooks/useServerTools';
@@ -114,7 +114,7 @@ export const MCPNodePropertiesModal = ({
     servers,
     isLoading: isLoadingServers,
     loadError,
-    retryServer,
+    refreshStatuses,
   } = useServerStatus();
   const serverPicker = useCardPicker<ServerState>('mcp', servers);
   const selectedServer = nodeData?.properties.boundServer ?? '';
@@ -188,7 +188,7 @@ export const MCPNodePropertiesModal = ({
   const handleRetryAllServers = async () => {
     setRetryingAll(true);
     try {
-      await Promise.all(servers.map((server) => retryServer(server.name)));
+      await refreshStatuses();
     } finally {
       setRetryingAll(false);
     }
@@ -199,7 +199,7 @@ export const MCPNodePropertiesModal = ({
     logger.debug(`Retrying server: ${serverName}`);
     setRetryingServers((previous) => ({ ...previous, [serverName]: true }));
     try {
-      await retryServer(serverName);
+      await refreshStatuses();
       if (serverName === selectedServer) loadTools(true);
       return true;
     } catch (error) {
@@ -281,7 +281,6 @@ export const MCPNodePropertiesModal = ({
       path={server.path || server.rootPath || ''}
       enabled={!server.disabled}
       transport={server.transport}
-      pickerMode
       selected={boundServer === server.name}
       onClick={() => handleServerSelect(server.name)}
     />

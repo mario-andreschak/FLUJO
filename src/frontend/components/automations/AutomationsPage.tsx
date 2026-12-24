@@ -3,6 +3,7 @@
 import { useCallback, useState } from 'react';
 import { Alert, Box, Stack } from '@mui/material';
 import { v4 as uuid } from 'uuid';
+import { Failed } from '@/frontend/chat/setup/Failed';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
 import { useDeletion } from '@/frontend/components/trash/useDeletion';
@@ -21,11 +22,11 @@ import { useAutomationNames } from './page/useAutomationNames';
 import { useAutomations } from './page/useAutomations';
 import PlanTab from './plan/PlanTab';
 
-const deleteOne = async ({ execution }: PlannedExecutionListEntry) => {
-  const answer = await plannedExecutionsService.delete(execution.id);
-  if (!answer.success) throw new Error(answer.error);
-  return answer.undoId ? { trashId: answer.undoId } : undefined;
+const deleteOne = async (id: string) => {
+  const { success, undoId, error = '' } = await plannedExecutionsService.delete(id);
+  return success ? { deleted: undoId ? { trashId: undoId } : undefined } : { error };
 };
+const idOf = ({ execution }: PlannedExecutionListEntry) => execution.id;
 const nameOf = ({ execution }: PlannedExecutionListEntry) => execution.name;
 
 /** Work that starts by itself: as a list, over a day, and as a map of what starts what. */
@@ -40,7 +41,9 @@ export default function AutomationsPage() {
   const [newId, setNewId] = useState(() => uuid());
   const [left, setLeft] = useState<readonly AutomationWork[]>([]);
   const [resumed, setResumed] = useState<AutomationWork>();
-  const deletion = useDeletion({ deleteOne, nameOf, severalText: count => tp('automations.page.deletedSeveral', count), reload: load });
+  const deletion = useDeletion({
+    idOf, nameOf, deleteOne, severalText: ({ length }) => tp('automations.page.deletedSeveral', length), failedText: t('trash.deleteFailed'), reload: load,
+  });
 
   const ownZone = ownZoneIfNot(timezone);
   const { editId, isAdding, copyOf: sourceId, openId } = address;
@@ -157,7 +160,7 @@ export default function AutomationsPage() {
               </Alert>
             )}
             {isGone && <Alert severity="info" onClose={editId || sourceId ? address.closeForm : address.closeDetails}>{t('magicLink.notFound')}</Alert>}
-            {deletion.failed && <Alert severity="error" onClose={deletion.forgetFailure}>{deletion.failed}</Alert>}
+            <Failed reason={deletion.failed?.reason} onClose={deletion.forgetFailure}>{deletion.failed?.text}</Failed>
             {refused !== undefined && (
               <Alert severity="error" onClose={forgetRefusal}>
                 {t('automations.page.notChanged')}

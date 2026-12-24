@@ -161,6 +161,7 @@ client and transport registries.
 | `connectionTest.ts` | The "Test Run" probe on a throwaway client | Never registers the client; one classic-handshake retry. |
 | `serverStatus.ts` | The status the MCP page shows for one server | A live client is authoritative over stale OAuth hints. |
 | `appStatuses.ts` | The status of all servers in one answer (`GET /api/mcp/status`) | Reads the settings once and waits for no server. |
+| `appUsage.ts` | Which agents and automations use each app (`GET /api/mcp/usage`) | Leaves out the names a person may not see, and still counts them. |
 | `toolCounts.ts` | How many tools each server has | Counted in the background once per connection; the pages are told when a number is known. |
 | `serverConfigSave.ts` | What a config save writes: encrypted secrets, the managed root folder | Masked values keep the stored secret; bindings stay references. |
 | `serverConfigUpdate.ts` | Saving, renaming and deleting a config; aligning the live connection | A rename migrates flow references and tears down everything under the old name before connecting the new one. Only the service imports it: a Connected App someone picked is deleted through `deleteMcpServerAndMoveUses` (`__tests__/architecture/flowDeleteSingleEntry.test.ts`). |
