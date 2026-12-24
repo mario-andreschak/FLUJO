@@ -1,0 +1,152 @@
+.text {
+  overflow-wrap: anywhere;
+}
+
+.block + .block {
+  margin-top: 12px;
+}
+
+.block > :first-child {
+  margin-top: 0;
+}
+
+.block > :last-child {
+  margin-bottom: 0;
+}
+
+.text p {
+  white-space: pre-line;
+}
+
+.text p,
+.text ul,
+.text ol,
+.text blockquote {
+  margin: 0 0 12px;
+}
+
+.text ul,
+.text ol {
+  padding-inline-start: 22px;
+}
+
+.text li {
+  margin-bottom: 4px;
+}
+
+.text li > ul,
+.text li > ol {
+  margin: 4px 0 0;
+}
+
+.text li > p:last-child {
+  margin-bottom: 0;
+}
+
+.text h1,
+.text h2,
+.text h3,
+.text h4,
+.text h5,
+.text h6 {
+  margin: 20px 0 8px;
+  font-size: var(--font-chat);
+  font-weight: 640;
+  line-height: 24px;
+}
+
+.text h1 {
+  font-size: 18px;
+}
+
+.text h2 {
+  font-size: var(--font-section);
+}
+
+.text a {
+  --flujo-link-color: var(--accent-text);
+  font: inherit;
+}
+
+.text blockquote {
+  padding-inline-start: 14px;
+  border-inline-start: 2px solid var(--strong);
+  color: var(--text-2);
+}
+
+.text hr {
+  height: 1px;
+  margin: 20px 0;
+  border: 0;
+  background: var(--line);
+}
+
+.text img {
+  max-width: 100%;
+  height: auto;
+}
+
+.text code {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--code);
+  font-size: 13.5px;
+}
+
+.text pre {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--code);
+  line-height: 20px;
+}
+
+.text pre.block {
+  margin-bottom: 0;
+}
+
+.text pre code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  white-space: pre;
+}
+
+.text pre code > span {
+  display: block;
+}
+
+.wide {
+  margin-bottom: 12px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.wide table {
+  border-collapse: collapse;
+  font-size: var(--font-interface);
+  line-height: 22px;
+}
+
+.wide th,
+.wide td {
+  min-width: 72px;
+  padding: 7px 14px 7px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: normal;
+  text-align: start;
+  vertical-align: top;
+}
+
+.wide th {
+  color: var(--text-2);
+  font-weight: 570;
+}
