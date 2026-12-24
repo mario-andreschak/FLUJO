@@ -10,7 +10,7 @@
  * publishing needs a confirmed registry account.
  */
 import { createLogger } from '@/utils/logger';
-import { searchPackages, getPackageManifest, type RegistryPackageSearchResult } from '@/backend/utils/packageRegistryClient';
+import { searchPackages, getPackage, getPackageManifest, type RegistryPackageSearchResult } from '@/backend/utils/packageRegistryClient';
 
 const log = createLogger('backend/services/packages/packageRegistry');
 
@@ -29,6 +29,21 @@ export async function searchPackageRegistry(params: {
     return { items: [], page: params.page ?? 1, pageSize: params.pageSize ?? 20, total: 0, error: body?.error ?? `Registry responded with status ${status}` };
   }
   return body;
+}
+
+/**
+ * The newest version of an installed package. An install made before FLUJO kept the id is found by its name, when only
+ * one package has it.
+ */
+export async function findNewestVersion(id: string | undefined, name: string): Promise<{ id: string; version: string } | null> {
+  const given = (status: number) => status >= 200 && status < 300;
+  if (id) {
+    const { status, body } = await getPackage(id);
+    return given(status) && body?.latestVersion ? { id, version: body.latestVersion } : null;
+  }
+  const { status, body } = await searchPackages({ q: name });
+  const [match, another] = given(status) ? (body?.items ?? []).filter((item) => item.name === name) : [];
+  return match && !another ? { id: match.id, version: match.latestVersion } : null;
 }
 
 /**

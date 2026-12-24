@@ -6,9 +6,7 @@ import {
   SpotlightCache,
   RegistryServer,
   InstallOption,
-  ManualLaunchOption,
   getInstallOptions,
-  isAutoInstallable,
   displayName
 } from '@/utils/mcp/registry';
 import InstallOptionPicker from '../../components/InstallOptionPicker';
@@ -123,10 +121,6 @@ const SpotlightTab: React.FC<TabProps> = ({ onClose, onHandoff }) => {
     }
   };
 
-  const configureAsRemote = (card: SpotlightCard, option: ManualLaunchOption) => {
-    registryInstall.configureAsRemote(card.server, option, card.env);
-  };
-
   const handleServerClick = (card: SpotlightCard) => {
     const options = registryInstall.open(card.server, card.env);
     if (options.length === 0) {
@@ -137,9 +131,8 @@ const SpotlightTab: React.FC<TabProps> = ({ onClose, onHandoff }) => {
       });
       return;
     }
-    // Only ask when there is an actual decision to make (local vs remote, or a
-    // launch-and-connect entry the user has to start themselves).
-    if (options.length === 1 && isAutoInstallable(options[0])) {
+    // Only ask when there is an actual decision to make.
+    if (options.length === 1) {
       install(card, options[0]);
     }
   };
@@ -295,7 +288,7 @@ const SpotlightTab: React.FC<TabProps> = ({ onClose, onHandoff }) => {
         </Box>
       </Stack>
 
-      {/* Shared option picker — local vs remote, plus any launch-and-connect entry */}
+      {/* Shared option picker — local vs remote */}
       {choiceCard && (
         <InstallOptionPicker
           open
@@ -305,7 +298,6 @@ const SpotlightTab: React.FC<TabProps> = ({ onClose, onHandoff }) => {
           {...(choiceCard.env ? { envDefaults: choiceCard.env } : {})}
           onClose={registryInstall.close}
           onSelect={option => install(choiceCard, option)}
-          onConfigureAsRemote={option => configureAsRemote(choiceCard, option)}
         />
       )}
     </Box>

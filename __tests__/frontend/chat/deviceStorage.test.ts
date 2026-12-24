@@ -83,6 +83,25 @@ describe('what this device keeps', () => {
     expect(await device.readFile('g')).toBeUndefined();
   });
 
+  it('takes the bytes of a file with its message when no draft brought them, and keeps those it has', async () => {
+    const device = createDeviceStorage(newName());
+    await device.putUnsent(message({ files: [file('f')] }), 'a', new Map([['f', new Blob(['one'])]]));
+    await device.putUnsent(message({ files: [file('f')] }), 'a', new Map([['f', new Blob(['two'])]]));
+    expect(await (await device.readFile('f'))!.text()).toBe('one');
+  });
+
+  it('has the bytes of a file until its message is with the server, also when another window took the file out', async () => {
+    const device = createDeviceStorage(newName());
+    await device.putDraft(draft(1, 'Look', { files: [file('f')] }), new Map([['f', new Blob(['one'])]]));
+    await device.putUnsent(message({ files: [file('f')] }), 'a');
+    expect(await (await device.readFile('f'))!.text()).toBe('one');
+    await device.putDraft(draft(11, 'Look', { files: [file('f')] }), nothing);
+    await device.putDraft(draft(12, 'Look'), nothing);
+    expect(await (await device.readFile('f'))!.text()).toBe('one');
+    await device.dropUnsent('message-1');
+    expect(await device.readFile('f')).toBeUndefined();
+  });
+
   it('moves a draft to the messages on their way in one step, but not a newer draft', async () => {
     const device = createDeviceStorage(newName());
     await device.putDraft(draft(9, 'Hello'), nothing);

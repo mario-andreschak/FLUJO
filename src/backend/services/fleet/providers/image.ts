@@ -36,15 +36,22 @@ export function imageVersion(image: string): string | undefined {
   return /:(\d+\.\d+\.\d+)(?:@sha256:[a-f0-9]+)?$/.exec(image.trim())?.[1];
 }
 
-/** Negative when `a` is older than `b`, positive when newer, 0 when equal (`x.y.z` versions). */
+function versionParts(version: string): { numbers: number[]; before: string } {
+  const [plain] = version.split('+');
+  const dash = plain.indexOf('-');
+  return { numbers: (dash < 0 ? plain : plain.slice(0, dash)).split('.').map(Number), before: dash < 0 ? '' : plain.slice(dash + 1) };
+}
+
+/** Negative when `a` is older than `b`, positive when newer, 0 when equal. `1.0.0-beta.2` comes before `1.0.0`. */
 export function compareVersions(a: string, b: string): number {
-  const left = a.split('.').map(Number);
-  const right = b.split('.').map(Number);
+  const { numbers: left, before: leftBefore } = versionParts(a);
+  const { numbers: right, before: rightBefore } = versionParts(b);
   for (let index = 0; index < 3; index += 1) {
     const difference = (left[index] ?? 0) - (right[index] ?? 0);
     if (difference !== 0) return difference;
   }
-  return 0;
+  if (!leftBefore || !rightBefore) return Number(!leftBefore) - Number(!rightBefore);
+  return leftBefore.localeCompare(rightBefore, 'en', { numeric: true });
 }
 
 function notPublished(tag: string): FleetError {
