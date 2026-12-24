@@ -6,7 +6,7 @@ import maxBy from 'lodash/maxBy';
 import omit from 'lodash/omit';
 import { readWorkspaceUiPreference, writeWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { chatTimeOf, type ChatSetup, type ConversationListItem } from '@/shared/types/chatPage';
-import { NEW_CHAT_SETUP } from '../box/newChatSetup';
+import { NEW_CHAT_SETUP } from '../store/newChatSetup';
 import { NEW_CHAT, problemId, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import { answererOfAi, isSomebody, NOBODY, type Answerer } from './answerers';

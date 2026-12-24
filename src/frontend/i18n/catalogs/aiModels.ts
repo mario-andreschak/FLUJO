@@ -224,7 +224,10 @@ export const aiModelsMessageRows = {
     'O serviço cobra pelo que você usa.', '该服务按用量收费。',
   ],
   'aiModels.cost.here': ['Costs nothing.', 'No cuesta nada.', 'Kostet nichts.', 'Ne coûte rien.', 'Non costa nulla.', 'Não custa nada.', '不花钱。'],
-  'aiModels.cost.ownServer': ['Costs nothing.', 'No cuesta nada.', 'Kostet nichts.', 'Ne coûte rien.', 'Non costa nulla.', 'Não custa nada.', '不花钱。'],
+  'aiModels.cost.ownServer': [
+    'Whoever runs that server pays for it.', 'Lo paga quien tiene ese servidor.', 'Wer den Server betreibt, bezahlt sie.', 'C’est celui qui fait tourner ce serveur qui la paie.', 'La paga chi gestisce quel server.',
+    'Quem mantém o servidor paga por ela.', '由运行该服务器的一方支付。',
+  ],
   'aiModels.cost.machine': [
     'The other machine pays for it.', 'Lo paga la otra máquina.', 'Der andere Rechner bezahlt sie.', 'L’autre machine la paie.', 'La paga l’altra macchina.', 'A outra máquina paga por ela.', '由另一台机器支付。',
   ],
