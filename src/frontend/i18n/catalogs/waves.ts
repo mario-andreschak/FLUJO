@@ -3,6 +3,8 @@ import type { MessageRow } from '../schema';
 export const wavesMessageRows = {
   'waves.fallbackName': ['Wave', 'Onda', 'Welle', 'Vague', 'Onda', 'Onda', '波次'],
   'waves.title': ['Waves', 'Ondas', 'Wellen', 'Vagues', 'Onde', 'Ondas', '波次'],
+  'waves.viewAria': ['Waves view', 'Vista de ondas', 'Wellenansicht', 'Vue des vagues', 'Vista delle onde', 'Vista de ondas', '波次视图'],
+  'waves.detailAria': ['Playground detail', 'Detalle de la zona de juego', 'Details der Arbeitsfläche', 'Détail du terrain de jeu', 'Dettaglio dell’area di gioco', 'Detalhe da área de trabalho', '游乐场详情'],
   'waves.playground': ['Playground', 'Zona de juego', 'Arbeitsfläche', 'Terrain de jeu', 'Area di gioco', 'Área de trabalho', '游乐场'],
   'waves.day': ['Day', 'Día', 'Tag', 'Jour', 'Giorno', 'Dia', '日'],
   'waves.simple': ['Simple', 'Sencillo', 'Einfach', 'Simple', 'Semplice', 'Simples', '简单'],
@@ -34,7 +36,6 @@ export const wavesMessageRows = {
   'waves.unlinkedCount.one': ['{count} unlinked', '{count} sin vincular', '{count} nicht verknüpft', '{count} non lié', '{count} non collegato', '{count} não vinculado', '{count} 个未关联'],
   'waves.unlinkedCount.other': ['{count} unlinked', '{count} sin vincular', '{count} nicht verknüpft', '{count} non liés', '{count} non collegati', '{count} não vinculados', '{count} 个未关联'],
   'waves.packageSelection': ['{selected}/{total} packages', '{selected}/{total} paquetes', '{selected}/{total} Pakete', '{selected}/{total} paquets', '{selected}/{total} pacchetti', '{selected}/{total} pacotes', '{selected}/{total} 个包'],
-  'waves.mapEyebrow': ['Automation map', 'Mapa de automatización', 'Automatisierungsplan', 'Carte des automatisations', 'Mappa delle automazioni', 'Mapa de automação', '自动化地图'],
   'waves.buildingMap': ['Building your automation map…', 'Creando tu mapa de automatización…', 'Dein Automatisierungsplan wird erstellt…', 'Création de votre carte des automatisations…', 'Creazione della mappa delle automazioni…', 'Criando seu mapa de automação…', '正在构建自动化地图…'],
   'waves.loadError': ['The automation map could not be loaded.', 'No se pudo cargar el mapa de automatización.', 'Der Automatisierungsplan konnte nicht geladen werden.', 'Impossible de charger la carte des automatisations.', 'Impossibile caricare la mappa delle automazioni.', 'Não foi possível carregar o mapa de automação.', '无法加载自动化地图。'],
   'waves.staleMap': ["Couldn't refresh. These details may be out of date.", 'No se pudo actualizar. Los datos pueden estar desactualizados.', 'Keine Aktualisierung möglich. Die Angaben können veraltet sein.', 'Actualisation impossible. Ces informations peuvent être anciennes.', 'Impossibile aggiornare. Queste informazioni potrebbero essere obsolete.', 'Não foi possível atualizar. As informações podem estar desatualizadas.', '暂时无法更新。这些信息可能已过期。'],

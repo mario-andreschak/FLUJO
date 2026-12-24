@@ -203,7 +203,7 @@ describe('Navigation quick actions (#396)', () => {
 
     const toolItem = await screen.findByRole('menuitem', { name: 'Start app for get_forecast' });
     await waitFor(() => expect(toolItem).toHaveFocus());
-    expect(appItem).toHaveAttribute('aria-controls', 'quick-actions-tools-menu-floating');
+    expect(appItem).toHaveAttribute('aria-controls', 'quick-actions-tools-menu');
     fireEvent.keyDown(toolItem, { key: 'ArrowLeft' });
     await waitFor(() => expect(appItem).toHaveFocus());
     expect(screen.queryByRole('menuitem', { name: 'Start app for get_forecast' })).not.toBeInTheDocument();

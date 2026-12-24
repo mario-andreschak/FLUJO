@@ -24,6 +24,7 @@ import LayersClearIcon from '@mui/icons-material/LayersClear';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import ModelCard from './ModelCard';
 import CollapsibleCardSection from '@/frontend/components/shared/CollapsibleCardSection';
+import { EmptyState, MainButton } from '@/frontend/components/ui';
 import {
   groupByFolder,
   groupItems,
@@ -229,39 +230,18 @@ export const ModelList = ({
             </Paper>
 
             {!models || models.length === 0 ? (
-                <Paper
-                    variant="outlined"
-                    sx={{
-                        display: 'grid',
-                        minHeight: 240,
-                        p: 4,
-                        placeItems: 'center',
-                        textAlign: 'center',
-                        borderStyle: 'dashed',
-                        bgcolor: 'transparent',
-                    }}
-                >
-                    <Box>
-                        <MemoryIcon sx={{ mb: 1.5, fontSize: 38, color: 'primary.light' }} />
-                        <Typography variant="h6">{t('models.emptyTitle')}</Typography>
-                        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.7, mb: 2 }}>
-                            {t('models.emptyDescription')}
-                        </Typography>
-                        {emptyShortcuts}
-                        <Box>
-                            <IconButton color="primary" onClick={onAdd} title={t('models.connectAi')}>
-                                <MemoryIcon />
-                            </IconButton>
-                        </Box>
-                    </Box>
-                </Paper>
+                <EmptyState
+                    title={t('models.emptyTitle')}
+                    description={t('models.emptyDescription')}
+                    example={emptyShortcuts}
+                    action={<MainButton onClick={onAdd}>{t('models.connectAi')}</MainButton>}
+                />
             ) : groupMode === 'none' ? (
                 renderModelGrid(sortedModels)
             ) : (
                 groups.map((group) => (
                     <CollapsibleCardSection
                         key={group.key}
-                        groupKey={group.key}
                         label={group.label}
                         count={group.items.length}
                         expanded={!collapsedKeys.has(group.key)}
