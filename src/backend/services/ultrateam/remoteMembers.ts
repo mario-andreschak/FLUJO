@@ -2,12 +2,12 @@ import { createHash } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import { WORKSPACE_NAME_PATTERN } from '@/utils/workspace';
 import type { ModelReasoningEffort } from '@/shared/types/model/provider';
-import type { FleetErrorCode, FleetProblem } from '@/shared/types/fleet';
+import type { FleetProblem } from '@/shared/types/fleet';
 import { startHelper, type HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
 import { registerToolSet, type ToolSetOutcome } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { fleetFetch } from '@/backend/services/fleet/client';
-import { FleetError, problemFrom } from '@/backend/services/fleet/errors';
+import { FleetError, PASSING_PROBLEMS, problemFrom } from '@/backend/services/fleet/errors';
 import { getLink } from '@/backend/services/fleet/links';
 import { ensureAwake } from '@/backend/services/fleet/machines';
 import { MEMBER_NAME, ULTRATEAM_EFFORTS } from './teamSpec';
@@ -72,10 +72,6 @@ export interface RemoteTurnRequest {
  */
 export type RemoteTurnResult = HelperResult & { unreachable?: true };
 
-const PASSING_PROBLEMS: ReadonlySet<FleetErrorCode> = new Set<FleetErrorCode>([
-  'PEER_UNREACHABLE', 'PEER_TIMEOUT', 'MACHINE_BUSY', 'MACHINE_BOOT_FAILED', 'PROVIDER_NO_CAPACITY', 'PROVIDER_UNAVAILABLE',
-  'DOCKER_NOT_RUNNING', 'CLOCK_SKEW', 'REPLAYED', 'ROUTE_MISMATCH',
-]);
 const PASSING_STATUSES = new Set([408, 423, 425, 429]);
 
 /** Whether a refused or failed call to the member's machine may work by itself later. */
