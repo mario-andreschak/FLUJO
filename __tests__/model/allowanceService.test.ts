@@ -1,4 +1,5 @@
-import { workspaceAllowance, refreshWorkspaceAllowance } from '@/backend/services/model/allowance';
+import { isPlanNearlyUsedUp, workspaceAllowance, refreshWorkspaceAllowance } from '@/backend/services/model/allowance';
+import type { Model } from '@/shared/types/model/model';
 import { modelService } from '@/backend/services/model';
 import { resolveAndDecryptApiKey } from '@/backend/services/model/encryption';
 import { collectCodexAllowance, readCodexAllowanceAccountKey } from '@/backend/services/model/allowance/codex';
@@ -123,4 +124,18 @@ test('a hosted FLUJO (FLUJO_HOSTED_CUSTOMER) never starts Claude Code or Codex t
   }
   expect(collectClaudeAccountAllowance).not.toHaveBeenCalled();
   expect(collectCodexAllowance).not.toHaveBeenCalled();
+});
+
+it('says that a plan is nearly used up only when its last reading says so', async () => {
+  jest.mocked(resolveAndDecryptApiKey).mockResolvedValue('plan-with-little-left');
+  const model = { id: 'claude', name: 'claude-sonnet', provider: 'claude-subscription', adapter: 'claude-cli', ApiKey: 'x' } as unknown as Model;
+  const reading = (remainingPercent: number) => recordAllowanceSnapshot(allowanceAccountKey('claude', 'plan-with-little-left'), {
+    provider: 'claude', source: 'claude-sdk-usage', observedAt: new Date().toISOString(), windows: [{ id: 'weekly', label: 'Weekly', remainingPercent, resetAt: null }],
+  });
+  expect(await isPlanNearlyUsedUp(model)).toBe(false);
+  reading(40);
+  expect(await isPlanNearlyUsedUp(model)).toBe(false);
+  reading(6);
+  expect(await isPlanNearlyUsedUp(model)).toBe(true);
+  expect(await isPlanNearlyUsedUp({ ...model, provider: 'openai', adapter: 'openai' } as Model)).toBe(false);
 });

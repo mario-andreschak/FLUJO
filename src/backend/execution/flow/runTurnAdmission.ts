@@ -10,11 +10,11 @@ import { flowService } from '@/backend/services/flow/index';
 import { readTrashItems } from '@/backend/services/trash';
 import { Flow } from '@/shared/types/flow';
 import { StorageKey } from '@/shared/types/storage';
-import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult } from './runFlowContract';
 import type { RunStateSource } from './runStateLoading';
 import { stampTurnClock } from './messageClock';
 import { giveToolCallsOwnIds } from './toolCallIds';
+import { nameByFirstWords } from './chatName';
 
 const log = createLogger('backend/execution/flow/runTurnAdmission');
 
@@ -154,13 +154,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
 
     try {
       sharedState.updatedAt = Date.now();
-      if (isDefaultConversationTitle(sharedState.title) && sharedState.messages.length > 0) {
-        const firstUserMessage = sharedState.messages.find(m => m.role === 'user');
-        if (firstUserMessage && typeof firstUserMessage.content === 'string') {
-          sharedState.title = buildConversationTitle(firstUserMessage.content);
-          log.verbose(`Updated conversation title for ${effectiveConvId} during init to: ${sharedState.title}`);
-        }
-      }
+      nameByFirstWords(sharedState);
       await persistConversationState(storageKey, sharedState); // chokepoint refuses ephemeral states
       log.debug(`Saved initial state for new conversation ${effectiveConvId}.`);
     } catch (error) {
@@ -203,6 +197,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
         }
       }
     }
+    nameByFirstWords(sharedState);
     if (userTurn || sharedState.debugMode === undefined) {
       sharedState.debugMode = flujodebug;
     }

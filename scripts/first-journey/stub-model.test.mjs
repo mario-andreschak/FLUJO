@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  STUB_FINAL_PREFIX, STUB_GOAL_DONE, STUB_GOAL_ROUNDS, STUB_MODEL_ID, STUB_SCRIPT_TOOL, STUB_TEST_REPLY, planCompletion, startStubModel,
+  STUB_CHAT_NAME, STUB_FINAL_PREFIX, STUB_GOAL_DONE, STUB_GOAL_ROUNDS, STUB_MODEL_ID, STUB_SCRIPT_TOOL, STUB_TEST_REPLY, planCompletion, startStubModel,
 } from './stub-model.mjs';
 import { clockLine, withClock } from '../../src/backend/execution/flow/messageClock.ts';
+import { CHAT_NAME_INSTRUCTION } from '../../src/utils/shared/conversationTitle.ts';
 
 const tool = (name) => ({ type: 'function', function: { name, parameters: { type: 'object', properties: {} } } });
 
@@ -123,6 +124,21 @@ test('serves the model list and streamed and plain completions over loopback', a
 
     const missing = await fetch(`${stub.url}/embeddings`, { method: 'POST', body: '{}' });
     assert.equal(missing.status, 404);
+  } finally {
+    await stub.close();
+  }
+});
+
+test('names a chat when FLUJO asks for it, without counting that as a turn of the journey', async () => {
+  const turns = [];
+  const stub = await startStubModel({ plan: (body) => { turns.push(body); return { role: 'assistant', content: 'An answer.' }; } });
+  try {
+    const ask = async (system) => (await (await fetch(`${stub.url}/chat/completions`, { method: 'POST',
+      body: JSON.stringify({ messages: [{ role: 'system', content: system }, { role: 'user', content: 'Hello' }] }) })).json()).choices[0].message.content;
+    assert.equal(await ask('You are helpful.'), 'An answer.');
+    assert.equal(await ask(CHAT_NAME_INSTRUCTION), STUB_CHAT_NAME);
+    assert.equal(turns.length, 1);
+    assert.deepEqual(stub.events.map(({ kind }) => kind), ['completion', 'chat-name']);
   } finally {
     await stub.close();
   }
