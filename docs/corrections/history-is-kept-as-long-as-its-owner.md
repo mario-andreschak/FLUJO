@@ -23,6 +23,7 @@ Enforced by:
 - `__tests__/flow/runResourceStore.test.ts`
 - `__tests__/backend/services/subflowTaskStore.test.ts`
 - `__tests__/backend/statistics/statistics.test.ts`
+- `__tests__/snapshot/ShadowRepoService.test.ts`
 - `packEntries` in `src/utils/storage/packedPages.ts`
 - `deleteChatRecords` in `src/backend/services/storageCare/chatRecords.ts`
 

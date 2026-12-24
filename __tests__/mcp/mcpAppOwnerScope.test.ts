@@ -73,7 +73,7 @@ it('reattaches the App to a model-owned browser after transcript hydration and a
   expect(link?.toolOwnerScope).toBe('run:first');
   // Actual large snapshots can be replaced by a non-JSON spill preview.
   const saved = JSON.parse(JSON.stringify({ id: 'result-1', content: 'Large tool result saved as a run resource.', ui: link }));
-  const canvas = openCanvasApp(emptyCanvasState, { ...saved.ui, updateId: saved.id, resultContent: saved.content }).state;
+  const canvas = openCanvasApp(emptyCanvasState, { ...saved.ui, updateId: saved.id, resultContent: saved.content });
   const entry = canvas.entries[canvas.activeKey!];
 
   await invoke(client, 'run:second', 'model', 'session-2');
@@ -123,7 +123,7 @@ it('retains legacy and standalone namespaces and ignores owner strings in tool c
 
 it('updates the canvas owner per delivery and clears it for a later legacy or standalone result', () => {
   const input = { serverName: view.serverName, uri: view.uri, toolOwnerScope: 'run:first', updateId: 'result-1', resultContent: 'preview' };
-  let canvas = openCanvasApp(emptyCanvasState, input).state;
+  let canvas = openCanvasApp(emptyCanvasState, input);
   const key = canvas.activeKey!;
   canvas = updateCanvasApp(canvas, { ...input, toolOwnerScope: 'run:second', updateId: 'result-2' });
   expect(canvas.entries[key].latestToolOwnerScope).toBe('run:second');

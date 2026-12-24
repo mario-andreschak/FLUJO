@@ -1,3 +1,4 @@
+import { constants as bufferConstants } from 'node:buffer';
 import { hash } from 'node:crypto';
 import { constants, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import type { ModelDispatchOutcome, ModelTurnIndexEntry } from '@/shared/types/modelTurn';
@@ -15,6 +16,8 @@ export const TURN_FILES = Object.freeze({ packed: 'turns.pack', log: 'turns.log'
 export const isTurnFile = (name: string | undefined): boolean => name === TURN_FILES.packed || name === TURN_FILES.log;
 const NAME_LENGTH = 24;
 export const CHECKED = { params: { [constants.ZSTD_c_checksumFlag]: 1 } };
+/** Each part of a frame was one text. Whatever claims to be longer was not written by FLUJO. */
+export const ONE_TEXT = { maxOutputLength: bufferConstants.MAX_STRING_LENGTH };
 
 export type FinalOutcome = Exclude<ModelDispatchOutcome, 'running'>;
 
@@ -57,7 +60,7 @@ export const FRAME_MARK_LENGTH = MARK.length;
 export const startsFrame = (bytes: Buffer): boolean => bytes.subarray(0, MARK.length).equals(MARK);
 
 /** The frame at a place, `undefined` when there is none, or `'cut'` when even its first part goes on after these bytes. */
-export function frameAt(bytes: Buffer, at: number, mostBytes?: number): Frame | 'cut' | undefined {
+export function frameAt(bytes: Buffer, at: number): Frame | 'cut' | undefined {
   const mark = bytes.subarray(at, at + MARK.length);
   if (!mark.equals(MARK.subarray(0, mark.length))) return undefined;
   const line = bytes.indexOf(10, at + 1);
@@ -66,15 +69,12 @@ export function frameAt(bytes: Buffer, at: number, mostBytes?: number): Frame | 
     const { about, texts } = JSON.parse(bytes.toString('utf8', at + 1, line)) as { about: number; texts: number };
     const textsAt = line + 1 + about;
     if (textsAt > bytes.length) return 'cut';
-    const content = JSON.parse(zstdDecompressSync(bytes.subarray(line + 1, textsAt), { maxOutputLength: mostBytes }).toString('utf8')) as FrameContent;
+    const content = JSON.parse(zstdDecompressSync(bytes.subarray(line + 1, textsAt), ONE_TEXT).toString('utf8')) as FrameContent;
     return { content, textsAt, end: textsAt + texts };
-  } catch (error) {
-    if (isTooLarge(error)) throw error;
+  } catch {
     return undefined;
   }
 }
-
-export const isTooLarge = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE';
 
 export function readPieces({ pieces: names = '', lengths = [] }: FrameContent, text: string): Map<string, string> {
   const pieces = new Map<string, string>();
@@ -86,30 +86,24 @@ export function readPieces({ pieces: names = '', lengths = [] }: FrameContent, t
   return pieces;
 }
 
-/** All requests in complete files, for readers that hold them in memory: a backup of an agent, and scripts. */
+/** All requests in complete files, for scripts and tests that hold them in memory. */
 export class TurnFiles {
   readonly turns = new Map<string, SavedTurn>();
   readonly outcomes = new Map<string, FinalOutcome>();
   private readonly pieces = new Map<string, string>();
-  readonly unpackedBytes: number;
 
-  constructor(files: readonly Buffer[], mostBytes?: number) {
-    let unpacked = 0;
-    const room = () => mostBytes === undefined ? undefined : Math.max(1, mostBytes - unpacked);
+  constructor(files: readonly Buffer[]) {
     const unpack = ({ content }: Frame, texts: Buffer) => {
       if (!texts.length) return new Map<string, string>();
       try {
-        const text = zstdDecompressSync(texts, { maxOutputLength: room() });
-        unpacked += text.length;
-        return readPieces(content, text.toString('utf8'));
-      } catch (error) {
-        if (isTooLarge(error)) throw error;
+        return readPieces(content, zstdDecompressSync(texts, ONE_TEXT).toString('utf8'));
+      } catch {
         return undefined;
       }
     };
     for (const bytes of files) {
       for (let at = 0; at >= 0 && at < bytes.length;) {
-        const frame = frameAt(bytes, at, room());
+        const frame = frameAt(bytes, at);
         const pieces = frame && frame !== 'cut' && frame.end <= bytes.length ? unpack(frame, bytes.subarray(frame.textsAt, frame.end)) : undefined;
         if (!pieces) {
           at = findFrame(bytes, at + 1);
@@ -122,7 +116,6 @@ export class TurnFiles {
         at = end;
       }
     }
-    this.unpackedBytes = unpacked;
   }
 
   /** Fails unless every piece of every request is there and is what its name says. */

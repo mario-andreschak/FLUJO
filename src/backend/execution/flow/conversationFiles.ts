@@ -18,6 +18,7 @@ import type { ConversationMessageSegment, FlujoChatMessage } from '@/shared/type
 import {
   assertSafeCollectionId,
   getCollectionItemStats,
+  listCollectionItemIds,
   listCollectionItemEntriesStrict,
   loadItem,
   loadItemForBackup,
@@ -31,7 +32,7 @@ import { belongsToTalk, startsTurn, turnPartOf, turnsCutBy, withFiles } from '@/
 import { publishConversation } from './conversationPublication';
 import { withConversationPublicationIntent } from './conversationPublicationIO';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
-import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { createLogger } from '@/utils/logger';
 
 /**
@@ -109,6 +110,11 @@ export const conversationSearchFiles = () => ({
   database: path.join(databaseDirectory(), 'search', 'chats.sqlite'),
 });
 export const portableConversationStateFiles = () => path.posix.join('db', COLLECTION);
+
+export function portableConversationMessageFiles(conversationId: string): string {
+  assertSafeCollectionId(conversationId);
+  return path.posix.join('db', MESSAGE_FOLDER, conversationId);
+}
 
 export function portableConversationStateFile(conversationId: string): string {
   assertSafeCollectionId(conversationId);
@@ -572,6 +578,24 @@ export async function findLastSavedMessage(
 
 export function conversationFileStats(conversationId: string) {
   return getCollectionItemStats(COLLECTION, conversationId);
+}
+
+export const listConversationIds = (): Promise<string[]> => listCollectionItemIds(COLLECTION);
+
+/** Reads `<id>.json` as it is. A damaged file is an error and stays where it is. */
+export function readSavedConversation<T>(conversationId: string): Promise<ConversationMetadata<T> | undefined> {
+  return loadItemForBackup<ConversationMetadata<T> | undefined>(conversationStorageKey(conversationId), undefined);
+}
+
+/** How much a chat takes on the disk, without its log and its files. */
+export async function conversationFileBytes(conversationId: string): Promise<number> {
+  const home = conversationMessageFiles(conversationId);
+  const files = [conversationStateFile(conversationId), ...(await filesOf(home)).map(file => path.join(home, file))];
+  let bytes = 0;
+  await eachAtOnce(files, async file => {
+    bytes += (await fs.stat(file).catch(error => { if (isNotThere(error)) return { size: 0 }; throw error; })).size;
+  });
+  return bytes;
 }
 
 export function listConversationFileMetadata<T>(): Promise<Array<{ id: string; item: ConversationMetadata<T> }>> {

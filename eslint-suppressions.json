@@ -946,11 +946,6 @@
       "count": 1
     }
   },
-  "src/frontend/components/Settings/PersonaRecoverySettings.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Tickets/AllTicketsDialog.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1

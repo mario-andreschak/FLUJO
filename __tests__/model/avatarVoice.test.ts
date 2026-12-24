@@ -114,6 +114,15 @@ describe('avatar native voice uses canonical Flujo results', () => {
     expect(await canonicalVoiceResult('conversation', 'reply')).toEqual({ reply: 'A recorded result.', mode: 'flujo', status: 'completed' });
     expect(assertExecutionStateAccess).toHaveBeenCalledWith(FlowExecutor.conversationStates.get('conversation'), 'conversation');
   });
+  it('says of a reply that is too long to speak that it goes on in the chat', async () => {
+    const spoken = transcript();
+    spoken.messages.find(({ id }) => id === 'reply')!.content = 'word '.repeat(5_000);
+    jest.mocked(recoverConversationTranscript).mockResolvedValue(spoken as never);
+    FlowExecutor.conversationStates.set('conversation', state() as never);
+    const { reply } = await canonicalVoiceResult('conversation', 'reply');
+    expect(reply).toHaveLength(8_000);
+    expect(reply).toMatch(/\[This reply goes on in the chat\.\]$/);
+  });
   it('checks conversation authority before lookup and state authority before transcript recovery', async () => {
     const denied = new Error('private denial');
     jest.mocked(assertExecutionConversationAccess).mockRejectedValueOnce(denied);

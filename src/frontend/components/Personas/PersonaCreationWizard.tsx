@@ -50,7 +50,6 @@ import type {
   PersonaCreationReadiness,
   PersonaFlowReadiness,
 } from '@/shared/types/enduringAgent';
-import { LINK_MAX_LENGTH, LONG_TEXT_MAX_LENGTH, NAME_MAX_LENGTH } from '@/shared/types/enduringAgent';
 import type { TrashEntry } from '@/shared/types/trash';
 
 import RoleVersionCard from './RoleVersionCard';
@@ -121,9 +120,7 @@ export default function PersonaCreationWizard({
   onDraftSaved,
   onDraftDiscarded,
 }: PersonaCreationWizardProps) {
-  const { t, formatNumber } = useI18n();
-  const nearLimit = (text: string, max: number) =>
-    text.length >= max * 0.9 ? `${formatNumber(text.length)} / ${formatNumber(max)}` : undefined;
+  const { t } = useI18n();
   const tRef = useRef(t);
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
@@ -641,11 +638,11 @@ export default function PersonaCreationWizard({
                     {name.trim().slice(0, 1).toUpperCase()}
                   </Avatar>
                   <Stack spacing={2} sx={{ flex: 1 }}>
-                    <TextField autoFocus required label={t('personas.create.name')} helperText={nearLimit(name, NAME_MAX_LENGTH)} value={name} slotProps={{ htmlInput: { maxLength: NAME_MAX_LENGTH } }} onChange={(event) => setName(event.target.value)} />
-                    <TextField label={t('personas.create.picture')} helperText={avatarValid ? nearLimit(avatarUrl, LINK_MAX_LENGTH) ?? t('personas.create.pictureHelp') : t('personas.create.pictureInvalid')} error={!avatarValid} value={avatarUrl} slotProps={{ htmlInput: { maxLength: LINK_MAX_LENGTH } }} onChange={(event) => setAvatarUrl(event.target.value)} />
+                    <TextField autoFocus required label={t('personas.create.name')} value={name} onChange={(event) => setName(event.target.value)} />
+                    <TextField label={t('personas.create.picture')} helperText={avatarValid ? t('personas.create.pictureHelp') : t('personas.create.pictureInvalid')} error={!avatarValid} value={avatarUrl} onChange={(event) => setAvatarUrl(event.target.value)} />
                   </Stack>
                 </Stack>
-                <TextField label={t('personas.create.purpose')} helperText={nearLimit(mission, LONG_TEXT_MAX_LENGTH) ?? t('personas.create.purposeHelp')} value={mission} slotProps={{ htmlInput: { maxLength: LONG_TEXT_MAX_LENGTH } }} onChange={(event) => setMission(event.target.value)} multiline minRows={2} />
+                <TextField label={t('personas.create.purpose')} helperText={t('personas.create.purposeHelp')} value={mission} onChange={(event) => setMission(event.target.value)} multiline minRows={2} />
               </Stack>
             )}
 

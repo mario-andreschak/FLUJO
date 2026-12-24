@@ -6,6 +6,7 @@ import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { isConversationDeleted } from './cancellation';
 import { setupForCopy } from './chatSetup/setupOfChat';
 import { withConversationExecutionLock } from './conversationExecutionLock';
+import { restoreConversationFile } from './conversationFiles';
 import { appendAsOne, deleteConversationLog } from './conversationLog';
 import { loadConversationStateReadOnly } from './loadConversationState';
 import { persistConversationState } from './persistConversationState';
@@ -14,6 +15,21 @@ import type { SharedState } from './types';
 
 /** So many messages go into the log at a time. Other chats go on in between. */
 const MESSAGES_AT_ONCE = 1000;
+
+async function logShownMessages(state: SharedState, shown: readonly FlujoChatMessage[]): Promise<void> {
+  for (let at = 0; at < shown.length; at += MESSAGES_AT_ONCE) {
+    await appendAsOne(state, eventsOfShownMessages(shown.slice(at, at + MESSAGES_AT_ONCE)));
+  }
+}
+
+const isChat = (value: Record<string, unknown>): value is Record<string, unknown> & SharedState =>
+  typeof value.conversationId === 'string' && Array.isArray(value.messages);
+
+/** Saves a chat from a backup. `shown` is all it shows, when that is more than its AI is given. */
+export async function restoreConversation(conversationId: string, chat: Record<string, unknown>, shown: readonly FlujoChatMessage[] = []): Promise<void> {
+  if (isChat(chat)) await logShownMessages(chat, shown);
+  await restoreConversationFile(conversationId, chat);
+}
 
 interface Copy {
   /** The id the copy gets. Asked for it again, the answer is the copy that is there. */
@@ -51,9 +67,7 @@ async function writeCopy(
   };
   const rules = source.messages.filter(message => message.role === 'system');
   try {
-    for (let at = 0; at < part.length; at += MESSAGES_AT_ONCE) {
-      await appendAsOne(copy, eventsOfShownMessages(part.slice(at, at + MESSAGES_AT_ONCE)));
-    }
+    await logShownMessages(copy, part);
     copy.messages = [...rules, ...shownMessages(copy).filter(isInModelContext)];
     await copyFolderOfChat(source.conversationId!, conversationId, source.nextSetup?.folder);
     await persistConversationState(`conversations/${conversationId}` as StorageKey, copy);

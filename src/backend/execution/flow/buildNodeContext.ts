@@ -1,5 +1,6 @@
 import OpenAI from 'openai';
 import { FlujoChatMessage } from '@/shared/types/chat';
+import { PROVENANCE_PREVIEW_LENGTH } from '@/shared/types/execution/modelInput';
 import type { ModelInputSnapshot, ModelInputProvenanceEntry, WireStatus } from './types';
 import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
@@ -587,11 +588,6 @@ export function toApiMessages(
 
 // --- Debugger: explain how a conversation reaches the model (issue #153) ------
 
-/** Max chars of message content kept in the wire view of a ModelInputSnapshot. */
-const WIRE_CONTENT_MAX = 4000;
-/** Max chars of the per-message preview kept in provenance entries. */
-const PREVIEW_MAX = 300;
-
 function contentPreview(m: FlujoChatMessage, max: number): string {
   if (typeof m.content === 'string') return m.content.slice(0, max);
   if (Array.isArray(m.content)) {
@@ -617,22 +613,11 @@ function provenanceOf(message: FlujoChatMessage, status: WireStatus, reason?: st
   const known = entriesOfFinishedMessages.get(message);
   if (known?.status === status && known.reason === reason) return known;
   const entry: ModelInputProvenanceEntry = Object.freeze({
-    id: message.id, role: message.role as string, status, preview: contentPreview(message, PREVIEW_MAX),
+    id: message.id, role: message.role as string, status, preview: contentPreview(message, PROVENANCE_PREVIEW_LENGTH),
     toolCallNames: toolCallNamesOf(message), ...(reason === undefined ? {} : { reason }),
   });
   if (Object.isFrozen(message)) entriesOfFinishedMessages.set(message, entry);
   return entry;
-}
-
-/** Cap a wire message's content so the snapshot stays roughly constant per step. */
-function capWireContent(m: FlujoChatMessage): FlujoChatMessage {
-  if (typeof m.content === 'string' && m.content.length > WIRE_CONTENT_MAX) {
-    return {
-      ...m,
-      content: `${m.content.slice(0, WIRE_CONTENT_MAX)}\n…[truncated ${m.content.length - WIRE_CONTENT_MAX} chars]`,
-    } as FlujoChatMessage;
-  }
-  return m;
 }
 
 function idSet(msgs: FlujoChatMessage[]): Set<string> {
@@ -709,7 +694,7 @@ export function deriveModelInputView(args: {
 
   return {
     systemMessage: systemContent != null ? { content: systemContent } : null,
-    wireMessages: finalWire.map(capWireContent),
+    wireMessages: finalWire,
     provenance,
     counts: { threaded: threaded.length, sent, folded, scopedOut, handoffStripped },
     inputMode,
