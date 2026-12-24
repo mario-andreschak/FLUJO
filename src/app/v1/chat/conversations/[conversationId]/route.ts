@@ -1,5 +1,4 @@
 import { tellSetup } from '@/backend/execution/flow/chatSetup';
-import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
