@@ -78,7 +78,7 @@ export default function CredentialTransferSettings() {
     {message && <Alert severity={message.error ? 'error' : 'success'} sx={{ mb: 2 }}>{message.text}</Alert>}
     <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 2, maxWidth: 560, '& > button': { alignSelf: 'flex-start', ml: -1.5 } }}>
       <TextField type="password" autoComplete="new-password" disabled={busy}
-        label={t('settings.credentialTransfer.recipientPassphrase')} value={recipientPassphrase}
+        label={t('settings.credentialTransfer.recipientPassphrase')} helperText={t('encryption.recovery.minLength')} value={recipientPassphrase}
         onChange={event => setRecipientPassphrase(event.target.value)} />
       <FormControlLabel control={<Checkbox checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />}
         label={t('settings.credentialTransfer.confirm')} />
@@ -90,7 +90,7 @@ export default function CredentialTransferSettings() {
       <TextField disabled={busy} label={t('settings.credentialTransfer.workspace')} value={destination}
         onChange={event => setDestination(event.target.value)} />
       <TextField type="password" autoComplete="new-password" disabled={busy}
-        label={t('settings.credentialTransfer.localPassphrase')} value={localPassphrase}
+        label={t('settings.credentialTransfer.localPassphrase')} helperText={t('settings.credentialTransfer.localPassphraseHelp')} value={localPassphrase}
         onChange={event => setLocalPassphrase(event.target.value)} />
       <QuietButton disabled={!ready || !file || !isValidWorkspaceName(destination)
           || localPassphrase.length < 12 || localPassphrase === recipientPassphrase}

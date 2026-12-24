@@ -97,6 +97,6 @@ describe('system key protection (#1443)', () => {
     unmount();
     serve({ initialized: true, locked: false, protection: 'legacy-default' });
     render(<EncryptionSettings open />);
-    expect(await screen.findByText('settings.systemKey.unavailableHere')).toBeInTheDocument();
+    expect(await screen.findByText('settings.encryption.migrationRequired')).toBeInTheDocument();
   });
 });

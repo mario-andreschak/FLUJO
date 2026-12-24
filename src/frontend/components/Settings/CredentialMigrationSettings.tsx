@@ -88,9 +88,9 @@ export default function CredentialMigrationSettings() {
   return <Stack spacing={2} sx={{ maxWidth: 560 }}>
     <Alert severity="warning">{t('settings.migration.help')}</Alert>
     {result && <Alert severity={result === 'done' ? 'success' : 'error'}>{t(result === 'done' ? 'settings.migration.done' : 'settings.migration.failed')}</Alert>}
-    <TextField type="password" autoComplete="current-password" disabled={busy} label={t('settings.migration.source')}
+    <TextField type="password" autoComplete="current-password" disabled={busy} label={t('settings.encryption.currentPassword')} helperText={t('settings.migration.sourceHelp')}
       value={source} onChange={event => { invalidate(); setSource(event.target.value); }} />
-    <TextField type="password" autoComplete="new-password" disabled={busy} label={t('encryption.recovery.passphrase')}
+    <TextField type="password" autoComplete="new-password" disabled={busy} label={t('encryption.recovery.passphrase')} helperText={t('encryption.recovery.minLength')}
       value={recovery} onChange={event => { invalidate(); setRecovery(event.target.value); }} />
     <TextField type="password" autoComplete="new-password" disabled={busy} label={t('settings.migration.confirmPassphrase')}
       value={confirmation} onChange={event => { invalidate(); setConfirmation(event.target.value); }} />

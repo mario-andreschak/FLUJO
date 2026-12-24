@@ -62,8 +62,8 @@ function SavedRow<Value>({ name, label, description, stored, save, keepsRefused 
       ) : undefined}
     >
       {(ids) => (
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', columnGap: 1.5, maxWidth: '100%' }}>
-          <Typography component="span" role="status" variant="body2" color="textSecondary">
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', maxWidth: '100%' }}>
+          <Typography component="span" role="status" variant="body2" color="textSecondary" sx={{ '&:not(:empty)': { mr: 1.5 } }}>
             {isSaved && !problem ? t('settings.save.saved') : ''}
           </Typography>
           {children({

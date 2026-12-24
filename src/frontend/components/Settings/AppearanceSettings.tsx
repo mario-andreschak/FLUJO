@@ -25,6 +25,7 @@ export default function AppearanceSettings() {
       <ChoiceRow<LandscapeMode>
         name="landscape"
         label={t('settings.theme.landscape')}
+        description={t('settings.theme.landscapeHelp')}
         stored={landscapeMode}
         save={async (value) => setLandscapeMode(value)}
         options={[

@@ -146,8 +146,11 @@ export default function SystemKeySettings({ protection, locked, status }: {
       </>
     );
   }
-  if (protection !== 'legacy-default' && protection !== 'uninitialized') return null;
-  if (!status?.available) return <Alert severity="warning" sx={{ mb: 1 }}>{t('settings.systemKey.unavailableHere')}</Alert>;
-  if (protection === 'uninitialized') return null;
-  return <Alert severity="info" sx={{ mb: 1 }}>{t('settings.systemKey.movePending', { store: t(STORE_NAME_KEYS[status.available]) })}</Alert>;
+  if (protection === 'uninitialized' && !status?.available) {
+    return <Alert severity="warning" sx={{ mb: 1 }}>{t('settings.systemKey.unavailableHere')}</Alert>;
+  }
+  if (protection !== 'legacy-default') return null;
+  return status?.available
+    ? <Alert severity="info" sx={{ mb: 1 }}>{t('settings.systemKey.movePending', { store: t(STORE_NAME_KEYS[status.available]) })}</Alert>
+    : <Alert severity="warning" sx={{ mb: 1 }}>{t('settings.encryption.migrationRequired')}</Alert>;
 }

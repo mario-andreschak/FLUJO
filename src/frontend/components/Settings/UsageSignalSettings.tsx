@@ -18,7 +18,7 @@ export default function UsageSignalSettings() {
       description={(
         <>
           {t('settings.privacy.shareDescription')}
-          {today && ` ${tp('settings.privacy.count', today.count)}`}
+          {today && today.count > 0 ? ` ${tp('settings.privacy.count', today.count)}` : null}
         </>
       )}
       stored={settings.telemetry?.enabled !== false}

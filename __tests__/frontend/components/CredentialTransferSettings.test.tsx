@@ -13,8 +13,8 @@ const fetchMock = jest.fn();
 const originalFetch = global.fetch;
 const transfer = 'recipient-transfer-passphrase';
 const local = 'private-local-passphrase';
-const transferField = () => screen.getByLabelText('Password for the file (at least 16 characters)');
-const localField = () => screen.getByLabelText('Password for the new workspace (at least 12 characters, another one)');
+const transferField = () => screen.getByLabelText('Password for the file');
+const localField = () => screen.getByLabelText('Password for the new workspace');
 function prepare() {
   fireEvent.change(transferField(), { target: { value: transfer } });
   fireEvent.click(screen.getByRole('checkbox'));

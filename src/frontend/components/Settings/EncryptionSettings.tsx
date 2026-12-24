@@ -65,7 +65,6 @@ export default function EncryptionSettings({ open }: { open: boolean }) {
       <Typography sx={{ fontWeight: 570, mb: 1 }}>{names[protection]}</Typography>
       <SystemKeySettings protection={protection} locked={locked} status={systemKey} />
       {protection === 'operator-file' && <Typography color="textSecondary">{t('settings.encryption.operatorHelp')}</Typography>}
-      {protection === 'legacy-default' && <Alert severity="warning">{t('settings.encryption.migrationRequired')}</Alert>}
       {protection === 'uninitialized' && (
         <>
           <Typography color="textSecondary">{t('settings.encryption.newHelp')}</Typography>
@@ -79,7 +78,7 @@ export default function EncryptionSettings({ open }: { open: boolean }) {
         </>
       )}
       {initialized && (
-        <Fold title={t('settings.migration.title')} defaultOpen={open || protection === 'legacy-default'}>
+        <Fold title={t('settings.migration.title')} defaultOpen={open}>
           {protection === 'os-store' && <Typography color="textSecondary" sx={{ mb: 1 }}>{t('settings.systemKey.passwordInstead')}</Typography>}
           <CredentialMigrationSettings />
         </Fold>
