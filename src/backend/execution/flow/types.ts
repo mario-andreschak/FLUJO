@@ -1470,6 +1470,8 @@ export interface SharedState extends DebuggerStateView {
      * debugger continued. The status already says `running` for other clients,
      * and the next runFlow call goes on with the same logical run. */
     resumesPausedRun?: boolean;
+    /** The run of this conversation holds other work back while it works (FlowRunInput.superExclusive). */
+    superExclusive?: boolean;
     /**
      * An action already produced by a node but deliberately not applied yet
      * because the debugger paused after the completed model turn. Resuming

@@ -317,6 +317,7 @@ export type SerializablePersonaFlowRunInput = Pick<
   | 'source'
   | 'plannedExecutionId'
   | 'plannedExecutionName'
+  | 'superExclusive'
   | 'chainDepth'
   | 'onApprovalRequired'
   | 'meetingParticipant'
@@ -1882,8 +1883,8 @@ export class PersonaFlowDispatcher {
     let leaseLost = false;
     let interruption = false;
     let cancellation = false;
-    let timer: PersonaRuntimeTimer | undefined;
     let heldUntil = runtimeClock.now() + this.leaseTtlMs;
+    let timer: PersonaRuntimeTimer | undefined;
     let inFlight: Promise<void> | undefined;
 
     const schedule = () => {

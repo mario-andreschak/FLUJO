@@ -93,6 +93,7 @@ jest.mock('@/backend/services/scheduler', () => ({
 
 import { GET } from '@/app/api/approvals/route';
 import { POST } from '@/app/api/approvals/[id]/route';
+import { withWorkspaceRunAdmission } from '@/backend/execution/flow/cancellationCoordinator';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 
 const entry = () => ({
@@ -242,6 +243,35 @@ describe('POST /api/approvals/:id (#115)', () => {
     const res = await makePost('conv-1', { action: 'approve' });
     expect(res.status).toBe(404);
     expect(removePendingApprovalMock).toHaveBeenCalledWith('conv-1');
+  });
+
+  it.each([true, undefined])('holds other work back from the approval to the end of the run only when it is Super-Exclusive (%s)', async (superExclusive) => {
+    getPendingApprovalMock.mockResolvedValue(entry());
+    const state = { ...awaitingState(), logicalRunId: 'run-1', superExclusive };
+    loadConversationStateMock.mockResolvedValue(state);
+    const order: string[] = [];
+    let toolStarts!: () => void;
+    const toolStarted = new Promise<void>(resolve => { toolStarts = resolve; });
+    processToolCallsMock.mockImplementationOnce(async () => {
+      toolStarts();
+      await new Promise(resolve => setImmediate(resolve));
+      order.push('approved tool');
+      return { success: true, value: { toolCallMessages: [{ role: 'tool', tool_call_id: 'call_1', content: 'ok' }] } };
+    });
+    processChatCompletionMock.mockImplementationOnce(async () => withWorkspaceRunAdmission({}, async () => {
+      await new Promise(resolve => setImmediate(resolve));
+      order.push('rest of the run');
+      return new Response('{}');
+    }));
+
+    const answer = makePost('conv-1', { action: 'approve' });
+    await toolStarted;
+    const other = withWorkspaceRunAdmission({}, async () => { order.push('other work'); });
+    expect((await answer).status).toBe(200);
+    await other;
+    expect(order).toEqual(superExclusive
+      ? ['approved tool', 'rest of the run', 'other work']
+      : ['other work', 'approved tool', 'rest of the run']);
   });
 
   it('returns 202 without terminalizing or pruning a resumed Persona run', async () => {

@@ -749,6 +749,19 @@ describe('Flow run admission at the public execution boundary', () => {
     }
   });
 
+  it('keeps the right of a Super-Exclusive run on its chat until the person writes there', async () => {
+    const conversationId = 'super-exclusive-chat';
+    const rightAfter = async (input: Partial<Parameters<typeof runFlow>[0]>) => {
+      await runFlow({ flowId: FLOW_ID, conversationId, mode: 'conversation', ...input });
+      const state = conversationStates.get(conversationId) as SharedState;
+      state.flowSnapshot = undefined;
+      return state.superExclusive;
+    };
+    expect(await rightAfter({ prompt: 'Scheduled work', userTurn: true, superExclusive: true })).toBe(true);
+    expect(await rightAfter({ userTurn: false })).toBe(true);
+    expect(await rightAfter({ prompt: 'A question', userTurn: true })).toBeUndefined();
+  });
+
   it('releases its permit when actual cancellation registration rejects an aborted request', async () => {
     const controller = new AbortController();
     const failure = new Error('Submission already cancelled');

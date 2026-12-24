@@ -8,11 +8,14 @@ subflows needed. What the holder starts now inherits its way in, also when an
 AI process that an earlier request left ready starts it: that process calls
 back in the context of the request that uses it, not of the one that left it. A
 Super-Exclusive Persona run takes the barrier when the mailbox starts it, not
-before, because the work ahead of it in the mailbox has to finish first.
+before, because the work ahead of it in the mailbox has to finish first. A run
+that waits for a person lets others start; when the person decides, it holds
+them back again until it ends.
 
 Enforced by:
 - `__tests__/flow/cancellationCoordinator.test.ts`
 - `__tests__/model/claudeWarmProcess.test.ts` (a sub-agent started by a kept Claude process)
 - `__tests__/chat/runFlow.test.ts` (a subflow of the holder and an unrelated run)
 - `__tests__/scheduler/personaScheduler.test.ts` (the work ahead in the mailbox)
+- `__tests__/scheduler/approvalsRoute.test.ts` (after an approval)
 - `withWorkspaceRunAdmission` in `src/backend/execution/flow/cancellationCoordinator.ts`
