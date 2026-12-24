@@ -95,7 +95,7 @@ async function POST_handler(request: NextRequest) {
       headers: { 'Content-Type': 'application/json' },
     });
   } catch (error) {
-    // FLUJO's fixed text and code, so AI Setup can offer sign-in when agy is not signed in.
+    // FLUJO's fixed text and code, so AI models can offer sign-in when agy is not signed in.
     if (isAntigravitySignInError(error) || isAntigravityProblem(error)) {
       return new Response(JSON.stringify({ error: error.message, code: error.code }), {
         status: error.status,

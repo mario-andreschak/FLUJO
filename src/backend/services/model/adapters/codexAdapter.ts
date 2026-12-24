@@ -847,7 +847,7 @@ export class CodexAdapter implements CompletionAdapter {
     let usage: CodexUsageLike | undefined;
     let unknownResumedSdkUsage = Boolean(sdkFallbackPath && resumeThreadId);
     let streamedText = false;
-    let failure: string | undefined;
+    let failure: Error | undefined;
     let completedTurn = false;
     let capturedThreadId = resumeThreadId;
     let runtimeHome: string | undefined;
@@ -1360,9 +1360,8 @@ export class CodexAdapter implements CompletionAdapter {
               if (!ordinaryThread) usage = event.usage as CodexUsageLike;
               completedTurn = true;
             } else if (event.type === 'turn.failed') {
-              attemptFailure = new Error(
-                (event as { error?: { message?: string } }).error?.message ?? 'unknown error',
-              );
+              const { message, ...facts } = event.error ?? { message: 'unknown error' };
+              attemptFailure = Object.assign(new Error(message), facts);
             }
 
             // Poll after recording the current SDK event. If it carried the end
@@ -1470,12 +1469,14 @@ export class CodexAdapter implements CompletionAdapter {
           log.warn('Codex connection closed mid-response; continuing the same thread once');
           continue;
         }
-        failure = attemptFailure.message;
+        failure = attemptFailure;
         break;
       }
 
       if (failure && handoffCalls.length === 0 && !endedByCaller) {
-        throw new Error(`Codex run failed: ${failure}`);
+        throw Object.assign(new Error(`Codex run failed: ${failure.message}`), {
+          status: propertyOf(failure, 'status'), code: propertyOf(failure, 'code'),
+        });
       }
     } catch (err) {
       if (isConversationDurabilityError(err)) throw err;

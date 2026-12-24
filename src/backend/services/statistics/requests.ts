@@ -2,6 +2,9 @@ import {
   STATISTICS_CACHE_OUTCOMES,
   STATISTICS_CONTENT_CATEGORIES,
   STATISTICS_DIMENSIONS,
+  STATISTICS_RUN_SOURCES,
+  STATISTICS_SORT_FIELDS,
+  STATISTICS_STATUSES,
   STATISTICS_SUBFLOW_MODES,
   type StatisticsAggregateRequest,
   type StatisticsCacheOutcome,
@@ -20,7 +23,6 @@ import {
   type StatisticsSortField,
   type StatisticsStatusFilter,
   type StatisticsSubflowMode,
-  type StatisticsUsageRequest,
 } from '@/shared/types/statistics';
 import { dayName, dayNumber, isDay } from './files';
 import { isTimeZone, localDay } from './timeZones';
@@ -31,21 +33,13 @@ export const STATISTICS_RANKING_PAGE_ROWS = 100;
 export const STATISTICS_DEFAULT_DETAIL_LIMIT = 50;
 const LARGEST_PAGE = 200;
 
-const RUN_SOURCES = new Set<StatisticsRunSource>([
-  'chat', 'api', 'schedule', 'trigger', 'subflow', 'mcp', 'internal', 'meeting', 'internal-tool',
-]);
-const STATUSES = new Set<StatisticsStatusFilter>([
-  'completed', 'error', 'capped', 'cancelled', 'paused', 'skipped',
-]);
+const RUN_SOURCES = new Set<StatisticsRunSource>(STATISTICS_RUN_SOURCES);
+const STATUSES = new Set<StatisticsStatusFilter>(STATISTICS_STATUSES);
 const CACHE_OUTCOMES = new Set<StatisticsCacheOutcome>(STATISTICS_CACHE_OUTCOMES);
 const CONTENT_CATEGORIES = new Set<StatisticsContentCategory>(STATISTICS_CONTENT_CATEGORIES);
 const SUBFLOW_MODES = new Set<StatisticsSubflowMode>(STATISTICS_SUBFLOW_MODES);
 const DETAIL_KINDS = new Set<StatisticsDetailKind>(['runs', 'tools', 'subflows']);
-const SORT_FIELDS = new Set<StatisticsSortField>([
-  'activity', 'id', 'runs', 'errors', 'failureRate', 'providerAttempts', 'providerErrors',
-  'nodeVisits', 'toolCalls', 'toolFailures', 'subflowCalls', 'tokens', 'duration',
-  'cost', 'cacheHitRate', 'requestBytes', 'responseBytes',
-]);
+const SORT_FIELDS = new Set<StatisticsSortField>(STATISTICS_SORT_FIELDS);
 
 export class StatisticsRequestError extends Error {
   readonly status = 400;
@@ -56,40 +50,32 @@ export class StatisticsRequestError extends Error {
   }
 }
 
-const SAFE_IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9_.:@/-]{0,255}$/;
-const SAFE_CREDENTIAL = /^cred_[A-Za-z0-9_-]{1,128}$/;
-const SAFE_PERSONA_ATTRIBUTION_ID = /^[A-Za-z0-9_-]{1,64}$/;
-/** Apps carry the name a person gave them. */
-const SAFE_APP_NAME = /^[^\p{Cc}]{1,256}$/u;
-
-const identifier = (value: string) => SAFE_IDENTIFIER.test(value);
-const persona = (value: string) => SAFE_PERSONA_ATTRIBUTION_ID.test(value);
 const oneOf = <T extends string>(values: ReadonlySet<T>) => (value: string) => values.has(value as T);
 
-/** Every filter, the name it has in a query, and the values it takes. */
-const FILTERS: Record<keyof StatisticsFilters, { query: string; accepts: (value: string) => boolean }> = {
-  personaIds: { query: 'personaId', accepts: persona },
-  activityIds: { query: 'activityId', accepts: persona },
-  behaviorRevisionIds: { query: 'behaviorRevisionId', accepts: persona },
-  flowIds: { query: 'flowId', accepts: identifier },
-  plannedExecutionIds: { query: 'plannedExecutionId', accepts: identifier },
+/** Every filter, the name it has in a query, and its values. One for IDs takes any: nothing fits an ID that nothing has. */
+const FILTERS: Record<keyof StatisticsFilters, { query: string; accepts?: (value: string) => boolean }> = {
+  personaIds: { query: 'personaId' },
+  activityIds: { query: 'activityId' },
+  behaviorRevisionIds: { query: 'behaviorRevisionId' },
+  flowIds: { query: 'flowId' },
+  plannedExecutionIds: { query: 'plannedExecutionId' },
   sources: { query: 'source', accepts: oneOf(RUN_SOURCES) },
   statuses: { query: 'status', accepts: oneOf(STATUSES) },
-  modelIds: { query: 'modelId', accepts: identifier },
-  providerIds: { query: 'providerId', accepts: identifier },
-  credentialIds: { query: 'credentialId', accepts: value => SAFE_CREDENTIAL.test(value) },
-  nodeIds: { query: 'nodeId', accepts: identifier },
-  toolIds: { query: 'toolId', accepts: identifier },
-  subflowIds: { query: 'subflowId', accepts: identifier },
+  modelIds: { query: 'modelId' },
+  providerIds: { query: 'providerId' },
+  credentialIds: { query: 'credentialId' },
+  nodeIds: { query: 'nodeId' },
+  toolIds: { query: 'toolId' },
+  subflowIds: { query: 'subflowId' },
   subflowModes: { query: 'subflowMode', accepts: oneOf(SUBFLOW_MODES) },
-  revisionIds: { query: 'revisionId', accepts: identifier },
+  revisionIds: { query: 'revisionId' },
   cacheOutcomes: { query: 'cacheOutcome', accepts: oneOf(CACHE_OUTCOMES) },
   contentCategories: { query: 'contentCategory', accepts: oneOf(CONTENT_CATEGORIES) },
-  parentRunIds: { query: 'parentRunId', accepts: identifier },
-  conversationIds: { query: 'conversationId', accepts: identifier },
-  personIds: { query: 'personId', accepts: identifier },
-  appIds: { query: 'appId', accepts: value => SAFE_APP_NAME.test(value) },
-  machineIds: { query: 'machineId', accepts: identifier },
+  parentRunIds: { query: 'parentRunId' },
+  conversationIds: { query: 'conversationId' },
+  personIds: { query: 'personId' },
+  appIds: { query: 'appId' },
+  machineIds: { query: 'machineId' },
 };
 const FILTER_KEYS = Object.keys(FILTERS) as Array<keyof StatisticsFilters>;
 
@@ -124,7 +110,7 @@ function assertRange(range: StatisticsDateRange, fromField = 'from', toField = '
 function parseValues(
   searchParams: URLSearchParams,
   key: string,
-  accepts: (value: string) => boolean,
+  accepts: (value: string) => boolean = () => true,
 ): string[] | undefined {
   const values = searchParams.getAll(key);
   if (values.length === 0) return undefined;
@@ -150,7 +136,7 @@ export function assertRequest(request: StatisticsAggregateRequest): void {
   assertRange(request.range);
   if (request.timeZone !== undefined && !isTimeZone(request.timeZone)) throw unknownTimeZone();
   for (const [key, values] of Object.entries(request.filters ?? {}) as Array<[keyof StatisticsFilters, readonly string[]]>) {
-    if (!FILTERS[key] || !Array.isArray(values) || values.length === 0 || !values.every(FILTERS[key].accepts)) {
+    if (!FILTERS[key] || !Array.isArray(values) || values.length === 0 || !values.every(FILTERS[key].accepts ?? (value => typeof value === 'string'))) {
       throw new StatisticsRequestError('invalid_filter', 'Invalid statistics filter.');
     }
   }
@@ -255,17 +241,12 @@ export function parseStatisticsRankingRequest(searchParams: URLSearchParams, now
   };
 }
 
-export function parseStatisticsUsageRequest(searchParams: URLSearchParams, now = new Date()): StatisticsUsageRequest {
-  assertAllowedKeys(searchParams, ...SORT_KEYS, ...PAGE_KEYS, 'by', 'weekStartsOn');
-  const weekStartsOn = searchParams.get('weekStartsOn') ?? '1';
-  if (!/^[1-7]$/.test(weekStartsOn)) {
-    throw new StatisticsRequestError('invalid_week_start', 'weekStartsOn must be 1 (Monday) to 7 (Sunday).');
-  }
+export function parseStatisticsUsageRequest(searchParams: URLSearchParams, now = new Date()): StatisticsRankingRequest {
+  assertAllowedKeys(searchParams, ...SORT_KEYS, ...PAGE_KEYS, 'by');
   return {
     ...parseAggregateRequest(searchParams, now),
     dimension: parseDimension(searchParams, 'by'),
     ...parsePage(searchParams, STATISTICS_RANKING_PAGE_ROWS),
-    weekStartsOn: Number(weekStartsOn),
   };
 }
 
@@ -291,11 +272,7 @@ export function parseStatisticsComparisonRequest(searchParams: URLSearchParams, 
     'baselineFrom', 'baselineTo', 'candidateFrom', 'candidateTo',
   );
   const cohort = (prefix: 'baseline' | 'candidate'): StatisticsCohortSelector => {
-    const revisionIds = parseValues(
-      searchParams,
-      `${prefix}RevisionId`,
-      identifier,
-    );
+    const revisionIds = parseValues(searchParams, `${prefix}RevisionId`);
     const from = searchParams.get(`${prefix}From`);
     const to = searchParams.get(`${prefix}To`);
     if ((from && !to) || (!from && to)) {
@@ -328,7 +305,7 @@ export function parseStatisticsComparisonRequest(searchParams: URLSearchParams, 
 
 export type StatisticsQuery =
   | { view: 'aggregate'; request: StatisticsAggregateRequest }
-  | { view: 'usage'; request: StatisticsUsageRequest }
+  | { view: 'usage'; request: StatisticsRankingRequest }
   | { view: 'ranking'; request: StatisticsRankingRequest }
   | { view: 'detail'; request: StatisticsDetailRequest }
   | { view: 'compare'; request: StatisticsComparisonRequest };

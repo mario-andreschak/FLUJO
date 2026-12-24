@@ -36,6 +36,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
+import { writesDoNotWaitForTheDisk } from '../helpers/powerCut';
 
 const LAPTOP = 'm_zyxwvutsrqponmlkjihgfedcba';
 const STUDIO = 'm_abcdefghijklmnopqrstuvwxyz';
@@ -80,6 +81,7 @@ const copy = (extra: Partial<FleetCopyRequest> = {}) => (
 const there = (id = persona.id) => onStudio(() => getPersona(id));
 const remembered = (id = persona.id) => onStudio(async () => (await listMemoryItems(id)).filter(item => item.status === 'active').map(item => item.content));
 
+beforeAll(writesDoNotWaitForTheDisk);
 beforeEach(async () => {
   laptop = `persona-copy-${process.pid}-${++sequence}`;
   jest.mocked(fleetJson).mockReset().mockImplementation(async (_machine, _path, init) => (

@@ -1022,11 +1022,6 @@
       "count": 12
     }
   },
-  "src/frontend/components/Statistics/index.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Tickets/AllTicketsDialog.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -1324,34 +1319,12 @@
       "count": 2
     }
   },
-  "src/frontend/components/models/FallbackPolicyDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/models/ModelConnectionWizard.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-blur-or-slow-motion": {
-      "count": 5
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 4
-    }
-  },
   "src/frontend/components/models/list/ModelCard.tsx": {
     "flujo/no-cut-text-without-full-text": {
       "count": 6
     },
     "flujo/no-raw-colour-in-ui": {
       "count": 2
-    },
-    "flujo/ui-text-from-catalogs": {
-      "count": 1
     }
   },
   "src/frontend/components/models/list/ModelTestDialog.tsx": {
@@ -1365,18 +1338,7 @@
       "count": 5
     }
   },
-  "src/frontend/components/models/modal/index.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 3
-    }
-  },
   "src/frontend/components/shared/AllowanceBar.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
     "flujo/no-raw-colour-in-ui": {
       "count": 1
     }

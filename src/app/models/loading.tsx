@@ -1,11 +1,5 @@
-import { Box, CircularProgress } from '@mui/material';
+import Spinner from '@/frontend/components/shared/Spinner';
 
 export default function Loading() {
-  return (
-    <Box 
-      sx={{ display: "flex", justifyContent: "center", alignItems: "center", height: "100%", p: 4 }}
-    >
-      <CircularProgress size={40} />
-    </Box>
-  );
+  return <Spinner />;
 }

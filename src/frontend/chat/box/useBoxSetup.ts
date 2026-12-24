@@ -1,7 +1,7 @@
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { NEW_CHAT } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
-import { rememberSetup, useLastSetup } from './newChatSetup';
+import { rememberSetup, useLastSetup } from '../store/newChatSetup';
 import { useFirstAnswerer } from './useAnswerers';
 
 /** What is chosen for a chat. Nothing yet while the chat is read. A new chat begins with what was used last. */
