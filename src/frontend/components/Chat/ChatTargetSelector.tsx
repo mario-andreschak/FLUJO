@@ -19,7 +19,6 @@ import {
   Stack,
   Tab,
   Tabs,
-  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
@@ -35,6 +34,7 @@ import RemoteAndA2APicker from './RemoteAndA2APicker';
 import { modelPickKey, pickRequest, type RemotePick } from './remotePick';
 import CardPickerGrid, { type CardPickerItem } from '@/frontend/components/shared/CardPickerGrid';
 import ModelCard from '@/frontend/components/models/list/ModelCard';
+import Field from '@/frontend/components/ui/Field';
 import { useCardPicker } from '@/frontend/hooks/useCardPicker';
 import type { A2APeerView } from '@/shared/types/a2a';
 import type { Persona, PersonaComposition } from '@/shared/types/enduringAgent';
@@ -525,9 +525,7 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
         {isConsultMode && (
           <Box sx={{ px: { xs: 2, sm: 3 }, pb: 1.5 }}>
             <Stack spacing={1} sx={{ pt: 0.75 }}>
-              <TextField
-                size="small"
-                fullWidth
+              <Field
                 multiline
                 maxRows={8}
                 label={t('chat.consult.askPlaceholder')}
