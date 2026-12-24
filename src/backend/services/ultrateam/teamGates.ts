@@ -52,8 +52,11 @@ function runNames(candidateId: string, gateId: string): string {
   return `tests-${createHash('sha256').update(JSON.stringify([candidateId, gateId])).digest('hex').slice(0, 24)}`;
 }
 
-/** Why a task given out with these tests could never finish, in words the lead can act on; undefined when it can. */
+/** Why a member's call about tests cannot work, in words it can act on; undefined when it can. */
 export function unusableTests(toolName: string, args: Record<string, unknown>): string | undefined {
+  if (toolName === 'factory_verification' && args.action !== 'capture') {
+    return 'FLUJO runs a task\'s tests by itself once the reviewer accepted the hand-in. You need not start them: you are woken when there is something to do for you.';
+  }
   const given = toolName === 'factory_assign' ? args : toolName === 'factory_workflow' && args.action === 'create' ? args.input : undefined;
   const gates = given && typeof given === 'object' ? (given as { gates?: unknown }).gates : undefined;
   if (!Array.isArray(gates)) return undefined;
