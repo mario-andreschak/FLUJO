@@ -20,7 +20,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { MeetingRecord, MeetingRound, MeetingStatus, RawMeetingEvent } from '@/shared/types/meeting';
 import type { Model } from '@/shared/types/model';
-import type { PlannedExecution, RunRecord, TriggerConfig } from '@/shared/types/plannedExecution';
+import type { PlannedExecution, RunCause, RunRecord, TriggerConfig, TriggerType } from '@/shared/types/plannedExecution';
 import { compileFlowSpec, type FlowSpec, type FlowSpecNode } from '@/utils/shared/flowSpecCompiler';
 import { generatedFlowName } from '@/utils/shared/flowNamePolicy';
 import { Dice, atMoment } from './repeatable';
@@ -203,9 +203,15 @@ function triggerOf(index: number, dice: Dice, plan: Plan, apps: string[], agents
 }
 
 const RUN_ENDS: Array<Partial<RunRecord> & Pick<RunRecord, 'status'>> = [
-  { status: 'completed' }, { status: 'error', error: 'The AI service did not answer.' }, { status: 'skipped' }, { status: 'capped', cappedReason: 'maxTurns' },
+  { status: 'completed' }, { status: 'error', error: 'The AI service did not answer.' }, { status: 'skipped', reason: { kind: 'condition-not-met' } }, { status: 'capped', cappedReason: 'maxTurns' },
   { status: 'error', error: 'FLUJO was closed while this ran.', interrupted: true }, { status: 'completed', stalled: true },
 ];
+
+/** What a run says started it, for each way to start. */
+const CAUSES = {
+  schedule: { kind: 'schedule' }, webhook: { kind: 'webhook' }, 'file-watch': { kind: 'file', change: 'add' }, 'mcp-poll': { kind: 'mcp-poll' },
+  'mcp-event': { kind: 'mcp-event' }, 'url-watch': { kind: 'url-watch' }, 'flow-event': { kind: 'flow-event' },
+} as const satisfies Record<TriggerType, RunCause>;
 
 /** Leaves all automations paused, so that none of them starts while the rest is made. */
 export async function seedAutomations(plan: Plan, agents: Flow[], apps: string[]): Promise<PlannedExecution[]> {
@@ -230,6 +236,7 @@ export async function seedAutomations(plan: Plan, agents: Flow[], apps: string[]
         await appendRunRecord(execution.id, {
           runId: crypto.randomUUID(), executionGenerationId: execution.generationId, conversationId: crypto.randomUUID(),
           firedAt: new Date(firedAt).toISOString(), finishedAt: new Date(firedAt + dice.between(2, 900) * 1000).toISOString(), triggerSummary: execution.trigger.type,
+          cause: CAUSES[execution.trigger.type],
           ...(end.status === 'completed' ? { outputText: answerOf(dice) } : {}), ...end,
         });
       }

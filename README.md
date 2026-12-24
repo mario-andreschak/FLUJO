@@ -164,31 +164,28 @@ Drop in a **Subflow** node to call another flow. Choose what context it receives
 
 Run a saved agent on a schedule or when something happens. **The FLUJO server must stay running; the browser tab can be closed.**
 
-| Trigger | Example |
+| What starts it | Example |
 | --- | --- |
-| Schedule | Prepare a daily report or run on a custom cron schedule |
-| Webhook | Start work from an authenticated call by another service |
-| File changes | Process a file when it appears or changes in a watched folder |
-| Watch a tool | Poll an MCP tool and react to changed results or new items |
-| Website changes | React when fetched page content changes |
-| Another flow finishes | Chain work after a flow completes or fails |
+| At a set time | Prepare a daily report or run on a cron pattern of your own |
+| Another program asks for it | Start work from an authenticated call by another service |
+| Files change | Process a file when it appears or changes in a watched folder |
+| An app reports something | React to an event an MCP app sends |
+| Something is new in an app | Ask an MCP tool again and again and react to changed results or new items |
+| A website changes | React when fetched page content changes |
+| Another agent is done | Chain work after an agent completes or fails |
 
-[![The New trigger form offers schedule, webhook, file, tool, website and flow-event options](githubpages/film/media/walkthrough/act5-trigger-options.png)](githubpages/film/media/walkthrough/act5-trigger-options.png)
-
-*Choose what starts the work. Each saved trigger has its own run history and results.*
+The page shows automations as a list with their last runs, over a day, and on a map of what starts what. The day and the map show the plan; the last runs show what really ran.
 
 <details>
-<summary>Run history and the WhatsApp example</summary>
+<summary>The WhatsApp example</summary>
 
-![Automation trigger run details](githubpages/img/planned-execution-detail.png)
-
-Combine a **Watch a tool** trigger with a WhatsApp MCP server to build an auto-responder. Its operation depends on the connected server, account access and agent configuration.
+Combine **When something is new in an app** with a WhatsApp MCP server to build an auto-responder. Its operation depends on the connected server, account access and agent configuration.
 
 ![WhatsApp auto-reply example](githubpages/img/whatsapp-demo.png)
 
 </details>
 
-Failed tools, provider limits and approvals can need attention. Schedule catch-up can admit one missed occurrence; it does not replay every missed run. The Triggers page retains saved schedules during refresh errors and offers **Try again**. Pause changes wait for confirmation, failed deletions remain retryable, and stalled requests release the controls after 30 seconds.
+Failed tools, provider limits and approvals can need attention. Schedule catch-up can admit one missed occurrence; it does not replay every missed run. The page keeps what it last knew when FLUJO does not answer, and offers **Try again**.
 
 [Automation setup and recovery](docs/start-here/using-flujo.md#schedule-work-after-a-manual-run-succeeds) · [Scheduled occurrence accounting](docs/features/scheduled-occurrences.md)
 
@@ -214,12 +211,6 @@ A Persona is an ongoing helper with a name, a Role, memories, conversations and 
 [![Maya's Persona desk shows memory, conversations, tasks, activity history and recently finished work](githubpages/film/media/walkthrough/act5-maya-desk.png)](githubpages/film/media/walkthrough/act5-maya-desk.png)
 
 [Follow Maya's workshop example](docs/journeys/persona.md). Its three “days” are compressed demonstration sessions, with operator review and corrections; they do not establish unattended reliability over elapsed days.
-
-### Waves — experimental
-
-See flows and their relationships in one place, or explore planned timing in the Day view. The overview is read-only; forecasts are distinct from execution results.
-
-[![Waves shows the existing flows in a read-only workspace overview](githubpages/film/media/walkthrough/act5-waves-overview.png)](githubpages/film/media/walkthrough/act5-waves-overview.png)
 
 ### External tool integration
 
@@ -306,9 +297,9 @@ The default installation is for one trusted operator on localhost, without a sig
 | Model connections, chat and visual agents | Available, including branching, loops, subflows, debugging and tool approvals |
 | AI-assisted flow generation | Available; review the generated steps and tool access |
 | MCP connections and interactive Apps | Available within the server's capabilities and documented protocol limits |
-| Automation triggers | Available while the server runs; inspect results and recover failures |
+| Automations, as a list, over a day and as a map | Available while the server runs; inspect results and recover failures |
 | Workspaces and portable workers | Available within their data, authentication and credential-transfer boundaries |
-| Meetings, Personas, Roles, persistent goals and Waves | Experimental; supervision and recovery can be needed |
+| Meetings, Personas, Roles and persistent goals | Experimental; supervision and recovery can be needed |
 | MCP Skills, resumable subflow sessions and selected generators | Opt-in experiments; see their feature flags and guides |
 | Shared or team use (several users on one FLUJO) | Not supported yet: one owner per installation ([#212](https://github.com/mario-andreschak/FLUJO/issues/212)) |
 

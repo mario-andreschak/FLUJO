@@ -4,6 +4,7 @@ import { backgroundWorkPause } from '@/backend/services/accounts/background';
 import { currentAccountPrincipal, currentAutomationStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
 import { hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError, getAuthorizedBundledFlujoWorkloadToolNames } from '@/backend/services/security/bundledFlujoWorkload';
+import isEqual from 'lodash/isEqual';
 import { v4 as uuidv4 } from 'uuid';
 import { FILE_RECORD_ID_RULE, newRecordId } from '@/shared/recordId';
 import { createHash } from 'crypto';
@@ -11,6 +12,8 @@ import { flowMayWaitForPerson } from '@/utils/shared/flowApproval';
 import { saveItem, loadItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import {
+  AutomationProblem,
+  type AutomationReason,
   isPersonaControlledPlannedExecution,
   MCP_EVENT_DELIVERY_MODES,
   mcpEventDelivery,
@@ -114,6 +117,7 @@ import {
 import type { EventSteeringRequest } from './eventSteering';
 import { deleteTrashItemForGood, discardTrashItem, putInTrash, readTrashItems } from '@/backend/services/trash';
 import type { FlowRunResult } from '@/backend/execution/flow/runFlow';
+import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
 import type { AiGateVerdict } from './triggers/llmGate';
 import {
   BehaviorSlotKeySchema,
@@ -152,6 +156,7 @@ function hasOwn(value: object, field: PropertyKey): boolean {
 function runtimeConfiguration(execution: PlannedExecution): string {
   const config: Partial<PlannedExecution> = { ...execution };
   delete config.folder;
+  delete config.favorite;
   delete config.updatedAt;
   return JSON.stringify(config, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))) : value);
@@ -232,8 +237,28 @@ interface LiveStart {
   /** Settles when the start has to wait for the first time. */
   waits: Promise<void>;
   onWait: () => void;
-  /** Why the start will not run any more: its automation is gone for good. */
-  dropped?: string;
+  /** Why the start will not run any more. */
+  dropped?: Dropped;
+}
+
+type Dropped = 'changed' | 'deleted' | 'agent-gone';
+const DROPPED_TEXT: Record<Dropped, string> = {
+  changed: 'Automation changed',
+  deleted: 'Automation deleted',
+  'agent-gone': 'Persona retired',
+};
+
+const whatStarted = ({ summary, cause, kind }: Pick<TriggerFirePayload, 'summary' | 'cause' | 'kind'>) =>
+  ({ triggerSummary: summary, cause: cause ?? { kind } });
+
+/** The failures a person can solve at the AI that was asked last. */
+function failureReason({ error, modelsUsed }: FlowRunResult): AutomationReason | undefined {
+  const modelId = modelsUsed?.at(-1);
+  switch (normalizeChatError(error).errorClass) {
+    case 'authentication': return { kind: 'ai-signed-out', ...(modelId ? { modelId } : {}) };
+    case 'rate_limit': return { kind: 'ai-limit', ...(modelId ? { modelId } : {}) };
+    default: return undefined;
+  }
 }
 
 /** 'again': look at the settings and the line once more. 'later': nothing can start yet, try again after a pause. */
@@ -363,7 +388,7 @@ export class SchedulerService {
   /** Other starts that wait while an exclusive one holds or awaits the lock (issue #171). */
   private blockedByExclusive: LiveStart[] = [];
   /** Most recent trigger-level error (watcher/poll failures), for the UI. */
-  private lastTriggerErrors = new ToldMap<string>('automations');
+  private startProblems = new ToldMap<{ message: string; reason?: AutomationReason }>('automations');
   /** Serializes reconcile/arm mutations so concurrent API calls can't interleave. */
   private reconcileChain: Promise<unknown> = Promise.resolve();
   /** Pause state as of the last reconcile (for synchronous status reads). */
@@ -513,7 +538,7 @@ export class SchedulerService {
         continue;
       }
       if (isIncompletePersonaControlledExecution(execution)) {
-        this.lastTriggerErrors.set(execution.id, INCOMPLETE_PERSONA_EXECUTION_ERROR);
+        this.setStartProblem(execution.id, INCOMPLETE_PERSONA_EXECUTION_ERROR, { kind: 'agent-gone' });
         log.error(
           `Refusing to arm Persona-controlled execution "${execution.name}" (${execution.id}): `
           + INCOMPLETE_PERSONA_EXECUTION_ERROR,
@@ -534,8 +559,7 @@ export class SchedulerService {
         this.armed.get(execution.id)?.dispose();
         this.armed.delete(execution.id);
         this.armedConfigurations.delete(execution.id);
-        const message = error instanceof Error ? error.message : String(error);
-        this.lastTriggerErrors.set(execution.id, message);
+        this.setStartProblem(execution.id, error);
         log.error(`Failed to arm "${execution.name}" (${execution.id}):`, error);
       }));
     }
@@ -599,7 +623,7 @@ export class SchedulerService {
     const { completion } = await this.startOccurrence(execution, payload, occurrence.toISOString(), baseline);
     void completion.catch(error => {
       const reason = error instanceof Error ? error.message : String(error);
-      this.lastTriggerErrors.set(execution.id, `Schedule catch-up failed: ${reason.slice(0, 1024)}`);
+      this.setStartProblem(execution.id, `Schedule catch-up failed: ${reason.slice(0, 1024)}`, { kind: 'goes-on' });
       log.error(`Catch-up fire failed for ${execution.id}:`, error);
     });
   }
@@ -637,6 +661,7 @@ export class SchedulerService {
         // that I/O waits for initialization rather than disappearing entirely.
         this.armed.set(execution.id, armSchedule(trigger, bind(async (occurrence) => {
           try {
+            initialized = initialized.catch(initialize);
             await initialized;
             const payload: TriggerFirePayload = {
               kind: 'schedule',
@@ -657,7 +682,7 @@ export class SchedulerService {
                 && Date.parse(current.lastScheduledFireAt) >= occurrence.getTime()) return;
               const at = occurrence.toISOString();
               ({ completion } = await this.startOccurrence(execution, payload, at, at));
-              this.lastTriggerErrors.delete(execution.id);
+              this.startProblems.delete(execution.id);
             });
             // Cursor/admission serialization does not serialize Flow lifetimes:
             // the authored overlap policy still handles later occurrences.
@@ -666,13 +691,17 @@ export class SchedulerService {
             // Operators must see a failed callback even when storage failure
             // prevents writing the history/cursor for this occurrence.
             const reason = error instanceof Error ? error.message : String(error);
-            this.lastTriggerErrors.set(execution.id,
-              `Schedule occurrence ${occurrence.toISOString()} failed: ${reason.slice(0, 1024)}`);
+            this.setStartProblem(execution.id,
+              `Schedule occurrence ${occurrence.toISOString()} failed: ${reason.slice(0, 1024)}`, { kind: 'goes-on' });
             log.error(`Scheduled fire failed for ${execution.id}:`, error);
           }
         })));
-        const initialized = this.initializeSchedule(execution, armedAt);
-        await initialized;
+        const initialize = () => this.initializeSchedule(execution, armedAt);
+        let initialized = initialize();
+        await initialized.catch(error => {
+          this.setStartProblem(execution.id, error, { kind: 'goes-on' });
+          log.warn(`Schedule of ${execution.id} is read again at its next start:`, error);
+        });
         break;
       }
       case 'webhook':
@@ -684,13 +713,14 @@ export class SchedulerService {
           armFileWatch(
             trigger,
             bind(async ({ events, observedAt }) => {
-              this.lastTriggerErrors.delete(execution.id);
+              this.startProblems.delete(execution.id);
               const payload: TriggerFirePayload = {
                 kind: 'file',
                 summary:
                   events.length === 1
                     ? `File ${events[0].event === 'unlink' ? 'deleted' : events[0].event === 'add' ? 'added' : 'changed'}`
                     : `${events.length} file changes`,
+                cause: { kind: 'file', count: events.length, ...(events.length === 1 ? { change: events[0].event } : {}) },
                 context: { watchedPath: trigger.path, events },
                 ...(execution.personaId
                   ? {
@@ -719,10 +749,7 @@ export class SchedulerService {
                 // The watcher can now release its batch: the journal survives a
                 // crash. Retirement happens only after mailbox admission.
                 void this.admitDurableFileWatchIntent(intent).catch((error) => {
-                  this.lastTriggerErrors.set(
-                    execution.id,
-                    error instanceof Error ? error.message : String(error),
-                  );
+                  this.setStartProblem(execution.id, error, { kind: 'goes-on' });
                   log.warn(`File-watch intent ${intent.id} remains pending:`, error);
                 });
                 return;
@@ -731,7 +758,7 @@ export class SchedulerService {
               void this.fire(execution, payload).catch(error =>
                 log.error(`File-watch start failed for ${execution.id}:`, error));
             }),
-            bind(message => this.lastTriggerErrors.set(execution.id, message))
+            bind((message, reason) => this.setStartProblem(execution.id, message, reason))
           )
         );
         break;
@@ -744,9 +771,10 @@ export class SchedulerService {
         void this.inWorkspace(async () => {
           const { mcpService } = await import('@/backend/services/mcp');
           if (await mcpService.isServerDisabled(trigger.serverName)) {
-            this.lastTriggerErrors.set(
+            this.setStartProblem(
               execution.id,
-              `MCP server '${trigger.serverName}' is disabled — enable it on the MCP page or change the trigger`
+              `MCP server '${trigger.serverName}' is disabled — enable it on the MCP page or change the trigger`,
+              { kind: 'app-off', app: trigger.serverName },
             );
           }
         })
@@ -776,19 +804,20 @@ export class SchedulerService {
             // change baseline only after a successful run (commit-after-success,
             // issue #75). Keeping the trigger busy for the run's duration also
             // naturally prevents an overlapping poll of the same trigger.
-            onFire: bind(async ({ summary, context, deliveryId }) => {
-              this.lastTriggerErrors.delete(execution.id);
+            onFire: bind(async ({ summary, cause, context, deliveryId }) => {
+              this.startProblems.delete(execution.id);
               await assertBundledFlujoWorkloadEffectCurrent();
               const record = await this.fire(execution, {
                 kind: 'mcp-poll',
                 summary,
+                cause,
                 context,
                 ...(execution.personaId ? { deliveryId } : {}),
               });
               return { status: record.status, conditionRejected: record.conditionRejected };
             }),
-            onError: bind(message => this.lastTriggerErrors.set(execution.id, message)),
-            onSuccess: bind(() => this.lastTriggerErrors.delete(execution.id)),
+            onError: bind((message, reason) => this.setAppStartProblem(execution.id, trigger.serverName, message, reason)),
+            onSuccess: bind(() => this.startProblems.delete(execution.id)),
             evaluateAiGate: bind(async (result, gateConfig, state) => {
               // Lazy import: the gate pulls in the model/flow stack.
               const { evaluateAiGate } = await import('./triggers/llmGate');
@@ -833,8 +862,8 @@ export class SchedulerService {
                   onBackgroundError: (message, error) => log.warn(`${message} for ${execution.id}:`, error),
                 }, execution.id, batch);
               }),
-              onError: (message) => { this.lastTriggerErrors.set(execution.id, message); },
-              onSuccess: () => { this.lastTriggerErrors.delete(execution.id); },
+              onError: bind((message, reason) => this.setAppStartProblem(execution.id, trigger.serverName, message, reason)),
+              onSuccess: () => { this.startProblems.delete(execution.id); },
             })
           );
           break;
@@ -890,8 +919,8 @@ export class SchedulerService {
               ...eventCursor,
               deliver: deliverOccurrences('push'),
               ...eventPin,
-              onError: (message) => { this.lastTriggerErrors.set(execution.id, message); },
-              onSuccess: () => { this.lastTriggerErrors.delete(execution.id); },
+              onError: bind((message, reason) => this.setAppStartProblem(execution.id, trigger.serverName, message, reason)),
+              onSuccess: () => { this.startProblems.delete(execution.id); },
             })
           );
           break;
@@ -913,8 +942,8 @@ export class SchedulerService {
               ...eventCursor,
               deliver: deliverOccurrences('poll'),
               ...eventPin,
-              onError: (message) => { this.lastTriggerErrors.set(execution.id, message); },
-              onSuccess: () => { this.lastTriggerErrors.delete(execution.id); },
+              onError: bind((message, reason) => this.setAppStartProblem(execution.id, trigger.serverName, message, reason)),
+              onSuccess: () => { this.startProblems.delete(execution.id); },
             })
           );
           break;
@@ -948,8 +977,8 @@ export class SchedulerService {
               });
             }),
             ...eventPin,
-            onError: (message) => { this.lastTriggerErrors.set(execution.id, message); },
-            onSuccess: () => { this.lastTriggerErrors.delete(execution.id); },
+            onError: bind((message, reason) => this.setAppStartProblem(execution.id, trigger.serverName, message, reason)),
+            onSuccess: () => { this.startProblems.delete(execution.id); },
           })
         );
         break;
@@ -969,7 +998,7 @@ export class SchedulerService {
             // Await + report outcome so the baseline hash advances only after a
             // successful run (commit-after-success, issue #75).
             onFire: bind(async ({ summary, context, deliveryId }) => {
-              this.lastTriggerErrors.delete(execution.id);
+              this.startProblems.delete(execution.id);
               await assertBundledFlujoWorkloadEffectCurrent();
               const record = await this.fire(execution, {
                 kind: 'url-watch',
@@ -979,8 +1008,8 @@ export class SchedulerService {
               });
               return { status: record.status, conditionRejected: record.conditionRejected };
             }),
-            onError: bind(message => this.lastTriggerErrors.set(execution.id, message)),
-            onSuccess: bind(() => this.lastTriggerErrors.delete(execution.id)),
+            onError: bind((message, reason) => this.setStartProblem(execution.id, message, reason)),
+            onSuccess: bind(() => this.startProblems.delete(execution.id)),
           })
         );
         break;
@@ -991,15 +1020,17 @@ export class SchedulerService {
           armFlowEvent(trigger, {
             onFire: bind(({
               summary,
+              cause,
               context,
               chainDepth,
               sourceConversationId,
               deliveryId,
             }) => {
-              this.lastTriggerErrors.delete(execution.id);
+              this.startProblems.delete(execution.id);
               const firePayload: TriggerFirePayload = {
                 kind: 'flow-event',
                 summary,
+                cause,
                 context,
                 chainDepth,
                 parentConversationId: sourceConversationId,
@@ -1023,10 +1054,10 @@ export class SchedulerService {
               );
             }),
             // Loop safety: record the depth-limit skip as a run so it's auditable.
-            onSkip: bind(reason => {
+            onSkip: bind((message, reason) => {
               const at = new Date().toISOString();
               const runId = uuidv4();
-              this.recordSchedulerSkip(execution, runId, reason);
+              this.recordSchedulerSkip(execution, runId, message);
               void this.recordUnstartedFire(execution, { kind: 'flow-event', summary: 'Flow event' }, {
                 runId,
                 conversationId: '',
@@ -1034,12 +1065,14 @@ export class SchedulerService {
                 finishedAt: at,
                 status: 'skipped',
                 triggerSummary: 'Flow event',
-                error: reason,
+                cause: { kind: 'flow-event' },
+                error: message,
+                reason,
               }).catch(error =>
                 log.warn(`Failed to record flow-event skip for ${execution.id}:`, error)
               );
             }),
-            onError: bind(message => this.lastTriggerErrors.set(execution.id, message)),
+            onError: bind((message, reason) => this.setStartProblem(execution.id, message, reason)),
           })
         );
         break;
@@ -1116,8 +1149,31 @@ export class SchedulerService {
    * A note from an event source (skipped events, an ended subscription) shown on
    * the automation card. It clears itself on the trigger's next successful check.
    */
-  reportTriggerNotice(id: string, message: string): void {
-    this.lastTriggerErrors.set(id, message);
+  reportTriggerNotice(id: string, message: string, reason?: AutomationReason): void {
+    this.setStartProblem(id, message, reason);
+  }
+
+  /** Says it at once, and then what solves it: signing in, switching the app on, or asking it for something else. */
+  private setAppStartProblem(id: string, app: string, message: string, reason?: AutomationReason): void {
+    if (reason || this.startProblems.get(id)?.message !== message) this.setStartProblem(id, message, reason);
+    if (reason) return;
+    void this.inWorkspace(async () => {
+      const { mcpService } = await import('@/backend/services/mcp');
+      const isOff = await mcpService.isServerDisabled(app);
+      const { status } = await mcpService.getServerStatus(app);
+      const kind = isOff ? 'app-off'
+        : status === 'requires_authentication' ? 'app-signed-out'
+          : status === 'connected' ? 'app-refused' : undefined;
+      if (this.startProblems.get(id)?.message === message) this.setStartProblem(id, message, kind && { kind, app });
+    }).catch(error => log.warn(`Could not look at app ${app} for ${id}:`, error));
+  }
+
+  private setStartProblem(id: string, problem: unknown, reason?: AutomationReason): void {
+    const said = {
+      message: problem instanceof Error ? problem.message : String(problem),
+      reason: problem instanceof AutomationProblem ? problem.reason : reason,
+    };
+    if (!isEqual(said, this.startProblems.get(id))) this.startProblems.set(id, said);
   }
 
   async get(id: string): Promise<PlannedExecution | null> {
@@ -1187,7 +1243,7 @@ export class SchedulerService {
       const now = new Date().toISOString();
       const record: RunRecord = { runId, executionGenerationId: this.executionGenerationId(execution),
         conversationId: '', firedAt: now, finishedAt: now, status: 'skipped',
-        triggerSummary: payload.summary, error: `Worker schedule suppressed: ${admitted}` };
+        ...whatStarted(payload), error: `Worker schedule suppressed: ${admitted}` };
       this.recordSchedulerSkip(execution, runId, record.error!);
       return this.finishFireRecord(execution, payload, record);
     }
@@ -1241,8 +1297,8 @@ export class SchedulerService {
       const pendingProjections = await removePersonaSchedulerProjectionsForPersonaId(personaId);
       if (affectedExecutionIds.length > 0) {
         await this.reconcile();
-        await this.dropStarts(affectedExecutionIds, 'Persona retired');
-        for (const id of affectedExecutionIds) this.lastTriggerErrors.delete(id);
+        await this.dropStarts(affectedExecutionIds, 'agent-gone');
+        for (const id of affectedExecutionIds) this.startProblems.delete(id);
       }
       for (const deleted of await readTrashItems<PlannedExecution>({ kind: 'automation' })) {
         if (deleted.payload.personaId === personaId) await deleteTrashItemForGood(deleted.id);
@@ -1404,9 +1460,9 @@ export class SchedulerService {
       | 'personaRetired'
     >>
   ): Promise<{ execution?: PlannedExecution; error?: string }> {
-    // Folder changes are organizational metadata only. Avoid re-arming every
-    // trigger or cancelling queued work just because a card was moved.
-    const runtimeConfigChanged = Object.keys(patch).some(key => key !== 'folder');
+    // Folder and star only sort the list. Avoid re-arming every trigger or
+    // cancelling queued work just because an automation was moved.
+    const runtimeConfigChanged = Object.keys(patch).some(key => key !== 'folder' && key !== 'favorite');
     if (runtimeConfigChanged) patch = withAutomationStarter(patch);
     const mutation = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
@@ -1485,7 +1541,7 @@ export class SchedulerService {
     });
     if (!undoId) return { success: false, error: `No planned execution with id "${id}"` };
     await this.reconcile();
-    this.lastTriggerErrors.delete(id);
+    this.startProblems.delete(id);
     return { success: true, undoId };
   }
 
@@ -1506,7 +1562,7 @@ export class SchedulerService {
   async forgetDeleted(deleted: PlannedExecution): Promise<void> {
     if (await this.get(deleted.id)) return;
     const generationId = this.executionGenerationId(deleted);
-    await this.dropStarts([deleted.id], 'Automation deleted');
+    await this.dropStarts([deleted.id], 'deleted');
     await removePersonaSchedulerProjectionsForExecution(deleted.id, generationId);
     await removeDurableFileWatchIntentsForExecution(deleted.id, generationId);
     await deleteRunHistory(deleted.id);
@@ -1518,7 +1574,7 @@ export class SchedulerService {
       .some(({ payload }) => !generationId || this.executionGenerationId(payload) === generationId);
   }
 
-  private async dropStarts(executionIds: string[], reason: string): Promise<void> {
+  private async dropStarts(executionIds: string[], reason: Dropped): Promise<void> {
     const ids = new Set(executionIds);
     for (const live of this.live.values()) {
       if (!ids.has(live.start.executionId)) continue;
@@ -1857,17 +1913,19 @@ export class SchedulerService {
   }
 
   /** The answer for a start that will never run because its automation is gone. */
-  private droppedRecord({ start, execution }: LiveStart, reason: string): RunRecord {
+  private droppedRecord({ start, execution }: LiveStart, reason: Dropped): RunRecord {
     const at = new Date().toISOString();
-    this.recordSchedulerSkip(execution, start.runId, reason);
+    const error = DROPPED_TEXT[reason];
+    this.recordSchedulerSkip(execution, start.runId, error);
     return {
       runId: start.runId,
       conversationId: '',
       firedAt: at,
       finishedAt: at,
       status: 'skipped',
-      triggerSummary: start.payload.summary,
-      error: reason,
+      ...whatStarted(start.payload),
+      error,
+      reason: { kind: reason },
     };
   }
 
@@ -2109,12 +2167,14 @@ export class SchedulerService {
       && normalizeStartRestrictions(execution).startRestriction !== 'exclusive'
       && this.isExclusiveActive();
     const waiting = waitingStarts.get(execution.id);
+    const startProblem = this.startProblems.get(execution.id);
     return {
       armed,
       ...(workerRecovery ? { workerRecovery: { ...workerRecovery, state: armed ? 'armed' as const : workerRecovery.state } } : {}),
       notArmedReason,
       nextRun: trigger?.nextRun ? trigger.nextRun() : undefined,
-      lastTriggerError: this.lastTriggerErrors.get(execution.id),
+      lastTriggerError: startProblem?.message,
+      ...(startProblem?.reason ? { startProblem: startProblem.reason } : {}),
       running: runningSince !== undefined,
       runningSince,
       waitingStarts: waiting?.count ?? 0,
@@ -2146,6 +2206,7 @@ export class SchedulerService {
       summary: 'Manual run',
       ...(interrupted?.executionId === id ? {
         summary: interrupted.payload.summary,
+        cause: interrupted.payload.cause ?? { kind: interrupted.payload.kind },
         context: interrupted.payload.context,
       } : {}),
       ...(execution.personaId ? { deliveryId: `manual-${runId}` } : {}),
@@ -2190,6 +2251,7 @@ export class SchedulerService {
           firedAt: input.firedAt,
           status: 'needs_approval',
           triggerSummary: input.triggerSummary,
+          cause: { kind: input.terminalPublication.triggerKind },
           personaId: input.personaAttribution.personaId,
           activityId: input.personaAttribution.activityId,
           behaviorRevisionId: input.personaAttribution.behaviorRevisionId,
@@ -2387,13 +2449,13 @@ export class SchedulerService {
       try {
         if (live.dropped) return this.droppedRecord(live, live.dropped);
         if (!isWorkerMode() && this.isFoundAgain(start.payload.kind) && !await this.isCurrentSchedule(live.execution)) {
-          return this.droppedRecord(live, 'Automation changed');
+          return this.droppedRecord(live, 'changed');
         }
         const file = await this.loadFile();
         const current = file.executions.find(candidate => candidate.id === start.executionId
           && this.executionGenerationId(candidate) === start.generationId);
         if (!current && !await this.isInTrash(start.executionId, start.generationId)) {
-          return this.droppedRecord(live, 'Automation deleted');
+          return this.droppedRecord(live, 'deleted');
         }
         const off = file.paused || (current && !current.enabled && !current.personaRetired && !current.personaArchived);
         if (!current || (off && start.payload.kind !== 'manual' && !isWorkerMode())) {
@@ -2408,7 +2470,7 @@ export class SchedulerService {
           const at = new Date().toISOString();
           if (kind === 'delivered') {
             return { runId: start.runId, conversationId: start.steer.conversationId, firedAt: at, finishedAt: at,
-              status: 'completed', triggerSummary: start.payload.summary };
+              status: 'completed', ...whatStarted(start.payload) };
           }
           if (kind === 'busy') {
             await this.tryAgainLater(live, attempts++);
@@ -2417,8 +2479,8 @@ export class SchedulerService {
         }
         const outcome = await this.fireInternal(current, start.payload, start.runId, undefined, live);
         if (typeof outcome !== 'string') {
-          if (problem && this.lastTriggerErrors.get(start.executionId) === problem) {
-            this.lastTriggerErrors.delete(start.executionId);
+          if (problem && this.startProblems.get(start.executionId)?.message === problem) {
+            this.startProblems.delete(start.executionId);
           }
           return outcome;
         }
@@ -2426,7 +2488,7 @@ export class SchedulerService {
       } catch (error) {
         if (live.start.startedAt || isWorkerMode() || error instanceof BundledFlujoWorkloadError) throw error;
         problem = error instanceof Error ? error.message : String(error);
-        this.lastTriggerErrors.set(start.executionId, problem);
+        this.setStartProblem(start.executionId, error, { kind: 'tries-again' });
         log.warn(`Start ${start.runId} of "${live.execution.name}" could not begin and is tried again:`, error);
         await this.tryAgainLater(live, attempts++);
       }
@@ -2463,7 +2525,7 @@ export class SchedulerService {
       firedAt: start.startedAt!,
       status: 'error',
       interrupted: true,
-      triggerSummary: start.payload.summary,
+      ...whatStarted(start.payload),
       error: 'FLUJO stopped during this run.',
     };
     if (known ? !known.interrupted : start.interruptedAt) {
@@ -2500,8 +2562,9 @@ export class SchedulerService {
           start = await addSchedulerStart(start);
         } catch (error) {
           if (payload.kind === 'webhook' || payload.kind === 'mcp-event') throw error;
-          this.lastTriggerErrors.set(execution.id,
-            `FLUJO could not save this start, so it would be lost if FLUJO closed now: ${(error as Error).message}`);
+          this.setStartProblem(execution.id,
+            `FLUJO could not save this start, so it would be lost if FLUJO closed now: ${(error as Error).message}`,
+            { kind: 'not-saved' });
           log.error(`Start ${start.runId} of "${execution.name}" goes on without being written down:`, error);
         }
       }
@@ -2562,7 +2625,9 @@ export class SchedulerService {
       // as schedule cursor advances. Concurrent events cannot overspend the cap.
       await updateExecutionState(execution.id, state => {
         const count = state.llmCallsDay === day ? state.llmCallsCount ?? 0 : 0;
-        if (count >= cap) throw new Error(`Daily AI-check budget reached (${cap}/day) — checks resume tomorrow`);
+        if (count >= cap) {
+          throw new AutomationProblem(`Daily AI-check budget reached (${cap}/day) — checks resume tomorrow`, { kind: 'condition-limit', limit: cap });
+        }
         return { ...state, llmCallsDay: day, llmCallsCount: count + 1 };
       }, () => this.assertCurrentSchedule(execution));
       const verdict = await evaluateTriggerAiGate({
@@ -2861,6 +2926,7 @@ export class SchedulerService {
         payload: {
           kind: payload.kind,
           summary: payload.summary,
+          ...(payload.cause ? { cause: payload.cause } : {}),
           chainDepth: payload.chainDepth,
           parentConversationId: payload.parentConversationId,
           deliveryId: payload.deliveryId,
@@ -2914,7 +2980,7 @@ export class SchedulerService {
         firedAt,
         finishedAt: new Date().toISOString(),
         status: 'skipped',
-        triggerSummary: payload.summary,
+        ...whatStarted(payload),
         error: 'Persona work remains durably pending scheduler projection',
       };
       return retryable;
@@ -2939,7 +3005,7 @@ export class SchedulerService {
         && !this.workerLocalClaims.has(runId)) {
       return this.finishFireRecord(execution, payload, {
         runId, executionGenerationId: this.executionGenerationId(execution), conversationId: '',
-        firedAt, finishedAt: firedAt, status: 'skipped', triggerSummary: payload.summary,
+        firedAt, finishedAt: firedAt, status: 'skipped', ...whatStarted(payload),
         error: 'Worker automatic schedule execution requires a local recovery admission',
       });
     }
@@ -2960,7 +3026,8 @@ export class SchedulerService {
       if (live && this.isWrittenDown(payload.kind) && !payload.kind.startsWith('schedule')) return 'later';
       const record: RunRecord = {
         runId, executionGenerationId: this.executionGenerationId(execution), conversationId: '',
-        firedAt, finishedAt: firedAt, status: 'skipped', triggerSummary: payload.summary, error: pause.reason,
+        firedAt, finishedAt: firedAt, status: 'skipped', ...whatStarted(payload), error: pause.reason,
+        reason: { kind: 'person-may-not' },
       };
       admissionObserver?.resolve({ runId, record });
       return record;
@@ -2993,8 +3060,9 @@ export class SchedulerService {
         firedAt,
         finishedAt: firedAt,
         status: 'skipped',
-        triggerSummary: payload.summary,
+        ...whatStarted(payload),
         error: error.message,
+        reason: { kind: 'agent-gone' },
       };
     }
     if (
@@ -3010,8 +3078,9 @@ export class SchedulerService {
         firedAt,
         finishedAt: firedAt,
         status: 'skipped',
-        triggerSummary: payload.summary,
+        ...whatStarted(payload),
         error: error.message,
+        reason: { kind: 'agent-gone' },
       };
     }
 
@@ -3039,8 +3108,9 @@ export class SchedulerService {
         firedAt,
         finishedAt: firedAt,
         status: 'skipped',
-        triggerSummary: payload.summary,
+        ...whatStarted(payload),
         error: error.message,
+        reason: { kind: 'agent-gone' },
       };
     }
 
@@ -3060,8 +3130,9 @@ export class SchedulerService {
         firedAt,
         finishedAt: firedAt,
         status: 'skipped',
-        triggerSummary: payload.summary,
+        ...whatStarted(payload),
         error: 'encryption locked',
+        reason: { kind: 'locked' },
       };
       this.recordSchedulerSkip(execution, runId, record.error!);
       const persisted = await this.recordUnstartedFire(execution, payload, record);
@@ -3074,16 +3145,18 @@ export class SchedulerService {
     if (execution.aiGate !== undefined && execution.aiGate !== null && payload.kind !== 'manual') {
       let verdict: AiGateVerdict | undefined;
       let gateError: string | undefined;
+      let gateReason: AutomationReason | undefined;
       try {
         verdict = await this.checkAutomationCondition(execution, payload, runId);
         await this.assertCurrentSchedule(execution);
       } catch (error) {
         gateError = error instanceof Error ? error.message.replace(/^config:\s*/, '') : String(error);
+        gateReason = error instanceof AutomationProblem ? error.reason : { kind: 'condition-unanswered' };
         if (live && !isWorkerMode()) {
           const changed = !await this.isCurrentSchedule(execution);
           if (changed || stablePersonaDelivery) {
             this.conditionChecks.delete(runId);
-            if (!changed) this.lastTriggerErrors.set(execution.id, gateError);
+            if (!changed) this.setStartProblem(execution.id, gateError, gateReason);
             return changed ? 'again' : 'later';
           }
         }
@@ -3099,18 +3172,19 @@ export class SchedulerService {
           // Keep provider/lock failures retryable; a terminal error here would
           // permanently mask the result of a later successful admission.
           status: gateError && !stablePersonaDelivery ? 'error' : 'skipped',
-          triggerSummary: payload.summary,
+          ...whatStarted(payload),
           ...(gateError ? {} : { conditionRejected: true }),
           error: gateError ?? `AI condition not met${verdict?.reason ? `: ${verdict.reason}` : ''}`,
+          reason: gateReason ?? { kind: 'condition-not-met', ...(verdict?.reason ? { because: verdict.reason } : {}) },
         };
-        if (gateError) this.lastTriggerErrors.set(execution.id, gateError);
-        else this.lastTriggerErrors.delete(execution.id);
+        if (gateError) this.setStartProblem(execution.id, gateError, gateReason);
+        else this.startProblems.delete(execution.id);
         const persisted = await this.recordUnstartedFire(execution, payload, record);
         if (gateError) admissionObserver?.reject(new Error(gateError));
         else admissionObserver?.resolve({ runId, record: persisted.record });
         return persisted.record;
       }
-      this.lastTriggerErrors.delete(execution.id);
+      this.startProblems.delete(execution.id);
     }
 
     const restrictions = normalizeStartRestrictions(execution);
@@ -3197,8 +3271,9 @@ export class SchedulerService {
             firedAt,
             finishedAt: firedAt,
             status: 'skipped',
-            triggerSummary: payload.summary,
+            ...whatStarted(payload),
             error: 'Skipped — an exclusive execution holds the scheduler lock',
+            reason: { kind: 'exclusive-run' },
           };
           this.recordSchedulerSkip(execution, runId, record.error!);
           const persisted = await this.recordUnstartedFire(execution, payload, record);
@@ -3212,8 +3287,9 @@ export class SchedulerService {
             firedAt,
             finishedAt: firedAt,
             status: 'error',
-            triggerSummary: payload.summary,
+            ...whatStarted(payload),
             error: 'Rejected — an exclusive execution holds the scheduler lock',
+            reason: { kind: 'exclusive-run' },
           };
           const persisted = await this.recordUnstartedFire(execution, payload, record);
           log.info(`Rejected non-exclusive fire for "${execution.name}" — exclusive lock held`);
@@ -3247,9 +3323,10 @@ export class SchedulerService {
           firedAt,
           finishedAt: firedAt,
           status: 'skipped',
-          triggerSummary: payload.summary,
+          ...whatStarted(payload),
           // Stable reason string so historical run-history rows stay consistent.
           error: 'Previous run still in progress',
+          reason: { kind: 'still-running' },
         };
         this.recordSchedulerSkip(execution, runId, record.error!);
         const persisted = await this.recordUnstartedFire(execution, payload, record);
@@ -3263,8 +3340,9 @@ export class SchedulerService {
           firedAt,
           finishedAt: firedAt,
           status: 'error',
-          triggerSummary: payload.summary,
+          ...whatStarted(payload),
           error: 'Overlapping run rejected (overlapStrategy=error)',
+          reason: { kind: 'still-running' },
         };
         const persisted = await this.recordUnstartedFire(execution, payload, record);
         log.info(`Rejected overlapping fire for "${execution.name}" (overlapStrategy=error)`);
@@ -3485,7 +3563,7 @@ export class SchedulerService {
         firedAt,
         finishedAt: new Date().toISOString(),
         status: 'error',
-        triggerSummary: payload.summary,
+        ...whatStarted(payload),
         error: error instanceof Error ? error.message : String(error),
       };
       log.error(`Run crashed for "${execution.name}":`, error);
@@ -3562,13 +3640,14 @@ export class SchedulerService {
         firedAt,
         finishedAt,
         status: 'needs_approval',
-        triggerSummary: payload.summary,
+        ...whatStarted(payload),
         ...(result.problemReports?.length ? { problemReports: problemReportsForHistory(result.problemReports) } : {}),
         outputText: result.outputText || undefined,
         usage: result.usage,
         error: isFailFast
           ? result.error?.message ?? 'Tool approval required'
           : pendingToolCalls.length > 0 ? 'Awaiting tool approval' : 'Waiting for an answer',
+        ...(isFailFast ? { reason: { kind: 'had-to-ask' as const } } : {}),
         pendingApproval: {
           tool: pendingToolCalls[0]?.name ?? result.error?.details?.name,
           toolCallId: pendingToolCalls[0]?.id,
@@ -3583,6 +3662,7 @@ export class SchedulerService {
       return record;
     }
 
+    const reason = result.status === 'error' ? failureReason(result) : undefined;
     return {
       runId,
       conversationId,
@@ -3594,13 +3674,14 @@ export class SchedulerService {
       ...(result.status === 'capped' ? { cappedReason: result.sharedState?.cappedReason ?? 'maxTurns' } : {}),
       ...(result.problemReports?.length ? { problemReports: problemReportsForHistory(result.problemReports) } : {}),
       ...(result.sharedState?.stalled ? { stalled: true as const } : {}),
-      triggerSummary: payload.summary,
+      ...whatStarted(payload),
       outputText: result.outputText || undefined,
       usage: result.usage,
       error:
         result.status === 'completed' || result.status === 'capped'
           ? undefined
           : result.error?.message ?? `Run ended with status "${result.status}"`,
+      ...(reason ? { reason } : {}),
       ...(result.error?.details?.code?.startsWith('static_') ? { errorDetails: {
         type: result.error.details.type?.slice(0, 200),
         code: result.error.details.code.slice(0, 200),
@@ -3638,7 +3719,7 @@ export class SchedulerService {
           : capped
             ? 'capped'
             : 'error',
-      triggerSummary: meta.payload.summary,
+      ...whatStarted(meta.payload),
       outputText: outcome?.outputText || undefined,
       error: yielded
         ? pausedDebug

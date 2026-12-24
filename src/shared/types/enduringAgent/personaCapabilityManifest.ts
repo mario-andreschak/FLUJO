@@ -353,7 +353,7 @@ export const PERSONA_CAPABILITY_MANIFEST = [
     ui: {
       area: 'automations',
       label: 'Automations',
-      entryPoints: ['src/frontend/components/PlannedExecutions/ExecutionModal.tsx'],
+      entryPoints: ['src/frontend/components/automations/AutomationsPage.tsx'],
     },
     availability: 'configurable',
     recovery: 'Pause, edit, or delete the automation.',

@@ -1,4 +1,5 @@
 import type { McpEventOccurrence, McpEventPollResult } from '@/backend/services/mcp/serverEvents';
+import type { AutomationReason } from '@/shared/types/plannedExecution';
 import type { HeldDeliveryOutcome } from './heldEventQueue';
 import type { ArmedTrigger } from './types';
 
@@ -22,7 +23,7 @@ export interface McpEventPollDeps {
   deliver: (batch: McpEventOccurrence[]) => Promise<HeldDeliveryOutcome>;
   pin: () => void | Promise<void>;
   unpin: () => void | Promise<void>;
-  onError: (message: string) => void;
+  onError: (message: string, reason?: AutomationReason) => void;
   onSuccess: () => void;
   minIntervalMs?: number;
   defaultIntervalMs?: number;
@@ -77,8 +78,8 @@ export function armMcpEventPoll(deps: McpEventPollDeps): ArmedTrigger {
       if (disposed) return;
       failures = 0;
       deps.onSuccess();
-      if (result.truncated && result.cursor !== null) deps.onError('The server skipped some events. Runs for them did not happen.');
-      if (result.malformed > 0) deps.onError(`The server sent ${result.malformed} event(s) FLUJO could not read; they were skipped.`);
+      if (result.truncated && result.cursor !== null) deps.onError('The server skipped some events. Runs for them did not happen.', { kind: 'events-lost' });
+      if (result.malformed > 0) deps.onError(`The server sent ${result.malformed} event(s) FLUJO could not read; they were skipped.`, { kind: 'events-lost' });
       if (result.events.length > 0) {
         held = { events: result.events, cursor: result.cursor };
         if (!await deliverHeld()) {
