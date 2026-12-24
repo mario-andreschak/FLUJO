@@ -189,7 +189,8 @@ describe('Optional MCP repository review', () => {
     try {
       scanner = { state: 'not-prepared', failure: 'no route to host' };
       render(<McpSecurityReviewPanel repositoryUrl={repositoryUrl} />);
-      expect(await screen.findByText(/Docker said: no route to host/)).toBeInTheDocument();
+      expect(await screen.findByText(/Check the internet connection/)).toBeInTheDocument();
+      expect(screen.getByText('no route to host').closest('details')).not.toHaveAttribute('open');
       fireEvent.click(screen.getByRole('button', { name: 'Prepare the check' }));
       expect(await screen.findByText('3 of 11 steps done')).toBeInTheDocument();
       scanner = { state: 'ready' };

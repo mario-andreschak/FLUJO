@@ -199,6 +199,12 @@ describe('without an image from the administrator', () => {
     expect(await sourceScannerState()).toEqual({ state: 'not-prepared', failure: 'docker build ended with code 1' });
   });
 
+  it('names the missing part of Docker instead of starting a build that cannot work', async () => {
+    override = args => args[0] === 'buildx' ? { code: 1 } : missing(args);
+    expect(await prepareSourceScanner()).toEqual({ state: 'no-buildx' });
+    expect(calls().some(args => args[0] === 'build')).toBe(false);
+  });
+
   it('tells a missing Docker from one that is not running', async () => {
     override = args => args[0] === 'version' ? { code: 1 } : undefined;
     expect(await sourceScannerState()).toEqual({ state: 'docker-stopped' });

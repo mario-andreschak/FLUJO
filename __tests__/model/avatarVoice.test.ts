@@ -23,7 +23,7 @@ import { readAvatarWorkModel } from '@/backend/services/avatar/workModel';
 import { avatarVoiceKey, chooseAvatarVoice, readAvatarVoiceChoice } from '@/backend/services/avatar/voiceConnection';
 import { createHash } from 'node:crypto';
 import { nextTurn } from '../helpers/waitFor';
-import { loadItem } from '@/utils/storage/backend';
+import { loadItem, saveItem } from '@/utils/storage/backend';
 
 const request = (body: object, id = crypto.randomUUID()) => new Request('http://localhost/api/avatar/native-turn', { method: 'POST', headers: { 'x-flujo-avatar-client': id, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const state = (status = 'completed') => ({ conversationId: 'conversation', status, messages: [] });
@@ -488,11 +488,20 @@ describe('the connection the World voice uses', () => {
   });
   it('uses the chosen connection and falls back when that model was deleted', async () => {
     expect(await chooseAvatarVoice('second')).toBe(true);
-    jest.mocked(loadItem).mockResolvedValue({ modelId: 'second' } as never);
+    jest.mocked(loadItem).mockResolvedValue(jest.mocked(saveItem).mock.lastCall![1] as never);
     expect(await avatarVoiceKey()).toBe('key-two');
     jest.mocked(modelService.loadModels).mockResolvedValue(models.slice(0, 2) as never);
     expect(await avatarVoiceKey()).toBe('key-one');
     expect(await chooseAvatarVoice('claude')).toBe(false);
+  });
+  it('stays with the chosen key when the chosen model is deleted but another one with that key remains', async () => {
+    const third = { id: 'third', name: 'd/model', provider: 'openrouter', ApiKey: 'sealed:key-two' };
+    jest.mocked(modelService.loadModels).mockResolvedValue([...models, third] as never);
+    expect(await chooseAvatarVoice('second')).toBe(true);
+    jest.mocked(loadItem).mockResolvedValue(jest.mocked(saveItem).mock.lastCall![1] as never);
+    jest.mocked(modelService.loadModels).mockResolvedValue([...models.slice(0, 3), third] as never);
+    expect(await avatarVoiceKey()).toBe('key-two');
+    expect((await readAvatarVoiceChoice()).selected).toBe('third');
   });
   it('lets the key given by the administrator win without showing it', async () => {
     process.env.FLUJO_AVATAR_OPENROUTER_KEY = 'TEST_ONLY';

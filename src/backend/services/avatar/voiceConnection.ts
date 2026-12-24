@@ -4,27 +4,30 @@ import type { AvatarVoiceChoice } from '@/shared/types/avatar';
 import { modelService } from '@/backend/services/model';
 import { resolveAndDecryptApiKey } from '@/backend/services/model/encryption';
 
-interface VoicePreference { modelId: string }
+/** Every model that shared the chosen key, so the choice outlives the deletion of one of them. */
+interface VoicePreference { modelIds: string[] }
 
 function administratorKey(): string {
   return process.env.FLUJO_AVATAR_OPENROUTER_KEY || process.env.OPENROUTER_API_KEY || '';
 }
 
-/** One entry per OpenRouter key: voice needs the connection, not a certain model. */
-async function connections() {
-  const byKey = new Map<string, { modelId: string; label: string }>();
+async function openRouterModels() {
+  const found: Array<{ key: string; modelId: string; label: string }> = [];
   for (const model of await modelService.loadModels()) {
     if (model.provider !== 'openrouter' || !model.ApiKey) continue;
     const key = await resolveAndDecryptApiKey(model.ApiKey);
-    if (key && !byKey.has(key)) byKey.set(key, { modelId: model.id, label: model.displayName || model.name });
+    if (key) found.push({ key, modelId: model.id, label: model.displayName || model.name });
   }
-  return [...byKey].map(([key, connection]) => ({ key, ...connection }));
+  return found;
 }
 
+/** One entry per OpenRouter key: voice needs the connection, not a certain model. */
 async function current() {
-  const saved = await connections();
+  const models = await openRouterModels();
+  const saved = models.filter((model, index) => models.findIndex(other => other.key === model.key) === index);
   const preference = await loadItem<VoicePreference | null>(StorageKey.AVATAR_VOICE, null);
-  return { saved, chosen: saved.find(entry => entry.modelId === preference?.modelId) ?? saved[0] };
+  const chosenKey = models.find(model => preference?.modelIds.includes(model.modelId))?.key;
+  return { saved, chosen: saved.find(entry => entry.key === chosenKey) ?? saved[0] };
 }
 
 export async function avatarVoiceKey(): Promise<string> {
@@ -42,7 +45,10 @@ export async function readAvatarVoiceChoice(): Promise<AvatarVoiceChoice> {
 }
 
 export async function chooseAvatarVoice(modelId: string): Promise<boolean> {
-  if (!(await connections()).some(entry => entry.modelId === modelId)) return false;
-  await saveItem<VoicePreference>(StorageKey.AVATAR_VOICE, { modelId });
+  const models = await openRouterModels();
+  const key = models.find(model => model.modelId === modelId)?.key;
+  if (!key) return false;
+  const modelIds = models.filter(model => model.key === key).map(model => model.modelId);
+  await saveItem<VoicePreference>(StorageKey.AVATAR_VOICE, { modelIds });
   return true;
 }

@@ -581,7 +581,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         method: 'GET',
         path: '/api/mcp/security-review/scanner',
         summary: 'Whether this machine can check the source of an app. POST prepares the checking program with Docker; GET then reports the progress.',
-        response: '{ state: ready | not-prepared | preparing | no-docker | docker-stopped | administrator-image-missing, done?, steps?, failure? }',
+        response: '{ state: ready | not-prepared | preparing | no-docker | docker-stopped | no-buildx | administrator-image-missing, done?, steps?, failure? }',
       },
       {
         method: 'POST',

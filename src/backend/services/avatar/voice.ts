@@ -9,6 +9,7 @@ import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinat
 import { recoverConversationTranscript } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { abortable } from '@/utils/abortable';
 import { waitingLine } from '@/utils/waitingLine';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { waitFor } from '@/backend/services/fleet/providers/request';
@@ -43,14 +44,6 @@ const LOOK_AGAIN_MS = 250;
 const interrupted = () => new PublicError(499, 'voice_interrupted', 'Voice stopped.');
 const revoked = () => new PublicError(403, 'voice_access_revoked', 'Voice session ended.');
 const resultDigest = (result: unknown) => createHash('sha256').update(JSON.stringify(result)).digest('hex');
-function abortable<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) { void pending.catch(() => {}); return Promise.reject(signal.reason ?? interrupted()); }
-  return new Promise((resolve, reject) => {
-    const abort = () => { signal.removeEventListener('abort', abort); reject(signal.reason ?? interrupted()); };
-    signal.addEventListener('abort', abort, { once: true });
-    pending.then(value => { signal.removeEventListener('abort', abort); resolve(value); }, error => { signal.removeEventListener('abort', abort); reject(error); });
-  });
-}
 function resetSession(session: Session, except?: AbortController, reason: unknown = interrupted()) {
   session.epoch++; session.results.clear(); session.receipts.clear();
   for (const controller of session.controllers) if (controller !== except) controller.abort(reason);

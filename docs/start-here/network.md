@@ -64,8 +64,10 @@ What the gateway does with each request:
 FLUJO then hands out the sandbox address only to requests that come through
 the gateway. A browser on the machine itself keeps using
 `<app>.localhost:4201`, and the listed origins are added to, not swapped for,
-the local ones. Localhost chosen only on the Settings page ignores these two
-variables, so values left over from an older hosted setup stay switched off.
+the local ones. With Localhost chosen only on the Settings page, the address
+still works, because it can be entered there under **Address for app views**;
+`FLUJO_MCP_APP_HOST_ORIGINS` is ignored, so origins left over from an older
+hosted setup stay switched off.
 At startup FLUJO writes one line starting with `[FLUJO] MCP Apps sandbox` to
 its output, saying which values it uses or ignores and why; a wrong value is
 ignored and app views keep the local address.

@@ -42,6 +42,7 @@ function isReview(value: unknown, target: string): value is McpSecurityReview {
 const SCANNER_TEXT = {
   'no-docker': 'mcp.securityReview.noDocker',
   'docker-stopped': 'mcp.securityReview.dockerStopped',
+  'no-buildx': 'mcp.securityReview.noBuildx',
   'administrator-image-missing': 'mcp.securityReview.administratorImage',
   'not-prepared': 'mcp.securityReview.notPrepared',
   preparing: 'mcp.securityReview.preparing',
@@ -62,7 +63,13 @@ function SourceScannerSetup({ scanner, onAsk }: {
         {scanner.steps > 0 && <Typography variant="caption">{t('mcp.securityReview.steps', { done: scanner.done, steps: scanner.steps })}</Typography>}
       </>}
       {scanner.state === 'not-prepared' && scanner.failure && (
-        <Alert severity="warning">{t('mcp.securityReview.prepareFailed', { reason: scanner.failure })}</Alert>
+        <Alert severity="warning">
+          {t('mcp.securityReview.prepareFailed')}
+          <Box component="details" sx={{ mt: 1, overflowWrap: 'anywhere' }}>
+            <summary>{t('mcp.securityReview.details')}</summary>
+            {scanner.failure}
+          </Box>
+        </Alert>
       )}
       {!preparing && (
         <Button size="small" variant="outlined" sx={{ alignSelf: 'flex-start' }}

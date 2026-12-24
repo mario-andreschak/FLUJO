@@ -86,9 +86,11 @@ where FLUJO is started. Then:
   that host's cookies unless they are `HttpOnly`; prefer a separate host name,
   or keep the gateway's cookies `HttpOnly`.
 
-If Localhost was chosen only on the Settings page, both variables are ignored
-so that values left over from an older hosted setup stay off. A malformed value
-is ignored too and App views keep the local address. Either way FLUJO writes
+If Localhost was chosen only on the Settings page, the address for App views
+still applies to requests through the front door, because it can be entered on
+that page. `FLUJO_MCP_APP_HOST_ORIGINS` is ignored then, so origins left over
+from an older hosted setup stay off. A malformed value is ignored too and App
+views keep the local address. Either way FLUJO writes
 one startup line naming what it uses or ignores and why.
 
 The proxy must also support WebSocket upgrades on this wildcard route. This is

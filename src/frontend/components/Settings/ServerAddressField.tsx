@@ -19,7 +19,7 @@ export default function ServerAddressField({ name, label, help, placeholder, onS
   const [value, setValue] = useState('');
   const [saved, setSaved] = useState<string | null>(null);
   const [setByAdministrator, setSetByAdministrator] = useState(false);
-  const [note, setNote] = useState<'saved' | 'invalid' | 'failed' | null>(null);
+  const [note, setNote] = useState<'saved' | 'invalid' | 'unusableForAppViews' | 'failed' | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -44,10 +44,11 @@ export default function ServerAddressField({ name, label, help, placeholder, onS
       const response = await fetch('/api/runtime-environment', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, value: address }),
+        body: JSON.stringify({ name, value: address, page: window.location.origin }),
       });
       if (!response.ok) {
-        setNote(response.status === 400 ? 'invalid' : 'failed');
+        const { error } = await response.json() as { error?: string };
+        setNote(error === 'invalid' || error === 'unusableForAppViews' ? error : 'failed');
         return;
       }
       setSaved(address);
@@ -59,10 +60,7 @@ export default function ServerAddressField({ name, label, help, placeholder, onS
   };
 
   const helperText = setByAdministrator ? t('settings.setByAdministrator')
-    : note === 'saved' ? t('settings.address.saved')
-      : note === 'invalid' ? t('settings.address.invalid')
-        : note === 'failed' ? t('settings.address.failed')
-          : help;
+    : note ? t(`settings.address.${note}`) : help;
 
   return (
     <TextField
@@ -72,7 +70,7 @@ export default function ServerAddressField({ name, label, help, placeholder, onS
       placeholder={placeholder}
       value={value}
       disabled={setByAdministrator}
-      error={note === 'invalid' || note === 'failed'}
+      error={note !== null && note !== 'saved'}
       helperText={helperText}
       onChange={event => { setValue(event.target.value); setNote(null); }}
       onBlur={() => void save()}

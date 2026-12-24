@@ -8,6 +8,7 @@ import {
   saveLiveAddress,
   writeRuntimeEnvironmentFile,
 } from '@/backend/services/runtimeEnvironment';
+import { isUsableSandboxAddress, SANDBOX_PUBLIC_URL_ENV } from '@/backend/mcpApps/sandboxServer';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: edits launcher environment for the whole process.
@@ -79,9 +80,13 @@ export async function PATCH(request: NextRequest) {
 
   const jsonBody = await readJsonBody(request);
   if (!jsonBody.ok) return jsonBody.response;
-  const { name, value } = (jsonBody.value ?? {}) as { name?: unknown; value?: unknown };
+  const { name, value, page } = (jsonBody.value ?? {}) as { name?: unknown; value?: unknown; page?: unknown };
   if (!isLiveAddressName(name) || typeof value !== 'string') {
     return NextResponse.json({ error: 'name must be an address that can change while FLUJO runs' }, { status: 400 });
+  }
+  const pageOrigin = typeof page === 'string' && URL.canParse(page) ? page : new URL(request.url).origin;
+  if (name === SANDBOX_PUBLIC_URL_ENV && value.trim() && !isUsableSandboxAddress(value, pageOrigin)) {
+    return NextResponse.json({ error: 'unusableForAppViews' }, { status: 400 });
   }
   const result = await saveLiveAddress(name, value);
   if (result === 'saved') return NextResponse.json({ success: true });

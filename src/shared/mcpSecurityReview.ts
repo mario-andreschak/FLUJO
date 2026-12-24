@@ -12,6 +12,6 @@ export interface McpSecurityReview {
 /** Whether this machine can check the source of an app. */
 export type SourceScannerState =
   | { state: 'ready' }
-  | { state: 'no-docker' | 'docker-stopped' | 'administrator-image-missing' }
+  | { state: 'no-docker' | 'docker-stopped' | 'no-buildx' | 'administrator-image-missing' }
   | { state: 'not-prepared'; failure?: string }
   | { state: 'preparing'; done: number; steps: number };

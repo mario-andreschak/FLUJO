@@ -2,6 +2,7 @@ const stored = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
   loadItem: jest.fn(async (key: string, fallback: unknown) => structuredClone(stored.get(key) ?? fallback)),
   saveItem: jest.fn(async (key: string, value: unknown) => { stored.set(key, structuredClone(value)); }),
+  runInWriteChain: jest.requireActual('@/utils/storage/backend').runInWriteChain,
 }));
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: new Map() } }));
 jest.mock('@/backend/services/accounts/hostAccess', () => ({ mayStartHostProgram: jest.fn(async () => true) }));
@@ -17,7 +18,7 @@ jest.mock('@/backend/services/mcp/systemScreenshot', () => ({
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { runForCallerOf } from '@/backend/services/accounts/outsideCaller';
-import { offerBrowser } from '@/backend/services/agentPermissions';
+import { offerBrowser, setAgentPermission } from '@/backend/services/agentPermissions';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { answerWithoutServer } from '@/backend/services/mcp/callWithoutServer';
 import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
@@ -26,8 +27,8 @@ import { listPendingQuestions, resolvePendingQuestion } from '@/backend/services
 import { PERMISSION_ANSWERS } from '@/shared/agentPermissions';
 
 const config = (name: string) => createShippedServerConfig(SHIPPED_MCP_SERVERS.find(item => item.defaultName === name)!, { FLUJO_APP_ROOT: process.cwd() });
-const picture = (conversationId?: string, source: 'model' | 'host' = 'model') =>
-  answerWithoutServer('flujo', 'system_screenshot', {}, async () => config('flujo'), source, conversationId);
+const picture = (conversationId?: string, source: 'model' | 'host' = 'model', signal?: AbortSignal) =>
+  answerWithoutServer('flujo', 'system_screenshot', {}, async () => config('flujo'), source, conversationId, signal);
 const openPage = (conversationId?: string, source: 'model' | 'host' = 'model') =>
   answerWithoutServer('browser', 'browser_open', {}, async () => config('browser'), source, conversationId);
 
@@ -82,6 +83,77 @@ describe('pictures of the screen', () => {
     expect(systemScreenshotHandler).not.toHaveBeenCalled();
   });
 
+  it('waits as long as the person needs, and takes no silence for a no', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    try {
+      const call = picture('chat-a');
+      await question('chat-a');
+      await jest.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+      await reply('chat-a', 'agent');
+      expect(await call).toMatchObject({ success: true });
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('closes the question of a stopped helper and takes no picture, but keeps it while another call waits', async () => {
+    chat('helper', 'agent-h', { approvalConversationId: 'chat-a' });
+    const first = new AbortController(); const second = new AbortController();
+    const calls = [picture('helper', 'model', first.signal), picture('helper', 'model', second.signal)];
+    await question('chat-a');
+    await new Promise(resolve => setImmediate(resolve));
+    first.abort();
+    expect(await calls[0]).toMatchObject({ success: false, errorType: 'cancelled' });
+    expect(listPendingQuestions('chat-a')).toHaveLength(1);
+    second.abort();
+    expect(await calls[1]).toMatchObject({ success: false, errorType: 'cancelled' });
+    expect(listPendingQuestions('chat-a')).toHaveLength(0);
+    expect(systemScreenshotHandler).not.toHaveBeenCalled();
+    const again = picture('helper'); await reply('chat-a', 'agent');
+    expect(await again).toMatchObject({ success: true });
+  });
+
+  it('takes no picture when the call was stopped together with the yes', async () => {
+    const stop = new AbortController();
+    const call = picture('chat-a', 'model', stop.signal);
+    await reply('chat-a', 'agent'); stop.abort();
+    expect(await call).toMatchObject({ success: false, errorType: 'cancelled' });
+    expect(systemScreenshotHandler).not.toHaveBeenCalled();
+  });
+
+  it('lets the other waiting chats go on after "Always allow", in the chat or on the page', async () => {
+    for (const allow of [() => reply('chat-a', 'everyone'), () => setAgentPermission('screen', { everyone: true, agents: [] })]) {
+      stored.clear();
+      const calls = [picture('chat-a'), picture('chat-b')];
+      await question('chat-a'); await question('chat-b');
+      await allow();
+      for (const result of await Promise.all(calls)) expect(result).toMatchObject({ success: true });
+      expect(listPendingQuestions('chat-b')).toHaveLength(0);
+      expect(stored.get('agent_permissions')).toMatchObject({ screen: { everyone: true } });
+    }
+  });
+
+  it('keeps every answer that is given at the same time', async () => {
+    stored.set('agent_permissions', { browser: { everyone: false, agents: [] } });
+    const calls = [picture('chat-a'), picture('chat-b'), openPage('chat-a')];
+    await question('chat-b');
+    while (listPendingQuestions('chat-a').length < 2) await new Promise(resolve => setImmediate(resolve));
+    for (const id of ['chat-a', 'chat-b']) {
+      for (const { questionId } of listPendingQuestions(id)) resolvePendingQuestion(id, questionId, [[PERMISSION_ANSWERS.agent]]);
+    }
+    await Promise.all(calls);
+    expect(stored.get('agent_permissions')).toEqual({
+      browser: { everyone: false, agents: ['agent-a'] }, screen: { everyone: false, agents: ['agent-a', 'agent-b'] },
+    });
+  });
+
+  it('keeps "Always allow" when another chat answers "Allow for this agent" in the same moment', async () => {
+    const calls = [picture('chat-a'), picture('chat-b')];
+    const ids = [await question('chat-a'), await question('chat-b')].map(pending => pending.questionId);
+    resolvePendingQuestion('chat-a', ids[0], [[PERMISSION_ANSWERS.everyone]]);
+    resolvePendingQuestion('chat-b', ids[1], [[PERMISSION_ANSWERS.agent]]);
+    await Promise.all(calls);
+    expect(stored.get('agent_permissions')).toMatchObject({ screen: { everyone: true } });
+  });
+
   it('is never for people from outside, even after "Always allow"', async () => {
     const first = picture('chat-a'); await reply('chat-a', 'everyone'); await first;
     jest.mocked(systemScreenshotHandler).mockClear();
@@ -131,6 +203,16 @@ describe('the browser', () => {
     process.env.FLUJO_BROWSER_ENABLED = '1';
     stored.set('agent_permissions', { browser: { everyone: false, agents: [] } });
     expect(await openPage('chat-a')).toBeNull();
+  });
+
+  it('takes the offer back when the run is stopped', async () => {
+    const stop = new AbortController();
+    const offer = offerBrowser({ ...config('browser'), disabled: true }, 'chat-a', stop.signal);
+    await question('chat-a');
+    stop.abort();
+    await expect(offer).rejects.toBe(stop.signal.reason);
+    expect(listPendingQuestions('chat-a')).toHaveLength(0);
+    expect(updateServerConfig).not.toHaveBeenCalled();
   });
 
   it('is offered in the chat when an agent needs it while the app is off', async () => {

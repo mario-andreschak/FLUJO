@@ -58,6 +58,7 @@ import {
 } from './floatingPanel';
 import { useKeyedState } from './hooks/useKeyedState';
 import AppFrameError from './AppFrameError';
+import { APP_VIEW_ADDRESS_PROBLEM, sandboxEndpointCache, type SandboxEndpointResponse } from './appViewEndpoints';
 import { withDeadline } from './deadline';
 import { useTimeout } from '@/frontend/hooks/timing';
 
@@ -386,16 +387,6 @@ interface AppResource {
   prefersBorder?: boolean;
 }
 
-interface SandboxEndpointResponse {
-  port?: number;
-  token?: string;
-  url?: string;
-  originKey?: string;
-  shared?: boolean;
-  /** Server reports the `network.allowAllMcpAppContent` escape hatch. */
-  allowAll?: boolean;
-}
-
 interface BrowserLocation {
   origin: string;
   protocol: string;
@@ -450,9 +441,6 @@ export function buildSandboxUrl(
   return sandboxUrl.href;
 }
 
-/** Per-workspace verified-resource cache of the authenticated sandbox endpoint. */
-const sandboxEndpointCache = new Map<string, Promise<SandboxEndpointResponse>>();
-
 /** Unambiguous tuple encoding for identities containing URI punctuation. */
 export function mcpAppSandboxCacheKey(
   workspace: string,
@@ -484,13 +472,15 @@ async function resolveSandboxBaseUrl(
         if (!response.ok) {
           let detail = '';
           try {
-            const payload = await response.json() as { error?: unknown };
-            if (typeof payload.error === 'string' && payload.error.trim()) {
+            const payload = await response.json() as { error?: unknown; code?: unknown };
+            if (payload.code === APP_VIEW_ADDRESS_PROBLEM) detail = APP_VIEW_ADDRESS_PROBLEM;
+            else if (typeof payload.error === 'string' && payload.error.trim()) {
               detail = `: ${payload.error.trim()}`;
             }
           } catch {
             // Preserve the status-only fallback for non-JSON proxy errors.
           }
+          if (detail === APP_VIEW_ADDRESS_PROBLEM) throw new Error(APP_VIEW_ADDRESS_PROBLEM);
           throw new Error(`Sandbox endpoint discovery failed (${response.status})${detail}`);
         }
         return await response.json() as SandboxEndpointResponse;
@@ -1331,7 +1321,10 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
           window.addEventListener('message', onProxyMessage);
         }),
         PROXY_READY_TIMEOUT_MS,
-        () => { throw new Error(t(window.location.protocol === 'https:' ? 'chat.app.addressHelp' : 'chat.app.proxyTimeout')); },
+        () => {
+          sandboxEndpointCache.delete(mcpAppSandboxCacheKey(getSelectedWorkspace(), serverName, uri, conversationId));
+          throw new Error(window.location.protocol === 'https:' ? APP_VIEW_ADDRESS_PROBLEM : t('chat.app.proxyTimeout'));
+        },
       ).finally(() => {
         if (onProxyMessage) window.removeEventListener('message', onProxyMessage);
       });

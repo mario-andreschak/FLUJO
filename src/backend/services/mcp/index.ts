@@ -1773,7 +1773,7 @@ export class MCPService {
     executionExtensionContext?: ExecutionExtensionContext,
   ): Promise<MCPServiceResponse> {
     const protectedDispatch = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
-    const answered = await answerWithoutServer(serverName, toolName, args, () => this.getServerConfig(serverName), source, trustedContext?.conversationId);
+    const answered = await answerWithoutServer(serverName, toolName, args, () => this.getServerConfig(serverName), source, trustedContext?.conversationId, signal);
     if (answered) return answered;
     // The calling chat's project folder and folder limits (shipped bash/filesystem
     // only). Resolved up front because it reads — and on a chat's first call

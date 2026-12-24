@@ -12,6 +12,7 @@ import {
   ensureSandboxForOriginKey,
   registerSandboxHostOrigin,
   sandboxAllowAllContent,
+  sandboxUrlFitsPage,
 } from '@/backend/mcpApps/sandboxServer';
 
 /**
@@ -163,28 +164,19 @@ async function GET_handler(request: NextRequest) {
 
   const hostOrigin = externalOrigin(request);
   const publicUrl = deriveSandboxPublicUrl(hostOrigin, sandboxResult.port, originKey);
-  if (!publicUrl) {
+  if (!publicUrl || !sandboxUrlFitsPage(publicUrl, hostOrigin)) {
     return NextResponse.json(
       {
         error: 'App views cannot be shown from the address of this page.',
+        code: 'app-view-address',
       },
       { status: 503, headers: { 'Cache-Control': 'no-store', Pragma: 'no-cache' } },
     );
   }
 
-  // Validate that the sandbox URL origin differs from the request origin
-  // (enforces foreign-origin isolation).
   let shared = false;
   try {
     const sandboxUrl = new URL(publicUrl);
-    const sandboxUrlOrigin = sandboxUrl.origin;
-    const requestOrigin = new URL(hostOrigin).origin;
-    if (sandboxUrlOrigin === requestOrigin) {
-      return NextResponse.json(
-        { error: 'Sandbox origin must differ from host origin' },
-        { status: 500, headers: { 'Cache-Control': 'no-store' } },
-      );
-    }
     shared = !sandboxUrl.hostname.toLowerCase().split('.').includes(originKey);
     if (shared && sandboxUrl.searchParams.get('originKey') !== originKey) {
       return NextResponse.json(

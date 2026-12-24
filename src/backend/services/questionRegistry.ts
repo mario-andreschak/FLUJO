@@ -45,7 +45,7 @@ interface PendingQuestion {
   node?: NodeRef;
   emit?: EmitFn;
   resolve: (result: QuestionResolution) => void;
-  timer: ReturnType<typeof setTimeout>;
+  timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 export class InvalidQuestionAnswerError extends Error {
@@ -85,13 +85,14 @@ export function hasPendingQuestion(conversationId: string, questionId: string): 
 /**
  * Register a pending question and return a promise that resolves when the user
  * answers, declines, or the request times out (default 5 minutes — prevents a
- * blocked turn from leaking forever if no one ever answers).
+ * blocked turn from leaking forever if no one ever answers). With null there is
+ * no time limit: the caller closes the question when nobody waits for it any more.
  */
 export function registerPendingQuestion(
   conversationId: string,
   questionId: string,
   questions: QuestionSpec[],
-  timeoutMs: number = QUESTION_TIMEOUT_MS,
+  timeoutMs: number | null = QUESTION_TIMEOUT_MS,
   metadata: { node?: NodeRef } = {},
 ): Promise<QuestionResolution> {
   const key = keyOf(conversationId, questionId);
@@ -108,7 +109,7 @@ export function registerPendingQuestion(
   const workspace = getCurrentWorkspace();
   const emit = executionEventBus.emitterFor(conversationId);
   return new Promise<QuestionResolution>((resolve) => {
-    const timer = setTimeout(() => {
+    const timer = timeoutMs === null ? undefined : setTimeout(() => {
       if (registry.get(key) === pending) {
         log.warn(`Question ${questionId} (conv ${conversationId}) timed out after ${timeoutMs}ms`);
         settle(key, pending, { action: 'timeout' });

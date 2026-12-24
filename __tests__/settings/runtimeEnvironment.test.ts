@@ -12,6 +12,10 @@ jest.mock('@/utils/paths', () => ({
   getInstallMode: () => 'git',
 }));
 
+jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null }));
+
+import { NextRequest } from 'next/server';
+import { PATCH } from '@/app/api/runtime-environment/route';
 import {
   readRuntimeEnvironmentFile,
   runtimeEnvironmentFile,
@@ -103,6 +107,25 @@ describe('runtime environment settings file', () => {
       await expect(saveLiveAddress('FLUJO_OLLAMA_URL', value)).resolves.toBe('invalid');
       expect(process.env.FLUJO_OLLAMA_URL).toBeUndefined();
     });
+  });
+
+  it('does not save an address app views cannot use from the page it was entered on', async () => {
+    const name = 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL';
+    const save = (value: string) => PATCH(new NextRequest('http://localhost:4200/api/runtime-environment', {
+      method: 'PATCH', headers: { host: 'localhost:4200' },
+      body: JSON.stringify({ name, value, page: 'https://flujo.example.test' }),
+    }));
+    try {
+      for (const value of ['https://flujo.example.test', 'https://example.test/{app}', 'http://apps.example.test']) {
+        const refused = await save(value);
+        expect([refused.status, await refused.json()]).toEqual([400, { error: 'unusableForAppViews' }]);
+      }
+      expect(process.env[name]).toBeUndefined();
+      expect((await save('https://apps.example.test')).status).toBe(200);
+      expect(process.env[name]).toBe('https://apps.example.test');
+      expect((await save('')).status).toBe(200);
+      expect(process.env[name]).toBeUndefined();
+    } finally { delete process.env[name]; }
   });
 
   it('loads .env.local before launcher-level values are read', async () => {

@@ -269,7 +269,7 @@ export class ToolHandler {
           const toolTimeout = properties.toolTimeout;
           const serverConfig = serverConfigs.find((config) => config.name === boundServer);
 
-          const browser = input.executionExtensionContext ? 'unavailable' : await offerBrowser(serverConfig, input.conversationId);
+          const browser = input.executionExtensionContext ? 'unavailable' : await offerBrowser(serverConfig, input.conversationId, input.signal);
           if (browser === 'declined') continue;
 
           // Node-level roots (issue 46): register this node's workspace-folder overlay

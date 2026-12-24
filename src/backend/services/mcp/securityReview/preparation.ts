@@ -27,6 +27,8 @@ export async function sourceScannerState(): Promise<SourceScannerState> {
     return { state: 'ready' };
   } catch {
     if (process.env.FLUJO_SKILLSPECTOR_IMAGE?.trim()) return { state: 'administrator-image-missing' };
+    const buildx = await docker(['buildx', 'version']).catch(() => undefined);
+    if (buildx && buildx.exitCode !== 0) return { state: 'no-buildx' };
     return { state: 'not-prepared', ...(preparation?.failure ? { failure: preparation.failure } : {}) };
   }
 }

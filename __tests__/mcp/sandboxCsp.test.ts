@@ -13,6 +13,7 @@ import {
   getConfiguredSandboxHostOrigins,
   getSandboxPublicUrl,
   hasValidSandboxAppUrlTemplate,
+  isUsableSandboxAddress,
   SANDBOX_HOST_ORIGINS_ENV,
   SANDBOX_PUBLIC_URL_ENV,
 } from '@/backend/mcpApps/sandboxServer';
@@ -435,11 +436,25 @@ describe('hosted sandbox endpoint configuration', () => {
     );
     expect(deriveSandboxPublicUrl('https://flujo.example.test', 4201)).toBeUndefined();
 
-    // Localhost chosen on the Settings page ignores leftover hosted settings.
+    // The address can be entered on the Settings page, so it also works with Localhost chosen there.
     process.env.FLUJO_EXPOSURE_MODE_SOURCE = 'settings';
     expect(deriveSandboxPublicUrl('https://flujo.example.test', 4201, originKey)).toBe(
-      `http://${originKey}.localhost:4201/sandbox.html`,
+      `https://${originKey}.sandbox.example.test/sandbox.html`,
     );
+  });
+
+  it.each([
+    ['https://apps.example.test', true],
+    ['https://flujo.example.test:8443', true],
+    ['https://{app}.apps.example.test', true],
+    ['https://flujo.example.test', false],
+    ['http://apps.example.test', false],
+    ['https://example.test/{app}', false],
+    ['https://pre-{app}.example.test', false],
+    ['https://apps.example.test?x=1', false],
+    ['apps.example.test', false],
+  ])('knows before saving whether app views can use %s: %s', (address, usable) => {
+    expect(isUsableSandboxAddress(address, 'https://flujo.example.test')).toBe(usable);
   });
 
   it('uses only exact valid host origins and embeds the allowlist in the proxy', () => {
@@ -453,13 +468,13 @@ describe('hosted sandbox endpoint configuration', () => {
     expect(html).not.toContain('javascript:bad');
   });
 
-  it('ignores leftover public sandbox variables when Settings narrows access', () => {
+  it('ignores leftover dashboard origins when Settings narrows access, but uses the address that can be entered there', () => {
     process.env.FLUJO_EXPOSURE_MODE = 'localhost';
     process.env.FLUJO_EXPOSURE_MODE_SOURCE = 'settings';
     process.env[SANDBOX_PUBLIC_URL_ENV] = 'https://old-apps.example.test';
     process.env[SANDBOX_HOST_ORIGINS_ENV] = 'https://old-flujo.example.test';
 
-    expect(getSandboxPublicUrl()).toBeUndefined();
+    expect(getSandboxPublicUrl()).toBe('https://old-apps.example.test/sandbox.html');
     expect(getConfiguredSandboxHostOrigins()).toEqual([]);
   });
 

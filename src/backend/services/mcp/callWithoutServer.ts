@@ -17,6 +17,7 @@ export async function answerWithoutServer(
   loadConfig: () => Promise<MCPServerConfig | null>,
   source: ToolCallSource = 'host',
   conversationId?: string,
+  signal?: AbortSignal,
 ): Promise<MCPServiceResponse | null> {
   if (getHarnessExecution()) {
     const output = replayHarnessTool(`${serverName}::${toolName}`, args);
@@ -27,7 +28,7 @@ export async function answerWithoutServer(
     const refusal = fleetToolRefusal(toolName, await loadConfig().catch(() => null));
     if (refusal) return { success: false, error: refusal, statusCode: 403 };
   }
-  return source === 'model' ? answerByPermission(toolName, args, loadConfig, conversationId) : null;
+  return source === 'model' ? answerByPermission(toolName, args, loadConfig, conversationId, signal) : null;
 }
 
 /** The screen is read here and not in the tool server, which has no way to wait for the person's answer. */
@@ -36,12 +37,20 @@ async function answerByPermission(
   args: Record<string, unknown>,
   loadConfig: () => Promise<MCPServerConfig | null>,
   conversationId: string | undefined,
+  signal: AbortSignal | undefined,
 ): Promise<MCPServiceResponse | null> {
   const screen = toolName === SYSTEM_SCREENSHOT_TOOL;
   if (!screen && !toolName.startsWith('browser_')) return null;
   const config = await loadConfig().catch(() => null);
   if (!(screen ? isBuiltInFlujoServer(config) : isShippedBrowser(config))) return null;
-  const refusal = await permissionRefusal(screen ? 'screen' : 'browser', conversationId);
+  let refusal: string | null;
+  try {
+    refusal = await permissionRefusal(screen ? 'screen' : 'browser', conversationId, signal);
+    signal?.throwIfAborted();
+  } catch (error) {
+    if (!signal?.aborted) throw error;
+    return { success: false, error: `Tool '${toolName}' call was cancelled.`, errorType: 'cancelled', toolName };
+  }
   if (refusal) return { success: false, error: refusal, errorType: 'not-allowed', statusCode: 403 };
   return screen && !administratorChoice('screen')
     ? { success: true, data: await systemScreenshotHandler(args, { allowed: true }) }
