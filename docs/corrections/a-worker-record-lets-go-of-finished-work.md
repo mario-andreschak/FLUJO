@@ -8,5 +8,7 @@ small file per task, and give a held task a way out where the person sees it.
 Enforced by:
 - `__tests__/executionExtensions/originalOwnerRecord.test.ts`
 - `__tests__/executionExtensions/originalOwnerAuthority.test.ts`
-- `__tests__/enduringAgents/goalRuntime.test.ts`
 - `closeSteps` in `src/backend/services/originalOwner/record.ts`
+
+Verified by:
+- `__tests__/enduringAgents/goalRuntime.test.ts`
