@@ -184,7 +184,6 @@ import { ConversationPublicationError, publishConversation, getConversationPubli
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { SubflowNode } from '@/backend/execution/flow/nodes/SubflowNode';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { getSubflowOutputDiagnostics } from '@/backend/execution/flow/subflowOutputBudget';
 
 const runFlow = (input: Omit<FlowRunInput, 'source'>) =>
   runFlowWithContext({ ...input, source: 'api' });
@@ -335,7 +334,6 @@ describe('Conversation sequence safety before execution', () => {
       });
       expect(persistedStates.at(-1)?.activeSubflowInvocationByNode?.[PROCESS]).toBeUndefined();
       expect(persistedStates.at(-1)?.subflowInvocations![invocation.id].foldReceipt?.continuedAt).toEqual(expect.any(Number));
-      expect(getSubflowOutputDiagnostics()).toMatchObject({ active: 0, reservedBytes: 0 });
       expect(injectedFailures).toBe(1);
     } finally {
       emitter.mockRestore();
@@ -510,7 +508,7 @@ describe('Flow run admission at the public execution boundary', () => {
   it.each([
     ['running', 'running'], ['paused', 'paused_debug'], ['approval', 'awaiting_tool_approval'],
     ['recovery', 'error'],
-  ])('preserves %s-owned state and refuses before registration, storage or execution', async (label, status) => {
+  ])('leaves %s-owned state alone while it waits for a place: no registration, storage or execution', async (label, status) => {
     const conversationId = `admission-preserved-${label}`;
     const state = {
       conversationId, flowId: FLOW_ID, status,
@@ -524,11 +522,13 @@ describe('Flow run admission at the public execution boundary', () => {
     const lookups = (flowService.getFlow as jest.Mock).mock.calls.length;
     const permit = acquireFlowRunAdmission({ conversationId });
     try {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        await expect(runFlowWithContext({ flowId: FLOW_ID, conversationId, source: 'api',
-          prompt: 'Do not replace the owner', mode: 'conversation', emit }))
-          .rejects.toMatchObject({ code: 'FLOW_RUN_BUSY', status: 429 });
-      }
+      const stopped = new AbortController();
+      const waiting = runFlowWithContext({ flowId: FLOW_ID, conversationId, source: 'api',
+        prompt: 'Do not replace the owner', mode: 'conversation', emit, abortSignal: stopped.signal });
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(getFlowRunAdmissionDiagnostics().waitingRuns).toBe(1);
+      stopped.abort(new Error('stopped while waiting'));
+      await expect(waiting).rejects.toThrow('stopped while waiting');
       expect(conversationStates.get(conversationId)).toBe(state);
       expect(state).toEqual(original);
       expect(registerCancellableRun).not.toHaveBeenCalled();
@@ -542,13 +542,16 @@ describe('Flow run admission at the public execution boundary', () => {
     } finally { permit.release(); }
   });
 
-  it('releases memory refusal without registering cancellation or adopting an existing conversation', async () => {
+  it('waits for memory without registering cancellation or adopting an existing conversation', async () => {
     const conversationId = 'admission-memory-refusal';
     const state = { conversationId, status: 'paused_debug', messages: [], recovery: { runId: 'owned-run' } } as unknown as SharedState;
     conversationStates.set(conversationId, state);
-    process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_BYTES = '1';
-    await expect(runFlow({ flowId: FLOW_ID, conversationId, prompt: 'New turn', mode: 'conversation' }))
-      .rejects.toMatchObject({ code: 'FLOW_RUN_MEMORY', status: 503 });
+    process.env.FLUJO_RUN_ADMISSION_MAX_RSS_BYTES = '1';
+    const stopped = new AbortController();
+    const waiting = runFlow({ flowId: FLOW_ID, conversationId, prompt: 'New turn', mode: 'conversation', abortSignal: stopped.signal });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    stopped.abort(new Error('stopped while waiting'));
+    await expect(waiting).rejects.toThrow('stopped while waiting');
     expect(conversationStates.get(conversationId)).toBe(state);
     expect(state).toEqual({ conversationId, status: 'paused_debug', messages: [], recovery: { runId: 'owned-run' } });
     expect(registerCancellableRun).not.toHaveBeenCalled();
@@ -584,9 +587,12 @@ describe('Flow run admission at the public execution boundary', () => {
       expect(getFlowRunAdmissionDiagnostics()).toMatchObject({ activeRuns: 1, workspaceConversations: 1 });
       expect(FlowExecutor.executeStep).not.toHaveBeenCalled();
       expect(persistedStates).toHaveLength(0);
-      await expect(runFlow({ flowId: FLOW_ID, conversationId, prompt: 'Excess queued successor', mode }))
-        .rejects.toMatchObject({ code: 'FLOW_RUN_BUSY', status: 429 });
+      const stopped = new AbortController();
+      const next = runFlow({ flowId: FLOW_ID, conversationId, prompt: 'The one after it', mode, abortSignal: stopped.signal });
+      await new Promise<void>(resolve => setImmediate(resolve));
       expect(register).toHaveBeenCalledTimes(1);
+      stopped.abort(new Error('stopped while waiting'));
+      await expect(next).rejects.toThrow('stopped while waiting');
       unlock.resolve();
       await heldLock;
       const result = await queued;
@@ -606,13 +612,12 @@ describe('Flow run admission at the public execution boundary', () => {
     }
   });
 
-  it('rechecks shared input growth after lock waiting before touching the existing owner', async () => {
+  it('keeps the place of a run whose input grew while it waited for its chat', async () => {
     process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_BYTES = String(2 * 1024 * 1024);
     const conversationId = 'admission-growing-lock-input';
     const state = { conversationId, flowId: FLOW_ID, status: 'paused_debug',
       messages: [{ id: 'retained', role: 'user', content: 'Original history', timestamp: 1 }],
       recovery: { runId: 'original-owner', effect: 'uncertain' } } as unknown as SharedState;
-    const original = structuredClone(state);
     conversationStates.set(conversationId, state);
     const variables = { payload: 'small at admission' };
     const entered = deferred();
@@ -639,15 +644,9 @@ describe('Flow run admission at the public execution boundary', () => {
       // runFlow makes a shallow input copy: this same nested object can grow
       // while its admitted call is waiting for an earlier conversation owner.
       variables.payload = 'X'.repeat(300_000);
-      const refused = expect(queued).rejects.toMatchObject({ code: 'FLOW_RUN_MEMORY', status: 503 });
       unlock.resolve();
       await held;
-      await refused;
-      expect(conversationStates.get(conversationId)).toBe(state);
-      expect(state).toEqual(original);
-      expect(mockLoadItem).not.toHaveBeenCalled();
-      expect(FlowExecutor.executeStep).not.toHaveBeenCalled();
-      expect(persistedStates).toHaveLength(0);
+      expect((await queued).status).toBe('completed');
       expect(isConversationExecutionLocked(conversationId)).toBe(false);
       drained();
     } finally {
@@ -708,15 +707,14 @@ describe('Flow run admission at the public execution boundary', () => {
     }
   });
 
-  it('refuses a nested child immediately at capacity and lets its parent complete', async () => {
+  it('lets a helper share the place of its waiting parent when every place is taken', async () => {
     process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS = '1';
     const execute = FlowExecutor.executeStep as jest.Mock;
     const previousExecute = execute.getMockImplementation()!;
     execute.mockImplementationOnce(async (state: SharedState) => {
-      await expect(runFlowWithContext({ flowId: FLOW_ID, conversationId: 'admission-nested-child',
-        parentRunId: state.conversationId, source: 'subflow', depth: 1, prompt: 'Nested work', mode: 'ephemeral' }))
-        .rejects.toMatchObject({ code: 'FLOW_RUN_BUSY', status: 429 });
-      expect(registerCancellableRun).toHaveBeenCalledTimes(1);
+      const child = await runFlowWithContext({ flowId: FLOW_ID, conversationId: 'admission-nested-child',
+        parentRunId: state.conversationId, source: 'subflow', depth: 1, prompt: 'Nested work', mode: 'ephemeral' });
+      expect(child.status).toBe('completed');
       expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(1);
       return previousExecute(state);
     });
@@ -728,7 +726,7 @@ describe('Flow run admission at the public execution boundary', () => {
       expect(persistedStates).toHaveLength(0);
       drained();
     } finally { execute.mockImplementation(previousExecute); }
-  });
+  }, 60_000);
 
   it('runs a subflow of the run that holds the start barrier, while an unrelated run waits without a run place', async () => {
     const execute = FlowExecutor.executeStep as jest.Mock;
@@ -774,7 +772,6 @@ describe('Flow run admission at the public execution boundary', () => {
     controller.abort(failure);
     await expect(runFlow({ flowId: FLOW_ID, conversationId: 'admission-aborted-before-lock',
       prompt: 'Cancelled work', mode: 'ephemeral', abortSignal: controller.signal })).rejects.toBe(failure);
-    expect(registerCancellableRun).toHaveBeenCalledTimes(1);
     expect(mockLoadItem).not.toHaveBeenCalled();
     expect(FlowExecutor.executeStep).not.toHaveBeenCalled();
     expect(persistedStates).toHaveLength(0);

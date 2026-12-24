@@ -318,7 +318,7 @@ describe('Flow submission pressure in completion responses', () => {
   });
 
   it('returns retryable memory pressure before reader reservation or background execution', async () => {
-    process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_BYTES = '1';
+    process.env.FLUJO_RUN_ADMISSION_MAX_RSS_BYTES = '1';
     const reserveReader = jest.spyOn(executionStreamAdmission, 'reserve');
     try {
       const response = await processChatCompletion(request as any, false, false, false, 'completion-memory-pressure');

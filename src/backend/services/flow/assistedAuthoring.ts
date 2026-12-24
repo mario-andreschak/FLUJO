@@ -592,7 +592,7 @@ export async function improvePromptForFlowStep(input: {
     },
   ]));
   const candidate = typeof parsed?.prompt === 'string' && parsed.prompt.trim()
-    ? parsed.prompt.trim().slice(0, 20_000)
+    ? parsed.prompt.trim()
     : originalPrompt;
   const withoutHandoffs = removeTrailingHandoffSection(removeHandoffReferences(candidate));
   const withPreservedReferences = preservePromptReferences(originalPrompt, withoutHandoffs);

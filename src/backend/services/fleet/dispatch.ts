@@ -12,7 +12,7 @@ import { hasNoBody, loopbackRequestHeaders, peerResponseHeaders, RPC_MARK, UNLIN
  * Runs a verified fleet call against this FLUJO itself over loopback, with `X-Flujo-Fleet-Internal` naming the
  * calling machine and the scopes its link grants, and hands back the answer as it streams (status, headers, body),
  * so chat streams, page assets and redirects reach the caller unchanged. The answer must start within the wait the
- * caller gave (`FleetRpcRequest.timeoutMs`, an hour and a minute at most) and a minute more: by then the caller has
+ * caller gave (`FleetRpcRequest.timeoutMs`) and a minute more: by then the caller has
  * given up, and the call stops instead of holding the open line it came through.
  */
 
