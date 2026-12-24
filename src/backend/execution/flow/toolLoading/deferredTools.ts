@@ -132,22 +132,21 @@ export function buildSearchToolsTool(
       properties: {
         query: {
           type: 'string',
-          description: 'Words that describe what you need, for example "create issue" or "read file".',
+          description: 'For example "create issue" or "read file".',
         },
         names: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Exact tool names from the list, to load those tools directly.',
+          description: 'Exact tool names from the list.',
         },
         limit: {
           type: 'integer',
           minimum: 1,
-          description: `How many tools to return (default ${DEFAULT_SEARCH_LIMIT}; every tool you name in \`names\`).`,
+          description: `How many tools to return (default ${DEFAULT_SEARCH_LIMIT}).`,
         },
         offset: {
           type: 'integer',
-          minimum: 0,
-          description: 'How many matches to skip, to see the next ones of the same search.',
+          description: 'Matches to skip.',
         },
       },
     },
