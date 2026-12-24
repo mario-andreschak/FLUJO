@@ -85,7 +85,7 @@ Ranking changes can reorder recall results even when storage is unchanged. Any f
 
 Before changing the merge strategy, the 90-day half-life or what counts as the same words, require:
 
-1. labeled samples or privacy-safe aggregate evidence, for example more pairs in `note-pairs-v1.json`;
+1. labeled samples or privacy-safe aggregate evidence, for example more pairs in `note-pairs-v1.json` (`__tests__/memory/notePairs.test.ts` checks them);
 2. explicit precision, recall, and ranking success criteria;
 3. deterministic persistence and ranking regression tests; and
 4. a compatibility review for IDs, provenance, retrieval, and existing callers.

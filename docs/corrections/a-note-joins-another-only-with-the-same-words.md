@@ -19,6 +19,8 @@ Do not add word lists for a language. Add pairs to
 
 Enforced by:
 - `memoryStatementKey` in `src/backend/services/enduringAgents/memoryDeduplication.ts`
-- `__tests__/enduringAgents/memoryExperiment.test.ts` (the labelled pairs in all seven languages)
-- `__tests__/enduringAgents/memoryKernelDeduplication.test.ts`
+- `__tests__/memory/notePairs.test.ts` (the labelled pairs in all seven languages)
 - `__tests__/flow/personaTools.test.ts` (what the agent is told)
+
+Verified by:
+- `__tests__/enduringAgents/memoryKernelDeduplication.test.ts` (what is stored)

@@ -1,14 +1,11 @@
 import fixtureJson from '../fixtures/memory-ranking/golden-v1.json';
-import notePairsJson from '../fixtures/memory-ranking/note-pairs-v1.json';
 import { findConfirmedSameNote } from '@/backend/services/enduringAgents/memoryDeduplication';
 import {
   createMemoryExperimentVariant,
-  memoryNotePairsDataset,
   runMemoryExperiment,
 } from '@/backend/services/enduringAgents/memoryExperimentHarness';
 import type {
   MemoryExperimentDataset,
-  MemoryNotePairs,
   MemoryRankingCandidate,
 } from '@/backend/services/enduringAgents/memoryExperimentTypes';
 import {
@@ -17,7 +14,6 @@ import {
   MEMORY_RANKING_WEIGHTS,
   scoreMemoryCandidate,
 } from '@/backend/services/enduringAgents/memoryRanking';
-import { SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
 
 const fixture = fixtureJson as unknown as MemoryExperimentDataset;
 const asOf = 2_000_000_000_000;
@@ -234,29 +230,4 @@ describe('memory ranking experiment harness (issue #466)', () => {
     });
     expect(result.metrics.duplicateRecall.value).toBeNull();
   });
-});
-
-describe('labelled pairs of a confirmed note and a new one (issue #2032)', () => {
-  const pairs = notePairsJson as unknown as MemoryNotePairs;
-  const { items, duplicates } = memoryNotePairsDataset(pairs);
-
-  it('covers every language FLUJO offers with at least 200 pairs', () => {
-    expect(Object.keys(pairs.languages).sort()).toEqual(SUPPORTED_LOCALES.map(({ code }) => code).sort());
-    expect(duplicates.length).toBeGreaterThanOrEqual(200);
-  });
-
-  const table = duplicates.map((pair, index) => ({ ...pair, confirmed: items[index] }));
-  it.each(table.filter(({ expectedDuplicate }) => !expectedDuplicate))(
-    'keeps $id apart: $confirmed.content | $incoming.content',
-    ({ confirmed, incoming }) => {
-      expect(findConfirmedSameNote([confirmed], incoming)).toBeUndefined();
-    },
-  );
-
-  it.each(table.filter(({ expectedDuplicate, mayWait }) => expectedDuplicate && !mayWait))(
-    'joins $id: $confirmed.content | $incoming.content',
-    ({ confirmed, incoming }) => {
-      expect(findConfirmedSameNote([confirmed], incoming)).toBe(confirmed);
-    },
-  );
 });
