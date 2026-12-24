@@ -296,7 +296,7 @@ describe('waiting is bounded by the turn', () => {
       opening.catch(() => {});
       while (!(await methods()).includes('session/new')) await new Promise(resolve => setImmediate(resolve));
       for (let asked = 1; asked <= 4; asked++) {
-        await jest.advanceTimersByTimeAsync(180_000);
+        await jest.advanceTimersByTimeAsync(90_000);
         while (await count('_flujo/ping') < asked) await new Promise(resolve => setImmediate(resolve));
         await new Promise(resolve => jest.requireActual('node:timers').setTimeout(resolve, 100));
       }
@@ -318,8 +318,11 @@ describe('waiting is bounded by the turn', () => {
       opening.catch(() => {});
       while (!(await methods()).includes('session/new')) await new Promise(resolve => setImmediate(resolve));
       mockScenario = {};
+      await jest.advanceTimersByTimeAsync(90_000);
+      while (!(await count('_flujo/ping'))) await new Promise(resolve => setImmediate(resolve));
+      await jest.advanceTimersByTimeAsync(90_000);
       while (mockSpawns < 2) {
-        await jest.advanceTimersByTimeAsync(10_000);
+        await jest.advanceTimersByTimeAsync(1);
         await new Promise(resolve => setImmediate(resolve));
       }
       jest.useRealTimers();

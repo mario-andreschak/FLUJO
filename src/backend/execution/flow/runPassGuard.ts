@@ -49,7 +49,7 @@ function passContent(state: SharedState, added: FlujoChatMessage[]): string {
 
 /** Passes without tool work before the run slows down; it grows with the flow, whose steps may hand off more often. */
 function unhurriedPasses(state: SharedState): number {
-  const steps = state.flowSnapshot?.nodes.filter((node) => node.type === 'process' || node.type === 'subflow').length ?? 0;
+  const steps = (state.flowSnapshot?.nodes ?? []).filter((node) => node.type === 'process' || node.type === 'subflow').length;
   return 50 + 10 * Math.max(1, steps);
 }
 

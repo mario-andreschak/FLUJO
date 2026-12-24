@@ -124,6 +124,7 @@ describe('MCPNodePropertiesModal', () => {
   it('lets the seconds be cleared and typed anew, and keeps the last number when nothing is typed', async () => {
     const onSave = jest.fn();
     renderModal({ onSave });
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     const noLimit = screen.getByLabelText('No timeout (infinite)');
     const seconds = screen.getByLabelText('Timeout (seconds)');
     expect(noLimit).toBeChecked();
