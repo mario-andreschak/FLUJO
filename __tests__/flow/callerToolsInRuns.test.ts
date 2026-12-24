@@ -374,7 +374,7 @@ function selfLoopModel() {
     input.onModelDelta?.({ messageId: 'stream_self_intro', contentDelta: 'Reading the marker. ' });
     const read = input.localToolExecutors?.[TOOL];
     if (!read) throw new Error(`The tool "${TOOL}" was offered without a way to run it.`);
-    const raw = await read({ path: 'marker.txt' });
+    const raw = await read({ path: 'marker.txt' }, { toolCallId: 'call' });
     results.push(raw);
     const result = typeof raw === 'string' ? raw : (raw as { content: Array<{ text?: string }> }).content[0]?.text;
     if (result === undefined) throw new Error(`The tool "${TOOL}" answered without text.`);

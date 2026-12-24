@@ -565,6 +565,8 @@ export interface SubflowLanePlan {
     laneId?: string;
     /** Stable child conversation id reused by every recovery attempt. */
     conversationId?: string;
+    /** The child waited for a person when its caller ended: it goes on from there and gets no new input. */
+    goesOn?: boolean;
     /** Optional handoff value, kept separate so it can override an authored
      *  per-key template after lane-specific resolution. */
     callerSessionKey?: string;
@@ -782,7 +784,8 @@ export interface HumanTaskState {
     timedOutText?: string;
     digest: string;
     createdAt: string;
-    expiresAt: string;
+    /** Absent when the step waits until somebody answers. */
+    expiresAt?: string;
     decision?: HumanTaskDecision;
 }
 
@@ -1420,6 +1423,13 @@ export interface SharedState extends DebuggerStateView {
     // written back in ProcessNode.post, keyed by node id. runFlow reads it to
     // drive the per-node turn counter on the request/response tool loop.
     turnBudgets?: Record<string, number>;
+    // Questions, forms and approvals of a run that waits for a person, and the answers it got.
+    pendingInputs?: import('./pendingInputs').PendingInput[];
+    pendingInputAnswers?: import('./pendingInputs').PendingInputAnswer[];
+    // The helper chat behind an open call of this chat, so that the call goes on with that chat after a restart.
+    helperCalls?: Record<string, string>;
+    // Calls a person allowed that could not run because FLUJO was restarted. Each passes the approval once.
+    allowedCalls?: Array<{ name: string; arguments: string }>;
     // Tool calls awaiting user approval
     pendingToolCalls?: OpenAI.ChatCompletionMessageFunctionToolCall[];
     // Flag to indicate if cancellation was requested
@@ -1885,6 +1895,8 @@ export interface SubflowNodePrepResult extends BasePrepResult {
     nodeType: 'subflow';
     /** Runtime-only cancellation for an independently running child task. */
     abortSignal?: AbortSignal;
+    /** The caller's own tool call that waits for this sub-flow. */
+    toolCallId?: string;
     subflowId?: string;
     /** Explicit prompt passed into the subflow (set only when the node has a
      *  promptTemplate override). Mutually exclusive with `messages`. */

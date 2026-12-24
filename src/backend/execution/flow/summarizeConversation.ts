@@ -19,8 +19,13 @@ export function lineOf(value: unknown): string | undefined {
   return [...value.replace(/\s+/g, ' ').trim()].slice(0, 200).join('') || undefined;
 }
 
-/** What a run that is saved and parked waits for. A run that is still going asks through the open-question registries. */
+/** What a chat waits for, whether its run is still there or not. */
 export function savedWaitOf(state: SharedState): Pick<ConversationSummary, 'waitingFor' | 'waitingSince' | 'waitingText'> {
+  const asked = state.pendingInputs?.[0];
+  if (asked) {
+    const text = lineOf(asked.text);
+    return { waitingFor: asked.kind, waitingSince: asked.askedAt, ...(text ? { waitingText: text } : {}) };
+  }
   if (state.status !== 'awaiting_tool_approval') return {};
   const text = lineOf(state.humanTask?.prompt || state.humanTask?.title || state.pendingToolCalls?.[0]?.function?.name);
   return {

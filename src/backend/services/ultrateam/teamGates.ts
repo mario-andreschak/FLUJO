@@ -8,7 +8,7 @@ import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { findParentStep } from '@/backend/execution/flow/helperAgents/helperFlow';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { createLiveToolApproval, requireApprovalOf, ToolApprovalUnavailableError, ToolApprovalWaitExpiredError } from '@/backend/execution/flow/toolApprovalGate';
+import { createLiveToolApproval, requireApprovalOf, ToolApprovalUnavailableError } from '@/backend/execution/flow/toolApprovalGate';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { flowService } from '@/backend/services/flow';
 import { findProgramWithoutShell } from '@/backend/services/fleet/programCheck';
@@ -252,13 +252,13 @@ export class TeamGates {
 
   private async ask({ task, gate, key, chat }: DueGate): Promise<void> {
     const conversationId = chat.approvalConversationId ?? chat.conversationId!;
-    const approve = createLiveToolApproval({ conversationId, requireApproval: true, onApprovalRequired: chat.onApprovalRequired, signal: this.ended.signal })!;
+    const approve = createLiveToolApproval({ conversationId, requireApproval: true, onApprovalRequired: chat.onApprovalRequired })!;
     let answer: Answer;
     try {
-      const allowed = await approve({ id: `${key}-${randomUUID()}`, name: 'run_tests', args: { task: task.taskId, command: commandLine(gate), ...(gate.scope === 'development' ? {} : { scope: gate.scope }) } });
+      const allowed = await approve({ id: `${key}-${randomUUID()}`, name: 'run_tests', args: { task: task.taskId, command: commandLine(gate), ...(gate.scope === 'development' ? {} : { scope: gate.scope }) }, background: { signal: this.ended.signal } });
       answer = allowed ? 'yes' : 'no';
     } catch (error) {
-      if (error instanceof ToolApprovalWaitExpiredError || this.ended.signal.aborted) return;
+      if (this.ended.signal.aborted) return;
       if (!(error instanceof ToolApprovalUnavailableError)) throw error;
       answer = 'nobody to ask';
     }

@@ -14,6 +14,7 @@ import { commitExecutionExtensionMutation, isExecutionProtectedState } from '@/b
 import { persistConversationState } from './persistConversationState';
 import type { StorageKey } from '@/shared/types/storage';
 import { isConversationDeleted } from './cancellation';
+import { savedAnswerFor } from './pendingInputs';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { conversationLogFiles, loadConversationFileMetadata } from './conversationFiles';
@@ -857,7 +858,7 @@ export function repairDanglingToolCalls(
         id: crypto.randomUUID(),
         role: 'tool',
         tool_call_id: tc.id!,
-        content,
+        content: savedAnswerFor(state, tc.id!) ?? content,
         timestamp: Date.now(),
         ...(m.processNodeId !== undefined ? { processNodeId: m.processNodeId } : {}),
         ...(m.depth !== undefined ? { depth: m.depth } : {}),

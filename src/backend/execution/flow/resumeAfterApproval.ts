@@ -11,6 +11,7 @@ import type { HumanAnswer } from '@/utils/shared/humanStep';
 import { approvalActionFor, decideHumanTask, type HumanTaskReceipt } from './humanTask';
 import type { HumanTaskDecision } from './types';
 import { commitToolCheckpoint } from './recoveryCheckpoint';
+import { isWaitingForPerson } from './pendingInputs';
 import { addLoadedDeferredTools } from './toolLoading/planStepTools';
 import { addLearnedTools } from './toolLoading/learnedTools';
 import type { StorageKey } from '@/shared/types/storage';
@@ -140,7 +141,7 @@ async function claimApprovedCall(
   const before = { pendingToolCalls: sharedState.pendingToolCalls, status: sharedState.status };
   const waiting = (sharedState.pendingToolCalls ?? []).filter((call) => call.id !== toolCall.id);
   sharedState.pendingToolCalls = waiting.length > 0 ? waiting : undefined;
-  if (waiting.length === 0) sharedState.status = 'running';
+  if (waiting.length === 0 && !sharedState.pendingInputs) sharedState.status = 'running';
   try {
     await commitToolCheckpoint(storageKey, sharedState, [toolCall], 'before');
   } catch (error) {
@@ -239,7 +240,7 @@ export async function applyApprovalDecision(
       const interrupted = interruptedApprovedResult(toolCallId);
       sharedState.messages.push(interrupted);
       sharedState.pendingToolCalls = (sharedState.pendingToolCalls ?? []).filter(tc => tc.id !== toolCallId);
-      if (sharedState.pendingToolCalls.length === 0) {
+      if (sharedState.pendingToolCalls.length === 0 && !isWaitingForPerson(sharedState)) {
         sharedState.pendingToolCalls = undefined;
         sharedState.status = 'error';
         sharedState.lastResponse = { success: false, error: INTERRUPTED_APPROVED_TOOL_RESULT };
@@ -322,8 +323,9 @@ export async function applyApprovalDecision(
   }
 
   // Drain check: once every pending call in the batch is handled, flip back to
-  // running so the caller can resume the model.
-  if (sharedState.pendingToolCalls && sharedState.pendingToolCalls.length === 0) {
+  // running so the caller can resume the model. A parked chat does that itself (continueAnsweredChat).
+  if (sharedState.pendingInputs && !sharedState.pendingToolCalls?.length) sharedState.pendingToolCalls = undefined;
+  else if (sharedState.pendingToolCalls && sharedState.pendingToolCalls.length === 0) {
     sharedState.status = 'running';
     sharedState.resumesPausedRun = true;
     sharedState.pendingToolCalls = undefined;

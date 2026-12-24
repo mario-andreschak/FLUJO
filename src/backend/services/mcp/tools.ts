@@ -46,6 +46,7 @@ import { watchServerLife } from './serverSignOfLife';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { workerToolPlaces } from './workerToolPlaces';
+import { toolCallInFlight } from './toolCallsInFlight';
 import {
   assertExecutionToolDispatch,
   assertExecutionExtensionCurrent,
@@ -269,7 +270,9 @@ export async function callTool(
     modernTaskCall = taskDecision.request && taskDecision.negotiation.generation === '2026-07-28';
 
     if (privateExecution) {
+      const goOn = toolCallInFlight(serverName)?.pauseLimit();
       giveBackPlace = await workerToolPlaces().take(combineAbortSignals(signal, executionExtensionSignal(executionExtensionContext!)));
+      goOn?.();
     }
 
     // The ONE v1/v2 signature difference FLUJO hits (see betaClient.ts): v1 is

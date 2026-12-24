@@ -8,11 +8,11 @@ import { promises as fs } from 'fs';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createLogger } from '@/utils/logger';
 import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
-import { resolvePendingApproval, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { liveSessionToolIdentities } from '@/backend/execution/flow/handlers/liveToolIdentities';
 import { mcpService } from '@/backend/services/mcp';
+import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { getRunResourceSettings } from '@/backend/services/runResources';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
@@ -410,24 +410,15 @@ export class CodexAdapter implements CompletionAdapter {
     ): Promise<CallToolResult | null> => {
       requestSignal?.throwIfAborted();
       if (!requestToolApproval) return null;
-      const cancelApproval = bindToCurrentWorkspace(() => {
-        if (conversationId && resolvePendingApproval(conversationId, callId, false)) {
-          executionEventBus.emitterFor(conversationId)({ type: 'run:awaiting_approval',
-            pendingToolCalls: listPendingToolCalls(conversationId) });
-        }
-      });
-      requestSignal?.addEventListener('abort', cancelApproval, { once: true });
       let approved: boolean;
       try {
-        const approval = requestToolApproval({ id: callId, name, args });
-        if (requestSignal?.aborted) cancelApproval();
-        approved = await approval;
+        approved = await requestToolApproval({ id: callId, name, args, programSignal: requestSignal });
         requestSignal?.throwIfAborted();
       } catch (error) {
         if (requestSignal?.aborted) recordToolResult({ id: callId,
           resultContent: 'The user input request ended before approval; no answer was submitted.' });
         throw error;
-      } finally { requestSignal?.removeEventListener('abort', cancelApproval); }
+      }
       if (approved) return null;
       const rejectionText = 'tool denied';
       const ui = await resolveRejectedUi?.(rejectionText);
@@ -548,7 +539,7 @@ export class CodexAdapter implements CompletionAdapter {
                 let localMedia: CallToolResult['content'] = [];
                 let isError = false;
                 try {
-                  const localResult = await localExec(args ?? {});
+                  const localResult = await localExec(args ?? {}, { signal: requestSignal, toolCallId: callId });
                   const split = splitToolResultMedia(localResult as CallToolResult);
                   localMedia = split.mediaItems;
                   // Replay evidence already contains the original serialized tool result.
@@ -649,7 +640,7 @@ export class CodexAdapter implements CompletionAdapter {
             }
             log.debug('Codex tool call', { server, tool: originalTool, exposedAs: readableName });
             const toolStartedAt = Date.now();
-            const result = await mcpService.callTool(
+            const result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
               server,
               originalTool,
               effectiveArgs,
@@ -673,7 +664,7 @@ export class CodexAdapter implements CompletionAdapter {
               ownerScopeForRun({ runId, conversationId }),
               conversationId ? { conversationId } : undefined,
               ...(executionExtensionContext ? [executionExtensionContext] as const : [] as const),
-            );
+            ));
             if (executionExtensionContext) {
               await assertExecutionExtensionCurrent(executionExtensionContext, { conversationId, runId });
             }

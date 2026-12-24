@@ -13,6 +13,8 @@ import { commitRecoveryTransition } from '@/backend/execution/flow/recoveryCheck
 import { syncHumanTaskEntry, updateHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { dropWaitingChildSteps } from '@/backend/services/humanTasks/dropHumanTask';
 import { delegatedHumanTasks } from '@/backend/execution/flow/humanTask';
+import { dropPendingInputs } from '@/backend/execution/flow/pendingInputs';
+import { stopWaitingRuns } from '@/backend/execution/flow/runParking';
 import { pauseChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
 import { createLogger } from '@/utils/logger';
@@ -51,6 +53,8 @@ export async function stopConversationRun(
   }, executionEventBus.emitterFor(conversationId));
   log.info(`Setting cancellation flag for conversation`, { requestId, conversationId });
   sharedState.isCancelled = true;
+  stopWaitingRuns(conversationId);
+  const askingHelpers = dropPendingInputs(sharedState, 'The person stopped the run without an answer.');
   clearPendingQuestions(conversationId);
   clearPendingElicitations(conversationId);
 
@@ -103,7 +107,7 @@ export async function stopConversationRun(
       }), 'run cancelled');
     }
     // The same for the Human steps of sub-flows this run waited for.
-    dropWaitingChildSteps(delegatedHumanTasks(sharedState), 'The run that waited for this step was stopped.');
+    dropWaitingChildSteps([...delegatedHumanTasks(sharedState), ...askingHelpers], 'The run that waited for this step was stopped.');
     // Issue #256: clearing pendingToolCalls leaves the paused assistant
     // tool_calls turn unanswered in the transcript, which every provider 400s
     // on when the conversation is later continued. Synthesize a cancellation

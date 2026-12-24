@@ -54,7 +54,8 @@ import {
   getRunResourceLocalPath,
   writeRunResource,
 } from '@/backend/services/runResources';
-import { isCancelledByAncestry } from '../cancellation';
+import { isCancelledByAncestry, isParkAbortSignal } from '../cancellation';
+import { isWaitingForPerson } from '../pendingInputs';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { loadConversationState } from '../loadConversationState';
@@ -2004,7 +2005,7 @@ async function runSubflowLanesAdmitted(
       // completes before the incoming task is constructed. A missing/corrupt
       // child is replaced speculatively; the parent registry is swapped only
       // after runFlow has initialized a valid replacement state.
-      if (resumedVisit && laneConversationId) {
+      if (resumedVisit && laneConversationId && !lane.goesOn) {
         const preparation = await prepareResumedSessionTranscript({
           conversationId: laneConversationId,
           childFlowId: lane.subflowId,
@@ -2060,7 +2061,7 @@ async function runSubflowLanesAdmitted(
 
       let effectiveInput: SubflowRunInput | undefined;
       let continueWaitingChild = false;
-      const childSaved = await subflowChildIsSaved(prepResult, async () => {
+      const childSaved = lane.goesOn || await subflowChildIsSaved(prepResult, async () => {
         const pinned = pinnedSubflowDefinition(prepResult, lane.subflowId).flowDefinition;
         if (pinned) return pinned;
         const { flowService } = await import('@/backend/services/flow/index');
@@ -2159,6 +2160,19 @@ async function runSubflowLanesAdmitted(
         invocation!.status = 'running';
         invocation!.updatedAt = Date.now();
         if (parentState) await persistSubflowParent(parentState);
+      } else if (lane.goesOn) {
+        const child = await loadConversationState(laneConversationId!, { throwOnReadError: true });
+        const finished = { conversationId: laneConversationId } as SubflowInvocation['lanes'][number];
+        if (await syncLaneFromPersistedChild(finished, outputBudget) || child?.status === 'error') {
+          const { outputText, outputMedia } = finished;
+          results[i] = {
+            subflowId: lane.subflowId, subflowName: lane.subflowName, laneTitle: lane.laneTitle, conversationId: laneConversationId,
+            ...(child?.status === 'error'
+              ? { success: false, error: 'The sub-flow ended while it waited for a person.' } : { success: true, outputText, outputMedia }),
+          };
+          return;
+        }
+        continueWaitingChild = Boolean(child);
       }
       effectiveInput ??= prepareEffectiveInput();
       if (nativeRoot) {
@@ -2207,6 +2221,7 @@ async function runSubflowLanesAdmitted(
             ...(laneConversationId ? { conversationId: laneConversationId } : {}),
             ...(prepResult.invocationId ? { invocationId: prepResult.invocationId } : {}),
             ...(lane.laneId ? { laneId: lane.laneId } : {}),
+            ...(prepResult.toolCallId ? { toolCallId: prepResult.toolCallId } : {}),
             ...(prepResult.nodeId ? { parentNodeId: prepResult.nodeId } : {}),
             ...(sessionVisit !== undefined && sessionIdentity ? { sessionIdentity } : {}),
             ...(sessionVisit !== undefined && lane.sessionKey ? { sessionKey: lane.sessionKey } : {}),
@@ -2247,6 +2262,11 @@ async function runSubflowLanesAdmitted(
             invocation!.updatedAt = Date.now();
             if (parentState) await persistSubflowParent(parentState);
           }
+          return;
+        }
+        if (isWaitingForPerson(r.sharedState)) {
+          results[i] = { subflowId: lane.subflowId, subflowName: lane.subflowName, success: false, error: 'The sub-flow waits for a person.' };
+          if (durableLane) markLaneWaiting(durableLane, []);
           return;
         }
         if (r.status === 'awaiting_tool_approval' || r.status === 'paused_debug') {
@@ -2407,6 +2427,9 @@ async function runSubflowLanesAdmitted(
     // Persistence/authority failures can escape a lane's ordinary error fold.
     // Keep admission until every started child and durable write has settled.
     if (workerFailed) throw workerFailure;
+
+    // The children are parked with what they asked, and so is the run that waits for them.
+    if (isParkAbortSignal(parentState?.abortSignal)) throw parentState!.abortSignal!.reason;
 
     // Filter preserves array index order => deterministic child-order join.
     const ordered = results.filter((r): r is SubflowLaneResult => r !== undefined);

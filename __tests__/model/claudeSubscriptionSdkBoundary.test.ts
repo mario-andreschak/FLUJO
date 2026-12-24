@@ -65,7 +65,7 @@ beforeEach(() => queryMock.mockReset());
 
 describe('ClaudeSubscriptionAdapter — FLUJO approval is the only gate', () => {
   it.each([false, true])('asks FLUJO inside the handler when the SDK skips canUseTool (approved: %s)', async approved => {
-    const execute = jest.fn(async () => 'ran');
+    const execute = jest.fn(async (_args: Record<string, unknown>, _context?: { toolCallId?: string }) => 'ran');
     const approvals: string[] = [];
     let toolResult: Awaited<ReturnType<SdkTool['handler']>> | undefined;
     queryMock.mockImplementationOnce(({ options }: { options: SdkOptions }) => (async function* () {
@@ -81,6 +81,7 @@ describe('ClaudeSubscriptionAdapter — FLUJO approval is the only gate', () => 
     }));
     expect(approvals).toEqual(['skipped-call']);
     expect(execute).toHaveBeenCalledTimes(approved ? 1 : 0);
+    if (approved) expect(execute.mock.calls[0][1]).toMatchObject({ toolCallId: 'skipped-call' });
     expect(toolResult?.isError ?? false).toBe(!approved);
     const toolMessages = result.transcript?.filter(message => message.role === 'tool') ?? [];
     expect(toolMessages).toHaveLength(1);

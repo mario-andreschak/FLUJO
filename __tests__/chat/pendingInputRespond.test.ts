@@ -18,6 +18,7 @@ jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({ executio
 import { POST } from '@/app/v1/chat/conversations/[conversationId]/respond/route';
 import { registerPendingQuestion, clearPendingQuestions, listPendingQuestions } from '@/backend/services/questionRegistry';
 import { registerPendingElicitation, clearAllElicitations, listPendingElicitations, resolveElicitation } from '@/backend/services/mcp/elicitationRegistry';
+import { resumePersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
 
 async function respond(conversationId: string, body: unknown) {
   return POST(new NextRequest(`http://localhost/v1/chat/conversations/${conversationId}/respond`, {
@@ -26,9 +27,41 @@ async function respond(conversationId: string, body: unknown) {
 }
 afterEach(() => { clearPendingQuestions('input-one'); clearAllElicitations(); });
 
+it('hands the answer to a restarted Persona through the Activity that owns its chat, once', async () => {
+  const chat = {
+    conversationId: 'input-one', status: 'awaiting_tool_approval',
+    personaAttribution: { personaId: 'persona-1', activityId: 'activity-1', behaviorRevisionId: 'revision-1' },
+    messages: [{ id: 'ask', role: 'assistant', content: '', tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'question', arguments: '{}' } }] }],
+    pendingInputs: [{ id: 'question-1', kind: 'question', toolCallId: 'call-1', askedAt: 1, askedBy: { kind: 'persona', personaId: 'persona-1' }, text: 'Pick',
+      questions: [{ prompt: 'Pick', options: ['A'], custom: false }] }],
+  } as unknown as SharedState;
+  loadConversationState.mockResolvedValue(chat);
+  let goesOn: unknown;
+  jest.mocked(resumePersonaFlowDispatch).mockImplementation(async (input) => {
+    goesOn = await input.prepare?.({ installExecutionAuthority: (state: SharedState) => {
+      state.executionAuthority = { assertCurrent: async () => undefined, commitWhileCurrent: (commit: () => Promise<unknown>) => commit() } as SharedState['executionAuthority'];
+    } } as never);
+    return { id: 'dispatch-1', state: 'running' } as never;
+  });
+  try {
+    const body = { action: 'question-answer', questionId: 'question-1', answers: [['A']] };
+    const [first, second] = [await respond('input-one', body), await respond('input-one', body)];
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect((await second.json()).answer).toEqual((await first.json()).answer);
+    expect(goesOn).toBe('resume');
+    expect(resumePersonaFlowDispatch).toHaveBeenCalledTimes(1);
+    expect(resumePersonaFlowDispatch).toHaveBeenCalledWith(expect.objectContaining({
+      personaId: 'persona-1', activityId: 'activity-1', behaviorRevisionId: 'revision-1', conversationId: 'input-one',
+    }));
+    expect(chat.messages.slice(1)).toEqual([expect.objectContaining({ role: 'tool', tool_call_id: 'call-1', content: expect.stringContaining('"Pick" = "A"') })]);
+  } finally {
+    loadConversationState.mockImplementation(async (conversationId: string) => ({ conversationId, status: 'running', messages: [] } as unknown as SharedState));
+  }
+});
+
 it.each(['completed', 'error', 'capped'] as const)('rejects orphaned inputs from a %s run without releasing its server', async (status) => {
   const question = registerPendingQuestion('input-one', 'orphan-question', [{ prompt: 'Pick', options: ['A'], custom: false }]);
-  const form = registerPendingElicitation('orphan-form', undefined, {
+  const form = registerPendingElicitation('orphan-form', {
     conversationId: 'input-one', message: 'Pick', requestedSchema: { type: 'object', properties: {} },
   });
   try {
@@ -39,7 +72,7 @@ it.each(['completed', 'error', 'capped'] as const)('rejects orphaned inputs from
       { action: 'elicitation-submit', elicitationId: 'orphan-form', content: {} },
       { action: 'elicitation-cancel', elicitationId: 'orphan-form' },
     ]) {
-      loadConversationState.mockResolvedValueOnce(terminal);
+      loadConversationState.mockResolvedValueOnce(terminal).mockResolvedValueOnce(terminal);
       expect((await respond('input-one', body)).status).toBe(404);
     }
     expect(listPendingQuestions('input-one')).toHaveLength(1);
@@ -68,7 +101,7 @@ it('returns 400 for invalid answers without clearing the request, then rejects t
 });
 
 it('checks schema and conversation ownership before releasing an elicitation or unbound authorization', async () => {
-  const pending = registerPendingElicitation('form-1', undefined, { conversationId: 'input-one', message: 'Amount', requestedSchema: {
+  const pending = registerPendingElicitation('form-1', { conversationId: 'input-one', message: 'Amount', requestedSchema: {
     type: 'object', properties: { amount: { type: 'integer', minimum: 1 } }, required: ['amount'],
   } });
   expect((await respond('input-one', { action: 'elicitation-submit', elicitationId: 'form-1', content: { amount: 0 } })).status).toBe(400);

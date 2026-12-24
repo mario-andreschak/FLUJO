@@ -19,13 +19,13 @@ import {
   DEFAULT_HUMAN_OUTPUT_VARIABLE,
   DEFAULT_HUMAN_REJECTED_TEXT,
   DEFAULT_HUMAN_TIMED_OUT_TEXT,
-  DEFAULT_HUMAN_TIMEOUT_MINUTES,
   HUMAN_STEP_APPROVED_RESULT,
   HUMAN_STEP_REJECTED_RESULT,
   HUMAN_STEP_TIMED_OUT_RESULT,
   MAX_HUMAN_TEXT_CHARS,
   acceptOutcome,
   humanStepIssues,
+  humanTimeoutMinutes,
   isAcceptingOutcome,
   humanRouteOf,
 } from '@/utils/shared/humanStep';
@@ -157,7 +157,7 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
     }
 
     const now = new Date();
-    const timeoutMinutes = properties.timeoutMinutes ?? DEFAULT_HUMAN_TIMEOUT_MINUTES;
+    const timeoutMinutes = humanTimeoutMinutes(properties, Object.values(node_params?.humanRoutes ?? {}).includes('timed_out'));
     const task: HumanTaskState = {
       requestId: randomUUID(),
       toolCallId: `call_human_${randomUUID().replace(/-/g, '').slice(0, 20)}`,
@@ -176,7 +176,7 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
       ...(properties.timedOutText ? { timedOutText: properties.timedOutText } : {}),
       digest: '',
       createdAt: now.toISOString(),
-      expiresAt: new Date(now.getTime() + timeoutMinutes * 60_000).toISOString(),
+      ...(timeoutMinutes !== undefined ? { expiresAt: new Date(now.getTime() + timeoutMinutes * 60_000).toISOString() } : {}),
     };
     task.digest = humanTaskDigest(task);
     return task;

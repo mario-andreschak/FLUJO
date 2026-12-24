@@ -70,6 +70,14 @@ describe('what needs the person', () => {
     expect(await row('chat')).toMatchObject({ title: 'Renamed', waitingFor: 'approval', waitingSince: 5_000, waitingText: 'pay' });
   });
 
+  it('is a question a run asked before a restart ended it', async () => {
+    const asked = { kind: 'question', id: 'q1', askedAt: 5_000, askedBy: { kind: 'model' }, text: 'Red?', questions: [] };
+    await saveChat(server, 'chat', { status: 'running', pendingInputs: [asked] as never, updatedAt: 9_000 });
+    server = startServer();
+    expect(await row('chat')).toMatchObject({ status: 'awaiting_tool_approval', waitingFor: 'question', waitingSince: 5_000, waitingText: 'Red?' });
+    expect(chatStateOf(await row('chat'))).toBe('needs-you');
+  });
+
   it('lifts the chat of a helper that asks, and counts the helpers', async () => {
     await saveChat(server, 'chat');
     await saveChat(server, 'helper', { parentConversationId: 'chat', status: 'running' });

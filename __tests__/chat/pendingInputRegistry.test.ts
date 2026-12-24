@@ -55,16 +55,29 @@ it('keeps same-named workspace and conversation mailboxes isolated during Stop',
   await Promise.all([second, sibling]);
 });
 
+it('ends only the wait of a run that ends, and takes no answer for it', async () => {
+  const run = new AbortController();
+  const own = registerPendingQuestion('input-one', 'own', questions, { signal: run.signal });
+  const sibling = registerPendingQuestion('input-two', 'sibling', questions);
+  run.abort(new Error('The run ended.'));
+  await expect(own).rejects.toThrow('The run ended.');
+  expect(resolvePendingQuestion('input-one', 'own', [['Red']])).toBe(false);
+  expect(emit).not.toHaveBeenCalled();
+  expect(listPendingQuestions('input-two')).toHaveLength(1);
+  declinePendingQuestion('input-two', 'sibling');
+  await sibling;
+});
+
 it('refuses duplicate questions and bounds prompt storage without replacing the owner', async () => {
   const pending = registerPendingQuestion('input-one', 'unique', questions);
-  expect(() => registerPendingQuestion('input-one', 'unique', questions)).toThrow(/duplicate/);
+  expect(() => registerPendingQuestion('input-one', 'unique', questions)).toThrow(/duplicate/i);
   expect(() => registerPendingQuestion('input-one', 'huge', [{ prompt: 'x'.repeat(40_000), options: ['x'] }])).toThrow(/limits/);
   declinePendingQuestion('input-one', 'unique'); await pending;
 });
 
 it('validates the captured schema and cannot resolve another conversation or unbound authorization', async () => {
   const metadata = form('input-one');
-  const pending = registerPendingElicitation('form-1', undefined, metadata);
+  const pending = registerPendingElicitation('form-1', metadata);
   metadata.requestedSchema.required = [];
   const [snapshot] = listPendingElicitations('input-one');
   if (snapshot.mode !== 'form') throw new Error('Expected a form elicitation');
@@ -80,8 +93,8 @@ it('validates the captured schema and cannot resolve another conversation or unb
 });
 
 it('Stop releases only its bound form and retains sibling and unbound authorization mailboxes', async () => {
-  const own = registerPendingElicitation('same', undefined, form('input-one'));
-  const sibling = registerPendingElicitation('same', undefined, form('input-two'));
+  const own = registerPendingElicitation('same', form('input-one'));
+  const sibling = registerPendingElicitation('same', form('input-two'));
   const authorization = registerPendingElicitation('same');
   clearPendingElicitations('input-one');
   await expect(own).resolves.toEqual({ action: 'cancel' });
@@ -92,19 +105,20 @@ it('Stop releases only its bound form and retains sibling and unbound authorizat
   clearPendingElicitations('input-two'); await sibling;
 });
 
-it('times out exact mailboxes and refuses late answers while newer prompts survive', async () => {
+it('keeps questions and forms answerable after six hours', async () => {
   jest.useFakeTimers();
-  const oldQuestion = registerPendingQuestion('input-one', 'old-question', questions, 10);
-  const currentQuestion = registerPendingQuestion('input-one', 'current-question', questions, 100);
-  const oldForm = registerPendingElicitation('old-form', 10, form('input-one'));
-  const currentForm = registerPendingElicitation('current-form', 100, form('input-one'));
-  jest.advanceTimersByTime(11);
-  await expect(oldQuestion).resolves.toEqual({ action: 'timeout' });
-  await expect(oldForm).resolves.toEqual({ action: 'cancel' });
-  expect(resolvePendingQuestion('input-one', 'old-question', [['Red']])).toBe(false);
-  expect(resolveConversationElicitation('input-one', 'old-form', { action: 'cancel' })).toBe(false);
-  expect(listPendingQuestions('input-one').map(input => input.questionId)).toEqual(['current-question']);
-  expect(listPendingElicitations('input-one').map(input => input.elicitationId)).toEqual(['current-form']);
-  clearPendingQuestions('input-one'); clearPendingElicitations('input-one');
-  await Promise.all([currentQuestion, currentForm]);
+  const question = registerPendingQuestion('input-one', 'question-1', questions);
+  const formAnswer = registerPendingElicitation('form-1', form('input-one'));
+
+  jest.advanceTimersByTime(6 * 60 * 60 * 1000);
+
+  expect(listPendingQuestions('input-one').map(input => input.questionId)).toEqual(['question-1']);
+  expect(listPendingElicitations('input-one').map(input => input.elicitationId)).toEqual(['form-1']);
+  expect(resolvePendingQuestion('input-one', 'question-1', [['Red']])).toBe(true);
+  expect(resolveConversationElicitation('input-one', 'form-1', {
+    action: 'accept',
+    content: { name: 'A', amount: 2 },
+  })).toBe(true);
+  await expect(question).resolves.toEqual({ action: 'answer', answers: [['Red']] });
+  await expect(formAnswer).resolves.toEqual({ action: 'accept', content: { name: 'A', amount: 2 } });
 });

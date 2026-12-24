@@ -8,6 +8,10 @@ import {
 import { CALL_TOOL_TOOL_NAME } from '@/backend/execution/flow/toolLoading/deferredTools';
 import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
 import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
+import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
+import { bindToCurrentWorkspace } from '@/utils/workspace';
+import { approvalResult, savePendingInput, savePendingInputAnswer, useAllowedCall } from './pendingInputs';
+import { parkRun, parkUnwatchedRun } from './runParking';
 
 /**
  * FLUJO's one tool-approval gate (#1284, docs/architecture/tool-approval-single-gate-proposal.md).
@@ -21,24 +25,6 @@ import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
 /** Only `true` turns approval on. A missing value (older conversations) is off. */
 export function requireApprovalOf(value: boolean | null | undefined): boolean {
   return value === true;
-}
-
-/**
- * How long a run that cannot pause waits for a live answer (an agent SDK that
- * owns its tool loop, or a sub-flow). The wait holds a model process, so it
- * ends on its own: the tool does not run, the run ends with a plain message,
- * and the conversation is free again. Sending a message asks again.
- */
-export const LIVE_APPROVAL_WAIT_MS = 30 * 60 * 1000;
-
-/** Nobody answered a live approval request in time. The tool did not run. */
-export class ToolApprovalWaitExpiredError extends Error {
-  readonly code = 'approval_wait_expired';
-  constructor(readonly toolName: string, waitedMs: number) {
-    const minutes = Math.max(1, Math.round(waitedMs / 60_000));
-    super(`Nobody answered the approval request for "${toolName}" within ${minutes} minute${minutes === 1 ? '' : 's'}, so it did not run. Send a message to ask again.`);
-    this.name = 'ToolApprovalWaitExpiredError';
-  }
 }
 
 /** Approval is required, but this run has nobody who could answer. The tool did not run. */
@@ -60,11 +46,18 @@ export interface ToolApprovalCall {
    * ask, the gate fails instead.
    */
   needsPerson?: boolean;
+  /** The model's own call that runs this one, for example a program that calls a tool. */
+  forToolCallId?: string;
+  /** Aborts when the AI program lets go of this call: the chat is then parked with what it asked. */
+  programSignal?: AbortSignal;
+  /** Work beside the chat asks: none of the chat's own calls waits for the answer, and only this signal takes it back. */
+  background?: { signal: AbortSignal };
 }
 
 export interface LiveDecisionOptions {
   signal?: AbortSignal;
-  waitMs?: number;
+  /** The run that asks. A helper asks on the card of the chat the person is viewing, and keeps the wait in its own. */
+  askedBy?: { conversationId?: string; runId?: string };
 }
 
 function announce(conversationId: string): void {
@@ -75,25 +68,24 @@ function announce(conversationId: string): void {
 }
 
 /**
- * Show one call on the conversation's approval card and wait for the answer.
- * Resolves true (approved) or false (rejected). Rejects when the wait expires
- * or the run stops; the card is taken back then and the tool never runs.
+ * Save one call with the chat that asks, show it on the conversation's approval card and wait
+ * for the answer, however long that takes. Resolves true (approved) or false (rejected). Rejects
+ * when the run ends first; the tool never runs then.
  */
-export function waitForLiveToolDecision(
+export async function waitForLiveToolDecision(
   conversationId: string,
   toolCall: OpenAI.ChatCompletionMessageFunctionToolCall,
-  options: LiveDecisionOptions = {},
+  options: LiveDecisionOptions & Pick<ToolApprovalCall, 'forToolCallId' | 'programSignal' | 'background'> = {},
 ): Promise<boolean> {
-  const { signal } = options;
-  const waitMs = options.waitMs ?? LIVE_APPROVAL_WAIT_MS;
-  return new Promise<boolean>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(signal.reason ?? new Error('The run stopped before approval.'));
-      return;
-    }
+  const { programSignal } = options;
+  const signal = options.background ? options.background.signal : options.signal;
+  const asking = options.background ? undefined : liveRunState(options.askedBy ?? { conversationId });
+  if (signal?.aborted) throw signal.reason ?? new Error('The run stopped before approval.');
+  programSignal?.throwIfAborted();
+  const decided = new Promise<boolean>((resolve, reject) => {
     const stopWaiting = () => {
-      clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
+      programSignal?.removeEventListener('abort', onLetGo);
     };
     const withdraw = (error: unknown) => {
       if (!withdrawPendingApproval(conversationId, toolCall.id)) return;
@@ -102,17 +94,29 @@ export function waitForLiveToolDecision(
       reject(error);
     };
     const onAbort = () => withdraw(signal?.reason ?? new Error('The run stopped before approval.'));
+    const onLetGo = bindToCurrentWorkspace(() => {
+      parkRun(asking?.conversationId);
+      withdraw(new Error('The AI program ended this call before a person decided.'));
+    });
     // The answer always arrives later, from the /respond route, the approval
     // inbox (which lists this wait under its own receipt) or a cancel.
     registerPendingApproval(conversationId, toolCall, (approved) => {
       stopWaiting();
       resolve(approved);
-    }, Date.now() + waitMs);
-    const timer = setTimeout(() => withdraw(new ToolApprovalWaitExpiredError(toolCall.function.name, waitMs)), waitMs);
-    timer.unref?.();
+    });
     signal?.addEventListener('abort', onAbort, { once: true });
-    announce(conversationId);
+    programSignal?.addEventListener('abort', onLetGo, { once: true });
   });
+  const saved = savePendingInput(asking, {
+    kind: 'approval', id: toolCall.id, toolCallId: options.forToolCallId ?? toolCall.id, text: toolCall.function.name, toolCall,
+  });
+  const show = () => {
+    announce(conversationId);
+    parkUnwatchedRun(asking?.conversationId);
+  };
+  const [approved] = await Promise.all([decided, saved.then(show)]);
+  await savePendingInputAnswer(asking, toolCall.id, approvalResult(approved));
+  return approved;
 }
 
 export interface LiveToolApprovalOptions extends LiveDecisionOptions {
@@ -144,6 +148,9 @@ export function createLiveToolApproval(
   if (!options.requireApproval && !options.stepRequiresApproval && !follows) return undefined;
   const settingNow = () => (follows ? approvalSettingNow(options.conversationId, options.requireApproval) : options.requireApproval);
   return async (call) => {
+    const args = JSON.stringify(call.args ?? {});
+    const asking = liveRunState(options.askedBy ?? { conversationId: options.conversationId });
+    if (asking?.allowedCalls?.length && await useAllowedCall(asking, call.name, args)) return true;
     // `call_tool` only forwards to a step tool, and that call asks this gate
     // itself with the real tool name and arguments (#1448). Asking twice would
     // show the person the wrapper instead of the tool.
@@ -162,8 +169,10 @@ export function createLiveToolApproval(
     const toolCall: OpenAI.ChatCompletionMessageFunctionToolCall = {
       id: call.id,
       type: 'function',
-      function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) },
+      function: { name: call.name, arguments: args },
     };
-    return waitForLiveToolDecision(options.conversationId, toolCall, options);
+    return waitForLiveToolDecision(options.conversationId, toolCall, {
+      signal: options.signal, askedBy: options.askedBy, forToolCallId: call.forToolCallId, programSignal: call.programSignal, background: call.background,
+    });
   };
 }

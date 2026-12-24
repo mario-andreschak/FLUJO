@@ -38,15 +38,15 @@ it('frees a slot from the workspace that needs it, and from another one only whe
   const second = waitingRun('team-b', 'conversation-b');
   await waitUntil(() => waits('team-a', 'conversation-a') && waits('team-b', 'conversation-b'), { waitingFor: 'both runs to wait' });
 
-  expect(runWithWorkspace('team-c', () => free({ workspace: 'team-c', processFull: false }))).toBe(false);
+  expect(runWithWorkspace('team-c', () => free({ workspace: 'team-c', processFull: false, reason: 'slots' }))).toBe(false);
   expect(waits('team-a', 'conversation-a') && waits('team-b', 'conversation-b')).toBe(true);
 
-  expect(runWithWorkspace('team-b', () => free({ workspace: 'team-b', processFull: false }))).toBe(true);
+  expect(runWithWorkspace('team-b', () => free({ workspace: 'team-b', processFull: false, reason: 'slots' }))).toBe(true);
   expect(await second.outcome).toMatchObject({ success: false });
   expect(second.stopped).toHaveBeenCalledTimes(1);
   expect(waits('team-a', 'conversation-a')).toBe(true);
 
-  expect(runWithWorkspace('team-c', () => free({ workspace: 'team-c', processFull: true }))).toBe(true);
+  expect(runWithWorkspace('team-c', () => free({ workspace: 'team-c', processFull: true, reason: 'slots' }))).toBe(true);
   expect(await first.outcome).toMatchObject({ success: false });
   expect(first.stopped).toHaveBeenCalledTimes(1);
 });

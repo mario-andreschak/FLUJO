@@ -4,12 +4,11 @@
  * are real; only time is moved forward by hand.
  */
 import type OpenAI from 'openai';
+import { waitUntil } from '../helpers/waitFor';
 import {
   createLiveToolApproval,
-  LIVE_APPROVAL_WAIT_MS,
   requireApprovalOf,
   ToolApprovalUnavailableError,
-  ToolApprovalWaitExpiredError,
   waitForLiveToolDecision,
 } from '@/backend/execution/flow/toolApprovalGate';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
@@ -41,31 +40,22 @@ describe('waitForLiveToolDecision', () => {
     const decision = waitForLiveToolDecision('live-approve', call('c1'));
 
     expect(listPendingToolCalls('live-approve').map((pending) => pending.id)).toEqual(['c1']);
+    await waitUntil(() => events.length > 0, { waitingFor: 'the card' });
     expect(events).toContainEqual(expect.objectContaining({ type: 'run:awaiting_approval' }));
     expect(resolvePendingApproval('live-approve', 'c1', true)).toBe(true);
     await expect(decision).resolves.toBe(true);
     unsubscribe();
   });
 
-  it('ends a wait nobody answers without running the tool, and takes the card back', async () => {
+  it('still waits after six hours', async () => {
     jest.useFakeTimers();
-    const decision = waitForLiveToolDecision('live-expire', call('c1'), { waitMs: 60_000 });
-    const outcome = decision.catch((error: unknown) => error);
+    const decision = waitForLiveToolDecision('live-wait', call('c1'));
 
-    jest.advanceTimersByTime(60_000);
+    jest.advanceTimersByTime(6 * 60 * 60 * 1000);
 
-    const error = await outcome;
-    expect(error).toBeInstanceOf(ToolApprovalWaitExpiredError);
-    expect((error as Error).message).toContain('did not run');
-    expect((error as Error).message).not.toContain('a@b.c');
-    expect(listPendingToolCalls('live-expire')).toEqual([]);
-    // A late click finds nothing to approve.
-    expect(resolvePendingApproval('live-expire', 'c1', true)).toBe(false);
-  });
-
-  it('uses a bounded default wait', () => {
-    expect(LIVE_APPROVAL_WAIT_MS).toBeGreaterThan(0);
-    expect(Number.isFinite(LIVE_APPROVAL_WAIT_MS)).toBe(true);
+    expect(listPendingToolCalls('live-wait').map((pending) => pending.id)).toEqual(['c1']);
+    expect(resolvePendingApproval('live-wait', 'c1', true)).toBe(true);
+    await expect(decision).resolves.toBe(true);
   });
 
   it('takes the card back when the run stops', async () => {

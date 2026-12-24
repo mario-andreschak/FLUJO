@@ -3,6 +3,7 @@ import { FlujoChatMessage } from '@/shared/types/chat';
 import type { CompletionInput, ModelStreamDelta, ModelToolProgress } from '@/backend/services/model/adapters/types';
 import { commitFlowDurableMutation, type FlowDurableMutationContext } from '@/backend/execution/flow/executionAuthority';
 import { appendOpenMessageDelta, clearOpenMessage, persistStreamedMessage } from './streamedAssistantMessages';
+import { isParkAbortSignal } from '../cancellation';
 import { createReplyToolCallIds } from '../toolCallIds';
 import type { EmitFn } from '@/shared/types/execution/events';
 import type { FlowExecutionAuthority } from '../types';
@@ -14,6 +15,7 @@ export type LiveModelProjectionContext = {
   nodeId?: string;
   durableContext: FlowDurableMutationContext;
   executionAuthority?: FlowExecutionAuthority;
+  signal?: AbortSignal;
 };
 
 /**
@@ -24,7 +26,7 @@ export type LiveModelProjectionContext = {
  * callback cannot add to a newer run.
  */
 export function createLiveModelProjection(context: LiveModelProjectionContext) {
-  const { emit, conversationId, nodeId, durableContext, executionAuthority } = context;
+  const { emit, conversationId, nodeId, durableContext, executionAuthority, signal } = context;
   // Live sink for self-orchestrating adapters (Claude subscription): surface
   // each assistant/tool message on the conversation's event stream AS it is
   // produced inside the adapter's agentic loop, rather than only when the whole
@@ -52,6 +54,8 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
     acceptLiveProjection = false;
     await liveProjectionChain;
     for (const messageId of liveMessageIds) clearOpenMessage(conversationId, messageId);
+    // A parked chat keeps the open call it asked with: what the ending program still says is not its answer.
+    if (isParkAbortSignal(signal)) throw signal!.reason;
     if (liveProjectionFailure) throw liveProjectionFailure;
   };
   const flushLiveProjection = async (): Promise<void> => {
@@ -60,7 +64,7 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
   };
   const onTranscriptMessage = emit
     ? (message: FlujoChatMessage) => {
-        if (!acceptLiveProjection || executionAuthority?.signal.aborted) return;
+        if (!acceptLiveProjection || executionAuthority?.signal.aborted || isParkAbortSignal(signal)) return;
         const withNode: FlujoChatMessage = nodeId ? { ...message, processNodeId: nodeId } : message;
         clearOpenMessage(conversationId, message.id);
         enqueueLiveProjection(() => commitFlowDurableMutation(durableContext, async () => {

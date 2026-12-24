@@ -1,0 +1,77 @@
+# Waiting for a person
+
+A run can ask a person three things: a **question** with options, a **form** or
+link of an app (MCP elicitation), and the **approval** of a tool call. A
+**Human step** of a flow is a fourth, described in
+[human-step-node.md](human-step-node.md).
+
+None of them ends by itself. A question, form or approval is saved with its
+chat before the person sees it, and ends only when somebody answers, says "don't
+answer", stops or deletes the chat, or writes a new message instead.
+
+## Who waits, and how
+
+"Parked" means that no process waits any more. The chat keeps what it asked and
+the tool call that asked stays open in its history. The answer becomes the
+result of exactly that call, and the run goes on in a new turn from the saved
+history.
+
+| Who asks | While FLUJO runs | After a restart |
+| --- | --- | --- |
+| An AI that uses FLUJO's own tool loop (API keys, local models) | An approval pauses the run at once; nothing keeps running. A question or form waits inside its tool call. | The approval is still there. A question or form is parked. |
+| Claude, Codex and Antigravity with their own tool loop | The program waits in its tool call, with its own time limit switched off or at its maximum. If it lets go of the call anyway, the chat is parked. | Parked |
+| A helper (a sub-flow step, or an agent an AI calls as a tool) | The helper asks in its own chat, and the chats that wait for it show the same card. They wait as long as the helper. | The answer goes to the helper. Its result becomes the result of the parent's call or step, and the parent goes on. |
+| A Persona | Like the AI it uses | Its Activity waits. The answer resumes it through the dispatcher. |
+| A person in a meeting | The meeting waits for that turn | The meeting is paused in the middle of its round. The answer is written in the participant's chat; the round starts again when somebody continues the meeting. |
+| An automation, or a flow an outside app started | Nobody watches it, so its run ends at once when it only waits. Its next start and the app do not wait for the person. A form still waits inside its tool. | Parked already |
+| A Human step | The run pauses at once; nothing keeps running | Still there |
+
+Waiting needs a saved chat. FLUJO therefore saves the run of a flow that has a
+Human step, a step that may ask questions or a step that needs approvals, also
+when it would otherwise not keep it (`flowMayWaitForPerson`), and a helper as
+soon as it asks. Only a run that has no chat at all goes on without an answer and
+reports its question to the owner.
+
+## How it works
+
+- **The record.** `SharedState.pendingInputs` holds what a chat waits for, and
+  `pendingInputAnswers` the answers its history does not show yet
+  (`src/backend/execution/flow/pendingInputs.ts`). A chat that waits for a
+  helper has the same matter with the helper's name on it.
+- **Asking.** The tool that asks saves the matter first and shows the card
+  after. If that save fails, the person is asked all the same and the next save
+  of the chat makes up for it.
+- **Answering.** Every way to answer (the card in the chat, the approval inbox,
+  `/api/needs-you`, an outside app) goes through `answerPendingInput`
+  (`src/backend/services/pendingInputs/answerPendingInput.ts`). While the program
+  that asked lives, it gets the answer directly. Otherwise the answer is written
+  into the history and the run goes on.
+- **Only once.** The first answer counts. A second one gets the first one back.
+  FLUJO runs an approved call of a parked chat once and gives its result to the
+  AI. A call that was asked for from inside another tool (a code-mode program,
+  for example) is gone with that tool. The AI is told so, and the same call
+  passes once without asking again.
+- **Time limits.** The time limit of a tool stands still while its app waits for
+  a person.
+- **Memory.** When FLUJO has no room for another run, it parks the chat that has
+  waited longest (`runParking.ts`). A chat gives way only when nothing else goes
+  on in it: no other tool, no helper that works. A chat with an open form can
+  give way too; its tool has to be called again then, and the AI is told what the
+  person filled in.
+- **Restart.** A chat that was saved while it waited is parked when it is loaded
+  (`recoveryCheckpoint.ts`) instead of being marked as interrupted.
+
+## One list of everything that waits
+
+`GET /api/needs-you` lists every open question, form, approval and Human step of
+all chats, helpers, Personas, meetings and automations. An entry keeps its `id`
+until it ends. `POST /api/needs-you/{id}` answers it with one of its `actions`.
+
+## Limits that are left
+
+- If the history does not hold the call that asked (a Static step, for example),
+  the step runs again after a restart and may ask the person again.
+- When several tools of one answer ran side by side and FLUJO was restarted, the
+  results of the others are gone with it; the AI reads that they were cut off.
+- An app that runs its work as an MCP task decides how long the task lives. The
+  form ends with the task.

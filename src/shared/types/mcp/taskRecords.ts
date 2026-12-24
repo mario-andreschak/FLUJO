@@ -109,8 +109,6 @@ export interface McpRemoteTaskSettings {
   maxConcurrentPollsPerServer: number;
   /** Consecutive transient transport failures tolerated before failing closed. */
   maxTransientPollFailures: number;
-  /** How long a task may sit in `input_required` before FLUJO cancels it. */
-  inputRequiredTimeoutMs: number;
   /** Records resumed per startup sweep. */
   maxResumePerStartup: number;
 }
@@ -125,7 +123,6 @@ export const DEFAULT_MCP_REMOTE_TASK_SETTINGS: McpRemoteTaskSettings = {
   maxConcurrentPolls: 16,
   maxConcurrentPollsPerServer: 4,
   maxTransientPollFailures: 5,
-  inputRequiredTimeoutMs: 5 * 60 * 1_000,
   maxResumePerStartup: 25,
 };
 

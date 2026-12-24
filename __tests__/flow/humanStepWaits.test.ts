@@ -273,7 +273,7 @@ describe('Human steps where a run used to give up', () => {
       const view = parseHumanTaskCall(result.pendingToolCalls![0])!;
       restart();
 
-      const report = await sweepHumanTasks(new Date(Date.parse(view.expiresAt) + 1000));
+      const report = await sweepHumanTasks(new Date(Date.parse(view.expiresAt!) + 1000));
 
       expect(report.continued).toBe(1);
       const parent = await saved('parent-late');
@@ -362,6 +362,7 @@ describe('Human steps where a run used to give up', () => {
       expect(await flowMayWaitForPerson(parent, load)).toBe(true);
       expect(await flowMayWaitForPerson(child, load)).toBe(true);
       expect(await flowMayWaitForPerson(looping, load)).toBe(false);
+      expect(await flowMayWaitForPerson({ nodes: [{ type: 'process', data: { properties: { allowQuestion: true } } }] }, load)).toBe(true);
 
       // Started as an MCP tool, the outer flow runs saved and hands over while its child waits.
       const toolName = buildFlowToolNameMap([{ id: parent.id, name: parent.name }]).get(parent.id)!;

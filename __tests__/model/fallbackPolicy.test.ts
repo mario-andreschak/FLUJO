@@ -108,7 +108,7 @@ it.each(['delta', 'transcript', 'tool', 'local', 'steering'])('does not replay a
     if (kind === 'delta') value.onModelDelta!({ messageId: 'm', contentDelta: 'Hi' });
     if (kind === 'transcript') value.onTranscriptMessage!({ id: 'm', role: 'assistant', content: 'Hi' } as never);
     if (kind === 'tool') await value.beforeToolDispatch!();
-    if (kind === 'local') await value.localToolExecutors!.effect({});
+    if (kind === 'local') await value.localToolExecutors!.effect({}, { toolCallId: 'call' });
     if (kind === 'steering') value.consumeSteeringMessages!();
     throw limited();
   });

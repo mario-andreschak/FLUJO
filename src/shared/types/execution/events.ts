@@ -43,6 +43,8 @@ export interface RecoveryLaneIdentity {
   laneId?: string;
   /** Parent Subflow node parked at the join. */
   parentNodeId?: string;
+  /** The parent's own tool call that started this helper and waits for its result. */
+  toolCallId?: string;
   /** Resolved user-facing key for a persisted keyed child session. */
   sessionKey?: string;
   /** Internal stable correlation identity for the reusable child session. */

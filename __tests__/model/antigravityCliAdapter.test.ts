@@ -104,7 +104,7 @@ test('Stop reaches the local executor signal and fences its late result', async 
   const controller = new AbortController();
   let entered!: () => void, release!: (value: string) => void;
   const ready = new Promise<void>(resolve => { entered = resolve; });
-  const executor = jest.fn((_args: Record<string, unknown>, context?: { signal: AbortSignal }) => {
+  const executor = jest.fn((_args: Record<string, unknown>, context?: { signal?: AbortSignal; toolCallId?: string }) => {
     expect(context?.signal).toBeInstanceOf(AbortSignal); entered();
     return new Promise<string>(resolve => { release = resolve; });
   });
@@ -113,7 +113,8 @@ test('Stop reaches the local executor signal and fences its late result', async 
   const run = new AntigravityCliAdapter().createCompletion(input({ signal: controller.signal,
     tools: [fnTool('local')], localToolExecutors: { local: executor }, onTranscriptMessage: transcript }));
   await ready; controller.abort(); await expect(run).rejects.toMatchObject({ name: 'AbortError' });
-  expect(executor.mock.calls[0][1]?.signal.aborted).toBe(true);
+  expect(executor.mock.calls[0][1]).toMatchObject({ signal: expect.any(AbortSignal), toolCallId: expect.stringMatching(/^call_/) });
+  expect(executor.mock.calls[0][1]?.signal?.aborted).toBe(true);
   const count = transcript.mock.calls.length; release('late'); await Promise.resolve();
   expect(transcript).toHaveBeenCalledTimes(count);
 });

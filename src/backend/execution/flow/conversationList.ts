@@ -40,11 +40,12 @@ export interface Chats {
 export function conversationNow(summary: ConversationSummary): ConversationSummary {
   const live = getConversationStates().get(summary.id);
   const saved = live?.status ?? summary.status;
-  const interrupted = saved === 'running' && (!live || executionEventBus.currentSeq(summary.id) === 0);
-  const status = interrupted ? 'error' : saved;
+  const runIsGone = saved === 'running' && (!live || executionEventBus.currentSeq(summary.id) === 0);
+  const { lastError, waitingFor, waitingSince, waitingText, finishedAt, ...rest } = summary;
+  const waits = waitingFor || !live ? { waitingFor, waitingSince, waitingText } : savedWaitOf(live);
+  const status = !runIsGone ? saved : waits.waitingFor ? 'awaiting_tool_approval' : 'error';
   const recovery = live?.recovery ?? summary.recovery;
   const stopped = isStoppedConversation({ status, isCancelled: live?.isCancelled, recovery });
-  const { lastError, waitingFor, waitingSince, waitingText, finishedAt, ...rest } = summary;
   return {
     ...rest,
     title: live ? conversationSidebarTitle(live, summary.title) : summary.title,
@@ -62,8 +63,7 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
     ...(live?.personaArchived ? { personaArchived: true as const } : {}),
     ...(!stopped && lastError ? { lastError } : {}),
     ...(!stopped && finishedAt && (status === 'completed' || status === 'error' || status === 'capped') ? { finishedAt } : {}),
-    ...(status !== 'awaiting_tool_approval' ? {}
-      : waitingFor || !live ? { waitingFor, waitingSince, waitingText } : savedWaitOf(live)),
+    ...(status === 'awaiting_tool_approval' ? waits : {}),
   };
 }
 
