@@ -25,7 +25,7 @@ export async function answerWithoutServer(
   }
   if (linkedMachineCaller()) {
     const refusal = fleetToolRefusal(toolName, await loadConfig().catch(() => null));
-    if (refusal) return { success: false, error: refusal, statusCode: 403 };
+    if (refusal) return { success: false, error: refusal, errorType: 'not-allowed', statusCode: 403 };
   }
   return source === 'model' ? answerByPermission(toolName, args, loadConfig, conversationId) : null;
 }
