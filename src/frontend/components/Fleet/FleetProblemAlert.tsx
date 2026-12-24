@@ -32,7 +32,7 @@ export default function FleetProblemAlert({ problem, onRetry, retrying = false, 
     <Alert
       severity={severity ?? (WARNING_CODES.has(problem.code) ? 'warning' : 'error')}
       data-problem-code={problem.code}
-      sx={{ py: dense ? 0.25 : 0.75, overflowWrap: 'anywhere', '& .MuiAlert-message': { minWidth: 0, flex: 1 } }}
+      sx={{ py: dense ? 0.25 : 0.75, overflowWrap: 'anywhere' }}
       action={onRetry && <QuietButton size="small" disabled={retrying} onClick={onRetry}>{t('ui.tryAgain')}</QuietButton>}
     >
       <Typography variant={small} sx={{ fontWeight: 570 }}>{heading ?? title}</Typography>
