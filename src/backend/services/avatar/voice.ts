@@ -40,6 +40,9 @@ const speaking = waitingLine('voice: speaking', { placesPerGroup: () => 1 });
 const listening = waitingLine('voice: listening', { placesPerGroup: () => 3 });
 const FINISHED = ['completed', 'awaiting_tool_approval', 'paused_debug', 'capped', 'error'];
 const LOOK_AGAIN_MS = 250;
+/** The avatar's conversation takes a reply up to this length. */
+const REPLY_LENGTH = 8000;
+const GOES_ON = '\n[This reply goes on in the chat.]';
 
 const interrupted = () => new PublicError(499, 'voice_interrupted', 'Voice stopped.');
 const revoked = () => new PublicError(403, 'voice_access_revoked', 'Voice session ended.');
@@ -135,8 +138,9 @@ async function finishedReply(state: SharedState, conversationId: string, message
   const latest = visibleMessages(messages).at(-1);
   if (latest?.id !== messageId || latest.role !== 'assistant') throw notCurrent();
   const content = typeof latest.content === 'string' ? latest.content : Array.isArray(latest.content) ? latest.content.flatMap(part => 'text' in part ? [part.text] : []).join('\n') : '';
-  const reply = content.replace(/<flujo-ui-actions>[\s\S]*?<\/flujo-ui-actions>/g, '').trim().slice(0, 8000);
-  if (!reply) throw new PublicError(409, 'result_unavailable', 'There is no public reply to speak.');
+  const whole = content.replace(/<flujo-ui-actions>[\s\S]*?<\/flujo-ui-actions>/g, '').trim();
+  if (!whole) throw new PublicError(409, 'result_unavailable', 'There is no public reply to speak.');
+  const reply = whole.length > REPLY_LENGTH ? `${whole.slice(0, REPLY_LENGTH - GOES_ON.length)}${GOES_ON}` : whole;
   return { reply, mode: 'flujo', status: state.status === 'awaiting_tool_approval' || state.status === 'paused_debug' ? 'waiting_for_input' : 'completed' };
 }
 

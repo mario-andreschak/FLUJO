@@ -205,7 +205,8 @@ export function readStateZipJson(zip, name) {
 async function loadStateArchive(bytes, JSZip) {
   if (bytes.length > 16 * 1024 * 1024) throw new Error('Synthetic backup exceeds 16 MiB.');
   const zip = await JSZip.loadAsync(bytes);
-  const allowed = new Set(['backup-info.json', 'storage/flows.json', 'storage/theme.json', 'storage/global_env_vars.json', conversationPath, 'storage/history.json']);
+  const allowed = new Set(['backup-info.json', 'storage/flows.json', 'storage/theme.json', 'storage/global_env_vars.json', conversationPath,
+    `storage/shown-messages/${conversationId}.json`, `storage/run-resources/${conversationId}/index.json`, 'storage/history.json']);
   for (const [name, file] of Object.entries(zip.files)) {
     if (file.unsafeOriginalName && file.unsafeOriginalName !== name) throw new Error('Synthetic backup has an aliased entry.');
     if (!file.dir && !allowed.has(name)) throw new Error('Synthetic backup contains an unrelated or private entry.');

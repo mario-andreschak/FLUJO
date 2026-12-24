@@ -6,5 +6,8 @@ export class PersonaRecoveryError extends Error {
   }
 }
 
-/** Something in the workspace moved while it was read. The next try can succeed. */
-export class PersonaRecoverySourceChangedError extends PersonaRecoveryError {}
+/** Something changed after the backup looked at it. A new look helps. */
+export class PersonaRecoveryChangedError extends PersonaRecoveryError {}
+
+/** A newer FLUJO made the file. */
+export class PersonaRecoveryNewerError extends PersonaRecoveryError {}

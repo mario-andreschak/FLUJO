@@ -28,6 +28,7 @@ const TOOL_DEFINITIONS: Record<PersonaToolName, ToolDefinition> = {
       properties: {
         statuses: { type: 'array', items: { type: 'string', enum: ['open', 'in_progress', 'blocked', 'completed', 'cancelled'] } },
         parent_goal_id: { type: 'string', description: 'Optionally show only the tasks belonging to this ongoing goal.' },
+        attempts_of: { type: 'string', description: 'Instead of tasks, list every finished attempt at this goal or task ID and the tasks under it, newest first: what came of it and what went wrong.' },
         limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
         offset: { type: 'integer', minimum: 0, default: 0, description: 'Continue from next_offset when a previous list was truncated.' },
       },
@@ -237,7 +238,15 @@ export async function executePersonaTool(
           '@/backend/services/enduringAgents'
         );
         const limit = z.number().int().min(1).max(100).parse(args.limit ?? 50);
-        const offset = z.number().int().min(0).max(1_000_000).parse(args.offset ?? 0);
+        const offset = z.number().int().min(0).parse(args.offset ?? 0);
+        const attemptsOf = stringArg(args, 'attempts_of');
+        if (attemptsOf) {
+          await trusted.executionAuthority.assertCurrent();
+          const { listGoalAttempts } = await import('@/backend/services/enduringAgents/goalAttempts');
+          const { total, items } = await listGoalAttempts(trusted.personaId, attemptsOf, { offset, limit });
+          const truncated = total > offset + limit;
+          return { success: true, data: { items, total, truncated, ...(truncated ? { next_offset: offset + limit } : {}) } };
+        }
         const records = await withPersonaDomainMutation(trusted.personaId, options, async ({ activity }) => {
           if (activity?.id !== trusted.activityId) throw new Error('Task access crossed Activity ownership.');
           return queryPersonaWorkItems(trusted.personaId, {
@@ -291,7 +300,7 @@ export async function executePersonaTool(
           idempotencyKey: z.string().trim().min(1).max(512).parse(args.idempotency_key),
           title: z.string().trim().min(1).max(500).parse(args.title),
           goal: {
-            successCriteria: z.string().trim().min(1).max(20_000).parse(args.success_criteria),
+            successCriteria: z.string().trim().min(1).parse(args.success_criteria),
             ...(args.completion_policy !== undefined ? { completionPolicy: args.completion_policy as never } : {}),
             ...(args.continuation_interval_ms !== undefined ? { continuationIntervalMs: args.continuation_interval_ms as number } : {}),
             ...(args.max_consecutive_failures !== undefined ? { maxConsecutiveFailures: args.max_consecutive_failures as number } : {}),

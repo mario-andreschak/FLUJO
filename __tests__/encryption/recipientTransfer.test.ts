@@ -1,4 +1,4 @@
-import { MAX_TRANSFER_BYTES, openRecipientTransfer, sealRecipientTransfer } from '@/utils/encryption/recipientTransfer';
+import { openRecipientTransfer, sealRecipientTransfer } from '@/utils/encryption/recipientTransfer';
 
 const passphrase = 'recipient-unique-test-passphrase';
 describe('recipient authenticated envelope', () => {
@@ -25,12 +25,14 @@ describe('recipient authenticated envelope', () => {
       await expect(openRecipientTransfer(malformed, passphrase)).rejects.toThrow('Invalid transfer or recipient passphrase.');
     }
   });
-  it('bounds input and passphrase before key derivation', async () => {
+  it('carries more than the 32 MB it could once hold', async () => {
+    const plaintext = Buffer.alloc(40 * 1024 ** 2, 'secret');
+    expect((await openRecipientTransfer(await sealRecipientTransfer(plaintext, passphrase), passphrase)).equals(plaintext)).toBe(true);
+  });
+  it('refuses an empty input and a weak passphrase before key derivation', async () => {
     for (const password of ['FLUJO~', 'short', 'x'.repeat(1025)]) {
       await expect(sealRecipientTransfer(Buffer.from('secret'), password)).rejects.toThrow();
     }
     await expect(sealRecipientTransfer(Buffer.alloc(0), passphrase)).rejects.toThrow();
-    await expect(sealRecipientTransfer(Buffer.alloc(MAX_TRANSFER_BYTES + 1), passphrase)).rejects.toThrow();
-    await expect(openRecipientTransfer(Buffer.alloc(MAX_TRANSFER_BYTES + 57), passphrase)).rejects.toThrow();
   });
 });

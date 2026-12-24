@@ -200,6 +200,32 @@ it('says at the top what failed and does it again on request', async () => {
   await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
 });
 
+it('shows everything about earlier work when its details are opened, and reads nothing before', async () => {
+  const read = jest.spyOn(personasService, 'historyDetails').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
+    asked: 'Compare the offers', result: 'The second one is best, because of its price.', instructions: 'You are Ada.', removed: true,
+  });
+  serve({
+    presentation: {
+      history: [{
+        key: 'history_1', kind: 'assignment', origin: 'assignment', outcome: 'completed', occurredAt: Date.UTC(2024, 1, 2), summary: 'Offers',
+        resultSummary: 'The second one is best...', recordLinks: [], advanced: { activityKind: 'assignment', sourceKind: 'assignment', status: 'completed' },
+      }],
+    },
+  });
+  await openAgent('?area=history');
+  const did = screen.getByRole('region', { name: 'What it did' });
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(within(did).getByRole('button', { name: 'Details' }));
+  fireEvent.click(await within(did).findByRole('button', { name: 'Try again' }));
+  expect(await within(did).findByText('Compare the offers')).toBeInTheDocument();
+  expect(read).toHaveBeenCalledWith('ada', 'history_1');
+  expect(did).toHaveTextContent('The second one is best, because of its price.');
+  expect(did).toHaveTextContent('an earlier version of FLUJO deleted it, or its file is damaged');
+  expect(did).not.toHaveTextContent('You are Ada.');
+  fireEvent.click(within(did).getByRole('button', { name: 'What it was told and which notes it had' }));
+  expect(did).toHaveTextContent('You are Ada.');
+});
+
 it('lists chats and what the agent did, and filters the list', async () => {
   const entry = (key: string, part: Partial<PersonaHistoryEntry>): PersonaHistoryEntry => ({
     key, kind: 'assignment', origin: 'assignment', outcome: 'completed', occurredAt: Date.UTC(2026, 11, 20), summary: key,
@@ -212,7 +238,9 @@ it('lists chats and what the agent did, and filters the list', async () => {
         entry('Wrote the report', { resultSummary: 'Two pages' }),
         entry('Interactive Chat', { kind: 'interactive_chat', summaryKind: 'interactive_chat', outcome: 'needs_attention' }),
         entry('One step', { outcome: 'progress' }),
-        entry('Maintenance', { kind: 'maintenance', summaryKind: 'maintenance', resultSummary: 'Saved 2 of 3', memoryUpkeep: { status: 'saved', createdCount: 2 } }),
+        entry('Maintenance', { kind: 'maintenance', summaryKind: 'maintenance', resultSummary: 'Saved 2 of 3', memoryUpkeep: { status: 'saved', createdCount: 2, read: { done: 1200, of: 5000 } } }),
+        entry('Failed upkeep', { kind: 'maintenance', outcome: 'needs_attention', advanced: { activityKind: 'maintenance', sourceKind: 'maintenance', status: 'error' } }),
+        entry('Long message', { kind: 'maintenance', memoryUpkeep: { status: 'no_proposals', createdCount: 0, read: { done: 1, of: 2, percent: 37 }, passedOver: 1 } }),
       ],
     },
   });
@@ -225,6 +253,10 @@ it('lists chats and what the agent did, and filters the list', async () => {
   expect(did).toHaveTextContent('whether it reached what was asked for is not confirmed');
   expect(did).toHaveTextContent('One step towards a goal.');
   expect(did).toHaveTextContent('2 notes written down.');
+  expect(did).toHaveTextContent('It read up to message 1,200 of 5,000 in the chat. The rest follows by itself.');
+  expect(did).toHaveTextContent('The agent tries again by itself.');
+  expect(did).toHaveTextContent('It read 37% of message 1 of 2 in the chat. The rest follows by itself.');
+  expect(did).toHaveTextContent('The AI could not read a part of the chat from message 1 on. It went on after that part.');
   expect(did).not.toHaveTextContent('Saved 2 of 3');
   fireEvent.mouseDown(within(did).getByRole('combobox', { name: 'Kind' }));
   fireEvent.click(await screen.findByRole('option', { name: 'Chat' }));

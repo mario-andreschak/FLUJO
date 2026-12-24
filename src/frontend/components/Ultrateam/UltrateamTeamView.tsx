@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, IconButton, Stack, Tab, Tabs, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, IconButton, Stack, Tab, Tabs, Tooltip, Typography } from '@mui/material';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
@@ -21,7 +21,7 @@ import { messagesOf, type MessageEvent } from './replay';
 
 /**
  * One Ultrateam in full (#1870): Members, Board, Messages and a Graph that replays who talked to whom. Opened from the
- * chat's team card, the Waves view and the Fleet map; a team on a linked machine (`machineId`) is read and changed
+ * chat's team card, "Teams at work" and the Fleet map; a team on a linked machine (`machineId`) is read and changed
  * through this FLUJO's Fleet routes (#1894). Every failure is shown where it happened.
  */
 

@@ -15,7 +15,7 @@ import {
 import { useLater } from './timing';
 
 // Scroll-position persistence + "back to top" state for the main list pages
-// (#185: /models, /mcp, /flows, /waves). This wraps the already-battle-tested
+// (#185: /models, /mcp, /flows). This wraps the already-battle-tested
 // `useUiPreference` localStorage helpers so a lost/blocked write is harmless
 // (private mode / quota errors are swallowed there).
 //
@@ -31,7 +31,7 @@ export interface UseScrollRestorationOptions {
   threshold?: number;
   /**
    * Re-attempt restoration when any of these change. Async lists (models, MCP
-   * servers, flows, waves) are short on first paint, so the saved position may
+   * servers, flows) are short on first paint, so the saved position may
    * exceed the current scroll height; pass e.g. `[isLoading, items.length]` so
    * restoration retries once the content has grown to full height.
    */

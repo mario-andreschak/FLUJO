@@ -1,9 +1,9 @@
 import { promises as fs } from 'node:fs';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { createHash } from 'node:crypto';
-import { getSnapshotLimits } from './snapshotTransfer';
+import { getOperatorLimits } from './snapshotTransfer';
 import { openSnapshotInput } from './snapshotInput';
-import { inspectSnapshotZip, snapshotMemberChunks } from './snapshotZip';
+import { inspectSnapshotZip, MANIFEST_PATH, snapshotMemberChunks } from './snapshotZip';
 import path from 'node:path';
 import applicationPackage from '../../../../package.json';
 import { getDataDir } from '@/utils/paths';
@@ -21,8 +21,9 @@ import { WORKER_SNAPSHOT_FORMAT_VERSION } from './workerCompatibility';
 import { isWorkerMode, setWorkerBootstrapStatus } from './workerMode';
 import { grantsOthers } from '@/utils/privateFileMode';
 
-const MANIFEST_PATH = 'snapshot-manifest.json';
 const RESTORE_MARKER = '.flujo-worker-snapshot.json';
+/** Often enough to see that it goes on. */
+const PROGRESS_STEP = 64 * 1024 ** 2;
 const SHA256 = /^[a-f0-9]{64}$/;
 
 export interface WorkerSnapshotRestoreResult {
@@ -96,7 +97,15 @@ function hasManifestShape(value: unknown): value is WorkerManifest {
 
 function validateManifest(value: unknown): WorkerManifest {
   if (!hasManifestShape(value)) {
-    throw new Error('Snapshot format, FLUJO version, layout, or portable runtime metadata is incompatible.');
+    const { source, formatVersion } = record(value) ? value : {};
+    const made = record(source) && typeof source.version === 'string' ? source.version : undefined;
+    if (made && made !== applicationPackage.version) {
+      throw new Error(`This snapshot was made by FLUJO ${made}, and this is FLUJO ${applicationPackage.version}. Use the same version on both computers.`);
+    }
+    if (typeof formatVersion === 'number' && formatVersion > WORKER_SNAPSHOT_FORMAT_VERSION) {
+      throw new Error('This snapshot was made by a newer FLUJO. Update FLUJO on this computer and start it again.');
+    }
+    throw new Error('Snapshot format, layout, or portable runtime metadata is incompatible.');
   }
   assertValidWorkspaceName(value.workspace);
   return value;
@@ -184,7 +193,7 @@ export async function unlockWorkerSnapshot(result: WorkerSnapshotRestoreResult):
 
 async function restoreArchive(archivePath: string, digest: string): Promise<WorkerSnapshotRestoreResult> {
   setWorkerBootstrapStatus({ state: 'restoring', archiveSha256: digest, error: undefined });
-  const limits = getSnapshotLimits();
+  const limits = getOperatorLimits();
   const maxFileBytes = limits.maxFileBytes;
   const maxBytes = limits.maxUncompressedBytes;
   const input = await openSnapshotInput(archivePath, process.env.FLUJO_WORKER_SNAPSHOT_KEY,
@@ -213,7 +222,7 @@ async function restoreArchive(archivePath: string, digest: string): Promise<Work
       safeMember(member.path);
       if (expected.has(member.path)) throw new Error('Snapshot manifest has duplicate members.');
       total += member.size;
-      if (total > maxBytes) throw new Error('Snapshot manifest exceeds the restore size limit.');
+      if (total > maxBytes) throw new Error('Snapshot is larger than FLUJO_SNAPSHOT_MAX_BYTES allows on this computer.');
       expected.set(member.path, member);
     }
     for (const member of members) {
@@ -263,6 +272,7 @@ async function restoreArchive(archivePath: string, digest: string): Promise<Work
         // tree contains no archive-created links. Preserve empty directories too.
         await fs.mkdir(path.join(staging, ...safeMember(member.name, true).split('/')), { recursive: true, mode: 0o700 });
       }
+      let restoredBytes = 0;
       for (const member of members) {
         if (member.directory || member.name === MANIFEST_PATH) continue;
         const destination = path.join(staging, ...member.name.split('/'));
@@ -277,6 +287,8 @@ async function restoreArchive(archivePath: string, digest: string): Promise<Work
               if (!bytesWritten) throw new Error('Worker restore write made no progress.');
               offset += bytesWritten;
             }
+            restoredBytes += chunk.length;
+            if (Math.floor(restoredBytes / PROGRESS_STEP) !== Math.floor((restoredBytes - chunk.length) / PROGRESS_STEP)) setWorkerBootstrapStatus({ restoredBytes, totalBytes: total });
           }
           await output.sync();
         } finally { await output.close(); }

@@ -26,6 +26,7 @@ import type { PersonaFlowDispatchRecord } from './personaDispatcher';
 import { PersonaFlowDispatchRecordSchema } from './personaFlowDispatchSchema';
 import { savePersonaFlowDispatchForRetention } from './personaFlowDispatchRetention';
 import type { RetentionPolicy } from './retention';
+import { putAwayWholeRecords, type WholeRecordCollection } from './wholeRecords';
 import { savePersonaActivity, savePersonaMailboxItem } from './store';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -37,6 +38,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * 30-day/newest-100 policy serves a different record family. Runtime overrides
  * are not supported: changing a value requires review alongside recovery,
  * storage, and lane-1 latency evidence.
+ *
+ * They only decide what daily work loads. The whole records are put away in
+ * packed files first (wholeRecords.ts), and a look at the details reads them.
  */
 export const PERSONA_RUNTIME_RETENTION_POLICY = {
   mailboxItem: {
@@ -71,6 +75,15 @@ function validCompaction<T extends object>(
     && identity.every((field) => canonicalJson(record[field]) === canonicalJson(compacted[field]));
 }
 
+const putAwayIn = (collection: WholeRecordCollection) =>
+  async (records: readonly { record: { id: string; personaId: string }; projected: { compactedAt?: number } }[]) => {
+    for (const [personaId, own] of Map.groupBy(records, ({ record }) => record.personaId)) {
+      await putAwayWholeRecords(personaId, collection, own.map(({ record, projected }) => ({
+        record, at: projected.compactedAt!,
+      })));
+    }
+  };
+
 /** A child may finish before its parent; retain all detail until that Activity is terminal. */
 export function getBehaviorCallPinRetentionPolicy(
   activities: readonly PersonaActivity[],
@@ -92,6 +105,7 @@ export function getBehaviorCallPinRetentionPolicy(
       'id', 'workspaceId', 'personaId', 'activityId', 'behaviorRevisionId', 'contentHash',
       'status', 'createdAt', 'completedAt',
     ]),
+    putAway: putAwayIn('behavior-call-pins'),
     save: (pin) => saveCompactedBehaviorCallPin(pin, lock),
   };
 }
@@ -129,6 +143,7 @@ export function getMailboxItemRetentionPolicy(): RetentionPolicy<PersonaMailboxI
       'id', 'personaId', 'idempotencyKey', 'sequence', 'kind', 'status', 'source',
       'deliveryStatus', 'claimedActivityId', 'coalescedIntoId', 'createdAt', 'updatedAt', 'completedAt',
     ]),
+    putAway: putAwayIn('mailbox-items'),
     save: savePersonaMailboxItem,
   };
 }
@@ -169,6 +184,7 @@ export function getActivityRetentionPolicy(): RetentionPolicy<PersonaActivity> {
       'coreFlowId', 'coreFlowRevisionId', 'instructionContextDigest', 'leaseId', 'conversationId',
       'outcome', 'createdAt', 'updatedAt', 'completedAt',
     ]),
+    putAway: putAwayIn('activities'),
     save: savePersonaActivity,
   };
 }
@@ -177,7 +193,7 @@ export function getActivityRetentionPolicy(): RetentionPolicy<PersonaActivity> {
  * Compaction policy for flow dispatches.
  * Terminal dispatches whose projections are settled, older than 30 days or
  * beyond the newest 200 detailed records, are compacted:
- * bulky fields (flowInput, instructionContext, maintenancePlan, maintenanceResult, routingDecision)
+ * bulky fields (flowInput, instructionContext, evidence of the maintenancePlan, routingDecision)
  * are blanked, but identity/dedup/audit fields (id, idempotencyDigest, requestHash, state,
  * admission, activityId, memoryCandidateLimit, timestamps) are preserved for
  * reconciliation and retried dedup.
@@ -202,8 +218,7 @@ export function getFlowDispatchRetentionPolicy(): RetentionPolicy<PersonaFlowDis
       ...dispatch,
       flowInput: undefined,
       instructionContext: undefined,
-      maintenancePlan: undefined,
-      maintenanceResult: undefined,
+      maintenancePlan: dispatch.maintenancePlan && { ...dispatch.maintenancePlan, evidence: [] },
       routingDecision: undefined,
       targetActivityId: undefined,
       waitingReason: undefined,
@@ -220,6 +235,7 @@ export function getFlowDispatchRetentionPolicy(): RetentionPolicy<PersonaFlowDis
       'mailboxItemId', 'activityId', 'behaviorRevisionId', 'outcome', 'error', 'createdAt',
       'updatedAt', 'completedAt', 'terminalProjectionsSettledAt',
     ]),
+    putAway: putAwayIn('flow-dispatches'),
     save: savePersonaFlowDispatchForRetention,
   };
 }

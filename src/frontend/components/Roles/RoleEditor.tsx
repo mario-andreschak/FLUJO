@@ -121,7 +121,6 @@ export default function RoleEditor({ mode, roleId }: { mode: 'create' | 'edit'; 
             required
             label={t('roles.name')}
             value={name}
-            slotProps={{ htmlInput: { maxLength: 160 } }}
             onChange={(event) => { setName(event.target.value); setDirty(true); }}
           />
           <TextField
@@ -131,7 +130,6 @@ export default function RoleEditor({ mode, roleId }: { mode: 'create' | 'edit'; 
             label={t('roles.prompt')}
             helperText={t('roles.promptHelper')}
             value={prompt}
-            slotProps={{ htmlInput: { maxLength: 20000 } }}
             onChange={(event) => { setPrompt(event.target.value); setDirty(true); }}
           />
           <Box>

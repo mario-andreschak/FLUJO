@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import type {
+  AutomationReason,
   McpEventTriggerConfig,
   PlannedExecution,
   PlannedExecutionState,
@@ -37,7 +38,7 @@ export interface McpEventDeliveryDeps {
   /** Hands an event to a running conversation (#1401). Absent: events always start runs. */
   steer?: (request: EventSteeringRequest) => Promise<EventSteeringOutcome>;
   /** A note for the automation card (skipped events, ended subscription). */
-  onNotice?: (executionId: string, message: string) => void;
+  onNotice?: (executionId: string, message: string, reason: AutomationReason) => void;
   onBackgroundError?: (message: string, error: unknown) => void;
   now?: () => number;
 }
@@ -164,6 +165,7 @@ export async function receiveMcpEvent(
     payload: event,
   }], ([item]) => ({
     summary: `${trigger.serverName}: ${trigger.eventName}`,
+    cause: { kind: 'mcp-event', from: trigger.serverName, event: trigger.eventName, count: 1 },
     context: {
       event: {
         eventId: item.key,
@@ -191,10 +193,10 @@ async function receiveControlEnvelope(
         const cursor = envelope.cursor;
         await deps.updateState(execution.id, current => withEventCursor(current, execution.trigger, cursor));
       }
-      deps.onNotice?.(execution.id, 'The server skipped some events. Runs for them did not happen.');
+      deps.onNotice?.(execution.id, 'The server skipped some events. Runs for them did not happen.', { kind: 'events-lost' });
       return { status: 200, body: { accepted: true } };
     case 'terminated':
-      deps.onNotice?.(execution.id, 'The server ended the subscription. FLUJO subscribes again within a few minutes.');
+      deps.onNotice?.(execution.id, 'The server ended the subscription. FLUJO subscribes again within a few minutes.', { kind: 'reconnecting' });
       return { status: 200, body: { accepted: true } };
     default:
       return { status: 400, body: { error: 'Unknown control message' } };
@@ -209,7 +211,7 @@ export async function admitMcpEvents<T>(
   deps: McpEventDeliveryDeps,
   execution: McpEventExecution,
   items: McpEventItem<T>[],
-  describe: (fresh: McpEventItem<T>[]) => { summary: string; context: Record<string, unknown> },
+  describe: (fresh: McpEventItem<T>[]) => Pick<TriggerFirePayload, 'summary' | 'cause'> & { context: Record<string, unknown> },
 ): Promise<McpEventDeliveryResult> {
   const { scheduler } = deps;
   const trigger = execution.trigger;
@@ -228,7 +230,7 @@ export async function admitMcpEvents<T>(
   const digest = createHash('sha256')
     .update(`${execution.id}\0${execution.generationId ?? execution.createdAt}\0${keys.join('\0')}`)
     .digest('hex');
-  const { summary, context } = describe(fresh);
+  const { summary, cause, context } = describe(fresh);
   const remember = () => deps.updateState(execution.id, (current) => {
     const next = { ...current, seenIds: [...(current.seenIds ?? []), ...keys].slice(-MAX_SEEN_IDS) };
     return cursor ? withEventCursor(next, trigger, cursor) : next;
@@ -263,6 +265,7 @@ export async function admitMcpEvents<T>(
   const payload: TriggerFirePayload = {
     kind: 'mcp-event',
     summary,
+    cause,
     context,
     ...(execution.personaId ? { deliveryId: `mcp-event-${digest}` } : {}),
   };
@@ -298,6 +301,7 @@ export async function deliverClaudeChannelEvents(
   if (items.length === 0) return 'gone';
   const result = await admitMcpEvents(deps, execution, items, fresh => ({
     summary: fresh.length === 1 ? `${serverName}: channel message` : `${serverName}: ${fresh.length} channel messages`,
+    cause: { kind: 'mcp-event', from: serverName, count: fresh.length },
     context: {
       channel: { server: serverName, delivery: 'no guarantee' },
       messages: fresh.map(({ payload }) => ({
@@ -338,6 +342,7 @@ export async function deliverMcpEventOccurrences(
   if (items.length === 0) return 'duplicate';
   const result = await admitMcpEvents(deps, execution, items, fresh => ({
     summary: fresh.length === 1 ? `${serverName}: ${eventName}` : `${serverName}: ${fresh.length} ${eventName} events`,
+    cause: { kind: 'mcp-event', from: serverName, event: eventName, count: fresh.length },
     context: fresh.length === 1
       ? { event: eventContext(fresh[0].payload) }
       : { events: fresh.map(item => eventContext(item.payload)) },

@@ -81,7 +81,7 @@ it('reattaches the App to a model-owned browser after transcript hydration and a
     toolCall: { id: 'call-1', type: 'function', function: { name: 'browser_open', arguments: '{}' } },
     result: message,
   }])[0].latest;
-  const canvas = openCanvasApp(emptyCanvasState, historical).state;
+  const canvas = openCanvasApp(emptyCanvasState, historical);
   const entry = canvas.entries[canvas.activeKey!];
 
   await invoke(client, 'run:second', 'model', 'session-2');
@@ -131,7 +131,7 @@ it('retains legacy and standalone namespaces and ignores owner strings in tool c
 
 it('updates the canvas owner per delivery and clears it for a later legacy or standalone result', () => {
   const input = { serverName: view.serverName, uri: view.uri, toolOwnerScope: 'run:first', updateId: 'result-1', resultContent: 'preview' };
-  let canvas = openCanvasApp(emptyCanvasState, input).state;
+  let canvas = openCanvasApp(emptyCanvasState, input);
   const key = canvas.activeKey!;
   canvas = updateCanvasApp(canvas, { ...input, toolOwnerScope: 'run:second', updateId: 'result-2' });
   expect(canvas.entries[key].latestToolOwnerScope).toBe('run:second');

@@ -73,7 +73,7 @@ export function AskFlujoProvider({ children }: { children: React.ReactNode }) {
     const registered = activeRegistration();
     if (registered) return registered.getContext();
     const main = typeof document === 'undefined' ? null : document.getElementById('main-content');
-    const visibleText = main?.innerText?.trim().slice(0, 20_000) ?? '';
+    const visibleText = main?.innerText?.trim() ?? '';
     return {
       scopeId: `route:${pathname}`,
       pageType: 'generic',
@@ -85,8 +85,7 @@ export function AskFlujoProvider({ children }: { children: React.ReactNode }) {
           ? []
           : [...document.querySelectorAll('main h1, main h2, main h3')]
             .map(element => element.textContent?.trim())
-            .filter(Boolean)
-            .slice(0, 50),
+            .filter(Boolean),
       },
       capabilities: {
         notes: ['Generic page context includes the visible main-page text. Input values are intentionally excluded.'],

@@ -25,6 +25,3 @@ export interface PersonaRecoveryRestorePreview {
   requiredModelIds: string[];
   requiredAppNames: string[];
 }
-// The local Next.js proxy buffers at most 100 MiB (next.config.mjs). A backup
-// larger than this could be downloaded but could not be uploaded intact.
-export const PERSONA_RECOVERY_MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;

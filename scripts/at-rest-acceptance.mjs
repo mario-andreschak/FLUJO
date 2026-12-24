@@ -41,7 +41,8 @@ const LOOKS_A_MINUTE = 12;
 const WINDOWS = {
   chat: `chat?conversation=${chatId(0)}`,
   personas: 'personas',
-  waves: 'waves',
+  automations: 'automation/triggers',
+  day: 'automation/triggers?view=day',
   fleet: 'fleet',
 };
 

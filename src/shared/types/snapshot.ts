@@ -15,13 +15,15 @@ export interface SnapshotRetentionPolicy {
   automaticCleanup: boolean;
 }
 
-/** Bounded defaults for newly persisted policies. */
+export const NO_SNAPSHOT_LIMIT = Number.MAX_SAFE_INTEGER;
+
+/** Saved states stay however old and many they are. Only the room they take on the disk ends that, the oldest first. */
 export const DEFAULT_SNAPSHOT_RETENTION_POLICY: SnapshotRetentionPolicy = {
   version: SNAPSHOT_POLICY_VERSION,
   enabled: true,
   maxBytes: 5 * 1024 * 1024 * 1024,
-  maxAgeMs: 30 * 24 * 60 * 60 * 1000,
-  maxCapturesPerRoot: 100,
+  maxAgeMs: NO_SNAPSHOT_LIMIT,
+  maxCapturesPerRoot: NO_SNAPSHOT_LIMIT,
   automaticCleanup: true,
 };
 

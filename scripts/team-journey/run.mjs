@@ -222,12 +222,11 @@ export const STAGES = [
   },
   {
     id: 'waves-factory',
-    title: 'The Waves "FACTORY" view shows the chat team and opens it',
+    title: '"Teams at work" on the page Automations shows the chat team and opens it',
     async run({ page, baseUrl, log }) {
       await gotoWithRetry(page, routeUrl(baseUrl, 'automation/waves'), log);
       await settle(page, log);
-      // A workspace with a chat team offers the FACTORY view even without FACTORY's observatory settings.
-      await visible(page.getByRole('button', { name: 'FACTORY swarm' })).click({ timeout: WAIT });
+      await visible(page.getByRole('tab', { name: 'Teams at work' })).click({ timeout: WAIT });
       await visible(page.getByTestId('factory-chat-teams')).waitFor({ timeout: WAIT });
       await seeText(page.getByTestId('factory-chat-teams'), JOB.slice(0, 40));
       await visible(page.getByTestId('factory-chat-teams').getByRole('button', { name: 'Open team' })).click({ timeout: WAIT });
