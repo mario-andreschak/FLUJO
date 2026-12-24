@@ -5,7 +5,7 @@ import { Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import {
   AGENT_CAPACITY_FIELDS,
-  AGENT_CAPACITY_RANGES,
+  LEAST_AGENT_CAPACITY,
   type AgentCapacityField,
   type AgentCapacityPatch,
   type AgentCapacitySettings as SavedCapacity,
@@ -35,12 +35,9 @@ function Capacities({ saved, automatic, show, open }: Capacity & { show: (capaci
   const save = async (patch: AgentCapacityPatch) => show(await request<Capacity>(ADDRESS, 'PATCH', patch));
   const hasOwnNumbers = AGENT_CAPACITY_FIELDS.some((field) => saved[field] !== undefined);
 
-  const problemOf = (field: AgentCapacityField) => (typed: string) => {
-    const { min, max } = AGENT_CAPACITY_RANGES[field];
+  const problemOf = (typed: string) => {
     const number = Number(typed);
-    return typed.trim() && !(Number.isSafeInteger(number) && number >= min && number <= max)
-      ? t('settings.agentCapacity.invalid', { min: formatNumber(min), max: formatNumber(max) })
-      : undefined;
+    return typed.trim() && !(Number.isSafeInteger(number) && number >= LEAST_AGENT_CAPACITY) ? t('settings.agentCapacity.invalid') : undefined;
   };
 
   return (
@@ -70,7 +67,7 @@ function Capacities({ saved, automatic, show, open }: Capacity & { show: (capaci
             width={120}
             stored={saved[field] === undefined ? '' : String(saved[field])}
             save={(typed) => save({ [field]: typed.trim() ? Number(typed) : null })}
-            problemOf={problemOf(field)}
+            problemOf={problemOf}
           />
         ))}
       </Fold>

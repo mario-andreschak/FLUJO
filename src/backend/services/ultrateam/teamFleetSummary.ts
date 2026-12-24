@@ -10,7 +10,6 @@ const COLUMN: Record<string, UltrateamViewTask['column']> = {
   review: 'review', verification: 'review',
   accepted: 'done', delivered: 'done',
 };
-const NOTE_CHARACTERS = 2_000;
 
 interface BoardTask extends Pick<GatedTask, 'gates' | 'verifications'> {
   taskId: string;
@@ -77,10 +76,10 @@ export async function readUltrateamSummaryView(
     status: task.status, column: COLUMN[task.status] ?? 'todo', ...(task.parentTask ? { parentTask: task.parentTask } : {}),
     ...(task.checklist ? { checklist: task.checklist.summary } : {}), ...(task.candidate?.round ? { round: task.candidate.round } : {}),
     tests: testsOf(task, () => testsNow(record.teamId, task)),
-    ...(task.problem ? { problem: String(task.problem).slice(0, NOTE_CHARACTERS) } : {}),
-    ...(task.acceptance ? { acceptance: String(task.acceptance).slice(0, NOTE_CHARACTERS) } : {}),
+    ...(task.problem ? { problem: String(task.problem) } : {}),
+    ...(task.acceptance ? { acceptance: String(task.acceptance) } : {}),
     ...(task.checklist?.items?.length ? { checklistItems: task.checklist.items.map((item) => ({ content: item.content, status: item.status })) } : {}),
-    ...(task.review ? { reviewAccepted: task.review.accepted, ...(task.review.rationale ? { reviewNote: task.review.rationale.slice(0, NOTE_CHARACTERS) } : {}) } : {}),
+    ...(task.review ? { reviewAccepted: task.review.accepted, ...(task.review.rationale ? { reviewNote: task.review.rationale } : {}) } : {}),
   }));
   const goal = viewTasks.find((task) => task.taskId === ULTRATEAM_GOAL_TASK);
   const view: UltrateamView = {

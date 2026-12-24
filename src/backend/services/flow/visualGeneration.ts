@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
 import { createLogger } from '@/utils/logger';
@@ -9,7 +10,7 @@ import type {
   StepToolSuggestionResult,
 } from '@/shared/types/flow/assistance';
 import {
-  MAX_VISUAL_GENERATION_DEPTH,
+  DEFAULT_VISUAL_GENERATION_DEPTH,
   type StartVisualGenerationInput,
   type VisualGenerationAgent,
   type VisualGenerationDecision,
@@ -43,9 +44,8 @@ import { loadAutoInstallSettings, appendInstallAudit } from '@/backend/services/
 import { decideInstallConsent, planToAuditEntry } from '@/utils/mcp/autoInstallConsent';
 
 const log = createLogger('backend/services/flow/visualGeneration');
-const MAX_CONTROLLER_TURNS = 80;
-const MAX_SESSION_AGENTS = 48;
-const MAX_SESSION_STEPS = 160;
+/** Turns in a row that bring the draft to no state it did not have before; then the AI is going in circles and the draft is handed over. */
+const TURNS_WITHOUT_PROGRESS = 20;
 
 type Emit = (event: VisualGenerationEvent) => void;
 
@@ -81,14 +81,20 @@ interface ControllerState {
   allowInstall: boolean;
   agents: Map<string, DraftAgent>;
   rootAgentId: string | null;
-  totalSteps: number;
   attempts: number;
   installedServers: InstalledServerInfo[];
   result: VisualGenerationResult | null;
   finishAttempts: number;
+  contextWindow?: number;
   context: GenerationContext;
   storedFlows: Flow[];
   previewRevision: number;
+}
+
+/** Tells one state of the draft from another. */
+function draftMark(state: ControllerState): string {
+  const agents = [...state.agents.values()].map((agent) => ({ ...agent, pending: [...agent.pending.keys()] }));
+  return createHash('sha256').update(JSON.stringify([agents, state.installedServers])).digest('base64');
 }
 
 function publicStep(step: DraftStep): VisualGenerationStep {
@@ -646,7 +652,6 @@ async function executeAction(
   if (signal.aborted) throw new Error('Visual generation was cancelled.');
 
   if (name === 'create_agent') {
-    if (state.agents.size >= MAX_SESSION_AGENTS) throw new Error(`This session reached its safety budget of ${MAX_SESSION_AGENTS} agents.`);
     const parentAgentId = typeof args.parentAgentId === 'string' ? args.parentAgentId : '';
     const parentStepId = typeof args.parentStepId === 'string' ? args.parentStepId : '';
     let depth = 0;
@@ -666,7 +671,7 @@ async function executeAction(
     const agent: DraftAgent = {
       id,
       name: uniqueAgentName(state, proposedName),
-      goal: typeof args.goal === 'string' && args.goal.trim() ? args.goal.trim().slice(0, 20_000) : state.description,
+      goal: typeof args.goal === 'string' && args.goal.trim() ? args.goal.trim() : state.description,
       depth,
       ...(parent ? { parentAgentId: parent.id, parentStepId: parentStep!.id } : {}),
       steps: [],
@@ -695,13 +700,12 @@ async function executeAction(
   }
 
   if (name === 'add_step') {
-    if (state.totalSteps >= MAX_SESSION_STEPS) throw new Error(`This session reached its safety budget of ${MAX_SESSION_STEPS} steps.`);
     const agent = getAgent(state, args.agentId);
     if ([...agent.pending.keys()].length > 0) throw new Error('Decide the previous step suggestions before adding another step to this agent.');
     const baseId = cleanId(args.stepId, `step_${agent.steps.length + 1}`);
     let stepId = baseId;
     for (let suffix = 2; agent.steps.some((step) => step.id === stepId); suffix += 1) stepId = `${baseId}_${suffix}`;
-    const task = typeof args.task === 'string' ? args.task.trim().slice(0, 20_000) : '';
+    const task = typeof args.task === 'string' ? args.task.trim() : '';
     if (!task) throw new Error('A step needs a non-empty task.');
     const step: DraftStep = {
       id: stepId,
@@ -712,7 +716,6 @@ async function executeAction(
       acceptedAgents: [],
     };
     agent.steps.push(step);
-    state.totalSteps += 1;
     emit({ type: 'agent-focused', agentId: agent.id });
     emit({ type: 'step-added', agentId: agent.id, step: publicStep(step) });
     emitAgentPreview(state, agent, emit);
@@ -748,7 +751,7 @@ async function executeAction(
       const match = toolDecisions.find((entry) => entry.server === suggestion.server && entry.tool === suggestion.tool);
       const decision = match?.decision === 'accepted' ? 'accepted' : 'rejected';
       const reason = typeof match?.reason === 'string' && match.reason.trim()
-        ? match.reason.trim().slice(0, 500)
+        ? match.reason.trim()
         : decision === 'accepted'
           ? suggestion.reason
           : 'It is not necessary for this step.';
@@ -757,13 +760,13 @@ async function executeAction(
     }
     if (acceptedTools.length > 0) {
       step.tools = [...new Set([...step.tools, ...acceptedTools.map((tool) => `${tool.server}/${tool.tool}`)])];
-      if (pending.tools.proposedPrompt.trim()) step.task = pending.tools.proposedPrompt.trim().slice(0, 20_000);
+      if (pending.tools.proposedPrompt.trim()) step.task = pending.tools.proposedPrompt.trim();
     }
     for (const suggestion of pending.agents.suggestions) {
       const match = agentDecisions.find((entry) => entry.flowId === suggestion.flowId);
       const decision = match?.decision === 'accepted' ? 'accepted' : 'rejected';
       const reason = typeof match?.reason === 'string' && match.reason.trim()
-        ? match.reason.trim().slice(0, 500)
+        ? match.reason.trim()
         : decision === 'accepted'
           ? suggestion.reason
           : 'The current agent can handle this step directly.';
@@ -787,7 +790,7 @@ async function executeAction(
     const agent = getAgent(state, args.agentId);
     const step = getStep(agent, args.stepId);
     if (typeof args.label === 'string' && args.label.trim()) step.label = cleanName(args.label, step.label);
-    if (typeof args.task === 'string' && args.task.trim()) step.task = args.task.trim().slice(0, 20_000);
+    if (typeof args.task === 'string' && args.task.trim()) step.task = args.task.trim();
     emit({ type: 'agent-focused', agentId: agent.id });
     emit({ type: 'step-updated', agentId: agent.id, step: publicStep(step) });
     emitAgentPreview(state, agent, emit);
@@ -820,7 +823,7 @@ async function executeAction(
     if (result.validation.errorCount > 0 && state.finishAttempts === 1) {
       return {
         ok: false,
-        issues: result.validation.issues.filter((issue) => issue.severity === 'error').slice(0, 20),
+        issues: result.validation.issues.filter((issue) => issue.severity === 'error'),
         instruction: 'Repair these errors with update_step or set_routes, then call finish_session again.',
       };
     }
@@ -866,11 +869,11 @@ async function executeAction(
         ...(result.plan?.args ? { args: result.plan.args } : {}),
         ...(result.plan?.verificationStatus ? { verificationStatus: result.plan.verificationStatus } : {}),
       };
-      state.installedServers.push(installed);
+      if (!state.installedServers.some((server) => server.name === installed.name)) state.installedServers.push(installed);
       emit({ type: 'connector-installed', name: installed.name, tools: installed.tools, alreadyExisted: installed.alreadyExisted });
       // A newly connected server changes both the compiler catalog and the
       // expert preview's MCP-node resolution for subsequent mutations.
-      state.context = await gatherGenerationContext();
+      state.context = await gatherGenerationContext(state.contextWindow);
     }
     return result;
   }
@@ -888,34 +891,52 @@ async function runController(
   emit: Emit,
   signal: AbortSignal,
 ): Promise<void> {
-  const localToolExecutors: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {};
-  for (const tool of tools) {
-    if (tool.type !== 'function') continue;
-    const name = tool.function.name;
-    localToolExecutors[name] = async (args) => {
-      try {
-        return await executeAction(name, args, state, emit, signal);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        emit({ type: 'activity', message: `${name}: ${message}` });
-        return { ok: false, error: message };
+  const circling = new AbortController();
+  const running = AbortSignal.any([signal, circling.signal]);
+  const seenDrafts = new Set([draftMark(state)]);
+  let idleTurns = 0;
+  const perform = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
+    try {
+      return await executeAction(name, args, state, emit, running);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      emit({ type: 'activity', message: `${name}: ${message}` });
+      return { ok: false, error: message };
+    } finally {
+      const draft = draftMark(state);
+      if (!seenDrafts.has(draft)) {
+        seenDrafts.add(draft);
+        idleTurns = 0;
       }
-    };
-  }
+    }
+  };
+  // Adapters that run the tool loop themselves take all their turns within one request.
+  const localToolExecutors = Object.fromEntries(tools.map(({ function: { name } }) => [name, async (args: Record<string, unknown>) => {
+    idleTurns += 1;
+    const result = await perform(name, args);
+    if (idleTurns >= TURNS_WITHOUT_PROGRESS) circling.abort();
+    return result;
+  }]));
 
-  for (let turn = 0; turn < MAX_CONTROLLER_TURNS && !state.result; turn += 1) {
+  while (idleTurns < TURNS_WITHOUT_PROGRESS && !state.result) {
+    idleTurns += 1;
     if (signal.aborted) throw new Error('Visual generation was cancelled.');
     state.attempts += 1;
-    const { completion } = await adapter.createCompletion({
+    const answer = await adapter.createCompletion({
       model,
       apiKey,
       messages,
       temperature: 0,
       maxTokens: normalizeMaxTokens(model.maxTokens),
-      maxTurns: MAX_CONTROLLER_TURNS,
       tools,
       localToolExecutors,
+      signal: running,
+    }).catch((error: unknown) => {
+      if (circling.signal.aborted && !signal.aborted) return undefined;
+      throw error;
     });
+    if (!answer) break;
+    const { completion } = answer;
     const reply = completion.choices?.[0]?.message;
     const toolCalls = reply?.tool_calls ?? [];
     if (toolCalls.length === 0) {
@@ -944,8 +965,7 @@ async function runController(
       } catch {
         // The action executor returns a useful missing-field error.
       }
-      const result = await localToolExecutors[call.function.name]?.(args)
-        ?? { ok: false, error: `Unknown action: ${call.function.name}` };
+      const result = await perform(call.function.name, args);
       messages.push({
         role: 'tool',
         tool_call_id: call.id,
@@ -955,8 +975,8 @@ async function runController(
   }
 
   if (!state.result) {
-    if (!state.rootAgentId) throw new Error('The visual architect exhausted its action budget before creating an agent.');
-    emit({ type: 'activity', message: 'Action budget reached; compiling the best visible draft.' });
+    if (!state.rootAgentId) throw new Error('The AI did not start building an agent. Try again or choose another AI model.');
+    emit({ type: 'activity', message: 'The AI makes no more progress; the draft built so far is ready for you.' });
     await autoRejectPending(state, emit);
     state.result = await compileSession(state, emit);
     emit({ type: 'complete', result: state.result });
@@ -972,10 +992,7 @@ export async function generateFlowVisually(
   const description = typeof input.description === 'string' ? input.description.trim() : '';
   if (!description) throw new Error('A workflow description is required.');
   if (!input.modelId || typeof input.modelId !== 'string') throw new Error('A generator model id is required.');
-  const maxDepth = Math.max(1, Math.min(
-    MAX_VISUAL_GENERATION_DEPTH,
-    Number.isFinite(input.maxDepth) ? Math.floor(input.maxDepth) : MAX_VISUAL_GENERATION_DEPTH,
-  ));
+  const maxDepth = Number.isFinite(input.maxDepth) ? Math.max(1, Math.floor(input.maxDepth)) : DEFAULT_VISUAL_GENERATION_DEPTH;
   const model = await modelService.getModel(input.modelId);
   if (!model) throw new Error(`Generator model not found: ${input.modelId}`);
   if (model.ownerCredentialBinding !== undefined) {
@@ -985,7 +1002,7 @@ export async function generateFlowVisually(
   const apiKey = resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
   if (apiKey === null) throw new Error('Could not resolve the generator model API key.');
   const [context, storedFlows] = await Promise.all([
-    gatherGenerationContext(),
+    gatherGenerationContext(model.contextWindow),
     flowService.loadFlows(),
   ]);
 
@@ -997,11 +1014,11 @@ export async function generateFlowVisually(
     allowInstall: input.allowInstall === true,
     agents: new Map(),
     rootAgentId: null,
-    totalSteps: 0,
     attempts: 0,
     installedServers: [],
     result: null,
     finishAttempts: 0,
+    contextWindow: model.contextWindow,
     context,
     storedFlows,
     previewRevision: 0,

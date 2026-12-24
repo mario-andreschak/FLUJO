@@ -13,6 +13,7 @@ import { FRAMED_MARK, hasNoBody, headersToRecord, isFleetProblem, recordToHeader
 
 export const EARLY_HEADER = 'x-flujo-fleet-early';
 export const STILL_WORKING_MS = 15_000;
+const SILENT_MS = 8 * STILL_WORKING_MS;
 const NEWLINE = 0x0a;
 
 interface Head {
@@ -161,23 +162,27 @@ function answerFrom(line: string, rest: Uint8Array, reader: ReadableStreamDefaul
 /**
  * The real answer inside an early answer, waiting at most `waitMs` for it to start. Any other answer comes back as
  * it is. Throws PEER_TIMEOUT when the wait is over or `signal` cancels it, EarlyRefusal for the other machine's
- * fleet problem, AnswerLost when the answer ended or broke before it started.
+ * fleet problem, AnswerLost when the answer ended, broke or went silent before it started.
  */
 export async function openEarlyAnswer(response: Response, waitMs: number, signal?: AbortSignal): Promise<Response> {
   if (response.headers.get(FRAMED_MARK) !== '1') return response;
   if (!response.body) throw new AnswerLost('The answer was empty.');
   const reader = response.body.getReader();
-  let stopped: 'timeout' | 'cancelled' | undefined;
-  const stop = (why: 'timeout' | 'cancelled') => {
+  let stopped: 'timeout' | 'cancelled' | 'silent' | undefined;
+  const stop = (why: 'timeout' | 'cancelled' | 'silent') => {
     stopped ??= why;
     void reader.cancel().catch(() => undefined);
   };
   const timer = setTimeout(() => stop('timeout'), waitMs);
   timer.unref?.();
+  const silence = setTimeout(() => stop('silent'), SILENT_MS);
+  silence.unref?.();
   const onAbort = () => stop('cancelled');
   signal?.addEventListener('abort', onAbort, { once: true });
   if (signal?.aborted) onAbort();
-  const stoppedError = () => (stopped === 'cancelled'
+  const stoppedError = () => (stopped === 'silent'
+    ? new AnswerLost(`The other machine said nothing for ${SILENT_MS / 60_000} minutes.`)
+    : stopped === 'cancelled'
     ? FleetError.of('PEER_TIMEOUT', 'The call was cancelled.')
     : FleetError.of('PEER_TIMEOUT', 'The other machine did not answer in time.', { detail: `No answer within ${Math.round(waitMs / 1000)} seconds.` }));
   try {
@@ -192,6 +197,7 @@ export async function openEarlyAnswer(response: Response, waitMs: number, signal
       }
       if (stopped) throw stoppedError();
       if (next.done) throw new AnswerLost('The answer ended before it started.');
+      silence.refresh();
       pending = joined(pending, next.value);
       let start = 0;
       while (start < pending.byteLength && pending[start] === NEWLINE) start += 1;
@@ -204,6 +210,7 @@ export async function openEarlyAnswer(response: Response, waitMs: number, signal
     }
   } finally {
     clearTimeout(timer);
+    clearTimeout(silence);
     signal?.removeEventListener('abort', onAbort);
   }
 }
