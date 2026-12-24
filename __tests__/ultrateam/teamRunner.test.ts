@@ -798,16 +798,20 @@ describe('the Ultrateam runner (#1706)', () => {
         expect(cards()[0].id).not.toBe(refused);
       });
 
-      it('are asked about again when nobody answered in time', async () => {
+      it('wait for the person as long as it takes', async () => {
         chat.requireApproval = true;
         await start('team-t11');
+        board.verify = (args) => { if ((args as Run).action === 'reconcile') throw new Error('Verifier run not found.'); return finishes(args as Run); };
         board.tasks = [inVerification()];
         accepted();
         await until(() => cards().length === 1);
-        const first = listLiveApprovals()[0].receipt;
-        jest.advanceTimersByTime(31 * 60_000);
-        await until(() => cards().length === 1 && listLiveApprovals()[0].receipt !== first);
+        const [asked] = listLiveApprovals();
+        jest.advanceTimersByTime(24 * 60 * 60_000);
+        await settled(20);
+        expect(listLiveApprovals()).toEqual([asked]);
         expect(messages()).toEqual([]);
+        resolvePendingApproval('chat-1', cards()[0].id, true);
+        await until(() => board.tasks[0].status === 'accepted', 1_000);
       });
 
       it('pause the team when the person stopped the chat instead of answering', async () => {

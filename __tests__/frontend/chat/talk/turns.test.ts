@@ -6,7 +6,7 @@ import { answersOf, canFold, stepsOf, turnsOf } from '@/frontend/chat/talk/turns
 import type { TalkPart, TalkTurn } from '@/frontend/chat/talk/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun, ChatSnapshot } from '@/shared/types/chatPage';
-import { DECLINED_QUESTION_REPLY, LATE_QUESTION_REPLY, UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
+import { DECLINED_QUESTION_REPLY, LATE_QUESTION_REPLY, NEW_MESSAGE_REPLY, UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { turnsCutBy } from '@/shared/utils/talkTurns';
 import { HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
@@ -145,6 +145,7 @@ describe('what the person decided', () => {
   it('is told by what the tool says, and nothing else is taken for a decision', () => {
     expect(kindOf('User has answered your questions: "Which?" = "A".')).toBe('answer');
     expect(kindOf(DECLINED_QUESTION_REPLY)).toBe('no-answer');
+    expect(kindOf(NEW_MESSAGE_REPLY)).toBe('no-answer');
     expect(kindOf(`${UNATTENDED_QUESTION_REPLY} Report it.`)).toBe('nobody');
     expect(kindOf(JSON.stringify({ error: LATE_QUESTION_REPLY }))).toBe('too-late');
     expect(kindOf('{"error":"questions must be a list"}')).toEqual(['failed']);

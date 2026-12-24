@@ -116,7 +116,7 @@ function ask(capability: AgentCapability, state: SharedState, chatId: string, ag
     prompt: QUESTIONS[capability], options: Object.values(PERMISSION_ANSWERS), custom: false, permission: capability,
   }];
   const node = state.currentNodeId ? { nodeId: state.currentNodeId } : undefined;
-  const pending = registerPendingQuestion(chatId, questionId, questions, null, { node });
+  const pending = registerPendingQuestion(chatId, questionId, questions, { node });
   executionEventBus.emitterFor(chatId)({ type: 'run:awaiting_question', node, questionId, questions });
   const verdict = pending.then(async (resolution): Promise<Verdict> => {
     const answer = resolution.action === 'answer' ? resolution.answers[0]?.[0] : undefined;
