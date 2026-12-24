@@ -193,9 +193,9 @@ export async function listPersonaSummaries(
         memories: records.memoryItems.filter((record) => record.status !== 'forgotten').length,
       },
       capabilities: {
-        talk: persona.lifecycleState !== 'disabled' && persona.lifecycleState !== 'error',
+        talk: true,
         open: true,
-        assign: persona.lifecycleState !== 'disabled',
+        assign: true,
       },
       updatedAt: records.mailboxItems.reduce(
         (latest, record) => Math.max(latest, record.updatedAt),

@@ -42,6 +42,7 @@ import { canonicalJson } from './behaviorRevisions';
 import { resolveEffectiveBehaviorRevision } from './behaviorFlowResolver';
 import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import { saveIndexedCollectionItem } from './indexing';
+import { leaseEnd } from './leaseEnd';
 import { isSamePersonaMailboxAdmission } from './mailboxAdmission';
 import {
   hashPersonaInstructionContext,
@@ -164,7 +165,7 @@ const UpdatePersonaActivityReferencesInputSchema = LeaseFenceSchema.extend({
 const PersistPersonaActivitySnapshotInputSchema = LeaseFenceSchema.extend({
   coreFlowId: z.string().min(1).max(256),
   coreFlowRevisionId: EnduringAgentIdSchema,
-  coreAppRefs: z.array(z.string().trim().min(1).max(200)).max(64),
+  coreAppRefs: z.array(z.string().trim().min(1).max(200)),
   instructionContext: PersonaInstructionContextSchema,
   instructionContextDigest: z.string().regex(/^[a-f0-9]{64}$/),
   instructionContextSchemaVersion: z.literal(1),
@@ -407,7 +408,7 @@ export class PersonaBusyError extends Error {
     );
     this.name = 'PersonaBusyError';
     this.activityId = lease.activityId;
-    this.expiresAt = lease.expiresAt;
+    this.expiresAt = leaseEnd(lease);
   }
 }
 
@@ -771,7 +772,7 @@ async function projectPersonaLifecycle(
   return updated;
 }
 
-async function requireReadyPersona(personaId: string): Promise<Persona> {
+async function requireReadyPersona(personaId: string, lock: PersonaRuntimeLock): Promise<Persona> {
   const persona = await getPersona(personaId);
   if (!persona) throw new PersonaRuntimeNotFoundError('Persona', personaId);
   if (await getPersonaDeletionTombstone(personaId)) {
@@ -780,13 +781,9 @@ async function requireReadyPersona(personaId: string): Promise<Persona> {
       `Persona ${JSON.stringify(personaId)} is pending deletion and cannot run or accept work.`,
     );
   }
-  if (persona.provisioningState !== 'ready') {
-    throw new PersonaRuntimeUnavailableError(
-      personaId,
-      `Persona ${JSON.stringify(personaId)} has not completed provisioning.`,
-    );
-  }
-  return persona;
+  if (persona.provisioningState === 'ready') return persona;
+  const { finishPersonaProvisioningWithinRuntimeLock } = await import('./factory');
+  return finishPersonaProvisioningWithinRuntimeLock(persona, lock);
 }
 
 async function resolveBehavior(
@@ -1174,7 +1171,7 @@ async function acquireLeaseForActivity(
           `Lease acquisition ${JSON.stringify(id)} has conflicting durable history.`,
         );
       }
-      if (orphan.status === 'active' && orphan.expiresAt > runtimeClock.now()) {
+      if (orphan.status === 'active' && leaseEnd(orphan) > runtimeClock.now()) {
         return saveLeaseHead(lock, orphan);
       }
       // An orphaned/terminal acquisition still consumed its token. Advance the
@@ -1362,7 +1359,7 @@ async function resolvePersonaRoutingState(
       await reconcileWaitingLease(lock, persona, head, activity, items);
     } else {
       const item = findMailboxForActivity(persona.id, items, activity.id);
-      if (item?.status === 'queued' || head.expiresAt <= runtimeClock.now()) {
+      if (item?.status === 'queued' || leaseEnd(head) <= runtimeClock.now()) {
         await expireActiveLease(lock, persona, head, items);
       } else if (!item || item.status !== 'claimed' || item.claimedActivityId !== activity.id) {
         throw new PersonaRuntimeCorruptionError(
@@ -1533,13 +1530,7 @@ async function admitPersonaMailboxItem(
     };
   }
 
-  const persona = await requireReadyPersona(input.personaId);
-  if (persona.lifecycleState === 'disabled') {
-    throw new PersonaRuntimeUnavailableError(
-      persona.id,
-      `Persona ${JSON.stringify(persona.id)} is disabled and cannot accept new work.`,
-    );
-  }
+  const persona = await requireReadyPersona(input.personaId, lock);
   await resolveBehavior(persona.id, behaviorSlotKey);
 
   const existingItems = await listPersonaMailboxItems(persona.id);
@@ -1811,6 +1802,67 @@ export async function movePersonaMailboxItemWithinRuntimeLock(
   return { item: moved, moved: true };
 }
 
+/** Null while an Activity runs with it: only the holder of its lease can end that. */
+export async function cancelPersonaMailboxItemWithinRuntimeLock(
+  input: CancelPersonaMailboxItemInput,
+  lock: PersonaRuntimeLock,
+): Promise<PersonaMailboxItem | null> {
+  await lock.assertOwned();
+  const item = await getPersonaMailboxItem(input.personaId, input.mailboxItemId);
+  if (!item || item.personaId !== input.personaId) {
+    throw new PersonaRuntimeNotFoundError('PersonaMailboxItem', input.mailboxItemId);
+  }
+  const awaitsDelivery = item.status === 'coalesced' && item.deliveryStatus === 'pending';
+  if (item.status !== 'queued' && item.status !== 'claimed' && !awaitsDelivery) return item;
+
+  const activity = await getPersonaActivity(
+    input.personaId,
+    awaitsDelivery ? item.targetActivityId! : activityIdForMailbox(item.id),
+  );
+  if (activity?.status === 'running') return null;
+  const now = Math.max(runtimeClock.now(), item.updatedAt, activity?.updatedAt ?? 0);
+  const waiting = activity && !awaitsDelivery && !isTerminalActivity(activity) ? activity : undefined;
+  if (waiting) {
+    await requeuePendingRelatedDeliveries(lock, waiting, await listPersonaMailboxItems(input.personaId), now);
+    await saveActivity(lock, {
+      ...waiting,
+      status: 'cancelled',
+      outcome: conservativeSemanticOutcome(waiting, 'cancelled', now),
+      reportedOutcome: undefined,
+      error: undefined,
+      updatedAt: now,
+      completedAt: now,
+    });
+  }
+  const cancelled = await saveMailboxItem(lock, {
+    ...item,
+    status: 'rejected',
+    ...(awaitsDelivery ? {
+      routingDecision: 'queue' as const, targetActivityId: undefined, deliveryStatus: undefined, deliveredAt: undefined,
+    } : {}),
+    coalescedIntoId: undefined,
+    updatedAt: now,
+    completedAt: now,
+  });
+  const head = await reconcilePersonaLeaseHead(lock, input.personaId);
+  if (!head || head.status !== 'active') {
+    await projectPersonaLifecycle(lock, input.personaId, 'idle', now);
+  }
+  await observeRuntime(input.personaId, {
+    eventId: `mailbox:${item.id}:routed:rejected:cancelled`,
+    type: 'mailbox:routed',
+    mailboxItemId: item.id,
+    decision: 'rejected',
+    reasonCode: 'administrative_cancel',
+  });
+  if (waiting) {
+    await observeRuntime(input.personaId, {
+      eventId: `activity:${waiting.id}:cancelled`, type: 'activity:cancelled', activityId: waiting.id,
+    });
+  }
+  return cancelled;
+}
+
 /**
  * Cancel queued or cooperatively-yielded work without possessing a lease. This
  * administrative operation is intentionally narrow: a running Activity still
@@ -1818,71 +1870,12 @@ export async function movePersonaMailboxItemWithinRuntimeLock(
  */
 export async function cancelPersonaMailboxItem(value: unknown): Promise<PersonaMailboxItem> {
   const input = CancelPersonaMailboxItemInputSchema.parse(value) as CancelPersonaMailboxItemInput;
-  const result = await withPersonaRuntimeLock(input.personaId, async (lock) => {
-    const persona = await getPersona(input.personaId);
-    if (!persona) throw new PersonaRuntimeNotFoundError('Persona', input.personaId);
-    const item = await getPersonaMailboxItem(input.personaId, input.mailboxItemId);
-    if (!item || item.personaId !== input.personaId) {
-      throw new PersonaRuntimeNotFoundError('PersonaMailboxItem', input.mailboxItemId);
-    }
-    if (
-      item.status === 'coalesced'
-      || item.status === 'completed'
-      || item.status === 'rejected'
-    ) return { item, changed: false, cancelledActivityId: undefined as string | undefined };
-
-    const activity = await getPersonaActivity(input.personaId, activityIdForMailbox(item.id));
-    if (activity?.status === 'running') {
-      throw new PersonaBusyError(
-        input.personaId,
-        (await getPersonaLease(input.personaId))!,
-      );
-    }
-    const now = Math.max(runtimeClock.now(), item.updatedAt, activity?.updatedAt ?? 0);
-    const activityCancelled = Boolean(activity && !isTerminalActivity(activity));
-    if (activityCancelled && activity) {
-      await saveActivity(lock, {
-        ...activity,
-        status: 'cancelled',
-        error: undefined,
-        updatedAt: now,
-        completedAt: now,
-      });
-    }
-    const cancelled = await saveMailboxItem(lock, {
-      ...item,
-      status: 'rejected',
-      coalescedIntoId: undefined,
-      updatedAt: now,
-      completedAt: now,
-    });
-    const head = await reconcilePersonaLeaseHead(lock, input.personaId);
-    if (!head || head.status !== 'active') {
-      await projectPersonaLifecycle(lock, input.personaId, 'idle', now);
-    }
-    return {
-      item: cancelled,
-      changed: true,
-      cancelledActivityId: activityCancelled ? activity!.id : undefined,
-    };
+  return withPersonaRuntimeLock(input.personaId, async (lock) => {
+    if (!await getPersona(input.personaId)) throw new PersonaRuntimeNotFoundError('Persona', input.personaId);
+    const ended = await cancelPersonaMailboxItemWithinRuntimeLock(input, lock);
+    if (!ended) throw new PersonaBusyError(input.personaId, (await getPersonaLease(input.personaId))!);
+    return ended;
   });
-  if (result.changed) {
-    await observeRuntime(input.personaId, {
-      eventId: `mailbox:${result.item.id}:routed:rejected:cancelled`,
-      type: 'mailbox:routed',
-      mailboxItemId: result.item.id,
-      decision: 'rejected',
-      reasonCode: 'administrative_cancel',
-    });
-    if (result.cancelledActivityId) {
-      await observeRuntime(input.personaId, {
-        eventId: `activity:${result.cancelledActivityId}:cancelled`,
-        type: 'activity:cancelled',
-        activityId: result.cancelledActivityId,
-      });
-    }
-  }
-  return result.item;
 }
 
 /**
@@ -1901,7 +1894,7 @@ export async function claimNextPersonaActivity(
       holderId: randomEnduringAgentId('holder'),
     };
     for (let attempt = 0; attempt < 100; attempt += 1) {
-      const persona = await requireReadyPersona(input.personaId);
+      const persona = await requireReadyPersona(input.personaId, lock);
       const items = await listPersonaMailboxItems(persona.id);
       const head = await reconcilePersonaLeaseHead(lock, persona.id);
       if (head?.status === 'active') {
@@ -1926,7 +1919,7 @@ export async function claimNextPersonaActivity(
           await expireActiveLease(lock, persona, head, items);
           continue;
         }
-        if (head.expiresAt <= runtimeClock.now()) {
+        if (leaseEnd(head) <= runtimeClock.now()) {
           await expireActiveLease(lock, persona, head, items);
           continue;
         }
@@ -2143,9 +2136,9 @@ async function requireActiveRunnableLease(
   lock: PersonaRuntimeLock,
   fence: PersonaLeaseFence,
 ): Promise<{ persona: Persona; lease: PersonaLease; activity: PersonaActivity }> {
-  const persona = await requireReadyPersona(fence.personaId);
+  const persona = await requireReadyPersona(fence.personaId, lock);
   const lease = await requireCurrentLease(lock, persona.id, fence);
-  if (lease.status !== 'active' || lease.expiresAt <= runtimeClock.now()) {
+  if (lease.status !== 'active' || leaseEnd(lease) <= runtimeClock.now()) {
     if (lease.status === 'active') {
       await expireActiveLease(lock, persona, lease, await listPersonaMailboxItems(persona.id));
     }
@@ -2510,9 +2503,9 @@ export async function persistPersonaActivitySnapshot(
 export async function renewPersonaActivityLease(value: unknown): Promise<PersonaLease> {
   const input = RenewPersonaActivityLeaseInputSchema.parse(value) as RenewPersonaActivityLeaseInput;
   const renewed = await withPersonaRuntimeLock(input.personaId, async (lock) => {
-    const persona = await requireReadyPersona(input.personaId);
+    const persona = await requireReadyPersona(input.personaId, lock);
     const lease = await requireCurrentLease(lock, persona.id, input);
-    if (lease.status !== 'active' || lease.expiresAt <= runtimeClock.now()) {
+    if (lease.status !== 'active' || leaseEnd(lease) <= runtimeClock.now()) {
       if (lease.status === 'active') {
         await expireActiveLease(lock, persona, lease, await listPersonaMailboxItems(persona.id));
       }
@@ -2585,7 +2578,7 @@ async function releasePersonaActivityLeaseWithinLock(
     await requireDurableInterruptionRequest(persona, activity);
   }
   if (lease.status === 'released') return lease;
-  if (lease.status !== 'active' || lease.expiresAt <= runtimeClock.now()) {
+  if (lease.status !== 'active' || leaseEnd(lease) <= runtimeClock.now()) {
     if (lease.status === 'active') {
       await expireActiveLease(lock, persona, lease, await listPersonaMailboxItems(persona.id));
     }
@@ -2645,7 +2638,7 @@ async function releasePersonaActivityLeaseWithinLock(
 export async function releasePersonaActivityLease(value: unknown): Promise<PersonaLease> {
   const fence = LeaseFenceSchema.parse(value) as PersonaLeaseFence;
   const released = await withPersonaRuntimeLock(fence.personaId, async (lock) => {
-    const persona = await requireReadyPersona(fence.personaId);
+    const persona = await requireReadyPersona(fence.personaId, lock);
     const lease = await requireCurrentLease(lock, persona.id, fence);
     return releasePersonaActivityLeaseWithinLock(lock, persona, lease, false);
   });
@@ -2677,7 +2670,7 @@ export async function yieldPersonaActivityForInterruptionWithinRuntimeLock(
 ): Promise<PersonaLease> {
   const fence = LeaseFenceSchema.parse(value) as PersonaLeaseFence;
   await lock.assertOwned();
-  const persona = await requireReadyPersona(fence.personaId);
+  const persona = await requireReadyPersona(fence.personaId, lock);
   const lease = await requireCurrentLease(lock, persona.id, fence);
   return releasePersonaActivityLeaseWithinLock(lock, persona, lease, true);
 }
@@ -2772,7 +2765,7 @@ export async function completePersonaActivityWithinRuntimeLock(
 ): Promise<CompletedPersonaActivity> {
   const input = CompletePersonaActivityInputSchema.parse(value) as CompletePersonaActivityInput;
   await lock.assertOwned();
-    const persona = await requireReadyPersona(input.personaId);
+    const persona = await requireReadyPersona(input.personaId, lock);
     const lease = await requireCurrentLease(lock, persona.id, input);
     const activity = await getPersonaActivity(input.personaId, input.activityId);
     if (!activity || activity.personaId !== persona.id) {
@@ -2802,7 +2795,7 @@ export async function completePersonaActivityWithinRuntimeLock(
       };
     }
 
-    if (lease.status !== 'active' || lease.expiresAt <= runtimeClock.now()) {
+    if (lease.status !== 'active' || leaseEnd(lease) <= runtimeClock.now()) {
       if (lease.status === 'active') await expireActiveLease(lock, persona, lease, items);
       throw new PersonaLeaseLostError(
         persona.id,
@@ -3179,7 +3172,7 @@ export async function recoverPersonaRuntime(
   assertSafeCollectionId(input.personaId);
 
   const execution = await withPersonaRuntimeLock(input.personaId, async (lock) => {
-    const persona = await requireReadyPersona(input.personaId);
+    const persona = await requireReadyPersona(input.personaId, lock);
     if (persona.lifecycleState === 'disabled' || persona.lifecycleState === 'sleeping') {
       throw new PersonaRuntimeRecoveryConflictError(
         persona.id,
@@ -3228,7 +3221,7 @@ export async function recoverPersonaRuntime(
       if (
         mismatchedClaims.length === 0
         && existingHead?.status === 'active'
-        && existingHead.expiresAt > runtimeClock.now()
+        && leaseEnd(existingHead) > runtimeClock.now()
       ) {
         throw new PersonaRuntimeRecoveryConflictError(
           persona.id,
@@ -3272,7 +3265,7 @@ export async function recoverPersonaRuntime(
     }
     let head = await reconcilePersonaLeaseHead(lock, persona.id);
     if (head?.status === 'active') {
-      if (head.expiresAt > runtimeClock.now()) {
+      if (leaseEnd(head) > runtimeClock.now()) {
         throw new PersonaRuntimeRecoveryConflictError(
           persona.id,
           `Persona ${JSON.stringify(persona.id)} still has a live Activity lease.`,
@@ -3595,7 +3588,7 @@ export async function listPersonaRuntimeBundle(
         const item = findMailboxForActivity(persona.id, items, activity.id);
         if (!item) {
           await expireActiveLease(lock, persona, head, items);
-        } else if (item.status === 'queued' || head.expiresAt <= runtimeClock.now()) {
+        } else if (item.status === 'queued' || leaseEnd(head) <= runtimeClock.now()) {
           await expireActiveLease(lock, persona, head, items);
         } else {
           // A live claimed acquisition is authoritative. Repair lagging

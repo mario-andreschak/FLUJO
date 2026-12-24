@@ -46,7 +46,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   const body = await readJsonBodyOr(request, null);
   try {
     return NextResponse.json(await updatePersonaWorkItem(
-      personaId, workItemId, UpdatePersonaWorkItemInputSchema.parse(body), { whileWorking: true },
+      personaId, workItemId, UpdatePersonaWorkItemInputSchema.parse(body)
     ));
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;

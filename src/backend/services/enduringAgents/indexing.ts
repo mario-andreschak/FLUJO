@@ -84,7 +84,7 @@ interface CollectionGeneration {
   dirty: boolean;
 }
 
-type IndexedRecord = MemoryItem | PersonaMailboxItem | PersonaActivity | PersonaWorkItem
+export type IndexedRecord = MemoryItem | PersonaMailboxItem | PersonaActivity | PersonaWorkItem
   | PersonaLease;
 type Config<T extends IndexEntry = IndexEntry> = {
   collection: IndexedCollection;

@@ -22,6 +22,8 @@ test.afterAll(async () => {
 test.beforeEach(async ({ page }) => {
   chats = await startChatStandIn();
   await chats.use(page);
+  const { closeNotices } = await import('./pictures.mjs');
+  await closeNotices(page);
 });
 test.afterEach(() => chats.close());
 

@@ -4,10 +4,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
-import { historyPage, listPackedPages, packEntries, readPackedPage, recentCount, type HistoryPage } from '@/utils/storage/packedPages';
+import { deletePackedPages, historyPage, listPackedPages, packEntries, readPackedPage, recentCount, type HistoryPage } from '@/utils/storage/packedPages';
 import { createLogger } from '@/utils/logger';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { SHARED_ITEM_KINDS, type SharedItemKind } from './kinds';
+import { SHARED_ITEM_KINDS } from './kinds';
 
 const log = createLogger('backend/services/sharedItems/history');
 
@@ -18,7 +18,9 @@ const log = createLogger('backend/services/sharedItems/history');
  *
  * One append-only file per item: `<workspace>/db/history/<kind>/<id hash>.jsonl`,
  * inside the workspace, so workspace backups carry it and other workspaces
- * never see it. Only written while multi-user mode is on.
+ * never see it. Shared items are only written while multi-user mode is on;
+ * agents with memory and their tasks always keep what a change replaced
+ * (`enduringAgents/personaVersions.ts`).
  *
  * Every change is kept. The file holds the newest {@link HISTORY_RECENT_ENTRIES}
  * entries or {@link HISTORY_RECENT_BYTES}, whichever is less; older ones move to
@@ -31,6 +33,9 @@ export const HISTORY_RECENT_ENTRIES = 200;
 export const HISTORY_PACK_AT_ENTRIES = 240;
 export const HISTORY_RECENT_BYTES = 16 * 1024 * 1024;
 
+export const HISTORY_KINDS = [...SHARED_ITEM_KINDS, 'persona', 'persona-task'] as const;
+export type HistoryKind = typeof HISTORY_KINDS[number];
+
 export const HISTORY_ACTIONS = ['created', 'saved', 'restored', 'deleted', 'copied-in'] as const;
 export type HistoryAction = typeof HISTORY_ACTIONS[number];
 
@@ -39,7 +44,7 @@ export const historyEntrySchema = z.object({
   /** Sortable: time, then random. */
   entryId: z.string().regex(/^[0-9]{13}-[A-Za-z0-9_-]{6,16}$/),
   at: z.number().int().nonnegative(),
-  kind: z.enum(SHARED_ITEM_KINDS),
+  kind: z.enum(HISTORY_KINDS),
   itemId: z.string().min(1).max(256),
   action: z.enum(HISTORY_ACTIONS),
   /** Who did it. `userId` is `null` for FLUJO itself. */
@@ -64,7 +69,7 @@ function fileName(itemId: string): string {
   return `${createHash('sha256').update(itemId).digest('hex').slice(0, 40)}.jsonl`;
 }
 
-export function historyFilePath(kind: SharedItemKind, itemId: string, workspace?: string): string {
+export function historyFilePath(kind: HistoryKind, itemId: string, workspace?: string): string {
   return path.join(getWorkspaceDataDir(workspace), 'db', 'history', kind, fileName(itemId));
 }
 
@@ -78,7 +83,7 @@ function withRetry<T>(task: () => Promise<T>): Promise<T> {
 }
 
 /** Parse a history file. A torn or damaged line is skipped, never fatal. */
-function parseEntries(text: string, kind: SharedItemKind, itemId: string): HistoryEntry[] {
+function parseEntries(text: string, kind: HistoryKind, itemId: string): HistoryEntry[] {
   const entries: HistoryEntry[] = [];
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
@@ -90,7 +95,7 @@ function parseEntries(text: string, kind: SharedItemKind, itemId: string): Histo
   return entries;
 }
 
-async function readEntries(file: string, kind: SharedItemKind, itemId: string): Promise<HistoryEntry[]> {
+async function readEntries(file: string, kind: HistoryKind, itemId: string): Promise<HistoryEntry[]> {
   try {
     return parseEntries(await withRetry(() => fs.readFile(file, 'utf8')), kind, itemId);
   } catch (error) {
@@ -127,7 +132,7 @@ const pagesDir = (file: string) => file.replace(/\.jsonl$/, '.pages');
 const entryIdOf = (entry: HistoryEntry) => entry.entryId;
 
 export interface RecordInput {
-  readonly kind: SharedItemKind;
+  readonly kind: HistoryKind;
   readonly itemId: string;
   readonly action: HistoryAction;
   readonly actor: HistoryEntry['actor'];
@@ -186,12 +191,20 @@ export async function recordHistory(input: RecordInput): Promise<HistoryEntry | 
 }
 
 /** The newest entries of an item, oldest first. Empty when it has no history. */
-export async function listHistory(kind: SharedItemKind, itemId: string): Promise<HistoryEntry[]> {
+export async function listHistory(kind: HistoryKind, itemId: string): Promise<HistoryEntry[]> {
   return readEntries(historyFilePath(kind, itemId), kind, itemId);
 }
 
-export async function loadHistoryPage(kind: SharedItemKind, itemId: string, before?: number): Promise<HistoryPage<HistoryEntry>> {
+export async function loadHistoryPage(kind: HistoryKind, itemId: string, before?: number): Promise<HistoryPage<HistoryEntry>> {
   return historyPage(pagesDir(historyFilePath(kind, itemId)), await listHistory(kind, itemId), entryIdOf, before);
+}
+
+export async function removeHistory(kind: HistoryKind, itemId: string): Promise<void> {
+  const file = historyFilePath(kind, itemId);
+  await runInWriteChain(`history/${kind}/${path.basename(file)}`, async () => {
+    await withRetry(() => fs.rm(file, { force: true }));
+    await deletePackedPages(pagesDir(file));
+  });
 }
 
 export function summarize(entry: HistoryEntry): HistorySummary {
@@ -199,7 +212,7 @@ export function summarize(entry: HistoryEntry): HistorySummary {
   return summary;
 }
 
-export async function getHistoryEntry(kind: SharedItemKind, itemId: string, entryId: string): Promise<HistoryEntry | null> {
+export async function getHistoryEntry(kind: HistoryKind, itemId: string, entryId: string): Promise<HistoryEntry | null> {
   const recent = (await listHistory(kind, itemId)).find(entry => entry.entryId === entryId);
   if (recent) return recent;
   const directory = pagesDir(historyFilePath(kind, itemId));

@@ -5,7 +5,6 @@ import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { invalidatePersonaSummaryCache } from '@/frontend/components/Personas/personaQueries';
 import { PersonasApiError, personasService, type PersonaDetail } from '@/frontend/services/personas';
 import { warnBeforeLeaving } from '@/frontend/services/personas/unsavedValues';
-import { whenFree } from '@/frontend/services/personas/whenFree';
 import { trashService } from '@/frontend/services/trash';
 import type { TrashEntry } from '@/shared/types/trash';
 
@@ -18,13 +17,13 @@ export type AgentLoad =
   | { kind: 'missing' }
   | { kind: 'ready'; detail: PersonaDetail };
 
-export type SaveState = 'none' | 'saving' | 'waiting' | 'saved';
+export type SaveState = 'none' | 'saving' | 'saved';
 
 export interface LoadedAgent {
   load: AgentLoad;
   /** Answers `false` when the agent could not be read. */
   reload: () => Promise<boolean>;
-  /** Makes a change, waits for an agent that works right now, and shows the new state. Rejects when it fails. */
+  /** Makes a change and shows the new state. Rejects when it fails. */
   change: <T>(action: () => Promise<T>) => Promise<T>;
   saveState: SaveState;
 }
@@ -37,7 +36,7 @@ async function whereItWent(agentId: string): Promise<AgentLoad> {
 
 export function useAgent(agentId: string): LoadedAgent {
   const [load, setLoad] = useState<AgentLoad>({ kind: 'loading' });
-  const [saves, setSaves] = useState({ open: 0, waiting: 0, done: false });
+  const [saves, setSaves] = useState({ open: 0, done: false });
   const newest = useRef(0);
 
   const reload = useCallback(async () => {
@@ -58,30 +57,21 @@ export function useAgent(agentId: string): LoadedAgent {
   useUpToDate(['personas'], reload, { of: agentId, apartMs: READS_APART_MS });
 
   const change = useCallback(async <T,>(action: () => Promise<T>): Promise<T> => {
-    let waits = false;
     setSaves((current) => ({ ...current, open: current.open + 1 }));
     let done = false;
     const allowLeaving = warnBeforeLeaving();
     try {
-      const result = await whenFree(action, () => {
-        if (waits) return;
-        waits = true;
-        setSaves((current) => ({ ...current, waiting: current.waiting + 1 }));
-      });
+      const result = await action();
       done = true;
       return result;
     } finally {
       allowLeaving();
       invalidatePersonaSummaryCache();
       await reload();
-      setSaves((current) => ({
-        open: current.open - 1,
-        waiting: current.waiting - (waits ? 1 : 0),
-        done,
-      }));
+      setSaves((current) => ({ open: current.open - 1, done }));
     }
   }, [reload]);
 
-  const saveState = saves.waiting > 0 ? 'waiting' : saves.open > 0 ? 'saving' : saves.done ? 'saved' : 'none';
+  const saveState = saves.open > 0 ? 'saving' : saves.done ? 'saved' : 'none';
   return { load, reload, change, saveState };
 }

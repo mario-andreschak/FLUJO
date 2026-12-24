@@ -16,7 +16,6 @@ import { writeFileAtomic } from '@/utils/storage/backend';
 import { onStoredChange } from '@/utils/storage/storedChanges';
 import { getCurrentWorkspace, getWorkspaceDbDir } from '@/utils/workspace';
 import {
-  PersonaDomainBusyError,
   PersonaDomainNotFoundError,
   withPersonaDomainMutation,
 } from './domainMutation';
@@ -272,11 +271,10 @@ async function sweepPersona(
 
 /**
  * Look after the notes of every Persona in this workspace, one Persona at a
- * time. A Persona whose notes did not change and are not due costs nothing. A
- * working Persona is left alone until the next pass, and the progress is stored
- * after each one, so a restart goes on with those still open. Once nothing is
- * open the workspace rests until a note, a Persona or a setting changes or a note is
- * due, an hour at most.
+ * time. A Persona whose notes did not change and are not due costs nothing. The
+ * progress is stored after each one, so a restart goes on with those still open.
+ * Once nothing is open the workspace rests until a note, a Persona or a setting
+ * changes or a note is due, an hour at most.
  */
 export async function sweepMemoryCandidates(now = Date.now()): Promise<SweepStatistics> {
   const stats: SweepStatistics = { promoted: 0, expired: 0, repaired: 0, merged: 0 };
@@ -304,8 +302,7 @@ export async function sweepMemoryCandidates(now = Date.now()): Promise<SweepStat
       await writeFileAtomic(statePath(), JSON.stringify({ version: 1, personas: state }));
     } catch (error) {
       nextLookAt = now;
-      const waits = error instanceof PersonaDomainBusyError
-        || error instanceof PersonaDomainNotFoundError
+      const waits = error instanceof PersonaDomainNotFoundError
         || error instanceof PersonaRuntimeLockTimeoutError;
       log[waits ? 'debug' : 'warn']('Memory upkeep of one Persona goes on with the next pass.', { personaId, error });
     }

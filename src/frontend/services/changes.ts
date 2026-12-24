@@ -89,7 +89,7 @@ function close(): void {
 function broke(): void {
   close();
   timer = setTimeout(() => {
-    if (failures > 1) for (const watcher of [...watchers]) watcher.readSoon();
+    if (failures > 1) for (const watcher of [...watchers]) if (watcher.topics().length > 0) watcher.readSoon();
     open();
   }, pauseAfter(failures, FIRST_PAUSE_MS));
   failures += 1;

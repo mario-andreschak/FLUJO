@@ -127,6 +127,8 @@ jest.mock('openai', () => {
   return { __esModule: true, default: OpenAI, OpenAIError, APIError };
 });
 
+jest.mock('@/frontend/components/Chat/AgentTurnedOffNote', () => ({ __esModule: true, default: () => null }));
+
 jest.mock('@/frontend/components/Chat/FlowSelector', () => ({
   __esModule: true,
   default: ({ onSelectFlow }: { onSelectFlow: (id: string) => void }) => (
