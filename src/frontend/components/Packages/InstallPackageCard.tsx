@@ -26,7 +26,10 @@ import SearchIcon from '@mui/icons-material/Search';
 import CloudDownloadOutlinedIcon from '@mui/icons-material/CloudDownloadOutlined';
 import DownloadIcon from '@mui/icons-material/Download';
 import PackageInstallWizard from '@/frontend/components/Packages/PackageInstallWizard';
-import { packageService, type RegistryPackageSearchResult } from '@/frontend/services/packages';
+import { packageService } from '@/frontend/services/packages';
+import { useMoreOnScroll } from '@/frontend/hooks/useMoreOnScroll';
+import type { RegistryPackageSummary } from '@/shared/types/package/registry';
+import { readMorePackages, type PackagePages } from './registryPages';
 import { registryService } from '@/frontend/services/registry';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -34,8 +37,6 @@ import Trans from '@/frontend/components/shared/Trans';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/Packages/InstallPackageCard');
-
-type RegistryPackageSummary = RegistryPackageSearchResult['items'][number];
 
 /** Match the registry's `@publisher/package` display handle to the account handle. */
 export function isPackageOwnedBy(
@@ -65,10 +66,10 @@ export function isPackageOwnedBy(
 export default function InstallPackageCard({ onInstalled }: { onInstalled?: () => void }) {
   const { t, formatNumber } = useI18n();
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<RegistryPackageSummary[]>([]);
+  const [pages, setPages] = useState<PackagePages>();
   const [searching, setSearching] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [searched, setSearched] = useState(false);
   const [searchedFor, setSearchedFor] = useState('');
   const [publisherHandle, setPublisherHandle] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RegistryPackageSummary | null>(null);
@@ -80,33 +81,42 @@ export default function InstallPackageCard({ onInstalled }: { onInstalled?: () =
 
   /** Searches the registry; the caller shows the searching state first. */
   const latestSearchRef = useRef(0);
-  const fetchSearch = useCallback((q: string) => {
+  const fetchSearch = useCallback((q: string, held?: PackagePages) => {
     const search = ++latestSearchRef.current;
     const isLatest = () => search === latestSearchRef.current;
-    return packageService.searchRegistry({ q: q.trim() || undefined, pageSize: 24 })
-      .then((data) => {
+    return readMorePackages((page) => packageService.searchRegistry({ q: q.trim() || undefined, page }), held)
+      .then((read) => {
         if (!isLatest()) return;
-        setResults(data.items ?? []);
+        setPages(read);
         setSearchedFor(q);
-        setSearched(true);
       })
       .catch((err) => {
         if (!isLatest()) return;
         log.warn('Failed to search package registry', err);
         setSearchError(err instanceof Error ? err.message : String(err));
-        setSearched(false);
-        setResults([]);
+        setPages(held);
       })
       .finally(() => {
-        if (isLatest()) setSearching(false);
+        if (!isLatest()) return;
+        setSearching(false);
+        setLoadingMore(false);
       });
   }, []);
 
   const runSearch = useCallback((q: string) => {
     setSearching(true);
+    setLoadingMore(false);
     setSearchError(null);
     return fetchSearch(q);
   }, [fetchSearch]);
+
+  const loadMore = () => {
+    setLoadingMore(true);
+    setSearchError(null);
+    void fetchSearch(searchedFor, pages);
+  };
+  const results = pages?.items ?? [];
+  const moreRef = useMoreOnScroll(pages?.hasMore && !searching && !loadingMore && !searchError ? loadMore : null);
 
   useEffect(() => {
     void fetchSearch('');
@@ -125,7 +135,7 @@ export default function InstallPackageCard({ onInstalled }: { onInstalled?: () =
         setDeleteError(deletion.error || t('packages.browse.deleteFailed'));
         return;
       }
-      setResults((current) => current.filter((pkg) => pkg.id !== deleteTarget.id));
+      setPages((current) => current && { ...current, items: current.items.filter((pkg) => pkg.id !== deleteTarget.id) });
       setDeleteTarget(null);
       await runSearch(searchedFor);
     } catch (err) {
@@ -152,7 +162,7 @@ export default function InstallPackageCard({ onInstalled }: { onInstalled?: () =
         onKeyDown={(e) => {
           if (e.key === 'Enter') void runSearch(query);
         }}
-        slotProps={{ input: {
+        slotProps={{ htmlInput: { 'aria-label': t('packages.browse.search') }, input: {
           startAdornment: (
             <InputAdornment position="start">
               <SearchIcon fontSize="small" />
@@ -173,7 +183,7 @@ export default function InstallPackageCard({ onInstalled }: { onInstalled?: () =
         </Alert>
       )}
 
-      {searched && !searching && results.length === 0 && !searchError && (
+      {pages && !searching && results.length === 0 && !searchError && (
         <Typography variant="body2" color="text.secondary">
           {t('packages.browse.noMatches', { search: searchedFor })}
         </Typography>
@@ -225,6 +235,19 @@ export default function InstallPackageCard({ onInstalled }: { onInstalled?: () =
           </Grid>
         ))}
       </Grid>
+
+      {pages?.hasMore && (
+        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 2 }}>
+          <Button
+            ref={moreRef}
+            onClick={loadMore}
+            disabled={searching || loadingMore}
+            startIcon={loadingMore ? <CircularProgress size={16} color="inherit" /> : undefined}
+          >
+            {t('packages.browse.loadMore')}
+          </Button>
+        </Box>
+      )}
 
       <Dialog
         open={deleteTarget !== null}

@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { addressOf, problemsOf, serverBetween, tableOf } from './lots-of-data-acceptance.mjs';
+
+test('takes the longest block and the most memory of the server while a page loaded', () => {
+  const lines = [
+    { at: 100, blockedMs: 900, rss: 1024 ** 2 }, { at: 1_000, blockedMs: 40, rss: 3 * 1024 ** 2 }, { at: 1_250, blockedMs: 70, rss: 2 * 1024 ** 2 }, { at: 9_000, blockedMs: 5_000, rss: 1 },
+  ];
+  assert.deepEqual(serverBetween(lines, 900, 1_300), { serverBlockedMs: 70, serverMemoryMb: 3 });
+});
+
+test('fails only what is plainly wrong: an error, more than five seconds of waiting, a server blocked for a second', () => {
+  const fine = { name: '/', width: 1440, firstContentMs: 4_900, serverBlockedMs: 900, browserBlockedMs: 8_000, shift: 3, cut: ['a'], sticksOut: [], pageErrors: [] };
+  assert.deepEqual(problemsOf(fine), []);
+  assert.deepEqual(problemsOf({ ...fine, firstContentMs: 5_200, serverBlockedMs: 1_100, pageErrors: ['500 from /api/x'] }),
+    ['500 from /api/x', 'the first content took 5.2 s', 'the server was blocked for 1.1 s']);
+  assert.deepEqual(problemsOf({ name: '/chat: jump to its start', reached: false, note: 'not there after 60 s' }), ['did not get there: not there after 60 s']);
+  assert.deepEqual(problemsOf({ ...fine, missing: true }), ['says "This page does not exist"']);
+  const step = { name: '/chat: send a message and watch the answer', reached: true, tookMs: 61_000 };
+  assert.deepEqual(problemsOf({ ...step, waitMs: 4_900 }), []);
+  assert.deepEqual(problemsOf({ ...step, waitMs: 40_000 }), ['the person waited 40.0 s']);
+  const [, , row] = tableOf([{ ...fine, quietMs: 6_000, moving: true }]).split('\n');
+  assert.match(row, /^\| \/ \| 1440 \| 4900 \| 6000\+ \| 3 \| 8000 \| 900 \|/);
+});
+
+test('names a page it does not know how to open, as the problem of that page', async () => {
+  assert.equal(await addressOf('http://127.0.0.1:1/', '/chat/new'), '/chat/new');
+  await assert.rejects(addressOf('http://127.0.0.1:1/', '/tickets/[ticketId]'), /does not say what \[ticketId\] is/);
+});
