@@ -10,7 +10,7 @@ import { type NativeOriginalProcessHost } from './nativeOriginalHost';
 import OpenAI from 'openai';
 import { type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
-import type { ModelSteering, ModelStreamDelta, ModelToolProgress, ToolResourceMarker } from '@/backend/services/model/adapters/types';
+import type { LocalToolExecutors, ModelSteering, ModelStreamDelta, ModelToolProgress, ToolResourceMarker } from '@/backend/services/model/adapters/types';
 import type { RecoveryFailureDetails } from '@/shared/types/execution/events';
 import { type FlowDurableMutationContext } from '@/backend/execution/flow/executionAuthority';
 
@@ -61,7 +61,7 @@ export type GenerateCompletionOptions = {
   onResponsesSessionChange?: (session: import('@/backend/services/model/adapters/responsesSessionState').ResponsesSessionState | undefined) => void;
   /** Executors for caller-defined virtual tools (e.g. write_resource, issue
    * #161) run in-loop by self-orchestrating adapters. */
-  localToolExecutors?: Record<string, (args: Record<string, unknown>) => Promise<unknown>>;
+  localToolExecutors?: LocalToolExecutors;
   /** End a self-orchestrated provider loop successfully at its next safe
    * boundary. Meeting silence uses this to make the current round terminal. */
   shouldEndAgenticTurn?: () => boolean;
@@ -108,6 +108,8 @@ export type GenerateCompletionOptions = {
   beforeModelDispatch?: () => Promise<void>;
   /** Called with each fallback policy member as it is tried. */
   onModelRouted?: (modelId: string) => void;
+  /** The caller prepares the step again for the stand-in instead of waiting for this AI. */
+  leaveToStandIn?: boolean;
   /** Authority context for resource/lineage writes performed in this call. */
   durableContext?: FlowDurableMutationContext;
   /** Drain authority-gated self-orchestrating transcript callbacks. */

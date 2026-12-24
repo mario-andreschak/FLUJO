@@ -1,4 +1,5 @@
 import { getConversationStates } from './conversationStateRegistry';
+import { isWaitingForPerson } from './pendingInputs';
 import { listPendingToolCalls } from './toolApprovalRegistry';
 
 /**
@@ -39,7 +40,7 @@ function fingerprint(conversationId: string): string | undefined {
 
 function waitsForAPerson(conversationId: string, approvalConversationId: string | undefined): boolean {
   const state = getConversationStates().get(conversationId);
-  if (state && (WAITING_FOR_A_PERSON.has(state.status ?? '') || state.humanTask)) return true;
+  if (state && (WAITING_FOR_A_PERSON.has(state.status ?? '') || state.humanTask || isWaitingForPerson(state))) return true;
   if (listPendingToolCalls(conversationId).length > 0) return true;
   return Boolean(approvalConversationId && listPendingToolCalls(approvalConversationId).length > 0);
 }

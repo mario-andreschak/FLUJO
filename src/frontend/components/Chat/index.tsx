@@ -270,8 +270,10 @@ export interface Conversation {
 }
 
 export interface ChatApiResponse extends Partial<Conversation> {
-  /** Set when an answered call belongs to a team and the chat's own run is over: the chat's own status (#1965). */
+  /** Set when nothing goes on in the chat after an answer: it came late, or a team asked for it (#1965). */
   chat_status?: Conversation['status'];
+  /** Someone answered or stopped this before, and that counts. */
+  repeat?: boolean;
   conversation_id?: string;
   pendingToolCalls?: OpenAI.ChatCompletionMessageFunctionToolCall[];
   debugState?: DebuggerStateView;
@@ -591,6 +593,7 @@ const Chat: React.FC = () => {
     'elicitation-done': 'chat.page.inputDoneFailed',
     'elicitation-decline': 'chat.page.inputRefuseFailed',
     'elicitation-cancel': 'chat.page.inputCancelFailed',
+    late: 'chat.page.inputLate',
   } as const;
   const [pendingInputErrorRevision, setPendingInputErrorRevision] = useState(0);
   const [error, setError] = useState<string | null>(null); // General error display
@@ -1017,7 +1020,7 @@ const Chat: React.FC = () => {
   // Silent sidebar refreshes share one request. If an event arrives while that
   // request is in flight, coalesce all such events into one trailing refresh
   // rather than overlapping list scans or losing the latest state.
-  const silentListRefreshInFlightRef = useRef<Promise<void> | null>(null);
+  const silentListRefreshInFlightRef = useRef<Promise<unknown> | null>(null);
   const silentListRefreshQueuedRef = useRef(false);
   // Conversations whose DELETE is in flight: a list refresh racing the delete
   // must not re-add them to the sidebar.
@@ -1119,6 +1122,7 @@ const Chat: React.FC = () => {
           });
           serverItems.push(...page.items);
         }
+        setHistoryError(null);
         fetchedList = [...new Map([...pinnedItems, ...serverItems].map(item => [item.id, item])).values()]
           // Never re-add a conversation whose DELETE is still in flight.
           .filter(c => !pendingDeleteIdsRef.current.has(c.id))
@@ -1208,10 +1212,12 @@ const Chat: React.FC = () => {
     }
 
     const drainRefreshes = async () => {
+      let answer: unknown;
       do {
         silentListRefreshQueuedRef.current = false;
-        await run();
+        answer = await run();
       } while (silentListRefreshQueuedRef.current);
+      return answer;
     };
     const trackedRequest = drainRefreshes().finally(() => {
       if (silentListRefreshInFlightRef.current === trackedRequest) {
@@ -2890,6 +2896,17 @@ const Chat: React.FC = () => {
     openEventStream(currentConversationId, 0, { activityOnly: true });
   }, [currentConversationId, currentConversationSummary?.status, openEventStream]);
 
+  // The chat on screen waited for the person. Somebody answered it elsewhere, and
+  // its run ended before the list showed it running: load what became of it.
+  const waitingOnScreenRef = useRef<string | null>(null);
+  useEffect(() => {
+    const status = currentConversationSummary?.status;
+    const waited = currentConversationId !== null && waitingOnScreenRef.current === currentConversationId;
+    waitingOnScreenRef.current = status === 'awaiting_tool_approval' ? currentConversationId : null;
+    if (!waited || !isFinishedRunStatus(status) || loadingConversationIdRef.current === currentConversationId) return;
+    void fetchDetailedConversation(currentConversationId);
+  }, [currentConversationId, currentConversationSummary?.status, fetchDetailedConversation]);
+
   // The sidebar reports the run on screen finished, yet its "done" never came
   // over this page's stream (lost in a reset, or the stream went quiet). After a
   // quiet spell, check with a fresh snapshot instead of spinning until a reload.
@@ -4470,6 +4487,7 @@ const Chat: React.FC = () => {
         markConvRunning(currentConversationId, false);
         patchConversationStatus(currentConversationId, data.chat_status);
         releaseLiveView(currentConversationId);
+        if (data.repeat) setError(pendingInputErrorKeys.late);
         void fetchDetailedConversation(currentConversationId);
         return;
       }
@@ -4571,6 +4589,15 @@ const Chat: React.FC = () => {
     if (!conversationId) return;
     setError(null);
     setErrorInfo(null);
+    // A chat whose run ended while it waited goes on in a new one: this page follows it from before the answer.
+    const newRun = eventSourceRef.current ? undefined : runRequestsRef.current.begin(conversationId);
+    if (newRun) {
+      setIsLoading(true);
+      setLoadingConversationId(conversationId);
+      markConvRunning(conversationId, true);
+      patchConversationStatus(conversationId, 'running');
+      await openEventStream(conversationId);
+    }
     try {
       const response = await fetch(withWorkspaceUrl(`/v1/chat/conversations/${encodeURIComponent(conversationId)}/respond`), {
         method: 'POST',
@@ -4581,14 +4608,26 @@ const Chat: React.FC = () => {
         const failure = await response.json().catch(() => ({})) as { error?: string };
         throw new Error(failure.error ?? 'Unable to respond to this request.');
       }
+      const data = await response.json() as ChatApiResponse;
+      if (data.chat_status) {
+        markConvRunning(conversationId, false);
+        patchConversationStatus(conversationId, data.chat_status);
+        releaseLiveView(conversationId);
+        void fetchDetailedConversation(conversationId);
+      } else if (newRun && data.status !== 'running') handleApiResponse(data, newRun);
       if (currentConversationIdRef.current === conversationId) {
-        setError(null);
+        setError(data.repeat ? pendingInputErrorKeys.late : null);
         setErrorInfo(null);
         if (body.elicitationId) setPendingElicitation(pending => cancelPendingElicitation(pending, body.elicitationId!));
         if (body.questionId) setPendingQuestion(pending => clearPendingQuestion(pending, body.questionId!));
       }
     } catch (err) {
       log.warn('Failed to respond to pending input', { conversationId, action: body.action, err });
+      if (newRun) {
+        markConvRunning(conversationId, false);
+        releaseLiveView(conversationId);
+        void fetchDetailedConversation(conversationId);
+      }
       if (currentConversationIdRef.current === conversationId) {
         setErrorInfo(null);
         // A fast repeated failure can batch with the clear above. Remount its
@@ -5215,6 +5254,7 @@ const Chat: React.FC = () => {
   const viewedConversationAwaitingApproval =
     currentConversationSummary?.status === 'awaiting_tool_approval' ||
     !!pendingToolCalls;
+  const viewedConversationAsks = !!pendingQuestion || !!pendingElicitation;
   const viewedConversationParked =
     viewedConversationAwaitingApproval ||
     currentConversationSummary?.status === 'paused_debug';
@@ -6220,6 +6260,7 @@ const Chat: React.FC = () => {
                   liveStats={liveStats}
                   lanes={liveLanes}
                   onOpenLane={setCurrentConversationId}
+                  awaitingApproval={viewedConversationAsks}
                   onStop={handleCancelRequest}
                   stopDisabled={!currentConversationId}
                   // #400: only the conversation on screen may paint a countdown.
@@ -6246,7 +6287,7 @@ const Chat: React.FC = () => {
               {error && (
                 <Alert
                   key={error === pendingInputErrorKey ? pendingInputErrorRevision : undefined}
-                  severity="error"
+                  severity={error === pendingInputErrorKeys.late ? 'info' : 'error'}
                   aria-atomic="true"
                   sx={{ mt: 2 }}
                   action={error !== pendingInputErrorKey && (
@@ -6402,6 +6443,7 @@ const Chat: React.FC = () => {
             liveStats={liveStats}
             lanes={liveLanes}
             onOpenLane={setCurrentConversationId}
+            awaitingApproval={viewedConversationAsks}
             onStop={handleCancelRequest}
             stopDisabled={!currentConversationId}
             // #400: only the conversation on screen may paint a countdown.

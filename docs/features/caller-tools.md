@@ -54,7 +54,7 @@ and `src/shared/openaiResponses/providerTools.ts`.
 A turn or run that waits for the app heals itself; nothing stays blocked until a
 restart:
 
-- It waits as long as a live approval does (30 minutes).
+- It waits 30 minutes for the app. (A person who is asked something has no limit.)
 - At most one waiting turn per GiB of memory is kept (at least two); when more wait,
   the one that waited longest is let go.
 - A flow run that waits for its app is the first run stopped when another run of the
@@ -76,7 +76,7 @@ answered from the conversation, as above.
 
 ## Checking it
 
-"Test model" on a model card runs a tool call. For the Claude subscription, Codex and
+"Test it" on an AI runs a tool call. For the Claude subscription, Codex and
 Antigravity it runs one twice: once in a chat and once the way an app that calls
 FLUJO does. The details say which one failed.
 

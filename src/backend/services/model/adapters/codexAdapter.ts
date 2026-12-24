@@ -8,11 +8,11 @@ import { promises as fs } from 'fs';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createLogger } from '@/utils/logger';
 import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
-import { resolvePendingApproval, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { liveSessionToolIdentities } from '@/backend/execution/flow/handlers/liveToolIdentities';
 import { mcpService } from '@/backend/services/mcp';
+import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { getRunResourceSettings } from '@/backend/services/runResources';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
@@ -405,24 +405,15 @@ export class CodexAdapter implements CompletionAdapter {
     ): Promise<CallToolResult | null> => {
       requestSignal?.throwIfAborted();
       if (!requestToolApproval) return null;
-      const cancelApproval = bindToCurrentWorkspace(() => {
-        if (conversationId && resolvePendingApproval(conversationId, callId, false)) {
-          executionEventBus.emitterFor(conversationId)({ type: 'run:awaiting_approval',
-            pendingToolCalls: listPendingToolCalls(conversationId) });
-        }
-      });
-      requestSignal?.addEventListener('abort', cancelApproval, { once: true });
       let approved: boolean;
       try {
-        const approval = requestToolApproval({ id: callId, name, args });
-        if (requestSignal?.aborted) cancelApproval();
-        approved = await approval;
+        approved = await requestToolApproval({ id: callId, name, args, programSignal: requestSignal });
         requestSignal?.throwIfAborted();
       } catch (error) {
         if (requestSignal?.aborted) recordToolResult({ id: callId,
           failed: true, resultContent: 'The user input request ended before approval; no answer was submitted.' });
         throw error;
-      } finally { requestSignal?.removeEventListener('abort', cancelApproval); }
+      }
       if (approved) return null;
       const rejectionText = 'tool denied';
       const ui = await resolveRejectedUi?.(rejectionText);
@@ -545,7 +536,7 @@ export class CodexAdapter implements CompletionAdapter {
                 let isError = false;
                 let failed = false;
                 try {
-                  const localResult = await localExec(args ?? {});
+                  const localResult = await localExec(args ?? {}, { signal: requestSignal, toolCallId: callId });
                   const split = splitToolResultMedia(localResult as CallToolResult);
                   localMedia = split.mediaItems;
                   failed = split.textResult?.isError === true;
@@ -648,7 +639,7 @@ export class CodexAdapter implements CompletionAdapter {
             }
             log.debug('Codex tool call', { server, tool: originalTool, exposedAs: readableName });
             const toolStartedAt = Date.now();
-            const result = await mcpService.callTool(
+            const result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
               server,
               originalTool,
               effectiveArgs,
@@ -672,7 +663,7 @@ export class CodexAdapter implements CompletionAdapter {
               ownerScopeForRun({ runId, conversationId }),
               conversationId ? { conversationId } : undefined,
               ...(executionExtensionContext ? [executionExtensionContext] as const : [] as const),
-            );
+            ));
             if (executionExtensionContext) {
               await assertExecutionExtensionCurrent(executionExtensionContext, { conversationId, runId });
             }
@@ -856,7 +847,7 @@ export class CodexAdapter implements CompletionAdapter {
     let usage: CodexUsageLike | undefined;
     let unknownResumedSdkUsage = Boolean(sdkFallbackPath && resumeThreadId);
     let streamedText = false;
-    let failure: string | undefined;
+    let failure: Error | undefined;
     let completedTurn = false;
     let capturedThreadId = resumeThreadId;
     let runtimeHome: string | undefined;
@@ -1369,9 +1360,8 @@ export class CodexAdapter implements CompletionAdapter {
               if (!ordinaryThread) usage = event.usage as CodexUsageLike;
               completedTurn = true;
             } else if (event.type === 'turn.failed') {
-              attemptFailure = new Error(
-                (event as { error?: { message?: string } }).error?.message ?? 'unknown error',
-              );
+              const { message, ...facts } = event.error ?? { message: 'unknown error' };
+              attemptFailure = Object.assign(new Error(message), facts);
             }
 
             // Poll after recording the current SDK event. If it carried the end
@@ -1479,12 +1469,14 @@ export class CodexAdapter implements CompletionAdapter {
           log.warn('Codex connection closed mid-response; continuing the same thread once');
           continue;
         }
-        failure = attemptFailure.message;
+        failure = attemptFailure;
         break;
       }
 
       if (failure && handoffCalls.length === 0 && !endedByCaller) {
-        throw new Error(`Codex run failed: ${failure}`);
+        throw Object.assign(new Error(`Codex run failed: ${failure.message}`), {
+          status: propertyOf(failure, 'status'), code: propertyOf(failure, 'code'),
+        });
       }
     } catch (err) {
       if (isConversationDurabilityError(err)) throw err;

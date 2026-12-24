@@ -71,7 +71,7 @@ export const STAGES = [
     async run({ page, baseUrl, log, stub, notes }) {
       const run = randomUUID().slice(0, 8);
       const model = await postJson(baseUrl, 'api/model', {
-        // Like the AI Setup page, a keyless provider is saved with the placeholder key "ollama".
+        // Like the AI models page, a keyless provider is saved with the placeholder key "ollama".
         name: STUB_MODEL_ID, displayName: `Local stub AI ${run}`, provider: 'ollama', baseUrl: stub.url, ApiKey: 'ollama',
       }, log);
       const agent = await postJson(baseUrl, 'api/flow/model-agent', {

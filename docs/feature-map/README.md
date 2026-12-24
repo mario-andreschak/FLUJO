@@ -180,7 +180,7 @@ same computer.
 The order below doubles as the sweep order for a broad "did we break the app" pass.
 
 - [Home](home.md): the three first steps (connect an AI, create an agent, talk to it).
-- [AI Setup](ai-setup.md): connect and manage the AI models every agent uses.
+- [AI models](ai-setup.md): connect and manage the AI models every agent uses.
 - [Connected Apps](connected-apps.md): connect apps (MCP tool servers) that give agents extra abilities.
 - [Agents](agents.md): the agent (flow) list and the visual builder.
 - [Chats](talk.md): chat with a saved agent, or Quick Chat straight with a model.
@@ -192,7 +192,7 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 - [Roles](roles.md): reusable job descriptions that Personas start from.
 - [Packages](packages.md): build, install and share bundles of agents, models and servers.
 - [Chain Chat](chain-chat.md): a read-only map of a conversation and the chats its sub-agents started.
-- [Statistics](statistics.md): how agents have been behaving: runs, success, tokens and time.
+- [Usage](statistics.md): what is left of each plan, what was spent, and what each AI, agent and app did.
 - [World](world.md): a full-screen, playful front door with an animated companion.
 - [Improve agents](improve-agents.md): test better instructions on examples, use them, go back.
 - [Help](help.md): API reference, tutorials and online guides.

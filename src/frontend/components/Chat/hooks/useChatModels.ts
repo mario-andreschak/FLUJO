@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { modelService } from '@/frontend/services/model';
 import type { Model } from '@/shared/types/model';
-import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
+import { canAnswerChats } from '@/shared/types/model/newChats';
 
 export interface ChatModels {
   all: Model[];
@@ -38,7 +38,7 @@ export function useChatModels(request: string | null): ChatModels {
   }, [current]);
 
   const selectable = useMemo(
-    () => (all ?? []).filter((model) => materializeFallbackPolicy(model, all ?? []).supportsTools !== false),
+    () => (all ?? []).filter((model) => canAnswerChats(model, all ?? [])),
     [all],
   );
   const failed = all === null && current !== null && failedRequest === current;

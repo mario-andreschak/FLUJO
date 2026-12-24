@@ -7,6 +7,8 @@ export const CHANGE_TOPICS = [
   // Cloud machines being made, and what linked machines and provider accounts said last.
   'fleet',
   'goals', 'meetings', 'models', 'personas', 'projects', 'saving', 'servers', 'teams',
+  // Something was counted for the usage page.
+  'usage',
   // A chat made a step, so files of its project may be different.
   'work',
   'workflows',

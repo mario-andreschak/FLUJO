@@ -1,0 +1,236 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import UsagePage from '@/frontend/components/usage/UsagePage';
+import { dayAfter } from '@/frontend/services/statistics';
+import { installChangeStream } from '../../../helpers/changeStream';
+import { answers, plan, renderAgain, renderAt, row, summary, TODAY, tokens, usage } from './usageFixtures';
+
+jest.mock('next/navigation', () => jest.requireActual('../../navigationOfTheWindow').navigationOfTheWindow());
+
+const realFetch = global.fetch;
+afterEach(() => {
+  global.fetch = realFetch;
+});
+
+const daily = [
+  { date: dayAfter(TODAY, -1), summary: summary({ runs: 1, usage: tokens(200_000) }) },
+  { date: TODAY, summary: summary({ runs: 2, usage: tokens(1_000_000) }) },
+];
+const open = (address = '/statistics') => renderAt(address, <UsagePage />);
+
+it('shows what is left of each plan, what was spent, a bar per day and a row per AI', async () => {
+  const asked = answers(() => usage({
+    daily,
+    costs: [{ id: 'openrouter', name: 'OpenRouter', usd: 3.2, calls: 4 }],
+    rows: [
+      row('claude', { name: 'Claude', billing: 'subscription', runs: 41, successes: 40, errors: 1, usage: tokens(61_400_000) }),
+      row('llama', { name: 'Llama', billing: 'local', runs: 1, cancelled: 1, usage: { ...tokens(0), unreportedCalls: 1 } }),
+      row('gpt', { name: 'GPT', billing: 'api', runs: 2, successes: 2, usage: tokens(900), cost: { usd: 3.2, calls: 2 } }),
+    ],
+  }), [plan('claude', { windows: [
+    { id: 'week', label: '10080 minutes', remainingPercent: 41, resetAt: new Date(Date.now() + 3 * 86_400_000).toISOString() },
+    { id: 'short', label: '300 minutes', remainingPercent: 90, resetAt: null },
+  ] })]);
+  open();
+
+  expect(await screen.findByRole('heading', { level: 1, name: 'Usage' })).toBeInTheDocument();
+  const cards = within(await screen.findByRole('list', { name: 'What is left and what was spent' }));
+  expect(cards.getByText('41% left')).toBeInTheDocument();
+  expect(cards.getByText(/^full again on /)).toBeInTheDocument();
+  expect(cards.getByText('USD 3.20')).toBeInTheDocument();
+  expect(cards.getByText('spent · Last 7 days')).toBeInTheDocument();
+
+  const bars = within(screen.getByRole('list', { name: 'Read and written per day' })).getAllByRole('link');
+  expect(bars).toHaveLength(7);
+  expect(bars[6]).toHaveAccessibleName(/: 1 million tokens$/);
+  expect(bars[6]).toHaveAttribute('href', `/statistics?from=${TODAY}&to=${TODAY}`);
+
+  const cells = screen.getAllByRole('row').map(line => within(line).queryAllByRole('cell').map(cell => cell.textContent?.replace(' ', ' ')));
+  expect(cells).toEqual([[], ['41', '98%', '61.4M', 'in your plan'], ['1', '–', 'not reported', 'nothing'], ['2', '100%', '900', 'USD 3.20']]);
+  expect(screen.getByRole('link', { name: 'Claude' })).toHaveAttribute('href', '/statistics/all?modelId=claude');
+  expect(screen.getByRole('link', { name: 'All numbers' })).toHaveAttribute('href', '/statistics/all');
+  expect(Object.fromEntries(asked[0].searchParams)).toMatchObject({ view: 'usage', by: 'models', from: dayAfter(TODAY, -6), to: TODAY, sort: 'tokens' });
+});
+
+it('keeps the days and the table in the address, so Back returns to them', async () => {
+  const asked = answers(() => usage({ daily, rows: [row('github', { toolCalls: 5, toolFailures: 1 })] }));
+  open();
+  fireEvent.click(await screen.findByRole('tab', { name: 'By app' }));
+  expect(window.location.search).toBe('?by=apps');
+  fireEvent.click(screen.getByRole('button', { name: 'Days: Last 7 days' }));
+  expect(screen.getByRole('menuitemradio', { name: 'Last 7 days' })).toBeChecked();
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Last 30 days' }));
+  expect(window.location.search).toBe('?by=apps&period=30');
+  await waitFor(() => expect(Object.fromEntries(asked.at(-1)!.searchParams)).toMatchObject({ by: 'apps', sort: 'toolCalls', from: dayAfter(TODAY, -29) }));
+  await waitFor(() => expect(screen.getByRole('link', { name: 'github' })).toHaveAttribute('href', '/statistics/all?period=30&appId=github'));
+  expect(screen.getAllByRole('cell').map(cell => cell.textContent)).toEqual(['5', '80%', '0 ms']);
+  act(() => window.history.back());
+  await waitFor(() => expect(window.location.search).toBe('?by=apps'));
+  expect(await screen.findByRole('button', { name: 'Days: Last 7 days' })).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'By app', selected: true })).toBeInTheDocument();
+});
+
+it('takes chosen days in any order', async () => {
+  answers(() => usage({ daily }));
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: /^Days:/ }));
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Other days…' }));
+  fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-02-09' } });
+  fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2026-02-01' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+  expect(window.location.search).toBe('?from=2026-02-01&to=2026-02-09');
+});
+
+it('goes from bar to bar with the arrow keys', async () => {
+  answers(() => usage({ daily }));
+  open();
+  const bars = within(await screen.findByRole('list', { name: 'Read and written per day' })).getAllByRole('link');
+  expect(bars.map(bar => bar.tabIndex)).toEqual([-1, -1, -1, -1, -1, -1, 0]);
+  bars[6].focus();
+  fireEvent.keyDown(bars[6], { key: 'ArrowLeft' });
+  expect(bars[5]).toHaveFocus();
+  fireEvent.keyDown(bars[5], { key: 'Home' });
+  expect(bars[0]).toHaveFocus();
+});
+
+it('leads to a chat when there are no numbers yet, and still shows the plans', async () => {
+  answers(() => usage({ firstDay: null, total: summary() }), [plan('claude', { status: 'unknown', reason: 'usage-permission' })]);
+  open();
+  expect(await screen.findByRole('heading', { name: 'No numbers yet' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Start a chat' })).toHaveAttribute('href', '/chat');
+  expect(screen.getByRole('button', { name: /: Why\?$/ })).toBeInTheDocument();
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+});
+
+it('offers everything since the first day when the chosen days are quiet', async () => {
+  answers(() => usage({ total: summary() }));
+  open('/statistics?by=apps&period=today');
+  expect(await screen.findByRole('link', { name: 'Show everything since the first day' })).toHaveAttribute('href', '/statistics?by=apps&period=all');
+});
+
+it('shows 2,000 rows page by page', async () => {
+  const page = (from: number) => Array.from({ length: 1_000 }, (_, index) => row(`AI ${from + index}`));
+  const asked = answers(address => (address.searchParams.get('view') === 'ranking'
+    ? { dimension: 'models', rows: [row('AI 999'), ...page(1_000)] }
+    : usage({ rows: page(0), nextCursor: 'after-999' })));
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+  await waitFor(() => expect(screen.getByText('AI 1999')).toBeInTheDocument());
+  expect(screen.getAllByText('AI 999')).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+  expect(asked.at(-1)!.searchParams.get('cursor')).toBe('after-999');
+}, 30_000);
+
+it('asks for the numbers again only after something was counted', async () => {
+  jest.useFakeTimers();
+  const stream = installChangeStream();
+  const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  try {
+    const asked = answers(() => usage());
+    open();
+    await passTime(100);
+    await stream.quiet(60 * 60_000, passTime);
+    expect(asked).toHaveLength(1);
+    stream.changed('usage');
+    await passTime(100);
+    expect(asked).toHaveLength(2);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('loses no row when one changes its place between two pages', async () => {
+  const stream = installChangeStream();
+  let isLater = false;
+  const line = (from: number) => ['Claude', 'GPT', 'Qwen', 'Llama'].slice(from, from + 2);
+  const laterLine = (from: number) => ['Claude', 'Qwen', 'GPT', 'Llama'].slice(from, from + 2);
+  const rows = (from: number) => (isLater ? laterLine(from) : line(from)).map(name => row(name));
+  answers(address => (address.searchParams.get('view') === 'ranking' ? { dimension: 'models', rows: rows(2) } : usage({ rows: rows(0), nextCursor: 'after-2' })));
+  open();
+  const names = () => screen.getAllByRole('rowheader').map(cell => cell.textContent);
+  fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+  await waitFor(() => expect(names()).toEqual(['Claude', 'GPT', 'Qwen', 'Llama']));
+  isLater = true;
+  stream.changed('usage');
+  await waitFor(() => expect(names()).toEqual(['Claude', 'Qwen', 'GPT', 'Llama']), { timeout: 15_000 });
+});
+
+it('returns to the row that led away, with all rows a person had opened', async () => {
+  answers(address => (address.searchParams.get('view') === 'ranking' ? { dimension: 'models', rows: [row('Qwen')] } : usage({ rows: [row('Claude')], nextCursor: 'after-1' })));
+  const { unmount } = open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+  const link = await screen.findByRole('link', { name: 'Qwen' });
+  link.addEventListener('click', event => event.preventDefault());
+  fireEvent.click(link);
+  const kept: unknown = window.history.state;
+  unmount();
+  window.history.replaceState(kept, '');
+  const scroll = jest.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
+  renderAgain(<UsagePage />);
+  expect(await screen.findByRole('link', { name: 'Qwen' })).toHaveFocus();
+  expect(scroll).toHaveBeenCalledTimes(1);
+  scroll.mockRestore();
+});
+
+it('keeps the last number of a plan while it is read again, and offers no excuse for one', async () => {
+  const windows = [{ id: 'week', label: '10080 minutes' as const, remainingPercent: 41, resetAt: null }];
+  let finish: (plans: ReturnType<typeof plan>[]) => void = () => undefined;
+  const checked = new Promise<ReturnType<typeof plan>[]>(resolve => { finish = resolve; });
+  answers(() => usage(), [
+    plan('claude', { windows, status: 'stale', observedAt: new Date(Date.now() - 3_600_000).toISOString() }),
+    plan('codex', { provider: 'codex', status: 'unknown', observedAt: null }),
+  ], checked);
+  open();
+  expect(await screen.findByText('41% left')).toBeInTheDocument();
+  expect(screen.getByText('Checking…')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Why\?$/ })).not.toBeInTheDocument();
+  expect(screen.queryByText('Outdated')).not.toBeInTheDocument();
+  await act(async () => finish([
+    plan('claude', { windows: [{ ...windows[0], remainingPercent: 38 }] }), plan('codex', { provider: 'codex', status: 'unknown', reason: 'collection-failed', refreshFailed: true, observedAt: null }),
+  ]));
+  expect(await screen.findByText('38% left')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Your ChatGPT plan: Why?' })).toBeInTheDocument();
+});
+
+it('shows every limit of a plan in the words of its card', async () => {
+  answers(() => usage(), [plan('claude', { modelName: 'Claude Opus', windows: [
+    { id: 'week', label: '10080 minutes', remainingPercent: 41, resetAt: new Date(Date.now() + 3 * 86_400_000).toISOString() },
+    { id: 'short', label: '300 minutes', remainingPercent: null, resetAt: null },
+    { id: 'opus', label: 'Opus · 10080 minutes', modelFamily: 'opus', remainingPercent: 60, resetAt: null },
+  ] })]);
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Your Claude plan: All limits' }));
+  const sheet = within(screen.getByRole('dialog', { name: 'Your Claude plan' }));
+  const limits = within(sheet.getByRole('list', { name: 'All limits' })).getAllByRole('listitem');
+  expect(limits[0]).toHaveTextContent(/^7 days41% left.*full again on /);
+  expect(limits[2]).toHaveTextContent(/^Opus · 7 days60% left$/);
+  expect(limits[1]).not.toHaveTextContent('%');
+  expect(sheet.getByText('Claude Opus')).toBeInTheDocument();
+});
+
+it('keeps the numbers it has when reading again fails, and tries again', async () => {
+  let isDown = false;
+  answers(() => (isDown ? undefined : usage({ rows: [row('Claude')] })));
+  open();
+  expect(await screen.findByText('Claude')).toBeInTheDocument();
+  isDown = true;
+  fireEvent.click(screen.getByRole('tab', { name: 'By agent' }));
+  expect(await screen.findByText(/could not be read. FLUJO keeps trying/)).toBeInTheDocument();
+  expect(screen.getByText(/Below are still the numbers from before\./)).toBeInTheDocument();
+  expect(screen.getByText('Claude')).toBeInTheDocument();
+  isDown = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument());
+});
+
+it('says when days are counted in world time', async () => {
+  answers(() => usage({ timeZone: 'Known/ByTheServer' }));
+  open();
+  expect(await screen.findByText(/^Days are counted in world time/)).toBeInTheDocument();
+});
+
+it('shows the numbers and says so when the plans cannot be read', async () => {
+  answers(() => usage({ rows: [row('Claude')] }), 'unreadable');
+  open();
+  expect(await screen.findByText(/^What is left of the plan could not be read/)).toBeInTheDocument();
+  expect(screen.getByText('Claude')).toBeInTheDocument();
+});

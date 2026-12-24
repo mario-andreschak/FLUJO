@@ -36,8 +36,8 @@ export class MeetingRequestError extends Error {
 async function parse<T>(response: Response): Promise<T> {
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    const message = data && typeof data === 'object' && 'error' in data
-      ? String(data.error)
+    const message = data?.error
+      ? String(data.error.message ?? data.error)
       : `Meeting request failed (HTTP ${response.status})`;
     throw new MeetingRequestError(message, typeof data?.code === 'string' ? data.code : undefined);
   }
