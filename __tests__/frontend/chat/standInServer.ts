@@ -7,6 +7,7 @@ import type { ChatPageApi, ChatPageStreamHandlers, FileToUpload, MessagePageQuer
 import type { DeviceNews, DeviceStorage, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
 import type { ChatDraft, DraftFile } from '@/frontend/chat/store/state';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+// The browser tests load this file too, and there only relative paths lead to code.
 import {
   chatGroupOf,
   compareChats,
@@ -25,7 +26,7 @@ import {
   type Positions,
   type SendMessage,
   type StopChat,
-} from '@/shared/types/chatPage';
+} from '../../../src/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 
 export class StandInApiError extends Error {

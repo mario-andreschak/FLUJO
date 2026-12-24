@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { json } from 'node:stream/consumers';
 import type { Page } from '@playwright/test';
-import type { ChatPageStreamRequest, MatterAnswer, SendMessage } from '@/shared/types/chatPage';
+import type { ChatPageStreamRequest, MatterAnswer, SendMessage, StopChat } from '@/shared/types/chatPage';
 import { StandInNetwork, StandInServer } from '../../__tests__/frontend/chat/standInServer';
 
 type Api = ReturnType<StandInNetwork['api']>;
@@ -47,7 +47,7 @@ const routes = (api: Api): Array<[string, RegExp, (asked: Asked) => Promise<unkn
     ['POST', exactly(`${chat}/messages`), async ({ ids: [id], body }) => api.sendMessage(id, await body() as SendMessage)],
     ['PATCH', exactly(message), async ({ ids: [id, sent], body }) => api.patchMessage(id, sent, await body() as object)],
     ['DELETE', exactly(message), ({ ids: [id, sent] }) => api.deleteMessage(id, sent)],
-    ['POST', exactly(`${chat}/stop`), ({ ids: [id] }) => api.stopChat(id)],
+    ['POST', exactly(`${chat}/stop`), async ({ ids: [id], body }) => api.stopChat(id, await body() as StopChat)],
     ['PATCH', exactly(`${chat}/setup`), async ({ ids: [id], body }) => api.changeSetup(id, await body() as Parameters<Api['changeSetup']>[1])],
     ['PUT', exactly('/api/chat/attachments/([^/]+)'), async ({ ids: [id], query, request }) => {
       let size = 0;
