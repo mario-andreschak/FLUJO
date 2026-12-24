@@ -39,7 +39,7 @@ test('changed code: committed since the merge base, uncommitted and untracked, e
 test('an import names a file by its folder and name, and an index by its two folders', () => {
   assert.equal(importName('src/frontend/components/shared/AllowanceBar.tsx'), 'shared/AllowanceBar');
   assert.equal(importName('src/app/api/workspaces/route.ts'), 'workspaces/route');
-  assert.equal(importName('src/frontend/components/Chat/index.tsx'), 'components/Chat');
+  assert.equal(importName('src/frontend/components/Fleet/index.tsx'), 'components/Fleet');
   assert.equal(importName('mcp-servers\\shared\\src\\index.ts'), 'shared/src');
   assert.equal(importName('setup.ts'), 'setup');
 });

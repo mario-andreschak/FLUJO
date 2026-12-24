@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   EVIDENCE_DIR, gotoWithRetry, isAlive, loadChromium, parseArgs, parseViewport, readState, routeUrl, save, settle,
 } from '../flujo-drive.mjs';
+import { chooseHowMuchItMayDo, connectByAddress, openDetails, question, sendMessage, visible } from '../chat-page.mjs';
 import { startProductionFlujo } from './production.mjs';
 import { STUB_FINAL_PREFIX, STUB_MODEL_ID, startStubModel } from './stub-model.mjs';
 
@@ -36,7 +37,6 @@ Screenshots and accessibility snapshots of every stage, plus report.json, are sa
 ${path.join(EVIDENCE_DIR, 'first-journey')}. Exit code 0 means every stage passed without errors on
 the page and, on the production build, within ${TARGET_SECONDS / 60} minutes.`;
 
-const visible = (locator) => locator.filter({ visible: true }).first();
 const button = (page, name, exact = false) => visible(page.getByRole('button', { name, exact }));
 const link = (page, name) => visible(page.getByRole('link', { name }));
 
@@ -59,22 +59,23 @@ async function json(response) {
 export const STAGES = [
   {
     id: 'home',
-    title: 'Home points a new user at Connect AI',
+    title: 'Start takes the first message and asks who should answer it',
     async run({ page, baseUrl, log, notes }) {
       await openNavigationTo(page, baseUrl, log);
-      await link(page, 'Connect AI').waitFor({ timeout: WAIT });
-      notes.setupCards = (await page.getByRole('region', { name: 'Getting started' }).innerText()).replace(/\s+/g, ' ');
+      await visible(page.getByRole('heading', { name: 'What should we do?' })).waitFor({ timeout: WAIT });
       notes.tourShown = await page.getByText('Start with an AI').isVisible();
+      if (notes.tourShown) await button(page, 'Close tour').click();
+      await sendMessage(page, NAMES.question);
+      const who = page.getByRole('region', { name: 'Who should answer?' });
+      await who.getByText('Another AI', { exact: true }).waitFor({ timeout: WAIT });
+      notes.whoShouldAnswer = (await who.innerText()).replace(/\s+/g, ' ');
     },
   },
   {
     id: 'connect-ai',
     title: 'Connect a local AI by hand (Ollama-style, no key)',
     async run({ page, log, stub }) {
-      // The guided tour may open on Home; following its highlighted button must not bounce back.
-      await link(page, 'Connect AI').click();
-      await visible(page.getByRole('dialog', { name: 'Add an AI' })).waitFor({ timeout: WAIT });
-      await button(page, 'Another provider or address').click();
+      await connectByAddress(page);
       await visible(page.getByLabel('Name', { exact: true })).fill(NAMES.ai);
       await visible(page.getByRole('combobox', { name: 'Service' })).click();
       await visible(page.getByRole('option', { name: 'Ollama', exact: true })).click();
@@ -117,12 +118,9 @@ export const STAGES = [
   {
     id: 'build-agent',
     title: 'Build an agent in the simple builder and try it',
-    async run({ page, baseUrl, log, notes }) {
-      await openNavigationTo(page, baseUrl, log);
-      // With the bundled FLUJO agent, Home may offer "Create another" instead of "Open simple builder".
-      const create = link(page, /^(Open simple builder|Create another)$/);
-      notes.createAgentLabel = (await create.innerText()).trim();
-      await create.click();
+    async run({ page, baseUrl, log }) {
+      await openNavigationTo(page, routeUrl(baseUrl, 'flows'), log);
+      await button(page, 'Start simple').click();
       await seeText(page, 'Build it like a simple recipe.');
       await button(page, 'No, I’ll build it myself').click();
       await visible(page.getByLabel('Workflow goal')).fill(NAMES.goal);
@@ -140,14 +138,9 @@ export const STAGES = [
     id: 'run-with-approval',
     title: 'Run the agent, approve its tool call, read the answer',
     async run({ page, log }) {
-      const approvals = page.getByRole('checkbox', { name: 'Require tool approvals' });
-      if (!(await visible(approvals).isVisible().catch(() => false))) await button(page, 'Run options', true).click();
-      await visible(approvals).check();
-      await page.keyboard.press('Escape');
-      await visible(page.getByRole('textbox', { name: 'Message' })).fill(NAMES.question);
-      await button(page, 'Send message', true).click();
-      await seeText(page, 'Tool approval required');
-      await button(page, 'Approve', true).click();
+      await chooseHowMuchItMayDo(page, 'Ask first');
+      await sendMessage(page, NAMES.question);
+      await question(page, /^Use the tool|^Use .* in /).getByRole('button', { name: 'Allow', exact: true }).click({ timeout: WAIT });
       await seeText(page, STUB_FINAL_PREFIX);
       await settle(page, log);
     },
@@ -156,8 +149,9 @@ export const STAGES = [
     id: 'inspect-steps',
     title: 'Inspect the executed steps of the run',
     async run({ page }) {
-      await button(page, 'Toggle executed steps panel', true).click();
-      await seeText(page, 'Executed steps');
+      const steps = await openDetails(page, 'Steps');
+      await steps.getByRole('heading', { name: 'Path through the agent' }).waitFor({ timeout: WAIT });
+      await steps.getByRole('heading', { name: 'All of the work' }).waitFor({ timeout: WAIT });
     },
   },
   {

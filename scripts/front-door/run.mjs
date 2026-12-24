@@ -142,7 +142,7 @@ export const CHECKS = [
     title: 'A chat through the front door shows the app view from the front door sandbox address',
     async run({ page, frontDoor, log, notes }) {
       await runStep(page, { do: 'fill', label: 'Message', value: NAMES.question, exact: true }, frontDoor.dashboardOrigin, log);
-      await runStep(page, { do: 'click', role: 'button', name: 'Send message' }, frontDoor.dashboardOrigin, log);
+      await runStep(page, { do: 'click', role: 'button', name: 'Send', exact: true }, frontDoor.dashboardOrigin, log);
       await runStep(page, { do: 'expect-text', text: STUB_FINAL_PREFIX, timeout: WAIT }, frontDoor.dashboardOrigin, log);
       const view = await waitForView(page);
       const sandbox = view.parentFrame();

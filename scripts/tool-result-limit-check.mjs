@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, routeUrl, save, settle } from './flujo-drive.mjs';
+import { connectByAddress, sendMessage, visible } from './chat-page.mjs';
 import { startProductionFlujo } from './first-journey/production.mjs';
 import { STUB_MODEL_ID, planCompletion, startStubModel } from './first-journey/stub-model.mjs';
 
@@ -90,7 +91,6 @@ export function planLimitCompletion(body, folder) {
   return { role: 'assistant', content: `I could not read ${BIG_FILE}.` };
 }
 
-const visible = (locator) => locator.filter({ visible: true }).first();
 const button = (page, name, exact = false) => visible(page.getByRole('button', { name, exact }));
 
 async function seeText(page, wanted, timeout = WAIT) {
@@ -107,8 +107,7 @@ async function openRunningAndLimits(page, baseUrl, log) {
 }
 
 async function ask(page, question, reply) {
-  await visible(page.getByRole('textbox', { name: 'Message' })).fill(question);
-  await button(page, 'Send message', true).click();
+  await sendMessage(page, question);
   await seeText(page, reply);
 }
 
@@ -171,10 +170,7 @@ export const STAGES = [
       await settle(page, log);
       const close = button(page, 'Close tour', true);
       if (await close.isVisible().catch(() => false)) await close.click();
-      await visible(page.getByRole('link', { name: 'Connect AI' })).click();
-      await settle(page, log);
-      await visible(page.getByRole('dialog', { name: 'Add an AI' })).waitFor({ timeout: WAIT });
-      await button(page, 'Another provider or address').click();
+      await connectByAddress(page);
       await visible(page.getByLabel('Name', { exact: true })).fill(NAMES.ai);
       await visible(page.getByRole('combobox', { name: 'Service' })).click();
       await visible(page.getByRole('option', { name: 'Ollama', exact: true })).click();

@@ -15,6 +15,7 @@
 // `--mode start` (the default) needs a production build of this checkout. Keep the pictures outside the repository.
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { openSetup } from './chat-page.mjs';
 import { gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
 import { OWNER_WRITE, call, newSealSecret, startInstance, stopInstance, stopOnSignal, waitReady } from './fleet-instances.mjs';
 import { STUB_MODEL_ID, startStubModel } from './first-journey/stub-model.mjs';
@@ -278,16 +279,16 @@ async function desktopProof(browser, a, b) {
 
       await gotoWithRetry(appsPage, `${a.baseUrl}/chat`, log);
       await settle(appsPage, log);
-      await appsPage.getByRole('button', { name: 'Quick chat', exact: true }).first().click();
-      await appsPage.getByRole('button', { name: 'Add app', exact: true }).click();
-      const quickName = appsPage.getByText(shownToolName, { exact: true }).first();
+      const setup = await openSetup(appsPage);
+      await setup.getByRole('button', { name: /^Apps and tools/ }).click();
+      const quickName = setup.getByText(shownToolName, { exact: true }).first();
       const quickShown = await quickName.waitFor({ timeout: WAIT }).then(() => true, () => false);
       const quickWraps = quickShown && await quickName.evaluate(element => {
         const style = getComputedStyle(element);
         return style.whiteSpace !== 'nowrap' && style.textOverflow !== 'ellipsis';
       });
-      check('Quick Chat shows the full current machine name without cutting it off', quickShown && quickWraps);
-      await shot(appsPage, '09d-quick-chat-current-machine-name');
+      check('The setup of a chat shows the full current machine name without cutting it off', quickShown && quickWraps);
+      await shot(appsPage, '09d-chat-setup-current-machine-name');
 
       const custom = await call(a.port, `/api/mcp/servers/${encodeURIComponent(savedToolName ?? '')}`, {
         method: 'PUT', headers: OWNER_WRITE, body: JSON.stringify({ name: CUSTOM_TOOL_NAME }),

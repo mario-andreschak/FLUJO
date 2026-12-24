@@ -11,6 +11,9 @@ import { fileURLToPath } from 'node:url';
 import {
   EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, parseViewport, readState, routeUrl, save, settle,
 } from '../flujo-drive.mjs';
+import {
+  closeDetails, detailsPanel, messageBox, question, sendMessage, showEverything, visible,
+} from '../chat-page.mjs';
 import { STUB_MODEL_ID, startStubModel } from '../first-journey/stub-model.mjs';
 import { ANSWER, FINAL_PREFIX, PARTS, QUESTION, TEAM, planTeamCompletion } from './team-brain.mjs';
 
@@ -27,10 +30,10 @@ other, and the chat writes the final answer. Screenshots and accessibility snaps
 plus report.json, are saved under ${path.join(EVIDENCE_DIR, 'team-journey')}. Exit code 0 means every
 stage passed.`;
 
-const visible = (locator) => locator.filter({ visible: true }).first();
 const seeText = (scope, text, timeout = WAIT) => scope.getByText(text).filter({ visible: true }).first().waitFor({ timeout });
-const card = (page) => visible(page.getByRole('region', { name: 'Ultrateam' }));
-const teamView = (page) => visible(page.getByRole('dialog').filter({ has: page.getByRole('tablist', { name: 'Ultrateam' }) }));
+const openTeam = (page) => showEverything(page, /^AI team: /);
+/** The whole team, in the details of its chat or in the window of the page Automations. */
+const teamView = (page) => visible(page.getByRole('dialog').or(detailsPanel(page)).filter({ has: page.getByRole('tablist', { name: 'Ultrateam' }) }));
 const showTab = (page, name) => visible(teamView(page).getByRole('tab', { name })).click({ timeout: WAIT });
 
 async function postJson(baseUrl, route, body, log, attempts = 3) {
@@ -66,24 +69,18 @@ export const STAGES = [
       notes.flowId = agent.flowId;
       await gotoWithRetry(page, routeUrl(baseUrl, `chat?flow=${encodeURIComponent(agent.flowId)}`), log);
       await settle(page, log);
-      await visible(page.getByRole('textbox', { name: 'Message' })).waitFor({ timeout: WAIT });
-      // The saved agent's name (FLUJO may have tidied it) shows on the chat's agent chip once the chat has loaded.
-      await seeText(page, agent.name);
-      await page.getByText('Loading chat…').waitFor({ state: 'hidden', timeout: WAIT });
+      // The saved agent's name (FLUJO may have tidied it) stands under the message box.
+      await visible(page.getByRole('button', { name: `Who answers: ${agent.name}` })).waitFor({ timeout: WAIT });
     },
   },
   {
     id: 'ultrateam-command',
     title: 'The command list offers /ultrateam; typing it starts a team and its card shows',
     async run({ page, log }) {
-      const box = visible(page.getByRole('textbox', { name: 'Message' }));
-      await box.fill('/ult');
-      await visible(page.getByRole('listbox', { name: 'Commands' })).getByText('/ultrateam').waitFor({ timeout: WAIT });
-      await box.fill(`/ultrateam ${JOB}`);
-      await page.keyboard.press('Enter');
-      await card(page).waitFor({ timeout: WAIT });
-      // The card is a compact header; "Open" shows the whole team, starting with its members.
-      await visible(card(page).getByRole('button', { name: 'Open', exact: true })).click({ timeout: WAIT });
+      await messageBox(page).fill('/ult');
+      await visible(page.getByRole('listbox', { name: 'Suggestions' })).getByText('/ultrateam').waitFor({ timeout: WAIT });
+      await sendMessage(page, `/ultrateam ${JOB}`);
+      await openTeam(page);
       for (const member of [TEAM.lead, ...TEAM.builders, TEAM.reviewer]) await visible(teamView(page).getByRole('listitem', { name: member, exact: true })).waitFor({ timeout: WAIT });
       await settle(page, log);
     },
@@ -148,18 +145,17 @@ export const STAGES = [
         await reaches('asking', round);
         await seeText(teamView(page), 'Tests need your OK in the chat');
         await save(page, 'shot', path.join(notes.evidence, `team-tests-round-${round}.png`), log);
-        await visible(teamView(page).getByRole('button', { name: 'Close' })).click({ timeout: WAIT });
-        await teamView(page).waitFor({ state: 'hidden', timeout: WAIT });
+        await closeDetails(page);
         // The question comes into the open chat by itself, and outlives a reload although the chat's own run is over.
         if (round === 2) {
           await gotoWithRetry(page, page.url(), log);
           await settle(page, log);
         }
-        await seeText(page, /run_tests/);
+        const asked = question(page, /run_tests/);
+        await asked.waitFor({ timeout: WAIT });
         await save(page, 'shot', path.join(notes.evidence, `team-tests-question-${round}.png`), log);
-        await visible(page.getByRole('button', { name: 'Approve', exact: true })).click({ timeout: WAIT });
-        await visible(page.getByRole('button', { name: 'Stop', exact: true })).waitFor({ state: 'hidden', timeout: 10_000 });
-        await visible(card(page).getByRole('button', { name: 'Open', exact: true })).click({ timeout: WAIT });
+        await asked.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: WAIT });
+        await openTeam(page);
         await showTab(page, 'Board');
       }
       await reaches('passed', 2);
@@ -213,8 +209,7 @@ export const STAGES = [
     id: 'final-answer',
     title: 'The lead\'s accepted answer comes back into the chat and the chat writes the final answer',
     async run({ page, log }) {
-      await visible(teamView(page).getByRole('button', { name: 'Close' })).click({ timeout: WAIT });
-      await teamView(page).waitFor({ state: 'hidden', timeout: WAIT });
+      await closeDetails(page);
       await seeText(page, FINAL_PREFIX);
       await seeText(page, 'Why bread rises');
       await settle(page, log);

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Chatting with a model from the agent picker as one repeatable browser check: choose a model in
-// the "Models" tab, change the model and its settings under the message box, and read in the
-// request the stand-in AI received that the change reached it. It drives a throwaway FLUJO
-// (`npm run drive -- launch`) like a user. How to run it: docs/feature-map/talk.md ("Model and settings of a chat").
+// Who answers in a chat as one repeatable browser check: choose an AI, change it and its settings
+// in the setup of the chat, and read in the request the stand-in AI received that the change
+// reached it. It drives a throwaway FLUJO (`npm run drive -- launch`) like a user. How to run it:
+// docs/feature-map/talk.md ("Who answers, and how").
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -10,10 +10,10 @@ import { fileURLToPath } from 'node:url';
 import {
   EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, parseViewport, readState, routeUrl, save, settle,
 } from '../flujo-drive.mjs';
+import { messageBox, openSetup, sendMessage, visible } from '../chat-page.mjs';
 import { startStubModel } from './stub-model.mjs';
 
 const WAIT = 30_000;
-const PHONE_WIDTH = 600;
 const SLOW_REPLY_MS = 6_000;
 const SLOW_REQUEST_MS = 3_000;
 /** Both stand-ins have an effort setting; only the second has Creativity. */
@@ -24,13 +24,10 @@ const STAND_INS = [
 
 export const USAGE = `Usage: node scripts/first-journey/chat-model-check.mjs [--viewport WxH] [--base-url URL] [--out FOLDER]
 
-Chooses a model in the agent picker of a throwaway FLUJO started with "npm run drive -- launch" (never
-port 4200), changes the model, its effort and its parameters under the message box, and checks that the
-next message uses them, that a reload keeps them, and that other chats and the saved model stay as they
-were. It starts its own free stand-in AI. Screenshots, accessibility snapshots and report.json are saved
+Chooses who answers in the chats of a throwaway FLUJO started with "npm run drive -- launch" (never
+port 4200), changes the AI, how hard it thinks and its other settings, and checks that the next message
+uses them, that a reload keeps them, and that other chats and the saved AI stay as they were. It starts its own free stand-in AI. Screenshots, accessibility snapshots and report.json are saved
 under ${path.join(EVIDENCE_DIR, 'chat-model')}. Exit code 0 means every stage passed.`;
-
-const visible = (locator) => locator.filter({ visible: true }).first();
 
 async function request(baseUrl, route, method = 'GET', body) {
   const response = await fetch(routeUrl(baseUrl, route), {
@@ -58,60 +55,60 @@ function expectEqual(actual, expected, what) {
 /** A full-page picture resizes the page to 1x1 for a moment, which closes an open menu; this one does not. */
 const picture = (view, name) => view.page.screenshot({ path: path.join(EVIDENCE_DIR, view.evidence, `${name}.png`), animations: 'disabled' });
 
-/** Opens the settings under the message box: a sheet on a phone, always in sight on a wide screen. */
-async function withSettings(view, act) {
-  const { page, phone } = view;
-  if (!phone) return act(page);
-  await visible(page.getByRole('button', { name: 'Run options' })).click();
-  const sheet = visible(page.getByRole('presentation').filter({ hasText: 'Model & parameters' }));
-  await sheet.waitFor({ timeout: WAIT });
-  const result = await act(sheet);
+/** Opens the setup of the chat, acts in it and closes it again. */
+async function inSetup({ page }, act) {
+  const sheet = await openSetup(page);
+  await act(sheet);
   await page.keyboard.press('Escape');
-  await page.getByText('Model & parameters').filter({ visible: true }).waitFor({ state: 'detached', timeout: WAIT });
-  return result;
+  await sheet.waitFor({ state: 'detached', timeout: WAIT });
 }
 
-/** The picker button at the top carries the AI's name too; the one under the message box comes last. */
-const chip = (area, name) => area.getByRole('button', { name }).filter({ visible: true }).last();
-const seeChip = (view, name) => withSettings(view, (area) => chip(area, name).waitFor({ timeout: WAIT }));
+const whoAnswers = ({ page }, name) => visible(page.getByRole('button', { name: `Who answers: ${name}` })).waitFor({ timeout: WAIT });
 
-async function chooseEffort(view, level) {
-  await withSettings(view, async (area) => {
-    await chip(area, /^Effort: /).click();
-    await view.page.getByRole('menuitem', { name: level, exact: true }).click();
-    await chip(area, `Effort: ${level}`).waitFor({ timeout: WAIT });
-    await picture(view, 'changed-effort');
+async function chooseWhoAnswers(view, name) {
+  await inSetup(view, async (sheet) => {
+    await sheet.getByRole('button', { name: /^Who answers/ }).click();
+    await picture(view, 'who-answers');
+    await sheet.getByRole('button', { name: new RegExp(`^${name}`) }).click({ timeout: WAIT });
+    await sheet.getByRole('button', { name: new RegExp(`^Who answers ${name}`) }).waitFor({ timeout: WAIT });
+  });
+  await whoAnswers(view, name);
+}
+
+const HOW_HARD = 'How hard it thinks';
+const LONGEST = 'Longest answer (tokens)';
+const CREATIVITY = 'Creativity';
+
+async function chooseHowHardItThinks(view, level) {
+  await inSetup(view, async (sheet) => {
+    await sheet.getByRole('combobox', { name: HOW_HARD }).click({ timeout: WAIT });
+    await view.page.getByRole('option', { name: level, exact: true }).click();
+    await sheet.getByRole('combobox', { name: HOW_HARD }).filter({ hasText: level }).waitFor({ timeout: WAIT });
+    await picture(view, 'how-hard');
   });
 }
 
-async function setParameters(view, fields) {
-  await withSettings(view, async (area) => {
-    await chip(area, /^(Parameters|Creativity: |Max output tokens: )/).click();
-    const form = visible(view.page.getByRole('dialog', { name: 'Parameters' }));
-    for (const [label, value] of Object.entries(fields)) await form.getByRole('textbox', { name: label }).fill(value);
-    await picture(view, 'open-parameters');
-    await form.getByRole('button', { name: 'Apply' }).click();
-    await form.waitFor({ state: 'detached', timeout: WAIT });
-  });
-}
+const write = (view, field, value) => inSetup(view, async (sheet) => {
+  await sheet.getByRole('textbox', { name: field }).fill(value, { timeout: WAIT });
+  await sheet.getByRole('textbox', { name: field }).blur();
+});
 
-async function pickModel(view, button, name) {
-  await visible(view.page.getByRole('button', { name: button, exact: true })).click();
-  const dialog = view.page.getByRole('dialog').filter({ has: view.page.getByRole('tab', { name: 'Models' }) });
-  await dialog.getByRole('tab', { name: 'Models' }).click();
-  const card = dialog.getByText(name, { exact: true });
-  await card.waitFor({ timeout: WAIT });
-  await picture(view, 'open-picker');
-  await card.click({ timeout: WAIT });
-  await dialog.waitFor({ state: 'detached', timeout: WAIT });
-}
+/** What the setup shows for these fields. */
+const expectSetup = (view, expected) => inSetup(view, async (sheet) => {
+  for (const [field, value] of Object.entries(expected)) {
+    const control = field === HOW_HARD
+      ? sheet.getByRole('combobox', { name: field }).filter({ hasText: value })
+      : sheet.getByRole('textbox', { name: field });
+    await control.waitFor({ timeout: WAIT });
+    if (field !== HOW_HARD) expectEqual(await control.inputValue(), value, field);
+  }
+});
 
 /** Sends a message, waits for its answer, and returns what the stand-in AI was asked for it. */
 async function ask(view, text) {
   const { page, received } = view;
   const number = received.length + 1;
-  await visible(page.getByRole('textbox', { name: 'Message' })).fill(text);
-  await page.keyboard.press('Enter');
+  await sendMessage(page, text);
   await visible(page.getByText(`Answer number ${number}.`, { exact: true })).waitFor({ timeout: WAIT });
   const { model, reasoning_effort: effort, max_tokens: maxTokens, temperature } = received[number - 1];
   return { model, effort, maxTokens, temperature };
@@ -120,7 +117,7 @@ async function ask(view, text) {
 async function openChat(view, id) {
   await gotoWithRetry(view.page, routeUrl(view.baseUrl, `chat?conversation=${encodeURIComponent(id)}`), view.log);
   await settle(view.page, view.log);
-  await visible(view.page.getByRole('textbox', { name: 'Message' })).waitFor({ timeout: WAIT });
+  await messageBox(view.page).waitFor({ timeout: WAIT });
 }
 
 async function savedChats({ baseUrl }) {
@@ -138,17 +135,17 @@ async function openAgentChat(view) {
   return id;
 }
 
-async function allowQuickChat(view, allowed) {
+async function allowChatsWithoutAgent(view, allowed) {
   await gotoWithRetry(view.page, routeUrl(view.baseUrl, 'settings?section=modelAccess'), view.log);
   await settle(view.page, view.log);
-  const allow = visible(view.page.getByRole('switch', { name: 'Allow Quick Chat' }));
+  const allow = visible(view.page.getByRole('switch', { name: 'Chats may use an AI without an agent' }));
   await allow.waitFor({ timeout: WAIT });
   if ((await allow.isChecked()) !== allowed) await allow.click();
-  await visible(view.page.getByRole('switch', { name: 'Allow Quick Chat', checked: allowed })).waitFor({ timeout: WAIT });
+  await visible(view.page.getByRole('switch', { name: 'Chats may use an AI without an agent', checked: allowed })).waitFor({ timeout: WAIT });
   await settle(view.page, view.log);
   const deadline = Date.now() + WAIT;
   while (((await request(view.baseUrl, 'api/storage?key=speech_settings')).value?.modelAccess?.quickChat !== false) !== allowed) {
-    if (Date.now() > deadline) throw new Error('The Quick Chat switch was not saved.');
+    if (Date.now() > deadline) throw new Error('The switch was not saved.');
     await new Promise((resolve) => { setTimeout(resolve, 250); });
   }
 }
@@ -156,41 +153,33 @@ async function allowQuickChat(view, allowed) {
 /** Each stage acts like a user and checks what a user sees, and what reached the AI. */
 export const STAGES = [
   {
-    id: 'models-tab',
-    title: 'The picker lists the connected AIs in its "Models" tab, and choosing one starts a chat with it',
+    id: 'first-ai',
+    title: 'A new chat begins with the AI one chooses',
     async run(view) {
-      const { page, baseUrl, log, stub, names } = view;
+      const { baseUrl, log, page, stub, names } = view;
       for (const [index, { name, provider }] of STAND_INS.entries()) {
         await request(baseUrl, 'api/model', 'POST', {
           name, displayName: names[index], provider, adapter: 'openai', baseUrl: stub.url, ApiKey: 'stand-in',
         });
       }
       view.savedBefore = await savedModels(view);
-      await allowQuickChat(view, true);
-      if ((await savedChats(view)).length === 0) {
-        await gotoWithRetry(page, routeUrl(baseUrl, 'chat'), log);
-        await settle(page, log);
-        await pickModel(view, 'Select an agent, Persona or model', names[0]);
-      } else {
-        await openAgentChat(view);
-        await pickModel(view, view.agentName, names[0]);
-      }
-      await visible(page.getByRole('textbox', { name: 'Message' })).waitFor({ timeout: WAIT });
-      await seeChip(view, names[0]);
-      await seeChip(view, 'Effort: Default');
+      await allowChatsWithoutAgent(view, true);
+      await gotoWithRetry(page, routeUrl(baseUrl, ''), log);
+      await settle(page, log);
+      await chooseWhoAnswers(view, names[0]);
+      expectEqual(await ask(view, 'Hello.'), { model: STAND_INS[0].name }, 'Before any change');
+      const tools = (view.received[0].tools ?? []).map((tool) => tool.function?.name ?? tool.name);
+      if (!tools.some((name) => name.endsWith('discover_capabilities'))) throw new Error(`No tool discovery was offered: ${tools.join(', ')}`);
       view.firstChat = await newestChat(view);
     },
   },
   {
     id: 'settings',
-    title: 'A new effort and answer length reach the AI with the next message, together with the tool discovery',
+    title: 'How hard it thinks and the longest answer reach the AI with the next message',
     async run(view) {
-      expectEqual(await ask(view, 'Hello.'), { model: STAND_INS[0].name }, 'Before any change');
-      const tools = (view.received[0].tools ?? []).map((tool) => tool.function?.name ?? tool.name);
-      if (!tools.some((name) => name.endsWith('discover_capabilities'))) throw new Error(`No tool discovery was offered: ${tools.join(', ')}`);
-      await chooseEffort(view, 'High');
-      expectEqual(await ask(view, 'Think harder.'), { model: STAND_INS[0].name, effort: 'high' }, 'After choosing the effort');
-      await setParameters(view, { 'Max output tokens': '1234' });
+      await chooseHowHardItThinks(view, 'High');
+      expectEqual(await ask(view, 'Think harder.'), { model: STAND_INS[0].name, effort: 'high' }, 'After choosing how hard it thinks');
+      await write(view, LONGEST, '1234');
       expectEqual(await ask(view, 'Shorter.'), { model: STAND_INS[0].name, effort: 'high', maxTokens: 1234 }, 'After choosing the length');
     },
   },
@@ -199,103 +188,88 @@ export const STAGES = [
     title: 'The settings are still there after a reload, and still reach the AI',
     async run(view) {
       await openChat(view, view.firstChat);
-      await seeChip(view, 'Effort: High');
-      await seeChip(view, 'Max output tokens: 1234');
+      await expectSetup(view, { [HOW_HARD]: 'High', [LONGEST]: '1234' });
       expectEqual(await ask(view, 'Again.'), { model: STAND_INS[0].name, effort: 'high', maxTokens: 1234 }, 'After the reload');
     },
   },
   {
-    id: 'switch-model',
+    id: 'another-ai',
     title: 'Another AI takes over in the same chat and gets only the settings it has',
     async run(view) {
-      const { page, names } = view;
-      await withSettings(view, async (area) => {
-        await chip(area, names[0]).click();
-        const dialog = page.getByRole('dialog', { name: 'Choose AI' });
-        await dialog.getByText(names[1], { exact: true }).click({ timeout: WAIT });
-        await dialog.waitFor({ state: 'detached', timeout: WAIT });
-        await chip(area, names[1]).waitFor({ timeout: WAIT });
-        await chip(area, 'Effort: High').waitFor({ timeout: WAIT });
-      });
-      await setParameters(view, { Creativity: '0.7' });
-      expectEqual(await ask(view, 'Who are you now?'), { model: STAND_INS[1].name, effort: 'high', maxTokens: 1234, temperature: 0.7 }, 'After the switch');
-      expectEqual(await newestChat(view), view.firstChat, 'The switch stays in the same chat');
-      await pickModel(view, names[1], names[0]);
-      expectEqual(await ask(view, 'And back.'), { model: STAND_INS[0].name, effort: 'high', maxTokens: 1234 }, 'After switching back in the picker');
-      await pickModel(view, names[0], names[1]);
-      await setParameters(view, { Creativity: '0.7' });
+      const { names } = view;
+      await chooseWhoAnswers(view, names[1]);
+      await write(view, CREATIVITY, '0.7');
+      expectEqual(await ask(view, 'Who are you now?'), { model: STAND_INS[1].name, effort: 'high', maxTokens: 1234, temperature: 0.7 }, 'After the change');
+      expectEqual(await newestChat(view), view.firstChat, 'The change stays in the same chat');
+      await chooseWhoAnswers(view, names[0]);
+      expectEqual(await ask(view, 'And back.'), { model: STAND_INS[0].name, effort: 'high', maxTokens: 1234 }, 'After changing back');
+      await chooseWhoAnswers(view, names[1]);
+      await write(view, CREATIVITY, '0.7');
     },
   },
   {
     id: 'while-answering',
-    title: 'While a reply runs the settings wait, and afterwards they can be changed again',
+    title: 'While an answer is written the setup can be changed, and it counts from the next message',
     async run(view) {
-      const { page, names } = view;
+      const { page } = view;
       view.slow = true;
-      await visible(page.getByRole('textbox', { name: 'Message' })).fill('Take your time.');
-      await page.keyboard.press('Enter');
-      await withSettings(view, async (area) => {
-        const locked = chip(area, names[1]);
-        await locked.waitFor({ timeout: WAIT });
-        await page.waitForFunction((element) => element.getAttribute('aria-disabled') === 'true', await locked.elementHandle(), { timeout: SLOW_REPLY_MS });
-      });
+      await sendMessage(page, 'Take your time.');
+      await visible(page.getByRole('button', { name: 'Stop', exact: true })).waitFor({ timeout: WAIT });
+      await write(view, CREATIVITY, '0.8');
       await visible(page.getByText(`Answer number ${view.received.length}.`, { exact: true })).waitFor({ timeout: WAIT });
       view.slow = false;
-      await settle(page, view.log);
-      await setParameters(view, { Creativity: '0.8' });
-      await seeChip(view, /^Creativity: 0\.8/);
+      expectEqual(view.received.at(-1).temperature, 0.7, 'The answer that was being written');
+      expectEqual(await ask(view, 'And now?'), { model: STAND_INS[1].name, effort: 'high', maxTokens: 1234, temperature: 0.8 }, 'The next message');
     },
   },
   {
     id: 'copy',
-    title: '/fork copies the chat with its AI and settings; a change in the copy stays there',
+    title: '/fork copies the chat with its setup; a change in the copy stays there',
     async run(view) {
       const { page, names } = view;
-      await visible(page.getByRole('textbox', { name: 'Message' })).fill('/fork');
-      await page.keyboard.press('Enter');
+      const inCopy = { model: STAND_INS[1].name, effort: 'high', maxTokens: 1234, temperature: 1.5 };
+      await sendMessage(page, '/fork');
       await visible(page.getByText(/This is a copy of/)).waitFor({ timeout: WAIT });
-      await seeChip(view, names[1]);
-      await setParameters(view, { Creativity: '1.5' });
-      expectEqual(await ask(view, 'Go on in the copy.'), { model: STAND_INS[1].name, effort: 'high', maxTokens: 1234, temperature: 1.5 }, 'In the copy');
-      const copy = await newestChat(view);
-      await openChat(view, copy);
-      await seeChip(view, /^Creativity: 1\.5/);
-      expectEqual(await ask(view, 'Still the copy.'), { model: STAND_INS[1].name, effort: 'high', maxTokens: 1234, temperature: 1.5 }, 'In the copy after a reload');
+      await whoAnswers(view, names[1]);
+      await write(view, CREATIVITY, '1.5');
+      expectEqual(await ask(view, 'Go on in the copy.'), inCopy, 'In the copy');
+      await openChat(view, await newestChat(view));
+      await expectSetup(view, { [CREATIVITY]: '1.5' });
+      expectEqual(await ask(view, 'Still the copy.'), inCopy, 'In the copy after a reload');
       await openChat(view, view.firstChat);
-      await seeChip(view, /^Creativity: 0\.8/);
+      await expectSetup(view, { [CREATIVITY]: '0.8' });
     },
   },
   {
-    id: 'other-chats',
-    title: 'From an agent chat the same AI starts a fresh chat with its saved settings; nothing leaked into the saved AIs',
+    id: 'agent-to-ai',
+    title: 'A chat with an agent goes on with an AI and its saved settings; nothing leaked into the saved AIs',
     async run(view) {
       const { baseUrl, names } = view;
       const agentChat = await openAgentChat(view);
-      await pickModel(view, view.agentName, names[0]);
-      await seeChip(view, 'Effort: Default');
-      expectEqual(await ask(view, 'A fresh chat.'), { model: STAND_INS[0].name }, 'In a fresh chat');
-      if ((await newestChat(view)) === agentChat) throw new Error('Choosing an AI in an agent chat did not start a new chat.');
-      expectEqual((await request(baseUrl, `v1/chat/conversations/${agentChat}`)).flowId, view.agentId, 'The agent chat keeps its agent');
+      await whoAnswers(view, view.agentName);
+      await chooseWhoAnswers(view, names[0]);
+      expectEqual(await ask(view, 'Go on without the agent.'), { model: STAND_INS[0].name }, 'After the agent');
+      expectEqual(await newestChat(view), agentChat, 'The change stays in the same chat');
       expectEqual(await savedModels(view), view.savedBefore, 'The saved AIs');
     },
   },
   {
-    id: 'switched-off',
-    title: 'With Quick Chat switched off the picker has no "Models" tab and the message box no settings',
+    id: 'agents-only',
+    title: 'When every chat needs an agent, only agents can be chosen, and the page says where to change that',
     async run(view) {
       const { page, names } = view;
-      await allowQuickChat(view, false);
+      await allowChatsWithoutAgent(view, false);
       try {
         await openChat(view, view.firstChat);
-        await visible(page.getByRole('button', { name: names[1] })).click();
-        const dialog = page.getByRole('dialog', { name: 'Select an agent or Persona' });
-        await dialog.getByRole('tab', { name: 'Agents' }).waitFor({ timeout: WAIT });
-        expectEqual(await dialog.getByRole('tab', { name: 'Models' }).count(), 0, 'Models tabs');
+        await visible(page.getByRole('button', { name: /^Who answers: / })).click();
+        const chooser = visible(page.getByRole('dialog', { name: 'Who answers' }));
+        await chooser.getByRole('button', { name: new RegExp(`^${view.agentName}`) }).waitFor({ timeout: WAIT });
+        await chooser.getByText('Here every chat needs an agent.').waitFor({ timeout: WAIT });
+        expectEqual(await chooser.getByRole('button', { name: new RegExp(`^${names[0]}`) }).count(), 0, 'AIs to choose');
+        await picture(view, 'agents-only');
         await page.keyboard.press('Escape');
-        expectEqual(await page.getByRole('button', { name: /^(Parameters|Creativity: |Effort: )/ }).count(), 0, 'Settings under the message box');
-        await save(page, 'shot', path.join(view.evidence, 'switched-off-chat.png'), view.log);
       } finally {
-        await allowQuickChat(view, true);
+        await allowChatsWithoutAgent(view, true);
       }
     },
   },
@@ -326,7 +300,7 @@ export async function runChatModelCheck({ baseUrl, viewport, out, log = console.
   const received = [];
   const run = randomUUID().slice(0, 6);
   const view = {
-    baseUrl, log, received, evidence: path.join('chat-model', out), phone: viewport.width < PHONE_WIDTH,
+    baseUrl, log, received, evidence: path.join('chat-model', out),
     names: STAND_INS.map(({ label }) => `${label} ${run}`),
   };
   view.stub = await startStubModel({

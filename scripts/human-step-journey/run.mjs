@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   EVIDENCE_DIR, gotoWithRetry, isAlive, loadChromium, parseArgs, readState, routeUrl, save, settle,
 } from '../flujo-drive.mjs';
+import { question, sendMessage, visible } from '../chat-page.mjs';
 import { startProductionFlujo } from '../first-journey/production.mjs';
 import { STAGES as FIRST_USE_STAGES } from '../first-journey/run.mjs';
 import { planCompletion, startStubModel } from '../first-journey/stub-model.mjs';
@@ -50,7 +51,6 @@ export function reviewPlan(body) {
   return planCompletion(body);
 }
 
-const visible = (locator) => locator.filter({ visible: true }).first();
 const button = (page, name, exact = false) => visible(page.getByRole('button', { name, exact }));
 
 async function seeText(page, value, timeout = WAIT) {
@@ -112,10 +112,7 @@ export function reviewFlow(id, name, modelId, human) {
 
 async function startChat(page, baseUrl, flowId, log) {
   await open(page, baseUrl, `chat?flow=${encodeURIComponent(flowId)}`, log);
-  const message = visible(page.getByRole('textbox', { name: 'Message' }));
-  await message.waitFor({ timeout: WAIT });
-  await message.fill('Please write the email.');
-  await button(page, 'Send message', true).click();
+  await sendMessage(page, 'Please write the email.');
 }
 
 /** Each stage acts like a user and checks what a user would see. */
@@ -182,14 +179,13 @@ export const STAGES = [
         mode: 'edit', title: 'Check the email', prompt: 'Fix anything before it goes out.',
       }));
       await startChat(page, baseUrl, flowId, log);
-      await seeText(page, 'Check the email');
-      const edit = visible(page.getByLabel('Change the text if needed'));
+      const card = question(page, 'Check the email');
+      const edit = card.getByLabel('You can change this text');
       await edit.waitFor({ timeout: WAIT });
       if ((await edit.inputValue()) !== DRAFT) throw new Error(`The card does not show the draft: ${await edit.inputValue()}`);
       await edit.fill(EDITED);
-      await seeText(page, 'You changed the text. Your version is what goes on.');
       await save(page, 'shot', path.join('human-step-journey', 'chat-review-card.png'), log);
-      await button(page, 'Send answer', true).click();
+      await card.getByRole('button', { name: 'Send', exact: true }).click();
       await seeText(page, `Sent: ${EDITED}`);
       const listed = await json(await fetch(routeUrl(baseUrl, 'api/human-tasks?include=finished')));
       const step = listed.tasks?.find((task) => task.title === 'Check the email');
@@ -208,16 +204,17 @@ export const STAGES = [
         fields: [{ name: 'copies', label: 'Copies', type: 'integer', required: true, min: 1, max: 5 }],
       }));
       await startChat(page, baseUrl, flowId, log);
-      await seeText(page, 'How many copies?');
-      await button(page, 'Send answer', true).click();
+      const card = question(page, 'How many copies?');
+      const send = card.getByRole('button', { name: 'Send', exact: true });
+      await send.click({ timeout: WAIT });
       await seeText(page, 'This answer is needed.');
       await save(page, 'shot', path.join('human-step-journey', 'phone-wrong-answer.png'), log);
-      const copies = visible(page.getByLabel('Copies'));
+      const copies = card.getByLabel('Copies');
       await copies.fill('9');
-      await button(page, 'Send answer', true).click();
+      await send.click();
       await seeText(page, 'Enter 5 or less.');
       await copies.fill('3');
-      await button(page, 'Send answer', true).click();
+      await send.click();
       await seeText(page, 'Sent: {"copies":3}');
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       if (overflow > 1) throw new Error(`The page scrolls sideways at phone width (${overflow}px).`);
@@ -227,7 +224,7 @@ export const STAGES = [
       if (step?.outcome !== 'submitted' || !step.conversationId) throw new Error(`The step list does not show the answer: ${JSON.stringify(step)}`);
       await open(page, baseUrl, `chat?conversation=${encodeURIComponent(step.conversationId)}`, log);
       await seeText(page, 'Sent: {"copies":3}');
-      if (await page.getByText('Waiting for you').filter({ visible: true }).count()) throw new Error('The answered step asks again after reopening.');
+      if (await question(page, 'How many copies?').count()) throw new Error('The answered step asks again after reopening.');
       notes.phoneConversation = step.conversationId;
     },
   },

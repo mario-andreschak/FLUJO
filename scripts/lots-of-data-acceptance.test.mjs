@@ -24,6 +24,6 @@ test('fails only what is plainly wrong: an error, more than five seconds of wait
 });
 
 test('names a page it does not know how to open, as the problem of that page', async () => {
-  assert.equal(await addressOf('http://127.0.0.1:1/', '/chat/new'), '/chat/new');
+  assert.equal(await addressOf('http://127.0.0.1:1/', '/chat'), '/chat');
   await assert.rejects(addressOf('http://127.0.0.1:1/', '/tickets/[ticketId]'), /does not say what \[ticketId\] is/);
 });

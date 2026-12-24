@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// "Require tool approvals" (#1284) as one repeatable browser check, in place of the eleven steps a
-// person used to click through: off runs tools unasked; on asks per call with mixed decisions;
-// each conversation keeps its own box; unticking keeps a waiting card and lets the next call run; a
-// reload brings the card back and a double click runs a tool once; Stop drops the card; a failed
-// save puts the box back; a sub-flow asks in the parent chat, its card survives a reload, shows in
-// the approval inbox and unticking mid-run lets its next call run; the card works by keyboard; a
-// Claude subscription model asks on the same card; and an automation that pauses is answered once
-// through the inbox.
+// How much an AI may do on its own (#1284) as one repeatable browser check, in place of the eleven
+// steps a person used to click through: "Don't ask" runs tools unasked; "Ask first" asks per call
+// with mixed decisions; each chat keeps its own choice; "Don't ask" keeps a waiting question and
+// lets the next call run; a reload brings the question back and a double click runs a tool once;
+// Stop drops the question; a failed save puts the choice back; a sub-flow asks in the parent chat,
+// its question survives a reload, shows in the approval inbox and "Don't ask" lets its next call
+// run; the question works by keyboard; a Claude subscription model asks in the same way; and an
+// automation that pauses is answered once through the inbox.
 // It drives a throwaway FLUJO from the production build with local stand-ins for an OpenAI-style
 // model and for Anthropic's service, so it needs no account or key. Proof: screenshots, page
 // snapshots and report.json per stage. How to run it: docs/feature-map/talk.md.
@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, routeUrl, save, settle } from '../flujo-drive.mjs';
+import { chooseHowMuchItMayDo, messageBox, sendMessage, visible } from '../chat-page.mjs';
 import { startProductionFlujo } from '../first-journey/production.mjs';
 import { STAGES as FIRST_USE_STAGES } from '../first-journey/run.mjs';
 import { STUB_CHAT_NAME, asksForChatName, planCompletion, startStubModel } from '../first-journey/stub-model.mjs';
@@ -34,15 +35,15 @@ export const NAMES = Object.freeze({
   claudeFlow: 'Approval Claude agent',
   automation: 'Approval automation',
 });
-export const APPROVAL_BOX = 'Require tool approvals';
-export const CARD_TITLE = 'Tool approval required';
-export const SAVE_FAILED = 'Could not save "Require tool approvals"';
+const ASK_FIRST = 'Ask first';
+const NEVER_ASK = 'Don’t ask';
+const NOT_SAVED = 'The new settings of this chat were not saved. The old ones are back.';
 
 export const USAGE = `Usage: node scripts/tool-approval-journey/run.mjs [--out FOLDER]
 
 Starts its own FLUJO from the production build ("npm run build" first) with an empty data folder, a
-local stand-in model and a local stand-in for Anthropic's service, then checks "Require tool
-approvals" in the browser the way a person uses it. Proof is saved under
+local stand-in model and a local stand-in for Anthropic's service, then checks in the browser how much
+an AI may do on its own, the way a person uses it. Proof is saved under
 ${path.join(EVIDENCE_DIR, 'tool-approval-journey')}. Exit code 0 means every stage passed without a
 crash on the page.`;
 
@@ -95,7 +96,6 @@ export function claudeReply(body, folder) {
   return { type: 'text', text: 'Hello from the Claude stand-in.' };
 }
 
-const visible = (locator) => locator.filter({ visible: true }).first();
 const button = (page, name, exact = false) => visible(page.getByRole('button', { name, exact }));
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -120,43 +120,33 @@ async function open(page, baseUrl, route, log) {
   await settle(page, log);
 }
 
-const card = (page) => visible(page.getByRole('region', { name: CARD_TITLE }));
-const approveButtons = (page) => card(page).getByRole('button', { name: 'Approve', exact: true });
-const rejectButtons = (page) => card(page).getByRole('button', { name: 'Reject', exact: true });
+const questions = (page) => page.getByRole('region').filter({ has: page.getByRole('button', { name: 'Allow', exact: true }) }).filter({ visible: true });
+const firstQuestion = (page) => questions(page).first();
+const isAsked = (page) => firstQuestion(page).waitFor({ timeout: WAIT });
+const allow = (question) => question.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: WAIT });
 
-/** The approval box in Run options, opened when it is folded away. */
-async function approvalBox(page) {
-  const box = visible(page.getByRole('checkbox', { name: APPROVAL_BOX }));
-  if (!(await box.isVisible().catch(() => false))) await button(page, 'Run options', true).click();
-  await box.waitFor({ timeout: WAIT });
-  return box;
+/** Says no without a word to the AI. */
+async function refuse(question) {
+  await question.getByRole('button', { name: 'Don’t allow' }).click({ timeout: WAIT });
+  await question.page().getByRole('region').filter({ has: question.page().getByLabel('What should the AI do instead?') })
+    .getByRole('button', { name: 'Don’t allow' }).click({ timeout: WAIT });
 }
 
-/** Tick or untick the box and wait until its save has answered (a chat not saved yet sends none). */
-async function setApproval(page, wanted) {
-  const box = await approvalBox(page);
-  if ((await box.isChecked()) !== wanted) {
-    const savedChat = new URL(page.url()).searchParams.has('conversation');
-    const saved = savedChat ? page.waitForResponse((response) => response.request().method() === 'PATCH'
-      && /\/v1\/chat\/conversations\//.test(response.url()), { timeout: WAIT }) : undefined;
-    await box.click();
-    await saved;
-  }
-  await page.keyboard.press('Escape');
+/** The button under the message box that says how much the AI may do. */
+const levelIs = (page, level, timeout = WAIT) => visible(page.getByRole('button', { name: `How much it may do on its own: ${level}` })).waitFor({ timeout });
+
+/** Chooses it and waits until its save has answered (a new chat has nothing to save yet). */
+async function setLevel(page, level) {
+  const isSaved = new URL(page.url()).searchParams.has('conversation');
+  const answered = isSaved && !await visible(page.getByRole('button', { name: `How much it may do on its own: ${level}` })).isVisible()
+    ? page.waitForResponse((response) => /\/v1\/chat\/conversations\/[^/]+\/setup/.test(response.url()) && response.ok(), { timeout: WAIT })
+    : undefined;
+  await chooseHowMuchItMayDo(page, level);
+  await answered;
+  await levelIs(page, level);
 }
 
-async function boxIsTicked(page) {
-  const ticked = await (await approvalBox(page)).isChecked();
-  await page.keyboard.press('Escape');
-  return ticked;
-}
-
-async function ask(page, message) {
-  const input = visible(page.getByRole('textbox', { name: 'Message' }));
-  await input.waitFor({ timeout: WAIT });
-  await input.fill(message);
-  await button(page, 'Send message', true).click();
-}
+const ask = sendMessage;
 
 async function conversationIdOf(page) {
   await page.waitForURL(/[?&]conversation=/, { timeout: WAIT });
@@ -239,42 +229,41 @@ export const STAGES = [
   },
   {
     id: 'off-runs-unasked',
-    title: 'Step 1: with the box off a tool runs at once, with no card',
+    title: 'Step 1: with "Don’t ask" a tool runs at once, without a question',
     async run({ page, baseUrl, folder, notes }) {
-      await setApproval(page, false);
+      await setLevel(page, NEVER_ASK);
       await ask(page, 'WRITE-FILE off.txt');
       await seeText(page, 'Finished WRITE-FILE off.txt');
-      if (await card(page).isVisible()) throw new Error('A card showed although the box is off.');
+      if (await firstQuestion(page).isVisible()) throw new Error('FLUJO asked although it should not.');
       if (!existsSync(path.join(folder, 'off.txt'))) throw new Error('The tool did not run.');
       notes.conversationA = await conversationIdOf(page);
-      if ((await savedConversation(baseUrl, notes.conversationA)).requireApproval !== false) throw new Error('The conversation was not saved with the box off.');
+      if ((await savedConversation(baseUrl, notes.conversationA)).requireApproval !== false) throw new Error('The chat was not saved as one that does not ask.');
     },
   },
   {
     id: 'mixed-decisions',
-    title: 'Step 2: two calls at once show two cards; approve one, reject the other; the answer waits for both',
+    title: 'Step 2: two calls at once are two questions; allow one, refuse the other; the answer waits for both',
     async run({ page, folder }) {
-      await setApproval(page, true);
+      await setLevel(page, ASK_FIRST);
       await ask(page, 'TWO-CALLS denied.txt');
-      await seeText(page, CARD_TITLE);
-      if ((await approveButtons(page).count()) !== 2) throw new Error(`Expected two calls on the card, saw ${await approveButtons(page).count()}.`);
-      // The card names each tool and shows its arguments.
-      for (const shown of ['get_allowed_directories', 'write_file', 'denied.txt']) await card(page).getByText(shown).first().waitFor({ timeout: WAIT });
-      await approveButtons(page).first().click();
-      await staysFor(async () => (await page.getByText('Finished TWO-CALLS').count()) === 0 && (await approveButtons(page).count()) === 1,
+      await questions(page).nth(1).waitFor({ timeout: WAIT });
+      const write = questions(page).filter({ hasText: 'Write this file?' });
+      await write.getByText('denied.txt').first().waitFor({ timeout: WAIT });
+      await allow(questions(page).filter({ hasText: 'get_allowed_directories' }));
+      await staysFor(async () => (await page.getByText('Finished TWO-CALLS').count()) === 0 && (await questions(page).count()) === 1,
         'The answer went on before the second call had a decision.');
-      await rejectButtons(page).first().click();
+      await refuse(write);
       await seeText(page, 'Finished TWO-CALLS denied.txt');
       await seeText(page, 'tool denied');
       if (existsSync(path.join(folder, 'denied.txt'))) throw new Error('The rejected write ran.');
     },
   },
   {
-    id: 'own-box-per-conversation',
-    title: 'Step 3: each conversation shows its own saved box after switching',
+    id: 'own-choice-per-chat',
+    title: 'Step 3: each chat shows its own choice after switching',
     async run({ page, baseUrl, log, notes }) {
       await open(page, baseUrl, `chat?flow=${encodeURIComponent(notes.agentFlowId)}`, log);
-      await setApproval(page, false);
+      await setLevel(page, NEVER_ASK);
       await ask(page, 'WRITE-FILE second-conversation.txt');
       await seeText(page, 'Finished WRITE-FILE second-conversation.txt');
       notes.conversationB = await conversationIdOf(page);
@@ -283,46 +272,45 @@ export const STAGES = [
         await api(baseUrl, `v1/chat/conversations/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ title }) });
       }
       await open(page, baseUrl, `chat?conversation=${encodeURIComponent(notes.conversationB)}`, log);
-      const openIn = async (title, ticked) => {
-        await visible(page.getByRole('button', { name: new RegExp(`^Open ${title};`) })).click();
+      const openIn = async (title, level) => {
+        await visible(page.getByRole('region', { name: 'Chats' }).getByText(title, { exact: true })).click();
         await page.waitForURL(new RegExp(`conversation=${title.endsWith('A') ? notes.conversationA : notes.conversationB}`), { timeout: WAIT });
-        await settle(page, log);
-        if ((await boxIsTicked(page)) !== ticked) throw new Error(`"${title}" shows the box ${ticked ? 'off' : 'on'}, but it was saved ${ticked ? 'on' : 'off'}.`);
+        await levelIs(page, level);
       };
-      await openIn('Approval journey A', true);
-      await openIn('Approval journey B', false);
-      await openIn('Approval journey A', true);
+      await openIn('Approval journey A', ASK_FIRST);
+      await openIn('Approval journey B', NEVER_ASK);
+      await openIn('Approval journey A', ASK_FIRST);
     },
   },
   {
-    id: 'untick-keeps-card',
-    title: 'Step 4: unticking the box keeps the waiting card, nothing runs until a click, and the next call then runs without a card',
+    id: 'question-stays',
+    title: 'Step 4: "Don’t ask" keeps the waiting question, nothing runs until a click, and the next call then runs unasked',
     async run({ page, folder }) {
       await ask(page, 'TWO-ROUNDS untick.txt untick-next.txt');
-      await seeText(page, CARD_TITLE);
-      await setApproval(page, false);
-      await staysFor(async () => (await card(page).isVisible()) && !existsSync(path.join(folder, 'untick.txt')),
-        'Unticking the box released or hid the waiting call.');
-      await approveButtons(page).first().click();
+      await isAsked(page);
+      await setLevel(page, NEVER_ASK);
+      await staysFor(async () => (await firstQuestion(page).isVisible()) && !existsSync(path.join(folder, 'untick.txt')),
+        'The new choice released or hid the waiting call.');
+      await allow(firstQuestion(page));
       await seeText(page, 'Finished TWO-ROUNDS untick.txt');
       for (const name of ['untick.txt', 'untick-next.txt']) {
         if (!existsSync(path.join(folder, name))) throw new Error(`${name} was not written.`);
       }
-      await setApproval(page, true);
+      await setLevel(page, ASK_FIRST);
     },
   },
   {
     id: 'reload-and-double-click',
-    title: 'Step 5: a reload shows the card again; a double click on Approve runs the tool once',
+    title: 'Step 5: a reload shows the question again; a double click on "Allow" runs the tool once',
     async run({ page, baseUrl, notes }) {
       await ask(page, 'WRITE-FILE reload.txt');
-      await seeText(page, CARD_TITLE);
+      await isAsked(page);
       await page.reload();
-      await page.waitForLoadState('load'); // the waiting card shows a busy indicator, which settle() would wait a minute for
-      await seeText(page, CARD_TITLE);
-      await approveButtons(page).first().dblclick();
+      await page.waitForLoadState('load');
+      await isAsked(page);
+      await firstQuestion(page).getByRole('button', { name: 'Allow', exact: true }).dblclick();
       await seeText(page, 'Finished WRITE-FILE reload.txt');
-      if (await page.getByText('Could not approve the tool call.').count()) throw new Error('The second click of the double click showed an error.');
+      if (await page.getByRole('alert').filter({ visible: true }).count()) throw new Error('The second click of the double click showed an error.');
       const saved = await savedConversation(baseUrl, notes.conversationA);
       const writes = (saved.messages ?? []).filter((message) => message.role === 'assistant')
         .flatMap((message) => message.tool_calls ?? []).filter((call) => String(call.function?.arguments).includes('reload.txt'));
@@ -331,56 +319,54 @@ export const STAGES = [
     },
   },
   {
-    id: 'stop-drops-card',
-    title: 'Step 6: Stop takes the card away and nothing runs',
+    id: 'stop-drops-question',
+    title: 'Step 6: Stop takes the question away and nothing runs',
     async run({ page, folder }) {
       await ask(page, 'WRITE-FILE stopped.txt');
-      await seeText(page, CARD_TITLE);
+      await isAsked(page);
       await button(page, 'Stop', true).click();
-      await card(page).waitFor({ state: 'hidden', timeout: WAIT });
-      await staysFor(async () => !(await card(page).isVisible()) && !existsSync(path.join(folder, 'stopped.txt')),
-        'After Stop the card came back or the tool ran.');
+      await firstQuestion(page).waitFor({ state: 'hidden', timeout: WAIT });
+      await staysFor(async () => !(await firstQuestion(page).isVisible()) && !existsSync(path.join(folder, 'stopped.txt')),
+        'After Stop the question came back or the tool ran.');
     },
   },
   {
     id: 'failed-save',
-    title: 'Step 7: a save that fails puts the box back and says so; a working save says nothing',
+    title: 'Step 7: a choice that cannot be saved goes back and says so; one that can be saved says nothing',
     async run({ page, baseUrl, log, notes }) {
-      await setApproval(page, false);
-      const failPatch = (route) => (route.request().method() === 'PATCH' ? route.abort('internetdisconnected') : route.fallback());
-      await page.route('**/v1/chat/conversations/**', failPatch);
+      await setLevel(page, NEVER_ASK);
+      const refuseSetup = (route) => route.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"No"}' });
+      await page.route('**/v1/chat/conversations/*/setup*', refuseSetup);
       try {
-        await (await approvalBox(page)).click();
-        await seeText(page, SAVE_FAILED);
-        if (await (await approvalBox(page)).isChecked()) throw new Error('The box stayed ticked although the save failed.');
-        await page.keyboard.press('Escape');
+        await chooseHowMuchItMayDo(page, ASK_FIRST);
+        await seeText(page, NOT_SAVED);
+        await levelIs(page, NEVER_ASK);
       } finally {
-        await page.unroute('**/v1/chat/conversations/**', failPatch);
+        await page.unroute('**/v1/chat/conversations/*/setup*', refuseSetup);
       }
       await page.reload();
       await settle(page, log);
-      await setApproval(page, true);
-      await staysFor(async () => (await page.getByText(SAVE_FAILED).count()) === 0, 'A working save showed the failure message.');
-      if (!(await boxIsTicked(page)) || (await savedConversation(baseUrl, notes.conversationA)).requireApproval !== true) {
-        throw new Error('The working save did not keep the box ticked.');
-      }
+      await setLevel(page, ASK_FIRST);
+      await staysFor(async () => (await page.getByText(NOT_SAVED).count()) === 0, 'A working save showed the failure message.');
+      await levelIs(page, ASK_FIRST);
+      if ((await savedConversation(baseUrl, notes.conversationA)).requireApproval !== true) throw new Error('The working save was not kept.');
     },
   },
   {
     id: 'subflow-live-wait',
-    title: 'Step 8: a sub-flow asks in the parent chat; its card survives a reload and shows in the inbox; unticking lets its next call run',
+    title: 'Step 8: a sub-flow asks in the parent chat; its question survives a reload and shows in the inbox; "Don’t ask" lets its next call run',
     async run({ page, baseUrl, log, folder, notes }) {
       notes.subflowId = 'tool-approval-journey-parent';
       await api(baseUrl, 'api/flow', { method: 'POST', body: JSON.stringify(subflowParent(notes.subflowId, notes.agentFlowId)) });
       await open(page, baseUrl, `chat?flow=${encodeURIComponent(notes.subflowId)}`, log);
-      await setApproval(page, true);
+      await setLevel(page, ASK_FIRST);
       await ask(page, 'TWO-ROUNDS sub-one.txt sub-two.txt');
-      await seeText(page, CARD_TITLE);
-      await card(page).getByText('sub-one.txt').first().waitFor({ timeout: WAIT });
+      await isAsked(page);
+      await firstQuestion(page).getByText('sub-one.txt').first().waitFor({ timeout: WAIT });
       const parent = await conversationIdOf(page);
       await page.reload();
-      await page.waitForLoadState('load'); // the waiting card shows a busy indicator, which settle() would wait a minute for
-      await seeText(page, CARD_TITLE);
+      await page.waitForLoadState('load');
+      await isAsked(page);
       const inbox = await api(baseUrl, 'api/approvals');
       const entry = inbox.approvals?.find((approval) => approval.conversationId === parent);
       if (!entry?.live || !String(entry.approvalId).startsWith('apr_') || entry.pendingToolCalls?.length !== 1) {
@@ -388,10 +374,10 @@ export const STAGES = [
       }
       if (JSON.stringify(entry).includes('sub-one.txt')) throw new Error('The inbox listing shows the tool arguments.');
       notes.liveInboxEntry = { live: entry.live, expiresAt: entry.expiresAt };
-      await setApproval(page, false);
-      if (await page.getByText(SAVE_FAILED).count()) throw new Error('Unticking during the run could not be saved.');
-      if (existsSync(path.join(folder, 'sub-one.txt'))) throw new Error('The waiting call ran when the box was unticked.');
-      await approveButtons(page).first().click();
+      await setLevel(page, NEVER_ASK);
+      if (await page.getByText(NOT_SAVED).count()) throw new Error('The choice during the run could not be saved.');
+      if (existsSync(path.join(folder, 'sub-one.txt'))) throw new Error('The waiting call ran without a yes.');
+      await allow(firstQuestion(page));
       await seeText(page, 'Finished TWO-ROUNDS sub-one.txt');
       for (const name of ['sub-one.txt', 'sub-two.txt']) {
         if (!existsSync(path.join(folder, name))) throw new Error(`${name} was not written.`);
@@ -400,34 +386,33 @@ export const STAGES = [
   },
   {
     id: 'claude-subscription',
-    title: 'Step 9: a Claude subscription model asks on the same card; Approve runs the tool',
+    title: 'Step 9: a Claude subscription model asks in the same way; "Allow" runs the tool',
     async run({ page, baseUrl, log, folder }) {
       await api(baseUrl, 'api/model', { method: 'POST', body: JSON.stringify({ id: 'tool-approval-journey-claude', name: 'haiku',
         displayName: NAMES.claudeModel, provider: 'claude-subscription', adapter: 'claude-cli', ApiKey: CLAUDE_TOKEN }) });
       await api(baseUrl, 'api/flow', { method: 'POST', body: JSON.stringify(claudeAgent('tool-approval-journey-claude-flow', 'tool-approval-journey-claude')) });
       await open(page, baseUrl, 'chat?flow=tool-approval-journey-claude-flow', log);
-      await setApproval(page, true);
+      await setLevel(page, ASK_FIRST);
       await ask(page, 'WRITE-FILE claude.txt');
-      await seeText(page, CARD_TITLE);
-      await card(page).getByText('write_file').first().waitFor({ timeout: WAIT });
+      await isAsked(page);
+      await firstQuestion(page).getByText('claude.txt').first().waitFor({ timeout: WAIT });
       if (existsSync(path.join(folder, 'claude.txt'))) throw new Error('Claude ran the tool before the decision.');
-      await approveButtons(page).first().click();
+      await allow(firstQuestion(page));
       await seeText(page, 'Claude finished WRITE-FILE claude.txt.');
       if (readFileSync(path.join(folder, 'claude.txt'), 'utf8') !== FILE_TEXT) throw new Error('Claude did not write the file.');
     },
   },
   {
     id: 'keyboard',
-    title: 'Step 10: reach Approve and Reject with the keyboard, press Enter; focus stays visible',
+    title: 'Step 10: reach "Allow" and "Don’t allow" with the keyboard, press Enter; focus stays visible',
     async run({ page, baseUrl, log, folder, notes }) {
       await open(page, baseUrl, `chat?conversation=${encodeURIComponent(notes.conversationA)}`, log);
-      await setApproval(page, true);
+      await setLevel(page, ASK_FIRST);
       await ask(page, 'TWO-CALLS keys.txt');
-      await seeText(page, CARD_TITLE);
+      await isAsked(page);
       // From the message box, Shift+Tab walks back up the page into the card above it.
       const keyTo = async (name) => {
-        const input = visible(page.getByRole('textbox', { name: 'Message' }));
-        await input.focus();
+        await messageBox(page).focus();
         for (let presses = 0; presses < 60; presses += 1) {
           await page.keyboard.press('Shift+Tab');
           const focused = await page.evaluate(() => {
@@ -441,11 +426,14 @@ export const STAGES = [
         }
         throw new Error(`The keyboard never reached "${name}".`);
       };
-      // The last call on the card (the write) comes first going backwards.
-      await keyTo('Approve');
+      await questions(page).nth(1).waitFor({ timeout: WAIT });
+      // The last question (the write) comes first going backwards.
+      await keyTo('Allow');
       await page.keyboard.press('Enter');
-      await staysFor(async () => (await approveButtons(page).count()) === 1, 'Enter on Approve did not decide exactly one call.');
-      await keyTo('Reject');
+      await staysFor(async () => (await questions(page).count()) === 1, 'Enter on "Allow" did not decide exactly one call.');
+      await keyTo('Don’t allow');
+      await page.keyboard.press('Enter');
+      await page.getByLabel('What should the AI do instead?').waitFor({ timeout: WAIT });
       await page.keyboard.press('Enter');
       await seeText(page, 'Finished TWO-CALLS keys.txt');
       await seeText(page, 'tool denied');
