@@ -14,7 +14,8 @@ import { getPersonaRuntimeClock } from '@/backend/services/enduringAgents/runtim
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { assertOriginalApproval } from './administration';
 import { assertOriginalNativeAccount } from './nativeAccount';
-import { readOriginalOwnerBook, mutateOriginalOwnerBook, flushOriginalOwnerBook } from './store';
+import { addOriginalOwnerRun, readOriginalOwnerBook, readOriginalOwnerRuns, mutateOriginalOwnerBook, flushOriginalOwnerBook } from './store';
+import { startRun } from './record';
 import {
   accountModelPlan, bytesDigest, ownerDigest, refuse,
   type OriginalOwnerAccount, type OriginalOwnerEnrollment, type OriginalOwnerRun,
@@ -221,7 +222,7 @@ async function assertCaptured(captured: Captured): Promise<void> {
   if (getCurrentWorkspace() !== captured.binding.workspace) refuse('original_owner_workspace_changed');
   await assertIntrinsicCapture(captured.authority, captured.input);
   const [joined, book, model] = await Promise.all([
-    readJoined(captured.input), readOriginalOwnerBook(), modelService.getModel(captured.binding.modelId),
+    readJoined(captured.input), readOriginalOwnerBook(captured.binding), modelService.getModel(captured.binding.modelId),
   ]);
   const enrollment = book.enrollments.find(item => item.id === captured.binding.enrollmentId);
   const account = book.accounts.find(item => item.id === captured.binding.accountId);
@@ -262,7 +263,7 @@ export async function bindOriginalOwnerAuthority(authority: FlowExecutionAuthori
   if (!authority.commitWhileCurrent) refuse('original_owner_persona_fence_required');
   await assertIntrinsicCapture(authority, source);
   const workspace = getCurrentWorkspace();
-  const book = await readOriginalOwnerBook();
+  const book = await readOriginalOwnerBook({ personaId: source.personaId, taskId: source.taskId });
   const matches = book.enrollments.filter(item => item.state === 'active' && item.workspace === workspace
     && item.personaId === source.personaId && item.taskId === source.taskId);
   if (!matches.length) return;
@@ -339,14 +340,15 @@ export async function bindOriginalOwnerAuthority(authority: FlowExecutionAuthori
     // Historical provenance is durable before a runtime capability or any Flow
     // effect exists. Neither administration nor caller-supplied JSON writes it.
     // Persona owns the outer fence; private journal mutation always nests inside.
-    await mutateOriginalOwnerBook(async current => {
+    await mutateOriginalOwnerBook(binding, async current => {
       await assertCaptured(captured);
       const claim = originalRunClaim(binding);
-      const previous = current.runs?.find(value => value.id === claim.id);
+      const previous = (await readOriginalOwnerRuns(claim)).find(value => value.id === claim.id);
       if (previous && digest({ ...previous, createdAt: 0 }) !== digest({ ...claim, createdAt: 0 })) {
         refuse('original_owner_run_claim_changed');
       }
-      if (!previous) (current.runs ??= []).push(claim);
+      if (!previous) await addOriginalOwnerRun(claim);
+      startRun(current, enrollment.id, claim.id);
       await flushOriginalOwnerBook();
       await assertCaptured(captured);
     });
@@ -363,7 +365,6 @@ export async function bindOriginalOwnerAuthority(authority: FlowExecutionAuthori
           && !previous.authority.signal.aborted) refuse('original_owner_native_capture_conflict');
         registry.nativeRuns.delete(key);
       }
-      if (registry.nativeRuns.size >= 1024) refuse('original_owner_native_capture_limit');
       const run = Object.freeze({ authority: capability, personaAuthority: authority, flow: input.flow });
       registry.nativeRuns.set(key, run);
       const retire = () => { if (registry.nativeRuns.get(key) === run) registry.nativeRuns.delete(key); };
