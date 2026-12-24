@@ -10,7 +10,6 @@ import { saveApprovalSetting } from '../approvalSetting';
 import { hasRegisteredRun } from '../cancellationCoordinator';
 import { changeAndSave, changeAtRest } from '../conversationChange';
 import { withConversationExecutionLock } from '../conversationExecutionLock';
-import { warmConversationSequence } from '../conversationLog';
 import { getConversationStates } from '../conversationStateRegistry';
 import { executionEventBus } from '../engine/ExecutionEventBus';
 import { loadConversationState, mayRepairSavedState } from '../loadConversationState';
@@ -140,16 +139,6 @@ async function oneByOne<T>(conversationId: string, change: () => Promise<T>): Pr
   }
 }
 
-/** The change is made by now, so nobody hears it failed because the pages could not be told. */
-async function tellPages(conversationId: string): Promise<void> {
-  try {
-    await warmConversationSequence(conversationId);
-    executionEventBus.emit(conversationId, { type: 'setup:changed' });
-  } catch (error) {
-    log.warn('Could not tell the open pages that the setup of a chat changed', { conversationId, error });
-  }
-}
-
 /**
  * Changes who and what answers in a chat, whatever kind it was before. It counts from the next answer; one that goes
  * on keeps what it started with.
@@ -171,7 +160,7 @@ export function changeSetupOfChat(
       fields: await prepareSetup(conversationId, asNextAnswerFinds(chat), wanted, options),
       ...(folder === undefined ? {} : { folder }),
     }, asksAtOnce);
-    await tellPages(conversationId);
+    await executionEventBus.announce(conversationId, { type: 'setup:changed' });
     return changed;
   });
 }

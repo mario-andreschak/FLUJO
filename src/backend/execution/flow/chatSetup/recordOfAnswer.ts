@@ -1,4 +1,4 @@
-import { billingOf } from '@/backend/services/model/allowance/projection';
+import { modelBilling } from '@/backend/services/model/allowance/projection';
 import { answeringModel } from '@/backend/services/model/catalogAdmission';
 import { modelService } from '@/backend/services/model';
 import { folderOfChat } from '@/backend/services/projects/chatFolder';
@@ -22,7 +22,7 @@ async function aisOfAgent(agent: Flow | null, models: Model[]): Promise<Answered
   const used = new Set(answering.flatMap(model => model ? [model.id, ...(model.fallbackPolicy?.modelIds ?? [])] : []));
   return models
     .filter(model => !model.fallbackPolicy && used.has(model.id))
-    .map(model => ({ id: model.id, name: nameOfAi(model), billing: billingOf(model) }));
+    .map(model => ({ id: model.id, name: nameOfAi(model), billing: modelBilling(model) }));
 }
 
 /** Who and what gives the answer that starts now, for good. An agent with memory gets its place in the chat. */

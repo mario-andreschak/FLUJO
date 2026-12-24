@@ -13,13 +13,14 @@ export function allowancePlanProvider(model: Model): 'claude' | 'codex' | 'antig
   return undefined;
 }
 
-function runsHere(model: Model): boolean {
-  if (model.provider !== 'ollama') return false;
-  try { return ['localhost', '127.0.0.1', '[::1]', '::1'].includes(new URL(model.baseUrl || 'http://localhost:11434').hostname.toLowerCase()); }
-  catch { return false; /* An unrecognized endpoint must not imply local inference. */ }
+/** An Ollama address that cannot be read never counts as this computer. */
+function runsHere({ provider, baseUrl }: Model): boolean {
+  if (provider !== 'ollama') return false;
+  const address = baseUrl || 'http://localhost:11434';
+  return URL.canParse(address) && ['localhost', '127.0.0.1', '[::1]', '::1'].includes(new URL(address).hostname.toLowerCase());
 }
 
-export function billingOf(model: Model): NonNullable<ModelAllowance['billing']> {
+export function modelBilling(model: Model): NonNullable<ModelAllowance['billing']> {
   if (allowancePlanProvider(model)) return 'subscription';
   return runsHere(model) ? 'local' : 'api';
 }
@@ -33,7 +34,7 @@ export function projectModelAllowance(model: Model, accountGroup: string | undef
   const supported = plan === 'claude' || plan === 'codex';
   const base: ModelAllowance = {
     modelId: model.id, modelName: model.displayName || model.name, provider,
-    billing: billingOf(model),
+    billing: modelBilling(model),
     ...(model.fallbackPolicy ? { policyModelIds: [...model.fallbackPolicy.modelIds] } : {}),
     accountGroup, status: supported ? 'unknown' : 'unavailable',
     observedAt: snapshot?.observedAt ?? null, source: snapshot?.source ?? null,

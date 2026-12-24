@@ -6,7 +6,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { UltrateamAction } from '@/shared/types/ultrateam';
 import type { createActions } from './actions';
-import { detailOf, isRefusal, problemOf, statusOf, type Asking, type AskOptions } from './asking';
+import { detailOf, isRefusal, problemOf, statusOf, type Asking, type Waiting } from './asking';
 import type { Changes } from './changes';
 import type { Chats } from './chats';
 import type { Core } from './core';
@@ -29,9 +29,6 @@ interface Options {
   actions: ReturnType<typeof createActions>;
   work: ChatWorkReader;
 }
-
-/** How somebody waits for something that is asked for until there is an answer. */
-export type Waiting = Pick<AskOptions, 'onTrouble' | 'signal'>;
 
 /** A branch says so when the server did not take the AI the person chose for it. */
 export const OTHER_NOT_TAKEN = 'chat.branch.otherNotTaken';
