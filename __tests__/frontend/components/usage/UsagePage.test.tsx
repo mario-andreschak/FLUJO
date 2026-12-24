@@ -26,8 +26,8 @@ it('shows what is left of each plan, what was spent, a bar per day and a row per
       row('gpt', { name: 'GPT', billing: 'api', runs: 2, successes: 2, usage: tokens(900), cost: { usd: 3.2, calls: 2 } }),
     ],
   }), [plan('claude', { windows: [
-    { id: 'week', label: 'Weekly', remainingPercent: 41, resetAt: new Date(Date.now() + 3 * 86_400_000).toISOString() },
-    { id: 'short', label: 'Five hours', remainingPercent: 90, resetAt: null },
+    { id: 'week', label: '10080 minutes', remainingPercent: 41, resetAt: new Date(Date.now() + 3 * 86_400_000).toISOString() },
+    { id: 'short', label: '300 minutes', remainingPercent: 90, resetAt: null },
   ] })]);
   open();
 
@@ -152,7 +152,7 @@ it('returns to the row that led away, with all rows a person had opened', async 
 });
 
 it('keeps the last number of a plan while it is read again, and offers no excuse for one', async () => {
-  const windows = [{ id: 'week', label: 'Weekly' as const, remainingPercent: 41, resetAt: null }];
+  const windows = [{ id: 'week', label: '10080 minutes' as const, remainingPercent: 41, resetAt: null }];
   let finish: (plans: ReturnType<typeof plan>[]) => void = () => undefined;
   const checked = new Promise<ReturnType<typeof plan>[]>(resolve => { finish = resolve; });
   answers(() => usage(), [
@@ -173,14 +173,16 @@ it('keeps the last number of a plan while it is read again, and offers no excuse
 
 it('shows every limit of a plan in the words of its card', async () => {
   answers(() => usage(), [plan('claude', { modelName: 'Claude Opus', windows: [
-    { id: 'week', label: 'Weekly', remainingPercent: 41, resetAt: new Date(Date.now() + 3 * 86_400_000).toISOString() },
-    { id: 'short', label: 'Five hours', remainingPercent: null, resetAt: null },
+    { id: 'week', label: '10080 minutes', remainingPercent: 41, resetAt: new Date(Date.now() + 3 * 86_400_000).toISOString() },
+    { id: 'short', label: '300 minutes', remainingPercent: null, resetAt: null },
+    { id: 'opus', label: 'Opus · 10080 minutes', modelFamily: 'opus', remainingPercent: 60, resetAt: null },
   ] })]);
   open();
   fireEvent.click(await screen.findByRole('button', { name: 'Your Claude plan: All limits' }));
   const sheet = within(screen.getByRole('dialog', { name: 'Your Claude plan' }));
   const limits = within(sheet.getByRole('list', { name: 'All limits' })).getAllByRole('listitem');
-  expect(limits[0]).toHaveTextContent(/41% left.*full again on /);
+  expect(limits[0]).toHaveTextContent(/^7 days41% left.*full again on /);
+  expect(limits[2]).toHaveTextContent(/^Opus · 7 days60% left$/);
   expect(limits[1]).not.toHaveTextContent('%');
   expect(sheet.getByText('Claude Opus')).toBeInTheDocument();
 });

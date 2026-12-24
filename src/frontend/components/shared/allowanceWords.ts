@@ -1,5 +1,5 @@
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { tightestLimit, type ModelAllowance } from '@/shared/types/model/allowance';
+import { tightestLimit, type AllowanceWindow, type ModelAllowance } from '@/shared/types/model/allowance';
 
 const PROVIDER_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
 
@@ -25,7 +25,7 @@ export function useAllowanceWords(accounts: readonly ModelAllowance[], now: numb
     const count = unit === 'day' ? Math.round(minutes / 1440) : unit === 'hour' ? Math.round(minutes / 60) : minutes;
     return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(count, unit);
   };
-  const windowName = (label: string) => {
+  const lengthOf = (label: string) => {
     const minutes = /(?:^|·\s*)(\d+) minutes$/.exec(label)?.[1];
     if (!minutes) return label;
     const duration = Number(minutes);
@@ -33,6 +33,8 @@ export function useAllowanceWords(accounts: readonly ModelAllowance[], now: numb
     const days = duration % 1440 === 0;
     return prefix + formatNumber(days ? duration / 1440 : duration / 60) + ' ' + t(days ? 'models.allowance.days' : 'models.allowance.hours');
   };
+  const windowName = ({ label, modelFamily }: AllowanceWindow) => lengthOf(label)
+    + (modelFamily && !label.toLowerCase().includes(modelFamily.toLowerCase()) ? ` (${modelFamily})` : '');
   /** How old the number is, once it counts as old. */
   const outdatedSince = (row: ModelAllowance) => row.status === 'stale' && row.observedAt
     ? t('models.allowance.lastChecked', { time: relativeTime(row.observedAt) }) : null;

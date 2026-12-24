@@ -40,7 +40,7 @@ export default function PlanLimits({ plan, models, words }: PlanLimitsProps) {
           {plan.windows.map(limit => (
             <li key={`${limit.id}:${limit.modelFamily ?? ''}`}>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 2 }}>
-                <Typography sx={{ fontWeight: 570 }}>{words.windowName(limit.label)}{limit.modelFamily ? ` (${limit.modelFamily})` : ''}</Typography>
+                <Typography sx={{ fontWeight: 570 }}>{words.windowName(limit)}</Typography>
                 <Typography>{limit.remainingPercent === null ? t('models.allowance.unknown') : words.left(limit.remainingPercent)}</Typography>
               </Box>
               <LeftBar percent={limit.remainingPercent ?? 0} />
