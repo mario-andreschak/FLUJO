@@ -1,4 +1,5 @@
-import { saveItem as saveItemBackend, assertSafeCollectionId } from '@/utils/storage/backend';
+import { assertSafeCollectionId } from '@/utils/storage/backend';
+import { captureChat, writeConversationFile } from './conversationFiles';
 import { StorageKey } from '@/shared/types/storage';
 import { SharedState } from './types';
 import { isConversationDeleted } from './cancellation';
@@ -7,13 +8,13 @@ import { persistConversationSummary } from './conversationSummaryStore';
 import { commitExecutionExtensionMutation } from '@/backend/execution/extensions';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { reconcileSubflowFold, hasSubflowFoldFence } from './subflowFoldFence';
-import { publishConversation, freezeConversationSnapshot } from './conversationPublication';
+import { publishConversation } from './conversationPublication';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { traceSpan } from './turnTrace';
 
 const log = createLogger('backend/execution/flow/persistConversationState');
 const RUNTIME_FIELDS = new Set(['executionTrace', 'emit', 'executionAuthority', 'executionExtensionContext',
-  'personaCoreAppRefs', 'abortSignal', 'mcpContext']);
+  'personaCoreAppRefs', 'abortSignal', 'mcpContext', 'messages', 'openMessage']);
 
 /**
  * Persist a conversation's SharedState to storage WITHOUT the debug execution
@@ -65,19 +66,20 @@ async function persistConversationStateUntraced(key: StorageKey, state: SharedSt
   }
   const authority = state.executionAuthority;
   const extension = state.executionExtensionContext;
+  const chat = captureChat(state);
   return publishConversation(workspaceCacheKey('conversation-publication', idFromKey), hasSubflowFoldFence(state) ? null : state, async snapshot => {
     // A prior ambiguous fold owns the live state. Reconcile it before using the
     // capture; if it changed the winner, capture that resolved state afresh.
     if (await reconcileSubflowFold(state) || snapshot === null) return persistConversationState(key, state);
-    freezeConversationSnapshot(snapshot);
+    const saved = { ...snapshot, messages: chat.messages } as SharedState;
     // Persona-attributed work may persist only while its exact Activity fence is
     // current. The capability itself remains runtime-only and is stripped from
     // the durable snapshot below.
-    const writeSnapshot = () => saveItemBackend(key, snapshot);
+    const writeSnapshot = () => writeConversationFile(idFromKey, snapshot, chat);
     if (extension) {
       await commitExecutionExtensionMutation(extension, async () => {
         await writeSnapshot();
-        await persistConversationSummary(idFromKey, snapshot);
+        await persistConversationSummary(idFromKey, saved);
       });
       return;
     }
@@ -91,7 +93,7 @@ async function persistConversationStateUntraced(key: StorageKey, state: SharedSt
         await authority?.assertCurrent();
         await writeSnapshot();
       }
-      await persistConversationSummary(idFromKey, snapshot);
+      await persistConversationSummary(idFromKey, saved);
     });
   }, RUNTIME_FIELDS);
 }

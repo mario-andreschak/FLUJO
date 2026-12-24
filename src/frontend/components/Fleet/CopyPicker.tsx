@@ -229,7 +229,7 @@ export default function CopyPicker({
                   <FormControlLabel
                     control={<Switch size="small" checked={withMemories} onChange={(event) => onWithMemoriesChange(event.target.checked)} />}
                     label={<Typography variant="body2" sx={{ fontWeight: 650 }}>{t('fleet.copy.withMemories')}</Typography>}
-                    sx={{ mt: 0.5 }}
+                    sx={{ mt: 0.5, ml: '-4px' }}
                   />
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>{t('fleet.copy.personaStays')}</Typography>
                 </>

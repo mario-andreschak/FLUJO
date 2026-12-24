@@ -3,6 +3,7 @@
 import React, { useMemo } from 'react';
 import { Box, Button, Paper, Stack, Typography } from '@mui/material';
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
+import { secretWords } from '@/frontend/components/Fleet/secretWords';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
 interface SendKeysCardProps {
@@ -15,7 +16,7 @@ interface SendKeysCardProps {
 /** An agent wants to send keys to another machine (#1917): which machine and every key, answered like any approval. */
 export default function SendKeysCard({ toolCallId, argumentsJson, onApprove, onReject }: SendKeysCardProps) {
   const { t } = useI18n();
-  const { machine, keys } = useMemo(() => JSON.parse(argumentsJson) as { machine: string; keys: string[] }, [argumentsJson]);
+  const { machine, keys } = useMemo(() => JSON.parse(argumentsJson) as { machine: string; keys: Array<{ of: string; key: string }> }, [argumentsJson]);
   const titleId = `send-keys-${toolCallId}`;
   return (
     <Paper variant="outlined" role="region" aria-labelledby={titleId} sx={{ p: 2, mb: 1, borderRadius: 2 }}>
@@ -25,7 +26,7 @@ export default function SendKeysCard({ toolCallId, argumentsJson, onApprove, onR
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t('chat.sendKeys.help', { machine })}</Typography>
       <Box component="ul" sx={{ pl: 3, my: 1, overflowWrap: 'anywhere' }}>
-        {keys.map(key => <Typography key={key} component="li" variant="body2">{key}</Typography>)}
+        {keys.map(({ of, key }) => <Typography key={`${of}:${key}`} component="li" variant="body2">{of}: {secretWords(key, t)}</Typography>)}
       </Box>
       <Stack direction="row" spacing={1} sx={{ mt: 1.5, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
         <Button size="small" variant="outlined" color="error" onClick={() => onReject?.(toolCallId)} disabled={!onReject}>

@@ -32,6 +32,7 @@ import {
   type WorkspaceMetadata,
 } from '@/utils/workspace';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 
 const log = createLogger('backend/services/projects/chatProjectBindings');
@@ -157,7 +158,7 @@ export async function writeChatProjectRecordIfUnset(
 async function chatExists(chatId: string): Promise<boolean> {
   if (getConversationStates().has(chatId)) return true;
   try {
-    await retryTransientFileOperation(() => fs.stat(path.join(getWorkspaceDbDir(), 'conversations', `${chatId}.json`)), { label: 'chat-exists' });
+    await retryTransientFileOperation(() => fs.stat(conversationStateFile(chatId)), { label: 'chat-exists' });
     return true;
   } catch (error) {
     // Only a chat that is certainly gone is dropped; anything unclear keeps it.

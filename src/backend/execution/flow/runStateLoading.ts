@@ -9,7 +9,7 @@ import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { recoverMessagesFromLog } from '@/backend/execution/flow/conversationLog';
 import { SharedState } from '@/backend/execution/flow/types';
-import { loadItem as loadItemBackend } from '@/utils/storage/backend';
+import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { StorageKey } from '@/shared/types/storage';
 import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import type { FlowRunInput } from './runFlowContract';
@@ -53,7 +53,7 @@ export async function loadRunState(
   // transient and never adopt a persisted conversation).
   else if (!ephemeral) {
     try {
-      loadedState = await loadItemBackend<SharedState | undefined>(storageKey, undefined);
+      loadedState = await loadConversationFile<SharedState | undefined>(effectiveConvId, undefined);
       if (loadedState) {
         await assertExecutionStateAccess(loadedState, effectiveConvId);
         if (input.executionExtensionContext) {

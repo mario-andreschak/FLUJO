@@ -8,7 +8,7 @@ jest.mock('@/utils/paths', () => ({ ...jest.requireActual('@/utils/paths'), getD
 jest.mock('@/utils/workspace', () => ({ ...jest.requireActual('@/utils/workspace'), getWorkspaceDataDir: () => path.join(mockRoot, 'workspace') }));
 
 import {
-  ANTIGRAVITY_AGENT_FILE, ANTIGRAVITY_SETTINGS, agyArguments, agyEnvironment, antigravityAccountProfile, antigravityProfileFor,
+  ANTIGRAVITY_AGENT_FILE, ANTIGRAVITY_OTHER_AGENT_COMMAND, ANTIGRAVITY_SETTINGS, agyArguments, agyEnvironment, antigravityAccountProfile, antigravityProfileFor,
   forgetAgyTurn, keepRefusedAgySession, markAgyTurnRunning, prepareAntigravityProfile, removeAgySessionFiles, settleAgyTurn, sweepAntigravityProfiles,
   _resetAntigravityProfileSweepForTests,
 } from '@/backend/services/model/adapters/antigravityAcpProfile';
@@ -61,7 +61,7 @@ describe('profiles', () => {
 });
 
 describe('files FLUJO owns in a profile', () => {
-  test('agent, settings, empty MCP configuration and the fake git root are written exactly, and healed when changed', async () => {
+  test('agent, the sign of another agent, settings, empty MCP configuration and the fake git root are written exactly, and healed when changed', async () => {
     const profile = antigravityAccountProfile();
     await prepareAntigravityProfile(profile);
     const agent = path.join(profile.geminiDir, 'config', 'agents', 'flujo.md');
@@ -69,6 +69,10 @@ describe('files FLUJO owns in a profile', () => {
     const mcp = path.join(profile.geminiDir, 'config', 'mcp_config.json');
     expect(await fs.readFile(agent, 'utf8')).toBe(ANTIGRAVITY_AGENT_FILE);
     expect(ANTIGRAVITY_AGENT_FILE).toContain('\ntools: []\n');
+    expect(ANTIGRAVITY_AGENT_FILE).toContain('\ninheritCustomizations: false\n');
+    const sign = path.join(profile.geminiDir, 'config', 'skills', ANTIGRAVITY_OTHER_AGENT_COMMAND, 'SKILL.md');
+    expect(await fs.readFile(sign, 'utf8')).toContain(`\nname: ${ANTIGRAVITY_OTHER_AGENT_COMMAND}\n`);
+    expect(await fs.readFile(sign, 'utf8')).toContain('\ndisable-model-invocation: true\n');
     expect(ANTIGRAVITY_AGENT_FILE).not.toMatch(/mcpServers/);
     expect(JSON.parse(await fs.readFile(settings, 'utf8'))).toEqual(ANTIGRAVITY_SETTINGS);
     expect(ANTIGRAVITY_SETTINGS).toMatchObject({ agentMode: 'default', toolPermission: 'request-review' });

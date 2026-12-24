@@ -144,7 +144,7 @@ describe('fleet_copy', () => {
 
   it('sends keys only after the person said yes in the chat, and names every key', async () => {
     const { card, answer } = await copyWithKeysUpToTheCard();
-    expect(card).toEqual({ name: 'send_keys', args: { machine: 'Studio PC', keys: ['My GPT: API key'] } });
+    expect(card).toEqual({ name: 'send_keys', args: { machine: 'Studio PC', keys: [{ of: 'My GPT', key: 'API key' }] } });
     expect(fleetJson).not.toHaveBeenCalled();
     expect((await answer(true)).body().items).toEqual([{ kind: 'model', name: 'My GPT', result: 'copied' }]);
     expect(await onStudio(async () => decryptApiKey((await modelService.loadModels())[0].ApiKey!))).toBe('sk-mine');

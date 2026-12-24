@@ -12,6 +12,7 @@ import type { FleetCopyItem, FleetCopyResult, FleetCopyResultItem, FleetMachineV
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { FLEET_API } from './api';
+import { secretWords } from './secretWords';
 import CopyPicker, { itemLabel, sameItem, useLocalItems, type LocalItems } from './CopyPicker';
 import FleetProblemAlert from './FleetProblemAlert';
 import { problemWords } from './problemWords';
@@ -150,7 +151,7 @@ export default function CopyDialog({ machine, actions, onClose, onCopied, openWi
                           {notice && <Box component="span" sx={{ display: 'block' }}>{notice}</Box>}
                           {entry.ok && entry.item.kind === 'persona' && <Box component="span" sx={{ display: 'block' }}>{t('fleet.copy.personaStays')}</Box>}
                           {entry.item.kind !== 'persona' && entry.leftOut && entry.leftOut.length > 0 && (
-                            <Box component="span" sx={{ display: 'block' }}>{t('fleet.copy.leftOut', { list: entry.leftOut.join(', ') })}</Box>
+                            <Box component="span" sx={{ display: 'block' }}>{t('fleet.copy.leftOut', { list: entry.leftOut.map((secret) => secretWords(secret, t)).join(', ') })}</Box>
                           )}
                         </>
                       )}

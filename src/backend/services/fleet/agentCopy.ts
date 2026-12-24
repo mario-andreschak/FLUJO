@@ -19,7 +19,7 @@ function askingRun({ run }: FleetAgentCall) {
  * asks, whatever that chat's approval setting is. The card names the machine and every key that would go.
  */
 export async function askToSendKeys(agent: FleetAgentCall, machine: string, items: readonly FleetTransferItem[], signal?: AbortSignal): Promise<void> {
-  const keys = items.flatMap(item => (item.secrets ?? []).map(secret => `${item.name}: ${secret}`));
+  const keys = items.flatMap(item => (item.secrets ?? []).map(key => ({ of: item.name, key })));
   if (keys.length === 0) return;
   const state = askingRun(agent);
   const approve = createLiveToolApproval({

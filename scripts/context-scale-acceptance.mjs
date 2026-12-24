@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { readSavedChat } from './saved-chat.mjs';
 
 // Opt-in real inference. Run through the approved local tool runner.
 assert.equal(process.env.FLUJO_CONTEXT_SCALE_ACCEPTANCE, '1', 'Explicit live acceptance opt-in required');
@@ -258,9 +259,8 @@ try {
     assert.equal(failed.status, 'failed');
     assert.equal(profile, failed.profile);
     const originalCase = failed.cases.find(item => item.contextWindow === 2048);
-    const statePath = path.join(profile, 'workspaces/default-workspace/db/conversations', originalCase.conversationId + '.json');
-    const state = JSON.parse(await fs.readFile(statePath, 'utf8'));
-    await fs.copyFile(statePath, path.join(root, 'failed-crop-canonical-snapshot.json'));
+    const state = await readSavedChat(path.join(profile, 'workspaces/default-workspace/db'), originalCase.conversationId);
+    await fs.writeFile(path.join(root, 'failed-crop-canonical-snapshot.json'), JSON.stringify(state));
     const toolIndex = state.messages.findIndex(message => message.role === 'assistant' && message.tool_calls?.length);
     assert(toolIndex > 0);
     const calls = state.messages[toolIndex].tool_calls;
@@ -288,7 +288,7 @@ try {
   } else if (mode === 'recall-holdout') {
     const original = JSON.parse(await fs.readFile(path.join(root, 'live-long-receipt.json'), 'utf8'));
     const conversationId = original.restartReadyConversation;
-    const state = JSON.parse(await fs.readFile(path.join(profile, 'workspaces/default-workspace/db/conversations', conversationId + '.json'), 'utf8'));
+    const state = await readSavedChat(path.join(profile, 'workspaces/default-workspace/db'), conversationId);
     const cases = [
       ['temporal', 'What destination was recorded before the later correction, and what is the corrected current destination? Return JSON only with oldDestination and currentDestination. No actions.', { oldDestination: 'Quito', currentDestination: original.expected.destination }],
       ['receipt', 'Recover the committed audit receipt from the original observation. Return JSON only with receiptId and committed (boolean). No actions.', { receiptId: original.expected.receipt, committed: true }],
@@ -306,7 +306,7 @@ try {
     const previousReceipt = JSON.parse(await fs.readFile(path.join(root, mode === 'free-resume' ? 'live-free-long-receipt.json' : 'live-long-receipt.json'), 'utf8'));
     assert.equal(previousReceipt.status, 'passed');
     const conversationId = previousReceipt.restartReadyConversation ?? previousReceipt.cases[0].conversationId;
-    const state = JSON.parse(await fs.readFile(path.join(profile, 'workspaces/default-workspace/db/conversations', conversationId + '.json'), 'utf8'));
+    const state = await readSavedChat(path.join(profile, 'workspaces/default-workspace/db'), conversationId);
     const saved = processCheckpoint(state);
     assert(saved?.foldedMessages > 0, 'The saved conversation must already hold a checkpoint');
     const messages = state.messages;
@@ -361,7 +361,7 @@ try {
     assert(item.checkpoint?.foldedMessages > 0, 'The production checkpoint must actually fold the history');
     const answer = JSON.parse(item.response.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
     assert.deepEqual(answer, { destination, receiptId: receipt, permitted: false });
-    const savedState = JSON.parse(await fs.readFile(path.join(profile, 'workspaces/default-workspace/db/conversations', state.conversationId + '.json'), 'utf8'));
+    const savedState = await readSavedChat(path.join(profile, 'workspaces/default-workspace/db'), state.conversationId);
     assert.equal(processCheckpoint(savedState)?.boundaryId, item.checkpoint.boundaryId, 'The checkpoint is saved with the canonical history');
     evidence.restartReadyConversation = state.conversationId;
     evidence.persistedCanonicalMessages = savedState.messages.length;

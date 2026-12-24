@@ -8,10 +8,10 @@ import SendKeysCard from '@/frontend/components/Chat/SendKeysCard';
 it('names the machine and every key, and passes the answer on', () => {
   const onApprove = jest.fn();
   const onReject = jest.fn();
-  const keys = ['My GPT: API key', 'github: Environment variable GITHUB_TOKEN'];
+  const keys = [{ of: 'My GPT', key: 'API key' }, { of: 'github', key: 'Environment variable GITHUB_TOKEN' }];
   render(<SendKeysCard toolCallId="call-1" argumentsJson={JSON.stringify({ machine: 'Studio PC', keys })} onApprove={onApprove} onReject={onReject} />);
   expect(screen.getByRole('region', { name: 'Send keys to Studio PC?' })).toBeInTheDocument();
-  expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(keys);
+  expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(['My GPT: API key', 'github: Setting GITHUB_TOKEN']);
   fireEvent.click(screen.getByRole('button', { name: 'No' }));
   expect(onReject).toHaveBeenCalledWith('call-1');
   fireEvent.click(screen.getByRole('button', { name: 'Send the keys' }));
