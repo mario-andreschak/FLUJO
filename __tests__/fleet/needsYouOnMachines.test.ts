@@ -150,8 +150,10 @@ it('says from when a list is that was read before the last window closed', async
 
 it('knows from when a list is, also when the machine is said to be back while it is asked', async () => {
   await setLinks([link(1)]);
-  mockFleetJson.mockImplementationOnce(async () => {
+  mockFleetJson.mockImplementation(() => new Promise(() => undefined)).mockImplementationOnce(async () => {
+    const isHeard = new Promise<void>((resolve) => { ends.push(subscribeFleetEvents(() => resolve())); });
     recordFleetEvent({ kind: 'machine.reachable', machineId: machineId(1), text: 'back' });
+    await isHeard;
     return says(matter('q'));
   });
   await list();
@@ -379,7 +381,7 @@ describe('an answer', () => {
     mockFleetJson.mockClear().mockRejectedValue(FleetError.of('PEER_REFUSED', 'No.', { detail: '404: Not found' }));
     open();
     recordFleetEvent({ kind: 'machine.state', machineId: machineId(1), text: 'older' });
-    await waitUntil(() => mockFleetJson.mock.calls.length > 0, { waitingFor: 'the look at the older FLUJO' });
+    await waitUntil(async () => !(await ids()).includes(id), { waitingFor: 'the look at the older FLUJO' });
     mockFleetFetch.mockImplementation(async () => Response.json({ error: 'Not found' }, { status: 404 }));
     const timers = jest.spyOn(globalThis, 'setTimeout');
     await answer(id);
