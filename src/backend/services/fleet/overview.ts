@@ -8,17 +8,17 @@ import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { accountViewsKeptFresh } from './accounts';
 import { lastIncomingFleetCallAt } from './activity';
-import { isPlainHomeAddress } from './addressKinds';
+import { isEncryptedRoute, isPlainHomeAddress } from './addressKinds';
 import { fleetJson, fleetReachability } from './client';
 import { FleetError, problemFrom } from './errors';
 import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from './describeFreshness';
 import { fleetActivity, recordFleetEvent, startFleetEvents } from './events';
 import { fingerprint, getThisMachine, isValidCard, thisMachineId } from './identity';
-import { hasOpenInbox, linkAddresses } from './inbox';
+import { hasOpenInbox } from './inbox';
 import { introductionsSoon, introductionsView } from './introductions';
 import { linkName, listLinks, updateLink } from './links';
 import { describeManaged } from './machines';
-import { machineCardAnswers, routeViews } from './routes';
+import { machineCardAnswers, routeViews, type RouteView } from './routes';
 import { fleetSecretsView } from './sealing';
 import { installState } from './store';
 import { isAnyUltrateamWorking, listFleetSwarms } from './swarms';
@@ -433,9 +433,16 @@ function routesOf(link: FleetLinkRecord): FleetRouteView[] {
   });
 }
 
-/** Whether the machine is called, or keeps its open line here, over plain http on the home network. */
-function homeNetworkNotEncrypted(link: FleetLinkRecord): boolean {
-  return linkAddresses(link).some(isPlainHomeAddress) || (hasOpenInbox(link.machineId) && !hasOpenInbox(link.machineId, { encrypted: true }));
+/** Why the machine is called, or keeps its open line here, over plain http on the home network, when that is so. */
+function homeNetworkNotEncrypted(link: FleetLinkRecord): FleetMachineView['homeNetworkNotEncrypted'] {
+  const routes = routeViews(link);
+  const inUse = (route: RouteView) => link.card.addresses.includes(route.address) || (route.state !== 'failed' && route.state !== 'mismatch');
+  const calledPlain = routes.some(route => isPlainHomeAddress(route.address) && inUse(route));
+  const callsPlain = hasOpenInbox(link.machineId) && !hasOpenInbox(link.machineId, { encrypted: true });
+  if (!calledPlain && !callsPlain) return undefined;
+  if (!link.card.encryptedAddresses) return 'older-version';
+  if (routes.some(route => isEncryptedRoute(route.address) && route.state === 'verified')) return undefined;
+  return calledPlain ? 'its-address' : 'our-address';
 }
 
 /** The view of one linked machine; `describe` reads the peer (cached), unless the machine is known to be asleep. */
@@ -461,6 +468,7 @@ export async function machineView(link: FleetLinkRecord, myPublicKey: string, op
     : managedState ?? (peer?.problem && ['PEER_UNREACHABLE', 'PEER_TIMEOUT'].includes(peer.problem.code) ? 'offline' : 'unknown');
   problem ??= slow ? undefined : peer?.problem;
   const reach = fleetReachability(link);
+  const notEncrypted = homeNetworkNotEncrypted(link);
   return {
     machineId: link.machineId,
     name: link.localName || link.card.name,
@@ -482,7 +490,7 @@ export async function machineView(link: FleetLinkRecord, myPublicKey: string, op
     controls: controlsFor(link, state),
     ...(problem ? { problem } : {}),
     fingerprint: fingerprint(myPublicKey, link.card.publicKey),
-    ...(homeNetworkNotEncrypted(link) ? { homeNetworkNotEncrypted: true as const } : {}),
+    ...(notEncrypted ? { homeNetworkNotEncrypted: notEncrypted } : {}),
     routes: routesOf(link),
     ...(link.introducedBy ? { introducedBy: { machineId: link.introducedBy.machineId, name: link.introducedBy.name } } : {}),
   };

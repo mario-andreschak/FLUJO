@@ -76,11 +76,12 @@ it.each([
 });
 
 it.each([
-  ['its FLUJO is older', '3.51.0', 'fleet.address.olderVersion'],
-  ['it offers no encrypted address', NEWER_VERSION, 'fleet.address.noEncryptedAddress'],
-] as const)('says that the home network is not encrypted and why: %s', async (_why, flujoVersion, key) => {
+  ['older-version', 'fleet.address.olderVersion'],
+  ['its-address', 'fleet.address.noEncryptedAddress'],
+  ['our-address', 'fleet.address.reachesUsPlain'],
+] as const)('says that the home network is not encrypted and why: %s', async (homeNetworkNotEncrypted, key) => {
   const route = { address: 'http://192.168.1.20:4210', kind: 'network', state: 'verified' } as const;
-  const machine = showDockerMachine(jest.fn(), { flujoVersion, homeNetworkNotEncrypted: true, routes: [route] });
+  const machine = showDockerMachine(jest.fn(), { homeNetworkNotEncrypted, routes: [route] });
   expect(screen.getByText(t(key, { name: machine.name }))).toBeInTheDocument();
   expect(screen.getByText(/Home network · not encrypted/i)).toBeInTheDocument();
   await waitFor(() => expect(screen.getByText(t('fleet.resources.empty'))).toBeInTheDocument());

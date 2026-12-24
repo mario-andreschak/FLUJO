@@ -1217,8 +1217,13 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   encrypted connection from a plain one, so Windows asks its firewall question
   once and older FLUJOs and the programs on this computer keep working.
 - The signed card names these addresses in `encryptedAddresses`, apart from
-  `addresses`, which stay `http://` for older FLUJOs. Once a card has them, a
-  FLUJO uses the plain addresses of that machine no more (`linkAddresses` in
+  `addresses`, which stay `http://` for older FLUJOs. Only the card of an older
+  FLUJO has no such field; it is empty while the home network is off. Once a
+  card names some, a FLUJO calls that machine encrypted at every home-network
+  address it knows, also at one the card does not name (the invite's address or
+  a learned one, when a router, container or virtual machine passes the port
+  on). Only an address the card itself offers as `http://` and not encrypted
+  (`FLUJO_FLEET_PUBLIC_URL`) is still called plain (`linkAddresses` in
   `inbox.ts`; `knownAddresses` is the full list, for what is told to others).
 - Machines that were linked before the update move over by themselves: the
   changed card is sent like any other change of address, and an open line is
@@ -1226,11 +1231,14 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   `http://` address; the joining FLUJO first reads the signed card there and
   sends the pairing request encrypted when the card offers it.
 - Someone else at an encrypted address counts as `ROUTE_MISMATCH`, and nothing
-  is sent there. When nobody answers encrypted there, only the signed card is
-  read from the plain side, so a machine that went back to an older version is
-  found again; keys, logins and screens wait for an encrypted route.
-- While a machine offers no encrypted way at home, `FleetMachineView` says
-  `homeNetworkNotEncrypted`, and its panel tells the person so and what to do.
+  is sent there. When that address answers, but not encrypted, only the signed
+  card is read from the plain side, so a machine that went back to an older
+  version is found again; keys, logins and screens wait for an encrypted route.
+  A call that finds a newer card that way tries again with what the card says
+  before it gives up, so the first call after an update already goes through.
+- `homeNetworkNotEncrypted` in `FleetMachineView` says why calls at home are not
+  encrypted, and the machine's panel tells the person: it runs an older FLUJO,
+  it only answers at a plain address, or it only reaches this FLUJO at one.
 
 ### Home-network listener (#1894)
 

@@ -126,7 +126,7 @@ export interface FleetMachineCard {
   addresses: string[];
   /**
    * Home-network addresses where this FLUJO also answers encrypted, with its own key as the certificate. Kept apart from
-   * `addresses` because a FLUJO that does not know them cannot use them.
+   * `addresses` because a FLUJO that does not know them cannot use them. Absent on the card of an older FLUJO.
    */
   encryptedAddresses?: string[];
   issuedAt: string;
@@ -441,10 +441,11 @@ export interface FleetMachineView {
   /** Four words both sides show while pairing and afterwards, to compare. */
   fingerprint: string;
   /**
-   * Calls between the two on the home network are not encrypted, because the machine offers no encrypted way there.
-   * Keys, logins and screens then take another route or none.
+   * Why calls between the two on the home network are not encrypted, when they are not: the machine runs an older
+   * FLUJO, only answers there at an address without encryption, or only reaches this FLUJO at such an address. Keys,
+   * logins and screens then take another route or none.
    */
-  homeNetworkNotEncrypted?: true;
+  homeNetworkNotEncrypted?: 'older-version' | 'its-address' | 'our-address';
   /** Each address this FLUJO knows for the machine, best first (left out by older FLUJOs). */
   routes?: FleetRouteView[];
   /** The FLUJO that linked this machine with this one by introducing them, named as this FLUJO names it. */

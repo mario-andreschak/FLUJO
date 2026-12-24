@@ -44,7 +44,8 @@ export function samePower(a: FleetCardPower | undefined, b: FleetCardPower | und
 /** Whether two cards of one machine say the same about reaching it: its addresses and when it sleeps. */
 export function sameOffer(a: FleetMachineCard, b: FleetMachineCard): boolean {
   const same = (left: readonly string[] = [], right: readonly string[] = []) => left.join(' ') === right.join(' ');
-  return same(a.addresses, b.addresses) && same(a.encryptedAddresses, b.encryptedAddresses) && samePower(a.power, b.power);
+  return same(a.addresses, b.addresses) && !a.encryptedAddresses === !b.encryptedAddresses && same(a.encryptedAddresses, b.encryptedAddresses)
+    && samePower(a.power, b.power);
 }
 
 /** How the card says this machine runs; only a machine that sleeps when idle says so. */

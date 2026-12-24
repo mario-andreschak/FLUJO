@@ -410,6 +410,16 @@ describe('encrypted calls on the same port', () => {
     }
   });
 
+  it('do not hold a connection of a caller that left without saying anything', async () => {
+    const socket = net.connect({ port: listener.port, host: '127.0.0.1', allowHalfOpen: true });
+    const closed = new Promise<void>(resolve => { socket.on('end', () => resolve()); });
+    socket.on('error', () => undefined);
+    socket.resume();
+    socket.end();
+    await closed;
+    socket.destroy();
+  });
+
   it('never keep the listener from closing, also when a caller said nothing yet or stopped halfway', async () => {
     const closing = await startProtocolListener({ host: '127.0.0.1', ports: [], certificate, origin: () => originUrl });
     const callers = [undefined, Buffer.from([22]), Buffer.from('POST /api')].map(said => {

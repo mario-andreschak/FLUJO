@@ -18,8 +18,8 @@ type UndiciInit = NonNullable<Parameters<typeof undiciFetch>[1]>;
 
 export interface FleetRequestInit extends RequestInit {
   /**
-   * The public key of the machine this call is for, when its address is one of the card's `encryptedAddresses`:
-   * nothing is sent unless whoever answers there proves it holds that key.
+   * The public key of the machine this call is for, when it is called encrypted on the home network: nothing is sent
+   * unless whoever answers there proves it holds that key.
    */
   peerKey?: string;
 }

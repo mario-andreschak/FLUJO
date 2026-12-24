@@ -409,23 +409,27 @@ export function knownAddresses(link: FleetLinkRecord): string[] {
   return [...new Set(candidates.map(value => (value ? fleetAddress(value) : null)).filter((value): value is string => Boolean(value)))];
 }
 
-/** The home-network addresses where the peer's card says it answers encrypted, with its own key. */
+/**
+ * The home-network addresses where the peer is called encrypted, with its own key. The first are on its card. Once
+ * there are any, the plain ones its card does not know (the invite's, learned ones: a router, a container or a virtual
+ * machine may pass its port on) are called encrypted too, since the peer answers both ways on one port.
+ */
 function encryptedHomeAddresses(link: FleetLinkRecord): string[] {
-  return (link.card.encryptedAddresses ?? [])
+  const offered = (link.card.encryptedAddresses ?? [])
     .filter(address => fleetAddress(address) === address && fleetAddressKind(address) === 'network' && isEncryptedRoute(address));
+  if (offered.length === 0) return [];
+  const passedOn = knownAddresses(link).filter(address => isPlainHomeAddress(address) && !link.card.addresses.includes(address));
+  return [...new Set([...offered, ...passedOn.map(encryptedHomeAddress)])];
 }
 
 /**
  * Addresses this machine can try for a peer. Each is checked as that machine before a signed call goes there
- * (routes.ts). Once the peer's signed card offers encrypted home-network addresses, the plain ones fall away, except
- * one the card itself offers that has no encrypted counterpart.
+ * (routes.ts). Once the peer's signed card offers encrypted home-network addresses, only a plain one that the card
+ * itself offers without an encrypted counterpart is still called plain.
  */
 export function linkAddresses(link: FleetLinkRecord): string[] {
-  const known = knownAddresses(link);
   const encrypted = encryptedHomeAddresses(link);
-  if (encrypted.length === 0) return known;
-  const offeredPlainOnly = (address: string) => link.card.addresses.includes(address) && !encrypted.includes(encryptedHomeAddress(address));
-  return [...encrypted, ...known.filter(address => !isPlainHomeAddress(address) || offeredPlainOnly(address))];
+  return [...encrypted, ...knownAddresses(link).filter(address => !encrypted.includes(encryptedHomeAddress(address)))];
 }
 
 /** The key whoever answers at `address` has to prove, when the peer is called encrypted there without a public certificate. */

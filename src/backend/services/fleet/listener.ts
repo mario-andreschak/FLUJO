@@ -214,8 +214,10 @@ function answerEncryptedToo(server: http.Server, options: Pick<ProtocolListenerO
     socket.on('close', () => open.delete(socket));
     socket.on('error', () => socket.destroy());
     socket.setTimeout(server.headersTimeout, saidNothing);
+    socket.once('end', saidNothing);
     socket.once('data', (first: Buffer) => {
       socket.setTimeout(0, saidNothing);
+      socket.off('end', saidNothing);
       socket.pause();
       socket.unshift(first);
       if (first[0] !== TLS_HANDSHAKE) {

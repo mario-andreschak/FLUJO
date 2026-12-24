@@ -64,7 +64,7 @@ const powerKey = (power: FleetCardPower | undefined): string => (power ? `${powe
 
 /** What linked machines must hear about when it changes: the addresses, how the machine sleeps, and its name. */
 const noticeKey = (card: FleetMachineCard): string => [
-  card.addresses.join(' '), ...(card.encryptedAddresses ? [`encrypted=${card.encryptedAddresses.join(' ')}`] : []), ...(card.power ? [`power=${powerKey(card.power)}`] : []), `name=${card.name}`,
+  card.addresses.join(' '), ...(card.encryptedAddresses?.length ? [`encrypted=${card.encryptedAddresses.join(' ')}`] : []), ...(card.power ? [`power=${powerKey(card.power)}`] : []), `name=${card.name}`,
 ].join(' ');
 
 function backoff(failures: number): number {

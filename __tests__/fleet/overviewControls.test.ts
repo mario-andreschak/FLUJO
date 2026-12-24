@@ -32,6 +32,7 @@ jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({ listConv
 import type { FleetLinkRecord, FleetLocalDescription, FleetScope } from '@/shared/types/fleet';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { forgetFleetDescriptions, machineView } from '@/backend/services/fleet/overview';
+import { noteAddressFailed } from '@/backend/services/fleet/routes';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
 const ADDRESS = 'https://pod-x81-4200.proxy.runpod.net';
@@ -168,9 +169,21 @@ it('says when calls to a machine on the home network are not encrypted, until it
   const plain = 'http://192.168.1.20:4210';
   const encrypted = 'https://192.168.1.20:4210';
   const older = await machine.run(() => machineView(atHome({ addresses: [plain] }), 'my-key'));
-  expect(older.homeNetworkNotEncrypted).toBe(true);
+  expect(older.homeNetworkNotEncrypted).toBe('older-version');
   expect(older.routes?.map(route => route.address)).toEqual([plain]);
   const updated = await machine.run(() => machineView(atHome({ addresses: [plain], encryptedAddresses: [encrypted] }), 'my-key'));
   expect(updated.homeNetworkNotEncrypted).toBeUndefined();
   expect(updated.routes?.map(route => route.address)).toEqual([encrypted]);
+  const setByHand = await machine.run(() => machineView(atHome({ addresses: [plain], encryptedAddresses: [] }), 'my-key'));
+  expect(setByHand.homeNetworkNotEncrypted).toBe('its-address');
+});
+
+it('does not blame a machine that switched its home network off for the old address it no longer answers at', async () => {
+  const link = runpodLink('machine-disk', ['read']);
+  const gone = 'http://192.168.1.21:4210';
+  const switchedOff: FleetLinkRecord = { ...link, managed: undefined, address: gone, card: { ...link.card, addresses: [], encryptedAddresses: [] } };
+  const view = () => machine.run(() => machineView(switchedOff, 'my-key'));
+  expect((await view()).homeNetworkNotEncrypted).toBe('its-address');
+  machine.run(() => noteAddressFailed(link.machineId, gone, 'nobody there'));
+  expect((await view()).homeNetworkNotEncrypted).toBeUndefined();
 });

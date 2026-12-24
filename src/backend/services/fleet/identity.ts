@@ -263,7 +263,7 @@ function cardFields(identity: LoadedIdentity): Omit<FleetMachineCard, 'issuedAt'
     flujoVersion: packageJson.version,
     platform: `${process.platform}-${process.arch}`,
     addresses: byAddressKind([...new Set([...thisMachineAddresses(), ...advertisedAddresses()])]),
-    ...(encrypted.length > 0 ? { encryptedAddresses: encrypted } : {}),
+    encryptedAddresses: encrypted,
     ...(power ? { power } : {}),
   };
 }

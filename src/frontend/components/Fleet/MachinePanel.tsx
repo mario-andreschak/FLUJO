@@ -36,7 +36,7 @@ import ScopeEditor from './ScopeEditor';
 import StartTeamDialog from './StartTeamDialog';
 import { ConfirmMachineDialog, PowerDialog, ResizeDialog, UpdateMachineDialog } from './MachineDialogs';
 import {
-  CONTROL_KEYS, ROUTE_HELP_KEYS, ROUTE_KEYS, SCOPE_KEYS, STATE_KEYS, formatCost, formatSize, isOlderVersion, kindName, powerText, relativeTime,
+  CONTROL_KEYS, NOT_ENCRYPTED_KEYS, ROUTE_HELP_KEYS, ROUTE_KEYS, SCOPE_KEYS, STATE_KEYS, formatCost, formatSize, isOlderVersion, kindName, powerText, relativeTime,
 } from './fleetText';
 import { STATE_COLORS, stateTone } from './visuals';
 import type { FleetActionRunner } from './useFleetAction';
@@ -346,9 +346,7 @@ export default function MachinePanel({
           {!machine.isThis && (machine.homeNetworkNotEncrypted || (machine.routes && machine.routes.length > 0)) && (
             <MachineAddresses
               routes={machine.routes ?? []}
-              notEncrypted={machine.homeNetworkNotEncrypted
-                ? t(isOlderVersion(machine.flujoVersion, thisVersion) ? 'fleet.address.olderVersion' : 'fleet.address.noEncryptedAddress', { name: machine.name })
-                : undefined}
+              notEncrypted={machine.homeNetworkNotEncrypted && t(NOT_ENCRYPTED_KEYS[machine.homeNetworkNotEncrypted], { name: machine.name })}
             />
           )}
 

@@ -42,6 +42,8 @@ const ADDRESS = {
   bProvider: 'https://b-provider.fleet.test',
   bLan: 'http://192.168.50.7:4210',
   bLanEncrypted: 'https://192.168.50.7:4210',
+  bInside: 'http://172.17.0.2:4210',
+  bInsideEncrypted: 'https://172.17.0.2:4210',
   wrong: 'https://wrong.fleet.test',
 };
 
@@ -304,6 +306,29 @@ describe('route choice', () => {
     expect(rpcs).toEqual([ADDRESS.bLanEncrypted, ADDRESS.bLanEncrypted]);
   });
 
+  it.each([
+    ['the invite named', ADDRESS.bLan, []],
+    ['another FLUJO told it', undefined, [ADDRESS.bLan]],
+  ])('keeps reaching a machine behind a passed-on port, now encrypted, at the address %s, which is not on its card', async (_from, invited, learned) => {
+    await encryptedAtHome(a, ids.b);
+    await a.run(() => updateLink(ids.b, link => ({
+      ...link, address: invited, learnedAddresses: learned, card: { ...link.card, addresses: [ADDRESS.bInside], encryptedAddresses: [ADDRESS.bInsideEncrypted] },
+    })));
+    offline.add(ADDRESS.b).add(ADDRESS.c);
+    expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b });
+    expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
+    expect(rpcs).toEqual([ADDRESS.bLanEncrypted, ADDRESS.bLanEncrypted]);
+    byOrigin.set(ADDRESS.bLanEncrypted, c);
+    try {
+      forgetRouteChecks();
+      expect(await codeOf(a.run(() => fleetJson(ids.b, '/v1/models', { timeoutMs: 3000 })))).toBe('PEER_UNREACHABLE');
+      expect(rpcs).toHaveLength(2);
+      expect((await a.run(() => getLink(ids.b)))?.learnedAddresses).toEqual([]);
+    } finally {
+      byOrigin.set(ADDRESS.bLanEncrypted, b);
+    }
+  });
+
   it('treats a machine without the right key at the encrypted home address as another machine and sends it nothing', async () => {
     await encryptedAtHome(a, ids.b);
     offline.add(ADDRESS.b).add(ADDRESS.c);
@@ -324,8 +349,6 @@ describe('route choice', () => {
     await encryptedAtHome(a, ids.b, new Date(0).toISOString());
     offline.add(ADDRESS.b).add(ADDRESS.c).add(ADDRESS.bLanEncrypted);
     const send = () => codeOf(a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 })));
-    expect(await send()).toBe('PEER_UNREACHABLE');
-    await waitUntil(async () => !(await a.run(() => getLink(ids.b)))?.card.encryptedAddresses, { waitingFor: 'the card of the older version', timeoutMs: 5_000 });
     expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b });
     expect(rpcs.at(-1)).toBe(ADDRESS.bLan);
     expect(await send()).toBe('PEER_UNREACHABLE');
@@ -383,6 +406,19 @@ describe('telling linked machines about new addresses', () => {
       await b.run(() => sendAddressNotices());
       expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
       expect(rpcs.at(-1)).toBe(ADDRESS.bLanEncrypted);
+    } finally {
+      b.run(() => setAdvertisedAddresses('network', []));
+    }
+  });
+
+  it('sends the first call with keys encrypted right after both machines were updated, before any notice arrived', async () => {
+    await addresses(a, ids.b, ADDRESS.bLan);
+    await a.run(() => updateLink(ids.b, link => ({ ...link, card: { ...link.card, issuedAt: new Date(0).toISOString() } })));
+    offline.add(ADDRESS.b).add(ADDRESS.c);
+    b.run(() => setAdvertisedAddresses('network', [ADDRESS.bLan]));
+    try {
+      expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
+      expect(rpcs).toEqual([ADDRESS.bLanEncrypted]);
     } finally {
       b.run(() => setAdvertisedAddresses('network', []));
     }
