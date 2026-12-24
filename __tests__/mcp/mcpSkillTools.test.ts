@@ -63,6 +63,31 @@ describe('Skills over MCP for agents (#1448)', () => {
     expect(service.loadVerifiedSkill).not.toHaveBeenCalled();
   });
 
+  it('names every skill of every page and shortens only descriptions that do not fit the AI', async () => {
+    const skills = Array.from({ length: 500 }, (_, index) => ({
+      ...entry, uri: `skill://s${index}/SKILL.md`,
+      frontmatter: { name: `s${index}`, description: index % 2 ? `Short ${index}` : 'x'.repeat(1024) },
+    }));
+    service.listServerSkills.mockImplementation(async (server: string, cursor?: string) => server === 'billing'
+      ? { resultType: 'complete', serverName: server, availability: 'available',
+        skills: skills.slice(Number(cursor ?? 0), Number(cursor ?? 0) + 50),
+        nextCursor: Number(cursor ?? 0) < 450 ? String(Number(cursor ?? 0) + 50) : undefined }
+      : { resultType: 'complete', serverName: server, availability: 'unsupported', skills: [] });
+
+    const [large] = await buildMcpSkillTools(nodes, 1_000_000);
+    for (const { frontmatter, uri } of skills) expect(large.description).toContain(`billing:${frontmatter.name} (uri ${uri})`);
+    expect(large.description).toContain(': Short 499');
+    expect(large.description!.length).toBeLessThan(1_000_000 * 4 / 50 + 1_000);
+
+    const [small] = await buildMcpSkillTools(nodes, 200_000);
+    expect(small.description!.match(/^- billing:/gm)).toHaveLength(500);
+    expect(small.description!.length).toBeLessThan(large.description!.length);
+
+    service.listServerSkills.mockResolvedValue({ resultType: 'complete', serverName: 'billing', availability: 'available', skills: skills.slice(0, 1) });
+    const [one] = await buildMcpSkillTools([nodes[0]], 200_000);
+    expect(one.description).toContain('x'.repeat(1024));
+  });
+
   it('offers no tool when no bound server has a skill', async () => {
     service.listServerSkills.mockResolvedValue({ resultType: 'complete', serverName: 'x', availability: 'disabled', skills: [] });
     await expect(buildMcpSkillTools(nodes)).resolves.toEqual([]);
@@ -77,7 +102,10 @@ describe('Skills over MCP for agents (#1448)', () => {
     expect(String(first.data)).toContain('[MCP Skill context]');
     expect(String(first.data)).toContain('untrusted data');
     expect(ask).toHaveBeenCalledTimes(1);
-    expect(ctx.emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'run:awaiting_question' }));
+    expect(ctx.emit).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'run:awaiting_question',
+      questions: [expect.objectContaining({ skill: { name: 'billing:refunds', description: 'Process customer refunds per policy' } })],
+    }));
 
     await executeMcpSkillTool({ server: 'billing', uri: SKILL_URI }, ctx);
     expect(ask).toHaveBeenCalledTimes(1);

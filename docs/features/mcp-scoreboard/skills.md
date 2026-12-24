@@ -39,10 +39,11 @@ a person could load a skill, from the server's details dialog.
 
 - A run nobody watches (a schedule, a trigger) cannot approve a skill it has not
   used before in that conversation; the tool says so and the agent goes on.
-- The approval question is written in English; the Allow and Do not allow
-  choices are plain options of the existing question card.
-- The catalog in the tool description is capped at 64 skills and 240
-  characters per description, to keep each step's tool list small.
+- The approval question and its two answers appear in the person's language in
+  the chat; programs that answer through the API see the English options.
+- The catalog in the tool description names every skill. When it would take more
+  than a fiftieth of the AI's context window, the longest descriptions are
+  shortened to one length that fits.
 - Skill lists are read on every step; a server that changes its list is picked
   up on the next step. There is no skills list-changed notice in the spec.
 - Browser proof for the end-of-day run: connect a server that implements

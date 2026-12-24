@@ -143,16 +143,15 @@ export type MCPManagerConfig = {
    */
   alwaysOn?: boolean;
   /**
-   * MCP Apps (SEP-1865 / #97): opt-in switch letting this server render its
-   * interactive `ui://` UI resources in chat or the docked canvas. Off by
-   * default — when absent/false FLUJO never fetches or renders server-supplied
-   * HTML for this server (the security opt-in is authoritative server-side: the
-   * `ui` link is only attached to a tool message when this is enabled). Enabling
-   * it also negotiates the UI extension and allows the isolated AppBridge to
-   * broker same-server app tool/resource requests.
+   * MCP Apps (SEP-1865 / #97): this server may render its interactive `ui://`
+   * resources in chat or the docked canvas. On unless the person turned it off;
+   * read it with `mcpAppsEnabled` (mcpClientFeatures.ts). Off is authoritative
+   * server-side: FLUJO then never fetches or renders server-supplied HTML, the
+   * `ui` link is not attached to a tool message, the UI extension is not
+   * negotiated and the isolated AppBridge brokers nothing.
    */
   enableMcpApps?: boolean;
-  /** Experimental SEP-2640 Skills support. Disabled unless explicitly true. */
+  /** Skills over MCP (SEP-2640). On unless the person turned it off; read it with `mcpSkillsEnabled`. */
   enableMcpSkills?: boolean;
   /**
    * Optional, user-assigned folder for organizing server cards in the MCP

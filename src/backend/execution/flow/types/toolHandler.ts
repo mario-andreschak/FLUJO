@@ -14,6 +14,8 @@ export interface ToolPreparationResult {
 // Input for MCP node processing
 export interface MCPNodeProcessingInput {
   mcpNodes: MCPNodeReference[];
+  /** Tokens the step's AI can read at once; decides how long the list of skills may be. */
+  contextWindow?: number;
   /** Current owner capability for protected discovery and root-update suppression. */
   executionExtensionContext?: import('@/backend/execution/extensions').ExecutionExtensionContext;
 }

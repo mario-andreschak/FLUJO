@@ -2059,8 +2059,7 @@ export class MCPService {
    * Treat the per-server MCP Apps switch as a live authorization predicate.
    * Historical chat messages can outlive a config change, so a persisted
    * `ui://` marker must not keep app-originated access after the user turns
-   * Apps off. An unset switch means on (mcpClientFeatures.ts); shipped package
-   * records store their own explicit value.
+   * Apps off. An unset switch means on (mcpClientFeatures.ts).
    */
   async isMcpAppAccessEnabled(serverName: string): Promise<boolean> {
     const config = await this.getServerConfig(serverName);

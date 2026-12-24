@@ -69,6 +69,7 @@ import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 import McpAppFrame from './McpAppFrame'; // #97: read-only, sandboxed MCP App (ui:// resource) renderer
 import { createLogger } from '@/utils/logger'; // Import the logger
 import type { LazyToolPayloadRef, McpAppModelContext } from '@/shared/types/chat';
+import type { QuestionPrompt } from '@/shared/types/execution/events';
 import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import { summarizeTokenMeter } from '@/shared/utils/tokenUsage';
 import {
@@ -129,17 +130,10 @@ const MESSAGES_WINDOW_STEP = 200;
 export type { PendingElicitation };
 
 /** One prompt of a model-initiated `question` tool call (issue #258). */
-export interface PendingQuestionPrompt {
-  prompt: string;
-  options: string[];
-  multiple?: boolean;
-  custom?: boolean;
-}
-
 /** Shape of a pending question surfaced from the `run:awaiting_question` SSE event. */
 export interface PendingQuestion {
   questionId: string;
-  questions: PendingQuestionPrompt[];
+  questions: QuestionPrompt[];
 }
 
 interface ChatMessagesProps {
@@ -1778,6 +1772,13 @@ const QuestionCard: React.FC<QuestionCardProps> = ({ question, onAnswer, onDecli
   const [customText, setCustomText] = useState<string[]>(() => questions.map(() => ''));
 
   const isCustom = (opt: string) => opt === CUSTOM_OPTION_LABEL;
+  const promptText = ({ prompt, skill }: QuestionPrompt) => skill
+    ? t(skill.description ? 'chat.question.skillDescribed' : 'chat.question.skill', skill)
+    : prompt;
+  const optionText = ({ options, skill }: QuestionPrompt, opt: string) => {
+    if (skill) return t(opt === options[0] ? 'chat.question.skillAllow' : 'chat.question.skillDeny');
+    return isCustom(opt) ? t('chat.question.custom') : opt;
+  };
 
   const toggleMulti = (qi: number, opt: string) => {
     setSelected((prev) => {
@@ -1826,7 +1827,7 @@ const QuestionCard: React.FC<QuestionCardProps> = ({ question, onAnswer, onDecli
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         {questions.map((q, qi) => (
           <FormControl key={qi} component="fieldset" sx={{ display: 'flex' }}>
-            <FormLabel component="legend" id={`${questionId}-${qi}-prompt`} sx={{ mb: 0.5 }}>{q.prompt}</FormLabel>
+            <FormLabel component="legend" id={`${questionId}-${qi}-prompt`} sx={{ mb: 0.5 }}>{promptText(q)}</FormLabel>
             {q.multiple ? (
               <Box sx={{ display: 'flex', flexDirection: 'column' }}>
                 {q.options.map((opt) => (
@@ -1839,7 +1840,7 @@ const QuestionCard: React.FC<QuestionCardProps> = ({ question, onAnswer, onDecli
                         onChange={() => toggleMulti(qi, opt)}
                       />
                     }
-                    label={isCustom(opt) ? t('chat.question.custom') : opt}
+                    label={optionText(q, opt)}
                   />
                 ))}
               </Box>
@@ -1850,7 +1851,7 @@ const QuestionCard: React.FC<QuestionCardProps> = ({ question, onAnswer, onDecli
                 onChange={(e) => setSingle(qi, e.target.value)}
               >
                 {q.options.map((opt) => (
-                  <FormControlLabel key={opt} value={opt} control={<Radio size="small" />} label={isCustom(opt) ? t('chat.question.custom') : opt} />
+                  <FormControlLabel key={opt} value={opt} control={<Radio size="small" />} label={optionText(q, opt)} />
                 ))}
               </RadioGroup>
             )}

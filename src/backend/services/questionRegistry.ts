@@ -1,7 +1,7 @@
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
+import type { EmitFn, NodeRef, QuestionPrompt } from '@/shared/types/execution/events';
 
 const log = createLogger('backend/services/questionRegistry');
 
@@ -28,17 +28,7 @@ const MAX_PENDING_PER_CONVERSATION = 8;
 const MAX_PENDING_PROCESS = 128;
 const MAX_PROMPT_BYTES = 32 * 1024;
 
-/** One prompt the model asked, plus its offered options. */
-export interface QuestionSpec {
-  /** The question text shown to the user. */
-  prompt: string;
-  /** The offered options (already including any auto-appended custom option). */
-  options: string[];
-  /** Whether more than one option may be selected. */
-  multiple?: boolean;
-  /** Whether a free-text "Type your own answer" option is offered. */
-  custom?: boolean;
-}
+export type QuestionSpec = QuestionPrompt;
 
 /** How a pending question was resolved. */
 export type QuestionResolution =
