@@ -38,9 +38,10 @@ All three modes:
 - go through the same steps once an event arrives: the "already seen" list (by `eventId`),
   steering into a running conversation, the Persona mailbox, and the labelled untrusted
   data block a run gets;
-- save the server's `cursor` once an event is accepted and send it when they start again,
-  so a restart of FLUJO or of the server carries on where FLUJO stopped. A cursor is only
-  sent to the subscription (server, event, filter) it came from;
+- write every accepted event to the durable start line before saving the server's `cursor`.
+  They send that cursor when they start again, so a restart of FLUJO or of the server carries
+  on where FLUJO stopped. A cursor is only sent to the subscription (server, event, filter)
+  it came from;
 - keep the server running while the automation is on (it is pinned, so it is not closed for
   being idle);
 - show a note on the automation card when the server reports skipped events (`truncated` or
@@ -65,11 +66,11 @@ the list.
    one connection.
 3. Events that arrive within a quarter of a second become one run (`data.event` for one,
    `data.events` for several).
-4. While the automation is busy, events wait in memory, bounded by count and by a budget that
-   scales with the machine. When that is full and the server can replay (its cursor is not
-   `null`), FLUJO closes the stream, forgets the waiting events and opens it again from the
-   saved cursor once it caught up. Nothing is lost and memory stays bounded. For an event
-   type without replay the oldest waiting events are dropped and the card says so.
+4. Events are written to the durable start line in arrival order. If the short in-memory
+   delivery buffer reaches a byte budget that scales with the machine and the server can
+   replay, FLUJO closes the stream and opens it again from the saved cursor after catching
+   up. Events without replay stay held until they reach the durable line. They are not
+   dropped because of their count, age or the automation already running.
 5. Heartbeats move the saved cursor forward while nothing waits. No message for three
    heartbeats means the stream is dead; FLUJO opens a new one. Every reconnect waits a short
    random moment first, as the spec asks.
@@ -78,10 +79,10 @@ the list.
 ### Poll
 
 1. The first poll sends no cursor ("from now"); later polls send the saved one.
-2. A poll answer with events becomes one run. While the automation is busy, FLUJO keeps
-   that batch and tries again; it does not poll further, so nothing piles up.
-3. The cursor is saved only after the batch was accepted. `hasMore` drains a backlog at
-   once; otherwise the next poll waits `nextPollMs`, at least one second.
+2. A poll answer with events becomes one run. FLUJO writes the batch to the durable start
+   line, including when the automation is already running or all automations are paused.
+3. The cursor is saved only after that durable write. `hasMore` drains a backlog at once;
+   otherwise the next poll waits `nextPollMs`, at least one second.
 
 ### Webhook
 
@@ -91,26 +92,26 @@ the list.
    saved too, so a quiet subscription does not fall behind the server's history.
 2. If the server first checks the URL, FLUJO answers its challenge.
 3. The server posts each event as a signed webhook
-   ([Standard Webhooks](https://www.standardwebhooks.com/)). FLUJO checks the signature and
-   starts the flow or Persona.
+   ([Standard Webhooks](https://www.standardwebhooks.com/)). FLUJO checks the signature,
+   writes the flow or Persona start to the durable line, and only then acknowledges it.
 4. When the automation is deleted, switched off, pointed at another event or moved to
    another mode, FLUJO calls `events/unsubscribe`. Pausing all automations keeps the
    subscription, so events wait.
 
 | FLUJO answers | Meaning | The sender |
 |---|---|---|
-| `202` | The run started | Moves on |
+| `202` | The start is safely written down and will run in order | Moves on |
 | `200` | Already seen (by `eventId`, or `webhook-id` for older senders), or added to the running conversation | Moves on |
 | `200` + `{"challenge": …}` | The answer to a `verification` message | Activates delivery |
 | `200` | A `gap` or `terminated` notice; the automation card shows a note | Moves on |
-| `503` + `Retry-After` | A run is going, automations are paused, or the steered conversation has not reached a safe point yet | Tries the same event again |
+| `503` + `Retry-After` | The durable write still failed after transient storage retries, so the event was not acknowledged | Tries the same event again |
 | `410` | Automation deleted, disabled, changed or moved to push or poll | Drops this delivery |
 | `401` | Bad signature | Retries with backoff |
 | `413` | Over 256 KB | Skips the event |
 
-The spec suggests a sender retries for only 10 to 15 minutes. An event that stays busy
-longer can be dropped by the sender; the saved cursor brings it back only when the server
-honours it. The endpoint only accepts calls from this computer.
+The endpoint only acknowledges a start after it is safely written down. A running or paused
+automation does not make the sender retry. The endpoint only accepts calls from this
+computer.
 
 Events are processed one at a time unless the automation allows parallel runs. The `skip`
 overlap setting does not apply to this trigger, because a skipped event would be lost after
@@ -133,10 +134,9 @@ Like Claude Code, FLUJO keeps only `meta` keys made of letters, digits and under
   over together.
 - A message with `meta.event_id` or `meta.message_id` is recognised when it comes again.
   Without one, two equal messages are two messages.
-- While the automation is busy, FLUJO holds messages and tries again, for up to 30 minutes
-  and within a memory budget that scales with the machine. After that, or when the budget
-  is full, the oldest are dropped and the automation card says so. The note clears on the
-  next successful check.
+- Messages wait in arrival order until FLUJO writes their starts to the durable line. They
+  are not dropped because the automation is busy, because of their age or because of their
+  count.
 
 Channels have no acknowledgement and no replay. A message sent while FLUJO or the server
 is off is lost, and so are messages held when the automation is changed or switched off.
