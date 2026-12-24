@@ -2,6 +2,7 @@ import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { classifyStandingInstruction, userText } from './standingInstructions';
 import { executionReceiptBlock } from '../handlers/summarizingCompaction';
+import { isFolderLine, withFlujoLines } from '../messageClock';
 
 /** Room the carry may take, so it never crowds out the compacted history. */
 const MAX_CARRY_CHARS = 64_000;
@@ -15,8 +16,11 @@ export interface NativeCompactionCarry {
   complete: boolean;
 }
 
+/** A message of the request, or one recorded since, which still has FLUJO's lines in fields of its own. */
+type HeardMessage = OpenAI.ChatCompletionMessageParam & Pick<FlujoChatMessage, 'clock' | 'afterCutOff' | 'workingFolder'>;
+
 /** The parts of a wire message the instruction and receipt rules read. */
-function asChatMessage(message: OpenAI.ChatCompletionMessageParam, index: number): FlujoChatMessage {
+function asChatMessage(message: HeardMessage, index: number): FlujoChatMessage {
   const base = { id: 'id' in message && typeof message.id === 'string' ? message.id : `wire-${index}`, timestamp: 0,
     ...('injected' in message && message.injected === true ? { injected: true } : {}) };
   switch (message.role) {
@@ -28,7 +32,7 @@ function asChatMessage(message: OpenAI.ChatCompletionMessageParam, index: number
     case 'tool':
       return { ...base, role: 'tool', tool_call_id: message.tool_call_id, content: typeof message.content === 'string' ? message.content : '' };
     case 'user':
-      return { ...base, role: 'user', content: message.content };
+      return { ...base, role: 'user', content: withFlujoLines(message.content, message) };
     default:
       return { ...base, role: 'system', content: typeof message.content === 'string' ? message.content : '' };
   }
@@ -39,10 +43,11 @@ function asChatMessage(message: OpenAI.ChatCompletionMessageParam, index: number
  * summary of its own (Codex's native compaction). That summary is written by
  * the model alone, so FLUJO's compaction rules (#1091) apply on top of it:
  * every user turn that sets a standing instruction comes back word for word,
- * and every tool call that already ran comes back as an exact receipt.
+ * and every tool call that already ran comes back as an exact receipt, after
+ * the folder the chat works in.
  * Returns undefined when there is nothing to keep.
  */
-export function nativeCompactionCarry(wire: readonly OpenAI.ChatCompletionMessageParam[]): NativeCompactionCarry | undefined {
+export function nativeCompactionCarry(wire: readonly HeardMessage[]): NativeCompactionCarry | undefined {
   const messages = wire.map(asChatMessage);
   let receipts = executionReceiptBlock(messages);
   let complete = true;
@@ -50,9 +55,11 @@ export function nativeCompactionCarry(wire: readonly OpenAI.ChatCompletionMessag
     receipts = executionReceiptBlock(messages, MAX_CARRY_CHARS / 2);
     complete = false;
   }
-  const instructions = messages.filter(message => classifyStandingInstruction(message))
-    .map(message => userText(message).trim()).filter(Boolean);
-  if (!instructions.length && !receipts) return undefined;
+  const turns = messages.filter(message => message.role === 'user').map(message => ({ message, lines: userText(message).split('\n') }));
+  const folder = turns.flatMap(({ lines }) => lines).findLast(isFolderLine);
+  const instructions = turns.map(({ message, lines }) => ({ ...message, content: lines.filter(line => !isFolderLine(line)).join('\n').trim() }))
+    .filter(message => classifyStandingInstruction(message)).map(({ content }) => content).filter(Boolean);
+  if (!instructions.length && !receipts && !folder) return undefined;
   // Newest instructions win the room; an older one left out makes the carry incomplete.
   let budget = MAX_CARRY_CHARS - receipts.length, first = instructions.length;
   while (first > 0 && instructions[first - 1].length + 8 <= budget) budget -= instructions[--first].length + 8;
@@ -61,6 +68,7 @@ export function nativeCompactionCarry(wire: readonly OpenAI.ChatCompletionMessag
   const text = [
     NATIVE_COMPACTION_CARRY_HEADING,
     'Earlier turns were replaced by a summary. These are FLUJO\'s exact records and they win over that summary. This is not a new request: carry on with the current task.',
+    ...(folder ? [folder] : []),
     ...(kept.length ? ['', '## Standing user instructions (word for word, oldest first)', ...kept] : []),
   ].join('\n') + receipts;
   return { text, complete };
