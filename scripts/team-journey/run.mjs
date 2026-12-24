@@ -120,7 +120,7 @@ export const STAGES = [
       const given = visible(page.getByText(`${TEAM.builders[1]} has it now: ${ADDED.changed}`));
       await visible(given.locator('..').getByRole('button', { name: 'Undo' })).click({ timeout: WAIT });
       await ownerIs(TEAM.builders[0]);
-      await visible(view.getByText(ADDED.changed, { exact: true })).click({ timeout: WAIT });
+      await visible(view.getByRole('button', { name: new RegExp(`^${ADDED.changed}`) })).click({ timeout: WAIT });
       await visible(view.getByRole('button', { name: 'Changes', exact: true })).click({ timeout: WAIT });
       await seeText(view, /^new text · by you · /);
       await save(page, 'shot', path.join(notes.evidence, 'team-tasks-changes.png'), log);

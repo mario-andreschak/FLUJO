@@ -372,15 +372,14 @@ describe('the team view', () => {
       await waitFor(() => expect(sent()).toEqual([{ action: 'message', text: 'Shorter, please.', taskId: 'part-1' }]));
     });
 
-    it('keeps what the person is writing to the lead about a task when its card moves', async () => {
+    it('keeps a task open, and what the person is writing to the lead about it, when its card moves', async () => {
       await openBoard(teamView());
       fireEvent.click(screen.getByText('Write part one'));
       fireEvent.change(await screen.findByLabelText('Tell the lead about this'), { target: { value: 'Shorter' } });
       const [first, ...others] = teamView().tasks;
       teamBecomes(teamView({ tasks: [{ ...first, status: 'review', column: 'review' }, ...others] }));
       await waitFor(() => expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Write part one')).toBeTruthy(), newLook);
-      if (!screen.queryByLabelText('Tell the lead about this')) fireEvent.click(screen.getByText('Write part one'));
-      expect((await screen.findByLabelText('Tell the lead about this') as HTMLTextAreaElement).value).toBe('Shorter');
+      expect((screen.getByLabelText('Tell the lead about this') as HTMLTextAreaElement).value).toBe('Shorter');
     }, 15_000);
   });
 

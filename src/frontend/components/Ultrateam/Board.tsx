@@ -35,6 +35,7 @@ export default function Board({ team, act, busy, machines }: TaskChangesProps) {
   const { t } = useI18n();
   const changes = useTaskChanges({ team, act, busy, machines });
   const [isAdding, setIsAdding] = useState(false);
+  const [openTasks, setOpenTasks] = useState<Partial<Record<string, boolean>>>({});
   const isLive = isTeamLive(team);
   const wholeJob = team.tasks.find(({ taskId }) => taskId === ULTRATEAM_GOAL_TASK);
   const builders = team.members.filter(({ role, state }) => role === 'builder' && state !== 'retired' && state !== 'stopped').map(({ name }) => name);
@@ -44,7 +45,18 @@ export default function Board({ team, act, busy, machines }: TaskChangesProps) {
       {takesTasks && isAdding && <AddTask builders={builders} onClose={() => setIsAdding(false)} act={act} busy={busy} />}
       {team.tasks.length === 0 && <Typography variant="body2" color="textSecondary">{t('ultrateam.column.empty')}</Typography>}
       <BoardColumns items={(column) => team.tasks.filter((task) => task.column === column)}>
-        {(task) => <Task key={task.taskId} task={task} menu={changes.menu(task)} form={changes.form(task)}>{changes.about(task)}</Task>}
+        {(task) => (
+          <Task
+            key={task.taskId}
+            task={task}
+            isOpen={openTasks[task.taskId] ?? false}
+            onToggle={(isOpen) => setOpenTasks((now) => ({ ...now, [task.taskId]: isOpen }))}
+            menu={changes.menu(task)}
+            form={changes.form(task)}
+          >
+            {changes.about(task)}
+          </Task>
+        )}
       </BoardColumns>
       {changes.rest}
     </Section>
