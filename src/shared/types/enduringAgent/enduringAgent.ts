@@ -78,8 +78,6 @@ export interface RoleDefinition {
   currentVersionId?: string;
   /** Archived Roles remain readable by pinned Personas but are hidden by default. */
   archivedAt?: number;
-  /** It lies in the trash. Agents made from it keep the versions they use. */
-  deletedAt?: number;
   createdAt: number;
   updatedAt: number;
 }

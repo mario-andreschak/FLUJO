@@ -120,6 +120,7 @@ import {
   acknowledgePersonaActivityDelivery,
   assertPersonaActivityLease,
   cancelPersonaMailboxItem,
+  cancelPersonaMailboxItemWithinRuntimeLock,
   claimNextPersonaActivity,
   commitWithPersonaActivityLease,
   commitPersonaActivityMutation,
@@ -176,6 +177,8 @@ import {
 import {
   listPersonaFlowDispatchRecordsForReconciliation,
 } from './personaFlowDispatchRetention';
+import { areWorkspaceWritesHeld } from '@/backend/services/workspace/workspaceMutationGate';
+import { leaseEnd } from './leaseEnd';
 import { describeProposedMemory } from './memoryDeduplication';
 import { getCoreMemory } from './memoryKernel';
 import {
@@ -832,6 +835,7 @@ export interface PersonaFlowDispatcherDependencies {
   acknowledgePersonaActivityDelivery: (value: unknown) => Promise<PersonaMailboxItem>;
   rejectPersonaActivityDelivery: (value: unknown) => Promise<PersonaMailboxItem>;
   cancelPersonaMailboxItem: (value: unknown) => Promise<PersonaMailboxItem>;
+  cancelPersonaMailboxItemWithinRuntimeLock: typeof cancelPersonaMailboxItemWithinRuntimeLock;
   reprioritizePersonaMailboxItemWithinRuntimeLock:
     typeof reprioritizePersonaMailboxItemWithinRuntimeLock;
   movePersonaMailboxItemWithinRuntimeLock:
@@ -879,6 +883,7 @@ const DEFAULT_DEPENDENCIES: PersonaFlowDispatcherDependencies = {
   acknowledgePersonaActivityDelivery,
   rejectPersonaActivityDelivery,
   cancelPersonaMailboxItem,
+  cancelPersonaMailboxItemWithinRuntimeLock,
   reprioritizePersonaMailboxItemWithinRuntimeLock,
   movePersonaMailboxItemWithinRuntimeLock,
   yieldPersonaActivityForInterruption,
@@ -1240,6 +1245,33 @@ export class PersonaFlowDispatcher {
     }
   }
 
+  /**
+   * Ends cancelled work nobody is on: it waits for its turn, for an approval or for a Persona that is turned off.
+   * What an Activity runs right now stays as it is; the pump that runs it ends it.
+   */
+  private async endUnclaimedWithinRuntimeLock(
+    record: PersonaFlowDispatchRecord,
+    lock: PersonaRuntimeLock,
+  ): Promise<PersonaFlowDispatchRecord> {
+    const activity = record.activityId
+      ? await this.dependencies.getPersonaActivity(record.personaId, record.activityId)
+      : null;
+    if (activity && activity.status !== 'waiting') return record;
+    if (record.mailboxItemId && !await this.dependencies.cancelPersonaMailboxItemWithinRuntimeLock({
+      personaId: record.personaId, mailboxItemId: record.mailboxItemId,
+    }, lock)) return record;
+    const now = Math.max(runtimeClock.now(), record.updatedAt);
+    return this.save({
+      ...record,
+      state: 'cancelled',
+      waitingReason: undefined,
+      error: undefined,
+      lastError: undefined,
+      updatedAt: now,
+      completedAt: now,
+    });
+  }
+
   private async cancelExisting(
     existing: PersonaFlowDispatchRecord,
     reason: string | undefined,
@@ -1249,7 +1281,7 @@ export class PersonaFlowDispatcher {
     if (isTerminalDispatch(existing.state)) return existing;
     const requested = await this.inWorkspace(() => withPersonaRuntimeLock(
       existing.personaId,
-      async () => {
+      async (lock) => {
         const current = await this.get(existing.id);
         if (!current) {
           throw new PersonaFlowDispatchIdNotFoundError(existing.personaId, existing.id);
@@ -1258,7 +1290,7 @@ export class PersonaFlowDispatcher {
         const cancellationAlreadyRequested = current.cancellationRequestedAt !== undefined;
         const requestedAt = current.cancellationRequestedAt
           ?? Math.max(runtimeClock.now(), current.updatedAt + 1);
-        return this.save({
+        return this.endUnclaimedWithinRuntimeLock(await this.save({
           ...current,
           ...(current.state === 'waiting'
             ? { state: 'queued' as const, waitingReason: undefined }
@@ -1274,10 +1306,14 @@ export class PersonaFlowDispatcher {
           resumeSettledAt: requestedAt,
           lastError: undefined,
           updatedAt: Math.max(runtimeClock.now(), current.updatedAt, requestedAt),
-        });
+        }), lock);
       },
     ));
-    if (isTerminalDispatch(requested.state)) return requested;
+    if (isTerminalDispatch(requested.state)) {
+      // What waited behind it can go on now.
+      this.startSubmittedPump(requested.personaId);
+      return this.settleTerminalProjections(requested);
+    }
     const control = this.pumps.get(requested.personaId);
     if (control?.activeDispatchId === requested.id) control.activeAbort?.abort();
     const pump = this.pump(requested.personaId);
@@ -1430,8 +1466,13 @@ export class PersonaFlowDispatcher {
         && routed.item.deliveryStatus === 'pending'
         && (routed.item.routingDecision === 'steer'
           || routed.item.routingDecision === 'coalesce'));
-    return this.inWorkspace(() => withPersonaRuntimeLock(record.personaId, async () => {
+    return this.inWorkspace(() => withPersonaRuntimeLock(record.personaId, async (lock) => {
       const latest = (await this.get(record.id)) ?? record;
+      if (latest.state === 'cancelled') {
+        await this.dependencies.cancelPersonaMailboxItemWithinRuntimeLock({
+          personaId: record.personaId, mailboxItemId: routed.item.id,
+        }, lock);
+      }
       if (isTerminalDispatch(latest.state)) return latest;
       const enterDeliveryWaiting = coalesced
         && latest.state === 'queued'
@@ -1880,7 +1921,7 @@ export class PersonaFlowDispatcher {
     let leaseLost = false;
     let interruption = false;
     let cancellation = false;
-    let heldUntil = runtimeClock.now() + this.leaseTtlMs;
+    let held = { renewedAt: runtimeClock.now(), expiresAt: runtimeClock.now() + this.leaseTtlMs };
     let timer: PersonaRuntimeTimer | undefined;
     let inFlight: Promise<void> | undefined;
 
@@ -1899,9 +1940,9 @@ export class PersonaFlowDispatcher {
                 + `${this.leaseTtlMs} ms lifetime; the lease has expired, so this dispatch stops as lease-lost.`);
               throw new Error('Persona lease renewal did not answer.');
             }
-            heldUntil = renewal.value.expiresAt;
+            held = renewal.value;
           } catch (error) {
-            if (isPersonaActivityLost(error, fence) || runtimeClock.now() >= heldUntil) {
+            if (isPersonaActivityLost(error, fence) || runtimeClock.now() >= leaseEnd(held)) {
               leaseLost = true;
               abortController.abort();
               inFlight = undefined;
@@ -1954,6 +1995,7 @@ export class PersonaFlowDispatcher {
   private withinLeaseLifetime<T>(work: Promise<T>): Promise<ProgressWaitOutcome<T>> {
     return waitWhileProgressing(work, {
       allowedQuietMs: this.leaseTtlMs, excludeFrozenTime: false, clock: runtimeClock,
+      heldUp: () => areWorkspaceWritesHeld(this.workspaceId),
     });
   }
 
@@ -3425,10 +3467,14 @@ export class PersonaFlowDispatcher {
       // Delivery repair owns this lifecycle until it has an authoritative
       // mailbox boundary to project.
       if (current.state === 'waiting' && current.waitingReason === 'delivery') return current;
+      if (current.cancellationRequestedAt) {
+        const ended = await this.endUnclaimedWithinRuntimeLock(current, lock);
+        if (isTerminalDispatch(ended.state)) return ended;
+      }
       if (!current.activityId) return current;
       const activity = await this.dependencies.getPersonaActivity(current.personaId, current.activityId);
       if (!activity || activity.personaId !== current.personaId) {
-        if (current.state === 'running' && !current.cancellationRequestedAt) {
+        if (current.state === 'running') {
           return this.saveTerminalErrorWithinRuntimeLock(
             current,
             dispatchError(
@@ -3442,7 +3488,6 @@ export class PersonaFlowDispatcher {
         return current;
       }
       if (activity.status === 'waiting') {
-        if (current.cancellationRequestedAt) return current;
         const waitingReason = activity.interruptionRequestedByMailboxItemId
           ? 'interrupted'
           : current.waitingReason ?? 'running';
@@ -3595,8 +3640,8 @@ export class PersonaFlowDispatcher {
           return;
         }
         // Turned off or paused: what is asked of it waits, and turning it on starts this again.
-        if (error instanceof PersonaRuntimeUnavailableError) return;
-        throw error;
+        if (!(error instanceof PersonaRuntimeUnavailableError)) throw error;
+        claim = null;
       }
       if (!claim) {
         await this.reconcilePersonaDispatches(personaId, control);

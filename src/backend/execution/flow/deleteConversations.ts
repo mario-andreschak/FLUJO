@@ -26,18 +26,21 @@ export interface ConversationDeletion {
   kept: Map<string, { reason: string; error?: unknown }>;
 }
 
-/** What an agent with memory does or still has to do in this chat ends first, so nothing writes the chat again. */
-async function stopPersonaWork(id: string): Promise<void> {
-  const state = getConversationStates().get(id) ?? await loadConversationFileMetadata<SharedState>(id);
-  const personaId = state?.personaAttribution?.personaId ?? state?.personaInstructionContext?.personaId ?? state?.personaTargetId;
-  if (!personaId) return;
+/** Ends what agents with memory do or still have to do in a chat, so nothing writes the chat again. */
+async function personaWorkEnder(): Promise<(id: string) => Promise<void>> {
   const { cancelPersonaFlowDispatchById, listPersonaFlowDispatches } = await import('@/backend/services/enduringAgents');
-  const work = (await listPersonaFlowDispatches(personaId)).filter(({ state: status, outcome, flowInput }) => (
-    !FINISHED.has(status) && (outcome?.conversationId ?? flowInput?.conversationId) === id
-  ));
-  await Promise.all(work.map((dispatch) => (
-    cancelPersonaFlowDispatchById({ personaId, dispatchId: dispatch.id, reason: 'The chat was deleted.' }, { waitForCompletion: true })
-  )));
+  const work = new Map<string | undefined, Array<{ personaId: string; dispatchId: string }>>();
+  for (const { id, personaId, state, outcome, flowInput } of await listPersonaFlowDispatches()) {
+    if (FINISHED.has(state)) continue;
+    const chat = outcome?.conversationId ?? flowInput?.conversationId;
+    work.set(chat, [...work.get(chat) ?? [], { personaId, dispatchId: id }]);
+  }
+  return async (id) => {
+    await Promise.all((work.get(id) ?? []).map((dispatch) => (
+      cancelPersonaFlowDispatchById({ ...dispatch, reason: 'The chat was deleted.' }, { waitForCompletion: true })
+        .catch(error => log.warn(`Could not end the work of an agent with memory in chat ${id} before it is deleted.`, error))
+    )));
+  };
 }
 
 /** Stops the work in a chat and keeps it from saving the chat again. */
@@ -67,16 +70,14 @@ export async function deleteConversations(
     || isPersonaOwnedConversationState(getConversationStates().get(id));
   const helpers = reach === 'helpers-too' ? helpersBelow(chats, asked).filter(id => !ofPersona(id, chats.get(id))) : [];
   const family = [...asked, ...helpers];
-  await Promise.all(family.map(async (id) => {
-    if (!ofPersona(id, chats.get(id))) return stopForDeletion(id);
-    if (personaChats === 'with-owner-rules') {
-      await stopPersonaWork(id).catch(error => log.warn(`Could not end the work in chat ${id} before it is deleted.`, error));
-    }
-  }));
+  const personaFamily = new Set(family.filter(id => ofPersona(id, chats.get(id))));
+  await Promise.all(family.filter(id => !personaFamily.has(id)).map(stopForDeletion));
+  const endPersonaWork = personaFamily.size && personaChats === 'with-owner-rules' ? await personaWorkEnder() : undefined;
 
   const deletedAt = Date.now();
   const remove = async (id: string) => {
     try {
+      if (personaFamily.has(id)) await endPersonaWork?.(id);
       await withConversationExecutionLock(id, async () => {
         const live = getConversationStates().get(id);
         const summary = chats.get(id);
