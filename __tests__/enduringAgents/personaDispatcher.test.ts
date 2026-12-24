@@ -67,7 +67,7 @@ let workspaceSequence = 0;
 
 function workspace(label: string): string {
   workspaceSequence += 1;
-  return `persona-dispatcher-${label}-${process.pid}-${workspaceSequence}`;
+  return `persona-dispatcher-${label}-${workspaceSequence}`;
 }
 
 function deferred<T>() {
