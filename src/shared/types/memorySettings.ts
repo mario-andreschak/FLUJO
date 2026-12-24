@@ -10,7 +10,7 @@ export interface MemorySettings {
   /** Enable automatic promotion of corroborated candidates to active status. Default: false (off by default for safety). */
   autoPromoteEnabled?: boolean;
 
-  /** Minimum number of independent corroborations required before auto-promotion. Default: 3. */
+  /** In how many further conversations a model-written candidate must come up before auto-promotion. Default: 3. */
   autoPromoteMinCorroborations?: number;
 
   /** Minimum hours a candidate must exist before it can be auto-promoted. Default: 24 (prevents same-session promotion). */

@@ -288,9 +288,9 @@ describe('memory-kernel near-duplicate persistence (issues #467 and #468)', () =
       incoming: {},
     },
     {
-      name: 'not active',
+      name: 'waiting for confirmation while the new one is active',
       survivor: { status: 'candidate' as const },
-      incoming: {},
+      incoming: { status: 'active' as const },
     },
   ])('persists a separate record when the existing record is $name', async ({
     survivor: survivorOverrides,
