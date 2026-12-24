@@ -1,5 +1,6 @@
 import type { TranslationValues } from '@/frontend/i18n/core';
 import type { PluralTranslationKey, TranslationKey } from '@/frontend/i18n/messages';
+import type { ApprovalLevel } from '@/shared/types/approval';
 import type { ManualCompactionResponse } from '@/shared/types/contextCompaction';
 import { type ChatGoal, type ChatGoalAction, type ChatGoalUpdate } from '@/shared/types/chatGoal';
 import type { CreatePersonaWorkItemInput, PersonaGoalLifecycleState, PersonaWorkItem } from '@/shared/types/enduringAgent';
@@ -32,7 +33,8 @@ export interface ChatSlashContext {
   runState: ChatRunState;
   nextNodeLabel?: string;
   queuedCount: number;
-  requireApproval: boolean;
+  /** Missing while the page does not know it yet. */
+  approvalLevel?: ApprovalLevel;
   usage?: { promptTokens: number; completionTokens: number };
   contextInfo?: ConversationContextInfo;
   /** `/ultracode on` keeps workflows on for this chat (#1706). */
@@ -206,7 +208,7 @@ export function createChatSlashCommands(
       lines.push(tp('chat.slash.status.queued', context.queuedCount, { count: formatNumber(context.queuedCount) }));
     }
     if (!context.personaId) {
-      lines.push(t(context.requireApproval ? 'chat.slash.status.approvalOn' : 'chat.slash.status.approvalOff'));
+      if (context.approvalLevel) lines.push(t('chat.slash.status.asks', { level: t(`chat.box.level.${context.approvalLevel}`) }));
       lines.push(t(context.ultracode === 'on' ? 'chat.slash.status.ultracodeOn' : 'chat.slash.status.ultracodeOff'));
     }
     return { tone: 'info', title: t('chat.slash.status.title'), lines };

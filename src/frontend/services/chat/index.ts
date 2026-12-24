@@ -15,6 +15,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import type { ConversationChainsResponse } from '@/shared/types/conversationChain';
 import type { WirePreviewResponse } from '@/shared/types/execution/modelInput';
+import type { ApprovalLevel } from '@/shared/types/approval';
 import type { ManualCompactionResponse } from '@/shared/types/contextCompaction';
 import type { ChatGoal, ChatGoalAction, ChatGoalResponse, ChatGoalUpdate } from '@/shared/types/chatGoal';
 import type { ChatListQuery, ChatSearchAnswer } from '@/shared/types/chatPage';
@@ -486,10 +487,10 @@ class ChatService {
     return parse<ConversationListItem>(response);
   }
 
-  /** PATCH /v1/chat/conversations/{id} — update the conversation's tool-approval setting. */
+  /** PATCH /v1/chat/conversations/{id} — when the conversation asks before a tool runs. */
   async updateConversationApproval(
     id: string,
-    requireApproval: boolean
+    requireApproval: ApprovalLevel
   ): Promise<ConversationListItem> {
     log.debug('updateConversationApproval: Entering method', { conversationId: id, requireApproval });
     const response = await fetch(`${BASE}/${encodeURIComponent(id)}`, {
@@ -563,6 +564,15 @@ class ChatService {
       body: JSON.stringify({ action, toolCallId, ...(human ? { human } : {}) }),
     });
     return parse<ChatApiResponse>(response);
+  }
+
+  /** Allows a held call and every later one of its kind here. The chat goes on by itself. */
+  async allowToolCallForGood(id: string, toolCallId: string): Promise<void> {
+    await parse(await fetch(withWorkspaceUrl(`/api/needs-you/${encodeURIComponent(`${id}~${toolCallId}`)}`), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'always' }),
+    }));
   }
 
   /**
