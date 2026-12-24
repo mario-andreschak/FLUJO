@@ -94,6 +94,10 @@ compared by time inside the transaction, so of two windows the newest wins. The
 bytes of a file are stored once and stay until no draft and no message on its
 way has the file. Names contain the workspace.
 
+Beside text, names and files a draft keeps the skills chosen for the next message
+and, for a new chat, what is chosen so far of who answers, folder and level. A
+new chat begins with the last choice of this device, which `box/` remembers.
+
 A name such as `@Invoice checker` is short in the box and exact in the message:
 the draft keeps what each name stands for, and the message gets a link instead,
 `[@Invoice checker](/flows?flow=…)`. The talk shows the link, and a message that

@@ -105,8 +105,9 @@
   font-size: 13px;
 }
 
-.part.part:first-child {
-  flex-shrink: 1000;
+.part.part + .part.part {
+  max-width: 50%;
+  flex-shrink: 0;
 }
 
 @media (pointer: coarse) {
