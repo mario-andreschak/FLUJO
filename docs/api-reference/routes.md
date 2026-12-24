@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 329.
+Route files: 331.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -14,6 +14,7 @@ Route files: 329.
 | `/api/accounts/tokens` | DELETE, GET, POST | [source](../../src/app/api/accounts/tokens/route.ts) |
 | `/api/accounts/users` | GET, PATCH, POST, PUT | [source](../../src/app/api/accounts/users/route.ts) |
 | `/api/agent-capacity` | GET, PATCH | [source](../../src/app/api/agent-capacity/route.ts) |
+| `/api/agent-permissions` | GET, PUT | [source](../../src/app/api/agent-permissions/route.ts) |
 | `/api/approvals` | GET | [source](../../src/app/api/approvals/route.ts) |
 | `/api/approvals/{id}` | POST | [source](../../src/app/api/approvals/[id]/route.ts) |
 | `/api/automation-map` | GET | [source](../../src/app/api/automation-map/route.ts) |
@@ -21,7 +22,7 @@ Route files: 329.
 | `/api/avatar/local-speech` | GET, POST | [source](../../src/app/api/avatar/local-speech/route.ts) |
 | `/api/avatar/remote/availability` | GET | [source](../../src/app/api/avatar/remote/availability/route.ts) |
 | `/api/avatar/remote/{voiceAction}` | POST | [source](../../src/app/api/avatar/remote/[voiceAction]/route.ts) |
-| `/api/avatar/voice` | GET | [source](../../src/app/api/avatar/voice/route.ts) |
+| `/api/avatar/voice` | GET, PUT | [source](../../src/app/api/avatar/voice/route.ts) |
 | `/api/avatar/work-model` | POST | [source](../../src/app/api/avatar/work-model/route.ts) |
 | `/api/avatar/world` | GET | [source](../../src/app/api/avatar/world/route.ts) |
 | `/api/avatar/{voiceAction}` | POST | [source](../../src/app/api/avatar/[voiceAction]/route.ts) |
@@ -133,6 +134,7 @@ Route files: 329.
 | `/api/mcp/model-risk-assessment` | POST | [source](../../src/app/api/mcp/model-risk-assessment/route.ts) |
 | `/api/mcp/oauth-capability` | POST | [source](../../src/app/api/mcp/oauth-capability/route.ts) |
 | `/api/mcp/security-review` | POST | [source](../../src/app/api/mcp/security-review/route.ts) |
+| `/api/mcp/security-review/scanner` | GET, POST | [source](../../src/app/api/mcp/security-review/scanner/route.ts) |
 | `/api/mcp/servers` | GET, POST | [source](../../src/app/api/mcp/servers/route.ts) |
 | `/api/mcp/servers/{name}` | DELETE, GET, PUT | [source](../../src/app/api/mcp/servers/[name]/route.ts) |
 | `/api/mcp/servers/{name}/events` | GET | [source](../../src/app/api/mcp/servers/[name]/events/route.ts) |
@@ -200,7 +202,7 @@ Route files: 329.
 | `/api/registry/settings` | GET, POST | [source](../../src/app/api/registry/settings/route.ts) |
 | `/api/restore` | POST | [source](../../src/app/api/restore/route.ts) |
 | `/api/runs/active` | GET | [source](../../src/app/api/runs/active/route.ts) |
-| `/api/runtime-environment` | GET, PUT | [source](../../src/app/api/runtime-environment/route.ts) |
+| `/api/runtime-environment` | GET, PATCH, PUT | [source](../../src/app/api/runtime-environment/route.ts) |
 | `/api/setup/ai-cli` | GET, POST | [source](../../src/app/api/setup/ai-cli/route.ts) |
 | `/api/snapshot/abort` | POST | [source](../../src/app/api/snapshot/abort/route.ts) |
 | `/api/snapshot/begin` | POST | [source](../../src/app/api/snapshot/begin/route.ts) |

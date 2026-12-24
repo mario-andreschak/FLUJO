@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 const spawnMock = jest.fn();
 jest.mock('node:child_process', () => ({ spawn: (...args: unknown[]) => spawnMock(...args) }));
+import { waitUntil } from '../helpers/waitFor';
 import { prepareSourceScanner, sourceScannerState } from '@/backend/services/mcp/securityReview/preparation';
 import { runSkillSpector, scannerSourceArchive, ScannerUnavailableError } from '@/backend/services/mcp/securityReview/runner';
 
@@ -151,10 +152,6 @@ it.each([
   expect(spawnMock).not.toHaveBeenCalled();
 });
 
-async function until(reached: () => boolean | Promise<boolean>) {
-  while (!await reached()) await new Promise(resolve => setTimeout(resolve, 5));
-}
-
 describe('without an image from the administrator', () => {
   const missing = (args: string[]) => args[0] === 'version' ? { output: 'linux\n' }
     : args[0] === 'image' ? { code: 1 } : undefined;
@@ -180,17 +177,17 @@ describe('without an image from the administrator', () => {
     });
     expect(await prepareSourceScanner()).toMatchObject({ state: 'preparing' });
     await prepareSourceScanner();
-    await until(() => calls().some(args => args[0] === 'build'));
+    await waitUntil(() => calls().some(args => args[0] === 'build'));
     const builds = spawnMock.mock.calls.flatMap((call, index) => call[1][0] === 'build' ? [index] : []);
     expect(builds).toHaveLength(1);
     expect(spawnMock.mock.calls[builds[0]][1].at(-1)).toBe('-');
     const child = spawnMock.mock.results[builds[0]].value;
     child.stderr.write('#1 [internal] load build definition\n#1 DONE 0.0s\n#2 [builder 1/4] FROM python\n');
-    await until(async () => (await sourceScannerState() as { steps?: number }).steps === 2);
+    await waitUntil(async () => (await sourceScannerState() as { steps?: number }).steps === 2);
     expect(await sourceScannerState()).toEqual({ state: 'preparing', done: 1, steps: 2 });
     prepared = true;
     child.emit('exit', 0, null); child.emit('close', 0);
-    await until(async () => (await sourceScannerState()).state !== 'preparing');
+    await waitUntil(async () => (await sourceScannerState()).state !== 'preparing');
     expect(await sourceScannerState()).toEqual({ state: 'ready' });
     expect(Buffer.concat(sent).toString()).toContain('org.flujo.skillspector.revision');
   });
@@ -198,7 +195,7 @@ describe('without an image from the administrator', () => {
   it('tells what Docker said when preparing fails, and can be tried again', async () => {
     override = args => args[0] === 'build' ? { code: 1 } : missing(args);
     await prepareSourceScanner();
-    await until(async () => (await sourceScannerState()).state !== 'preparing');
+    await waitUntil(async () => (await sourceScannerState()).state !== 'preparing');
     expect(await sourceScannerState()).toEqual({ state: 'not-prepared', failure: 'docker build ended with code 1' });
   });
 

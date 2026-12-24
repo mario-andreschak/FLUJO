@@ -33,7 +33,7 @@ If a local App restarts on a new port, choose **Reload app**. FLUJO reads its cu
 
 Every App gets a stable browser origin derived from its workspace and verified resource identity. On a local install, Apps use `http://<originKey>.localhost:4201`; all of those hostnames resolve to one loopback listener, but the browser keeps their storage partitions separate. FLUJO does not recycle ports into another App's origin and does not fall back to a shared origin.
 
-A hosted HTTPS deployment can set `FLUJO_MCP_APP_SANDBOX_PUBLIC_URL` to an HTTP(S) URL whose hostname contains the literal placeholder `{app}` as one complete DNS label, for example:
+Behind HTTPS, FLUJO first tries the same host name on port `4201` over HTTPS. When that does not answer, the chat says so and leads to **Settings > Network access > Address for app views**. A hosted deployment can set the same address as `FLUJO_MCP_APP_SANDBOX_PUBLIC_URL`, which wins over the field. It is an HTTP(S) URL whose hostname contains the literal placeholder `{app}` as one complete DNS label, for example:
 
 ```
 FLUJO_MCP_APP_SANDBOX_PUBLIC_URL=https://{app}.sandbox.example.com/sandbox.html
