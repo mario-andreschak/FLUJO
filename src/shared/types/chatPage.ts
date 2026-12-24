@@ -337,7 +337,8 @@ export type ChatPageWord =
    * nothing counts on from the life before. A stream that is silent for two pings is broken.
    */
   | { type: 'hello'; data: { life: string; pingEvery: number; from: Positions } }
-  | { type: 'ping'; data: Record<string, never> }
+  /** Everything up to the numbers in `from` was said on this stream. A copy that is behind them missed a word. */
+  | { type: 'ping'; data: { from: Positions } }
   | {
       type: 'list';
       data: {
