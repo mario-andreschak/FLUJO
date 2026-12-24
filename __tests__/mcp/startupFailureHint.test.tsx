@@ -1,4 +1,7 @@
+/** @jest-environment jsdom */
+
 import { render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom';
 import AppTrouble from '@/frontend/components/mcp/page/AppTrouble';
 import type { AppConfig } from '@/frontend/components/mcp/page/appFacts';
 import { findStartupFailureHint } from '@/utils/mcp/startupFailureHint';

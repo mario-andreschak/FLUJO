@@ -86,7 +86,7 @@ const automationKey = (executionId: string, role: McpServerAutomationRole) => `a
 /** Every place that uses `serverName`, or `null` when no such app is configured. */
 export async function findMcpServerUsage(serverName: string): Promise<McpServerUsage | null> {
   const configs = await readConfigs();
-  if (!configs) throw new Error('Connected Apps could not be read right now. Try again in a moment.');
+  if (!configs) throw new Error('The apps could not be read right now. Try again in a moment.');
   if (!configs.some((config) => config.name === serverName)) return null;
   const uses: McpServerUse[] = [];
 
@@ -278,7 +278,7 @@ export async function deleteMcpServerAndMoveUses(
   trashParentId?: string,
 ): Promise<McpServerDeleteOutcome> {
   const configs = await readConfigs();
-  if (!configs) return { status: 'refused', error: 'Connected Apps could not be read right now. Nothing was deleted. Try again in a moment.' };
+  if (!configs) return { status: 'refused', error: 'The apps could not be read right now. Nothing was deleted. Try again in a moment.' };
   const config = configs.find((candidate) => candidate.name === serverName);
   if (!config) return { status: 'not-found' };
   if (!plan) {

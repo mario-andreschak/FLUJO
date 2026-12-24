@@ -25,21 +25,22 @@ export function useAddingApps({ load, onAdded }: { load: () => Promise<void>; on
     }]);
   };
 
-  const add = async (apps: readonly NewApp[]) => {
+  const add = async (apps: readonly NewApp[], skipped: readonly string[] = []) => {
     const added: { wanted: string; name: string }[] = [];
-    const missed: { name: string; reason: string }[] = [];
+    const refused: { name: string; reason: string }[] = [];
     for (const app of apps) {
       const wanted = app.name ?? '';
       const answer = await mcpService.createServerConfig(app as MCPServerConfig);
       if (answer.success) added.push({ wanted, name: answer.data.name });
-      else missed.push({ name: wanted, reason: answer.hostAccessRequired ? NEEDS_HOST_ACCESS : answer.error ?? '' });
+      else refused.push({ name: wanted, reason: answer.hostAccessRequired ? NEEDS_HOST_ACCESS : answer.error ?? '' });
     }
-    if (!added.length) throw new Error(missed[0]?.reason ?? '');
+    if (!added.length) throw new Error(refused[0]?.reason ?? '');
     await load();
     const [first] = added;
     onAdded(first.name);
     const names = added.map(({ name }) => name);
-    if (missed.length) tell(t('apps.add.someMissed', { added: formatList(names), missed: formatList(missed.map(({ name }) => name)) }), names);
+    const missed = [...refused.map(({ name }) => name), ...skipped];
+    if (missed.length) tell(t('apps.add.someMissed', { added: formatList(names), missed: formatList(missed) }), names);
     else if (added.length > 1) tell(tp('apps.add.several', added.length, { count: added.length }), names);
     else if (first.name !== first.wanted) tell(t('apps.add.renamed', { wanted: first.wanted, name: first.name }), names);
   };

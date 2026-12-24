@@ -76,7 +76,8 @@ export default function AppsPage() {
   const takeFile = async (file: File) => {
     if (isMcpbFileName(file.name)) { setBundle(file); return; }
     try {
-      await adding.add((await appsIn({ kind: 'config', text: await file.text() })).apps);
+      const { apps: found, skipped } = await appsIn({ kind: 'config', text: await file.text() });
+      await adding.add(found, skipped);
     } catch {
       setFailed(t('apps.import.notUnderstood', { file: file.name }));
     }

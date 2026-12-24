@@ -3,11 +3,11 @@
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { machineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
-import { model, navigationOfTheWindow, renderPage, rowNames, rows } from './aiModelsPage';
+import { model, renderPage, rowNames, rows } from './aiModelsPage';
 
 jest.mock('next/navigation', () => {
-  let navigation: ReturnType<typeof navigationOfTheWindow> | undefined;
-  const get = () => navigation ??= jest.requireActual('./aiModelsPage').navigationOfTheWindow();
+  let navigation: ReturnType<typeof import('../navigationOfTheWindow').navigationOfTheWindow> | undefined;
+  const get = () => navigation ??= jest.requireActual<typeof import('../navigationOfTheWindow')>('../navigationOfTheWindow').navigationOfTheWindow();
   return {
     useRouter: () => get().useRouter(), usePathname: () => get().usePathname(), useSearchParams: () => get().useSearchParams(),
   };

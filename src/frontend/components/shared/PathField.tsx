@@ -20,6 +20,7 @@ export default function PathField({ value, onChange, chooses = 'folder', several
 }) {
   const { t } = useI18n();
   const [startAt, setStartAt] = useState<string>();
+  const action = t(startAt === undefined ? 'pathField.choose' : 'pathField.close');
   const last = value.split(/\r?\n/).map(line => line.trim()).filter(Boolean).at(-1) ?? '';
   return (
     <Box>
@@ -27,10 +28,11 @@ export default function PathField({ value, onChange, chooses = 'folder', several
       <QuietButton
         size="small"
         aria-expanded={startAt !== undefined}
+        aria-label={`${action} ${field.label}`}
         disabled={field.disabled}
         onClick={() => setStartAt(startAt === undefined ? chooses === 'file' ? parentOf(last) : last : undefined)}
       >
-        {t(startAt === undefined ? 'pathField.choose' : 'pathField.close')}
+        {action}
       </QuietButton>
       <Collapse in={startAt !== undefined} timeout={150} unmountOnExit>
         <FolderPicker

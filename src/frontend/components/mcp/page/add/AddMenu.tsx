@@ -29,10 +29,10 @@ async function readyMade(): Promise<AppOffer[]> {
 export type Pasted = Exclude<PastedSource, { kind: 'search' }>;
 
 /** The apps a pasted config lists, or the one an address or a command stands for. */
-export async function appsIn(pasted: Exclude<Pasted, { kind: 'github' }>): Promise<{ apps: NewApp[]; isIncomplete: boolean }> {
+export async function appsIn(pasted: Exclude<Pasted, { kind: 'github' }>): Promise<{ apps: NewApp[]; skipped?: string[]; isIncomplete: boolean }> {
   if (pasted.kind === 'config') {
-    const { servers } = getMcpFormat('claude').import(pasted.text);
-    if (servers.length) return { apps: servers, isIncomplete: false };
+    const { servers, skipped } = getMcpFormat('claude').import(pasted.text);
+    if (servers.length) return { apps: servers, skipped, isIncomplete: false };
   }
   const { config, missingInputs, error } = await mcpService.resolveSource(pasted.kind === 'address' ? pasted.url : pasted.text);
   if (!config) throw new Error(error ?? '');
@@ -69,7 +69,7 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself }: {
   onOffer: (offer: AppOffer) => void;
   onGithub: (repositoryUrl: string) => void;
   /** Adds what was pasted. */
-  onApps: (apps: NewApp[]) => Promise<void>;
+  onApps: (apps: NewApp[], skipped?: string[]) => Promise<void>;
   onAi: (wish: string) => void;
   onMyself: () => void;
 }) {
@@ -90,9 +90,9 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself }: {
     if (pasted.kind === 'search') return;
     if (pasted.kind === 'github') { onGithub(pasted.repositoryUrl); return; }
     void adding.run(async () => {
-      const { apps, isIncomplete } = await appsIn(pasted);
+      const { apps, skipped, isIncomplete } = await appsIn(pasted);
       if (isIncomplete) onOffer(offerOf(apps[0]));
-      else await onApps(apps);
+      else await onApps(apps, skipped);
     });
   };
 

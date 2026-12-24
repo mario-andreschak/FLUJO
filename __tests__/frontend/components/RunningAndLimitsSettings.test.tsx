@@ -95,7 +95,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
 
     expect(primaryLinks.map((link) => link.textContent?.trim())).toEqual([
       'AI models',
-      'Connected Apps',
+      'Apps',
       'Agents',
       'Chats',
       'Fleet',
@@ -225,7 +225,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     const menu = screen.getByRole('menu', { name: 'Help' });
     expect(within(menu).getByRole('menuitem', { name: 'API reference' })).toHaveAttribute('href', '/docs');
     expect(within(menu).getByRole('menuitem', { name: 'Tutorials' })).toBeInTheDocument();
-    expect(within(menu).getByRole('menuitem', { name: 'Connected Apps' })).toHaveAttribute(
+    expect(within(menu).getByRole('menuitem', { name: 'Apps' })).toHaveAttribute(
       'href', 'https://github.com/mario-andreschak/FLUJO/blob/main/docs/features/mcp',
     );
   });
