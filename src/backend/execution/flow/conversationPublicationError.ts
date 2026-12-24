@@ -1,6 +1,6 @@
 import type { ConversationSequenceSafetyError } from './conversationLogSequence';
 
-type PublicationCode = 'CONVERSATION_PUBLICATION_BUSY' | 'CONVERSATION_PUBLICATION_MEMORY'
+type PublicationCode = 'CONVERSATION_PUBLICATION_BUSY'
   | 'CONVERSATION_PUBLICATION_DATA' | 'CONVERSATION_PUBLICATION_UNCERTAIN' | 'CONVERSATION_PUBLICATION_IO';
 export class ConversationPublicationError extends Error {
   readonly status: 429 | 503;
