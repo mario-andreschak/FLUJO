@@ -238,8 +238,9 @@ provenance are left untouched; older task records still require manual recovery.
 
 ## Validation
 
-`node scripts/smoke-cloud-worker.mjs` starts isolated real Next instances from a
-synthetic encrypted workspace. It verifies bearer protection, restore/readiness,
+`node scripts/smoke-cloud-worker.mjs` starts the built application (`npm run build`
+first) from a synthetic encrypted workspace. GitHub runs it inside every cloud
+worker image. It verifies bearer protection, restore/readiness,
 an actual ExecutionEngine flow using a local mock provider, unattended behavior,
 the worker healthcheck, and conversation preservation after process restart. It
 does not use a real model account or provision cloud resources.

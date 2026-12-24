@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Real Next/engine/MCP smoke. --production tests the packaged Docker application. */
+/** Real Next/engine/MCP smoke of the built application: in the cloud worker image, or here after `npm run build`. */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
@@ -18,13 +18,10 @@ import { createSmokeOperator, approveSmokeServer } from './smoke-bundled-operato
 import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
 const application = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const production = process.argv.includes('--production');
 const snapshotVersion = process.argv.includes('--snapshot-v1') ? 1 : 2;
-if (process.argv.slice(2).some(argument => !['--production', '--snapshot-v1'].includes(argument))) throw new Error('Usage: smoke-cloud-worker.mjs [--production] [--snapshot-v1]');
+if (process.argv.slice(2).some(argument => argument !== '--snapshot-v1')) throw new Error('Usage: smoke-cloud-worker.mjs [--snapshot-v1]');
 const packageJson = JSON.parse(await fs.readFile(path.join(application, 'package.json'), 'utf8'));
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-cloud-worker-smoke-'));
-const runtimeApplication = production ? application : path.join(root, 'application');
-const overlayLinks = ['public', 'node_modules', 'scripts', 'bin', 'githubpages'];
 const workspace = 'cloud-smoke';
 const conversationId = 'cloud-smoke-conversation';
 const answer = 'cloud-worker-smoke-response';
@@ -107,27 +104,24 @@ function safeEnvironment() {
   for (const [name, value] of Object.entries(process.env)) {
     if (/^(path|systemroot|windir|comspec|pathext|systemdrive|programfiles(?:\(x86\))?)$/i.test(name) && value) safe[name] = value;
   }
-  return { ...safe, NODE_ENV: production ? 'production' : 'development', ...UNCOUNTED_INSTANCE,
-    ...(production ? { FLUJO_CONTAINER: '1', FLUJO_BUILD_REVISION: process.env.FLUJO_BUILD_REVISION } : {}),
+  return { ...safe, NODE_ENV: 'production', ...UNCOUNTED_INSTANCE,
+    FLUJO_CONTAINER: '1', FLUJO_BUILD_REVISION: process.env.FLUJO_BUILD_REVISION,
     HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'),
     TMP: path.join(root, 'temp'), TEMP: path.join(root, 'temp'), TMPDIR: path.join(root, 'temp') };
 }
 
-async function startWorker(port, archivePath, archiveHash, harness, phase = 'ready') {
+async function startWorker(port, archivePath, archiveHash, phase = 'ready') {
   childLog = '';
   const sandboxPort = await unusedPort();
-  const args = production
-    ? [path.join(application, 'scripts', 'launch-next.mjs'), 'start', '-p', String(port), '-H', '127.0.0.1']
-    : [harness];
-  child = spawn(process.execPath, args, {
-    cwd: runtimeApplication, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
+  child = spawn(process.execPath, [path.join(application, 'scripts', 'launch-next.mjs'), 'start', '-p', String(port), '-H', '127.0.0.1'], {
+    cwd: application, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...safeEnvironment(), ...operator.env, FLUJO_WORKER_MODE: '1', FLUJO_WORKER_SNAPSHOT: archivePath,
       FLUJO_WORKER_SNAPSHOT_SHA256: archiveHash, FLUJO_WORKER_SNAPSHOT_KEY: key.toString('base64'),
       FLUJO_SNAPSHOT_CONTROL_TOKEN: controlToken, FLUJO_DATA_DIR: path.join(root, 'data'),
-      FLUJO_APP_ROOT: runtimeApplication,
+      FLUJO_APP_ROOT: application,
       FLUJO_PORT: String(port), FLUJO_BASE_URL: `http://127.0.0.1:${port}`,
       FLUJO_MCP_APP_SANDBOX_PORT: String(sandboxPort), FLUJO_MCP_APP_SANDBOX_HOST: '127.0.0.1',
-      FLUJO_EXPOSURE_MODE: 'localhost', SMOKE_PORT: String(port) },
+      FLUJO_EXPOSURE_MODE: 'localhost' },
   });
   childClosed = new Promise(resolve => child.once('close', resolve));
   child.on('error', error => { childLog += `\n${error.message}`; });
@@ -172,27 +166,13 @@ async function waitForWorkerServer(port, name) {
 }
 
 try {
+  await fs.access(path.join(application, '.next', 'BUILD_ID')).catch(() => {
+    throw new Error('This check starts the built application. Run "npm run build" first.');
+  });
   for (const name of ['home', 'temp']) await fs.mkdir(path.join(root, name));
   operator = await createSmokeOperator();
   console.log(JSON.stringify({ smokeOwnerIssuerSourceSha256: operator.issuerSourceSha256,
     smokeOwnerIssuerCompiledSha256: operator.issuerCompiledSha256, smokeOwnerIssuerEquipment: operator.issuerEquipment }));
-  // Next's programmatic custom server ignores conf.distDir in dev startup.
-  // A private app overlay keeps its cache/lock/config writes away from any
-  // concurrently running user server, without copying dependencies or secrets.
-  if (!production) {
-    await fs.mkdir(runtimeApplication);
-    // Next's route discovery does not walk a junctioned src directory on Windows, and a worker installs the tool
-    // servers only from real folders. Only repository code is copied; runtime workspaces and .env files are absent.
-    for (const name of ['src', 'mcp-servers']) await fs.cp(path.join(application, name), path.join(runtimeApplication, name), { recursive: true });
-    for (const name of ['package.json', 'package-lock.json', 'next.config.mjs', 'tsconfig.json', 'tsconfig.build.json', 'next-env.d.ts',
-      'postcss.config.mjs', 'postcss.config.js', 'tailwind.config.ts', 'tailwind.config.js']) {
-      try { await fs.copyFile(path.join(application, name), path.join(runtimeApplication, name)); }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
-    }
-    for (const name of overlayLinks) {
-      await fs.symlink(path.join(application, name), path.join(runtimeApplication, name), process.platform === 'win32' ? 'junction' : 'dir');
-    }
-  }
   const modelPort = await listen(modelServer);
   const workerPort = await unusedPort();
   const node = (id, type, properties = {}) => ({ id, type, position: { x: 0, y: 0 }, data: { type, label: `${type[0].toUpperCase()}${type.slice(1)} Node`, properties } });
@@ -236,19 +216,8 @@ try {
     tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') });
   const archiveHash = sha256(snapshotVersion === 2 ? wire : plaintext);
   await fs.writeFile(archivePath, wire, { mode: 0o600 });
-  const harness = path.join(root, 'next-harness.mjs');
-  if (!production) await fs.writeFile(harness, `import {createRequire} from 'node:module';
-import http from 'node:http';
-const require=createRequire(${JSON.stringify(path.join(runtimeApplication, 'package.json'))});
-const next=require('next');
-const app=next({dev:true,dir:${JSON.stringify(runtimeApplication)},webpack:true});
-const handler=app.getRequestHandler();
-await app.prepare();
-const server=http.createServer((req,res)=>handler(req,res));
-server.listen(Number(process.env.SMOKE_PORT),'127.0.0.1');
-`);
-  console.log(`Starting ${production ? 'packaged production' : 'isolated development'} worker with an encrypted synthetic snapshot...`);
-  const waiting = await startWorker(workerPort, archivePath, archiveHash, harness, 'consent');
+  console.log('Starting the built worker with an encrypted synthetic snapshot...');
+  const waiting = await startWorker(workerPort, archivePath, archiveHash, 'consent');
   assert.deepEqual(waiting.servers.map(({ name, status, reason }) => ({ name, status, code: reason?.code })),
     [{ name: 'filesystem', status: 'waiting', code: 'HOST_CONSENT_REQUIRED' }],
     'The original cold bootstrap must hold unapproved host execution and say why.');
@@ -261,7 +230,7 @@ server.listen(Number(process.env.SMOKE_PORT),'127.0.0.1');
   const approvedConfig = await fs.readFile(configFile);
   const approvedLedger = await fs.readFile(operator.env.FLUJO_MCP_TRUSTED_HOST_FILE);
   await stopChild();
-  const ready = await startWorker(workerPort, archivePath, archiveHash, harness);
+  const ready = await startWorker(workerPort, archivePath, archiveHash);
   assert.deepEqual(await fs.readFile(configFile), approvedConfig, 'Snapshot restart must preserve the freshly approved runtime configuration.');
   assert.deepEqual(await fs.readFile(operator.env.FLUJO_MCP_TRUSTED_HOST_FILE), approvedLedger, 'Snapshot restart must preserve private owner consent outside its data namespace.');
   assert.equal(ready.workspace, workspace);
@@ -282,7 +251,7 @@ server.listen(Number(process.env.SMOKE_PORT),'127.0.0.1');
     ...JSON.parse(await fs.readFile(new URL('../src/shared/snapshotTransfer.json', import.meta.url), 'utf8')),
     applicationVersion: packageJson.version, snapshotFormatVersion: 2, layoutVersion: 2, workerProtocolVersion: 1,
     workerSnapshotSourceVersion: 1,
-    ...(production && /^[a-f0-9]{40}$/.test(process.env.FLUJO_BUILD_REVISION ?? '') ? { revision: process.env.FLUJO_BUILD_REVISION } : {}),
+    ...(/^[a-f0-9]{40}$/.test(process.env.FLUJO_BUILD_REVISION ?? '') ? { revision: process.env.FLUJO_BUILD_REVISION } : {}),
   });
   const filesystem = new Client({ name: 'flujo-worker-smoke', version: '1.0.0' }, { capabilities: {} });
   try {
@@ -321,7 +290,7 @@ server.listen(Number(process.env.SMOKE_PORT),'127.0.0.1');
   console.log('HTTP auth, real flow execution, and conversation persistence passed; restarting worker...');
   await approveSmokeServer(`http://127.0.0.1:${workerPort}`, 'filesystem', operator.token, 15_000, workspace);
   await stopChild();
-  await startWorker(workerPort, archivePath, archiveHash, harness);
+  await startWorker(workerPort, archivePath, archiveHash);
   assert.equal(await fs.readFile(conversationFile, 'utf8'), saved, 'Restart must preserve worker results.');
   assert.equal(await fs.readFile(path.join(root, 'data', 'workspaces', workspace, 'userdata', 'mcp-smoke-output.txt'), 'utf8'), 'worker MCP write succeeded');
   assert.equal(providerCalls, callsBeforeRestart, 'Restart must not replay the completed flow.');
@@ -345,11 +314,6 @@ server.listen(Number(process.env.SMOKE_PORT),'127.0.0.1');
     if (child) throw new Error('Refusing root cleanup while the owned worker remains open.');
     const expectedPrefix = path.join(os.tmpdir(), 'flujo-cloud-worker-smoke-');
     if (!path.resolve(root).startsWith(path.resolve(expectedPrefix))) throw new Error('Refusing unsafe smoke cleanup path.');
-    for (const name of production ? [] : overlayLinks) {
-      const link = path.join(runtimeApplication, name);
-      const stat = await fs.lstat(link).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
-      if (stat?.isSymbolicLink()) await fs.unlink(link);
-    }
     await fs.rm(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 300 });
   });
   if (cleanupErrors.length) throw new AggregateError(cleanupErrors, 'Worker smoke cleanup failed.');
