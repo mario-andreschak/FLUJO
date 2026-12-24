@@ -1,0 +1,48 @@
+# Conversation list, live updates and trash
+
+The chat list never opens the chats to show itself. The server keeps one line per chat in memory, tells every open window what changed, and moves deleted chats to a trash.
+
+The shapes that the page and the server share are in `src/shared/types/chatPage.ts`. The page and the server use the same functions from there for the state, the group and the order of a chat and for the filter of a list.
+
+## The list
+
+`conversationIndex.ts` holds the lines of all chats of a workspace. Their copy on disk is `db/conversation-index.json`; every line remembers the size and the time of the chat file it was made from.
+
+- At the start the copy is read and used at once. Then the chat files are compared with it in the background: only file times are looked at, and only chats that changed are read, the newest first. When the copy is missing, damaged or of an older release, the summaries in `db/conversation-summaries` answer first.
+- A save puts its chat into the list itself. It never waits for the list to be loaded or compared. When a slower reading of the same chat ends later, the newer one stays.
+- The copy is written every two seconds when something changed, and when the server stops. A crash loses nothing: the comparison finds what is newer.
+- Files can also change without FLUJO. When the folder of the chats changed, opening the list starts another comparison.
+- What a chat does right now is only in memory. What it waits for is asked from the places that hold the open questions, forms and approvals, so an answered one cannot stay behind.
+
+`conversationList.ts` makes rows out of the lines. One function, `conversationNow`, says how a chat stands: a saved "running" that nobody works on is shown as interrupted, a stopped chat is neither running nor failed. The old list (`GET /v1/chat/conversations?paged=1`), the new one and the stream use it. Chats of Personas are only for the owner at this machine; the list, the helpers, the stream, deleting and bringing back use the same rule.
+
+| Request | What it does |
+| --- | --- |
+| `GET /v1/chat/conversations/list` | A page of a list with its filter. The first page holds everything that needs the person or works. The cursor names the last row, so the next page goes on there whatever moved. |
+| `GET /v1/chat/conversations/{id}/helpers` | The helpers of a chat as a tree. |
+| `PATCH /v1/chat/conversations/marks` | Pins, archives or marks chats as seen. A mark that is not named stays; `null` takes it away. |
+| `POST /v1/chat/conversations/delete` | Deletes the chats with these ids, or all chats of a list. For the list of deleted chats it empties the trash. |
+| `POST /v1/chat/conversations/restore` | Brings deleted chats back. |
+| `GET /v1/chat/stream` | Tells one window what changes. |
+
+A filter that is not understood is refused, never ignored: the same reading of a filter decides what is deleted.
+
+## Marks
+
+`conversationMarks.ts` keeps one file for each person with `pinned`, `archivedAt` and `seenAt`. What finished before the file was made counts as seen, so an update does not turn old chats into news. A damaged file is set aside and the marks start again; the list is shown in any case.
+
+## The stream
+
+`chatListWindow.ts` follows the list for one window. Every change has a number. The numbers start from the clock, so they are not given twice after a crash, and `hello` names the life of the server, so a window knows when its copy belongs to another one.
+
+A window that says how far its copy goes gets what it missed, each chat once. Changes that come together are told together, and only the changed chats are made into rows. When something cannot be told, the window is asked to read the list again; nothing is left out in silence.
+
+## Deleting
+
+`deleteConversations.ts` deletes chats. The new request takes their helpers along; the older ones delete exactly the chats they name, because the page asks the person about the helpers. All of them are stopped first. Then each chat moves as soon as its run has let go of it. `conversationTrash.ts` moves the saved chat and everything beside it (summary, log, folder, model turns, run files) to `db/conversation-trash/<time>-<id>`, each part in the queue of the code that writes it, the saved chat first. From that moment the chat is deleted.
+
+- Moving and bringing back can be interrupted at any place and made again. The saved chat comes back last. What lies in the place of a part is never written over; it goes into the trash record.
+- Helpers come back with the chat they were deleted with, not those that were deleted earlier.
+- After 30 days a record is removed. A record that cannot be removed does not keep the others, and is tried again after a longer and longer wait. Nothing of this holds up the start of the server.
+- A full disk never keeps a chat from being deleted: the oldest records make room, and without any the chat is deleted for good.
+- Deleting a Persona also removes its chats from the trash.

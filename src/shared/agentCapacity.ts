@@ -16,7 +16,7 @@ export interface AgentCapacitySettings {
   maxWorkspaceStreams?: number;
   /** Helpers and background child agents working at once; more wait for a free place. */
   maxHelpers?: number;
-  /** Minutes a helper may show no progress before it is restarted once. */
+  /** Minutes a helper with nothing under way may stay quiet before it is continued. */
   stallMinutes?: number;
   /** How large workflows the AI is advised to write (advice only); default medium. */
   workflowSize?: WorkflowSizeGuide;
