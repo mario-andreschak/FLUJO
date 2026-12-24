@@ -357,7 +357,7 @@ async function pack(target, destination) {
 }
 
 /** What the packed flujo server lists against the fake API: its one tool, then the Fleet tools an owner FLUJO adds (#1893). */
-const PACKED_FLUJO_TOOLS = ['list_flows', 'fleet_machines', 'fleet_ask', 'fleet_start_team', 'fleet_team', 'fleet_copy', 'fleet_remove', 'fleet_power'];
+const PACKED_FLUJO_TOOLS = ['list_flows', 'fleet_machines', 'fleet_ask', 'fleet_start_team', 'fleet_team', 'fleet_copy', 'fleet_remove', 'fleet_power', 'a2a_agents', 'a2a_invoke'];
 
 async function startFakeFlujoApi() {
   const server = createHttpServer((request, response) => {

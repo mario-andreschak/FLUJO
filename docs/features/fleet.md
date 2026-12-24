@@ -1808,6 +1808,10 @@ default one.
     models (`fleetModelNames.ts`); a name the person chose stays. The model
     dialog calls it a model on another machine and its address and key cannot
     be edited. Using it again updates it.
+  - Choosing a machine's model or agent as a guest of a chat or meeting makes
+    a Fleet model the same way ([second opinions](./second-opinions.md)), so a
+    guest and a chat with that model take the same path. Work a linked machine
+    started here cannot add or run such a guest (`meetingAccess.ts`).
   - A Fleet model is never offered on to other machines (`offeredModel`). It
     is only for the person on this machine: work a linked machine started
     never runs one (`fleetModelRefusal`), an outside app's direct model call
@@ -1889,7 +1893,7 @@ default one.
     cancels the response (`POST /v1/responses/{id}/cancel` through the relay),
     which stops the run there; so does a failure here while it waits (a
     caller's tool that broke, an approval wait that ran out). A run stopped or paused there, or a stream that
-    ended before the run did, shows under the answer with "Open on <machine>"
+    ended or broke before the run did, shows under the answer with "Open on <machine>"
     instead of passing as a finished answer (`flujo_fleet_agent.status`
     `stopped` and `paused`, or no `response.completed`).
   - When Quick Chat or the FLUJO connection is off there, the model still

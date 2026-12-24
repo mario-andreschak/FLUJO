@@ -10,11 +10,14 @@ import { sweepUltrateams } from './teamRunner';
 import { loadUltrateamChats, registerUltrateamTools } from './teamTools';
 
 export { checkUltrateamProposal } from './teamSpec';
-export { hasUltrateamEnded, listChatUltrateams, listUltrateams, loadUltrateam } from './teamStore';
-export { pauseUltrateam, resumeUltrateam, stopUltrateam, stopUltrateamMember, startUltrateam, ultrateamFleetSummary } from './teamRunner';
+export { hasUltrateamEnded, listChatUltrateams, listMeetingUltrateams, listUltrateams, loadUltrateam } from './teamStore';
+export {
+  holdUltrateam, pauseUltrateam, resumeTeamOfContinuedMeeting, resumeUltrateam, stopUltrateam, stopUltrateamMember, startUltrateam, ultrateamFleetSummary,
+} from './teamRunner';
 export {
   addUltrateamMember, addUltrateamTask, memberMachineChoices, messageUltrateamLead, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember, startUltrateamTeam,
 } from './teamMembers';
+export { attachTeamToMeeting } from './meetingSink';
 export { UltrateamActionError } from './teamErrors';
 export { pageUltrateamEvents, readEventsLimit } from './teamEvents';
 export { listTeamModelChoices } from './teamChat';

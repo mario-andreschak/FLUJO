@@ -6,6 +6,7 @@ import type { Model } from '@/shared/types/model';
 import type { OriginalOwnerAuthority, OriginalOwnerBinding } from '@/backend/services/originalOwner/authority';
 import { assertOriginalOwnerAuthority } from '@/backend/services/originalOwner/authority';
 import { assertOriginalApproval, readOriginalApprovalCheck } from '@/backend/services/originalOwner/administration';
+import { liveSteps } from '@/backend/services/originalOwner/record';
 import { modelService } from '@/backend/services/model';
 import { decryptWithPassword } from '@/utils/encryption/secure';
 import { mutateOriginalOwnerBook, readOriginalOwnerBook, flushOriginalOwnerBook } from '@/backend/services/originalOwner/store';
@@ -13,7 +14,7 @@ import {
   dispatchOriginalOwnerModelRequest, issueOriginalOwnerModelStep, originalOwnerModelStepRouting,
 } from '@/backend/services/originalOwner/sender';
 import {
-  accountModelPlan, BookSchema, bytesDigest, ownerDigest, OriginalOwnerError, type OriginalOwnerBook,
+  accountModelPlan, bytesDigest, ownerDigest, OriginalOwnerError, TaskBookSchema, type OriginalOwnerBook,
 } from '@/backend/services/originalOwner/types';
 
 // These are sender regressions against a mocked membership/fence/store contract.
@@ -147,7 +148,7 @@ describe('original owner sender contract regressions (authority/store fixtures)'
       ApiKey: '', baseUrl: 'https://owner-sender.invalid/v1',
       ownerCredentialBinding: { ownerId: 'regression-owner', credentialId: 'regression-account' } };
     const approval = { ownerId: 'regression-owner', credentialId: 'regression-administrator', policyRevision: ownerDigest('policy') };
-    book = { version: 1, accounts: [{ id: 'regression-account', ownerId: 'regression-owner', modelId: model.id,
+    book = { accounts: [{ id: 'regression-account', ownerId: 'regression-owner', modelId: model.id,
       kind: 'openai', modelDigest: ownerDigest(accountModelPlan(model)), credential: 'encrypted:regression-envelope', routingHeaders: {},
       state: 'active', approval, createdAt: 1, updatedAt: 1 }],
     enrollments: [{ id: 'regression-enrollment', workspace: 'regression-workspace', ownerId: 'regression-owner',
@@ -162,8 +163,8 @@ describe('original owner sender contract regressions (authority/store fixtures)'
     mockedModel.mockImplementation(async () => model);
     mockedDecrypt.mockResolvedValue(fixtureCredential);
     mockedRead.mockImplementation(async () => book);
-    mockedFlush.mockImplementation(async () => { BookSchema.parse(book); durable.push(JSON.parse(JSON.stringify(book))); });
-    mockedMutate.mockImplementation(async task => {
+    mockedFlush.mockImplementation(async () => { TaskBookSchema.parse({ version: 1, enrollments: book.enrollments, steps: book.steps }); durable.push(JSON.parse(JSON.stringify(book))); });
+    mockedMutate.mockImplementation(async (_task, task) => {
       const previous = journalQueue;
       let release!: () => void;
       journalQueue = new Promise<void>(resolve => { release = resolve; });
@@ -177,7 +178,7 @@ describe('original owner sender contract regressions (authority/store fixtures)'
     controls.forEach(value => value.abort());
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(jest.getTimerCount()).toBe(0);
-    expect((globalThis as { __flujoOriginalOwnerActiveSends?: Map<string, string> }).__flujoOriginalOwnerActiveSends?.size ?? 0).toBe(0);
+    expect(liveSteps.size).toBe(0);
     jest.useRealTimers();
   });
 

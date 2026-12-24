@@ -259,15 +259,19 @@ export function setFleetFetchForTests(fetcher: FleetFetch | undefined): void {
   fleetFetch = fetcher ?? patientFetch;
 }
 
-export async function fleetRequest<T>(path: string, init: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<T> {
+/** `timeoutMs: null` waits as long as the work takes; `signal` ends the wait when the call is stopped. */
+export async function fleetRequest<T>(
+  path: string,
+  init: { method?: string; body?: unknown; timeoutMs?: number | null; signal?: AbortSignal } = {},
+): Promise<T> {
   const controller = new AbortController();
-  const timeoutMs = init.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  timer.unref?.();
+  const timeoutMs = init.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : init.timeoutMs;
+  const timer = timeoutMs === null ? undefined : setTimeout(() => controller.abort(), timeoutMs);
+  timer?.unref?.();
   try {
     const response = await fleetFetch(`${flujoBaseUrl()}${path}`, {
       method: init.method ?? 'GET',
-      signal: controller.signal,
+      signal: init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal,
       headers: {
         accept: 'application/json',
         'cache-control': 'no-store',
@@ -290,7 +294,7 @@ export async function fleetRequest<T>(path: string, init: { method?: string; bod
     }
     return body as T;
   } catch (error) {
-    if (controller.signal.aborted) throw new FleetToolError(`No answer within ${Math.round(timeoutMs / 1000)} seconds.`);
+    if (controller.signal.aborted && timeoutMs !== null) throw new FleetToolError(`No answer within ${Math.round(timeoutMs / 1000)} seconds.`);
     throw error;
   } finally {
     clearTimeout(timer);

@@ -28,18 +28,26 @@ type FleetToolName = (typeof FLEET_TOOL_NAMES)[number];
  */
 export const FLEET_TOOL_SECONDS: Partial<Record<FleetToolName, number>> = { fleet_ask: 3600 + 120, fleet_copy: 3600 + 120, fleet_power: 20 * 60 };
 
+/** A tool that waits for an outside agent, which may work for hours; Stop ends it. */
+const TOOL_WITHOUT_TIME_LIMIT = 'a2a_invoke';
+
 /**
  * The time limit of a tool call, in seconds: the agent's own limit for its tools (`toolTimeout`; none by default, and
- * 0 or less means none), raised for a fleet tool of FLUJO's own tool server that may wait longer than that.
+ * 0 or less means none), raised for a tool of FLUJO's own tool server that may wait longer than that.
  */
 export function toolTimeoutFor(toolName: string, config: MCPServerConfig | null | undefined, nodeTimeout: number | undefined): number | undefined {
-  const needed = isBuiltInFlujoServer(config) ? FLEET_TOOL_SECONDS[toolName as FleetToolName] : undefined;
+  const isOwnTool = isBuiltInFlujoServer(config);
+  if (isOwnTool && toolName === TOOL_WITHOUT_TIME_LIMIT) return 0;
+  const needed = isOwnTool ? FLEET_TOOL_SECONDS[toolName as FleetToolName] : undefined;
   if (needed === undefined || nodeTimeout === undefined || nodeTimeout <= 0) return nodeTimeout;
   return Math.max(nodeTimeout, needed);
 }
 
 /** FLUJO tools that set up runs which start later, outside the work that planned them. */
 export const PLANNING_TOOL_NAMES = ['create_planned_execution', 'update_planned_execution', 'run_planned_execution'] as const;
+
+/** Tools that reach outside A2A agents using this machine's saved peers and bearer tokens. */
+export const A2A_TOOL_NAMES = ['a2a_agents', 'a2a_invoke'] as const;
 
 /** The header with which a call FLUJO makes to itself says which linked machine's work it does. */
 export const FLEET_CALLER_HEADER = 'x-flujo-fleet-caller';
@@ -123,6 +131,10 @@ export function fleetToolRefusal(toolName: string, config: MCPServerConfig | nul
   if ((FLEET_TOOL_NAMES as readonly string[]).includes(toolName)) {
     return `${toolName} is off here: the linked machine ${peer} started this work, and only the person on this machine `
       + 'can reach its other machines. Ask the person to do it on this machine\'s Fleet page.';
+  }
+  if ((A2A_TOOL_NAMES as readonly string[]).includes(toolName)) {
+    return `${toolName} is off here: the linked machine ${peer} started this work, and only the person on this machine `
+      + 'can reach its outside A2A agents. Ask the person to do it on this machine.';
   }
   if ((PLANNING_TOOL_NAMES as readonly string[]).includes(toolName)) {
     return `${toolName} is off here: the linked machine ${peer} started this work, and a planned run starts later as `

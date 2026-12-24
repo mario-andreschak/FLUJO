@@ -80,7 +80,7 @@ export default function CopyDialog({ machine, actions, onClose, onCopied, openWi
     setProblem(null);
     const sending = secrets ? chosen : withoutSecrets(chosen);
     const answer = await actions.run<FleetCopyResult>('copy', FLEET_API.machineCopy(machine.machineId), {
-      method: 'POST', body: { items: sending, withSecrets: secrets, withMemories }, timeoutMs: COPY_TIMEOUT_MS,
+      method: 'POST', body: { items: sending, withSecrets: secrets, ...(withMemories ? {} : { withMemories: false }) }, timeoutMs: COPY_TIMEOUT_MS,
     });
     if (!answer.ok) {
       setProblem(answer.problem);

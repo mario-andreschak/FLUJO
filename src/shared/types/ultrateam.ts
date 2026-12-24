@@ -80,9 +80,14 @@ export interface UltrateamViewMessage {
   at: string;
 }
 
+export type UltrateamSink =
+  | { kind: 'chat'; conversationId: string }
+  | { kind: 'meeting'; meetingId: string; requestedByParticipantId?: string; motionId?: string };
+
 export interface UltrateamView {
   teamId: string;
   conversationId: string;
+  sink?: UltrateamSink;
   title?: string;
   goal: string;
   status: UltrateamViewStatus;
@@ -135,13 +140,16 @@ export interface UltrateamStartRequest {
   members: UltrateamMemberInput[];
   checklist?: string[];
   title?: string;
-  /** The chat the team reports to; a new chat is created when it is left out. */
+  /** The chat the team reports to; a new chat is created when it is left out (unless meetingId is provided). */
   conversationId?: string;
+  /** Optional meeting or consult the team reports to as a breakout team. */
+  meetingId?: string;
 }
 
 export interface UltrateamStartResponse {
   teamId: string;
   conversationId: string;
+  meetingId?: string;
 }
 
 /** PATCH /api/ultrateam/[teamId]. A field left out keeps its value; null (or "") clears model, effort, machine or instructions. */

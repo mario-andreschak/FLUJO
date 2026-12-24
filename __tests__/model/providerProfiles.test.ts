@@ -34,6 +34,7 @@ describe('provider profiles', () => {
       'codex',
       'antigravity-cli',
       'fleet',
+      'a2a',
       'openai',
     ]);
     // Mistral must not be selectable in the modal.

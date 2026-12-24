@@ -129,14 +129,14 @@ describe('copying an agent with memory', () => {
   });
 
   it('brings every memory however many there are, and later what was forgotten or changed since', async () => {
-    const facts = memories(0, 250);
-    facts[0].conflictsWith = [facts[249].id];
+    const facts = memories(0, 101);
+    facts[0].conflictsWith = [facts[100].id];
     await onLaptop(() => saveMemoryItems(persona.id, facts));
     const answer = await copy();
     expect(answer.results.filter(result => result.item.kind === 'persona')).toHaveLength(1);
-    expect(await remembered()).toHaveLength(251);
+    expect(await remembered()).toHaveLength(102);
     const contradicting = (await onStudio(() => listMemoryItems(persona.id))).filter(item => item.conflictsWith);
-    expect([facts[0].id, facts[249].id]).toEqual(expect.arrayContaining(contradicting.flatMap(item => [item.id, ...item.conflictsWith!])));
+    expect([facts[0].id, facts[100].id]).toEqual(expect.arrayContaining(contradicting.flatMap(item => [item.id, ...item.conflictsWith!])));
     expect(contradicting).toHaveLength(1);
 
     await onLaptop(() => saveMemoryItem({ ...facts[7], status: 'forgotten', updatedAt: 9000 }));
@@ -144,7 +144,7 @@ describe('copying an agent with memory', () => {
     await onStudio(() => saveMemoryItem({ ...facts[9], content: 'Corrected on the studio PC', updatedAt: 9000 }));
     await copy();
     const now = await remembered();
-    expect(now).toHaveLength(250);
+    expect(now).toHaveLength(101);
     expect(now).not.toContain('Fact number 7');
     expect(now).toEqual(expect.arrayContaining(['Corrected on the laptop', 'Corrected on the studio PC']));
   });

@@ -188,7 +188,7 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
       power: power.power,
       idleMinutes: power.power === 'sleep-when-idle' ? power.idleMinutes : undefined,
       ...(provider === 'runpod' ? { storage: runpodStorage(chosenSize, storage) } : {}),
-      copy: copyItems.length ? { items: secrets ? copyItems : withoutSecrets(copyItems), withSecrets: secrets, withMemories } : undefined,
+      copy: copyItems.length ? { items: secrets ? copyItems : withoutSecrets(copyItems), withSecrets: secrets, ...(withMemories ? {} : { withMemories: false }) } : undefined,
     };
     const result = await actions.run<FleetCreateMachineResult>('create', FLEET_API.machines, { method: 'POST', body, timeoutMs: CREATE_TIMEOUT_MS });
     if (!result.ok) {
