@@ -25,7 +25,7 @@ FLUJO writes better instructions for one step of an agent, tries them on example
 
 ## Driving it with flujo-drive
 
-Preconditions: a throwaway instance from the verify-flujo skill. Running a test also needs an AI under AI Setup.
+Preconditions: a throwaway instance from the verify-flujo skill. Running a test also needs an AI under AI models.
 
 - **Open the page**: `node scripts/flujo-drive.mjs open /harness` → heading "Improve agents" and the "New test" form.
 - **Read the form**: `node scripts/flujo-drive.mjs aria /harness --out improve-form.aria.txt` → the fields above and the "Start the test" button.
