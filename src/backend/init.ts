@@ -290,7 +290,13 @@ function armRetentionSweep(): void {
     void import('@/backend/services/model/adapters/antigravityAcpProfile')
       .then(({ removePrintModeAntigravityTrees }) => removePrintModeAntigravityTrees())
       .catch(error => log.warn('Old Antigravity run folders are removed the next time Antigravity is used:', error));
+    // A Persona recovery that was killed leaves its unfinished copy behind.
+    const sweepRecoveries = () => import('@/backend/services/enduringAgents/personaRecoveryRestore')
+      .then(({ removeAbandonedPersonaRecoveries }) => removeAbandonedPersonaRecoveries())
+      .catch(error => log.warn('Unfinished Persona recoveries are removed on the next hourly sweep:', error));
+    void sweepRecoveries();
     global.__flujo_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
+      void sweepRecoveries();
       void sweepEveryWorkspace('run-resource', () => sweepOldRunResources());
       void sweepEveryWorkspace('unsaved-run tool result', () => sweepUnsavedRunStores());
     });
