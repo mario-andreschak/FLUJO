@@ -8,7 +8,7 @@ import { isQuickChatEnabled } from '@/backend/services/workspace/modelAccess';
 import { getMeeting } from '@/backend/services/meetings/store';
 import { MeetingActionError, meetingWorkCaller } from '@/backend/execution/meeting/meetingAccess';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { checkUltrateamMember, checkUltrateamProposal, INSTRUCTIONS_LIMIT, ULTRATEAM_EFFORTS, type UltrateamProposal } from './teamSpec';
+import { checkUltrateamMember, checkUltrateamProposal, ULTRATEAM_EFFORTS, type UltrateamProposal } from './teamSpec';
 import { attachTeamToMeeting } from './meetingSink';
 import { enableUltrateamChat, loadUltrateamSettings, withOutsideFolder, withOutsideFolders } from './teamSettings';
 import { createTeamChat, resolveTeamModel } from './teamChat';
@@ -26,7 +26,6 @@ import { listChatUltrateams, loadUltrateam, mutateUltrateam, type UltrateamMembe
  */
 
 const log = createLogger('backend/services/ultrateam/teamMembers');
-const TITLE_LIMIT = 120;
 const MESSAGE_LIMIT = 20_000;
 const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const CLOSED_TASK = new Set(['accepted', 'delivered', 'cancelled']);
@@ -74,10 +73,10 @@ export async function memberMachineChoices(): Promise<UltrateamMachineChoice[]> 
 /** A field a change leaves out keeps its value; null or "" clears it. */
 type Change<T> = { set: false } | { set: true; value: T | undefined };
 
-function stringChange(value: unknown, field: string, limit: number): Change<string> {
+function stringChange(value: unknown, field: string, limit = Infinity): Change<string> {
   if (value === undefined) return { set: false };
   if (value === null || value === '') return { set: true, value: undefined };
-  if (typeof value !== 'string' || value.trim().length > limit) throw new UltrateamActionError(`${field} is a text of at most ${limit} characters, or null to clear it.`);
+  if (typeof value !== 'string' || value.trim().length > limit) throw new UltrateamActionError(`${field} is a text${Number.isFinite(limit) ? ` of at most ${limit} characters` : ''}, or null to clear it.`);
   return { set: true, value: value.trim() || undefined };
 }
 
@@ -106,7 +105,7 @@ async function memberChanges(member: UltrateamMemberRecord, input: SeatChanges, 
     changes.machineId = machine.value;
   }
   if (options.instructions) {
-    const instructions = stringChange(input.instructions, 'instructions', INSTRUCTIONS_LIMIT);
+    const instructions = stringChange(input.instructions, 'instructions');
     if (instructions.set) changes.instructions = instructions.value;
   }
   return changes;
@@ -285,7 +284,7 @@ async function startMeetingTeam(raw: Record<string, unknown>, motionId: string |
   catch (error) { throw error instanceof MeetingActionError ? new UltrateamActionError(error.message, error.status) : error; }
   return runForLinkedMachine(peer, async () => {
     const team = await checkedProposal(raw);
-    const title = stringChange(raw.title, 'title', TITLE_LIMIT);
+    const title = stringChange(raw.title, 'title');
     const conversationId = `meeting-${meeting.id}`;
     const here = team.members.filter((member) => !member.outside && !member.machineId);
     const wanted = here.find((member) => member.role === 'lead')?.model ?? here.find((member) => member.model)?.model;
@@ -321,7 +320,7 @@ export async function startUltrateamTeam(input: unknown, options: { motionId?: s
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   if (raw.meetingId !== undefined && raw.meetingId !== null) return startMeetingTeam(raw, options.motionId);
   const team = await checkedProposal(raw);
-  const title = stringChange(raw.title, 'title', TITLE_LIMIT);
+  const title = stringChange(raw.title, 'title');
   let conversationId: string;
   if (raw.conversationId !== undefined && raw.conversationId !== null) {
     if (typeof raw.conversationId !== 'string' || !CONVERSATION_ID.test(raw.conversationId)) throw new UltrateamActionError('conversationId is the id of a chat.');

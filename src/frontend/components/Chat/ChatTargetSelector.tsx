@@ -87,7 +87,7 @@ const personaCanReceiveChat = (persona: Persona): boolean =>
   && persona.lifecycleState !== 'error';
 
 function uniqueGuestName(base: string, existing: DraftConsultGuest[]): string {
-  const trimmed = base.trim().slice(0, 72) || 'Guest';
+  const trimmed = base.trim() || 'Guest';
   const taken = new Set(existing.map((g) => g.input.name.toLocaleLowerCase()));
   if (!taken.has(trimmed.toLocaleLowerCase())) return trimmed;
   let suffix = 2;

@@ -50,5 +50,5 @@ export function bestOtherModel(models: readonly Model[], answeringId: string | u
 export async function anotherAIFor(state: SharedState): Promise<CreateMeetingParticipantInput> {
   const model = bestOtherModel(await modelService.loadModels(), await answeringModelId(state));
   if (!model) throw new MeetingActionError('There is no other AI to ask yet. Connect a second one, or choose an agent.', 409, NO_OTHER_AI);
-  return { name: (model.displayName?.trim() || model.name).slice(0, 72), modelId: model.id };
+  return { name: model.displayName?.trim() || model.name, modelId: model.id };
 }

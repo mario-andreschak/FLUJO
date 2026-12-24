@@ -4,6 +4,8 @@ import { createLogger } from '@/utils/logger';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { EXECUTION_STREAM_CONTROL_EVENT, parseExecutionStreamControl, type ExecutionStreamControl } from '@/shared/types/execution/streamControl';
 import type {
+  Attachment,
+  ChatMessage,
   Conversation,
   ConversationListItem,
   ChatApiResponse,
@@ -15,6 +17,8 @@ import type { WirePreviewResponse } from '@/shared/types/execution/modelInput';
 import type { ManualCompactionResponse } from '@/shared/types/contextCompaction';
 import type { ChatGoal, ChatGoalAction, ChatGoalResponse, ChatGoalUpdate } from '@/shared/types/chatGoal';
 import type { ModelTurnSnapshot, ModelTurnTimelineResponse } from '@/shared/types/modelTurn';
+import { pause, RETRY_AFTER_MS } from '@/frontend/utils/uploadInParts';
+import type { StoredAttachmentFile } from '@/shared/chatAttachments/limits';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { HumanAnswer } from '@/utils/shared/humanStep';
 import { readModelTurnInspection, type ModelTurnInspection } from './modelTurnInspection';
@@ -757,6 +761,63 @@ class ChatService {
       log.warn('injectMessage: request failed; falling back to a normal send', { conversationId: id, err });
       return { delivered: false };
     }
+  }
+
+  /**
+   * Keeps one file with a chat and returns its address there. Asking twice is
+   * the same as asking once, so a lost answer is asked for again.
+   */
+  private async keepFile(id: string, file: Record<string, unknown>): Promise<string | undefined> {
+    for (let attempt = 0; ; attempt++) {
+      const response = await fetch(`${BASE}/${encodeURIComponent(id)}/resources`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(file),
+      }).catch(() => undefined);
+      const body = response?.ok ? await response.json().catch(() => undefined) as { uri: string } | undefined : undefined;
+      if (body) return body.uri;
+      if (response?.status === 404) return undefined;
+      if ((response && response.status < 500 && response.status !== 429) || attempt >= RETRY_AFTER_MS.length) {
+        throw new Error(`A file could not be kept with the chat (${response?.status ?? 'no answer'})`);
+      }
+      await pause(RETRY_AFTER_MS[attempt]);
+    }
+  }
+
+  /**
+   * Keeps the files of a message with the chat, so the AI can read what the
+   * message itself does not carry. `kept` is false when one of them is not
+   * there; the others keep their address, so sending again only asks for the rest.
+   */
+  async keepAttachments(id: string, attachments: Attachment[]): Promise<{ attachments: Attachment[]; kept: boolean }> {
+    let kept = true;
+    const keep = async (attachment: Attachment, stored: StoredAttachmentFile): Promise<StoredAttachmentFile> => {
+      if (stored.uri?.startsWith(`flujo://run/${id}/`)) return stored;
+      const uri = await this.keepFile(id, stored.uri ? { copyOf: stored.uri } : {
+        uploadId: stored.uploadId, text: stored.text, name: attachment.originalName, mimeType: stored.text ? 'text/plain' : attachment.mimeType,
+      }).catch(error => { log.warn('keepAttachments: no answer that helps', { conversationId: id, error }); return undefined; });
+      kept &&= uri !== undefined;
+      return uri ? { ...stored, uri } : stored;
+    };
+    return {
+      attachments: await Promise.all(attachments.map(async attachment => attachment.stored
+        ? { ...attachment, stored: await Promise.all(attachment.stored.map(stored => keep(attachment, stored))) }
+        : attachment)),
+      kept,
+    };
+  }
+
+  /** Gives a copied chat its own copy of the files people added to the chat it came from. */
+  async takeFilesAlong(id: string, messages: ChatMessage[]): Promise<ChatMessage[]> {
+    const addresses = new Set(messages.filter(({ role }) => role === 'user')
+      .flatMap(message => JSON.stringify(message).match(/flujo:\/\/run\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+/g) ?? [])
+      .filter(address => !address.startsWith(`flujo://run/${id}/`)));
+    const copies = await Promise.all([...addresses].map(async address => [address, await this.keepFile(id, { copyOf: address })] as const));
+    const moved = copies.filter(([, copy]) => copy);
+    if (moved.length === 0) return messages;
+    return messages.map(message => message.role !== 'user' ? message : JSON.parse(
+      moved.reduce((json, [address, copy]) => json.replaceAll(address, copy!), JSON.stringify(message)),
+    ) as ChatMessage);
   }
 
   async previewRevert(id: string, messageId: string): Promise<RevertPreview> {

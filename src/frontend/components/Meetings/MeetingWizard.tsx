@@ -441,7 +441,7 @@ export default function MeetingWizard({
       })),
       moderatorParticipantId: moderatorMode === 'none' ? undefined : moderatorParticipantId,
       policy: {
-        maxRounds,
+        maxRounds: Math.max(1, maxRounds),
         concurrencyLimit,
         moderatorMode,
         finishThreshold,
@@ -545,7 +545,6 @@ export default function MeetingWizard({
               placeholder={t('meetings.topic.namePlaceholder')}
               value={title}
               onChange={(event) => setTitle(event.target.value)}
-              slotProps={{ htmlInput: { maxLength: 120 } }}
               helperText={title.length > 0 && title.trim().length < 3 ? t('meetings.topic.nameHelp') : ' '}
             />
             <TextField
@@ -977,16 +976,21 @@ export default function MeetingWizard({
 
             <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 } }}>
               <Stack spacing={3}>
-                <Box>
-                  <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center" }}>
-                    <Box>
-                      <Typography sx={{ fontWeight: 700 }}>{t('meetings.facilitation.rounds')}</Typography>
-                      <Typography variant="body2" color="text.secondary">{t('meetings.facilitation.roundsHelp')}</Typography>
-                    </Box>
-                    <Chip label={t('meetings.facilitation.roundCount', { count: maxRounds })} color="primary" variant="outlined" />
-                  </Stack>
-                  <Slider value={maxRounds} min={1} max={12} step={1} marks={[{ value: 1, label: '1' }, { value: 6, label: '6' }, { value: 12, label: '12' }]} onChange={(_, value) => setMaxRounds(value as number)} />
-                </Box>
+                <Stack direction="row" spacing={2} sx={{ justifyContent: "space-between", alignItems: "center" }}>
+                  <Box>
+                    <Typography sx={{ fontWeight: 700 }}>{t('meetings.facilitation.rounds')}</Typography>
+                    <Typography variant="body2" color="text.secondary">{t('meetings.facilitation.roundsHelp')}</Typography>
+                  </Box>
+                  <TextField
+                    type="number"
+                    size="small"
+                    value={maxRounds || ''}
+                    onChange={(event) => setMaxRounds(Math.floor(Number(event.target.value)))}
+                    onBlur={() => setMaxRounds((rounds) => Math.max(1, rounds))}
+                    slotProps={{ htmlInput: { min: 1, 'aria-label': t('meetings.facilitation.rounds') } }}
+                    sx={{ width: 104, flexShrink: 0 }}
+                  />
+                </Stack>
                 <Divider />
                 <Box>
                   <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center" }}>
@@ -999,7 +1003,7 @@ export default function MeetingWizard({
                   <Slider
                     value={concurrencyLimit}
                     min={1}
-                    max={Math.max(1, Math.min(8, participants.length))}
+                    max={Math.max(1, participants.length)}
                     step={1}
                     onChange={(_, value) => setConcurrencyLimit(value as number)}
                   />

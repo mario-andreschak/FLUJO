@@ -1793,7 +1793,7 @@ export class MeetingEngine {
 
       const rounds = options.maxRounds ?? options.addRounds;
       if (rounds !== undefined && Number.isSafeInteger(rounds) && rounds >= 1) {
-        meeting.policy.maxRounds = Math.min(100, rounds);
+        meeting.policy.maxRounds = rounds;
       }
 
       if (!isWaitingToStart) {
@@ -1863,7 +1863,7 @@ export class MeetingEngine {
       participants,
       policy: {
         maxRounds: 1,
-        concurrencyLimit: Math.min(16, Math.max(1, participants.length)),
+        concurrencyLimit: participants.length,
         moderatorMode: 'none',
         controlsMode: 'none',
         ...(input.ultracode ? { ultracode: input.ultracode } : {}),
@@ -1917,9 +1917,6 @@ export class MeetingEngine {
         if (meeting.status === 'running') {
           throw new Error('Wait for the current round to finish before adding a participant.');
         }
-        if (meeting.participants.length >= 16) {
-          throw new Error('A meeting can have at most 16 participants.');
-        }
         const folded = normalized.name.toLocaleLowerCase();
         if (meeting.participants.some((p) => p.name.toLocaleLowerCase() === folded)) {
           throw new Error(`Duplicate participant name: ${normalized.name}`);
@@ -1971,7 +1968,7 @@ export class MeetingEngine {
       );
       if (originCtx && (originCtx.hostFlowId || originCtx.hostModelId)) {
         const usedNames = new Set(meetingBefore.participants.map((p) => p.name.toLocaleLowerCase()));
-        const hostName = (await nameOfChatPartner(originCtx)).slice(0, 70);
+        const hostName = await nameOfChatPartner(originCtx);
         let seatName = hostName;
         for (let number = 2; usedNames.has(seatName.toLocaleLowerCase()); number += 1) seatName = `${hostName} (${number})`;
         await this.addParticipant(meetingId, {
@@ -1989,10 +1986,7 @@ export class MeetingEngine {
       }
       latest.mode = 'meeting';
       latest.policy.controlsMode = 'full';
-      latest.policy.maxRounds = Math.min(
-        100,
-        Math.max(2, options.maxRounds ?? Math.max(latest.policy.maxRounds, 4)),
-      );
+      latest.policy.maxRounds = Math.max(2, options.maxRounds ?? Math.max(latest.policy.maxRounds, 4));
       return saveMeeting(latest);
     });
 
@@ -2866,7 +2860,7 @@ export class MeetingEngine {
           requestParticipantId: participant.id,
           participantIds: participants,
           topic: action.topic,
-          maxRounds: Math.max(1, Math.min(action.maxRounds ?? 2, 12)),
+          maxRounds: Math.max(1, action.maxRounds ?? 2),
           eventId,
         });
       }

@@ -39,11 +39,25 @@ it('drains exactly its pending question when the native request resolves without
 
 it.each([
   { raw: [] }, { raw: [{ ...questions[0], isSecret: true }] }, { raw: [{ ...questions[0], options: null, isOther: false }] },
-  { raw: [questions[0], questions[0]] }, { raw: [{ ...questions[0], id: 'x'.repeat(129) }] },
+  { raw: [questions[0], questions[0]] },
 ])('rejects unsupported, secret or ambiguous input before the executor', async ({ raw }) => {
   const execute = jest.fn();
   await expect(answerCodexUserInput(raw, new AbortController().signal, execute)).rejects.toThrow('unsupported');
   expect(execute).not.toHaveBeenCalled();
+});
+
+it('asks every question of a large batch and brings back long answers', async () => {
+  const many = Array.from({ length: 40 }, (_, index) => ({ ...questions[0], id: `question-${index}`.padEnd(400, 'x'),
+    question: `Question ${index}: ${'why '.repeat(3_000)}`, options: Array.from({ length: 60 }, (_, option) => ({ label: `Option ${option}` })), isOther: true }));
+  const answer = 'Because '.repeat(20_000).trim();
+  const result = await answerCodexUserInput(many, new AbortController().signal,
+    args => executeQuestionTool(args, { conversationId, emit: event => {
+      if (event.type !== 'run:awaiting_question') return;
+      expect(event.questions).toHaveLength(40);
+      resolvePendingQuestion(conversationId, event.questionId, event.questions.map(() => [answer]));
+    } }));
+  expect(Object.keys(result.answers)).toHaveLength(40);
+  expect(result.answers[many[39].id]).toEqual({ answers: [answer] });
 });
 
 it('normalizes released async questions and preserves the actual free-text answer', async () => {

@@ -222,6 +222,7 @@ describe('MeetingWizard Persona participants', () => {
     expect(await screen.findByRole('radio', { name: /An agent/ })).toBeChecked();
 
     await advance();
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'meetings.facilitation.rounds' }), { target: { value: '40' } });
     await advance();
     fireEvent.click(screen.getByRole('button', { name: 'meetings.review.start' }));
 
@@ -232,5 +233,6 @@ describe('MeetingWizard Persona participants', () => {
       expect.objectContaining({ id: 'participant_beta', flowId: 'flow_beta', name: 'Beta' }),
     ]));
     expect(submitted.participants.every((participant) => participant.personaId === undefined)).toBe(true);
+    expect(submitted.policy?.maxRounds).toBe(40);
   });
 });

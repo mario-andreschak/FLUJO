@@ -169,7 +169,6 @@ export default function MeetingControlRail({ meeting, onPrivateNote, onSteer, on
               label={t('meetings.control.proposal')}
               value={proposal}
               onChange={(event) => setProposal(event.target.value)}
-              slotProps={{ htmlInput: { maxLength: 500 } }}
             />
             <Box sx={{ height: 210 }}>
               <Typography variant="subtitle2" sx={{ mb: 0.7 }}>{t('meetings.control.rationale')}</Typography>
