@@ -404,6 +404,7 @@ async function validateUpdate(
       sharedFlowRef: input.coreFlowRef,
     });
   }
+  if (input.coreBinding) await assertBindingOwnership(persona.id, input.coreBinding);
   if (input.memoryRefs) await requireMemories(persona, input.memoryRefs);
 
   if (input.behaviors) {
@@ -450,6 +451,9 @@ function nextPreferences(
             ? { mode: 'shared' as const, sharedFlowRef: input.coreFlowRef }
             : undefined,
         }
+      : {}),
+    ...(input.coreBinding
+      ? { coreFlowRef: effectiveFlowRef(input.coreBinding), coreBinding: input.coreBinding }
       : {}),
     ...(input.memoryRefs !== undefined ? { memoryRefs: input.memoryRefs } : {}),
     ...(input.behaviors !== undefined
@@ -536,7 +540,7 @@ export async function addPersonaCompositionBehavior(
   try {
     await withPersonaDomainMutation(personaId, {}, async ({ persona, updatePersona }) => {
       if (input.expectedUpdatedAt !== persona.updatedAt) {
-        throw new PersonaDomainConflictError('Persona composition changed since it was inspected.');
+        throw new PersonaDomainConflictError('Persona composition changed since it was inspected.', 'PERSONA_CHANGED');
       }
       if (persona.provisioningState === 'pending') {
         throw new PersonaDomainConflictError('Persona composition cannot change while provisioning is pending.');
@@ -614,6 +618,7 @@ export async function copyPersonaCompositionFlow(
       if (input.expectedUpdatedAt !== persona.updatedAt) {
         throw new PersonaDomainConflictError(
           'Persona composition changed since it was inspected.',
+          'PERSONA_CHANGED',
         );
       }
       if (persona.provisioningState === 'pending') {
@@ -703,6 +708,7 @@ export async function updatePersonaComposition(
     if (input.expectedUpdatedAt !== persona.updatedAt) {
       throw new PersonaDomainConflictError(
         'Persona composition changed since it was inspected.',
+        'PERSONA_CHANGED',
       );
     }
     if (persona.provisioningState === 'pending') {

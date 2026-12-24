@@ -4,6 +4,16 @@ import type { FileHandle } from 'node:fs/promises';
 const CHANGES = ['rename', 'unlink', 'rm', 'mkdir', 'writeFile', 'appendFile'] as const;
 
 /**
+ * A write is there for the next reader at once; waiting until the disk itself has it only matters when the computer
+ * loses its power, and `powerCutAt` ends the process alone. Thousands of such waits took most of the time on a busy disk.
+ */
+export async function writesDoNotWaitForTheDisk(): Promise<void> {
+  const handle = await fs.open(__filename);
+  jest.spyOn(Object.getPrototypeOf(handle) as FileHandle, 'sync').mockResolvedValue();
+  await handle.close();
+}
+
+/**
  * From change number `step` on nothing reaches the disk any more, as if the process had ended
  * there. A write it ends in is half done, and nothing waits any more.
  */

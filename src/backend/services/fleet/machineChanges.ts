@@ -17,8 +17,8 @@ import { linkedMachineAtWork } from './fleetCaller';
 const log = createLogger('backend/services/fleet/machineChanges');
 const COLLECTION = 'machine-changes';
 const NOT_CONTENT: ReadonlySet<string> = new Set(['createdAt', 'updatedAt', ...MCP_SIGN_IN_FIELDS]);
-const ENGLISH_KIND: Record<MachineChangeKind, string> = {
-  agent: 'the agent', model: 'the AI model', app: 'the app', persona: 'the agent with memory', files: 'files in',
+export const ENGLISH_KIND: Record<MachineChangeKind, string> = {
+  agent: 'the agent', model: 'the AI model', app: 'the app', persona: 'the agent with memory', files: 'files in', setting: 'the setting',
 };
 
 /**
@@ -65,7 +65,13 @@ export function contentOf(item: object): Record<string, unknown> {
   return Object.fromEntries(Object.entries(item).filter(([key]) => !NOT_CONTENT.has(key)));
 }
 
-function canonical(value: unknown): string {
+/** How a setting's value is kept in a change, since it can be a plain word or number. */
+export function settingContent(value: unknown): { value: unknown } | null {
+  return value === null || value === undefined ? null : { value };
+}
+
+/** The same text for the same content, whatever the order of its fields. */
+export function canonical(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) => item && typeof item === 'object' && !Array.isArray(item)
     ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : 1)) : item);
 }

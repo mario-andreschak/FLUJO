@@ -148,7 +148,7 @@ describe('receiveItems', () => {
     });
     expect(result.results[0]).toMatchObject({
       ok: false,
-      problem: expect.objectContaining({ code: 'COPY_PARTIAL', message: expect.stringContaining('switched off'), action: expect.stringContaining('uvx') }),
+      problem: expect.objectContaining({ code: 'APP_PROGRAM_MISSING', message: expect.stringContaining('switched off'), action: expect.stringContaining('uvx') }),
     });
     expect(store.servers).toEqual([expect.objectContaining({ name: 'fetch', disabled: true })]);
   });
@@ -158,7 +158,10 @@ describe('receiveItems', () => {
     const result = await receiveItems(principal('manage'), {
       items: [transfer('mcp-server', 'fetch', { name: 'fetch', transport: 'stdio', command: 'uvx' })],
     });
-    expect(result.results[0].problem?.message).toMatch(/Kept the tool server "fetch"/);
+    expect(result.results[0].problem).toMatchObject({
+      message: 'The app "fetch" stayed as it was there. Missing on that machine: the program "uvx".',
+      action: 'Install the program "uvx" there, then copy the app again.',
+    });
     expect(mcpService.updateServerConfig).not.toHaveBeenCalled();
   });
 

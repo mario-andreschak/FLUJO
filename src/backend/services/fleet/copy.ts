@@ -1,12 +1,10 @@
 import type {
-  FleetCopyableSettings, FleetCopyItem, FleetCopyItemKind, FleetCopyRequest, FleetCopyResult, FleetCopyResultItem, FleetTransferItem,
+  FleetCopyableSettings, FleetCopyItem, FleetCopyItemKind, FleetCopyRequest, FleetCopyResult, FleetCopyResultItem, FleetLinkRecord, FleetTransferItem,
 } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { collectFlowReferences } from '@/shared/types/package/package.serialize';
 import { stepModelIds } from '@/utils/shared/flowModelBoundary';
-import { settingsToSave } from '@/shared/config/savedSettings';
-import { StorageKey } from '@/shared/types/storage';
 import { loadItem } from '@/utils/storage/backend';
 import { flowService } from '@/backend/services/flow';
 import { getPersona } from '@/backend/services/enduringAgents/store';
@@ -21,7 +19,7 @@ import { recordFleetEvent } from './events';
 import { getLink } from './links';
 import { askToSendKeys } from './agentCopy';
 import { itemByName } from './byName';
-import { shapeFlow, shapeModel, shapeServer, type Shaped } from './copyShape';
+import { shapeFlow, shapeModel, shapeServer, shapeSetting, type Shaped } from './copyShape';
 import { envelopeOf, readCodexLogin } from './codexLogin';
 import { noteLoginCopied, readRoamingState } from './loginRoaming';
 import { receivePath } from './routes';
@@ -38,8 +36,8 @@ export { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS };
  */
 
 /** A copy goes over in parts of this many items, so any number of them arrives. */
-const ITEMS_PER_REQUEST = 100;
-const RECEIVE_TIMEOUT_MS = 120_000;
+export const ITEMS_PER_REQUEST = 100;
+export const RECEIVE_TIMEOUT_MS = 120_000;
 const KINDS: readonly FleetCopyItemKind[] = ['model', 'mcp-server', 'flow', 'persona', 'login', 'setting'];
 
 const ORDER: Record<FleetCopyItemKind, number> = { setting: 0, login: 1, model: 2, 'mcp-server': 3, flow: 4, persona: 5 };
@@ -238,7 +236,7 @@ async function gatherSetting(item: FleetCopyItem): Promise<FleetTransferItem> {
   }
   const value = await loadItem<unknown>(key, null);
   if (value === null || value === undefined) throw FleetError.of('INVALID_REQUEST', 'This setting has no value here yet.', { detail: key });
-  return { item, name: key, data: key === StorageKey.SPEECH_SETTINGS ? settingsToSave(value) : value, carriesSecrets: false };
+  return { item, name: key, data: shapeSetting(key, value), carriesSecrets: false };
 }
 
 /**
@@ -309,17 +307,23 @@ function onePerItem(results: readonly FleetCopyResultItem[]): FleetCopyResultIte
   return [...lines.values()];
 }
 
-/** `POST /api/fleet/machines/[machineId]/copy`. `signal` ends the wait for the person's yes when the caller is gone. */
-export async function copyToMachine(machineId: string, request: FleetCopyRequest, signal?: AbortSignal): Promise<FleetCopyResult> {
+/** The link things are sent over, or why that machine takes none from this one. */
+export async function linkForCopy(machineId: string, withSecrets: boolean): Promise<{ link: FleetLinkRecord; name: string }> {
   const link = await getLink(machineId);
   if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the Fleet page first.' });
   const name = link.localName || link.card.name;
-  const needed = request.withSecrets ? 'logins' : 'manage';
-  if (!link.scopesHeld.includes('manage') || (request.withSecrets && !link.scopesHeld.includes('logins'))) {
+  const needed = withSecrets ? 'logins' : 'manage';
+  if (!link.scopesHeld.includes('manage') || (withSecrets && !link.scopesHeld.includes('logins'))) {
     throw FleetError.of('SCOPE_DENIED', `${name} does not allow this machine to ${needed === 'logins' ? 'send logins and keys' : 'add things'} there.`, {
       action: `On ${name}, open Fleet and allow "${needed}" for this machine.`,
     });
   }
+  return { link, name };
+}
+
+/** `POST /api/fleet/machines/[machineId]/copy`. `signal` ends the wait for the person's yes when the caller is gone. */
+export async function copyToMachine(machineId: string, request: FleetCopyRequest, signal?: AbortSignal): Promise<FleetCopyResult> {
+  const { name } = await linkForCopy(machineId, request.withSecrets);
   const { items, failures } = await gatherCopy(request);
   if (request.agent) await askToSendKeys(request.agent, name, items, signal);
   const delivered: FleetCopyResultItem[] = [];

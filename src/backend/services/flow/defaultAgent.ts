@@ -8,6 +8,7 @@
  * and for a bundled workload credential, and a tool the server does not offer
  * is never given to the model.
  */
+import { isDeepStrictEqual } from 'node:util';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { compileFlowSpec } from '@/utils/shared/flowSpecCompiler';
@@ -133,6 +134,22 @@ export function buildDefaultFlujoAgent(): Flow {
     defaultAgentVersion: DEFAULT_FLUJO_AGENT_VERSION,
   };
   return compiled.flow;
+}
+
+/** What an Agent does, without the step ids and the AI each FLUJO gave its own shipped Agent, and without the layout. */
+function whatItDoes({ name, description, nodes, edges }: Flow): unknown {
+  const place = new Map(nodes.map((node, index) => [node.id, index]));
+  return {
+    name,
+    description: description ?? '',
+    steps: nodes.map(({ type, data }) => ({ type, label: data.label, properties: { ...data.properties, boundModel: undefined } })),
+    links: edges.map(({ source, target, data }) => ({ from: place.get(source), to: place.get(target), data })),
+  };
+}
+
+/** Whether this is the shipped Agent and nobody edited it; the AI it uses does not count. */
+export function isShippedAgentUnedited(flow: Flow): boolean {
+  return flow.id === DEFAULT_FLUJO_AGENT_ID && isDeepStrictEqual(whatItDoes(flow), whatItDoes(buildDefaultFlujoAgent()));
 }
 
 /**

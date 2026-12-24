@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { act, renderHook } from '@testing-library/react';
 import { placeCard, SPOTLIGHT_PADDING, useCardPlacement, visibleTargets } from '@/frontend/components/Tour/cardPlacement';
 

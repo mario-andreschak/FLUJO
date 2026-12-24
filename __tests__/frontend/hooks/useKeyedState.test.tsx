@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import React from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { useKeyChange, useKeyedState } from '@/frontend/components/Chat/hooks/useKeyedState';

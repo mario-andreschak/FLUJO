@@ -1,7 +1,8 @@
-import type { FleetErrorCode, FleetEvent, FleetProblem } from '@/shared/types/fleet';
+import { KEPT_AS, type FleetErrorCode, type FleetEvent, type FleetProblem } from '@/shared/types/fleet';
 import type { Translator } from '@/frontend/i18n/core';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { isMadeHere } from './api';
+import { changedItem } from './settingNames';
 
 /** Every problem code in plain words for the person, with the next step to take. */
 export const PROBLEM_KEYS: Record<FleetErrorCode, { message: TranslationKey; action: TranslationKey }> = {
@@ -39,6 +40,7 @@ export const PROBLEM_KEYS: Record<FleetErrorCode, { message: TranslationKey; act
   SWARM_NOT_FOUND: { message: 'fleet.problemCode.SWARM_NOT_FOUND', action: 'fleet.problemCode.SWARM_NOT_FOUND.action' },
   ROUTE_MISMATCH: { message: 'fleet.problemCode.ROUTE_MISMATCH', action: 'fleet.problemCode.ROUTE_MISMATCH.action' },
   PROGRAM_MISSING: { message: 'fleet.problemCode.PROGRAM_MISSING', action: 'fleet.problemCode.PROGRAM_MISSING.action' },
+  APP_PROGRAM_MISSING: { message: 'fleet.problemCode.APP_PROGRAM_MISSING', action: 'fleet.problemCode.APP_PROGRAM_MISSING.action' },
   IMAGE_NOT_PUBLISHED: { message: 'fleet.problemCode.IMAGE_NOT_PUBLISHED', action: 'fleet.problemCode.IMAGE_NOT_PUBLISHED.action' },
   KEY_STORE_LOCKED: { message: 'fleet.problemCode.KEY_STORE_LOCKED', action: 'fleet.problemCode.KEY_STORE_LOCKED.action' },
   KEY_SECRET_MISSING: { message: 'fleet.problemCode.KEY_SECRET_MISSING', action: 'fleet.problemCode.KEY_SECRET_MISSING.action' },
@@ -73,6 +75,11 @@ function namedLine(event: FleetEvent, who: string, t: Translator): string {
   return event.machineId ? t('fleet.activity.namedBy', { name: who, newName }) : t('fleet.activity.namedHere', { newName });
 }
 
+function inStepLine({ outcome, count, only }: NonNullable<FleetEvent['inStep']>, name: string, t: Translator): string {
+  const items = only ? changedItem({ kind: KEPT_AS[only.kind], name: only.name }, t) : t('fleet.activity.inStep.things', { count });
+  return t(`fleet.activity.inStep.${outcome}`, { name, items });
+}
+
 /** An activity line in the person's language; the server's own English line stays available as `own`. */
 export function eventLine(event: FleetEvent, name: string | null, t: Translator, locale: string, stepLabel: (step: NonNullable<FleetEvent['step']>) => string): string {
   if (locale === 'en') return event.text;
@@ -90,8 +97,9 @@ export function eventLine(event: FleetEvent, name: string | null, t: Translator,
     case 'copy': return t('fleet.activity.copy', { name: who });
     case 'swarm': return t('fleet.activity.swarm', { name: who });
     case 'change': return event.changed
-      ? t(event.toMachineId ? 'fleet.activity.deletedThere' : `fleet.activity.change.${event.changed.what}`, { name: who, item: t(`machineChange.item.${event.changed.kind}`, { name: event.changed.name }) })
+      ? t(event.toMachineId ? 'fleet.activity.deletedThere' : `fleet.activity.change.${event.changed.what}`, { name: who, item: changedItem(event.changed, t) })
       : event.text;
+    case 'in-step': return event.inStep ? inStepLine(event.inStep, who, t) : event.text;
     case 'rpc': return t('fleet.activity.rpc', { name: who });
     case 'problem': return event.problem ? problemWords(event.problem, t, locale).title : t('fleet.problemCode.INTERNAL');
     default: return event.text;

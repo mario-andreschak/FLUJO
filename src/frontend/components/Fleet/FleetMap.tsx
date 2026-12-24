@@ -37,7 +37,7 @@ import {
   type Viewport,
 } from './layout';
 import { drawMinimap, drawScene, mapPalette, type Arrival, type NodeLabel, type Pulse, type Scene } from './mapRender';
-import { MEMBER_STATE_KEYS, groupName, machineSubtitle } from './fleetText';
+import { MEMBER_STATE_KEYS, answersSlowly, groupName, machineSubtitle } from './fleetText';
 import { pulsesFor } from './pulses';
 import type { FleetEventListener } from './useFleetOverview';
 
@@ -94,7 +94,7 @@ export default function FleetMap({
     for (const node of layout.nodes) {
       if (node.kind === 'machine') {
         const machine = node.machine;
-        const subtitle = machine.isThis || machine.state !== 'online' ? machineSubtitle(machine, t, locale) : undefined;
+        const subtitle = machine.isThis || machine.state !== 'online' || answersSlowly(machine) ? machineSubtitle(machine, t, locale) : undefined;
         map.set(node.id, { title: machine.name, subtitle, tone: machine.state === 'failed' ? 'problem' : 'state' });
       } else if (node.kind === 'swarm') {
         const working = node.swarm.members.filter((member) => member.state === 'working').length;

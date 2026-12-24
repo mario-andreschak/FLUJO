@@ -58,6 +58,7 @@ export const FLEET_SCOPE_RULES: readonly FleetScopeRule[] = Object.freeze([
   { methods: ['POST'], pattern: '/api/fleet/logins/codex', scope: 'logins' },
   // manage: models, tool servers, agents, personas, meetings, settings, and copies sent by Fleet
   { methods: ['POST'], pattern: '/api/fleet/receive', scope: 'manage' },
+  { methods: ['POST'], pattern: '/api/fleet/receive/in-step', scope: 'manage' },
   { methods: ['POST'], pattern: '/api/fleet/remove', scope: 'manage' },
   // manage: a FLUJO that may change this machine introduces it to its other machines and gives it its name (#1945, #1946)
   { methods: ['POST'], pattern: '/api/fleet/introductions/*', scope: 'manage' },

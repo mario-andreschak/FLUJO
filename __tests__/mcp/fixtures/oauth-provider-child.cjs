@@ -1,20 +1,12 @@
 // Offline Source restart probe; no provider network or installed-artifact claim.
 const fs = require('node:fs');
 const path = require('node:path');
-const Module = require('node:module');
-const ts = require(process.argv[3]);
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (request, ...rest) {
-  return resolve.call(this, request.startsWith('@/') ? path.join(process.argv[2], 'src', request.slice(2)) : request, ...rest);
-};
-require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-}).outputText, filename);
+const { root } = require('../../helpers/runSources.cjs');
 (async () => {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-  const { authenticate } = require(path.join(process.argv[2], 'src/utils/encryption/secure.ts'));
-  const { loadServerConfigs } = require(path.join(process.argv[2], 'src/backend/services/mcp/config.ts'));
-  const { MCPOAuthClientProvider } = require(path.join(process.argv[2], 'src/backend/services/mcp/oauth.ts'));
+  const { authenticate } = require(path.join(root, 'src/utils/encryption/secure.ts'));
+  const { loadServerConfigs } = require(path.join(root, 'src/backend/services/mcp/config.ts'));
+  const { MCPOAuthClientProvider } = require(path.join(root, 'src/backend/services/mcp/oauth.ts'));
   const configs = await loadServerConfigs();
   const config = configs.find(value => value.name === input.name);
   const provider = new MCPOAuthClientProvider(config, 'http://localhost:4200/api/oauth/callback');

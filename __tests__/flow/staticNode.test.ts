@@ -630,6 +630,7 @@ describe('Static deterministic output and failure policy (#537/#538)', () => {
     const state = makeState();
     expect(await run(nodeWithSuccessor(), state, realParams([realEntry(), realEntry({ onError: 'continue' })]))).toBe('next');
     expect(state.messages).toHaveLength(4);
+    expect(state.messages.flatMap(message => message.role === 'tool' ? [message.toolFailed] : [])).toEqual([true, true]);
     expect(state.lastResponse).toBeUndefined();
   });
 

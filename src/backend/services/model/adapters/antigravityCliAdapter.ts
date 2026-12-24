@@ -254,12 +254,13 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       if (toolSignal.aborted) throw antigravityAbortError();
       recordToolCall(ti, messageId);
     };
-    const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'>): void => {
+    const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'> & { failed: boolean }): void => {
       if (!unansweredTools.has(ti.id)) return;
       recordMessage({
         role: 'tool',
         tool_call_id: ti.id,
         content: ti.resultContent,
+        ...(ti.failed ? { toolFailed: true } : {}),
         ...(ti.ui ? { ui: ti.ui } : {}),
       });
       unansweredTools.delete(ti.id);
@@ -288,6 +289,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       recordToolResult({
         id: callId,
         resultContent: rejectionText,
+        failed: true,
         ...(ui ? { ui } : {}),
       });
       return { content: [{ type: 'text', text: rejectionText }], isError: true };
@@ -324,7 +326,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               const callSignal = requestSignal ? AbortSignal.any([requestSignal, toolSignal]) : toolSignal;
               const result = await clientToolRelay!.call({ name: fnName, arguments: argsJson, providerCallId: callId }, callSignal);
               if (callSignal.aborted) throw antigravityAbortError();
-              recordToolResult({ id: callId, resultContent: callerToolResultText(result) });
+              recordToolResult({ id: callId, resultContent: callerToolResultText(result), failed: result.isError === true });
               return result;
             },
           };
@@ -394,16 +396,20 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               const toolStartedAt = Date.now();
               let resultContent: string;
               let isError = false;
+              let failed = false;
               try {
-                resultContent = JSON.stringify(await awaitTool(() => localExec(args ?? {}, { signal: toolSignal }))) ?? 'null';
+                const localResult = await awaitTool(() => localExec(args ?? {}, { signal: toolSignal }));
+                failed = (localResult as CallToolResult | undefined)?.isError === true;
+                resultContent = JSON.stringify(localResult) ?? 'null';
                 if (toolSignal.aborted) throw antigravityAbortError();
                 if (afterToolDispatch) await awaitTool(afterToolDispatch);
               } catch (err) {
                 if ((err as { code?: unknown })?.code === 'flow_execution_authority_lost' || (err as Error)?.name === 'AbortError') throw err;
                 resultContent = `Error: ${err instanceof Error ? err.message : String(err)}`;
                 isError = true;
+                failed = true;
               }
-              recordToolResult({ id: callId, resultContent });
+              recordToolResult({ id: callId, resultContent, failed });
               if (runId) {
                 recordStatisticsEvent(createStatisticsEvent({
                   type: 'tool.invocation',
@@ -577,6 +583,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             recordToolResult({
               id: callId,
               resultContent,
+              failed: callResult.isError === true,
               ...(ui ? { ui } : {}),
             });
             return callResult;
@@ -660,7 +667,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       for (const id of unansweredTools) {
         const pending = pendingToolCalls.get(id);
         if (pending) recordToolCall(pending.call, pending.messageId);
-        recordToolResult({ id, resultContent: reason });
+        recordToolResult({ id, resultContent: reason, failed: true });
       }
     };
     const onText = (delta: string): void => {

@@ -58,13 +58,13 @@ export async function updatePersonaSettings(
   return withPersonaDomainMutation(personaId, {
     ...(patch.roleVersionId !== undefined
       ? { nextRoleVersionId: patch.roleVersionId }
-      : {}),
+      : { whileWorking: true }),
   }, async ({ persona, updatePersona }) => {
     if (
       patch.expectedUpdatedAt !== undefined
       && patch.expectedUpdatedAt !== persona.updatedAt
     ) {
-      throw new PersonaDomainConflictError('Persona settings changed since they were inspected.');
+      throw new PersonaDomainConflictError('Persona settings changed since they were inspected.', 'PERSONA_CHANGED');
     }
     if (persona.provisioningState === 'pending') {
       throw new PersonaDomainConflictError('Persona settings cannot change while provisioning is pending.');

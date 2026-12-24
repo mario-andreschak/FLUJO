@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,7 +42,11 @@ function stopServer(): void {
   for (const index of (memory.__flujoConversationIndexes as Map<string, { saveTimer?: NodeJS.Timeout }> | undefined)?.values() ?? []) {
     clearTimeout(index.saveTimer);
   }
-  for (const name of Object.keys(memory)) if (/^__flujo(?!_workspace)/i.test(name)) delete memory[name];
+  for (const name of Object.keys(memory).filter(name => /^__flujo(?!_workspace)/i.test(name))) {
+    // Node carries every store that was used once along with every later promise, until it is switched off.
+    if (memory[name] instanceof AsyncLocalStorage) memory[name].disable();
+    delete memory[name];
+  }
   jest.resetModules();
 }
 

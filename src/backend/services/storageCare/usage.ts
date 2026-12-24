@@ -7,7 +7,7 @@ const KIND_OF_FOLDER: ReadonlyArray<readonly [RegExp, StorageKind]> = [
   [/^db\/run-resources\//, 'results'],
   [/^(db\/(history|flow-versions|trash|conversation-trash)|snapshots\/)/, 'versions'],
   [/^(db\/(subflow-tasks|conversation-workflows|ultrateam|meeting|mcp-remote-tasks)|ultrateam\/)/, 'helpers'],
-  [/^db\/(conversation|chat-|model-turns|native-|codex-|claude-|antigravity-)|^waiting-responses\//, 'chats'],
+  [/^db\/(conversation|search\/|chat-|model-turns|native-|codex-|claude-|antigravity-)|^waiting-responses\//, 'chats'],
   [/^(db\/(persona|role-|behavior-)|userdata\/personas\/)/, 'agentMemory'],
   [/^db\/(planned|scheduler)/, 'automations'],
   [/^db\/statistics\//, 'statistics'],

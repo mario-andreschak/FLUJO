@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { render, screen } from '@testing-library/react';
 
 import MeetingTable from '@/frontend/components/Meetings/MeetingTable';

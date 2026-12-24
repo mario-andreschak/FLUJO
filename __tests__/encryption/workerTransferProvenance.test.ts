@@ -141,8 +141,7 @@ test('a cold OS worker restores an authenticated operator snapshot and uses real
     let failed = false;
     try {
       archive = await writeWorkspaceSnapshotArchive(captured);
-      const result = spawnSync(process.execPath, [path.resolve('__tests__/encryption/fixtures/worker-transfer-child.cjs'),
-        process.cwd(), require.resolve('typescript')], { encoding: 'utf8', timeout: 30_000,
+      const result = spawnSync(process.execPath, [path.resolve('__tests__/encryption/fixtures/worker-transfer-child.cjs')], { encoding: 'utf8', timeout: 30_000,
         env: { ...process.env, FLUJO_DATA_DIR: path.join(root, 'worker'), FLUJO_ENCRYPTION_SECRET_FILE: undefined,
           FLUJO_WORKER_MODE: '1', FLUJO_WORKER_SNAPSHOT: archive.archivePath, FLUJO_WORKER_SNAPSHOT_KEY: key.toString('base64'),
           FLUJO_WORKER_SNAPSHOT_SHA256: archive.sha256 } });

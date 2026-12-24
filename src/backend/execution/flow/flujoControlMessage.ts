@@ -99,6 +99,7 @@ export function limitLandingMessages(
       role: 'tool',
       tool_call_id: call.id,
       content: GRACEFUL_CAP_TOOL_RESULT,
+      toolFailed: true,
       timestamp: now,
       ...(nodeId ? { processNodeId: nodeId } : {}),
     })),

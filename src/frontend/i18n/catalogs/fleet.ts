@@ -60,6 +60,7 @@ export const fleetMessageRows = {
   'fleet.group.desktop': ['Computers', 'Ordenadores', 'Computer', 'Ordinateurs', 'Computer', 'Computadores', '电脑'],
 
   'fleet.state.online': ['Online', 'En línea', 'Online', 'En ligne', 'Online', 'On-line', '在线'],
+  'fleet.state.slow': ['Answers slowly', 'Responde despacio', 'Antwortet langsam', 'Répond lentement', 'Risponde lentamente', 'Responde devagar', '响应较慢'],
   'fleet.state.offline': ['Offline', 'Sin conexión', 'Offline', 'Hors ligne', 'Offline', 'Off-line', '离线'],
   'fleet.state.sleeping': ['Asleep', 'Dormida', 'Schläft', 'En veille', 'In pausa', 'Dormindo', '休眠中'],
   'fleet.state.waking': ['Waking up', 'Despertando', 'Wacht auf', 'Se réveille', 'Si sta svegliando', 'Acordando', '正在唤醒'],

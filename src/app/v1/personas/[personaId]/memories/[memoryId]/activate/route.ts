@@ -19,7 +19,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
     return NextResponse.json({ error: 'MemoryItem not found.' }, { status: 404 });
   }
   try {
-    return NextResponse.json(await activateMemory(personaId, memoryId, { reviewed: true }));
+    return NextResponse.json(await activateMemory(personaId, memoryId, { reviewed: true, whileWorking: true }));
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to activate Persona memory', error);

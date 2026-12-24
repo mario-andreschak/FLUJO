@@ -1,6 +1,8 @@
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import type { EnvVarValue, MCPServerConfig } from '@/shared/types/mcp';
+import { settingsToSave } from '@/shared/config/savedSettings';
+import { StorageKey } from '@/shared/types/storage';
 import { decryptApiKey } from '@/backend/services/model/encryption';
 import { isEncryptedValue, isGlobalReference, isSecretKey } from '@/backend/services/sharedItems/secrets';
 import { FLOW_FIELDS } from '@/backend/services/sharedItems/teamCopy';
@@ -139,6 +141,11 @@ export async function shapeServer(config: MCPServerConfig, withSecrets: boolean)
     }
   }
   return { data: copy, secrets: secrets.list, leftOut: leftOut.list };
+}
+
+/** A setting's value as every version of FLUJO reads it. */
+export function shapeSetting(key: StorageKey, value: unknown): unknown {
+  return key === StorageKey.SPEECH_SETTINGS ? settingsToSave(value) : value;
 }
 
 /** A flow (agent): settings as they are; dates, Persona ownership and frozen Persona closures stay here. */

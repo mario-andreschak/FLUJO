@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { useInterval } from '@/frontend/hooks/timing';
 
+import { RecentlyDeletedMenu } from '@/frontend/components/trash/TrashActions';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PersonaSummary } from '@/frontend/services/personas/summary';
 import {
@@ -198,6 +199,7 @@ export default function PersonasGallery({
           >
             {t('personas.refresh')}
           </Button>
+          <RecentlyDeletedMenu kind="persona" onRestored={refresh} />
           <Button variant="contained" startIcon={<PersonAddRounded />} onClick={onCreate}>
             {t('personas.create')}
           </Button>

@@ -4,7 +4,6 @@ jest.mock('@/utils/storage/backend', () => ({
   saveItem: jest.fn(async (key: string, value: unknown) => { stored.set(key, structuredClone(value)); }),
   runInWriteChain: jest.requireActual('@/utils/storage/backend').runInWriteChain,
 }));
-jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: new Map() } }));
 jest.mock('@/backend/services/accounts/hostAccess', () => ({ mayStartHostProgram: jest.fn(async () => true) }));
 const updateServerConfig = jest.fn(async () => ({}));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { updateServerConfig } }));
@@ -15,11 +14,12 @@ jest.mock('@/backend/services/mcp/systemScreenshot', () => ({
   systemScreenshotHandler: jest.fn(async () => ({ content: [{ type: 'text', text: 'picture' }] })),
 }));
 
-import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { runForCallerOf } from '@/backend/services/accounts/outsideCaller';
 import { offerBrowser, setAgentPermission } from '@/backend/services/agentPermissions';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { withHarnessExecution, type HarnessExecutionScope } from '@/backend/services/harness/executionScope';
 import { answerWithoutServer } from '@/backend/services/mcp/callWithoutServer';
 import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
 import { hasInteractiveDesktopSession, systemScreenshotHandler } from '@/backend/services/mcp/systemScreenshot';
@@ -33,7 +33,7 @@ const openPage = (conversationId?: string, source: 'model' | 'host' = 'model') =
   answerWithoutServer('browser', 'browser_open', {}, async () => config('browser'), source, conversationId);
 
 const chat = (id: string, flowId: string, extra: object = {}) =>
-  FlowExecutor.conversationStates.set(id, { conversationId: id, flowId, logicalRunId: 'run-1', ...extra } as never);
+  getConversationStates().set(id, { conversationId: id, flowId, logicalRunId: 'run-1', ...extra } as never);
 async function question(conversationId: string) {
   for (let turn = 0; turn < 50 && !listPendingQuestions(conversationId).length; turn++) await new Promise(resolve => setImmediate(resolve));
   const [pending] = listPendingQuestions(conversationId);
@@ -45,7 +45,7 @@ const reply = async (conversationId: string, answer: keyof typeof PERMISSION_ANS
 
 const VARIABLES = ['FLUJO_BROWSER_ENABLED', 'FLUJO_SYSTEM_SCREENSHOT_ENABLED', 'FLUJO_EXPOSURE_MODE', 'FLUJO_MCP_APP_HOST_ORIGINS'] as const;
 beforeEach(() => {
-  stored.clear(); FlowExecutor.conversationStates.clear(); jest.clearAllMocks();
+  stored.clear(); getConversationStates().clear(); jest.clearAllMocks();
   for (const name of VARIABLES) delete process.env[name];
   chat('chat-a', 'agent-a'); chat('chat-b', 'agent-b');
 });
@@ -68,7 +68,7 @@ describe('pictures of the screen', () => {
   it('takes "Not now" for the whole run and asks again in the next one', async () => {
     const first = picture('chat-a'); await reply('chat-a', 'no'); await first;
     expect(await picture('chat-a')).toMatchObject({ success: false, errorType: 'not-allowed', error: expect.stringContaining('Not now') });
-    FlowExecutor.conversationStates.get('chat-a')!.logicalRunId = 'run-2';
+    getConversationStates().get('chat-a')!.logicalRunId = 'run-2';
     const next = picture('chat-a'); await reply('chat-a', 'everyone');
     expect(await next).toMatchObject({ success: true });
     expect(await picture('chat-b')).toMatchObject({ success: true });
@@ -81,6 +81,12 @@ describe('pictures of the screen', () => {
     expect(await picture('nightly')).toMatchObject({ success: false, error: expect.stringContaining('Nobody is here') });
     expect(await picture(undefined)).toMatchObject({ success: false });
     expect(systemScreenshotHandler).not.toHaveBeenCalled();
+  });
+
+  it('does not wait for an answer in a test of an agent, whose chat nobody sees', async () => {
+    const test = { tools: [], realTools: ['flujo::system_screenshot'], trace: [], signal: new AbortController().signal } as unknown as HarnessExecutionScope;
+    expect(await withHarnessExecution(test, () => picture('chat-a'))).toMatchObject({ success: false, error: expect.stringContaining('Nobody is here') });
+    expect(listPendingQuestions('chat-a')).toHaveLength(0);
   });
 
   it('waits as long as the person needs, and takes no silence for a no', async () => {
