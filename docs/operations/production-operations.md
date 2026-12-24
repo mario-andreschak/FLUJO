@@ -283,11 +283,13 @@ for Docker) and its own port:
     work with no new consent, and resetting the sign-in must revoke the grant.
 11. Stop normally; the app must end and free its port.
 
-With `--from npm:latest` (or `--from image:...` for Docker) the previous release
-starts first, writes the test data and takes the backup. The release under test
-must then open that data folder, show the same data and restore the older
-backup. CI uses the latest published release, so every release is checked as an
-upgrade from the one before it.
+With `--from npm:previous` (or `--from image:...` for Docker) the release before
+the one under test starts first, writes the test data and takes the backup. The
+release under test must then open that data folder, show the same data and
+restore the older backup. `npm:previous` is the newest published release older
+than the one under test, so every release is checked as an upgrade from the one
+before it, also when it is on npm already. Checks of main use `npm:latest`: the
+last release, upgraded to the code that will follow it.
 
 What these checks do not cover: the test data is one flow, one finished
 conversation, the theme and one non-secret setting, plus the stand-in schedule
@@ -307,7 +309,7 @@ checks on your own machine, for example against a Linux installation made by
 `scripts/install.sh`:
 
 ```sh
-node scripts/packaged-acceptance.mjs --form checkout --app-root "$HOME/FLUJO" --from npm:latest --report "$HOME/flujo-acceptance.json"
+node scripts/packaged-acceptance.mjs --form checkout --app-root "$HOME/FLUJO" --from npm:previous --report "$HOME/flujo-acceptance.json"
 ```
 
 The [operator runbook](operator-runbook.md) is followed word for word by

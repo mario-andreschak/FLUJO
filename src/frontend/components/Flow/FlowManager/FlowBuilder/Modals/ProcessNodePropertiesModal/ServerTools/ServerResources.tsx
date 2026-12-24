@@ -22,6 +22,7 @@ import { mcpService } from '@/frontend/services/mcp';
 import { MCPResource, MCPResourceTemplate } from '@/shared/types/mcp';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { serverIsUsable } from '@/shared/config/mcpIdleClose';
+import { shownServerName } from '@/frontend/utils/shownServerName';
 
 const log = createLogger('frontend/components/flow/FlowBuilder/Modals/ProcessNodePropertiesModal/ServerResources');
 
@@ -35,6 +36,7 @@ interface ConnectedMcpNode {
 
 interface ServerResourcesProps {
   connectedMcpNodes: ConnectedMcpNode[];
+  servers?: ReadonlyArray<{ name: string; shownName?: string }>;
   // Insert a resource pill for (serverName, uri) into the prompt.
   handleInsertResourceBinding: (serverName: string, uri: string) => void;
   promptBuilderRef: RefObject<PromptBuilderRef | null>;
@@ -48,6 +50,7 @@ interface ServerResourcesProps {
  */
 const ServerResources: React.FC<ServerResourcesProps> = ({
   connectedMcpNodes,
+  servers,
   handleInsertResourceBinding,
   promptBuilderRef,
 }) => {
@@ -155,7 +158,7 @@ const ServerResources: React.FC<ServerResourcesProps> = ({
                             : 'text.secondary',
                     }}
                   >
-                    {mcpNode.serverName}
+                    {shownServerName(servers, mcpNode.serverName)}
                   </Typography>
                 }
                 sx={{ textTransform: 'none', minHeight: 48, opacity: serverIsUsable(mcpNode) ? 1 : 0.7 }}

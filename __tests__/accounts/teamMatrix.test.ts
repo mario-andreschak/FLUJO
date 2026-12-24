@@ -23,12 +23,15 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { DELETE as deleteTeamRoute, PATCH as patchTeamRoute, POST as postTeamRoute, GET as getTeamsRoute } from '@/app/api/accounts/teams/route';
 import { PUT as assignWorkspaceRoute } from '@/app/api/accounts/users/route';
 import { POST as createWorkspaceRoute } from '@/app/api/workspaces/route';
+import { DELETE as clearStorageRoute, POST as saveStorageRoute } from '@/app/api/storage/route';
 import { decideBackgroundAccess, decideWorkspaceAccess, workspaceActions } from '@/backend/services/accounts/access';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { createAccountSession } from '@/backend/services/accounts/sessions';
 import { loadEnabledAccounts, mutateAccounts } from '@/backend/services/accounts/store';
 import { hashPassword } from '@/backend/services/accounts/passwords';
-import { getCurrentWorkspace } from '@/utils/workspace';
+import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
+import { loadItem } from '@/utils/storage/backend';
+import { StorageKey } from '@/shared/types/storage';
 import { WORKSPACE_ACTIONS, type AccountUser, type AccountsFile, type WorkspaceAction } from '@/shared/types/accounts';
 import { TEST_LOG_N, useTemporaryDataDir } from './helpers';
 
@@ -294,6 +297,34 @@ describe('three-role team matrix', () => {
       const choose = await encryption('ben', { action: 'initialize', password: 'a team password for sales' });
       expect(choose.status).toBe(403);
       expect((await encryption('ben', { action: 'status' })).status).toBe(200);
+    });
+  });
+
+  describe('settings that decide who and what gets access', () => {
+    const settings = (value: Record<string, unknown>) => ({ speech: { enabled: true }, ...value });
+    const save = (person: Person, value: unknown) => saveStorageRoute(new NextRequest(`http://${HOST}/api/storage?workspace=sales-ws`, {
+      method: 'POST', headers: { host: HOST, cookie: cookies[person], 'content-type': 'application/json' },
+      body: JSON.stringify({ key: 'speech_settings', value }),
+    }));
+
+    it('only the team owner (or an admin) changes them; a member changes everything else', async () => {
+      await expectOutcome(await save('ben', settings({})), 'allow', 'ben saves the first settings');
+      for (const reach of [
+        { mcp: { folderAccess: 'off' } }, { modelAccess: { quickChat: false } }, { modelAccess: { directModelCalls: false } },
+        { network: { exposure: 'network' } }, { network: { exposure: 'localhost', allowAllMcpAppContent: true } },
+      ]) {
+        await expectOutcome(await save('ben', settings(reach)), 'workspace-admin-required', `ben ${JSON.stringify(reach)}`);
+      }
+      await expectOutcome(await save('anna', settings({ mcp: { folderAccess: 'always' } })), 'allow', 'anna limits the folders');
+      await expectOutcome(await save('ben', { speech: { enabled: false }, mcp: { folderAccess: 'always', lazyStart: true } }), 'allow', 'ben keeps the limit');
+      await Promise.all([
+        save('anna', settings({ mcp: { folderAccess: 'off' } })),
+        save('ben', settings({ mcp: { folderAccess: 'always' } })),
+      ]);
+      const saved = await runWithWorkspace('sales-ws', () => loadItem(StorageKey.SPEECH_SETTINGS, null));
+      expect(saved).toMatchObject({ mcp: { folderAccess: 'off' } });
+      await expectOutcome(await clearStorageRoute(request('DELETE', '/api/storage?key=speech_settings', 'ben')), 'workspace-admin-required', 'ben resets everything');
+      await expectOutcome(await clearStorageRoute(request('DELETE', '/api/storage?key=speech_settings', 'anna')), 'allow', 'anna resets everything');
     });
   });
 

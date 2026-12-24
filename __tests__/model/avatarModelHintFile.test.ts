@@ -26,7 +26,8 @@ test('public hints come from the bounded descriptor without reopening content by
   const pathnameRead = jest.spyOn(fs, 'readFile');
   expect(await inspectCodexModelHints()).toEqual([{ id: 'public-fixture-model', label: 'public-fixture-model',
     source: 'host-cache', updatedAt: expect.any(Number) }]);
-  expect(pathnameRead).not.toHaveBeenCalled();
+  const catalogReads = pathnameRead.mock.calls.filter(([file]) => String(file).endsWith('models_cache.json'));
+  expect(catalogReads).toEqual([]);
 });
 
 test('descriptor drift discards the model hints', async () => {

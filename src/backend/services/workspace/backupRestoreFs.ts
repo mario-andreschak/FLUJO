@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { constants as bufferConstants } from 'node:buffer';
 import type JSZip from 'jszip';
 import { replaceFileWithRetry } from '@/utils/transientFileRetry';
+import { canonicalRealpath } from '@/utils/realpath';
 
 const MAX_ARCHIVE_FILE_BYTES = 10 * 1024 * 1024;
 const SKIPPED_DIRECTORIES = new Set(['node_modules', '.git']);
@@ -122,8 +123,8 @@ async function ensureLinkFreeDirectory(
   }
 
   // Defense in depth for platforms with unusual reparse-point reporting.
-  const canonicalBoundary = await fs.realpath(boundary);
-  const canonicalTarget = await fs.realpath(target);
+  const canonicalBoundary = await canonicalRealpath(boundary);
+  const canonicalTarget = await canonicalRealpath(target);
   if (!isInside(canonicalBoundary, canonicalTarget, true)) {
     throw new Error(`Restore directory resolves outside workspace boundary: ${target}`);
   }
@@ -150,8 +151,8 @@ export async function addFolderToZipLinkSafe(
   assertPlainDirectory(await lstatOptional(root), 'MCP backup root');
   if (!isInside(boundary, root)) throw new Error('MCP backup root escapes its workspace.');
 
-  const canonicalBoundary = await fs.realpath(boundary);
-  const canonicalRoot = await fs.realpath(root);
+  const canonicalBoundary = await canonicalRealpath(boundary);
+  const canonicalRoot = await canonicalRealpath(root);
   if (!isInside(canonicalBoundary, canonicalRoot)) {
     throw new Error('MCP backup root resolves outside its workspace.');
   }
@@ -163,7 +164,7 @@ export async function addFolderToZipLinkSafe(
       onSkip(archiveDirectory, 'directory is a symbolic link, junction, or no longer exists');
       return;
     }
-    const canonicalDirectory = await fs.realpath(directory);
+    const canonicalDirectory = await canonicalRealpath(directory);
     if (!isInside(canonicalRoot, canonicalDirectory, true)) {
       onSkip(archiveDirectory, 'directory resolves outside MCP backup root');
       return;
@@ -192,7 +193,7 @@ export async function addFolderToZipLinkSafe(
         if (skippedDirectories.has(entry.name)) continue;
         let canonicalChild: string;
         try {
-          canonicalChild = await fs.realpath(fullPath);
+          canonicalChild = await canonicalRealpath(fullPath);
         } catch {
           onSkip(archivePath, 'directory disappeared while being inspected');
           continue;
@@ -227,7 +228,7 @@ export async function addFolderToZipLinkSafe(
         const noFollow = typeof fsConstants.O_NOFOLLOW === 'number' ? fsConstants.O_NOFOLLOW : 0;
         handle = await fs.open(fullPath, fsConstants.O_RDONLY | noFollow | (fsConstants.O_NONBLOCK ?? 0));
         const openedStats = await handle.stat({ bigint: true });
-        const canonicalFile = await fs.realpath(fullPath);
+        const canonicalFile = await canonicalRealpath(fullPath);
         if (
           !openedStats.isFile()
           || (openedStats.nlink > BigInt(1) && !options.allowHardLinks)
@@ -252,7 +253,7 @@ export async function addFolderToZipLinkSafe(
             const finalStats = await ownedHandle.stat({ bigint: true });
             const pathStats = await fs.lstat(fullPath, { bigint: true });
             if (!sameFileIdentity(openedStats, finalStats) || !sameFileIdentity(openedStats, pathStats)
-                || !isInside(canonicalRoot, await fs.realpath(fullPath))) throw new Error('File changed while being captured.');
+                || !isInside(canonicalRoot, await canonicalRealpath(fullPath))) throw new Error('File changed while being captured.');
           }
           await options.onFileStream(archivePath, chunks(), openedStats);
           continue;

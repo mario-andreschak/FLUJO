@@ -74,6 +74,32 @@ test('git grep finding nothing is an empty answer, any other failure is an error
   assert.throws(() => directTests(['src/a.ts'], broken), /fatal/);
 });
 
+test('every search pattern means the same on macOS: engine-specific shorthand is refused, before git is asked (#2004)', (t) => {
+  for (const shorthand of ['b', 'B', 'w', 'W', 's', 'S', 'd', 'D', '<', '>', '`', "'"]) {
+    assert.throws(() => testRelated.portablePattern(`x\\.js\\${shorthand}`), /differently on macOS.*Spell it out/, shorthand);
+  }
+  for (const plain of ['\\.js([^[:alnum:]_]|$)', '\\\\b', importPattern('shared/src'), String.raw`a\$b\(c\)`]) assert.equal(testRelated.portablePattern(plain), plain);
+
+  const { root, git } = smallRepository(t);
+  const patterns = [];
+  const recording = (args) => {
+    if (args[0] === 'grep') {
+      assert.ok(args.includes('-E'));
+      const from = args.indexOf('-e');
+      assert.ok(from > 0 && args.slice(1, from).every((arg) => arg.startsWith('-')), 'every pattern goes in with -e');
+      patterns.push(...args.filter((_, index) => args[index - 1] === '-e'));
+    }
+    return git(args);
+  };
+  const changed = ['tools/deep.mjs', 'package.json', '.github/workflows/verify.yml'];
+  directTests(changed, recording);
+  testRelated.nodeSelection(changed, recording, root);
+  testRelated.startedJestTests(changed, recording, root);
+  testRelated.lintScope({ mergeBase: 'HEAD', paths: changed, git: (args) => (args[0] === 'diff' ? '' : recording(args)) });
+  assert.ok(patterns.length >= 8, patterns.join('\n'));
+  for (const pattern of patterns) assert.doesNotMatch(pattern, /\\[A-Za-z0-9<>`']/);
+});
+
 test('only files Jest itself runs are kept, as Jest names them; Windows ignores case', () => {
   const jestList = ['C:\\repo\\__tests__\\a.test.ts', 'C:\\repo\\__tests__\\b.test.tsx'];
   assert.deepEqual(jestOwn(['__tests__/A.test.ts', 'scripts/check.test.mjs'], jestList, 'C:\\repo', 'win32'), ['C:\\repo\\__tests__\\a.test.ts']);

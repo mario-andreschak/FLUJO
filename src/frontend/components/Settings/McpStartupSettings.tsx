@@ -6,8 +6,9 @@ import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { mcpService } from '@/frontend/services/mcp';
 import { DEFAULT_IDLE_CLOSE_MINUTES, IDLE_CLOSE_CHOICES } from '@/shared/config/mcpIdleClose';
+import { shownServerName } from '@/frontend/utils/shownServerName';
 
-interface ServerEntry { name: string; alwaysOn?: boolean; disabled?: boolean }
+interface ServerEntry { name: string; shownName?: string; alwaysOn?: boolean; disabled?: boolean }
 
 /** How tool servers start, when unused ones close, and which stay running. */
 export default function McpStartupSettings() {
@@ -86,12 +87,12 @@ export default function McpStartupSettings() {
             <FormControlLabel
               key={server.name}
               control={<Switch size="small" checked={server.alwaysOn === true} onChange={(event) => void setAlwaysOn(server.name, event.target.checked)} />}
-              label={server.name}
+              label={server.shownName || server.name}
             />
           ))}
         </Stack>
       )}
-      {failed && <Alert severity="error">{t('settings.mcpStartup.saveFailed', { server: failed })}</Alert>}
+      {failed && <Alert severity="error">{t('settings.mcpStartup.saveFailed', { server: shownServerName(servers, failed) })}</Alert>}
     </Box>
   );
 }

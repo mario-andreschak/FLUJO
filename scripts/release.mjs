@@ -6,7 +6,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { parseReleaseArguments, releaseUsage } from './release-arguments.mjs';
 import { assertOfficialReleaseOrigin } from './release-verification.mjs';
 import {
-  DEFERRED_EXIT_CODE, followBudget, followMoves, inFlightDecision, landVersionCommit, readInFlight, readReleaseWorkflow, RELEASE_REPOSITORY,
+  cancelLandedPullRequestCheck, DEFERRED_EXIT_CODE, followBudget, followMoves, inFlightDecision, landVersionCommit, readInFlight, readReleaseWorkflow, RELEASE_REPOSITORY,
   resumeRelease, staleRecordReason, startReleaseRun, watchRelease,
 } from './release-github.mjs';
 import { readReleaseState, writeReleaseState } from './release-state.mjs';
@@ -119,14 +119,20 @@ async function main() {
         writeReleaseState(statePath, state, { createOnly: true });
       }
     }
+    let landedFrom = null;
     if (!state.landed) {
       // main accepts changes only through pull requests; release the exact main commit that carries this version change.
       const merged = await landVersionCommit({ git, gh: (args) => gh('gh', args), version: state.version,
         localSha: state.sha, baseSha: git(['rev-parse', `${state.sha}^`]) });
+      landedFrom = state.sha;
       state = { sha: merged, version: state.version, localSha: state.sha, landed: true };
       writeReleaseState(statePath, state);
       show(`git reset --hard ${merged}`);
     }
+    // Called only after the release run was asked for, so nothing waits for it.
+    const stopOwnCheck = async () => {
+      if (landedFrom) await cancelLandedPullRequestCheck({ gh: (args) => gh('gh', args), version: state.version, localSha: landedFrom });
+    };
     // A merge landing as the run starts moves the release to main's new head, within followDecision's rules (#1616).
     const moves = followMoves({ version: state.version, budget: () => followBudget({ run: gh }) });
     try {
@@ -136,10 +142,12 @@ async function main() {
       rmSync(statePath, { force: true });
       console.log(`\nVersion ${state.version} is on main, but this command could not start its release run: ${error.message}`
         + '\nThe release supervisor starts it on GitHub within about half an hour; nothing more is needed here. You can close this window.');
+      await stopOwnCheck();
       return;
     }
     rmSync(statePath, { force: true });
     console.log(`\nRelease run ${identity.runId} for ${identity.version} started at ${identity.sha}: ${runUrl(identity.runId)}`);
+    await stopOwnCheck();
   }
   if (!watch) {
     console.log(handedOff);

@@ -1,8 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { CRITICAL_TEST_FILES, CRITICAL_FRONTEND_TEST_FILES } from './required-check-workflow.mjs';
+import { REQUIRED_SUITES } from './required-check-workflow.mjs';
 import { agyTestMode } from './agy-test-mode.cjs';
+
+/** Needs the Docker image CI prepares; without it the suite only skips. */
+const NEEDS_DOCKER = '__tests__/mcp/isolatedMcpContainerSource.test.ts';
+const critical = Object.values(REQUIRED_SUITES).flat().filter((suite) => suite !== NEEDS_DOCKER);
+const inBrowser = (suite) => suite.startsWith('__tests__/frontend/');
 export function localVerificationCommands({ full = false, install = false, testsOnly = false, isolated = false } = {}, env = process.env) {
   if (isolated && !full) throw new Error('--isolated requires --full and a prepared Docker/process environment.');
   if (isolated && agyTestMode(env) === 'skip') {
@@ -14,8 +19,8 @@ export function localVerificationCommands({ full = false, install = false, tests
   if (install) npm('ci', '--include=dev');
   node('--test', 'scripts/verification-contract.test.mjs', 'scripts/workflow-contract.test.mjs', 'scripts/required-check-workflow.test.mjs', 'scripts/verify-repository-rules.test.mjs', 'scripts/require-release-verification.test.mjs', 'scripts/release-verification.test.mjs', 'scripts/verify-codex-built-import.test.mjs');
   if (!testsOnly) { npm('run', 'build'); node('scripts/verify-codex-built-import.mjs'); npm('run', 'typecheck:mcp'); npm('run', 'validate:mcp-release'); }
-  node('scripts/run-local-jest.cjs', '--ci', '--selectProjects', 'node', '--runInBand', '--runTestsByPath', ...CRITICAL_TEST_FILES);
-  node('scripts/run-local-jest.cjs', '--ci', '--selectProjects', 'jsdom', '--runInBand', '--runTestsByPath', ...CRITICAL_FRONTEND_TEST_FILES);
+  node('scripts/run-local-jest.cjs', '--ci', '--selectProjects', 'node', '--runInBand', '--runTestsByPath', ...critical.filter((suite) => !inBrowser(suite)));
+  node('scripts/run-local-jest.cjs', '--ci', '--selectProjects', 'jsdom', '--runInBand', '--runTestsByPath', ...critical.filter(inBrowser));
   if (full) {
     npm('run', 'typecheck'); npm('run', 'lint:all'); npm('run', 'lint:ratchet'); npm('run', 'check:repo-hygiene'); npm('run', 'check:feature-map'); npm('run', 'check:dependency-engines'); npm('audit', '--include=dev', '--audit-level=high');
     npm('run', 'smoke:mcp-artifacts'); npm('run', 'test:ci');

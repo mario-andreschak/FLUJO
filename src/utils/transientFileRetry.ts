@@ -130,6 +130,8 @@ export interface ReplaceFileOptions {
    * not a short-lived file error ends the retries at once.
    */
   beforeAttempt?: () => Promise<void>;
+  /** The waits between attempts; none for a caller that already tries again itself. */
+  delaysMs?: readonly number[];
 }
 
 /**
@@ -140,5 +142,5 @@ export function replaceFileWithRetry(from: string, to: string, options: ReplaceF
   return retryTransientFileOperation(async () => {
     await options.beforeAttempt?.();
     await fs.rename(from, to);
-  }, { label: options.label, signal: options.signal, delaysMs: REPLACE_FILE_RETRY_DELAYS_MS, jitterMs: 10 });
+  }, { label: options.label, signal: options.signal, delaysMs: options.delaysMs ?? REPLACE_FILE_RETRY_DELAYS_MS, jitterMs: 10 });
 }
