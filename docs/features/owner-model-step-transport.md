@@ -160,9 +160,60 @@ complete a stream even when the SDK cancels its reader before socket EOF.
 Provider error payloads remain redacted, including error events inside HTTP 200
 responses. Ambiguous sends, early stream loss and unobserved `sending` records
 remain `unknown` and refuse further work; a restart, later slot or task
-reenrollment cannot erase that hold. Definitive pre-send denial spends no
+reenrollment cannot erase that hold. Only a person can, see
+[interrupted work](#interrupted-work). Definitive pre-send denial spends no
 physical output reservation. An unresolved provider outcome cannot be declared
 successful without independent receipt evidence.
+
+### The private record
+
+`owner-runtime-v1/` holds `book.json` with the accounts, one file per task in
+`tasks/` with its enrollments and open steps, and one file per run in `runs/`
+that lets the owner read the history of that run. Saving a step writes only the
+file of its task, so it costs the same however many tasks and runs there are.
+
+A finished step leaves its task file with the next save. What the checks still
+need stays behind as a few numbers per enrollment: the model steps and output
+used so far, whether the current run was already handed to a Worker, and which
+calls of that run are spent. Nothing in the record has a fixed size that ends in
+a refusal. The single `book.json` of an earlier FLUJO is split by itself on first
+use, which can take a minute for a full one; if FLUJO ends in the middle, the next
+start goes on from there. An older FLUJO cannot read the new `book.json`: after
+going back to an older version, a workspace that has owner accounts refuses every
+Persona run of a task, also of tasks that were never enrolled, until FLUJO is
+updated again.
+
+Because finished steps leave the record, `GET` of the owner records lists only
+the steps that are still open. What the finished ones used is in `used`
+(`modelSteps`, `outputTokens`) of each enrollment.
+
+A task file that nobody can read (damaged, written by a newer FLUJO, or with
+rights that let other users in) holds only its own task, like interrupted work.
+FLUJO names the file in its log. When a person lets the task go on, the file is
+kept as `unreadable-...json` beside `book.json`, and the task has no enrollment
+until it is enrolled again.
+
+### Interrupted work
+
+A step that was `sending` when FLUJO ended, or whose outcome is `unknown`, may
+already have done something. No new run of that task starts by itself, and an
+ongoing goal does not use up work sessions on it: it goes on with its other
+tasks, or waits for its owner. The Persona's page shows "This work was
+interrupted. What it had already done is not certain." with two choices:
+
+- "Go on" (`retry`) starts a new run that looks at what is already there first and
+  then does the rest.
+- "Start again" (`restart`) also forgets the progress noted so far.
+
+Only the next run of that task is told about the choice. It is also saved while
+another task of the goal is running, or while the goal is paused; the answer then
+has no `admission` if the goal is paused, and the task runs when the goal goes on.
+A task of a stopped or completed goal cannot be started.
+
+Both are `POST /v1/personas/{personaId}/work-items/{workItemId}/control` with
+`{"action": "retry"}` or `{"action": "restart"}`. `GET /v1/personas/{personaId}`
+marks such a task with `interrupted: true` in `presentation.tasks`. The uncertain
+steps keep counting against the budget with everything they were allowed to use.
 
 This integration qualifies model-only Original roots. Native profiles, remote
 Workers, protected Worker tools, handoffs and descendant authority retain their

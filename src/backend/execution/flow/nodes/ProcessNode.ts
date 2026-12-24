@@ -22,6 +22,8 @@ import { buildHandBackTools, isHandBackToolName, offersHandBackTools } from '../
 import { hasChosenTools, makesPicturesOrVideos, markToolsLeftOut } from '../mediaModelSteps';
 import { stepToolSetNames, toolSetToolsFor } from '../toolSets';
 import {
+  agentsMayStartTeams,
+  appendMeetingConsultProtocol,
   appendMeetingParticipantProtocol,
   buildMeetingTools,
   isMeetingToolName,
@@ -533,7 +535,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       const props = node_params?.properties;
       if (props?.mcpNodes?.length || props?.resourceNodes?.length || props?.personaTools?.length
           || props?.allowQuestion || offersTodoTool(props, sharedState) || sharedState.mcpContext?.availableTools?.length
-          || sharedState.armedSyntheticTools?.length || (sharedState.meetingParticipant && sharedState.meetingTurn)) {
+          || sharedState.armedSyntheticTools?.length
+          || (sharedState.meetingParticipant && sharedState.meetingTurn && sharedState.meetingParticipant.controlsMode !== 'none')) {
         throw new Error('Tool-free terminal routing cannot authorize executable tools');
       }
     }
@@ -680,7 +683,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // Child Subflows do not inherit meetingParticipant, keeping these coordinator
     // controls confined to the root participant flow.
     if (sharedState.meetingParticipant && sharedState.meetingTurn) {
-      completePrompt = appendMeetingParticipantProtocol(completePrompt);
+      completePrompt = sharedState.meetingParticipant.controlsMode === 'none'
+        ? appendMeetingConsultProtocol(completePrompt)
+        : appendMeetingParticipantProtocol(completePrompt);
     }
 
     log.debug('Prompt rendered successfully', {
@@ -843,10 +848,14 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // advertised names with our fixed definitions, both to keep the block
     // deterministic and to ensure a server tool can never impersonate a meeting
     // control. Ordinary conversations retain their exact existing tool set.
-    if (sharedState.meetingParticipant && sharedState.meetingTurn) {
+    if (
+      sharedState.meetingParticipant
+      && sharedState.meetingTurn
+      && sharedState.meetingParticipant.controlsMode !== 'none'
+    ) {
       availableTools = [
         ...availableTools.filter((tool) => !isMeetingToolName(tool.name)),
-        ...buildMeetingTools(),
+        ...buildMeetingTools({ teams: agentsMayStartTeams(sharedState.meetingParticipant) }),
       ];
     }
     const leavesToolsOut = makesPicturesOrVideos(admission.model);

@@ -10,9 +10,12 @@ const log = createLogger('backend/execution/flow/handlers/providerRecovery');
 
 type FailedAttempt = Extract<Result<never>, { success: false }>;
 
+export const mayLeaveToStandIn = (opts: GenerateCompletionOptions | undefined): boolean =>
+  Boolean(opts?.modelCatalogAdmission?.hasStandIn && opts.leaveToStandIn);
+
 /** This AI cannot answer now and another one may: the step is prepared again for that one instead of waiting. */
 export function leftToStandIn(model: Model, opts: GenerateCompletionOptions | undefined, error: ExecutionError): FailedAttempt | undefined {
-  if (!opts?.modelCatalogAdmission?.hasStandIn || !opts.leaveToStandIn || !fallbackReason(error)) return undefined;
+  if (!mayLeaveToStandIn(opts) || !fallbackReason(error)) return undefined;
   markAway(model, planAutomaticRetry(error)?.retryAt);
   return { success: false, error: { ...error, details: { ...error.details, leftToStandIn: true } } };
 }
