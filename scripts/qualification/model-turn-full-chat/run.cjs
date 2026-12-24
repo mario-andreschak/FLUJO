@@ -22,7 +22,7 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const held=await Promise.all(['ascii','unicode','dense','wide'].map(id=>new Promise((resolve,reject)=>{
     const request=http.get(url(id),{headers},response=>{response.pause();response.on('error',()=>{});resolve({id,request,response});});request.on('error',reject);
   })));
-  const paused=await until(value=>value.activeReads===0);
+  await until(value=>value.activeReads===0);
   const fifth=await fetch(url('deep'),{headers});assert.equal(fifth.status,200);await fifth.arrayBuffer();
   held[0].response.destroy();held[0].request.destroy();
   for(const item of held.slice(1)){
@@ -36,8 +36,6 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     const expected=fixtures.find(value=>value.mode===item.id);assert.equal(pending,'');assert.equal(bytes,67108864);assert.equal(hash.digest('hex'),expected.sha256);assert.equal(terminal.sha256,expected.sha256);assert.equal(terminal.bytes,bytes);
   }
   await until(value=>value.activeReads===0);
-
-  fs.writeFileSync(path.join(base,'admission-result.json'),JSON.stringify({paused,fifthStatus:fifth.status},null,2));
 
   browser=await chromium.launch({headless:true,executablePath:process.env.FLUJO_PROFILE_CHROMIUM||'C:/Users/Moe/AppData/Local/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-win64/chrome-headless-shell.exe',args:['--js-flags=--max-old-space-size=128','--enable-precise-memory-info','--disable-gpu']});
   const context=await browser.newContext({locale:'en-US'}),page=await context.newPage();const equal=cookie.indexOf('=');
@@ -63,8 +61,8 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   }
   // A selection change/unmount must abort the root effect and release its read.
   await page.getByTestId('model-turn-timeline').getByRole('option').first().click();await page.evaluate(()=>window.unmountChat());
-  const final=await until(value=>value.activeReads===0);assert.deepEqual(errors,[]);
-  fs.writeFileSync(path.join(base,'browser-result.json'),JSON.stringify({results,maxima,paused,fifthStatus:fifth.status,final,errors,fullChatRoot:true,forcedGC:false},null,2));
+  await until(value=>value.activeReads===0);assert.deepEqual(errors,[]);
+  fs.writeFileSync(path.join(base,'browser-result.json'),JSON.stringify({results,maxima,errors,fullChatRoot:true,forcedGC:false},null,2));
 })().catch(error=>{console.error(error.stack);process.exitCode=1;}).finally(async()=>{
   clearInterval(sampler);if(browser)await browser.close();if(backend?.connected){backend.send('stop');await new Promise(resolve=>{backend.once('exit',resolve);setTimeout(()=>{backend.kill();resolve();},5000).unref();});}
 });
