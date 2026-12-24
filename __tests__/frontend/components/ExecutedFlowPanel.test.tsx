@@ -80,19 +80,40 @@ it('says so when the chat has no agent yet', async () => {
 
 it('recovers from a failed read when the run moves on, and keeps the steps when a later read fails', async () => {
   ofChat.mockRejectedValueOnce(new Error('Request failed with status 500'));
-  const { rerender } = render(panel({ runStatus: 'running' }));
+  const { rerender } = render(panel({ agentRevision: 'running' }));
   expect(await screen.findByText('Could not load the agent.')).toBeInTheDocument();
 
   ofChat.mockResolvedValueOnce(agent('quickchat-chat-1', 'answer'));
-  rerender(panel({ runStatus: 'completed' }));
+  rerender(panel({ agentRevision: 'completed' }));
   expect(await screen.findByText('answer')).toBeInTheDocument();
 
   ofChat.mockRejectedValueOnce(new Error('offline'));
-  rerender(panel({ runStatus: 'running' }));
+  rerender(panel({ agentRevision: 'running' }));
   expect(screen.getByText('answer')).toBeInTheDocument();
   await waitFor(() => expect(ofChat).toHaveBeenCalledTimes(3));
   await act(async () => undefined);
   expect(screen.getByText('answer')).toBeInTheDocument();
+});
+
+it('tries again by itself while the agent could not be loaded', async () => {
+  jest.useFakeTimers();
+  try {
+    ofChat.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
+    ofChat.mockResolvedValueOnce(agent('quickchat-chat-1', 'answer'));
+    const { rerender } = render(panel());
+    expect(await screen.findByText('Could not load the agent.')).toBeInTheDocument();
+    await act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
+    expect(screen.getByText('Could not load the agent.')).toBeInTheDocument();
+    await act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
+    expect(screen.getByText('answer')).toBeInTheDocument();
+    await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
+    expect(ofChat).toHaveBeenCalledTimes(3);
+
+    ofChat.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(agent('agent-2', 'other step'));
+    rerender(panel({ flowId: 'agent-2' }));
+    await act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
+    expect(screen.getByText('other step')).toBeInTheDocument();
+  } finally { jest.useRealTimers(); }
 });
 
 it('never shows the agent of the chat that was open before', async () => {

@@ -3,6 +3,7 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import type { Flow } from '@/shared/types/flow';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { flowService } from '@/backend/services/flow';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { GET } from '@/app/v1/chat/conversations/[conversationId]/flow/route';
@@ -55,10 +56,18 @@ describe('GET /v1/chat/conversations/{conversationId}/flow', () => {
     expect(flowService.getFlowAsOf).toHaveBeenCalledWith('agent-1', 500);
   });
 
+  it('returns the saved agent as it was when a restart cut the run off', async () => {
+    chat({ flowId: 'agent-1', status: 'running', updatedAt: 500 });
+    jest.mocked(flowService.getFlowAsOf).mockResolvedValue(agent('agent-1', 'As it was'));
+
+    expect(await (await read()).json()).toMatchObject({ name: 'As it was' });
+  });
+
   it.each([undefined, 'running', 'awaiting_tool_approval', 'paused_debug'] as const)(
     "returns today's saved agent while the chat still works with it (%s)", async (status) => {
       chat({ flowId: 'agent-1', status, updatedAt: 500 });
       jest.mocked(flowService.getFlow).mockResolvedValue(agent('agent-1', 'Today'));
+      jest.spyOn(executionEventBus, 'currentSeq').mockReturnValue(1);
 
       expect(await (await read()).json()).toMatchObject({ name: 'Today' });
       expect(flowService.getFlowAsOf).not.toHaveBeenCalled();

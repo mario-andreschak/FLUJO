@@ -3,6 +3,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { flowService } from '@/backend/services/flow';
 import type { Flow } from '@/shared/types/flow';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -10,11 +11,16 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 
 const FINISHED = new Set<SharedState['status']>(['completed', 'error', 'capped']);
 
+/** A run that a restart cut off is still stored as running, but has no events in this process. */
+function isFinished(conversationId: string, status: SharedState['status']): boolean {
+  return FINISHED.has(status) || (status === 'running' && executionEventBus.currentSeq(conversationId) === 0);
+}
+
 /** A finished chat shows the agent as its last run used it; an open one goes on with the agent of today. */
-async function agentOfChat(state: Readonly<SharedState>): Promise<Flow | null> {
+async function agentOfChat(conversationId: string, state: Readonly<SharedState>): Promise<Flow | null> {
   if (state.flowSnapshot) return state.flowSnapshot;
   if (!state.flowId) return null;
-  return FINISHED.has(state.status)
+  return isFinished(conversationId, state.status)
     ? flowService.getFlowAsOf(state.flowId, state.updatedAt)
     : flowService.getFlow(state.flowId);
 }
@@ -30,14 +36,14 @@ async function GET_handler(
   if (notLocal) return notLocal;
 
   const { conversationId } = await params;
-  const state = await loadConversationStateReadOnly(conversationId);
+  const state = await loadConversationStateReadOnly(conversationId, undefined, { throwOnReadError: true });
   if (!state) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
   if (isPersonaOwnedConversationState(state)) {
     const notLoopback = assertLocalRequest(request, { strictLoopback: true });
     if (notLoopback) return notLoopback;
   }
 
-  const flow = await agentOfChat(state);
+  const flow = await agentOfChat(conversationId, state);
   if (!flow) return NextResponse.json({ error: 'The agent of this conversation no longer exists.' }, { status: 404 });
   return NextResponse.json(flow, { headers: { 'Cache-Control': 'private, no-store' } });
 }

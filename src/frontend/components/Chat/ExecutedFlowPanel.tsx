@@ -23,23 +23,25 @@ import { Flow } from '@/shared/types/flow';
 import { createLogger } from '@/utils/logger';
 import { nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/Canvas';
 import { LiveActivity, LIVE_HIGHLIGHT_TTL_MS } from '@/utils/shared/liveActivity';
-import { useInterval } from '@/frontend/hooks/timing';
+import { useInterval, useTimeout } from '@/frontend/hooks/timing';
 import { loadChatAgent } from './chatAgent';
 import { useKeyedState } from './hooks/useKeyedState';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/Chat/ExecutedFlowPanel');
 
+const LOAD_RETRY_MS = 5_000;
+
 interface ChatAgent {
   flow?: Flow;
-  problem?: string;
+  problem?: 'chat.executed.notFound' | 'chat.executed.noAgent' | 'chat.executed.loadFailed';
 }
 
 interface ExecutedFlowPanelProps {
   conversationId: string;
   flowId: string | null;
-  /** The agent is read again when a run starts or ends: it may have been edited in between. */
-  runStatus?: string;
+  /** The agent is read again when this changes: a run started or ended, or the server confirmed another agent. */
+  agentRevision?: string;
   /** Node ids that were actually executed in this conversation. */
   executedNodeIds: string[];
   /** Optional live activity from the SSE stream: briefly pulses the currently
@@ -56,7 +58,7 @@ interface ExecutedFlowPanelProps {
 const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
   conversationId,
   flowId,
-  runStatus,
+  agentRevision,
   executedNodeIds,
   liveActivity,
   selectedNodeId,
@@ -67,6 +69,8 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
   const theme = useTheme();
   const [agent, setAgent] = useKeyedState<ChatAgent>(conversationId, {});
   const flowDefinition = agent.flow;
+  const [retries, setRetries] = useState(0);
+  useTimeout(() => setRetries(count => count + 1), agent.problem === 'chat.executed.loadFailed' ? LOAD_RETRY_MS : null, retries);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
@@ -74,15 +78,15 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
     let cancelled = false;
     loadChatAgent(conversationId, flowId).then(
       flow => {
-        if (!cancelled) setAgent(flow ? { flow } : { problem: t(flowId ? 'chat.executed.notFound' : 'chat.executed.noAgent') });
+        if (!cancelled) setAgent(flow ? { flow } : { problem: flowId ? 'chat.executed.notFound' : 'chat.executed.noAgent' });
       },
       error => {
         log.warn('Could not load the agent of the chat', error);
-        if (!cancelled) setAgent(shown => (shown.flow ? shown : { problem: t('chat.executed.loadFailed') }));
+        if (!cancelled) setAgent(shown => ({ ...shown, problem: 'chat.executed.loadFailed' }));
       },
     );
     return () => { cancelled = true; };
-  }, [conversationId, flowId, runStatus, setAgent, t]);
+  }, [conversationId, flowId, agentRevision, retries, setAgent]);
 
   // Feed the flow into React Flow with all interactivity disabled (read-only).
   useEffect(() => {
@@ -178,12 +182,14 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
         </Tooltip>
       </Box>
       <Box sx={{ flex: 1, minHeight: 0, position: 'relative' }}>
-        {agent.problem ? (
-          <Alert severity="info" sx={{ m: 2 }}>{agent.problem}</Alert>
-        ) : !flowDefinition ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
-            <CircularProgress />
-          </Box>
+        {!flowDefinition ? (
+          agent.problem ? (
+            <Alert severity="info" sx={{ m: 2 }}>{t(agent.problem)}</Alert>
+          ) : (
+            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
+              <CircularProgress />
+            </Box>
+          )
         ) : (
           <ReactFlowProvider>
             <ReactFlow
