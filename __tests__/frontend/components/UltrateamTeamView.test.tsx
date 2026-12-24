@@ -132,6 +132,21 @@ describe('the team view', () => {
     expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
   });
 
+  it('has no title of its own in a panel, and reads again when the panel says so instead of again and again', async () => {
+    jest.useFakeTimers();
+    const reads = () => calls.filter(({ url }) => url.endsWith(TEAM)).length;
+    const view = (version: number) => <UltrateamTeamView teamId={TEAM} host={{ version }} />;
+    const { rerender } = render(view(1));
+    await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+    expect(screen.getByRole('tab', { name: 'Members' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Guide team' })).toBeNull();
+    expect(reads()).toBe(1);
+    rerender(view(2));
+    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+    expect(reads()).toBe(2);
+    jest.useRealTimers();
+  });
+
   it('says when the team or its history cannot be read', async () => {
     routes[`/api/ultrateam/${TEAM}`] = () => ({ status: 500, body: { error: 'The board is locked.' } });
     routes[`/api/ultrateam/${TEAM}/events`] = () => ({ status: 400, body: { error: 'after is a cursor this team gave.' } });

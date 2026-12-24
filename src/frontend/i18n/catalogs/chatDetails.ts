@@ -10,7 +10,7 @@ export const chatDetailsMessageRows = {
   'chat.details.part.apps': ['Apps', 'Apps', 'Apps', 'Applis', 'App', 'Apps', '应用'],
   'chat.details.part.steps': ['Steps', 'Pasos', 'Schritte', 'Étapes', 'Passaggi', 'Etapas', '步骤'],
   'chat.details.part.ai': ['AI', 'IA', 'KI', 'IA', 'IA', 'IA', 'AI'],
-  'chat.details.part.test': ['Test', 'Probar', 'Testen', 'Tester', 'Prova', 'Testar', '测试'],
+  'chat.details.part.test': ['Test', 'Probar', 'Test', 'Tester', 'Prova', 'Testar', '测试'],
 
   'chat.details.loading': ['Loading', 'Cargando', 'Wird geladen', 'Chargement', 'Caricamento', 'Carregando', '正在加载'],
   'chat.details.notReadYet': ['This could not be loaded yet. FLUJO keeps trying.', 'Esto aún no se pudo cargar. FLUJO sigue intentándolo.', 'Das konnte noch nicht geladen werden. FLUJO versucht es weiter.', 'Le chargement n’a pas encore réussi. FLUJO continue d’essayer.', 'Il caricamento non è ancora riuscito. FLUJO continua a provare.', 'Ainda não foi possível carregar. O FLUJO continua tentando.', '暂时无法加载。FLUJO 会继续尝试。'],

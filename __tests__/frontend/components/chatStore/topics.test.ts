@@ -19,10 +19,10 @@ async function openedChat() {
 
 /** Which topics are another one after this. */
 async function changedBy(happens: () => unknown, page: Awaited<ReturnType<typeof openWindow>>) {
-  const before = { ...page.content()?.changes };
+  const before: Partial<Record<ChatTopic, number>> = { ...page.content()?.changes };
   await happens();
   await settle();
-  const after = page.content()?.changes ?? {};
+  const after: Partial<Record<ChatTopic, number>> = page.content()?.changes ?? {};
   return (Object.keys(after) as ChatTopic[]).filter(topic => after[topic] !== before[topic]);
 }
 
