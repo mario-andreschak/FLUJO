@@ -89,7 +89,7 @@ describe('the fleet tools reach the guarded routes as the owner', () => {
     const result = await callFleetTool('fleet_ask', { machine: 'GPU Box', message: 'Run the tests' });
     expect(result.isError).toBeUndefined();
     expect(JSON.parse(textOf(result))).toMatchObject({ answer: 'Done.', conversationId: 'c-1' });
-    expect(mockWork.ask).toHaveBeenCalledWith(MACHINE, expect.objectContaining({ message: 'Run the tests' }));
+    expect(mockWork.ask).toHaveBeenCalledWith(MACHINE, expect.objectContaining({ message: 'Run the tests' }), expect.any(AbortSignal));
   });
 
   it('fleet_start_team starts a team with a lead, a builder and a reviewer', async () => {
