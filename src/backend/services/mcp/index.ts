@@ -71,11 +71,8 @@ import {
   callTool as callToolFunction,
   ToolCallProgress,
 } from "./tools";
-import {
-  listServerResources as listResources,
-  listServerResourceTemplates as listResourceTemplates,
-  readResource as readResourceFn,
-} from "./resources";
+import { resourceListFor, resourceTemplatesOf } from "./resourceLists";
+import { readResource as readResourceFn } from "./resources";
 import {
   listServerPrompts as listPrompts,
   getPrompt as getPromptFn,
@@ -2176,9 +2173,8 @@ export class MCPService {
     const folders = conversationId
       ? await foldersForResourceList(await this.getServerConfig(serverName).catch(() => null), conversationId)
       : {};
-    return this.listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(serverName, (client, name) => cursor === undefined
-      ? cachedMcpList(client, 'resources', `resources:${JSON.stringify(folders)}`, () => listResources(client, name, cursor, folders))
-      : listResources(client, name, cursor, folders), { resources: [] });
+    return this.listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(serverName, (client, name) =>
+      resourceListFor(client, name, cursor, folders), { resources: [] });
   }
 
   /**
@@ -2192,9 +2188,8 @@ export class MCPService {
     log.debug(
       `listServerResourceTemplates: Entering method for server ${serverName}`,
     );
-    return this.listWithReconnect<{ resourceTemplates: MCPResourceTemplate[]; nextCursor?: string; error?: string }>(serverName, (client, name) => cursor === undefined
-      ? cachedMcpList(client, 'resources', 'templates', () => listResourceTemplates(client, name, cursor))
-      : listResourceTemplates(client, name, cursor), {
+    return this.listWithReconnect<{ resourceTemplates: MCPResourceTemplate[]; nextCursor?: string; error?: string }>(serverName, (client, name) =>
+      resourceTemplatesOf(client, name, cursor), {
       resourceTemplates: [],
     });
   }
