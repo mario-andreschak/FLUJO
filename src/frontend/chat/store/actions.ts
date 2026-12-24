@@ -11,13 +11,14 @@ import {
   type ConversationListItem,
   type MatterAnswer,
 } from '@/shared/types/chatPage';
-import { isRefusal, type Asking } from './asking';
+import { detailOf, isRefusal, type Asking } from './asking';
 import type { Changes } from './changes';
 import type { Chats } from './chats';
 import type { Core } from './core';
 import type { DeviceStorage } from './deviceStorage';
 import type { Drafts } from './drafts';
 import type { Lanes } from './lanes';
+import type { ChatListCopy } from './list';
 import { lifeLane, workLane } from './sending';
 
 interface Options {
@@ -29,6 +30,7 @@ interface Options {
   lanes: Lanes;
   device: DeviceStorage;
   drafts: Drafts;
+  list: ChatListCopy;
 }
 
 function withMarks(row: ConversationListItem, marks: ChatMarks): ConversationListItem {
@@ -37,7 +39,7 @@ function withMarks(row: ConversationListItem, marks: ChatMarks): ConversationLis
 }
 
 /** What a person does with whole chats. Each of these shows at once and is taken back only when the server says no. */
-export function createActions({ api, asking, core, changes, chats, lanes, device, drafts }: Options) {
+export function createActions({ api, asking, core, changes, chats, lanes, device, drafts, list }: Options) {
   const nameOf = (chatIds: readonly string[]) => chatIds.length === 1 ? chatIds[0] : '';
 
   const markChats = async (chatIds: readonly string[], marks: ChatMarks) => {
@@ -108,6 +110,34 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       for (const chatId of chatIds) {
         chats.isBack(chatId);
         drafts.saveAgain(chatId);
+      }
+    },
+    /** Deletes all deleted chats for good, also those that are not loaded here. */
+    async emptyTrash() {
+      const deleted = [...core.state.getState().rows.values()].flatMap(row => row.deletedAt === undefined ? [] : row.id);
+      const answer = await changes.make({
+        chats: new Set(deleted),
+        row: () => undefined,
+        lanes: deleted.map(lifeLane),
+        request: () => api.emptyTrash(),
+        about: 'delete',
+        id: '',
+        refused: 'chat.page.notDeleted',
+      });
+      if (answer) list.copy.reset();
+    },
+    /**
+     * Makes a chat with the same talk and returns its id. The server is asked once: a second request makes a second
+     * copy.
+     */
+    async copyChat(chatId: string, title: string): Promise<string | undefined> {
+      core.setProblem('copy', chatId, undefined);
+      try {
+        const { messages } = await asking.until(() => api.messages(chatId, { limit: 1 }), { isFinal: isRefusal });
+        return (await api.copyChat(chatId, messages.at(-1)!.id, title)).conversationId;
+      } catch (error) {
+        core.setProblem('copy', chatId, { key: 'chat.page.notCopied', detail: detailOf(error) });
+        return undefined;
       }
     },
     /** Stop never waits in line. When a message is still on its way, the chat is stopped again behind it. */

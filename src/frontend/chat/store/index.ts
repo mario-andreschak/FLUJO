@@ -1,7 +1,7 @@
 import { createChatPageApi, type ChatPageApi } from '@/frontend/chat/api';
 import type { ChatPageWord, Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
-import { createAsking, detailOf } from './asking';
+import { createAsking, detailOf, isRefusal } from './asking';
 import { createChanges } from './changes';
 import { createChats } from './chats';
 import { createConnection } from './connection';
@@ -32,7 +32,7 @@ export function createChatStore(
   const settle = () => changes.settle();
 
   const list = createChatList({
-    api, asking, core,
+    api, asking, core, device,
     openedChat: () => core.openedChat(),
     onMoved: settle,
     onReadAgain: known => chats.listReadAgain(known),
@@ -63,7 +63,12 @@ export function createChatStore(
   });
   const drafts = createDrafts({ core, device, asking });
   const sending = createSending({ api, asking, core, changes, lanes, device, drafts, chats });
-  const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts });
+  const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts, list });
+
+  const keepOnDevice = () => {
+    drafts.flush();
+    list.keepForNextVisit();
+  };
 
   const openedCopy = () => {
     const chatId = core.openedChat();
@@ -146,15 +151,16 @@ export function createChatStore(
       const onVisibility = () => {
         core.publish();
         if (document.visibilityState === 'visible') asking.wake();
-        else drafts.flush();
+        else keepOnDevice();
       };
       document.addEventListener('visibilitychange', onVisibility);
       window.addEventListener('online', asking.wake);
-      window.addEventListener('pagehide', drafts.flush);
+      window.addEventListener('pagehide', keepOnDevice);
       return () => {
         document.removeEventListener('visibilitychange', onVisibility);
         window.removeEventListener('online', asking.wake);
-        window.removeEventListener('pagehide', drafts.flush);
+        window.removeEventListener('pagehide', keepOnDevice);
+        list.keepForNextVisit();
         forgetNews();
         connection.close();
       };
@@ -162,7 +168,7 @@ export function createChatStore(
 
     showList: list.showList,
     showMore: list.showMore,
-    helpersOf: (chatId: string) => api.helpers(chatId),
+    helpersOf: (chatId: string) => asking.until(() => api.helpers(chatId), { isFinal: isRefusal }),
 
     openChat: chats.open,
     readBefore: chats.readBefore,
@@ -191,6 +197,8 @@ export function createChatStore(
     changeSetup: actions.changeSetup,
     deleteChats: actions.deleteChats,
     restoreChats: actions.restoreChats,
+    emptyTrash: actions.emptyTrash,
+    copyChat: actions.copyChat,
     stopChat: actions.stopChat,
     answerMatter: actions.answerMatter,
 

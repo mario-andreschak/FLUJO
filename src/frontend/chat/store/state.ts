@@ -99,6 +99,7 @@ export type ProblemAbout =
   | 'marks'
   | 'delete'
   | 'restore'
+  | 'copy'
   | 'stop'
   | 'setup'
   | 'message'

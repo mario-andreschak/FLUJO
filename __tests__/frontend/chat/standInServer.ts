@@ -4,7 +4,7 @@
  * between it and a window lies a network that can hold, repeat and lose what travels.
  */
 import type { ChatPageApi, ChatPageStreamHandlers, MessagePageQuery } from '@/frontend/chat/api';
-import type { DeviceNews, DeviceStorage, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
+import type { DeviceNews, DeviceStorage, SavedList, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
 import type { ChatDraft } from '@/frontend/chat/store/state';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import {
@@ -419,6 +419,19 @@ export class StandInServer {
     return this.changeRows(ids, row => ({ ...row, deletedAt: row.deletedAt ?? this.now() }));
   }
 
+  emptyTrash() {
+    for (const id of this.wholeList({ view: 'deleted' })) this.purge(id);
+    return { at: { list: this.listVersion } };
+  }
+
+  copyChat(chatId: string, messageId: string, title: string) {
+    const { messages, setup } = this.chat(chatId);
+    const conversationId = `${chatId}-copy`;
+    const end = messages.findIndex(message => message.id === messageId) + 1;
+    this.addChat({ id: conversationId, title, setup, messages: messages.slice(0, end), source: 'chat' });
+    return { conversationId };
+  }
+
   needsYou() {
     return { version: this.mattersVersion, matters: [...this.matters.values()] };
   }
@@ -656,6 +669,8 @@ export class StandInNetwork {
       deleteChats: ids => ask('deleteChats', () => server.delete(ids)),
       restoreChats: ids => ask('restoreChats', () =>
         server.changeRows(ids, row => ({ ...row, deletedAt: undefined }))),
+      emptyTrash: () => ask('emptyTrash', () => server.emptyTrash()),
+      copyChat: (id, messageId, title) => ask('copyChat', () => server.copyChat(id, messageId, title)),
       needsYou: () => ask('needsYou', () => server.needsYou()),
       answerMatter: (id, answer) => ask('answerMatter', () => server.answer(id, answer)),
       stream: (request, handlers) => this.stream(request, handlers),
@@ -716,6 +731,7 @@ export class StandInDevice {
   readonly files = new Map<string, Blob>();
   readonly unsent = new Map<string, UnsentMessage>();
   readonly places = new Map<string, SavedPlace>();
+  list: SavedList | undefined;
   readonly writtenFiles: string[] = [];
   /** While set, the device can neither read nor write. */
   broken = false;
@@ -782,6 +798,10 @@ export class StandInDevice {
           }
         }
       }),
+      readList: () => this.broken ? undefined : copy(this.list ?? null) ?? undefined,
+      putList: list => {
+        if (!this.broken) this.list = list && copy(list);
+      },
       listen: onNews => {
         listeners.add(onNews);
         this.windows.add(onNews);

@@ -56,6 +56,9 @@ export interface ChatPageApi {
   markChats(chatIds: readonly string[], marks: ChatMarks): Promise<ChangeAnswer>;
   deleteChats(chatIds: readonly string[]): Promise<ChangeAnswer>;
   restoreChats(chatIds: readonly string[]): Promise<ChangeAnswer>;
+  emptyTrash(): Promise<ChangeAnswer>;
+  /** Makes a chat with everything up to this message. */
+  copyChat(chatId: string, messageId: string, title: string): Promise<{ conversationId: string }>;
   needsYou(): Promise<MattersAnswer>;
   answerMatter(matterId: string, answer: MatterAnswer): Promise<AnsweredMatter>;
   /** Opens the stream and returns what closes it. The handlers are called later, never before it returns. */
@@ -134,6 +137,8 @@ export function createChatPageApi(): ChatPageApi {
     markChats: (ids, marks) => ask(`${chats}/marks`, 'PATCH', { updates: ids.map(id => ({ id, marks })) }),
     deleteChats: ids => ask(`${chats}/delete`, 'POST', { ids }),
     restoreChats: ids => ask(`${chats}/restore`, 'POST', { ids }),
+    emptyTrash: () => ask(`${chats}/delete`, 'POST', { filter: { view: 'deleted' } }),
+    copyChat: (chatId, messageId, title) => ask(`${chat(chatId)}/fork`, 'POST', { messageId, half: 'head', title }),
     needsYou: () => ask('/api/needs-you'),
     answerMatter: (matterId, answer) => ask(`/api/needs-you/${encodeURIComponent(matterId)}`, 'POST', answer),
     stream(request, handlers) {
