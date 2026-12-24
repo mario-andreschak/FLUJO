@@ -5,35 +5,89 @@ export function yieldToEventLoop(): Promise<void> {
   return nextTurn();
 }
 
-/** Collects extracted text up to a character limit and remembers whether it stopped early. */
+/** Where the whole text goes once it is longer than the message can carry. */
+export interface TextStore {
+  write(text: string): void;
+  /** Resolves when more may be written, and fails when the text cannot be stored. */
+  settled(): Promise<void>;
+}
+
+/**
+ * Collects extracted text up to a character limit. With a store the text goes
+ * on there, whole, and only its start stays in memory; without one it ends at
+ * the limit.
+ */
 export class TextBudget {
-  private readonly parts: string[] = [];
-  private length = 0;
+  private readonly start: string[] = [];
+  private startLength = 0;
+  private spaces = '';
+  private held = 0;
+  private unsettled = 0;
+  /** Characters of the whole text so far. */
+  length = 0;
+  /** No more text is taken. */
   full = false;
+  /** Something of the document is missing in the text. */
+  cut = false;
 
-  constructor(readonly maxCharacters: number) {}
+  /** The most that may wait in memory at a time. */
+  readonly maxHeld: number;
 
-  /** Returns false once the limit is reached, so callers can stop reading. */
+  constructor(private readonly options: { maxCharacters: number; maxHeldCharacters?: number; store?: TextStore }) {
+    this.maxHeld = options.maxHeldCharacters ?? Infinity;
+  }
+
+  /** How much text is of use in one piece. */
+  get room(): number {
+    return this.options.store ? this.maxHeld : Math.min(this.maxHeld, this.options.maxCharacters - this.length);
+  }
+
+  /** Counts what was read and is not written yet; false when that outgrows the memory, and reading has to stop. */
+  hold(characters: number): boolean {
+    this.held += characters;
+    if (this.held <= this.maxHeld) return true;
+    this.cut = true;
+    return false;
+  }
+
+  /** Returns false once no more text is taken, so callers can stop reading. */
   push(text: string): boolean {
+    this.held = 0;
+    this.unsettled += text.length;
+    if (this.unsettled > this.maxHeld) this.full = this.cut = true;
     if (this.full) return false;
-    const room = this.maxCharacters - this.length;
-    if (text.length > room) {
-      this.parts.push(text.slice(0, Math.max(0, room)));
-      this.length = this.maxCharacters;
-      this.full = true;
-      return false;
-    }
-    this.parts.push(text);
+    const joined = (this.spaces + text).replace(/\n{3,}/g, '\n\n');
+    const end = joined.trimEnd().length;
+    const body = this.length ? joined.slice(0, end) : joined.slice(0, end).trimStart();
+    this.spaces = this.length || body ? joined.slice(end) : '';
+    if (body) this.add(body);
+    return !this.full;
+  }
+
+  private add(text: string): void {
+    const { maxCharacters, store } = this.options;
+    const before = this.length;
     this.length += text.length;
-    return true;
+    if (this.length > maxCharacters) {
+      if (store) store.write(before <= maxCharacters ? this.start.join('') + text : text);
+      else this.full = this.cut = true;
+    }
+    const room = maxCharacters - this.startLength;
+    if (room <= 0) return;
+    this.start.push(text.slice(0, room));
+    this.startLength += Math.min(room, text.length);
   }
 
-  get used(): number {
-    return this.length;
+  /** Lets other work run and the store catch up. */
+  async settled(): Promise<void> {
+    await yieldToEventLoop();
+    await this.options.store?.settled();
+    this.unsettled = 0;
   }
 
+  /** The text, up to the limit. */
   toString(): string {
-    return this.parts.join('').replace(/\n{3,}/g, '\n\n').trim();
+    return this.start.join('').trimEnd();
   }
 }
 
@@ -113,50 +167,73 @@ function tagToken(body: string): XmlToken | undefined {
   return name ? { kind: 'open', name: localName(name), attrs: parseAttributes(inner.slice(nameEnd)), selfClosing } : undefined;
 }
 
+/** The token that starts at `index`; undefined when its end has not arrived yet. */
+function nextToken(xml: string, index: number, last: boolean): { next: number; token?: XmlToken } | undefined {
+  const upTo = (end: string, from: number) => {
+    const at = xml.indexOf(end, from);
+    return at < 0 ? undefined : { next: at + end.length };
+  };
+  if (xml.charCodeAt(index) !== 0x3c) {
+    const tag = xml.indexOf('<', index);
+    let next = tag < 0 ? xml.length : tag;
+    if (tag < 0 && !last) {
+      const entity = xml.lastIndexOf('&');
+      if (entity >= Math.max(index, xml.length - LONGEST_ENTITY)) next = entity;
+      if (next === index) return undefined;
+    }
+    return { next, token: { kind: 'text', text: decodeXmlEntities(xml.slice(index, next)) } };
+  }
+  if (xml.startsWith('<!--', index)) return upTo('-->', index + 4);
+  if (xml.startsWith('<![CDATA[', index)) {
+    const end = upTo(']]>', index + 9);
+    return end && { ...end, token: { kind: 'text', text: xml.slice(index + 9, end.next - 3) } };
+  }
+  if (xml.startsWith('<?', index)) return upTo('?>', index + 2);
+  if (xml.startsWith('<!', index)) return upTo('>', index + 2);
+  const end = tagEnd(xml, index + 1);
+  return end < 0 ? undefined : { next: end + 1, token: tagToken(xml.slice(index + 1, end)) };
+}
+
+/** `&#x10FFFF;` and some room for leading zeros. */
+const LONGEST_ENTITY = 16;
+
 /**
- * Walk the machine-written XML inside Office and OpenDocument files. Element
- * and attribute names arrive without their namespace prefix. The visitor
- * returns `false` to stop early. A cut-off tail (from a size cap) is ignored,
- * except text, which is kept. The XML is scanned by hand: a regular expression
- * over one very long text run or value overflowed the engine's stack.
+ * Walk the machine-written XML inside Office and OpenDocument files, whole or
+ * in pieces as they arrive. Element and attribute names arrive without their
+ * namespace prefix, and a long text may arrive in several tokens. The visitor
+ * returns `false` to stop early. A cut-off tail is ignored, except text, which
+ * is kept. The XML is scanned by hand: a regular expression over one very long
+ * text run or value overflowed the engine's stack.
  */
 export async function walkXml(
-  xml: string,
+  source: string | AsyncIterable<string>,
   visit: (token: XmlToken) => boolean | void,
   tokensPerTurn = 20_000,
 ): Promise<void> {
   let count = 0;
-  for (let index = 0; index < xml.length;) {
-    let token: XmlToken | undefined;
-    let next: number;
-    if (xml.charCodeAt(index) !== 0x3c) {
-      const end = xml.indexOf('<', index);
-      next = end < 0 ? xml.length : end;
-      token = { kind: 'text', text: decodeXmlEntities(xml.slice(index, next)) };
-    } else if (xml.startsWith('<!--', index)) {
-      const end = xml.indexOf('-->', index + 4);
-      next = end < 0 ? -1 : end + 3;
-    } else if (xml.startsWith('<![CDATA[', index)) {
-      const end = xml.indexOf(']]>', index + 9);
-      next = end < 0 ? -1 : end + 3;
-      if (end >= 0) token = { kind: 'text', text: xml.slice(index + 9, end) };
-    } else if (xml.startsWith('<?', index)) {
-      const end = xml.indexOf('?>', index + 2);
-      next = end < 0 ? -1 : end + 2;
-    } else if (xml.startsWith('<!', index)) {
-      const end = xml.indexOf('>', index + 2);
-      next = end < 0 ? -1 : end + 1;
-    } else {
-      const end = tagEnd(xml, index + 1);
-      next = end < 0 ? -1 : end + 1;
-      if (end >= 0) token = tagToken(xml.slice(index + 1, end));
+  let xml = '';
+  let wanted = 0;
+  const walk = async (last: boolean): Promise<boolean> => {
+    let index = 0;
+    while (index < xml.length) {
+      const found = nextToken(xml, index, last);
+      if (!found) break;
+      index = found.next;
+      const { token } = found;
+      if (token) {
+        if (visit(token) === false) return false;
+        if (token.kind === 'open' && token.selfClosing && visit({ kind: 'close', name: token.name }) === false) return false;
+      }
+      if (++count % tokensPerTurn === 0) await yieldToEventLoop();
     }
-    if (next < 0) return;
-    index = next;
-    if (token) {
-      if (visit(token) === false) return;
-      if (token.kind === 'open' && token.selfClosing && visit({ kind: 'close', name: token.name }) === false) return;
-    }
-    if (++count % tokensPerTurn === 0) await yieldToEventLoop();
+    xml = xml.slice(index);
+    // One very long tag is looked at again only after it has doubled.
+    wanted = xml.length * 2;
+    return true;
+  };
+  for await (const piece of typeof source === 'string' ? [source] : source) {
+    xml += piece;
+    if (xml.length >= wanted && !await walk(false)) return;
   }
+  await walk(true);
 }

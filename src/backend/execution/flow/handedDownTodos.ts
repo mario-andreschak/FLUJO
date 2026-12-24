@@ -15,16 +15,12 @@ import type { TodoItem } from './types';
  */
 
 const log = createLogger('backend/execution/flow/handedDownTodos');
-const ITEM_TEXT_LIMIT = 500;
-const ITEM_LIMIT = 100;
 
-/** Checklist items as a model wrote them: short texts, duplicates and empties dropped. */
+/** Checklist items as a model wrote them: duplicates and empties dropped. */
 export function checklistFrom(value: unknown): string[] | { error: string } | undefined {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value)) return { error: 'checklist is a list of short texts.' };
   const items = [...new Set(value.map((item) => (typeof item === 'string' ? item.trim() : typeof item === 'object' && item && typeof (item as { content?: unknown }).content === 'string' ? (item as { content: string }).content.trim() : '')).filter(Boolean))];
-  if (items.some((item) => item.length > ITEM_TEXT_LIMIT)) return { error: `Keep each checklist item under ${ITEM_TEXT_LIMIT} characters.` };
-  if (items.length > ITEM_LIMIT) return { error: `A checklist has at most ${ITEM_LIMIT} items; give the child a smaller part.` };
   return items.length ? items : undefined;
 }
 

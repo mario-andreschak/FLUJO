@@ -326,12 +326,11 @@ describe('chat slash commands (#1225)', () => {
       expect((await empty.host.run('goal', 'clear'))?.lines).toEqual(['This chat has no goal. Type /goal and what the agent should achieve.']);
     });
 
-    it('explains a goal that is too long, a chat that is not saved yet and a chat without a goal', async () => {
+    it('takes a goal of any length, and explains a chat that is not saved yet and a chat without a goal', async () => {
       const { host, services } = setup(flowChat);
-      expect(await host.run('goal', 'x'.repeat(4_001))).toEqual({
-        tone: 'warning', title: '/goal', lines: ['A goal can be at most 4,000 characters long.'],
-      });
-      expect(services.setChatGoal).not.toHaveBeenCalled();
+      const plan = 'Step after step. '.repeat(20_000).trim();
+      expect(await host.run('goal', plan)).toMatchObject({ tone: 'success' });
+      expect(services.setChatGoal).toHaveBeenCalledWith(expect.any(String), plan);
 
       const missing = Object.assign(new Error('Conversation not found.'), { status: 404, body: { reason: 'not_found' } });
       const unsaved = setup(flowChat, { setChatGoal: jest.fn(async () => { throw missing; }) });

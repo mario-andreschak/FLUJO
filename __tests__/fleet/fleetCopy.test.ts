@@ -212,6 +212,18 @@ describe('copyToMachine', () => {
     expect(result.problem).toMatchObject({ code: 'COPY_PARTIAL', message: '2 of 6 items could not be copied.' });
   });
 
+  it('sends any number of items, part by part', async () => {
+    store.models = Array.from({ length: 250 }, (_, index) => ({ id: `m${index}`, name: `model-${index}`, provider: 'openai', ApiKey: '' }));
+    jest.mocked(fleetJson).mockImplementation(async (_machine, _path, init) => {
+      const body = JSON.parse(init!.body as string) as FleetReceiveRequest;
+      return { results: body.items.map(({ item }) => ({ item, ok: true })) } as FleetCopyResult;
+    });
+    const request = validateCopyRequest({ items: store.models.map(model => ({ kind: 'model', id: model.id })) });
+    const result = await copyToMachine(MACHINE, request);
+    expect(jest.mocked(fleetJson)).toHaveBeenCalledTimes(3);
+    expect(result.results.filter(entry => entry.ok)).toHaveLength(250);
+  });
+
   it('counts a user name and password inside an address as a login, so such a copy never takes the home network', async () => {
     store.models.push({ id: 'ollama', name: 'llama', displayName: 'Ollama at home', ApiKey: '', baseUrl: 'https://me:pw@ollama.home/v1' });
     store.servers.push({ name: 'notes', transport: 'streamable', serverUrl: 'https://me:pw@notes.home/mcp' });

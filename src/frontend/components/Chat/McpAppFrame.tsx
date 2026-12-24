@@ -36,7 +36,6 @@ import { useStorage } from '@/frontend/contexts/StorageContext';
 import { mcpService } from '@/frontend/services/mcp';
 import { routeMcpAppRequests } from './mcpAppClient';
 import {
-  MAX_UI_RESOURCE_BYTES,
   canonicalizeLoopbackCspOrigin,
   extractUiResourceUri,
   isMcpAppMimeType,
@@ -655,10 +654,6 @@ export function extractAppResource(readData: unknown, expectedUri: string): AppR
     }
   } catch {
     throw new Error(`Resource ${expectedUri} contains invalid base64 UTF-8 HTML`);
-  }
-  const byteLength = new TextEncoder().encode(html).length;
-  if (byteLength > MAX_UI_RESOURCE_BYTES) {
-    throw new Error(`Resource exceeds the ${Math.round(MAX_UI_RESOURCE_BYTES / 1024)} KiB size cap`);
   }
   const entryMeta = asRecord(entry._meta ?? entry.meta);
   const uiMeta = asRecord(entryMeta?.ui);

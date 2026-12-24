@@ -27,9 +27,10 @@ require mutual extension negotiation can then accept its Skills requests.
 Every step whose bound MCP servers offer skills gets one tool,
 `load_mcp_skill` (`src/backend/execution/flow/handlers/mcpSkillTools.ts`). Its
 description lists each skill as `server:name`, its `skill://` URI and its
-description, straight from `skills/list` (following cursors). Every skill is
-named; descriptions are shortened only when the list would take more than a
-fiftieth of the AI's context window. No skill text is read until the agent calls the tool. Then FLUJO asks
+description, straight from `skills/list` (following cursors). The list
+takes at most a fiftieth of the AI's context window: long descriptions are
+shortened to fit, and skills whose names do not fit are counted and reached with
+`find`. No skill text is read until the agent calls the tool. Then FLUJO asks
 the person once per conversation and manifest digest ("Allow" / "Do not
 allow"), records the same approval the Skills tab records, reads every file of
 the skill through the size and SHA-256 verifier, and returns the text as a

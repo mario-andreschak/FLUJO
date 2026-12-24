@@ -471,7 +471,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         if (isMcpSkillToolName(name)) {
           emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
           const outcome = await executeMcpSkillTool(args, {
-            conversationId, mcpNodes: mcpNodes ?? [], unattended: input.unattended, emit, node,
+            conversationId, mcpNodes: mcpNodes ?? [], unattended: input.unattended, emit, node, signal,
           });
           const resultContent = outcome.success ? String(outcome.data) : `Error: ${outcome.error}`;
           emit?.({

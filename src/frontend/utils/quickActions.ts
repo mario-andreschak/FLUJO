@@ -48,9 +48,8 @@ export interface GlobalMcpAppLaunchRequest extends McpAppQuickAction {
   uri: string;
 }
 
-// The app-shell host is loaded asynchronously. Keep a small bounded queue so a
-// click made before its effect subscribes is replayed instead of disappearing.
-const GLOBAL_LAUNCH_QUEUE_LIMIT = 32;
+// The app-shell host is loaded asynchronously. A click made before its effect
+// subscribes waits here and is replayed instead of disappearing.
 const pendingGlobalLaunches: GlobalMcpAppLaunchRequest[] = [];
 const globalLaunchHandlers = new Set<(request: GlobalMcpAppLaunchRequest) => void>();
 
@@ -153,7 +152,6 @@ export function subscribeOpenMcpApp(
 export function emitLaunchGlobalMcpApp(request: GlobalMcpAppLaunchRequest): void {
   if (globalLaunchHandlers.size === 0) {
     pendingGlobalLaunches.push(request);
-    while (pendingGlobalLaunches.length > GLOBAL_LAUNCH_QUEUE_LIMIT) pendingGlobalLaunches.shift();
     return;
   }
   for (const handler of globalLaunchHandlers) handler(request);

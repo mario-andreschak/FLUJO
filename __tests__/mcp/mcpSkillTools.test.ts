@@ -63,7 +63,7 @@ describe('Skills over MCP for agents (#1448)', () => {
     expect(service.loadVerifiedSkill).not.toHaveBeenCalled();
   });
 
-  it('names every skill of every page and shortens only descriptions that do not fit the AI', async () => {
+  it('names as many skills as the AI has room for, and shortens only descriptions that do not fit', async () => {
     const skills = Array.from({ length: 500 }, (_, index) => ({
       ...entry, uri: `skill://s${index}/SKILL.md`,
       frontmatter: { name: `s${index}`, description: index % 2 ? `Short ${index}` : 'x'.repeat(1024) },
@@ -80,28 +80,17 @@ describe('Skills over MCP for agents (#1448)', () => {
     expect(large.description!.length).toBeLessThan(1_000_000 * 4 / 50 + 1_000);
 
     const [small] = await buildMcpSkillTools(nodes, 200_000);
-    expect(small.description!.match(/^- billing:/gm)).toHaveLength(500);
-    expect(small.description!.length).toBeLessThan(large.description!.length);
+    const named = small.description!.match(/^- billing:/gm)!.length;
+    expect(named).toBeGreaterThan(300);
+    expect(small.description).toContain(`and ${500 - named} more`);
+    expect(small.description!.length).toBeLessThan(200_000 * 4 / 50 + 1_000);
 
     service.listServerSkills.mockResolvedValue({ resultType: 'complete', serverName: 'billing', availability: 'available', skills: skills.slice(0, 1) });
     const [one] = await buildMcpSkillTools([nodes[0]], 200_000);
     expect(one.description).toContain('x'.repeat(1024));
   });
 
-  it.each([
-    ['empty pages', () => []],
-    ['the same skill on every page', () => [entry]],
-  ])('ends for a server that never stops sending %s', async (_label, page) => {
-    let pages = 0;
-    service.listServerSkills.mockImplementation(async (server: string) => server === 'billing'
-      ? { resultType: 'complete', serverName: server, availability: 'available', skills: pages++ ? page() : [entry], nextCursor: `page-${pages}` }
-      : { resultType: 'complete', serverName: server, availability: 'unsupported', skills: [] });
-    const [tool] = await buildMcpSkillTools(nodes);
-    expect(tool.description!.match(/^- billing:/gm)).toHaveLength(1);
-    expect(pages).toBe(2);
-  });
-
-  it('ends for a server that invents skills without end, and keeps the skills of the other apps', async () => {
+  it('ends for a server that invents skills without end, and still finds the skills of the other apps', async () => {
     let pages = 0;
     const invented = (page: number) => Array.from({ length: 100 }, (_, index) => ({
       ...entry, uri: `skill://made-up-${page}-${index}/SKILL.md`, frontmatter: { name: `made-up-${page}-${index}` },
@@ -110,31 +99,59 @@ describe('Skills over MCP for agents (#1448)', () => {
       ? { resultType: 'complete', serverName: server, availability: 'available', skills: invented(++pages), nextCursor: `page-${pages}` }
       : { resultType: 'complete', serverName: server, availability: 'available', skills: [entry] });
     const [tool] = await buildMcpSkillTools(nodes, 200_000);
-    expect(tool.description!.length).toBeLessThan(200_000 * 4 / 2 + 10_000);
+    expect(tool.description!.length).toBeLessThan(200_000 * 4 / 50 + 1_000);
     expect(tool.description).toContain('billing:made-up-1-0 ');
-    expect(tool.description).toContain('plain:refunds ');
+    const found = await executeMcpSkillTool({ find: 'plain refunds' }, { conversationId: 'conv-skill', mcpNodes: nodes });
+    expect(found.data).toContain('plain:refunds ');
   });
 
-  it('keeps what it read when a later page fails, and stops with the run', async () => {
+  it('keeps what it read when a later page fails', async () => {
     service.listServerSkills.mockImplementation(async (server: string, cursor?: string) => server === 'billing' && !cursor
       ? { resultType: 'complete', serverName: server, availability: 'available', skills: [entry], nextCursor: 'next' }
       : { resultType: 'complete', serverName: server, availability: 'available', skills: [], error: 'gone' });
     expect(await buildMcpSkillTools(nodes)).toHaveLength(1);
-
-    service.listServerSkills.mockClear();
-    const stop = new AbortController();
-    service.listServerSkills.mockImplementation(async (server: string) => {
-      stop.abort();
-      return { resultType: 'complete', serverName: server, availability: 'available', skills: [entry], nextCursor: 'next' };
-    });
-    await buildMcpSkillTools(nodes, undefined, stop.signal);
-    expect(service.listServerSkills).toHaveBeenCalledTimes(1);
-    expect(service.listServerSkills).toHaveBeenCalledWith('billing', undefined, stop.signal);
   });
 
   it('offers no tool when no bound server has a skill', async () => {
     service.listServerSkills.mockResolvedValue({ resultType: 'complete', serverName: 'x', availability: 'disabled', skills: [] });
     await expect(buildMcpSkillTools(nodes)).resolves.toEqual([]);
+  });
+
+  it('stops asking a server whose pages never end but bring nothing new', async () => {
+    let page = 0;
+    service.listServerSkills.mockImplementation(async (server: string) => ({
+      resultType: 'complete', serverName: server, availability: 'available', skills: [entry], nextCursor: `page-${++page}`,
+    }));
+    await expect(buildMcpSkillTools(nodes.slice(0, 1))).resolves.toHaveLength(1);
+    expect(service.listServerSkills).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops asking when the run is stopped', async () => {
+    const run = new AbortController();
+    let page = 0;
+    service.listServerSkills.mockImplementation(async (server: string) => {
+      if (++page === 3) run.abort(new Error('stopped'));
+      return { resultType: 'complete', serverName: server, availability: 'available', skills: [{ ...entry, uri: `skill://${page}/SKILL.md` }], nextCursor: `page-${page}` };
+    });
+    await expect(buildMcpSkillTools(nodes.slice(0, 1), undefined, run.signal)).rejects.toThrow('stopped');
+    expect(service.listServerSkills).toHaveBeenCalledTimes(3);
+    expect(service.listServerSkills).toHaveBeenCalledWith('billing', undefined, run.signal);
+  });
+
+  it('names the first skills of a long list and finds every other one by a word', async () => {
+    const page = (from: number) => Array.from({ length: 50 }, (_, index) => ({
+      ...entry, uri: `skill://topic-${from + index}/SKILL.md`, frontmatter: { name: `topic-${from + index}`, description: `About number ${from + index}` },
+    }));
+    service.listServerSkills.mockImplementation(async (server: string, cursor?: string) => ({
+      resultType: 'complete', serverName: server, availability: server === 'billing' ? 'available' : 'unsupported',
+      skills: server === 'billing' ? page(Number(cursor ?? 0)) : [], nextCursor: Number(cursor ?? 0) < 450 ? String(Number(cursor ?? 0) + 50) : undefined,
+    }));
+    const [tool] = await buildMcpSkillTools(nodes);
+    expect(tool.description).toContain('billing:topic-63 ');
+    expect(tool.description).toMatch(/and \d+ more: call with find/);
+    expect(tool.description).not.toContain('topic-499');
+    const found = await executeMcpSkillTool({ find: 'topic-499' }, { conversationId: 'conv-skill', mcpNodes: nodes });
+    expect(found).toMatchObject({ success: true, data: expect.stringContaining('skill://topic-499/SKILL.md') });
   });
 
   it('asks the person once per conversation, then returns verified text as untrusted data', async () => {

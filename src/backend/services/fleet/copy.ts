@@ -28,11 +28,12 @@ export { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS };
  * Copy models, tool servers, agents, settings and logins to a linked machine (#1887).
  *
  * The items are read from this FLUJO's own stores (in the workspace of the request), shaped by `copyShape.ts` and
- * sent in one `POST /api/fleet/receive`. What a picked agent or model needs (its models, tool servers and the
+ * sent with `POST /api/fleet/receive`. What a picked agent or model needs (its models, tool servers and the
  * agents it calls) is added on its own and named in the result, so an agent never arrives without its parts.
  */
 
-const MAX_ITEMS = 200;
+/** A copy goes over in parts of this many items, so any number of them arrives. */
+const ITEMS_PER_REQUEST = 100;
 const RECEIVE_TIMEOUT_MS = 120_000;
 const KINDS: readonly FleetCopyItemKind[] = ['model', 'mcp-server', 'flow', 'persona', 'login', 'setting'];
 
@@ -42,8 +43,8 @@ const keyOf = (item: FleetCopyItem) => `${item.kind}:${item.id}`;
 
 export function validateCopyRequest(value: unknown): FleetCopyRequest {
   const body = value as Partial<FleetCopyRequest> | null;
-  if (!body || !Array.isArray(body.items) || body.items.length === 0 || body.items.length > MAX_ITEMS) {
-    throw FleetError.of('INVALID_REQUEST', `Pick between 1 and ${MAX_ITEMS} things to copy.`);
+  if (!body || !Array.isArray(body.items) || body.items.length === 0) {
+    throw FleetError.of('INVALID_REQUEST', 'Pick at least one thing to copy.');
   }
   const items: FleetCopyItem[] = [];
   for (const raw of body.items as unknown[]) {
@@ -252,22 +253,23 @@ export async function copyToMachine(machineId: string, request: FleetCopyRequest
     });
   }
   const { items, failures } = await gatherCopy(request);
-  let delivered: FleetCopyResultItem[] = [];
-  if (items.length > 0) {
+  const delivered: FleetCopyResultItem[] = [];
+  for (let from = 0; from < items.length; from += ITEMS_PER_REQUEST) {
+    const part = items.slice(from, from + ITEMS_PER_REQUEST);
     try {
-      const answer = await fleetJson<FleetCopyResult>(machineId, receivePath(items.some(item => item.carriesSecrets)), {
+      const answer = await fleetJson<FleetCopyResult>(machineId, receivePath(part.some(item => item.carriesSecrets)), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ withSecrets: request.withSecrets, items }),
+        body: JSON.stringify({ withSecrets: request.withSecrets, items: part }),
         timeoutMs: RECEIVE_TIMEOUT_MS,
       });
-      delivered = Array.isArray(answer?.results) ? answer.results : [];
+      if (Array.isArray(answer?.results)) delivered.push(...answer.results);
     } catch (error) {
       const problem = problemFrom(error);
-      delivered = items.map(item => failed(item.item, problem, item.neededBy));
+      delivered.push(...part.map(item => failed(item.item, problem, item.neededBy)));
     }
-    noteDescriptionChanged(machineId);
   }
+  if (items.length > 0) noteDescriptionChanged(machineId);
   const codex = items.find(item => item.item.kind === 'login' && item.item.id === 'codex');
   if (codex && delivered.some(result => result.ok && result.item.kind === 'login' && result.item.id === 'codex')) {
     const login = await readCodexLogin();
