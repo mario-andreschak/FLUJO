@@ -17,6 +17,7 @@ import { modelService } from '@/backend/services/model';
 import { discoverAvatarConnections } from '@/backend/services/avatar/connectionDiscovery';
 import { readAvatarWorkModel } from '@/backend/services/avatar/workModel';
 import { createHash } from 'node:crypto';
+import { nextTurn } from '../helpers/waitFor';
 
 const request = (body: object, id = crypto.randomUUID()) => new Request('http://localhost/api/avatar/native-turn', { method: 'POST', headers: { 'x-flujo-avatar-client': id, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const state = (status = 'completed') => ({ conversationId: 'conversation', status, messages: [] });
@@ -116,9 +117,33 @@ describe('avatar native voice uses canonical Flujo results', () => {
     await expect(canonicalVoiceResult('conversation', 'reply')).rejects.toBe(denied);
     expect(recoverConversationTranscript).not.toHaveBeenCalled();
   });
-  it('refuses running work, stale replies, child contributions and path traversal', async () => {
+  it('waits for a reply that is still being written, until the caller leaves', async () => {
     FlowExecutor.conversationStates.set('conversation', state('running') as never);
-    await expect(canonicalVoiceResult('conversation', 'reply')).rejects.toMatchObject({ code: 'result_not_ready' });
+    const leaving = new AbortController();
+    const left = expect(canonicalVoiceResult('conversation', 'reply', leaving.signal)).rejects.toThrow('left');
+    const pending = canonicalVoiceResult('conversation', 'reply');
+    leaving.abort(new Error('left'));
+    await left;
+    FlowExecutor.conversationStates.set('conversation', state() as never);
+    expect(await pending).toMatchObject({ reply: 'A recorded result.', status: 'completed' });
+  });
+  it('lets any number of recordings of one person and of many people wait for their turn', async () => {
+    const original = global.fetch, client = crypto.randomUUID();
+    let atOnce = 0, most = 0;
+    global.fetch = jest.fn(async () => {
+      most = Math.max(most, ++atOnce);
+      for (let turn = 0; turn < 5; turn++) await nextTurn();
+      atOnce--;
+      return Response.json({ text: 'Heard.' });
+    });
+    try {
+      const clients = [...Array(30).fill(client), ...Array.from({ length: 140 }, () => crypto.randomUUID())];
+      const answers = await Promise.all(clients.map(id => handleAvatarVoice(request(recordingPayload(), id), 'native-input')));
+      expect(answers.map(answer => answer.status).filter(status => status === 429)).toEqual([]);
+      expect(most).toBeGreaterThan(1); expect(most).toBeLessThan(clients.length);
+    } finally { global.fetch = original; }
+  });
+  it('refuses stale replies, child contributions and path traversal', async () => {
     FlowExecutor.conversationStates.set('conversation', state() as never);
     await expect(canonicalVoiceResult('conversation', 'older')).rejects.toMatchObject({ code: 'result_not_current' });
     jest.mocked(recoverConversationTranscript).mockResolvedValue({ messages: [{ id: 'reply', role: 'assistant', content: 'Child', depth: 1 }], source: 'snapshot' } as never);

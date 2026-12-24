@@ -10,7 +10,9 @@ import { recoverConversationTranscript } from '@/backend/execution/flow/conversa
 import type { SharedState } from '@/backend/execution/flow/types';
 import { loadItem } from '@/utils/storage/backend';
 import type { StorageKey } from '@/shared/types/storage';
+import { waitingLine } from '@/utils/waitingLine';
 import { getCurrentWorkspace } from '@/utils/workspace';
+import { waitFor } from '@/backend/services/fleet/providers/request';
 import { modelService } from '@/backend/services/model';
 import { discoverAvatarConnections } from './connectionDiscovery';
 import { readAvatarWorkModel } from './workModel';
@@ -26,11 +28,16 @@ export interface TrustedAvatarVoiceContext {
 }
 interface ResultProvenance { conversationId: string; messageId: string; digest: string; expires: number }
 interface Session {
-  ledger: Ledger; touched: number; calls: number[]; active: number; results: Set<string>;
+  ledger: Ledger; touched: number; results: Set<string>;
   receipts: Map<string, ResultProvenance>; epoch: number; scope: string | null;
   controllers: Set<AbortController>; revokeListeners: Map<AbortSignal, () => void>;
 }
 const sessions = new Map<string, Session>();
+/** Speech is made on this machine, one sentence of a person after the other. */
+const speaking = waitingLine('voice: speaking', { placesPerGroup: () => 1 });
+const listening = waitingLine('voice: listening', { placesPerGroup: () => 3 });
+const FINISHED = ['completed', 'awaiting_tool_approval', 'paused_debug', 'capped', 'error'];
+const LOOK_AGAIN_MS = 250;
 const config = () => ({ openrouterKey: process.env.FLUJO_AVATAR_OPENROUTER_KEY || process.env.OPENROUTER_API_KEY || '', openrouterSttModel: 'openai/whisper-large-v3' });
 export function avatarVoiceAvailable() { return Boolean(config().openrouterKey); }
 
@@ -67,11 +74,10 @@ function sessionFor(request: Request, trusted?: TrustedAvatarVoiceContext) {
   for (const [key, session] of sessions) if (now - session.touched > 30 * 60_000) removeSession(key, session);
   let session = sessions.get(owner);
   if (!session) {
-    if (sessions.size >= 128) throw new PublicError(429, 'rate_limited', 'Voice is busy. Try again shortly.');
-    session = { ledger: createNativeTurns(), touched: now, calls: [], active: 0, results: new Set(), receipts: new Map(), epoch: 0, scope, controllers: new Set(), revokeListeners: new Map() };
+    session = { ledger: createNativeTurns(), touched: now, results: new Set(), receipts: new Map(), epoch: 0, scope, controllers: new Set(), revokeListeners: new Map() };
     session.ledger.bind(owner); sessions.set(owner, session);
   }
-  session.touched = now; session.calls = session.calls.filter(call => now - call < 60_000);
+  session.touched = now;
   for (const [id, provenance] of session.receipts) if (provenance.expires <= now) session.receipts.delete(id);
   if (trusted && scope && !session.revokeListeners.has(trusted.revokeSignal)) {
     // Active calls retain their own revocation listeners. Keep only the latest
@@ -101,16 +107,25 @@ async function boundedBody(request: Request, signal: AbortSignal, maximum = 12 *
   } finally { void reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
 
-/** Narration receives only a terminal, root-level public Chat reply. It cannot
- * accept browser-supplied results, tool arguments or claims of success. */
-export async function canonicalVoiceResult(conversationId: string, messageId: string) {
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(conversationId) || !/^[A-Za-z0-9_-]{1,128}$/.test(messageId)) throw new PublicError(400, 'invalid_voice_request', 'Choose a recorded result.');
-  await assertExecutionConversationAccess(conversationId);
+async function readConversation(conversationId: string) {
   const state = FlowExecutor.conversationStates.get(conversationId)
     ?? await loadItem<SharedState | undefined>(`conversations/${conversationId}` as StorageKey, undefined);
   if (!state || state.conversationId !== conversationId) throw new PublicError(404, 'result_unavailable', 'The result is unavailable.');
   await assertExecutionStateAccess(state, conversationId);
-  if (!['completed', 'awaiting_tool_approval', 'paused_debug', 'capped', 'error'].includes(state.status ?? '')) throw new PublicError(409, 'result_not_ready', 'Work is still in progress.');
+  return state;
+}
+
+/** Narration receives only a terminal, root-level public Chat reply, and waits
+ * for work still in progress. It cannot accept browser-supplied results, tool
+ * arguments or claims of success. */
+export async function canonicalVoiceResult(conversationId: string, messageId: string, signal?: AbortSignal) {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(conversationId) || !/^[A-Za-z0-9_-]{1,128}$/.test(messageId)) throw new PublicError(400, 'invalid_voice_request', 'Choose a recorded result.');
+  await assertExecutionConversationAccess(conversationId);
+  let state = await readConversation(conversationId);
+  while (!FINISHED.includes(state.status ?? '')) {
+    await waitFor(LOOK_AGAIN_MS, signal);
+    state = await readConversation(conversationId);
+  }
   const { messages } = await recoverConversationTranscript(state);
   await assertExecutionConversationAccess(conversationId);
   await assertExecutionStateAccess(state, conversationId);
@@ -141,12 +156,15 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
   trusted?.revokeSignal.addEventListener('abort', revoke, { once: true });
   if (request.signal.aborted) abort();
   if (trusted?.revokeSignal.aborted) revoke();
-  let session: Session | undefined, epoch = 0, active = false, streaming = false, released = false;
+  let session: Session | undefined, epoch = 0, endTurn = () => {}, streaming = false, released = false;
   const release = () => {
     if (released) return; released = true;
-    if (session) { session.controllers.delete(owned); if (active) session.active--; }
+    session?.controllers.delete(owned); endTurn();
     request.signal.removeEventListener('abort', abort); trusted?.revokeSignal.removeEventListener('abort', revoke);
   };
+  const takeTurn = (line: typeof speaking, group: string) => new Promise<void>((begin, fail) => {
+    line.run(() => new Promise<void>(end => { endTurn = end; begin(); }), { group, signal: owned.signal }).catch(fail);
+  });
   const check = async () => {
     if (owned.signal.aborted) throw owned.signal.reason ?? interrupted();
     if (session && epoch !== session.epoch) throw interrupted();
@@ -169,7 +187,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
   const checkResult = async () => {
     await check();
     if (provenance) {
-      const result = await abortable(canonicalVoiceResult(provenance.conversationId, provenance.messageId), owned.signal);
+      const result = await abortable(canonicalVoiceResult(provenance.conversationId, provenance.messageId, owned.signal), owned.signal);
       await check();
       if (provenance.expires <= Date.now() || resultDigest(result) !== provenance.digest) throw new PublicError(409, 'result_not_current', 'That reply is no longer current.');
     }
@@ -229,13 +247,12 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
     }
     if (action === 'native-played') return Response.json(session.ledger.played(body));
     if (action === 'local-speech') {
-      if (session.active >= 1 || session.calls.length >= 20) throw new PublicError(429, 'rate_limited', 'Voice is busy. Try again shortly.');
-      session.active++; active = true; session.calls.push(Date.now());
+      await takeTurn(speaking, owner); await check();
       let speech;
       if ('conversationId' in body || 'messageId' in body) {
         if (Object.keys(body).some(key => !['conversationId', 'messageId', 'locale'].includes(key)) || typeof body.conversationId !== 'string' || typeof body.messageId !== 'string')
           throw new PublicError(400, 'invalid_voice_request', 'Choose a recorded reply.');
-        const result = await abortable(canonicalVoiceResult(body.conversationId, body.messageId), owned.signal); await check();
+        const result = await abortable(canonicalVoiceResult(body.conversationId, body.messageId, owned.signal), owned.signal); await check();
         provenance = { conversationId: body.conversationId, messageId: body.messageId, digest: resultDigest(result), expires: Date.now() + 60_000 };
         // The conversation flow must author a short utterance. Never turn a
         // background report into speech by clipping its first paragraph.
@@ -253,7 +270,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
       const resultKey = `${body.conversationId}:${body.messageId}`;
       if (session.results.has(resultKey)) throw new PublicError(409, 'result_already_offered', 'This result has already been offered.');
       const conversationId = String(body.conversationId), messageId = String(body.messageId);
-      const result = await abortable(canonicalVoiceResult(conversationId, messageId), owned.signal); await check();
+      const result = await abortable(canonicalVoiceResult(conversationId, messageId, owned.signal), owned.signal); await check();
       const digest = resultDigest(result);
       if (body.expectedResultDigest !== undefined && body.expectedResultDigest !== digest) throw new PublicError(409, 'result_not_current', 'That reply is no longer current.');
       if (session.results.has(resultKey)) throw new PublicError(409, 'result_already_offered', 'This result has already been offered.');
@@ -264,8 +281,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
       while (session.receipts.size > 4) session.receipts.delete(session.receipts.keys().next().value!);
       return Response.json({ taskId });
     }
-    if (session.active >= 3 || session.calls.length >= 20) throw new PublicError(429, 'rate_limited', 'Voice is busy. Try again shortly.');
-    session.active++; active = true; session.calls.push(Date.now());
+    await takeTurn(listening, owner); await check();
     if (action === 'native-input') {
       let started;
       const timer = setTimeout(abort, 45_000);
