@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 352.
+Route files: 362.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -70,8 +70,10 @@ Route files: 352.
 | `/api/fleet/machines/{machineId}/actions` | POST | [source](../../src/app/api/fleet/machines/[machineId]/actions/route.ts) |
 | `/api/fleet/machines/{machineId}/ask` | POST | [source](../../src/app/api/fleet/machines/[machineId]/ask/route.ts) |
 | `/api/fleet/machines/{machineId}/copy` | POST | [source](../../src/app/api/fleet/machines/[machineId]/copy/route.ts) |
+| `/api/fleet/machines/{machineId}/in-step` | GET, PATCH | [source](../../src/app/api/fleet/machines/[machineId]/in-step/route.ts) |
 | `/api/fleet/machines/{machineId}/mcp/{server}` | DELETE, GET, POST | [source](../../src/app/api/fleet/machines/[machineId]/mcp/[server]/route.ts) |
 | `/api/fleet/machines/{machineId}/open` | POST | [source](../../src/app/api/fleet/machines/[machineId]/open/route.ts) |
+| `/api/fleet/machines/{machineId}/remove` | POST | [source](../../src/app/api/fleet/machines/[machineId]/remove/route.ts) |
 | `/api/fleet/machines/{machineId}/resources` | GET | [source](../../src/app/api/fleet/machines/[machineId]/resources/route.ts) |
 | `/api/fleet/machines/{machineId}/teams` | POST | [source](../../src/app/api/fleet/machines/[machineId]/teams/route.ts) |
 | `/api/fleet/machines/{machineId}/teams/{teamId}` | GET, PATCH | [source](../../src/app/api/fleet/machines/[machineId]/teams/[teamId]/route.ts) |
@@ -91,6 +93,8 @@ Route files: 352.
 | `/api/fleet/reach/address` | POST | [source](../../src/app/api/fleet/reach/address/route.ts) |
 | `/api/fleet/reach/card` | GET, POST | [source](../../src/app/api/fleet/reach/card/route.ts) |
 | `/api/fleet/receive` | POST | [source](../../src/app/api/fleet/receive/route.ts) |
+| `/api/fleet/receive/in-step` | POST | [source](../../src/app/api/fleet/receive/in-step/route.ts) |
+| `/api/fleet/remove` | POST | [source](../../src/app/api/fleet/remove/route.ts) |
 | `/api/fleet/swarms/{swarmId}/action` | POST | [source](../../src/app/api/fleet/swarms/[swarmId]/action/route.ts) |
 | `/api/fleet/this` | GET, PATCH | [source](../../src/app/api/fleet/this/route.ts) |
 | `/api/flow` | GET, POST | [source](../../src/app/api/flow/route.ts) |
@@ -99,21 +103,25 @@ Route files: 352.
 | `/api/flow/generate` | POST | [source](../../src/app/api/flow/generate/route.ts) |
 | `/api/flow/generate/visual` | POST | [source](../../src/app/api/flow/generate/visual/route.ts) |
 | `/api/flow/improve` | POST | [source](../../src/app/api/flow/improve/route.ts) |
+| `/api/flow/list` | GET | [source](../../src/app/api/flow/list/route.ts) |
 | `/api/flow/model-agent` | POST | [source](../../src/app/api/flow/model-agent/route.ts) |
 | `/api/flow/prompt-renderer` | POST | [source](../../src/app/api/flow/prompt-renderer/route.ts) |
 | `/api/flow/quick-chat` | POST | [source](../../src/app/api/flow/quick-chat/route.ts) |
 | `/api/flow/repair` | POST | [source](../../src/app/api/flow/repair/route.ts) |
 | `/api/flow/{id}` | DELETE, GET, PATCH, PUT | [source](../../src/app/api/flow/[id]/route.ts) |
+| `/api/flow/{id}/changes` | POST | [source](../../src/app/api/flow/[id]/changes/route.ts) |
 | `/api/flow/{id}/convert-process-to-subflow` | POST | [source](../../src/app/api/flow/[id]/convert-process-to-subflow/route.ts) |
 | `/api/flow/{id}/models` | GET | [source](../../src/app/api/flow/[id]/models/route.ts) |
+| `/api/flow/{id}/use` | GET | [source](../../src/app/api/flow/[id]/use/route.ts) |
 | `/api/flow/{id}/versions` | GET | [source](../../src/app/api/flow/[id]/versions/route.ts) |
 | `/api/flow/{id}/versions/{versionId}` | GET | [source](../../src/app/api/flow/[id]/versions/[versionId]/route.ts) |
 | `/api/git` | POST | [source](../../src/app/api/git/route.ts) |
 | `/api/harness` | GET, POST | [source](../../src/app/api/harness/route.ts) |
 | `/api/harness/comparisons` | GET, POST | [source](../../src/app/api/harness/comparisons/route.ts) |
 | `/api/harness/comparisons/{id}` | DELETE, GET | [source](../../src/app/api/harness/comparisons/[id]/route.ts) |
+| `/api/harness/examples` | GET | [source](../../src/app/api/harness/examples/route.ts) |
 | `/api/harness/profiles` | GET, POST | [source](../../src/app/api/harness/profiles/route.ts) |
-| `/api/harness/{id}` | GET, POST | [source](../../src/app/api/harness/[id]/route.ts) |
+| `/api/harness/{id}` | DELETE, GET, POST | [source](../../src/app/api/harness/[id]/route.ts) |
 | `/api/history` | GET, POST | [source](../../src/app/api/history/route.ts) |
 | `/api/human-tasks` | GET | [source](../../src/app/api/human-tasks/route.ts) |
 | `/api/human-tasks/{requestId}` | GET, POST | [source](../../src/app/api/human-tasks/[requestId]/route.ts) |
@@ -170,7 +178,7 @@ Route files: 352.
 | `/api/model/provider` | POST | [source](../../src/app/api/model/provider/route.ts) |
 | `/api/model/subscriptions` | GET, POST | [source](../../src/app/api/model/subscriptions/route.ts) |
 | `/api/model/test` | POST | [source](../../src/app/api/model/test/route.ts) |
-| `/api/model/{id}` | DELETE, GET, PUT | [source](../../src/app/api/model/[id]/route.ts) |
+| `/api/model/{id}` | DELETE, GET, PATCH, PUT | [source](../../src/app/api/model/[id]/route.ts) |
 | `/api/network-exposure` | GET | [source](../../src/app/api/network-exposure/route.ts) |
 | `/api/oauth/callback` | GET, POST | [source](../../src/app/api/oauth/callback/route.ts) |
 | `/api/oauth/initiate` | POST | [source](../../src/app/api/oauth/initiate/route.ts) |
@@ -259,6 +267,7 @@ Route files: 352.
 | `/v1/chat/conversations/list` | GET | [source](../../src/app/v1/chat/conversations/list/route.ts) |
 | `/v1/chat/conversations/marks` | PATCH | [source](../../src/app/v1/chat/conversations/marks/route.ts) |
 | `/v1/chat/conversations/restore` | POST | [source](../../src/app/v1/chat/conversations/restore/route.ts) |
+| `/v1/chat/conversations/search` | GET | [source](../../src/app/v1/chat/conversations/search/route.ts) |
 | `/v1/chat/conversations/{conversationId}` | DELETE, GET, PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/route.ts) |
 | `/v1/chat/conversations/{conversationId}/breakpoints` | PUT | [source](../../src/app/v1/chat/conversations/[conversationId]/breakpoints/route.ts) |
 | `/v1/chat/conversations/{conversationId}/cancel` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/cancel/route.ts) |
@@ -284,6 +293,7 @@ Route files: 352.
 | `/v1/chat/conversations/{conversationId}/resources/{resourceId}/content` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/[resourceId]/content/route.ts) |
 | `/v1/chat/conversations/{conversationId}/respond` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/respond/route.ts) |
 | `/v1/chat/conversations/{conversationId}/revert` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/revert/route.ts) |
+| `/v1/chat/conversations/{conversationId}/search` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/search/route.ts) |
 | `/v1/chat/conversations/{conversationId}/truncate` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/truncate/route.ts) |
 | `/v1/chat/conversations/{conversationId}/ultracode` | GET, PUT | [source](../../src/app/v1/chat/conversations/[conversationId]/ultracode/route.ts) |
 | `/v1/chat/conversations/{conversationId}/wire-preview` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/wire-preview/route.ts) |

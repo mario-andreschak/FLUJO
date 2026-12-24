@@ -1,5 +1,4 @@
 import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
-import { cancelPersonaFlowDispatchById, listPersonaFlowDispatches } from '@/backend/services/enduringAgents';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
 import { quickChatFlowId } from '@/utils/shared/quickChat';
@@ -32,6 +31,7 @@ async function stopPersonaWork(id: string): Promise<void> {
   const state = getConversationStates().get(id) ?? await loadConversationFileMetadata<SharedState>(id);
   const personaId = state?.personaAttribution?.personaId ?? state?.personaInstructionContext?.personaId ?? state?.personaTargetId;
   if (!personaId) return;
+  const { cancelPersonaFlowDispatchById, listPersonaFlowDispatches } = await import('@/backend/services/enduringAgents');
   const work = (await listPersonaFlowDispatches(personaId)).filter(({ state: status, outcome, flowInput }) => (
     !FINISHED.has(status) && (outcome?.conversationId ?? flowInput?.conversationId) === id
   ));

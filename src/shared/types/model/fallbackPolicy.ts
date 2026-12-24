@@ -32,11 +32,17 @@ export function hasOwnerBoundFallbackMember(model: Model, models: readonly Model
     models.some(member => member.id === id && isOwnerCredentialBoundModel(member))));
 }
 
-/** `withDeletedMembers`: a policy saved before some of its members were deleted goes on with the others. */
+export interface FallbackPolicyRules {
+  /** A policy saved before some of its members were deleted goes on with the others. */
+  withDeletedMembers?: boolean;
+  /** The members it had until now. They may stay, also while they are in the trash. */
+  savedMembers?: readonly string[];
+}
+
 export function validateFallbackPolicy(
   model: Model,
   models: readonly Model[],
-  { withDeletedMembers = false }: { withDeletedMembers?: boolean } = {},
+  { withDeletedMembers = false, savedMembers = [] }: FallbackPolicyRules = {},
 ): string | undefined {
   if (model.fallbackPolicy === undefined) return undefined;
   if (typeof model.id !== 'string' || !model.id.trim()) return 'Policy model ID is required';
@@ -55,7 +61,7 @@ export function validateFallbackPolicy(
   for (const id of policy.modelIds) {
     if (typeof id !== 'string' || id === model.id) return 'A policy cannot reference itself';
     const member = models.find(item => item.id === id);
-    if (!member && withDeletedMembers) continue;
+    if (!member && (withDeletedMembers || savedMembers.includes(id))) continue;
     if (!member) return `Policy model not found: ${id}`;
     if (member.fallbackPolicy) return 'Nested fallback policies are not supported';
   }

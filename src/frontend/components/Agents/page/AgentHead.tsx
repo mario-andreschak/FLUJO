@@ -81,7 +81,7 @@ export default function AgentHead({ work, back, onTry, onChangeWithAi, onCheck, 
     <PageHead
       leading={(
         <>
-          <QuietButton href={back.href} onClick={back.onClick} sx={{ ml: -1, px: 1, color: 'text.secondary', fontWeight: 'fontWeightRegular' }}>{back.label}</QuietButton>
+          <QuietButton href={back.href} onClick={back.onClick} sx={{ mx: -0.75, px: 0.75, color: 'text.secondary', fontWeight: 'fontWeightRegular' }}>{back.label}</QuietButton>
           <Typography component="span" aria-hidden color="textSecondary">/</Typography>
         </>
       )}

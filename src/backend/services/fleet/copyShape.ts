@@ -19,11 +19,12 @@ import { FleetError } from './errors';
 
 export interface Shaped<T> {
   data: T;
-  carriesSecrets: boolean;
+  /** The secrets inside `data`, in plain words. */
+  secrets: string[];
   leftOut: string[];
 }
 
-class LeftOut {
+class Names {
   readonly list: string[] = [];
   add(what: string): void {
     if (!this.list.includes(what)) this.list.push(what);
@@ -43,36 +44,36 @@ async function openSecret(value: string, what: string): Promise<string> {
 
 /** A model, with its key in plain text only when `withSecrets`. */
 export async function shapeModel(model: Model, withSecrets: boolean): Promise<Shaped<Model>> {
-  const leftOut = new LeftOut();
+  const leftOut = new Names();
+  const secrets = new Names();
   const { ownerCredentialBinding, ...rest } = model;
   if (ownerCredentialBinding) leftOut.add('Sign-in of the model (it belongs to another account)');
   const key = model.ApiKey ?? '';
-  let carriesSecrets = false;
   let apiKey = '';
   if (!key) apiKey = '';
   else if (isGlobalReference(key)) apiKey = key;
   else if (withSecrets) {
     apiKey = await openSecret(key, `key of the model "${model.displayName || model.name}"`);
-    carriesSecrets = apiKey !== '';
+    if (apiKey) secrets.add('API key');
   } else leftOut.add('API key');
-  const login = model.baseUrl ? shapeAddressLogin(model.baseUrl, withSecrets, leftOut) : undefined;
+  const baseUrl = model.baseUrl && shapeAddressLogin(model.baseUrl, withSecrets, leftOut, secrets);
   return {
-    data: { ...rest, ApiKey: apiKey, ...(model.baseUrl === undefined ? {} : { baseUrl: login?.address ?? model.baseUrl }) },
-    carriesSecrets: carriesSecrets || Boolean(login?.carriesLogin),
+    data: { ...rest, ApiKey: apiKey, ...(baseUrl === undefined ? {} : { baseUrl }) },
+    secrets: secrets.list,
     leftOut: leftOut.list,
   };
 }
 
 /** An address with a user name or password inside: kept, and counted as a secret, only `withSecrets`. */
-function shapeAddressLogin(address: string, withSecrets: boolean, leftOut: LeftOut): { address: string; carriesLogin: boolean } {
+function shapeAddressLogin(address: string, withSecrets: boolean, leftOut: Names, secrets: Names): string {
   let url: URL;
-  try { url = new URL(address); } catch { return { address, carriesLogin: false }; }
-  if (!url.username && !url.password) return { address, carriesLogin: false };
-  if (withSecrets) return { address, carriesLogin: true };
+  try { url = new URL(address); } catch { return address; }
+  if (!url.username && !url.password) return address;
+  (withSecrets ? secrets : leftOut).add('User name and password inside the address');
+  if (withSecrets) return address;
   url.username = '';
   url.password = '';
-  leftOut.add('User name and password inside the address');
-  return { address: url.toString(), carriesLogin: false };
+  return url.toString();
 }
 
 /** Fields that only make sense on this machine, or hold a live sign-in. */
@@ -83,7 +84,7 @@ const MCP_LOCAL_ONLY = [
   'oauthStateDiscovery', 'authorizationUrl',
 ] as const;
 
-async function shapeValues(record: unknown, label: string, withSecrets: boolean, leftOut: LeftOut, found: { secrets: boolean }): Promise<Record<string, EnvVarValue> | undefined> {
+async function shapeValues(record: unknown, label: string, withSecrets: boolean, leftOut: Names, secrets: Names): Promise<Record<string, EnvVarValue> | undefined> {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return undefined;
   const out: Record<string, EnvVarValue> = {};
   for (const [key, raw] of Object.entries(record as Record<string, unknown>)) {
@@ -105,15 +106,15 @@ async function shapeValues(record: unknown, label: string, withSecrets: boolean,
       continue;
     }
     out[key] = { value: await openSecret(value, `${label.toLowerCase()} ${key}`), metadata: { isSecret: true } };
-    found.secrets = true;
+    secrets.add(`${label} ${key}`);
   }
   return out;
 }
 
 /** A tool server config with its environment and headers; secret values in plain text only when `withSecrets`. */
 export async function shapeServer(config: MCPServerConfig, withSecrets: boolean): Promise<Shaped<Record<string, unknown>>> {
-  const leftOut = new LeftOut();
-  const found = { secrets: false };
+  const leftOut = new Names();
+  const secrets = new Names();
   const copy: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(config)) {
     if ((MCP_LOCAL_ONLY as readonly string[]).includes(key) || typeof value === 'function' || value === undefined) continue;
@@ -121,27 +122,25 @@ export async function shapeServer(config: MCPServerConfig, withSecrets: boolean)
   }
   if ('oauthTokens' in config && config.oauthTokens) leftOut.add('Sign-in of the tool server (sign in again on that machine)');
   if (typeof copy.serverUrl === 'string' && copy.serverUrl) {
-    const login = shapeAddressLogin(copy.serverUrl, withSecrets, leftOut);
-    copy.serverUrl = login.address;
-    if (login.carriesLogin) found.secrets = true;
+    copy.serverUrl = shapeAddressLogin(copy.serverUrl, withSecrets, leftOut, secrets);
   }
-  if (copy.env !== undefined) copy.env = await shapeValues(copy.env, 'Environment variable', withSecrets, leftOut, found);
-  if (copy.headers !== undefined) copy.headers = await shapeValues(copy.headers, 'Header', withSecrets, leftOut, found);
+  if (copy.env !== undefined) copy.env = await shapeValues(copy.env, 'Environment variable', withSecrets, leftOut, secrets);
+  if (copy.headers !== undefined) copy.headers = await shapeValues(copy.headers, 'Header', withSecrets, leftOut, secrets);
   if (copy.launch && typeof copy.launch === 'object') {
     const launch = copy.launch as Record<string, unknown>;
     delete launch.cwd;
-    if (launch.env !== undefined) launch.env = await shapeValues(launch.env, 'Start-up environment variable', withSecrets, leftOut, found);
+    if (launch.env !== undefined) launch.env = await shapeValues(launch.env, 'Start-up environment variable', withSecrets, leftOut, secrets);
   }
   if (typeof copy.oauthClientSecret === 'string' && copy.oauthClientSecret && !isGlobalReference(copy.oauthClientSecret)) {
     if (withSecrets) {
       copy.oauthClientSecret = await openSecret(copy.oauthClientSecret, 'OAuth client secret');
-      found.secrets = true;
+      secrets.add('OAuth client secret');
     } else {
       delete copy.oauthClientSecret;
       leftOut.add('OAuth client secret');
     }
   }
-  return { data: copy, carriesSecrets: found.secrets, leftOut: leftOut.list };
+  return { data: copy, secrets: secrets.list, leftOut: leftOut.list };
 }
 
 /** A setting's value as every version of FLUJO reads it. */
@@ -157,5 +156,5 @@ export function shapeFlow(flow: Flow): Shaped<Record<string, unknown>> {
     if (rule === undefined || rule === 'drop' || value === undefined) continue;
     out[key] = structuredClone(value);
   }
-  return { data: out, carriesSecrets: false, leftOut: [] };
+  return { data: out, secrets: [], leftOut: [] };
 }

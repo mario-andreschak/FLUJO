@@ -1,7 +1,6 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { readModelTurnSnapshotResponse } from '@/backend/execution/flow/modelTurnArchive';
-import { ModelTurnArchiveReadError } from '@/backend/execution/flow/modelTurnArchiveReadBudget';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
@@ -19,17 +18,8 @@ async function GET_handler(
   if (!(await loadConversationStateReadOnly(conversationId))) {
     return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
   }
-  let body: Awaited<ReturnType<typeof readModelTurnSnapshotResponse>>;
   const framed = request.nextUrl.searchParams.get('format') === 'chunks';
-  try {
-    body = framed ? await readModelTurnSnapshotResponse(conversationId, dispatchId, request.signal, true)
-      : await readModelTurnSnapshotResponse(conversationId, dispatchId, request.signal);
-  } catch (error) {
-    if (!(error instanceof ModelTurnArchiveReadError)) throw error;
-    return NextResponse.json({ error: error.message, code: error.code }, {
-      status: error.status, headers: { 'Cache-Control': 'no-store' },
-    });
-  }
+  const body = await readModelTurnSnapshotResponse(conversationId, dispatchId, request.signal, framed);
   if (!body) {
     return NextResponse.json({ error: 'Model turn not found' }, { status: 404 });
   }

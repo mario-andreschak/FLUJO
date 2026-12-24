@@ -26,14 +26,14 @@
 // The Claude entry is renamed claude-haiku-5-5 here: this check never runs another Claude model.
 import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { OWNER_WRITE, call, newSealSecret, pause, startInstance, stopInstance, waitReady } from './fleet-instances.mjs';
 import { closeSharingNoticeWhenShown, gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
 import { seedCredentials } from './harness-eval/run.mjs';
+import { readRuntimeModelTurns } from './persona-goal-acceptance/model-turn-archive.mjs';
 
 function option(name, fallback) {
   const index = process.argv.indexOf(`--${name}`);
@@ -232,14 +232,10 @@ async function conversation(instance, conversationId) {
 /** The tool names of each model request B kept for a conversation, oldest first. */
 async function toolsSentToTheModel(b, conversationId) {
   const folder = path.join(b.dataDir, 'workspaces', 'default-workspace', 'db', 'model-turns', conversationId);
-  const files = (await readdir(folder).catch(() => [])).filter((file) => file.endsWith('.json.gz'));
-  const requests = await Promise.all(files.map(async (file) => {
-    const archived = JSON.parse(gunzipSync(await readFile(path.join(folder, file))).toString('utf8'));
-    const request = archived.sdkRequest ?? {};
+  return (await readRuntimeModelTurns(folder)).map(({ turn, request = {} }) => {
     const names = (request.tools ?? request.params?.tools ?? request.body?.tools ?? []).map((tool) => tool.name ?? tool.function?.name);
-    return { file, at: archived.entry?.timestamp, names, repeated: names.filter((name, index) => names.indexOf(name) !== index) };
-  }));
-  return requests.toSorted((left, right) => (left.at ?? 0) - (right.at ?? 0));
+    return { id: turn.id, at: turn.timestamp, names, repeated: names.filter((name, index) => names.indexOf(name) !== index) };
+  });
 }
 
 /** B's conversations, newest first. */

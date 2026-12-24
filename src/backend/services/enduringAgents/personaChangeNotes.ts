@@ -18,6 +18,6 @@ export function personaSettings(persona: Persona): PersonaSettings {
 export async function notePersonaSave(before: Persona | null, after: Persona): Promise<void> {
   const [settingsBefore, settingsAfter] = [before && personaSettings(before), personaSettings(after)];
   if (isDeepStrictEqual(settingsBefore, settingsAfter)) return;
-  if (before) await keepPersonaVersion(before, after);
+  if (before && before.provisioningState === after.provisioningState) await keepPersonaVersion(before, after);
   await noteItemSave('persona', { itemId: after.id, name: after.name, before: settingsBefore, after: settingsAfter });
 }

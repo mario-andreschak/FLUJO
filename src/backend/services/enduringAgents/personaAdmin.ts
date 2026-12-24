@@ -10,8 +10,8 @@ import {
   type PersonaPresentation,
   type UpdatePersonaInput,
 } from '@/shared/types/enduringAgent';
-import { isSame } from '@/shared/utils/mergeChanges';
 
+import type { PersonaParts } from '@/backend/services/fleet/machineChanges';
 import {
   PersonaDomainConflictError,
   PersonaDomainNotFoundError,
@@ -19,6 +19,7 @@ import {
 } from './domainMutation';
 import { personaSettings, type PersonaSettings } from './personaChangeNotes';
 import { effectiveFlowRef } from './personaComposition';
+import { restorePersonaParts } from './personaCopy';
 import { replacedBy } from './personaVersions';
 import {
   BehaviorBindingActivationConflictError,
@@ -97,34 +98,32 @@ export async function updatePersonaSettings(
 }
 
 /** Gives a Persona the settings it had before a linked machine's work changed them (#1926). */
-export async function restorePersonaSettings(personaId: string, settings: PersonaSettings): Promise<Persona> {
-  return putSettingsBack(personaId, settings.roleVersionId, (persona) => ({
-    ...persona,
-    ...Object.fromEntries(Object.keys(personaSettings(persona)).map(key => [key, undefined])),
-    ...settings,
-  }));
+export async function restorePersonaSettings(personaId: string, settings: PersonaSettings, parts?: PersonaParts): Promise<Persona> {
+  return putSettingsBack(personaId, settings.roleVersionId, async (persona) => {
+    if (parts) await restorePersonaParts(personaId, parts);
+    const active = new Set((await listMemoryItems(personaId, { statuses: ['active'] })).map(({ id }) => id));
+    const chosen = settings.composition?.memoryRefs;
+    return {
+      ...persona,
+      ...Object.fromEntries(Object.keys(personaSettings(persona)).map(key => [key, undefined])),
+      ...settings,
+      ...(chosen ? { coreMemoryItemIds: chosen.filter((id) => active.has(id)) } : {}),
+    };
+  });
 }
 
 async function putSettingsBack(
   personaId: string,
   roleVersionId: string | undefined,
-  earlier: (persona: Persona) => Persona,
+  earlier: (persona: Persona) => Persona | Promise<Persona>,
 ): Promise<Persona> {
   const current = await getPersona(personaId);
   const roleChanged = roleVersionId !== undefined && current !== null && roleVersionId !== current.roleVersionId;
   return withPersonaDomainMutation(personaId, roleChanged ? { nextRoleVersionId: roleVersionId } : {},
-    async ({ persona, updatePersona }) => {
-      const next = earlier(persona);
-      const chosen = next.composition?.memoryRefs;
-      const active = new Set((await listMemoryItems(personaId, { statuses: ['active'] })).map(({ id }) => id));
-      return updatePersona(PersonaSchema.parse({
-        ...next,
-        ...(chosen && !isSame(chosen, persona.composition?.memoryRefs)
-          ? { coreMemoryItemIds: chosen.filter((id) => active.has(id)) }
-          : {}),
-        updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
-      }));
-    });
+    async ({ persona, updatePersona }) => updatePersona(PersonaSchema.parse({
+      ...await earlier(persona),
+      updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
+    })));
 }
 
 const COMPOSITION_FIELDS: ReadonlySet<string> = new Set(['coreBinding', 'behaviors']);

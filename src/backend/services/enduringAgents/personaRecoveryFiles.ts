@@ -1,7 +1,7 @@
 import { PersonaRecoveryError, PersonaRecoverySourceChangedError } from './personaRecoveryError';
 import { constants, promises as fs, type Stats } from 'node:fs';
 import path from 'node:path';
-import { PERSONA_RECOVERY_ZIP_LIMITS } from './personaRecoveryZip';
+import { PERSONA_RECOVERY_ZIP_LIMITS, personaRecoveryFileByteLimit } from './personaRecoveryZip';
 import { canonicalRealpath } from '../../../utils/realpath';
 
 type Fingerprint = Pick<Stats, 'dev' | 'ino' | 'size' | 'mtimeMs' | 'ctimeMs' | 'nlink'>;
@@ -93,8 +93,8 @@ export class PersonaRecoveryFileReader {
       return undefined;
     }
     if (stats.isSymbolicLink() || !stats.isFile() || stats.nlink !== 1) throw new PersonaRecoveryError(`Recovery input is not an unlinked regular file: ${relative}`);
-    const fileLimit = this.options.fileBytes ?? (relative === 'db/persona-recovery/source.zip'
-      ? PERSONA_RECOVERY_ZIP_LIMITS.archiveBytes : PERSONA_RECOVERY_ZIP_LIMITS.fileBytes);
+    const fileLimit = this.options.fileBytes ?? personaRecoveryFileByteLimit(
+      relative === 'db/persona-recovery/source.zip' ? 'evidence/recovery-source.zip' : relative.replace(/^db\//, ''));
     if (stats.size > fileLimit
       || this.bytes + stats.size > (this.options.totalBytes ?? PERSONA_RECOVERY_ZIP_LIMITS.totalBytes)) {
       throw new PersonaRecoveryError('Persona recovery capture exceeds the byte limit.');
