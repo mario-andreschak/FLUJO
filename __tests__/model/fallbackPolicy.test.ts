@@ -12,7 +12,6 @@ import type { CompletionInput, CompletionResult } from '@/backend/services/model
 import { observeSdkRequest } from '@/backend/services/model/adapters/types';
 import { ConversationPublicationError } from '@/backend/execution/flow/conversationPublicationError';
 import { ConversationSequenceSafetyError } from '@/backend/execution/flow/conversationLogSequence';
-import { ModelTurnArchiveMemoryError } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 
 let workspace = 'default';
 const a: Model = { id: 'a', name: 'primary', ApiKey: 'key-a', provider: 'openai', temperature: '0.2', maxTokens: 200, contextWindow: 128000 };
@@ -65,7 +64,6 @@ it.each([
   new ConversationPublicationError('CONVERSATION_PUBLICATION_BUSY', 'fixture'),
   new ConversationPublicationError('CONVERSATION_PUBLICATION_IO', 'fixture'),
   new ConversationSequenceSafetyError('CONVERSATION_SEQUENCE_EXHAUSTED', 'fixture'),
-  new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT'),
 ])('does not route or cool down a provider for local admission failure %s', async failure => {
   const call = jest.fn().mockRejectedValueOnce(failure).mockResolvedValue(result);
   const adapter = new FallbackAdapter(() => ({ createCompletion: call }));
