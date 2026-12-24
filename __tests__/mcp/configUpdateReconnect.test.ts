@@ -257,6 +257,7 @@ describe('static Authorization header OAuth-scope cleanup', () => {
         probeOAuthSupportMock.mockResolvedValue({ oauthCapable: false });
         refuse(error);
         const svc = new MCPService();
+        global.__mcp_starting_up = false;
         await svc.connectServer('online');
         expect(await svc.getServerStatus('online')).toMatchObject({
           status: 'requires_authentication', message: expect.stringContaining('Authorization'), ...(reason ? { stderrOutput: reason } : {}),
