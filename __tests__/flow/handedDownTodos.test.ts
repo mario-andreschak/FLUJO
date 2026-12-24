@@ -23,6 +23,8 @@ describe('handed-down to-do lists (#1706 step 6)', () => {
     const long = Array.from({ length: 400 }, (_, index) => `${index} ${'detail '.repeat(200)}`.trim());
     expect(checklistFrom(long)).toEqual(long);
     expect(checklistFrom('a')).toEqual({ error: 'checklist is a list of short texts.' });
+    const backlog = Array.from({ length: 300 }, (_, index) => `${index} ${'word '.repeat(300)}`.trim());
+    expect(checklistFrom(backlog)).toEqual(backlog);
   });
 
   it('starts only a new child conversation with the checklist, and tells who the child is', async () => {

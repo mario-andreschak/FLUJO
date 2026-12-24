@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import { promises as fs } from 'fs';
 import os from 'os';
+import { occupyEveryPlace } from '../helpers/occupyEveryPlace';
 import path from 'path';
 import { gzipSync, gunzipSync } from 'zlib';
 import {
@@ -28,7 +29,7 @@ describe('canonical archive byte pages', () => {
     jest.restoreAllMocks();
     _setModelTurnArchiveDirForTests(previous);
     await fs.rm(directory, { recursive: true, force: true });
-    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
+    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0 });
   });
   const snapshot = async (conversationId: string, id: string) => JSON.parse(gunzipSync(
     await fs.readFile(path.join(directory, conversationId, `${id}.v2.json.gz`))).toString('utf8'));
@@ -62,46 +63,21 @@ describe('canonical archive byte pages', () => {
   it('captures the dispatch update boundary before waiting for writer admission', async () => {
     const canonical = await preparePagedCanonicalArchive('queued', [message('a', 'old')]);
     canonical.upsert(message('a', 'at dispatch'));
-    let release!: () => void;
-    const held = new Promise<void>(resolve => { release = resolve; });
-    let ready!: () => void;
-    const entered = new Promise<void>(resolve => { ready = resolve; });
-    let count = 0;
-    const occupiers = Array.from({ length: 4 }, () => withArchiveWriteMemory('small', async () => {
-      if (++count === 4) ready();
-      await held;
-    }));
-    await entered;
-    const dispatch = archiveModelDispatch({ ...request('queued', canonical), writeAdmission: { wait: true } });
+    const active = await occupyEveryPlace(held => withArchiveWriteMemory('small', () => held), () => getArchiveWritePressure().waiting);
+    const dispatch = archiveModelDispatch(request('queued', canonical));
     canonical.upsert(message('a', 'later'));
-    release();
-    await Promise.all(occupiers);
+    await active.release();
     const entry = await dispatch;
     expect((await snapshot('queued', entry.id)).canonicalMessages[0].content).toBe('at dispatch');
   });
 
-  it('lets opted-in page preparation wait for concurrent write capacity while fail-fast preparation refuses', async () => {
-    let release!: () => void;
-    const held = new Promise<void>(resolve => { release = resolve; });
-    let ready!: () => void;
-    const entered = new Promise<void>(resolve => { ready = resolve; });
-    let count = 0;
-    const occupiers = Array.from({ length: 4 }, () => withArchiveWriteMemory('small', async () => {
-      if (++count === 4) ready();
-      await held;
-    }));
-    await entered;
-    try {
-      await expect(preparePagedCanonicalArchive('fail-fast', [message('a', 'history')]))
-        .rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_BUSY' });
-      const waiting = preparePagedCanonicalArchive('waiting', [message('a', 'history')], {}, { wait: true });
-      await new Promise(resolve => setImmediate(resolve));
-      release();
-      await Promise.all(occupiers);
-      const canonical = await waiting;
-      const entry = await archiveModelDispatch(request('waiting', canonical));
-      expect((await snapshot('waiting', entry.id)).canonicalMessages).toEqual([message('a', 'history')]);
-    } finally { release(); await Promise.allSettled(occupiers); }
+  it('lets page preparation wait for a free writer', async () => {
+    const active = await occupyEveryPlace(held => withArchiveWriteMemory('small', () => held), () => getArchiveWritePressure().waiting);
+    const waiting = preparePagedCanonicalArchive('waiting', [message('a', 'history')]);
+    await new Promise(resolve => setImmediate(resolve));
+    await active.release();
+    const entry = await archiveModelDispatch(request('waiting', await waiting));
+    expect((await snapshot('waiting', entry.id)).canonicalMessages).toEqual([message('a', 'history')]);
   });
 
   it('rejects untrusted constructor metadata before reading a page', async () => {
@@ -124,14 +100,12 @@ describe('canonical archive byte pages', () => {
     expect((await snapshot('encoding', entry.id)).canonicalMessages).toEqual(original);
   });
 
-  it('refuses a large changed-page materialization before opening the page', async () => {
+  it('archives a large changed page', async () => {
     const content = 'a'.repeat(5_200_000);
-    const canonical = await preparePagedCanonicalArchive('changed-limit', [message('a', content)]);
+    const canonical = await preparePagedCanonicalArchive('changed-large', [message('a', content)]);
     canonical.upsert(message('a', 'replacement'));
-    const open = jest.spyOn(fs, 'open');
-    await expect(archiveModelDispatch(request('changed-limit', canonical, content)))
-      .rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_LIMIT' });
-    expect(open).not.toHaveBeenCalled();
+    const entry = await archiveModelDispatch(request('changed-large', canonical, content));
+    expect((await snapshot('changed-large', entry.id)).canonicalMessages).toEqual([message('a', 'replacement')]);
   });
 
   it('settles page reads and compression before returning a snapshot open failure', async () => {

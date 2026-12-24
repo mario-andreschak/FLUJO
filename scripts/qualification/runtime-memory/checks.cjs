@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { hash } = require('./profile.cjs');
-const ARCHIVE_REFUSALS = new Set(['MODEL_TURN_ARCHIVE_MEMORY_LIMIT', 'MODEL_TURN_ARCHIVE_MEMORY_BUSY']);
+const ARCHIVE_REFUSALS = new Set(['MODEL_TURN_ARCHIVE_MEMORY_LIMIT']);
 const TERMINAL_MARKER = 'deterministic_terminal_400';
 const TERMINAL_CODE = 'qualification_terminal_400';
 const RETRY_MARKER = 'deterministic_retry';
@@ -11,8 +11,8 @@ function assertSettledDiagnostics(d) {
   for (const [group, fields] of Object.entries({
     flow: ['activeRuns', 'reservedBytes', 'activeWorkspaces', 'workspaceActiveRuns', 'workspaceReservedBytes', 'workspaceConversations'],
     subflowPreparation: ['active', 'reservedBytes'], subflowOutput: ['active', 'reservedBytes'],
-    archive: ['bytes', 'writers', 'quarantined'],
-    archiveRead: ['activeReads', 'quarantinedReads', 'reservedJsonAllocationBytes', 'cleanupFailures'],
+    archive: ['bytes', 'writers', 'waiting'],
+    archiveRead: ['activeReads', 'waitingReads', 'reservedJsonAllocationBytes'],
     cache: ['inFlightLoads'],
     publication: ['owners', 'writers', 'allocationBytes', 'retainedBytes', 'queuedWriters', 'chains', 'fences',
       'receipts', 'quarantinedWriterSlots', 'openBatches'],

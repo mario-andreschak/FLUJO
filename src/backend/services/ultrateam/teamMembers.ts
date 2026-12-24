@@ -13,7 +13,7 @@ import { UltrateamActionError } from './teamErrors';
 import {
   ensureUltrateamRunning, giveSeatFreshAgent, occupantTurnsOf, releaseMember, startUltrateam, stopMemberLoop, stopOutsideWorker, withUltrateamBoard,
 } from './teamRunner';
-import { listChatUltrateams, loadUltrateam, mutateUltrateam, type UltrateamMemberRecord, type UltrateamRecord } from './teamStore';
+import { loadUltrateam, mutateUltrateam, type UltrateamMemberRecord, type UltrateamRecord } from './teamStore';
 
 /**
  * Changing a team while it works (#1870, #1880, #1889): add a builder, give a
@@ -273,8 +273,6 @@ export async function startUltrateamTeam(input: unknown): Promise<UltrateamStart
   if (raw.conversationId !== undefined && raw.conversationId !== null) {
     if (typeof raw.conversationId !== 'string' || !CONVERSATION_ID.test(raw.conversationId)) throw new UltrateamActionError('conversationId is the id of a chat.');
     if (!await loadConversationState(raw.conversationId).catch(() => undefined)) throw new UltrateamActionError('There is no such chat.', 404);
-    const working = (await listChatUltrateams(raw.conversationId)).find((team) => team.status === 'working' || team.status === 'paused');
-    if (working) throw new UltrateamActionError(`This chat already has a team at work (${working.teamId}). Stop it first, or start the team in a new chat.`, 409);
     conversationId = raw.conversationId;
   } else {
     if (!await isQuickChatEnabled()) throw new UltrateamActionError('Quick Chat is switched off here, so the team cannot get a chat of its own. Give the conversationId of an existing chat.', 409);

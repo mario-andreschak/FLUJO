@@ -276,7 +276,7 @@ try {
     const stored = JSON.parse(await fs.readFile(path.join(data, '.mcp-server-tasks', 'ledger.json'), 'utf8'));
     return [revoked.taskId, pending.taskId].every(id => stored.tasks.some(record => record.taskId === id
       && record.status === 'failed' && record.errorCode === 'TASK_AUTH_REVOKED'
-      && record.executionPending === false && !Object.hasOwn(record, 'payload')));
+      && record.executionPending === false && !Object.hasOwn(record, 'payload') && !Object.hasOwn(record, 'payloadFile')));
   }, 'revocation clears both execution leases and private payloads');
   receipt.settledRevokedTasks = 2;
   receipt.revokedHttpStatuses = {};
