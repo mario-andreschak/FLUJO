@@ -1,12 +1,13 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { SeenMessage } from '@/shared/types/chatPage';
 import { saysSomething } from './messageContent';
-import { answersOf, canFold, stepsOf } from './turns';
+import { answersOf, canFold } from './turns';
 import type { TalkTurn } from './types';
 
 /** The messages of a turn that are to be seen without opening its work. */
 export function shownMessages(turn: TalkTurn): FlujoChatMessage[] {
   const answers = answersOf(turn.parts);
-  const isShown = turn.live || stepsOf(turn).length === 0;
+  const isShown = turn.live || turn.stepCount === 0;
   return [
     ...(turn.request ? [turn.request] : []),
     ...turn.parts.flatMap(part => part.kind === 'text' && (isShown || answers.has(part.id) || !canFold(part))
@@ -15,12 +16,22 @@ export function shownMessages(turn: TalkTurn): FlujoChatMessage[] {
   ];
 }
 
-/** The first message that came after the person was here last time: null when there is none, undefined when nobody can say. */
-export function firstNewMessage(turns: readonly TalkTurn[], seenId: string): string | null | undefined {
+/**
+ * The first message that came after the one the person saw last: null when there is none, undefined when messages are
+ * missing where it may stand.
+ */
+export function firstNewMessage(turns: readonly TalkTurn[], seen: SeenMessage): string | null | undefined {
   const order = orderOf(turns);
-  const seenAt = order.get(seenId);
-  if (seenAt === undefined) return undefined;
-  return turns.flatMap(shownMessages).find(({ id }) => order.get(id)! > seenAt)?.id ?? null;
+  const seenAt = order.get(seen.messageId);
+  const isNew = ({ id, timestamp }: FlujoChatMessage) =>
+    seenAt === undefined ? timestamp > seen.at : order.get(id)! > seenAt;
+  const found = turns.findIndex(turn => shownMessages(turn).some(isNew));
+  const wasIn = seenAt === undefined
+    ? turns.findLastIndex(turn => turn.startedAt <= seen.at)
+    : turns.findIndex(turn => turn.messages.some(message => message.id === seen.messageId));
+  const upTo = found < 0 ? turns.length : found + 1;
+  if (turns.slice(wasIn + 1, upTo).some(turn => turn.gapBefore) || (found < 0 && turns.at(-1)?.gapAfter)) return undefined;
+  return found < 0 ? null : shownMessages(turns[found]).find(isNew)!.id;
 }
 
 export function orderOf(turns: readonly TalkTurn[]): ReadonlyMap<string, number> {
@@ -38,7 +49,7 @@ export function newMessagesAfter(
   const order = orderOf(turns);
   const from = order.get(messageId);
   const at = turns.findIndex(turn => turn.messages.some(message => message.id === messageId));
-  if (from === undefined || !turns.at(-1)!.hasEnd || turns.slice(at + 1).some(turn => turn.afterGap)) return undefined;
+  if (from === undefined || !turns.at(-1)!.hasEnd || turns.slice(at + 1).some(turn => turn.gapBefore)) return undefined;
   const isNew = (message: FlujoChatMessage) =>
     order.get(message.id)! > from && (message.role === 'assistant' || message.agentMessage !== undefined);
   return turns.slice(at).flatMap(shownMessages).filter(isNew).length

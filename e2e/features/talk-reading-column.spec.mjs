@@ -19,16 +19,19 @@ test.afterAll(async () => {
 /** Runs in the page, to see what a person sees: where the browser paints something, picture by picture. */
 function lookAtEveryPicture() {
   const scroller = () => document.querySelector('[data-testid="talk-scroller"]');
-  const lineOf = side => scroller().getBoundingClientRect()[side];
-  /** Where the browser paints this element, picture by picture. A new observer reports once, after all other work of the picture. */
-  const watch = (element, look = rect => Math.round(rect.top - lineOf('top'))) => {
+  const topOf = element => element.getBoundingClientRect().top - scroller().getBoundingClientRect().top;
+  /**
+   * Where the browser paints this element in the column, picture by picture. A new observer reports once, after all
+   * other work of the picture, and says where both of them were in that picture.
+   */
+  const watch = (element, look = (rect, column) => Math.round(rect.top - column.top)) => {
     const seen = new Set();
     let goesOn = true;
     const next = () => {
       const observer = new IntersectionObserver(([entry]) => {
         observer.disconnect();
-        seen.add(look(entry.boundingClientRect));
-      });
+        seen.add(look(entry.boundingClientRect, entry.rootBounds));
+      }, { root: scroller() });
       observer.observe(element);
       if (goesOn) requestAnimationFrame(next);
     };
@@ -39,10 +42,10 @@ function lookAtEveryPicture() {
     };
   };
   const firstVisible = (what = '[data-message]') => [...scroller().querySelectorAll(what)]
-    .find(element => element.getBoundingClientRect().top >= lineOf('top'));
+    .find(element => topOf(element) >= 0);
   window.look = {
-    scroller, watch, firstVisible, lineOf,
-    toTop: element => { scroller().scrollTop += element.getBoundingClientRect().top - lineOf('top'); },
+    scroller, watch, firstVisible,
+    toTop: element => { scroller().scrollTop += topOf(element); },
     toEnd: () => scroller().scrollHeight - scroller().scrollTop - scroller().clientHeight,
     pictures: count => new Promise(resolve => {
       const next = () => (count -= 1) < 0 ? resolve() : requestAnimationFrame(next);
@@ -53,6 +56,8 @@ function lookAtEveryPicture() {
 
 async function open(page, demo) {
   await page.addInitScript(lookAtEveryPicture);
+  const notice = page.getByRole('alert').filter({ hasText: 'Anonymous daily activity' });
+  await page.addLocatorHandler(notice, () => notice.getByRole('button', { name: 'Close' }).click());
   await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
   await expect(page.locator('[data-message]').first()).toBeVisible();
   await page.waitForTimeout(500);
@@ -82,7 +87,7 @@ async function placesOfFirstVisible(page, happens) {
   return page.evaluate(() => window.stopLooking());
 }
 
-test('nothing that is added below or above moves what the person reads', async ({ page }) => {
+test('answers that arrive below do not move what the person reads, and the button leads to them', async ({ page }) => {
   await open(page, 'pages');
   await isAtEnd(page);
   await turnWheel(page, -900);
@@ -98,7 +103,7 @@ test('nothing that is added below or above moves what the person reads', async (
   await expect(page.getByText(/^New answer 20\./)).toBeInViewport();
 });
 
-test('the way back through 5,000 messages is smooth, holds only what is near, and keeps the focus', async ({ page }) => {
+test('older messages that load above never move what the person reads: 5,000 of them, only the near ones held, the focus kept', async ({ page }) => {
   await open(page, 'pages');
   await isAtEnd(page);
   await turnWheel(page, -600);
@@ -129,6 +134,28 @@ test('the way back through 5,000 messages is smooth, holds only what is near, an
   expect(way.jumps).toEqual([]);
   expect(way.most).toBeLessThan(1000);
   await expect(focused).toHaveAttribute('data-message', id);
+});
+
+test('messages the person sees never leave the page while they scroll up unevenly', async ({ page }) => {
+  await open(page, 'pages');
+  await turnWheel(page, -600);
+  const lost = await page.evaluate(async () => {
+    const { scroller, pictures } = window.look;
+    const visible = () => [...scroller().querySelectorAll('[data-message]')].filter(element => {
+      const { top, bottom } = element.getBoundingClientRect();
+      const view = scroller().getBoundingClientRect();
+      return bottom > view.top && top < view.bottom;
+    }).map(element => element.dataset.message);
+    const gone = [];
+    for (let step = 0; step < 600; step += 1) {
+      const seen = visible();
+      scroller().scrollTop -= 250 + step * 37 % 120;
+      await pictures(1);
+      gone.push(...seen.filter(id => !scroller().querySelector(`[data-message="${id}"]`)));
+    }
+    return gone;
+  });
+  expect(lost).toEqual([]);
 });
 
 test('opening and folding work keeps the line the person pressed', async ({ page }) => {
@@ -224,8 +251,8 @@ test('200 words a second in a chat with 100,000 messages: no pause, and the end 
   await open(page, 'huge');
   await isAtEnd(page);
   await page.evaluate(() => {
-    const { scroller, watch, lineOf } = window.look;
-    window.stopLooking = watch(scroller().firstElementChild, rect => rect.bottom - lineOf('bottom') <= 1);
+    const { scroller, watch } = window.look;
+    window.stopLooking = watch(scroller().firstElementChild, (rect, column) => rect.bottom - column.bottom <= 1);
     window.said = [];
     new MutationObserver(() => window.said.push(performance.now()))
       .observe(document.querySelector('[role="log"]'), { childList: true, characterData: true, subtree: true });
@@ -251,6 +278,71 @@ test('200 words a second in a chat with 100,000 messages: no pause, and the end 
   await expect(page.locator('ul:has(> li:nth-child(400))')).toHaveCount(1);
 });
 
+const messagesOnThePage = page => talk(page).locator('[data-message]').count();
+
+test('10,000 steps for one question: the question and the answer at once, and the steps as the person comes to them', async ({ page }) => {
+  await open(page, 'long');
+  await isAtEnd(page);
+  await expect(page.getByText('Go through all of the files.')).toBeVisible();
+  await expect(page.getByText('I went through all of them.')).toBeVisible();
+  await expect(page.getByText('Loading messages')).toHaveCount(0);
+  const line = page.getByRole('button', { name: /10,000 steps/ });
+  await expect(line).toHaveAttribute('aria-expanded', 'false');
+  expect(await messagesOnThePage(page)).toBe(2);
+
+  const work = await workWithoutBreak(page, async () => {
+    const { scroller, pictures, watch } = window.look;
+    const button = [...scroller().querySelectorAll('button')].find(({ textContent }) => textContent.includes('10,000 steps'));
+    window.stopLooking = watch(button);
+    button.click();
+    await pictures(60);
+    window.places = window.stopLooking();
+    scroller().scrollTop = scroller().scrollHeight;
+    for (let step = 0; step < 200; step += 1) {
+      scroller().scrollTop -= 300;
+      await pictures(1);
+    }
+  });
+  test.info().annotations.push({ type: 'pauses', description: `opening 10,000 steps: longest ${work.slice(0, 5).join(', ')} ms` });
+  expect(await page.evaluate(() => window.places)).toHaveLength(1);
+  expect(work[0]).toBeLessThanOrEqual(50);
+  expect(await messagesOnThePage(page)).toBeGreaterThan(200);
+  expect(await messagesOnThePage(page)).toBeLessThan(1500);
+});
+
+test('2,000 more steps in live work that has 10,000: no pause, and only the last ones on the page', async ({ page }) => {
+  await open(page, 'work');
+  await isAtEnd(page);
+  await expect(page.getByText('Go through all of the files.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /9,99\d earlier steps/ })).toBeVisible();
+  const work = await workWithoutBreak(page, async () => {
+    document.querySelector('[aria-label="Go on"]').click();
+    const isDone = () => window.look.scroller().textContent.includes('I went through all of them.');
+    while (!isDone()) await new Promise(resolve => setTimeout(resolve, 250));
+  });
+  test.info().annotations.push({ type: 'pauses', description: `2,000 live steps: ${work.length} tasks, longest ${work.slice(0, 5).join(', ')} ms` });
+  expect(work[0]).toBeLessThanOrEqual(50);
+  await expect(page.getByRole('button', { name: /12,000 steps/ })).toBeVisible();
+  await isAtEnd(page);
+  expect(await messagesOnThePage(page)).toBe(2);
+});
+
+test('the answer stands still when it is finished', async ({ page }) => {
+  await open(page, 'stream');
+  await goOn(page);
+  const end = page.getByText('That is all of it.');
+  await expect(end).toBeVisible({ timeout: 60_000 });
+  const places = await page.evaluate(async () => {
+    const last = [...window.look.scroller().querySelectorAll('p')].at(-1);
+    const stop = window.look.watch(last);
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    return stop();
+  });
+  await expect(page.getByRole('button', { name: /steps/ }).last()).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText('Thinking')).toHaveCount(0);
+  expect(places).toHaveLength(1);
+});
+
 test('the talk follows until the person looks further up, and again from the end on', async ({ page }) => {
   await open(page, 'stream');
   await goOn(page);
@@ -267,10 +359,13 @@ test('the talk follows until the person looks further up, and again from the end
   await page.evaluate(() => getSelection().selectAllChildren(window.look.firstVisible('p, li, tr')));
   expect(await placesOfFirstVisible(page, () => page.waitForTimeout(1000))).toHaveLength(1);
   await expect(button).toBeVisible();
-  await page.evaluate(() => getSelection().empty());
 
-  await page.mouse.wheel(0, 100_000);
+  await button.evaluate(node => node.click());
+  expect(await page.evaluate(() => getSelection().isCollapsed)).toBe(false);
   await expect(button).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await isAtEnd(page);
+  await page.evaluate(() => getSelection().empty());
   await page.waitForTimeout(500);
   await isAtEnd(page);
 });
@@ -325,6 +420,18 @@ test('every message has its actions with the mouse, the keyboard and a finger', 
     await answer.tap();
     await answer.getByRole('button', { name: 'Copy' }).tap();
     await expect(screen.getByTestId('demo-action')).toHaveText('copy short-8');
+
+    await open(screen, 'pages');
+    const finger = await phone.newCDPSession(screen);
+    const before = await talk(screen).evaluate(node => node.scrollTop);
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 180, y: 200 }] });
+    for (let y = 220; y <= 760; y += 20) {
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 180, y }] });
+      await screen.waitForTimeout(16);
+    }
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    expect(await talk(screen).evaluate(node => node.scrollTop)).toBeLessThan(before - 300);
+    await expect(screen.getByRole('group', { name: 'Message actions' })).toHaveCount(0);
   } finally {
     await phone.close();
   }
@@ -336,6 +443,10 @@ test('helpers show their work inside the step that asked them, as deep as it goe
   await page.getByRole('button', { name: /^Asked helper researcher/ }).click();
   await page.getByRole('button', { name: /^Asked helper tester/ }).click();
   await expect(page.getByText('Ran npm test')).toBeVisible();
+
+  await page.getByRole('button', { name: /^Asked helper writer/ }).click();
+  await expect(page.getByText('Ran npm test')).toHaveCount(2);
+  await expect(page.getByText('stopped')).toHaveCount(0);
 });
 
 for (const colorScheme of ['light', 'dark']) {

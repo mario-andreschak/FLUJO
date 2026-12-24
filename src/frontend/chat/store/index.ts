@@ -90,8 +90,11 @@ export function createChatStore(
       case 'chat':
       case 'outbox':
       case 'setup': return chats.take(word);
-      case 'hello':
-      case 'ping': return goOnFrom(word.data.from, chat);
+      case 'hello': return goOnFrom(word.data.from, chat);
+      case 'ping':
+        goOnFrom(word.data.from, chat);
+        if (chat !== undefined) chats.caughtUp(chat, word.data.from.chat ?? 0);
+        return;
     }
   };
 
@@ -178,7 +181,9 @@ export function createChatStore(
     readAfter: chats.readAfter,
     readNewest: chats.readNewest,
     readAround: chats.readAround,
-    keepPages: chats.keepPages,
+    letGo: chats.letGo,
+    lastSeen: chats.lastSeen,
+    setLastSeen: chats.setLastSeen,
     readingPlace: chats.readingPlace,
     setReadingPlace(chatId: string, place: ReadingPlace | undefined) {
       chats.setReadingPlace(chatId, place);
