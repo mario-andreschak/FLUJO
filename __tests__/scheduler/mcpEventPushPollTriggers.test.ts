@@ -155,13 +155,13 @@ describe('armMcpEventStream', () => {
     await flush();
     await jest.advanceTimersByTimeAsync(30_000);
     expect(opened[0].stream.close).toHaveBeenCalled();
-    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('went quiet'));
+    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('went quiet'), { kind: 'reconnecting' });
     await jest.advanceTimersByTimeAsync(10);
     expect(opened).toHaveLength(2);
 
     opened[1].stream.finish({ kind: 'failed', message: 'Connection closed' });
     await flush();
-    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('Connection closed'));
+    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('Connection closed'), { kind: 'reconnecting' });
     await jest.advanceTimersByTimeAsync(1_000);
     expect(opened).toHaveLength(3);
     expect(deps.onSuccess).toHaveBeenCalledTimes(3);
@@ -192,7 +192,7 @@ describe('armMcpEventStream', () => {
     });
     const { deps } = setup({ open });
     await flush();
-    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('skipped some events'));
+    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('skipped some events'), { kind: 'events-lost' });
     expect(deps.saveCursor).toHaveBeenCalledWith('pos-new');
   });
 });
@@ -280,8 +280,8 @@ describe('armMcpEventPoll', () => {
       .mockResolvedValue(result({ cursor: 'pos-9' }));
     const { deps } = setup([], { poll });
     await flush();
-    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('skipped some events'));
-    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('2 event(s)'));
+    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('skipped some events'), { kind: 'events-lost' });
+    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('2 event(s)'), { kind: 'events-lost' });
     await jest.advanceTimersByTimeAsync(5_000);
     expect(deps.onError).toHaveBeenCalledWith('connection refused');
     await jest.advanceTimersByTimeAsync(5_000);

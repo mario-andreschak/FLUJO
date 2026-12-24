@@ -1,11 +1,5 @@
-'use client';
+import { toAutomations, type OldAddressProps } from '../automation/oldAddress';
 
-import WavesManager from '@/frontend/components/Waves';
-import { createLogger } from '@/utils/logger';
-
-const log = createLogger('app/waves/page');
-
-export default function WavesPage() {
-  log.debug('Rendering WavesPage');
-  return <WavesManager height="var(--page-height)" />;
+export default function WavesPage(props: OldAddressProps) {
+  return toAutomations(props, 'day');
 }

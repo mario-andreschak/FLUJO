@@ -123,12 +123,16 @@ async function execute(command) {
         previewToken: command.previewToken, archivePolicy: 'anonymize', confirmation: 'DELETE',
       });
       case 'captureRecovery': {
-        const { capturePersonaRecovery } = require(path.join(repositoryRoot, 'src/backend/services/enduringAgents/personaRecoveryCapture.ts'));
+        const { capturePersonaRecovery } = require(path.join(repositoryRoot, '__tests__/enduringAgents/fixtures/recoveryArchive.ts'));
         const result = await capturePersonaRecovery();
         return { archive: result.bytes.toString('base64'), manifest: result.manifest };
       }
+      case 'previewRecovery': {
+        const { planPersonaRecoveryRestore } = require(path.join(repositoryRoot, '__tests__/enduringAgents/fixtures/recoveryArchive.ts'));
+        return (await planPersonaRecoveryRestore(Buffer.from(command.archive, 'base64'), command.destination)).preview;
+      }
       case 'restoreRecovery': {
-        const { restorePersonaRecovery } = require(path.join(repositoryRoot, 'src/backend/services/enduringAgents/personaRecoveryRestore.ts'));
+        const { restorePersonaRecovery } = require(path.join(repositoryRoot, '__tests__/enduringAgents/fixtures/recoveryArchive.ts'));
         recoveryCheckpoint = undefined;
         return restorePersonaRecovery(Buffer.from(command.archive, 'base64'), command.destination, {
           onCheckpoint: async (point) => {

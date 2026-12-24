@@ -96,7 +96,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
           <Box sx={{ mb: 1, [SIDE_BY_SIDE]: { display: 'none' } }}>
             <QuietButton startIcon={<ArrowBackRounded />} onClick={onBack}>{t('ui.back')}</QuietButton>
           </Box>
-          <Box key={shown} sx={{ [SIDE_BY_SIDE]: { position: 'sticky', top: BELOW_THE_TOP, maxHeight: WITHIN_THE_WINDOW, overflowY: 'auto', ml: -1, pl: 1, pr: 0.5 } }}>
+          <Box key={shown} sx={{ [SIDE_BY_SIDE]: { position: 'sticky', top: BELOW_THE_TOP, maxHeight: WITHIN_THE_WINDOW, overflowY: 'auto', px: 1, ml: -1 } }}>
             {details}
           </Box>
         </Box>

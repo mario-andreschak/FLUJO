@@ -45,9 +45,7 @@ export { buildApiContent, type Attachment, type ChatMessage } from './chatApiCon
 import ApprovedMcpSkillsContext from './ApprovedMcpSkillsContext';
 import DevCanvasDock, { type CanvasDockLayout } from './DevCanvasDock'; // #216: docked MCP Apps canvas
 import {
-  DEFAULT_CANVAS_TAB_CAP,
   emptyCanvasState,
-  enforceCap,
   openCanvasApp,
   updateCanvasApp,
   setActiveCanvasTab,
@@ -2580,7 +2578,7 @@ const Chat: React.FC = () => {
               },
             }),
             updateId: event.seq,
-          }, Date.now(), Number.MAX_SAFE_INTEGER).state);
+          }));
         }
         touchActivity(draft => {
           const now = Date.now();
@@ -4088,7 +4086,6 @@ const Chat: React.FC = () => {
         : next
     ));
   }, []);
-  const pendingCanvasEvictionsRef = useRef<Set<string>>(new Set());
   const handleRegisterCanvasTeardown = useCallback((
     conversationId: string,
     appKey: string,
@@ -4131,12 +4128,7 @@ const Chat: React.FC = () => {
       setAutoOpenMcpAppsSuppressed(owner, false);
     }
     setCanvasStateOwnerId(owner);
-    setCanvasState((prev) => {
-      // Temporarily permit one extra mounted host; the cap effect below awaits
-      // the LRU victim's graceful teardown before removing it.
-      const { state } = openCanvasApp(prev, info, Date.now(), Number.MAX_SAFE_INTEGER);
-      return state;
-    });
+    setCanvasState((prev) => openCanvasApp(prev, info));
   }, [setAutoOpenMcpAppsSuppressed, setMcpAppDismissed]);
   /**
    * #375: collapsing the dock is an explicit "stop auto-opening" intent, not a
@@ -4277,35 +4269,6 @@ const Chat: React.FC = () => {
     detailedConversation?.id,
     detailedConversation?.messages,
   ]);
-
-  // Enforce the live-host cap only after each LRU victim has acknowledged
-  // ui/resource-teardown (or its one-second deadline elapsed).
-  useEffect(() => {
-    const owner = currentConversationId;
-    if (
-      !owner
-      || canvasStateOwnerId !== owner
-      || canvasState.order.length <= DEFAULT_CANVAS_TAB_CAP
-    ) return;
-    const { evicted } = enforceCap(
-      canvasState,
-      DEFAULT_CANVAS_TAB_CAP,
-      canvasState.activeKey ?? undefined,
-    );
-    for (const key of evicted) {
-      const scopedKey = `${owner}\u0000${key}`;
-      if (pendingCanvasEvictionsRef.current.has(scopedKey)) continue;
-      pendingCanvasEvictionsRef.current.add(scopedKey);
-      log.info(`Canvas tab cap reached — gracefully evicting (LRU): ${key}`);
-      const registered = canvasTeardownsRef.current.get(scopedKey);
-      const pending = registered ? registered() : Promise.resolve();
-      void pending.finally(() => {
-        pendingCanvasEvictionsRef.current.delete(scopedKey);
-        if (currentConversationIdRef.current !== owner) return;
-        setCanvasState((previous) => closeCanvasApp(previous, key));
-      });
-    }
-  }, [canvasState, canvasStateOwnerId, currentConversationId]);
 
   // Edit a message and re-send the conversation (operates on detailedConversation)
   const handleEditMessage = async (messageId: string, newContent: string, processNodeId?: string | null) => {
@@ -5963,6 +5926,7 @@ const Chat: React.FC = () => {
                     <DebuggerConversation
                       modelInput={selectedDebuggerModelInput}
                       source="historical-request"
+                      chatId={detailedConversation.id}
                       conversationId={`${detailedConversation.id}-${inspectingLiveDebugBoundary
                         ? `boundary-${activeDebugBoundary?.index ?? 'live'}`
                         : `step-${activeDebuggerStepIndex}`}-call-${safeDebuggerModelCallIndex}`}
@@ -5989,6 +5953,7 @@ const Chat: React.FC = () => {
                     <DebuggerConversation
                       modelInput={wirePreview.snapshot}
                       source="current-preview"
+                      chatId={wirePreview.conversationId}
                       warnings={wirePreview.warnings}
                       conversationId={`${detailedConversation.id}-preview-${wirePreview.nodeId}`}
                     />

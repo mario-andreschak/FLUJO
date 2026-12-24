@@ -8,7 +8,7 @@ import { getDataDir } from '@/utils/paths';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { credentialMigrationPath, isCredentialMigrationPending } from '@/utils/encryption/credentialMigrationState';
 import { DEFAULT_PASSWORD, KDF_ITERATIONS, decryptLegacy, newKeyring, open, seal, unwrapKeyring, unwrapLegacyKey, wrapKeyring, type EncryptionMetadata, type Keyring } from '@/utils/encryption/format';
-import { MAX_TRANSFER_BYTES, openRecipientTransfer, sealRecipientTransfer } from '@/utils/encryption/recipientTransfer';
+import { openRecipientTransfer, sealRecipientTransfer } from '@/utils/encryption/recipientTransfer';
 import { encodeOAuthValue, OAUTH_CREDENTIAL_FORMAT, readSourceOAuthValue } from '@/utils/encryption/oauthCredentialEnvelope';
 import { readOperatorSecret } from '@/utils/encryption/operatorSecret';
 import { getSystemSecret, normalizeRecoveryKey } from '@/utils/encryption/systemKey';
@@ -21,7 +21,6 @@ import { isWorkerMode } from './workerMode';
 
 const log = createLogger('backend/services/workspace/credentialMigration');
 const PURPOSE = 'flujo:secret:v2';
-const MAX_RECORD_BYTES = 5 * 1024 * 1024;
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const derivePlanKey = promisify(pbkdf2);
 type Protection = 'passphrase' | 'operator-file';
@@ -40,14 +39,13 @@ const KEPT_COPY_KINDS: Record<string, typeof CREDENTIAL_STORES[number]> = {
 // ENOENT. Its omissions witness absence only for this original inventory.
 // A FLUJO from before outside agents wrote version 2 for these stores too.
 const LEGACY_JOURNAL_STORES: readonly string[] = ['models', 'mcp_servers', 'global_env_vars', 'registry_account', 'encryption_key'];
-export type CredentialMigrationCode = 'SOURCE_INVALID' | 'SOURCE_CHANGED' | 'RECOVERY_INVALID' | 'MIGRATION_PENDING' | 'PROFILE_UNAVAILABLE' | 'LIMIT_EXCEEDED';
+export type CredentialMigrationCode = 'SOURCE_INVALID' | 'SOURCE_CHANGED' | 'RECOVERY_INVALID' | 'MIGRATION_PENDING' | 'PROFILE_UNAVAILABLE';
 export class CredentialMigrationError extends Error {
   constructor(readonly code: CredentialMigrationCode, readonly store?: string) {
     super(code === 'MIGRATION_PENDING' ? 'Resume or roll back the pending migration with its recovery passphrase.'
       : code === 'SOURCE_CHANGED' ? 'Credential files changed. Restore matching files from backup before resuming or rolling back.'
         : code === 'SOURCE_INVALID' ? 'Preflight failed. Restore matching metadata or repair the indicated store from a trusted backup; no source files were changed.'
-          : code === 'LIMIT_EXCEEDED' ? 'Credential backup exceeds the bounded migration limit. Preserve source files and reduce store size through a trusted export before retrying.'
-            : code === 'PROFILE_UNAVAILABLE' ? 'Provide a private recovery passphrase and the independent operator mount when that profile is selected.'
+          : code === 'PROFILE_UNAVAILABLE' ? 'Provide a private recovery passphrase and the independent operator mount when that profile is selected.'
             : 'Recovery journal or passphrase is invalid. Preserve the journal and restore a matching trusted backup.');
     this.name = 'CredentialMigrationError';
   }
@@ -70,8 +68,8 @@ export interface CredentialMigrationInventory {
   activeKeyWillChange: boolean;
 }
 function fileFor(store: string) { return path.join(getWorkspaceDataDir(), 'db', `${store}.json`); }
-async function readFile(file: string, maxBytes = MAX_RECORD_BYTES): Promise<Buffer> {
-  return readPlainFile(file, { maxBytes, verifyPath: () => assertLinkFreeFileParent(getDataDir(), file) });
+async function readFile(file: string): Promise<Buffer> {
+  return readPlainFile(file, { verifyPath: () => assertLinkFreeFileParent(getDataDir(), file) });
 }
 async function readKeptCopies(): Promise<string[]> {
   const names = await Promise.all(KEPT_COPY_FOLDERS.map(async folder => {
@@ -206,7 +204,6 @@ async function prepare(options: CredentialMigrationOptions, planSalt = randomByt
       planToken = planSalt.toString('hex') + mac.subarray(0, 16).toString('hex');
     } finally { planKey.fill(0); }
     const journal: Journal = { version: 2, workspace: getCurrentWorkspace(), id: randomUUID(), createdAt: Date.now(), protection, entries, inventory };
-    if (Buffer.byteLength(JSON.stringify(journal)) > MAX_TRANSFER_BYTES) throw new CredentialMigrationError('LIMIT_EXCEEDED');
     return { journal, inventory: { planToken, stores, protection, retireActiveKey: options.retireActiveKey === true, activeKeyWillChange } };
   } finally { planSalt.fill(0); for (const bytes of [...before.values(), ...after.values()]) bytes.fill(0); }
 }
@@ -260,7 +257,7 @@ async function validateCurrent(journal: Journal, exactSide?: 'before' | 'after')
   await validateAbsent(journal);
   for (const [store, entry] of Object.entries(journal.entries)) {
     let bytes: Buffer;
-    try { bytes = await readFile(fileFor(store), MAX_TRANSFER_BYTES); }
+    try { bytes = await readFile(fileFor(store)); }
     catch (error) {
       if (isDeletedCopy(store, error)) continue;
       throw new CredentialMigrationError('SOURCE_CHANGED', store);
@@ -273,7 +270,7 @@ async function readJournal(passphrase: string): Promise<Journal> {
   let bytes: Buffer | undefined;
   let plaintext: Buffer | undefined;
   try {
-    bytes = await readFile(credentialMigrationPath(), MAX_TRANSFER_BYTES + 56);
+    bytes = await readFile(credentialMigrationPath());
     plaintext = await openRecipientTransfer(bytes, passphrase);
     const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plaintext)) as Journal;
     if (!value || ![1, 2].includes(value.version) || value.workspace !== getCurrentWorkspace() || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value.id)
@@ -296,7 +293,6 @@ async function readJournal(passphrase: string): Promise<Journal> {
     for (const entry of Object.values(value.entries)) {
       if (!entry || Object.keys(entry).sort().join(',') !== 'after,afterHash,before,beforeHash'
           || typeof entry.before !== 'string' || typeof entry.after !== 'string'
-          || entry.before.length > 4 * Math.ceil(MAX_RECORD_BYTES / 3) || entry.after.length > 4 * Math.ceil(MAX_TRANSFER_BYTES / 3)
           || !/^[a-f0-9]{64}$/.test(entry.beforeHash) || !/^[a-f0-9]{64}$/.test(entry.afterHash)) throw new Error();
       for (const side of ['before', 'after'] as const) {
         const decoded = Buffer.from(entry[side], 'base64');
@@ -332,7 +328,7 @@ async function applyJournal(journal: Journal, rollback: boolean, options: Creden
     try {
       await atomicWriteWithoutLinks(getDataDir(), fileFor(store), bytes, { mode: 0o600, assertOwned: assertInventoryOwned });
       await operation.assertOwned();
-      const actual = await readFile(fileFor(store), MAX_TRANSFER_BYTES);
+      const actual = await readFile(fileFor(store));
       try { if (!actual.equals(bytes)) throw new CredentialMigrationError('SOURCE_CHANGED', store); }
       finally { actual.fill(0); }
     } finally { bytes.fill(0); }

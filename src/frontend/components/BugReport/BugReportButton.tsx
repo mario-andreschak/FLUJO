@@ -43,7 +43,7 @@ const log = createLogger('frontend/components/BugReport/BugReportButton');
 export interface BugReportButtonProps {
   /**
    * How to render the trigger:
-   *  - 'icon'   → a compact `IconButton` (used in the top navigation bar).
+   *  - 'icon'   → a compact `IconButton` (used at the head of a dialog).
    *  - 'button' → a labelled `Button` (used on the Help page).
    */
   variant?: 'icon' | 'button';

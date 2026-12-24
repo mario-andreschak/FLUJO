@@ -1,87 +1,144 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import CreateBackupSettings from '@/frontend/components/Settings/CreateBackupSettings';
 import RestoreBackupSettings from '@/frontend/components/Settings/RestoreBackupSettings';
+import type { BackupJob } from '@/shared/types/backup';
+import { answer, job, serve } from '../../helpers/backupServer';
+
+
 const originalFetch = global.fetch;
+const BackupSettings = () => <><CreateBackupSettings open={false} /><RestoreBackupSettings open={false} /></>;
+const GB = 1_000_000_000;
+const PART = 16 * 1024 * 1024;
+
+const chooseAndRestore = (file: File) => {
+  fireEvent.change(screen.getByLabelText('Choose the file'), { target: { files: [file] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Bring back a backup' }));
+  confirmRestore();
+};
+const confirmRestore = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Bring it back' }));
+const later = () => act(async () => { await jest.advanceTimersByTimeAsync(1_000); });
+const shown = () => act(async () => { await jest.advanceTimersByTimeAsync(500); });
+
+let saved: string[];
 beforeEach(() => {
-  URL.createObjectURL = jest.fn(() => 'blob:backup');
-  URL.revokeObjectURL = jest.fn();
-  jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  jest.useFakeTimers();
+  localStorage.clear();
+  saved = [];
+  jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function save(this: HTMLAnchorElement) { saved.push(this.href); });
 });
-afterEach(() => { global.fetch = originalFetch; jest.restoreAllMocks(); });
-it.each(['partial', 'complete'])('downloads a %s archive with the correct visible outcome', async status => {
-  global.fetch = jest.fn().mockResolvedValue({ ok: true, headers: new Headers({ 'X-Flujo-Backup-Status': status }), blob: async () => new Blob(['archive']) });
-  render(<CreateBackupSettings open={false} />);
+afterEach(() => { jest.useRealTimers(); global.fetch = originalFetch; jest.restoreAllMocks(); });
+
+it('shows how far a backup is and saves its file by itself when it is ready', async () => {
+  const server = serve([]);
+  render(<BackupSettings />);
+  await shown();
   fireEvent.click(screen.getByRole('button', { name: 'Make a backup' }));
-  if (status === 'partial') {
-    expect(await screen.findByText(/some things are missing/)).toBeInTheDocument();
-    expect(screen.queryByText('The backup is in your downloads.')).not.toBeInTheDocument();
-  } else expect(await screen.findByText('The backup is in your downloads.')).toBeInTheDocument();
-  expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledTimes(1);
-  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:backup');
+  await shown();
+  server.backups[0] = { ...server.backups[0], bytesDone: 50 * GB, bytesTotal: 200 * GB };
+  await later();
+  expect(screen.getByText('50 GB of 200 GB')).toBeInTheDocument();
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25');
+  expect(saved).toEqual([]);
+
+  server.backups[0] = { ...server.backups[0], state: 'finished', size: 180 * GB, path: '/data/archive.zip', backup: { status: 'complete', selectionResults: {} } };
+  await later();
+  expect(screen.getByText('180 GB · The file is here: /data/archive.zip')).toBeInTheDocument();
+  expect(saved).toEqual([expect.stringContaining('/api/backups/started-0/file?workspace=')]);
+  await later();
+  expect(saved).toHaveLength(1);
 });
 
-it.each(['partial', 'failed', 'empty'])('retains the upload after a %s restore and allows retry', async status => {
-  global.fetch = jest.fn()
-    .mockResolvedValueOnce({ ok: status === 'partial', json: async () => ({ success: false, status, selectionResults: { models: { restored: 0, failed: 1 } } }) })
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ success: true, status: 'complete' }) });
-  const { container } = render(<RestoreBackupSettings open={false} />);
-  const file = new File(['archive'], 'my-backup.zip', { type: 'application/zip' });
-  fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } });
-  fireEvent.click(screen.getByRole('button', { name: 'Bring back a backup' }));
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Bring it back' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Bring back a backup' })).toBeEnabled());
-  expect(screen.getByText('my-backup.zip')).toBeInTheDocument();
-  expect(screen.queryByText(/Everything is back/)).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Bring back a backup' }));
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Bring it back' }));
-  expect(await screen.findByText(/Everything is back/)).toBeInTheDocument();
-  expect(screen.queryByText('my-backup.zip')).not.toBeInTheDocument();
-  expect(global.fetch).toHaveBeenCalledTimes(2);
+it('says what is not in a backup and why', async () => {
+  serve([job({ size: GB, backup: { status: 'partial', selectionResults: {} }, leftOut: [
+    { selection: 'chatHistory', name: 'plan.pdf', chat: 'Holidays', reason: 'missing' },
+    { selection: 'models', name: '', reason: 'unreadable' },
+    { selection: 'chatHistory', name: '', reason: 'agent-memory', count: 1200 },
+  ] })]);
+  render(<BackupSettings />);
+  await shown();
+  expect(screen.getByText(/could not be saved\. The list below/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Not in this backup' }));
+  expect(screen.getByText('plan.pdf (chat “Holidays”): the file is no longer there.')).toBeInTheDocument();
+  expect(screen.getByText('AI models: could not be read or written.')).toBeInTheDocument();
+  expect(screen.getByText(/^Chats of agents with memory: 1,200\./)).toBeInTheDocument();
 });
 
-it('says why local apps stayed as they are when this person has no host access', async () => {
-  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({
-    success: false, status: 'partial', code: 'HOST_ACCESS_REQUIRED', selectionResults: { mcpServers: { restored: 1, failed: 2 } },
-  }) });
-  render(<RestoreBackupSettings open={false} />);
-  fireEvent.change(screen.getByLabelText('Choose the file'), { target: { files: [new File(['archive'], 'team.zip')] } });
-  fireEvent.click(screen.getByRole('button', { name: 'Bring back a backup' }));
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Bring it back' }));
-  expect(await screen.findByText(/^Apps that run as programs .* were left as they are now\..*Not back: Apps\.$/)).toBeInTheDocument();
+it.each([
+  [{ state: 'disk-full', missingBytes: 3 * GB }, 'The disk is full. It goes on by itself as soon as 3 GB more are free.'],
+  [{ state: 'waiting' }, 'Starts when the one before it is finished.'],
+  [{ kind: 'restore', state: 'failed', error: 'newer' }, 'A newer FLUJO made this backup. Update FLUJO on this computer, then try again.'],
+  [{ kind: 'restore', state: 'failed', error: 'invalid' }, 'This file is damaged or is not a FLUJO backup.'],
+  [{ kind: 'restore', restore: { success: false, status: 'empty' } }, /There is nothing of that in this file/],
+  [{ kind: 'restore', restore: { success: false, status: 'partial', retryHelps: true, code: 'HOST_ACCESS_REQUIRED' } }, /^Apps that run as programs .* were left as they are now\./],
+] as Array<[Partial<BackupJob>, string | RegExp]>)('tells what happened: %j', async (change, text) => {
+  serve([job(change)]);
+  render(<BackupSettings />);
+  await shown();
+  expect(screen.getByText(text)).toBeInTheDocument();
+  const again = screen.queryByRole('button', { name: 'Try again' });
+  if (change.error !== 'newer' && !change.restore?.retryHelps) expect(again).toBeNull();
+  else expect(again).toBeEnabled();
 });
 
-it.each(['network', 'non-JSON'])('retains the upload after a %s error and allows retry', async kind => {
-  const fetchMock = jest.fn();
-  if (kind === 'network') fetchMock.mockRejectedValueOnce(new Error('Failed to fetch'));
-  else fetchMock.mockResolvedValueOnce({ ok: false, json: async () => { throw new SyntaxError('HTML response'); } });
-  fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ success: true, status: 'complete' }) });
-  global.fetch = fetchMock;
-  render(<RestoreBackupSettings open={false} />);
-  fireEvent.change(screen.getByLabelText('Choose the file'), { target: { files: [new File(['archive'], 'retry.zip')] } });
-  fireEvent.click(screen.getByRole('button', { name: 'Bring back a backup' }));
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Bring it back' }));
-  expect(await screen.findByText(/That did not work\. Check the file/)).toBeInTheDocument();
-  expect(screen.getByText('retry.zip')).toBeInTheDocument();
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Bring back a backup' })).toBeEnabled());
-  expect(screen.getByText(/That did not work\. Check the file/).closest('[role="alert"]')).toHaveFocus();
-  fireEvent.click(screen.getByRole('button', { name: 'Bring back a backup' }));
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Bring it back' }));
-  expect(await screen.findByText(/Everything is back/)).toBeInTheDocument();
+it('sends a large file in parts, goes on where it stopped, and then restores it', async () => {
+  const server = serve([]);
+  render(<BackupSettings />);
+  await shown();
+  const file = new File([new Uint8Array(3 * PART)], 'my-backup.zip', { lastModified: 7 });
+  server.put = url => (url.searchParams.get('offset') === String(2 * PART) ? answer({}, 400) : undefined);
+  chooseAndRestore(file);
+  await shown();
+  expect(screen.getByText('The file did not arrive completely. Try again: it goes on where it stopped.')).toBeInTheDocument();
+  expect(server.calls.some(({ method }) => method === 'DELETE')).toBe(false);
+
+  server.put = () => undefined;
+  const before = server.calls.length;
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await shown();
+  const parts = server.calls.slice(before).filter(({ method }) => method === 'PUT');
+  expect(parts.map(({ url }) => Number(url.searchParams.get('offset')))).toEqual([0, 2 * PART]);
+  const uploadId = parts[0].url.pathname.split('/').at(-1);
+  expect(server.calls.filter(({ method }) => method === 'POST')).toEqual([expect.objectContaining({
+    body: { selections: expect.arrayContaining(['flows', 'chatHistory']), from: { uploadId, fileName: 'my-backup.zip' } },
+  })]);
+  expect(server.received.size).toBe(1);
+  expect(screen.queryByText('Sending my-backup.zip to FLUJO')).toBeNull();
 });
 
-it('restores once when the confirm button is clicked twice (#1509)', async () => {
-  let finish!: () => void;
-  global.fetch = jest.fn(() => new Promise((resolve) => {
-    finish = () => resolve({ ok: true, json: async () => ({ success: true, status: 'complete' }) });
-  })) as unknown as typeof fetch;
-  const { container } = render(<RestoreBackupSettings open={false} />);
-  const file = new File(['archive'], 'my-backup.zip', { type: 'application/zip' });
-  fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } });
-  fireEvent.click(screen.getByRole('button', { name: 'Bring back a backup' }));
+it('restores a backup that is kept here without sending it, once (#1509)', async () => {
+  const server = serve([job()]);
+  render(<BackupSettings />);
+  await shown();
+  fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
   const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Bring it back' });
   fireEvent.click(confirm);
   fireEvent.click(confirm);
-  finish();
-  expect(await screen.findByText(/Everything is back/)).toBeInTheDocument();
-  expect(global.fetch).toHaveBeenCalledTimes(1);
+  await shown();
+  const started = server.calls.filter(({ method }) => method === 'POST');
+  expect(started).toHaveLength(1);
+  expect(started[0].body).toEqual({ selections: ['flows'], from: { backupId: 'b1' } });
+  expect(screen.getByText('Bringing back flujo-backup-2026-12-24.zip')).toBeInTheDocument();
+});
+
+it('asks before it removes a backup', async () => {
+  const server = serve([job()]);
+  render(<BackupSettings />);
+  await shown();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+  expect(server.backups).toHaveLength(1);
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
+  await shown();
+  expect(server.backups).toEqual([]);
+});
+
+it('says when a kept backup could not come back, and it stays', async () => {
+  const server = serve([job()]);
+  render(<BackupSettings />);
+  await shown();
+  server.start = () => answer({}, 500);
+  fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
+  confirmRestore();
+  await shown();
+  expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Check the file');
+  expect(screen.getByRole('button', { name: 'Bring it back' })).toBeInTheDocument();
 });

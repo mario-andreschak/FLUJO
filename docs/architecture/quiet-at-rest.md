@@ -43,7 +43,7 @@ All of this follows what FLUJO itself saves. When a second FLUJO works in the sa
 hand, the regular checks of the first one see it after its next start.
 
 A start follows the same rule: it repairs only the Personas whose last work may not have ended, and their indexes tell
-which these are. Automations and the page of Waves wait for this step, so it must not grow with finished work.
+which these are. Automations and their page wait for this step, so it must not grow with finished work.
 
 ## One asks for all
 

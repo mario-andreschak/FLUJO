@@ -3,9 +3,11 @@ import { globalMessageRows } from './catalogs/global';
 import { sharedMessageRows } from './catalogs/shared';
 import { settingsMessageRows } from './catalogs/settings';
 import { systemKeyMessageRows } from './catalogs/systemKey';
-import { wavesMessageRows } from './catalogs/waves';
 import { modelsMessageRows } from './catalogs/models';
 import { automationsMessageRows } from './catalogs/automations';
+import { automationFormMessageRows } from './catalogs/automationForm';
+import { automationPageMessageRows } from './catalogs/automationPage';
+import { automationWordsMessageRows } from './catalogs/automationWords';
 import { packagesMessageRows } from './catalogs/packages';
 import { mcpMessageRows } from './catalogs/mcp';
 import { mcpBundleMessageRows } from './catalogs/mcpBundles';
@@ -183,10 +185,12 @@ const messageRows = {
   ...sharedMessageRows,
   ...settingsMessageRows,
   ...systemKeyMessageRows,
-  ...wavesMessageRows,
   ...usageMessageRows,
   ...modelsMessageRows,
   ...automationsMessageRows,
+  ...automationFormMessageRows,
+  ...automationPageMessageRows,
+  ...automationWordsMessageRows,
   ...packagesMessageRows,
   ...mcpMessageRows,
   ...mcpBundleMessageRows,

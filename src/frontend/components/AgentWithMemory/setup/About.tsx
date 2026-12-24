@@ -35,7 +35,6 @@ export default function About({ options }: { options: PersonaSettingsOptions | n
           stored={persona.name}
           problem={(value) => (value.trim() ? undefined : t('agentPage.setup.needsName'))}
           save={(name) => save({ name: name.trim() })}
-          slotProps={{ htmlInput: { maxLength: 160 } }}
         />
         <SavedField
           field="mission"
@@ -45,7 +44,6 @@ export default function About({ options }: { options: PersonaSettingsOptions | n
           minRows={3}
           stored={persona.mission ?? ''}
           save={(mission) => save({ mission: mission.trim() || null })}
-          slotProps={{ htmlInput: { maxLength: 20_000 } }}
         />
         <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 1.5, flexWrap: 'wrap' }}>
           <Box sx={{ flex: '1 1 260px', minWidth: 0 }}>
@@ -57,7 +55,6 @@ export default function About({ options }: { options: PersonaSettingsOptions | n
               stored={picture}
               problem={(value) => (!value.trim() || isLink(value) ? undefined : t('agentPage.setup.pictureInvalid'))}
               save={(value) => save({ presentation: { avatarUrl: value.trim() || null } })}
-              slotProps={{ htmlInput: { maxLength: 2_000 } }}
             />
           </Box>
           {picture ? (

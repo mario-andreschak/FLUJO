@@ -19,12 +19,10 @@ import DevCanvasDock, {
 } from '@/frontend/components/Chat/DevCanvasDock';
 import McpAppFrame from '@/frontend/components/Chat/McpAppFrame';
 import {
-  DEFAULT_CANVAS_TAB_CAP,
   canvasEntries,
   canvasKey,
   closeCanvasApp,
   emptyCanvasState,
-  enforceCap,
   openCanvasApp,
   setActiveCanvasTab,
   type CanvasState,
@@ -34,10 +32,8 @@ import {
   subscribeLaunchGlobalMcpApp,
   type GlobalMcpAppLaunchRequest,
 } from '@/frontend/utils/quickActions';
-import { createLogger } from '@/utils/logger';
 
 const GLOBAL_SURFACE_ID = 'app-shell';
-const log = createLogger('frontend/components/mcp/GlobalMcpAppsHost');
 const EMPTY_LAYOUT: CanvasDockLayout = {
   placement: 'bottom',
   reservedWidth: 0,
@@ -87,13 +83,11 @@ export default function GlobalMcpAppsHost() {
         request.toolName === undefined
         || request.toolName === existing.toolName
       )) return setActiveCanvasTab(current, key);
-      // Match Chat's graceful LRU behavior: temporarily allow the 17th host;
-      // the cap effect below tears down the victim before removing its entry.
       return openCanvasApp(current, {
         serverName: request.serverName,
         uri: request.uri,
         toolName: request.toolName,
-      }, Date.now(), Number.MAX_SAFE_INTEGER).state;
+      });
     });
   }, [updateCanvas]);
 
@@ -160,28 +154,6 @@ export default function GlobalMcpAppsHost() {
       updateCanvas((current) => keys.reduce(closeCanvasApp, current));
     });
   }, [updateCanvas]);
-
-  // Keep the global surface bounded without dropping a live iframe before its
-  // ui/resource-teardown acknowledgement (or McpAppFrame's deadline).
-  useEffect(() => {
-    if (canvasState.order.length <= DEFAULT_CANVAS_TAB_CAP) return;
-    const { evicted } = enforceCap(
-      canvasState,
-      DEFAULT_CANVAS_TAB_CAP,
-      canvasState.activeKey ?? undefined,
-    );
-    for (const key of evicted) {
-      if (closingDockKeysRef.current.has(key)) continue;
-      closingDockKeysRef.current.add(key);
-      log.info(`Global MCP App cap reached — gracefully evicting (LRU): ${key}`);
-      const registered = teardownsRef.current.get(`dock:${key}`);
-      const pending = registered ? registered() : Promise.resolve();
-      void pending.finally(() => {
-        closingDockKeysRef.current.delete(key);
-        updateCanvas((current) => closeCanvasApp(current, key));
-      });
-    }
-  }, [canvasState, updateCanvas]);
 
   const handleLayoutChange = useCallback((next: CanvasDockLayout) => {
     setLayout((current) => (

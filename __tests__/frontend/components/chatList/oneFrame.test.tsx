@@ -78,7 +78,7 @@ describe('one frame for all pages', () => {
       await pass(1_000);
     }
     expect([...found]).toEqual(expect.arrayContaining([
-      '/', '/flows', '/personas', '/roles', '/harness', '/packages', '/automation/triggers', '/automation/waves',
+      '/', '/flows', '/personas', '/roles', '/harness', '/packages', '/automation/triggers',
       '/mcp', '/models', '/fleet', '/statistics', '/settings', '/docs',
     ]));
   });
@@ -94,7 +94,7 @@ describe('one frame for all pages', () => {
     expect(await open('/roles')).toEqual(['Agents', 'Roles']);
     expect(await open('/packages')).toEqual(['Agents', 'Packages']);
     expect(await open('/executions')).toEqual(['Automations']);
-    expect(await open('/waves')).toEqual(['Automations', 'Waves']);
+    expect(await open('/waves')).toEqual(['Automations']);
     expect(await open('/mcp?tab=installed')).toEqual(['Apps']);
     expect(await open('/statistics')).toEqual(['Usage']);
     expect(await open('/docs')).toEqual(['Help']);

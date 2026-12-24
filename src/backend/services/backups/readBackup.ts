@@ -1,0 +1,313 @@
+import { createWriteStream, promises as fs } from 'node:fs';
+import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { readZipMembers, zipMemberChunks, type StoredZipMember, type ZipInput } from '@/backend/utils/zip/zipReader';
+import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
+import { restoreConversation } from '@/backend/execution/flow/copyConversation';
+import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
+import { isPersonaConversationSnapshot } from '@/backend/execution/flow/personaConversationOwnership';
+import type { SharedState } from '@/backend/execution/flow/types';
+import { anonymizePersonaConversationState } from '@/backend/services/enduringAgents/personaDeletion';
+import { flowService } from '@/backend/services/flow';
+import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
+import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
+import { restoreServerConfigs } from '@/backend/services/mcp/serverConfigRestore';
+import { withModelCatalogEdit } from '@/backend/services/model/catalogAdmission';
+import { restoreRunResource } from '@/backend/services/runResources';
+import { mergeRestoredVariables } from '@/backend/services/workspace/backupExport';
+import { restoreFolderFromZipLinkSafe } from '@/backend/services/workspace/backupRestoreFs';
+import { isWorkerMode } from '@/backend/services/workspace/workerMode';
+import type { LeftOut, LeftOutReason, RestoreResponse, RestoreSelectionResult } from '@/shared/types/backup';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { Flow } from '@/shared/types/flow';
+import { RUN_RESOURCE_SCHEME, type RunResourceEntry } from '@/shared/types/runResources';
+import { StorageKey } from '@/shared/types/storage';
+import { createLogger } from '@/utils/logger';
+import { assertSafeCollectionId, loadItem, saveItem } from '@/utils/storage/backend';
+import { fileErrorCode } from '@/utils/transientFileRetry';
+import { getWorkspaceDataDir } from '@/utils/workspace';
+import { readChatFile } from './chatFile';
+import { APPS_FOLDER, BACKUP_INFO, BACKUP_VERSION, BackupFileError, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isDiskFull, isRecord } from './layout';
+import { LeftOutList } from './leftOut';
+
+const log = createLogger('backend/services/backups');
+const RUN_RESOURCE_KINDS: ReadonlySet<unknown> = new Set<RunResourceEntry['kind']>(['text', 'image', 'audio', 'blob', 'link']);
+const LEFT_OUT_REASONS: ReadonlySet<unknown> = new Set<LeftOutReason>(['agent-memory', 'unreadable', 'incomplete', 'missing', 'host-access']);
+
+/** An entry of the backup that came back, and how much it brought. */
+export interface RestoredEntry {
+  entry: string;
+  selection: string;
+  restored: number;
+}
+
+export interface RestoreRun {
+  input: ZipInput;
+  selections: readonly string[];
+  /** Holds each file while it is unpacked. On the disk of the workspace. */
+  unpackTo: string;
+  /** The id a chat gets when an agent with memory has a chat with its id here. The same each time. */
+  newId: (conversationId: string) => string;
+  /** What came back before an interruption. Everything else is tried again. */
+  before?: readonly RestoredEntry[];
+  signal?: AbortSignal;
+  onProgress?: (bytesDone: number, bytesTotal: number) => void;
+  /** Called after each entry that came back, and once before the first. */
+  onEntry?: (entry?: RestoredEntry) => Promise<void> | void;
+}
+
+const belongsToAgentMemory = async (id: string) =>
+  isPersonaConversationSnapshot(await loadConversationFileMetadata<Record<string, unknown>>(id));
+
+function isSafeId(id: string): boolean {
+  try { assertSafeCollectionId(id); return true; } catch { return false; }
+}
+
+function historyEntryId(entry: unknown): string | undefined {
+  return isRecord(entry) ? [entry.conversationId, entry.id].find((id): id is string => typeof id === 'string') : undefined;
+}
+
+/**
+ * What a file says about an agent with memory has no authority here: a chat it answers comes back to read, and one
+ * where somebody else answers by now without it.
+ */
+function onlyToRead<T>(chat: T): T {
+  const state = chat as T & SharedState;
+  if (!isPersonaConversationSnapshot(chat) && !state.nextSetup?.fields?.personaTargetId) return chat;
+  anonymizePersonaConversationState(state);
+  if (!['completed', 'error', 'capped'].includes(String(state.status))) state.status = 'error';
+  return state;
+}
+
+/** A chat of an agent with memory stays as it is; another restored chat with the same id is added beside it. */
+async function historyBesideAgentMemory(restored: unknown, newId: RestoreRun['newId']): Promise<unknown> {
+  const existing = await loadItem<unknown>(StorageKey.CHAT_HISTORY, null);
+  const kept = (Array.isArray(existing) ? existing : [existing]).filter(isPersonaConversationSnapshot);
+  const keptIds = new Set(kept.map(historyEntryId));
+  const entries = (await Promise.all((Array.isArray(restored) ? restored : [restored]).map(async entry => {
+    const id = historyEntryId(entry);
+    if (!id || !(keptIds.has(id) || isSafeId(id) && await belongsToAgentMemory(id))) return [onlyToRead(entry)];
+    if (isPersonaConversationSnapshot(entry)) return [];
+    return [{ ...entry, [entry.conversationId === id ? 'conversationId' : 'id']: newId(id) }];
+  }))).flat();
+  return Array.isArray(restored) || kept.length ? [...kept, ...entries] : entries[0];
+}
+
+async function readJson(input: ZipInput, member: StoredZipMember): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of zipMemberChunks(input, member)) chunks.push(chunk);
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+function namedInBackup(value: unknown, selections: readonly string[]): LeftOut[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(isRecord).flatMap(({ selection, name, chat, reason, count }) =>
+    typeof selection === 'string' && selections.includes(selection) && typeof name === 'string' && LEFT_OUT_REASONS.has(reason)
+      ? [{ selection, name, reason: reason as LeftOutReason, ...(typeof chat === 'string' ? { chat } : {}), ...(typeof count === 'number' ? { count } : {}) }]
+      : []);
+}
+
+async function openBackup(input: ZipInput) {
+  let members: Map<string, StoredZipMember>;
+  try { members = new Map((await readZipMembers(input)).map(member => [member.name, member])); }
+  catch (error) {
+    if (fileErrorCode(error)) throw error;
+    throw new BackupFileError('invalid', 'Invalid backup file');
+  }
+  const info = members.get(BACKUP_INFO);
+  if (!info) throw new BackupFileError('invalid', 'Invalid backup file: missing metadata');
+  const metadata = await readJson(input, info).catch(() => undefined);
+  if (!isRecord(metadata)) throw new BackupFileError('invalid', 'Invalid backup metadata');
+  if (Number.parseInt(String(metadata.version), 10) > Number.parseInt(BACKUP_VERSION, 10)) {
+    throw new BackupFileError('newer', 'This backup was made by a newer FLUJO. Update FLUJO on this computer and try again.');
+  }
+  return { members, metadata };
+}
+
+/** Everything the chat shows: `messages`, and at their places the ones only the backup's second file holds. */
+function shownInBackup(messages: readonly FlujoChatMessage[], others: ReadonlyMap<number, FlujoChatMessage>): FlujoChatMessage[] {
+  const given = messages.filter(message => message.role !== 'system');
+  const shown: FlujoChatMessage[] = [];
+  for (let next = 0; next < given.length || others.has(shown.length);) {
+    const other = others.get(shown.length);
+    shown.push(other ?? given[next]);
+    if (!other || other.id === given[next]?.id) next++;
+  }
+  return shown;
+}
+
+/** Brings back what a person chose from a backup, one chat and one file at a time. */
+export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
+  const { input, selections, unpackTo, newId, before = [], signal, onProgress, onEntry } = run;
+  const { members, metadata } = await openBackup(input);
+  const failedInBackup = isRecord(metadata.selectionResults) ? metadata.selectionResults : {};
+  const results: Record<string, RestoreSelectionResult> = Object.fromEntries(selections.map(selection =>
+    [selection, { restored: 0, failed: failedInBackup[selection] === 'failed' ? 1 : 0 }]));
+  const sum = (field: 'restored' | 'failed') => Object.values(results).reduce((total, result) => total + result[field], 0);
+  const failedBefore = sum('failed');
+  const done = new Set(before.map(({ entry }) => entry));
+  for (const { selection, restored } of before) results[selection].restored += restored;
+  const leftOut = new LeftOutList();
+  leftOut.entries.push(...namedInBackup(metadata.leftOut, selections));
+  let hostAccessNeeded = false;
+
+  const wanted = [...members.values()].filter(({ name, directory }) => !directory && selections.some(selection =>
+    selection === 'mcpServersFolder' ? name.startsWith(APPS_FOLDER)
+      : name === `storage/${STORAGE_KEYS[selection]}.json`
+        || selection === 'chatHistory' && [CHATS, SHOWN_MESSAGES, CHAT_FILES].some(prefix => name.startsWith(prefix))));
+  const bytesTotal = wanted.reduce((sum, { size }) => sum + size, 0);
+  let bytesDone = 0;
+  const progress = (bytes: number) => onProgress?.(Math.min(bytesDone += bytes, bytesTotal), bytesTotal);
+  progress(0);
+  await onEntry?.();
+
+  const failed = (selection: string, name: string, error: unknown, chat?: string) => {
+    if (signal?.aborted || isDiskFull(error)) throw error;
+    log.error('Could not restore an entry of the backup', { entry: name, error });
+    results[selection].failed++;
+    leftOut.add({ selection, name, reason: 'unreadable', ...(chat === undefined ? {} : { chat }) });
+  };
+  const restored = async (entry: string, selection: string, count: number) => {
+    results[selection].restored += count;
+    await onEntry?.({ entry, selection, restored: count });
+  };
+
+  const restoreStored = async (selection: string, key: StorageKey, data: unknown): Promise<number> => {
+    const result = results[selection];
+    if (key === StorageKey.FLOWS) {
+      if (!Array.isArray(data)) throw new Error('Invalid flow collection');
+      const flows = data.filter((flow): flow is Flow => isRecord(flow));
+      result.failed += data.length - flows.length;
+      const answers = await flowService.restoreFlows(flows);
+      const refused = answers.filter(({ success }) => !success);
+      result.failed += refused.length;
+      for (const { error } of refused) log.warn('A flow was not restored', { error });
+      // An older backup brings back its older built-in Agent. It gets the upgrade of a start now.
+      if (!isWorkerMode()) await ensureDefaultFlujoAgent().catch(error => log.warn('The next start upgrades the restored built-in Agent', { error }));
+      return answers.length - refused.length;
+    }
+    if (key === StorageKey.MCP_SERVERS) {
+      const { keptAsIs } = await restoreServerConfigs(data);
+      result.failed += keptAsIs.length;
+      hostAccessNeeded ||= keptAsIs.length > 0;
+      for (const name of keptAsIs) leftOut.add({ selection, name, reason: 'host-access' });
+    } else if (key === StorageKey.CHAT_HISTORY) {
+      await saveItem(key, await historyBesideAgentMemory(data, newId));
+    } else if (key === StorageKey.MODELS) await withModelCatalogEdit(() => saveItem(key, data));
+    else if (key === StorageKey.GLOBAL_ENV_VARS) await saveItem(key, mergeRestoredVariables(await loadItem(key, {}), data));
+    else await saveItem(key, data);
+    return 1;
+  };
+
+  for (const selection of selections) {
+    const key = STORAGE_KEYS[selection];
+    const member = key && members.get(`storage/${key}.json`);
+    if (!member) continue;
+    if (done.has(member.name)) { progress(member.size); continue; }
+    signal?.throwIfAborted();
+    try { await restored(member.name, selection, await restoreStored(selection, key, await readJson(input, member))); }
+    catch (error) { failed(selection, '', error); }
+    progress(member.size);
+  }
+
+  const filesOfChats = new Map<string, StoredZipMember[]>();
+  for (const member of wanted) {
+    const [id, file, ...deeper] = member.name.startsWith(CHAT_FILES) ? member.name.slice(CHAT_FILES.length).split('/') : [];
+    if (file && deeper.length === 0) filesOfChats.set(id, [...filesOfChats.get(id) ?? [], member]);
+  }
+
+  const restoreChat = async (member: StoredZipMember) => {
+    const id = member.name.slice(CHATS.length, -'.json'.length);
+    if (!member.name.endsWith('.json') || !isSafeId(id)) throw new Error('This is no name of a chat.');
+    const isBack = done.has(member.name);
+    const isBeside = isBack ? await loadConversationFileMetadata(newId(id)) !== undefined : await belongsToAgentMemory(id);
+    const target = isBeside ? newId(id) : id;
+    const files = filesOfChats.get(id) ?? [];
+    const others = members.get(`${SHOWN_MESSAGES}${id}.json`);
+    if (!isBack) {
+      const renamed = (line: string) => target === id ? line : line.replaceAll(`${RUN_RESOURCE_SCHEME}${id}/`, `${RUN_RESOURCE_SCHEME}${target}/`);
+      const chat = await readChatFile(zipMemberChunks(input, member), renamed);
+      if (!isRecord(chat) || chat.conversationId !== id) throw new Error('The chat names another id.');
+      if (isBeside && isPersonaConversationSnapshot(chat)) {
+        results.chatHistory.restored++;
+        progress(files.reduce((sum, { size }) => sum + size, others?.size ?? 0));
+        return;
+      }
+      const messages = Array.isArray(chat.messages) ? chat.messages as FlujoChatMessage[] : [];
+      const second = others && await readChatFile(zipMemberChunks(input, others), renamed) as { messages: Array<{ index: number; message: FlujoChatMessage }> };
+      const shown = second && shownInBackup(messages, new Map(second.messages.map(({ index, message }) => [index, message])));
+      unmarkConversationDeleted(target);
+      await restoreConversation(target, { ...onlyToRead(chat), conversationId: target }, shown);
+      await refreshConversationInIndex(target);
+      await restored(member.name, 'chatHistory', 1);
+    }
+    progress(others?.size ?? 0);
+    if (files.length === 0) return;
+    const { title } = await loadConversationFileMetadata<{ title?: string }>(target) ?? {};
+    await restoreFiles(id, target, title ?? id, files);
+  };
+
+  const restoreFiles = async (id: string, target: string, chat: string, files: readonly StoredZipMember[]) => {
+    const listed = files.find(({ name }) => name === `${CHAT_FILES}${id}/index.json`);
+    const entries = listed ? await readJson(input, listed).catch(error => { failed('chatHistory', 'index.json', error, chat); return []; }) : [];
+    const known = new Map((Array.isArray(entries) ? entries : []).filter((entry): entry is RunResourceEntry & Record<string, unknown> =>
+      isRecord(entry) && typeof entry.id === 'string' && isSafeId(entry.id) && RUN_RESOURCE_KINDS.has(entry.kind) && isRecord(entry.producedBy))
+      .map(entry => [`${CHAT_FILES}${id}/${entry.id}.dat`, entry as RunResourceEntry]));
+    for (const member of files) {
+      const entry = known.get(member.name);
+      if (!entry || done.has(member.name)) { progress(member.size); continue; }
+      signal?.throwIfAborted();
+      try {
+        await fs.mkdir(path.dirname(unpackTo), { recursive: true });
+        await pipeline(counted(zipMemberChunks(input, member)), createWriteStream(unpackTo, { mode: 0o600 }), { signal });
+        await restoreRunResource(target, entry, unpackTo);
+        await restored(member.name, 'chatHistory', 0);
+      } catch (error) { failed('chatHistory', entry.name ?? entry.id, error, chat); }
+      finally { await fs.rm(unpackTo, { force: true }); }
+    }
+    for (const entry of known.values()) if (entry.kind === 'link' || entry.size <= 0) await restoreRunResource(target, entry);
+  };
+
+  async function* counted(chunks: AsyncIterable<Buffer>): AsyncGenerator<Buffer> {
+    for await (const chunk of chunks) {
+      yield chunk;
+      progress(chunk.length);
+    }
+  }
+
+  for (const member of wanted.filter(({ name }) => name.startsWith(CHATS))) {
+    signal?.throwIfAborted();
+    try { await restoreChat(member); }
+    catch (error) { failed('chatHistory', member.name.slice(CHATS.length).replace(/\.json$/, ''), error); }
+    progress(member.size);
+  }
+
+  if (selections.includes('mcpServersFolder') && !done.has(APPS_FOLDER)) {
+    const inFolder = [...members.values()].filter(({ name }) => name.startsWith(APPS_FOLDER));
+    if (inFolder.length > 0 && !(await mayStartHostProgram())) {
+      results.mcpServersFolder.failed++;
+      leftOut.add({ selection: 'mcpServersFolder', name: '', reason: 'host-access' });
+      hostAccessNeeded = true;
+    } else if (inFolder.length > 0) {
+      let count = 0;
+      try {
+        await restoreFolderFromZipLinkSafe(
+          { files: Object.fromEntries(inFolder.map(member => [member.name, { dir: member.directory, content: () => counted(zipMemberChunks(input, member)) }])) },
+          APPS_FOLDER.slice(0, -1), path.join(getWorkspaceDataDir(), 'mcp-servers'), getWorkspaceDataDir(),
+          (name, reason) => failed('mcpServersFolder', name, reason),
+          { onRestored: () => { count++; } },
+        );
+        if (results.mcpServersFolder.failed === 0) await restored(APPS_FOLDER, 'mcpServersFolder', count);
+        else results.mcpServersFolder.restored += count;
+      } catch (error) { failed('mcpServersFolder', '', error); }
+    }
+  }
+
+  onProgress?.(bytesTotal, bytesTotal);
+  const status = sum('failed') ? (sum('restored') ? 'partial' : 'failed') : (sum('restored') ? 'complete' : 'empty');
+  return {
+    success: status === 'complete', status, selectionResults: results, leftOut: [...leftOut.entries],
+    ...(sum('failed') > failedBefore ? { retryHelps: true } : {}), ...(hostAccessNeeded ? { code: 'HOST_ACCESS_REQUIRED' } : {}),
+  };
+}

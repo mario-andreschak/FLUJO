@@ -29,6 +29,9 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/avatar/world` | GET | [source](../../src/app/api/avatar/world/route.ts) |
 | `/api/avatar/{voiceAction}` | POST | [source](../../src/app/api/avatar/[voiceAction]/route.ts) |
 | `/api/backup` | POST | [source](../../src/app/api/backup/route.ts) |
+| `/api/backups` | GET, POST | [source](../../src/app/api/backups/route.ts) |
+| `/api/backups/{backupId}` | DELETE, POST | [source](../../src/app/api/backups/[backupId]/route.ts) |
+| `/api/backups/{backupId}/file` | GET | [source](../../src/app/api/backups/[backupId]/file/route.ts) |
 | `/api/browse` | GET | [source](../../src/app/api/browse/route.ts) |
 | `/api/bugs/enhance` | POST | [source](../../src/app/api/bugs/enhance/route.ts) |
 | `/api/chat/attachments` | GET, POST | [source](../../src/app/api/chat/attachments/route.ts) |
