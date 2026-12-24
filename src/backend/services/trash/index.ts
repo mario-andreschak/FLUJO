@@ -21,6 +21,7 @@ export interface PutInTrashInput<T> {
   kind: string;
   itemId: string;
   label: string;
+  ticketEvent?: TrashEntry['ticketEvent'];
   payload: T;
   parentId?: string;
   counts?: Record<string, number>;

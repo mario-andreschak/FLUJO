@@ -9,7 +9,7 @@ import {
   type QuestionResolution,
 } from '@/backend/services/questionRegistry';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
-import { addProblemReport, liveRunState, maskSecrets, offersReportProblem } from './reportProblemTool';
+import { addProblemReport, liveRunState, maskSecrets, MAX_DETAIL_CHARS, offersReportProblem } from './reportProblemTool';
 import { askingChatOf, savePendingInput, savePendingInputAnswer, type PendingInputResolution } from '../pendingInputs';
 import { parkRun, parkUnwatchedRun } from '../runParking';
 
@@ -194,10 +194,19 @@ function recordUnattendedQuestion(ctx: QuestionToolContext, questions: QuestionS
   const state = liveRunState(ctx);
   const nodeId = ctx.node?.nodeId;
   if (!state) return UNATTENDED_QUESTION_REPLY;
-  const asked = questions
-    .map((question) => `${question.prompt} (${question.options.filter((option) => option !== CUSTOM_OPTION_LABEL).join(' / ') || 'free answer'})`)
-    .join('; ');
-  addProblemReport(state, { kind: 'missing_input', detail: maskSecrets(`Asked while nobody could answer: ${asked}`).slice(0, 2000), canContinue: true, ...(nodeId ? { nodeId } : {}) });
+  const asked = maskSecrets(questions
+    .map(({ prompt, options }) => {
+      const choices = options.filter((option) => option !== CUSTOM_OPTION_LABEL).join(' / ');
+      return choices ? `${prompt} (${choices})` : prompt;
+    })
+    .join('; ')).slice(0, MAX_DETAIL_CHARS);
+  addProblemReport(state, {
+    kind: 'missing_input',
+    detail: `Asked while nobody could answer: ${asked}`,
+    systemDetail: { kind: 'unanswered_question', asked },
+    canContinue: true,
+    ...(nodeId ? { nodeId } : {}),
+  });
   return offersReportProblem(state) ? UNATTENDED_QUESTION_REPLY + UNATTENDED_QUESTION_REPORT_CLAUSE : UNATTENDED_QUESTION_REPLY;
 }
 
