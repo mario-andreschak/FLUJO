@@ -34,6 +34,7 @@ import {
   verificationStatusOf,
   QualitySummary,
 } from '@/utils/mcp/registry';
+import { missingRequiredValues } from '@/utils/mcp/values';
 import { mcpService } from '@/backend/services/mcp';
 import { enrichAndRank } from '@/backend/services/mcp/quality/orchestrator';
 import { ServerCandidate, ScoredCandidate } from '@/backend/services/mcp/quality/types';
@@ -270,6 +271,8 @@ export interface InstallOptions {
    * changes any security-relevant field.
    */
   expectedPlan?: ResolvedInstallPlan;
+  /** Install although these values are still missing: the server then waits for them instead of being refused. */
+  leaveOpen?: string[];
   /** Resolved package header declarations (including secret metadata). */
   headerOverrides?: Record<string, MCPHeaderValue>;
   /** Explicit approval to execute locally when the exported remote kind is unavailable. */
@@ -438,7 +441,7 @@ export async function prepareRegistryServerRuntime(
   );
   const missing = missingRequiredInputs(option, { ...envOverrides, ...providedHeaders })
     .filter(name => !omitOAuthAuthorization || !isAuthorization(name));
-  if (missing.length > 0) {
+  if (missing.length > 0 && !options?.leaveOpen) {
     return {
       installed: false,
       needsEnv: missing,
@@ -461,6 +464,7 @@ export async function prepareRegistryServerRuntime(
       ? { rootPath: `mcp-servers/${requestedServerName}` }
       : {}),
     ...(option.kind === 'remote' ? { headers: policyHeaders ?? {} } : {}),
+    ...(options?.leaveOpen?.length ? { requiredValues: [...new Set([...builtConfig.requiredValues ?? [], ...options.leaveOpen])] } : {}),
     ...(omitOAuthAuthorization ? { requiredValues: builtConfig.requiredValues?.filter(name => !isAuthorization(name)) } : {}),
   } as Partial<MCPServerConfig>;
   const currentHeaders =
@@ -571,6 +575,9 @@ export async function installRegistryServer(
   if (!Array.isArray(saved) && saved && 'success' in saved && saved.success === false) {
     return { installed: false, error: `Saving the server failed: ${saved.error ?? 'unknown error'}` };
   }
+
+  const open = missingRequiredValues(config as MCPServerConfig);
+  if (open.length > 0) return { installed: true, serverName, plan, needsEnv: open };
 
   // updateServerConfig connects synchronously; listServerTools self-heals with a
   // one-shot reconnect if the first call races the handshake (cold npx/uvx/docker

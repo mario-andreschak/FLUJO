@@ -1,0 +1,14 @@
+[
+  { "do": "expect-text", "text": "Sample package 01" },
+  { "do": "expect-no-text", "text": "Weather package" },
+  { "do": "scroll-to", "role": "button", "name": "Load more" },
+  { "do": "expect-text", "text": "Sample package 40" },
+  { "do": "aria", "out": "packages/scrolled.yml" },
+  { "do": "shot", "out": "packages/scrolled.png" },
+  { "do": "fill", "label": "Search published packages", "value": "weather" },
+  { "do": "press", "key": "Enter" },
+  { "do": "expect-no-text", "text": "Sample package 01" },
+  { "do": "click", "role": "button", "name": "Weather package" },
+  { "do": "shot", "out": "packages/wizard-1.png" },
+  { "do": "aria", "out": "packages/wizard-1.yml" }
+]

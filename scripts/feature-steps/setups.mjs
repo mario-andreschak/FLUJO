@@ -7,6 +7,7 @@
 //   env       launch settings for the FLUJO the file runs on; values may be functions of { root }
 //   before    async ({ baseUrl, dataDir, stub, root, log }) → { route?, cleanup?, ...anything after() needs }
 //   after     async ({ baseUrl, dataDir, page, prepared }) → checks what the steps changed, beyond the screen
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { STUB_MODEL_ID } from '../first-journey/stub-model.mjs';
@@ -91,6 +92,47 @@ async function addHelloApp(baseUrl, root, name) {
   });
 }
 
+const WEATHER_PACKAGE = 'feature-check/weather';
+
+/** An agent with an app that needs a key, on the stand-in model. */
+function weatherPackage(version, port, agentName = 'Weather helper') {
+  return {
+    schemaVersion: 1, id: WEATHER_PACKAGE, name: 'Weather package', version, publisher: 'feature-check',
+    description: 'An agent that looks up the weather with an app that needs a key.', tags: ['weather'],
+    secrets: [{ name: 'WEATHER_KEY', description: 'Weather key', required: true }],
+    mcpServers: [{
+      name: 'weather', transport: 'streamable', installOrigin: { sourceType: 'remote', url: `http://127.0.0.1:${port}/mcp` },
+      envDeclarations: [], headerDeclarations: [{ name: 'Authorization', isSecret: true, secretRef: 'WEATHER_KEY' }],
+    }],
+    models: [{
+      id: STUB_MODEL.id, name: STUB_MODEL_ID, displayName: STUB_MODEL.displayName, provider: 'openai', adapter: 'openai',
+      apiKeyRef: { kind: 'none' },
+    }],
+    flows: [{ flow: appAgent('weather-helper', agentName, 'weather', ['where']) }],
+    plannedExecutions: [],
+  };
+}
+
+/** The weather service and a registry with its package and enough others to need scrolling. */
+async function weatherWorld({ baseUrl, stub, root, dataDir }) {
+  await connectStubModel({ baseUrl, stub });
+  const port = await freePort();
+  const service = spawn(process.execPath, [path.join(root, '__tests__/mcp/fixtures/httpToolServer.mjs'), '--port', String(port)],
+    { stdio: 'inherit', env: { ...process.env, NEEDED_HEADER_KEY: 'weather' } });
+  const others = Array.from({ length: 44 }, (_, index) => `Sample package ${String(index + 1).padStart(2, '0')}`);
+  const registry = await startStandInRegistry(new Map([
+    ...others.map((name) => [`feature-check/${name.replaceAll(' ', '-').toLowerCase()}`, { name, version: '1.0.0', description: 'One of many.' }]),
+    [WEATHER_PACKAGE, weatherPackage('1.0.0', port)],
+  ]));
+  await api(baseUrl, '/api/registry/settings', { baseUrl: registry.url });
+  return { registry, port, dataDir, cleanup: async () => { service.kill(); await registry.close(); } };
+}
+
+const appNames = async (baseUrl) => {
+  const servers = await api(baseUrl, '/api/mcp/servers');
+  return (Array.isArray(servers) ? servers : servers?.servers ?? []).map((server) => server.name);
+};
+
 export const SETUPS = {
   'connected-apps-bundle-install.json': {
     async after({ dataDir }) {
@@ -172,6 +214,44 @@ export const SETUPS = {
       const { persona } = await api(baseUrl, `/v1/personas/${prepared.personaId}`);
       expect(persona.lifecycleState === 'sleeping', `Jim should be paused (asleep) after his Core Flow was removed, but is ${persona.lifecycleState}.`);
       expect(!persona.composition.coreFlowRef, `Jim should have no Core Flow now, but has ${persona.composition.coreFlowRef}.`);
+    },
+  },
+  'packages-install-and-use.json': {
+    provides: 'the stand-in model, a small online app that needs a key, and a local stand-in registry with 45 packages, '
+      + 'one of which ("Weather package") brings an agent that uses this app',
+    before: weatherWorld,
+    async after({ baseUrl }) {
+      await api(baseUrl, '/api/packages/uninstall', { packageName: 'Weather package' });
+    },
+  },
+  'packages-needs-key.json': {
+    provides: 'the same stand-ins as packages-install-and-use.json',
+    before: weatherWorld,
+    async after({ baseUrl }) {
+      await api(baseUrl, '/api/packages/uninstall', { packageName: 'Weather package' });
+    },
+  },
+  'packages-update-uninstall.json': {
+    provides: 'the same stand-ins as packages-install-and-use.json, with version 1.0.0 of "Weather package" installed and 1.1.0 published since',
+    async before(context) {
+      const world = await weatherWorld(context);
+      try {
+        const installed = await api(context.baseUrl, '/api/packages/install', {
+          source: 'registry', packageId: WEATHER_PACKAGE, secrets: { WEATHER_KEY: 'Bearer weather' }, consentGranted: true,
+        });
+        expect(installed.ok, `The package did not install: ${JSON.stringify(installed.errors)}`);
+        world.registry.packages.set(WEATHER_PACKAGE, weatherPackage('1.1.0', world.port, 'Weather helper two'));
+        return world;
+      } catch (error) {
+        await world.cleanup();
+        throw error;
+      }
+    },
+    async after({ baseUrl }) {
+      expect(!(await appNames(baseUrl)).includes('weather'), 'The app "weather" of the package is still there after uninstalling.');
+      const flows = await api(baseUrl, '/api/flow');
+      const left = (Array.isArray(flows) ? flows : flows?.flows ?? []).filter((flow) => flow.name?.startsWith('Weather helper'));
+      expect(left.length === 0, `Agents of the package are still there after uninstalling: ${left.map((flow) => flow.name).join(', ')}`);
     },
   },
   'packages-uninstall-in-use.json': {

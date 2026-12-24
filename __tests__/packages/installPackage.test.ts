@@ -171,7 +171,7 @@ describe('installPackage — happy path', () => {
     expect(installRegistryServerMock).toHaveBeenCalledWith(
       'ai.keenable/web-search',
       { WEB_KEY: 'sk-1' },
-      { serverName: 'web', preferredTransport: 'stdio', headerOverrides: {} },
+      { serverName: 'web', preferredTransport: 'stdio', headerOverrides: {}, leaveOpen: [] },
     );
     expect(summary.servers[0]).toEqual(expect.objectContaining({ localName: 'web', installed: true, serverName: 'web-search' }));
     expect(updateServerConfigMock).toHaveBeenCalledWith('web-search', { folder: 'my-pkg' });
@@ -377,6 +377,7 @@ describe('installPackage — GitHub servers', () => {
       buildCommand: 'pnpm run build',
       env: { API_TOKEN: 'secret-value' },
       secretEnvNames: ['API_TOKEN'],
+      requiredValues: [],
       argTemplates: undefined,
       disabled: undefined,
       folder: 'github-pkg',
@@ -480,20 +481,73 @@ describe('installPackage — invalid manifest', () => {
 });
 
 describe('installPackage — missing required secret is fail-soft', () => {
-  it('disables the dependent server and model instead of failing the install', async () => {
+  it('installs the dependent server and model, which then wait for it', async () => {
+    installRegistryServerMock.mockResolvedValue({ installed: true, serverName: 'web', needsEnv: ['WEB_KEY'] });
     const summary = await installPackage({ source: 'registry', packageId: 'my-pkg', secrets: {}, consentGranted: true });
 
     // Whole install still succeeds.
     expect(summary.ok).toBe(true);
 
-    // Server: not installed (needsEnv), recorded as disabled; install NOT attempted.
-    expect(installRegistryServerMock).not.toHaveBeenCalled();
-    expect(summary.servers[0]).toEqual(expect.objectContaining({ localName: 'web', installed: false, needsEnv: ['WEB_KEY'] }));
+    expect(installRegistryServerMock).toHaveBeenCalledWith('ai.keenable/web-search', {}, expect.objectContaining({ leaveOpen: ['WEB_KEY'] }));
+    expect(summary.servers[0]).toEqual(expect.objectContaining({ localName: 'web', installed: true, needsEnv: ['WEB_KEY'] }));
     expect(summary.disabled.some((d) => d.type === 'server' && d.name === 'web')).toBe(true);
+    expect(summary.steps?.filter((step) => step.status === 'needs-key').map((step) => step.name)).toEqual(['web', 'My GPT']);
+    const file = store.get('package_installs') as Record<string, { created: { servers: string[] } }>;
+    expect(file['my-pkg'].created.servers).toEqual(['web']);
 
     // Model: created keyless, recorded disabled.
     expect(addModelMock.mock.calls[0][0]).toEqual(expect.objectContaining({ displayName: 'My GPT', ApiKey: '' }));
     expect(summary.disabled.some((d) => d.type === 'model' && d.name === 'My GPT')).toBe(true);
+  });
+});
+
+describe('installPackage — an update of an installed package', () => {
+  const nightly = 'pkg-my-pkg-nightly';
+  const installed = () => {
+    loadServerConfigsMock.mockResolvedValue([{ name: 'web', transport: 'stdio', env: { WEB_KEY: { value: 'encrypted:k', metadata: { isSecret: true } } } }]);
+    loadModelsMock.mockResolvedValue([{ id: 'model-here', displayName: 'My GPT', ApiKey: 'encrypted:k' }]);
+    schedulerCreateMock.mockResolvedValue({ conflict: true, error: 'exists' });
+    schedulerGetMock.mockResolvedValue({ id: nightly, enabled: true });
+  };
+
+  it('keeps the keys and says that they are saved', async () => {
+    installed();
+    const look = await installPackage({ source: 'registry', packageId: 'my-pkg' });
+    expect(look.preview!.secrets.find((secret) => secret.key === 'API_KEY')!.provided).toBe(true);
+
+    const summary = await installPackage({ source: 'registry', packageId: 'my-pkg', consentGranted: true });
+    expect(updateModelMock.mock.calls[0][0]).toEqual(expect.objectContaining({ id: 'model-here', ApiKey: 'encrypted:k' }));
+    expect(updateServerConfigMock.mock.calls[0][1]).not.toHaveProperty('requiredValues');
+    expect(summary.steps?.some((step) => step.status === 'needs-key')).toBe(false);
+  });
+
+  it('asks again for a key that is written into a text of the package', async () => {
+    installed();
+    const withText = manifest();
+    (withText.models[0] as Record<string, unknown>).promptTemplate = 'Use {{secret.API_KEY}}';
+    fetchPackageManifestMock.mockResolvedValue(withText);
+    const look = await installPackage({ source: 'registry', packageId: 'my-pkg' });
+    expect(look.preview!.secrets.find((secret) => secret.key === 'API_KEY')!.provided).toBe(false);
+  });
+
+  it('leaves an automation on when the person turned it on', async () => {
+    installed();
+    const summary = await installPackage({ source: 'registry', packageId: 'my-pkg', secrets: { API_KEY: 'sk-1' }, consentGranted: true });
+    expect(schedulerUpdateMock).toHaveBeenCalledWith(nightly, expect.objectContaining({ enabled: true }));
+    expect(summary.disabled).toEqual([]);
+  });
+
+  it('still knows what it created, so uninstalling removes everything', async () => {
+    installRegistryServerMock.mockResolvedValue({ installed: true, serverName: 'web' });
+    await installPackage({ source: 'registry', packageId: 'my-pkg', secrets: { API_KEY: 'sk-1' }, consentGranted: true });
+    const created = () => (store.get('package_installs') as Record<string, { packageId: string; created: { models: string[]; servers: string[]; plannedExecutions: string[] } }>)['my-pkg'];
+    const before = created().created;
+    installed();
+    loadModelsMock.mockResolvedValue([{ id: before.models[0], displayName: 'My GPT', ApiKey: 'encrypted:k' }]);
+    await installPackage({ source: 'registry', packageId: 'my-pkg', consentGranted: true });
+    expect(created().created).toEqual(before);
+    expect(created().created.servers).toEqual(['web']);
+    expect(created().packageId).toBe('my-pkg');
   });
 });
 
@@ -941,6 +995,7 @@ describe('installPackage — adopt-and-configure', () => {
         preferredTransport: 'stdio',
         serverName: 'web-search',
         headerOverrides: {},
+        leaveOpen: [],
       },
     );
   });

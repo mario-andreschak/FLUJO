@@ -4,7 +4,10 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 
 jest.mock('@/frontend/services/mcp', () => ({ mcpService: { updateServerConfig: jest.fn() } }));
 jest.mock('@/frontend/contexts/I18nContext', () => ({
-  useI18n: () => ({ t: (key: string, values?: { name?: string }) => (values?.name ? `${key} ${values.name}` : key) }),
+  useI18n: () => ({
+    t: (key: string, values?: { name?: string; names?: string }) => [key, values?.name ?? values?.names].filter(Boolean).join(' '),
+    formatList: (values: string[]) => values.join(', '),
+  }),
 }));
 jest.mock('@/frontend/utils/theme', () => ({ useThemeUtils: () => ({
   getThemeColor: (color: string) => color,
@@ -31,6 +34,15 @@ describe('Connected Apps card for keyboard and screen-reader users', () => {
     fireEvent.click(open);
     expect(onClick).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('switch', { name: 'mcp.card.toggle filesystem' })).toBeChecked();
+  });
+
+  it('names the key an app waits for and leads to the place to enter it', () => {
+    const onEdit = jest.fn();
+    const config = { name: 'weather', transport: 'stdio', env: {}, requiredValues: ['WEATHER_KEY'] } as unknown as MCPServerConfig;
+    render(<ServerCard name="weather" status="requires_authentication" path="" enabled transport="stdio" serverConfig={config} onClick={jest.fn()} onEdit={onEdit} />);
+    expect(screen.getByText('mcp.card.needsKeyHelp WEATHER_KEY')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'mcp.card.enterKey' }));
+    expect(onEdit).toHaveBeenCalledTimes(1);
   });
 
   it('adds no inner button where the whole card is already the picker button', () => {

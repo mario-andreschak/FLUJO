@@ -14,14 +14,16 @@ export default function RequiredValues({ names, config, onChange }: {
   onChange: (changes: { env?: Record<string, EnvVarValue>; headers?: Record<string, EnvVarValue> }) => void;
 }) {
   const { t } = useI18n();
-  const place = config.transport === 'sse' || config.transport === 'streamable' ? 'headers' : 'env';
-  const values = (config as { headers?: Record<string, EnvVarValue>; env?: Record<string, EnvVarValue> })[place];
+  const given = config as { headers?: Record<string, EnvVarValue>; env?: Record<string, EnvVarValue> };
+  const isRemote = config.transport === 'sse' || config.transport === 'streamable';
   return (
     <Alert severity="warning" slotProps={{ message: { sx: { flex: 1 } } }}>
       <Stack spacing={2}>
         {t('mcp.configure.enterRequired')}
-        {names.map((name) => (
-          <TextField
+        {names.map((name) => {
+          const place = isRemote && !(name in (given.env ?? {})) ? 'headers' : 'env';
+          const values = given[place];
+          return <TextField
             key={name}
             fullWidth
             size="small"
@@ -33,8 +35,8 @@ export default function RequiredValues({ names, config, onChange }: {
               { ...values, [name]: values?.[name] ?? (isSecret(name, undefined) ? { value: '', metadata: { isSecret: true } } : '') },
               { [name]: event.target.value },
             ) })}
-          />
-        ))}
+          />;
+        })}
       </Stack>
     </Alert>
   );

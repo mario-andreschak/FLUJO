@@ -184,6 +184,45 @@ describe('InstallPackageCard', () => {
     expect(screen.queryByText(/other/)).not.toBeInTheDocument();
   });
 
+  it('goes on while scrolling, and waits for the person after an error', async () => {
+    let scrolledTo: () => void = () => {};
+    class Observer {
+      constructor(callback: IntersectionObserverCallback) {
+        scrolledTo = () => callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+      }
+      observe() {}
+      disconnect() { scrolledTo = () => {}; }
+    }
+    const before = window.IntersectionObserver;
+    window.IntersectionObserver = Observer as unknown as typeof IntersectionObserver;
+    const all = ['One', 'Two', 'Three'].map((name) => ({ id: name, name, handle: `@p/${name}`, latestVersion: '1.0.0', description: '', tags: [], downloads: 0 }));
+    let offline = false;
+    searchRegistryMock.mockImplementation(async ({ page }: { page: number }) => {
+      if (offline) throw new Error('Registry is down');
+      return { items: [all[page - 1]], page, pageSize: 1, total: 3 };
+    });
+    try {
+      render(<InstallPackageCard />);
+      await screen.findByText('One');
+      await act(async () => scrolledTo());
+      expect(await screen.findByText('Two')).toBeInTheDocument();
+      offline = true;
+      await act(async () => scrolledTo());
+      expect(await screen.findByText('Registry is down')).toBeInTheDocument();
+      expect(screen.getByText('Two')).toBeInTheDocument();
+      const asked = searchRegistryMock.mock.calls.length;
+      await act(async () => scrolledTo());
+      expect(searchRegistryMock.mock.calls).toHaveLength(asked);
+      offline = false;
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      expect(await screen.findByText('Three')).toBeInTheDocument();
+      expect(screen.queryByText('Registry is down')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    } finally {
+      window.IntersectionObserver = before;
+    }
+  });
+
   it('hides the empty-results line after a failed search and its error are closed (#1509)', async () => {
     render(<InstallPackageCard />);
     await screen.findByText('Example package');

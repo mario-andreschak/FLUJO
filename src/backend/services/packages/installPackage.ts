@@ -21,8 +21,8 @@
  * install. Fixed by validating with `flujoPackageSchema` / `FlujoPackage`
  * (the same types the wizard and registry backstop already use) instead.
  *
- * Fail-soft: a missing REQUIRED secret disables the dependent entity instead of
- * aborting the whole install; only an invalid manifest or a fetch failure fails
+ * Fail-soft: an app or model whose REQUIRED secret is missing is installed and
+ * waits for it instead of aborting the whole install; only an invalid manifest or a fetch failure fails
  * the install outright. Idempotent: re-installing the same package updates
  * entities in place (deterministic ids for flows / planned executions; display
  * name for models; server name for MCP servers) rather than duplicating them.
@@ -83,7 +83,9 @@ import {
   validateRenameMap,
   type RenameCandidate,
 } from '@/utils/shared/packageRename';
-import { fetchPackageManifest } from './packageRegistry';
+import { fetchPackageManifest, findNewestVersion } from './packageRegistry';
+import { compareVersions } from '@/backend/services/fleet/providers/image';
+import { plainMcpValues } from '@/utils/mcp/values';
 import { installRegistryServer } from '@/backend/services/mcp/registryInstall';
 import { installGithubServer } from '@/backend/services/mcp/githubInstall';
 import { modelService } from '@/backend/services/model';
@@ -108,7 +110,7 @@ import type { Model } from '@/shared/types/model';
 import type { ModelAdapter, ModelProvider } from '@/shared/types/model/provider';
 import type { Flow } from '@/shared/types/flow';
 import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
-import type { MCPServerConfig, EnvVarValue, MCPHeaderValue } from '@/shared/types/mcp';
+import type { MCPServerConfig, MCPStreamableConfig, EnvVarValue, MCPHeaderValue } from '@/shared/types/mcp';
 import { remapFlowModelBindings } from '@/utils/shared/flowModelReplacement';
 import { hasConflictingFlowClaim, resolvePackageFlowIds } from './packageFlowIdentity';
 import { propertyOf } from '@/shared/utils/records';
@@ -155,6 +157,8 @@ export function packageReviewDigest(manifest: unknown): string {
 
 interface PackageInstallRecord {
   packageName: string;
+  /** The package in the registry, to look for newer versions. */
+  packageId?: string;
   version: string;
   installedAt: string;
   summary: InstallSummary;
@@ -224,7 +228,10 @@ export interface UninstallSummary {
 
 export interface InstalledPackageInfo {
   packageName: string;
+  packageId?: string;
   version: string;
+  /** The newest version in the registry, when it is newer than the installed one. */
+  newVersion?: string;
   installedAt: string;
   entityCounts: { flows: number; models: number; servers: number; plannedExecutions: number };
 }
@@ -428,6 +435,8 @@ async function collectRenameErrors(
 // Ordered install steps (issue #407)
 // ---------------------------------------------------------------------------
 
+const waitsFor = (names: string[]) => `Starts once you enter ${names.join(', ')} on the Apps page.`;
+
 /**
  * Project the summary buckets back onto the manifest's real execution order so
  * the wizard can render "what happened, in order" with one terminal status per
@@ -459,15 +468,17 @@ export function buildInstallSteps(
       ? 'failed'
       : server.disabled
         ? 'disabled'
-        : server.alreadyExisted
-          ? 'adopted'
-          : server.installed
-            ? 'created'
-            : 'skipped';
+        : server.needsEnv?.length
+          ? 'needs-key'
+          : server.alreadyExisted
+            ? 'adopted'
+            : server.installed
+              ? 'created'
+              : 'skipped';
     const detail =
       server.error ??
       (server.needsEnv && server.needsEnv.length > 0
-        ? `Missing required configuration: ${server.needsEnv.join(', ')}`
+        ? waitsFor(server.needsEnv)
         : server.alreadyExisted
           ? 'Already installed — existing server reused'
           : server.disabled
@@ -479,6 +490,7 @@ export function buildInstallSteps(
       name: server.localName,
       status,
       ...(server.serverName ? { id: server.serverName } : {}),
+      ...(status === 'needs-key' ? { needs: server.needsEnv } : {}),
       ...(detail ? { detail } : {}),
     });
   }
@@ -489,7 +501,7 @@ export function buildInstallSteps(
     const disabled = match(summary.disabled);
     const updated = match(summary.updated);
     const created = match(summary.created);
-    if (disabled) return { status: 'disabled', ref: disabled };
+    if (disabled) return { status: type === 'model' ? 'needs-key' : 'disabled', ref: disabled };
     if (failed) return { status: 'skipped', ref: failed };
     if (updated) return { status: 'updated', ref: updated };
     if (created) return { status: 'created', ref: created };
@@ -606,13 +618,14 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
   const renameErrors = await collectRenameErrors(manifest, flowRenames, executionRenames);
 
   // 3. Consent preview (dry-run): no mutations.
+  const providedOrSet = await secretsProvidedOrSet(manifest, secretProvided);
   if (input.consentGranted !== true) {
     return {
       ok: true,
       dryRun: true,
       package: { name: manifest.name, version: manifest.version, ...(manifest.publisher ? { publisher: manifest.publisher } : {}) },
       preview: {
-        ...await buildPreview(manifest, secretProvided, { flowRenames, executionRenames, renameErrors }),
+        ...await buildPreview(manifest, providedOrSet, { flowRenames, executionRenames, renameErrors }),
         missingGlobals: await computeMissingGlobals(manifest),
       },
       reviewDigest,
@@ -660,9 +673,10 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
   // Resolve every flow identity before installing servers/models or changing
   // schedules. Retained legacy IDs remain valid only for one recorded owner.
   let flowIdentity: FlowInstallIdentity;
+  let previous: PackageInstallRecord | undefined;
   try {
     const ledger = await loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {});
-    const previous = Object.hasOwn(ledger, manifest.name) ? ledger[manifest.name] : undefined;
+    previous = Object.hasOwn(ledger, manifest.name) ? ledger[manifest.name] : undefined;
     const existingIds = new Set((await flowService.loadFlows()).map((flow) => flow.id));
     const retainedIds = resolvePackageFlowIds(manifest.name, Object.keys(previous?.entities?.flows ?? {}), ledger, existingIds);
     const retainedFlowIds = new Set(Object.values(retainedIds));
@@ -715,15 +729,15 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
 
   const ledgerEntities: PackageInstallRecord['entities'] = {
     flows: Object.assign(Object.create(null), flowIdentity.retainedIds),
-    models: Object.create(null),
-    servers: [],
-    plannedExecutions: [],
+    models: Object.assign(Object.create(null), previous?.entities?.models),
+    servers: [...previous?.entities?.servers ?? []],
+    plannedExecutions: [...previous?.entities?.plannedExecutions ?? []],
   };
   const ledgerCreated: LedgerCreated = {
     flows: [...flowIdentity.ownedCreatedIds],
-    models: [],
-    servers: [],
-    plannedExecutions: [],
+    models: [...previous?.created?.models ?? []],
+    servers: [...previous?.created?.servers ?? []],
+    plannedExecutions: [...previous?.created?.plannedExecutions ?? []],
   };
 
   // Snapshot MCP server names + configs that pre-exist BEFORE we install any,
@@ -806,12 +820,17 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
     plannedExecutions: executionRenames,
   });
 
+  for (const list of [ledgerEntities.servers, ledgerEntities.plannedExecutions, ledgerCreated.models, ledgerCreated.servers, ledgerCreated.plannedExecutions]) {
+    list.splice(0, list.length, ...new Set(list));
+  }
+
   // 8. Persist the ledger (idempotency + last-summary for the status endpoint).
   try {
     const stored = await loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {});
     const file: PackageInstallsFile = Object.assign(Object.create(null), stored);
     file[manifest.name] = {
       packageName: manifest.name,
+      packageId: input.packageId,
       version: manifest.version,
       installedAt: new Date().toISOString(),
       summary,
@@ -837,6 +856,7 @@ export async function listInstalledPackages(): Promise<InstalledPackageInfo[]> {
   const file = await loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {});
   return Object.values(file).map((record) => ({
     packageName: record.packageName,
+    ...(record.packageId ? { packageId: record.packageId } : {}),
     version: record.version,
     installedAt: record.installedAt,
     entityCounts: {
@@ -845,6 +865,16 @@ export async function listInstalledPackages(): Promise<InstalledPackageInfo[]> {
       servers: (record.entities?.servers ?? []).length,
       plannedExecutions: (record.entities?.plannedExecutions ?? []).length,
     },
+  }));
+}
+
+/** The installed packages with what the registry offers now. A package the registry cannot tell about stays as it is. */
+export async function listInstalledPackagesWithUpdates(): Promise<InstalledPackageInfo[]> {
+  return Promise.all((await listInstalledPackages()).map(async (pkg) => {
+    const latest = await findNewestVersion(pkg.packageId, pkg.packageName);
+    return latest && latest.version !== pkg.version && !(compareVersions(latest.version, pkg.version) < 0)
+      ? { ...pkg, packageId: latest.id, newVersion: latest.version }
+      : pkg;
   }));
 }
 
@@ -1529,6 +1559,42 @@ interface InstallCtx {
   existingServerConfigs: Map<string, MCPServerConfig>;
 }
 
+/**
+ * Which secrets need no answer: given now, or saved by an earlier install everywhere the package uses them. One that is
+ * written into a text of the package has to be given again, because the text is replaced.
+ */
+async function secretsProvidedOrSet(
+  manifest: FlujoPackage,
+  provided: (name: string) => boolean,
+): Promise<(name: string) => boolean> {
+  const [configs, models] = await Promise.all([mcpService.loadServerConfigs().catch(() => []), modelService.loadModels()]);
+  const texts = JSON.stringify([manifest.models, manifest.flows, manifest.plannedExecutions]);
+  const saved = (secret: string): boolean => {
+    if (texts.includes(`{{secret.${secret}}}`)) return false;
+    const uses = [
+      ...(manifest.mcpServers ?? []).flatMap((server) => {
+        const existing = Array.isArray(configs) ? configs.find((config) => config.name === server.name) : undefined;
+        return [...server.envDeclarations ?? [], ...server.headerDeclarations ?? []]
+          .filter((declaration) => declaration.secretRef === secret)
+          .map((declaration) => Boolean(existing && savedValue(existing, declaration.name)));
+      }),
+      ...(manifest.models ?? [])
+        .filter((model) => model.apiKeyRef.kind === 'secret' && model.apiKeyRef.secret === secret)
+        .map((model) => Boolean(findPackagedModel(models, model)?.ApiKey)),
+    ];
+    return uses.length > 0 && uses.every(Boolean);
+  };
+  return (name) => provided(name) || saved(name);
+}
+
+const savedValue = (config: MCPServerConfig, name: string): string | undefined => {
+  const { headers, env } = config as MCPStreamableConfig;
+  return plainMcpValues(env)[name] || plainMcpValues(headers)[name] || undefined;
+};
+
+const findPackagedModel = (models: Model[], model: Pick<PackagedModel, 'displayName' | 'name'>) =>
+  models.find((candidate) => (candidate.displayName ?? '').toLowerCase() === (model.displayName || model.name).toLowerCase());
+
 /** Resolved env/header values for one packaged server, plus which required secrets are missing. */
 function resolveDeclarations(
   declarations: EnvDeclaration[],
@@ -1591,6 +1657,8 @@ async function adoptAndConfigureServer(
     return;
   }
 
+  const stillMissing = missingRequired.filter((name) => !savedValue(existingConfig, name));
+
   // Merge env: existing keys preserved, resolved declarations win (secret-backed
   // ones tagged isSecret for encryption at rest).
   const mergedEnv: Record<string, EnvVarValue> = { ...(existingConfig.env ?? {}) };
@@ -1618,6 +1686,9 @@ async function adoptAndConfigureServer(
     server.name,
     {
       env: mergedEnv,
+      ...(stillMissing.length > 0
+        ? { requiredValues: [...new Set([...existingConfig.requiredValues ?? [], ...stillMissing])] }
+        : {}),
       ...(Object.keys(resolvedHeaders).length > 0
         ? {
             headers: {
@@ -1642,15 +1713,16 @@ async function adoptAndConfigureServer(
     return;
   }
 
-  // Classify as updated (not created) — uninstall must never delete this server.
+  // Classify as updated: uninstall only removes it when an earlier version of this package created it.
   ledgerEntities.servers.push(server.name);
   // NOTE: intentionally NOT adding to ledgerCreated.servers
   summary.servers.push({
     localName: server.name, source, installed: true,
     serverName: server.name, alreadyExisted: true,
+    ...(stillMissing.length > 0 ? { needsEnv: stillMissing } : {}),
   });
-  const note = missingRequired.length > 0
-    ? `env partially merged — missing required secret(s) for: ${missingRequired.join(', ')}`
+  const note = stillMissing.length > 0
+    ? waitsFor(stillMissing)
     : undefined;
   summary.updated.push({
     type: 'server', name: server.name, id: server.name,
@@ -1697,11 +1769,6 @@ async function installServer(
       );
       return;
     }
-    if (missingRequired.length > 0) {
-      summary.disabled.push({ type: 'server', name: server.name, note: `missing required secret(s) for: ${missingRequired.join(', ')}` });
-      summary.servers.push({ localName: server.name, source, installed: false, needsEnv: missingRequired });
-      return;
-    }
     const result = await installGithubServer({
       name: server.name,
       repositoryUrl: origin.ref,
@@ -1711,6 +1778,7 @@ async function installServer(
       buildCommand: origin.buildCommand,
       env: env.values,
       secretEnvNames: [...env.secretNames],
+      requiredValues: missingRequired,
       argTemplates: server.argTemplates,
       disabled: server.disabled,
       folder: ctx.packageFolder,
@@ -1721,6 +1789,7 @@ async function installServer(
       installed: result.installed,
       ...(result.serverName ? { serverName: result.serverName } : {}),
       ...(result.alreadyExisted ? { alreadyExisted: true } : {}),
+      ...(result.installed && missingRequired.length > 0 ? { needsEnv: missingRequired } : {}),
       ...(result.error ? { error: result.error } : {}),
     });
     if (result.installed) {
@@ -1729,7 +1798,8 @@ async function installServer(
       if (result.alreadyExisted) summary.updated.push(ref);
       else {
         ledgerCreated.servers.push(result.serverName ?? server.name);
-        summary.created.push(ref);
+        if (missingRequired.length > 0) summary.disabled.push({ ...ref, note: waitsFor(missingRequired) });
+        else summary.created.push(ref);
       }
     } else {
       summary.skipped.push({ type: 'server', name: server.name, note: result.error ?? 'GitHub install failed' });
@@ -1759,16 +1829,11 @@ async function installServer(
       return;
     }
 
-    // NEW INSTALL: fail-soft if a required secret is missing.
-    if (missingRequired.length > 0) {
-      summary.disabled.push({ type: 'server', name: server.name, note: `missing required secret(s) for: ${missingRequired.join(', ')}` });
-      summary.servers.push({ localName: server.name, source, installed: false, needsEnv: missingRequired });
-      return;
-    }
     const result = await installRegistryServer(registryName, env.values, {
       serverName: server.name,
       preferredTransport: server.transport,
       headerOverrides: resolvedHeaders,
+      leaveOpen: missingRequired,
       ...(server.argTemplates?.length ? { argTemplates: server.argTemplates } : {}),
     });
     const entry: InstallServerResult = {
@@ -1790,7 +1855,8 @@ async function installServer(
       if (result.alreadyExisted) summary.updated.push(ref);
       else {
         if (result.serverName) ledgerCreated.servers.push(result.serverName);
-        summary.created.push(ref);
+        if (result.needsEnv?.length) summary.disabled.push({ ...ref, note: waitsFor(result.needsEnv) });
+        else summary.created.push(ref);
         // Tag secret-derived env keys as isSecret for encryption at rest.
         if (result.serverName && env.secretNames.size > 0) {
           await tagSecretEnvKeys(result.serverName, env.values, env.secretNames);
@@ -1802,16 +1868,21 @@ async function installServer(
     return;
   }
 
-  // Remote (sse / streamable / websocket) — plain config creation. Install
-  // DISABLED when a required secret is missing (rather than dropping it).
-  const disabled = missingRequired.length > 0;
+  // Remote (sse / streamable / websocket) — plain config creation.
+  const existingConfig = ctx.existingServerConfigs.get(server.name);
+  const open = missingRequired.filter((name) => !(existingConfig && savedValue(existingConfig, name)));
   try {
     const config = buildRemoteServerConfig(
       server,
       ctx.packageFolder,
-      env.values,
-      disabled,
-      resolvedHeaders,
+      {
+        ...Object.fromEntries((server.envDeclarations ?? []).filter(({ name }) => open.includes(name)).map(({ name }) => [name, ''])),
+        ...existingConfig?.env,
+        ...env.values,
+      },
+      open,
+      existingConfig?.disabled ?? false,
+      { ...(existingConfig as MCPStreamableConfig | undefined)?.headers, ...resolvedHeaders },
       env.secretNames,
     );
     const saved = await mcpService.updateServerConfig(server.name, config);
@@ -1826,9 +1897,10 @@ async function installServer(
     // Remote servers are an upsert: classify created-vs-adopted from the
     // pre-install snapshot so uninstall never deletes a user's own server.
     if (!existingServerNames.has(server.name)) ledgerCreated.servers.push(server.name);
-    summary.servers.push({ localName: server.name, source, installed: true, serverName: server.name, ...(disabled ? { disabled: true, needsEnv: missingRequired } : {}) });
+    summary.servers.push({ localName: server.name, source, installed: true, serverName: server.name, ...(existingConfig?.disabled ? { disabled: true } : {}), ...(open.length > 0 ? { needsEnv: open } : {}) });
     const ref: InstallEntityRef = { type: 'server', name: server.name, id: server.name };
-    if (disabled) summary.disabled.push({ ...ref, note: `installed disabled — missing required secret(s) for: ${missingRequired.join(', ')}` });
+    if (open.length > 0) summary.disabled.push({ ...ref, note: waitsFor(open) });
+    else if (existingConfig) summary.updated.push(ref);
     else summary.created.push(ref);
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
@@ -1897,7 +1969,8 @@ async function tagSecretEnvKeys(
 function buildRemoteServerConfig(
   server: PackagedMcpServer,
   packageFolder: string,
-  env: Record<string, string>,
+  env: Record<string, EnvVarValue>,
+  requiredValues: string[],
   disabled: boolean,
   headers: Record<string, MCPHeaderValue>,
   secretEnvNames: Set<string>,
@@ -1913,11 +1986,12 @@ function buildRemoteServerConfig(
     name: server.name,
     folder: packageFolder,
     disabled,
+    ...(requiredValues.length > 0 ? { requiredValues } : {}),
     rootPath: '',
     env: Object.fromEntries(
       Object.entries(env).map(([k, v]) => [
         k,
-        secretEnvNames.has(k) ? { value: v, metadata: { isSecret: true } } : v,
+        secretEnvNames.has(k) && typeof v === 'string' ? { value: v, metadata: { isSecret: true } } : v,
       ])
     ),
     _buildCommand: '',
@@ -1961,7 +2035,7 @@ async function installModel(
     if (secretProvided(secretName)) {
       apiKey = secrets[secretName];
     } else if (secretRequired(secretName)) {
-      disabledNote = `installed without an API key — missing required secret "${secretName}"`;
+      disabledNote = `Needs its key (${secretName}) before an agent can use it.`;
     }
   }
 
@@ -1995,11 +2069,13 @@ async function installModel(
     ApiKey: apiKey,
   };
 
-  const existing = (await modelService.loadModels()).find(
-    (m) => (m.displayName ?? '').toLowerCase() === displayName.toLowerCase(),
-  );
+  const existing = findPackagedModel(await modelService.loadModels(), model);
 
   if (existing) {
+    if (!apiKey && existing.ApiKey) {
+      fields.ApiKey = existing.ApiKey;
+      disabledNote = undefined;
+    }
     const res = await modelService.updateModel({ ...existing, ...fields, id: existing.id } as Model);
     if (res.success) {
       if (res.keyNeeded) disabledNote ??= keyNeededMessage(res.keyNeeded);
@@ -2131,7 +2207,8 @@ async function installPlannedExecution(
 
   // Re-check at the mutation boundary to close a concurrent retarget between
   // the all-or-none orchestrator preflight and this create/update.
-  if (isPersonaControlledPlannedExecution(await scheduler.get(id))) {
+  const existing = await scheduler.get(id);
+  if (isPersonaControlledPlannedExecution(existing)) {
     const error = 'Package install conflicts with a protected workspace execution.';
     summary.ok = false;
     summary.errors.push(error);
@@ -2139,7 +2216,7 @@ async function installPlannedExecution(
     return;
   }
 
-  // Strip manifest-local id/timestamps; force enabled:false; remap flowId.
+  // Strip manifest-local id/timestamps; a new one starts off, an update keeps what the person chose; remap flowId.
   const { id: _localId, flowId: _fid, createdAt: _c, updatedAt: _u, ...rest } = pe as Record<string, unknown> & { id: string; flowId: string };
   const config = {
     ...rest,
@@ -2147,7 +2224,7 @@ async function installPlannedExecution(
     name: displayName,
     flowId: mappedFlowId,
     folder: packageName,
-    enabled: false,
+    enabled: existing?.enabled ?? false,
   } as Parameters<typeof scheduler.create>[0];
 
   const created = await scheduler.create(config);
@@ -2166,7 +2243,9 @@ async function installPlannedExecution(
     if (updated.execution) {
       ledgerEntities.plannedExecutions.push(id);
       summary.updated.push({ type: 'plannedExecution', name: displayName, id });
-      summary.disabled.push({ type: 'plannedExecution', name: displayName, id, note: 'updated (disabled) — enable it after review' });
+      if (!existing?.enabled) {
+        summary.disabled.push({ type: 'plannedExecution', name: displayName, id, note: 'updated (disabled) — enable it after review' });
+      }
     } else {
       summary.skipped.push({ type: 'plannedExecution', name: displayName, note: updated.error });
     }

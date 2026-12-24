@@ -38,7 +38,7 @@ const SHARED_STATE_FILE = path.join(HOME, 'instance.json');
 export const EVIDENCE_DIR = path.join(HOME, 'evidence');
 const RESERVED_PORTS = new Set([4200]);
 const STEP_KINDS = new Set([
-  'goto', 'click', 'fill', 'select', 'check', 'uncheck', 'press', 'wait-for', 'expect-text', 'expect-no-text', 'expect-state',
+  'goto', 'click', 'fill', 'select', 'check', 'uncheck', 'press', 'scroll-to', 'wait-for', 'expect-text', 'expect-no-text', 'expect-state',
   'drop-file', 'choose-file', 'shot', 'aria',
 ]);
 const STEP_FIELDS = {
@@ -703,6 +703,9 @@ export async function runStep(page, step, baseUrl, log) {
     case 'press':
       await page.keyboard.press(step.key);
       if (step.settle !== false) await settle(page, log);
+      break;
+    case 'scroll-to':
+      await byRole(scopeOf(page, step), step).scrollIntoViewIfNeeded({ timeout });
       break;
     case 'wait-for':
       await byRole(scopeOf(page, step), step).waitFor({ timeout });

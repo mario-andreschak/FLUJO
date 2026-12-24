@@ -165,6 +165,15 @@ describe('ConfigureTab run, save and troubleshooting behavior', () => {
     });
   });
 
+  it('asks for a missing key first and does not try to start without it', async () => {
+    renderTab({ autoTestRun: true }, { ...initialConfig, requiredValues: ['THE_KEY'] });
+    const field = screen.getByLabelText('THE_KEY');
+    expect(field).toHaveAttribute('type', 'password');
+    expect(handleRunMock).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: 'k' } });
+    expect(screen.getByLabelText('THE_KEY')).toHaveValue('k');
+  });
+
   describe('save intent', () => {
     beforeEach(() => {
       const { handleSubmit } = jest.requireActual<typeof import('@/frontend/components/mcp/MCPServerManager/Modals/ServerModal/tabs/ConfigureTab/utils/formHandlers')>(

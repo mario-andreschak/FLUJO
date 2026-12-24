@@ -44,6 +44,8 @@ jest.mock('@/backend/services/mcp/connection', () => ({
 // fallback resolves to the generic "not connected" error.
 
 import { MCPService } from '@/backend/services/mcp';
+import { loadServerConfigs } from '@/backend/services/mcp/config';
+import { createTransport } from '@/backend/services/mcp/connection';
 import { NOT_RUNNING_MESSAGE } from '@/backend/services/mcp/serverStatus';
 import { _resetLifecycleForTests, markConnected } from '@/backend/services/mcp/lifecycleCoordinator';
 
@@ -94,6 +96,15 @@ describe('MCPService.getServerStatus startup "connecting" state', () => {
     const status = await svc.getServerStatus('srv');
 
     expect(status).toMatchObject({ status: 'disconnected', message: NOT_RUNNING_MESSAGE });
+  });
+
+  it('waits for a key instead of starting an app that cannot work without it', async () => {
+    const config = { name: 'srv', transport: 'stdio', command: 'x', args: [], env: {}, disabled: false, requiredValues: ['API_KEY'] };
+    (loadServerConfigs as jest.Mock).mockResolvedValueOnce([config]).mockResolvedValueOnce([config]);
+    const svc = new MCPService();
+    expect(await svc.connectServer('srv')).toMatchObject({ success: false, error: expect.stringContaining('API_KEY') });
+    expect(createTransport).not.toHaveBeenCalled();
+    expect(await svc.getServerStatus('srv')).toMatchObject({ status: 'requires_authentication', message: expect.stringContaining('API_KEY') });
   });
 
   it('still reports a server that stopped by itself as an error', async () => {

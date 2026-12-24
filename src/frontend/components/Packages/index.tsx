@@ -7,7 +7,6 @@ import {
   AccordionSummary,
   Box,
   Button,
-  Chip,
   Paper,
   Typography,
 } from '@mui/material';
@@ -46,7 +45,6 @@ export default function PackagesManager() {
         titleKey="packages.page.title"
         descriptionKey="packages.page.description"
         icon={Inventory2OutlinedIcon}
-        badge={<Chip label={t('packages.page.experimental')} size="small" color="warning" variant="outlined" />}
         actions={(
           <Button
             variant="contained"

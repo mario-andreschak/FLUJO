@@ -155,6 +155,8 @@ export type InstallStepStatus =
   | 'adopted'
   | 'skipped'
   | 'disabled'
+  /** Installed, and waiting for a key or setting. */
+  | 'needs-key'
   | 'failed';
 
 export type InstallStepPhase =
@@ -173,6 +175,8 @@ export interface InstallStep {
   status: InstallStepStatus;
   /** Persisted id / server name, when the step produced one. */
   id?: string;
+  /** The keys or settings an app waits for (`status: 'needs-key'`). */
+  needs?: string[];
   /** Sanitized reason — always present for skipped/disabled/failed steps. */
   detail?: string;
 }
