@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { CircularProgress, Stack, Typography } from '@mui/material';
-import { MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
+import { Fold, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personaSettingsService } from '@/frontend/services/personas/settings';
 import type { PersonaExportPreview } from '@/shared/types/enduringAgent';
@@ -71,9 +71,9 @@ function Content({ onClose }: { onClose: () => void }) {
         ))}
       </Stack>
       <MainButton loading={saving} onClick={() => void save()}>{t('agentPage.copy.download')}</MainButton>
-      <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>
-        {t('agentPage.copy.checksum', { digest: preview.artifact.sha256 })}
-      </Typography>
+      <Fold title={t('ui.details')}>
+        <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{t('agentPage.copy.checksum', { digest: preview.artifact.sha256 })}</Typography>
+      </Fold>
     </Stack>
   );
 }

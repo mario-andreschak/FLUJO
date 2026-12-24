@@ -72,7 +72,7 @@ it('deletes the agent without a question and brings it back from the same page',
   await openAgent();
   fireEvent.click(screen.getByRole('button', { name: 'More for Ada' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete agent' }));
-  expect(await screen.findByText('Ada is deleted')).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 1, name: 'Ada is deleted' })).toBeInTheDocument();
   expect(gone).toHaveBeenCalledWith('ada');
   fireEvent.click(screen.getByRole('button', { name: 'Bring back' }));
   expect(await screen.findByRole('heading', { level: 1, name: 'Ada' })).toBeInTheDocument();

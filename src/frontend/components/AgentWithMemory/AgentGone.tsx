@@ -18,11 +18,12 @@ export default function AgentGone({ load, reload, listHref }: {
   const [failed, setFailed] = useState(false);
 
   if (load.kind === 'missing') {
-    return <EmptyState title={t('agentPage.missing')} action={<MainButton href={listHref}>{t('agentPage.toList')}</MainButton>} />;
+    return <EmptyState wholePage title={t('agentPage.missing')} action={<MainButton href={listHref}>{t('agentPage.toList')}</MainButton>} />;
   }
   if (load.kind === 'failed') {
     return (
       <EmptyState
+        wholePage
         title={t('agentPage.loadFailed')}
         description={t('agentPage.loadFailedHelp')}
         action={<MainButton onClick={() => void reload()}>{t('ui.tryAgain')}</MainButton>}
@@ -44,6 +45,7 @@ export default function AgentGone({ load, reload, listHref }: {
   };
   return (
     <EmptyState
+      wholePage
       title={t('agentPage.deleted', { name: entry.label })}
       description={t('agentPage.deletedHelp', { date: formatDate(entry.expiresAt, { month: 'long', day: 'numeric' }) })}
       action={(
