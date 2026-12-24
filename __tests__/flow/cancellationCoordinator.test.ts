@@ -7,14 +7,8 @@ const mockConversationStates = new Map<string, {
   isCancelled?: boolean;
 }>();
 
-jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
-  FlowExecutor: {
-    // Jest hoists the factory above this file's const initializers. Resolve the
-    // backing map lazily so the factory never reads it inside its temporal dead zone.
-    get conversationStates() {
-      return mockConversationStates;
-    },
-  },
+jest.mock('@/backend/execution/flow/conversationStateRegistry', () => ({
+  getConversationStates: () => mockConversationStates,
 }));
 jest.mock('@/backend/execution/flow/toolCancelRegistry', () => ({
   cancelAllToolCalls: (...args: unknown[]) => mockCancelAllToolCalls(...args),

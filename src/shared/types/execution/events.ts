@@ -44,6 +44,8 @@ export interface RecoveryLaneIdentity {
   laneId?: string;
   /** Parent Subflow node parked at the join. */
   parentNodeId?: string;
+  /** The parent's own tool call that started this helper and waits for its result. */
+  toolCallId?: string;
   /** Resolved user-facing key for a persisted keyed child session. */
   sessionKey?: string;
   /** Internal stable correlation identity for the reusable child session. */
@@ -293,9 +295,9 @@ export interface RunAwaitingQuestionEvent extends ExecutionEventBase {
 export interface RunQuestionResolvedEvent extends ExecutionEventBase {
   type: 'run:question_resolved';
   questionId: string;
-  action: 'answer' | 'decline' | 'timeout';
+  action: 'answer' | 'decline' | 'cancel';
 }
-/** Live, conversation-owned mailboxes. These do not survive a process restart. */
+/** What a chat waits for a person with, saved with the chat or asked by a run that saves none. */
 export interface PendingInputSnapshot {
   /** Next sequence observed with the synchronous mailbox snapshot. */
   nextSeq: number;

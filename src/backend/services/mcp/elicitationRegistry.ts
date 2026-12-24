@@ -1,13 +1,10 @@
 import { ElicitRequestSchema, ElicitResultSchema, type ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
 import type { JsonSchemaType, JsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/types';
-import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import type { EmitFn, NodeRef, PendingElicitationPrompt } from '@/shared/types/execution/events';
 import { vetElicitationUrl } from '@/shared/utils/elicitationUrl';
-
-const log = createLogger('backend/services/mcp/elicitationRegistry');
 
 /**
  * In-memory registry of elicitation requests awaiting user responses.
@@ -20,11 +17,6 @@ const log = createLogger('backend/services/mcp/elicitationRegistry');
  * Module-level singleton, mirroring toolApprovalRegistry.ts and the
  * ExecutionEventBus (survives Next.js dev hot-reloads via globalThis).
  */
-const ELICITATION_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
-/** Signing in or paying on another site takes longer than filling in a form. */
-export const URL_ELICITATION_TIMEOUT_MS = 10 * 60 * 1000;
-const MAX_PENDING_PER_CONVERSATION = 8;
-const MAX_PENDING_PROCESS = 128;
 const MAX_PROMPT_BYTES = 32 * 1024;
 
 interface PendingElicitationBase {
@@ -64,7 +56,6 @@ interface PendingElicitation {
   emit?: EmitFn;
   validate?: JsonSchemaValidator<unknown>;
   resolve: (result: ElicitResult) => void;
-  timer: ReturnType<typeof setTimeout>;
 }
 
 const globalForRegistry = globalThis as typeof globalThis & {
@@ -81,7 +72,6 @@ function keyOf(elicitationId: string, conversationId?: string): string {
 
 function settle(key: string, pending: PendingElicitation, result: ElicitResult): boolean {
   if (registry.get(key) !== pending) return false;
-  clearTimeout(pending.timer);
   registry.delete(key);
   pending.emit?.({ type: 'run:elicitation_resolved', elicitationId: pending.elicitationId, action: result.action });
   pending.resolve(result);
@@ -108,34 +98,21 @@ function checkedMetadata(metadata: PendingElicitationMetadata): {
   return { snapshot: form, validate: new AjvJsonSchemaValidator().getValidator(form.requestedSchema as JsonSchemaType) };
 }
 
-/**
- * Register a pending elicitation and return a promise that resolves when the
- * user submits or cancels the form. Auto-cancels after `timeoutMs` ms
- * (default 5 minutes) to prevent promise leaks.
- */
+/** Register an elicitation until the person answers, cancels, or stops the run. */
 export function registerPendingElicitation(
   elicitationId: string,
-  timeoutMs: number = ELICITATION_TIMEOUT_MS,
   metadata?: PendingElicitationMetadata,
 ): Promise<ElicitResult> {
   const workspace = getCurrentWorkspace();
   const key = keyOf(elicitationId, metadata?.conversationId);
-  if (registry.has(key) || registry.size >= MAX_PENDING_PROCESS
-    || (metadata && listPendingElicitations(metadata.conversationId).length >= MAX_PENDING_PER_CONVERSATION)) {
-    throw new Error('Too many pending elicitations or duplicate elicitation ID.');
+  if (registry.has(key)) {
+    throw new Error('Duplicate elicitation ID.');
   }
   const checked = metadata ? checkedMetadata(metadata) : undefined;
   const emit = metadata ? executionEventBus.emitterFor(metadata.conversationId) : undefined;
   return new Promise<ElicitResult>((resolve) => {
-    const timer = setTimeout(() => {
-      if (registry.get(key) === pending) {
-        log.warn(`Elicitation ${elicitationId} timed out after ${timeoutMs}ms; auto-cancelling`);
-        settle(key, pending, { action: 'cancel' });
-      }
-    }, timeoutMs);
-
     const pending: PendingElicitation = {
-      workspace, elicitationId, metadata: checked?.snapshot, createdAt: Date.now(), emit, validate: checked?.validate, resolve, timer,
+      workspace, elicitationId, metadata: checked?.snapshot, createdAt: Date.now(), emit, validate: checked?.validate, resolve,
     };
     registry.set(key, pending);
   });
@@ -156,6 +133,23 @@ export function resolveElicitation(
   return settle(key, pending, result);
 }
 
+export function validateElicitationResponse(
+  metadata: PendingElicitationMetadata,
+  result: ElicitResult,
+): ElicitResult {
+  const parsed = ElicitResultSchema.safeParse(result);
+  if (!parsed.success) throw new InvalidElicitationResponseError();
+  if (metadata.mode === 'url') {
+    if (result.action === 'accept' && result.content !== undefined) throw new InvalidElicitationResponseError();
+    return { action: result.action };
+  }
+  const validate = checkedMetadata(metadata).validate;
+  if (result.action === 'accept'
+    && (Buffer.byteLength(JSON.stringify(result.content ?? {})) > MAX_PROMPT_BYTES
+      || !validate?.(result.content ?? {}).valid)) throw new InvalidElicitationResponseError();
+  return parsed.data;
+}
+
 /** Conversation routes may resolve only the mailbox owned by that conversation. */
 export function resolveConversationElicitation(
   conversationId: string,
@@ -165,18 +159,15 @@ export function resolveConversationElicitation(
   const key = keyOf(elicitationId, conversationId);
   const pending = registry.get(key);
   if (!pending || pending.metadata?.conversationId !== conversationId) return false;
-  const parsed = ElicitResultSchema.safeParse(result);
-  if (!parsed.success) throw new InvalidElicitationResponseError();
-  if (pending.metadata.mode === 'url') {
-    // Accepting a link request means the person opened it and finished there.
-    // Only the decision goes back to the server.
-    if (result.action === 'accept' && result.content !== undefined) throw new InvalidElicitationResponseError();
-    return settle(key, pending, { action: result.action });
-  }
-  if (result.action === 'accept'
-    && (Buffer.byteLength(JSON.stringify(result.content ?? {})) > MAX_PROMPT_BYTES
-      || !pending.validate?.(result.content ?? {}).valid)) throw new InvalidElicitationResponseError();
-  return settle(key, pending, parsed.data);
+  return settle(key, pending, validateElicitationResponse(pending.metadata, result));
+}
+
+/** The chat was parked: the live tool gets no answer, and the card stays because the chat keeps the form. */
+export function withdrawConversationElicitation(conversationId: string, elicitationId: string): void {
+  const key = keyOf(elicitationId, conversationId);
+  const pending = registry.get(key);
+  registry.delete(key);
+  pending?.resolve({ action: 'cancel' });
 }
 
 export function cancelConversationElicitation(conversationId: string, elicitationId: string): boolean {
@@ -251,7 +242,7 @@ export function clearPendingElicitations(conversationId: string): void {
   }
 }
 
-/** Cancel a pending elicitation (server-side or timeout path). */
+/** Cancel a pending elicitation from its server or owning run. */
 export function cancelElicitation(elicitationId: string): boolean {
   return resolveElicitation(elicitationId, { action: 'cancel' });
 }

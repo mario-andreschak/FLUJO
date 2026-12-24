@@ -19,8 +19,8 @@ what older conversations without the setting get), tool calls run right away.
   need a click, or the run can be stopped.
 - **Changing the box while the agent works** is saved at once and applies from
   the agent's next tool call. Calls already on the card keep waiting.
-- **Reloading the page** brings the card back, also while an agent that runs
-  its own tools (Claude, Codex, a sub-flow) waits.
+- **Reloading the page or restarting FLUJO** brings the card back, also while an
+  agent that runs its own tools (Claude, Codex, Antigravity, a sub-flow) waits.
 - **Saving the setting failed:** the box goes back to the saved setting and the
   chat shows "Could not save "Require tool approvals"…". Nothing else appears
   on success.
@@ -55,9 +55,9 @@ the call comes in:
 | Where the call comes from | How it waits | Where the person answers |
 |---|---|---|
 | Ordinary AI step (OpenAI, Anthropic, Gemini, Ollama and similar) | The run pauses and is saved | The chat card, `POST /v1/chat/conversations/{id}/respond`, or the approval inbox for automations |
-| AI that runs its own tool loop (Claude subscription, Codex, Antigravity) | The run waits live | The same chat card and `/respond` route |
-| Sub-flow | The child run waits live, in the conversation the person is viewing | The same chat card |
-| A tool called from a code-mode program (`run_tool_script`) or through `call_tool` (#1448) | The program waits live; the card shows the real tool and its arguments | The same chat card and `/respond` route |
+| AI that runs its own tool loop (Claude subscription, Codex, Antigravity) | The run waits live and is saved | The same chat card and `/respond` route |
+| Sub-flow | The child run waits live and is saved, in the conversation the person is viewing | The same chat card |
+| A tool called from a code-mode program (`run_tool_script`) or through `call_tool` (#1448) | The program waits live and is saved; the card shows the real tool and its arguments | The same chat card and `/respond` route |
 | Static node with "wait for a person", Human step | The run pauses and is saved | The chat card, the approval inbox, or `/api/human-tasks`; a Human step also through an MCP task's input form |
 
 The gate code is `src/backend/execution/flow/toolApprovalGate.ts` and runFlow's
@@ -67,14 +67,13 @@ approvals, or pauses a run for approval itself.
 
 ### When nobody answers
 
-- **A saved pause** (ordinary AI step, automation with `approvalPolicy: pause`)
-  waits until someone answers. It holds no model process, survives a restart,
-  and shows as "waiting for approval".
-- **A live wait** (an AI with its own tool loop, or a sub-flow) holds a model
-  process, so it ends after 30 minutes. The tool does not run, the run ends with
-  "Nobody answered the approval request for … within 30 minutes, so it did not
-  run. Send a message to ask again.", and the conversation is free again. Live
-  waits are listed in the approval inbox too (see below).
+- **Every approval waits until someone answers**, stops or deletes the chat, or
+  writes a new message. It survives a restart and shows as "Waiting for you".
+- An ordinary AI step holds no model process meanwhile. An AI with its own tool
+  loop, or a sub-flow, keeps its process while FLUJO has room. When FLUJO needs
+  the memory, or restarts, that process ends and the approval stays: after a yes
+  FLUJO runs the call once and the AI goes on with its result. How each kind of AI
+  waits: [Waiting for a person](../architecture/human-input-waiting.md).
 - **A run that has no conversation to ask in** never runs the tool on its own.
   It ends with an `approval_required` error.
 
@@ -116,11 +115,14 @@ gets a new one. Entries saved before this change keep the conversation id as
 their `approvalId` until their batch is decided.
 
 Calls a running agent or sub-flow waits on live are listed as well, one entry
-per call with `"live": true`, the conversation, the tool name (never the
-arguments) and `expiresAt`, when the wait gives up. `POST` its `approvalId` the
+per call with `"live": true`, the conversation and the tool name (never the
+arguments). `POST` its `approvalId` the
 same way: the run goes on at once and the answer is
 `{ "status": "running", "live": true }`. The id names that one call and stops
 working once the call is answered.
+
+`GET /api/needs-you` lists approvals together with every open question, form and
+Human step, and `POST /api/needs-you/{id}` answers any of them.
 
 ## Approval required by a flow step
 
