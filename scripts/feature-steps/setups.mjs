@@ -275,6 +275,7 @@ export const SETUPS = {
       return { cleanup: () => api(baseUrl, '/api/flow/live-output-helper', undefined, 'DELETE') };
     },
   },
+  'roles-template.json': WITH_AI,
   'personas-create.json': {
     provides: 'the stand-in model',
     async before({ baseUrl, stub }) {
