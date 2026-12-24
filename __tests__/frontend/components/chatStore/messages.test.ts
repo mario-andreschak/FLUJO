@@ -1,4 +1,5 @@
 import { createChatStore, messagesAtTheEnd, NEW_CHAT, waitingMessages } from '@/frontend/chat/store';
+import { chatStateOf } from '@/shared/types/chatPage';
 import { aWhile, openWindow, settle } from '../../chat/chatWindow';
 import { StandInDevice, standInSetup, StandInServer } from '../../chat/standInServer';
 
@@ -250,6 +251,44 @@ describe('the first message of a new chat', () => {
     expect(page.content(chat)?.open?.content).toBe('Monday');
   });
 
+  it('stays on the screen until it stands in the talk, however long the chat takes to load', async () => {
+    const server = new StandInServer();
+    const page = await openWindow(server);
+    page.network.held = [];
+    const chat = page.store.startChat({ text: 'Plan the week', setup: standInSetup });
+    page.store.openChat(chat);
+    const seen = new Set<string>();
+    page.store.subscribe(() => seen.add([...page.own(chat).map(([text]) => text), ...page.texts(chat)].join()));
+    while (!page.network.count('openChat')) {
+      await settle();
+      page.network.release();
+      page.network.held = [];
+      await settle();
+    }
+    page.network.release();
+    await settle();
+    expect(page.texts(chat)).toEqual(['Plan the week']);
+    expect(page.own(chat)).toEqual([]);
+    expect([...seen]).toEqual(['Plan the week']);
+  });
+
+  it('that is refused does not leave a chat that seems to work, also after a reload', async () => {
+    const server = new StandInServer();
+    const page = await openWindow(server);
+    page.network.refuseNext('sendMessage', 400);
+    const chat = page.store.startChat({ text: 'Hello', setup: standInSetup });
+    const stateOf = ({ state }: typeof page) => [chatStateOf(state().rows.get(chat)!), state().list.working];
+    expect(stateOf(page)).toEqual(['working', 1]);
+    await settle();
+    expect(stateOf(page)).toEqual(['failed', 0]);
+    const reloaded = await openWindow(server, { chat, device: page.device });
+    expect(stateOf(reloaded)).toEqual(['failed', 0]);
+    void reloaded.store.tryAgain(chat, reloaded.content()!.outbox[0].clientId);
+    expect(stateOf(reloaded)).toEqual(['working', 1]);
+    await settle();
+    expect(reloaded.texts()).toEqual(['Hello']);
+  });
+
   it('goes out after a reload that came before the server answered', async () => {
     const server = new StandInServer();
     const device = new StandInDevice();
@@ -416,6 +455,16 @@ describe('a message that waits until the agent is finished', () => {
     expect(page.state().problems.get(`message:${clientId}`)?.key).toBe('chat.page.messageAlreadyDelivered');
   });
 
+  it('says that a change was not saved when the server had another reason', async () => {
+    const { page } = await chatWithRun();
+    page.store.send('a', { text: 'One', when: 'after' });
+    await settle();
+    const [{ clientId }] = page.content()!.outbox;
+    page.network.refuseNext('patchMessage', 500);
+    await page.store.changeMessage('a', clientId, { text: 'Two' });
+    expect(page.state().problems.get(`message:${clientId}`)?.key).toBe('chat.page.marksNotSaved');
+  });
+
   it('that the server could not deliver can be tried again', async () => {
     const { server, page } = await chatWithRun();
     page.store.send('a', { text: 'One', when: 'after' });
@@ -469,6 +518,22 @@ describe('drafts', () => {
     expect(contents(server)).toEqual(['Okay', 'And']);
     expect(device.drafts.size).toBe(0);
     expect(two.state().drafts.size).toBe(0);
+  });
+
+  it('do not come back after a reload when the device could not note that they were sent', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    const page = await openWindow(server, { chat: 'a' });
+    page.store.changeDraft('a', { text: 'Hello' });
+    await settle();
+    page.device.broken = true;
+    page.store.send('a', { text: 'Hello', when: 'now' });
+    await settle();
+    expect(contents(server)).toEqual(['Hello']);
+    expect(page.problems()).toEqual([]);
+    page.device.broken = false;
+    await settle(aWhile);
+    expect(page.device.drafts.size).toBe(0);
   });
 
   it('that are empty again leave nothing behind', async () => {

@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
-import { act, render, screen } from '@testing-library/react';
-import { createChatStore, messageOf, type ChatStore } from '@/frontend/chat/store';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { createChatStore, messageOf, NEW_CHAT, type ChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider, useChatActions, useChatStore } from '@/frontend/chat/store/react';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { compareChats } from '@/shared/types/chatPage';
@@ -89,6 +89,25 @@ describe('parts of the page', () => {
     await act(() => settle());
     view.rerender(page('m-1'));
     expect(screen.getByTestId('m-1')).toHaveTextContent('Text 1');
+  });
+
+  it('a text field has every letter at once, however fast they are typed', async () => {
+    const { create } = setUp(new StandInServer());
+    function Box() {
+      const text = useChatStore(state => state.drafts.get(NEW_CHAT)?.text ?? '');
+      const { changeDraft } = useChatActions();
+      return <textarea value={text} onChange={event => changeDraft(NEW_CHAT, { text: event.target.value })} />;
+    }
+    render(<ChatStoreProvider create={create}><Box /></ChatStoreProvider>);
+    await act(() => settle());
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox');
+    const seen = ['a', 'b', 'c'].map(letter => {
+      fireEvent.change(box, { target: { value: `${box.value}${letter}` } });
+      return box.value;
+    });
+    expect(seen).toEqual(['a', 'ab', 'abc']);
+    await act(() => settle());
+    expect(box).toHaveValue('abc');
   });
 
   it('fifty changes in one frame paint the list once and only the changed rows', async () => {
