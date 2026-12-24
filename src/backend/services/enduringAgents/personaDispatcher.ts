@@ -64,6 +64,8 @@ import {
 } from '@/backend/execution/flow/runFlow';
 import { readConversationLog, withConversationLogEvents } from '@/backend/execution/flow/conversationLog';
 import { buildBehaviorToolRegistry } from '@/backend/execution/flow/handlers/behaviorToolInvocation';
+import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
+import { isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
 import {
   enqueueSteeringMessage,
   peekSteeringMessages,
@@ -2609,6 +2611,7 @@ export class PersonaFlowDispatcher {
     }
 
     const fence = fenceForClaim(claim);
+    const startedBefore = record.startedAt !== undefined;
     const conversationId = record.flowInput.conversationId ?? randomUUID();
     const runId = record.flowInput.runId ?? randomUUID();
     const flowInput = cloneSerializableFlowInput({
@@ -2889,11 +2892,13 @@ export class PersonaFlowDispatcher {
     if (lifecycle) record = lifecycle;
     if (record.cancellationRequestedAt) abortController.abort();
     const preparation = this.resumePreparations.get(record.id);
-    if (record.resumePreparationRequired && (
+    const waitsForPerson = startedBefore && !preparation
+      && isWaitingForPerson(await this.inWorkspace(() => loadConversationStateReadOnly(conversationId)));
+    if (waitsForPerson || (record.resumePreparationRequired && (
       !preparation
       || preparation.requestedAt !== record.resumeRequestedAt
       || !preparation.prepare
-    )) {
+    ))) {
       await heartbeat.stop();
       control.activeAbort = undefined;
       control.activeDispatchId = undefined;
@@ -2910,9 +2915,9 @@ export class PersonaFlowDispatcher {
           return this.save({
             ...latest,
             state: 'waiting',
-            waitingReason: latest.resumeFromWaitingReason ?? 'running',
+            waitingReason: waitsForPerson ? 'approval' : latest.resumeFromWaitingReason ?? 'running',
             resumeSettledAt: now,
-            lastError: dispatchError(
+            lastError: waitsForPerson ? undefined : dispatchError(
               'RESUME_PREPARATION_UNAVAILABLE',
               'The process-local resume preparation was lost before the Activity could be claimed.',
               'Persona resume preparation is no longer available; retry the lifecycle action.',

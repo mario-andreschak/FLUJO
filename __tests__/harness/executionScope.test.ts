@@ -17,7 +17,7 @@ it('replays exact tool arguments at the adapter boundary without running a live 
   scope.tools.push({ name: 'write_document', arguments: { text: 'x' }, output: 'recorded result' });
   const adapter = { createCompletion: jest.fn(async (actual: CompletionInput) => {
     expect(actual.messages).toEqual(input.messages);
-    expect(await actual.localToolExecutors!.write_document({ text: 'x' })).toBe('recorded result');
+    expect(await actual.localToolExecutors!.write_document({ text: 'x' }, { toolCallId: 'call' })).toBe('recorded result');
     return response();
   }) } as unknown as CompletionAdapter;
   await withHarnessExecution(scope, () => guardHarnessAdapter(adapter).createCompletion({ ...input, localToolExecutors: { write_document: live } }));
@@ -99,8 +99,8 @@ it('lets a comparison run FLUJO tools and pass MCP calls to the MCP service, ans
   const todo = jest.fn(async () => ({ updated: true }));
   const subflow = jest.fn();
   const adapter = { createCompletion: jest.fn(async (actual: CompletionInput) => {
-    expect(await actual.localToolExecutors!.todo({ items: [] })).toEqual({ updated: true });
-    expect(await actual.localToolExecutors!.call_subflow_writer({ prompt: 'x' })).toBe('case answer for call_subflow_writer');
+    expect(await actual.localToolExecutors!.todo({ items: [] }, { toolCallId: 'call' })).toEqual({ updated: true });
+    expect(await actual.localToolExecutors!.call_subflow_writer({ prompt: 'x' }, { toolCallId: 'call' })).toBe('case answer for call_subflow_writer');
     expect(actual.localToolExecutors!.mcp_fetch_abc123).toBeUndefined();
     actual.onSessionEvent?.({ kind: 'accounting', accounting: { scope: 'completion', costBasis: 'sdk-estimate', estimatedCostUsd: 0.02 } });
     return { completion: { ...response().completion, usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 } } };

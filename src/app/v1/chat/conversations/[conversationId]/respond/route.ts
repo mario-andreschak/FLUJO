@@ -12,11 +12,8 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
-import { resolvePendingApproval, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
+import { hasAllAnswers } from '@/backend/execution/flow/pendingInputs';
 import { cancelToolCall } from '@/backend/execution/flow/toolCancelRegistry';
-import { resolveConversationElicitation, InvalidElicitationResponseError } from '@/backend/services/mcp/elicitationRegistry';
-import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
-import { resolvePendingQuestion, declinePendingQuestion, InvalidQuestionAnswerError } from '@/backend/services/questionRegistry';
 import { applyApprovalDecision, refusedHumanStepAnswer } from '@/backend/execution/flow/resumeAfterApproval';
 import type { HumanAnswer } from '@/utils/shared/humanStep';
 import { findDelegatedHumanTask } from '@/backend/execution/flow/humanTask';
@@ -33,6 +30,8 @@ import {
 } from '@/backend/services/enduringAgents/personaDispatcher';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { answerPendingInput, type PersonAnswer } from '@/backend/services/pendingInputs/answerPendingInput';
+import { approvalsOf } from '@/backend/services/pendingInputs/openMatters';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/respond/route');
 
@@ -84,6 +83,21 @@ type RespondRequestBody =
   | { action: 'question-answer'; questionId: string; answers: string[][] }
   | { action: 'question-decline'; questionId: string }
   | { action: 'cancelToolCall'; toolCallId: string };
+
+/** What a person answered, in the words of the answer service. Undefined for a call FLUJO itself holds or cancels. */
+function personAnswerOf(body: RespondRequestBody): { inputId: string; answer: PersonAnswer } | undefined {
+  switch (body.action) {
+    case 'question-answer': return { inputId: body.questionId, answer: { kind: 'question', resolution: { action: 'answer', answers: body.answers } } };
+    case 'question-decline': return { inputId: body.questionId, answer: { kind: 'question', resolution: { action: 'decline' } } };
+    case 'elicitation-submit': return { inputId: body.elicitationId, answer: { kind: 'form', result: { action: 'accept', content: body.content } } };
+    case 'elicitation-done': return { inputId: body.elicitationId, answer: { kind: 'form', result: { action: 'accept' } } };
+    case 'elicitation-decline': return { inputId: body.elicitationId, answer: { kind: 'form', result: { action: 'decline' } } };
+    case 'elicitation-cancel': return { inputId: body.elicitationId, answer: { kind: 'form', result: { action: 'cancel' } } };
+    case 'approve':
+    case 'reject': return { inputId: body.toolCallId, answer: { kind: 'approval', approved: body.action === 'approve' } };
+    default: return undefined;
+  }
+}
 
 async function POST_handler(
   request: NextRequest,
@@ -175,108 +189,27 @@ async function POST_handler(
     return NextResponse.json({ cancelled, conversation_id: conversationId });
   }
 
-  // A finished run may briefly retain a mailbox until the external request
-  // cancellation/timeout arrives. A late answer must not release its server.
-  if ((['question-answer', 'question-decline'].includes(requestBody.action) || isElicitationAction(requestBody.action))
-    && ['completed', 'error', 'capped'].includes(responseState?.status ?? '')) {
-    return NextResponse.json({ error: 'This conversation is no longer awaiting this input.' }, { status: 404 });
+  const given = personAnswerOf(requestBody)!;
+  const answered = await answerPendingInput(conversationId, given.inputId, given.answer);
+  if (answered.outcome === 'refused') return NextResponse.json({ error: answered.error }, { status: answered.status });
+  if (answered.outcome === 'answered') {
+    const state = await loadConversationState(conversationId);
+    const remaining = approvalsOf(conversationId, state);
+    const waitsForMore = remaining.length > 0 || (state?.status === 'awaiting_tool_approval' && !hasAllAnswers(state));
+    // Nothing goes on in a chat whose run is over: the answer came late, or a team asked in it (#1965).
+    const chatStatus = state?.status ?? (given.answer.kind === 'approval' ? 'completed' : 'running');
+    const chatIsDone = ['completed', 'error', 'capped'].includes(chatStatus);
+    return NextResponse.json({
+      status: waitsForMore ? 'awaiting_tool_approval' : 'running', conversation_id: conversationId, answer: answered.answer,
+      ...(answered.repeat ? { repeat: true } : {}),
+      ...(remaining.length > 0 ? { pendingToolCalls: remaining } : chatIsDone ? { chat_status: chatStatus } : {}),
+    });
   }
-
-  // --- Elicitation submit/cancel (in-request path: run is live, blocked in the handler) ---
-  if ('elicitationId' in requestBody) {
-    const { action, elicitationId } = requestBody;
-    const answer: ElicitResult = action === 'elicitation-submit' ? { action: 'accept', content: requestBody.content }
-      : action === 'elicitation-done' ? { action: 'accept' }
-        : action === 'elicitation-decline' ? { action: 'decline' } : { action: 'cancel' };
-    const resolve = () => resolveConversationElicitation(conversationId, elicitationId, answer);
-    let result: ReturnType<typeof resolve>;
-    if (answer.action === 'accept' && isAnsweredByPersona(responseState)) {
-      const authority = responseState?.executionAuthority;
-      if (!authority?.commitWhileCurrent) {
-        return NextResponse.json({
-          error: 'Persona execution authority is unavailable; refusing an unfenced elicitation.',
-        }, { status: 409 });
-      }
-      try {
-        // Accepted elicitation can release a blocked MCP server into a local
-        // side effect. Hold the Persona lease across the synchronous registry
-        // resolution so deletion cannot enter at the promise-continuation gap.
-        result = await authority.commitWhileCurrent(async () => resolve());
-      } catch (error) {
-        if (error instanceof InvalidElicitationResponseError) {
-          return NextResponse.json({ error: error.message }, { status: 400 });
-        }
-        return NextResponse.json({
-          error: 'Persona execution authority expired before elicitation resolution.',
-        }, { status: 409 });
-      }
-    } else {
-      try { result = resolve(); }
-      catch (error) {
-        if (error instanceof InvalidElicitationResponseError) return NextResponse.json({ error: error.message }, { status: 400 });
-        throw error;
-      }
-    }
-    if (!result) {
-      log.warn('No pending elicitation found', { requestId, conversationId, elicitationId });
-      return NextResponse.json({ error: `No pending elicitation with ID ${elicitationId}` }, { status: 404 });
-    }
-    log.info('Resolved elicitation', { requestId, conversationId, action, elicitationId });
-    return NextResponse.json({ status: 'running', conversation_id: conversationId });
-  }
-
-  // --- Question answer/decline (issue #258; in-request blocking-promise path) ---
-  if (requestBody.action === 'question-answer' || requestBody.action === 'question-decline') {
-    const { action, questionId } = requestBody;
-    const resolve = () => action === 'question-answer'
-      ? resolvePendingQuestion(conversationId, questionId, requestBody.answers ?? [])
-      : declinePendingQuestion(conversationId, questionId);
-    let resolved: boolean;
-    try {
-      if (action === 'question-answer' && isAnsweredByPersona(responseState)) {
-        const authority = responseState?.executionAuthority;
-        if (!authority?.commitWhileCurrent) return NextResponse.json({
-          error: 'Persona execution authority is unavailable; refusing an unfenced question answer.',
-        }, { status: 409 });
-        resolved = await authority.commitWhileCurrent(async () => resolve());
-      } else resolved = resolve();
-    } catch (error) {
-      if (error instanceof InvalidQuestionAnswerError) return NextResponse.json({ error: error.message }, { status: 400 });
-      if (isAnsweredByPersona(responseState)) return NextResponse.json({
-        error: 'Persona execution authority expired before question resolution.',
-      }, { status: 409 });
-      throw error;
-    }
-    if (!resolved) {
-      log.warn('No pending question found', { requestId, conversationId, questionId });
-      return NextResponse.json({ error: `No pending question with ID ${questionId}` }, { status: 404 });
-    }
-    log.info('Resolved question', { requestId, conversationId, action, questionId });
-    return NextResponse.json({ status: 'running', conversation_id: conversationId });
-  }
+  if (given.answer.kind !== 'approval') return NextResponse.json({ error: 'This chat no longer waits for this answer.' }, { status: 404 });
 
   const { action, toolCallId, human } = requestBody as { action: 'approve' | 'reject'; toolCallId: string; human?: HumanAnswer };
   const humanContext = { answer: human, channel: 'chat' as const };
   log.info(`Processing response action`, { requestId, conversationId, action, toolCallId });
-
-  // In-request agentic approval (Claude subscription): the run is still live and
-  // blocked inside the adapter's canUseTool. Resolving the pending approval
-  // unblocks it — the SDK then executes the tool and continues the loop within
-  // the original (still-open) request. We must NOT execute the tool or resume
-  // here (that's the normal pause/resume path below). The live SSE stream carries
-  // ongoing events; we just report the remaining approval state.
-  if (resolvePendingApproval(conversationId, toolCallId, action === 'approve')) {
-    const remaining = listPendingToolCalls(conversationId);
-    // A team asks in its chat also when the chat's own run is over: then nothing goes on in the chat itself (#1965).
-    const chatStatus = responseState?.status ?? 'completed';
-    const chatIsDone = ['completed', 'error', 'capped'].includes(chatStatus);
-    log.info('Resolved in-request tool approval', { requestId, conversationId, action, toolCallId, remaining: remaining.length });
-    return NextResponse.json(
-      remaining.length > 0
-        ? { status: 'awaiting_tool_approval', conversation_id: conversationId, pendingToolCalls: remaining }
-        : { status: 'running', conversation_id: conversationId, ...(chatIsDone ? { chat_status: chatStatus } : {}) }
-    );
-  }
 
   return withDecidedRun(conversationId, async (sharedState) => {
     try {

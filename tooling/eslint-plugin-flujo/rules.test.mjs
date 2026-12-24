@@ -548,16 +548,21 @@ tester.run('single-tool-approval-gate', rules['single-tool-approval-gate'], {
       filename: '/repo/src/app/api/approvals/[id]/route.ts',
     },
     {
-      // The approval inbox answers a live wait by its receipt (#1284).
-      code: "import { findLiveApproval, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';",
-      filename: '/repo/src/app/api/approvals/[id]/route.ts',
+      code: "import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';",
+      filename: '/repo/src/backend/services/pendingInputs/answerPendingInput.ts',
     },
     { code: "sharedState.status = 'awaiting_tool_approval';", filename: '/repo/src/backend/execution/flow/runFlow.ts' },
+    { code: "state.status = 'awaiting_tool_approval';", filename: '/repo/src/backend/execution/flow/pendingInputs.ts' },
   ],
   invalid: [
     { code: 'run({ requireApproval: state.requireApproval ?? true });', errors: [{ messageId: 'fallback', data: { name: 'requireApproval' } }] },
     { code: 'const gate = input.requireToolApproval ?? defaults.gate;', errors: [{ messageId: 'fallback', data: { name: 'requireToolApproval' } }] },
     { code: 'const gate = requireApproval || true;', errors: [{ messageId: 'fallback' }] },
+    {
+      code: "import { resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';",
+      filename: '/repo/src/app/api/approvals/[id]/route.ts',
+      errors: [{ messageId: 'decisionPoint', data: { name: 'resolvePendingApproval' } }],
+    },
     {
       code: "import { registerPendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';",
       filename: '/repo/src/backend/services/model/adapters/newAdapter.ts',

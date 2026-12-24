@@ -87,7 +87,7 @@ NODE TYPES:
     "review": { "source": "last-assistant" | "variable", "variable": "NAME", "format": "text" | "json" },   // optional; what the person sees and, in edit mode, changes. Default the latest assistant message
     "fields": [ { "name": "budget", "label": "...", "type": "text|longText|number|integer|boolean|choice|multiChoice", "required": true, "options": ["a", "b"], "min": 0, "max": 10, "maxLength": 200 } ],   // input mode only, 1 to 20 questions
     "outputVariable": "review",                                    // optional, default review; receives { outcome, value, decisionId, ... }
-    "timeoutMinutes": 10080,                                       // optional, default 7 days, 1 minute to 1 year
+    "timeoutMinutes": 10080,                                       // optional, 1 minute to 1 year. Without it the step waits until somebody answers
     "onReject": "stop" | "continue", "onTimeout": "stop" | "continue",   // optional, default stop: a no or a time-out ends the run with rejectedText / timedOutText
     "rejectedText": "...", "timedOutText": "..." }
 

@@ -266,10 +266,10 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     const conversationId = 'conv-pending-inputs';
     seedConversation(conversationId, 'running');
     const question = registerPendingQuestion(conversationId, 'live-question', [{ prompt: 'Pick', options: ['A'], custom: false }]);
-    const elicitation = registerPendingElicitation('live-form', undefined, {
+    const elicitation = registerPendingElicitation('live-form', {
       conversationId, message: 'Information', requestedSchema: { type: 'object', properties: {} },
     });
-    const sibling = registerPendingElicitation('sibling-form', undefined, {
+    const sibling = registerPendingElicitation('sibling-form', {
       conversationId: 'conv-pending-sibling', message: 'Other conversation', requestedSchema: { type: 'object', properties: {} },
     });
     const read = async () => (await GET(new NextRequest(`http://localhost/v1/chat/conversations/${conversationId}`, {
@@ -297,7 +297,7 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     const conversationId = 'conv-orphan-inputs';
     seedConversation(conversationId, status);
     const question = registerPendingQuestion(conversationId, 'orphan-question', [{ prompt: 'Pick', options: ['A'], custom: false }]);
-    const form = registerPendingElicitation('orphan-form', undefined, {
+    const form = registerPendingElicitation('orphan-form', {
       conversationId, message: 'Pick', requestedSchema: { type: 'object', properties: {} },
     });
     try {
@@ -310,6 +310,23 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
       clearPendingQuestions(conversationId); clearPendingElicitations(conversationId);
       await Promise.all([question, form]);
     }
+  });
+
+  it('shows the approvals of a chat and of its helpers together after a restart', async () => {
+    const conversationId = 'conv-parked-calls';
+    const call = (id: string) => ({ id, type: 'function' as const, function: { name: id, arguments: '{}' } });
+    const approval = (id: string, helper?: { conversationId: string; askedIn: string }) => ({
+      kind: 'approval' as const, id, toolCallId: id, toolCall: call(id), text: id, askedAt: 1, askedBy: { kind: 'model' as const }, ...(helper ? { helper } : {}),
+    });
+    seedConversation(conversationId, 'awaiting_tool_approval');
+    Object.assign(stored[`conversations/${conversationId}`] as SharedState, {
+      pendingToolCalls: [call('own')],
+      pendingInputs: [approval('own'), approval('helpers', { conversationId: 'helper', askedIn: 'helper' })],
+    });
+    const response = await GET(new NextRequest(`http://localhost/v1/chat/conversations/${conversationId}`, {
+      headers: { host: 'localhost', origin: 'http://localhost' },
+    }), { params: Promise.resolve({ conversationId }) });
+    expect((await response.json()).pendingToolCalls).toEqual([call('own'), call('helpers')]);
   });
 
   it.each(['running', 'completed'] as const)('brings back the card of a tool call an agent or team waits on in a %s chat, and drops it once answered (#1284, #1965)', async (status) => {

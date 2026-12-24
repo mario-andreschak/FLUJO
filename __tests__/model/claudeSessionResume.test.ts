@@ -287,7 +287,7 @@ describe('ClaudeSubscriptionAdapter — session resume (#154)', () => {
         properties: { a: { type: 'number' }, b: { type: 'number' } }, required: ['a', 'b'] } } }],
       localToolExecutors: { local: execute },
     }));
-    expect(execute).toHaveBeenCalledWith({ a: 1, b: 2 });
+    expect(execute).toHaveBeenCalledWith({ a: 1, b: 2 }, { signal: expect.any(AbortSignal), toolCallId: expect.any(String) });
   });
 
   it('rejects an earlier successful result followed by outstanding background work at EOF', async () => {

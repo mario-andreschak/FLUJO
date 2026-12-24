@@ -6,6 +6,7 @@ import { createLogger } from '@/utils/logger';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { shownStatus } from '@/backend/execution/flow/pendingInputs';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { SharedState } from '@/backend/execution/flow/types';
 import { StorageKey } from '@/shared/types/storage';
@@ -26,15 +27,13 @@ import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
 import { projectLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
-import { listPendingQuestions } from '@/backend/services/questionRegistry';
-import { listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
-import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { saveApprovalSetting } from '@/backend/execution/flow/approvalSetting';
 import { changeAtRest, saveDuringRun } from '@/backend/execution/flow/conversationChange';
 import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { approvalsOf, openCardsOf } from '@/backend/services/pendingInputs/openMatters';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { changeSetupOfChat } from '@/backend/execution/flow/chatSetup/changeSetup';
 import { optionsOf } from '@/backend/execution/flow/chatSetup/options';
@@ -134,12 +133,7 @@ async function GET_handler(
         requireApproval: requireApprovalOf(next.requireApproval), // Per-conversation tool-approval setting
         createdAt: sharedState.createdAt || 0,
         updatedAt: sharedState.updatedAt || Date.now(), // Use current time if missing
-        status: sharedState.status,
-        // A run waiting for a person has no live stream left after a reload or a
-        // restart, so the chat rebuilds its approval prompt from this.
-        ...(sharedState.status === 'awaiting_tool_approval' && sharedState.pendingToolCalls?.length
-          ? { pendingToolCalls: sharedState.pendingToolCalls }
-          : {}),
+        status: shownStatus(sharedState),
         // Additive recovery metadata: precise cancellation/interruption/failure
         // classification, latest safe checkpoint, lane identity, and warnings.
         recovery: sharedState.recovery,
@@ -182,12 +176,16 @@ async function GET_handler(
       // A tool deadline can finish the run before its input mailbox expires.
       // Do not restore that orphaned prompt after the terminal stream closes.
       const inputClosed = sharedState.personaArchived || ['completed', 'error', 'capped'].includes(sharedState.status ?? '');
-      // A tool decision is taken back when its own wait ends, and a team goes on asking after the chat's run is over (#1965).
-      const liveToolCalls = sharedState.personaArchived ? [] : listPendingToolCalls(conversationId);
-      return NextResponse.json({ ...conversationData, pendingInputs: {
-        questions: inputClosed ? [] : listPendingQuestions(conversationId),
-        elicitations: inputClosed ? [] : listPendingElicitations(conversationId),
-        ...(liveToolCalls.length > 0 ? { toolCalls: liveToolCalls } : {}),
+      const cards = openCardsOf(conversationId, inputClosed ? [] : sharedState.pendingInputs);
+      // A run waiting for a person has no live stream left after a reload or a restart,
+      // so the chat rebuilds its approval prompt from this: its own calls and its helpers'.
+      const pendingToolCalls = sharedState.status === 'awaiting_tool_approval' && sharedState.pendingToolCalls?.length
+        ? approvalsOf(conversationId, sharedState) : undefined;
+      return NextResponse.json({ ...conversationData, pendingToolCalls, pendingInputs: {
+        ...cards,
+        ...(inputClosed ? { questions: [], elicitations: [] } : {}),
+        // A team goes on asking after the chat's own run is over (#1965).
+        ...(sharedState.personaArchived ? { toolCalls: undefined } : {}),
         nextSeq: executionEventBus.currentSeq(conversationId),
       } }, { headers: { 'Cache-Control': 'private, no-store' } });
     } else {

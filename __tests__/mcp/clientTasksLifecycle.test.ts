@@ -44,7 +44,7 @@ beforeEach(() => {
   Object.assign(client, { transport });
   jest.mocked(client.listTools).mockResolvedValue({ tools: [{ name: 'task-tool', inputSchema: { type: 'object' } }] });
   jest.mocked(getMcpRemoteTaskSettings).mockResolvedValue({ minPollIntervalMs: 1, maxPollIntervalMs: 100,
-    defaultPollIntervalMs: 10, fallbackTtlMs: 10_000, inputRequiredTimeoutMs: 200,
+    defaultPollIntervalMs: 10, fallbackTtlMs: 10_000,
     maxTransientPollFailures: 2 } as never);
   jest.mocked(createRemoteTaskRecord).mockResolvedValue({ recordId: 'record', status: 'working' } as never);
   jest.mocked(patchRemoteTaskRecord).mockImplementation(async (_id, patch) => ({ recordId: 'record', ...patch } as never));
@@ -171,16 +171,15 @@ test('replacement transport receives no cancellation intended for the old task s
   expect(await pending).toMatchObject({ errorType: 'cancelled' }); expect(cancelRemoteTask).not.toHaveBeenCalled();
 });
 
-test('embedded input has a bounded deadline and cannot send an answer after that deadline', async () => {
-  let requestSignal: AbortSignal | undefined;
-  jest.mocked(handleTasksInputRequest).mockImplementation((_client, _request, signal) => new Promise((_resolve, reject) => {
-    requestSignal = signal;
-    signal?.addEventListener('abort', () => reject(new DOMException('input deadline', 'AbortError')), { once: true });
-  }));
-  const pending = run(inputTask); await advance(201);
-  expect(await pending).toMatchObject({ errorType: 'task-input-timeout' });
-  expect(requestSignal?.aborted).toBe(true); expect(updateTask).not.toHaveBeenCalled();
-  expect(cancelRemoteTask).toHaveBeenCalledTimes(1);
+test('a person who answers after six hours still answers the task', async () => {
+  let answer!: (response: Awaited<ReturnType<typeof handleTasksInputRequest>>) => void;
+  jest.mocked(handleTasksInputRequest).mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+  jest.mocked(fetchTaskStatus).mockResolvedValue({ ok: true, task: { ...baseTask, status: 'completed', result } });
+  const pending = run({ ...inputTask, ttl: null }, { timeoutMs: Infinity }); await advance(6 * 60 * 60_000);
+  expect(updateTask).not.toHaveBeenCalled(); expect(cancelRemoteTask).not.toHaveBeenCalled();
+  answer({ action: 'accept', content: { answer: 'late' } }); await advance(1_000);
+  expect(await pending).toMatchObject({ success: true });
+  expect(updateTask).toHaveBeenCalledTimes(1);
 });
 
 test('an attended conversation replacement while awaiting input cannot update the remote task', async () => {

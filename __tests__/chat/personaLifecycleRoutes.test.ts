@@ -34,9 +34,10 @@ jest.mock('@/backend/execution/flow/conversationLog', () => ({
 }));
 
 const resolvePendingApprovalMock = jest.fn(() => false);
+const listPendingToolCallsMock = jest.fn((): unknown[] => []);
 jest.mock('@/backend/execution/flow/toolApprovalRegistry', () => ({
   resolvePendingApproval: (...args: unknown[]) => resolvePendingApprovalMock(...(args as [])),
-  listPendingToolCalls: jest.fn(() => []),
+  listPendingToolCalls: () => listPendingToolCallsMock(),
 }));
 const cancelToolCallMock = jest.fn(() => false);
 jest.mock('@/backend/execution/flow/toolCancelRegistry', () => ({
@@ -44,12 +45,14 @@ jest.mock('@/backend/execution/flow/toolCancelRegistry', () => ({
 }));
 const resolveElicitationMock = jest.fn(() => false);
 jest.mock('@/backend/services/mcp/elicitationRegistry', () => ({
+  hasPendingElicitation: (_conversationId: string, elicitationId: string) => elicitationId === 'elicitation_1',
   resolveConversationElicitation: (...args: unknown[]) => resolveElicitationMock(...(args as [])),
   InvalidElicitationResponseError: class extends Error {},
 }));
 const resolvePendingQuestionMock = jest.fn(() => false);
 const declinePendingQuestionMock = jest.fn(() => false);
 jest.mock('@/backend/services/questionRegistry', () => ({
+  hasPendingQuestion: () => false,
   resolvePendingQuestion: (...args: unknown[]) => resolvePendingQuestionMock(...(args as [])),
   declinePendingQuestion: (...args: unknown[]) => declinePendingQuestionMock(...(args as [])),
   InvalidQuestionAnswerError: class extends Error {},
@@ -219,11 +222,11 @@ describe('Persona-attributed conversation lifecycle routes', () => {
     });
     await enteredLock;
 
-    resolvePendingApprovalMock.mockImplementationOnce(() => {
+    listPendingToolCallsMock.mockReturnValueOnce([]).mockImplementationOnce(() => {
       delete state.personaAttribution;
       state.personaArchived = true;
       interleaved();
-      return false;
+      return [];
     });
     const responsePromise = POST(
       makeLocalRequest({ body: { action: 'approve', toolCallId: 'tool_1' } }),

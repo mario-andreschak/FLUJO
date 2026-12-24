@@ -5,8 +5,8 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
-import { resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { answerPendingInput } from '@/backend/services/pendingInputs/answerPendingInput';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
@@ -85,7 +85,8 @@ export async function decideRunApprovals(
   let decided = false;
   const paused: RunApprovalDecision[] = [];
   for (const decision of decisions) {
-    if (resolvePendingApproval(conversationId, decision.toolCallId, decision.approve)) decided = true;
+    const answered = await answerPendingInput(conversationId, decision.toolCallId, { kind: 'approval', approved: decision.approve });
+    if (answered.outcome === 'answered') decided = true;
     else paused.push(decision);
   }
   if (paused.length === 0) return decided;
