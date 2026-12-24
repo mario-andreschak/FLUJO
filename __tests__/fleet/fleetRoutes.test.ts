@@ -24,6 +24,7 @@ import { handleCard, handlePair, handleRpc } from '@/backend/services/fleet/prot
 import { readReach } from '@/backend/services/fleet/reachStore';
 import { inboxWanted } from '@/backend/services/fleet/inbox';
 import { carriesSecrets, forgetRouteChecks, receivePath, routeViews } from '@/backend/services/fleet/routes';
+import type { FleetRequestInit } from '@/backend/services/fleet/patientFetch';
 import { waitUntil } from '../helpers/waitFor';
 import { forgetFleetNonces } from '@/backend/services/fleet/signing';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
@@ -40,6 +41,9 @@ const ADDRESS = {
   bMoved: 'https://b-moved.fleet.test',
   bProvider: 'https://b-provider.fleet.test',
   bLan: 'http://192.168.50.7:4210',
+  bLanEncrypted: 'https://192.168.50.7:4210',
+  bInside: 'http://172.17.0.2:4210',
+  bInsideEncrypted: 'https://172.17.0.2:4210',
   wrong: 'https://wrong.fleet.test',
 };
 
@@ -50,11 +54,17 @@ const offline = new Set<string>();
 const slow = new Map<string, number>();
 const checks = new Map<string, number>();
 const rpcs: string[] = [];
+/** The machines a copy with keys arrived at. */
+const received: string[] = [];
 const notices: Array<{ from: string; to: string; path: string }> = [];
 let refuseNoticesOn: string | null = null;
 
 function notFound(origin: string): never {
   throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`getaddrinfo ENOTFOUND ${origin}`), { code: 'ENOTFOUND' }) });
+}
+
+function otherKey(): never {
+  throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('certificate signature failure'), { code: 'CERT_SIGNATURE_FAILURE' }) });
 }
 
 // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the stand-in network's latency for a slow address is what route ordering is measured against, not a guess at when FLUJO is done
@@ -91,7 +101,10 @@ async function ownRoutes(incoming: Request): Promise<Response> {
   const principal = await readFleetPrincipal(request);
   try {
     if (url.pathname === '/v1/models') return Response.json({ machine: me, from: principal?.peerId });
-    if (url.pathname === '/api/fleet/receive') return Response.json({ stored: true });
+    if (url.pathname === '/api/fleet/receive') {
+      received.push(me);
+      return Response.json({ stored: true });
+    }
     if (url.pathname === '/api/fleet/reach/card' && request.method === 'GET') return Response.json(await reachCardAnswer(url.searchParams.get('machineId')));
     if (url.pathname === '/api/fleet/reach/card') {
       notices.push({ from: principal?.peerId ?? '', to: me, path: url.pathname });
@@ -108,12 +121,13 @@ async function ownRoutes(incoming: Request): Promise<Response> {
   return Response.json({ error: 'no such route' }, { status: 404 });
 }
 
-const route = (async (input: string | URL | Request, init?: RequestInit) => {
+const route = (async (input: string | URL | Request, init?: FleetRequestInit) => {
   const request = requestOf(input as string, init);
   const origin = new URL(request.url).origin;
   if (origin === LOOPBACK) return ownRoutes(request);
   const target = byOrigin.get(origin);
   if (!target || offline.has(origin)) notFound(origin);
+  if (origin === ADDRESS.bLanEncrypted && init?.peerKey !== (await target.run(getThisMachine)).card.publicKey) otherKey();
   const delay = slow.get(origin);
   if (delay) await latency(delay);
   return target.run(() => protocolRoute(request));
@@ -137,6 +151,7 @@ async function codeOf(work: Promise<unknown>): Promise<string> {
 function reset(): void {
   checks.clear();
   rpcs.length = 0;
+  received.length = 0;
   notices.length = 0;
   offline.clear();
   slow.clear();
@@ -145,7 +160,14 @@ function reset(): void {
 
 /** Points the link `on` keeps for `to` at exactly these addresses. */
 async function addresses(on: TestMachine, to: string, first: string | undefined, learned: string[] = []): Promise<void> {
-  await on.run(() => updateLink(to, link => ({ ...link, address: first, learnedAddresses: learned, card: { ...link.card, addresses: [] } })));
+  await on.run(() => updateLink(to, link => ({ ...link, address: first, learnedAddresses: learned, card: { ...link.card, addresses: [], encryptedAddresses: undefined } })));
+}
+
+/** As `on` knows `to` once its card says it answers encrypted on the home network. */
+async function encryptedAtHome(on: TestMachine, to: string, cardFrom?: string): Promise<void> {
+  await on.run(() => updateLink(to, link => ({
+    ...link, address: ADDRESS.bLan, learnedAddresses: [], card: { ...link.card, issuedAt: cardFrom ?? link.card.issuedAt, addresses: [ADDRESS.bLan], encryptedAddresses: [ADDRESS.bLanEncrypted] },
+  })));
 }
 
 beforeAll(async () => {
@@ -154,7 +176,7 @@ beforeAll(async () => {
   [a, b, c] = await Promise.all([makeMachine('a'), makeMachine('b'), makeMachine('c')]);
   for (const [origin, machine] of [
     [ADDRESS.a, a], [ADDRESS.b, b], [ADDRESS.c, c], [ADDRESS.bFast, b], [ADDRESS.bSlow, b], [ADDRESS.bMoved, b],
-    [ADDRESS.bProvider, b], [ADDRESS.bLan, b], [ADDRESS.wrong, c],
+    [ADDRESS.bProvider, b], [ADDRESS.bLan, b], [ADDRESS.bLanEncrypted, b], [ADDRESS.wrong, c],
   ] as const) byOrigin.set(origin, machine);
   ids = {
     a: (await a.run(getThisMachine)).card.machineId,
@@ -258,7 +280,7 @@ describe('route choice', () => {
     expect(rpcs.at(-1)).toBe(ADDRESS.bSlow);
   });
 
-  it('keeps keys and logins off home-network addresses, which are not encrypted', async () => {
+  it('keeps keys and logins off the home network while the other machine only takes plain calls there', async () => {
     await addresses(a, ids.b, ADDRESS.bLan);
     expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b });
     expect(rpcs).toEqual([ADDRESS.bLan]);
@@ -272,6 +294,65 @@ describe('route choice', () => {
     expect(carriesSecrets({ method: 'GET', path: '/api/env' })).toBe(true);
     expect(carriesSecrets({ method: 'GET', path: '/some/ui/page' })).toBe(true);
     expect(carriesSecrets({ method: 'POST', path: '/v1/chat/completions' })).toBe(false);
+  });
+
+  it('sends keys, logins and everything else encrypted over the home network, and nothing plain any more', async () => {
+    await encryptedAtHome(a, ids.b);
+    offline.add(ADDRESS.b).add(ADDRESS.c);
+    expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
+    expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b });
+    offline.add(ADDRESS.bLanEncrypted);
+    expect(await codeOf(a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 })))).toBe('PEER_UNREACHABLE');
+    expect(rpcs).toEqual([ADDRESS.bLanEncrypted, ADDRESS.bLanEncrypted]);
+  });
+
+  it.each([
+    ['the invite named', ADDRESS.bLan, []],
+    ['another FLUJO told it', undefined, [ADDRESS.bLan]],
+  ])('keeps reaching a machine behind a passed-on port, now encrypted, at the address %s, which is not on its card', async (_from, invited, learned) => {
+    await encryptedAtHome(a, ids.b);
+    await a.run(() => updateLink(ids.b, link => ({
+      ...link, address: invited, learnedAddresses: learned, card: { ...link.card, addresses: [ADDRESS.bInside], encryptedAddresses: [ADDRESS.bInsideEncrypted] },
+    })));
+    offline.add(ADDRESS.b).add(ADDRESS.c);
+    expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b });
+    expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
+    expect(rpcs).toEqual([ADDRESS.bLanEncrypted, ADDRESS.bLanEncrypted]);
+    byOrigin.set(ADDRESS.bLanEncrypted, c);
+    try {
+      forgetRouteChecks();
+      expect(await codeOf(a.run(() => fleetJson(ids.b, '/v1/models', { timeoutMs: 3000 })))).toBe('PEER_UNREACHABLE');
+      expect(rpcs).toHaveLength(2);
+      expect((await a.run(() => getLink(ids.b)))?.learnedAddresses).toEqual([]);
+    } finally {
+      byOrigin.set(ADDRESS.bLanEncrypted, b);
+    }
+  });
+
+  it('treats a machine without the right key at the encrypted home address as another machine and sends it nothing', async () => {
+    await encryptedAtHome(a, ids.b);
+    offline.add(ADDRESS.b).add(ADDRESS.c);
+    byOrigin.set(ADDRESS.bLanEncrypted, c).set(ADDRESS.bLan, c);
+    try {
+      expect(await codeOf(a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 })))).toBe('PEER_UNREACHABLE');
+      expect(await codeOf(a.run(() => fleetJson(ids.b, '/v1/models', { timeoutMs: 3000 })))).toBe('PEER_UNREACHABLE');
+      expect(rpcs).toEqual([]);
+      const link = await a.run(() => getLink(ids.b));
+      const views = a.run(() => routeViews(link!));
+      expect(views).toEqual([expect.objectContaining({ address: ADDRESS.bLanEncrypted, state: 'mismatch', problem: expect.objectContaining({ code: 'ROUTE_MISMATCH' }) })]);
+    } finally {
+      byOrigin.set(ADDRESS.bLanEncrypted, b).set(ADDRESS.bLan, b);
+    }
+  });
+
+  it('finds a machine again that went back to a version without encryption, without sending it keys', async () => {
+    await encryptedAtHome(a, ids.b, new Date(0).toISOString());
+    offline.add(ADDRESS.b).add(ADDRESS.c).add(ADDRESS.bLanEncrypted);
+    const send = () => codeOf(a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 })));
+    expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b });
+    expect(rpcs.at(-1)).toBe(ADDRESS.bLan);
+    expect(await send()).toBe('PEER_UNREACHABLE');
+    expect(received).toEqual([]);
   });
 
   it('sends a copy without keys or logins over the home network', async () => {
@@ -311,6 +392,35 @@ describe('telling linked machines about new addresses', () => {
       expect(Object.keys(delivered).sort()).toEqual([ids.a, ids.c].sort());
     } finally {
       b.run(() => setAdvertisedAddresses('cloudflare', []));
+    }
+  });
+
+  it('moves machines that are already linked over to encrypted home-network calls, without a new invite', async () => {
+    await addresses(b, ids.a, ADDRESS.a);
+    await addresses(b, ids.c, ADDRESS.c);
+    await addresses(a, ids.b, ADDRESS.bLan);
+    b.run(() => setAdvertisedAddresses('network', [ADDRESS.bLan]));
+    try {
+      const card = (await b.run(getThisMachine)).card;
+      expect(card).toMatchObject({ addresses: [ADDRESS.bLan], encryptedAddresses: [ADDRESS.bLanEncrypted] });
+      await b.run(() => sendAddressNotices());
+      expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
+      expect(rpcs.at(-1)).toBe(ADDRESS.bLanEncrypted);
+    } finally {
+      b.run(() => setAdvertisedAddresses('network', []));
+    }
+  });
+
+  it('sends the first call with keys encrypted right after both machines were updated, before any notice arrived', async () => {
+    await addresses(a, ids.b, ADDRESS.bLan);
+    await a.run(() => updateLink(ids.b, link => ({ ...link, card: { ...link.card, issuedAt: new Date(0).toISOString() } })));
+    offline.add(ADDRESS.b).add(ADDRESS.c);
+    b.run(() => setAdvertisedAddresses('network', [ADDRESS.bLan]));
+    try {
+      expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
+      expect(rpcs).toEqual([ADDRESS.bLanEncrypted]);
+    } finally {
+      b.run(() => setAdvertisedAddresses('network', []));
     }
   });
 
