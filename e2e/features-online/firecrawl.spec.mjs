@@ -60,7 +60,7 @@ test('actual public scrape form stays mounted through the former 30-second bound
     const urlLabel = scrape.inputSchema.required?.includes('url') ? 'url *' : 'url';
     const url = form.getByRole('textbox', { name: urlLabel, exact: true });
     const formats = form.getByRole('textbox', { name: 'formats (JSON array)', exact: true });
-    const options = form.getByRole('textbox', { name: 'jsonOptions (JSON object)', exact: true });
+    const options = form.getByRole('textbox', { name: 'location (JSON object)', exact: true });
     await url.fill('https://example.invalid/feature-form-observation');
     await formats.fill('["markdown"]');
     await options.fill('{"prompt":');

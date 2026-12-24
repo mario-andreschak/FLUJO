@@ -38,10 +38,9 @@ async function ask(name: string): Promise<Abilities> {
   };
 }
 
-/** What an app can do. `version` changes when the app has news. When it does not answer again, what it said before stays. */
+/** What an app can do. `version` changes when the app has news. While it is not asked or does not answer, what it said before stays. */
 export function useAbilities(name: string | null, version: string) {
-  const loaded = useLoaded(ask, name);
-  const { value, readAgain } = loaded;
+  const { value, readAgain } = useLoaded(ask, name);
   const [last, setLast] = useState<{ name: string; value: Abilities }>();
   if (name && value && !value.failed && last?.value !== value) setLast({ name, value });
   const seen = useRef(version);
@@ -50,5 +49,7 @@ export function useAbilities(name: string | null, version: string) {
     seen.current = version;
     readAgain();
   }, [version, readAgain]);
-  return { value: value?.failed && last?.name === name ? { ...last.value, failed: value.failed } : value, readAgain };
+  if (!name) return { value: last?.value, readAgain };
+  if (last?.name !== name) return { value, readAgain };
+  return { value: value?.failed ? { ...last.value, failed: value.failed } : value ?? last.value, readAgain };
 }

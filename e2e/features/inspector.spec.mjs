@@ -92,7 +92,7 @@ test('128 tools and real draft/result/App retention with explicit execution', as
       await expect(form.getByRole('button', { name: 'Try', exact: true })).toBeDisabled();
       for (const mode of ['cycle', 'normal']) {
         await configure(mode);
-        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
         await page.waitForTimeout(1000);
         await expect(options).toHaveValue('{"marker":');
         expect(await node.evaluate(element => element.isConnected)).toBe(true);

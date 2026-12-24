@@ -3,6 +3,7 @@ import { readServerStatus, type ServerStatusHost } from './serverStatus';
 import { currentToolCount, lastToolCount, rememberToolCount } from './toolCounts';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import * as serviceSkills from './serviceSkills';
+import { mcpProtocolError } from './protocolErrors';
 import { isUnparsableStdioLine, transportForHostInspection } from './transportInspection';
 import { clearLegacyInferredOAuthScopesForHeaderAuth, hasConfiguredAuthorizationHeader } from './headerAuthScopes';
 import { testConnection } from './connectionTest';
@@ -930,6 +931,11 @@ export class MCPService {
         if (config.transport === "stdio" && isUnparsableStdioLine(error)) {
           log.warn(`connectServer: ${config.name} wrote a line on stdout that is not an MCP message; ignoring it`);
           this.appendStderrLog(config.name, `Ignored a stdout line that is not an MCP message: ${error.message}`);
+          return;
+        }
+
+        if (mcpProtocolError(error)) {
+          log.debug(`connectServer: ${config.name} declined one request: ${error.message}`);
           return;
         }
 

@@ -33,10 +33,12 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
   const [open, setOpen] = useState<string>();
   const isAsked = state?.kind === 'works' || (state?.kind === 'sleeps' && (isWanted || tool !== undefined));
   const name = isAsked ? app.name : null;
-  const { value, readAgain } = useAbilities(name, `${status?.toolCount} ${status?.resourceListVersion}`);
+  const { value: known, readAgain } = useAbilities(name, `${status?.toolCount} ${status?.resourceListVersion}`);
   const skills = useAppSkills(isAsked && mcpSkillsEnabled(app) ? app.name : null);
 
-  if (state === undefined || state.kind === 'starting' || isInTrouble(state)) return null;
+  if (state === undefined || (!known && (state.kind === 'starting' || isInTrouble(state)))) return null;
+  const isOff = state.kind === 'off';
+  const value = isOff ? undefined : known;
   const list = (kind: string) => ({ openId: open?.startsWith(`${kind} `) ? open : undefined, onOpen: setOpen });
   const isNothing = value && !value.failed && !skills.skills.length
     && !value.tools.length && !value.views.length && !value.files.length && !value.patterns.length && !value.prompts.length;
@@ -44,9 +46,10 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
   return (
     <Stack component="section" aria-labelledby={titleId} spacing={2} sx={{ alignItems: 'stretch' }}>
       <Typography id={titleId} component="h3" sx={{ fontWeight: 600 }}>{t('apps.abilities')}</Typography>
-      {!isAsked && (state.kind === 'off'
-        ? <Typography color="textSecondary">{t('apps.abilities.off')}</Typography>
-        : <QuietButton sx={{ alignSelf: 'flex-start' }} onClick={() => setIsWanted(true)}>{t('apps.abilities.show')}</QuietButton>)}
+      {!isAsked && !value && !isOff && (
+        <QuietButton sx={{ alignSelf: 'flex-start' }} onClick={() => setIsWanted(true)}>{t('apps.abilities.show')}</QuietButton>
+      )}
+      {isOff && <Typography color="textSecondary">{t('apps.abilities.off')}</Typography>}
       {isAsked && !value && <Typography role="status" color="textSecondary">{t('common.loading')}</Typography>}
       {value?.failed && (
         <div role="alert">

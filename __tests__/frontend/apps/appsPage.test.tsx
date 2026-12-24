@@ -78,6 +78,15 @@ it('fills a tool from the address and runs it only after Try', async () => {
   expect(callTool.mock.calls[0].slice(0, 3)).toEqual(['mail', 'find', { words: 'cats' }]);
 });
 
+it('keeps an open tool and what was typed into it while the app does not answer for a moment', async () => {
+  const { flujo } = renderPage(three(), { address: `/mcp?server=mail&tool=find&args=${encodeURIComponent('{"words":"cats"}')}` });
+  const typed = await screen.findByText('cats');
+  flujo.statuses = { mail: { status: 'error', message: 'Port 80 is taken' } };
+  fireEvent(document, new Event('visibilitychange'));
+  expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  expect(typed).toBeInTheDocument();
+});
+
 it('says in one line what an app has and whether it works, with the reason when it does not start', async () => {
   renderPage(three(), { statuses: { mail: { status: 'error', message: 'Port 80 is taken' }, search: { status: 'disconnected', toolCount: 1 } } });
   await heading('calendar');

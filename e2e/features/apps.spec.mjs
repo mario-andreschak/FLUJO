@@ -50,7 +50,7 @@ test('a person renames, deletes and brings back an app with the keyboard alone',
   await page.keyboard.press('Enter');
   await expect(rowOf(page, 'Mail at home')).toBeVisible();
 
-  await open(page, '/mcp?server=Mail');
+  await open(page, `/mcp?server=${encodeURIComponent('Mail at home')}`);
   const name = page.getByLabel('Name', { exact: true });
   await name.fill('Mail');
   await name.blur();
@@ -61,9 +61,12 @@ test('a pasted command becomes an app, and one that does not start says why', as
   await closeNotice(page);
   await open(page);
   await page.getByRole('button', { name: 'Add an app' }).click();
-  await page.getByLabel('What do you need? Or paste an address, a GitHub link or a command').fill('no-such-program --stdio');
-  await page.getByRole('dialog', { name: 'Add an app' }).getByRole('button', { name: 'Add', exact: true }).click();
-  const app = page.getByRole('region', { name: 'no-such-program', exact: true });
+  await page.getByLabel('What do you need? Or paste an address, a GitHub link or a command').fill('python3 /no-such-folder/tides.py');
+  await page.keyboard.press('Enter');
+  const app = page.getByRole('region', { name: 'tides', exact: true });
+  await expect(app.getByText('Does not start', { exact: true })).toBeVisible();
+  await expect(app.getByText(/^Python cannot find the file .*tides\.py\./)).toBeVisible();
+});
   await expect(app.getByText('Does not start', { exact: true })).toBeVisible();
   await expect(app.getByText(/^FLUJO cannot find the program no-such-program\./)).toBeVisible();
 });

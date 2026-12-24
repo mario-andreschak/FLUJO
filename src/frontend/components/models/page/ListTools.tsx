@@ -32,7 +32,7 @@ export function ListTools({ search, onSearch, view, onView, onChooseSeveral, onR
           htmlInput: { 'aria-label': t('aiModels.search') },
           input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
         }}
-        sx={{ flex: '1 1 180px', minWidth: 0 }}
+        sx={{ flex: '1 1 140px', minWidth: 0 }}
       />
       <TextField
         select
