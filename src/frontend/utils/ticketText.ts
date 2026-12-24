@@ -52,6 +52,14 @@ export function ticketText(ticket: Ticket, t: Translator): TicketText {
   return event ? ticketEventText(event, t) : { title: ticket.title, message: ticket.message };
 }
 
+/** What a delete of these tickets is called, for example "Problem in Inbox and 2 more". */
+export function deletedTicketsName(tickets: readonly Ticket[], ids: readonly string[], t: Translator): string {
+  const first = tickets.find(({ id }) => id === ids[0]);
+  const { title, message } = first ? ticketText(first, t) : { title: undefined, message: ids[0] };
+  const name = title || message;
+  return ids.length > 1 ? t('trash.labelAndMore', { name, count: ids.length - 1 }) : name;
+}
+
 export function ticketLabelText(ticket: Ticket, label: string, t: Translator): string {
   const key = readTicketEvent(ticket.event) && EVENT_LABELS.get(label);
   return key ? t(key) : label;
