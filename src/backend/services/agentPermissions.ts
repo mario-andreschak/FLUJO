@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { StorageKey } from '@/shared/types/storage';
 import type { MCPServerConfig } from '@/shared/types/mcp';
-import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import {
   PERMISSION_ANSWERS,
@@ -13,6 +12,7 @@ import {
 import { abortable } from '@/utils/abortable';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { getExposureMode } from '@/utils/http/exposureMode';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
