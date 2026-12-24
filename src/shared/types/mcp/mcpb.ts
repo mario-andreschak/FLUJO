@@ -146,7 +146,6 @@ export type McpbErrorCode =
   | 'unsupported-command'
   | 'missing-entry-point'
   | 'changed-since-review'
-  | 'name-taken'
   | 'invalid-name'
   | 'missing-config'
   | 'invalid-config'

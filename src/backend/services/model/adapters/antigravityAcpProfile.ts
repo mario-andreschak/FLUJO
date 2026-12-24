@@ -8,6 +8,7 @@ import { getWorkspaceDbDir, getWorkspacesDir, isValidWorkspaceName } from '@/uti
 import { copyChangingFile } from '@/utils/copyChangingFile';
 import { processAlive } from '@/utils/process/processAlive';
 import { antigravityProblem, runtimeProblem } from './antigravityAcpErrors';
+import { RUNTIME_FOLDER_NOTE } from './runtimeFolderNote';
 
 /**
  * FLUJO's own agy profiles. One persistent profile holds the computer's Google
@@ -144,6 +145,7 @@ export const ANTIGRAVITY_AGENT_FILE = [
   'You run inside FLUJO. Follow the system instructions given inside <system_instructions> in the conversation text.',
   'Use only the tools FLUJO provides; their names start with mcp_flujo_. Do not read files, run commands,',
   'browse, create subagents or start background tasks. FLUJO asks the person for approval when a tool needs it.',
+  RUNTIME_FOLDER_NOTE,
   '',
 ].join('\n');
 

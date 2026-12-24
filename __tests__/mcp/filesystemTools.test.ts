@@ -255,6 +255,19 @@ describe('filesystem operations', () => {
     expect(text(escaped)).toMatch(/outside the configured filesystem roots/i);
   });
 
+  it('numbers the lines on request, as the file and startLine count them, and edits still match the plain text', async () => {
+    const p = path.join(dir, 'numbered.txt');
+    await fsp.writeFile(p, 'a\r\n\tb\r\n\r\nd', 'utf8');
+    expect(parse(await filesystemCallTool('read_file', { path: p, lineNumbers: true })).content).toBe('1\ta\n2\t\tb\n3\t\n4\td');
+    const range = parse(await filesystemCallTool('read_file', { path: p, from: 3, to: 4, lineNumbers: true }));
+    expect(range.content).toBe('3\t\n4\td');
+    expect(range.contentHash).toBe(parse(await filesystemCallTool('read_file', { path: p })).contentHash);
+    const batch = parse(await filesystemCallTool('read_file', { paths: [p, p], from: 4, lineNumbers: true }));
+    expect((batch.files as Array<{ content: string }>).map(file => file.content)).toEqual(['4\td', '4\td']);
+    await filesystemCallTool('edit_file', { path: p, edits: [{ oldText: 'd', newText: 'D', startLine: 4, endLine: 4 }], expectedHash: range.contentHash });
+    expect(await fsp.readFile(p, 'utf8')).toBe('a\r\n\tb\r\n\r\nD');
+  });
+
   it('reads a specific line range', async () => {
     const p = path.join(dir, 'b.txt');
     await filesystemCallTool('write_file', { path: p, content: 'a\nb\nc\nd\ne\n' });

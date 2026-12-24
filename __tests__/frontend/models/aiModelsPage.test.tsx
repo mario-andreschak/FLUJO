@@ -60,15 +60,15 @@ it('opens the AI an old address names, and says so when it is gone', async () =>
   expect(await screen.findByRole('alert')).toBeInTheDocument();
 });
 
-it('saves a new name by itself, and says at the field when it is taken', async () => {
+it('saves a new name by itself, also one that another AI has', async () => {
   const { flujo } = renderPage(three());
   const name = await screen.findByRole('textbox', { name: 'Name' });
   fireEvent.change(name, { target: { value: 'Mine' } });
   expect(rowNames()[0]).toBe('Mine');
   await waitFor(() => expect(flujo.models[0].displayName).toBe('Mine'));
   fireEvent.change(name, { target: { value: 'GPT' } });
-  expect(await screen.findByText('That name is taken.')).toBeInTheDocument();
-  expect(name).toHaveAccessibleDescription(/That name is taken/);
+  await waitFor(() => expect(flujo.models[0].displayName).toBe('GPT'));
+  expect(rowNames().slice(0, 2)).toEqual(['GPT', 'GPT']);
   expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
 });
 
@@ -78,6 +78,14 @@ it('chooses which other AI answers when this one cannot', async () => {
   expect(screen.queryByRole('option', { name: 'Use Claude instead' })).not.toBeInTheDocument();
   click(screen.getByRole('option', { name: 'Use GPT instead' }));
   await waitFor(() => expect(flujo.models[0].standInId).toBe('GPT'));
+});
+
+it('tells AIs with the same name apart where one is chosen', async () => {
+  renderPage([...three(), model('other', { displayName: 'GPT' })]);
+  openChoices(await screen.findByRole('combobox', { name: 'When it cannot answer' }));
+  const names = screen.getAllByRole('option').map(({ textContent }) => textContent).filter(name => name?.includes('GPT'));
+  expect(names).toHaveLength(2);
+  expect(new Set(names).size).toBe(2);
 });
 
 it('makes another AI answer new chats from the menu and with the keyboard', async () => {

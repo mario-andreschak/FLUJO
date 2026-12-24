@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Typography } from '@mui/material';
 import { v4 as uuid } from 'uuid';
-import { freeName } from '@/frontend/chat/setup/connecting';
 import { useSetupServices } from '@/frontend/chat/setup/services';
 import { useLoaded } from '@/frontend/chat/setup/useLoaded';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
@@ -117,7 +116,7 @@ export default function AiModelsPage() {
     address.openModel(model.id);
   };
   const duplicate = async ({ favorite: _starred, ...source }: Model) => {
-    const copy = { ...source, id: uuid(), displayName: freeName(t('models.duplicateName', { name: nameOfModel(source) }), models), credentialSourceId: source.id };
+    const copy = { ...source, id: uuid(), displayName: t('models.duplicateName', { name: nameOfModel(source) }), credentialSourceId: source.id };
     const answer = await modelService.addModel(copy);
     if (!answer.success || !answer.model) { setFailed(answer.error ?? t('models.saveFailed')); return; }
     await load();

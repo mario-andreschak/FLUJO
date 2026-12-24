@@ -34,7 +34,7 @@ import { NATIVE_HANDOFF_PROTOCOL, CODEX_NATIVE_HANDOFF_PROTOCOL } from './native
 import { stripHandoffPlumbing } from '../buildNodeContext';
 import OpenAI from 'openai';
 import { modelService } from '@/backend/services/model';
-import { admissionModelIds, assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
+import type { ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
 import { loadCallModel, loadCallModelFacts } from './callModel';
 import { leftToStandIn, mayLeaveToStandIn, tellAboutRetry } from './providerRecovery';
@@ -215,13 +215,10 @@ export class ModelHandler {
     if (input.modelCatalogAdmission && input.modelCatalogAdmission.model.id !== input.modelId) {
       throw new ExecutionExtensionError('execution_model_binding_changed');
     }
-    if (!input.modelCatalogAdmission) return this.callModelCore(input);
     try {
-      return await withModelCatalogLease(async () => {
-        await assertCatalogAdmissionCurrent(input.modelCatalogAdmission!);
-        return this.callModelCore(input);
-      }, { modelIds: admissionModelIds(input.modelCatalogAdmission) });
+      return await this.callModelCore(input);
     } catch (error) {
+      if (!input.modelCatalogAdmission) throw error;
       return shapeCompletionError(error, input.modelId, false);
     }
   }
@@ -245,7 +242,7 @@ export class ModelHandler {
     if (!input.nativeOriginalHost && (input.personaAttribution || input.executionExtensionContext)) {
       input = { ...input, nativeOriginalHost: await createProcessNativeOriginalHost({ authority: input.executionAuthority,
         context: input.executionExtensionContext,
-        conversationId, runId, nodeId, modelId, personaAttribution: input.personaAttribution }) };
+        conversationId, runId, nodeId, modelId, model: input.modelCatalogAdmission?.model, personaAttribution: input.personaAttribution }) };
     }
     if (input.nativeOriginalHost) {
       assertNativeOriginalProcessHost(input.nativeOriginalHost.process);
@@ -488,10 +485,7 @@ export class ModelHandler {
       if (admission.model.id !== args[0]) {
         throw new ExecutionExtensionError('execution_model_binding_changed');
       }
-      return await withModelCatalogLease(async () => {
-        await assertCatalogAdmissionCurrent(admission);
-        return traceSpan('model.generate', () => this.generateCompletionCore(...args));
-      }, { modelIds: admissionModelIds(admission) });
+      return await traceSpan('model.generate', () => this.generateCompletionCore(...args));
     } catch (error) {
       return shapeCompletionError(error, args[0], false);
     }
@@ -604,7 +598,6 @@ export class ModelHandler {
 
       // Resolve and decrypt the API key. Local-auth adapters accept an empty
       // key to use the host CLI's supported login; each adapter owns that auth.
-      if (opts?.modelCatalogAdmission) await assertModelCatalogLeaseOwned();
       const resolvedKey = ownerBound ? '' : await modelService.resolveAndDecryptApiKey(model.ApiKey);
       const decryptedApiKey = ownerBound ? '' :
         resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
@@ -936,6 +929,7 @@ export class ModelHandler {
                 ? normalizeModelTemperature(opts.temperatureOverride, model.provider, model.adapter, model.name)
                 : undefined,
               modelOverrides: opts?.modelOverrides,
+              policyMembers: opts?.modelCatalogAdmission?.policyMembers,
               onRoutingModel: async (member: Model) => {
                 routingModel = member;
                 opts?.onModelRouted?.(member.id);
@@ -1113,7 +1107,6 @@ export class ModelHandler {
               // compaction, media hydration) is complete.  Check the current
               // lease/generation at the final dispatch boundary for EVERY
               // attempt, including bounded retries and summary calls.
-              if (opts?.modelCatalogAdmission) await assertModelCatalogLeaseOwned();
               if (modelStepContext) await assertExecutionExtensionCurrent(modelStepContext);
               if (!model.fallbackPolicy) await opts?.beforeModelDispatch?.();
               const nativeResult = await withTurnServersHeld(opts?.toolNameMap, () => (opts?.onModelDelta && adapter.createStreamCompletion
@@ -1135,7 +1128,6 @@ export class ModelHandler {
                 async () => {
                   const prev = getLoadedModel(ollamaRootForUnload);
                   if (prev && prev !== model.name) {
-                    if (opts?.modelCatalogAdmission) await assertModelCatalogLeaseOwned();
                     await opts?.beforeModelDispatch?.();
                     log.info(
                       `[ModelHandler] Auto-unloading Ollama model "${prev}" to free VRAM for "${model.name}" on ${ollamaRootForUnload}`

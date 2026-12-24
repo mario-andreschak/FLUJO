@@ -31,6 +31,7 @@ import { useCallback, useEffect, useState } from 'react';
 import FlowCard, {
   FlowCardSkeleton,
 } from '@/frontend/components/Flow/FlowDashboard/FlowCard';
+import { distinctFlowNames } from '@/utils/shared/distinctNames';
 import CardPickerDialog from '@/frontend/components/shared/CardPickerDialog';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useCardPicker } from '@/frontend/hooks/useCardPicker';
@@ -315,12 +316,13 @@ export default function PersonaFlowsArea({
   const visibleCards = composition?.behaviorCards.filter((card) => (
     card.slotKey !== 'primary' || !composition.core
   )) ?? [];
+  const pickerNames = distinctFlowNames(pickerModel.items);
   const pickerItems = pickerModel.items.map((flow) => ({
     key: flow.id,
-    label: flow.name,
+    label: pickerNames.get(flow.id)!,
     searchText: `${flow.name} ${flow.description ?? ''}`,
     content: (
-      <Stack role="group" aria-label={flow.name} spacing={1.25} sx={{ height: '100%' }}>
+      <Stack role="group" aria-label={pickerNames.get(flow.id)} spacing={1.25} sx={{ height: '100%' }}>
         <FlowCard flow={flow} selected={false} pickerMode selectionManaged onSelect={() => {}} />
         {flow.personaOwnership && <Typography variant="body2">{t('personas.behaviors.ownedCopyHelp')}</Typography>}
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>

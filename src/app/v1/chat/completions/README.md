@@ -108,7 +108,12 @@ a flow. FLUJO looks the name up the same way every time:
 2. if no display name matches, its **technical name** (for example
    `model-google/gemini-4-argon`).
 
-Upper and lower case do not matter. The model's `id` is not used here. When a
+Upper and lower case do not matter. The model's `id` is not used here. Two
+models may have the same display name; the second one is called with `-2` at the
+end (`model-Video Reviewer-2`). AI Setup shows that name on its card and
+`GET /v1/models` lists it. Agents with equal names work the same way
+(`flow-<name>-2`). A name stays with its model or agent until that one is
+renamed. When a
 technical name belongs to more than one model, the call fails with
 `model_ambiguous`; use the display name instead. An Antigravity model without
 an API key runs on the Google sign-in of the computer running FLUJO, which

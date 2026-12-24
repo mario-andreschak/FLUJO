@@ -11,7 +11,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { DEFAULT_FALLBACK_TRIGGERS, MAX_FALLBACK_MODELS, validateFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
-import { nameOfModel } from './modelOrder';
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import NumberField from './NumberField';
 
 const PROGRAM_NAME = /^policy\/[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -35,27 +35,27 @@ function NameForPrograms({ name, onChange }: { name: string; onChange: (changes:
 }
 
 /** "First this, then that": the AIs in their order, and when the next one answers. */
-export default function OrderSettings({ model, models, problem, isOpen, onOpen, onChange }: {
+export default function OrderSettings({ model, models, isOpen, onOpen, onChange }: {
   model: Model & { fallbackPolicy: NonNullable<Model['fallbackPolicy']> };
   models: readonly Model[];
-  problem?: string;
   isOpen: boolean;
   onOpen: (open: boolean) => void;
   onChange: (changes: ModelChanges) => void;
 }) {
   const { t } = useI18n();
   const policy = model.fallbackPolicy;
-  const members = policy.modelIds.map(id => ({ id, model: models.find(item => item.id === id) }));
+  const { modelIds } = policy;
+  const names = distinctModelNames(models);
   const triggers = policy.triggers ?? DEFAULT_FALLBACK_TRIGGERS;
   const change = (changes: Partial<typeof policy>) => onChange({ fallbackPolicy: { ...policy, ...changes } });
-  const order = (modelIds: string[]) => change({ modelIds });
+  const order = (ids: string[]) => change({ modelIds: ids });
   const swap = (index: number, other: number) => {
-    const next = [...policy.modelIds];
+    const next = [...modelIds];
     [next[index], next[other]] = [next[other], next[index]];
     order(next);
   };
-  const others = models.filter(item => !policy.modelIds.includes(item.id)
-    && !validateFallbackPolicy({ ...model, fallbackPolicy: { modelIds: [policy.modelIds[0], item.id] } }, [...models]));
+  const others = models.filter(item => !modelIds.includes(item.id)
+    && !validateFallbackPolicy({ ...model, fallbackPolicy: { modelIds: [modelIds[0], item.id] } }, [...models]));
 
   return (
     <Stack spacing={2}>
@@ -64,15 +64,14 @@ export default function OrderSettings({ model, models, problem, isOpen, onOpen, 
         label={t('aiModels.name.label')}
         value={model.displayName ?? ''}
         placeholder={model.name}
-        error={problem}
         onChange={event => onChange({ displayName: event.target.value || null })}
       />
       <div>
         <Typography component="h3" sx={{ fontWeight: 570 }}>{t('aiModels.order.label')}</Typography>
         <Typography variant="body2" color="textSecondary">{t('aiModels.order.help')}</Typography>
         <Stack component="ol" sx={{ listStyle: 'none', m: 0, p: 0, mt: 1 }}>
-          {members.map(({ id, model: member }, index) => {
-            const name = member ? nameOfModel(member) : t('aiModels.order.gone');
+          {modelIds.map((id, index) => {
+            const name = names.get(id) ?? t('aiModels.order.gone');
             return (
               <Stack key={id} component="li" direction="row" spacing={0.5} sx={{ alignItems: 'center', minHeight: 44, borderBottom: 1, borderColor: 'divider' }}>
                 <Typography color="textSecondary" sx={{ width: 24 }}>{index + 1}</Typography>
@@ -80,20 +79,20 @@ export default function OrderSettings({ model, models, problem, isOpen, onOpen, 
                 {index > 0 && (
                   <IconButton aria-label={t('aiModels.order.up', { name })} onClick={() => swap(index, index - 1)}><ArrowUpwardRounded fontSize="small" /></IconButton>
                 )}
-                {index < members.length - 1 && (
+                {index < modelIds.length - 1 && (
                   <IconButton aria-label={t('aiModels.order.down', { name })} onClick={() => swap(index, index + 1)}><ArrowDownwardRounded fontSize="small" /></IconButton>
                 )}
-                {members.length > 2 && (
-                  <IconButton aria-label={t('aiModels.order.remove', { name })} onClick={() => order(policy.modelIds.filter(item => item !== id))}><CloseRounded fontSize="small" /></IconButton>
+                {modelIds.length > 2 && (
+                  <IconButton aria-label={t('aiModels.order.remove', { name })} onClick={() => order(modelIds.filter(item => item !== id))}><CloseRounded fontSize="small" /></IconButton>
                 )}
               </Stack>
             );
           })}
         </Stack>
       </div>
-      {others.length > 0 && members.length < MAX_FALLBACK_MODELS && (
-        <Field select name="addToOrder" label={t('aiModels.order.add')} value="" onChange={event => order([...policy.modelIds, event.target.value])}>
-          {others.map(other => <MenuItem key={other.id} value={other.id}>{nameOfModel(other)}</MenuItem>)}
+      {others.length > 0 && modelIds.length < MAX_FALLBACK_MODELS && (
+        <Field select name="addToOrder" label={t('aiModels.order.add')} value="" onChange={event => order([...modelIds, event.target.value])}>
+          {others.map(other => <MenuItem key={other.id} value={other.id}>{names.get(other.id)}</MenuItem>)}
         </Field>
       )}
       <Fold title={t('aiModels.details.technical')} open={isOpen} onToggle={onOpen}>

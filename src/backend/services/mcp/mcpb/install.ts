@@ -13,6 +13,7 @@
  *    apply: host access in multi-user mode and owner approval in protected
  *    setups. Installing the same bundle again upgrades it in place.
  */
+import { freeName } from '@/shared/apiNames';
 import path from 'path';
 import fs from 'fs/promises';
 import { mcpService } from '@/backend/services/mcp';
@@ -401,10 +402,12 @@ async function placeFiles(prepared: PreparedInstall, limits: McpbLimits, staging
 }
 
 /** Save the server through the MCP service (which starts it); undo the files when that fails. */
-async function register(prepared: PreparedInstall, rollback: () => Promise<void>): Promise<void> {
+async function register(prepared: PreparedInstall, askedName: string, rollback: () => Promise<void>): Promise<string> {
   let saved: Awaited<ReturnType<typeof mcpService.updateServerConfig>>;
   try {
-    saved = await mcpService.updateServerConfig(prepared.serverName, prepared.config);
+    saved = prepared.existing
+      ? await mcpService.updateServerConfig(prepared.serverName, prepared.config)
+      : await mcpService.updateServerConfig(askedName, { ...prepared.config, name: askedName }, { addBeside: true });
   } catch (error) {
     await rollback();
     throw error;
@@ -413,19 +416,18 @@ async function register(prepared: PreparedInstall, rollback: () => Promise<void>
     await rollback();
     throw new Error(saved.error ?? 'Saving the server failed.');
   }
+  return 'transport' in saved ? saved.name : prepared.serverName;
 }
 
 /** The folder of the installed version, or the next one that no other app needs, saved, deleted or still at work. */
 async function freeInstallDir(serverName: string, configs: readonly MCPServerConfig[], existing: MCPServerConfig | undefined): Promise<string> {
   const others = configs.filter((config) => config !== existing).flatMap(({ rootPath }) => rootPath ?? []);
   const needed = new Set([...others, ...await rootsOfDeletedServers()].map((root) => path.resolve(root).toLowerCase()));
-  for (let suffix = 1; ; suffix++) {
-    const candidate = mcpbInstallDir(suffix === 1 ? serverName : `${serverName}-${suffix}`);
-    if (!needed.has(path.resolve(candidate).toLowerCase())) return candidate;
-  }
+  const folder = freeName(serverName, (name) => needed.has(path.resolve(mcpbInstallDir(name)).toLowerCase()));
+  return mcpbInstallDir(folder);
 }
 
-async function prepareInstall(input: InstallMcpbInput, serverName: string, limits: McpbLimits): Promise<PreparedInstall> {
+async function prepareInstall(input: InstallMcpbInput, askedName: string, limits: McpbLimits): Promise<PreparedInstall> {
   const { archive, manifest } = await inspect(input.bytes, limits);
   if (archive.digest !== input.reviewedDigest) {
     throw new McpbError('This file is not the one you reviewed. Review it again before installing.', 'changed-since-review', 409);
@@ -435,10 +437,10 @@ async function prepareInstall(input: InstallMcpbInput, serverName: string, limit
     throw new McpbError(`This bundle is not made for this computer (${process.platform}). It supports: ${manifestPlatforms(manifest).join(', ')}.`, 'wrong-platform');
   }
   const configs = await loadConfigs();
-  const existing = configs.find((config) => config.name.toLowerCase() === serverName.toLowerCase());
-  if (existing && (existing.name !== serverName || mcpbSource(existing)?.bundleName !== manifest.name)) {
-    throw new McpbError(`A connected app named "${existing.name}" already exists. Choose another name.`, 'name-taken', 409);
-  }
+  const existing = configs.find((config) =>
+    (config.givenName ?? config.name) === askedName && mcpbSource(config)?.bundleName === manifest.name);
+  const taken = new Set(configs.map((config) => config.name.toLowerCase()));
+  const serverName = existing?.name ?? freeName(askedName, (name) => taken.has(name.toLowerCase()));
 
   const fields = userConfigFields(manifest);
   const checked = checkUserConfig(fields, input.userConfig, savedSecretKeys(existing));
@@ -478,13 +480,14 @@ async function prepareInstall(input: InstallMcpbInput, serverName: string, limit
 
 /** Unpack and register a reviewed bundle. */
 export async function installMcpbBundle(input: InstallMcpbInput, limits: McpbLimits = mcpbLimits()): Promise<McpbInstallResult> {
-  const serverName = input.serverName.trim();
-  if (!MCPB_SERVER_NAME.test(serverName)) {
+  const askedName = input.serverName.trim();
+  if (!MCPB_SERVER_NAME.test(askedName)) {
     throw new McpbError('Use a name of 1–64 letters, numbers, hyphens or underscores that starts with a letter or number.', 'invalid-name');
   }
   await assertMayInstall();
   return oneAtATime(mcpbRoot().toLowerCase(), async () => {
-    const prepared = await prepareInstall(input, serverName, limits);
+    const prepared = await prepareInstall(input, askedName, limits);
+    const { serverName } = prepared;
     await fs.mkdir(mcpbRoot(), { recursive: true });
     await sweepMcpbLeftovers();
     await assertFreeSpace(mcpbRoot(), prepared.archive.unpackedBytes);
@@ -493,13 +496,14 @@ export async function installMcpbBundle(input: InstallMcpbInput, limits: McpbLim
     const previous = siblingDir('.old-', serverName);
     try {
       const { rollback, hadPrevious } = await placeFiles(prepared, limits, staging.dir, previous.dir);
-      await register(prepared, rollback);
+      const savedAs = await register(prepared, askedName, rollback);
       if (hadPrevious) await removeTree(previous.dir).catch((error: unknown) => log.warn('The old bundle files are removed later.', error));
       const oldRoot = prepared.existing?.rootPath;
-      if (oldRoot && isMcpbServerDir(oldRoot) && path.resolve(oldRoot) !== path.resolve(prepared.installDir)) {
+      if (oldRoot && isMcpbServerDir(oldRoot) && path.resolve(oldRoot) !== path.resolve(prepared.installDir)
+          && !(await rootsOfDeletedServers()).includes(oldRoot)) {
         await removeTree(path.resolve(oldRoot)).catch((error: unknown) => log.warn('The old bundle folder is removed later.', error));
       }
-      return { installed: true, serverName, upgraded: Boolean(prepared.existing), version: prepared.manifest.version };
+      return { installed: true, serverName: savedAs, upgraded: Boolean(prepared.existing), version: prepared.manifest.version };
     } finally {
       staging.release();
       previous.release();

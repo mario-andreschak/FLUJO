@@ -374,9 +374,13 @@ export const IN_USE_WAIT_MS = 30_000;
  * may be the one holding it.
  */
 export function hasWorkToInterrupt(serverName: string): boolean {
+  return (peekRuntime(serverName)?.leases ?? 0) > 0 || hasPinnedWork(serverName);
+}
+
+/** An App session, a subscription or a task lives in the server's current connection. */
+export function hasPinnedWork(serverName: string): boolean {
   const record = peekRuntime(serverName);
-  if (!record) return false;
-  return record.leases > 0 || Array.from(record.pins).some((pin) => !record.holds.has(pin));
+  return !!record && Array.from(record.pins).some((pin) => !record.holds.has(pin));
 }
 
 /**

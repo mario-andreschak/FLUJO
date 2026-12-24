@@ -41,6 +41,7 @@ import {
   suggestToolsForFlowStep,
 } from '@/backend/services/flow/assistedAuthoring';
 import type { Flow } from '@/shared/types/flow';
+import { flowApiName } from '@/shared/types/flow/apiName';
 import type { StepToolSuggestion } from '@/shared/types/flow/assistance';
 import {
   findBestRegistryServers,
@@ -427,7 +428,7 @@ export async function authoringCallTool(
         ...(include.includes('models')
           ? {
               models: context.blocks.models.filter((model) =>
-                !query || `${model.id} ${model.name} ${model.displayName ?? ''} ${model.description ?? ''}`.toLocaleLowerCase().includes(query)),
+                !query || `${model.id} ${model.name} ${model.displayName ?? ''} ${model.apiName ?? ''} ${model.description ?? ''}`.toLocaleLowerCase().includes(query)),
             }
           : {}),
         ...(include.includes('servers')
@@ -440,7 +441,7 @@ export async function authoringCallTool(
         ...(include.includes('flows')
           ? {
               flows: context.blocks.flows.filter((flow) =>
-                !query || `${flow.id} ${flow.name} ${flow.description ?? ''}`.toLocaleLowerCase().includes(query)),
+                !query || `${flow.id} ${flow.name} ${flow.apiName ?? ''} ${flow.description ?? ''}`.toLocaleLowerCase().includes(query)),
             }
           : {}),
       });
@@ -1007,7 +1008,7 @@ export async function authoringCallTool(
           ? {
               saved: result.saved,
               ...(result.saved
-                ? { note: `Flow "${result.flow.name}"${subflowNote} was created. It is callable as a tool on this MCP server (after a fresh tools/list) and as model "flow-${result.flow.name}" on the OpenAI-compatible endpoint.` }
+                ? { note: `Flow "${result.flow.name}"${subflowNote} was created. It is callable as a tool on this MCP server (after a fresh tools/list) and as model "flow-${flowApiName(result.flow)}" on the OpenAI-compatible endpoint.` }
                 : { note: 'NOT saved: validation found errors. Fix the issues and call create_flow again.' }),
             }
           : {}),

@@ -7,7 +7,6 @@ export interface SaveProblem {
   message: string;
   /** The changes FLUJO refused. Without it the save goes on by itself as soon as FLUJO answers again. */
   refused: boolean;
-  fields: string[];
 }
 
 export interface ModelsView {
@@ -83,7 +82,7 @@ export class ModelsStore {
     if (!changes) return;
     const answer = await this.service.changeModel(id, changes);
     if (!answer.success) {
-      const problem = { message: answer.error ?? '', refused: answer.refused === true, fields: Object.keys(changes) };
+      const problem = { message: answer.error ?? '', refused: answer.refused === true };
       if (this.waiting.has(id)) this.show({ problems: { ...this.view.problems, [id]: problem } });
       return;
     }

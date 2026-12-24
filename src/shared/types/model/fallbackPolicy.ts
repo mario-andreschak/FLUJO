@@ -27,7 +27,7 @@ export interface ModelRouteReceipt {
 }
 
 /** Also reject old or hand-authored policies that reference an owner credential. */
-export function hasOwnerBoundFallbackMember(model: Model, models: Model[]): boolean {
+export function hasOwnerBoundFallbackMember(model: Model, models: readonly Model[]): boolean {
   return Boolean(model.fallbackPolicy?.modelIds.some(id =>
     models.some(member => member.id === id && isOwnerCredentialBoundModel(member))));
 }
@@ -35,7 +35,7 @@ export function hasOwnerBoundFallbackMember(model: Model, models: Model[]): bool
 /** `withDeletedMembers`: a policy saved before some of its members were deleted goes on with the others. */
 export function validateFallbackPolicy(
   model: Model,
-  models: Model[],
+  models: readonly Model[],
   { withDeletedMembers = false }: { withDeletedMembers?: boolean } = {},
 ): string | undefined {
   if (model.fallbackPolicy === undefined) return undefined;

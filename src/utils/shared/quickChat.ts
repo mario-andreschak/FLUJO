@@ -21,6 +21,8 @@
  * services and passes it in.
  */
 import { Flow } from '@/shared/types/flow';
+import { whichOne } from '@/shared/apiNames';
+import { modelsMeantBy } from '@/shared/types/model/apiName';
 import { runsElsewhere } from '@/shared/a2aModels';
 import {
   FlowSpec,
@@ -135,12 +137,8 @@ export function resolveModelId(
   ref: string,
   models: NonNullable<CompileContext['models']>
 ): string | null {
-  if (models.some((m) => m.id === ref)) return ref;
-  const lower = ref.toLowerCase();
-  const byDisplay = models.find((m) => m.displayName?.toLowerCase() === lower);
-  if (byDisplay) return byDisplay.id;
-  const byName = models.find((m) => m.name?.toLowerCase() === lower);
-  return byName ? byName.id : null;
+  const meant = modelsMeantBy(ref, models);
+  return meant.length === 1 ? meant[0].id : null;
 }
 
 /**
@@ -175,7 +173,8 @@ export function synthesizeQuickChatFlow(
 
   const resolvedModelId = resolveModelId(selection.modelId, context.models);
   if (!resolvedModelId) {
-    return { flow: null, error: `Unknown model "${selection.modelId}".` };
+    const meant = modelsMeantBy(selection.modelId, context.models);
+    return { flow: null, error: meant.length ? whichOne(selection.modelId, meant) : `Unknown model "${selection.modelId}".` };
   }
   if (!identity && context.discoveryServer
     && context.models.find(model => model.id === resolvedModelId)?.supportsTools === false) {

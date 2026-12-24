@@ -23,6 +23,7 @@ jest.mock('@/backend/services/model/adapters/claudeRuntimeHome', () => ({
   prepareClaudeRuntimeEnvironment: jest.fn(async () => ({ home: 'runtime', workingDirectory: 'runtime', env: {} })),
 }));
 
+import { RUNTIME_FOLDER_NOTE } from '@/backend/services/model/adapters/runtimeFolderNote';
 import { ClaudeSubscriptionAdapter } from '@/backend/services/model/adapters/claudeSubscriptionAdapter';
 
 jest.setTimeout(60_000);
@@ -110,7 +111,7 @@ it.each(['stable', 'per-turn'] as const)('starts Claude Code with FLUJO as the o
 
   const initialize = record.controlRequests.find(request => request.subtype === 'initialize');
   expect(initialize?.hooks?.PreToolUse?.[0]?.hookCallbackIds).toHaveLength(1);
-  expect(initialize).toMatchObject({ sdkMcpServers: ['flujo'], systemPrompt: ['Stable instructions'],
+  expect(initialize).toMatchObject({ sdkMcpServers: ['flujo'], systemPrompt: [`Stable instructions\n\n${RUNTIME_FOLDER_NOTE}`],
     systemPromptSnapshot: policy === 'stable' });
 
   // FLUJO composes the prompt; Claude Code must not run `/clear` or expand `@path`.

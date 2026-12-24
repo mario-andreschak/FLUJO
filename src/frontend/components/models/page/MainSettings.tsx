@@ -13,7 +13,7 @@ import type { ModelChanges } from '@/shared/types/model/changes';
 import { isOwnerCredentialBoundModel } from '@/shared/types/model/model';
 import { validateStandIn } from '@/shared/types/model/standIn';
 import { resolveModelAdapter, type ModelConfigurationCapabilities } from '@/shared/types/model/provider';
-import { nameOfModel } from './modelOrder';
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import { listedModel, useListedModels } from './useListedModels';
 
 const standInHelp = (model: Model) => {
@@ -64,11 +64,10 @@ function Thinking({ model, capabilities, onChange }: {
 const NOBODY = 'nobody';
 
 /** The three things about an AI most people want to choose. */
-export default function MainSettings({ model, models, capabilities, nameProblem, onChange }: {
+export default function MainSettings({ model, models, capabilities, onChange }: {
   model: Model;
   models: readonly Model[];
   capabilities: ModelConfigurationCapabilities;
-  nameProblem?: string;
   onChange: (changes: ModelChanges) => void;
 }) {
   const { t } = useI18n();
@@ -81,7 +80,6 @@ export default function MainSettings({ model, models, capabilities, nameProblem,
         label={t('aiModels.name.label')}
         value={model.displayName ?? ''}
         placeholder={model.name}
-        error={nameProblem}
         onChange={event => onChange({ displayName: event.target.value || null })}
       />
       <Thinking model={model} capabilities={capabilities} onChange={onChange} />
@@ -95,8 +93,8 @@ export default function MainSettings({ model, models, capabilities, nameProblem,
           onChange={event => onChange({ standInId: event.target.value === NOBODY ? null : event.target.value })}
         >
           <MenuItem value={NOBODY}>{t('aiModels.standIn.nobody')}</MenuItem>
-          {others.map(other => (
-            <MenuItem key={other.id} value={other.id}>{t('aiModels.standIn.use', { name: nameOfModel(other) })}</MenuItem>
+          {[...distinctModelNames(others)].map(([id, name]) => (
+            <MenuItem key={id} value={id}>{t('aiModels.standIn.use', { name })}</MenuItem>
           ))}
         </Field>
       )}

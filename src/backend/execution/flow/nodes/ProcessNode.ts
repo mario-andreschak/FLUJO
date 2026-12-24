@@ -46,7 +46,7 @@ import { flowService } from '@/backend/services/flow/index';
 import { modelService } from '@/backend/services/model';
 import { replaceResponsesSession } from '@/backend/services/model/adapters/responsesSessionState';
 import { getModelConfigurationCapabilities } from '@/shared/types/model/provider';
-import { admissionModelIds, admitCatalogModel, assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
+import { admitCatalogModel, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { isOwnerCredentialBoundModel, validateOwnerCredentialBinding } from '@/shared/types/model';
 import { FlowNode } from '@/shared/types/flow';
 import {
@@ -432,15 +432,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     }
     const boundModel = node_params?.properties?.boundModel;
     if (!boundModel) throw new Error('Process node requires a bound model');
-    // This lease starts before the first catalog lookup and stays outside the
-    // workspace mutation gate while resource/MCP preparation runs. A catalog
-    // writer cannot turn a missing or ordinary model into an owner-bound model
-    // between the preflight and any preparation effect.
-    return withModelCatalogLease(async () => {
-      const admission = await admitCatalogModel(boundModel, sharedState.executionExtensionContext ? undefined
-        : { startedAt: workStartedAt(sharedState), allowedModels: sharedState.allowedModels });
-      return this.prepAdmitted(sharedState, node_params, admission);
-    }, { modelIds: [boundModel] });
+    const admission = await admitCatalogModel(boundModel, sharedState.executionExtensionContext ? undefined
+      : { startedAt: workStartedAt(sharedState), allowedModels: sharedState.allowedModels });
+    return this.prepAdmitted(sharedState, node_params, admission);
   }
 
   private async prepAdmitted(
@@ -580,7 +574,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
 
     // Use the promptRenderer to build the complete prompt
     log.info('Using promptRenderer to build the complete prompt');
-    await assertModelCatalogLeaseOwned();
     const renderedPrompt = await traceSpan('prep.renderPrompt', () => promptRenderer.renderPrompt(flowId, nodeId, {
       admittedModel: admission.model,
       renderMode: 'rendered',
@@ -665,7 +658,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // contents as a "## Resources" block — the graph-visible sibling of
     // resource pills. Reads never break the run (failures render as notes).
     if (resourceNodes.length > 0) {
-      await assertModelCatalogLeaseOwned();
       const resourceBlock = await ResourceHandler.processResourceNodes({
         resourceNodes,
         conversationId: sharedState.ephemeral ? undefined : sharedState.conversationId,
@@ -720,7 +712,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
           mcpNodesCount: mcpNodes.length
         });
 
-        await assertModelCatalogLeaseOwned();
         const mcpResult = await traceSpan('prep.mcpTools', () => ToolHandler.processMCPNodes({
           mcpNodes,
           contextWindow: admission.model.contextWindow,
@@ -1177,7 +1168,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     )) {
       const resolvedWireBase = await Promise.all(wireBase.map(async (message): Promise<FlujoChatMessage> => {
         if (message.role !== 'user' || typeof message.content !== 'string') return message;
-        await assertModelCatalogLeaseOwned();
         let content = await promptRenderer.resolveChatMessageReferences(
           message.content,
           mcpNodes,
@@ -1249,7 +1239,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       }
     }
 
-      await assertModelCatalogLeaseOwned();
       const approvedMcpSkills = executionExtensionContext ? undefined : await loadApprovedMcpSkillSelections(
       sharedState.conversationId,
       sharedState.mcpSkillSelections,
@@ -1957,18 +1946,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
    * first execution can avoid a known-invalid tool request too.
    */
   private async discoverBoundModelToolSupport(
-    prepResult: ProcessNodePrepResult,
-  ): Promise<boolean | undefined> {
-    if (prepResult.modelCatalogAdmission) {
-      return withModelCatalogLease(async () => {
-        await assertCatalogAdmissionCurrent(prepResult.modelCatalogAdmission!);
-        return this.discoverBoundModelToolSupportAdmitted(prepResult);
-      }, { modelIds: admissionModelIds(prepResult.modelCatalogAdmission) });
-    }
-    return this.discoverBoundModelToolSupportAdmitted(prepResult);
-  }
-
-  private async discoverBoundModelToolSupportAdmitted(
     prepResult: ProcessNodePrepResult,
   ): Promise<boolean | undefined> {
     try {

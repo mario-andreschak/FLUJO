@@ -1,5 +1,6 @@
 'use client';
 
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
@@ -186,13 +187,9 @@ const QuickChangeModelsDialog = ({
                     }}
                   >
                     <MenuItem value=""><em>{t('flows.quickModels.leaveUnchanged')}</em></MenuItem>
-                    {models
-                      .filter((model) => model.id !== usage.modelId)
-                      .map((model) => (
-                        <MenuItem key={model.id} value={model.id}>
-                          {model.displayName || model.name}
-                        </MenuItem>
-                      ))}
+                    {[...distinctModelNames(models)]
+                      .filter(([id]) => id !== usage.modelId)
+                      .map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
                   </TextField>
                 </Box>
               </React.Fragment>
