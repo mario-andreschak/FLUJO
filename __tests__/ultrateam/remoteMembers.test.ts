@@ -199,6 +199,8 @@ describe('members on other machines (#1889)', () => {
 
     it('checks a turn request and names every wrong field', () => {
       expect(checkRemoteTurnRequest(request)).toEqual({ ok: true, request });
+      const long = { ...request, prompt: 'x'.repeat(500_000), goal: 'y'.repeat(30_000) };
+      expect(checkRemoteTurnRequest(long)).toEqual({ ok: true, request: long });
       expect(checkRemoteTurnRequest({ ...request, teamId: '../x', effort: 'enormous', prompt: '' })).toEqual({ ok: false, error: 'A team member\'s turn needs valid: teamId, prompt, effort.' });
     });
   });

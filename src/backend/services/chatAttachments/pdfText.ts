@@ -1,5 +1,4 @@
-import { TextBudget, yieldToEventLoop } from './textBudget';
-import type { ExtractedText } from './officeText';
+import type { TextBudget } from './textBudget';
 
 interface PdfTextItem { str?: string; hasEOL?: boolean }
 interface PdfPage {
@@ -22,7 +21,7 @@ async function openPdf(bytes: Uint8Array): Promise<PdfDocument> {
   return await getDocumentProxy(bytes, { stopAtErrors: false });
 }
 
-export interface PdfText extends ExtractedText {
+export interface PdfContents {
   pages: number;
   /** False for scans and drawings: there is no text a model could read. */
   hasText: boolean;
@@ -46,10 +45,7 @@ function pageText(items: unknown[]): string {
 }
 
 /** Copy the bytes: PDF.js takes ownership of the buffer it is given. */
-export async function extractPdfText(
-  bytes: Uint8Array,
-  limits: { maxPages: number; maxTextCharacters: number },
-): Promise<PdfText> {
+export async function extractPdfText(bytes: Uint8Array, out: TextBudget): Promise<PdfContents> {
   let document: PdfDocument;
   try {
     document = await openPdf(new Uint8Array(bytes));
@@ -57,31 +53,19 @@ export async function extractPdfText(
     const name = (error as { name?: unknown })?.name;
     throw new PdfReadError(name === 'PasswordException' ? 'password' : 'damaged', error);
   }
-  const budget = new TextBudget(limits.maxTextCharacters);
   const pages = document.numPages;
-  const keep = Math.min(pages, limits.maxPages);
   let hasText = false;
-  let read = 0;
   try {
-    for (let pageNumber = 1; pageNumber <= keep; pageNumber++) {
+    for (let pageNumber = 1; pageNumber <= pages; pageNumber++) {
       const page = await document.getPage(pageNumber);
       const text = pageText((await page.getTextContent()).items);
       page.cleanup?.();
-      read = pageNumber;
       if (text) hasText = true;
-      if (!budget.push(`## Page ${pageNumber}\n${text || '(no text on this page)'}\n\n`)) break;
-      await yieldToEventLoop();
+      if (!out.push(`## Page ${pageNumber}\n${text || '(no text on this page)'}\n\n`)) break;
+      await out.settled();
     }
   } finally {
     await document.loadingTask?.destroy().catch(() => undefined);
   }
-  return {
-    text: hasText ? budget.toString() : '',
-    pages,
-    units: pages,
-    hasText,
-    shortened: keep < pages
-      ? { unit: 'page', kept: keep, total: pages }
-      : budget.full ? { unit: 'page', kept: read, total: pages } : undefined,
-  };
+  return { pages, hasText };
 }
