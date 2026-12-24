@@ -48,10 +48,12 @@ export async function heldForApproval(sharedState: SharedState, calls: OpenAI.Ch
  * A saved run can wait for a person. One that is not saved has nothing to come
  * back to, so what a step requires ends it there instead of being skipped (#115).
  */
-export function whyNobodyCanAllow(sharedState: SharedState, heldCalls: HeldToolCall[]): SharedState['lastResponse'] {
+export function whyNobodyCanAllow(
+  sharedState: SharedState, heldCalls: HeldToolCall[],
+  isAskedByStep = heldCalls.every(({ asks }) => asks?.reason === 'step'),
+): SharedState['lastResponse'] {
   const refuses = sharedState.onApprovalRequired === 'fail';
-  const isRequiredByFlow = heldCalls.every(({ asks, function: { name } }) => name === HUMAN_STEP_TOOL_NAME || asks?.reason === 'step');
-  if (!refuses && !(sharedState.ephemeral && isRequiredByFlow)) return undefined;
+  if (!refuses && !(sharedState.ephemeral && isAskedByStep)) return undefined;
   const name = heldCalls[0]?.function.name ?? 'unknown';
   const reason = refuses ? 'approvalPolicy: fail' : 'this run is not saved';
   const error = name === HUMAN_STEP_TOOL_NAME

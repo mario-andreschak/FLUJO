@@ -516,8 +516,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   const holdForApproval = async (
     heldCalls: HeldToolCall[],
     batch: OpenAI.ChatCompletionMessageFunctionToolCall[],
+    isAskedByStep?: boolean,
   ): Promise<void> => {
-    const nobodyToAsk = whyNobodyCanAllow(sharedState, heldCalls);
+    const nobodyToAsk = whyNobodyCanAllow(sharedState, heldCalls, isAskedByStep);
     if (nobodyToAsk) {
       sharedState.status = 'error';
       sharedState.pendingToolCalls = heldCalls;
@@ -526,8 +527,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       return;
     }
 
-    const held = new Set(heldCalls.map(({ id }) => id));
-    const freeCalls = batch.filter((call) => !held.has(call.id));
+    const freeCalls = batch.filter(({ id }) => !heldCalls.some((held) => held.id === id));
     if (freeCalls.length > 0) {
       const freeResult = await processToolCallsRecoverably({
         toolCalls: freeCalls, toolNameMap: sharedState.toolNameMap, offeredToolNames: sharedState.offeredToolNames, emit,
@@ -840,7 +840,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         emitNewMessages();
         if (currentAction === HUMAN_APPROVAL_ACTION) {
           const asked = sharedState.pendingToolCalls ?? [];
-          await holdForApproval(asked, asked);
+          await holdForApproval(asked, asked, true);
           break;
         }
         if (currentAction !== ERROR_ACTION) {
