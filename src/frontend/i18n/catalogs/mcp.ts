@@ -2093,15 +2093,6 @@ export const mcpMessageRows = {
     "Nenhum servidor foi encontrado na configuração colada.",
     "粘贴的配置中未找到服务器。",
   ],
-  "mcp.server.nameTaken": [
-    "An app named “{name}” already exists. Choose another name.",
-    "Ya existe una app llamada «{name}». Elige otro nombre.",
-    "Eine App namens „{name}“ gibt es schon. Wähle einen anderen Namen.",
-    "Une appli nommée « {name} » existe déjà. Choisissez un autre nom.",
-    "Esiste già un’app chiamata “{name}”. Scegli un altro nome.",
-    "Já existe um app chamado “{name}”. Escolha outro nome.",
-    "已存在名为“{name}”的应用。请换一个名称。",
-  ],
   "mcp.server.hostAccessNeeded": [
     "“{name}” runs as a program on the computer running FLUJO. With several people on this FLUJO, only admins and people with host access may add it or change what it starts. Nothing was saved. Ask an admin, or connect a remote app instead.",
     "«{name}» se ejecuta como un programa en el equipo que ejecuta FLUJO. Con varias personas en este FLUJO, solo los administradores y las personas con acceso al host pueden añadirla o cambiar lo que inicia. No se guardó nada. Pide ayuda a un administrador o conecta una app remota.",

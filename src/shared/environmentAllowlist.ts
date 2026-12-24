@@ -182,8 +182,6 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     FLUJO_CONVERSATION_CACHE_TTL_MS: 'Tests shorten the conversation cache lifetime.',
     FLUJO_CONVERSATION_CACHE_MAX_ENTRIES: 'Tests shrink the conversation cache.',
     FLUJO_CONVERSATION_CACHE_MAX_BYTES: 'Tests shrink the conversation cache.',
-    FLUJO_MODEL_CATALOG_READER_IDLE_MS: 'Tests shorten the model catalog lease.',
-    FLUJO_MODEL_CATALOG_WRITER_WAIT_MS: 'Tests shorten the model catalog writer wait.',
     FLUJO_WRITER_LEASE_IDLE_MS: 'Tests release the workspace writer lease at once.',
     FLUJO_OPERATIONS_RSS_BUDGET_BYTES: 'Tests set the memory budget the operations page reports against.',
     'FLUJO_RUN_ADMISSION_*': 'Tests and the run admission qualification shrink run limits.',

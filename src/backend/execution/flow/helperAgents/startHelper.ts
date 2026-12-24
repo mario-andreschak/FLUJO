@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
+import { theOneMeant } from '@/shared/apiNames';
 import type { Flow } from '@/shared/types/flow';
+import { flowsMeantBy } from '@/shared/types/flow/apiName';
 import type { Model } from '@/shared/types/model';
 import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
@@ -133,12 +135,9 @@ async function serverToolNames(servers: Array<{ name: string; tools?: string[] }
   return { tools };
 }
 
-async function findSavedAgent(ref: string): Promise<Flow | null> {
-  const byId = await flowService.getFlow(ref).catch(() => null);
-  if (byId) return byId;
-  const lower = ref.trim().toLowerCase();
-  const flows = await flowService.loadFlows();
-  return flows.find((flow) => flow.name?.trim().toLowerCase() === lower) ?? null;
+async function findSavedAgent(ref: string): Promise<Flow | undefined> {
+  return await flowService.getFlow(ref).catch(() => null)
+    ?? theOneMeant(ref, flowsMeantBy(ref, await flowService.loadFlows()));
 }
 
 interface PreparedHelper {
@@ -316,10 +315,10 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
     if (prepared.model && modelHasStructuredOutput(prepared.model)) {
       // The AI's own structured output: ask it to put its answer into the schema.
       try {
-        const [{ ModelHandler }, { admitCatalogModel, withModelCatalogLease }] = await Promise.all([
+        const [{ ModelHandler }, { admitCatalogModel }] = await Promise.all([
           import('../handlers/ModelHandler'), import('@/backend/services/model/catalogAdmission'),
         ]);
-        const reply = await withModelCatalogLease(async () => ModelHandler.askOnce(
+        const reply = await ModelHandler.askOnce(
           await admitCatalogModel(prepared.model!.id),
           {
             system: 'Put the answer below into JSON that matches the given schema. Keep every fact; invent nothing.',
@@ -327,7 +326,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
             outputSchema: schema,
             shouldAbort: () => signal.aborted,
           },
-        ), { modelIds: [prepared.model.id] });
+        );
         if (reply.success && reply.value.content) {
           const structured = checkAgainstSchema(reply.value.content, schema);
           if (structured.ok) { json = structured.json; return { ok: true, text: reply.value.content }; }

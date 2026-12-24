@@ -30,7 +30,6 @@ interface ConvertProcessToSubflowDialogProps {
   open: boolean;
   processNodeId: string | null;
   parentFlow: Flow;
-  existingFlowNames: string[];
   onClose: () => void;
   onAccept: (draft: ProcessToSubflowDraft) => Promise<void>;
 }
@@ -39,7 +38,6 @@ export default function ConvertProcessToSubflowDialog({
   open,
   processNodeId,
   parentFlow,
-  existingFlowNames,
   onClose,
   onAccept,
 }: ConvertProcessToSubflowDialogProps) {
@@ -77,7 +75,6 @@ export default function ConvertProcessToSubflowDialog({
       parentFlow,
       processNodeId,
       subflowName: name,
-      existingFlowNames,
       t,
       tp,
     }));

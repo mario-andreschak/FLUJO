@@ -1,5 +1,6 @@
 "use client";
 
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -451,9 +452,7 @@ function AskFlujoDockContent() {
                   },
                 }}
               >
-                {models.map(model => (
-                  <MenuItem key={model.id} value={model.id}>{model.displayName || model.name}</MenuItem>
-                ))}
+                {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
               </Select>
             </FormControl>
             <Tooltip title={t('askFlujo.reload')}>
