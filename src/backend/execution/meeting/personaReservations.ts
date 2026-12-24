@@ -43,6 +43,7 @@ const log = createLogger('backend/execution/meeting/personaReservations');
 
 export const MEETING_PERSONA_LEASE_TTL_MS = 30_000;
 const MEETING_PERSONA_RETRY_MS = 100;
+const TURNED_OFF_CHECK_MS = 2_000;
 const MEETING_RESERVATION_COORDINATOR = 'meeting_reservation_coordinator';
 
 interface MeetingPersonaReservationOptions {
@@ -207,6 +208,12 @@ async function releasePartialReservations(
   }
 }
 
+async function someoneIsTurnedOff({ participants }: MeetingRecord): Promise<boolean> {
+  const states = await Promise.all(participants.filter(isActivePersonaParticipant)
+    .map(async ({ personaId }) => (await getPersona(personaId))?.lifecycleState));
+  return states.some((state) => state === 'disabled' || state === 'sleeping');
+}
+
 function compareStableIds(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -214,12 +221,13 @@ function compareStableIds(left: string, right: string): number {
 /**
  * Enqueue every Persona participant, then acquire in deterministic Persona-id
  * order. A failed pass releases every partial claim before retrying, so two
- * overlapping meetings cannot deadlock or partially start.
+ * overlapping meetings cannot deadlock or partially start. Null when a
+ * participant was turned off meanwhile.
  */
 async function reserveMeetingPersonasWhileCoordinated(
   meeting: MeetingRecord,
-  options: MeetingPersonaReservationOptions = {},
-): Promise<MeetingPersonaReservation[]> {
+  options: MeetingPersonaReservationOptions,
+): Promise<MeetingPersonaReservation[] | null> {
   const attemptId = options.attemptId ?? meetingPersonaReservationAttemptId(meeting);
   const participants = meeting.participants
     .filter(isActivePersonaParticipant)
@@ -259,7 +267,6 @@ async function reserveMeetingPersonasWhileCoordinated(
     mailboxByParticipant.set(participant.id, routed.item.id);
   }
 
-  let waitingReported = false;
   for (;;) {
     if (options.signal?.aborted) {
       throw options.signal.reason ?? new Error('Meeting start cancelled.');
@@ -277,12 +284,13 @@ async function reserveMeetingPersonasWhileCoordinated(
             ttlMs: MEETING_PERSONA_LEASE_TTL_MS,
           });
         } catch (error) {
-          if (error instanceof PersonaBusyError) {
-            retry = true;
-            break;
+          if (error instanceof PersonaRuntimeUnavailableError && await someoneIsTurnedOff(meeting)) {
+            await releasePartialReservations(acquired);
+            return null;
           }
-          if (error instanceof PersonaRuntimeUnavailableError) throw error;
-          throw error;
+          if (!(error instanceof PersonaBusyError)) throw error;
+          retry = true;
+          break;
         }
         if (!claim) {
           retry = true;
@@ -393,10 +401,7 @@ async function reserveMeetingPersonasWhileCoordinated(
     }
 
     await releasePartialReservations(acquired);
-    if (!waitingReported) {
-      waitingReported = true;
-      await options.onWaiting?.();
-    }
+    await options.onWaiting?.();
     await delay(MEETING_PERSONA_RETRY_MS, options.signal);
   }
 }
@@ -405,14 +410,24 @@ async function reserveMeetingPersonasWhileCoordinated(
  * Keep route-and-claim assembly globally ordered. Without this coordinator,
  * two meetings can enqueue opposite Persona queue orders before either has
  * assembled its all-or-none lease set, leaving both permanently resumable but
- * unable to claim every expected head item.
+ * unable to claim every expected head item. A participant that is turned off
+ * is waited for outside of it, so other meetings can start.
  */
 export async function reserveMeetingPersonas(
   meeting: MeetingRecord,
   options: MeetingPersonaReservationOptions = {},
 ): Promise<MeetingPersonaReservation[]> {
-  return withMeetingReservationCoordinator(options.signal, () =>
-    reserveMeetingPersonasWhileCoordinated(meeting, options));
+  let reported: Promise<void> | undefined;
+  const onWaiting = () => (reported ??= Promise.resolve(options.onWaiting?.()));
+  for (;;) {
+    while (await someoneIsTurnedOff(meeting)) {
+      await onWaiting();
+      await delay(TURNED_OFF_CHECK_MS, options.signal);
+    }
+    const reserved = await withMeetingReservationCoordinator(options.signal, () =>
+      reserveMeetingPersonasWhileCoordinated(meeting, { ...options, onWaiting }));
+    if (reserved) return reserved;
+  }
 }
 
 /** Reject durable meeting admissions when start is cancelled before reservation. */

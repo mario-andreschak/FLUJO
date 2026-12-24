@@ -1,5 +1,5 @@
 import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
-import { listPersonaActivities } from '@/backend/services/enduringAgents';
+import { cancelPersonaFlowDispatchById, listPersonaFlowDispatches } from '@/backend/services/enduringAgents';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
 import { quickChatFlowId } from '@/utils/shared/quickChat';
@@ -17,7 +17,7 @@ import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/deleteConversations');
 const UNDER_WAY = new Set<SharedState['status']>(['running', 'awaiting_tool_approval', 'paused_debug']);
-const TERMINAL_PERSONA_ACTIVITY_STATUSES = new Set(['completed', 'cancelled', 'error']);
+const FINISHED = new Set(['completed', 'cancelled', 'error']);
 
 export interface ConversationDeletion {
   /** The chats that are gone. */
@@ -26,38 +26,17 @@ export interface ConversationDeletion {
   kept: Map<string, { reason: string; error?: unknown }>;
 }
 
-/**
- * Persona conversations remain lifecycle-owned while work can still mutate
- * them. A strict-loopback user may remove a never-started draft or a
- * conversation whose every matching Activity is terminal; active work and
- * anonymized retention archives remain protected.
- */
-async function personaConversationDeleteConflict(state: ConversationMetadata<SharedState>, conversationId: string): Promise<string | null> {
-  if (state.personaArchived) {
-    return 'An anonymized Persona archive is retained by lifecycle policy and cannot be deleted from Chat.';
-  }
-
-  const personaId = state.personaAttribution?.personaId
-    ?? state.personaInstructionContext?.personaId
-    ?? state.personaTargetId;
-  if (typeof personaId !== 'string' || !personaId) {
-    return 'Persona conversation ownership is incomplete, so deletion could not be authorized.';
-  }
-
-  const activityId = state.personaAttribution?.activityId
-    ?? state.personaInstructionContext?.activityId;
-  const activities = (await listPersonaActivities(personaId))
-    .filter((activity) => activity.conversationId === conversationId);
-  if (
-    typeof activityId === 'string'
-    && !activities.some((activity) => activity.id === activityId)
-  ) {
-    return 'The owning Persona Activity could not be verified, so nothing was deleted.';
-  }
-  if (activities.some((activity) => !TERMINAL_PERSONA_ACTIVITY_STATUSES.has(activity.status))) {
-    return 'This Persona conversation is still queued, running, or waiting. Stop it before deleting it.';
-  }
-  return null;
+/** What an agent with memory does or still has to do in this chat ends first, so nothing writes the chat again. */
+async function stopPersonaWork(id: string): Promise<void> {
+  const state = FlowExecutor.conversationStates.get(id) ?? await loadConversationFileMetadata<SharedState>(id);
+  const personaId = state?.personaAttribution?.personaId ?? state?.personaInstructionContext?.personaId ?? state?.personaTargetId;
+  if (!personaId) return;
+  const work = (await listPersonaFlowDispatches(personaId)).filter(({ state: status, outcome, flowInput }) => (
+    !FINISHED.has(status) && (outcome?.conversationId ?? flowInput?.conversationId) === id
+  ));
+  await Promise.all(work.map((dispatch) => (
+    cancelPersonaFlowDispatchById({ personaId, dispatchId: dispatch.id, reason: 'The chat was deleted.' }, { waitForCompletion: true })
+  )));
 }
 
 /** Stops the work in a chat and keeps it from saving the chat again. */
@@ -87,7 +66,12 @@ export async function deleteConversations(
     || isPersonaOwnedConversationState(FlowExecutor.conversationStates.get(id));
   const helpers = reach === 'helpers-too' ? helpersBelow(chats, asked).filter(id => !ofPersona(id, chats.get(id))) : [];
   const family = [...asked, ...helpers];
-  await Promise.all(family.filter(id => !ofPersona(id, chats.get(id))).map(stopForDeletion));
+  await Promise.all(family.map(async (id) => {
+    if (!ofPersona(id, chats.get(id))) return stopForDeletion(id);
+    if (personaChats === 'with-owner-rules') {
+      await stopPersonaWork(id).catch(error => log.warn(`Could not end the work in chat ${id} before it is deleted.`, error));
+    }
+  }));
 
   const deletedAt = Date.now();
   const remove = async (id: string) => {
@@ -98,11 +82,8 @@ export async function deleteConversations(
         if (ofPersona(id, summary) || !summary) {
           const state = live ?? await loadConversationFileMetadata<SharedState>(id);
           if (state && isPersonaOwnedConversationState(state)) {
-            const conflict = personaChats === 'never'
-              ? 'The chat belongs to a Persona.'
-              : await personaConversationDeleteConflict(state, id);
-            if (conflict) {
-              result.kept.set(id, { reason: conflict });
+            if (personaChats === 'never') {
+              result.kept.set(id, { reason: 'This chat belongs to an agent with memory. Delete it on the computer FLUJO runs on.' });
               return;
             }
             await stopForDeletion(id);

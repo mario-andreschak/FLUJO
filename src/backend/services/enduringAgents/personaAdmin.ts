@@ -6,9 +6,11 @@ import {
   type BehaviorBinding,
   type BehaviorRevision,
   type Persona,
+  type PersonaFlowBinding,
   type PersonaPresentation,
   type UpdatePersonaInput,
 } from '@/shared/types/enduringAgent';
+import { isSame } from '@/shared/utils/mergeChanges';
 
 import {
   PersonaDomainConflictError,
@@ -16,11 +18,13 @@ import {
   withPersonaDomainMutation,
 } from './domainMutation';
 import { personaSettings, type PersonaSettings } from './personaChangeNotes';
-import { whenPersonaIsFree } from './personaFlowRelease';
+import { effectiveFlowRef } from './personaComposition';
+import { replacedBy } from './personaVersions';
 import {
   BehaviorBindingActivationConflictError,
   BehaviorBindingActivationNotFoundError,
   activateBehaviorBindingRevision,
+  getBehaviorBinding,
   getBehaviorRevision,
   getPersona,
   getRoleVersion,
@@ -47,32 +51,16 @@ function withoutLegacyRoleOverride(persona: Persona): Persona['composition'] {
   return Object.keys(composition).length > 0 ? composition : undefined;
 }
 
-/** Idle-only administrative settings update used by the Persona desk. */
+/** Every field stands for itself, so what others changed meanwhile stays and the newest word counts for one field. */
 export async function updatePersonaSettings(
   personaId: string,
   value: unknown,
 ): Promise<Persona> {
   const patch = UpdatePersonaInputSchema.parse(value) as UpdatePersonaInput;
   return withPersonaDomainMutation(personaId, {
-    ...(patch.roleVersionId !== undefined
-      ? { nextRoleVersionId: patch.roleVersionId }
-      : { whileWorking: true }),
+    ...(patch.roleVersionId !== undefined ? { nextRoleVersionId: patch.roleVersionId } : {}),
   }, async ({ persona, updatePersona }) => {
-    if (
-      patch.expectedUpdatedAt !== undefined
-      && patch.expectedUpdatedAt !== persona.updatedAt
-    ) {
-      throw new PersonaDomainConflictError('Persona settings changed since they were inspected.', 'PERSONA_CHANGED');
-    }
-    if (persona.provisioningState === 'pending') {
-      throw new PersonaDomainConflictError('Persona settings cannot change while provisioning is pending.');
-    }
     if (patch.roleVersionId !== undefined) {
-      if (patch.expectedUpdatedAt === undefined) {
-        throw new PersonaDomainConflictError(
-          'Reload this Persona before choosing a different Role.',
-        );
-      }
       const roleVersion = await getRoleVersion(patch.roleVersionId);
       if (!roleVersion) {
         throw new PersonaDomainNotFoundError('RoleVersion', patch.roleVersionId);
@@ -110,20 +98,54 @@ export async function updatePersonaSettings(
 
 /** Gives a Persona the settings it had before a linked machine's work changed them (#1926). */
 export async function restorePersonaSettings(personaId: string, settings: PersonaSettings): Promise<Persona> {
+  return putSettingsBack(personaId, settings.roleVersionId, (persona) => ({
+    ...persona,
+    ...Object.fromEntries(Object.keys(personaSettings(persona)).map(key => [key, undefined])),
+    ...settings,
+  }));
+}
+
+async function putSettingsBack(
+  personaId: string,
+  roleVersionId: string | undefined,
+  earlier: (persona: Persona) => Persona,
+): Promise<Persona> {
   const current = await getPersona(personaId);
-  const roleChanged = current !== null && settings.roleVersionId !== current.roleVersionId;
-  return whenPersonaIsFree(() => withPersonaDomainMutation(personaId, roleChanged ? { nextRoleVersionId: settings.roleVersionId } : {},
+  const roleChanged = roleVersionId !== undefined && current !== null && roleVersionId !== current.roleVersionId;
+  return withPersonaDomainMutation(personaId, roleChanged ? { nextRoleVersionId: roleVersionId } : {},
     async ({ persona, updatePersona }) => {
-      const chosen = settings.composition?.memoryRefs;
-      const memories = chosen ? new Set((await listMemoryItems(personaId)).map(item => item.id)) : null;
+      const next = earlier(persona);
+      const chosen = next.composition?.memoryRefs;
+      const active = new Set((await listMemoryItems(personaId, { statuses: ['active'] })).map(({ id }) => id));
       return updatePersona(PersonaSchema.parse({
-        ...persona,
-        ...Object.fromEntries(Object.keys(personaSettings(persona)).map(key => [key, undefined])),
-        ...settings,
-        ...(chosen && memories ? { coreMemoryItemIds: chosen.filter(id => memories.has(id)) } : {}),
+        ...next,
+        ...(chosen && !isSame(chosen, persona.composition?.memoryRefs)
+          ? { coreMemoryItemIds: chosen.filter((id) => active.has(id)) }
+          : {}),
         updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
       }));
-    }));
+    });
+}
+
+const COMPOSITION_FIELDS: ReadonlySet<string> = new Set(['coreBinding', 'behaviors']);
+
+/** Brings back what one change replaced. Everything else stays as it is now, and this can be taken back the same way. */
+export async function restorePersonaVersion(personaId: string, versionId: string): Promise<Persona> {
+  const replaced = await replacedBy('persona', personaId, versionId);
+  if (!replaced) throw new PersonaDomainNotFoundError('PersonaVersion', versionId);
+  const pick = (inComposition: boolean) => Object.fromEntries(
+    Object.entries(replaced).filter(([field]) => COMPOSITION_FIELDS.has(field) === inComposition),
+  );
+  const coreBinding = replaced.coreBinding as PersonaFlowBinding | undefined;
+  return putSettingsBack(personaId, replaced.roleVersionId as string | undefined, (persona) => ({
+    ...persona,
+    ...pick(false),
+    composition: {
+      ...persona.composition,
+      ...pick(true),
+      ...('coreBinding' in replaced ? { coreFlowRef: coreBinding && effectiveFlowRef(coreBinding) } : {}),
+    },
+  }));
 }
 
 export interface ActivatedPersonaBehavior {
@@ -131,7 +153,7 @@ export interface ActivatedPersonaBehavior {
   revision: BehaviorRevision;
 }
 
-/** Idle-only, reversible Behavior activation over immutable revision evidence. */
+/** Reversible choice of an earlier revision; the newest choice counts, and running work keeps the revision it started with. */
 export async function activatePersonaBehaviorRevision(
   personaId: string,
   behaviorId: string,
@@ -142,13 +164,21 @@ export async function activatePersonaBehaviorRevision(
     const revision = await getBehaviorRevision(input.revisionId);
     if (!revision) throw new PersonaDomainNotFoundError('BehaviorRevision', input.revisionId);
     try {
-      const binding = await activateBehaviorBindingRevision({
-        personaId,
-        behaviorId,
-        revisionId: revision.id,
-        expectedActiveRevisionId: input.expectedActiveRevisionId,
-      });
-      return { binding, revision };
+      for (;;) {
+        const active = await getBehaviorBinding(behaviorId);
+        try {
+          const binding = await activateBehaviorBindingRevision({
+            personaId,
+            behaviorId,
+            revisionId: revision.id,
+            expectedActiveRevisionId: active?.activeRevisionId ?? revision.id,
+          });
+          return { binding, revision };
+        } catch (error) {
+          const now = await getBehaviorBinding(behaviorId);
+          if (!(error instanceof BehaviorBindingActivationConflictError) || now?.activeRevisionId === active?.activeRevisionId) throw error;
+        }
+      }
     } catch (error) {
       if (error instanceof BehaviorBindingActivationNotFoundError) {
         throw new PersonaDomainNotFoundError(error.recordKind, error.recordId);

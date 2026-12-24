@@ -48,7 +48,7 @@ import {
 import { ensurePersonaNamespaces } from './namespaces';
 import { notePersonaSave } from './personaChangeNotes';
 import { resolveAvailablePersonaAppRefs } from './personaCoreApps';
-import { withPersonaRuntimeLock } from './runtimeLock';
+import { withPersonaRuntimeLock, type PersonaRuntimeLock } from './runtimeLock';
 import {
   createBehaviorRevision,
   createBehaviorBindingIfAbsent,
@@ -166,13 +166,8 @@ function assertRetryMatches(
   existing: Persona,
   personaId: string,
   requestHash: string,
-  request: Record<string, unknown>,
 ): void {
-  if (
-    existing.factoryKeyHash !== requestHash
-    || existing.name !== request.name
-    || existing.roleVersionId !== request.roleVersionId
-  ) {
+  if (existing.factoryKeyHash !== requestHash) {
     throw new PersonaFactoryConflictError(
       `Persona ${JSON.stringify(personaId)} already exists and was not created by `
       + 'the same deterministic factory request.',
@@ -549,6 +544,32 @@ export async function createPersonaFromRole(value: unknown): Promise<PersonaBund
         `Persona ${JSON.stringify(personaId)} was deleted and cannot be recreated in this workspace.`,
       );
     }
+    return provisionPersona(input, personaId, lock);
+  });
+}
+
+/**
+ * FLUJO was stopped while it made this Persona. Everything it was asked to become is made now, so nobody has to
+ * wait for a Persona that would never be ready. What a person changed on it meanwhile stays.
+ */
+export async function finishPersonaProvisioningWithinRuntimeLock(
+  persona: Persona,
+  lock: PersonaRuntimeLock,
+): Promise<Persona> {
+  if (persona.provisioningState !== 'pending') return persona;
+  const request = persona.provisioningRequest ?? {
+    name: persona.name, roleVersionId: persona.roleVersionId, mission: persona.mission,
+  };
+  const input = CreatePersonaInputSchema.parse(request) as CreatePersonaInput;
+  return (await provisionPersona(input, persona.id, lock, persona)).persona;
+}
+
+async function provisionPersona(
+  input: CreatePersonaInput,
+  personaId: string,
+  lock: PersonaRuntimeLock,
+  begun?: Persona,
+): Promise<PersonaBundle> {
     const roleVersion = await resolveRoleVersion(input.roleVersionId);
     const {
       selectedCoreFlow, behaviorFlows, coreTemplate, preparedCore, preparedRoleFlows, preparedBehaviorFlows,
@@ -566,9 +587,9 @@ export async function createPersonaFromRole(value: unknown): Promise<PersonaBund
     });
 
     await ensurePersonaNamespaces(personaId);
-    let persona = await getPersona(personaId);
+    let persona = begun ?? await getPersona(personaId);
     if (persona) {
-      assertRetryMatches(persona, personaId, requestHash, effectiveRequest);
+      if (!begun) assertRetryMatches(persona, personaId, requestHash);
     } else {
       const now = Date.now();
       const presentation = editablePersonaPresentation(
@@ -591,6 +612,7 @@ export async function createPersonaFromRole(value: unknown): Promise<PersonaBund
         coreMemoryItemIds: [],
         factoryKeyHash: requestHash,
         provisioningState: 'pending',
+        provisioningRequest: { ...input },
         createdAt: now,
         updatedAt: now,
       });
@@ -674,6 +696,7 @@ export async function createPersonaFromRole(value: unknown): Promise<PersonaBund
         ...persona,
         lifecycleState: 'idle',
         provisioningState: 'ready',
+        provisioningRequest: undefined,
         coreMemoryItemIds: initialMemoryIds,
         composition: {
           description: '',
@@ -713,8 +736,9 @@ export async function createPersonaFromRole(value: unknown): Promise<PersonaBund
               },
             })),
           ],
+          ...persona.composition,
         },
-        updatedAt: Date.now(),
+        updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
       }), lock);
       await notePersonaSave(null, persona);
     }
@@ -722,7 +746,6 @@ export async function createPersonaFromRole(value: unknown): Promise<PersonaBund
     const bundle = await listPersonaBundle(persona.id);
     if (!bundle) throw new Error(`Persona ${JSON.stringify(persona.id)} vanished after creation.`);
     return bundle;
-  });
 }
 
 /**

@@ -16,8 +16,6 @@ import AbilitySheet, { type Shown } from './AbilitySheet';
 import AgentPicker from './AgentPicker';
 import { useComposition, type Target } from './useComposition';
 
-const MOST_ABILITIES = 64;
-
 export default function HowItWorks({ opened, onShown }: { opened?: string; onShown: (shown: boolean) => void }) {
   const { t } = useI18n();
   const { id, detail, hrefTo } = useAgentPage();
@@ -138,9 +136,7 @@ export default function HowItWorks({ opened, onShown }: { opened?: string; onSho
         title={t('agentPage.abilities')}
         description={t('agentPage.setup.abilitiesHelp')}
         anchor="abilities"
-        action={composition.behaviors.length < MOST_ABILITIES
-          ? <QuietButton onClick={() => setPicking({ kind: 'new' })}>{t('agentPage.setup.addAbility')}</QuietButton>
-          : <Typography variant="body2" color="textSecondary">{t('agentPage.setup.mostAbilities', { count: MOST_ABILITIES })}</Typography>}
+        action={<QuietButton onClick={() => setPicking({ kind: 'new' })}>{t('agentPage.setup.addAbility')}</QuietButton>}
       >
         {abilities.length > 0
           ? <LongList items={abilities} itemKey={({ ref }) => ref}>{abilityRow}</LongList>

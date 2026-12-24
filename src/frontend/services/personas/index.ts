@@ -14,7 +14,6 @@ import type {
   CreatePersonaCreationDraftInput,
   CreatePersonaInput,
   CreatePersonaWorkItemInput,
-  DeletePersonaCreationDraftInput,
   ConflictResolutionAudit,
   MemoryConflictResolutionAction,
   MemoryItem,
@@ -30,6 +29,7 @@ import type {
   PersonaNativeAbilityId,
   PersonaPresentationSummary,
   PersonaCreationDraft,
+  PersonaVersionPage,
   PersonaWorkItem,
   RoleDefinition,
   RoleVersion,
@@ -282,12 +282,26 @@ class PersonasService {
     return jsonRequest(draftPath(draftId), 'PATCH', input);
   }
 
-  deleteDraft(draftId: string, input: DeletePersonaCreationDraftInput): Promise<void> {
-    return jsonRequest(draftPath(draftId), 'DELETE', input);
+  deleteDraft(draftId: string): Promise<void> {
+    return jsonRequest(draftPath(draftId), 'DELETE');
   }
 
   update(personaId: string, input: UpdatePersonaInput): Promise<Persona> {
     return jsonRequest(personaPath(personaId), 'PATCH', input);
+  }
+
+  /** What was there before each change of the agent, or of one of its tasks. */
+  versions(personaId: string, { taskId, before }: { taskId?: string; before?: number } = {}): Promise<PersonaVersionPage> {
+    const query = new URLSearchParams({
+      ...(taskId ? { taskId } : {}),
+      ...(before === undefined ? {} : { before: String(before) }),
+    });
+    return parse(fetch(withWorkspaceUrl(`${personaPath(personaId, '/versions')}?${query}`)));
+  }
+
+  /** Puts back what that change replaced; everything else stays as it is now. */
+  restoreVersion(personaId: string, versionId: string, taskId?: string): Promise<unknown> {
+    return jsonRequest(personaPath(personaId, '/versions'), 'POST', { versionId, taskId });
   }
 
   /** Undo with the trash entry it returns. */
@@ -595,7 +609,7 @@ class PersonasService {
   changeApp(
     personaId: string,
     grantId: string,
-    app: PersonaAppChoice & { expectedUpdatedAt: number },
+    app: PersonaAppChoice,
   ): Promise<PersonaAppGrant> {
     return jsonRequest(personaPath(
       personaId,

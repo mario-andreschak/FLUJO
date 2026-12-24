@@ -20,7 +20,6 @@ import type { SaveState } from './useAgent';
 
 const SAVE_TEXT = {
   saving: 'agentPage.saving',
-  waiting: 'agentPage.savesWhenDone',
   saved: 'agentPage.saved',
 } as const;
 

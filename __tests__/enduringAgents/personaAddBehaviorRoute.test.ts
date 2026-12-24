@@ -8,6 +8,7 @@ jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: (...args: unknown[]) => unlockMock(...args) }));
 jest.mock('@/backend/services/enduringAgents', () => ({
   ...jest.requireActual('@/backend/services/enduringAgents/domainMutation'),
+  PersonaRuntimeUnavailableError: class extends Error {},
   addPersonaCompositionBehavior: (...args: unknown[]) => addBehaviorMock(...args),
 }));
 
@@ -39,10 +40,10 @@ describe('add Persona Behavior route', () => {
     expect(addBehaviorMock).not.toHaveBeenCalled();
   });
 
-  it('distinguishes invalid and stale requests without returning private error details', async () => {
+  it('distinguishes invalid and impossible requests without returning private error details', async () => {
     addBehaviorMock.mockRejectedValueOnce(new ZodError([]));
     expect((await POST(request({}), context)).status).toBe(400);
-    addBehaviorMock.mockRejectedValueOnce(new PersonaDomainConflictError('Stale composition'));
+    addBehaviorMock.mockRejectedValueOnce(new PersonaDomainConflictError('Impossible composition'));
     expect((await POST(request({}), context)).status).toBe(409);
     addBehaviorMock.mockRejectedValueOnce(new Error('private storage path'));
     const response = await POST(request({}), context);

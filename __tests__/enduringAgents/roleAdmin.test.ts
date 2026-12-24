@@ -55,13 +55,19 @@ jest.mock('@/backend/services/enduringAgents/store', () => ({
   }),
 }));
 
+const putInTrashMock = jest.fn(async (entry: object) => ({ id: 'trash_role', ...entry }));
+jest.mock('@/backend/services/trash', () => ({ putInTrash: (entry: object) => putInTrashMock(entry) }));
+
 import {
-  RoleAdminConflictError,
   archivePublicRole,
   createPublicRole,
-  hardDeletePublicRole,
+  forgetDeletedRole,
+  getPublicRole,
+  listPublicRoles,
+  deletePublicRole,
   listPublicRoleVersions,
   previewRoleImpact,
+  restoreRoleFromTrash,
   updatePublicRole,
 } from '@/backend/services/enduringAgents/roleAdmin';
 
@@ -152,7 +158,7 @@ describe('Role administration', () => {
     expect(versions.size).toBe(0);
   });
 
-  it('creates immutable versions, rejects stale saves, and leaves Persona pins unchanged', async () => {
+  it('saves every edit as a version, keeps what others changed, and leaves Persona pins unchanged', async () => {
     generatedIds = ['rolever_writer_v1'];
     const created = await createPublicRole({
       id: 'role_writer',
@@ -170,7 +176,7 @@ describe('Role administration', () => {
       createdAt: 1,
       updatedAt: 1,
     }];
-    generatedIds = ['rolever_writer_v2'];
+    generatedIds = ['rolever_writer_v2', 'rolever_writer_v3', 'rolever_writer_v4'];
 
     const updated = await updatePublicRole('role_writer', {
       expectedCurrentVersionId: created.currentVersionId,
@@ -182,18 +188,22 @@ describe('Role administration', () => {
     expect(personas[0].roleVersionId).toBe(created.currentVersionId);
     await expect(updatePublicRole('role_writer', {
       expectedCurrentVersionId: created.currentVersionId,
-      prompt: 'Stale overwrite.',
-    })).rejects.toMatchObject({
-      code: 'ROLE_ADMIN_CONFLICT',
-      details: { reason: 'STALE_CURRENT_VERSION' },
-    });
+      name: 'Author',
+      prompt: 'Write clearly.',
+    })).resolves.toMatchObject({ name: 'Author', prompt: 'Write clearly and concisely.' });
+    await expect(updatePublicRole('role_writer', {
+      expectedCurrentVersionId: created.currentVersionId,
+      prompt: 'The newest text counts.',
+    })).resolves.toMatchObject({ name: 'Author', prompt: 'The newest text counts.' });
     await expect(listPublicRoleVersions('role_writer')).resolves.toEqual([
-      expect.objectContaining({ id: 'rolever_writer_v2', current: true }),
+      expect.objectContaining({ id: 'rolever_writer_v4', current: true }),
+      expect.objectContaining({ id: 'rolever_writer_v3', current: false }),
+      expect.objectContaining({ id: 'rolever_writer_v2', prompt: 'Write clearly and concisely.', current: false }),
       expect.objectContaining({ id: 'rolever_writer_v1', current: false }),
     ]);
   });
 
-  it('previews Persona impact, blocks hard deletion, and archives safely', async () => {
+  it('deletes a Role that a Persona uses: the Persona keeps its version, and the Role can come back', async () => {
     generatedIds = ['rolever_support_v1'];
     const role = await createPublicRole({
       id: 'role_support',
@@ -217,23 +227,19 @@ describe('Role administration', () => {
       personaIds: ['persona_support'],
       personaCount: 1,
       pinnedRoleVersionIds: [role.currentVersionId],
-      hardDeleteAllowed: false,
-      safeAction: 'archive',
     });
-    await expect(hardDeletePublicRole('role_support', {
-      action: 'delete',
-      expectedCurrentVersionId: role.currentVersionId,
-    })).rejects.toBeInstanceOf(RoleAdminConflictError);
+    expect((await archivePublicRole('role_support')).archived).toBe(true);
 
-    const archived = await archivePublicRole('role_support', {
-      action: 'archive',
-      expectedCurrentVersionId: role.currentVersionId,
-    });
-    expect(archived.archived).toBe(true);
+    await expect(deletePublicRole('role_support')).resolves.toMatchObject({ kind: 'persona-role', itemId: 'role_support', label: 'Support' });
     expect(versions.has(role.currentVersionId)).toBe(true);
+    await expect(getPublicRole('role_support')).rejects.toMatchObject({ code: 'ROLE_ADMIN_NOT_FOUND' });
+    await expect(listPublicRoles({ includeArchived: true })).resolves.toEqual([]);
+
+    await restoreRoleFromTrash(definitions.get('role_support')!);
+    await expect(getPublicRole('role_support')).resolves.toMatchObject({ currentVersionId: role.currentVersionId });
   });
 
-  it('hard-deletes an unreferenced Role without reserving product-defined identities', async () => {
+  it('clears away a deleted Role for good only when nobody uses it any more', async () => {
     generatedIds = ['rolever_temporary_v1'];
     const role = await createPublicRole({
       id: 'role_temporary',
@@ -241,10 +247,15 @@ describe('Role administration', () => {
       prompt: 'Complete a temporary task.',
     });
 
-    await hardDeletePublicRole('role_temporary', {
-      action: 'delete',
-      expectedCurrentVersionId: role.currentVersionId,
-    });
+    await forgetDeletedRole('role_temporary');
+    expect(definitions.has('role_temporary')).toBe(true);
+    await deletePublicRole('role_temporary');
+    personas = [{ id: 'persona_uses_it', roleVersionId: role.currentVersionId } as Persona];
+    await forgetDeletedRole('role_temporary');
+    expect(versions.has(role.currentVersionId)).toBe(true);
+
+    personas = [];
+    await forgetDeletedRole('role_temporary');
     expect(definitions.has('role_temporary')).toBe(false);
     expect(versions.size).toBe(0);
   });

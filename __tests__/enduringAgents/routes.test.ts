@@ -260,6 +260,7 @@ describe('/v1/personas/[personaId]', () => {
     expect(listPersonaFlowDispatchesMock).toHaveBeenCalledWith('jim');
     expect(projectPersonaPresentationMock).toHaveBeenCalledWith(bundle, {
       activeActivityId: undefined,
+      interruptedTaskIds: new Set(),
       resultByActivityId: new Map(),
       memoryUpkeepByActivityId: new Map(),
     });

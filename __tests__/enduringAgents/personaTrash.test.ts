@@ -66,7 +66,7 @@ describe('deleting an agent with memory', () => {
     expect(await listTrash()).toEqual([]);
   }));
 
-  it('says that a turned-off agent is turned off when it is given work', () => withWorkingPersona(async (personaId) => {
+  it('takes work for a turned-off agent, which waits until it is on again', () => withWorkingPersona(async (personaId) => {
     const task = await createPersonaWorkItem({ personaId, title: 'Later' });
     await updatePersonaSettings(personaId, { lifecycleState: 'disabled' });
     const response = await assignRoute(
@@ -77,7 +77,8 @@ describe('deleting an agent with memory', () => {
       }),
       { params: Promise.resolve({ personaId, workItemId: task.id }) },
     );
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ code: 'PERSONA_RUNTIME_UNAVAILABLE' });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ admission: 'queued' });
+    expect(await claimNextPersonaActivity({ personaId, ttlMs: 1_000 }).catch(({ code }) => code)).toBe('PERSONA_RUNTIME_UNAVAILABLE');
   }));
 });

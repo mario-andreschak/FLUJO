@@ -55,6 +55,7 @@ import { listPersonaFlowDispatches } from './personaDispatcher';
 import { withPersonaRuntimeLock } from './runtimeLock';
 import { deletePersonaRuntimeEvents } from './runtimeEvents';
 import { deletePersonaEmbeddings, countPersonaEmbeddings } from './memoryEmbeddingStore';
+import { forgetVersions } from './personaVersions';
 import {
   getPersona,
   getPersonaDeletionTombstone,
@@ -139,7 +140,7 @@ function scrubPersonaDebugSnapshot(value: unknown, instruction: string | undefin
  * The durable archive bit preserves the original trusted-local/read-only
  * boundary without retaining an identifier.
  */
-function anonymizePersonaConversationState(state: SharedState): void {
+export function anonymizePersonaConversationState(state: SharedState): void {
   const instruction = state.personaInstructionContext?.instruction;
   if (state.frozenSystemPrompts) {
     for (const [nodeId, prompt] of Object.entries(state.frozenSystemPrompts)) {
@@ -458,6 +459,8 @@ async function erasePersonaOwnedState(personaId: string): Promise<void> {
     deleteCollectionItem(ENDURING_AGENT_COLLECTIONS.leases, personaId),
     deletePersonaRuntimeEvents(personaId),
     deletePersonaHome(personaId),
+    forgetVersions('persona', personaId),
+    ...workItems.map(({ id }) => forgetVersions('persona-task', id)),
     deletePersonaEmbeddings(personaId),
   ]);
   for (const task of await listTrash({ kind: 'persona-task', parentId: personaId })) {

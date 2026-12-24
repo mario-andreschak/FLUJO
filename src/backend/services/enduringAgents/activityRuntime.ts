@@ -164,7 +164,7 @@ const UpdatePersonaActivityReferencesInputSchema = LeaseFenceSchema.extend({
 const PersistPersonaActivitySnapshotInputSchema = LeaseFenceSchema.extend({
   coreFlowId: z.string().min(1).max(256),
   coreFlowRevisionId: EnduringAgentIdSchema,
-  coreAppRefs: z.array(z.string().trim().min(1).max(200)).max(64),
+  coreAppRefs: z.array(z.string().trim().min(1).max(200)),
   instructionContext: PersonaInstructionContextSchema,
   instructionContextDigest: z.string().regex(/^[a-f0-9]{64}$/),
   instructionContextSchemaVersion: z.literal(1),
@@ -765,7 +765,7 @@ async function projectPersonaLifecycle(
   return updated;
 }
 
-async function requireReadyPersona(personaId: string): Promise<Persona> {
+async function requireReadyPersona(personaId: string, lock: PersonaRuntimeLock): Promise<Persona> {
   const persona = await getPersona(personaId);
   if (!persona) throw new PersonaRuntimeNotFoundError('Persona', personaId);
   if (await getPersonaDeletionTombstone(personaId)) {
@@ -774,13 +774,9 @@ async function requireReadyPersona(personaId: string): Promise<Persona> {
       `Persona ${JSON.stringify(personaId)} is pending deletion and cannot run or accept work.`,
     );
   }
-  if (persona.provisioningState !== 'ready') {
-    throw new PersonaRuntimeUnavailableError(
-      personaId,
-      `Persona ${JSON.stringify(personaId)} has not completed provisioning.`,
-    );
-  }
-  return persona;
+  if (persona.provisioningState === 'ready') return persona;
+  const { finishPersonaProvisioningWithinRuntimeLock } = await import('./factory');
+  return finishPersonaProvisioningWithinRuntimeLock(persona, lock);
 }
 
 async function resolveBehavior(
@@ -1527,13 +1523,7 @@ async function admitPersonaMailboxItem(
     };
   }
 
-  const persona = await requireReadyPersona(input.personaId);
-  if (persona.lifecycleState === 'disabled') {
-    throw new PersonaRuntimeUnavailableError(
-      persona.id,
-      `Persona ${JSON.stringify(persona.id)} is disabled and cannot accept new work.`,
-    );
-  }
+  const persona = await requireReadyPersona(input.personaId, lock);
   await resolveBehavior(persona.id, behaviorSlotKey);
 
   const existingItems = await listPersonaMailboxItems(persona.id);
@@ -1895,7 +1885,7 @@ export async function claimNextPersonaActivity(
       holderId: randomEnduringAgentId('holder'),
     };
     for (let attempt = 0; attempt < 100; attempt += 1) {
-      const persona = await requireReadyPersona(input.personaId);
+      const persona = await requireReadyPersona(input.personaId, lock);
       const items = await listPersonaMailboxItems(persona.id);
       const head = await reconcilePersonaLeaseHead(lock, persona.id);
       if (head?.status === 'active') {
@@ -2137,7 +2127,7 @@ async function requireActiveRunnableLease(
   lock: PersonaRuntimeLock,
   fence: PersonaLeaseFence,
 ): Promise<{ persona: Persona; lease: PersonaLease; activity: PersonaActivity }> {
-  const persona = await requireReadyPersona(fence.personaId);
+  const persona = await requireReadyPersona(fence.personaId, lock);
   const lease = await requireCurrentLease(lock, persona.id, fence);
   if (lease.status !== 'active' || lease.expiresAt <= runtimeClock.now()) {
     if (lease.status === 'active') {
@@ -2504,7 +2494,7 @@ export async function persistPersonaActivitySnapshot(
 export async function renewPersonaActivityLease(value: unknown): Promise<PersonaLease> {
   const input = RenewPersonaActivityLeaseInputSchema.parse(value) as RenewPersonaActivityLeaseInput;
   const renewed = await withPersonaRuntimeLock(input.personaId, async (lock) => {
-    const persona = await requireReadyPersona(input.personaId);
+    const persona = await requireReadyPersona(input.personaId, lock);
     const lease = await requireCurrentLease(lock, persona.id, input);
     if (lease.status !== 'active' || lease.expiresAt <= runtimeClock.now()) {
       if (lease.status === 'active') {
@@ -2639,7 +2629,7 @@ async function releasePersonaActivityLeaseWithinLock(
 export async function releasePersonaActivityLease(value: unknown): Promise<PersonaLease> {
   const fence = LeaseFenceSchema.parse(value) as PersonaLeaseFence;
   const released = await withPersonaRuntimeLock(fence.personaId, async (lock) => {
-    const persona = await requireReadyPersona(fence.personaId);
+    const persona = await requireReadyPersona(fence.personaId, lock);
     const lease = await requireCurrentLease(lock, persona.id, fence);
     return releasePersonaActivityLeaseWithinLock(lock, persona, lease, false);
   });
@@ -2671,7 +2661,7 @@ export async function yieldPersonaActivityForInterruptionWithinRuntimeLock(
 ): Promise<PersonaLease> {
   const fence = LeaseFenceSchema.parse(value) as PersonaLeaseFence;
   await lock.assertOwned();
-  const persona = await requireReadyPersona(fence.personaId);
+  const persona = await requireReadyPersona(fence.personaId, lock);
   const lease = await requireCurrentLease(lock, persona.id, fence);
   return releasePersonaActivityLeaseWithinLock(lock, persona, lease, true);
 }
@@ -2766,7 +2756,7 @@ export async function completePersonaActivityWithinRuntimeLock(
 ): Promise<CompletedPersonaActivity> {
   const input = CompletePersonaActivityInputSchema.parse(value) as CompletePersonaActivityInput;
   await lock.assertOwned();
-    const persona = await requireReadyPersona(input.personaId);
+    const persona = await requireReadyPersona(input.personaId, lock);
     const lease = await requireCurrentLease(lock, persona.id, input);
     const activity = await getPersonaActivity(input.personaId, input.activityId);
     if (!activity || activity.personaId !== persona.id) {
@@ -3173,7 +3163,7 @@ export async function recoverPersonaRuntime(
   assertSafeCollectionId(input.personaId);
 
   const execution = await withPersonaRuntimeLock(input.personaId, async (lock) => {
-    const persona = await requireReadyPersona(input.personaId);
+    const persona = await requireReadyPersona(input.personaId, lock);
     if (persona.lifecycleState === 'disabled' || persona.lifecycleState === 'sleeping') {
       throw new PersonaRuntimeRecoveryConflictError(
         persona.id,

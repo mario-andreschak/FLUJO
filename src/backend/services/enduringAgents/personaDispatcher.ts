@@ -116,6 +116,7 @@ import {
 
 import {
   PersonaBusyError,
+  PersonaRuntimeUnavailableError,
   acknowledgePersonaActivityDelivery,
   assertPersonaActivityLease,
   cancelPersonaMailboxItem,
@@ -3591,6 +3592,8 @@ export class PersonaFlowDispatcher {
           this.scheduleWake(personaId, expiresAt);
           return;
         }
+        // Turned off or paused: what is asked of it waits, and turning it on starts this again.
+        if (error instanceof PersonaRuntimeUnavailableError) return;
         throw error;
       }
       if (!claim) {

@@ -2,6 +2,7 @@ import { assertBundledFlujoWorkloadEffectCurrent } from '@/backend/services/secu
 import { validateFlowObjectForRun } from '@/backend/execution/flow/validateFlowForRun';
 import { flowService } from '@/backend/services/flow';
 import type { Flow } from '@/shared/types/flow';
+import { isSame, mergeChanges } from '@/shared/utils/mergeChanges';
 import { generatedFlowName } from '@/utils/shared/flowNamePolicy';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
 import {
@@ -25,6 +26,7 @@ import {
   type PersonaFlowBinding,
   type PersonaFlowCard,
   type PersonaRoleComposition,
+  type UpdatePersonaBehaviorComposition,
   type UpdatePersonaCompositionInput,
 } from '@/shared/types/enduringAgent';
 
@@ -41,6 +43,7 @@ import {
   PersonaDomainNotFoundError,
   withPersonaDomainMutation,
 } from './domainMutation';
+import { compositionAt } from './personaVersions';
 import {
   createBehaviorBindingIfAbsent,
   createBehaviorRevision,
@@ -302,8 +305,7 @@ async function projectBundle(bundle: PersonaBundle): Promise<PersonaComposition>
   const appRefs = preferences?.appRefs ?? bundle.appGrants.map((grant) => grant.mcpServerName);
   const unavailableApps = await appIssues(appRefs);
 
-  const memoryRefs = preferences?.memoryRefs ?? persona.coreMemoryItemIds ?? [];
-  await requireMemories(persona, memoryRefs);
+  const memoryRefs = persona.coreMemoryItemIds ?? [];
 
   const rawBehaviors = await Promise.all(
     (preferences?.behaviors ?? await legacyBehaviorProjection(bundle))
@@ -392,10 +394,21 @@ export async function readPersonaComposition(
   return projectBundle(bundle);
 }
 
+function bindingOfInput(behavior: UpdatePersonaBehaviorComposition): PersonaFlowBinding {
+  if (behavior.binding) return behavior.binding;
+  if (!behavior.overrideFlowRef) return { mode: 'shared', sharedFlowRef: behavior.sourceFlowRef! };
+  return {
+    mode: 'persona_copy',
+    ...(behavior.sourceFlowRef ? { sharedFlowRef: behavior.sourceFlowRef } : {}),
+    personaFlowRef: behavior.overrideFlowRef,
+  };
+}
+
 async function validateUpdate(
   persona: Persona,
   bundle: PersonaBundle,
   input: UpdatePersonaCompositionInput,
+  base: PersonaCompositionPreferences,
 ): Promise<void> {
   if (input.coreFlowRef) {
     await assertBindingOwnership(persona.id, {
@@ -404,13 +417,12 @@ async function validateUpdate(
     });
   }
   if (input.coreBinding) await assertBindingOwnership(persona.id, input.coreBinding);
-  if (input.memoryRefs) await requireMemories(persona, input.memoryRefs);
+  if (input.memoryRefs) {
+    const known = new Set(persona.coreMemoryItemIds);
+    await requireMemories(persona, input.memoryRefs.filter((ref) => !known.has(ref)));
+  }
 
   if (input.behaviors) {
-    const orders = input.behaviors.map((behavior, index) => behavior.order ?? index);
-    if (new Set(orders).size !== orders.length) {
-      throw new PersonaDomainConflictError('Behavior order values must be unique.');
-    }
     for (const behavior of input.behaviors) {
       const durableBinding = bundle.behaviorBindings.find(
         (candidate) => candidate.id === behavior.ref,
@@ -423,22 +435,15 @@ async function validateUpdate(
           'A Behavior cannot be moved into another durable slot.',
         );
       }
-      const selectedBinding = behavior.binding ?? (
-        behavior.overrideFlowRef
-          ? {
-              mode: 'persona_copy' as const,
-              sharedFlowRef: behavior.sourceFlowRef,
-              personaFlowRef: behavior.overrideFlowRef,
-            }
-          : { mode: 'shared' as const, sharedFlowRef: behavior.sourceFlowRef! }
-      );
-      await assertBindingOwnership(persona.id, selectedBinding);
+      const binding = bindingOfInput(behavior);
+      if (isSame(binding, base.behaviors?.find(({ ref }) => ref === behavior.ref)?.binding)) continue;
+      await assertBindingOwnership(persona.id, binding);
     }
   }
 }
 
 function nextPreferences(
-  current: PersonaCompositionPreferences | undefined,
+  current: PersonaCompositionPreferences,
   input: UpdatePersonaCompositionInput,
 ): PersonaCompositionPreferences {
   return {
@@ -458,31 +463,16 @@ function nextPreferences(
     ...(input.behaviors !== undefined
       ? {
           behaviors: input.behaviors.map((behavior, index) => {
-            const binding = behavior.binding ?? (
-              behavior.overrideFlowRef
-                ? {
-                    mode: 'persona_copy' as const,
-                    ...(behavior.sourceFlowRef
-                      ? { sharedFlowRef: behavior.sourceFlowRef }
-                      : {}),
-                    personaFlowRef: behavior.overrideFlowRef,
-                  }
-                : {
-                    mode: 'shared' as const,
-                    sharedFlowRef: behavior.sourceFlowRef!,
-                  }
-            );
+            const known = current.behaviors?.find(({ ref }) => ref === behavior.ref);
+            const slotKey = behavior.slotKey ?? known?.slotKey;
+            const description = behavior.description ?? known?.description;
             return {
               ref: behavior.ref,
-              ...(behavior.slotKey ? { slotKey: behavior.slotKey } : {}),
+              ...(slotKey ? { slotKey } : {}),
               name: behavior.name,
-              ...(behavior.description ? { description: behavior.description } : {}),
+              ...(description ? { description } : {}),
               order: behavior.order ?? index,
-              binding,
-              sourceFlowRef: binding.sharedFlowRef,
-              ...(binding.mode === 'persona_copy'
-                ? { overrideFlowRef: binding.personaFlowRef }
-                : {}),
+              binding: bindingOfInput(behavior),
             };
           }),
         }
@@ -505,18 +495,9 @@ export async function addPersonaCompositionBehavior(
   let copiedFlow: Flow | undefined;
   try {
     await withPersonaDomainMutation(personaId, {}, async ({ persona, updatePersona }) => {
-      if (input.expectedUpdatedAt !== persona.updatedAt) {
-        throw new PersonaDomainConflictError('Persona composition changed since it was inspected.', 'PERSONA_CHANGED');
-      }
-      if (persona.provisioningState === 'pending') {
-        throw new PersonaDomainConflictError('Persona composition cannot change while provisioning is pending.');
-      }
       const bundle = await listPersonaBundle(personaId);
       if (!bundle) missing('Persona', personaId);
       const behaviors = persona.composition?.behaviors ?? await legacyBehaviorProjection(bundle);
-      if (behaviors.length >= 64) {
-        throw new PersonaDomainConflictError('A Persona can have at most 64 Behavior bindings.');
-      }
       const source = await flowService.getFlow(input.sourceFlowRef);
       if (!source) missing('Flow', input.sourceFlowRef);
       if (source.personaOwnership && source.personaOwnership.personaId !== personaId) {
@@ -531,9 +512,7 @@ export async function addPersonaCompositionBehavior(
       const behaviorId = stableEnduringAgentId('behavior', {
         personaId, source: 'selected-flow', flowRef: source.id,
       });
-      if (behaviors.some((behavior) => behavior.ref === behaviorId)) {
-        throw new PersonaDomainConflictError('This Flow already has a Behavior. Edit its existing binding.');
-      }
+      if (behaviors.some((behavior) => behavior.ref === behaviorId)) return;
       let durableBinding = bundle.behaviorBindings.find((binding) => binding.id === behaviorId);
       if (!durableBinding) {
         const slotKey = `picked_${behaviorId.slice(-40)}`;
@@ -607,17 +586,6 @@ export async function copyPersonaCompositionFlow(
 
   try {
     await withPersonaDomainMutation(personaId, {}, async ({ persona, updatePersona }) => {
-      if (input.expectedUpdatedAt !== persona.updatedAt) {
-        throw new PersonaDomainConflictError(
-          'Persona composition changed since it was inspected.',
-          'PERSONA_CHANGED',
-        );
-      }
-      if (persona.provisioningState === 'pending') {
-        throw new PersonaDomainConflictError(
-          'Persona composition cannot change while provisioning is pending.',
-        );
-      }
       const source = await flowService.getFlow(input.sourceFlowRef);
       if (!source) missing('Flow', input.sourceFlowRef);
       if (source.personaOwnership && source.personaOwnership.personaId !== persona.id) {
@@ -686,9 +654,44 @@ export async function copyPersonaCompositionFlow(
 }
 
 
+/** Abilities in one order without gaps, with the references older readers know. */
+function settled(composition: PersonaCompositionPreferences): PersonaCompositionPreferences {
+  const { coreBinding, behaviors } = composition;
+  return {
+    ...composition,
+    coreFlowRef: coreBinding && effectiveFlowRef(coreBinding),
+    ...(behaviors ? { behaviors: behaviors
+      .map((behavior, place) => ({ behavior, place: behavior.order ?? place }))
+      .sort((left, right) => left.place - right.place)
+      .map(({ behavior: { sourceFlowRef: _source, overrideFlowRef: _override, ...behavior } }, order) => ({
+        ...behavior,
+        order,
+        ...(behavior.binding?.sharedFlowRef ? { sourceFlowRef: behavior.binding.sharedFlowRef } : {}),
+        ...(behavior.binding?.mode === 'persona_copy' ? { overrideFlowRef: behavior.binding.personaFlowRef } : {}),
+      })) } : {}),
+  };
+}
+
+/** Older records name the flows of an ability or of the main steps without a binding. */
+function withBindings(composition: PersonaCompositionPreferences): PersonaCompositionPreferences {
+  return {
+    ...composition,
+    coreBinding: composition.coreBinding
+      ?? (composition.coreFlowRef ? { mode: 'shared', sharedFlowRef: composition.coreFlowRef } : undefined),
+    ...(composition.behaviors ? { behaviors: composition.behaviors.map((behavior, index) => ({
+      ...behavior,
+      order: behavior.order ?? index,
+      binding: normalizeBehaviorBinding(behavior) ?? undefined,
+      sourceFlowRef: undefined,
+      overrideFlowRef: undefined,
+    })) } : {}),
+  };
+}
+
 /**
  * Validate the complete patch before one Persona-record commit. This keeps
  * mutable authoring references atomic without changing durable runtime records.
+ * What others changed since the caller read the lists stays.
  */
 export async function updatePersonaComposition(
   personaId: string,
@@ -697,23 +700,16 @@ export async function updatePersonaComposition(
   const input = UpdatePersonaCompositionInputSchema.parse(value) as UpdatePersonaCompositionInput;
 
   await withPersonaDomainMutation(personaId, {}, async ({ persona, updatePersona }) => {
-    if (input.expectedUpdatedAt !== persona.updatedAt) {
-      throw new PersonaDomainConflictError(
-        'Persona composition changed since it was inspected.',
-        'PERSONA_CHANGED',
-      );
-    }
-    if (persona.provisioningState === 'pending') {
-      throw new PersonaDomainConflictError(
-        'Persona composition cannot change while provisioning is pending.',
-      );
-    }
-
     const bundle = await listPersonaBundle(personaId);
     if (!bundle) missing('Persona', personaId);
-    await validateUpdate(persona, bundle, input);
-
-    const composition = nextPreferences(persona.composition, input);
+    const base = withBindings(await compositionAt(persona, input.expectedUpdatedAt));
+    await validateUpdate(persona, bundle, input, base);
+    const composition = settled(mergeChanges(
+      base,
+      nextPreferences(base, input),
+      withBindings(persona.composition ?? {}),
+      ['binding', 'coreBinding'],
+    ));
     await assertBundledFlujoWorkloadEffectCurrent();
     await updatePersona(PersonaSchema.parse({
       ...persona,

@@ -81,11 +81,11 @@ import {
 import { startReservationHeartbeat, type ReservationHeartbeat } from './reservationHeartbeat';
 import {
   getBehaviorRevision,
-  getPersona,
   getPersonaDeletionTombstone,
   listBehaviorBindings,
 } from '@/backend/services/enduringAgents/store';
 import { resolvePersonaCoreRevision } from '@/backend/services/enduringAgents/personaCoreResolver';
+import { finishPersonaProvisioning } from '@/backend/services/enduringAgents/domainMutation';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { withMeetingControlLock as withControlLock } from '@/backend/services/meetings/controlLock';
 
@@ -167,14 +167,7 @@ async function resolvePersonaBehaviorRevisionPins(
     if (await getPersonaDeletionTombstone(participant.personaId)) {
       throw new Error(`Participant Persona ${participant.personaId} is pending deletion.`);
     }
-    const persona = await getPersona(participant.personaId);
-    if (!persona) throw new Error(`Participant Persona ${participant.personaId} was not found.`);
-    if (persona.provisioningState !== 'ready') {
-      throw new Error(`Participant Persona ${participant.personaId} is not ready.`);
-    }
-    if (persona.lifecycleState === 'disabled') {
-      throw new Error(`Participant Persona ${participant.personaId} is disabled.`);
-    }
+    await finishPersonaProvisioning(participant.personaId);
     const slotKey = participant.behaviorSlotKey ?? 'primary';
     // The visible Core Flow is authoritative for the primary slot. Resolve it
     // before freezing the meeting pin so mailbox admission cannot immediately
@@ -1271,14 +1264,7 @@ async function validateMeetingPersonaBehaviorPins(
   let changed = false;
   await Promise.all(meeting.participants.map(async (participant) => {
     if (!isActivePersonaParticipant(participant)) return;
-    const persona = await getPersona(participant.personaId);
-    if (!persona) throw new Error(`Participant Persona ${participant.personaId} was not found.`);
-    if (persona.provisioningState !== 'ready') {
-      throw new Error(`Participant Persona ${participant.personaId} is not ready.`);
-    }
-    if (persona.lifecycleState === 'disabled') {
-      throw new Error(`Participant Persona ${participant.personaId} is disabled.`);
-    }
+    await finishPersonaProvisioning(participant.personaId);
 
     const slotKey = participant.behaviorSlotKey ?? 'primary';
     if (slotKey === 'primary') {

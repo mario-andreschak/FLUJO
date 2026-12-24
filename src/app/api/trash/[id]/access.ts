@@ -2,11 +2,12 @@ import { loadTrashItem, withTrashMembers } from '@/backend/services/trash';
 import { isPersonaControlledPlannedExecution, type PlannedExecution } from '@/shared/types/plannedExecution';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 
-const LOCAL_ONLY_KINDS = new Set(['mcp-server', 'package', 'persona', 'persona-task']);
+const KEPT_ON_THIS_MACHINE = new Set(['persona', 'persona-task', 'persona-draft', 'persona-role']);
+const LOCAL_ONLY_KINDS = new Set(['mcp-server', 'package', ...KEPT_ON_THIS_MACHINE]);
 
-/** Agents with memory and their tasks belong to this machine, like every address under /v1/personas. */
+/** Agents with memory, their tasks, drafts and templates belong to this machine, like every address under /v1/personas. */
 export function isKeptOnThisMachine(kind: string): boolean {
-  return kind === 'persona' || kind === 'persona-task';
+  return KEPT_ON_THIS_MACHINE.has(kind);
 }
 
 /** The refusal for a deleted thing this caller may not touch, by the same rules as before it was deleted. */

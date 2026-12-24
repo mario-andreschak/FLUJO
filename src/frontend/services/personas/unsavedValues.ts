@@ -1,18 +1,14 @@
 const TYPING_PAUSE_MS = 600;
 const TRY_AGAIN_MS = 5_000;
 
-/** Somebody else changed the thing in the meantime. Every try reads it anew, so the next one goes through. */
-const CHANGED_MEANWHILE = new Set<unknown>(['PERSONA_CHANGED', 'PERSONA_WORK_ITEM_CHANGED', 'memory_changed']);
-
-const partOf = (cause: unknown, key: 'status' | 'code'): unknown => (
-  cause && typeof cause === 'object' && key in cause ? (cause as Record<string, unknown>)[key] : undefined
+const statusOf = (cause: unknown): unknown => (
+  cause && typeof cause === 'object' && 'status' in cause ? cause.status : undefined
 );
 
 /** FLUJO did not answer or is not able to right now, which passes; otherwise it said no. */
 export function mayWorkLater(cause: unknown): boolean {
-  const status = partOf(cause, 'status');
-  return typeof status !== 'number' || status >= 500 || status === 408 || status === 429
-    || CHANGED_MEANWHILE.has(partOf(cause, 'code'));
+  const status = statusOf(cause);
+  return typeof status !== 'number' || status >= 500 || status === 408 || status === 429;
 }
 
 let reasonsToStay = 0;
@@ -67,7 +63,7 @@ async function store(key: string, entry: Entry, draft: Entry['draft']): Promise<
     if (entry.draft !== draft) return;
     entry.draft = { value: draft.value, failure: cause };
     if (mayWorkLater(cause)) entry.timer = setTimeout(() => send(key, entry), TRY_AGAIN_MS);
-    else if (!entry.shown && partOf(cause, 'status') === 404) forget(key, entry);
+    else if (!entry.shown && statusOf(cause) === 404) forget(key, entry);
   }
   announce();
 }

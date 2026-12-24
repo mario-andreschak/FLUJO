@@ -4,7 +4,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import RoleActionMenu from '@/frontend/components/Roles/RoleActionMenu';
 import RoleVersionHistory from '@/frontend/components/Roles/RoleVersionHistory';
 import { rolesService } from '@/frontend/services/roles';
-import type { PublicRole, RoleImpactPreview } from '@/shared/types/enduringAgent';
+import type { PublicRole } from '@/shared/types/enduringAgent';
+import type { TrashEntry } from '@/shared/types/trash';
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('@/frontend/services/roles', () => ({
@@ -13,39 +14,31 @@ jest.mock('@/frontend/services/roles', () => ({
 }));
 
 const role = { id: 'role-test', name: 'Test Role', currentVersionId: 'version-2', archived: false } as PublicRole;
-const impact = { hardDeleteAllowed: true } as RoleImpactPreview;
+const entry = { id: 'trash-role', itemId: 'role-test' } as TrashEntry;
 
 beforeEach(() => jest.resetAllMocks());
 
-it('cancels Role deletion safely, then retains failure for retry and blocks duplicate requests', async () => {
+it('deletes a Role at once, says when that failed, and does not send it twice', async () => {
   const onDeleted = jest.fn();
-  render(<RoleActionMenu role={role} impact={impact} onChanged={jest.fn()} onDeleted={onDeleted} />);
-  const trigger = screen.getByRole('button');
-  fireEvent.click(trigger);
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete permanently' }));
-  let dialog = screen.getByRole('dialog', { name: 'Delete permanently' });
-  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(trigger).toHaveFocus();
-  expect(rolesService.remove).not.toHaveBeenCalled();
-  fireEvent.click(trigger);
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Delete permanently' }));
-  dialog = screen.getByRole('dialog');
+  render(<RoleActionMenu role={role} onChanged={jest.fn()} onDeleted={onDeleted} />);
+  const remove = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Role actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+  };
   jest.mocked(rolesService.remove).mockRejectedValueOnce(new Error('temporary failure'));
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete permanently' }));
-  expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+  remove();
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
   expect(onDeleted).not.toHaveBeenCalled();
-  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Delete permanently' })).toBeEnabled());
-  let finish!: () => void;
-  jest.mocked(rolesService.remove).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete permanently' }));
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete permanently' }));
-  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+  let finish!: (value: TrashEntry) => void;
+  jest.mocked(rolesService.remove).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  remove();
+  fireEvent.click(screen.getByRole('button', { name: 'Role actions', hidden: true }));
+  expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
   expect(rolesService.remove).toHaveBeenCalledTimes(2);
-  expect(rolesService.remove).toHaveBeenLastCalledWith('role-test', 'version-2');
-  await act(async () => finish());
-  await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+  expect(rolesService.remove).toHaveBeenLastCalledWith('role-test');
+  await act(async () => finish(entry));
+  expect(onDeleted).toHaveBeenCalledWith(entry);
 });
 
 it('names the selected Role version and confirms rollback without replaying a failed history refresh', async () => {

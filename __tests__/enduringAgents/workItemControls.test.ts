@@ -102,18 +102,7 @@ describe('Persona Task work controls', () => {
     });
   });
 
-  it('refuses a Goal version fence on ordinary Tasks rather than promising unsupported fencing', async () => {
-    await inFreshWorkspace(async () => {
-      const { personaId, task } = await createTask('not-a-goal');
-      await expect(controlPersonaWorkItem(personaId, task.id, 'retry', {
-        expectedUpdatedAt: task.updatedAt,
-      })).rejects.toThrow('ongoing Goal');
-      expect(await getPersonaWorkItem(personaId, task.id)).toEqual(task);
-      expect(submitPersonaFlowDispatchMock).not.toHaveBeenCalled();
-    });
-  });
-
-  it('returns the durable caller attempt receipt after a lost ACK or stale retry', async () => {
+  it('returns the durable caller attempt receipt after a lost ACK, also when the task changed since', async () => {
     await inFreshWorkspace(async () => {
       const { personaId, task } = await createTask('caller-attempt');
       const saved = new Map<string, unknown>();
@@ -150,11 +139,8 @@ describe('Persona Task work controls', () => {
       expect(submitPersonaFlowDispatchMock).toHaveBeenCalledTimes(1);
       await expect(assignPersonaWorkItem(personaId, task.id, {
         ...input, expectedUpdatedAt: changed.updatedAt,
-      })).rejects.toMatchObject({ code: 'PERSONA_DOMAIN_CONFLICT' });
+      })).resolves.toMatchObject({ dispatchId: recovered.dispatchId });
       expect(submitPersonaFlowDispatchMock).toHaveBeenCalledTimes(1);
-      await expect(assignPersonaWorkItem(personaId, task.id, {
-        ...input, idempotencyKey: 'caller-2',
-      })).rejects.toMatchObject({ code: 'PERSONA_WORK_ITEM_STALE' });
 
       const routed = saved.get(recovered.dispatchId!) as Record<string, unknown>;
       saved.set(recovered.dispatchId!, { ...routed, mailboxItemId: undefined });
@@ -337,18 +323,20 @@ describe('Persona Task work controls', () => {
     });
   });
 
-  it('rejects ordinary complete and cancel mutations while work is active', async () => {
+  it.each(['completed', 'cancelled'] as const)('stops the running work when its owner sets the task to %s', async (status) => {
     await inFreshWorkspace(async () => {
-      const { personaId, task } = await createTask('active-guards');
-      listPersonaFlowDispatchesMock.mockResolvedValue([
-        activeDispatch(personaId, task.id),
-      ]);
+      const { personaId, task } = await createTask('active-' + status);
+      const dispatch = activeDispatch(personaId, task.id);
+      listPersonaFlowDispatchesMock.mockResolvedValue([dispatch]);
+      cancelPersonaFlowDispatchByIdMock.mockImplementation(async () => {
+        await synchronizeAssignedWorkItemFromActivity(terminalAssignment(personaId, task.id, 'cancelled'));
+      });
 
-      await expect(updatePersonaWorkItem(personaId, task.id, { status: 'completed' }))
-        .rejects.toThrow('still active');
-      await expect(updatePersonaWorkItem(personaId, task.id, { status: 'cancelled' }))
-        .rejects.toThrow('Use Stop');
-      expect(await getPersonaWorkItem(task.personaId, task.id)).toMatchObject({ status: 'open' });
+      await expect(updatePersonaWorkItem(personaId, task.id, { status })).resolves.toMatchObject({ status });
+      expect(cancelPersonaFlowDispatchByIdMock).toHaveBeenCalledWith(
+        expect.objectContaining({ personaId, dispatchId: dispatch.id }), expect.anything(),
+      );
+      expect(await getPersonaWorkItem(personaId, task.id)).toMatchObject({ status });
     });
   });
 

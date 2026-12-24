@@ -190,12 +190,13 @@ describe('issue #415 phase 6 Persona direct-app grants', () => {
         },
       });
       expect(updated.updatedAt).toBeGreaterThan(grant.updatedAt);
-      await expect(replacePersonaAppAccess(persona.id, grant.id, {
+      const newest = await replacePersonaAppAccess(persona.id, grant.id, {
         mcpServerName: grant.mcpServerName,
         enabledTools: [],
         expectedUpdatedAt: grant.updatedAt,
-      })).rejects.toMatchObject({ code: 'PERSONA_APP_STALE_WRITE' });
-      await expect(listPersonaDirectAppGrants(persona.id)).resolves.toEqual([updated]);
+      });
+      expect(newest.enabledTools).toEqual([]);
+      await expect(listPersonaDirectAppGrants(persona.id)).resolves.toEqual([newest]);
     });
   });
 
@@ -237,7 +238,7 @@ describe('issue #415 phase 6 Persona direct-app grants', () => {
     });
   });
 
-  it('switches configurations atomically and rejects stale or invalid targets', async () => {
+  it('switches configurations atomically and rejects invalid targets', async () => {
     await inFreshWorkspace(async () => {
       const { persona } = await createPersonaFromRole({
         name: 'Jim',
@@ -264,11 +265,6 @@ describe('issue #415 phase 6 Persona direct-app grants', () => {
       });
       expect(await getPersonaAppGrant(original.id)).toBeNull();
       expect(await listPersonaDirectAppGrants(persona.id)).toEqual([replacement]);
-
-      await expect(replacePersonaAppAccess(persona.id, replacement.id, {
-        mcpServerName: 'github-jim',
-        expectedUpdatedAt: original.updatedAt,
-      })).rejects.toMatchObject({ code: 'PERSONA_APP_STALE_WRITE' });
     });
   });
 
