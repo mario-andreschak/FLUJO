@@ -1,12 +1,14 @@
 'use client';
 
-import { useState } from 'react';
 import { IconButton, Menu, MenuItem, Tooltip } from '@mui/material';
+import { visuallyHidden } from '@mui/utils';
+import CheckRounded from '@mui/icons-material/CheckRounded';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { useTalk } from './talkContext';
+import { canReadAloud } from './places/useReadAloud';
 import type { MessageAction } from './types';
 import styles from './ReadingColumn.module.css';
 
@@ -18,6 +20,9 @@ const names = {
   'leave-out': 'chat.talk.leaveOut',
   'take-in': 'chat.talk.takeIn',
   'copy-link': 'chat.talk.copyLink',
+  'read-aloud': 'chat.talk.readAloud',
+  'stop-reading': 'chat.talk.stopReading',
+  compare: 'chat.talk.compare',
   'open-request': 'chat.talk.openRequest',
 } as const satisfies Partial<Record<MessageAction, string>>;
 
@@ -28,41 +33,54 @@ const icons = {
   branch: ActionIcon.Branch,
 };
 
-export function MessageActions({ message, isMine }: { message: FlujoChatMessage; isMine: boolean }) {
+interface MessageActionsProps {
+  message: FlujoChatMessage;
+  isMine: boolean;
+  /** The button the menu hangs on while it is open. */
+  menuAt: HTMLElement | null;
+  onMenu: (button: HTMLElement | null) => void;
+}
+
+export function MessageActions({ message, isMine, menuAt, onMenu }: MessageActionsProps) {
   const { t } = useI18n();
-  const { onAction } = useTalk();
-  const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
+  const { onAction, readAloud, copied } = useTalk();
   const inMenu: Array<keyof typeof names> = [
-    message.disabled ? 'take-in' : 'leave-out', 'copy-link', ...(isMine ? [] : ['open-request' as const]),
+    ...(isMine ? [] : ['compare' as const]),
+    ...(canReadAloud() ? [readAloud === message.id ? 'stop-reading' as const : 'read-aloud' as const] : []),
+    message.disabled ? 'take-in' : 'leave-out',
+    'copy-link',
+    ...(isMine ? [] : ['open-request' as const]),
   ];
   return (
     <div className={styles.actions} role="group" aria-label={t('chat.talk.actions')}>
       {(Object.keys(icons) as Array<keyof typeof icons>).filter(action => isMine || action !== 'edit').map(action => {
-        const Icon = icons[action];
+        const isCopied = action === 'copy' && copied === message.id;
+        const Icon = isCopied ? CheckRounded : icons[action];
         return (
-          <Tooltip key={action} title={t(names[action])}>
+          <Tooltip key={action} title={t(isCopied ? 'chat.talk.copied' : names[action])}>
             <IconButton aria-label={t(names[action])} onClick={() => onAction(action, message.id)}>
               <Icon />
             </IconButton>
           </Tooltip>
         );
       })}
+      <span role="status" style={visuallyHidden}>{copied === message.id && t('chat.talk.copied')}</span>
       <Tooltip title={t('chat.talk.more')}>
         <IconButton
           aria-label={t('chat.talk.more')}
           aria-haspopup="menu"
           aria-expanded={menuAt !== null}
-          onClick={event => setMenuAt(event.currentTarget)}
+          onClick={event => onMenu(event.currentTarget)}
         >
           <MoreHorizRounded />
         </IconButton>
       </Tooltip>
-      <Menu anchorEl={menuAt} open={menuAt !== null} onClose={() => setMenuAt(null)}>
+      <Menu anchorEl={menuAt} open={menuAt !== null} onClose={() => onMenu(null)}>
         {inMenu.map(action => (
           <MenuItem
             key={action}
             onClick={() => {
-              setMenuAt(null);
+              onMenu(null);
               onAction(action, message.id);
             }}
           >

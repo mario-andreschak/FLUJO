@@ -4,8 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { createChatStore } from '../../store';
 import { ChatStoreProvider, useChatActions } from '../../store/react';
-import { TalkOfChat } from '../TalkOfChat';
-import type { MessageAction } from '../types';
+import { ChatTalk } from '../ChatTalk';
+import type { TalkTarget } from '../types';
 import { demoChats, type DemoName } from './demoChats';
 import { createDemoServer } from './demoServer';
 import styles from './TalkDemo.module.css';
@@ -19,11 +19,12 @@ function OpenedDemo({ name }: { name: DemoName }) {
     const messages = demoChats[name]().helpers?.[chat] ?? [];
     setHelpers(known => new Map(known).set(chat, messages));
   }, [name]);
-  const act = useCallback((action: MessageAction, messageId: string) => setDone(`${action} ${messageId}`), []);
+  const open = useCallback((chatId: string) => setDone(`open ${chatId}`), []);
+  const show = useCallback((target: TalkTarget) => setDone(`show ${Object.values(target).join(' ')}`), []);
   return (
     <>
       <output data-testid="demo-action" className={styles.done}>{done}</output>
-      <TalkOfChat chatId={name} helpers={helpers} onReadHelper={readHelper} onAction={act} />
+      <ChatTalk chatId={name} helpers={helpers} onReadHelper={readHelper} onOpenChat={open} onShow={show} />
     </>
   );
 }

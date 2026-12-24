@@ -1,6 +1,6 @@
 import type { ReactNode, Ref } from 'react';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { ChatRun, Matter, MessagePage, StepLine } from '@/shared/types/chatPage';
+import type { ChatRun, Matter, MessagePage, SetupChange, StepLine } from '@/shared/types/chatPage';
 import type { OwnMessage, ReadingPlace } from '../store';
 
 /** A chat of its own in which a helper did its part. */
@@ -25,8 +25,21 @@ export type TalkSlot =
   | { kind: 'matter'; id: string; matter: Matter }
   | { kind: 'files'; id: string; files: ReadonlyArray<{ path: string; status: string }> }
   | { kind: 'workflow'; id: string; step: TalkStep }
+  | { kind: 'team'; id: string; teamId: string }
   /** The view of an app: a tool result with `ui`. */
-  | { kind: 'app'; id: string; message: FlujoChatMessage };
+  | { kind: 'app'; id: string; message: FlujoChatMessage; step: TalkStep }
+  /** A step the person decided about: their answer to a question, or their no. */
+  | { kind: 'answered'; id: string; step: TalkStep }
+  | { kind: 'checklist'; id: string; items: readonly ChecklistItem[] }
+  /** Stands for the older messages once they were summarized for the AI. */
+  | { kind: 'summary'; id: string; message: FlujoChatMessage }
+  /** The person changed who answers, or with what. */
+  | { kind: 'setup'; id: string; change: SetupChange };
+
+export interface ChecklistItem {
+  text: string;
+  state: 'open' | 'now' | 'done' | 'left-out';
+}
 
 export type TalkPart =
   | { kind: 'text'; id: string; message: FlujoChatMessage }
@@ -61,8 +74,19 @@ export type MessageAction =
   | 'leave-out'
   | 'take-in'
   | 'copy-link'
+  | 'read-aloud'
+  | 'stop-reading'
+  | 'compare'
   | 'open-request'
   | 'try-again';
+
+/** Something of the talk that is shown in full beside it. */
+export type TalkTarget =
+  | { kind: 'file'; path: string }
+  | { kind: 'workflow'; runId: string }
+  | { kind: 'team'; teamId: string }
+  /** What the AI was sent for this message. */
+  | { kind: 'request'; messageId: string };
 
 export interface TalkHandle {
   /** Shows this message at the top. Loads it first when it is far away. */
@@ -90,6 +114,14 @@ export interface ReadingColumnProps {
   folder?: string;
   /** The messages of helpers, by the id of their chat. */
   helpers?: ReadonlyMap<string, readonly FlujoChatMessage[]>;
+  /** Stands instead of this message while the person changes it. */
+  editor?: { messageId: string; element: ReactNode };
+  /** The message that is read aloud now. */
+  readAloud?: string;
+  /** The message that was copied just now. */
+  copied?: string;
+  /** Cards at the end of the talk, below what waits for the person. */
+  end?: ReactNode;
   renderSlot?: (slot: TalkSlot) => ReactNode;
   /** What an opened step shows below its line, for example its result. */
   renderStep?: (step: TalkStep) => ReactNode;

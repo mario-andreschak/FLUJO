@@ -1,0 +1,381 @@
+.ask,
+.quiet {
+  min-width: 0;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 23px;
+  overflow-wrap: anywhere;
+}
+
+.ask {
+  padding: 14px 16px;
+  border: 1px solid var(--wait-line);
+  border-radius: 14px;
+  background: var(--wait-soft);
+}
+
+.failed {
+  border-color: color-mix(in srgb, var(--bad) 40%, var(--bad-soft));
+  background: var(--bad-soft);
+}
+
+.plain {
+  border-color: var(--line);
+  background: none;
+}
+
+.title {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 620;
+  line-height: 23px;
+}
+
+.from,
+.small {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 21px;
+}
+
+.why {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  white-space: pre-wrap;
+}
+
+.inside {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.code {
+  max-height: 240px;
+  margin: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--page);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+}
+
+.result {
+  max-height: 320px;
+  overflow: auto;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+}
+
+.chooser {
+  width: 100%;
+  max-width: 420px;
+}
+
+.said {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 21px;
+}
+
+.said dt {
+  color: var(--text-3);
+}
+
+.said dd {
+  margin: 0;
+  color: var(--text);
+  white-space: pre-wrap;
+}
+
+.choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice + :not(.choice) {
+  margin-top: 6px;
+}
+
+.choices > legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 570;
+}
+
+.choice {
+  display: flex;
+  min-height: 36px;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.choice:hover {
+  background: var(--hover);
+}
+
+.choice input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+/* Their words begin where the title begins, with no main button beside them. */
+.plain > .buttons {
+  margin-left: -12px;
+}
+
+.problem {
+  margin: 12px 0 0;
+  color: var(--bad);
+  font-size: 13.5px;
+  line-height: 21px;
+}
+
+.line {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 3px 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-2);
+  background: none;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 22px;
+  text-align: start;
+}
+
+button.line {
+  cursor: pointer;
+}
+
+button.line:hover {
+  background: var(--hover);
+}
+
+.words {
+  font: inherit;
+}
+
+.about {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+}
+
+svg.mark,
+svg.chevron {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+svg.mark {
+  color: var(--text-3);
+}
+
+svg.chevron {
+  transition: transform 120ms ease;
+}
+
+[aria-expanded="true"] > svg.chevron {
+  transform: rotate(90deg);
+}
+
+.ring {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  margin: 2px;
+  border: 2px solid var(--strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: turn 900ms linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.opened {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  margin: 4px 0 8px 7px;
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  min-width: 0;
+  min-height: 28px;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 22px;
+}
+
+.row > :first-child {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.item {
+  display: flex;
+  min-height: 28px;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 3px 0;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 22px;
+}
+
+.item > :first-child {
+  margin-top: 3px;
+}
+
+.now {
+  color: var(--text);
+}
+
+.over {
+  text-decoration: line-through;
+}
+
+.group {
+  margin: 4px 0 0;
+  color: var(--text-3);
+  font-size: var(--font-small);
+  line-height: 20px;
+}
+
+.workButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: -8px;
+}
+
+.side {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--font-small);
+}
+
+.files {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.files > .list > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.file {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 14px;
+  border: 0;
+  color: var(--text);
+  background: none;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.file:hover {
+  background: var(--hover);
+}
+
+.file > :first-child {
+  min-width: 0;
+  flex: 1;
+}
+
+.change {
+  margin: 12px 0 20px;
+  color: var(--text-3);
+  font-size: var(--font-small);
+  line-height: 20px;
+  text-align: center;
+}
+
+@media (pointer: coarse) {
+  .choice,
+  .file,
+  button.line {
+    min-height: 44px;
+  }
+
+  .choice {
+    padding-block: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring {
+    animation: none;
+  }
+
+  svg.chevron {
+    transition: none;
+  }
+}
+
+.path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

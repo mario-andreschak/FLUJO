@@ -68,6 +68,11 @@ interface TurnViewProps {
   mark?: { messageId: string; element: ReactNode };
 }
 
+/** Cards that need nobody are lines of a list. */
+function isLine(part: TalkPart): boolean {
+  return part.kind === 'slot' && !['matter', 'files', 'app', 'setup'].includes(part.slot.kind);
+}
+
 export const TurnView = memo(function TurnView({
   turn, open, run, isStopping, isWaiting, isFollowing, own, mark,
 }: TurnViewProps) {
@@ -93,7 +98,7 @@ export const TurnView = memo(function TurnView({
     if (part.kind === 'steps') {
       return isFolded
         ? <Steps steps={part.steps} />
-        : <LastSteps steps={part.steps} isLast={part === lastSteps} isThinking={saysNow && part === parts.at(-1)} />;
+        : <LastSteps steps={part.steps} isLast={part === lastSteps} isThinking={saysNow && part === parts.findLast(({ kind }) => kind !== 'slot')} />;
     }
     const isAnswer = part.kind === 'text' && (isFolded ? !isInWork(part) : !turn.live && answers.has(part.id));
     return <MessageView message={part.message} as={isAnswer ? 'answer' : 'words'} isOpen={part.message === open} />;
@@ -114,7 +119,7 @@ export const TurnView = memo(function TurnView({
         const shown = show(part);
         const isMessage = part.kind === 'text' || part.kind === 'note';
         return shown && (
-          <div key={part.id} role={isMessage ? undefined : 'listitem'} className={isMessage ? undefined : styles.work}>
+          <div key={part.id} role={isMessage ? undefined : 'listitem'} className={isMessage ? undefined : isLine(part) ? styles.line : styles.work}>
             {mark?.messageId === part.id && mark.element}
             {shown}
           </div>

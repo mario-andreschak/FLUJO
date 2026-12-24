@@ -1,0 +1,44 @@
+'use client';
+
+import type { TalkSlot, TalkTarget } from '../types';
+import { AnsweredCard } from './AnsweredCard';
+import { AppCard, type AppContext } from './AppCard';
+import { ChecklistCard } from './ChecklistCard';
+import { FilesCard } from './FilesCard';
+import { MatterCard } from './MatterCard';
+import { SetupLine } from './SetupLine';
+import { SummaryCard } from './SummaryCard';
+import { TeamCard } from './TeamCard';
+import { WorkflowCard } from './WorkflowCard';
+
+export interface SlotCardProps {
+  slot: TalkSlot;
+  chatId: string;
+  /** When the person opened the chat. */
+  openedAt: number;
+  onShow: (target: TalkTarget) => void;
+  onAppContext?: AppContext;
+}
+
+/** Everything in the talk that is more than text and steps. */
+export function SlotCard({ slot, chatId, openedAt, onShow, onAppContext }: SlotCardProps) {
+  switch (slot.kind) {
+    case 'matter': return <MatterCard matter={slot.matter} />;
+    case 'answered': return <AnsweredCard id={slot.id} step={slot.step} />;
+    case 'files': return <FilesCard files={slot.files} onShow={onShow} />;
+    case 'checklist': return <ChecklistCard id={slot.id} items={slot.items} />;
+    case 'workflow': return <WorkflowCard id={slot.id} chatId={chatId} step={slot.step} onShow={onShow} />;
+    case 'team': return <TeamCard id={slot.id} chatId={chatId} teamId={slot.teamId} onShow={onShow} />;
+    case 'summary': return <SummaryCard message={slot.message} />;
+    case 'setup': return <SetupLine id={slot.id} change={slot.change} />;
+    case 'app': return (
+      <AppCard
+        chatId={chatId}
+        message={slot.message}
+        step={slot.step}
+        isNew={slot.message.timestamp >= openedAt}
+        onAppContext={onAppContext}
+      />
+    );
+  }
+}

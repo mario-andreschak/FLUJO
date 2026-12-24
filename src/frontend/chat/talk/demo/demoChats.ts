@@ -1,4 +1,5 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { finishedCards, waitingCards } from './cardDemos';
 import { pause, type DemoChat, type DemoMessage, type DemoTeller } from './demoServer';
 
 const MINUTE = 60_000;
@@ -211,6 +212,8 @@ export const demoChats = {
   ]),
   picture: withPicture,
   helpers: withHelpers,
+  cards: finishedCards,
+  'needs-you': waitingCards,
 } satisfies Record<string, () => DemoChat>;
 
 export type DemoName = keyof typeof demoChats;

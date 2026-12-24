@@ -6,26 +6,13 @@ import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import type { OwnMessage } from '../store';
+import { Media } from './cards/Media';
 import { MessageActions } from './MessageActions';
 import { mediaOf, remarkOf, textOf } from './messageContent';
 import { useTalk } from './talkContext';
 import { TalkText } from './TalkText';
 import styles from './ReadingColumn.module.css';
-
-function Media({ part }: { part: ModelMediaPart }) {
-  const { t } = useI18n();
-  const url = mediaDataUrl(part);
-  if (!url) return null;
-  if (part.type === 'image') {
-    // eslint-disable-next-line @next/next/no-img-element -- a picture of a chat has no known size and may be a data URL
-    return <img className={styles.picture} src={url} alt={part.name ?? t('chat.talk.picture')} />;
-  }
-  if (part.type === 'audio') return <audio className={styles.sound} controls src={url} />;
-  if (part.type === 'video') return <video className={styles.picture} controls src={url} />;
-  return <a className={styles.file} href={url} download={part.name}>{part.name ?? t('chat.messages.downloadFile')}</a>;
-}
 
 function Content({ message }: { message: FlujoChatMessage }) {
   const { t } = useI18n();
@@ -90,9 +77,11 @@ interface MessageViewProps {
 
 export const MessageView = memo(function MessageView({ message, as, isOpen, own }: MessageViewProps) {
   const { t } = useI18n();
+  const { editor } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
   const speaker = useSpeaker(message);
   const [isActive, setActive] = useState(false);
+  const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && speaker === undefined;
   const hasActions = as !== 'words' && !isOpen && !own;
 
@@ -107,6 +96,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
     if (!currentTarget.contains(document.activeElement)) currentTarget.focus({ preventScroll: true });
   };
 
+  if (editor?.messageId === message.id) return <div role="listitem" data-message={message.id}>{editor.element}</div>;
   return (
     <div
       role="listitem"
@@ -129,9 +119,9 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
       {own && <SendingState own={own} />}
       {hasActions && (
         <div className={styles.below}>
-          {isActive && (
+          {(isActive || menuAt) && (
             <>
-              <MessageActions message={message} isMine={isMine} />
+              <MessageActions message={message} isMine={isMine} menuAt={menuAt} onMenu={setMenuAt} />
               <time className={styles.time} dateTime={new Date(message.timestamp).toISOString()} title={when}>{time}</time>
             </>
           )}

@@ -1,0 +1,224 @@
+.find {
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  background: var(--page);
+}
+
+.findRow {
+  display: flex;
+  max-width: 808px;
+  align-items: center;
+  gap: 4px;
+  margin: 0 auto;
+  padding: 6px 12px 6px 24px;
+}
+
+.findField {
+  min-width: 0;
+  flex: 1;
+}
+
+/* The panel has its own button to close. */
+.findField input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.count {
+  flex: none;
+  padding: 0 4px;
+  color: var(--text-3);
+  font-size: var(--font-small);
+}
+
+.hits {
+  max-width: 808px;
+  max-height: min(280px, 40vh);
+  margin: 0 auto;
+  overflow: auto;
+  padding: 0 12px 8px;
+  list-style: none;
+}
+
+.hit {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  background: none;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 20px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.hit:hover {
+  background: var(--hover);
+}
+
+.hit[aria-current] {
+  background: var(--selected);
+}
+
+.hitText {
+  display: block;
+}
+
+.when {
+  color: var(--text-3);
+  font-size: var(--font-small);
+}
+
+.note {
+  max-width: 808px;
+  margin: 0 auto;
+  padding: 0 24px 6px;
+  color: var(--text-3);
+  font-size: var(--font-small);
+  line-height: 20px;
+}
+
+.changesButton {
+  justify-self: start;
+}
+
+.sheet {
+  display: grid;
+  gap: 16px;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 23px;
+}
+
+.sheet p,
+.sheet h3 {
+  margin: 0;
+  padding: 0;
+}
+
+.sheet h3 {
+  font-size: 15px;
+  font-weight: 620;
+}
+
+.choices {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choices > legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 620;
+}
+
+.choice {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.choice input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.files {
+  margin: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  list-style: none;
+}
+
+.files > li {
+  display: flex;
+  min-height: 36px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding: 6px 14px;
+  font-size: 13.5px;
+}
+
+.files > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.files > li > :last-child {
+  color: var(--text-3);
+  font-size: var(--font-small);
+}
+
+.changes {
+  max-height: 50vh;
+  margin: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--sunken);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.problem {
+  color: var(--bad);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.editor {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0 24px;
+}
+
+.notice {
+  display: flex;
+  max-width: 808px;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto;
+  padding: 4px 12px 4px 24px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 21px;
+}
+
+.notice > span {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .hit,
+  .choice {
+    min-height: 44px;
+  }
+}
+
+.path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -1,6 +1,7 @@
 import { contentOf, withWord } from '@/frontend/chat/store/chatWords';
 import { joinBeside } from '@/frontend/chat/store/messagePages';
 import type { ChatContent } from '@/frontend/chat/store/state';
+import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import { answersOf, canFold, stepsOf, turnsOf } from '@/frontend/chat/talk/turns';
 import type { TalkPart, TalkTurn } from '@/frontend/chat/talk/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -91,6 +92,24 @@ describe('turnsOf', () => {
     expect(slots.map(slot => slot.kind)).toEqual(['app', 'workflow', 'files']);
     expect(slots[0].kind === 'app' && slots[0].message.id).toBe('5');
     expect(slots[2].kind === 'files' && slots[2].files).toHaveLength(2);
+  });
+
+  it('turns a no of the person, a team, a to-do list, a summary and a new setup into cards', () => {
+    const [before, turn] = turnsIn([
+      answers('1', `${COMPACTION_SUMMARY_MARKER} The shop`),
+      asks('2'), calls('3', 'no', 'bash__run', { command: 'x' }), results('4', 'no', 'tool denied'),
+      calls('5', 'plan', 'update_plan', { plan: [{ step: 'Look', status: 'completed' }, { step: 'Build', status: 'pending' }] }),
+      results('6', 'plan'), calls('7', 'team', 'team_start'), results('8', 'team', '{"teamId":"t-1"}'),
+      answers('9'), { ...says('user', '10', ''), role: 'system', setupChange: { folder: null } } as FlujoChatMessage,
+    ]);
+    const slotsOf = ({ parts }: TalkTurn) => parts.flatMap(part => part.kind === 'slot' ? [part.slot] : []);
+    expect(slotsOf(before).map(({ kind }) => kind)).toEqual(['summary']);
+    expect(slotsOf(turn).map(({ kind }) => kind)).toEqual(['answered', 'team', 'checklist', 'setup']);
+    expect(stepsOf(turn).map(({ id }) => id)).toEqual(['plan', 'team']);
+    expect(slotsOf(turn)).toContainEqual(expect.objectContaining({ kind: 'team', teamId: 't-1' }));
+    expect(slotsOf(turn)).toContainEqual(expect.objectContaining({
+      items: [{ text: 'Look', state: 'done' }, { text: 'Build', state: 'open' }],
+    }));
   });
 });
 

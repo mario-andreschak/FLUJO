@@ -9,7 +9,10 @@ import type { ReadingColumnProps } from './types';
 const nothing: ReadonlySet<string> = new Set();
 
 type TalkOfChatProps =
-  & Pick<ReadingColumnProps, 'ref' | 'helpers' | 'renderSlot' | 'renderStep' | 'onReadHelper' | 'onAction'>
+  & Pick<
+    ReadingColumnProps,
+    | 'ref' | 'helpers' | 'editor' | 'readAloud' | 'copied' | 'end' | 'renderSlot' | 'renderStep' | 'onReadHelper' | 'onAction'
+  >
   & { chatId: string };
 
 /** The reading column of an opened chat, with what the store knows about it. */

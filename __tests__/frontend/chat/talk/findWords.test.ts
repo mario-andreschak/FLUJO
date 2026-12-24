@@ -1,0 +1,29 @@
+/** @jest-environment jsdom */
+import { hitsIn, placesOf, rangesOf } from '@/frontend/chat/talk/places/findWords';
+import { answers, asks, pagesOf, results } from './talkFixtures';
+
+describe('finding words', () => {
+  it('does not mind capitals and accents, and keeps the places right', () => {
+    const text = 'Das Café im CAFE, ein İ und cafe\u0301';
+    expect(placesOf('café', text).map(([from, to]) => text.slice(from, to))).toEqual(['Café', 'CAFE', 'cafe']);
+  });
+
+  it('finds nothing for nothing', () => {
+    expect(placesOf('  ', 'abc')).toEqual([]);
+  });
+
+  it('marks a word that is made of several pieces', () => {
+    document.body.innerHTML = '<p>One wo<b>r</b>d and a <i>word</i></p>';
+    expect(rangesOf('word', document.body).map(range => range.toString())).toEqual(['word', 'word']);
+  });
+
+  it('gives the newest place first with some text around it, and the messages of the person without words', () => {
+    const pages = pagesOf([
+      asks('1', 'Where is the key?'), answers('2', `${'a '.repeat(80)}the key lies here`), results('3', 'x', 'key'), asks('4', 'Thanks'),
+    ], 2);
+    expect(hitsIn(pages, 'KEY').map(({ messageId, text }) => [messageId, text])).toEqual([
+      ['2', expect.stringMatching(/^…a a.*the key lies here$/)], ['1', 'Where is the key?'],
+    ]);
+    expect(hitsIn(pages, '').map(({ messageId }) => messageId)).toEqual(['4', '1']);
+  });
+});

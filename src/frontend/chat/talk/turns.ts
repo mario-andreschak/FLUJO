@@ -2,12 +2,14 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun, MessagePage, StepLine } from '@/shared/types/chatPage';
 import { SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
-import { mediaOf, saysSomething } from './messageContent';
-import type { TalkHelper, TalkPart, TalkStep, TalkTurn } from './types';
+import { HUMAN_STEP_REJECTED_RESULT, HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
+import { checklistOf } from './checklist';
+import { isSummary, mediaOf, saysSomething, textOf } from './messageContent';
+import type { TalkHelper, TalkPart, TalkSlot, TalkStep, TalkTurn } from './types';
 
 type Messages = readonly FlujoChatMessage[];
 
-function isFromPerson({ role, agentMessage, triggerEvent, goalTurn, flujoNotice }: FlujoChatMessage): boolean {
+export function isFromPerson({ role, agentMessage, triggerEvent, goalTurn, flujoNotice }: FlujoChatMessage): boolean {
   return role === 'user' && !agentMessage && !triggerEvent && !goalTurn && !flujoNotice;
 }
 
@@ -16,8 +18,8 @@ function startsTurn(message: FlujoChatMessage): boolean {
   return isFromPerson(message) || (message.role === 'user' && !message.injected && !message.flujoNotice);
 }
 
-function belongsToTalk({ role, depth }: FlujoChatMessage): boolean {
-  return !depth && (role === 'user' || role === 'assistant' || role === 'tool');
+function belongsToTalk({ role, depth, setupChange }: FlujoChatMessage): boolean {
+  return !depth && (role !== 'system' || setupChange !== undefined);
 }
 
 interface Stretch {
@@ -76,6 +78,19 @@ function createWork(isLive: boolean) {
   const steps: TalkStep[] = [];
   const unfinished: TalkStep['state'] = isLive ? 'working' : 'stopped';
 
+  /** One card for one thing: it moves down to where it was used last. */
+  const addSlot = (slot: TalkSlot) => {
+    const shown = parts.findIndex(part => part.id === slot.id);
+    if (shown >= 0) parts.splice(shown, 1);
+    parts.push({ kind: 'slot', id: slot.id, slot });
+  };
+
+  /** Behind what was said and done, and before the line that says what is different from the next message on. */
+  const addAtEnd = (slot: TalkSlot) => {
+    const end = parts.findLastIndex(part => part.kind !== 'slot' || part.slot.kind !== 'setup') + 1;
+    parts.splice(end, 0, { kind: 'slot', id: slot.id, slot });
+  };
+
   const addStep = (step: TalkStep) => {
     const twins = steps.filter(({ id }) => id === step.id || id.startsWith(`${step.id}#`)).length;
     const added = twins ? { ...step, id: `${step.id}#${twins}` } : step;
@@ -84,8 +99,16 @@ function createWork(isLive: boolean) {
     if (last?.kind === 'steps') last.steps = [...last.steps, added];
     else parts.push({ kind: 'steps', id: `steps:${added.id}`, steps: [added] });
     if (added.toolName.endsWith('run_workflow')) {
-      parts.push({ kind: 'slot', id: `workflow:${added.id}`, slot: { kind: 'workflow', id: added.id, step: added } });
+      addSlot({ kind: 'workflow', id: `workflow:${added.id}`, step: added });
     }
+  };
+
+  /** What the person decided is one line, not a step and a card. */
+  const replaceWithCard = (step: TalkStep, slot: TalkSlot) => {
+    const block = parts.find(part => part.kind === 'steps' && part.steps.includes(step));
+    if (block?.kind === 'steps') block.steps = block.steps.filter(other => other !== step);
+    if (block?.kind === 'steps' && !block.steps.length) parts.splice(parts.indexOf(block), 1);
+    addSlot(slot);
   };
 
   const addAnswer = (message: FlujoChatMessage) => {
@@ -103,7 +126,8 @@ function createWork(isLive: boolean) {
         helpers: conversationId ? [{ chat: conversationId, name }] : [],
       });
     }
-    if (saysSomething(message)) parts.push({ kind: 'text', id, message });
+    if (isSummary(message)) addSlot({ kind: 'summary', id, message });
+    else if (saysSomething(message)) parts.push({ kind: 'text', id, message });
     for (const call of message.tool_calls ?? []) {
       const target = message.mcpToolCalls?.[call.id];
       addStep({
@@ -125,13 +149,16 @@ function createWork(isLive: boolean) {
     if (!step) return;
     step.result = message;
     step.endedAt = message.timestamp;
-    step.state = saysError(message) ? 'failed' : 'done';
+    const isDenied = textOf(message) === HUMAN_STEP_REJECTED_RESULT;
+    step.state = isDenied ? 'stopped' : saysError(message) ? 'failed' : 'done';
     if (isHelperCall(step)) step.helpers = helpersIn(message.content);
+    if (isDenied || step.toolName === HUMAN_STEP_TOOL_NAME || stepLineOf(step).key === 'chat.step.askedYou') {
+      replaceWithCard(step, { kind: 'answered', id: `answered:${step.id}`, step });
+    }
+    const teamId = step.toolName.endsWith('team_start') && /"teamId"\s*:\s*"([^"]+)"/.exec(textOf(message))?.[1];
+    if (teamId) addSlot({ kind: 'team', id: `team:${teamId}`, teamId });
     if (message.ui) {
-      const id = `app:${message.ui.serverName}:${message.ui.uri}`;
-      const shown = parts.findIndex(part => part.id === id);
-      if (shown >= 0) parts.splice(shown, 1);
-      parts.push({ kind: 'slot', id, slot: { kind: 'app', id, message } });
+      addSlot({ kind: 'app', id: `app:${message.ui.serverName}:${message.ui.uri}`, message, step });
     }
   };
 
@@ -150,7 +177,14 @@ function createWork(isLive: boolean) {
     else addStep({ ...fact, helpers });
   };
 
-  return { parts, addAnswer, addResult, addFact };
+  /** The to-do list as the agent wrote it last. */
+  const addChecklist = (id: string) => {
+    const items = steps.map(step => stepLineOf(step).key === 'chat.step.todo' ? checklistOf(step.arguments) : [])
+      .findLast(list => list.length > 0);
+    if (items) addAtEnd({ kind: 'checklist', id, items });
+  };
+
+  return { parts, addSlot, addAtEnd, addAnswer, addResult, addFact, addChecklist };
 }
 
 function isHelperCall({ toolName }: TalkStep): boolean {
@@ -173,7 +207,8 @@ function keepIds(parts: TalkPart[], before: TalkTurn | undefined): TalkPart[] {
 function partsOf(messages: Messages, hasEnd: boolean, run: ChatRun | undefined, knownSteps: ReadonlySet<string>) {
   const work = createWork(run !== undefined);
   for (const message of messages) {
-    if (message.role === 'assistant') work.addAnswer(message);
+    if (message.setupChange) work.addSlot({ kind: 'setup', id: message.id, change: message.setupChange });
+    else if (message.role === 'assistant') work.addAnswer(message);
     else if (message.role === 'tool') work.addResult(message);
     else if (message !== messages[0] || !startsTurn(message)) {
       work.parts.push({ kind: 'note', id: message.id, message });
@@ -182,10 +217,10 @@ function partsOf(messages: Messages, hasEnd: boolean, run: ChatRun | undefined, 
   for (const step of run?.steps ?? []) {
     if (!knownSteps.has(step.id) && step.startedAt >= messages[0].timestamp) work.addFact(step);
   }
+  work.addChecklist(`checklist:${messages[0].id}`);
   const files = new Map(messages.flatMap(message => message.changedFiles ?? []).map(file => [file.path, file]));
   if (files.size && hasEnd && !run) {
-    const id = `files:${messages[0].id}`;
-    work.parts.push({ kind: 'slot', id, slot: { kind: 'files', id, files: [...files.values()] } });
+    work.addAtEnd({ kind: 'files', id: `files:${messages[0].id}`, files: [...files.values()] });
   }
   return work.parts;
 }
@@ -240,9 +275,10 @@ export function answersOf(parts: readonly TalkPart[]): ReadonlySet<string> {
   return new Set((after.length ? after : texts.slice(-1)).map(part => part.id));
 }
 
-/** Pictures, sound, files and cards stay to be seen when the work is folded into one line. */
+/** Pictures, sound, files, cards and what another AI said stay to be seen when the work is folded into one line. */
 export function canFold(part: TalkPart): boolean {
-  return part.kind === 'steps' || part.kind === 'note' || (part.kind === 'text' && mediaOf(part.message).length === 0);
+  if (part.kind === 'note') return !part.message.agentMessage;
+  return part.kind === 'steps' || (part.kind === 'text' && mediaOf(part.message).length === 0);
 }
 
 export function stepsOf(turn: TalkTurn): TalkStep[] {

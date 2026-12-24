@@ -1,0 +1,69 @@
+'use client';
+
+import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import { MainButton, QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n';
+import type { Matter, MatterOptions } from '@/shared/types/chatPage';
+import { AskCard, LineCard, Mark } from './Card';
+import { useMatter } from './matterCards';
+import { useOtherAi } from './OtherAi';
+import { toolRequestOf } from './request';
+import styles from './Cards.module.css';
+
+const actions: Record<string, TranslationKey> = {
+  retry: 'chat.talk.tryAgain',
+  happened: 'chat.card.itHappened',
+  again: 'chat.card.doAgain',
+  stop: 'chat.card.stop',
+};
+
+/** Work stopped, and only the person can say how it goes on. */
+export function DecisionCard({ matter }: { matter: Matter }) {
+  const { t } = useI18n();
+  const { from, problem, answer, offers } = useMatter(matter);
+  const { button, choice } = useOtherAi({
+    chatId: matter.helper ?? matter.chat, onChanged: () => answer({ action: 'retry' }),
+  });
+  const { error, ai, tool, arguments: args } = (matter.options ?? {}) as MatterOptions['decision'];
+  const kind = error?.errorClass;
+  const whole = tool && toolRequestOf(tool, args).whole;
+  const details = error && [error.message, error.code, error.httpStatus && `HTTP ${error.httpStatus}`].filter(Boolean).join('\n');
+  const canSignIn = kind === 'authentication' || kind === 'authorization' || kind === 'configuration';
+  const [first, ...others] = matter.actions;
+  const words = (action: string) => actions[action] ? t(actions[action]) : action;
+  return (
+    <AskCard
+      from={from}
+      tone={error ? 'failed' : 'needs-you'}
+      title={kind ? t(`chat.card.error.${kind}`) : matter.text}
+      why={kind ? t(`chat.card.errorHelp.${kind}`) : matter.why}
+      problem={problem}
+      buttons={!choice && (
+        <>
+          {canSignIn && (
+            <MainButton href={ai ? `/models?edit=${encodeURIComponent(ai.id)}` : '/models'}>{t('chat.card.openAi')}</MainButton>
+          )}
+          {first && (canSignIn
+            ? <QuietButton onClick={() => answer({ action: first })}>{words(first)}</QuietButton>
+            : <MainButton onClick={() => answer({ action: first })}>{words(first)}</MainButton>)}
+          {others.map(action => (
+            <QuietButton key={action} onClick={() => answer({ action })}>{words(action)}</QuietButton>
+          ))}
+          {error && offers('retry') && button}
+        </>
+      )}
+    >
+      {tool && <p className={styles.small}>{tool.replace(/^mcp__/, '').split('__').join(' · ')}</p>}
+      {whole && <pre className={styles.code}>{whole}</pre>}
+      {details && (
+        <div>
+          <LineCard id={`details:${matter.id}`} mark={<Mark icon={InfoOutlined} />} words={t('chat.card.details')}>
+            <pre className={styles.code}>{details}</pre>
+          </LineCard>
+        </div>
+      )}
+      {choice}
+    </AskCard>
+  );
+}

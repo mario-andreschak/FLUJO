@@ -1,0 +1,17 @@
+.talk {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.column {
+  min-height: 0;
+  flex: 1;
+}
+
+.end {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}

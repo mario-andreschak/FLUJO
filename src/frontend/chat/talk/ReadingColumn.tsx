@@ -59,7 +59,7 @@ function DayMark({ at, today }: { at: number; today: string }) {
 export function ReadingColumn(props: ReadingColumnProps) {
   const {
     ref, pages, open, run, stopping = false, own, matters, seen, place, unfolded, folder, helpers,
-    renderSlot, renderStep, onReadHelper, onUnfold, onAction,
+    editor, readAloud, copied, end, renderSlot, renderStep, onReadHelper, onUnfold, onAction,
   } = props;
   const { t, tp } = useI18n();
   const scroller = useRef<HTMLDivElement>(null);
@@ -150,12 +150,12 @@ export function ReadingColumn(props: ReadingColumnProps) {
   }, [sentNow, goToEnd]);
 
   const talk = useMemo<TalkContextValue>(() => ({
-    unfolded, folder, helpers, renderSlot, renderStep, onReadHelper, onAction,
+    unfolded, folder, helpers, editor, readAloud, copied, renderSlot, renderStep, onReadHelper, onAction,
     onUnfold(id, isOpen) {
       scroll.current?.hold();
       onUnfold(id, isOpen);
     },
-  }), [unfolded, folder, helpers, renderSlot, renderStep, onReadHelper, onAction, onUnfold]);
+  }), [unfolded, folder, helpers, editor, readAloud, copied, renderSlot, renderStep, onReadHelper, onAction, onUnfold]);
 
   const written = useMemo(
     () => loaded.slice(-2).flatMap(shownMessages).filter(message => message.role === 'assistant'),
@@ -200,6 +200,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
                 {renderSlot({ kind: 'matter', id: matter.id, matter })}
               </div>
             ))}
+            {end && <div role="listitem" className={styles.work}>{end}</div>}
           </div>
         </div>
         {!isFollowing && (

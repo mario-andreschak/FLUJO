@@ -1,5 +1,6 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ModelMediaPart } from '@/shared/types/model/media';
+import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 
 function partsOf({ content }: FlujoChatMessage) {
   return Array.isArray(content) ? content : [];
@@ -23,6 +24,10 @@ export function mediaOf(message: FlujoChatMessage): ModelMediaPart[] {
     return [];
   });
   return [...attached, ...(message.media ?? [])];
+}
+
+export function isSummary(message: FlujoChatMessage): boolean {
+  return textOf(message).startsWith(COMPACTION_SUMMARY_MARKER);
 }
 
 /** What stopped an answer early or left it empty. */

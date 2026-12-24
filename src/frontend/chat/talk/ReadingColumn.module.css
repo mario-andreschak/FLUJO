@@ -135,24 +135,6 @@
   line-height: 20px;
 }
 
-.picture {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin-top: 12px;
-  border-radius: 12px;
-}
-
-.sound {
-  display: block;
-  width: 100%;
-  margin-top: 12px;
-}
-
-.file {
-  color: var(--accent-text);
-}
-
 .below {
   display: flex;
   height: 30px;
@@ -230,8 +212,13 @@ button.step:hover {
   transform: rotate(90deg);
 }
 
-.work:has(+ .now) {
+.work:has(+ .now),
+.work:has(+ .line) {
   margin-bottom: 0;
+}
+
+.line:not(:has(+ .line)) {
+  margin-bottom: 16px;
 }
 
 .steps {
