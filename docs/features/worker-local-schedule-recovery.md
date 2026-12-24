@@ -87,9 +87,11 @@ changed or invalid provenance/configuration returns 409. Its response contains
 the recovery status and uses `Cache-Control: no-store`. Preserve tokens in secret
 environment/configuration storage, never in evidence logs or committed examples.
 
-The first profile supports ordinary cron plans with default/skip overlap and
-unrestricted/singleton start restriction. Persona, other trigger types,
-queue/parallel overlap, emergency, exclusive and super-exclusive plans remain
+The first profile supports ordinary cron plans with queue (the default) or skip
+overlap and unrestricted/singleton start restriction. With queue, an occurrence
+claims its turn only after the one before it has ended; what still waits is not
+replayed when the worker stops. Persona, other trigger types,
+parallel overlap, emergency, exclusive and super-exclusive plans remain
 suppressed. This limitation leaves the broader production gates open.
 
 ## Read status and retain uncertainty

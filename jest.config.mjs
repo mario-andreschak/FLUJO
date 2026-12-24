@@ -25,6 +25,9 @@ const moduleNameMapper = {
   // CommonJS mode cannot run. Its ESM files are transformed like the others.
   "^unpdf$": "<rootDir>/node_modules/unpdf/dist/index.mjs",
   "^unpdf/pdfjs$": "<rootDir>/node_modules/unpdf/dist/pdfjs.mjs",
+  // A script FACTORY's job board imports for its cloud part. It ends in a
+  // top-level await, which Jest's CommonJS mode cannot run.
+  "/scripts/watch-pilot\\.mjs$": "<rootDir>/__tests__/ultrateam/watchPilotAdapter.ts",
   // Direct backend compatibility tests retain their existing mocked policy
   // modules; subprocess tests still load the compiled standalone package.
   "^@flujo-ai/mcp-shared$": "<rootDir>/__tests__/mcp/mcpSharedJestAdapter.ts",
@@ -64,6 +67,8 @@ const esmOnlyTestPackages = [
   "@agentclientprotocol/sdk",
   // The Codex SDK, run for real against the model stand-in.
   "@openai/codex-sdk",
+  // The job board of AI teams.
+  "flujo-factory",
   // The agent builder's flow canvas: xyflow 13 and the d3 modules it uses.
   "@xyflow/react",
   "@xyflow/system",

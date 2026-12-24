@@ -2,7 +2,7 @@
 import { cancelPendingElicitation, clearPendingQuestion, shouldHydratePendingInputs } from './elicitationState';
 import { isRepeatClick } from '@/frontend/utils/repeatClick';
 
-import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useReducer, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { Box, Paper, Typography, Divider, CircularProgress, Alert, Button, Chip, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions, Drawer, IconButton, Tooltip, TextField, ToggleButton, ToggleButtonGroup, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
@@ -267,6 +267,8 @@ export interface Conversation {
 }
 
 export interface ChatApiResponse extends Partial<Conversation> {
+  /** Set when an answered call belongs to a team and the chat's own run is over: the chat's own status (#1965). */
+  chat_status?: Conversation['status'];
   conversation_id?: string;
   pendingToolCalls?: OpenAI.ChatCompletionMessageFunctionToolCall[];
   debugState?: DebuggerStateView;
@@ -916,6 +918,7 @@ const Chat: React.FC = () => {
 
   // Live execution stats, driven by the SSE event stream while a run is active.
   const [liveStats, setLiveStats] = useState<LiveRunStats | null>(null);
+  const [agentReads, readAgentAgain] = useReducer((reads: number) => reads + 1, 0);
   // Issue #400: the server hit a bounded provider session/rate limit and is
   // WAITING before it replays the same model call. Carries the owning
   // conversation so a background run can never paint a countdown onto whatever
@@ -1361,6 +1364,9 @@ const Chat: React.FC = () => {
       if (conversation.status === 'awaiting_tool_approval' && conversation.pendingToolCalls?.length
         && loadingConversationIdRef.current !== id) {
         setPendingToolCalls(unansweredToolCalls(conversation.pendingToolCalls, answeredToolCallIdsRef.current));
+      } else if (isFinishedRunStatus(conversation.status) && !conversation.pendingInputs?.toolCalls?.length
+        && loadingConversationIdRef.current !== id) {
+        setPendingToolCalls(null);
       }
       // Issue #383 (gap 2): rehydrate the error message + code from the
       // server so it survives a reload or re-selecting an older errored
@@ -2380,6 +2386,7 @@ const Chat: React.FC = () => {
 
     switch (event.type) {
       case 'run:start':
+        readAgentAgain();
         setSdkStatus(null);
         setLiveStats({ totalTokens: 0, activeNode: null, startedAt: Date.now(), lastEventAt: Date.now() });
         setLiveActivity(EMPTY_LIVE_ACTIVITY);
@@ -3120,6 +3127,7 @@ const Chat: React.FC = () => {
       // Call the backend PATCH endpoint
       const updatedSummaryFromServer = await chatService.updateConversationFlow(currentConversationId, flowId);
       log.info('Successfully updated flowId on backend', { conversationId: currentConversationId, flowId });
+      readAgentAgain();
 
       // --- Confirm UI Update with Server Data ---
       // Use functional update to ensure we're acting on the latest state
@@ -4411,6 +4419,13 @@ const Chat: React.FC = () => {
       // handler. Live updates also arrive over the already-open SSE stream.
       const data = await chatService.respondToToolCall(currentConversationId, action, toolCallId);
       log.debug(`Tool response successful`, { conversationId: currentConversationId, action, toolCallId });
+      if (data.chat_status && runRequestsRef.current.isNewest(request)) {
+        markConvRunning(currentConversationId, false);
+        patchConversationStatus(currentConversationId, data.chat_status);
+        releaseLiveView(currentConversationId);
+        void fetchDetailedConversation(currentConversationId);
+        return;
+      }
       handleApiResponse(data, request);
 
     } catch (err) {
@@ -6473,6 +6488,7 @@ const Chat: React.FC = () => {
             modelControlActive={viewingQuickChat && Boolean(quickChatConfig.config.modelOverrides)}
             slashCommands={slashCommands}
             slashNoticeKey={currentConversationId}
+            conversationId={currentConversationId}
           />
         </Box>}
         </Box> {/* End Chat Area */}
@@ -6535,8 +6551,9 @@ const Chat: React.FC = () => {
               }}
             >
               <ExecutedFlowPanel
+                conversationId={currentConversationId}
                 flowId={detailedConversation?.flowId || currentConversationSummary?.flowId || null}
-                flowSnapshot={debugState?.flowSnapshot ?? null}
+                agentRevision={`${currentConversationSummary?.status}-${agentReads}`}
                 executedNodeIds={executedNodeIds}
                 liveActivity={liveActivity}
                 selectedNodeId={selectedPreviewNodeId}
@@ -6653,8 +6670,9 @@ const Chat: React.FC = () => {
         >
           <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
             <ExecutedFlowPanel
+              conversationId={currentConversationId}
               flowId={detailedConversation?.flowId || currentConversationSummary?.flowId || null}
-              flowSnapshot={debugState?.flowSnapshot ?? null}
+              agentRevision={`${currentConversationSummary?.status}-${agentReads}`}
               executedNodeIds={executedNodeIds}
               liveActivity={liveActivity}
               selectedNodeId={selectedPreviewNodeId}

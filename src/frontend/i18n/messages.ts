@@ -17,6 +17,7 @@ import { ultrateamMessageRows } from './catalogs/ultrateam';
 import { docsMessageRows } from './catalogs/docs';
 import { validationMessageRows } from './catalogs/validation';
 import { ticketsMessageRows } from './catalogs/tickets';
+import { trashMessageRows } from './catalogs/trash';
 import { meetingsMessageRows } from './catalogs/meetings';
 import { personasMessageRows } from './catalogs/personas';
 import { rolesMessageRows } from './catalogs/roles';
@@ -263,6 +264,7 @@ const messageRows = {
   ...docsMessageRows,
   ...validationMessageRows,
   ...ticketsMessageRows,
+  ...trashMessageRows,
   ...meetingsMessageRows,
   ...personasMessageRows,
   ...rolesMessageRows,

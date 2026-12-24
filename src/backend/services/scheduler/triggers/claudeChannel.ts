@@ -6,13 +6,13 @@ import type { ArmedTrigger } from './types';
 /**
  * "A connected app reports an event" with Claude channel messages as the source
  * (#1401). The server pushes on the open MCP connection, so FLUJO keeps the
- * server running and connected, and holds messages briefly while it cannot
- * start work yet.
+ * server running and connected, and holds messages while it writes their
+ * starts to the durable line.
  *
- * Channels have no acknowledgement or replay, so this is best effort: a short,
- * bounded wait instead of refusing at once, then a visible note. Bursts become
- * one run. A batch that was tried once is retried exactly as it was, so a
- * steered message keeps its id and is never added twice.
+ * Channels have no acknowledgement or replay, so a message stays held without
+ * a count or age cutoff until its start is written. Bursts become one run. A
+ * batch that was tried once is retried exactly as it was, so a steered message
+ * keeps its id and is never added twice.
  */
 export type ChannelDeliveryOutcome = HeldDeliveryOutcome;
 
@@ -30,33 +30,19 @@ export interface ClaudeChannelDeps {
   /** Wait for more of a burst before starting work. */
   batchDelayMs?: number;
   maxBatch?: number;
-  /** Messages held while busy; when full the oldest are dropped. */
-  maxPending?: number;
   /** Bytes held while busy; scales with the machine's memory. */
   maxPendingBytes?: number;
-  /** How long a message may wait for a busy automation. */
-  maxWaitMs?: number;
   retryDelaysMs?: number[];
   refreshMs?: number;
 }
 
-const MAX_WAIT_MS = 30 * 60_000;
-
 export function armClaudeChannel(deps: ClaudeChannelDeps): ArmedTrigger {
-  const maxWait = deps.maxWaitMs ?? MAX_WAIT_MS;
   const queue = createHeldEventQueue<McpInboundEvent>({
     deliver: deps.deliver,
-    receivedAt: event => Date.parse(event.receivedAt),
     size: event => event.content.length * 2 + JSON.stringify(event.meta).length * 2,
-    onDropped: (count, reason) => deps.onError(reason === 'late'
-      ? `${count} channel message(s) could not be started within ${Math.round(maxWait / 60_000)} minutes and were dropped. Channel messages have no delivery guarantee.`
-      : `${count} channel message(s) were dropped because the automation could not keep up. Channel messages have no delivery guarantee.`),
-    now: deps.now,
     batchDelayMs: deps.batchDelayMs,
     maxBatch: deps.maxBatch,
-    maxPending: deps.maxPending,
     maxPendingBytes: deps.maxPendingBytes,
-    maxWaitMs: maxWait,
     retryDelaysMs: deps.retryDelaysMs,
   });
   let disposed = false;

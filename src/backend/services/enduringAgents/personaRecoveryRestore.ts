@@ -1,6 +1,8 @@
 import { PersonaRecoveryError } from './personaRecoveryError';
 import { constants, promises as fs, type Stats } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { createLogger } from '@/utils/logger';
 import {
   getWorkspaceDir, getWorkspacesDir, withWorkspaceNamespaceMutation, WORKSPACE_SUBTREES,
 } from '@/utils/workspace';
@@ -8,7 +10,53 @@ import { atomicWriteWithoutLinks } from '@/backend/services/workspace/backupRest
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { PersonaRecoveryFileReader } from './personaRecoveryFiles';
 import { parsePersonaRecoveryJson } from './personaRecoveryArchive';
+import {
+  getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, type RuntimeProcessIdentity,
+} from './runtimeLock';
 import { planPersonaRecoveryRestore, type PersonaRecoveryRestorePreview } from './personaRecoveryPlan';
+
+const log = createLogger('backend/services/enduringAgents/personaRecoveryRestore');
+
+const STAGING_PREFIX = '.persona-restore-';
+/** Names the process that fills a staging folder; removed just before the folder is published. */
+const STAGING_OWNER_FILE = '.owner.json';
+
+async function readStagingOwner(staging: string): Promise<RuntimeProcessIdentity | undefined> {
+  try {
+    const owner = JSON.parse(await fs.readFile(path.join(staging, STAGING_OWNER_FILE), 'utf8')) as RuntimeProcessIdentity | null;
+    return Number.isSafeInteger(owner?.pid) && typeof owner?.processInstanceId === 'string' ? owner : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Remove staging folders whose recovery was killed. A folder that names no
+ * owner goes once the computer was restarted after its last change; until then
+ * a running recovery could still own it.
+ */
+export async function removeAbandonedPersonaRecoveries(): Promise<void> {
+  const root = path.resolve(getWorkspacesDir());
+  const names = await fs.readdir(root).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  for (const name of names.filter(entry => entry.startsWith(STAGING_PREFIX))) {
+    const staging = path.join(root, name);
+    try {
+      const stats = await requireDirectory(staging);
+      const owner = await readStagingOwner(staging);
+      const abandoned = owner
+        ? !await isRuntimeProcessIdentityAlive(owner)
+        : stats.mtimeMs < Date.now() - os.uptime() * 1000;
+      if (!abandoned) continue;
+      await fs.rm(staging, { recursive: true, force: true, maxRetries: 3 });
+      log.info('Removed the unfinished copy of a Persona recovery that was stopped.');
+    } catch (error) {
+      log.warn('An unfinished Persona recovery folder could not be removed; the next sweep tries again.', error);
+    }
+  }
+}
 
 export type PersonaRecoveryRestoreCheckpoint = 'validated' | 'file_written' | 'staged' | 'before_publish' | 'published';
 export interface PersonaRecoveryRestoreResult {
@@ -64,11 +112,12 @@ export async function restorePersonaRecovery(
   if (prior) return prior;
   // A leading dot fails the workspace-name grammar, so no route, worker or
   // workspace picker can select the staged files while they are incomplete.
-  const staging = await fs.mkdtemp(path.join(root, '.persona-restore-'));
+  const staging = await fs.mkdtemp(path.join(root, STAGING_PREFIX));
   const stagingStats = await requireDirectory(staging);
   let published = false;
   try {
     await fs.chmod(staging, 0o700);
+    await fs.writeFile(path.join(staging, STAGING_OWNER_FILE), JSON.stringify(await getRuntimeProcessIdentity()));
     for (const subtree of WORKSPACE_SUBTREES) await fs.mkdir(path.join(staging, subtree));
     await atomicWriteWithoutLinks(staging, path.join(staging, '.workspace.json'), Buffer.from('{"roots":[]}'));
     for (let index = 0; index < plan.files.length; index++) {
@@ -95,6 +144,7 @@ export async function restorePersonaRecovery(
       // Managed create/rename/delete operations hold this same namespace lock.
       // An external filesystem mutation is outside the registered-writer contract.
       if (await existingResult()) throw new PersonaRecoveryError('Recovery destination appeared before publication.');
+      await fs.rm(path.join(staging, STAGING_OWNER_FILE));
       await fs.rename(staging, destination);
       published = true;
       if (process.platform !== 'win32') {
@@ -116,7 +166,7 @@ export async function restorePersonaRecovery(
       });
       if (current && current.isDirectory() && !current.isSymbolicLink()
         && current.dev === stagingStats.dev && current.ino === stagingStats.ino
-        && path.dirname(staging) === root && path.basename(staging).startsWith('.persona-restore-')) {
+        && path.dirname(staging) === root && path.basename(staging).startsWith(STAGING_PREFIX)) {
         await fs.rm(staging, { recursive: true, force: true });
       }
     }

@@ -231,6 +231,9 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/telemetry/daily-active': 'admin', // installation-wide usage heartbeat
   '/api/tickets': 'workspace',
   '/api/tickets/[id]': 'workspace',
+  '/api/trash': 'workspace',
+  '/api/trash/[id]': 'workspace',
+  '/api/trash/[id]/restore': 'workspace',
   '/api/tool-result-limit': 'workspace', // the workspace's tool result size limit (#1226)
   '/api/transcription': 'workspace',
   '/api/ultrateam': 'workspace', // a chat's teams of agents and their boards (#1706)
@@ -262,6 +265,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/debug/step': 'workspace',
   '/v1/chat/conversations/[conversationId]/edit-state': 'workspace',
   '/v1/chat/conversations/[conversationId]/events': 'workspace',
+  '/v1/chat/conversations/[conversationId]/flow': 'workspace',
   '/v1/chat/conversations/[conversationId]/goal': 'workspace',
   '/v1/chat/conversations/[conversationId]/ultracode': 'workspace', // keeps workflows on for one chat (#1706)
   '/v1/chat/conversations/[conversationId]/workflows': 'workspace', // the chat's workflow runs; runs a saved workflow command (#1706)
