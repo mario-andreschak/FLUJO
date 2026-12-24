@@ -180,7 +180,7 @@ describe('when something changes while the files are read', () => {
     const { reading, letGo } = holdReading('chat');
     const comparing = server.index.listConversationSummaries();
     await reading;
-    const deleting = server.deletion.deleteConversations(['chat'], 'never');
+    const deleting = server.deletion.deleteConversations(['chat'], 'never', 'helpers-too');
     letGo();
     await Promise.all([comparing, deleting]);
     expect(await titles()).toEqual({});

@@ -15,7 +15,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
-/** Deletes chats by their ids, or all chats of a list. The list of deleted chats is emptied for good. */
+/** Deletes chats by their ids, or all chats of a list, and their helpers. The list of deleted chats is emptied for good. */
 async function POST_handler(request: NextRequest) {
   const locked = await assertUnlocked({ openai: true });
   if (locked) return locked;
@@ -49,7 +49,8 @@ async function POST_handler(request: NextRequest) {
 
   const chats = await openChats(personas);
   const hidden = chosen.filter(id => chats.isHidden(id));
-  const result = await deleteConversations(chosen.filter(id => !chats.isHidden(id)), personas ? 'with-owner-rules' : 'never');
+  const result = await deleteConversations(
+    chosen.filter(id => !chats.isHidden(id)), personas ? 'with-owner-rules' : 'never', 'helpers-too');
   const busy = [...result.kept.values()].find(({ error }) => error instanceof ConversationLogReadPressureError);
   if (busy) throw busy.error;
   const kept = [

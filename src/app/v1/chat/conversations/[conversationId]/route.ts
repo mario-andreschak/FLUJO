@@ -623,7 +623,7 @@ async function DELETE_handler(
   }
 
   const personaNotLocal = assertLocalRequest(request, { strictLoopback: true });
-  const { kept } = await deleteConversations([conversationId], personaNotLocal ? 'never' : 'with-owner-rules');
+  const { kept } = await deleteConversations([conversationId], personaNotLocal ? 'never' : 'with-owner-rules', 'only-these');
   const problem = kept.get(conversationId);
   if (!problem) return new Response(null, { status: 204 });
   if (problem.error instanceof ConversationLogReadPressureError) throw problem.error;

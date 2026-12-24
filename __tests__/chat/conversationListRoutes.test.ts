@@ -118,6 +118,17 @@ describe('deleting and bringing back', () => {
   });
 });
 
+it('keeps the helpers when the old page deletes only the chat itself', async () => {
+  await saveChat(server, 'chat-a');
+  await saveChat(server, 'chat-helper', { parentConversationId: 'chat-a' });
+  await call('conversations/chat-a', 'DELETE');
+  expect(await listed()).toEqual(['chat-helper']);
+  await saveChat(server, 'chat-b');
+  await saveChat(server, 'chat-second', { parentConversationId: 'chat-b' });
+  await call('conversations', 'DELETE', { ids: ['chat-b'] });
+  expect(await listed()).toEqual(['chat-helper', 'chat-second']);
+});
+
 describe('the chats of Personas', () => {
   beforeEach(async () => {
     await saveChat(server, 'chat-mine');

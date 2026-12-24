@@ -885,7 +885,7 @@ async function DELETE_handler(req: NextRequest) {
   const valid = body.ids.filter((id): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id));
   // Every Persona marker, including a pending target or anonymized archive, is
   // lifecycle-owned. Exposure authorization does not grant generic deletion rights.
-  const result = await deleteConversations(valid, 'never');
+  const result = await deleteConversations(valid, 'never', 'only-these');
   const deleted = valid.filter(id => result.deleted.has(id)).length;
   const errors = body.ids.length - valid.length + result.kept.size;
   const retryableIds = [...result.kept].flatMap(([id, { error }]) => error instanceof ConversationLogReadPressureError ? [id] : []);

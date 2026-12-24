@@ -10,7 +10,7 @@ import { waitUntil } from '../helpers/waitFor';
 let server: ChatServer;
 const all = () => true;
 const aMomentLater = () => { const now = Date.now(); return waitUntil(() => Date.now() > now); };
-const remove = (...ids: string[]) => server.deletion.deleteConversations(ids, 'with-owner-rules');
+const remove = (...ids: string[]) => server.deletion.deleteConversations(ids, 'with-owner-rules', 'helpers-too');
 const restore = (...ids: string[]) => server.trash.restoreConversations(ids, all);
 const live = async () => [...(await server.index.openConversationIndex()).ids()].sort();
 const deleted = async () => [...(await server.trash.deletedConversations()).keys()].sort();

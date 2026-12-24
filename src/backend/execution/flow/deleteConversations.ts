@@ -19,7 +19,7 @@ const UNDER_WAY = new Set<SharedState['status']>(['running', 'awaiting_tool_appr
 const TERMINAL_PERSONA_ACTIVITY_STATUSES = new Set(['completed', 'cancelled', 'error']);
 
 export interface ConversationDeletion {
-  /** The chats that are gone: those that were asked for and their helpers. */
+  /** The chats that are gone. */
   deleted: Set<string>;
   /** Why a chat that was asked for is still there. */
   kept: Map<string, { reason: string; error?: unknown }>;
@@ -71,19 +71,21 @@ async function stopForDeletion(id: string): Promise<void> {
 }
 
 /**
- * Deletes chats with their helpers: all of them are stopped first, then each moves to the trash as soon as its run has
- * let go of it. A helper that belongs to a Persona stays and stands on its own afterwards.
+ * Deletes chats, and with 'helpers-too' also their helpers: all of them are stopped first, then each moves to the trash
+ * as soon as its run has let go of it. A helper that stays stands on its own afterwards, as one of a Persona always does.
  */
 export async function deleteConversations(
   ids: string[],
   personaChats: 'with-owner-rules' | 'never',
+  reach: 'only-these' | 'helpers-too',
 ): Promise<ConversationDeletion> {
   const result: ConversationDeletion = { deleted: new Set(), kept: new Map() };
   const asked = new Set(ids);
   const chats = await openConversationIndex();
   const ofPersona = (id: string, summary: ConversationSummary | undefined) => Boolean(summary?.personaOwned)
     || isPersonaOwnedConversationState(FlowExecutor.conversationStates.get(id));
-  const family = [...asked, ...helpersBelow(chats, asked).filter(id => !ofPersona(id, chats.get(id)))];
+  const helpers = reach === 'helpers-too' ? helpersBelow(chats, asked).filter(id => !ofPersona(id, chats.get(id))) : [];
+  const family = [...asked, ...helpers];
   await Promise.all(family.filter(id => !ofPersona(id, chats.get(id))).map(stopForDeletion));
 
   const deletedAt = Date.now();
