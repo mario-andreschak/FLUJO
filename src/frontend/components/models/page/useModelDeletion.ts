@@ -13,7 +13,11 @@ interface Deleted {
 }
 
 /** Deletes at once. Undo brings everything back that one click deleted, the last one first, so each finds its place. */
-export function useModelDeletion(reload: () => Promise<void>) {
+export function useModelDeletion({ save, reload }: {
+  /** Undo brings back what is saved, so a change made a moment ago is saved first. */
+  save: () => Promise<void>;
+  reload: () => Promise<void>;
+}) {
   const { t, tp } = useI18n();
   const { messageOf } = useDeletedNotice();
   const [deleted, setDeleted] = useState<Deleted[]>([]);
@@ -21,6 +25,7 @@ export function useModelDeletion(reload: () => Promise<void>) {
 
   const remove = async (ids: readonly string[]) => {
     setFailed(undefined);
+    await save();
     const summaries: DeletedSummary[] = [];
     let missed = 0;
     for (const id of ids) {

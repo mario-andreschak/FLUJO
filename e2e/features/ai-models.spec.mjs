@@ -69,7 +69,7 @@ test('a person finds, renames, deletes and brings back an AI with the keyboard a
 
 test('old addresses lead to the same places, and Back leads to the list', async ({ page }) => {
   await open(page, '/models?add=manual');
-  await expect(page.getByRole('dialog', { name: 'Add an AI' }).getByLabel('Address')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Add an AI' }).getByLabel('Address', { exact: true })).toBeVisible();
   await open(page);
   await names(page).nth(1).click();
   await expect(page).toHaveURL(/edit=/);

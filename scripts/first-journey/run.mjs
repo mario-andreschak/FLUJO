@@ -78,7 +78,7 @@ export const STAGES = [
       await visible(page.getByLabel('Name', { exact: true })).fill(NAMES.ai);
       await visible(page.getByRole('combobox', { name: 'Service' })).click();
       await visible(page.getByRole('option', { name: 'Ollama', exact: true })).click();
-      await visible(page.getByLabel('Address')).fill(stub.url);
+      await visible(page.getByLabel('Address', { exact: true })).fill(stub.url);
       await visible(page.getByLabel('Model at this service')).fill(STUB_MODEL_ID);
       await button(page, /^Connect$/).click();
       await visible(page.getByRole('heading', { name: NAMES.ai })).waitFor({ timeout: WAIT });

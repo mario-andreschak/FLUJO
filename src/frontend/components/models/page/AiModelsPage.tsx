@@ -46,13 +46,13 @@ export default function AiModelsPage() {
   const { t, formatNumber } = i18n;
   const { settings } = useStorage();
   const address = useModelAddress();
-  const { models, isLoaded, loadFailed, problems, load, change, saveNow } = useModels();
+  const { models, isLoaded, loadFailed, problems, load, save, change, saveNow } = useModels();
   const { subscriptions } = useSetupServices();
   const found = useLoaded(subscriptions, 'found');
   const flows = useLoaded(loadFlows, 'flows');
   const [tested, setTested] = useState<Record<string, boolean>>({});
   const stateOf = useModelStates(found.value ?? NO_SIGN_INS, tested);
-  const deletion = useModelDeletion(load);
+  const deletion = useModelDeletion({ save, reload: load });
   const [undos, setUndos] = useState<UndoToastItem[]>([]);
   const [failed, setFailed] = useState<string>();
   const [search, setSearch] = useState('');

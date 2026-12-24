@@ -42,5 +42,5 @@ export function useModels() {
     return problem?.message;
   }, [store]);
 
-  return { ...view, load: store.load, change, saveNow };
+  return { ...view, load: store.load, save: store.flush, change, saveNow };
 }
