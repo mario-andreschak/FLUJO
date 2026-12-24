@@ -128,6 +128,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/local-models/capability': 'workspace',
   '/api/local-models/pull': 'host', // downloads a model onto the server
   '/api/local-models/suggest': 'workspace',
+  '/api/local-models/whole-context': 'host', // adds a second name for a model on the server
   '/api/mcp-registry': 'workspace',
   '/api/mcp-registry/spotlight': 'workspace',
   '/api/mcp/app-consent': 'workspace',
