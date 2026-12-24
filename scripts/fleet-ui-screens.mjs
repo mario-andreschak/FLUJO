@@ -225,7 +225,7 @@ const SCENES = [
     name: '12a-accounts-refusal',
     at: () => '?accounts=1',
     run: async (page) => {
-      await page.getByRole('button', { name: 'Link an account' }).click();
+      await page.getByRole('button', { name: 'Connect an account' }).click();
       await page.getByRole('combobox').click();
       await page.getByRole('option', { name: 'RunPod' }).click();
       await page.getByRole('textbox', { name: /API key/ }).fill('rpa_example_key');

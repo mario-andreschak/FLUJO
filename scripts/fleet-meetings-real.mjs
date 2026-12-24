@@ -155,7 +155,7 @@ async function meetingThere(browser, a, b) {
   check('the setup opens once: its address is the plain Meetings page', opened.pathname === '/meetings' && opened.search === '', opened.pathname + opened.search);
 
   const row = details.getByRole('listitem').getByRole('button', { name: new RegExp(`^${THERE}`) }).last();
-  const mark = details.getByText('Meeting', { exact: true });
+  const mark = details.getByText('meeting', { exact: true });
   let goOn;
   answers = new Promise((resolve) => { goOn = resolve; });
   await holdMeeting(popup, THERE, [['A Persona', PERSONA_OF_B], ['AI models', AI_OF_B], ['Other machines', AI_OF_A]], '03-meeting-on-b', async () => {
@@ -201,7 +201,13 @@ async function pictures(browser, a) {
     await details.getByText(THERE).waitFor({ timeout: WAIT });
     await details.getByText(THERE).scrollIntoViewIfNeeded();
     await pause(800);
-    const overflow = await details.evaluate((element) => element.scrollWidth - element.clientWidth);
+    const overflow = await details.evaluate((element) => {
+      let widest = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+      for (let around = element; around; around = around.parentElement) {
+        if (getComputedStyle(around).overflowX === 'auto') widest = Math.max(widest, around.scrollWidth - around.clientWidth);
+      }
+      return widest;
+    });
     check(`the details fit: ${name}`, overflow <= 0, `${overflow}px too wide`);
     await shot(page, `06-${name}`);
     await page.context().close();

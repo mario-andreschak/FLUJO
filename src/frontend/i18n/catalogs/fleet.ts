@@ -569,8 +569,8 @@ export const fleetMessageRows = {
   'fleet.cloud.accountReady': ["Account connected", "Cuenta conectada", "Konto verbunden", "Compte connecté", "Account collegato", "Conta conectada", "账户已连接"],
   'fleet.cloud.noAccount': ['No account yet', 'Aún sin cuenta', 'Noch kein Konto', 'Pas encore de compte', 'Nessun account', 'Sem conta ainda', '尚无账户'],
   'fleet.cloud.accountBroken': ['Account needs a new key', 'La cuenta necesita una clave nueva', 'Konto braucht einen neuen Schlüssel', 'Le compte a besoin d’une nouvelle clé', 'L’account ha bisogno di una nuova chiave', 'A conta precisa de uma chave nova', '账户需要新的密钥'],
-  'fleet.cloud.linkAccount': ['Link your {provider} account', 'Vincula tu cuenta de {provider}', 'Verbinde dein {provider}-Konto', 'Reliez votre compte {provider}', 'Collega il tuo account {provider}', 'Vincule sua conta {provider}', '链接你的 {provider} 账户'],
-  'fleet.cloud.accountInvalid': ['The saved account no longer works. Link it again.', 'La cuenta guardada ya no funciona. Vincúlala de nuevo.', 'Das gespeicherte Konto funktioniert nicht mehr. Verbinde es neu.', 'Le compte enregistré ne fonctionne plus. Reliez-le à nouveau.', 'L’account salvato non funziona più. Collegalo di nuovo.', 'A conta salva não funciona mais. Vincule de novo.', '已保存的账户已失效，请重新链接。'],
+  'fleet.cloud.linkAccount': ['Connect your {provider} account', 'Conecta tu cuenta de {provider}', 'Verbinde dein {provider}-Konto', 'Connectez votre compte {provider}', 'Collega il tuo account {provider}', 'Conecte sua conta {provider}', '连接你的 {provider} 账户'],
+  'fleet.cloud.accountInvalid': ['The saved account no longer works. Connect it again.', 'La cuenta guardada ya no funciona. Conéctala de nuevo.', 'Das gespeicherte Konto funktioniert nicht mehr. Verbinde es neu.', 'Le compte enregistré ne fonctionne plus. Connectez-le à nouveau.', 'L’account salvato non funziona più. Collegalo di nuovo.', 'A conta salva não funciona mais. Conecte-a de novo.', '保存的账户已失效。请重新连接。'],
   'fleet.cloud.account': ['Account', 'Cuenta', 'Konto', 'Compte', 'Account', 'Conta', '账户'],
   'fleet.cloud.name': ['Name', 'Nombre', 'Name', 'Nom', 'Nome', 'Nome', '名称'],
   'fleet.cloud.defaultName': ["My {provider} machine", "Mi máquina de {provider}", "Mein {provider}-Rechner", "Ma machine {provider}", "La mia macchina {provider}", "Minha máquina {provider}", "我的 {provider} 机器"],
@@ -607,8 +607,8 @@ export const fleetMessageRows = {
   'fleet.account.token': ['Access token', 'Token de acceso', 'Zugriffstoken', 'Jeton d’accès', 'Token di accesso', 'Token de acesso', '访问令牌'],
   'fleet.account.org': ['Organization (optional)', 'Organización (opcional)', 'Organisation (optional)', 'Organisation (facultatif)', 'Organizzazione (facoltativa)', 'Organização (opcional)', '组织（可选）'],
   'fleet.account.label': ['Name for this account (optional)', 'Nombre de esta cuenta (opcional)', 'Name für dieses Konto (optional)', 'Nom de ce compte (facultatif)', 'Nome di questo account (facoltativo)', 'Nome desta conta (opcional)', '账户名称（可选）'],
-  'fleet.account.labelHelp': ['Helps when you link more than one.', 'Ayuda si vinculas más de una.', 'Hilft, wenn du mehrere verbindest.', 'Utile si vous en reliez plusieurs.', 'Utile se ne colleghi più di uno.', 'Ajuda quando você vincula mais de uma.', '链接多个账户时便于区分。'],
-  'fleet.account.formLabel': ['Link a {provider} account', 'Vincular una cuenta de {provider}', '{provider}-Konto verbinden', 'Relier un compte {provider}', 'Collega un account {provider}', 'Vincular uma conta {provider}', '链接 {provider} 账户'],
+  'fleet.account.labelHelp': ['Helps when you connect more than one.', 'Ayuda si conectas más de una.', 'Hilft, wenn du mehrere verbindest.', 'Utile si vous en connectez plusieurs.', 'Utile se ne colleghi più di uno.', 'Ajuda quando você conecta mais de uma.', '连接多个账户时便于区分。'],
+  'fleet.account.formLabel': ['Connect a {provider} account', 'Conectar una cuenta de {provider}', '{provider}-Konto verbinden', 'Connecter un compte {provider}', 'Collega un account {provider}', 'Conectar uma conta {provider}', '连接 {provider} 账户'],
   'fleet.account.pickProvider': ['Provider', 'Proveedor', 'Anbieter', 'Fournisseur', 'Fornitore', 'Provedor', '服务商'],
   'fleet.account.getDocker': ['Get Docker Desktop', 'Descargar Docker Desktop', 'Docker Desktop holen', 'Obtenir Docker Desktop', 'Scarica Docker Desktop', 'Baixar o Docker Desktop', '获取 Docker Desktop'],
   'fleet.account.makeKey': ['Make a key on {provider}', 'Crear una clave en {provider}', 'Schlüssel bei {provider} erstellen', 'Créer une clé sur {provider}', 'Crea una chiave su {provider}', 'Criar uma chave no {provider}', '在 {provider} 创建密钥'],
@@ -653,7 +653,7 @@ export const fleetMessageRows = {
     "FLUJO 使用这些账户启动和管理云端机器。密钥会加密保存在这台电脑上。",
   ],
   'fleet.accounts.listLabel': ["Connected accounts", "Cuentas conectadas", "Verbundene Konten", "Comptes connectés", "Account collegati", "Contas conectadas", "已连接的账户"],
-  'fleet.accounts.add': ['Link an account', 'Vincular una cuenta', 'Konto verbinden', 'Relier un compte', 'Collega un account', 'Vincular uma conta', '链接账户'],
+  'fleet.accounts.add': ['Connect an account', 'Conectar una cuenta', 'Konto verbinden', 'Connecter un compte', 'Collega un account', 'Conectar uma conta', '连接账户'],
 
   'fleet.provider.docker.blurb': ["On this computer, free", "En este ordenador, gratis", "Auf diesem Rechner, kostenlos", "Sur cet ordinateur, gratuit", "Su questo computer, gratis", "Neste computador, grátis", "在这台电脑上，免费"],
   'fleet.provider.docker.where': [
@@ -947,7 +947,6 @@ export const fleetMessageRows = {
   'fleet.team.oneReviewer': ['The team needs exactly one reviewer.', 'El equipo necesita exactamente un revisor.', 'Das Team braucht genau eine prüfende Person.', 'L’équipe a besoin d’exactement un relecteur.', 'Il team ha bisogno di esattamente un revisore.', 'A equipe precisa de exatamente um revisor.', '团队需要恰好一名审查者。'],
   'fleet.team.start': ['Start the team', 'Iniciar el equipo', 'Team starten', 'Lancer l’équipe', 'Avvia il team', 'Iniciar a equipe', '启动团队'],
   'fleet.team.starting': ['Starting…', 'Iniciando…', 'Startet …', 'Lancement…', 'Avvio…', 'Iniciando…', '正在启动…'],
-  'fleet.outside.title': ['Outside agents', 'Agentes externos', 'Externe Agenten', 'Agents externes', 'Agenti esterni', 'Agentes externos', '外部智能体'],
   'fleet.outside.empty': ['Agents of other programs can answer in your chats too.', 'Los agentes de otros programas también pueden responder en tus chats.', 'Auch Agenten anderer Programme können in deinen Chats antworten.', 'Les agents d’autres programmes peuvent aussi répondre dans vos discussions.', 'Anche gli agenti di altri programmi possono rispondere nelle tue chat.', 'Agentes de outros programas também podem responder nos seus chats.', '其他程序的智能体也可以在你的对话中回答。'],
   'fleet.outside.connect': [
     "Connect an agent of another program",

@@ -430,7 +430,7 @@ export interface FleetMachineView {
   slowDescriptionAt?: string;
   /** What is shown is what the machine said at this time; it is being asked again now. */
   asOf?: string;
-  /** Part of what is shown is an older value, because the machine still reads the newer one. */
+  /** The machine still reads what works there, so nothing says yet that it is idle. */
   stillReading?: boolean;
   scopesGranted: FleetScope[];
   scopesHeld: FleetScope[];

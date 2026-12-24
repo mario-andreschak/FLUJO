@@ -53,7 +53,7 @@ describe('the list', () => {
     expect(within(part).getByRole('link', { name: /Which day\?/ })).toHaveAttribute('href', chatAddress(`${IDS.home}~trip`));
   });
 
-  it('does not call a machine ready while part of what it says is still being read', async () => {
+  it('does not call a machine ready while it still reads what works there', async () => {
     showPage({ prepare: ({ overview }) => { overview.machines[1].stillReading = true; } });
     expect(await row('Home server')).toHaveTextContent(t('machines.state.asking'));
   });

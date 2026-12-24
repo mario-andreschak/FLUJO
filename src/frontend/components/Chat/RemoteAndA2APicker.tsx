@@ -263,8 +263,8 @@ export default function RemoteAndA2APicker({ purpose, pickedKeys, pendingKey = n
         </Stack>
       </Box>
 
-      <Box component="section" aria-label={t('fleet.outside.title')}>
-        <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700, mb: 0.5 }}>{t('fleet.outside.title')}</Typography>
+      <Box component="section" aria-label={t('machines.section.outside')}>
+        <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700, mb: 0.5 }}>{t('machines.section.outside')}</Typography>
         <Stack spacing={1}>
           {peers.problem && (
             <Alert severity="error" action={<Button size="small" color="inherit" onClick={reload}>{t('chat.target.retry')}</Button>}>

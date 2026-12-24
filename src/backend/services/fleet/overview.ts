@@ -483,6 +483,10 @@ function homeNetworkNotEncrypted(link: FleetLinkRecord): FleetMachineView['homeN
   return calledPlain ? 'its-address' : 'our-address';
 }
 
+/** While one of these parts is still read, a machine that names no work may be working all the same. */
+const WHAT_WORKS_THERE = new Set(['chats', 'swarms', 'teams at work']);
+const isWorkStillRead = ({ stillReading }: FleetLocalDescription) => Boolean(stillReading?.some(part => WHAT_WORKS_THERE.has(part)));
+
 const isAsleep = (state: FleetMachineState | undefined) => state !== undefined && ASLEEP.has(state);
 
 /** Asks the provider of a cloud machine and then the machine itself (cached), unless it is known to be asleep. */
@@ -551,7 +555,7 @@ function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<Machine
     ...(cost ? { cost } : {}),
     ...(description ? { resources: description.counts } : {}),
     ...(peer?.slow ? { slowDescriptionAt: new Date(peer.valueAt ?? peer.at).toISOString() } : {}),
-    ...(description?.stillReading?.length ? { stillReading: true } : {}),
+    ...(description && isWorkStillRead(description) ? { stillReading: true } : {}),
     swarms: description?.swarms ?? [],
     controls: controlsFor(link, state),
     ...(problem ? { problem } : {}),
@@ -585,7 +589,7 @@ function thisMachineView(local: FleetLocalDescription): FleetMachineView {
     resources: local.counts,
     swarms: local.swarms,
     controls: THIS_MACHINE_CONTROLS,
-    ...(local.stillReading?.length ? { stillReading: true } : {}),
+    ...(isWorkStillRead(local) ? { stillReading: true } : {}),
     ...(local.problems?.length ? { problem: local.problems[0] } : {}),
     fingerprint: fingerprint(local.card.publicKey),
   };
