@@ -47,11 +47,11 @@ import type {
   McpRemoteTaskRecord,
 } from '@/shared/types/mcp/taskRecords';
 import {
-  acquirePollSlot,
   createRemoteTaskRecord,
   getMcpRemoteTaskSettings,
   patchRemoteTaskRecord,
 } from './remoteTaskStore';
+import { askTaskStatus } from './taskStatusLine';
 import { cancelRemoteTask, fetchTaskPayload, fetchTaskStatus, getTaskNegotiation, updateRemoteTask } from './tasksProtocol';
 import { getElicitationContext, type ElicitationRunContext } from './elicitationContext';
 import {
@@ -165,23 +165,6 @@ export async function runRemoteTaskLifecycle(
     message: `Task ${initialTask.taskId} created (${initialTask.status})`,
   });
 
-  // Bounded poll concurrency (global + per server). Failing closed here is
-  // preferable to a poll storm; the remote task is cancelled best-effort.
-  const slot = await acquirePollSlot(serverName);
-  if (!slot) {
-    log.warn(
-      `Refusing to poll task ${initialTask.taskId}: poll concurrency limit reached for ${serverName}`,
-    );
-    if (options.supportsCancel) { await assertCurrent(); await cancelRemoteTask(client, initialTask.taskId, 10_000, generation); }
-    return {
-      success: false,
-      error: `Too many concurrent MCP tasks are being polled; task ${initialTask.taskId} was not started.`,
-      errorType: 'task-poll-limit',
-      progressToken: initialTask.taskId,
-      toolName,
-    };
-  }
-
   // Durable record BEFORE any follow-up request.
   let record: McpRemoteTaskRecord | null = null;
   try { record = await createRemoteTaskRecord({
@@ -197,8 +180,7 @@ export async function runRemoteTaskLifecycle(
     ...(expiresAt !== undefined ? { expiresAt, ttlMs: expiresAt - startedAt } : {}),
   }); } catch (error) { log.warn('Remote MCP task persistence failed', error); }
   if (!record) {
-    try { if (options.supportsCancel) { await assertCurrent(); await cancelRemoteTask(client, initialTask.taskId, 10_000, generation); } }
-    finally { slot.release(); }
+    if (options.supportsCancel) { await assertCurrent(); await cancelRemoteTask(client, initialTask.taskId, 10_000, generation); }
     return { success: false, error: 'Remote MCP task could not be recorded durably.',
       errorType: 'task-persistence-error', progressToken: initialTask.taskId, toolName };
   }
@@ -406,10 +388,10 @@ export async function runRemoteTaskLifecycle(
       let status: Awaited<ReturnType<typeof fetchTaskStatus>>;
       try {
         await assertCurrent();
-        status = await fetchTaskStatus(client, currentTask.taskId, {
+        status = await askTaskStatus(serverName, () => fetchTaskStatus(client, currentTask.taskId, {
           timeout: Math.max(1, Math.min(pollMs * 4 + 10_000, lifetimeMs - (Date.now() - startedAt))),
           signal: pollSignal, generation,
-        });
+        }), pollSignal);
         transientFailures = 0;
         pollMs = basePollMs;
       } catch (error) {
@@ -525,7 +507,6 @@ export async function runRemoteTaskLifecycle(
     clearTimeout(deadlineTimer);
     deadlineController.abort();
     signal?.removeEventListener('abort', onAbort);
-    slot.release();
     clearTaskInputState(serverName, initialTask.taskId);
   }
 

@@ -117,9 +117,11 @@ export const CHAT_NAME_INSTRUCTION = [
 
 const WRAPPED = /^["'`*_“”„«»‘’「」《》]+(.*?)["'`*_“”„«»‘’「」《》]+$/;
 
+const WRITTEN_THINKING = /^[^]*<\/think(?:ing)?>/i;
+
 /** The name in an AI's reply to the question for one, or undefined when the reply is something else. */
 export function chatNameFrom(reply: string): string | undefined {
-  const line = reply.trim();
+  const line = reply.replace(WRITTEN_THINKING, '').trim();
   if (line.includes('\n')) return undefined;
   const name = line.replace(/[.。]$/, '').replace(WRAPPED, '$1').replace(/\s+/g, ' ').trim();
   return isDefaultConversationTitle(name) || buildConversationTitle(name) !== name ? undefined : name;

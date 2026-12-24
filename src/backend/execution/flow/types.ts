@@ -1257,6 +1257,8 @@ export interface SharedState extends DebuggerStateView {
     decisionLog?: FlowDecision[];
     /** Every model this user turn sent a request to, or tried to, by model id. */
     modelsUsed?: string[];
+    /** The model of the latest Process step of this user turn, which a model that only judges a Decision never is. */
+    answeringModelId?: string;
     /**
      * A Static node waiting for a person, and where it continues. Saved with the
      * conversation, so the wait survives a restart. The arguments are kept because
@@ -1538,10 +1540,12 @@ export interface SharedState extends DebuggerStateView {
     /**
      * Depth of this run in the subflow-call tree (0 for a top-level run). Set by
      * runFlow from FlowRunInput.depth; a SubflowNode passes runDepth + 1 to the
-     * child run, and runFlow refuses to start a run past MAX_SUBFLOW_DEPTH. This
-     * is the re-entrancy guard against infinite subflow recursion.
+     * child run. Together with `callerFlowIds` it tells runFlow when flows start
+     * each other in an endless circle.
      */
     runDepth?: number;
+    /** The flows above this run, from the top one to the one that started it. */
+    callerFlowIds?: string[];
 
     /**
      * Conversation id of the run that spawned this one (subflow child runs).

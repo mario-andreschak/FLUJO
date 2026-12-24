@@ -169,7 +169,10 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
   if (userTurn && !resumingPausedLogicalRun && !input.parentRunId && (input.depth ?? 0) === 0) {
     sharedState.staticInjected = undefined;
   }
-  if (userTurn) sharedState.modelsUsed = undefined;
+  if (userTurn) {
+    sharedState.modelsUsed = undefined;
+    sharedState.answeringModelId = undefined;
+  }
   if (userTurn && sharedState.humanTask) {
     // A new message replaces a waiting Human step, as it does a Static node's wait.
     const replaced = sharedState.humanTask;
@@ -341,7 +344,9 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
   // top conversation stops every descendant subflow at its next iteration.
   if (input.parentRunId) {
     sharedState.parentRunId = input.parentRunId;
-    sharedState.parentLogicalRunId = FlowExecutor.conversationStates.get(input.parentRunId)?.logicalRunId;
+    const caller = FlowExecutor.conversationStates.get(input.parentRunId);
+    sharedState.parentLogicalRunId = caller?.logicalRunId;
+    if (caller) sharedState.callerFlowIds = [...caller.callerFlowIds ?? [], caller.flowId];
     // Conversation-level parent link (issue #182): formalize the subflow
     // parentage at the conversation record so the chat sidebar can render
     // Flow->Subflow->... chains without reverse-engineering run internals.
@@ -351,14 +356,11 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
     // parent id when the parent state isn't resident (treat parent as root).
     sharedState.parentConversationId = input.parentRunId;
     if (!sharedState.rootConversationId) {
-      const parentState = FlowExecutor.conversationStates.get(input.parentRunId);
       sharedState.rootConversationId =
-        parentState?.rootConversationId ?? parentState?.conversationId ?? input.parentRunId;
+        caller?.rootConversationId ?? caller?.conversationId ?? input.parentRunId;
     }
   }
 
-  // Subflow re-entrancy guard: record this run's depth and refuse to start if
-  // the call tree is too deep (a flow calling itself, directly or via a chain).
   sharedState.runDepth = input.depth ?? sharedState.runDepth ?? 0;
   // Event-chain depth (issue #116/#117): threaded from the firing trigger (via
   // the scheduler) or from the parent run (via SubflowNode) so a `signal` node

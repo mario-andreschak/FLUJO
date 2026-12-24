@@ -101,6 +101,8 @@ describe('chatNameFrom', () => {
     ['**Gartenplan für den Frühling.**', 'Gartenplan für den Frühling.'],
     ['„Gartenplan“.', 'Gartenplan'],
     ['《花园计划》。', '花园计划'],
+    ['<think>\nA garden.\nShort.\n</think>\n\nGarden plan', 'Garden plan'],
+    ['A garden.\n</think>\nGarden plan', 'Garden plan'],
     ['Fix the word "foo"', 'Fix the word "foo"'],
   ])('reads %j as %j', (reply, name) => expect(chatNameFrom(reply)).toBe(name));
 
