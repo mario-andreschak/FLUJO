@@ -12,8 +12,9 @@ import { fleetFetch } from './client';
 import { FleetError } from './errors';
 import { linkedWorkRouteRefusal } from './fleetCaller';
 import { recordFleetEvent } from './events';
-import { freeServerKey, hasAutomaticServerName, shownServerNames } from './fleetServerNames';
-import { getLink, linkName, listLinks } from './links';
+import { freeServerKey, hasAutomaticServerName } from './fleetServerNames';
+import { shownNameOf } from './shownServerName';
+import { getLink, linkName } from './links';
 import { localOrigin } from './localOrigin';
 import { machineOffers } from './offers';
 import { pointsAtRelay } from './relayHolders';
@@ -101,16 +102,6 @@ async function saveServerHere(link: FleetLinkRecord, server: string): Promise<{ 
     } catch (error) {
       if (error !== SERVER_NAME_TAKEN) throw error;
     }
-  }
-}
-
-/** The name the app list shows for a saved app; its saved key when the list cannot be read. */
-async function shownNameOf(key: string): Promise<string> {
-  try {
-    const [configs, links] = await Promise.all([mcpService.loadServerConfigs(), listLinks()]);
-    return (Array.isArray(configs) && shownServerNames(configs, links).get(key)) || key;
-  } catch {
-    return key;
   }
 }
 

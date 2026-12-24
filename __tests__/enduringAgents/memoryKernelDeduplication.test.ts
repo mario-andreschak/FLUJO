@@ -99,7 +99,50 @@ function memoryInput(
   } as CreateMemoryItemInput;
 }
 
-describe('memory-kernel near-duplicate persistence (issues #467 and #468)', () => {
+describe('a new note joins a stored one only when both say the same (issues #467, #468 and #2032)', () => {
+  it('keeps a note about another customer as its own waiting note', async () => {
+    await inFreshWorkspace(async (personaId) => {
+      const about = (customer: string) => (
+        `The customer ${customer} wants all invoices as PDF by mail to the office every Monday morning.`
+      );
+      const meyer = await storeMemoryCandidate(memoryInput(personaId, {
+        content: about('Meyer'),
+        status: 'active',
+      }));
+      const huber = await storeMemoryCandidate(memoryInput(personaId, {
+        content: about('Huber'),
+        trust: 'model_inference',
+      }));
+
+      expect(huber).toMatchObject({ content: about('Huber'), status: 'candidate' });
+      expect(await getMemoryItem(personaId, meyer.id)).toEqual(meyer);
+      expect(await listMemoryItems(personaId)).toHaveLength(2);
+    });
+  });
+
+  it('adds a repeated note to the confirmed one also while that one contradicts another', async () => {
+    await inFreshWorkspace(async (personaId) => {
+      const on = 'The nightly backup of the customer database is enabled.';
+      const off = 'The nightly backup of the customer database is disabled.';
+      await storeMemoryCandidate(memoryInput(personaId, { id: 'memory-on', content: on, status: 'active' }));
+      const opposite = await storeMemoryCandidate(memoryInput(personaId, { id: 'memory-off', content: off, status: 'active' }));
+      expect(opposite.conflictsWith).toEqual(['memory-on']);
+
+      const again = await storeMemoryCandidate(memoryInput(personaId, { content: on }));
+      expect(again).toMatchObject({ id: 'memory-on', conflictsWith: ['memory-off'] });
+      expect(await listMemoryItems(personaId)).toHaveLength(2);
+    });
+  });
+
+  it('keeps the same words for another time as their own note', async () => {
+    await inFreshWorkspace(async (personaId) => {
+      await storeMemoryCandidate(memoryInput(personaId, { status: 'active', validUntil: 5 }));
+      const later = await storeMemoryCandidate(memoryInput(personaId, { validFrom: 6 }));
+      expect(later).toMatchObject({ status: 'candidate', validFrom: 6 });
+      expect(await listMemoryItems(personaId)).toHaveLength(2);
+    });
+  });
+
   it('reinforces the active survivor and does not persist a sibling', async () => {
     await inFreshWorkspace(async (personaId) => {
       const survivor = await storeMemoryCandidate(memoryInput(personaId, {
@@ -242,38 +285,9 @@ describe('memory-kernel near-duplicate persistence (issues #467 and #468)', () =
     });
   });
 
-  it('selects the highest-similarity qualifying survivor deterministically', async () => {
-    await inFreshWorkspace(async (personaId) => {
-      const exact = 'abcdefghijklmnopqrstuvwxyz0123456';
-      const close = `${exact.slice(0, 15)}_${exact.slice(16)}`;
-
-      const closeMatch = await storeMemoryCandidate(memoryInput(personaId, {
-        id: 'memory-close-match',
-        content: close,
-        status: 'active',
-      }), { skipNearDuplicateMerge: true });
-      const exactMatch = await storeMemoryCandidate(memoryInput(personaId, {
-        id: 'memory-exact-match',
-        content: exact,
-        status: 'active',
-      }), { skipNearDuplicateMerge: true });
-
-      const merged = await storeMemoryCandidate(memoryInput(personaId, {
-        id: 'memory-best-match-incoming',
-        content: exact,
-        sourceRefs: [
-          { kind: 'user_statement', id: 'best-match-source', observedAt: 2 },
-        ],
-      }));
-
-      expect(merged.id).toBe(exactMatch.id);
-      expect(merged.id).not.toBe(closeMatch.id);
-    });
-  });
-
   it.each([
     {
-      name: 'below the similarity threshold',
+      name: 'about something else',
       survivor: { content: 'The release branch is stable.' },
       incoming: { content: 'The customer prefers weekly summaries.' },
     },
@@ -371,39 +385,25 @@ describe('memory-kernel near-duplicate persistence (issues #467 and #468)', () =
     });
   });
 
-  it('compares only the newest 200 eligible active records', async () => {
+  it('finds the note that says the same however many newer ones there are', async () => {
     await inFreshWorkspace(async (personaId) => {
-      const target = 'The oldest eligible memory is the only exact match.';
       const oldest = await storeMemoryCandidate(memoryInput(personaId, {
-        id: 'memory-window-zzzz',
-        content: target,
+        id: 'memory-oldest',
         status: 'active',
-      }), { skipNearDuplicateMerge: true });
-
-      for (let index = 0; index < MEMORY_DEDUP_SETTINGS.comparisonWindow; index += 1) {
-        const timestamp = oldest.updatedAt + index + 1;
+      }));
+      for (let index = 1; index <= 201; index += 1) {
         await saveMemoryItem({
           ...oldest,
-          id: `memory-window-${index.toString().padStart(3, '0')}`,
-          content: `Unrelated filler record number ${index}: ${'x'.repeat(index + 1)}`,
-          sourceRefs: [
-            { kind: 'user_statement', id: `window-source-${index}`, observedAt: timestamp },
-          ],
-          createdAt: timestamp,
-          updatedAt: timestamp,
+          id: `memory-newer-${index}`,
+          content: `Another note, number ${index}.`,
+          updatedAt: oldest.updatedAt + index,
         });
       }
 
-      const incoming = await storeMemoryCandidate(memoryInput(personaId, {
-        id: 'memory-window-incoming',
-        content: target,
-      }));
+      const incoming = await storeMemoryCandidate(memoryInput(personaId, { id: 'memory-incoming' }));
 
-      expect(incoming.id).toBe('memory-window-incoming');
-      expect(incoming.id).not.toBe(oldest.id);
-      expect(await listMemoryItems(personaId)).toHaveLength(
-        MEMORY_DEDUP_SETTINGS.comparisonWindow + 2,
-      );
+      expect(incoming.id).toBe(oldest.id);
+      expect(await listMemoryItems(personaId)).toHaveLength(202);
     });
   }, 30_000);
 

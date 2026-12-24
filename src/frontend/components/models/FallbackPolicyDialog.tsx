@@ -27,7 +27,7 @@ export default function FallbackPolicyDialog({ model, models, onSave, onClose }:
   const { t } = useI18n();
   const [name, setName] = useState(model.displayName ?? '');
   const [alias, setAlias] = useState(model.name.replace(/^policy\//, ''));
-  const [ids, setIds] = useState(model.fallbackPolicy?.modelIds ?? []);
+  const [ids, setIds] = useState(() => (model.fallbackPolicy?.modelIds ?? []).filter((id) => models.some((candidate) => candidate.id === id)));
   const [triggers, setTriggers] = useState<FallbackTrigger[]>(model.fallbackPolicy?.triggers ?? DEFAULT_FALLBACK_TRIGGERS);
   const [cooldown, setCooldown] = useState(model.fallbackPolicy?.cooldownSeconds ?? 60);
   const [guidance, setGuidance] = useState(model.guidance);

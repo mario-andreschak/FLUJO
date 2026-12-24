@@ -1,6 +1,6 @@
 /**
  * The shared registry install pipeline (#392): one picker for Spotlight and
- * Marketplace, and graceful degradation for launch-and-connect entries.
+ * Marketplace.
  */
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -18,7 +18,7 @@ const stdioServer = server({
   packages: [{ registryType: 'npm', identifier: '@example/weather-mcp', transport: { type: 'stdio' } }],
 });
 
-const manualServer = server({
+const httpServer = server({
   packages: [{
     registryType: 'oci',
     identifier: 'example/weather-mcp',
@@ -45,32 +45,12 @@ describe('InstallOptionList', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it('shows a launch-and-connect entry with its exact command and resolved URL', () => {
-    render(<InstallOptionList options={getInstallOptions(manualServer)} onSelect={jest.fn()} />);
+  it('offers a package that answers over HTTP like every other local app', () => {
+    const onSelect = jest.fn();
+    render(<InstallOptionList options={getInstallOptions(httpServer)} onSelect={onSelect} />);
 
-    expect(screen.getByText(/Needs a manual start/i)).toBeInTheDocument();
-    // The line is copied into a shell that has no PORT, so the value is inlined
-    // rather than passed by name only (#392).
-    expect(
-      screen.getByText('docker run -i --rm -e PORT=8088 example/weather-mcp:1.0.0'),
-    ).toBeInTheDocument();
-    expect(screen.getByText('http://localhost:8088/mcp')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /copy command/i })).toBeInTheDocument();
-  });
-
-  it('hands a launch-and-connect entry off through "Configure as remote"', () => {
-    const onConfigureAsRemote = jest.fn();
-    render(
-      <InstallOptionList
-        options={getInstallOptions(manualServer)}
-        onSelect={jest.fn()}
-        onConfigureAsRemote={onConfigureAsRemote}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /configure as remote/i }));
-    expect(onConfigureAsRemote).toHaveBeenCalledTimes(1);
-    expect(onConfigureAsRemote.mock.calls[0][0].kind).toBe('manual-launch');
+    fireEvent.click(screen.getByRole('button', { name: /Docker: example\/weather-mcp/ }));
+    expect(onSelect.mock.calls[0][0].kind).toBe('package');
   });
 
   it('treats a curated env default as a provided required input (spotlight mode)', () => {
