@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 351.
+Route files: 354.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -70,6 +70,7 @@ Route files: 351.
 | `/api/fleet/machines/{machineId}/actions` | POST | [source](../../src/app/api/fleet/machines/[machineId]/actions/route.ts) |
 | `/api/fleet/machines/{machineId}/ask` | POST | [source](../../src/app/api/fleet/machines/[machineId]/ask/route.ts) |
 | `/api/fleet/machines/{machineId}/copy` | POST | [source](../../src/app/api/fleet/machines/[machineId]/copy/route.ts) |
+| `/api/fleet/machines/{machineId}/in-step` | GET, PATCH | [source](../../src/app/api/fleet/machines/[machineId]/in-step/route.ts) |
 | `/api/fleet/machines/{machineId}/mcp/{server}` | DELETE, GET, POST | [source](../../src/app/api/fleet/machines/[machineId]/mcp/[server]/route.ts) |
 | `/api/fleet/machines/{machineId}/open` | POST | [source](../../src/app/api/fleet/machines/[machineId]/open/route.ts) |
 | `/api/fleet/machines/{machineId}/resources` | GET | [source](../../src/app/api/fleet/machines/[machineId]/resources/route.ts) |
@@ -91,6 +92,7 @@ Route files: 351.
 | `/api/fleet/reach/address` | POST | [source](../../src/app/api/fleet/reach/address/route.ts) |
 | `/api/fleet/reach/card` | GET, POST | [source](../../src/app/api/fleet/reach/card/route.ts) |
 | `/api/fleet/receive` | POST | [source](../../src/app/api/fleet/receive/route.ts) |
+| `/api/fleet/receive/in-step` | POST | [source](../../src/app/api/fleet/receive/in-step/route.ts) |
 | `/api/fleet/swarms/{swarmId}/action` | POST | [source](../../src/app/api/fleet/swarms/[swarmId]/action/route.ts) |
 | `/api/fleet/this` | GET, PATCH | [source](../../src/app/api/fleet/this/route.ts) |
 | `/api/flow` | GET, POST | [source](../../src/app/api/flow/route.ts) |
@@ -112,8 +114,9 @@ Route files: 351.
 | `/api/harness` | GET, POST | [source](../../src/app/api/harness/route.ts) |
 | `/api/harness/comparisons` | GET, POST | [source](../../src/app/api/harness/comparisons/route.ts) |
 | `/api/harness/comparisons/{id}` | DELETE, GET | [source](../../src/app/api/harness/comparisons/[id]/route.ts) |
+| `/api/harness/examples` | GET | [source](../../src/app/api/harness/examples/route.ts) |
 | `/api/harness/profiles` | GET, POST | [source](../../src/app/api/harness/profiles/route.ts) |
-| `/api/harness/{id}` | GET, POST | [source](../../src/app/api/harness/[id]/route.ts) |
+| `/api/harness/{id}` | DELETE, GET, POST | [source](../../src/app/api/harness/[id]/route.ts) |
 | `/api/history` | GET, POST | [source](../../src/app/api/history/route.ts) |
 | `/api/human-tasks` | GET | [source](../../src/app/api/human-tasks/route.ts) |
 | `/api/human-tasks/{requestId}` | GET, POST | [source](../../src/app/api/human-tasks/[requestId]/route.ts) |

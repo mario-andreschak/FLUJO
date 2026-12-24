@@ -306,7 +306,13 @@ export default function HomePage() {
     persistDismissedCards(new Set<DashboardCardId>([...dismissedCards, cardId]));
   };
 
-  const visibleSetupSteps = setupSteps.filter((step) => !dismissedCards.has(step.id));
+  const setupChecked = !workspaceStatus.loading
+    && (!aiReady || !ownAssistantReady || !workspaceStatus.conversationsLoading);
+  const setupFinished = setupSteps.every((step) => step.complete);
+  const visibleSetupSteps = tourActive || (setupChecked && !setupFinished)
+    ? setupSteps.filter((step) => !dismissedCards.has(step.id))
+    : [];
+  const showsSetup = visibleSetupSteps.length > 0;
   const showConnectedAppsCard = !dismissedCards.has('connectedApps');
 
   return (
@@ -355,19 +361,24 @@ export default function HomePage() {
           ) : null}
         </Stack>
 
-        <Box sx={{ pt: { xs: 3, md: 4 }, pb: 3 }}>
+        <Box sx={{ pt: { xs: 3, md: 4 }, pb: 3, visibility: showsSetup || setupChecked ? 'visible' : 'hidden' }}>
           <PageHead
-            title={t('home.heading')}
-            description={t('home.intro')}
+            title={t(showsSetup ? 'home.heading' : 'home.readyHeading')}
+            description={t(showsSetup ? 'home.intro' : 'home.readyIntro')}
             action={(
-              <QuietButton onClick={startTour} disabled={!canStartTour} startIcon={<AutoAwesomeRounded />}>
-                {t('home.openGuide')}
-              </QuietButton>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                <QuietButton onClick={startTour} disabled={!canStartTour} startIcon={<AutoAwesomeRounded />}>
+                  {t('home.openGuide')}
+                </QuietButton>
+                {!showsSetup && (
+                  <Button component={Link} href="/chat" variant="contained">{t('home.talk.start')}</Button>
+                )}
+              </Stack>
             )}
           />
         </Box>
 
-        {visibleSetupSteps.length > 0 && (
+        {showsSetup && (
         <Box
           component="section"
           aria-label={t('home.gettingStarted')}

@@ -1,24 +1,126 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import ImproveAgents from '@/frontend/components/HarnessLab';
 import CaseEditor from '@/frontend/components/HarnessLab/CaseEditor';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import type { HarnessCase, HarnessRunView } from '@/shared/types/harness';
 
-const example = {
-  id: 'example-1',
-  split: 'train' as const,
-  input: 'Summarize this note',
-  required: [],
-  forbidden: [],
+jest.mock('@/frontend/components/shared/PageHeader', () => ({ __esModule: true, default: () => null }));
+
+const example: HarnessCase = { id: 'example-1', split: 'train', input: 'Summarize this note', required: [], forbidden: [] };
+const target = { kind: 'flow', flowId: 'shop', nodeId: 'answer' } as const;
+const option = { id: 'step', label: 'Shop / Answer', target, prompt: 'Answer.', modelId: 'ai', tools: ['srv::fetch_hours'] };
+const view = (extra: Partial<HarnessRunView> = {}): HarnessRunView => ({ id: 'test', createdAt: 5, updatedAt: 6, status: 'completed', used: false,
+  model: { id: 'ai', name: 'AI', adapter: 'openai' }, totalTokens: 1, modelTimeMs: 1, modelCallsStarted: 9, selectedId: 'general:1',
+  input: { name: 'Shop / Answer', target, rounds: 1, basePrompt: 'Answer.', realTools: [], realReads: true },
+  candidates: [{ id: 'baseline', round: 0, scope: 'baseline', prompt: 'Answer.', rationale: '', quality: 0, compliance: 1, tried: 1 },
+    { id: 'general:1', round: 1, scope: 'general', prompt: 'Say please.', rationale: '', quality: 1, compliance: 1, tried: 1 }],
+  examples: [{ id: 'a', split: 'train', input: 'When do you open?', before: 0, after: 1 }],
+  decision: { eligible: true, reasons: ['better'], checked: 0 }, ...extra });
+const row = (id: string, createdAt: number) => ({ id, name: id, status: 'completed', createdAt, eligible: false, used: false });
+
+let answers: Record<string, unknown>;
+let requests: Array<{ path: string; body?: Record<string, unknown> }>;
+beforeEach(() => {
+  requests = [];
+  answers = {
+    '/api/harness': { models: [{ id: 'ai', name: 'AI', label: 'AI' }], runs: [row('new test', 9)], next: 'older' },
+    '/api/harness?cursor=older': { runs: [row('old test', 3)], next: null },
+    '/api/harness/profiles': { targets: [option], profiles: [] },
+    '/api/harness/examples?flowId=shop': { next: null, examples: [1, 2, 2, 3, 4, 5].map(number => (
+      { from: { conversationId: 'chat', messageId: `m${number}` }, chat: 'Chat', at: number, input: `Question ${number}`, tools: [] })) },
+  };
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    const path = url.replace(/[?&]workspace=[^&]*/, '');
+    requests.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    const answer = init?.method ? answers[`${init.method} ${path}`] : answers[path];
+    const failed = answer instanceof Error;
+    return { ok: !failed && answer !== undefined, status: failed ? 409 : 200, json: async () => failed ? { error: answer.message, code: answer.name } : answer };
+  }) as unknown as typeof fetch;
+  window.history.replaceState(null, '', '/harness?flowId=shop');
+});
+const open = async () => {
+  render(<I18nProvider><ImproveAgents /></I18nProvider>);
+  await screen.findByRole('button', { name: 'Start the test' });
 };
+const click = (name: string | RegExp) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
 
-describe('Harness case editor', () => {
-  it('uses a short full label for the training or held-out choice', () => {
-    render(
-      <I18nProvider>
-        <CaseEditor cases={[example]} disabled={false} onChange={() => undefined} />
-      </I18nProvider>,
-    );
+describe('Improve agents', () => {
+  it('says what each example is used for', () => {
+    render(<I18nProvider><CaseEditor cases={[example]} disabled={false} onChange={() => undefined} /></I18nProvider>);
+    expect(screen.getByRole('combobox', { name: 'Used for' })).toHaveTextContent('Learning');
+  });
 
-    expect(screen.getByRole('combobox', { name: 'Set' })).toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Examples and checks' })).not.toBeInTheDocument();
+  it('makes different examples from the last chats, keeps every second one back and starts the test once', async () => {
+    await open();
+    await click('Make examples from my last chats');
+    expect(screen.getAllByRole('combobox', { name: 'Used for' }).map(item => item.textContent)).toEqual(['Learning', 'Final check', 'Learning']);
+    expect(screen.getByText(/can still be worse in up to 95 of 100/)).toBeInTheDocument();
+    answers['POST /api/harness'] = view();
+    await click('Start the test');
+    const { id, input } = requests.find(request => request.path === '/api/harness' && request.body)!.body as { id: string; input: { cases: HarnessCase[] } };
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(input.cases.map(item => [item.input, item.from?.messageId])).toEqual([['Question 1', 'm1'], ['Question 2', 'm2'], ['Question 3', 'm3']]);
+    expect(screen.getByText(/It was not checked on new examples/)).toBeInTheDocument();
+  });
+
+  it('says what is missing instead of starting, and starts with a single example', async () => {
+    await open();
+    await click('Start the test');
+    expect(screen.getByText('Add at least one example.')).toBeInTheDocument();
+    await click('Add an example');
+    expect(screen.getByText('Write in every example what is asked, or remove the empty ones.')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'What is asked' }), { target: { value: 'When do you open?' } });
+    answers['POST /api/harness'] = view({ status: 'pending', decision: undefined, waiting: { reason: 'plan', until: Date.now() + 60_000, tries: 1 } });
+    await click('Start the test');
+    expect(screen.getByText(/Your AI plan is used up for now/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+  });
+
+  it('shows older tests on request', async () => {
+    await open();
+    await click('Show older ones');
+    expect(within(screen.getByRole('list')).getAllByRole('listitem').map(item => item.textContent)).toEqual([expect.stringContaining('new test'), expect.stringContaining('old test')]);
+    expect(screen.queryByRole('button', { name: 'Show older ones' })).not.toBeInTheDocument();
+  });
+
+  it('deletes a test from the list without opening it', async () => {
+    await open();
+    await click('Delete the test “new test”');
+    answers['DELETE /api/harness/new%20test'] = answers['DELETE /api/harness/new test'] = { deleted: true };
+    await click('Delete the test');
+    await waitFor(() => expect(screen.queryByText('new test')).not.toBeInTheDocument());
+  });
+
+  it('keeps one example to learn from when the others are taken out', async () => {
+    await open();
+    await click('Make examples from my last chats');
+    for (let left = 3; left > 1; left--) await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0]); });
+    expect(screen.getAllByRole('combobox', { name: 'Used for' }).map(item => item.textContent)).toEqual(['Learning']);
+  });
+
+  it('keeps the list up to date while a test is at work', async () => {
+    jest.useFakeTimers({ advanceTimers: true });
+    try {
+      answers['/api/harness'] = { models: [], runs: [{ ...row('new test', 9), status: 'pending' }], next: null };
+      await open();
+      answers['/api/harness'] = { models: [], runs: [row('new test', 9)], next: null };
+      await act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
+      expect(within(screen.getByRole('list')).getByText('Done')).toBeInTheDocument();
+      const asked = requests.length;
+      await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+      expect(requests).toHaveLength(asked);
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('explains a failure in plain words with the technical text under Details, and can go on', async () => {
+    answers['/api/harness/new%20test'] = answers['/api/harness/new test'] = view({ status: 'failed', decision: undefined, errorCode: 'ai-sign-in', error: '401 invalid x-api-key' });
+    await open();
+    await click(/^new test/);
+    expect(screen.getByText(/The AI did not accept the sign-in or key/)).toBeInTheDocument();
+    expect(screen.getByText('401 invalid x-api-key').closest('details')).not.toHaveAttribute('open');
+    const failure = new Error('gone'); failure.name = 'agent-gone';
+    answers['POST /api/harness/test'] = failure;
+    await click('Go on');
+    await waitFor(() => expect(screen.getByText(/This agent or its memory is no longer there/)).toBeInTheDocument());
   });
 });

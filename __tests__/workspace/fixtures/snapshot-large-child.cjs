@@ -1,36 +1,11 @@
 // Disposable source-process probe, never an installed-runtime acceptance claim.
-const fs = require('node:fs');
 const path = require('node:path');
-const Module = require('node:module');
-const ts = require(process.argv[3]);
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (request, ...rest) {
-  if (request.startsWith('mcp-stdio-oauth/')) {
-    const root = path.join(process.argv[2], 'node_modules', 'mcp-stdio-oauth');
-    const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-    const target = manifest.exports['./' + request.slice('mcp-stdio-oauth/'.length)]?.import;
-    if (target) return resolve.call(this, path.join(root, target), ...rest);
-  }
-  return resolve.call(this, request.startsWith('@/') ? path.join(process.argv[2], 'src', request.slice(2)) : request, ...rest);
-};
-require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-}).outputText, filename);
+const { importTasksPackage, root: repository } = require('../../helpers/runSources.cjs');
 const { promises: fsp, createReadStream } = require('node:fs');
 const { createHash, randomBytes } = require('node:crypto');
 const { tmpdir } = require('node:os');
 (async () => {
-  // Source transpilation emits require; retain genuine import-only Tasks
-  // namespaces through Node's native loader before loading the source graph.
-  const nativeTasks = new Map(await Promise.all([
-    '@modelcontextprotocol/ext-tasks/core',
-    '@modelcontextprotocol/ext-tasks/core/v2',
-    '@modelcontextprotocol/ext-tasks/client',
-  ].map(async name => [name, await import(name)])));
-  const load = Module._load;
-  Module._load = function loadNativeTasks(request, parent, isMain) {
-    return nativeTasks.has(request) ? nativeTasks.get(request) : load.call(this, request, parent, isMain);
-  };
+  await importTasksPackage();
   const root = await fsp.mkdtemp(path.join(tmpdir(), 'flujo-large-snapshot-'));
   let captured, archive;
   let peakRss = 0;
@@ -64,8 +39,8 @@ const { tmpdir } = require('node:os');
       } finally { await handle.close(); }
       expected.push(hash.digest('hex'));
     }
-    const archiveModule = require(path.join(process.argv[2], 'src/backend/services/workspace/snapshotArchive.ts'));
-    const { withWorkspaceRecoveryCapture } = require(path.join(process.argv[2], 'src/backend/services/workspace/workspaceMutationGate.ts'));
+    const archiveModule = require(path.join(repository, 'src/backend/services/workspace/snapshotArchive.ts'));
+    const { withWorkspaceRecoveryCapture } = require(path.join(repository, 'src/backend/services/workspace/workspaceMutationGate.ts'));
     captured = await withWorkspaceRecoveryCapture(generation => archiveModule.captureWorkspaceSnapshot('research', generation, { recipientKey: key }), { workspace: 'research', timeoutMs: 60000 });
     process.stdout.write('CAPTURED\n');
     // Prove later source writes cannot alter the captured generation.
@@ -73,7 +48,7 @@ const { tmpdir } = require('node:os');
     archive = await archiveModule.writeWorkspaceSnapshotArchive(captured);
     if (archive.size <= require('node:buffer').constants.MAX_STRING_LENGTH) throw new Error('Fixture did not cross the original string limit.');
     process.stdout.write('WRITTEN\n');
-    const { openSnapshotDownload } = require(path.join(process.argv[2], 'src/backend/services/workspace/snapshotStreaming.ts'));
+    const { openSnapshotDownload } = require(path.join(repository, 'src/backend/services/workspace/snapshotStreaming.ts'));
     const download = await openSnapshotDownload(archive.archivePath, archive.size, archive.sha256, new AbortController().signal, () => {});
     const downloaded = path.join(root, 'download');
     const output = await fsp.open(downloaded, 'wx', 0o600);
@@ -93,7 +68,7 @@ const { tmpdir } = require('node:os');
     process.env.FLUJO_WORKER_SNAPSHOT = downloaded;
     process.env.FLUJO_WORKER_SNAPSHOT_SHA256 = archive.sha256;
     process.env.FLUJO_WORKER_SNAPSHOT_KEY = key;
-    const { restoreConfiguredWorkerSnapshot } = require(path.join(process.argv[2], 'src/backend/services/workspace/snapshotRestore.ts'));
+    const { restoreConfiguredWorkerSnapshot } = require(path.join(repository, 'src/backend/services/workspace/snapshotRestore.ts'));
     await restoreConfiguredWorkerSnapshot();
     for (let member = 0; member < 3; member++) {
       const hash = createHash('sha256');

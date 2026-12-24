@@ -1,4 +1,3 @@
-/** @jest-environment jsdom */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import CreateBackupSettings from '@/frontend/components/Settings/CreateBackupSettings';
 import RestoreBackupSettings from '@/frontend/components/Settings/RestoreBackupSettings';

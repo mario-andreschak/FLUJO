@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises';
 import {
   STATISTICS_DIMENSIONS,
   type StatisticsAggregateRequest,
@@ -89,19 +90,20 @@ export async function openRange(
   return { directory, local, days, known: all, firstDay: all[0]?.day ?? null };
 }
 
-const isUnfiltered = (filters: StatisticsFilters) => Object.keys(filters).length === 0;
-
 async function readDay(directory: string, day: RangeDay, filters: StatisticsFilters): Promise<(totals: RangeTotals) => void> {
-  if (day.whole && isUnfiltered(filters)) return readWholeDay(directory, day.files);
+  if (day.whole) return readWholeDay(directory, day.files, filters);
   const records = cutToRange(await dayRecords(directory, day.files, { filters }), day);
   return totals => totals.addRuns(day.files.day, records);
 }
 
-/** Days are read a few at a time and added up in their order. */
+/** Days are read a few at a time and added up in their order; other work gets its turn after each. */
 async function addDays(directory: string, days: readonly RangeDay[], filters: StatisticsFilters, totals: RangeTotals): Promise<void> {
   for (let first = 0; first < days.length; first += DAYS_AT_ONCE) {
     const some = days.slice(first, first + DAYS_AT_ONCE);
-    for (const add of await Promise.all(some.map(day => readDay(directory, day, filters)))) add(totals);
+    for (const add of await Promise.all(some.map(day => readDay(directory, day, filters)))) {
+      add(totals);
+      await setImmediate();
+    }
   }
 }
 

@@ -1,9 +1,9 @@
 import { STATISTICS_DIMENSIONS, type StatisticsDimension, type StatisticsFilters } from '@/shared/types/statistics';
+import { mayHold, type DayColumns } from './columns';
+import { ColumnScan } from './columnScan';
 import {
-  cellDimensions,
   isWhole,
   joinRun,
-  runDimensions,
   runMoment,
   runTally,
   slotOf,
@@ -13,8 +13,7 @@ import {
   type RunPart,
 } from './dayRecords';
 import { addSpread, addTally, emptyTotals, METRICS, tallyOf, tallyReader, type Tally, type Totals } from './numbers';
-
-type Place = [StatisticsDimension, string];
+import { callDimensions, isFiltered, matchingCells, runDimensions, runMatches, skipMatches, type Place } from './selection';
 
 /** A part of a run without the calls that are counted already, only with everything they were for. */
 interface CountedPart extends RunPart { touched?: Place[] }
@@ -30,76 +29,13 @@ export type BucketOf = (slot: number) => string | undefined;
 
 type Rows = Map<string, Totals>;
 
-const listed = (values: readonly string[] | undefined, value: string | undefined): boolean =>
-  !values || (value !== undefined && values.includes(value));
-
-function cellMatches(cell: Cell, filters: StatisticsFilters): boolean {
-  if (cell.kind === 'nudge') {
-    // Nudges name a step and an AI model, but no service, key, tool or helper.
-    return !filters.providerIds && !filters.credentialIds && !filters.toolIds && !filters.subflowIds
-      && !filters.appIds && !filters.machineIds
-      && listed(filters.modelIds, cell.model) && listed(filters.nodeIds, cell.node);
-  }
-  if (!listed(filters.nodeIds, cell.node)) return false;
-  if (cell.kind === 'model') {
-    return listed(filters.modelIds, cell.model) && listed(filters.providerIds, cell.provider)
-      && listed(filters.credentialIds, cell.credential) && listed(filters.machineIds, cell.machine)
-      && listed(filters.cacheOutcomes, cell.cache);
-  }
-  if (cell.kind === 'tool') {
-    return listed(filters.toolIds, cell.tool) && listed(filters.appIds, cell.app)
-      && listed(filters.machineIds, cell.machine) && listed(filters.cacheOutcomes, cell.cache)
-      && (!filters.contentCategories || [cell.request, cell.response].some(category => category && filters.contentCategories!.includes(category)));
-  }
-  if (cell.kind === 'helper') {
-    return listed(filters.subflowIds, cell.helper) && listed(filters.subflowModes, cell.mode);
-  }
-  return true;
-}
-
-/** Whether the run belongs to the selection; it needs one matching call for every kind of call that is filtered. */
-export function runMatches(run: RunPart, filters: StatisticsFilters): boolean {
-  const { head } = run;
-  const status = run.finished?.outcome ?? (run.paused ? 'paused' : undefined);
-  if (!listed(filters.personaIds, head.persona?.personaId)
-    || !listed(filters.activityIds, head.persona?.activityId)
-    || !listed(filters.behaviorRevisionIds, head.persona?.behaviorRevisionId)
-    || !listed(filters.flowIds, head.flow)
-    || !listed(filters.plannedExecutionIds, head.plannedExecution)
-    || !listed(filters.sources, head.source)
-    || !listed(filters.revisionIds, head.revision)
-    || !listed(filters.parentRunIds, head.parentRunId)
-    || !listed(filters.conversationIds, head.chat)
-    || !listed(filters.personIds, head.person)
-    || !listed(filters.statuses, status)) return false;
-  const did = (...kinds: Array<Cell['kind']>) =>
-    run.cells.some(cell => kinds.includes(cell.kind) && cellMatches(cell, filters));
-  if ((filters.modelIds || filters.providerIds || filters.credentialIds) && !did('model')) return false;
-  if ((filters.toolIds || filters.appIds || filters.contentCategories) && !did('tool')) return false;
-  if ((filters.subflowIds || filters.subflowModes) && !did('helper')) return false;
-  if ((filters.cacheOutcomes || filters.machineIds) && !did('model', 'tool')) return false;
-  return !filters.nodeIds || did('model', 'step', 'tool', 'helper');
-}
-
-export function matchingCells(run: RunPart, filters: StatisticsFilters): Cell[] {
-  return run.cells.filter(cell => cellMatches(cell, filters));
-}
-
 function placesOf(cells: readonly Cell[]): Place[] {
-  return unique(cells.flatMap(cell => (cell.kind === 'nudge' ? [] : cellDimensions(cell))));
+  return unique(cells.flatMap(cell => (cell.kind === 'nudge' ? [] : callDimensions(cell))));
 }
 
 function unique(places: readonly Place[]): Place[] {
   return [...new Map(places.map(place => [place.join(' '), place])).values()];
 }
-
-function skipsMatch(filters: StatisticsFilters): boolean {
-  const aboutSkips = new Set<keyof StatisticsFilters>(['plannedExecutionIds', 'sources', 'statuses']);
-  return (Object.keys(filters) as Array<keyof StatisticsFilters>).every(key => aboutSkips.has(key))
-    && listed(filters.sources, 'schedule') && listed(filters.statuses, 'skipped');
-}
-
-const isFiltered = (filters: StatisticsFilters): boolean => Object.keys(filters).length > 0;
 
 /** What a file with the totals of one finished day holds; the rows follow in lines of their own. */
 export interface TotalsHead {
@@ -123,6 +59,8 @@ export class RangeTotals {
   private readonly open = new Map<string, OpenRun[]>();
   /** The days of each run that has parts on more than one, or only a part in this range. */
   readonly daysOfRun = new Map<string, string[]>();
+  /** The UTC days with runs of a filtered selection. */
+  readonly activeDays = new Set<string>();
 
   constructor(
     wanted: readonly StatisticsDimension[],
@@ -151,7 +89,7 @@ export class RangeTotals {
     addTally(this.total, tally);
     addSpread(this.total, tally);
     const bucket = this.bucketOf(slot);
-    if (bucket !== undefined) this.addToBucket(bucket, tally);
+    if (bucket !== undefined) addTally(this.bucket(bucket), tally);
     this.addToRows(tally, places);
   }
 
@@ -162,22 +100,22 @@ export class RangeTotals {
     }
   }
 
-  private addToBucket(bucket: string, tally: Tally): void {
-    let totals = this.buckets.get(bucket);
-    if (!totals) this.buckets.set(bucket, totals = emptyTotals());
-    addTally(totals, tally);
+  private bucket(name: string): Totals {
+    let totals = this.buckets.get(name);
+    if (!totals) this.buckets.set(name, totals = emptyTotals());
+    return totals;
   }
 
   private addCells(run: RunPart): Place[] {
-    const ofRun = runDimensions(run.head);
+    const ofRun = runDimensions(run);
     const cells = matchingCells(run, this.filters);
-    for (const cell of cells) this.add(cell.slot, cell, [...ofRun, ...cellDimensions(cell)]);
+    for (const cell of cells) this.add(cell.slot, cell, [...ofRun, ...callDimensions(cell)]);
     return placesOf(cells);
   }
 
   private countRun(run: RunPart, touched: readonly Place[]): void {
     const moment = runMoment(run);
-    if (moment) this.add(slotOf(moment), runTally(run), [...runDimensions(run.head), ...touched]);
+    if (moment) this.add(slotOf(moment), runTally(run), [...runDimensions(run), ...touched]);
   }
 
   private addNames(dimension: StatisticsDimension, names: Record<string, string> | undefined): void {
@@ -196,7 +134,9 @@ export class RangeTotals {
     const filtered = isFiltered(this.filters);
     for (const run of records.runs) {
       if (isWhole(run)) {
-        if (!filtered || runMatches(run, this.filters)) this.countRun(run, this.addCells(run));
+        if (!runMatches(run, this.filters)) continue;
+        this.countRun(run, this.addCells(run));
+        this.activeDays.add(day);
       } else if (filtered) {
         this.keepOpen({ ...run, day });
       } else {
@@ -204,18 +144,32 @@ export class RangeTotals {
         this.keepOpen({ ...run, day, touched: this.addCells(run), cells: [], before });
       }
     }
-    if (!skipsMatch(this.filters)) return;
     for (const skip of records.skips) {
-      if (!listed(this.filters.plannedExecutionIds, skip.plannedExecution)) continue;
+      if (!skipMatches(skip.plannedExecution, this.filters)) continue;
       this.add(skip.slot, skip, [['plannedExecutions', skip.plannedExecution]]);
     }
+  }
+
+  /** The same as {@link addRuns}, many times as fast, for a day in columns. */
+  addColumns(day: string, { head, body }: DayColumns): void {
+    const found = mayHold(head, this.filters) && new ColumnScan(head, body, this.filters, {
+      total: this.total,
+      bucket: (slot) => {
+        const bucket = this.bucketOf(slot);
+        return bucket === undefined ? undefined : this.bucket(bucket);
+      },
+      wants: dimension => this.wants(dimension),
+      row: (dimension, id) => this.row(dimension, id),
+    }).add();
+    if (found) this.activeDays.add(day);
+    this.addRuns(day, { ...head, runs: head.open });
   }
 
   /** Adds what another set of totals holds, for the same filters. */
   addTotals(other: RangeTotals): void {
     addTally(this.total, tallyOf(other.total));
     addSpread(this.total, tallyOf(other.total));
-    for (const [bucket, totals] of other.buckets) this.addToBucket(bucket, tallyOf(totals));
+    for (const [bucket, totals] of other.buckets) addTally(this.bucket(bucket), tallyOf(totals));
     for (const [dimension, rows] of other.dimensions) {
       this.addNames(dimension, other.names[dimension]);
       for (const [id, totals] of rows) {
@@ -224,6 +178,7 @@ export class RangeTotals {
       }
     }
     for (const parts of other.open.values()) parts.forEach(part => this.keepOpen(part));
+    for (const day of other.activeDays) this.activeDays.add(day);
   }
 
   /** Counts the runs that went on past midnight. Call it once, after the last day. */
@@ -239,8 +194,10 @@ export class RangeTotals {
     const earlier = before?.started && this.bucketOf(slotOf(before.started)) !== undefined ? before : undefined;
     const late = joinRun(parts);
     const run = earlier ? joinRun([earlier, late]) : late;
-    this.daysOfRun.set(run.id, [...(earlier ? [earlier.started!.slice(0, 10)] : []), ...parts.map(part => part.day)]);
-    if (filtered && !runMatches(run, this.filters)) return;
+    const days = [...(earlier ? [earlier.started!.slice(0, 10)] : []), ...parts.map(part => part.day)];
+    this.daysOfRun.set(run.id, days);
+    if (!runMatches(run, this.filters)) return;
+    for (const day of days) this.activeDays.add(day);
 
     const touched = (cellsOf: RunPart) =>
       (filtered ? this.addCells(cellsOf) : unique(parts.flatMap(part => part.touched ?? [])));
@@ -276,7 +233,7 @@ export class RangeTotals {
     addSpread(this.total, total);
     for (const [slot, tally] of head.slots) {
       const bucket = this.bucketOf(slot);
-      if (bucket !== undefined) this.addToBucket(bucket, read(tally));
+      if (bucket !== undefined) addTally(this.bucket(bucket), read(tally));
     }
     head.open.forEach(run => this.keepOpen(run));
   }
@@ -296,9 +253,9 @@ export class RangeTotals {
 }
 
 /** The totals of one whole UTC day, ready to be written. */
-export function totalsOfDay(day: string, records: DayRecords) {
+export function totalsOfDay(day: string, columns: DayColumns) {
   const totals = new RangeTotals(STATISTICS_DIMENSIONS, slot => String(slot));
-  totals.addRuns(day, records);
+  totals.addColumns(day, columns);
   const { head, dimensions } = totals.lines();
   return { head: { metrics: METRICS, ...head } satisfies TotalsHead, dimensions };
 }

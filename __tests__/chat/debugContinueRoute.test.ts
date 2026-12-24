@@ -7,7 +7,7 @@ jest.mock('@/utils/encryption/lockGate', () => ({
 }));
 
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
-  FlowExecutor: { conversationStates: new Map() },
+  FlowExecutor: { conversationStates: jest.requireActual('@/backend/execution/flow/conversationStateRegistry').getConversationStates() },
 }));
 
 const persistMock = jest.fn(async () => {});

@@ -22,14 +22,13 @@ test('projects applicable account and model windows, without credentials', () =>
 });
 
 test('an expired reset becomes unknown instead of resetting allowance to 100%', () => {
-  const windows = currentAllowanceWindows(snapshot, now + 60_000);
+  const windows = currentAllowanceWindows(snapshot.windows, now + 60_000);
   expect(windows[0].remainingPercent).toBeNull();
   expect(windows[1].remainingPercent).toBe(40);
-  expect(currentAllowanceWindows(snapshot, now + ALLOWANCE_MAX_AGE_MS).every(window => window.remainingPercent === null)).toBe(true);
 });
 
 test.each([NaN, Infinity, -1, 101])('invalid percentage %s stays unknown', remainingPercent => {
-  expect(currentAllowanceWindows({ ...snapshot, windows: [{ ...snapshot.windows[0], remainingPercent }] }, now)[0].remainingPercent).toBeNull();
+  expect(currentAllowanceWindows([{ ...snapshot.windows[0], remainingPercent }], now)[0].remainingPercent).toBeNull();
 });
 
 test('unknown subscriptions and unsupported API adapters stay distinct', () => {
@@ -50,6 +49,17 @@ test('fresh unknown provider data differs from an expired observation', () => {
   const unknown = { ...snapshot, windows: [{ ...snapshot.windows[0], remainingPercent: null }] };
   expect(projectModelAllowance(model, 'opaque', unknown, now).status).toBe('unknown');
   expect(projectModelAllowance(model, 'opaque', snapshot, now + ALLOWANCE_MAX_AGE_MS).status).toBe('stale');
+});
+
+test('an old reading keeps its last number, says it is old and counts until its window resets', () => {
+  const weekly = { ...snapshot, windows: [{ id: 'weekly', label: 'Weekly', remainingPercent: 8, resetAt: new Date(now + 3 * 86_400_000).toISOString() }] };
+  const later = projectModelAllowance(model, 'opaque', weekly, now + 86_400_000);
+  expect(later).toMatchObject({ status: 'stale', reason: 'expired', observedAt: weekly.observedAt });
+  expect(modelAllowancePercent(later)).toBe(8);
+  const refused = applyAllowanceFailure(later, { reason: 'collection-failed' });
+  expect(refused).toMatchObject({ status: 'stale', refreshFailed: true });
+  expect(modelAllowancePercent(refused)).toBe(8);
+  expect(modelAllowancePercent(projectModelAllowance(model, 'opaque', weekly, now + 3 * 86_400_000))).toBeNull();
 });
 
 test('policy membership preserves fallback order without a synthetic balance', () => {

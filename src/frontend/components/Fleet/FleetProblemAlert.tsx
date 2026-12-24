@@ -20,7 +20,7 @@ export interface FleetProblemAlertProps {
 }
 
 /** Problems a person can fix by waiting or topping up, rather than errors in FLUJO. */
-const WARNING_CODES = new Set<FleetProblem['code']>(['PROVIDER_BALANCE_LOW', 'PROVIDER_QUOTA', 'PROVIDER_NO_CAPACITY', 'COPY_PARTIAL', 'MACHINE_BUSY']);
+const WARNING_CODES = new Set<FleetProblem['code']>(['PROVIDER_BALANCE_LOW', 'PROVIDER_QUOTA', 'PROVIDER_NO_CAPACITY', 'COPY_PARTIAL', 'APP_PROGRAM_MISSING', 'MACHINE_BUSY']);
 
 /**
  * One fleet problem in plain words and in the person's language: what happened, what to do next, a link to where it

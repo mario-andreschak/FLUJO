@@ -29,6 +29,7 @@ import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import CodeRoundedIcon from '@mui/icons-material/CodeRounded';
 import type { Flow, FlowNode } from '@/frontend/types/flow/flow';
 import type { Model } from '@/shared/types';
+import { shownNodeLabel } from '@/shared/utils/nodeLabel';
 import type { FlowAuthoringMode } from '@/utils/shared/flowAuthoringProfile';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
@@ -164,7 +165,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 }) => {
   const { t, tp } = useI18n();
   const [tab, setTab] = useState<InspectorTab>(selectedNode ? 'node' : 'flow');
-  const [label, setLabel] = useState(selectedNode?.data.label ?? '');
+  const shownLabel = selectedNode ? shownNodeLabel(selectedNode.data.label ?? '', selectedNode.data.properties, shownServerNames) : '';
+  const [typedLabel, setTypedLabel] = useState<string>();
   const [promptTemplate, setPromptTemplate] = useState(
     String(selectedNode?.data.properties?.promptTemplate ?? ''),
   );
@@ -182,7 +184,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [draftFor, setDraftFor] = useState({ id: selectedNodeId, data: selectedNodeData });
   if (draftFor.id !== selectedNodeId || draftFor.data !== selectedNodeData) {
     setDraftFor({ id: selectedNodeId, data: selectedNodeData });
-    setLabel(selectedNodeData?.label ?? '');
+    setTypedLabel(undefined);
     setPromptTemplate(String(selectedNodeData?.properties?.promptTemplate ?? ''));
     setPromptImprovementError(null);
   }
@@ -228,7 +230,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     }
     const nextData: FlowNode['data'] = {
       ...selectedNode.data,
-      label: label.trim() || selectedNode.data.label,
+      label: typedLabel !== shownLabel && typedLabel?.trim() || selectedNode.data.label,
       properties: nextProperties,
     };
     if (JSON.stringify(nextData) !== JSON.stringify(selectedNode.data)) {
@@ -302,7 +304,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 : t('flows.inspector.inspector')}
             </Typography>
             <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: '0.88rem', lineHeight: 1.3 }} noWrap>
-              {selectedNode ? selectedNode.data.label : flowName}
+              {selectedNode ? shownLabel : flowName}
             </Typography>
           </Box>
           {selectedNode && (
@@ -385,8 +387,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               label={beginnerMode ? t('flows.inspector.stepName') : t('flows.inspector.nodeName')}
               size="small"
               fullWidth
-              value={label}
-              onChange={(event) => setLabel(event.target.value)}
+              value={typedLabel ?? shownLabel}
+              onChange={(event) => setTypedLabel(event.target.value)}
               onBlur={commitNode}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') event.currentTarget.blur();

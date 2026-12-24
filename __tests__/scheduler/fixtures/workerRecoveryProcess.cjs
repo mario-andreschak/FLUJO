@@ -1,23 +1,8 @@
 'use strict';
-// Source-only process witness, following the existing Persona fixture loader.
+// Source-only process witness.
 // No application build, installed-artifact acceptance, provider or model call.
-const fs = require('node:fs');
 const path = require('node:path');
-const Module = require('node:module');
-const ts = require('typescript');
-const root = process.cwd();
-const originalResolve = Module._resolveFilename;
-Module._resolveFilename = function resolveAlias(request, parent, isMain, options) {
-  if (request.startsWith('@/')) request = path.join(root, 'src', request.slice(2));
-  return originalResolve.call(this, request, parent, isMain, options);
-};
-require.extensions['.ts'] = (module, filename) => {
-  const source = fs.readFileSync(filename, 'utf8');
-  const output = ts.transpileModule(source, { fileName: filename, compilerOptions: {
-    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true,
-  } }).outputText;
-  module._compile(output, filename);
-};
+const { root } = require('../../helpers/runSources.cjs');
 const recovery = require(path.join(root, 'src/backend/services/scheduler/workerLocalRecovery.ts'));
 const { setWorkerBootstrapStatus } = require(path.join(root, 'src/backend/services/workspace/workerMode.ts'));
 const { getCurrentWorkspace } = require(path.join(root, 'src/utils/workspace.ts'));

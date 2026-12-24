@@ -1,4 +1,3 @@
-/** @jest-environment jsdom */
 /** The Meetings page: which meeting it opens with, and "Follow-up", which hands every participant to the wizard. */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';

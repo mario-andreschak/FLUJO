@@ -31,6 +31,7 @@ import {
 } from '@/backend/services/accounts/access';
 import { recordWorkspaceCreated, recordWorkspaceDeleted } from '@/backend/services/accounts/admin';
 import { AccountsDamagedError } from '@/backend/services/accounts/store';
+import { forgetKeptWorkspace } from '@/backend/services/fleet/keepInStep';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: discovers and manages workspace namespaces.
@@ -254,6 +255,7 @@ export async function DELETE(request: Request) {
     const name = body.name as string;
     await deleteWorkspace(name);
     await recordWorkspaceDeleted(name);
+    await forgetKeptWorkspace(name);
     return NextResponse.json({ deleted: name, workspaces: await visibleWorkspaces(request, person) });
   } catch (error) {
     return mutationErrorResponse(error, 'delete');
