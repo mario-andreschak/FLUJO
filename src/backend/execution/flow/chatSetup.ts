@@ -12,6 +12,7 @@ import { getQuickChatModelId, QUICK_CHAT_DISCOVERY_TOOLS } from '@/utils/shared/
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { ChatRequestError } from './chatRequestError';
 import { saveConversationFile } from './conversationFiles';
+import { warmConversationSequence } from './conversationLog';
 import { persistConversationSummary } from './conversationSummaryStore';
 import { executionEventBus } from './engine/ExecutionEventBus';
 import { loadConversationStateReadOnly } from './loadConversationState';
@@ -130,5 +131,6 @@ export async function setupOf(chat: string, state: Omit<SharedState, 'messages'>
 /** The setup of a chat changed. Windows that show the chat hear of it. */
 export async function tellSetup(chat: string): Promise<void> {
   const state = await loadConversationStateReadOnly(chat);
+  await warmConversationSequence(chat);
   if (state) executionEventBus.change(chat, { type: 'setup', setup: await setupOf(chat, state) });
 }

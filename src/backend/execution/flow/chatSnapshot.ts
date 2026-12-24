@@ -8,6 +8,7 @@ import { ChatRequestError } from './chatRequestError';
 import { setupOf } from './chatSetup';
 import { chatRunOf } from './chatWork';
 import { ConversationMessageNotFoundError, type ConversationMessagePage, type ConversationMessagePageQuery } from './conversationFiles';
+import { refreshConversationInIndex } from './conversationIndex';
 import { openChats, rowMaker, type Chats } from './conversationList';
 import { currentSequence, warmConversationSequence } from './conversationLog';
 import { loadConversationMarks } from './conversationMarks';
@@ -37,7 +38,11 @@ export async function readTalkPage(chat: string, query: ConversationMessagePageQ
 
 /** The chat for this caller, or why there is none. */
 export async function visibleChats(chat: string, personas: boolean): Promise<Chats> {
-  const chats = await openChats(personas);
+  let chats = await openChats(personas);
+  if (!chats.get(chat) && !chats.isHidden(chat)) {
+    await refreshConversationInIndex(chat);
+    chats = await openChats(personas);
+  }
   if (chats.get(chat)) return chats;
   if (!chats.isHidden(chat) && (await deletedConversations()).has(chat)) throw new ChatRequestError(410, 'This chat was deleted.');
   throw new ChatRequestError(404, 'There is no such chat.');

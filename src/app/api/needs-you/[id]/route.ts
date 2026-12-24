@@ -2,6 +2,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { positionsAfter } from '@/backend/execution/flow/positionsAfter';
 import { answerMatter, chatOfMatter, type MatterAnswer } from '@/backend/services/pendingInputs/openMatters';
+import type { AnsweredMatter } from '@/shared/types/chatPage';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -26,6 +27,11 @@ function answerOf(body: unknown): MatterAnswer | undefined {
       ...(typeof idempotencyKey === 'string' ? { idempotencyKey } : {}),
     },
   };
+}
+
+function answerValue(value: unknown): Pick<AnsweredMatter['answer'], 'answers' | 'content'> {
+  if (Array.isArray(value)) return { answers: value as string[][] };
+  return isObject(value) ? { content: value } : {};
 }
 
 /**
@@ -60,10 +66,10 @@ async function POST_handler(request: Request, { params }: { params: Promise<{ id
     }
     const { input } = result;
     if (input.outcome === 'refused') return Response.json({ error: input.error }, { status: input.status });
-    if (input.outcome === 'not_waiting') return Response.json({ error: 'Nothing waits for this answer any more.' }, { status: 404 });
+    if (input.outcome === 'not_waiting') return Response.json({ error: 'This item is no longer waiting.' }, { status: 404 });
     return Response.json({
       at: await positionsAfter([chatOfMatter(id)], true),
-      answer: { action: input.answer?.action ?? answer.action, ...(input.answer?.value !== undefined ? { value: input.answer.value } : {}) },
+      answer: { action: input.answer?.action ?? answer.action, ...answerValue(input.answer?.value) },
     });
   } catch (error) {
     if (error instanceof ConversationLogReadPressureError) throw error;

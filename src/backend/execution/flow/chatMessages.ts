@@ -80,13 +80,14 @@ function deliveredEntry(sent: SendMessage, message: FlujoChatMessage): OutboxEnt
   return { clientId, text: text || textOf(message), ...(files ? { files } : {}), when, state: 'delivered', acceptedAt: message.timestamp ?? 0 };
 }
 
+/** What waits is looked at before the talk: a message on its way into the talk is then found in one of the two. */
 async function take(chat: string, sent: SendMessage, sentBy: string | undefined): Promise<SendAnswer> {
+  const { clientId, text, files, when, skills, appContexts } = sent;
+  const outbox = await openOutbox(chat);
+  const known = outbox.messages.find(message => message.clientId === clientId);
   const existing = await livingChat(chat);
   if (!existing && !sent.setup) throw noSuchChat();
-  const outbox = await openOutbox(chat);
-  const { clientId, text, files, when, skills, appContexts } = sent;
-  const known = existing && outbox.messages.find(message => message.clientId === clientId);
-  if (known) return { at: positionsOf(chat), entry: entryOf(known) };
+  if (existing && known) return { at: positionsOf(chat), entry: entryOf(known) };
   const inTalk = existing && shownMessage(existing, clientId);
   if (inTalk) return { at: positionsOf(chat), entry: deliveredEntry(sent, inTalk) };
   const message: WaitingMessage = {
@@ -141,11 +142,11 @@ export function messagePatchOf(value: unknown): MessagePatch {
 /** Changes a message that waits, or sends one that failed again. */
 export async function patchMessage(chat: string, clientId: string, patch: MessagePatch): Promise<ChangeAnswer> {
   const change = async () => {
-    const state = await livingChat(chat);
-    if (!state) throw noSuchChat();
     const outbox = await openOutbox(chat);
     const waiting = outbox.messages.find(message => message.clientId === clientId);
-    if (!waiting) {
+    const state = await livingChat(chat);
+    if (!state) throw noSuchChat();
+    if (!waiting || !outbox.messages.includes(waiting)) {
       const delivered = shownMessage(state, clientId);
       if (!delivered) throw noSuchMessage();
       if (patch.text !== undefined && patch.text !== textOf(delivered)) throw agentHasIt();
@@ -170,12 +171,14 @@ export async function patchMessage(chat: string, clientId: string, patch: Messag
 /** Takes a waiting message back. */
 export async function deleteMessage(chat: string, clientId: string): Promise<ChangeAnswer> {
   return inOutboxLane(chat, async () => {
+    const outbox = await openOutbox(chat);
+    const waited = outbox.messages.some(message => message.clientId === clientId);
     const state = await livingChat(chat);
     if (!state) throw noSuchChat();
-    const outbox = await openOutbox(chat);
     if (!outbox.takenBack.includes(clientId)) {
-      if (!outbox.messages.some(message => message.clientId === clientId)) throw shownMessage(state, clientId) ? agentHasIt() : noSuchMessage();
-      if (!takeFromAgent(chat, clientId)) throw agentHasIt();
+      if (!waited) throw shownMessage(state, clientId) ? agentHasIt() : noSuchMessage();
+      const isWaiting = outbox.messages.some(message => message.clientId === clientId);
+      if (!isWaiting || !takeFromAgent(chat, clientId)) throw agentHasIt();
       await changeOutbox(chat, outbox, { messages: now => now.filter(message => message.clientId !== clientId), takenBack: clientId });
     }
     return { at: positionsOf(chat) };
