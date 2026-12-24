@@ -25,7 +25,7 @@ export default function ApprovalLevelChoice({ level, onChange, disabled, isInlin
             disabled={disabled}
             onChange={(event) => onChange(event.target.value as ApprovalLevel)}
             inputProps={{ 'aria-label': label }}
-            sx={{ typography: 'caption' }}
+            sx={{ '& select': { typography: 'caption' } }}
           >
             {options}
           </NativeSelect>
