@@ -32,7 +32,7 @@ const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const OPEN_FOR_PARTS = new Set(['ready', 'running', 'revision_required']);
 const CLOSED_TASK = new Set(['accepted', 'delivered', 'cancelled']);
 
-async function liveRecord(teamId: string): Promise<UltrateamRecord> {
+export async function liveRecord(teamId: string): Promise<UltrateamRecord> {
   const record = await loadUltrateam(teamId);
   if (!record) throw new UltrateamActionError('There is no such team.', 404);
   if (!['working', 'paused'].includes(record.status)) throw new UltrateamActionError('The team is not at work anymore, so it cannot change.', 409);
@@ -42,6 +42,15 @@ async function liveRecord(teamId: string): Promise<UltrateamRecord> {
 function memberOf(record: UltrateamRecord, name: unknown): UltrateamMemberRecord {
   const member = typeof name === 'string' ? record.members.find((candidate) => candidate.name === name) : undefined;
   if (!member) throw new UltrateamActionError(`The team has no member ${String(name ?? '')}.`, 404);
+  return member;
+}
+
+/** The member a person gives a task to. */
+export function memberWhoTakesWork(record: UltrateamRecord, name: unknown): UltrateamMemberRecord {
+  const member = memberOf(record, name);
+  if (member.role === 'reviewer') throw new UltrateamActionError(`${member.name} does not build. Give the task to a builder.`, 409);
+  if (member.retired) throw new UltrateamActionError(`${member.name} left the team.`, 409);
+  if (member.stopped) throw new UltrateamActionError(`${member.name} was stopped and takes no new work. Replace it first, or give the task to another builder.`, 409);
   return member;
 }
 
@@ -232,7 +241,7 @@ export async function retireUltrateamMember(teamId: string, name: unknown): Prom
     }));
     if (back?.status === 'working') await ensureUltrateamRunning(back);
   };
-  let listed: { tasks?: Array<{ taskId: string; assignee: string; status: string }> };
+  let listed: { tasks?: Array<{ taskId: string; assignee: string | null; status: string }> };
   try {
     listed = await withUltrateamBoard(teamId, (team) => team.supervisor().call('factory_workflow', { action: 'list' }));
   } catch (error) {
@@ -242,7 +251,7 @@ export async function retireUltrateamMember(teamId: string, name: unknown): Prom
   const open = (listed.tasks ?? []).filter((task) => task.assignee === member.name && !CLOSED_TASK.has(task.status)).map((task) => task.taskId);
   if (open.length) {
     await stays();
-    throw new UltrateamActionError(`${member.name} still owns open work (${open.join(', ')}). Replace it instead, so a fresh agent finishes that work.`, 409);
+    throw new UltrateamActionError(`${member.name} still owns open work (${open.join(', ')}). Give those tasks to another member first, or replace ${member.name}, so a fresh agent finishes them.`, 409);
   }
   await stopMemberLoop(teamId, member.name);
   if (member.outside) await stopOutsideWorker(teamId, member.name);
@@ -267,10 +276,8 @@ function taskIdFor(text: string, taken: ReadonlySet<string>): string {
 /** Gives a builder a task of the person's own, as a further part of the team's job; the lead hears of it (#1918). */
 export async function addUltrateamTask(teamId: string, input: { name?: unknown; text?: unknown }): Promise<void> {
   const record = await liveRecord(teamId);
-  const member = memberOf(record, input.name);
+  const member = memberWhoTakesWork(record, input.name);
   if (member.role !== 'builder') throw new UltrateamActionError(`${member.name} does not build. Give the task to a builder.`, 409);
-  if (member.retired) throw new UltrateamActionError(`${member.name} left the team.`, 409);
-  if (member.stopped) throw new UltrateamActionError(`${member.name} was stopped and takes no new work. Replace it first, or give the task to another builder.`, 409);
   const problem = textOf(input.text, 'what should be done');
   await onOpenBoard(teamId, async (team) => {
     const board = team.supervisor();
