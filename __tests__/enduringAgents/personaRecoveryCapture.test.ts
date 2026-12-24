@@ -15,6 +15,7 @@ import { createRoleVersion, getPersonaActivity, listMemoryItems, savePersonaActi
 import { conversationMessageFiles, loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { appendRawForState, projectMessages } from '@/backend/execution/flow/conversationLog';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
+import { listConversationSummaries } from '@/backend/execution/flow/conversationIndex';
 import { persistConversationSummaryStrict } from '@/backend/execution/flow/conversationSummaryStore';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { ModelTurnIndexEntry } from '@/shared/types/modelTurn';
@@ -346,9 +347,10 @@ describe('Persona recovery capture and complete manifest preflight', () => {
     expect(files.find(({ path: name }) => name.endsWith('/state.db'))?.bytes.toString()).toBe('SQLite format 3\0unfinished database');
   }));
 
-  it('opens no chat while writes are held back, and never one that is not of an agent', async () => fresh(async () => {
+  it('opens no chat while writes are held back, and only chats of agents once the chat list knows them', async () => fresh(async () => {
     const { root } = await fixture();
     const chats = path.join(root, 'db', 'conversations');
+    await listConversationSummaries();
     const opened: Array<[string, boolean]> = [];
     const open = fs.open.bind(fs);
     const opening = jest.spyOn(fs, 'open').mockImplementation(async (...args: Parameters<typeof fs.open>) => {
