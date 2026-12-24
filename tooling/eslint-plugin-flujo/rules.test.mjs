@@ -361,6 +361,27 @@ describe('no-fixed-sleep-in-tests coverage', () => {
   });
 });
 
+tester.run('page-tests-share-environment', rules['page-tests-share-environment'], {
+  valid: [
+    '/** @jest-environment ./jest.environment.jsdom.cjs */\nrender();',
+    '/** @jest-environment node */\nrun();',
+    'const text = "@jest-environment jsdom";',
+    'render();',
+  ],
+  invalid: [
+    {
+      code: '/** @jest-environment jsdom */\nrender();',
+      output: '/** @jest-environment ./jest.environment.jsdom.cjs */\nrender();',
+      errors: [{ messageId: 'plainEnvironment' }],
+    },
+    {
+      code: '/**\n * What it checks.\n * @jest-environment jsdom\n */\nrender();',
+      output: '/**\n * What it checks.\n * @jest-environment ./jest.environment.jsdom.cjs\n */\nrender();',
+      errors: [{ messageId: 'plainEnvironment' }],
+    },
+  ],
+});
+
 tester.run('lazy-load-needs-boundary', rules['lazy-load-needs-boundary'], {
   valid: [
     "import { lazyOptional } from '@/frontend/lazy';\nconst RiverWorld = lazyOptional(() => import('./RiverWorld'), { name: 'RiverWorld' });",
