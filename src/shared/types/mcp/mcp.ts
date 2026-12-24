@@ -229,27 +229,29 @@ export type MCPSamplingPolicy = {
 
 export type MCPStdioConfig = Omit<StdioServerParameters, 'env'> & MCPManagerConfig & {
   transport: 'stdio';
+  /** Set for a program that answers over HTTP instead of stdio; bin/http-tool-server.mjs speaks stdio for it. */
+  http?: MCPProgramHttpEndpoint;
 };
 
 /**
- * Launch-and-connect (#392): the process FLUJO would start before connecting to
- * `serverUrl`. Deliberately ORTHOGONAL to `transport` — the discriminant keeps
- * answering "how do we talk to it", while `launch` answers "who starts it".
- * Modelling this as a fifth union member would force a review of ~67 transport
- * discriminant checks across 15+ files; as an optional field every existing
- * check keeps its exact meaning and code that ignores `launch` behaves as today.
- *
- * NOTE (Phase 1): FLUJO does NOT spawn this process yet. The spec is persisted
- * and displayed read-only so the user can start it themselves; owning the
- * process lifecycle (readiness polling, teardown, orphan reaping) is Phase 2.
+ * Where a program FLUJO starts answers over HTTP. `${port}` is a port of its own on every start, `${env:NAME}` a
+ * variable of its environment, so a key is only ever stored there.
+ */
+export type MCPProgramHttpEndpoint = {
+  url: string;
+  type: 'streamable' | 'sse';
+  headers?: Record<string, string>;
+};
+
+/**
+ * The program behind `serverUrl` that the person starts by hand. Only in configs saved before FLUJO could start such
+ * a program itself (`MCPStdioConfig.http`); the app form offers to hand the start over.
  */
 export type MCPLaunchSpec = {
   command: string;
   args?: string[];
   env?: Record<string, EnvVarValue>;
   cwd?: string;
-  /** How long to poll serverUrl before declaring failure (Phase 2). Default 30_000. */
-  readyTimeoutMs?: number;
 };
 
 export type MCPSSEConfig = SSEClientTransportOptions & MCPManagerConfig & {
@@ -258,7 +260,7 @@ export type MCPSSEConfig = SSEClientTransportOptions & MCPManagerConfig & {
   // Custom HTTP headers sent on every request (e.g. Authorization, X-SAP-System-Id).
   // Values may be secret (masked/encrypted) or bound to a global variable (#84).
   headers?: Record<string, MCPHeaderValue>;
-  /** Optional launch-and-connect spec (#392). Not spawned by FLUJO yet. */
+  /** The program the person starts by hand behind this address (#392). */
   launch?: MCPLaunchSpec;
 };
 
@@ -289,7 +291,7 @@ export type MCPStreamableConfig = StreamableHTTPClientTransportOptions & MCPMana
   /** Discovery snapshot for this single authorization transaction, cleared with its nonce. */
   oauthStateDiscovery?: import('@modelcontextprotocol/sdk/client/auth.js').OAuthDiscoveryState;
   authorizationUrl?: string; // OAuth authorization URL when authentication is required
-  /** Optional launch-and-connect spec (#392). Not spawned by FLUJO yet. */
+  /** The program the person starts by hand behind this address (#392). */
   launch?: MCPLaunchSpec;
 };
 

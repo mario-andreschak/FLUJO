@@ -61,6 +61,7 @@ import {
 import {
   resolvePlaywrightBrowsersPath,
   shippedDescriptorForConfig,
+  shippedMcpAppRoot,
 } from './shippedServers';
 import { bundledServerAddress } from './bundledServerAddress';
 import { ensureShippedWorkspacePackages } from './shippedWorkspacePackages';
@@ -405,6 +406,7 @@ export function stdioConfigKey(
   return JSON.stringify({
     command: config.command,
     args: config.args ?? [],
+    http: config.http,
     env: transformEnv(config.env),
     cwd: String(config.cwd ?? ""),
     rootPath: config.rootPath ?? "",
@@ -883,9 +885,22 @@ export async function resolveStdioLaunch(
   config: MCPStdioConfig,
   options?: Pick<TransportCreationOptions, 'isolateRuntimeHome'>,
 ): Promise<StdioLaunch> {
+  const launch = await resolveProgramLaunch(config, options);
+  if (!config.http) return launch;
+  return {
+    ...launch,
+    command: process.execPath,
+    args: [path.join(shippedMcpAppRoot(), 'bin', 'http-tool-server.mjs'), JSON.stringify(config.http), launch.command, ...launch.args],
+  };
+}
+
+async function resolveProgramLaunch(
+  config: MCPStdioConfig,
+  options?: Pick<TransportCreationOptions, 'isolateRuntimeHome'>,
+): Promise<StdioLaunch> {
   if (config.transport !== 'stdio') throw new McpTransportError();
   if (config.isolation !== undefined) {
-    if (config.trustedHost !== undefined) throw new McpIsolationError('ISOLATION_POLICY_INVALID');
+    if (config.trustedHost !== undefined || config.http) throw new McpIsolationError('ISOLATION_POLICY_INVALID');
     const isolation = await prepareMcpIsolation(config, launchEnvironment(config));
     const { launch } = isolation;
     return { command: launch.command, args: [...launch.args], env: isolatedSdkEnvironment(launch), cwd: launch.cwd, isolation };
