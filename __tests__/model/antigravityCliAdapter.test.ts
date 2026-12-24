@@ -123,10 +123,16 @@ test('a prompt that ends while a FLUJO tool is still being fenced cannot dispatc
   const ready = new Promise<void>(resolve => { entered = resolve; });
   const fence = jest.fn(() => { entered(); return new Promise<void>(resolve => { release = resolve; }); });
   mockScript.mockImplementationOnce(async prompt => { void prompt.callTool('server__read').catch(() => {}); await ready; return finish(prompt); });
-  await expect(new AntigravityCliAdapter().createCompletion(input({ tools: [fnTool('bound')],
-    toolNameMap: { bound: { server: 'server', tool: 'read' } }, beforeToolDispatch: fence }))).rejects.toThrow('ended before pending FLUJO tools completed');
-  release(); await Promise.resolve();
+  const result = await new AntigravityCliAdapter().createCompletion(input({ tools: [fnTool('bound')],
+    toolNameMap: { bound: { server: 'server', tool: 'read' } }, beforeToolDispatch: fence }));
+  expect(result.completion.choices[0].message.content).toBe('Hello world');
+  expect(result.transcript!.map(message => message.role)).toEqual(['assistant', 'tool', 'assistant']);
+  expect(result.transcript![1].content).toMatch(/not known.*may already have taken effect/);
+  expect(lastLease().releases).toEqual([false]);
+  const recorded = result.transcript!.length;
+  release(); await nextTurn();
   expect(mockCallTool).not.toHaveBeenCalled();
+  expect(result.transcript).toHaveLength(recorded);
 });
 
 test('Stop during paced tool arguments records one matched cancelled pair and fences late deltas', async () => {
