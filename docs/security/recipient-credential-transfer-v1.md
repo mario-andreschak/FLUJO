@@ -4,7 +4,7 @@ Ordinary backups omit recognized structured credentials; user-authored prose or 
 
 ## Settings workflow
 
-Settings → Backup includes a separate encrypted credential transfer panel. Enter a transfer passphrase and explicitly acknowledge that the file contains credentials before exporting. For restore, select the encrypted file, supply an unused destination name and a different local passphrase. Both passphrase fields clear after success or failure and when the selected workspace changes. Workspace changes cancel active requests and discard late download responses. Passphrases are transient form state, never browser storage or URL parameters.
+Settings → Storage and backup → Move to another computer → Keys and passwords is a separate, encrypted transfer. Enter a transfer passphrase and explicitly acknowledge that the file contains credentials before exporting. For restore, select the encrypted file, supply an unused destination name and a different local passphrase. Both passphrase fields clear after success or failure and when the selected workspace changes. Workspace changes cancel active requests and discard late download responses. Passphrases are transient form state, never browser storage or URL parameters.
 
 ## Export
 

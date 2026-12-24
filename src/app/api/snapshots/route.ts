@@ -8,11 +8,15 @@ import { readJsonBody } from '@/utils/http/jsonBody';
 
 export const runtime = 'nodejs';
 
+/** `?saved` answers at once with the policy somebody saved, without counting what is stored. */
 async function GET_handler(request: Request) {
   const locked = await assertUnlocked();
   if (locked) return locked;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
+  if (new URL(request.url).searchParams.has('saved')) {
+    return NextResponse.json({ policy: await snapshotStore.savedPolicy() ?? null });
+  }
   return NextResponse.json(await snapshotStore.status());
 }
 
@@ -28,6 +32,10 @@ async function PATCH_handler(request: Request) {
     return NextResponse.json({ error: 'Invalid snapshot policy request' }, { status: 400 });
   }
   const fields = body as Record<string, unknown>;
+  if (fields.automatic === true) {
+    await snapshotStore.forgetSavedPolicy();
+    return NextResponse.json({ policy: await snapshotStore.policy() });
+  }
   const current = await snapshotStore.policy();
   const policy: SnapshotRetentionPolicy = {
     version: fields.version === undefined ? current.version : fields.version as SnapshotRetentionPolicy['version'],

@@ -17,7 +17,7 @@ and memory. A private authority-delegation hop shares its existing reservation.
 
 The defaults are admission policy, not a measurement of total application memory.
 The two run counts grow with the machine and can be changed in Settings →
-Running many agents (#1706); a change applies to the next admission without a
+Running and limits (#1706); a change applies to the next admission without a
 restart, and a waiting caller is let in as soon as it fits. The other limits are
 fixed. Only tests can change them (the environment variables below).
 

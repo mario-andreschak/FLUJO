@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { closeNotice, cutOff } from './page-checks.mjs';
+import { cutOff } from './page-checks.mjs';
 
 let environment;
 
@@ -20,7 +20,6 @@ test.afterAll(async () => {
 const box = page => page.getByLabel('Message', { exact: true });
 
 async function open(page, demo) {
-  await closeNotice(page);
   await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
   await expect(box(page)).toBeVisible();
 }
@@ -92,7 +91,6 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
     for (const viewport of [{ width, height }, { width: Math.max(width / 2, 320), height: height / 2 }]) {
       const context = await browser.newContext({ viewport, locale, colorScheme, reducedMotion: 'reduce' });
       const page = await context.newPage();
-      await closeNotice(page);
       for (const demo of ['start', 'first', 'setup', 'agent']) {
         await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
         const field = page.locator('textarea').first();

@@ -1,0 +1,43 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert } from '@mui/material';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { callApi } from './accountsApi';
+import type { ApiResult, Notice } from './types';
+
+/** One request at a time per panel, with its own busy flag and message. Requests stop when the panel goes away. */
+export function useAccountRequest() {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+
+  const send = useCallback(async (url: string, method: string, body?: unknown): Promise<ApiResult | null> => {
+    if (active.current) return null;
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await callApi(url, method, body, controller.signal);
+      if (controller.signal.aborted) return null;
+      if (!result.ok) setNotice({ severity: 'error', text: result.error ?? t('settings.users.failed') });
+      return result;
+    } catch {
+      if (!controller.signal.aborted) setNotice({ severity: 'error', text: t('settings.users.unreachable') });
+      return null;
+    } finally {
+      if (active.current === controller) active.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }, [t]);
+
+  return { busy, notice, setNotice, send };
+}
+
+export function NoticeAlert({ notice }: { notice: Notice | null }) {
+  if (!notice) return null;
+  return <Alert severity={notice.severity} role={notice.severity === 'error' ? 'alert' : 'status'}>{notice.text}</Alert>;
+}
