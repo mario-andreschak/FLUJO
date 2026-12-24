@@ -27,6 +27,8 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
 
 ## Decision Records
 
+- [Sending a message](./chat-sending.md): how a message is taken once, waits and
+  reaches the agent; opening a chat and the one stream of a window.
 - [New chat page state contract](./chat-page-state.md): shared page and server
   types, the single-window stream, pending changes, draft recovery and feature
   folder ownership.

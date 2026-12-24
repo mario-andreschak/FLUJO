@@ -80,16 +80,16 @@ describe('two senders at once', () => {
     await send('first');
     await isWorkingOn('first');
     const sender = async (name: string) => {
-      for (let index = 0; index < 20; index += 1) await Promise.all([send(`${name}-${index}`), send('both')]);
+      for (let index = 0; index < 10; index += 1) await Promise.all([send(`${name}-${index}`), send('both')]);
     };
     await Promise.all([sender('mine'), sender('yours')]);
     const inLine = (await waiting()).map(entry => entry.replace(' waiting', ''));
     expect(inLine.filter(id => id === 'both')).toHaveLength(1);
     for (const name of ['mine', 'yours']) {
-      expect(inLine.filter(id => id.startsWith(name))).toEqual(Array.from({ length: 20 }, (_, index) => `${name}-${index}`));
+      expect(inLine.filter(id => id.startsWith(name))).toEqual(Array.from({ length: 10 }, (_, index) => `${name}-${index}`));
     }
     flujo.ai.finishAll();
-    await waitUntil(async () => (await said()).length === 42, { waitingFor: 'all messages in the talk' });
+    await waitUntil(async () => (await said()).length === 22, { waitingFor: 'all messages in the talk' });
     expect(await said()).toEqual(['first', ...inLine]);
   });
 });

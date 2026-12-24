@@ -105,6 +105,7 @@ export function failMessage(chat: string, message: WaitingMessage, reason: strin
 }
 
 async function saveDelivery(chat: string, outbox: Outbox): Promise<void> {
+  if (outboxOf(chat) !== outbox) return;
   try {
     await flushConversationLog(chat);
     await saveOutbox(chat, outbox);

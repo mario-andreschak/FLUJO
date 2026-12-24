@@ -63,8 +63,8 @@ export function isWaitingChat(state: SharedState): boolean {
 }
 
 /**
- * The message whose turn it is when nobody works in the chat. A question waits for its answer; only a message for now
- * that was written after it takes its place. After Stop and after an error the rest waits for the person.
+ * The message whose turn it is when nobody works in the chat. A question waits for its answer; only a message that is
+ * not to wait and was written after it takes its place. After Stop and after an error the rest waits for the person.
  */
 function nextMessage(state: SharedState, outbox: Outbox): WaitingMessage | undefined {
   const waiting = outbox.messages.filter(message => message.state === 'waiting' && !outbox.given.has(message.clientId));
@@ -123,7 +123,7 @@ const reasonOf = (error: unknown): string => error instanceof Error ? error.mess
 const takesMessages = (chat: string, state: SharedState): boolean =>
   state.status === 'running' && !state.isCancelled && chatRunOf(chat) !== undefined;
 
-/** Gives messages for now to the agent that works. It takes them at its next step. */
+/** Gives messages that are not to wait to the agent that works. It takes them at its next step. */
 function giveToWorkingAgent(chat: string): Promise<void> {
   return inOutboxLane(chat, async () => {
     const outbox = outboxOf(chat);

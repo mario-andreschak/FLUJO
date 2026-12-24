@@ -1,0 +1,108 @@
+# Sending a message
+
+Sending is a small step of its own: FLUJO writes the message down, says that it
+has it, and is done. The work of the agent begins afterwards and belongs to
+nobody's request. A page that is closed, a cut connection or a restart never
+costs a message, and no message arrives twice.
+
+These routes are for the new chat page (`src/shared/types/chatPage.ts`). The old
+page goes on with `/v1/chat/completions`. Both can be used in the same chat.
+
+| Request | What it does |
+| --- | --- |
+| `POST /v1/chat/conversations/{id}/messages` | Takes a message. With `setup` the chat is made with its first message. |
+| `PATCH …/messages/{clientId}` | Changes a message that waits, or sends one that failed again |
+| `DELETE …/messages/{clientId}` | Takes a waiting message back |
+| `POST …/stop` | Ends the work the person saw |
+| `GET …/open` | Everything a window needs to show the chat, at one moment |
+| `GET /v1/chat/stream` | Everything that changes: the list, what needs the person, one chat |
+| `PUT /api/chat/attachments/{id}` | Brings a file before its message is sent |
+
+## Once, and in order
+
+The page makes the id of a message (`clientId`) and the id of the chat. The id
+of the message is its id in the talk too. So FLUJO can always tell what it has:
+the message waits, it stands in the talk, or it was taken back. The same request
+made again changes nothing and gets the same answer.
+
+One request after the other changes what waits in a chat (`inOutboxLane`).
+Whoever needs the chat's execution lock as well takes that lock first.
+
+## Where a message waits
+
+`db/chat-outbox/<chat>.json` holds the messages of a chat that wait or failed
+(`chatOutboxStore.ts`). It is written whole or not at all, and exists only while
+it holds something. It is its own small file, and not a line in the chat's log,
+because then one write decides whether a message is safe, a chat whose log
+cannot be written for a while still takes messages, and after a restart the
+folder says which chats have something to do. The file moves to the trash with
+its chat.
+
+The talk alone says that a message was delivered. A message leaves the file only
+after its line in the log is safe. When FLUJO ends in between, the message is in
+both, and opening the file drops it there.
+
+## Whose turn it is
+
+`chatDelivery.ts` brings messages to the agent:
+
+- A message for `now` goes to the agent that works, which takes it at its next
+  step. When nobody works, it starts the work.
+- A message for `after` starts the next work when this one has ended. Several go
+  out one after the other.
+- While the agent asks the person something, only a message for `now` that was
+  written after the question goes on without the answer.
+- After Stop, and after an error, everything that waits stays until the person
+  says something: `now` on that message, or a new one.
+- After a restart the messages that waited go out by themselves, unless the chat
+  was stopped or its work had failed.
+
+When every place for work is taken, a message waits for one, without an end. A
+message the agent could not take is `failed` and says why. An agent with memory
+has an inbox of its own; its messages go there under the id of the message.
+
+The work is done for the person who sent the message, also after a restart.
+
+## Files
+
+A file comes first, under an id the page makes. The answer names it and says what
+the AI will get of it. Files of any size come in parts through
+`/api/uploads/{id}`; the same request without a body then names them. With its
+message a file moves to the files of the chat and stays there as long as the
+chat. The server reads it when the message goes out.
+
+## What goes wrong
+
+| Answer | Meaning |
+| --- | --- |
+| 400 | The message is not complete, or a file named in it never arrived |
+| 404 | No such chat, and nothing that says how to make it; or no such message |
+| 409 | The agent has the message, so it can no longer be changed or taken back |
+| 410 | The chat was deleted. Also when it was deleted before its first message came |
+| 507 | The disk is full. Nothing was saved |
+
+## One stream, one opening
+
+Every change of a chat has a number, from the same counter as the lines of its
+log: what is said, what waits, how the chat is set up. Changes beside the talk
+leave no line in the log, so their numbers can be given again after a restart;
+`hello` names the server's life for that reason (`chat-page-state.md`).
+
+`executionEventBus.follow` hears all of them, in order. A rewrite of the talk
+with very many lines is one word, `chat-reset`.
+
+`GET …/open` listens while it reads the parts of the chat. What happens
+meanwhile goes into the answer, so its numbers hold for all of it.
+
+## Checks
+
+- `__tests__/chat/chatPageAgreement.test.ts`: the agreement between page and
+  server. Every test runs against the stand-in with which the page is tested and
+  against FLUJO itself.
+- `__tests__/chat/sendingIsSafe.test.ts`: the connection cut at every step of 100
+  messages, two senders, restarts, Stop, deleting, a full disk, files, several
+  people, and the old page's way beside this one.
+- `__tests__/chat/sendingToMemoryAgent.test.ts`: agents with memory.
+
+`__tests__/helpers/realChatServer.ts` runs the real routes behind a real
+connection that a test can cut. Only the AI is played.
