@@ -15,7 +15,7 @@ stored result with their line numbers and character ranges.
 
 ## Where to find it
 
-**Settings → Advanced → Context management → Move large tool
+**Settings → Running and limits → Context management → Move large tool
 results to a resource.**
 
 A slider with these stops:
@@ -26,14 +26,13 @@ A slider with these stops:
 | Automatic (based on the model) | A result may use a fiftieth of the model's context window, never less than 16 KB and never more than 64 KB. That is 16 KB for a 200,000-token model and 64 KB for a 1-million-token model. |
 | 32 KB, 64 KB, 128 KB, 256 KB, 512 KB, 1 MB | Results larger than this are moved. |
 
-Below the slider, **Line limit** moves results with more lines too (0 means no
-line limit, default 10,000). It applies whenever a size limit does: the
-workspace slider, or an AI step set to Automatic or a custom size. So it stays
-editable at Off, where only those AI steps use it.
+The size alone decides; there is no line limit to set. A line limit saved in
+FLUJO 3.51 or before (other than the 10,000 every workspace had) is still used
+wherever a size limit is, and shown below the slider with the button **Let
+FLUJO decide**, which removes it.
 
-The slider saves when you let go of it (or with each arrow key). The line limit
-saves with **Save line limit**. The next tool call uses the new setting; runs
-already waiting for a tool are not changed. A size set through the API that is
+The slider saves when you let go of it (or with each arrow key). The next tool
+call uses the new setting; runs already waiting for a tool are not changed. A size set through the API that is
 none of the stops (any whole number of kilobytes from 1 to 102,400) gets a stop
 of its own, so opening Settings never changes it.
 
@@ -55,14 +54,13 @@ output** → **Tool result size limit**:
 
 | Choice | What it does |
 |---|---|
-| Use the workspace setting (Settings → Advanced) | The default. The step follows Settings → Advanced. |
+| Use the workspace setting (Settings → Running and limits) | The default. The step follows Settings → Running and limits. |
 | Automatic (based on the model) | The automatic size for the step model's context window (16 KB to 64 KB), even when the workspace slider is at Off. |
 | Custom size | **Size limit for this step (KB)**, whole kilobytes from 1 to 102,400. "Save changes" stays off until the number is valid. |
 | Keep results in full | Results stay in the conversation, even when the workspace slider is set to a size. The safety net below still applies. |
 
 The choice is saved with the agent (the step's `toolResultLimit`), so it
-travels with copies, packages and exports. The line limit always comes from
-Settings → Advanced. In an agent description (FlowSpec) the same choice is
+travels with copies, packages and exports. In an agent description (FlowSpec) the same choice is
 `"toolResultLimit": "auto"`, `"off"` or a whole number of kilobytes.
 
 ## Safety net, even at Off
@@ -97,8 +95,9 @@ Shortening old messages on every turn (the older "keep the last N messages"
 behaviour) moved the start on each turn and made long agent runs several times
 more expensive. Moving large results to a resource keeps that history small;
 it is off by default because a result the model only sees in part surprised
-people more than the cost of sending it whole. That behaviour is now opt-in: set `historyKeepRecentMessages`
-under `experimental` in the settings to turn it back on. A conversation that
+people more than the cost of sending it whole. Somebody who saved
+`historyKeepRecentMessages` keeps the older behaviour; Settings → Running and
+limits shows it and can remove it. A conversation that
 really outgrows the context window is still handled by summarizing or by the
 overflow refit, once, when it happens.
 

@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 
 import { normalizeBehaviorRulesInput, type Flow } from '@/shared/types/flow';
+import { withoutPerVisitScopes } from '@/shared/utils/subflowSessions';
 
 export interface FlowExecutionSnapshot {
   workspaceId: string;
@@ -27,7 +28,7 @@ function canonicalJson(value: unknown): string {
 
 /** Hash the exact immutable Flow definition that will be handed to the engine. */
 export function hashFlowExecutionSnapshot(flow: Flow): string {
-  const canonicalFlow = normalizeBehaviorRulesInput(flow);
+  const canonicalFlow = withoutPerVisitScopes(normalizeBehaviorRulesInput(flow) as Flow);
   return createHash('sha256').update(canonicalJson(canonicalFlow)).digest('hex');
 }
 

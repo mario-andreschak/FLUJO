@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createNewClient, createTransport, safelyCloseClient } from '@/backend/services/mcp/connection';
-import { createNewBetaClient, createBetaTransport } from '@/backend/services/mcp/betaClient';
+import { createNegotiatingClient, createNegotiatingTransport } from '@/backend/services/mcp/negotiatingClient';
 import { isolatedMcpPolicyDigest } from '@/backend/services/security/isolatedMcp';
 import { getManagedMcpIsolation } from '@/backend/services/mcp/isolation';
 import { listServerTools, callTool } from '@/backend/services/mcp/tools';
@@ -15,7 +15,7 @@ jest.mock('@/backend/services/mcp/config', () => ({ loadServerConfigs: jest.fn()
 jest.mock('@/utils/storage/backend', () => ({ loadItem: jest.fn(async (_key: unknown, fallback: unknown) => fallback), saveItem: jest.fn() }));
 const probe = process.env.FLUJO_RUN_ISOLATION_SOURCE_PROBE === '1' ? test : test.skip;
 
-probe.each(['v1', 'beta'])('real %s SDK uses an approved Linux container for discovery, tool dispatch and cleanup', async era => {
+probe.each(['v1', 'v2'])('real %s SDK uses an approved Linux container for discovery, tool dispatch and cleanup', async era => {
   // Windows Temp grants inherited access beyond the owner; use the same private
   // owner profile anchor as the real protected package-runner source fixtures.
   const tempRoot = path.resolve(process.platform === 'win32' ? process.env.LOCALAPPDATA! : os.tmpdir());
@@ -40,8 +40,8 @@ console.log(JSON.stringify(result===undefined?{jsonrpc:'2.0',id:q.id,error:{code
   const config: MCPStdioConfig = { name: `isolated-source-${era}`, transport: 'stdio', command: 'node', args: ['-e', program],
     env: { GRANTED_FIXTURE: 'synthetic fixture', UNRELATED_SECRET: 'must not forward' }, disabled: false,
     rootPath: '', _buildCommand: '', _installCommand: '', isolation: policy };
-  const client = era === 'v1' ? createNewClient(config) : createNewBetaClient(config);
-  let transport: Awaited<ReturnType<typeof createTransport>> | Awaited<ReturnType<typeof createBetaTransport>> | undefined;
+  const client = era === 'v1' ? createNewClient(config) : createNegotiatingClient(config);
+  let transport: Awaited<ReturnType<typeof createTransport>> | Awaited<ReturnType<typeof createNegotiatingTransport>> | undefined;
   try {
     process.env.FLUJO_OWNER_AUTH_FILE = path.join(directory, 'owner.json');
     process.env.FLUJO_MCP_ISOLATION_FILE = path.join(directory, 'approvals.json');
@@ -49,7 +49,7 @@ console.log(JSON.stringify(result===undefined?{jsonrpc:'2.0',id:q.id,error:{code
     fs.writeFileSync(process.env.FLUJO_MCP_ISOLATION_FILE, JSON.stringify({ schemaVersion: 1, ownerId: 'fixture-owner',
       approvals: [{ workspace: getCurrentWorkspace(), serverName: config.name, policyDigest: isolatedMcpPolicyDigest(policy), expiresAt: Date.now() + 30_000 }] }), { mode: 0o600 });
     jest.mocked(loadServerConfigs).mockResolvedValue([config]);
-    transport = era === 'v1' ? await createTransport(config) : await createBetaTransport(config);
+    transport = era === 'v1' ? await createTransport(config) : await createNegotiatingTransport(config);
     await client.connect(transport);
     const listed = await listServerTools(client, config.name);
     expect(listed.error).toBeUndefined();

@@ -4,17 +4,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
-  Button,
   CircularProgress,
   FormControl,
   Slider,
-  Stack,
-  TextField,
   Typography,
 } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { SavedValueRow } from './SavedContextValues';
 import {
-  TOOL_RESULT_MAX_LINES_LIMIT,
   autoToolResultBytes,
   sameToolResultLimitChoice,
   toolResultBytesToKilobytes,
@@ -33,24 +30,16 @@ const KB_PER_MB = 1024;
 
 type Status = 'loading' | 'idle' | 'saving' | 'saved' | 'load-failed' | 'save-failed';
 
-function parseLines(text: string): number | null {
-  const trimmed = text.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
-  const lines = Number(trimmed);
-  return Number.isSafeInteger(lines) && lines <= TOOL_RESULT_MAX_LINES_LIMIT ? lines : null;
-}
-
 /**
  * Tool result size limit (issues #1226 and #1491): one slider from "Off" (the
- * default: results go to the model whole) over "Automatic" to 1 MB, and a
- * line limit. The slider saves when it is let go; the line limit saves with
- * its button. A newer save always wins over an older answer still on its way.
+ * default: results go to the model whole) over "Automatic" to 1 MB. It saves
+ * when it is let go. A line limit somebody saved is shown and can be removed.
+ * A newer save always wins over an older answer still on its way.
  */
 export default function ToolResultLimitSettings() {
   const { t, formatNumber } = useI18n();
   const [saved, setSaved] = useState<ToolResultLimitValues | null>(null);
   const [position, setPosition] = useState(0);
-  const [lines, setLines] = useState('');
   const [status, setStatus] = useState<Status>('loading');
   const latestSave = useRef(0);
   const latestSliderSave = useRef(0);
@@ -58,13 +47,12 @@ export default function ToolResultLimitSettings() {
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   const requestedChoice = useRef<ToolResultLimitChoice | null>(null);
 
-  const showValues = useCallback((values: ToolResultLimitValues, resetLines = true) => {
+  const showValues = useCallback((values: ToolResultLimitValues) => {
     const choice = toolResultLimitChoice(values);
     confirmed.current = values;
     requestedChoice.current = null;
     setSaved(values);
     setPosition(Math.max(0, toolResultLimitChoices(choice).findIndex((stop) => sameToolResultLimitChoice(stop, choice))));
-    if (resetLines) setLines(String(values.toolResultMaxLines));
   }, []);
 
   useEffect(() => {
@@ -88,7 +76,6 @@ export default function ToolResultLimitSettings() {
   }, [showValues]);
 
   const send = async (patch: ToolResultLimitPatch, attempt: number) => {
-    const savesLines = patch.toolResultMaxLines !== undefined;
     try {
       const response = await fetch(ENDPOINT, {
         method: 'PATCH',
@@ -102,11 +89,11 @@ export default function ToolResultLimitSettings() {
         confirmed.current = data.settings;
         return;
       }
-      showValues(data.settings, savesLines);
+      showValues(data.settings);
       setStatus('saved');
     } catch {
       if (attempt !== latestSave.current) return;
-      if (confirmed.current) showValues(confirmed.current, savesLines);
+      if (confirmed.current) showValues(confirmed.current);
       setStatus('save-failed');
     }
   };
@@ -121,41 +108,36 @@ export default function ToolResultLimitSettings() {
   };
 
   if (status === 'loading') {
-    return <CircularProgress size={18} aria-label={t('settings.experimental.toolResultLimitLoading')} />;
+    return <CircularProgress size={18} aria-label={t('settings.limits.toolResultLimitLoading')} />;
   }
   if (!saved) {
-    return <Alert severity="error">{t('settings.experimental.toolResultLimitLoadFailed')}</Alert>;
+    return <Alert severity="error">{t('settings.limits.toolResultLimitLoadFailed')}</Alert>;
   }
 
   const savedChoice = toolResultLimitChoice(saved);
   const choices = toolResultLimitChoices(savedChoice);
   const shown = choices[Math.min(position, choices.length - 1)] ?? choices[0];
-  const off = savedChoice.kind === 'off';
-  const busy = status === 'saving';
-  const lineCount = parseLines(lines);
-  const linesError = lineCount === null;
-  const linesChanged = lineCount !== null && lineCount !== saved.toolResultMaxLines;
 
   const sizeText = (bytes: number) => {
     const kb = toolResultBytesToKilobytes(bytes);
     return kb >= KB_PER_MB && kb % KB_PER_MB === 0
-      ? t('settings.experimental.toolResultLimitMb', { size: formatNumber(kb / KB_PER_MB) })
-      : t('settings.experimental.toolResultLimitKb', { size: formatNumber(kb) });
+      ? t('settings.limits.toolResultLimitMb', { size: formatNumber(kb / KB_PER_MB) })
+      : t('settings.limits.toolResultLimitKb', { size: formatNumber(kb) });
   };
   const choiceText = (choice: ToolResultLimitChoice) => {
-    if (choice.kind === 'off') return t('settings.experimental.toolResultLimitOff');
-    if (choice.kind === 'auto') return t('settings.experimental.toolResultLimitAuto');
+    if (choice.kind === 'off') return t('settings.limits.toolResultLimitOff');
+    if (choice.kind === 'auto') return t('settings.limits.toolResultLimitAuto');
     return sizeText(choice.bytes);
   };
   const choiceExplanation = (choice: ToolResultLimitChoice) => {
-    if (choice.kind === 'off') return t('settings.experimental.toolResultLimitOffNow');
+    if (choice.kind === 'off') return t('settings.limits.toolResultLimitOffNow');
     if (choice.kind === 'auto') {
-      return t('settings.experimental.toolResultLimitAutoDescription', {
+      return t('settings.limits.toolResultLimitAutoDescription', {
         autoKb: formatNumber(toolResultBytesToKilobytes(autoToolResultBytes(EXAMPLE_CONTEXT_WINDOW))),
         fallbackKb: formatNumber(toolResultBytesToKilobytes(autoToolResultBytes())),
       });
     }
-    return t('settings.experimental.toolResultLimitSizeNow', { size: sizeText(choice.bytes) });
+    return t('settings.limits.toolResultLimitSizeNow', { size: sizeText(choice.bytes) });
   };
   const last = choices.length - 1;
   const marks = choices.map((choice, index) => ({
@@ -166,10 +148,10 @@ export default function ToolResultLimitSettings() {
   return (
     <FormControl fullWidth component="fieldset">
       <Typography id="tool-result-limit-label" variant="body1">
-        {t('settings.experimental.toolResultLimit')}
+        {t('settings.limits.toolResultLimit')}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-        {t('settings.experimental.toolResultLimitDescription')}
+        {t('settings.limits.toolResultLimitDescription')}
       </Typography>
 
       <Box sx={{ mt: 2, px: 2 }}>
@@ -198,36 +180,20 @@ export default function ToolResultLimitSettings() {
         {choiceExplanation(shown)}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-        {t('settings.experimental.toolResultLimitSafetyNet')}
+        {t('settings.limits.toolResultLimitSafetyNet')}
       </Typography>
 
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 2, alignItems: { sm: 'flex-start' } }}>
-        <TextField
-          label={t('settings.experimental.toolResultLimitLinesLabel')}
-          name="toolResultMaxLines"
-          type="number"
-          value={lines}
-          disabled={busy}
-          error={linesError}
-          helperText={t(linesError
-            ? 'settings.experimental.toolResultLimitLinesInvalid'
-            : off ? 'settings.experimental.toolResultLimitLinesHelpOff' : 'settings.experimental.toolResultLimitLinesHelp', { max: formatNumber(TOOL_RESULT_MAX_LINES_LIMIT) })}
-          slotProps={{ htmlInput: { min: 0, max: TOOL_RESULT_MAX_LINES_LIMIT, step: 1 } }}
-          onChange={(event) => setLines(event.target.value)}
-          fullWidth
-        />
-        <Box sx={{ pt: 1, flexShrink: 0 }}>
-          <Button
-            variant="outlined"
-            disabled={busy || !linesChanged}
-            onClick={() => { if (lineCount !== null) save({ toolResultMaxLines: lineCount }); }}
-          >
-            {t('settings.experimental.toolResultLimitSave')}
-          </Button>
+      {saved.toolResultMaxLines > 0 && (
+        <Box sx={{ mt: 2 }}>
+          <SavedValueRow
+            text={t('settings.limits.toolResultMaxLines', { count: formatNumber(saved.toolResultMaxLines) })}
+            disabled={status === 'saving'}
+            onRemove={() => save({ toolResultMaxLines: 0 })}
+          />
         </Box>
-      </Stack>
-      {status === 'saved' && <Alert severity="success" sx={{ mt: 2 }}>{t('settings.experimental.toolResultLimitSaved')}</Alert>}
-      {status === 'save-failed' && <Alert severity="error" sx={{ mt: 2 }}>{t('settings.experimental.toolResultLimitSaveFailed')}</Alert>}
+      )}
+      {status === 'saved' && <Alert severity="success" sx={{ mt: 2 }}>{t('settings.limits.toolResultLimitSaved')}</Alert>}
+      {status === 'save-failed' && <Alert severity="error" sx={{ mt: 2 }}>{t('settings.limits.toolResultLimitSaveFailed')}</Alert>}
     </FormControl>
   );
 }

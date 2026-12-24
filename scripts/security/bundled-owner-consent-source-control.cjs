@@ -44,9 +44,9 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
   const {readPrivateApprovalAsync}=require(path.join(sourceRoot,'src/backend/services/security/trustedHostMcp.ts'));
   const makeRequest=()=>new Request('http://127.0.0.1/api/mcp/servers/filesystem/host-consent',{method:'POST',headers:{Authorization:`Bearer ${credential.token}`}});
   const ordinary=require(path.join(sourceRoot,'src/backend/services/mcp/connection.ts'));
-  const beta=require(path.join(sourceRoot,'src/backend/services/mcp/betaClient.ts'));
+  const v2=require(path.join(sourceRoot,'src/backend/services/mcp/negotiatingClient.ts'));
   const tools=require(path.join(sourceRoot,'src/backend/services/mcp/tools.ts'));
-  for(const era of['v1','beta']){
+  for(const era of['v1','v2']){
    const started=performance.now();
    const preview=await consent.previewBundledHostConsent(config.name,{runtimeHome:'host'});
    const previewMs=performance.now()-started;
@@ -61,8 +61,8 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
    console.log(JSON.stringify({stage:'bundle-approved',sdk:era,elapsedMs:performance.now()-started,approvalMs}));
    const approved=(await stored.loadServerConfigs()).find(item=>item.name===config.name);assert.ok(approved.trustedHost?.bundledInstallation);
    const launchStarted=performance.now();
-   transport=await (era==='v1'?ordinary.createStdioTransport(approved):beta.createBetaTransport(approved));
-   const client=era==='v1'?ordinary.createNewClient(approved):beta.createNewBetaClient(approved);await client.connect(transport);
+   transport=await (era==='v1'?ordinary.createStdioTransport(approved):v2.createNegotiatingTransport(approved));
+   const client=era==='v1'?ordinary.createNewClient(approved):v2.createNegotiatingClient(approved);await client.connect(transport);
    const grant=(await readPrivateApprovalAsync(ledgerFilename)).approvals.find(item=>item.serverName===approved.name);
    const launchInitializeMs=performance.now()-launchStarted;
    console.log(JSON.stringify({stage:'bundle-before-read',sdk:era,elapsedMs:performance.now()-started,grantRemainingMs:grant.expiresAt-Date.now(),launchInitializeMs}));
