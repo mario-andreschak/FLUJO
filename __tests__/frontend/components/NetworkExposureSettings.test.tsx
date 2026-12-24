@@ -75,7 +75,7 @@ describe('NetworkExposureSettings', () => {
     expect(screen.getByText(/turn on sign-in under Users and sign-in first/)).toBeInTheDocument();
   });
 
-  it('saves the address for app views at once, forgets the old one and keeps the chosen access', async () => {
+  it('saves the address for app views at once, forgets the old one and changes no access', async () => {
     sandboxEndpointCache.set('old', Promise.resolve({}));
     const calls: Array<[string, RequestInit | undefined]> = [];
     global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
@@ -93,7 +93,7 @@ describe('NetworkExposureSettings', () => {
       name: 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL', value: 'https://apps.example.com', page: window.location.origin,
     });
     expect(sandboxEndpointCache.size).toBe(0);
-    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ network: { exposure: 'public' } }));
+    expect(updateSettings).not.toHaveBeenCalled();
   });
 
   it('shows the address on this computer alone only when one is set, and says when app views cannot use it', async () => {

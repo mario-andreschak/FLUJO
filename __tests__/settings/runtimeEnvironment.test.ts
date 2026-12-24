@@ -15,6 +15,7 @@ jest.mock('@/utils/paths', () => ({
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null }));
 
 import { NextRequest } from 'next/server';
+import { getExposureMode } from '@/utils/http/exposureMode';
 import { PATCH } from '@/app/api/runtime-environment/route';
 import {
   readRuntimeEnvironmentFile,
@@ -111,6 +112,8 @@ describe('runtime environment settings file', () => {
 
   it('does not save an address app views cannot use from the page it was entered on', async () => {
     const name = 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL';
+    const mode = process.env.FLUJO_EXPOSURE_MODE;
+    delete process.env.FLUJO_EXPOSURE_MODE;
     const save = (value: string) => PATCH(new NextRequest('http://localhost:4200/api/runtime-environment', {
       method: 'PATCH', headers: { host: 'localhost:4200' },
       body: JSON.stringify({ name, value, page: 'https://flujo.example.test' }),
@@ -123,9 +126,14 @@ describe('runtime environment settings file', () => {
       expect(process.env[name]).toBeUndefined();
       expect((await save('https://apps.example.test')).status).toBe(200);
       expect(process.env[name]).toBe('https://apps.example.test');
+      expect(getExposureMode()).toBe('localhost');
       expect((await save('')).status).toBe(200);
       expect(process.env[name]).toBeUndefined();
-    } finally { delete process.env[name]; }
+    } finally {
+      delete process.env[name];
+      if (mode === undefined) delete process.env.FLUJO_EXPOSURE_MODE;
+      else process.env.FLUJO_EXPOSURE_MODE = mode;
+    }
   });
 
   it('loads .env.local before launcher-level values are read', async () => {

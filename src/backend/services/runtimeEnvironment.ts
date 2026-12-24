@@ -1,6 +1,7 @@
 import path from 'node:path';
 import os from 'node:os';
 import { promises as fs } from 'node:fs';
+import { EXPOSURE_MODE_ENV, getExposureMode } from '@/utils/http/exposureMode';
 import { getAppDir, getInstallMode } from '@/utils/paths';
 import {
   isSetByAdministrator,
@@ -102,6 +103,7 @@ export async function writeRuntimeEnvironmentFile(values: Record<string, unknown
   await fs.writeFile(file, next, { encoding: 'utf8', mode: 0o600 });
 
   const previous = parseManagedBlock(existing);
+  process.env[EXPOSURE_MODE_ENV] ||= getExposureMode();
   for (const name of LIVE_ADDRESS_NAMES) {
     if (isSetByAdministrator(name, process.env, previous)) continue;
     if (normalized[name]) process.env[name] = normalized[name];

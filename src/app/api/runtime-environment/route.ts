@@ -10,6 +10,7 @@ import {
 } from '@/backend/services/runtimeEnvironment';
 import { isUsableSandboxAddress, SANDBOX_PUBLIC_URL_ENV } from '@/backend/mcpApps/sandboxServer';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { requestOrigin } from '@/utils/http/requestOrigin';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: edits launcher environment for the whole process.
 
@@ -84,7 +85,7 @@ export async function PATCH(request: NextRequest) {
   if (!isLiveAddressName(name) || typeof value !== 'string') {
     return NextResponse.json({ error: 'name must be an address that can change while FLUJO runs' }, { status: 400 });
   }
-  const pageOrigin = typeof page === 'string' && URL.canParse(page) ? page : new URL(request.url).origin;
+  const pageOrigin = typeof page === 'string' && URL.canParse(page) ? page : requestOrigin(request);
   if (name === SANDBOX_PUBLIC_URL_ENV && value.trim() && !isUsableSandboxAddress(value, pageOrigin)) {
     return NextResponse.json({ error: 'unusableForAppViews' }, { status: 400 });
   }

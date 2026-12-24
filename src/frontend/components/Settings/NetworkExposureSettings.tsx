@@ -201,10 +201,7 @@ export default function NetworkExposureSettings() {
           label={t('settings.network.appViewAddress')}
           help={t('settings.network.appViewAddressHelp', { port: runtime.appViewPort })}
           placeholder="https://apps.example.com"
-          onSaved={() => {
-            sandboxEndpointCache.clear();
-            persist(selected);
-          }}
+          onSaved={() => sandboxEndpointCache.clear()}
         />
       )}
 
