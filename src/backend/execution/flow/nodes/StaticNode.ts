@@ -16,7 +16,7 @@ import { applyPresetArguments, resolvePromptDynamicReferences } from '@/backend/
 import { mergeToolParameterPresets } from '@/utils/shared/toolParameterPresets';
 import { redactErrorDetails } from '../normalizeError';
 import { combineAbortSignals } from '../combineAbortSignals';
-import { getHarnessExecution } from '@/backend/services/harness/executionScope';
+import { getHarnessExecution, noteHarnessStandIn } from '@/backend/services/harness/executionScope';
 import { runModelDecision } from '../decisionModel';
 import { defaultConditionTarget, recordVariableSource, selectConditionedEdge } from '@/utils/shared/edgeConditions';
 import {
@@ -276,7 +276,7 @@ export class StaticNode extends BaseNode<
             throw new Error(`Static node ${nodeId}: invalid capture variable "${gateVariable}".`);
           }
           // An evaluation has nobody to ask, and nothing it does has a real effect.
-          if (getHarnessExecution()) continue;
+          if (getHarnessExecution()) { noteHarnessStandIn(`person:${nodeId}`, { outcome: 'approved' }); continue; }
           if (!heldHere) {
             const text = (await resolve(entry.text ?? '')).trim();
             if (!text) throw new Error(`Static node ${nodeId}: a human gate entry requires text.`);

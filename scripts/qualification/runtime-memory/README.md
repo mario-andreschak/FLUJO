@@ -235,7 +235,7 @@ unattested mirror are insufficient. The remaining bindings include
 source revision and the exact matching canonical source manifests. Source text,
 the dependency lock and SDK entry use LF-normalized hashes on both platforms;
 the source file set and TypeScript version must also match. Launch preflight
-binds the installed `@modelcontextprotocol/ext-tasks` 0.2.2 package metadata,
+binds the installed `@modelcontextprotocol/ext-tasks` package metadata with its version,
 declared export map and exact `core`, `core/v2` and `client` import-target hashes.
 These three import-only package exports use their actual declared ESM files via
 Node 22 `require(esm)` in the CommonJS qualification adapter. Targets must remain

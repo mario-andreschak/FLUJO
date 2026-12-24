@@ -14,7 +14,7 @@ import { ensureManagedServerRootDir } from './serverConfigSave';
 import { subscribeModernResource, retireModernSubscriptions } from './modernSubscriptions';
 import { completeRequiredUrlElicitations, requiredUrlElicitationsOf } from './elicitation';
 import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
-import { getHarnessExecution, harnessResourceSnapshot } from '@/backend/services/harness/executionScope';
+import { getHarnessExecution, harnessResourceSnapshot, withHarnessOutsideWork } from '@/backend/services/harness/executionScope';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
 import { executionApprovalFailure } from './executionApproval';
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -1812,7 +1812,7 @@ export class MCPService {
     // call is demand, so while it runs neither the idle sweep nor LRU eviction may
     // close the server underneath it. Acquiring also connects a cold server on
     // demand, which is what makes lazy pooling transparent here.
-    const acquired = await this.acquireServerLease(serverName, executionExtensionContext);
+    const acquired = await withHarnessOutsideWork(() => this.acquireServerLease(serverName, executionExtensionContext));
     const lease = acquired.lease;
     if (lease) {
       client = lease.client;
@@ -1912,7 +1912,7 @@ export class MCPService {
           errorType: 'mcp-isolation', statusCode: error instanceof McpIsolationError && error.code !== 'ISOLATION_UNAVAILABLE' ? 403 : 503 };
       }
       await assertBundledFlujoWorkloadEffectCurrent();
-      const dispatch = () => callToolFunction(
+      const dispatch = () => withHarnessOutsideWork(() => callToolFunction(
         client,
         serverName,
         toolName,
@@ -1927,7 +1927,7 @@ export class MCPService {
         protectedDispatch ? verifyProtectedRecipient : undefined,
         trustedContext?.conversationId,
         folders,
-      );
+      ));
       let result = await dispatch();
       // URLElicitationRequiredError (-32042): the server needs the person to
       // open a link first. Ask in the calling run, then try the call again.
@@ -2179,7 +2179,7 @@ export class MCPService {
     uri: string,
     source: ToolCallSource = 'host',
   ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
-    return harnessResourceSnapshot(JSON.stringify([serverName, uri, source]), () => this.readResourceUncached(serverName, uri, source));
+    return harnessResourceSnapshot(JSON.stringify([serverName, uri, source]), () => this.readResourceUncached(serverName, uri, source), `${serverName}::${uri}`);
   }
 
   private async readResourceUncached(serverName: string, uri: string, source: ToolCallSource): Promise<MCPServiceResponse<MCPReadResourceResult>> {

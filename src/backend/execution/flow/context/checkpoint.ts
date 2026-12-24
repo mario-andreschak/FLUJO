@@ -1,7 +1,8 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { COMPACTION_SUMMARY_MARKER } from '../handlers/summarizingCompaction';
 import type { ArchiveRange } from './archive';
-import { charactersForShare, type ContextBudget } from './budget';
+import type { ContextBudget } from './budget';
+import { charactersForShare } from './charactersForShare';
 import { clip } from './turns';
 
 export const CONTEXT_CHECKPOINT_VERSION = 1 as const;

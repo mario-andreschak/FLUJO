@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { registryService } from '@/frontend/services/registry';
 
 const originalFetch = global.fetch;

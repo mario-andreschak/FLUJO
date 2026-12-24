@@ -4,7 +4,7 @@ import path from 'node:path';
 
 it('captures, downloads and restores 420 MiB above the legacy string limit with a 128 MiB heap', async () => {
   const child = spawn(process.execPath, ['--max-old-space-size=128',
-    path.join(__dirname, 'fixtures', 'snapshot-large-child.cjs'), process.cwd(), require.resolve('typescript')],
+    path.join(__dirname, 'fixtures', 'snapshot-large-child.cjs')],
   { stdio: ['ignore', 'pipe', 'pipe'] });
   let output = ''; let errors = '';
   child.stdout.on('data', chunk => { output += chunk.toString(); });

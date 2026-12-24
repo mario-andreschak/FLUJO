@@ -1048,6 +1048,26 @@ export async function deleteCollectionItem(collection: string, id: string): Prom
   });
 }
 
+/** The ids of a collection in alphabetical order, without reading the items. */
+export async function listCollectionItemIds(collection: string): Promise<string[]> {
+  let entries: string[];
+  try {
+    entries = await fs.readdir(getCollectionDir(collection));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  return entries
+    .filter((entry) => entry.endsWith('.json') && !entry.includes('.tmp.') && !entry.includes('.corrupted.'))
+    .map((entry) => entry.slice(0, -'.json'.length))
+    .sort();
+}
+
+/** Removes a collection with everything in it. */
+export async function deleteCollection(collection: string): Promise<void> {
+  await withWorkspaceMutation(() => fs.rm(getCollectionDir(collection), { recursive: true, force: true }));
+}
+
 export async function listCollectionItems<T>(collection: string): Promise<T[]> {
   const dirPath = getCollectionDir(collection);
   let entries: string[];
