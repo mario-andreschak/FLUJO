@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, type ReactNode } from 'react';
+import { useId } from 'react';
 import { FormControlLabel, MenuItem, Radio, RadioGroup, Stack, Switch, Typography } from '@mui/material';
 import { Field, Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -16,12 +16,6 @@ interface RulesPartProps {
   draft: AutomationDraft;
   onChange: (changes: Partial<AutomationDraft>) => void;
   flows: readonly Flow[];
-}
-
-/** Open from the start when somebody already set something in it. */
-function Rule({ title, isSet, children }: { title: string; isSet: boolean; children: ReactNode }) {
-  const [isOpen, setIsOpen] = useState(isSet);
-  return <Fold title={title} open={isOpen} onToggle={setIsOpen}>{children}</Fold>;
 }
 
 function Choice({ label, help, checked, onChange }: { label: string; help: string; checked: boolean; onChange: (checked: boolean) => void }) {
@@ -44,10 +38,10 @@ export default function RulesPart({ draft, onChange, flows }: RulesPartProps) {
   const isAlone = startRestriction === 'exclusive';
   return (
     <Stack spacing={0.5}>
-      <Rule title={t('automations.form.fold.condition')} isSet={condition !== null}>
+      <Fold title={t('automations.form.fold.condition')} defaultOpen={condition !== null}>
         <Condition condition={condition} onChange={next => onChange({ condition: next })} flows={flows} />
-      </Rule>
-      <Rule title={t('automations.form.fold.overlap')} isSet={overlapStrategy !== 'queue'}>
+      </Fold>
+      <Fold title={t('automations.form.fold.overlap')} defaultOpen={overlapStrategy !== 'queue'}>
         <RadioGroup
           aria-label={t('automations.form.fold.overlap')}
           value={overlapStrategy}
@@ -55,8 +49,8 @@ export default function RulesPart({ draft, onChange, flows }: RulesPartProps) {
         >
           {OVERLAPS.map(item => <FormControlLabel key={item} value={item} control={<Radio />} label={t(`automations.form.overlap.${item}`)} />)}
         </RadioGroup>
-      </Rule>
-      <Rule title={t('automations.form.fold.others')} isSet={isAlone || superExclusive || emergency}>
+      </Fold>
+      <Fold title={t('automations.form.fold.others')} defaultOpen={isAlone || superExclusive || emergency}>
         <Stack spacing={1.5}>
           <Choice
             label={t('automations.form.alone')}
@@ -87,15 +81,15 @@ export default function RulesPart({ draft, onChange, flows }: RulesPartProps) {
             onChange={checked => onChange({ emergency: checked })}
           />
         </Stack>
-      </Rule>
-      <Rule title={t('automations.form.fold.chat')} isSet={saveConversations}>
+      </Fold>
+      <Fold title={t('automations.form.fold.chat')} defaultOpen={saveConversations}>
         <Choice
           label={t('automations.form.keepChat')}
           help={t('automations.form.keepChatHelp')}
           checked={saveConversations}
           onChange={checked => onChange({ saveConversations: checked })}
         />
-      </Rule>
+      </Fold>
     </Stack>
   );
 }

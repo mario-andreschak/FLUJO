@@ -65,7 +65,6 @@ export default function HowOften({ cron, timezone, onChange, catchUp, onCatchUpC
   const i18n = useI18n();
   const { t } = i18n;
   const [isPattern, setIsPattern] = useState(() => rhythmOf(cron) === undefined);
-  const [isMoreOpen, setIsMoreOpen] = useState(Boolean(timezone));
   const rhythm = isPattern ? undefined : rhythmOf(cron);
   const kind: HowOftenKind = rhythm?.every ?? 'pattern';
   const put = (next: Rhythm) => onChange({ cron: cronOf(next), timezone });
@@ -120,7 +119,7 @@ export default function HowOften({ cron, timezone, onChange, catchUp, onCatchUpC
           label={t('automations.start.catchUp')}
         />
       )}
-      <Fold title={t('automations.start.zoneFold')} open={isMoreOpen} onToggle={setIsMoreOpen}>
+      <Fold title={t('automations.start.zoneFold')} defaultOpen={Boolean(timezone)}>
         <Autocomplete
           options={Intl.supportedValuesOf('timeZone')}
           value={timezone ?? null}

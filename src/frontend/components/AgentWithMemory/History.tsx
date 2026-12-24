@@ -1,0 +1,152 @@
+"use client";
+
+import React, { useMemo, useState } from 'react';
+import { Box, MenuItem, Stack, Typography } from '@mui/material';
+import { Field, Fold, ItemRow, LongList, QuietButton, Section, StatusLabel } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { magicLinkPath } from '@/frontend/utils/magicLink';
+import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import type { PersonaHistoryEntry } from '@/shared/types/enduringAgent';
+import { useAgentPage } from './AgentContext';
+import { OUTCOME_STATUS } from './agentStatus';
+import RecordLinks from './RecordLinks';
+import { useShownSection } from './useShownSection';
+
+const FIRST_CHATS = 10;
+const NO_FILTER = { kind: '', outcome: '', since: '' };
+
+function Chats() {
+  const { t, tp, formatDate } = useI18n();
+  const { conversations } = useAgentPage().detail.presentation;
+  return (
+    <Section title={t('agentPage.chats')} anchor="chats">
+      {conversations.length === 0 ? <Typography color="textSecondary">{t('agentPage.noChats')}</Typography> : (
+        <LongList items={conversations} itemKey={(chat) => chat.conversationId} step={FIRST_CHATS}>
+          {(chat) => {
+            const { state, key } = OUTCOME_STATUS[chat.active && chat.outcome === 'completed' ? 'working' : chat.outcome];
+            return (
+              <ItemRow
+                href={withWorkspaceUrl(magicLinkPath({ kind: 'conversation', id: chat.conversationId }))}
+                primary={t('agentPage.chatFrom', { date: formatDate(chat.occurredAt, { dateStyle: 'medium', timeStyle: 'short' }) })}
+                secondary={(
+                  <StatusLabel
+                    state={state}
+                    label={t(key)}
+                    detail={[
+                      chat.origin === 'user_chat' ? '' : t('agentPage.startedBy', { origin: t(`agentPage.origin.${chat.origin}`) }),
+                      chat.queuedInputCount > 0 ? tp('agentPage.messagesWait', chat.queuedInputCount) : '',
+                    ].filter(Boolean).join(' · ')}
+                  />
+                )}
+              />
+            );
+          }}
+        </LongList>
+      )}
+    </Section>
+  );
+}
+
+function useResult(): (entry: PersonaHistoryEntry) => string | undefined {
+  const { t, tp } = useI18n();
+  return ({ memoryUpkeep, resultSummary }) => {
+    if (!memoryUpkeep) return resultSummary;
+    if (memoryUpkeep.createdCount > 0) return tp('agentPage.wroteDown', memoryUpkeep.createdCount);
+    if (memoryUpkeep.status === 'disabled') return t('agentPage.wroteDown.mayNot');
+    return t(memoryUpkeep.status === 'invalid_output' || memoryUpkeep.status === 'rejected'
+      ? 'agentPage.wroteDown.unusable' : 'agentPage.wroteDown.nothingNew');
+  };
+}
+
+function Entry({ entry }: { entry: PersonaHistoryEntry }) {
+  const { t, formatDate } = useI18n();
+  const { state, key } = OUTCOME_STATUS[entry.outcome];
+  const result = useResult()(entry);
+  const unsure = entry.outcome === 'needs_attention' && entry.advanced.status === 'completed';
+  return (
+    <ItemRow
+      primary={entry.summaryKind ? t(`agentPage.kind.${entry.summaryKind}`) : entry.summary}
+      secondary={(
+        <>
+          <StatusLabel
+            state={state}
+            label={t(key)}
+            detail={formatDate(entry.occurredAt, { dateStyle: 'medium', timeStyle: 'short' })}
+          />
+          {result ? <Box sx={{ color: 'text.primary' }}>{result}</Box> : null}
+          {unsure ? <div>{t('agentPage.history.unsure')}</div> : null}
+          {entry.outcome === 'progress' ? <div>{t('agentPage.history.progress')}</div> : null}
+          <Fold title={t('ui.details')}>
+            {t('agentPage.history.detail', {
+              kind: t(`agentPage.kind.${entry.advanced.activityKind}`),
+              origin: t(`agentPage.origin.${entry.origin}`),
+            })}
+          </Fold>
+        </>
+      )}
+      trailing={<RecordLinks links={entry.recordLinks} />}
+    />
+  );
+}
+
+export default function History({ section }: { section?: string }) {
+  const { t } = useI18n();
+  const { history } = useAgentPage().detail.presentation;
+  const [filter, setFilter] = useState(NO_FILTER);
+  useShownSection(section);
+  const kinds = [...new Set(history.map(({ kind }) => kind))];
+  const outcomes = [...new Set(history.map(({ outcome }) => outcome))];
+  const filtered = Boolean(filter.kind || filter.outcome || filter.since);
+  const entries = useMemo(() => {
+    const since = filter.since ? new Date(`${filter.since}T00:00:00`).getTime() : 0;
+    return history.filter((entry) => (
+      (!filter.kind || entry.kind === filter.kind)
+      && (!filter.outcome || entry.outcome === filter.outcome)
+      && entry.occurredAt >= since
+    ));
+  }, [filter, history]);
+
+  return (
+    <Stack spacing={3}>
+      <Chats />
+      <Section title={t('agentPage.history.title')}>
+        {history.length === 0 ? <Typography color="textSecondary">{t('agentPage.history.none')}</Typography> : (
+          <>
+            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 2, mb: 1.5 }}>
+              <Field
+                select
+                label={t('agentPage.history.kind')}
+                value={filter.kind}
+                onChange={({ target }) => setFilter({ ...filter, kind: target.value })}
+                slotProps={{ select: { displayEmpty: true } }}
+              >
+                <MenuItem value="">{t('agentPage.history.all')}</MenuItem>
+                {kinds.map((kind) => <MenuItem key={kind} value={kind}>{t(`agentPage.kind.${kind}`)}</MenuItem>)}
+              </Field>
+              <Field
+                select
+                label={t('agentPage.history.outcome')}
+                value={filter.outcome}
+                onChange={({ target }) => setFilter({ ...filter, outcome: target.value })}
+                slotProps={{ select: { displayEmpty: true } }}
+              >
+                <MenuItem value="">{t('agentPage.history.all')}</MenuItem>
+                {outcomes.map((outcome) => <MenuItem key={outcome} value={outcome}>{t(OUTCOME_STATUS[outcome].key)}</MenuItem>)}
+              </Field>
+              <Field
+                type="date"
+                label={t('agentPage.history.since')}
+                value={filter.since}
+                onChange={({ target }) => setFilter({ ...filter, since: target.value })}
+              />
+            </Box>
+            {filtered ? <QuietButton onClick={() => setFilter(NO_FILTER)}>{t('agentPage.history.showAll')}</QuietButton> : null}
+            {entries.length === 0
+              ? <Typography color="textSecondary">{t('agentPage.history.noMatch')}</Typography>
+              : <LongList items={entries} itemKey={(entry) => entry.key}>{(entry) => <Entry entry={entry} />}</LongList>}
+          </>
+        )}
+      </Section>
+    </Stack>
+  );
+}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Autocomplete, Checkbox, FormControlLabel, FormGroup, FormLabel, MenuItem, Stack, Typography } from '@mui/material';
 import NumberField from '@/frontend/components/models/page/NumberField';
 import { Field, Fold } from '@/frontend/components/ui';
@@ -70,7 +70,6 @@ function SignalField({ topic, flows, others, onPick }: {
 export default function AgentStart({ config, onChange, flows, currentExecutionId }: AgentStartProps) {
   const { t } = useI18n();
   const others = useOtherAutomations(currentExecutionId);
-  const [isMoreOpen, setIsMoreOpen] = useState(Boolean(config.outputMatch) || config.maxChainDepth !== undefined || config.minIntervalMs !== undefined);
   const watched = watchedOf(config);
   const { source, on = [] } = config;
   const agents = useMemo(() => {
@@ -122,7 +121,7 @@ export default function AgentStart({ config, onChange, flows, currentExecutionId
         </>
       )}
       <Typography variant="body2" color="textSecondary">{t('automations.start.agentHelp')}</Typography>
-      <Fold title={t('automations.start.agentFold')} open={isMoreOpen} onToggle={setIsMoreOpen}>
+      <Fold title={t('automations.start.agentFold')} defaultOpen={Boolean(config.outputMatch) || config.maxChainDepth !== undefined || config.minIntervalMs !== undefined}>
         <Stack spacing={1.5}>
           <Field
             label={t('automations.start.contains')}

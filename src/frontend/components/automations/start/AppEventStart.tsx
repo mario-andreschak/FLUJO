@@ -39,7 +39,6 @@ export default function AppEventStart({ config, onChange }: AppEventStartProps) 
   const { serverName } = config;
   const [offered, setOffered] = useState<Offered>();
   const isMessages = mcpEventSource(config) === 'claude-channel';
-  const [isMoreOpen, setIsMoreOpen] = useState(isMessages || Boolean(config.steerConversationId));
   useResetOnChange(serverName, () => setOffered(undefined));
   useEffect(() => {
     if (!serverName) return undefined;
@@ -77,7 +76,7 @@ export default function AppEventStart({ config, onChange }: AppEventStartProps) 
       {!isMessages && event?.inputSchema && (
         <SchemaParamsForm schema={event.inputSchema} values={config.arguments ?? {}} onChange={args => onChange({ ...config, arguments: args })} />
       )}
-      <Fold title={t('automations.start.eventFold')} open={isMoreOpen} onToggle={setIsMoreOpen}>
+      <Fold title={t('automations.start.eventFold')} defaultOpen={isMessages || Boolean(config.steerConversationId)}>
         <Stack spacing={1.5}>
           {!isMessages && ways.length > 0 && (
             <Field

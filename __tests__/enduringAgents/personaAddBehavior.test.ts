@@ -137,6 +137,29 @@ describe('adding a specialist Behavior after Persona creation', () => {
     expect(await listBehaviorBindings(personaId)).toHaveLength(composition.behaviors.length);
   }));
 
+  it('takes another main agent and goes back to the own copy it had, with its changes', () => isolated(async () => {
+    const { personaId, source, composition } = await setup();
+    const own = composition.core!.binding;
+    expect(own.mode).toBe('persona_copy');
+    const changed = await updatePersonaComposition(personaId, {
+      expectedUpdatedAt: composition.expectedUpdatedAt, coreBinding: { mode: 'shared', sharedFlowRef: source.id },
+    });
+    expect(changed).toMatchObject({ coreFlowRef: source.id, core: { effectiveFlowRef: source.id } });
+    const back = await updatePersonaComposition(personaId, { expectedUpdatedAt: changed.expectedUpdatedAt, coreBinding: own });
+    expect(back.core!.binding).toEqual(own);
+    expect(back.core!.effectiveFlowRef).toBe(composition.core!.effectiveFlowRef);
+  }));
+
+  it('refuses the own copy of another Persona as main agent', () => isolated(async () => {
+    const { personaId, composition } = await setup();
+    const other = await createPersonaFromRole({ name: 'Other owner', idempotencyKey: 'other-owner' });
+    const foreign = (await readPersonaComposition(other.persona.id))!.core!.binding;
+    await expect(updatePersonaComposition(personaId, {
+      expectedUpdatedAt: composition.expectedUpdatedAt, coreBinding: foreign,
+    })).rejects.toThrow();
+    expect((await getPersona(personaId))!.updatedAt).toBe(composition.expectedUpdatedAt);
+  }));
+
   it('refuses changes while an Activity owns the Persona lease', () => isolated(async () => {
     const { personaId, source, composition } = await setup();
     await enqueuePersonaMailboxItem({

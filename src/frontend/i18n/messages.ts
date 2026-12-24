@@ -24,6 +24,7 @@ import { validationMessageRows } from './catalogs/validation';
 import { ticketsMessageRows } from './catalogs/tickets';
 import { trashMessageRows } from './catalogs/trash';
 import { meetingsMessageRows } from './catalogs/meetings';
+import { agentMemoryMessageRows, agentPageMessageRows, agentSetupMessageRows } from './catalogs/agentPage';
 import { personasMessageRows } from './catalogs/personas';
 import { rolesMessageRows } from './catalogs/roles';
 import { harnessMessageRows } from './catalogs/harness';
@@ -271,6 +272,9 @@ const messageRows = {
   ...ticketsMessageRows,
   ...trashMessageRows,
   ...meetingsMessageRows,
+  ...agentPageMessageRows,
+  ...agentMemoryMessageRows,
+  ...agentSetupMessageRows,
   ...personasMessageRows,
   ...rolesMessageRows,
   ...harnessMessageRows,
