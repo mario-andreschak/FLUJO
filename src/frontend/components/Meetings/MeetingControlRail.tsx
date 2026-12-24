@@ -118,7 +118,6 @@ export default function MeetingControlRail({ meeting, onPrivateNote, onSteer, on
             onChange={(event) => setMessage(event.target.value)}
             label={terminal ? steerLabel : t('meetings.control.composer')}
             placeholder={t(terminal ? 'meetings.control.continuePlaceholder' : 'meetings.control.placeholder')}
-            slotProps={{ htmlInput: { maxLength: 12_000 } }}
           />
           <Stack direction="row" spacing={0.5} sx={{ justifyContent: "flex-end" }}>
             <Tooltip title={t('meetings.control.privateNote')}>
@@ -170,7 +169,6 @@ export default function MeetingControlRail({ meeting, onPrivateNote, onSteer, on
               label={t('meetings.control.proposal')}
               value={proposal}
               onChange={(event) => setProposal(event.target.value)}
-              slotProps={{ htmlInput: { maxLength: 500 } }}
             />
             <Box sx={{ height: 210 }}>
               <Typography variant="subtitle2" sx={{ mb: 0.7 }}>{t('meetings.control.rationale')}</Typography>

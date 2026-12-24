@@ -323,14 +323,14 @@ async function PATCH_handler(
     }
     allowedUpdates.requireApproval = updateData.requireApproval;
   }
-  // Manual rename (issue #134, item 2). Trim and cap the length; an empty title
+  // Manual rename (issue #134, item 2). An empty title
   // after trimming is rejected so a conversation can't be renamed to blank.
   if ('title' in updateData) {
     if (typeof updateData.title !== 'string') {
       log.warn('Invalid title in PATCH request body', { requestId, conversationId });
       return NextResponse.json({ error: 'title must be a string' }, { status: 400 });
     }
-    const trimmed = updateData.title.trim().slice(0, 200);
+    const trimmed = updateData.title.trim();
     if (!trimmed) {
       log.warn('Empty title in PATCH request body', { requestId, conversationId });
       return NextResponse.json({ error: 'title must not be empty' }, { status: 400 });

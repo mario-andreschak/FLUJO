@@ -389,7 +389,7 @@ describe('goals in a chat with an agent', () => {
     expect((await patchGoal(id, 'resume')).status).toBe(404);
   });
 
-  it('refuses goals for Persona chats, unknown chats and empty or too long text', async () => {
+  it('refuses goals for Persona chats, unknown chats and empty text', async () => {
     await saveCollectionItem('conversations', 'goal-persona', {
       conversationId: 'goal-persona', title: 'Persona chat', flowId: '', personaTargetId: 'persona_1', messages: [],
       createdAt: 1, updatedAt: 1, trackingInfo: { executionId: 'exec-goal-persona', startTime: 1, nodeExecutionTracker: [] },
@@ -402,7 +402,6 @@ describe('goals in a chat with an agent', () => {
     agentFlow('goal-text');
     await personTurn('goal-text', 'Hello');
     expect((await setGoal('goal-text', '   ')).status).toBe(400);
-    expect((await setGoal('goal-text', 'x'.repeat(4_001))).status).toBe(400);
     expect(await goalOf('goal-text')).toBeNull();
   });
 });

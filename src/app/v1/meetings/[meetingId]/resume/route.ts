@@ -30,12 +30,6 @@ async function POST_handler(
 
     const body = (await readJsonBodyOr(request, {})) as { direction?: unknown } | null;
     const direction = typeof body?.direction === 'string' && body.direction.trim() ? body.direction.trim() : undefined;
-    if (direction && direction.length > 12_000) {
-      return NextResponse.json(
-        { error: 'Continuation prompt must be at most 12,000 characters.' },
-        { status: 400 },
-      );
-    }
 
     const meeting = await meetingEngine.resume(meetingId, direction);
     return NextResponse.json({ meeting: sanitizeMeetingForApi(meeting) });

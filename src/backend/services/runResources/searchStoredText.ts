@@ -1,12 +1,19 @@
 import { createHash } from 'node:crypto';
-import { readStableFile } from '@/utils/readStableFile';
+import { createReadStream } from 'node:fs';
+import { StringDecoder } from 'node:string_decoder';
 import type { RunResourceEntry } from '@/shared/types/runResources';
 import { getRunResourceLocalPath } from './index';
 
-const MAX_SEARCHED_BYTES = 16 * 1024 * 1024;
+const READ_BYTES = 1024 * 1024;
 const MAX_MATCHES = 20;
 const CONTEXT_BEFORE = 200;
 const CONTEXT_AFTER = 400;
+
+function countLines(text: string, end: number): number {
+  let count = 0;
+  for (let at = text.indexOf('\n'); at >= 0 && at < end; at = text.indexOf('\n', at + 1)) count += 1;
+  return count;
+}
 
 export interface StoredTextMatch {
   line: number;
@@ -29,7 +36,8 @@ export interface StoredTextSearch {
  * Literal, case-sensitive search inside one stored text result (a tool result
  * moved out of the conversation by the size limit). It returns short excerpts
  * with line numbers and the character range to read, so the model can fetch
- * the part it needs instead of reading the whole result back.
+ * the part it needs instead of reading the whole result back. The file is read
+ * piece by piece, so its size does not matter.
  */
 export async function searchStoredTextResource(input: {
   entry: RunResourceEntry;
@@ -42,39 +50,55 @@ export async function searchStoredTextResource(input: {
   if (entry.kind !== 'text' || entry.encoding !== 'utf8') throw new Error('Only stored text can be searched with search_text.');
   const localPath = await getRunResourceLocalPath(entry.uri);
   if (!localPath) throw new Error('The stored text is unavailable.');
-  const bytes = await readStableFile(localPath, MAX_SEARCHED_BYTES);
-  if (entry.sha256 && createHash('sha256').update(bytes).digest('hex') !== entry.sha256) {
-    throw new Error('The stored text failed its integrity check.');
-  }
-  const content = bytes.toString('utf8');
   const budget = Math.max(512, Math.min(20_000, input.maxChars));
   const matches: StoredTextMatch[] = [];
   let used = 0;
   let next: number | undefined;
-  let lineAt = 1;
-  let lineCountedTo = 0;
-  for (let found = content.indexOf(input.text, input.startChar); found >= 0; found = content.indexOf(input.text, found + 1)) {
-    const start = Math.max(0, found - CONTEXT_BEFORE);
-    const end = Math.min(content.length, found + input.text.length + CONTEXT_AFTER);
-    const match = { start_char: start, end_char: end, text: content.slice(start, end) };
-    if (matches.length && (matches.length >= MAX_MATCHES || used + match.text.length > budget)) {
-      next = found;
-      break;
+  // The piece of the text in memory, where it starts in the whole text, and that place's line.
+  let piece = '';
+  let pieceStart = 0;
+  let pieceLine = 1;
+  let searchFrom = input.startChar;
+
+  const searchPiece = (isLast: boolean) => {
+    let found = -1;
+    while (next === undefined) {
+      found = piece.indexOf(input.text, Math.max(0, searchFrom - pieceStart));
+      if (found < 0 || (!isLast && found + input.text.length + CONTEXT_AFTER > piece.length)) break;
+      const excerpt = piece.slice(Math.max(0, found - CONTEXT_BEFORE), found + input.text.length + CONTEXT_AFTER);
+      if (matches.length && (matches.length >= MAX_MATCHES || used + excerpt.length > budget)) {
+        next = pieceStart + found;
+        break;
+      }
+      const start = pieceStart + Math.max(0, found - CONTEXT_BEFORE);
+      matches.push({ line: pieceLine + countLines(piece, found), start_char: start, end_char: start + excerpt.length, text: excerpt });
+      used += excerpt.length;
+      searchFrom = pieceStart + found + 1;
     }
-    for (let at = content.indexOf('\n', lineCountedTo); at >= 0 && at < found; at = content.indexOf('\n', at + 1)) {
-      lineAt += 1;
-      lineCountedTo = at + 1;
-    }
-    matches.push({ line: lineAt, ...match });
-    used += match.text.length;
+    const needed = next !== undefined ? piece.length : (found >= 0 ? found : piece.length - input.text.length) - CONTEXT_BEFORE;
+    if (isLast || needed <= 0) return;
+    pieceLine += countLines(piece, needed);
+    pieceStart += needed;
+    piece = piece.slice(needed);
+  };
+
+  const hash = createHash('sha256');
+  const decoder = new StringDecoder('utf8');
+  for await (const bytes of createReadStream(localPath, { highWaterMark: READ_BYTES }) as AsyncIterable<Buffer>) {
+    hash.update(bytes);
+    piece += decoder.write(bytes);
+    searchPiece(false);
   }
+  piece += decoder.end();
+  searchPiece(true);
+  if (entry.sha256 && hash.digest('hex') !== entry.sha256) throw new Error('The stored text failed its integrity check.');
   return {
     uri: entry.uri,
     search_text: input.text,
     matches,
     complete: next === undefined,
     ...(next === undefined ? {} : { next_start_char: next }),
-    totalChars: content.length,
+    totalChars: pieceStart + piece.length,
     note: 'Literal, case-sensitive matches in this stored result. Read a range with start_char and max_chars; continue a broad search with start_char set to next_start_char.',
   };
 }
