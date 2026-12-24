@@ -170,10 +170,9 @@ test('failed private metadata commit preserves the uninitialized state for a saf
 });
 test.each(['default', 'operator-file'])('two fresh %s processes race initialization and a third recovers both ciphertexts', async protection => {
   if (protection === 'operator-file') process.env.FLUJO_ENCRYPTION_SECRET_FILE = secretFile;
-  const args = [path.join(__dirname, 'fixtures/private-profile-child.cjs'),
-    path.resolve(__dirname, '../..'), require.resolve('typescript')];
+  const args = [path.join(__dirname, 'fixtures/private-profile-child.cjs')];
   const env: NodeJS.ProcessEnv = { SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR,
-    NODE_ENV: 'test', FLUJO_DATA_DIR: data,
+    NODE_ENV: 'test', FLUJO_DATA_DIR: data, FLUJO_TEST_COMPILED_SOURCES: process.env.FLUJO_TEST_COMPILED_SOURCES,
     ...(protection === 'operator-file' ? { FLUJO_ENCRYPTION_SECRET_FILE: secretFile } : {}) };
   const values = ['synthetic-first-private-token', 'synthetic-second-private-token'];
   const children = values.map(value => {

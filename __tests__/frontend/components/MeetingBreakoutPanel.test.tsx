@@ -1,4 +1,3 @@
-/** @jest-environment jsdom */
 import { render, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import BreakoutPanel from '@/frontend/components/Meetings/BreakoutPanel';

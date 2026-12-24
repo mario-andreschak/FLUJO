@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import {
   startLiveTranscription,
 } from '@/frontend/services/transcription/webSpeech';

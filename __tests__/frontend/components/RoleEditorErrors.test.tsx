@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import RoleEditor from '@/frontend/components/Roles/RoleEditor';
 import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';

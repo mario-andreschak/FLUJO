@@ -1,4 +1,3 @@
-/** @jest-environment jsdom */
 /**
  * Under an answer of a Fleet model (#1954): a button that opens the conversation on the machine that ran it, and
  * once per chat, in plain words, why it answered without that machine's tools.

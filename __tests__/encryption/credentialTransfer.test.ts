@@ -141,7 +141,7 @@ test('corrupt source ciphertext refuses export and retains the exact record', as
 test('a fresh recipient OS process restores and a third process unlocks after restart without source key access', async () => {
   const file = path.join(root, 'transfer.flujo-transfer');
   await fs.writeFile(file, await exported(), { mode: 0o600 });
-  const args = [path.join(__dirname, 'fixtures/recipient-transfer-child.cjs'), process.cwd(), require.resolve('typescript')];
+  const args = [path.join(__dirname, 'fixtures/recipient-transfer-child.cjs')];
   const env = { ...process.env, LOG_LEVEL: 'error' };
   for (const operation of ['restore', 'read']) {
     const result = spawnSync(process.execPath, args, { env, windowsHide: true, encoding: 'utf8', timeout: 30_000,

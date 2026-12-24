@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 /**
  * FLUJO's own Antigravity reasons ("not signed in", an outdated agy) are
  * answers AI models shows, not faults: the browser logs them as information, so
