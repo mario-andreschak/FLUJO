@@ -24,8 +24,6 @@ import { NativeReadResourceError } from './nativeReadResourceError';
 const ports = new WeakSet<object>();
 const modelToolGates = new WeakMap<object, (context: ExecutionExtensionContext) => Promise<void>>();
 const authorities = new WeakSet<object>();
-const MAX_PORT_RESULT_BYTES = 1024 * 1024;
-const MAX_TRANSCRIPT_BYTES = 64 * 1024;
 
 export interface NativeBrokerAuthority {
   readonly leaseEpoch: string;
@@ -199,17 +197,11 @@ export function createNativeToolPort(input: NativeBrokerInput): NativeToolPort {
       // any journal or approval await and use it through the final effect.
       const argsJson = JSON.stringify(args);
       if (!argsJson) throw new Error('Native tool arguments must be a JSON object.');
-      const oversized = Buffer.byteLength(argsJson, 'utf8') > 256 * 1024;
-      const callArgs = oversized ? Object.freeze({}) : deepFreeze(JSON.parse(argsJson) as Record<string, unknown>);
+      const callArgs = deepFreeze(JSON.parse(argsJson) as Record<string, unknown>);
       if (!callArgs || typeof callArgs !== 'object' || Array.isArray(callArgs)) {
         throw new Error('Native tool arguments must be a JSON object.');
       }
-      // A rejected oversized request still owns its callback identity, without
-      // persisting or forwarding those arguments. Separate its fingerprint
-      // domain from executable calls so changed arguments cannot be replayed.
-      const fingerprint = oversized
-        ? nativeDigest(['oversized-native-tool-arguments', name, inventoryDigest, argsJson])
-        : nativeToolFingerprint(name, callArgs, inventoryDigest);
+      const fingerprint = nativeToolFingerprint(name, callArgs, inventoryDigest);
       const { entry, fresh } = await beginNativeTool(input.receipt, toolInvocationId, fingerprint);
       const combined = combineAbortSignals(input.signal, controller.signal, signal)!;
       if (!fresh) {
@@ -231,21 +223,13 @@ export function createNativeToolPort(input: NativeBrokerInput): NativeToolPort {
       };
       const kind = kinds.get(name)!;
       await assertCurrent();
-      if (oversized) {
-        const result: CallToolResult = { isError: true, content: [{ type: 'text', text:
-          'Tool arguments exceed the 262144-byte limit. No tool was executed. Reduce the request size and try again with a new call.' }] };
-        const terminal = { result, transcriptText: JSON.stringify(result), kind };
-        await finishNativeTool(entry, terminal, { assertCurrent, signal: combined });
-        await assertCurrent();
-        return terminal;
-      }
       const decision = await input.requestToolApproval?.({ id: toolInvocationId, name, offeredAs: name, args: callArgs });
       let result: CallToolResult;
       if (decision && !decision.approved) {
         result = { content: [{ type: 'text', text: refusalText(decision.said) }], isError: true };
       } else if (kind === 'handoff') {
         assertNativeOriginalProcessHost(input.originalProcessHost);
-        if (!isNativeHandoffProtocol(input.terminationProtocol) || pendingHandoffs.size >= 32) {
+        if (!isNativeHandoffProtocol(input.terminationProtocol)) {
           throw new Error('Native handoff termination capability is unavailable.');
         }
         await assertCurrent();
@@ -305,52 +289,18 @@ export function createNativeToolPort(input: NativeBrokerInput): NativeToolPort {
       }
       const { mediaItems, textResult } = splitToolResultMedia(result);
       let transcriptText = JSON.stringify(textResult);
-      const overTransport = () => Buffer.byteLength(transcriptText, 'utf8') > MAX_TRANSCRIPT_BYTES
-        || Buffer.byteLength(JSON.stringify(result), 'utf8') > MAX_PORT_RESULT_BYTES;
-      // A result over the fixed transport bound is stored once, by that bound
-      // below; the user's limit (#1226) decides only for results under it.
-      if (kind === 'mcp' && !overTransport()) {
-        const settings = await getRunResourceSettings();
+      if (kind !== 'handoff' && name !== 'read_resource') {
         const bounded = await boundToolResult({
           conversationId: input.receipt.owner.conversationId,
           toolCallId: toolInvocationId,
-          server: bound[name].server, toolName: bound[name].tool,
-          nodeId: bound[name].nodeId, content: transcriptText, settings,
+          server: bound[name]?.server, toolName: bound[name]?.tool ?? name,
+          nodeId: bound[name]?.nodeId ?? input.receipt.owner.nodeId,
+          content: transcriptText, settings: await getRunResourceSettings(),
           contextWindow: input.contextWindow, limit: input.toolResults?.limit,
         });
         if (bounded.spilled) {
           transcriptText = bounded.content;
           result = withBoundedToolText(result, mediaItems, transcriptText);
-        }
-      }
-      // Configurable context bounds may be disabled. The broker's transport
-      // boundary is fixed and never forwards an unbounded text/media payload.
-      if (overTransport()) {
-        // A returned response resolves the tool effect. Preserve that response
-        // privately and bound its representation instead of turning a large
-        // successful read/write into an unknown effect that kills the Original.
-        const bounded = await boundToolResult({
-          conversationId: input.receipt.owner.conversationId,
-          toolCallId: toolInvocationId,
-          server: kind === 'mcp' ? bound[name].server : undefined,
-          toolName: kind === 'mcp' ? bound[name].tool : name,
-          nodeId: kind === 'mcp' ? bound[name].nodeId : input.receipt.owner.nodeId,
-          content: JSON.stringify(result),
-          verbatim: true,
-          settings: { ...await getRunResourceSettings(), toolResultMaxLines: 200 },
-          // The transport's own fixed limit, not the step's. JSON control-character
-          // escaping can expand a preview sixfold; leave room for that, the
-          // resource URI and the enclosing result.
-          limit: { mode: 'custom', maxBytes: 8 * 1024 },
-        });
-        result = {
-          ...(result.isError === undefined ? {} : { isError: result.isError }),
-          content: [{ type: 'text', text: 'The tool returned a response. Native output limits require this preview; do not repeat a mutating tool just to retrieve its output.\n' + bounded.content }],
-        };
-        transcriptText = JSON.stringify(result);
-        if (Buffer.byteLength(transcriptText, 'utf8') > MAX_TRANSCRIPT_BYTES
-          || Buffer.byteLength(JSON.stringify(result), 'utf8') > MAX_PORT_RESULT_BYTES) {
-          throw new Error('Native tool preview exceeds the broker transport bound.');
         }
       }
       await input.authority.assertCurrent();

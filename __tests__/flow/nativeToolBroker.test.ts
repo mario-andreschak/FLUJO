@@ -36,58 +36,37 @@ const resourceText = (input: Parameters<typeof runResources.writeRunResource>[0]
 };
 
 describe('native broker journal', () => {
-  it('reconciles a permitted tool response whose durable receipt exceeds the small invocation-record limit', async () => {
+  it('reconciles any number of tool answers of any size', async () => {
     const receipt = await prepareNativeInvocation(owner('large-tool-receipt'));
     await submitNativeInvocation(receipt);
     const { entry } = await beginNativeTool(receipt, 'read-source', 'fingerprint');
     await markNativeToolEffectMayHaveStarted(entry);
-    const result = { content: [{ type: 'text' as const, text: 'x'.repeat(55_000) }] };
+    const result = { content: [{ type: 'text' as const, text: 'x'.repeat(5 * 1024 * 1024) }] };
     await finishNativeTool(entry, { result, transcriptText: JSON.stringify(result), kind: 'mcp' });
+    const folder = path.join(directory, 'tools', receipt.invocationId);
+    const small = JSON.stringify({ invocationId: receipt.invocationId, conversationId: receipt.owner.conversationId, state: 'terminal' });
+    for (let index = 0; index < 600; index += 1) await fs.writeFile(path.join(folder, `${index.toString(16).padStart(64, '0')}.json`), small);
     await finishNativeInvocation(receipt, 'completed', { assertCurrent: async () => undefined, signal: new AbortController().signal });
     await expect(readNativeInvocationTerminalEvidence(receipt.invocationId, receipt.owner, 'default-workspace'))
       .resolves.toMatchObject({ holdAbsent: true, effectsResolved: true });
-    const files = await fs.readdir(path.join(directory, 'tools', receipt.invocationId));
-    const saved = path.join(directory, 'tools', receipt.invocationId, files[0]);
-    const toolReceipt = JSON.parse(await fs.readFile(saved, 'utf8'));
-    await fs.writeFile(saved, JSON.stringify({ ...toolReceipt, padding: 'x'.repeat(2 * 1024 * 1024) }));
-    await expect(readNativeInvocationTerminalEvidence(receipt.invocationId, receipt.owner, 'default-workspace'))
-      .rejects.toThrow('Native source file is unsafe');
-    await fs.writeFile(saved, JSON.stringify(toolReceipt));
-    const callFile = path.join(directory, 'calls', `${receipt.invocationId}.json`);
-    const call = JSON.parse(await fs.readFile(callFile, 'utf8'));
-    await fs.writeFile(callFile, JSON.stringify({ ...call, padding: 'x'.repeat(64 * 1024) }));
-    await expect(readNativeInvocationTerminalEvidence(receipt.invocationId, receipt.owner, 'default-workspace'))
-      .rejects.toThrow('Native source file is unsafe');
   });
-  it('records oversized arguments as a recoverable no-effect rejection and admits a corrected new callback', async () => {
+  it('hands arguments of any size to the tool, and a changed repeat is still refused', async () => {
     const tools = [tool('worker_search')];
     const executor = jest.fn(async () => ({ ok: true }));
     const digest = nativeToolInventoryDigest(tools, undefined, { worker_search: executor });
-    const receipt = await prepareNativeInvocation(owner('oversized', digest));
+    const receipt = await prepareNativeInvocation(owner('large-arguments', digest));
     await submitNativeInvocation(receipt);
-    const approval = jest.fn(async () => ({ approved: true }));
-    const current = jest.fn(async () => undefined);
     const signal = new AbortController().signal;
     const port = createNativeToolPort({ receipt, tools, localToolExecutors: { worker_search: executor },
-      service: {} as Parameters<typeof createNativeToolPort>[0]['service'], requestToolApproval: approval,
-      authority: createNativeBrokerAuthority('lease-a', current), signal });
-    const oversized = { toolInvocationId: 'large', name: 'worker_search', args: { content: 'x'.repeat(262144) }, signal };
-    const rejected = await port.dispatch(oversized);
-    expect(rejected.result.isError).toBe(true);
-    expect(rejected.transcriptText).toContain('No tool was executed');
-    expect(executor).not.toHaveBeenCalled(); expect(approval).not.toHaveBeenCalled();
-    expect(await port.dispatch(oversized)).toEqual(rejected);
-    await expect(port.dispatch({ ...oversized, args: { content: 'small' } })).rejects.toThrow(/Conflicting/);
-    const files = await fs.readdir(path.join(directory, 'tools', receipt.invocationId));
-    const saved = await fs.readFile(path.join(directory, 'tools', receipt.invocationId, files[0]), 'utf8');
-    expect(saved.length).toBeLessThan(4096);
-    expect(JSON.parse(saved)).toMatchObject({ state: 'terminal', result: { result: { isError: true } } });
-    await expect(port.dispatch({ toolInvocationId: 'corrected', name: 'worker_search', args: { content: 'small' }, signal }))
-      .resolves.toMatchObject({ result: { content: expect.any(Array) } });
-    expect(executor).toHaveBeenCalledTimes(1); expect(approval).toHaveBeenCalledTimes(1);
-    current.mockRejectedValueOnce(new Error('owner revoked'));
-    await expect(port.dispatch({ ...oversized, toolInvocationId: 'stale' })).rejects.toThrow('owner revoked');
+      service: {} as Parameters<typeof createNativeToolPort>[0]['service'], requestToolApproval: async () => ({ approved: true }),
+      authority: createNativeBrokerAuthority('lease-a', async () => undefined), signal });
+    const args = { content: 'x'.repeat(3 * 1024 * 1024) };
+    const call = { toolInvocationId: 'large', name: 'worker_search', args, signal };
+    await expect(port.dispatch(call)).resolves.toMatchObject({ result: { content: [{ type: 'text', text: '{"ok":true}' }] } });
+    expect(executor).toHaveBeenCalledWith(args, expect.anything());
+    await expect(port.dispatch({ ...call, args: { content: 'small' } })).rejects.toThrow(/Conflicting/);
   });
+
   it('does not admit a handoff protocol string or fake exit promises as an owned host capability', async () => {
     const tools = [tool('handoff_to_finish')];
     const digest = nativeToolInventoryDigest(tools, undefined, undefined, NATIVE_HANDOFF_PROTOCOL);
@@ -512,9 +491,9 @@ describe('native broker journal', () => {
     expect(callTool).not.toHaveBeenCalled();
   });
 
-  it('preserves an oversized returned result and replays its bounded receipt without repeating the effect', async () => {
+  it('keeps a result larger than the AI can read as a file of the chat, and replays it without repeating the effect', async () => {
     const tools = [tool('large_result')];
-    const output = { data: 'head-' + 'x'.repeat(1100776) + '-tail' };
+    const output = { data: 'head-' + 'x'.repeat(4_000_000) + '-tail' };
     const executor = jest.fn(async () => output);
     const executors = { large_result: executor };
     const receipt = await prepareNativeInvocation(owner('large', nativeToolInventoryDigest(tools, undefined, executors)));
@@ -535,10 +514,8 @@ describe('native broker journal', () => {
       expect(result.transcriptText).toContain('head-');
       expect(result.transcriptText).toContain('-tail');
       expect(result.transcriptText).toContain('flujo://run/large/saved-output');
-      expect(Buffer.byteLength(result.transcriptText)).toBeLessThanOrEqual(64 * 1024);
-      expect(Buffer.byteLength(JSON.stringify(result.result))).toBeLessThanOrEqual(1024 * 1024);
       expect(write).toHaveBeenCalledTimes(1);
-      expect(JSON.parse(resourceText(write.mock.calls[0][0]))).toEqual({ content: [{ type: 'text', text: JSON.stringify(output) }] });
+      expect(resourceText(write.mock.calls[0][0])).toContain(output.data);
       expect(write.mock.calls[0][0].producedBy).toMatchObject({ source: 'tool-result', toolCallId: 'sdk-large' });
       expect(await port.dispatch(call)).toEqual(result);
       expect(executor).toHaveBeenCalledTimes(1);
@@ -549,35 +526,28 @@ describe('native broker journal', () => {
     } finally { settings.mockRestore(); write.mockRestore(); }
   });
 
-  it('bounds large MCP structured data even when normal context truncation is disabled', async () => {
+  it('gives the AI a whole result with its picture when the AI can read it', async () => {
     const tools = [tool('worker_mcp')];
     const mapping = { worker_mcp: { server: 'worker-server', tool: 'read', clientGeneration: 7, schemaHash: 'schema-a' } };
     const receipt = await prepareNativeInvocation(owner('large-mcp', nativeToolInventoryDigest(tools, mapping)));
     await submitNativeInvocation(receipt);
-    const data = { isError: true, content: [{ type: 'text', text: 'returned failure detail' }], structuredContent: { payload: '\u0000'.repeat(200000) } };
+    const picture = { type: 'image', data: 'A'.repeat(3 * 1024 * 1024), mimeType: 'image/png' };
+    const data = { content: [{ type: 'text', text: 'y'.repeat(100_000) }, picture] };
     const callTool = jest.fn(async () => ({ success: true, data }));
     const service = { getClient: () => ({}), getClientGeneration: () => 7, getToolSchemaHash: () => 'schema-a', callTool } as unknown as Parameters<typeof createNativeToolPort>[0]['service'];
     const port = createNativeToolPort({ receipt, tools, toolNameMap: mapping, service,
       authority: createNativeBrokerAuthority('lease-a', async () => undefined), signal: new AbortController().signal });
     const settings = jest.mocked(runResources.getRunResourceSettings).mockResolvedValue({ ...DEFAULT_RUN_RESOURCE_SETTINGS, toolResultTruncationEnabled: false });
-    const write = jest.mocked(runResources.writeRunResource).mockRejectedValue(new Error('store unavailable'));
-    const call = { toolInvocationId: 'sdk-large-mcp', name: 'worker_mcp', args: {}, signal: new AbortController().signal };
     try {
-      const result = await port.dispatch(call);
-      expect(result.result.isError).toBe(true);
-      expect(result.result).not.toHaveProperty('structuredContent');
-      expect(result.transcriptText).toContain('the full result could not be stored');
-      expect(Buffer.byteLength(result.transcriptText)).toBeLessThanOrEqual(64 * 1024);
-      expect(JSON.parse(resourceText(write.mock.calls[0][0]))).toEqual(data);
-      expect(await port.dispatch(call)).toEqual(result);
-      expect(callTool).toHaveBeenCalledTimes(1);
-      expect(write).toHaveBeenCalledTimes(1);
-    } finally { settings.mockRestore(); write.mockRestore(); }
+      const result = await port.dispatch({ toolInvocationId: 'sdk-large-mcp', name: 'worker_mcp', args: {}, signal: new AbortController().signal });
+      expect(result.result).toEqual(data);
+      expect(result.transcriptText).toContain('y'.repeat(100_000));
+    } finally { settings.mockRestore(); }
   });
 
   it('does not deliver or commit a bounded result after the owner is revoked during its spill', async () => {
     const tools = [tool('large_result')];
-    const executor = jest.fn(async () => ({ data: 'x'.repeat(100000) }));
+    const executor = jest.fn(async () => ({ data: 'x'.repeat(4_000_000) }));
     const receipt = await prepareNativeInvocation(owner('revoked-spill', nativeToolInventoryDigest(tools, undefined, { large_result: executor })));
     await submitNativeInvocation(receipt);
     let revoked = false;

@@ -8,8 +8,12 @@ jest.mock('@/backend/services/flow/index', () => ({
   },
 }));
 
+const loadModelsMock = jest.fn();
+jest.mock('@/backend/services/model', () => ({ modelService: { loadModels: () => loadModelsMock() } }));
+
 import {
   adoptFirstModelForDefaultAgent,
+  adoptSavedModelForDefaultAgent,
   buildDefaultFlujoAgent,
   DEFAULT_FLUJO_AGENT_ID,
   DEFAULT_FLUJO_AGENT_SERVERS,
@@ -148,6 +152,14 @@ describe('default FLUJO Agent', () => {
     getFlowMock.mockResolvedValueOnce(null);
     expect(await adoptFirstModelForDefaultAgent({ id: 'first-ai' })).toBe(false);
     expect(saveFlowMock).not.toHaveBeenCalled();
+  });
+
+  it('answers with an AI that was connected before the agent came', async () => {
+    loadModelsMock.mockResolvedValue([{ id: 'image-only', supportsTools: false }, { id: 'older-ai' }]);
+    getFlowMock.mockResolvedValueOnce(buildDefaultFlujoAgent());
+    await adoptSavedModelForDefaultAgent();
+    const saved = saveFlowMock.mock.calls[0][0];
+    expect(saved.nodes.find((node: { type: string }) => node.type === 'process').data.properties.boundModel).toBe('older-ai');
   });
 
   it('reports a failed save instead of claiming the agent adopted the AI', async () => {

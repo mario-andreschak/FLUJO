@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { EVIDENCE_DIR, closeSharingNoticeWhenShown, loadChromium, parseArgs, parseViewport, runStep, save } from '../flujo-drive.mjs';
+import { EVIDENCE_DIR, loadChromium, parseArgs, parseViewport, runStep, save } from '../flujo-drive.mjs';
 import { startProductionFlujo } from '../first-journey/production.mjs';
 import { STUB_FINAL_PREFIX, STUB_MODEL_ID, startStubModel } from '../first-journey/stub-model.mjs';
 import { appUri, createAppsFixture } from '../mcp-apps-browser-fixture.mjs';
@@ -90,7 +90,7 @@ async function waitForView(page) {
   for (;;) {
     const frame = await readyView(page);
     if (frame) return frame;
-    // A view that waits for one click (Settings → MCP Apps) is opened the way a person would.
+    // A view that waits for one click (Settings → Privacy and access) is opened the way a person would.
     for (const name of ['Open app', 'Allow once']) {
       const button = page.getByRole('button', { name, exact: true }).filter({ visible: true }).first();
       if (await button.count()) await button.click().catch(() => undefined);
@@ -208,7 +208,6 @@ export async function runCheck({ viewport, out, log = console.log, start = start
       return route.abort('addressunreachable');
     });
     const page = await context.newPage();
-    await closeSharingNoticeWhenShown(page);
     page.on('pageerror', (error) => report.problems.push(`page error: ${error.message}`));
     page.on('console', (message) => {
       if (message.type() === 'error') report.problems.push(`console error: ${message.text().slice(0, 300)}`);

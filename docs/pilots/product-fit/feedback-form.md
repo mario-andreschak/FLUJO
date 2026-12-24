@@ -11,7 +11,7 @@ screenshots of private work.
 
 **Tester number:** p____  **Week:** ____ (1 to 8)
 
-**FLUJO version** (Settings → Updates, or the first lines of the diagnostic
+**FLUJO version** (Settings → General → Updates, or the first lines of the diagnostic
 report): ________
 
 ### This week
@@ -68,7 +68,7 @@ report): ________
 
 ### Optional
 
-11. Diagnostic report (Settings → Privacy & usage → Diagnostic report → Copy).
+11. Diagnostic report (Help → A report about this FLUJO, to send along → Copy).
     Paste it here only if you read it and are happy to share it.
 
     ```

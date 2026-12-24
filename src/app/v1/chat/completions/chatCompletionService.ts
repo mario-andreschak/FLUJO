@@ -74,8 +74,8 @@ export function completionStreamCapacityResponse() {
 
 export function flowRunPressureResponse(error: FlowRunPressureError) {
   return NextResponse.json({ error: { message: error.message, type: 'api_error', code: error.code,
-    ...(error.status === 413 ? {} : { retry_after: error.retryAfterSeconds }) } }, {
-    status: error.status, headers: error.status === 413 ? {} : { 'Retry-After': String(error.retryAfterSeconds) },
+    ...(error.status === 400 ? {} : { retry_after: error.retryAfterSeconds }) } }, {
+    status: error.status, headers: error.status === 400 ? {} : { 'Retry-After': String(error.retryAfterSeconds) },
   });
 }
 
@@ -1095,7 +1095,7 @@ export function createStreamingResponse(
               const error = submissionFailure?.reason;
               const body = isFlowRunPressureError(error)
                 ? { message: error.message, type: 'api_error', code: error.code,
-                  ...(error.status === 413 ? {} : { retry_after: error.retryAfterSeconds }) }
+                  ...(error.status === 400 ? {} : { retry_after: error.retryAfterSeconds }) }
                 : isConversationDurabilityError(error)
                   ? { message: error.message, type: error.details.type, code: error.code }
                   : { message: 'Flow submission could not start.', type: 'api_error', code: 'FLOW_RUN_SUBMISSION_FAILED' };

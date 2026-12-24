@@ -28,7 +28,6 @@ import {
 } from '@/backend/execution/flow/subflowRecovery';
 import type { SharedState, SubflowInvocation } from '@/backend/execution/flow/types';
 import type { SubflowRunner } from '@/backend/execution/flow/subflowRecovery';
-import { SubflowOutputBudget, getSubflowOutputDiagnostics } from '@/backend/execution/flow/subflowOutputBudget';
 
 const runFlow: SubflowRunner = (input) => runFlowMock(input);
 
@@ -67,13 +66,10 @@ describe('subflow recovery coordinator', () => {
     ];
     FlowExecutor.conversationStates.set('multimodal-child', { conversationId: 'multimodal-child', status: 'completed', lastResponse: '', messages } as SharedState);
     const lane = { id: 'lane', index: 0, count: 1, subflowId: 'child', conversationId: 'multimodal-child', status: 'running' as const, attempt: 1, updatedAt: 1 };
-    const before = JSON.stringify(messages), budget = new SubflowOutputBudget();
-    try {
-      await expect(syncLaneFromPersistedChild(lane, budget)).resolves.toBe(true);
-      expect(lane).toMatchObject({ outputText: 'exact result', status: 'completed', attempt: 1 });
-      expect(JSON.stringify(messages)).toBe(before); expect(runFlowMock).not.toHaveBeenCalled();
-    } finally { budget.release(); }
-    expect(getSubflowOutputDiagnostics()).toMatchObject({ active: 0, reservedBytes: 0 });
+    const before = JSON.stringify(messages);
+    await expect(syncLaneFromPersistedChild(lane)).resolves.toBe(true);
+    expect(lane).toMatchObject({ outputText: 'exact result', status: 'completed', attempt: 1 });
+    expect(JSON.stringify(messages)).toBe(before); expect(runFlowMock).not.toHaveBeenCalled();
   });
 
   it('does not hydrate unrelated histories when an ordinary failed chat opens recovery', async () => {

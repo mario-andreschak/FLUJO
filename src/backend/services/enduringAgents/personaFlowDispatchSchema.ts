@@ -12,7 +12,6 @@ import {
 } from '@/shared/types/enduringAgent';
 import { USER_ID_PATTERN } from '@/shared/types/accounts';
 import {
-  MCP_SKILLS_MAX_SELECTED_PER_TURN,
   parseMcpSkillUri,
 } from '@/shared/types/mcp';
 
@@ -96,7 +95,6 @@ export const SerializableFlowRunInputSchema = z.object({
   messages: z.array(JsonValueSchema).optional(),
   mcpAppContexts: JsonValueSchema.optional(),
   mcpSkillSelections: z.array(McpSkillSelectionSchema)
-    .max(MCP_SKILLS_MAX_SELECTED_PER_TURN)
     .optional(),
   prompt: z.string().optional(),
   processNodeId: z.string().trim().min(1).optional(),

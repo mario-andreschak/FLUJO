@@ -20,7 +20,7 @@ import { PATCH } from '@/app/api/runtime-environment/route';
 import {
   readRuntimeEnvironmentFile,
   runtimeEnvironmentFile,
-  saveLiveAddress,
+  saveRuntimeValue,
   writeRuntimeEnvironmentFile,
 } from '@/backend/services/runtimeEnvironment';
 
@@ -88,24 +88,31 @@ describe('runtime environment settings file', () => {
 
     it('works at once, survives a restart and leaves the other values alone', async () => {
       await writeRuntimeEnvironmentFile({ FLUJO_PORT: '4310' });
-      await expect(saveLiveAddress('FLUJO_OLLAMA_URL', ' http://box:11434 ')).resolves.toBe('saved');
+      await expect(saveRuntimeValue('FLUJO_OLLAMA_URL', ' http://box:11434 ')).resolves.toBe('saved');
       expect(process.env.FLUJO_OLLAMA_URL).toBe('http://box:11434');
       await expect(readRuntimeEnvironmentFile()).resolves.toMatchObject({
         configured: { FLUJO_PORT: '4310', FLUJO_OLLAMA_URL: 'http://box:11434' },
       });
-      await expect(saveLiveAddress('FLUJO_OLLAMA_URL', '')).resolves.toBe('saved');
+      await expect(saveRuntimeValue('FLUJO_OLLAMA_URL', '')).resolves.toBe('saved');
       expect(process.env.FLUJO_OLLAMA_URL).toBeUndefined();
     });
 
     it('never replaces the address the administrator gave', async () => {
       process.env.FLUJO_OLLAMA_URL = 'http://admin:11434';
-      await expect(saveLiveAddress('FLUJO_OLLAMA_URL', 'http://box:11434')).resolves.toBe('set-by-administrator');
+      await expect(saveRuntimeValue('FLUJO_OLLAMA_URL', 'http://box:11434')).resolves.toBe('set-by-administrator');
       await writeRuntimeEnvironmentFile({ FLUJO_OLLAMA_URL: 'http://box:11434' });
       expect(process.env.FLUJO_OLLAMA_URL).toBe('http://admin:11434');
     });
 
+    it('keeps every one of several values saved at the same moment', async () => {
+      await Promise.all([saveRuntimeValue('FLUJO_PORT', '4310'), saveRuntimeValue('FLUJO_OLLAMA_URL', 'http://box:11434')]);
+      await expect(readRuntimeEnvironmentFile()).resolves.toMatchObject({
+        configured: { FLUJO_PORT: '4310', FLUJO_OLLAMA_URL: 'http://box:11434' },
+      });
+    });
+
     it.each(['box:11434', 'file:///etc/passwd', 'http://name:secret@box'])('refuses %s', async (value) => {
-      await expect(saveLiveAddress('FLUJO_OLLAMA_URL', value)).resolves.toBe('invalid');
+      await expect(saveRuntimeValue('FLUJO_OLLAMA_URL', value)).resolves.toBe('invalid');
       expect(process.env.FLUJO_OLLAMA_URL).toBeUndefined();
     });
   });

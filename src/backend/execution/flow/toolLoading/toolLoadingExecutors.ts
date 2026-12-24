@@ -132,7 +132,8 @@ async function executeSearchTools(args: Record<string, unknown>, context: ToolLo
   }
   const allowed = allowedStepToolNames(context);
   const definitions = await stepToolDefinitions(context, allowed);
-  const matches = searchDeferredTools(definitions, request);
+  const { tools: matches, total } = searchDeferredTools(definitions, request);
+  const next = (request.offset ?? 0) + matches.length;
   const callThrough = context.catalog?.callThrough ?? false;
   const bindings = context.catalog?.codeMode
     ? new Map(scriptBindingsFor(context.toolNameMap, allowed).map((binding) => [binding.name, scriptPathOf(binding)]))
@@ -148,6 +149,7 @@ async function executeSearchTools(args: Record<string, unknown>, context: ToolLo
         description: tool.description ?? '',
         inputSchema: tool.inputSchema,
       })),
+      ...(matches.length > 0 && next < total ? { moreMatches: `${total - next} more: search again with offset ${next}.` } : {}),
       note: matches.length === 0
         ? 'No tool matched. Try other words, or load a tool by its exact name from the list in this tool\'s description.'
         : callThrough

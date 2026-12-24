@@ -103,6 +103,13 @@ it('does not undo that the person went back when the same better version is aske
   expect(instructions()).toBe('baseline');
 });
 
+it('keeps everything that ever happened to a step', async () => {
+  const profile = await configureHarnessProfile(target, { modelId: 'luna', automatic: true });
+  profile.events = Array.from({ length: 900 }, (_, at) => ({ at, action: 'activated' as const }));
+  await saveHarnessProfile(profile);
+  expect((await getHarnessProfile(profile.id))?.events).toHaveLength(900);
+});
+
 it('takes the last settings and lets one step of an agent improve by itself at a time', async () => {
   const first = await configureHarnessProfile(target, { modelId: 'luna', automatic: true });
   await configureHarnessProfile({ ...target, nodeId: 'finish' }, { modelId: 'luna', automatic: true });

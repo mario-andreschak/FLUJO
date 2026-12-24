@@ -15,6 +15,7 @@ jest.mock('@/backend/services/ultrateam/teamRunner', () => ({
 }));
 
 import { addUltrateamTask, messageUltrateamLead } from '@/backend/services/ultrateam/teamMembers';
+import { readUltrateamSummaryView } from '@/backend/services/ultrateam/teamFleetSummary';
 
 /** What the person gives a team at work, on FACTORY's real board: its rules decide what a team takes (#1918). */
 describe('a person\'s own tasks on the team\'s board (#1918)', () => {
@@ -67,6 +68,19 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
     await team.member('boss').call('factory_workflow', { action: 'claim', taskId: 'goal' });
     await team.member('boss').call('factory_submit_workspace', { taskId: 'goal', submissionId: 'goal-v1', summary: 'Done.', files: [{ path: 'tool.txt', content: 'x' }] });
     await expect(addUltrateamTask('team-1', { name: 'ana', text: 'Fix it' })).rejects.toThrow('already handed in the whole job');
+  });
+
+  it('may be as long as the person writes them, and so may a message', async () => {
+    const heard = async () => (await mail('boss')).map(({ text }) => text.replace(/^\(Part \d+ of \d+\)\n/, '')).join('');
+    const task = `Fix it. ${'Every detail. '.repeat(20_000)}end`;
+    await addUltrateamTask('team-1', { name: 'ana', text: task });
+    expect(await get('fix-it-every-detail-every')).toMatchObject({ problem: task });
+    const { view } = await readUltrateamSummaryView(record, team, new Set(), () => 'waiting');
+    expect(view.tasks).toContainEqual(expect.objectContaining({ problem: task, acceptance: task }));
+    expect(await heard()).toContain(`added a task for ana: ${task}`);
+    await team.member('boss').call('factory_inbox', {});
+    await messageUltrateamLead('team-1', task);
+    expect(await heard()).toBe(task);
   });
 
   it('can be talked about with the lead, who sees which task is meant', async () => {

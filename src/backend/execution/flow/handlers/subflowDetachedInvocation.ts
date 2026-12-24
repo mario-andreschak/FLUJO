@@ -1,5 +1,4 @@
 import { createLogger } from '@/utils/logger';
-import { releaseSubflowOutput } from '../subflowOutputBudget';
 import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
 import {
@@ -157,11 +156,9 @@ async function runDetachedJob(
         }
         const { runSubflowLanes } = await import('../nodes/SubflowNode');
         const result = await runSubflowLanes({ ...prep, abortSignal: attempt.signal, emit: watched(prep.emit) }, withChecklist(runFlow, checklist), nodeRef, input);
-        try {
-          return result.success
-            ? { status: 'completed', outputText: result.outputText }
-            : { status: 'failed', error: result.error ?? 'Detached subflow failed.' };
-        } finally { releaseSubflowOutput(result); }
+        return result.success
+          ? { status: 'completed', outputText: result.outputText }
+          : { status: 'failed', error: result.error ?? 'Detached subflow failed.' };
       },
     });
     record(finished.status === 'completed' ? 'completed' : finished.status === 'cancelled' ? 'cancelled' : 'error',

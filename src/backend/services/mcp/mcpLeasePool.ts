@@ -48,7 +48,7 @@ const log = createLogger('backend/services/mcp/mcpLeasePool');
 
 /**
  * How long a zero-lease, unpinned warm server may idle before it is closed,
- * unless Settings > Tool server startup says otherwise. A closed server starts
+ * unless Settings, "Apps that stay ready", says otherwise. A closed server starts
  * again on its next use, so no value ever needs a restart to recover from.
  */
 export const DEFAULT_IDLE_CLOSE_MS = DEFAULT_IDLE_CLOSE_MINUTES * 60_000;

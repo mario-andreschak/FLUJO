@@ -28,6 +28,8 @@ export interface SaveWay<T> {
   /** `before` is what was stored last as far as this window knows, to tell its changes from those of others. */
   save: (value: T, before: T) => Promise<unknown>;
   ready: (value: T) => boolean;
+  /** Half of what is typed would count already, so only leaving the field saves it. */
+  onlyWhenLeft?: boolean;
 }
 
 export interface UnsavedValue<T> {
@@ -98,7 +100,7 @@ export const unsavedValues = {
     entries.set(key, entry);
     entry.draft = { value, failure: null };
     clearTimeout(entry.timer);
-    entry.timer = setTimeout(() => send(key, entry), TYPING_PAUSE_MS);
+    if (!way.onlyWhenLeft) entry.timer = setTimeout(() => send(key, entry), TYPING_PAUSE_MS);
     announce();
   },
   /** Stores it now instead of after a pause in typing. */

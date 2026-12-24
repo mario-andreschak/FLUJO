@@ -27,7 +27,7 @@ export const board = {
   /** Like FACTORY, a paused board takes no new members and no messages. */
   paused: false,
   /** The accepted work's files as FACTORY reads them: `size` in bytes (the text's own by default), `done` once all of it was read. */
-  candidateFiles: null as Array<{ path: string; text: string; size?: number; done?: boolean }> | null,
+  candidateFiles: null as Array<{ path: string; text: string | Buffer }> | null,
   /** Answers `factory_verification` (a task's tests); without one there is no run. */
   verify: null as ((args: Record<string, unknown>) => unknown) | null,
   /** What `factory_artifact` reads: the output of a test run. */
@@ -68,13 +68,17 @@ class FakeMember {
     if (name === 'factory_message' && board.paused) throw new Error('Factory is paused.');
     if (name === 'factory_workflow' && args.action === 'get') return { status: 'working', candidate: { id: 'goal-v1', summary: 'The guide.' } };
     if (name === 'factory_workflow' && args.action === 'list') return board.listTasks ? board.listTasks() : { tasks: board.tasks };
-    if (name === 'factory_candidate_files' && board.candidateFiles) {
-      const sized = board.candidateFiles.map((file) => ({ ...file, size: file.size ?? Buffer.byteLength(file.text) }));
-      if (!args.path) return { files: sized.map(({ path, size }) => ({ path, size })) };
-      const file = sized.find((entry) => entry.path === args.path);
-      return { text: file?.text ?? '', size: file?.size ?? 0, done: file?.done ?? true };
+    if (name === 'factory_candidate_files') {
+      const files = (board.candidateFiles ?? [{ path: 'guide.md', text: '# Guide\n' }]).map((file) => ({ path: file.path, bytes: Buffer.from(file.text as string) }));
+      if (!args.path) {
+        const after = Number(args.after ?? 0);
+        return { files: files.slice(after, after + 100).map(({ path, bytes }) => ({ path, size: bytes.length })), next: after + 100 < files.length ? after + 100 : null };
+      }
+      const { bytes } = files.find((entry) => entry.path === args.path)!;
+      const offset = Number(args.offset ?? 0);
+      const part = bytes.subarray(offset, offset + 65_536);
+      return { text: part.toString('utf8'), base64: part.toString('base64'), size: bytes.length, nextOffset: offset + part.length, done: offset + part.length === bytes.length };
     }
-    if (name === 'factory_candidate_files') return args.path ? { text: '# Guide\n' } : { files: [{ path: 'guide.md', size: 8 }] };
     if (name === 'factory_status') return { control: { status: board.paused ? 'paused' : 'active' } };
     if (name === 'factory_verification') {
       if (!board.verify) throw new Error('Verifier run not found.');

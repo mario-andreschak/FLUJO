@@ -17,7 +17,7 @@ import type {
 import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
-import { latestSubflowAssistantText, SubflowOutputBudget } from './subflowOutputBudget';
+import { latestAssistantText } from './conversationMessages';
 import { publishConversation } from './conversationPublication';
 import { FlowExecutionAuthorityError } from './executionAuthority';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
@@ -150,36 +150,20 @@ export function acknowledgeSubflowContinuation(state: SharedState, nodeId: strin
 /** Derive the same callable output shape runFlow returns from a persisted child.
  *  Used to heal the small crash window where the child reached completed but the
  *  parent lane record was not updated yet. */
-export function completedOutputFromState(state: SharedState, outputBudget?: SubflowOutputBudget): {
+export function completedOutputFromState(state: SharedState): {
   outputText: string;
   outputMedia?: ModelMediaPart[];
 } {
-  let outputText = typeof state.lastResponse === 'string' ? state.lastResponse : '';
-  if (!outputText && !outputBudget) {
-    for (let i = state.messages.length - 1; i >= 0; i--) {
-      const message = state.messages[i];
-      if (message.role === 'assistant' && typeof message.content === 'string') {
-        outputText = message.content;
-        break;
-      }
-    }
-  }
-  let outputMedia: ModelMediaPart[] | undefined;
-  for (let i = state.messages.length - 1; i >= 0; i--) {
-    const message = state.messages[i];
-    if (message.role === 'assistant' && message.media?.length) {
-      outputMedia = message.media;
-      break;
-    }
-  }
-  if (outputBudget && !outputText.trim() && !outputMedia?.length) outputText = latestSubflowAssistantText(state.messages, outputBudget);
+  const outputMedia = state.messages.findLast(message => message.role === 'assistant' && message.media?.length)?.media;
+  const answer = typeof state.lastResponse === 'string' ? state.lastResponse : '';
+  const outputText = answer.trim() || outputMedia ? answer : latestAssistantText(state.messages);
   return { outputText, ...(outputMedia ? { outputMedia } : {}) };
 }
 
-export async function syncLaneFromPersistedChild(lane: SubflowInvocationLane, outputBudget?: SubflowOutputBudget): Promise<boolean> {
+export async function syncLaneFromPersistedChild(lane: SubflowInvocationLane): Promise<boolean> {
   const child = await loadConversationState(lane.conversationId, { throwOnReadError: true });
   if (!child || (child.status !== 'completed' && child.status !== 'capped')) return false;
-  const output = completedOutputFromState(child, outputBudget);
+  const output = completedOutputFromState(child);
   lane.status = 'completed';
   lane.outputText = output.outputText;
   lane.outputMedia = output.outputMedia;
@@ -309,20 +293,10 @@ export async function reportSubflowRunOutcome(result: SubflowRunOutcome, runFlow
   const lane = invocation.lanes.find((candidate) => candidate.id === laneRef.laneId);
   if (!lane || lane.conversationId !== result.conversationId) return;
 
-  // runFlow queues this callback before its caller receives the child result.
-  // It must admit its own new parent-checkpoint representations, independently
-  // of the lane engine. Refusal leaves the dispatched lane untouched so its
-  // completed child history remains the source for a later recovery attempt.
-  const outputBudget = new SubflowOutputBudget();
-  try {
-    outputBudget.lane(lane.id, laneStatusForOutcome(result) === 'completed'
-      ? { outputText: result.outputText, outputMedia: result.outputMedia }
-      : { error: result.error?.message || 'Subflow execution failed' });
-    applyOutcome(lane, result);
-    invocation.updatedAt = Date.now();
-    if (invocationReady(invocation)) invocation.status = 'ready';
-    await persistSubflowParent(parent);
-  } finally { outputBudget.release(); }
+  applyOutcome(lane, result);
+  invocation.updatedAt = Date.now();
+  if (invocationReady(invocation)) invocation.status = 'ready';
+  await persistSubflowParent(parent);
 
   if (invocation.status === 'ready') {
     await resumeReadyParent(parent, invocation, runFlow);

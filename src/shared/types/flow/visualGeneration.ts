@@ -4,8 +4,8 @@ import type {
   StepToolSuggestion,
 } from './assistance';
 
-/** Maximum helper-agent nesting exposed by the visual generator. */
-export const MAX_VISUAL_GENERATION_DEPTH = 8;
+/** How deep helpers may use helpers of their own unless the person says otherwise. */
+export const DEFAULT_VISUAL_GENERATION_DEPTH = 8;
 
 export interface VisualGenerationStep {
   id: string;
