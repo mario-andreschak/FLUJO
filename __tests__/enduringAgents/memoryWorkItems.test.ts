@@ -14,10 +14,13 @@ import {
   forgetMemory,
   getCoreMemory,
   persistMemoryMaintenanceOutput,
+  persistMemoryMaintenanceProposal,
   pinMemoryToCore,
   promoteRunTodoToWorkItem,
   queryPersonaWorkItems,
   rememberMemory,
+  aggregateMemoryMaintenanceResults,
+  renderMemoryMaintenanceConversationMessage,
   renderMemoryMaintenancePrompt,
   routePersonaMailboxItem,
   searchPersonaMemory,
@@ -512,7 +515,72 @@ describe('issue #415 phase 4 MemoryKernel', () => {
         expect.objectContaining({ status: 'candidate', trust: 'model_inference' }),
       ]));
       expect(await getPersona(persona.id)).toMatchObject({ coreMemoryItemIds: [] });
+
+      const again = await persistMemoryMaintenanceOutput({
+        personaId: persona.id,
+        plan: { ...plan, sourceDispatchId: 'dispatch_later' } as MemoryMaintenancePlan,
+        outputText: output,
+        executionAuthority: authorityFor(fence),
+      });
+      expect(again).toMatchObject({
+        status: 'saved',
+        proposedCount: 3,
+        createdCount: 0,
+        rejectedCount: 0,
+        created: [],
+        known: result.created,
+      });
+      expect(renderMemoryMaintenanceConversationMessage(aggregateMemoryMaintenanceResults([again])))
+        .toBe('Nothing new: all 3 proposed notes were already known.');
+      expect(await listMemoryItems(persona.id)).toHaveLength(3);
       await completePersonaActivity({ ...fence, status: 'completed' });
+    });
+  });
+
+  it('counts a note once as new when the agent repeats it in the same upkeep run', async () => {
+    await inFreshWorkspace(async () => {
+      const { persona } = await createPersonaFromRole({ name: 'Jim', idempotencyKey: 'repeated-proposal-jim' });
+      const claim = await claimAssignment(persona.id, 'repeated-proposal');
+      const plan: MemoryMaintenancePlan = {
+        version: 1,
+        sourceDispatchId: 'dispatch_repeated_proposal',
+        sourceActivityId: 'activity_repeated_proposal',
+        candidateLimit: 3,
+        evidence: [{
+          id: 'e1',
+          content: 'Huber wants invoices as PDF.',
+          trust: 'explicit_user',
+          sourceRefs: [{ kind: 'user_statement', id: 'source-repeated-proposal' }],
+        }],
+      };
+      const runOnce = async (confidences: number[]) => {
+        const createdIds = new Set<string>();
+        const results = [];
+        for (const confidence of confidences) {
+          results.push(await persistMemoryMaintenanceProposal({
+            personaId: persona.id,
+            plan,
+            proposal: {
+              content: 'Huber wants invoices as PDF.', kind: 'semantic', scope: 'persona',
+              confidence, importance: 0.5, evidence_ids: ['e1'],
+            },
+            executionAuthority: authorityFor(fenceForClaim(claim)),
+            createdIds,
+          }));
+        }
+        return aggregateMemoryMaintenanceResults(results);
+      };
+
+      const first = await runOnce([0.7, 0.7, 0.8, 0.7]);
+      expect(first).toMatchObject({ status: 'saved', proposedCount: 4, createdCount: 1, rejectedCount: 0, issues: [] });
+      expect(renderMemoryMaintenanceConversationMessage(first))
+        .toBe('Memory maintenance stored 1 candidate memory. 3 proposals were already known.');
+      expect(await listMemoryItems(persona.id)).toHaveLength(1);
+
+      const replayedAfterRestart = await runOnce([0.7, 0.7, 0.8, 0.7]);
+      expect(replayedAfterRestart).toMatchObject({ createdCount: 1, created: first.created, rejectedCount: 0 });
+      expect(await listMemoryItems(persona.id)).toHaveLength(1);
+      await completePersonaActivity({ ...fenceForClaim(claim), status: 'completed' });
     });
   });
 

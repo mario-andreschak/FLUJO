@@ -8,6 +8,7 @@ jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: (...args: unknown[]) => unlockMock(...args) }));
 jest.mock('@/backend/services/enduringAgents', () => ({
   ...jest.requireActual('@/backend/services/enduringAgents/domainMutation'),
+  PersonaRuntimeUnavailableError: class extends Error {},
   addPersonaCompositionBehavior: (...args: unknown[]) => addBehaviorMock(...args),
 }));
 

@@ -7,6 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
 import { localizePersonaFlow } from '@/frontend/utils/personaFlowLabels';
 import { wordSearch } from '@/frontend/utils/wordSearch';
+import { distinctFlowNames } from '@/utils/shared/distinctNames';
 import { useAgentPage } from '../AgentContext';
 import type { Target } from './useComposition';
 
@@ -24,11 +25,13 @@ function Choices({ target, flows, coreFlowRef, onUse, onCopy }: Omit<AgentPicker
   const { id, detail } = useAgentPage();
   const [query, setQuery] = useState('');
   const matches = wordSearch(query);
-  const choices = flows
+  const offered = flows
     .filter(({ id: flowId, personaOwnership }) => !personaOwnership || (
       target.kind === 'new' && personaOwnership.personaId === id && flowId !== coreFlowRef
     ))
-    .map((flow) => localizePersonaFlow(flow, detail.persona, t))
+    .map((flow) => localizePersonaFlow(flow, detail.persona, t));
+  const names = distinctFlowNames(offered);
+  const choices = offered.map((flow) => ({ ...flow, name: names.get(flow.id) ?? flow.name }))
     .filter(({ name, description }) => matches(`${name} ${description ?? ''}`));
   return (
     <Stack spacing={2}>

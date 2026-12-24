@@ -66,8 +66,8 @@ export class FallbackAdapter implements CompletionAdapter {
     if (input.executionExtensionContext || isOwnerCredentialBoundModel(input.model)) {
       throw new ExecutionExtensionError('execution_model_fallback_forbidden');
     }
-    const { models } = await loadStoredModels();
-    const invalid = validateFallbackPolicy(input.model, models);
+    const models = input.policyMembers ?? (await loadStoredModels()).models;
+    const invalid = validateFallbackPolicy(input.model, models, { withDeletedMembers: true });
     if (invalid) throw new Error(invalid);
     const policy = input.model.fallbackPolicy!;
     const routing: ModelRouteReceipt = { policyId: input.model.id, attempts: [] };
@@ -75,9 +75,11 @@ export class FallbackAdapter implements CompletionAdapter {
     const now = Date.now();
     for (const [key, value] of cooldowns) if (value.until <= now) cooldowns.delete(key);
 
-    for (const id of policy.modelIds) {
+    const members = policy.modelIds.flatMap(id => models.find(item => item.id === id) ?? []);
+    if (members.length === 0) throw new Error('Every AI of this fallback policy was deleted. Choose others under AI models.');
+    for (const rawMember of members) {
+      const id = rawMember.id;
       input.signal?.throwIfAborted();
-      const rawMember = models.find(item => item.id === id)!;
       const model = applyModelOverrides(rawMember, input.modelOverrides);
       const requiredModalities = new Set<string>();
       for (const message of input.messages) {

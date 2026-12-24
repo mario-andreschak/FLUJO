@@ -77,7 +77,7 @@ export async function validateFlowObjectForRun(flow: Flow): Promise<FlowValidati
     serverTools = undefined;
   }
 
-  return validateFlow(flow, { models, servers, serverTools });
+  return validateFlow(flow, { models, standInForDeletedModels: true, servers, serverTools });
 }
 
 /**

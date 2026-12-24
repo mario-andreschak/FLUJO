@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import {
   Alert,
@@ -17,6 +17,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
+import UndoToast from '@/frontend/components/ui/UndoToast';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { trashService } from '@/frontend/services/trash';
@@ -29,55 +30,54 @@ const log = createLogger('frontend/components/trash/TrashActions');
 
 export interface DeletedNotice {
   trashId: string;
+  name: string;
   message: string;
 }
 
-/** Says that something was deleted and offers Undo. It stays while the person works on, and goes after a while. */
+/** Says what was deleted and offers Undo for each. Render it all the time, also with nothing to say. */
 export function TrashUndoToast({
-  notice,
+  notices,
   onClose,
   onRestored,
 }: {
-  notice: DeletedNotice | null;
-  onClose: () => void;
+  notices: readonly DeletedNotice[];
+  onClose: (trashId: string) => void;
   onRestored: () => void | Promise<void>;
 }) {
   const { t } = useI18n();
-  const [restoring, setRestoring] = useState(false);
+  const restoring = useRef(new Set<string>());
   const [error, setError] = useState(false);
 
-  const undo = async () => {
-    if (!notice || restoring) return;
-    setRestoring(true);
+  const undo = async (trashId: string) => {
+    if (restoring.current.has(trashId)) return;
+    restoring.current.add(trashId);
     setError(false);
     try {
-      await trashService.restore(notice.trashId);
-      onClose();
+      await trashService.restore(trashId);
+      onClose(trashId);
       await onRestored();
     } catch (cause) {
       log.warn('Failed to restore', cause);
       setError(true);
     } finally {
-      setRestoring(false);
+      restoring.current.delete(trashId);
     }
   };
 
   return (
     <>
-      <Snackbar
-        key={notice?.trashId}
-        open={notice !== null}
-        autoHideDuration={15_000}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        onClose={(_event, reason) => {
-          if (reason !== 'clickaway') onClose();
-        }}
-        message={notice?.message}
-        action={(
-          <Button color="inherit" disabled={restoring} onClick={() => void undo()} sx={{ minHeight: 44 }}>
-            {t('trash.undo')}
-          </Button>
-        )}
+      <UndoToast
+        items={notices.map(({ trashId, name, message }) => ({
+          id: trashId,
+          message: (
+            <>
+              <Typography sx={{ fontWeight: 'fontWeightMedium' }}>{name}</Typography>
+              <Typography>{message}</Typography>
+            </>
+          ),
+          onUndo: (id) => void undo(id),
+        }))}
+        onDismiss={onClose}
       />
       <Snackbar
         open={error}
@@ -94,12 +94,12 @@ export function TrashUndoToast({
 /** "Recently deleted" for one kind of thing: bring it back, or delete it for good. */
 export function RecentlyDeletedMenu({
   kind,
-  parentId,
+  ownerId,
   onRestored,
 }: {
   kind: string;
   /** Only what belonged to this one thing, like the tasks of one agent. */
-  parentId?: string;
+  ownerId?: string;
   onRestored: () => void | Promise<void>;
 }) {
   const { t, formatDate } = useI18n();
@@ -122,7 +122,7 @@ export function RecentlyDeletedMenu({
     }
   };
 
-  const load = async () => setItems(await trashService.list(kind, parentId));
+  const load = async () => setItems(await trashService.list(kind, ownerId));
 
   const nameOf = (item: TrashEntry) => {
     const event = readTicketEvent(item.ticketEvent);

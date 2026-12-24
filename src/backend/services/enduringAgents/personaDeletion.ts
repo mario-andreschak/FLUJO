@@ -460,7 +460,7 @@ async function erasePersonaOwnedState(personaId: string): Promise<void> {
     deletePersonaHome(personaId),
     deletePersonaEmbeddings(personaId),
   ]);
-  for (const task of await listTrash({ kind: 'persona-task', parentId: personaId })) {
+  for (const task of await listTrash({ kind: 'persona-task', ownerId: personaId })) {
     await deleteTrashItemForGood(task.id);
   }
 

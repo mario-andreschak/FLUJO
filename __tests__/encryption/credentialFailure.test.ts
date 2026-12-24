@@ -8,6 +8,7 @@ const mockInitialized = jest.fn<Promise<boolean>, []>();
 const mockInitialize = jest.fn<Promise<boolean>, []>();
 const mockLogin = jest.fn();
 jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('@/utils/storage/backend'),
   saveItem: jest.fn(async (key: string, value: unknown) => { store.set(key, value); }),
   loadItem: jest.fn(async (key: string, fallback: unknown) => store.get(key) ?? fallback),
 }));

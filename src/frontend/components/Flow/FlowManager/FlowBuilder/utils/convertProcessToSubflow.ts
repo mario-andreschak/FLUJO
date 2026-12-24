@@ -48,7 +48,6 @@ export interface BuildProcessToSubflowDraftOptions {
   parentFlow: Flow;
   processNodeId: string;
   subflowName: string;
-  existingFlowNames?: string[];
   /** Test seam that also keeps the graph rewrite deterministic for callers that need it. */
   createId?: () => string;
   t?: Translator;
@@ -122,7 +121,6 @@ export function buildProcessToSubflowDraft({
   parentFlow,
   processNodeId,
   subflowName,
-  existingFlowNames = [],
   createId = uuidv4,
   t,
   tp,
@@ -148,11 +146,6 @@ export function buildProcessToSubflowDraft({
     errors.push({
       code: 'invalid-name',
       message: translateOr(t, 'flows.convert.error.invalidName', 'The subflow name may contain only letters, numbers, underscores, and dashes.'),
-    });
-  } else if (existingFlowNames.some(name => name.toLowerCase() === trimmedName.toLowerCase())) {
-    errors.push({
-      code: 'duplicate-name',
-      message: translateOr(t, 'flows.convert.error.duplicateName', `A flow named "${trimmedName}" already exists.`, { name: trimmedName }),
     });
   }
 

@@ -1,6 +1,6 @@
+import { nameWithDetail } from '@/shared/apiNames';
 import { useState, useEffect, useCallback } from 'react';
 import { mcpService, type McpServerDeleteResult } from '@/frontend/services/mcp';
-import type { DeletePlan } from '@/shared/types/deletePlan';
 import { MCPServerConfig, MCPStdioConfig, MCPWebSocketConfig, EnvVarValue, MCPStdioOAuthStatus } from '@/shared/types';
 import { createLogger } from '@/utils/logger';
 
@@ -42,13 +42,16 @@ type WithServerState<T extends MCPServerConfig> = T extends MCPServerConfig ? Om
 export type ServerState = WithServerState<MCPServerConfig>;
 
 /**
- * How saving a server ended. `nameTaken`: another server already has that name.
+ * How saving a server ended. `savedAs`: the name it has for agents and other programs.
  * `hostAccessRequired`: this person may not choose what starts on the server
  * computer (multi-user mode); nothing was saved.
  */
 export type SaveServerResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly nameTaken: boolean; readonly hostAccessRequired?: boolean; readonly error?: string };
+  | { readonly ok: true; readonly savedAs: string }
+  | { readonly ok: false; readonly hostAccessRequired?: boolean; readonly error?: string };
+
+const namesOf = ({ name, givenName }: MCPServerConfig) =>
+  ({ name, givenName, shownName: givenName && nameWithDetail(givenName, name) });
 
 /**
  * Custom hook for managing server status
@@ -187,11 +190,11 @@ export function useServerStatus() {
 
   /**
    * Delete a server. The list drops it only after the server confirmed the
-   * delete; while something still uses it, the result lists those places.
+   * delete.
    */
-  const deleteServer = useCallback(async (serverName: string, plan?: DeletePlan): Promise<McpServerDeleteResult> => {
+  const deleteServer = useCallback(async (serverName: string): Promise<McpServerDeleteResult> => {
     log.debug(`Deleting server: ${serverName}`);
-    const result = await mcpService.deleteServerConfig(serverName, plan);
+    const result = await mcpService.deleteServerConfig(serverName);
     if (result.status === 'deleted') {
       setServers((prev) => prev.filter((server) => server.name !== serverName));
     } else if (result.status === 'failed') {
@@ -202,35 +205,36 @@ export function useServerStatus() {
 
   /**
    * Add a new server. It is saved first and shown only once saved, so a
-   * refused save (a name already in use, a broken config) never leaves a card
-   * behind or touches the server that already has that name.
+   * refused save (a broken config) never leaves a card behind.
    */
   const addServer = useCallback(async (config: MCPServerConfig): Promise<SaveServerResult> => {
     log.debug('Adding server:', config);
     const created = await mcpService.createServerConfig(config);
     if (!created.success) {
       log.warn(`Could not add server ${config.name}:`, created.error);
-      return { ok: false, nameTaken: created.nameTaken === true, hostAccessRequired: created.hostAccessRequired, error: created.error };
+      return { ok: false, hostAccessRequired: created.hostAccessRequired, error: created.error };
     }
-    log.info(`Successfully added server ${config.name}`);
+    const { name } = created.data;
+    log.info(`Successfully added server ${name}`);
     setServers((prev) => [...prev, {
       ...config,
+      ...namesOf(created.data),
       path: getServerPath(config),
       status: 'connecting' as const,
       tools: [],
       env: config.env || {},
     }]);
-    setConnectingServers(prev => new Set(prev).add(config.name));
+    setConnectingServers(prev => new Set(prev).add(name));
     // The status is read separately: the server is added even when it cannot connect yet.
     try {
-      const statusData = await mcpService.getServerStatus(config.name);
+      const statusData = await mcpService.getServerStatus(name);
       const status = typeof statusData === 'string' ? statusData : statusData.status;
       const errorMessage = typeof statusData === 'object' && statusData.message ? statusData.message : undefined;
       const stderrOutput = typeof statusData === 'object' && statusData.stderrOutput ? statusData.stderrOutput : undefined;
       const stdioOAuth = typeof statusData === 'object' ? statusData.stdioOAuth : undefined;
       setServers((prev) =>
         prev.map((s) =>
-          s.name === config.name
+          s.name === name
             ? {
                 ...s,
                 status: status as 'connected' | 'disconnected' | 'error' | 'connecting' | 'starting',
@@ -242,15 +246,15 @@ export function useServerStatus() {
         )
       );
     } catch (statusError) {
-      log.warn(`Failed to get status for server ${config.name} after adding:`, statusError);
+      log.warn(`Failed to get status for server ${name} after adding:`, statusError);
     } finally {
       setConnectingServers(prev => {
         const next = new Set(prev);
-        next.delete(config.name);
+        next.delete(name);
         return next;
       });
     }
-    return { ok: true };
+    return { ok: true, savedAs: name };
   }, []);
 
   /**
@@ -260,7 +264,8 @@ export function useServerStatus() {
     // `originalName` is the name the server is CURRENTLY stored under. On a rename it
     // differs from config.name and is what the backend must be addressed by (PUT /{old}) —
     // otherwise the backend can't find the server and creates a duplicate under the new
-    // name. It's also the key for the existing UI row, so the card updates in place.
+    // name. It's also the key for the existing UI row, so the card updates in place, under
+    // the new name at once; the answer holds the name it is really saved under.
     const targetName = originalName ?? config.name;
     const isRename = targetName !== config.name;
     const before = servers.find((server) => server.name === targetName);
@@ -272,7 +277,8 @@ export function useServerStatus() {
           server.name === targetName
             ? {
                 ...config,
-                shownName: isRename ? undefined : config.shownName,
+                name: targetName,
+                shownName: isRename ? config.name : config.shownName,
                 path: getServerPath(config),
                 status: server.status, // Keep current status until we know more
                 error: server.error, // Keep current error until we know more
@@ -288,17 +294,15 @@ export function useServerStatus() {
         log.warn('Failed to update server config:', updateResult.error);
         const failed: SaveServerResult = {
           ok: false,
-          nameTaken: false,
           hostAccessRequired: 'hostAccessRequired' in updateResult && updateResult.hostAccessRequired === true,
           error: updateResult.error,
         };
         if (failed.hostAccessRequired && before) {
-          setServers((prev) => prev.map((server) => (server.name === config.name ? before : server)));
+          setServers((prev) => prev.map((server) => (server.name === targetName ? before : server)));
           return failed;
         }
         // A failed RENAME leaves the optimistic row carrying the new name while storage
-        // still holds the old one (e.g. the new name collides) — reload to resync the
-        // list to backend truth rather than leave a phantom row.
+        // still holds the old one — reload to resync the list to backend truth.
         if (isRename) {
           await loadServers();
           return failed;
@@ -306,7 +310,7 @@ export function useServerStatus() {
         // Update the UI to show the error
         setServers((prev) =>
           prev.map((server) =>
-            server.name === config.name
+            server.name === targetName
               ? { ...server, status: 'error', error: updateResult.error }
               : server
           )
@@ -315,11 +319,16 @@ export function useServerStatus() {
       }
       
       // Config update was successful, regardless of connection status
-      log.info(`Successfully updated config for server ${config.name}`);
+      const saved = updateResult.data as MCPServerConfig;
+      const savedAs = saved.name ?? targetName;
+      log.info(`Successfully updated config for server ${savedAs}`);
+      if (isRename) {
+        setServers((prev) => prev.map((server) => (server.name === targetName ? { ...server, ...namesOf(saved) } : server)));
+      }
       
       // Get the updated status separately - this doesn't affect config update success
       try {
-        const statusData = await mcpService.getServerStatus(config.name);
+        const statusData = await mcpService.getServerStatus(savedAs);
         const status = typeof statusData === 'string' ? statusData : statusData.status;
         const errorMessage = typeof statusData === 'object' && statusData.message ? statusData.message : undefined;
         const stderrOutput = typeof statusData === 'object' && statusData.stderrOutput ? statusData.stderrOutput : undefined;
@@ -328,7 +337,7 @@ export function useServerStatus() {
         // Update the UI with the new status
         setServers((prev) =>
           prev.map((server) =>
-            server.name === config.name
+            server.name === savedAs
               ? { 
                   ...server, 
                   status: status as 'connected' | 'disconnected' | 'error' | 'connecting' | 'starting', 
@@ -341,28 +350,28 @@ export function useServerStatus() {
         );
       } catch (statusError) {
         // Even if getting status fails, the config update was still successful
-        log.warn(`Failed to get status for server ${config.name} after config update:`, statusError);
+        log.warn(`Failed to get status for server ${savedAs} after config update:`, statusError);
       }
       
-      return { ok: true };
+      return { ok: true, savedAs };
     } catch (error) {
       log.warn('Failed to update server:', error);
       // See the rename note above — resync from backend on a failed rename so the UI
       // never shows a phantom row under the new name.
       if (isRename) {
         await loadServers();
-        return { ok: false, nameTaken: false };
+        return { ok: false };
       }
       // Update the UI to show the error
       const errorMessage = error instanceof Error ? error.message : 'Unknown error during update';
       setServers((prev) =>
         prev.map((server) =>
-          server.name === config.name
+          server.name === targetName
             ? { ...server, status: 'error', error: errorMessage }
             : server
         )
       );
-      return { ok: false, nameTaken: false, error: errorMessage };
+      return { ok: false, error: errorMessage };
     }
   }, [loadServers, servers]);
 
@@ -426,7 +435,7 @@ export function useServerStatus() {
       const server = servers.find((s) => s.name === serverName);
       if (!server) {
         log.warn(`Server not found: ${serverName}`);
-        return { ok: false, nameTaken: false };
+        return { ok: false };
       }
       
       const updateResult = await mcpService.updateServerConfig(serverName, { env });
@@ -434,7 +443,6 @@ export function useServerStatus() {
         log.warn('Failed to update server config:', updateResult.error);
         return {
           ok: false,
-          nameTaken: false,
           hostAccessRequired: 'hostAccessRequired' in updateResult && updateResult.hostAccessRequired === true,
           error: updateResult.error,
         };
@@ -446,10 +454,10 @@ export function useServerStatus() {
       );
       
       log.info(`Successfully saved environment variables for server: ${serverName}`);
-      return { ok: true };
+      return { ok: true, savedAs: serverName };
     } catch (error) {
       log.warn('Failed to save environment variables:', error);
-      return { ok: false, nameTaken: false };
+      return { ok: false };
     }
   }, [servers]);
 

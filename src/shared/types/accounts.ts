@@ -253,7 +253,6 @@ export const accountsFileSchema = z.object({
   if (userIds.size !== file.users.length) issue('Duplicate user id');
   if (new Set(file.users.map(user => user.name.toLowerCase())).size !== file.users.length) issue('Duplicate user name');
   if (teamIds.size !== file.teams.length) issue('Duplicate team id');
-  if (new Set(file.teams.map(team => team.name.toLowerCase())).size !== file.teams.length) issue('Duplicate team name');
   if (new Set(file.apiTokens.map(token => token.id)).size !== file.apiTokens.length) issue('Duplicate token id');
   if (new Set(file.apiTokens.map(token => token.digest)).size !== file.apiTokens.length) issue('Duplicate token digest');
   for (const team of file.teams) {

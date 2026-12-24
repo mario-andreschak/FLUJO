@@ -17,11 +17,11 @@ export function parseProviderResponse(raw) {
 /** An Anthropic reply, whole or streamed, with the status and token counts the checks read. */
 /**
  * A user message's own text without the lines FLUJO adds after it on the wire (#1701 plan PR 6): the
- * time it was sent, after a note that the previous reply was cut off. `withClock` in
+ * time it was sent, after a note that the previous reply was cut off, and the folder the chat works in. `withFlujoLines` in
  * src/backend/execution/flow/messageClock.ts writes them; its test checks the two stay in step.
  */
 export function withoutSentLine(text) {
-  return text.replace(/(?:\n\n)?(?:\[FLUJO\] Your previous reply reached its output limit[^\n]*\n)?\[FLUJO\] Sent (?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\)$/, '');
+  return text.replace(/(?:\n\n)?(?:\[FLUJO\] Your previous reply reached its output limit[^\n]*\n)?\[FLUJO\] Sent (?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\)(?:\n\[FLUJO\] Working folder: [^\n]*)?$/, '');
 }
 
 export function parseAnthropicReply(raw) {

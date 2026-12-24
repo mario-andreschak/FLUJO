@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const mockLoadFlows = jest.fn();
 const mockDeleteFlow = jest.fn();
@@ -98,14 +98,10 @@ describe('clicking too fast on the agent list (#1509)', () => {
     mockDeleteFlow.mockReturnValue(answer.promise);
     render(<FlowsPage />);
     const button = await screen.findByRole('button', { name: 'Delete Writer' });
-    fireEvent.click(button);
-    fireEvent.click(button);
-    // Deleting asks first (#1510); a double click on the answer still sends one delete.
-    const question = await screen.findByRole('dialog', { name: 'Delete “Writer”?' });
-    const confirm = within(question).getByRole('button', { name: 'Delete agent' });
-    fireEvent.click(confirm);
-    fireEvent.click(confirm);
-    answer.resolve({ success: true });
+    fireEvent.click(button, { detail: 1 });
+    fireEvent.click(button, { detail: 2 });
+    await waitFor(() => expect(mockDeleteFlow).toHaveBeenCalledTimes(1));
+    await act(async () => answer.resolve({ success: true }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete Writer' })).not.toBeInTheDocument());
     expect(mockDeleteFlow).toHaveBeenCalledTimes(1);
   });
