@@ -85,13 +85,9 @@ describe('private native Original archive format composition', () => {
     await expect(f.read()).rejects.toThrow();
     expect(JSON.parse(gunzipSync(await fs.readFile(f.current)).toString('utf8')).entry.outcome).toBe('running');
   });
-  it('shares the four-slot Core read allowance and releases it on refusal', async () => {
+  it('shares the place of the read it is part of', async () => {
     const f = await fixture();
-    await withModelTurnArchiveRead(() => withModelTurnArchiveRead(() =>
-      withModelTurnArchiveRead(() => withModelTurnArchiveRead(async () => {
-        await expect(f.read()).rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_READ_BUSY' });
-      }))));
-    expect((await f.read()).entry.outcome).toBe('running');
+    await withModelTurnArchiveRead(async () => { expect((await f.read()).entry.outcome).toBe('running'); });
   });
 
   it('rejects pathname replacement after open before reading descriptor payload', async () => {

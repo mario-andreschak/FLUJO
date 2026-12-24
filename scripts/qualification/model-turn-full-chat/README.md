@@ -29,14 +29,10 @@ truncated persisted history is used. Historical branches are selected for
 the first five boundaries; the final boundary also checks the Live cursor
 through the actual root.
 
-Four actual authenticated HTTP responses are paused at headers, retaining
-real descriptors and admissions. A fifth request must return 429. One client
-disconnects; the remaining three are drained with bounded records and checked
-against complete byte counts and hashes. A separate controlled fault wraps
-only the next actual archive descriptor close: three immediate close attempts
-fail, admission remains quarantined, and the original descriptor must close
-during the bounded production retry. This injected failure is a cleanup
-qualification seam; it is not represented as a naturally occurring OS fault.
+Four actual authenticated HTTP responses are paused at headers. They hold no
+place in the reading line, so a fifth request must be answered with 200. One
+client disconnects; the remaining three are drained with bounded records and
+checked against complete byte counts and hashes.
 
 Declared budgets: renderer heap 128 MiB and per-renderer RSS 512 MiB; backend
 heap 384 MiB and backend RSS 512 MiB; no forced GC. Expanded complete profile

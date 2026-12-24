@@ -1,4 +1,3 @@
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -42,8 +41,7 @@ async function GET_handler(request: Request) {
         let state;
         try {
           state = await loadConversationState(entry.conversationId);
-        } catch (error) {
-          if (error instanceof ConversationLogReadPressureError) throw error;
+        } catch {
           strict = true;
           continue;
         }
@@ -77,7 +75,6 @@ async function GET_handler(request: Request) {
     }
     return Response.json({ tasks });
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
     log.error('Could not list Human steps', error);
     return Response.json({ error: 'Internal server error' }, { status: 500 });
   }

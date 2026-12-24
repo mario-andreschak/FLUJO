@@ -244,7 +244,7 @@ async function workerScenario(root: string) {
       model: string, prompt: string, messages: FlujoChatMessage[], tools: undefined, options: Record<string, unknown>,
     ) => Promise<{ success: boolean; error?: { code: string } }> }).generateCompletion('large-parent', '', originals[0], undefined,
       { archiveModelTurns: true, canonicalMessages: originals[0], conversationId: 'large-parent', nodeId: 'process', runId: 'parent' });
-    if (!parentAttempt.success) expect(parentAttempt.error?.code).toMatch(/^MODEL_TURN_ARCHIVE_MEMORY_(LIMIT|BUSY)$/);
+    expect(parentAttempt.error).toBeUndefined();
     phase = 'three-complete-one-400-four-queued'; sample();
     const prep: SubflowNodePrepResult = { nodeId: 'subflow', nodeType: 'subflow', depth: 1, parentRunId: 'parent',
       invocationId: invocation.id, showSteps: false, persistConversation: true, concurrencyLimit: 4,
@@ -269,16 +269,9 @@ async function workerScenario(root: string) {
     for (let i = 4; i < 8; i++) {
       const receipt = actualLaneReceipts[`child-${i}`];
       expect(receipt).toBeDefined();
-      if (control || queue.lanes![i].success) {
-        expect(queue.lanes![i].success).toBe(true);
-        expect(receipt.status).toBe('completed');
-        expect(receipt.httpAfter - receipt.httpBefore).toBe(i === 4 ? 2 : 1);
-      } else {
-        expect(receipt.status).toBe('error');
-        expect(['MODEL_TURN_ARCHIVE_MEMORY_LIMIT', 'MODEL_TURN_ARCHIVE_MEMORY_BUSY']).toContain(receipt.code);
-        expect(receipt.httpBefore).toBe(0);
-        expect(receipt.httpAfter).toBe(0);
-      }
+      expect(queue.lanes![i].success).toBe(true);
+      expect(receipt.status).toBe('completed');
+      expect(receipt.httpAfter - receipt.httpBefore).toBe(i === 4 ? 2 : 1);
     }
     for (const lane of invocation.lanes) {
       expect(['completed', 'error']).toContain(lane.status);
@@ -321,17 +314,15 @@ async function workerScenario(root: string) {
       }
     }
     expect(archiveCount).toBeGreaterThanOrEqual(5);
-    phase = 'explicit-refusal-before-sdk';
+    phase = 'history-of-28-MB';
     const priorPhysical = Object.values(physical).reduce((sum, count) => sum + count, 0);
     const oversized = history('refusal-history', 7_000_000);
     const result = await (ModelHandler as unknown as { generateCompletion: (
       model: string, prompt: string, messages: FlujoChatMessage[], tools: undefined, options: Record<string, unknown>,
     ) => Promise<{ success: boolean; error?: { code: string } }> }).generateCompletion('refusal', '', oversized, undefined,
       { archiveModelTurns: true, canonicalMessages: oversized, conversationId: 'refusal', nodeId: 'process', runId: 'refusal' });
-    if (!control) {
-      expect(result).toMatchObject({ success: false, error: { code: 'MODEL_TURN_ARCHIVE_MEMORY_LIMIT' } });
-      expect(Object.values(physical).reduce((sum, count) => sum + count, 0)).toBe(priorPhysical);
-    } else expect(result.success).toBe(true);
+    expect(result).toMatchObject({ success: true });
+    expect(Object.values(physical).reduce((sum, count) => sum + count, 0)).toBe(priorPhysical + 1);
     phase = 'default-sdk-retry-control';
     const retryMessages = history('retry-history', 1024);
     const retryResult = await (ModelHandler as unknown as { generateCompletion: (
@@ -341,7 +332,7 @@ async function workerScenario(root: string) {
     expect(retryResult.success).toBe(true);
     expect(physical['retry-control']).toBe(2);
     expect(observationsByModel['retry-control']).toBe(1);
-    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
+    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0 });
     phase = 'actual-media-write-read';
     const mediaBytes = Buffer.alloc(64 * 1024, 0x52);
     const mediaEntry = await archiveModelDispatch({ conversationId: 'media-control', nodeId: 'process', modelId: 'offline',
@@ -440,7 +431,7 @@ if (process.env.FLUJO_520_WORKER) {
       expect(proof.nodeOptions).toBeNull();
       expect(proof.execArgv.some((argument: string) => argument.includes('max-old-space-size'))).toBe(false);
       expect(proof.initialTopology).toEqual([3, 1, 4]);
-      expect(proof.pressure).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
+      expect(proof.pressure).toMatchObject({ bytes: 0, writers: 0 });
       const currentProfile = { node: proof.node, platform: proof.platform, arch: proof.arch,
         osRelease: proof.osRelease, heapSizeLimit: proof.heapSizeLimit, installedOpenAI: proof.installedOpenAI,
         lockSha256: proof.lockSha256, installedSdkEntrySha256: proof.installedSdkEntrySha256,

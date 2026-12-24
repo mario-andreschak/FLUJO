@@ -12,7 +12,7 @@ import {
   MeetingEngine,
 } from '@/backend/execution/meeting/MeetingEngine';
 import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
-import { deleteMeeting, getMeeting, saveMeeting } from '@/backend/services/meetings/store';
+import { deleteMeeting, getMeeting, loadCopiedChat, saveMeeting } from '@/backend/services/meetings/store';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MeetingToolAction } from '@/shared/types/meeting';
@@ -268,6 +268,65 @@ describe('MeetingEngine', () => {
         resourceUri: `flujo://run/${input.conversationId}/opening-file`,
         data: undefined,
       })]);
+    }
+  });
+
+  it('starts from existing chats: each participant goes on from a copy, and the chat stays as it is', async () => {
+    const before = [{ role: 'user', content: 'What we found out so far', id: 'earlier', timestamp: 1 }] as FlujoChatMessage[];
+    const chat = { conversationId: 'my-chat', flowId: 'flow-other', messages: structuredClone(before) } as unknown as SharedState;
+    const chats = loadConversationStateMock.getMockImplementation()!;
+    loadConversationStateMock.mockImplementation(async (id) => id === 'my-chat' ? chat : chats(id));
+    const id = `meeting-${randomUUID()}`;
+    meetingIds.push(id);
+
+    const meeting = await meetingEngine.create({
+      id,
+      title: 'Go on together',
+      openingPrompt: 'Decide.',
+      participants: [
+        { id: 'alpha', name: 'Alpha', flowId: 'flow-alpha', conversationId: 'my-chat' },
+        { id: 'beta', name: 'Beta', flowId: 'flow-beta', conversationId: 'my-chat' },
+      ],
+      policy: { maxRounds: 2, concurrencyLimit: 2, allSilentBehavior: 'continue' },
+    });
+    await meetingEngine.runToCompletion(meeting.id);
+
+    const own = meeting.participants.map((participant) => participant.conversationId);
+    for (const participantChat of own) expect(await loadCopiedChat(participantChat)).toEqual([]);
+    expect(new Set([...own, 'my-chat']).size).toBe(3);
+    expect(runFlowMock).toHaveBeenCalledTimes(4);
+    for (const [input] of runFlowMock.mock.calls) {
+      expect(own).toContain(input.conversationId);
+      expect((input.messages as FlujoChatMessage[]).filter((message) => message.id === 'earlier')).toEqual(before);
+    }
+    expect(chat.messages).toEqual(before);
+  });
+
+  it('copies the chat when the meeting is made, so later changes or deleting it do not matter', async () => {
+    const chat = { conversationId: 'my-chat', flowId: 'flow-other', messages: [{ role: 'user', content: 'As it was', id: 'earlier', timestamp: 1 }] } as unknown as SharedState;
+    let stored: SharedState | undefined = chat;
+    const chats = loadConversationStateMock.getMockImplementation()!;
+    loadConversationStateMock.mockImplementation(async (id) => id === 'my-chat' ? stored : chats(id));
+    const id = `meeting-${randomUUID()}`;
+    meetingIds.push(id);
+
+    await meetingEngine.create({
+      id,
+      title: 'Go on later',
+      openingPrompt: 'Decide.',
+      participants: [
+        { id: 'alpha', name: 'Alpha', flowId: 'flow-alpha', conversationId: 'my-chat' },
+        { id: 'beta', name: 'Beta', flowId: 'flow-beta', conversationId: 'my-chat' },
+      ],
+      policy: { maxRounds: 1, concurrencyLimit: 2, allSilentBehavior: 'continue' },
+    });
+    chat.messages[0].content = 'Changed since';
+    stored = undefined;
+    await new MeetingEngine().runToCompletion(id);
+
+    expect(runFlowMock).toHaveBeenCalledTimes(2);
+    for (const [input] of runFlowMock.mock.calls) {
+      expect((input.messages as FlujoChatMessage[])[0]).toMatchObject({ id: 'earlier', content: 'As it was' });
     }
   });
 

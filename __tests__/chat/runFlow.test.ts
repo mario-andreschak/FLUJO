@@ -1330,17 +1330,27 @@ describe('runFlow keystone', () => {
     expect(conversationStates.has(result.conversationId)).toBe(false);
   });
 
-  it('rejects a run past the subflow depth limit (re-entrancy guard)', async () => {
-    const result = await runFlow({
-      flowId: FLOW_ID,
-      prompt: 'too deep',
-      mode: 'ephemeral',
-      depth: 99,
-    });
+  it.each([
+    ['a chain of different flows of any depth', Array.from({ length: 60 }, (_, index) => `flow-above-${index}`), 'completed'],
+    ['a flow that calls itself a few times', Array(8).fill(FLOW_ID), 'completed'],
+    ['a flow that calls itself endlessly', Array(9).fill(FLOW_ID), 'error'],
+    ['two flows that call each other endlessly', Array.from({ length: 10 }, (_, index) => (index % 2 ? FLOW_ID : 'flow-other')), 'error'],
+    ['endless calls below a long chain of different flows', [...Array.from({ length: 60 }, (_, index) => `flow-above-${index}`), ...Array(9).fill(FLOW_ID)], 'error'],
+  ])('runs %s and stops only circles', async (_name, above, status) => {
+    conversationStates.set('caller', { conversationId: 'caller', flowId: above.at(-1), callerFlowIds: above.slice(0, -1), messages: [] } as unknown as SharedState);
 
-    expect(result.status).toBe('error');
-    expect(result.error?.message).toMatch(/recursion limit/i);
-    // The guard fires before any step runs.
+    const result = await runFlow({ flowId: FLOW_ID, prompt: 'deep', mode: 'ephemeral', parentRunId: 'caller', depth: above.length });
+
+    expect(result.status).toBe(status);
+    if (status === 'completed') return;
+    expect(result.error?.message).toMatch(/in a circle/);
+    expect(FlowExecutor.executeStep as jest.Mock).not.toHaveBeenCalled();
+  });
+
+  it('stops deep calls whose callers are not known any more', async () => {
+    const result = await runFlow({ flowId: FLOW_ID, prompt: 'too deep', mode: 'ephemeral', depth: 99 });
+
+    expect(result.error?.message).toMatch(/in a circle/);
     expect(FlowExecutor.executeStep as jest.Mock).not.toHaveBeenCalled();
   });
 

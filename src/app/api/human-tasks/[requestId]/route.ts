@@ -1,4 +1,3 @@
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -76,7 +75,6 @@ async function GET_handler(request: Request, { params }: Context) {
       } } : {}),
     });
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
     log.error('Could not read a Human step', { requestId, error });
     return Response.json({ error: 'Internal server error' }, { status: 500 });
   }
@@ -147,7 +145,6 @@ async function POST_handler(request: Request, { params }: Context) {
       ...(result.continued && 'runStatus' in result.continued ? { runStatus: result.continued.runStatus } : {}),
     }, { status: result.continued || result.status === 'applied' ? 200 : 202 });
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
     log.error('Could not answer a Human step', { requestId, error });
     return Response.json({ error: 'Internal server error' }, { status: 500 });
   }
