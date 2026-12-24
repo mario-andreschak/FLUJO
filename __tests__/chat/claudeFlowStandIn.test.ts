@@ -170,12 +170,11 @@ afterAll(async () => {
   await settle();
   await stopBackgroundWorkers();
   const { closeAllClaudeSpares } = await import('@/backend/services/model/adapters/claudeWarmProcess');
-  const { retireIdleModelCatalogReader, retireIdleWorkspaceWriterRegistration } = await import('@/backend/services/enduringAgents/runtimeLock');
+  const { retireIdleWorkspaceWriterRegistration } = await import('@/backend/services/enduringAgents/runtimeLock');
   const { flushStatisticsEvents } = await import('@/backend/services/statistics');
   closeAllClaudeSpares();
   await flushStatisticsEvents();
   await inWorkspace(async () => {
-    await retireIdleModelCatalogReader();
     await retireIdleWorkspaceWriterRegistration();
   });
   await standIn.close();

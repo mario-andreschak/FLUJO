@@ -8,3 +8,10 @@ export interface McpSecurityReview {
   findings?: Array<{ severity: string; category: string; file: string; line?: number; message: string }>;
   limitations: string[];
 }
+
+/** Whether this machine can check the source of an app. */
+export type SourceScannerState =
+  | { state: 'ready' }
+  | { state: 'no-docker' | 'docker-stopped' | 'no-buildx' | 'administrator-image-missing' }
+  | { state: 'not-prepared'; failure?: string }
+  | { state: 'preparing'; done: number; steps: number };

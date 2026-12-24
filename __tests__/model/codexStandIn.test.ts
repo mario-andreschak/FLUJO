@@ -153,6 +153,16 @@ it('cancelling while a FLUJO tool waits for approval clears the approval, record
   } finally { clearPendingApprovals(conversationId); }
 });
 
+it.each([['the ChatGPT login', ''], ['an API key', 'stand-in-key']])('a run with %s never shows the model a folder of Codex\'s own', async (_login, apiKey) => {
+  await useStandIn();
+  const internal = apiKey ? await flujoCodexHome() : place.home;
+  await new CodexAdapter().createCompletion(input({ apiKey, model: { id: 'stand-in', name: STAND_IN_MODEL, provider: 'codex',
+    adapter: 'codex-cli', ...(apiKey ? { baseUrl: `http://127.0.0.1:${model.port}/v1` } : {}) } as CompletionInput['model'] }));
+  const sent = JSON.stringify(model.requests);
+  expect(sent).toContain('Write the notes file.');
+  expect(sent).not.toContain(JSON.stringify(internal).slice(1, -1));
+});
+
 /** The Codex home FLUJO prepares for a run without a ChatGPT login. */
 const flujoCodexHome = async () => (await jest.requireActual<typeof import('@/backend/services/model/adapters/codexRuntimeHome')>(
   '@/backend/services/model/adapters/codexRuntimeHome').prepareCodexRuntimeEnvironment(false)).home;

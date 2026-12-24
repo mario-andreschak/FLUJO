@@ -61,6 +61,7 @@ jest.mock('@/backend/mcpApps/sandboxServer', () => ({
   deriveSandboxPublicUrl: (_host: string, port: number, key: string) =>
     `http://${key}.localhost:${port}/sandbox.html`,
   sandboxAllowAllContent: () => false,
+  sandboxUrlFitsPage: jest.requireActual('@/backend/mcpApps/sandboxServer').sandboxUrlFitsPage,
 }));
 
 import { GET } from '@/app/api/mcp/app-sandbox/route';
@@ -244,6 +245,17 @@ describe('MCP App sandbox token issuance is consent-gated (#331)', () => {
     expect(response.status).toBe(200);
     expect(ensureSandboxForOriginKey).toHaveBeenCalled();
     expect(registerSandboxHostOrigin).toHaveBeenCalledWith('http://localhost:4200');
+  });
+
+  it('says that the address is the problem when the page cannot show the view', async () => {
+    await setMcpAppConsent('acme', URI, 'allow-always');
+    loadServerConfigs.mockResolvedValue([external('acme')]);
+    const response = await GET(new NextRequest(`http://localhost:4200/api/mcp/app-sandbox?serverName=acme&uri=${encodeURIComponent(URI)}`, {
+      headers: { host: 'localhost:4200', 'x-forwarded-host': 'flujo.example.test', 'x-forwarded-proto': 'https' },
+    }));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: 'app-view-address' });
+    expect(registerSandboxHostOrigin).not.toHaveBeenCalled();
   });
 
   it('stays locked behind the encryption gate before consent is even considered', async () => {

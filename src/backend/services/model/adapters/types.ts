@@ -122,6 +122,8 @@ export interface CompletionInput {
   temperatureOverride?: number;
   /** Per-conversation generation overrides (Quick Chat composer controls). */
   modelOverrides?: ConversationModelOverrides;
+  /** The members of a fallback policy as the running step was admitted with them; read from the saved models when absent. */
+  policyMembers?: readonly Model[];
   /** OpenRouter recovery after a reasoning-only length stop. Request visible
    * output within the same cap; never changes the model or saved settings. */
   disableReasoningForRecovery?: boolean;

@@ -56,6 +56,7 @@ jest.mock('@/backend/services/model/adapters/claudeSessionPersistence', () => ({
   captureClaudeSessionTranscript: jest.fn(() => ({ bytes: 123, records: 2, sha256: 'a'.repeat(64) })),
 }));
 
+import { RUNTIME_FOLDER_NOTE } from '@/backend/services/model/adapters/runtimeFolderNote';
 import { ClaudeSubscriptionAdapter } from '@/backend/services/model/adapters/claudeSubscriptionAdapter';
 import { _clearAllSessionsForTests } from '@/backend/services/model/adapters/claudeSessionStore';
 
@@ -183,8 +184,8 @@ describe('ClaudeSubscriptionAdapter — session resume (#154)', () => {
       { role: 'system', content: 'Responde en español' }, { role: 'user', content: 'Remember ticket 123' },
       { role: 'assistant', content: 'remembered' }, { role: 'user', content: 'Which ticket?' },
     ] }));
-    expect(optionsOf(0).systemPrompt).toEqual({ type: 'custom', prompt: 'Answer in English', snapshot: false });
-    expect(optionsOf(1).systemPrompt).toEqual({ type: 'custom', prompt: 'Responde en español', snapshot: false });
+    expect(optionsOf(0).systemPrompt).toEqual({ type: 'custom', prompt: `Answer in English\n\n${RUNTIME_FOLDER_NOTE}`, snapshot: false });
+    expect(optionsOf(1).systemPrompt).toEqual({ type: 'custom', prompt: `Responde en español\n\n${RUNTIME_FOLDER_NOTE}`, snapshot: false });
     expect(optionsOf(1).resume).toBe('dynamic-session');
     expect(await promptContentOf(1)).toBe('Which ticket?');
   });
@@ -197,7 +198,7 @@ describe('ClaudeSubscriptionAdapter — session resume (#154)', () => {
     ] }));
     expect(optionsOf(0).verbatimPrompts).toBe(true);
     expect(optionsOf(0).permissionMode).toBe('default');
-    expect(optionsOf(0).systemPrompt).toEqual({ type: 'custom', prompt: 'Stable instructions', snapshot: true });
+    expect(optionsOf(0).systemPrompt).toEqual({ type: 'custom', prompt: `Stable instructions\n\n${RUNTIME_FOLDER_NOTE}`, snapshot: true });
     expect(await promptContentOf(0)).toContain('/clear\n@path\n@server:resource\n/slash text');
   });
 

@@ -5,7 +5,7 @@
  * - Save-time validation against `reasoningEffortOptions`.
  * - Wire placement on both non-streaming and streaming requests + SDK request trace capture.
  * - Per-node Flow ProcessNode override (including FlowSpec compile/round-trip & validation).
- * - Live / next-turn effort updates without `409 MODEL_CATALOG_BUSY` while chats run.
+ * - Live / next-turn effort updates while chats run.
  */
 import { StorageKey } from '@/shared/types/storage';
 import type { Model } from '@/shared/types/model';
@@ -25,10 +25,7 @@ import { POST as createModel } from '@/app/api/model/route';
 import { PUT as putModel } from '@/app/api/model/[id]/route';
 import {
   admitCatalogModel,
-  assertCatalogAdmissionCurrent,
-  withModelCatalogLease,
 } from '@/backend/services/model/catalogAdmission';
-import { retireIdleModelCatalogReader } from '@/backend/services/enduringAgents/runtimeLock';
 import { ProcessNode } from '@/backend/execution/flow/nodes/ProcessNode';
 import type { ProcessNodeParams, SharedState } from '@/backend/execution/flow/types';
 import { loadItem, saveItem } from '@/utils/storage/backend';
@@ -243,17 +240,9 @@ describe('OpenAI-compatible per-model reasoning effort (#1796)', () => {
   });
 
   describe('REST routes, ProcessNode validation, and live effort edits while chats run', () => {
-    let savedWait: string | undefined;
     beforeEach(async () => {
-      savedWait = process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS;
-      process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS = '100';
       await ensureWorkspaceDirs();
       await saveItem(StorageKey.MODELS, []);
-    });
-    afterEach(async () => {
-      await retireIdleModelCatalogReader();
-      if (savedWait === undefined) delete process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS;
-      else process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS = savedWait;
     });
 
     it('rejects disallowed effort values when creating or updating via API, and saves valid ones', async () => {
@@ -279,50 +268,19 @@ describe('OpenAI-compatible per-model reasoning effort (#1796)', () => {
       });
     });
 
-    it('updates reasoningEffort while another chat holds the catalog without MODEL_CATALOG_BUSY and applies on next turn', async () => {
+    it('changes the effort of a model a step is working with; the step keeps its effort and the next one gets the new', async () => {
       await saveItem(StorageKey.MODELS, [otherModel, vllmQwen]);
-
-      let finishCall!: () => void;
-      let admitted!: () => void;
-      const done = new Promise<void>(resolve => { finishCall = resolve; });
-      const ready = new Promise<void>(resolve => { admitted = resolve; });
-
-      const running = withModelCatalogLease(async () => {
-        const own = await admitCatalogModel(otherModel.id);
-        admitted();
-        await done;
-        await assertCatalogAdmissionCurrent(own);
-      });
-
-      await ready;
-      // Editing ONLY reasoningEffort / reasoningEffortWire succeeds immediately while the chat runs.
+      const running = await admitCatalogModel(vllmQwen.id);
       const edited = await putModel(
         req({ ...vllmQwen, reasoningEffort: 'xhigh', reasoningEffortWire: 'both' }),
         ctx(vllmQwen.id),
       );
       expect(edited.status).toBe(200);
-      await expect(edited.json()).resolves.toMatchObject({
-        id: vllmQwen.id,
-        reasoningEffort: 'xhigh',
-        reasoningEffortWire: 'both',
-      });
+      await expect(edited.json()).resolves.toMatchObject({ id: vllmQwen.id, reasoningEffort: 'xhigh', reasoningEffortWire: 'both' });
 
-      // The next turn / new admission immediately sees the updated effort.
-      const nextAdmission = await withModelCatalogLease(() => admitCatalogModel(vllmQwen.id));
-      expect(nextAdmission.model.reasoningEffort).toBe('xhigh');
-      expect(nextAdmission.model.reasoningEffortWire).toBe('both');
-
-      // Meanwhile, a non-effort edit of the model the chat is using still waits for it.
-      const renamedWhileBusy = await putModel(
-        req({ ...otherModel, displayName: 'Renamed while busy' }),
-        ctx(otherModel.id),
-      );
-      expect(renamedWhileBusy.status).toBe(409);
-      await expect(renamedWhileBusy.json()).resolves.toMatchObject({ code: 'MODEL_CATALOG_BUSY' });
-
-      finishCall();
-      await expect(running).resolves.toBeUndefined();
-      expect((await loadItem<Model[]>(StorageKey.MODELS, [])).find(m => m.id === vllmQwen.id)?.reasoningEffort).toBe('xhigh');
+      const next = await admitCatalogModel(vllmQwen.id);
+      expect(next.model).toMatchObject({ reasoningEffort: 'xhigh', reasoningEffortWire: 'both' });
+      expect(running.model.reasoningEffort).toBe(vllmQwen.reasoningEffort);
     });
 
     it('rejects a ProcessNode reasoningEffort override outside the bound model\'s allowed values during prep', async () => {

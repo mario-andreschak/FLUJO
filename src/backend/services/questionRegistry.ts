@@ -1,5 +1,6 @@
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
 import type { EmitFn, NodeRef, QuestionPrompt } from '@/shared/types/execution/events';
 
 /**
@@ -109,7 +110,8 @@ export function validateQuestionAnswers(questions: QuestionSpec[], answers: stri
       || (!questions[index].multiple && selected.length > 1)
       || new Set(selected).size !== selected.length
       || selected.some(answer => typeof answer !== 'string' || !answer.trim()
-        || (questions[index].custom === false && !questions[index].options.includes(answer))))) {
+        || (questions[index].custom === false && !questions[index].options.includes(answer))))
+    || (calledFromOutside() && questions.some(question => question.permission === 'screen'))) {
     throw new InvalidQuestionAnswerError();
   }
 }
