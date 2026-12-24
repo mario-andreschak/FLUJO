@@ -103,9 +103,9 @@ const isAnswer = (message: FlujoChatMessage): boolean =>
   message.role === 'assistant' && typeof message.content === 'string' && message.content.trim() !== '';
 
 /** A saved chat with the one message its title may need. */
-export async function withTitleMessage(conversationId: string, saved: object): Promise<SharedState> {
-  const answer = isTitledByAnswer(saved as SharedState) ? await findLastSavedMessage(conversationId, saved, isAnswer) : undefined;
-  return { ...saved, messages: answer ? [answer] : [] } as unknown as SharedState;
+export async function withTitleMessage(conversationId: string, saved: SharedState): Promise<SharedState> {
+  const answer = isTitledByAnswer(saved) ? await findLastSavedMessage(conversationId, saved, isAnswer) : undefined;
+  return { ...saved, messages: answer ? [answer] : [] };
 }
 
 function isAutomation(state: SharedState): boolean {

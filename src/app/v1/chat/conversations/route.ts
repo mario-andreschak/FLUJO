@@ -394,7 +394,7 @@ async function GET_handler(request: NextRequest) {
         let base: CachedConversationListItem;
         // Content search always needs the parsed body, so it bypasses the
         // summary-only cache-hit fast path (it still repopulates the cache).
-        let saved: object | undefined;
+        let saved: SharedState | undefined;
         const cacheHit = !!cached && cached.snapshotIdentity === snapshotIdentity;
         if (cacheHit && !contentSearch) {
           base = cached!.item;
@@ -409,7 +409,7 @@ async function GET_handler(request: NextRequest) {
             maxBytes: contentSearch ? MAX_CONTENT_SCAN_BYTES : undefined,
             signal: request.signal,
           })).toString('utf-8');
-          saved = JSON.parse(fileContent) as object;
+          saved = JSON.parse(fileContent) as SharedState;
           let state = await withTitleMessage(conversationIdFromFile, saved);
           if (isExecutionProtectedState(state)) return null;
           if (!personaControlAllowed && isPersonaOwnedConversationState(state)) return null;
