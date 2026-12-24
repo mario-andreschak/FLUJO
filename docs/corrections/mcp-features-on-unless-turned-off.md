@@ -1,4 +1,4 @@
-# MCP Apps, Skills and elicitation are on unless the user turned them off; read the switches only through mcpClientFeatures.ts
+# MCP Apps, Skills and elicitation are on unless the user turned them off; read the switches only through mcpClientFeatures.ts and give them no default anywhere else
 
 Enforced by:
 - `flujo/mcp-feature-defaults`

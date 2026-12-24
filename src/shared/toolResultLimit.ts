@@ -47,6 +47,8 @@ export const TOOL_RESULT_MAX_LINES_LIMIT = 10_000_000;
 export const TOOL_RESULT_SLIDER_KB = [32, 64, 128, 256, 512, 1024] as const;
 
 const KB = 1024;
+/** The line limit every settings file had until 3.51; nobody chose it, so it counts as none. */
+const FORMER_DEFAULT_MAX_LINES = 10_000;
 
 export interface ToolResultBound {
   /** Results with more UTF-8 bytes than this are moved. Always > 0. */
@@ -292,7 +294,7 @@ export function normalizeRunResourceSettings(stored: unknown): RunResourceSettin
     merged.toolResultMaxBytes = DEFAULT_RUN_RESOURCE_SETTINGS.toolResultMaxBytes;
     if (raw.toolResultLimitMode === undefined) merged.toolResultLimitMode = 'auto';
   }
-  if (raw.toolResultMaxLines !== undefined && nonNegativeInteger(raw.toolResultMaxLines) === undefined) {
+  if (raw.toolResultMaxLines === FORMER_DEFAULT_MAX_LINES || nonNegativeInteger(raw.toolResultMaxLines) === undefined) {
     merged.toolResultMaxLines = DEFAULT_RUN_RESOURCE_SETTINGS.toolResultMaxLines;
   }
   return merged;
