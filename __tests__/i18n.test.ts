@@ -62,6 +62,21 @@ describe('i18n core', () => {
     expect(translatePlural('es', 'statistics.duration.days', 1, { value: 1 })).toBe('1 día');
   });
 
+  it('makes one formatter for a language and a format, and a new one when the time zone changed', () => {
+    const made = jest.spyOn(Intl, 'DateTimeFormat');
+    const zone = jest.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(0);
+    const day = (locale: 'de' | 'fr') => formatDate(locale, 0, { weekday: 'long', timeZone: 'UTC' });
+    expect([day('de'), day('de'), day('de')]).toEqual(['Donnerstag', 'Donnerstag', 'Donnerstag']);
+    expect(made).toHaveBeenCalledTimes(1);
+    expect(day('fr')).toBe('jeudi');
+    expect(formatDate('de', 0, { month: 'long', timeZone: 'UTC' })).toBe('Januar');
+    expect(made).toHaveBeenCalledTimes(3);
+    zone.mockReturnValue(-60);
+    day('de');
+    expect(made).toHaveBeenCalledTimes(4);
+    jest.restoreAllMocks();
+  });
+
   it('localizes stable validation codes while preserving node context', () => {
     const issue = {
       code: 'process-missing-model',

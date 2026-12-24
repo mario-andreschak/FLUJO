@@ -76,9 +76,11 @@ export function createConnection({ api, asking, request, onWord, onConnected, on
       wanted = true;
       running ??= run().finally(() => { running = undefined; });
     },
-    /** Another chat is opened: the stream has to be about that one. */
-    follow() {
-      if (request().chat !== followed) endStream?.(false);
+    /** Another chat is opened: the stream has to be about that one. Says whether it is already. */
+    follow(): boolean {
+      const follows = request().chat === followed;
+      if (!follows) endStream?.(false);
+      return follows;
     },
     close() {
       wanted = false;

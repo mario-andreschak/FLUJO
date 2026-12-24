@@ -5,13 +5,12 @@
  * process boundary stays real. A deny-all proxy in this test process records
  * any connection agy tries to make to anything but the loopback stand-ins.
  *
- * Which agy runs (scripts/agy-test-mode.cjs): with FLUJO_TEST_AGY, only that
- * checked copy (an absolute path), copied into this run's private folders;
- * Google's installer never runs and the person's own agy is never started or
- * updated. On a GitHub-hosted runner, Google's newest release, installed the
- * way FLUJO installs it. Otherwise the suite is skipped: `CI=1` on a person's
- * computer is not enough. See docs/features/models/antigravity-runtime.md for
- * the local recipe.
+ * Which agy runs (scripts/agy-test-mode.cjs): the release FLUJO was last
+ * checked with, or the copy FLUJO_TEST_AGY names, from this run's private
+ * folders; Google's installer never runs and the person's own agy is never
+ * started or updated. newest-antigravity.yml installs Google's newest release
+ * on a GitHub-hosted runner and names it. See
+ * docs/features/models/antigravity-runtime.md for the local recipe.
  */
 import http, { type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
@@ -27,10 +26,12 @@ import { waitUntil } from '../helpers/waitFor';
 let mockGenAiBaseUrl = '';
 let mockFixtureRoot = '';
 let mockLaunches: AgyLaunch[] = [];
+/** Starts agy with the name of an agent it does not know, as if it no longer found FLUJO's. */
+let mockUnknownAgent = false;
 let mockBridgeUrls: string[] = [];
 let mockAgyChildren: ChildProcess[] = [];
 let mockMcpCallTool = jest.fn();
-/** The only agy this run may start, when it runs on a developer's computer. */
+/** The only agy this run may start. */
 let mockExpectedAgy: string | undefined;
 jest.mock('node:child_process', () => {
   const actual = jest.requireActual('node:child_process');
@@ -48,7 +49,8 @@ jest.mock('@/backend/services/model/adapters/antigravityAcpProfile', () => {
     const launch = await actual.agyLaunch(...args);
     if (mockExpectedAgy && launch.command !== mockExpectedAgy) throw new Error(`Refusing to start ${launch.command}: only the checked agy runs here.`);
     // Only this test seam routes model traffic to the loopback stand-in.
-    const routed = { ...launch, env: { ...launch.env, GOOGLE_GEMINI_BASE_URL: mockGenAiBaseUrl } };
+    const routed = { ...launch, args: mockUnknownAgent ? launch.args.map((arg: string) => arg === 'flujo' ? 'not-found' : arg) : launch.args,
+      env: { ...launch.env, GOOGLE_GEMINI_BASE_URL: mockGenAiBaseUrl } };
     mockLaunches.push(routed);
     return routed;
   } };
@@ -69,7 +71,7 @@ jest.mock('@/backend/services/statistics', () => ({ classifyStatisticsError: () 
 
 import { AntigravityCliAdapter } from '@/backend/services/model/adapters/antigravityCliAdapter';
 import { fetchAntigravityCliModels } from '@/backend/services/model/adapters/antigravityCliDiscovery';
-import { resolveAgyRuntime } from '@/backend/services/model/adapters/antigravityAcpProfile';
+import { ANTIGRAVITY_OTHER_AGENT_COMMAND, resolveAgyRuntime } from '@/backend/services/model/adapters/antigravityAcpProfile';
 import { antigravityPoolSnapshot, _resetAntigravityPoolForTests } from '@/backend/services/model/adapters/antigravityAcpPool';
 import { _resetAntigravitySignInForTests } from '@/backend/services/model/adapters/antigravitySignIn';
 import { ANTIGRAVITY_EFFORT_LEVELS } from '@/shared/types/model/antigravityEffort';
@@ -91,8 +93,8 @@ const texts = (body: GenAiRequest) => (body.contents ?? []).flatMap(content => (
 const newestAsk = (body: GenAiRequest) => texts(body).filter(text => text.includes('<flujo_request>')).at(-1) ?? '';
 const responses = (body: GenAiRequest) => (body.contents ?? []).flatMap(content => content.parts ?? []).filter(part => part.functionResponse);
 
-function respond(res: ServerResponse, streaming: boolean, parts: object[]): void {
-  const body = { candidates: [{ index: 0, content: { role: 'model', parts }, finishReason: 'STOP' }], usageMetadata, modelVersion: 'gemini-3.1-pro' };
+function respond(res: ServerResponse, streaming: boolean, parts: object[], usage = usageMetadata): void {
+  const body = { candidates: [{ index: 0, content: { role: 'model', parts }, finishReason: 'STOP' }], usageMetadata: usage, modelVersion: 'gemini-3.1-pro' };
   res.writeHead(200, { 'content-type': streaming ? 'text/event-stream' : 'application/json' });
   res.end(streaming ? `data: ${JSON.stringify(body)}\n\n` : JSON.stringify(body));
 }
@@ -234,10 +236,8 @@ function killTree(pid: number): void {
 
 /** Environment this suite changes for its run, restored afterwards. */
 const SAVED_KEYS = ['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy', 'NO_PROXY', 'no_proxy', 'SSH_CONNECTION', 'HOME'] as const;
-const LOCAL_AGY = process.env.FLUJO_TEST_AGY;
 const outsideJest = createRequire(path.join(process.cwd(), 'package.json'));
-const { agyTestMode } = outsideJest('./scripts/agy-test-mode.cjs') as { agyTestMode(): 'ci' | 'local' | 'skip' };
-const RUN_MODE = agyTestMode();
+const { agyTestMode, checkedAgy } = outsideJest('./scripts/agy-test-mode.cjs') as { agyTestMode(): 'checked' | 'skip'; checkedAgy(folder: string): string };
 /** The runtime lookup FLUJO uses, loaded the way FLUJO loads it (outside Jest's module registry). */
 const runtime: { findBinary(): string | undefined } = outsideJest('./bin/antigravity-runtime.cjs');
 
@@ -246,7 +246,6 @@ const runtime: { findBinary(): string | undefined } = outsideJest('./bin/antigra
  * Jest's setup gives each run a private LOCALAPPDATA next to its private temp folder.
  */
 async function useCheckedAgy(source: string): Promise<string> {
-  if (!path.isAbsolute(source) || !(await fs.stat(source)).isFile()) throw new Error('FLUJO_TEST_AGY must be the absolute path of a checked agy binary.');
   let target: string;
   if (process.platform === 'win32') {
     const localAppData = path.resolve(process.env.LOCALAPPDATA ?? '');
@@ -255,6 +254,7 @@ async function useCheckedAgy(source: string): Promise<string> {
   } else {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-agy-home-'));
     process.env.HOME = home;
+    jest.spyOn(os, 'homedir').mockReturnValue(home);
     target = path.join(home, '.local', 'bin', 'agy');
   }
   await fs.mkdir(path.dirname(target), { recursive: true });
@@ -264,30 +264,30 @@ async function useCheckedAgy(source: string): Promise<string> {
   return target;
 }
 
-(RUN_MODE === 'skip' ? describe.skip : describe)('the official Antigravity CLI over ACP', () => {
+(agyTestMode() === 'skip' ? describe.skip : describe)('the official Antigravity CLI over ACP', () => {
   let proxy: Awaited<ReturnType<typeof startDenyProxy>>;
   const saved: Record<string, string | undefined> = {};
   beforeAll(async () => {
     for (const key of SAVED_KEYS) saved[key] = process.env[key];
-    // CI installs agy the way FLUJO does, before the proxy closes the way out.
-    if (RUN_MODE === 'ci') await resolveAgyRuntime();
-    else mockExpectedAgy = await useCheckedAgy(LOCAL_AGY!);
+    // The download comes before the proxy closes the way out.
+    mockExpectedAgy = await useCheckedAgy(checkedAgy(await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-agy-release-'))));
     proxy = await startDenyProxy();
     Object.assign(process.env, { HTTPS_PROXY: proxy.url, HTTP_PROXY: proxy.url, https_proxy: proxy.url, http_proxy: proxy.url,
       NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1' });
-    // On a developer's computer agy also never offers a browser sign-in.
-    if (RUN_MODE === 'local') process.env.SSH_CONNECTION = '127.0.0.1 0 127.0.0.1 0';
-    // Pay the first start of the large executable once; a local run never installs or updates agy.
-    await resolveAgyRuntime({ install: RUN_MODE === 'ci' });
+    // agy never offers a browser sign-in.
+    process.env.SSH_CONNECTION = '127.0.0.1 0 127.0.0.1 0';
+    // Pay the first start of the large executable once; nothing is installed or updated.
+    await resolveAgyRuntime({ install: false });
   }, 300_000);
   afterAll(async () => {
     for (const key of SAVED_KEYS) {
       if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
     }
+    jest.restoreAllMocks();
     await proxy?.close();
   });
   beforeEach(async () => {
-    mockLaunches = []; mockBridgeUrls = []; mockAgyChildren = []; mockMcpCallTool = jest.fn();
+    mockLaunches = []; mockUnknownAgent = false; mockBridgeUrls = []; mockAgyChildren = []; mockMcpCallTool = jest.fn();
     mockFixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-antigravity-acp-'));
     _resetAntigravitySignInForTests();
   });
@@ -580,6 +580,24 @@ async function useCheckedAgy(source: string): Promise<string> {
     }
   }, 120_000);
 
+  it('sends nothing when agy runs its own agent instead of FLUJO\'s, and works again with FLUJO\'s', async () => {
+    const standIn = await startStandIn((_body, res, streaming) => respond(res, streaming, [{ text: 'With FLUJO\'s agent.' }]));
+    mockGenAiBaseUrl = standIn.url;
+    try {
+      mockUnknownAgent = true;
+      await expect(new AntigravityCliAdapter().createCompletion(input())).rejects.toMatchObject({ code: 'agent_not_applied' });
+      expect(mockLaunches.at(-1)?.args).toContain('not-found');
+      expect(standIn.requests).toEqual([]);
+      await allAgyStopped();
+      mockUnknownAgent = false;
+      const result = await new AntigravityCliAdapter().createCompletion(input());
+      expect(result.completion.choices[0].message.content).toContain('With FLUJO\'s agent.');
+      expect(JSON.stringify(standIn.requests)).not.toContain(ANTIGRAVITY_OTHER_AGENT_COMMAND);
+    } finally {
+      await standIn.close();
+    }
+  }, 120_000);
+
   it.each(['read_file', 'write_file', 'run_command', 'read_url_content', 'invoke_subagent', 'search_web', 'call_mcp_tool'])(
     'gives the model no native %s: nothing is read, written, run or reached',
     async attack => {
@@ -812,8 +830,11 @@ async function useCheckedAgy(source: string): Promise<string> {
 
   it('counts an answer with several tool calls as one round of the turn limit', async () => {
     mockMcpCallTool.mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'ok' }] } });
+    // As with a real model, every answer finds a longer conversation: agy 1.5.22 reports only a changed size.
+    let promptTokenCount = 12;
     const standIn = await startStandIn((body, res, streaming) => respond(res, streaming,
-      [1, 2, 3].map(call => flujoCall(body, 'synthetic__controlled_nonce', { purpose: `call ${call}` }))));
+      [1, 2, 3].map(call => flujoCall(body, 'synthetic__controlled_nonce', { purpose: `call ${call}` })),
+      { promptTokenCount: ++promptTokenCount, candidatesTokenCount: 5, totalTokenCount: promptTokenCount + 5 }));
     mockGenAiBaseUrl = standIn.url;
     try {
       await expect(new AntigravityCliAdapter().createCompletion(input({

@@ -1,0 +1,425 @@
+.column {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--text);
+}
+
+.scroller {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  outline: none;
+}
+
+.content {
+  max-width: 808px;
+  margin: 0 auto;
+  padding: 8px 24px 16px;
+}
+
+.turn {
+  display: flow-root;
+}
+
+.day {
+  margin: 12px 0 20px;
+  color: var(--text-3);
+  font-size: var(--font-small);
+  line-height: 20px;
+  text-align: center;
+}
+
+.newSince {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 20px;
+  color: var(--accent-text);
+  font-size: var(--font-small);
+  line-height: 20px;
+}
+
+.newSince::before,
+.newSince::after {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+  content: "";
+}
+
+.message {
+  position: relative;
+  min-width: 0;
+  border-radius: 14px;
+  font-size: var(--font-chat);
+  line-height: 25px;
+}
+
+.message:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+
+.mine {
+  width: fit-content;
+  max-width: 82%;
+  margin-left: auto;
+  line-height: 23px;
+}
+
+.mine > .body,
+.said > .body {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--sunken);
+}
+
+:global(.dark-theme) .mine > .body {
+  background: var(--raised);
+}
+
+.said > .body {
+  border: 1px solid var(--line);
+  background: none;
+}
+
+.words {
+  margin-bottom: 16px;
+}
+
+/** The room below the last text is the same while it is written and when it has its actions. */
+.turn > :has(+ .below) > .words {
+  margin-bottom: 0;
+}
+
+/** Something that is over in a moment is not said at all. */
+.late {
+  animation: appear 1ms 1s backwards;
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
+.turn[data-folded="true"] .words {
+  color: var(--text-2);
+}
+
+.leftOut > .body {
+  opacity: 0.55;
+}
+
+.speaker,
+.remark,
+.sending,
+.helperName {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--font-small);
+  line-height: 20px;
+}
+
+.speaker {
+  margin-bottom: 4px;
+}
+
+.remark {
+  margin-top: 8px;
+}
+
+.sending {
+  text-align: end;
+}
+
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  color: var(--bad);
+  font-size: var(--font-small);
+  line-height: 20px;
+}
+
+.picture {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-top: 12px;
+  border-radius: 12px;
+}
+
+.sound {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+}
+
+.file {
+  color: var(--accent-text);
+}
+
+.below {
+  display: flex;
+  height: 30px;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 10px;
+}
+
+.mine > .below {
+  flex-direction: row-reverse;
+}
+
+.time {
+  color: var(--text-3);
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  gap: 2px;
+  margin-inline: -7px;
+}
+
+.actions button {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--text-2);
+}
+
+.actions svg {
+  width: 16px;
+  height: 16px;
+}
+
+.work {
+  margin-bottom: 16px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 22px;
+}
+
+.foldLine {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: 28px;
+  align-items: center;
+  gap: 10px;
+  margin-left: -4px;
+  padding: 2px 8px 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.foldLine:hover,
+button.step:hover {
+  background: var(--hover);
+}
+
+.foldLine > .chevron,
+.step > .chevron {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  transition: transform 120ms ease;
+}
+
+[aria-expanded="true"] > .chevron {
+  transform: rotate(90deg);
+}
+
+.work:has(+ .now) {
+  margin-bottom: 0;
+}
+
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 3px 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-2);
+  background: none;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 22px;
+  text-align: start;
+}
+
+button.step {
+  cursor: pointer;
+}
+
+.now {
+  color: var(--text);
+}
+
+.turn > .now {
+  margin-bottom: 16px;
+}
+
+.sentence {
+  font: inherit;
+}
+
+.mark {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  place-items: center;
+}
+
+.mark svg {
+  width: 14px;
+  height: 14px;
+}
+
+.bad {
+  color: var(--bad);
+}
+
+.ring {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: turn 900ms linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.took {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+
+.inside {
+  margin: 2px 0 8px 7px;
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+}
+
+.helperWords {
+  margin: 4px 0;
+  color: var(--text-2);
+}
+
+.toEnd {
+  position: absolute;
+  right: 24px;
+  bottom: 12px;
+  display: inline-flex;
+  min-width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  color: var(--text);
+  background: var(--raised);
+  box-shadow: var(--overlay-shadow);
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.toEnd:hover {
+  border-color: var(--strong);
+}
+
+.toEnd svg {
+  width: 16px;
+  height: 16px;
+}
+
+.loading {
+  margin: 24px;
+  color: var(--text-3);
+  font-size: var(--font-small);
+  line-height: 20px;
+  text-align: center;
+}
+
+@media (min-width: 900px) {
+  .toEnd {
+    right: max(24px, calc(50% - 404px));
+  }
+}
+
+@media (max-width: 600px) {
+  .content {
+    padding: 4px 16px 16px;
+  }
+}
+
+@media (pointer: coarse) {
+  .below {
+    height: 44px;
+    margin: 0 0 4px;
+  }
+
+  .actions button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .foldLine,
+  button.step {
+    min-height: 44px;
+  }
+
+  .toEnd {
+    min-width: 44px;
+    height: 44px;
+    border-radius: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring {
+    animation: none;
+  }
+
+  .chevron {
+    transition: none;
+  }
+}
