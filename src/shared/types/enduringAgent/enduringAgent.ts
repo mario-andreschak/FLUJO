@@ -1051,6 +1051,10 @@ export interface PersonaTaskSummary {
 export interface PersonaMemoryUpkeepResult {
   status: 'saved' | 'no_proposals' | 'invalid_output' | 'rejected' | 'disabled';
   createdCount: number;
+  /** Set while a part of the chat is still unread. `percent`: how much of message `done`, when it is not read to its end. */
+  read?: { done: number; of: number; percent?: number };
+  /** The message from which on the AI could not read a part. */
+  passedOver?: number;
 }
 
 export interface PersonaHistoryEntry {
@@ -1073,6 +1077,19 @@ export interface PersonaHistoryEntry {
     sourceKind: PersonaActivitySourceKind;
     status: PersonaActivityStatus;
   };
+}
+
+/** What one entry of the history tells when somebody opens it. */
+export interface PersonaHistoryDetails {
+  asked?: string;
+  result?: string;
+  /** The result is longer; the rest is in the chat of the work. */
+  resultGoesOnInChat?: true;
+  problem?: string;
+  /** What the agent was told and which notes it had at that time. */
+  instructions?: string;
+  /** An earlier FLUJO version removed what was asked and what the agent was told. */
+  removed?: true;
 }
 
 export interface PersonaPresentationSummary {

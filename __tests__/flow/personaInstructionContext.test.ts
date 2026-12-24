@@ -262,6 +262,8 @@ describe('trusted Persona instruction context', () => {
     expect(context.coreMemoryItemIds).toEqual(['first']);
     expect(context.instruction).toContain('selected 1 of 2 eligible items; item limit 1');
     expect(context.instruction).toContain('truncated: yes.');
+    expect(context.instruction).toContain('1 more curated notes did not fit here.');
+    expect(context.instruction).toContain('- [second]');
   });
 
   it('makes the saved language effective for every Persona entry point', () => {
@@ -289,5 +291,20 @@ describe('trusted Persona instruction context', () => {
     expect(first.coreMemoryDigest).toBe(second.coreMemoryDigest);
     expect(first.instruction).toContain('selected 1 of 2 eligible items');
     expect(first.instruction).toContain('truncated: yes.');
+  });
+
+  it('goes on with the next notes after a long one, names what did not fit and says how to read it', () => {
+    const long = memory('long', { content: `The long story ${'x'.repeat(PERSONA_CORE_MEMORY_CHARACTER_BUDGET)}` });
+    const many = Array.from({ length: 2_000 }, (_, index) => memory(`note-${index}`, { content: `Rule ${index} ${'r'.repeat(200)}` }));
+    const context = buildMemoryContext([long.id, ...many.map(({ id }) => id)], [long, ...many], 10_000);
+
+    expect(context.coreMemoryItemIds!.length).toBeGreaterThan(100);
+    expect(context.coreMemoryItemIds![0]).toBe('note-0');
+    const leftOut = 2_001 - context.coreMemoryItemIds!.length;
+    expect(context.instruction).toContain(`${leftOut} more curated notes did not fit here.`);
+    expect(context.instruction).toContain('- [long] "The long story xxx');
+    expect(context.instruction).toMatch(/- and \d+ more\n/);
+    expect(context.instruction).toContain('core_only true lists all curated notes');
+    expect(context.instruction.length).toBeLessThan(PERSONA_CORE_MEMORY_CHARACTER_BUDGET * 1.2);
   });
 });

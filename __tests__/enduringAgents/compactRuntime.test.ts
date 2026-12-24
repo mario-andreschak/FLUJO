@@ -54,6 +54,7 @@ function probePolicy(retentionMs: number, detailedLimit: number): RetentionPolic
     detailedLimit,
     compact: (record, compactedAt) => ({ ...record, payload: undefined, compactedAt }),
     isValidCompaction: (record, compacted) => record.id === compacted.id,
+    putAway: async () => undefined,
     save: async () => undefined,
   };
 }

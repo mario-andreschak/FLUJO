@@ -2,14 +2,16 @@
  * Deletion-based pruning for Persona lease history (issue #478).
  *
  * This path is intentionally separate from mutation-based soft retention:
- * deletion is irreversible and needs a complete cross-record proof under the
- * same Persona runtime lock used by acquisition and reconciliation.
+ * taking a record out of the daily history needs a complete cross-record proof
+ * under the same Persona runtime lock used by acquisition and reconciliation.
+ * The records are put away in packed files first, by the day they began.
  */
 
 import type { PersonaActivity, PersonaLease } from '@/shared/types/enduringAgent';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { withPersonaRuntimeLock } from './runtimeLock';
+import { putAwayWholeRecords } from './wholeRecords';
 import { getPersonaRuntimeRetentionMode } from './personaRuntimeRetentionControl';
 import {
   deletePersonaLeaseRecord,
@@ -197,6 +199,9 @@ export async function prunePersonaLeaseHistory(
       verified.push(candidate);
     }
 
+    if (verified.length > 0) {
+      await putAwayWholeRecords(personaId, 'leases', verified.map((record) => ({ record, at: record.acquiredAt })));
+    }
     let deleted = 0;
     for (const candidate of verified) {
       if (!(await pruningActive())) break;
