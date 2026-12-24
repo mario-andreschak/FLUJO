@@ -5,6 +5,7 @@ import { appendFromBus, allocateSeq, releaseConversationSequence } from '@/backe
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { withRecordOfAnswer } from '../chatSetup/recordOnMessage';
 import { tellConversationIndex } from '../conversationNews';
 import { boundedEventSnapshot, type EventSnapshot } from './boundedEventSnapshot';
 
@@ -264,7 +265,7 @@ export class ExecutionEventBus {
     // Authoritative, durable, per-conversation monotonic seq from the log.
     const seq = allocateSeq(conversationId);
     const event = {
-      ...raw,
+      ...withRecordOfAnswer(conversationId, raw),
       conversationId,
       seq,
       timestamp: Date.now(),
