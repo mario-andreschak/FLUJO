@@ -10,6 +10,8 @@ import {
   saveCollectionItem,
   saveItem,
 } from '@/utils/storage/backend';
+import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
 import { flowService } from '@/backend/services/flow';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
@@ -342,6 +344,8 @@ async function POST_handler(request: NextRequest) {
     for (const { conversationId, conversation } of conversationRestorePlan) {
       try {
         await saveCollectionItem('conversations', conversationId, conversation);
+        unmarkConversationDeleted(conversationId);
+        await refreshConversationInIndex(conversationId);
         selectionResults.chatHistory.restored++;
         log.debug(`Restored conversation [${requestId}]:`, conversationId);
       } catch (error) {

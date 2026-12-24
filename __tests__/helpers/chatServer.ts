@@ -1,0 +1,74 @@
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { SharedState } from '@/backend/execution/flow/types';
+
+/**
+ * The chats of a FLUJO on a real folder. `startServer()` begins with an empty
+ * memory, like a server after a crash: only what is on disk is known.
+ */
+const flow = '@/backend/execution/flow';
+const load = () => ({
+  index: jest.requireActual<typeof import('@/backend/execution/flow/conversationIndex')>(`${flow}/conversationIndex`),
+  list: jest.requireActual<typeof import('@/backend/execution/flow/conversationList')>(`${flow}/conversationList`),
+  marks: jest.requireActual<typeof import('@/backend/execution/flow/conversationMarks')>(`${flow}/conversationMarks`),
+  trash: jest.requireActual<typeof import('@/backend/execution/flow/conversationTrash')>(`${flow}/conversationTrash`),
+  deletion: jest.requireActual<typeof import('@/backend/execution/flow/deleteConversations')>(`${flow}/deleteConversations`),
+  summaries: jest.requireActual<typeof import('@/backend/execution/flow/conversationSummaryStore')>(`${flow}/conversationSummaryStore`),
+  states: jest.requireActual<typeof import('@/backend/execution/flow/conversationStateRegistry')>(`${flow}/conversationStateRegistry`),
+  bus: jest.requireActual<typeof import('@/backend/execution/flow/engine/ExecutionEventBus')>(`${flow}/engine/ExecutionEventBus`).executionEventBus,
+});
+export type ChatServer = ReturnType<typeof load>;
+
+let root: string | undefined;
+const before = process.env.FLUJO_DATA_DIR;
+
+export async function newChatFolder(): Promise<void> {
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-chats-'));
+  process.env.FLUJO_DATA_DIR = root;
+  await fs.mkdir(inDb(), { recursive: true });
+}
+
+export async function removeChatFolder(): Promise<void> {
+  stopServer();
+  if (before === undefined) delete process.env.FLUJO_DATA_DIR;
+  else process.env.FLUJO_DATA_DIR = before;
+  if (root) await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
+}
+
+function stopServer(): void {
+  const memory = globalThis as unknown as Record<string, unknown>;
+  for (const index of (memory.__flujoConversationIndexes as Map<string, { saveTimer?: NodeJS.Timeout }> | undefined)?.values() ?? []) {
+    clearTimeout(index.saveTimer);
+  }
+  for (const name of Object.keys(memory)) if (/^__flujo(?!_workspace)/i.test(name)) delete memory[name];
+  jest.resetModules();
+}
+
+export function startServer(): ChatServer {
+  stopServer();
+  return load();
+}
+
+export const inDb = (...parts: string[]) => path.join(root!, 'workspaces', 'default-workspace', 'db', ...parts);
+
+export function chatState(id: string, state: Partial<SharedState> = {}): SharedState {
+  return {
+    conversationId: id, title: `Chat ${id}`, flowId: 'agent', status: 'completed', messages: [],
+    createdAt: 1_000, updatedAt: 2_000, ...state,
+  } as SharedState;
+}
+
+/** A chat file that FLUJO did not write itself. */
+export async function putChatFile(id: string, state: Partial<SharedState> = {}): Promise<void> {
+  await fs.mkdir(inDb('conversations'), { recursive: true });
+  await fs.writeFile(inDb('conversations', `${id}.json`), JSON.stringify(chatState(id, state)));
+}
+
+/** What a run does at its end or at a step: the chat file, then the list. */
+export async function saveChat(server: ChatServer, id: string, state: Partial<SharedState> = {}): Promise<void> {
+  await putChatFile(id, state);
+  await server.summaries.persistConversationSummary(id, chatState(id, state));
+}
+
+export const exists = (file: string) => fs.stat(file).then(() => true, () => false);
