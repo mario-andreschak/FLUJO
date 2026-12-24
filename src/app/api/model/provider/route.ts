@@ -48,6 +48,7 @@ async function POST_handler(request: NextRequest) {
     const searchTerm = body.searchTerm as string | undefined;
     const apiKey = body.apiKey as string | undefined;
     const profileId = body.profileId as string | undefined;
+    const keyChosenHere = body.keyChosenHere === true;
     const profile = profileId ? getProviderProfileById(profileId) : undefined;
 
     if (profileId && !profile) {
@@ -80,6 +81,7 @@ async function POST_handler(request: NextRequest) {
       searchTerm,
       apiKey,
       profileId,
+      keyChosenHere,
     );
 
     log.debug('Provider models request completed', {

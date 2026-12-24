@@ -294,6 +294,11 @@ export interface FleetLinkRecord {
    * again" line, so a restart neither repeats the first nor loses the second.
    */
   unreachableSince?: string;
+  /**
+   * Since when this machine took too long to answer. Kept apart from `unreachableSince` because a busy machine may
+   * still be online; cleared when it answers again.
+   */
+  slowSince?: string;
   /** The relay that passed calls on to this machine last time, when `lastRoute` is `relay`. */
   lastRelayVia?: string;
   revokedAt?: string;
@@ -506,6 +511,8 @@ export interface FleetEvent {
     | 'problem';
   text: string;
   problem?: FleetProblem;
+  /** `machine.reachable`: whether the machine had been away or had taken too long to answer. */
+  recoveredFrom?: 'away' | 'slow';
   /** For pulses on the map: the machine a call went to. */
   toMachineId?: string;
   /** `machine.step`: the creation this step belongs to (before the new machine has a fleet id). */

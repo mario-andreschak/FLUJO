@@ -18,7 +18,9 @@ const log = createLogger('app/api/history/route');
  * - `GET ?kind=&id=&entry=`: one entry with what the item looked like (secrets masked).
  * - `POST { kind, id, entryId, baseRevision? }`: restore that version as a new
  *   save. Like any save, it answers 409 when someone else saved after
- *   `baseRevision` (or the `x-flujo-base-revision` header).
+ *   `baseRevision` (or the `x-flujo-base-revision` header). `keyNeeded` in the
+ *   answer names the place a model's stored key belongs to when the restored
+ *   version uses another one and has no key now.
  *
  * Only while multi-user mode is on. With it off, GET answers
  * `{ enabled: false }` and POST 409 `MULTI_USER_OFF`, and nothing is read.
@@ -86,7 +88,8 @@ async function POST_handler(request: NextRequest): Promise<Response> {
       if (conflict) return conflict;
     }
     const restored = await restoreHistoryEntry(editor, item.kind, item.id, body.entryId);
-    return json({ restored: true, item: restored.item, entry: restored.entry ? summarize(restored.entry) : null });
+    const { item: stored, entry, keyNeeded } = restored;
+    return json({ restored: true, item: stored, entry: entry ? summarize(entry) : null, keyNeeded });
   } catch (error) {
     if (error instanceof RestoreError) return json({ error: error.message, code: error.code }, error.status);
     log.error('Restoring an older version failed', error);

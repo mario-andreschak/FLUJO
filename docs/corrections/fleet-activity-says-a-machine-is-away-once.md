@@ -14,7 +14,18 @@ makes: relay pauses only leave a relay out of status reads, a person's call
 still tries it, and a relay that answered only that keys need an encrypted
 route is never paused.
 
+The list itself survives a restart too (#1961). Only lines a person sees are
+saved: calls between machines and the steps of making one never take their
+place. A history that cannot be read never stops Fleet, and is never written
+over. A timeout is not "away": it is said once, and once more when the machine
+answers again, also across a restart.
+
 Enforced by:
 - `__tests__/fleet/fleetQuietActivity.test.ts`
+- `__tests__/fleet/fleetEventsKept.test.ts`
+- `__tests__/fleet/fleetWithoutKeyStore.test.ts`
+- `__tests__/api/fleetEventsRoute.test.ts`
+- `__tests__/mcp/sandboxShutdownPaths.test.ts`
 - `__tests__/fleet/relayPauses.test.ts`
 - `reportLinkProblem` in `src/backend/services/fleet/reachReports.ts`
+- `startFleetEvents` in `src/backend/services/fleet/events.ts`
