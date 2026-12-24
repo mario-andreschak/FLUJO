@@ -12,7 +12,7 @@ import { createLogger } from '@/utils/logger';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import { claimFlowRunAdmission, recheckFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
+import { recheckFlowRunAdmission, withClaimedFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
 import { traceMark, traceSpan } from './turnTrace';
 import { assertSubflowLaneCount, preflightSubflowHandoffArguments, subflowWorkerLimit, withSubflowPreparationBudget, type SubflowPreparationBudget } from './subflowPreparationBudget';
 import {
@@ -73,7 +73,7 @@ import { withSubflowOutputConsumption } from '@/backend/execution/flow/subflowOu
 import { normalizeSessionKey } from '@/backend/execution/flow/sessionManagement';
 import { hydrateLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
-import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
+import { registerCancellableRun, withWorkspaceRunAdmission } from '@/backend/execution/flow/cancellationCoordinator';
 import { answerFromHandoffArguments, lacksFinishAnswer, markNoAnswer, NO_ANSWER_TEXT } from '@/backend/execution/flow/finishAnswer';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult, FlowRunStatus } from './runFlowContract';
 import { publishRunFlowEvent } from './runFlowEvents';
@@ -117,12 +117,9 @@ export type { FlowRunInput, FlowRunMessageInput, FlowRunResult, FlowRunStatus } 
 export async function runFlow(input: FlowRunInput): Promise<FlowRunResult> {
   if (getHarnessExecution()) input = { ...input, mode: 'ephemeral', conversationId: undefined, runId: undefined,
     abortSignal: getHarnessExecution()!.signal };
-  const admission = claimFlowRunAdmission(input);
-  try {
-    return await withFlowRunCaller(() => runFlowAdmitted(input, admission));
-  } finally {
-    admission.release();
-  }
+  const signal = combineAbortSignals(input.abortSignal, input.executionAuthority?.signal);
+  return withWorkspaceRunAdmission({ runId: input.runId, signal }, () => withClaimedFlowRunAdmission(input,
+    (admission) => withFlowRunCaller(() => runFlowAdmitted(input, admission))));
 }
 
 async function runFlowAdmitted(input: FlowRunInput, admission: FlowRunAdmissionPermit): Promise<FlowRunResult> {
@@ -223,7 +220,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     && (
       loadedState.status === 'awaiting_tool_approval'
       || loadedState.status === 'paused_debug'
-      || loadedState.debugResumeAfterDetach
+      || (loadedState.status === 'running' && loadedState.resumesPausedRun)
     )
   );
 

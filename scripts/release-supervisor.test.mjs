@@ -814,6 +814,9 @@ test('a job that never got a machine is told apart from a job that ran and faile
 
   assert.deepEqual(await read(fake([waited, summary], { 11: NOT_ACQUIRED })), { failed: [], noMachine: ['Antigravity CLI (macos-latest)'] });
   assert.deepEqual(await read(fake([waited, summary, ranRed], { 11: NOT_ACQUIRED })), { failed: ['test'], noMachine: ['Antigravity CLI (macos-latest)'] });
+  const joining = { ...summary, id: 15, name: 'test', steps: [{ name: 'Refuse test parts that did not pass', conclusion: 'failure' }] };
+  assert.deepEqual(await read(fake([{ ...waited, name: 'test part 2 of 4' }, joining, summary], { 11: NOT_ACQUIRED })), { failed: [], noMachine: ['test part 2 of 4'] },
+    'the job that joins the test parts only reports the part that never got a machine');
   assert.deepEqual(await read(fake([stopped, summary], { 13: [{ message: 'The run was canceled by @someone.' }, NOT_ACQUIRED[1]] })), { failed: ['Claude Code (macos-latest)', 'verification'], noMachine: [], neverStarted: [{ name: 'Claude Code (macos-latest)', why: 'GitHub says: The run was canceled by @someone.' }] },
     'a job cancelled before it started for another reason still counts as failed, although GitHub notes its Mac capacity on every Mac job');
   assert.deepEqual(await read(fake([waited, summaryBroke], { 11: NOT_ACQUIRED })), { failed: ['verification'], noMachine: ['Antigravity CLI (macos-latest)'] },
