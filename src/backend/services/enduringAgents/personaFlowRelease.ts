@@ -57,6 +57,15 @@ export interface PersonaFlowReleaseResult {
 /** The waits while a Persona finishes its current work: about 15 s in total. */
 const BUSY_RETRY_DELAYS_MS = Object.freeze([250, 500, 1000, 2000, 4000, 7500]);
 
+/** Runs `change` once the Persona's current work is done; still busy after the waits, the last refusal is thrown. */
+export function whenPersonaIsFree<T>(change: () => Promise<T>): Promise<T> {
+  return retryTransientFileOperation(change, {
+    label: 'persona-change',
+    delaysMs: BUSY_RETRY_DELAYS_MS,
+    isTransient: (error) => error instanceof PersonaDomainBusyError,
+  });
+}
+
 function coreBindingOf(composition: PersonaCompositionPreferences | undefined): PersonaFlowBinding | undefined {
   return composition?.coreBinding
     ?? (composition?.coreFlowRef ? { mode: 'shared', sharedFlowRef: composition.coreFlowRef } : undefined);

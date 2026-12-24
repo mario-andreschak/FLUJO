@@ -25,7 +25,7 @@ beforeEach(async () => {
   savedWriterWait = process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS;
   process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS = '1500';
   environment = await createPersonaProcessEnvironment('model-catalog');
-  workers = [await startPersonaProcess(environment), await startPersonaProcess(environment)];
+  workers = await Promise.all([startPersonaProcess(environment), startPersonaProcess(environment)]);
 });
 
 afterEach(async () => {
