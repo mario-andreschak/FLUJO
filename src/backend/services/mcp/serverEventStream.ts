@@ -237,7 +237,7 @@ export async function openMcpEventStream(
 /**
  * Classic SDK client: one handler per `notifications/events/*` method. Register
  * before `client.connect()`; the newer client gets the same through
- * `createNewBetaClient`.
+ * `createNegotiatingClient`.
  */
 export function registerMcpEventStreamHandlers(client: Client, serverName: string): void {
   for (const method of MCP_EVENT_NOTIFICATIONS) {

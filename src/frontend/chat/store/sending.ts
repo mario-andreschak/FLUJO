@@ -2,6 +2,7 @@ import omit from 'lodash/omit';
 import { v4 as uuid } from 'uuid';
 import type { ChatPageApi, MessagePatch } from '@/frontend/chat/api';
 import type { ChatSetup, ConversationListItem, SendMessage } from '@/shared/types/chatPage';
+import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { detailOf, isGone, isRefusal, statusOf, type Asking } from './asking';
 import type { Changes } from './changes';
 import type { Chats } from './chats';
@@ -43,7 +44,7 @@ export const lifeLane = (chatId: string) => `life:${chatId}`;
 function rowOfNewChat({ chat, text, createdAt, refused, chatDeletedAt }: UnsentMessage): ConversationListItem {
   return {
     id: chat,
-    title: text.trim().split('\n', 1)[0],
+    title: buildConversationTitle(text),
     flowId: null,
     createdAt,
     updatedAt: createdAt,

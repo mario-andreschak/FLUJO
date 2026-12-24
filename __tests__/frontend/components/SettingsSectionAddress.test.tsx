@@ -20,7 +20,7 @@ jest.mock('@/frontend/components/Settings/BackupSettings', () => mockSection('Ba
 jest.mock('@/frontend/components/Settings/SpeechRecognitionSettings', () => mockSection('Speech'));
 jest.mock('@/frontend/components/Settings/UpdateSettings', () => mockSection('Updates'));
 jest.mock('@/frontend/components/Settings/OnboardingSettings', () => mockSection('Onboarding'));
-jest.mock('@/frontend/components/Settings/ExperimentalFeaturesSettings', () => mockSection('Advanced'));
+jest.mock('@/frontend/components/Settings/RunningAndLimitsSettings', () => mockSection('Limits'));
 jest.mock('@/frontend/components/Settings/PrivacySettings', () => mockSection('Privacy'));
 jest.mock('@/frontend/components/Settings/ModelAccessSettings', () => mockSection('Model access'));
 jest.mock('@/frontend/components/Settings/LanguageSettings', () => mockSection('Language'));
@@ -78,6 +78,12 @@ describe('Settings section in the address', () => {
     renderSettings('users');
     expect(screen.getByRole('heading', { level: 2, name: 'Users and sign-in' })).toBeInTheDocument();
     expect(screen.getByText('Users section body')).toBeInTheDocument();
+  });
+
+  it('opens "Running and limits" from the address it had until 3.51', () => {
+    renderSettings('experimental');
+    expect(screen.getByRole('heading', { level: 2, name: 'Running and limits' })).toBeInTheDocument();
+    expect(screen.getByText('Limits section body')).toBeInTheDocument();
   });
 
   it('falls back to the first section for a missing or unknown name', () => {

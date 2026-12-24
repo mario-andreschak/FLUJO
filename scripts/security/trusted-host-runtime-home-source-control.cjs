@@ -23,14 +23,14 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
 (async()=>{
  const {installTrustedHostProfile}=require(path.join(sourceRoot,'__tests__/mcp/fixtures/trustedHostProfile.ts'));
  const ordinary=require(path.join(sourceRoot,'src/backend/services/mcp/connection.ts'));
- const beta=require(path.join(sourceRoot,'src/backend/services/mcp/betaClient.ts'));
+ const v2=require(path.join(sourceRoot,'src/backend/services/mcp/negotiatingClient.ts'));
  const policy=require(path.join(sourceRoot,'src/backend/services/security/trustedHostMcp.ts'));
  const workspace=require(path.join(sourceRoot,'src/utils/workspace.ts'));
- for(const era of ['v1','beta']) {
+ for(const era of ['v1','v2']) {
   const fixture=installTrustedHostProfile({name:'runtime-home-'+era,runtimeHome:'isolated',environment:{HOME:'approved-original-home'}});
   let transport;
   try {
-   transport=await (era==='v1'?ordinary.createStdioTransport(fixture.config,{isolateRuntimeHome:true}):beta.createBetaTransport(fixture.config,{isolateRuntimeHome:true}));
+   transport=await (era==='v1'?ordinary.createStdioTransport(fixture.config,{isolateRuntimeHome:true}):v2.createNegotiatingTransport(fixture.config,{isolateRuntimeHome:true}));
    const params=transport._serverParams;
    assert.notEqual(params.env.HOME,'approved-original-home');
    assert.equal(params.env.USERPROFILE,params.env.HOME);

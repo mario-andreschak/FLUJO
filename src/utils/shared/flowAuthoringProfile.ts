@@ -83,11 +83,10 @@ export function flowUsesAdvancedFeatures(flow: Pick<Flow, 'nodes' | 'edges'>): b
     if (
       node.type === 'subflow' &&
       (
-        // Newly created Guided sub-agents persist these two defaults even
-        // though the simple UI does not expose their advanced alternatives.
-        // Legacy absence is also safe; any non-default explicit choice is not.
+        // The simple builder keeps what a new step and a step from before
+        // 'per-key' are saved with; any other choice needs the advanced one.
         (properties.resultPresentation !== undefined && properties.resultPresentation !== 'separate') ||
-        (properties.sessionScope !== undefined && properties.sessionScope !== 'per-key') ||
+        properties.sessionScope === 'per-run' ||
         (properties.inputMode !== undefined && properties.inputMode !== (
           guidedSubagentNodeIds.has(node.id) ? 'isolated' : 'full-history'
         )) ||

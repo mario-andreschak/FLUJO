@@ -15,7 +15,7 @@
  */
 import { createNewClient, createTransport, shouldRecreateClient } from '@/backend/services/mcp/connection';
 import type { MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
-import { createBetaTransport, createNewBetaClient } from '@/backend/services/mcp/betaClient';
+import { createNegotiatingTransport, createNegotiatingClient } from '@/backend/services/mcp/negotiatingClient';
 
 /** Build a live-ish client whose transport was created from `config`, as connectServer does. */
 async function clientFor(config: MCPServerConfig) {
@@ -44,13 +44,13 @@ const sse = (auth: string): MCPServerConfig => ({
 } as unknown as MCPServerConfig);
 
 describe('shouldRecreateClient — HTTP auth-material change detection (issue #47)', () => {
-  it.each([false, true])('rebuilds the OAuth transport when only the trusted issuer changes (beta=%s)', async beta => {
+  it.each([false, true])('rebuilds the OAuth transport when only the trusted issuer changes (v2=%s)', async v2 => {
     const config = { ...streamable('TOKEN_OLD'), oauthClientId: 'synthetic-client',
       oauthIssuer: 'https://trusted.example.test' } as MCPStreamableConfig;
-    const client = beta ? createNewBetaClient(config) : createNewClient(config);
-    (client as unknown as { _transport: unknown })._transport = beta ? await createBetaTransport(config) : await createTransport(config);
-    expect(shouldRecreateClient(client, config, beta).needsNewClient).toBe(false);
-    expect(shouldRecreateClient(client, { ...config, oauthIssuer: 'https://changed.example.test' }, beta).needsNewClient).toBe(true);
+    const client = v2 ? createNegotiatingClient(config) : createNewClient(config);
+    (client as unknown as { _transport: unknown })._transport = v2 ? await createNegotiatingTransport(config) : await createTransport(config);
+    expect(shouldRecreateClient(client, config, v2).needsNewClient).toBe(false);
+    expect(shouldRecreateClient(client, { ...config, oauthIssuer: 'https://changed.example.test' }, v2).needsNewClient).toBe(true);
   });
   it('does NOT rebuild a streamable client when the config is byte-identical', async () => {
     const config = streamable('TOKEN_OLD');
