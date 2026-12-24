@@ -1231,6 +1231,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       const approvedMcpSkills = executionExtensionContext ? undefined : await loadApprovedMcpSkillSelections(
       sharedState.conversationId,
       sharedState.mcpSkillSelections,
+      admission.model.contextWindow,
     );
 
     let materialized = finalizeModelInputMaterialization({

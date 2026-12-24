@@ -27,6 +27,8 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
     return records.get(id)!;
   },
 }));
+const writeRunResource = jest.fn();
+jest.mock('@/backend/services/runResources', () => ({ writeRunResource: (...args: unknown[]) => writeRunResource(...args) }));
 jest.mock('node:fs/promises', () => ({ mkdir: jest.fn(async () => undefined) }));
 const runs = { runner: undefined as number | undefined, ended: jest.fn(), recorded: jest.fn() };
 jest.mock('@/backend/services/ultrateam/testPrograms', () => ({
@@ -549,19 +551,27 @@ describe('the Ultrateam runner (#1706)', () => {
     expect(records.get('team-c')!.outbox).toEqual([expect.objectContaining({ id: 'ultrateam-result-team-c', kind: 'completion' })]);
   });
 
-  it('calls a file of the answer cut short only when part of it was read, not when it holds accents (#1893)', async () => {
+  it('brings every file of the answer whole, however large or many: short ones as text, the rest as files of the chat', async () => {
+    const log = 'é'.repeat(200_000);
+    const picture = Buffer.from([0x89, 0x50, 0, 0, 1, 2, 3]);
     board.candidateFiles = [
       { path: 'slugify.test.js', text: "assert.equal(slugify('  Héllo, Wörld!  '), 'hello-world');\n" },
-      { path: 'run.log', text: 'the first part', size: 200_000, done: false },
+      { path: 'run.log', text: log }, { path: 'logo.png', text: picture },
+      ...Array.from({ length: 150 }, (_, index) => ({ path: `part-${index}.md`, text: `Part ${index}` })),
     ];
+    writeRunResource.mockImplementation(async (input: { name: string }) => ({ uri: `flujo://run/chat-1/${input.name}` }));
     records.set('team-accents', record('team-accents'));
     await ensureUltrateamRunning(records.get('team-accents')!);
     for (const listener of board.listeners) listener({ events: [{ topic: 'review', type: 'candidate_accepted', taskId: 'goal', agentId: 'boss', details: {}, at: '' }] });
     await until(() => records.get('team-accents')!.status === 'finished');
     const result = records.get('team-accents')!.result!;
-    expect(result).toContain("--- slugify.test.js ---\nassert.equal(slugify('  Héllo, Wörld!  '), 'hello-world');\n\n\n--- run.log ---");
-    expect(result).toMatch(/--- run\.log ---\nthe first part\n\(cut short; the whole file is on the team's board\)$/);
-    expect(result.match(/cut short/g)).toHaveLength(1);
+    expect(result).toContain("--- slugify.test.js ---\nassert.equal(slugify('  Héllo, Wörld!  '), 'hello-world');\n");
+    expect(result).toContain('--- run.log ---\nflujo://run/chat-1/run.log\n');
+    expect(result).toContain('--- logo.png ---\nflujo://run/chat-1/logo.png\n');
+    expect(result).toContain('--- part-149.md ---\nPart 149');
+    const saved = new Map(writeRunResource.mock.calls.map(([input]) => [input.name, Buffer.from(input.data.base64, 'base64')]));
+    expect(saved.get('run.log')!.toString('utf8')).toBe(log);
+    expect(saved.get('logo.png')).toEqual(picture);
   });
 
   describe('the tests the lead declared for a task (#1965)', () => {

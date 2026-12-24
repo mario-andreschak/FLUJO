@@ -54,7 +54,39 @@ const loadedSkill: McpLoadedSkill = {
   trust: 'untrusted-external-content',
 };
 
+const mockWriteRunResource = jest.fn();
+jest.mock('@/backend/services/runResources', () => ({ writeRunResource: (...args: unknown[]) => mockWriteRunResource(...args) }));
+const mockLoadVerifiedSkill = jest.fn();
+jest.mock('@/backend/services/mcp/index', () => ({ mcpService: { loadVerifiedSkill: (...args: unknown[]) => mockLoadVerifiedSkill(...args) } }));
+
 describe('MCP Skill model context', () => {
+  it('takes any number of Skills of any size: each SKILL.md whole, and what does not fit as files the AI opens', async () => {
+    const selections = Array.from({ length: 30 }, (_, index) => ({ ...selection, skillUri: `skill://skill-${index}/SKILL.md` }));
+    expect(parseMcpSkillSelections(JSON.stringify(selections)).selections).toHaveLength(30);
+    const long = 'x'.repeat(100_000);
+    mockLoadVerifiedSkill.mockImplementation(async (serverName: string, skillUri: string) => {
+      const manifest = { ...loadedSkill.manifest, uri: skillUri, digest: DIGEST, text: `Manual of ${skillUri}` };
+      const extra = { ...manifest, uri: skillUri.replace('SKILL.md', 'long.txt'), text: long };
+      return { success: true, data: { ...loadedSkill, identity: { serverName, skillUri }, manifest, resources: [manifest, extra] } };
+    });
+    mockWriteRunResource.mockImplementation(async ({ idempotencyKey }: { idempotencyKey: string }) => ({ uri: `flujo://run/${idempotencyKey}` }));
+
+    const formatted = formatMcpSkillModelContext(await loadApprovedMcpSkillSelections('chat', selections, 200_000))!;
+
+    for (const { skillUri } of selections) {
+      expect(formatted).toContain(`Manual of ${skillUri}`);
+      const file = skillUri.replace('SKILL.md', 'long.txt');
+      const kept = mockWriteRunResource.mock.calls.find(([input]) => input.idempotencyKey.includes(file));
+      if (kept) {
+        expect(kept[0].data.text).toBe(long);
+        expect(formatted).toContain(`read_resource flujo://run/${kept[0].idempotencyKey}`);
+      }
+    }
+    expect(formatted.match(/x{100000}/g)!.length + mockWriteRunResource.mock.calls.length).toBe(30);
+    expect(mockWriteRunResource.mock.calls.length).toBeGreaterThan(0);
+  });
+
+
   it('only requires a conversation ID when a Skill is selected', async () => {
     await expect(loadApprovedMcpSkillSelections(undefined, undefined))
       .resolves.toBeUndefined();

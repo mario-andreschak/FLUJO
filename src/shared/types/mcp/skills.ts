@@ -9,10 +9,9 @@ import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 export const MCP_SKILLS_EXTENSION_ID = "io.modelcontextprotocol/skills";
 export const MCP_SKILLS_SUPPORTED_REVISION =
   "SEP-2640@b0a66b133ddfaf193a70b526a31bc2aa7172f28a";
+/** Limits of the standard; they also protect this computer from an app that offers a skill without end. */
 export const MCP_SKILLS_MAX_RESOURCES = 512;
 export const MCP_SKILLS_MAX_TOTAL_BYTES = 16 * 1024 * 1024;
-export const MCP_SKILLS_MAX_SELECTED_PER_TURN = 8;
-export const MCP_SKILLS_MAX_CONTEXT_BYTES = 256 * 1024;
 
 export type McpSkillDigest = `sha256:${string}`;
 
@@ -99,6 +98,8 @@ export interface McpVerifiedSkillResource {
   size: number;
   mimeType?: string;
   text?: string;
+  /** Where the AI reads the text when it did not fit into its turn. */
+  storedUri?: string;
   blob?: string;
   verified: true;
 }

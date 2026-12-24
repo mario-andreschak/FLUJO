@@ -26,7 +26,6 @@ import { loadUltrateam, mutateUltrateam, type UltrateamMemberRecord, type Ultrat
  */
 
 const log = createLogger('backend/services/ultrateam/teamMembers');
-const MESSAGE_LIMIT = 20_000;
 const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const CLOSED_TASK = new Set(['accepted', 'delivered', 'cancelled']);
 
@@ -252,7 +251,7 @@ export async function retireUltrateamMember(teamId: string, name: unknown): Prom
 /** A message from the person to the team's lead. */
 export async function messageUltrateamLead(teamId: string, text: unknown): Promise<unknown> {
   const record = await liveRecord(teamId);
-  if (typeof text !== 'string' || !text.trim() || text.length > MESSAGE_LIMIT) throw new UltrateamActionError(`text is the message, at most ${MESSAGE_LIMIT} characters.`);
+  if (typeof text !== 'string' || !text.trim()) throw new UltrateamActionError('text is the message.');
   const lead = record.members.find((member) => member.role === 'lead')!;
   try {
     return await onOpenBoard(teamId, (team) => team.supervisor().call('factory_message', { recipient: lead.name, text: text.trim() }));
