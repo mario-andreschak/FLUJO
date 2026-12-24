@@ -284,7 +284,7 @@ async function readJournal(passphrase: string): Promise<Journal> {
         || Object.keys(value.entries).some(store => value.version === 2 ? !JOURNAL_STORES.includes(store) && !isKeptCopy(store)
           : !LEGACY_JOURNAL_STORES.includes(store))) throw new Error();
     if (value.version === 2) {
-      const stores = value.inventory?.[LEGACY_JOURNAL_STORES.length - 1]?.store === StorageKey.ENCRYPTION_KEY ? LEGACY_JOURNAL_STORES : JOURNAL_STORES;
+      const stores = value.inventory?.length === LEGACY_JOURNAL_STORES.length ? LEGACY_JOURNAL_STORES : JOURNAL_STORES;
       if (!Array.isArray(value.inventory) || value.inventory.length < stores.length
           || new Set(value.inventory.map(item => item?.store)).size !== value.inventory.length
           || Object.keys(value.entries).some(store => !value.inventory.some(item => item?.store === store))
