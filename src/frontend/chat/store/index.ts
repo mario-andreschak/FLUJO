@@ -1,7 +1,7 @@
 import { createChatPageApi, type ChatPageApi } from '@/frontend/chat/api';
 import type { ChatPageWord, Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
-import { createAsking, detailOf } from './asking';
+import { createAsking, detailOf, isRefusal, type AskOptions } from './asking';
 import { createChanges } from './changes';
 import { createChats } from './chats';
 import { createConnection } from './connection';
@@ -17,6 +17,11 @@ import type { ProblemAbout, ReadingPlace } from './state';
 export * from './state';
 export type { DraftChange } from './drafts';
 export type { FirstMessage, MessageToSend } from './sending';
+
+export interface AskForPart extends Pick<AskOptions, 'onTrouble'> {
+  /** The part is gone and nobody waits for the answer. */
+  signal?: AbortSignal;
+}
 
 /**
  * What the chat page knows, without React. The state is read-only: it changes by the actions below and by the
@@ -164,7 +169,16 @@ export function createChatStore(
     showMore: list.showMore,
     helpersOf: (chatId: string) => api.helpers(chatId),
 
+    /** Asks the server something for a part of the page, again and again while it cannot answer. */
+    ask: <Value>(request: () => Promise<Value>, { signal, onTrouble }: AskForPart = {}) => asking.until(request, {
+      isFinal: error => signal?.aborted === true || isRefusal(error),
+      onTrouble,
+    }),
+
     openChat: chats.open,
+    readBeside: chats.readBeside,
+    /** The person took the chat back to an earlier state, so all of it is another one. */
+    readAgain: (chatId: string) => chats.copy(chatId)?.reset(),
     readBefore: chats.readBefore,
     readAfter: chats.readAfter,
     readNewest: chats.readNewest,

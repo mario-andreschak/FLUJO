@@ -24,7 +24,7 @@ import {
   type Positions,
   type SendMessage,
 } from '@/shared/types/chatPage';
-import type { ExecutionEvent } from '@/shared/types/execution/events';
+import type { ExecutionEvent, TodoEventItem } from '@/shared/types/execution/events';
 
 export class StandInApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -49,6 +49,7 @@ interface ServerChat {
   messages: FlujoChatMessage[];
   open?: FlujoChatMessage;
   run?: ChatRun;
+  todos?: TodoEventItem[];
   outbox: OutboxEntry[];
   taken: Map<string, OutboxEntry>;
   takenOut: Set<string>;
@@ -137,6 +138,7 @@ export class StandInServer {
     chat.seq += 1;
     if (saved) chat.savedSeq = chat.seq;
     const event = { conversationId: chatId, seq: chat.seq, timestamp: this.now(), ...facts } as ExecutionEvent;
+    if (event.type === 'todo:update' && !event.depth) chat.todos = event.todos;
     this.sayChat(chatId, chat.seq, { type: 'chat', data: { from, event } });
   }
 
@@ -310,6 +312,7 @@ export class StandInServer {
       setup: chat.setup,
       ...(chat.open ? { open: { message: chat.open } } : {}),
       ...(chat.run ? { run: chat.run } : {}),
+      ...(chat.todos ? { todos: chat.todos } : {}),
       outbox: chat.outbox,
       matters: [...this.matters.values()].filter(matter => matter.chat === chatId || matter.helper === chatId),
     };

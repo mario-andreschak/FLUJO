@@ -2,7 +2,7 @@ import { applyModelDeltaBatch } from '@/frontend/components/Chat/modelDeltaBatch
 import type { ChatPageWord, ChatRun, ChatSnapshot, StepLine } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { keepKnownMessages, leaveEndOpen, placeMessage, takeMessageOut } from './messagePages';
-import type { ChatContent } from './state';
+import type { ChatContent, ChatTopic } from './state';
 
 export type ChatWord = Extract<ChatPageWord, { type: 'chat' | 'outbox' | 'setup' | 'chat-reset' }>;
 
@@ -14,9 +14,46 @@ export function seqOfWord(word: ChatWord): number {
   return word.type === 'chat' ? word.data.event.seq : word.data.seq;
 }
 
+const lifeOfRun: readonly ChatTopic[] = ['goal', 'helpers', 'debugger'];
+
+const topicsOfEvent: { [Type in ExecutionEvent['type']]?: readonly ChatTopic[] } = {
+  'goal:update': ['goal'],
+  'team:update': ['team'],
+  'workflow:update': ['workflows'],
+  'resource:write': ['files'],
+  'node:changed-files': ['files'],
+  'model:dispatch': ['requests'],
+  'model:dispatch-result': ['requests'],
+  usage: ['requests'],
+  'subflow:start': ['helpers'],
+  'subflow:done': ['helpers'],
+  'run:start': lifeOfRun,
+  'run:paused': lifeOfRun,
+  'run:done': lifeOfRun,
+  'breakpoint:hit': ['debugger'],
+};
+
+/** What a helper does comes with a depth, and every message of it changes what is shown of it. */
+function topicsOf(event: ExecutionEvent): readonly ChatTopic[] {
+  if (!event.depth) return topicsOfEvent[event.type] ?? [];
+  return event.type === 'message' || topicsOfEvent[event.type]?.includes('helpers') ? ['helpers'] : [];
+}
+
+const untouched: Record<ChatTopic, number> = {
+  goal: 0, team: 0, workflows: 0, files: 0, requests: 0, helpers: 0, debugger: 0,
+};
+
+function withChanges(chat: ChatContent, topics: readonly ChatTopic[]): ChatContent {
+  if (!topics.length) return chat;
+  const changes = { ...untouched, ...chat.changes };
+  for (const topic of topics) changes[topic] += 1;
+  return { ...chat, changes };
+}
+
 export function contentOf(snapshot: ChatSnapshot, before: ChatContent | undefined): ChatContent {
-  const { messages, setup, open, run, outbox, seen } = snapshot;
-  return {
+  const { messages, setup, open, run, outbox, seen, todos } = snapshot;
+  return withChanges({
+    ...(before?.changes ? { changes: before.changes } : {}),
     setup,
     pages: [{
       messages: keepKnownMessages(before?.pages ?? [], messages),
@@ -27,7 +64,8 @@ export function contentOf(snapshot: ChatSnapshot, before: ChatContent | undefine
     ...(open ? { open: open.message } : {}),
     ...(run ? { run } : {}),
     ...(seen ? { seen } : {}),
-  };
+    ...(todos ? { todos } : {}),
+  }, Object.keys(untouched) as ChatTopic[]);
 }
 
 function withStep(chat: ChatContent, event: ExecutionEvent, id: string, facts: Partial<StepLine>): ChatContent {
@@ -90,6 +128,8 @@ function withEvent(chat: ChatContent, event: ExecutionEvent): ChatContent {
         endedAt: event.timestamp,
         state: event.isError ? 'failed' : 'done',
       });
+    case 'todo:update':
+      return { ...chat, todos: event.todos };
     default:
       return chat;
   }
@@ -100,5 +140,9 @@ export function withWord(chat: ChatContent, word: ChatWord): ChatContent {
   if (word.type === 'setup') return { ...chat, setup: word.data.setup };
   if (word.type === 'chat-reset') return chat;
   const goesOn = word.data.event.type !== 'recovery:retry' && chat.run?.retryAt !== undefined;
-  return withEvent(goesOn ? { ...chat, run: { ...chat.run!, retryAt: undefined } } : chat, word.data.event);
+  const { event } = word.data;
+  return withChanges(
+    withEvent(goesOn ? { ...chat, run: { ...chat.run!, retryAt: undefined } } : chat, event),
+    topicsOf(event),
+  );
 }

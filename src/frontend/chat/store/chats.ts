@@ -126,6 +126,8 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
       for (const id of [...copies.keys()].slice(0, -chatsInMemory())) forget(id);
       core.publish();
     },
+    /** Reads a chat that is shown beside the opened one, the chat of a helper. The stream does not follow it. */
+    readBeside: (chatId: string) => copyOf(chatId).load(),
     /** The server has this chat now. */
     isThere(chatId: string) {
       const copy = copies.get(chatId);

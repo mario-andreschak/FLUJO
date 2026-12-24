@@ -9,6 +9,7 @@ import type {
   OutboxEntry,
 } from '@/shared/types/chatPage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { TodoEventItem } from '@/shared/types/execution/events';
 import { findMessage } from './messagePages';
 
 /** A sentence for the person: a key of the catalogs. `detail` is technical and belongs behind "Details". */
@@ -23,6 +24,9 @@ export interface OwnMessage extends Omit<OutboxEntry, 'state'> {
   problem?: ChatProblem;
 }
 
+/** What belongs to a chat and does not stand in the talk. A part that shows it reads it when it is opened. */
+export type ChatTopic = 'goal' | 'team' | 'workflows' | 'files' | 'requests' | 'helpers' | 'debugger';
+
 export interface ChatContent {
   /** Missing while the chat is not loaded: then only own messages are known. */
   setup?: ChatSetup;
@@ -35,6 +39,9 @@ export interface ChatContent {
   stopping?: true;
   outbox: readonly OwnMessage[];
   seen?: { messageId: string; at: number };
+  todos?: readonly TodoEventItem[];
+  /** Counts how often each topic changed. Whoever shows a topic reads it again when its number is another one. */
+  changes?: Readonly<Record<ChatTopic, number>>;
   /** The number of the newest message that came while the end of the talk was not loaded. */
   unplacedSeq?: number;
 }

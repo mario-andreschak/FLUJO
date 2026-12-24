@@ -3,7 +3,7 @@
  * restart are explained in docs/architecture/chat-page-state.md.
  */
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
-import type { ExecutionEvent, RecoveryRecord } from './execution/events';
+import type { ExecutionEvent, RecoveryRecord, TodoEventItem } from './execution/events';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
 export type ChatWaitingFor = 'question' | 'form' | 'approval' | 'decision';
@@ -321,6 +321,8 @@ export interface ChatSnapshot extends MessagePage {
   outbox: OutboxEntry[];
   /** What is open in this chat, also when it is the chat of a helper. */
   matters: Matter[];
+  /** The agent's to-do list, when it has one. */
+  todos?: TodoEventItem[];
   /** Where the person was last time. */
   seen?: { messageId: string; at: number };
 }
