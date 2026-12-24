@@ -2,7 +2,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { withLoggedMessages } from '@/backend/execution/flow/conversationLog';
 import { copyConversation } from '@/backend/execution/flow/copyConversation';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -32,12 +32,14 @@ async function POST_handler(
 
   const saved = await loadConversationStateReadOnly(conversationId);
   if (!saved) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-  if (isPersonaOwnedConversationState(saved)) {
+  if (isAnsweredByPersona(saved)) {
     return NextResponse.json(
       { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
       { status: 409 },
     );
   }
+  const notThisComputer = isPersonaOwnedConversationState(saved) ? assertLocalRequest(request, { strictLoopback: true }) : null;
+  if (notThisComputer) return notThisComputer;
   const source = await withLoggedMessages(saved);
   const messages = shownMessages(source);
   const index = messages.findIndex(message => message.id === messageId);

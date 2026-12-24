@@ -3,6 +3,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
 import { getTask, listTasks } from '@/backend/services/subflowTasks';
 import { taskTiming, type TaskTiming } from '@/backend/services/subflowTasks/timing';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { flowService } from '@/backend/services/flow';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { FlowExecutor } from './FlowExecutor';
@@ -218,7 +219,7 @@ export async function waitForActiveSubflows(state: SharedState, signal?: AbortSi
 /** A Finish node cannot answer a late worker question. Return to its launcher. */
 export async function resumeSubflowOrchestrator(state: SharedState): Promise<void> {
   if (!state.subflowOrchestratorNodeId || state.currentNodeId === state.subflowOrchestratorNodeId) return;
-  const flow = state.flowSnapshot ?? await flowService.getFlow(state.flowId);
+  const flow = await agentOfChat(state);
   if (flow?.nodes.find(node => node.id === state.currentNodeId)?.type === 'finish'
     && flow.nodes.some(node => node.id === state.subflowOrchestratorNodeId && node.type === 'process')) {
     state.currentNodeId = state.subflowOrchestratorNodeId;

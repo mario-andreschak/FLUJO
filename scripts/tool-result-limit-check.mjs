@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The tool result size limit (#1226, #1491) checked the way a person uses it, in a browser on a
 // throwaway FLUJO from the production build with a local stand-in model: a new workspace sends an
-// agent's 110 KB tool result whole and only once, the Settings slider moves to 32 KB and stays there, the same run
+// agent's 110 KB tool result whole and only once, the setting moves to 32 KB and stays there, the same run
 // then gets the result behind a flujo://run/ link, and the agent's AI step with its own "Keep results
 // in full" gets the whole result again. Screenshots, page snapshots and report.json are saved per stage.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -16,7 +16,7 @@ export const USAGE = `Usage: node scripts/tool-result-limit-check.mjs [--out FOL
 
 Starts its own FLUJO from the production build ("npm run build" first) with an empty data folder and
 a local stand-in model, then checks the tool result size limit in the browser: the default that
-sends results whole, the Settings slider, a run whose big tool result is moved, and an agent step
+sends results whole, the setting, a run whose big tool result is moved, and an agent step
 that keeps results in full. Proof is saved under ${path.join(EVIDENCE_DIR, 'tool-result-limit')}.
 Exit code 0 means every stage passed.`;
 
@@ -97,11 +97,13 @@ async function seeText(page, wanted, timeout = WAIT) {
   await page.getByText(wanted).filter({ visible: true }).first().waitFor({ timeout });
 }
 
+const limit = (page) => visible(page.getByRole('combobox', { name: 'Shorten long results of tools' }));
+
 async function openRunningAndLimits(page, baseUrl, log) {
   await gotoWithRetry(page, routeUrl(baseUrl, 'settings'), log);
   await settle(page, log);
-  await button(page, 'Running and limits', true).click();
-  await visible(page.getByRole('slider', { name: 'Move large tool results to a resource' })).waitFor({ timeout: WAIT });
+  await visible(page.getByRole('link', { name: 'Running and limits', exact: true })).click();
+  await limit(page).waitFor({ timeout: WAIT });
 }
 
 async function ask(page, question, reply) {
@@ -134,41 +136,31 @@ async function openStepSettings(page, baseUrl, log, notes) {
   await visible(page.getByRole('tab', { name: 'Input / output' })).click();
 }
 
-const SLIDER = 'Move large tool results to a resource';
+const shownLimit = async (page) => (await limit(page).innerText()).trim();
 
-async function sliderText(page) {
-  return visible(page.getByRole('slider', { name: SLIDER })).getAttribute('aria-valuetext');
-}
-
-/**
- * Moves the slider up with the keyboard, as a person can: each arrow is one stop and saves.
- * Waits until the server has the choice, so a reload right after cannot beat the save.
- */
-async function chooseStop(page, stepsUp, wanted, stored) {
-  const slider = visible(page.getByRole('slider', { name: SLIDER }));
-  await slider.focus();
-  for (let step = 0; step < stepsUp; step++) await page.keyboard.press('ArrowRight');
+/** Waits until the server has the choice, so a reload right after cannot beat the save. */
+async function chooseLimit(page, wanted, stored) {
+  await limit(page).click();
+  await visible(page.getByRole('option', { name: wanted, exact: true })).click();
   await page.waitForFunction(async (want) => {
     const response = await fetch('/api/tool-result-limit');
     const { settings } = await response.json();
     return Object.entries(want).every(([key, value]) => settings?.[key] === value);
   }, stored, { timeout: WAIT, polling: 500 });
-  await seeText(page, 'Saved. The next tool call uses the new setting.');
-  const shown = await sliderText(page);
-  if (shown !== wanted) throw new Error(`The slider shows "${shown}" instead of "${wanted}".`);
+  await seeText(page, 'Saved');
+  const shown = await shownLimit(page);
+  if (shown !== wanted) throw new Error(`The setting shows "${shown}" instead of "${wanted}".`);
 }
 
 /** Each stage acts like a person and checks what a person would see. */
 export const STAGES = [
   {
     id: 'default-off',
-    title: 'Settings: a new workspace sends tool results whole (the slider is at "Off")',
+    title: 'Settings: a new workspace sends tool results whole (the limit is at "Never")',
     async run({ page, baseUrl, log }) {
       await openRunningAndLimits(page, baseUrl, log);
-      const shown = await sliderText(page);
-      if (shown !== 'Off') throw new Error(`A new workspace shows "${shown}"; the limit must be off by default.`);
-      await seeText(page, 'Off: every tool result goes to the model whole.');
-      await seeText(page, 'Safety net, always on');
+      const shown = await shownLimit(page);
+      if (shown !== 'Never') throw new Error(`A new workspace shows "${shown}"; the limit must be off by default.`);
     },
   },
   {
@@ -218,16 +210,14 @@ export const STAGES = [
   },
   {
     id: 'settings-limit',
-    title: 'Settings: slide to "Automatic", then to 32 KB, and keep it after a reload',
+    title: 'Settings: choose "As it suits the AI model", then 32 KB, and keep it after a reload',
     async run({ page, baseUrl, log }) {
       await openRunningAndLimits(page, baseUrl, log);
-      await chooseStop(page, 1, 'Automatic (based on the model)', { toolResultTruncationEnabled: true, toolResultLimitMode: 'auto' });
-      await seeText(page, 'Between 16 KB and 64 KB');
-      await chooseStop(page, 1, '32 KB', { toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 });
-      await seeText(page, 'Results larger than 32 KB are moved to a resource.');
+      await chooseLimit(page, 'As it suits the AI model', { toolResultTruncationEnabled: true, toolResultLimitMode: 'auto' });
+      await chooseLimit(page, '32 KB', { toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 });
       await openRunningAndLimits(page, baseUrl, log);
-      const kept = await sliderText(page);
-      if (kept !== '32 KB') throw new Error(`After a reload the slider shows "${kept}".`);
+      const kept = await shownLimit(page);
+      if (kept !== '32 KB') throw new Error(`After a reload the setting shows "${kept}".`);
     },
   },
   {
@@ -276,11 +266,11 @@ export const STAGES = [
   },
   {
     id: 'settings-after-reload',
-    title: 'Reopen Settings: the slider still shows 32 KB',
+    title: 'Reopen Settings: it still shows 32 KB',
     async run({ page, baseUrl, log }) {
       await openRunningAndLimits(page, baseUrl, log);
-      const shown = await sliderText(page);
-      if (shown !== '32 KB') throw new Error(`After reopening Settings the slider shows "${shown}".`);
+      const shown = await shownLimit(page);
+      if (shown !== '32 KB') throw new Error(`After reopening Settings the setting shows "${shown}".`);
     },
   },
 ];

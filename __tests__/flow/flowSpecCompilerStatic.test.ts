@@ -26,6 +26,13 @@ const staticSpec = (staticNode: Record<string, unknown>): FlowSpec => ({
 });
 
 describe('compile: static nodes', () => {
+  it('keeps every entry', () => {
+    const entries = Array.from({ length: 1000 }, (_, index) => ({ kind: 'message', role: 'user', content: `Line ${index}` }));
+    const result = compileFlowSpec(staticSpec({ entries }));
+    expect(result.issues.filter(issue => issue.code.startsWith('static-'))).toEqual([]);
+    expect(result.flow!.nodes.find(node => node.type === 'static')!.data.properties!.entries).toHaveLength(1000);
+  });
+
   it('round-trips authored result capture, output selection, and real-call failure policy', () => {
     const entry = {
       kind: 'toolCall', executionMode: 'real', serverName: 'bash', toolName: 'run',

@@ -10,17 +10,11 @@ import {
 import { getPersona } from '@/backend/services/enduringAgents/store';
 import { outsideConversationExecutionLock } from './conversationExecutionLock';
 import { watchSteeringDelivery } from './steeringInbox';
-import type { SharedState } from './types';
 
 /**
  * An agent with memory has an inbox of its own, for everything that is asked of it anywhere. It is as lasting as the
  * outbox of the chat: a message stands in both from the moment its turn has come until it stands in the talk.
  */
-
-/** The agent with memory whose chat this is. */
-export function personaOf(state: SharedState): string | undefined {
-  return state.personaAttribution?.personaId ?? state.personaTargetId;
-}
 
 /** Its person decided whether what is written while it works may reach it then, or waits for the end of the work. */
 export async function hearsWhileItWorks(personaId: string): Promise<boolean> {

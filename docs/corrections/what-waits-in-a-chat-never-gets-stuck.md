@@ -10,6 +10,8 @@ changed, and after a restart it was refused as unknown.
   (`holdMessages`). It never fails because of the file.
 - Do nothing slow inside `inOutboxLane`: whoever opens the chat waits there.
   Read before it, then look again whether the message still waits.
+- An answer that ends because the person wrote something new is not stopped by
+  them: `stopConversationRun(…, 'new-message')` holds nothing back.
 - A damaged file is set aside once (`readOutbox`). What fails for a moment is
   tried again by itself (`keepAt`), never left until somebody opens the chat.
 - An agent with memory gets a message only when its turn has come

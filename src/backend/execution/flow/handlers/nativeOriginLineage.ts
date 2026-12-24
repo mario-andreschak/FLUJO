@@ -10,6 +10,8 @@ import { loadConversationFile } from '../conversationFiles';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import type { NativeInvocationReceipt } from './nativeToolJournal';
 import { nativeInvocationStatus } from './nativeToolJournal';
+import { isNotThere } from '@/utils/transientFileRetry';
+import { onePerProcessor } from '@/utils/waitingLine';
 import { readNativeHeldFile } from './nativeHeldFile';
 import { assertNativeHeldLineageRead, type NativeHeldLineageRead } from './nativeHeldLineageRead';
 import { assertNativeBrokerAuthority, nativeDigest, type NativeBrokerAuthority } from './nativeToolBroker';
@@ -141,57 +143,46 @@ async function readStateWithinScope(id: string, heldRead?: NativeHeldLineageRead
   });
 }
 
-const MAX_PARENT_TASK_LINKS = 256;
-const MAX_TASK_SCAN_ENTRIES = 4096;
-const MAX_TASK_ITEM_BYTES = 4 * 1024 * 1024;
-const MAX_TASK_SCAN_BYTES = 128 * 1024 * 1024;
 const taskDir = () => path.join(getWorkspaceDataDir(), 'db', 'subflow-tasks');
+const taskFile = (id: string) => path.join(taskDir(), `${requireId(id)}.json`);
 
-async function readTaskBounded(id: string): Promise<{ task: SubflowTaskRecord; bytes: number }> {
-  const file = path.join(taskDir(), `${requireId(id)}.json`);
-    const buffer = await readNativeHeldFile(file, MAX_TASK_ITEM_BYTES);
-    const task = JSON.parse(buffer.toString('utf8')) as SubflowTaskRecord;
-    if (!task || typeof task !== 'object' || Array.isArray(task)) return held();
-    return { task, bytes: buffer.length };
+async function readTask(id: string): Promise<SubflowTaskRecord> {
+  const buffer = await readNativeHeldFile(taskFile(id));
+  const task = JSON.parse(buffer.toString('utf8')) as SubflowTaskRecord;
+  if (!task || typeof task !== 'object' || Array.isArray(task) || task.taskId !== id) return held();
+  return task;
+}
+
+function noneWhenGone(error: unknown): never[] {
+  if (isNotThere(error)) return [];
+  throw error;
+}
+
+/** Many records are looked through, several at once; only those that name the helper are read for good. */
+async function tasksNaming(childId: string, ids: readonly string[]): Promise<SubflowTaskRecord[]> {
+  const atOnce = onePerProcessor();
+  const matches: SubflowTaskRecord[] = [];
+  const read = async (id: string) => (await fs.readFile(taskFile(id))).includes(JSON.stringify(childId)) ? [await readTask(id)] : [];
+  for (let next = 0; next < ids.length; next += atOnce) {
+    const named = await Promise.all(ids.slice(next, next + atOnce).map(id => read(id).catch(noneWhenGone)));
+    matches.push(...named.flat().filter(task => task.childConversationId === childId));
+  }
+  return matches;
+}
+
+async function savedTaskIds(): Promise<string[]> {
+  const names = await fs.readdir(taskDir()).catch(noneWhenGone);
+  return names.filter(name => name.endsWith('.json') && !name.includes('.tmp.') && !name.includes('.corrupted.'))
+    .map(name => name.slice(0, -'.json'.length));
 }
 
 async function detachedTaskCandidates(parent: StateSnapshot, childId: string): Promise<SubflowTaskRecord[]> {
-  const linked = parent.launchedTaskIds;
-  if (linked?.length) {
-    if (linked.length > MAX_PARENT_TASK_LINKS || new Set(linked).size !== linked.length) return held();
-    const matches: SubflowTaskRecord[] = [];
-    let total = 0;
-    for (const id of linked) {
-      const { task, bytes } = await readTaskBounded(id);
-      total += bytes;
-      if (total > MAX_TASK_SCAN_BYTES || task.taskId !== id) return held();
-      if (task.childConversationId === childId) matches.push(task);
-    }
-    if (matches.length) return matches;
-    // A task is saved before its parent launchedTaskIds update. A child can
-    // already be running during that short window, so scan the saved records.
-  }
-  const matches: SubflowTaskRecord[] = [];
-  let entries = 0;
-  let total = 0;
-  let directory: Awaited<ReturnType<typeof fs.opendir>>;
-  try { directory = await fs.opendir(taskDir()); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return matches;
-    throw error;
-  }
-  for await (const entry of directory) {
-    entries += 1;
-    if (entries > MAX_TASK_SCAN_ENTRIES) return held();
-    if (!entry.name.endsWith('.json') || entry.name.includes('.tmp.')
-      || entry.name.includes('.corrupted.') || entry.name.endsWith('.bak')) continue;
-    const id = requireId(entry.name.slice(0, -'.json'.length));
-    const { task, bytes } = await readTaskBounded(id);
-    total += bytes;
-    if (total > MAX_TASK_SCAN_BYTES || task.taskId !== id) return held();
-    if (task.childConversationId === childId) matches.push(task);
-  }
-  return matches;
+  const linked = parent.launchedTaskIds ?? [];
+  if (new Set(linked).size !== linked.length) return held();
+  const matches = await tasksNaming(childId, linked);
+  // A task is saved before its parent launchedTaskIds update. A child can
+  // already be running during that short window, so scan the saved records.
+  return matches.length ? matches : tasksNaming(childId, await savedTaskIds());
 }
 
 async function detachedEdge(child: StateSnapshot, parent: StateSnapshot, installationId: string,

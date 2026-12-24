@@ -51,7 +51,6 @@ export async function POST(request: NextRequest) {
         enabled: true,
         attempted: false,
         sent: false,
-        shouldNotify: false,
       },
       { status: 200 },
     );

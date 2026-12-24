@@ -14,6 +14,7 @@ export const PARTS = [
   { taskId: 'part-1', builder: 'ana', file: 'part-1.md', title: '# Why bread rises', body: 'Yeast eats sugar and breathes out gas. The gas makes bubbles. The bubbles make the dough rise.' },
   { taskId: 'part-2', builder: 'ben', file: 'part-2.md', title: '# How to knead', body: 'Push the dough away with your palm. Fold it back. Turn it and do it again for ten minutes.' },
 ];
+const GOAL = 'goal';
 /** Part one's own test: the gas must be mentioned, and the first hand-in forgets it. */
 export const TEST_FILE = 'part-1.test.mjs';
 const TEST_SOURCE = [
@@ -93,7 +94,8 @@ function memberPlan(tools, name, results) {
   const next = nextOf(results) ?? { actions: [] };
   const done = (suffix) => results.filter((result) => result.name.endsWith(suffix));
   const actions = next.actions ?? [];
-  const work = actions.find((item) => item.taskId);
+  // A task the person adds is left alone, so that it can be changed on the Board in peace.
+  const work = actions.find((item) => item.taskId === GOAL || PARTS.some(({ taskId }) => taskId === item.taskId));
   const unread = (next.unreadMessages ?? 0) > 0 || actions.some((item) => item.action === 'read_messages');
   // Mail first: read it, and answer a question.
   if (unread && !done('factory_inbox').length) return call(tools, 'factory_inbox', {});

@@ -19,7 +19,7 @@ export function isFleetTool(name: string): name is FleetToolName {
 
 const TEAM_ROLES = ['lead', 'builder', 'reviewer'] as const;
 const TEAM_ACTIONS = [
-  'status', 'message', 'add-task', 'pause', 'resume', 'stop', 'add-member', 'set-member', 'replace-member', 'retire-member', 'stop-member',
+  'status', 'message', 'add-task', 'change-task', 'pause', 'resume', 'stop', 'add-member', 'set-member', 'replace-member', 'retire-member', 'stop-member',
 ] as const;
 type TeamAction = (typeof TEAM_ACTIONS)[number];
 
@@ -56,7 +56,7 @@ export function fleetToolDefinitions(): Tool[] {
           model: { type: 'string', description: 'Name of a model on that machine (used when no agent is named).' },
           message: { type: 'string', description: 'What to ask or ask for. Include everything the other side needs: it cannot see this conversation.' },
           conversationId: { type: 'string', description: 'Continue this conversation on that machine (from an earlier fleet_ask).' },
-          timeoutSeconds: { type: 'number', description: 'How long to wait for the answer, 10 to 3600 seconds. Default 300.' },
+          timeoutSeconds: { type: 'number', description: 'Stop waiting after this many seconds. Leave it out to wait as long as the other machine works.' },
         },
         required: ['machine', 'message'],
         additionalProperties: false,
@@ -103,7 +103,8 @@ export function fleetToolDefinitions(): Tool[] {
       name: 'fleet_team',
       description: 'Look after a team started with fleet_start_team: "status" shows its members, board and recent '
         + 'messages; "message" tells the team lead something (needs text), also about one task (taskId); "add-task" gives a builder (name) a further part of the job '
-        + '(text); "pause", "resume" and "stop" control it. '
+        + '(text); "change-task" changes a task that is already given out (taskId): what should be done (text), what counts as done (acceptance), who has it (name) '
+        + 'or whether it is taken back (takenBack), and whoever works on it goes on with what is there now; "pause", "resume" and "stop" control it. '
         + 'Members: "add-member" adds a builder (name, optionally model, effort, memberMachineId, instructions); '
         + '"set-member" gives a member another model, effort, machine or instructions from its next turn; '
         + '"replace-member" gives its seat a fresh agent that goes on with its work (use it for a member that failed); '
@@ -114,9 +115,11 @@ export function fleetToolDefinitions(): Tool[] {
           machine: MACHINE,
           teamId: { type: 'string', description: 'The teamId fleet_start_team gave back.' },
           action: { type: 'string', enum: [...TEAM_ACTIONS] },
-          text: { type: 'string', description: 'The message for action "message"; what should be done for "add-task".' },
-          taskId: { type: 'string', description: 'message: the task of the board it is about (optional).' },
-          name: { type: 'string', description: 'The member to add, change, replace, retire or stop, or who gets the task.' },
+          text: { type: 'string', description: 'The message for action "message"; what should be done for "add-task" and "change-task" (in full).' },
+          taskId: { type: 'string', description: 'change-task: the task. message: the task of the board it is about (optional).' },
+          acceptance: { type: 'string', description: 'change-task: what counts as done, in full.' },
+          takenBack: { type: 'boolean', description: 'change-task: true when it is no longer to be done, false to bring it back.' },
+          name: { type: 'string', description: 'The member to add, change, replace, retire or stop, or who gets the task (change-task: "" for nobody).' },
           model: { type: 'string', description: 'add-member, set-member, replace-member: the member\'s model ("" for the default).' },
           effort: { type: 'string', description: 'add-member, set-member, replace-member: low, medium, high or max ("" for the model\'s own).' },
           memberMachineId: { type: 'string', description: 'add-member, set-member, replace-member: the id (m_…) of a machine linked to the team\'s machine to run this member on ("" for the team\'s own machine).' },
@@ -362,6 +365,14 @@ function optionalText(value: unknown, name: string): string | undefined {
 function teamChange(action: Exclude<TeamAction, 'status'>, args: Record<string, unknown>): Record<string, unknown> {
   if (action === 'message') return { action, text: optionalText(args.text, 'text'), taskId: optionalText(args.taskId, 'taskId') };
   if (action === 'pause' || action === 'resume' || action === 'stop') return { action };
+  if (action === 'change-task') {
+    const taskId = optionalText(args.taskId, 'taskId');
+    if (!taskId) throw new FleetToolError('Say which task (taskId) to change. Action "status" shows the tasks.');
+    return {
+      action, taskId, text: optionalText(args.text, 'text'), acceptance: optionalText(args.acceptance, 'acceptance'),
+      name: args.name === '' ? null : optionalText(args.name, 'name'), takenBack: args.takenBack,
+    };
+  }
   const name = optionalText(args.name, 'name')?.trim();
   if (!name) throw new FleetToolError(`Say which member (name) for ${action}.`);
   if (action === 'add-task') return { action, name, text: optionalText(args.text, 'text') };
@@ -422,7 +433,7 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
       const machine = await resolveMachine(args.machine);
       const message = optionalText(args.message, 'message');
       if (!message?.trim()) throw new FleetToolError('Say what to ask (message).');
-      const timeoutSeconds = typeof args.timeoutSeconds === 'number' && Number.isFinite(args.timeoutSeconds) ? args.timeoutSeconds : 300;
+      const timeoutSeconds = typeof args.timeoutSeconds === 'number' && args.timeoutSeconds > 0 ? args.timeoutSeconds : undefined;
       const answer = await fleetRequest<{ answer: string; conversationId?: string; asked: string }>(
         `/api/fleet/machines/${machine.machineId}/ask`,
         {
@@ -432,9 +443,10 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
             ...(optionalText(args.agent, 'agent') ? { agent: args.agent } : {}),
             ...(optionalText(args.model, 'model') ? { model: args.model } : {}),
             ...(optionalText(args.conversationId, 'conversationId') ? { conversationId: args.conversationId } : {}),
-            timeoutSeconds,
+            ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
           },
-          timeoutMs: (Math.min(3600, Math.max(10, timeoutSeconds)) + 60) * 1000,
+          timeoutMs: null,
+          signal,
         },
       );
       return text({ machine: machine.name, asked: answer.asked, answer: answer.answer, conversationId: answer.conversationId });
@@ -444,7 +456,8 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
       const started = await fleetRequest<{ teamId: string; conversationId?: string }>(`/api/fleet/machines/${machine.machineId}/teams`, {
         method: 'POST',
         body: { goal: args.goal, members: args.members, ...(args.checklist === undefined ? {} : { checklist: args.checklist }) },
-        timeoutMs: 90_000,
+        timeoutMs: null,
+        signal,
       });
       return text({ machine: machine.name, teamId: started.teamId, conversationId: started.conversationId,
         next: 'Use fleet_team with this teamId and action "status" to follow it.' });
@@ -460,7 +473,7 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
       const path = `/api/fleet/machines/${machine.machineId}/teams/${encodeURIComponent(teamId)}`;
       const answer = action === 'status'
         ? await fleetRequest<{ team: unknown }>(path, { timeoutMs: 90_000 })
-        : await fleetRequest<{ team: unknown }>(path, { method: 'PATCH', body: teamChange(action as Exclude<TeamAction, 'status'>, args), timeoutMs: 90_000 });
+        : await fleetRequest<{ team: unknown }>(path, { method: 'PATCH', body: teamChange(action as Exclude<TeamAction, 'status'>, args), timeoutMs: null, signal });
       return text({ machine: machine.name, team: answer.team });
     }
     case 'fleet_copy': {
@@ -498,7 +511,7 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
   }
 }
 
-/** Runs a fleet tool. Never throws: every failure becomes a readable error result for the agent. */
+/** Runs a fleet tool until `signal` ends. Never throws: every failure becomes a readable error result for the agent. */
 export async function callFleetTool(name: FleetToolName, args: Record<string, unknown>, signal?: AbortSignal): Promise<CallToolResult> {
   try {
     return await run(name, args, signal);

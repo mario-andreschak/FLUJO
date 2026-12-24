@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
 import { answerForDetails } from './detailsServer.mjs';
-import { closeNotices, lookAtEveryPicture, placesOfFirstVisible } from './pictures.mjs';
+import { lookAtEveryPicture, placesOfFirstVisible } from './pictures.mjs';
 
 let environment;
 
@@ -24,7 +24,6 @@ const tab = (page, name) => panel(page).getByRole('tab', { name, exact: true });
 
 async function open(page, { locale = 'en', ...options } = {}) {
   await page.addInitScript(lookAtEveryPicture);
-  await closeNotices(page);
   await page.addInitScript(language => localStorage.setItem('flujo.locale', language), locale);
   const server = await answerForDetails(page, options);
   await page.goto(`${environment.baseURL}/chat/new?demo=details`);

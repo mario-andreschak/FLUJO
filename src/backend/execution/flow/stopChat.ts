@@ -6,7 +6,7 @@ import { stopStart } from './chatDelivery';
 import { holdMessages } from './chatOutbox';
 import { loadConversationFile } from './conversationFiles';
 import { FlowExecutor } from './FlowExecutor';
-import { isPersonaOwnedConversationState } from './personaConversationOwnership';
+import { isAnsweredByPersona } from './personaConversationOwnership';
 import { clearSteeringInbox } from './steeringInbox';
 import { stopConversationRun } from './stopConversationRun';
 import { clearPendingApprovals, listPendingToolCalls } from './toolApprovalRegistry';
@@ -62,7 +62,7 @@ export async function stopChat(conversationId: string, requestId: string): Promi
   if (sharedState.personaArchived) {
     return { status: 409, body: { error: 'An anonymized Persona archive cannot be cancelled or resumed.' } };
   }
-  if (isPersonaOwnedConversationState(sharedState)) {
+  if (isAnsweredByPersona(sharedState)) {
     if (UNDER_WAY.has(sharedState.status) && !attributedWork(sharedState)) {
       return { status: 409, body: {
         error: 'Persona conversation attribution is incomplete; refusing an unfenced cancellation.',

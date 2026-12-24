@@ -21,7 +21,7 @@ import { refreshSpotlightServers } from '@/backend/services/spotlight';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { describeWorkerEncryptionLock, getEncryptionStatus, hasUnlockStep, isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
-import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
+import { adoptSavedModelForDefaultAgent, ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import {
   inspectAndReconcilePersonaRuntime,
   listPersonas,
@@ -515,7 +515,10 @@ async function runInitialization(): Promise<void> {
 
   // Verify storage first - if this throws, callers (e.g. the route) surface it.
   await verifyStorage();
-  if (!isWorkerMode()) await ensureDefaultFlujoAgent();
+  if (!isWorkerMode()) {
+    await ensureDefaultFlujoAgent();
+    adoptSavedModelForDefaultAgent().catch(error => log.warn('The FLUJO Agent could not use a saved AI:', error));
+  }
   // Local detached launches can be reconciled in Worker mode too. Ownership and
   // exact child interruption checks protect copied snapshot records; this never
   // resumes tasks or replays scheduler effects. Task reads catch later recovery.

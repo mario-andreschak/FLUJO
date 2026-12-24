@@ -76,7 +76,7 @@ describe('ChatProjectChip', () => {
     render(<ChatProjectChip conversationId="chat-1" />);
     fireEvent.click(await screen.findByText('other-tool'));
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/“Folder access” in Settings limits them to your projects/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/“Folders apps may use” in Settings keeps them to your projects/);
   });
 
   it('shows no warning while agents can use the folder', async () => {

@@ -169,6 +169,14 @@ export interface ChangeAnswer {
   at: Positions;
 }
 
+export interface SetupAnswer extends ChangeAnswer {
+  setup: ChatSetup;
+}
+
+export interface SavedAgentAnswer {
+  agent: { id: string; name: string };
+}
+
 export interface ChatListAnswer {
   /** All chats of these two groups stand in the first answer, however many there are. `rows` holds the others. */
   groups: {
@@ -259,6 +267,32 @@ export interface ChatSetup {
     startAt?: string;
   };
   newerVersion?: boolean;
+  /** Who should answer next is gone. Until somebody else is chosen, another AI stands in for an AI, and nobody for an agent. */
+  missing?: {
+    kind: 'ai' | 'agent' | 'memory';
+    name: string;
+    /** Whom the page offers in its place. */
+    instead?: ChatSetup['answerer'];
+  };
+}
+
+/** Who and what gave an answer. It is written once, when the answer starts, and never changes. */
+export interface AnsweredBy {
+  kind: ChatSetup['answerer']['kind'];
+  /** Of the AI or the agent. For an agent with memory it is a word only this chat knows: deleting that agent leaves no trace of it. */
+  id: string;
+  /** Empty for an agent with memory that was deleted, and on the live stream; the answers about the chat say it. */
+  name: string;
+  /** Which version of the agent it was. Two answers of the same version came from the same steps. */
+  version?: string;
+  /** Every AI that could work on it, and who is paid for it. What it did cost stands with the use of each message. */
+  ais: Array<{ id: string; name: string; billing: 'subscription' | 'api' | 'local' }>;
+  /** Two answers with the same mark had the same instructions. */
+  instructions?: string;
+  apps: ChatSetup['apps'];
+  folder?: string;
+  level: ChatSetup['level'];
+  options?: ChatSetup['options'];
 }
 
 /** One step of the work: the facts. `stepLineOf` of the reading column makes the sentence of it. */

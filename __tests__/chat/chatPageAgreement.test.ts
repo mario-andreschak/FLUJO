@@ -348,6 +348,7 @@ describe.each([['the stand-in', standIn], ['FLUJO', flujo]] as const)('%s keeps 
       await finish('second');
       await ends();
       await upTo('list', (await api.renameChat(chat, 'A new name')).at.list!);
+      await api.changeSetup(chat, { ...server.setup, level: 'matters' });
       const now = (await open()).at;
       await upTo('chat', now.chat!);
       expectNoGaps(heard, at);
@@ -356,6 +357,7 @@ describe.each([['the stand-in', standIn], ['FLUJO', flujo]] as const)('%s keeps 
       const messages = heard.flatMap(word => word.type === 'chat' && word.data.event.type === 'message' && word.data.event.message.role === 'user'
         ? [word.data.event.message.id] : []);
       expect(messages).toEqual(['second']);
+      expect(heard.flatMap(word => word.type === 'setup' ? [word.data.setup.level] : [])).toEqual(['matters']);
       const titles = heard.flatMap(word => word.type === 'list' ? word.data.rows.map(({ id, title }) => `${id} ${title}`) : []);
       expect(titles).toContain(`${chat} A new name`);
     });

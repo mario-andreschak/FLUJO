@@ -974,12 +974,13 @@ export type FleetTeamAction = 'status' | 'message' | 'pause' | 'resume' | 'stop'
   | 'add-member' | 'set-member' | 'replace-member' | 'retire-member' | 'stop-member';
 
 /** The changes `PATCH /api/fleet/machines/[machineId]/teams/[teamId]` passes on, with the same bodies as `PATCH /api/ultrateam/[teamId]`. */
-export const FLEET_TEAM_CHANGES = ['message', 'add-task', 'pause', 'resume', 'stop', 'add-member', 'set-member', 'replace-member', 'retire-member', 'stop-member'] as const;
+export const FLEET_TEAM_CHANGES = ['message', 'add-task', 'change-task', 'pause', 'resume', 'stop', 'add-member', 'set-member', 'replace-member', 'retire-member', 'stop-member'] as const;
 export type FleetTeamChange = (typeof FLEET_TEAM_CHANGES)[number];
 
 /**
  * A change to a team on a linked machine. `message` needs `text` and can name a task (`taskId`); `add-task` names the
- * builder in `name` and says what to do in `text`; `stop-member` names the member in `member`;
+ * builder in `name` and says what to do in `text`; `change-task` changes the task `taskId`: what to do (`text`), what
+ * counts as done (`acceptance`), who has it (`name`, null for nobody) or whether it is taken back (`takenBack`); `stop-member` names the member in `member`;
  * `add-member` sends the new builder as `member`; `set-member`, `replace-member` and `retire-member` name it in `name`.
  * `model`, `effort`, `machineId` and `instructions` are as `PATCH /api/ultrateam/[teamId]` takes them (null clears).
  */
@@ -987,8 +988,10 @@ export interface FleetTeamChangeRequest {
   action: FleetTeamChange;
   text?: string;
   taskId?: string;
+  acceptance?: string;
+  takenBack?: boolean;
   member?: string | Partial<FleetTeamMemberRequest>;
-  name?: string;
+  name?: string | null;
   model?: string | null;
   effort?: string | null;
   machineId?: string | null;
@@ -1266,7 +1269,7 @@ export interface FleetRpcRequest {
   relayTo?: string;
   /** A status read: the target does not count it as use (sleep-when-idle machines may still go to sleep). */
   background?: boolean;
-  /** How long the caller waits for the answer to start, in ms; a relay waits as long (at most an hour and a minute). */
+  /** How long the caller waits for the answer to start, in ms; a relay waits as long. */
   timeoutMs?: number;
 }
 

@@ -15,7 +15,7 @@ import { chatPath, openOnMachine, readModelChoices, type ModelSource, type TeamM
  * Machines are named as the team's own machine sees them: no machine id is the machine that hosts the team (#1894).
  */
 
-const TEAM_MACHINE = '';
+export const TEAM_MACHINE = '';
 
 /** How the tab reaches the machines: where the team lives, this machine's id, and the name of the team's machine. */
 export interface TeamMachines {
@@ -36,7 +36,7 @@ export function memberStateColor(state: UltrateamViewMember['state']): 'success'
   return 'default';
 }
 
-function errorText(error: unknown): string {
+export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -51,8 +51,8 @@ export function modelSource(machineId: string, where: Pick<TeamMachines, 'place'
   return host && !where.linkedHere.includes(machineId) ? { machineId, through: host } : { machineId };
 }
 
-/** The AIs of each machine, read once per machine while the tab is open. */
-function useModelChoices(machineIds: string[], where: TeamMachines): { choices: Record<string, UltrateamModelChoice[]>; problems: Record<string, string> } {
+/** The AIs of each machine, read once per machine while they are shown. */
+export function useModelChoices(machineIds: string[], where: TeamMachines): { choices: Record<string, UltrateamModelChoice[]>; problems: Record<string, string> } {
   const [state, setState] = useState<{ choices: Record<string, UltrateamModelChoice[]>; problems: Record<string, string> }>({ choices: {}, problems: {} });
   const wanted = useMemo(() => [...new Set(machineIds)].sort().join('|'), [machineIds]);
   const host = where.place.machineId;

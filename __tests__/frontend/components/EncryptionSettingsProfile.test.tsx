@@ -11,7 +11,7 @@ afterEach(() => { global.fetch = savedFetch; });
 test('operator profile is labeled separately and offers no browser passphrase replacement', async () => {
   global.fetch = jest.fn().mockResolvedValue({ ok: true,
     json: async () => ({ initialized: true, locked: false, protection: 'operator-file' }) });
-  render(<EncryptionSettings />);
+  render(<EncryptionSettings open />);
   expect(await screen.findByText('settings.encryption.statusOperator')).toBeInTheDocument();
   expect(screen.getByText('settings.encryption.operatorHelp')).toBeInTheDocument();
   expect(screen.queryByLabelText('settings.encryption.newPassword')).not.toBeInTheDocument();
@@ -20,7 +20,7 @@ test('operator profile is labeled separately and offers no browser passphrase re
 test('legacy metadata directs the owner to full migration and offers no metadata-only password upgrade', async () => {
   global.fetch = jest.fn().mockResolvedValue({ ok: true,
     json: async () => ({ initialized: true, locked: false, protection: 'legacy-default' }) });
-  render(<EncryptionSettings />);
+  render(<EncryptionSettings open />);
   expect(await screen.findByText('settings.encryption.statusDefault')).toBeInTheDocument();
   expect(screen.getByText('settings.encryption.migrationRequired')).toBeInTheDocument();
   expect(screen.getByText('settings.migration.title')).toBeInTheDocument();
@@ -31,7 +31,7 @@ test('legacy metadata directs the owner to full migration and offers no metadata
 test('optional custom password setup remains available in Settings for a fresh unlocked workspace', async () => {
   global.fetch = jest.fn().mockResolvedValue({ ok: true,
     json: async () => ({ initialized: false, locked: false, protection: 'uninitialized' }) });
-  render(<EncryptionSettings />);
+  render(<EncryptionSettings open />);
   expect(await screen.findByLabelText('settings.encryption.newPassword')).toBeInTheDocument();
   expect(screen.queryByText('settings.encryption.migrationRequired')).not.toBeInTheDocument();
   expect(screen.queryByText('settings.migration.title')).not.toBeInTheDocument();
@@ -40,9 +40,9 @@ test('optional custom password setup remains available in Settings for a fresh u
 test('private password changes remain available alongside optional retirement migration', async () => {
   global.fetch = jest.fn().mockResolvedValue({ ok: true,
     json: async () => ({ initialized: true, locked: true, protection: 'passphrase' }) });
-  render(<EncryptionSettings />);
+  render(<EncryptionSettings open />);
   expect(await screen.findByText('settings.encryption.statusCustom')).toBeInTheDocument();
-  expect(screen.getByLabelText('settings.encryption.currentPassword')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'settings.encryption.changeAction' })).toBeInTheDocument();
   expect(screen.getByText('settings.migration.title')).toBeInTheDocument();
   expect(screen.queryByText('settings.encryption.migrationRequired')).not.toBeInTheDocument();
 });
@@ -64,7 +64,7 @@ describe('system key protection (#1443)', () => {
 
   test('shows the protection, the recovery key and remembers that it was saved; no public-password warning', async () => {
     const calls = serve({ initialized: true, locked: false, protection: 'os-store', systemKey });
-    render(<EncryptionSettings />);
+    render(<EncryptionSettings open />);
     expect(await screen.findByText('settings.systemKey.status')).toBeInTheDocument();
     expect(screen.getByText('settings.systemKey.help')).toBeInTheDocument();
     expect(screen.getByText('settings.systemKey.recoveryNotSaved')).toBeInTheDocument();
@@ -85,18 +85,18 @@ describe('system key protection (#1443)', () => {
   test('explains plainly when the store does not answer, without offering the recovery key panel', async () => {
     serve({ initialized: true, locked: true, protection: 'os-store',
       systemKey: { ...systemKey, problem: 'Windows did not hand over FLUJO\'s key just now.' } });
-    render(<EncryptionSettings />);
+    render(<EncryptionSettings open />);
     expect(await screen.findByText(/settings.systemKey.locked/)).toHaveTextContent('Windows did not hand over FLUJO\'s key just now.');
     expect(screen.queryByRole('button', { name: 'settings.systemKey.show' })).not.toBeInTheDocument();
   });
 
   test('says the move is automatic while a default workspace waits for it, and warns where no store exists', async () => {
     serve({ initialized: true, locked: false, protection: 'legacy-default', systemKey: { ...systemKey, keptIn: null } });
-    const { unmount } = render(<EncryptionSettings />);
+    const { unmount } = render(<EncryptionSettings open />);
     expect(await screen.findByText('settings.systemKey.movePending')).toBeInTheDocument();
     unmount();
     serve({ initialized: true, locked: false, protection: 'legacy-default' });
-    render(<EncryptionSettings />);
-    expect(await screen.findByText('settings.systemKey.unavailableHere')).toBeInTheDocument();
+    render(<EncryptionSettings open />);
+    expect(await screen.findByText('settings.encryption.migrationRequired')).toBeInTheDocument();
   });
 });
