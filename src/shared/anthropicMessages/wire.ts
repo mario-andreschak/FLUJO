@@ -32,6 +32,8 @@ export interface ToolUseBlock {
   type: 'tool_use';
   id: string;
   name: string;
+  /** The client toolset the tool belongs to (`computer` or `browser`); a client finds the tool by both names. */
+  toolset_name?: string;
   input: Record<string, unknown>;
 }
 
@@ -96,6 +98,11 @@ export function stopReason(finishReason: string | null | undefined, hasToolUse: 
   if (finishReason === 'content_filter') return 'refusal';
   if (hasToolUse || finishReason === 'tool_calls') return 'tool_use';
   return 'end_turn';
+}
+
+/** How the app knows the tool the model called. */
+export function toolUseName({ name, namespace }: { name: string; namespace?: string }): Pick<ToolUseBlock, 'name' | 'toolset_name'> {
+  return namespace ? { name, toolset_name: namespace } : { name };
 }
 
 export function toolInput(argumentsJson: string | undefined): Record<string, unknown> {

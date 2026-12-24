@@ -1,7 +1,7 @@
 import os from 'node:os';
 import { LIVE_APPROVAL_WAIT_MS } from '@/backend/execution/flow/toolApprovalGate';
 import type { OpenFleetStep } from '@/shared/openaiResponses/fleetSteps';
-import type { ResponseObject } from '@/shared/openaiResponses/wire';
+import { isToolCallItem, type ResponseObject } from '@/shared/openaiResponses/wire';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import type { ExternalChatTurn } from '../chat/completions/externalChatContinuity';
 
@@ -59,7 +59,7 @@ function forgetExpired(now: number): void {
 
 /** Output items a later request sends back as history: the answer and the caller's tool calls, not this machine's steps. */
 function historyItemsOf(response: ResponseObject): unknown[] {
-  return response.output.filter(item => item.type === 'message' || item.type === 'function_call' || item.type === 'custom_tool_call');
+  return response.output.filter(item => item.type === 'message' || isToolCallItem(item));
 }
 
 /** The text a response answered. */
@@ -78,7 +78,7 @@ export function rememberWaitingResponse(input: {
   resumeSeq?: number;
 }): boolean {
   const { response } = input;
-  const callIds = response.output.flatMap(item => (item.type === 'function_call' || item.type === 'custom_tool_call' ? [item.call_id] : []));
+  const callIds = response.output.flatMap(item => (isToolCallItem(item) ? [item.call_id] : []));
   const asksApproval = Boolean(input.fleet) && response.output.some(item => item.type === 'mcp_approval_request');
   if (response.status !== 'completed' || (!callIds.length && !asksApproval)) return false;
   const now = Date.now();
