@@ -3,6 +3,7 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ChatRun, MessagePage } from '@/shared/types/chatPage';
+import { isFromPerson } from '@/shared/utils/talkTurns';
 import { WithDetails } from './details/Details';
 import { Quiet, Trouble } from './details/pieces';
 import { DetailsProvider, type DetailsPart } from './details/place';
@@ -10,6 +11,7 @@ import type { TalkForDetails, WorkTurn } from './details/types';
 import { problemId } from './store';
 import { useChatActions, useChatStore } from './store/react';
 import { textOf } from './talk/messageContent';
+import { GoBackSheet } from './talk/places/GoBackSheet';
 import { stepsOf, turnsOf } from './talk/turns';
 import type { TalkTurn } from './talk/types';
 
@@ -17,7 +19,7 @@ function workTurnOf(turn: TalkTurn): WorkTurn {
   const { key, request, startedAt, endedAt, live } = turn;
   return {
     key,
-    ...(request ? { request: { messageId: request.id, text: textOf(request), at: request.timestamp } } : {}),
+    ...(request ? { request: { message: request, text: textOf(request) } } : {}),
     startedAt,
     endedAt,
     live,
@@ -62,12 +64,15 @@ export function ChatWithDetails({ chatId, startsAt, renderTalk, onAppMessage, on
   renderTalk: (chatId: string) => ReactNode;
   children: ReactNode;
 } & Pick<TalkForDetails, 'onAppMessage' | 'onAppContext'>) {
-  const talk = useMemo(() => ({
-    renderChat: (other: string) => <ChatBeside key={other} chatId={other}>{renderTalk(other)}</ChatBeside>,
+  const talk = useMemo((): TalkForDetails => ({
+    renderChat: other => <ChatBeside key={other} chatId={other}>{renderTalk(other)}</ChatBeside>,
+    renderGoBack: (message, onClose) => (
+      <GoBackSheet chatId={chatId} message={message} isMine={isFromPerson(message)} onClose={onClose} onDone={onClose} />
+    ),
     createWorkReader,
     onAppMessage,
     onAppContext,
-  }), [renderTalk, onAppMessage, onAppContext]);
+  }), [chatId, renderTalk, onAppMessage, onAppContext]);
   return (
     <DetailsProvider key={chatId} chatId={chatId} startsAt={startsAt}>
       <WithDetails chatId={chatId} talk={talk}>{children}</WithDetails>

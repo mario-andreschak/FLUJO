@@ -1,13 +1,12 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import RevertPreviewDialog from '@/frontend/components/Chat/RevertPreviewDialog';
 import { CutText, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import { formatBytes } from '@/shared/chatAttachments/formats';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { RunResourceEntry } from '@/shared/types/runResources';
-import { useChatActions } from '../../store/react';
 import { EarlierWork, LongList, MoreButton, Quiet, Section, Waiting } from '../pieces';
 import { useDetails } from '../place';
 import type { PartProps } from '../types';
@@ -58,34 +57,27 @@ function MadeFile({ file: { id, conversationId, name, kind, size, origin, uri, p
 /** The messages of the person the files and the talk can go back to, newest first. */
 function GoBack({ chatId, talk }: PartProps) {
   const { t, formatDate } = useI18n();
-  const { readAgain } = useChatActions();
-  const { turns, isWorking, earlier } = useWork(chatId, talk);
-  const [messageId, setMessageId] = useState<string>();
+  const { turns, earlier } = useWork(chatId, talk);
+  const [goesTo, setGoesTo] = useState<FlujoChatMessage>();
   const points = useMemo(() => turns.flatMap(turn => turn.request ?? []).toReversed(), [turns]);
   if (!points.length && !earlier.areThere) return null;
   return (
     <Section title={t('chat.details.goBack.title')}>
-      <Quiet>{t(isWorking ? 'chat.details.goBack.wait' : 'chat.details.goBack.what')}</Quiet>
+      <Quiet>{t('chat.details.goBack.what')}</Quiet>
       <LongList
         items={points}
-        render={({ messageId: id, text, at }) => (
-          <li key={id} className={styles.point}>
+        render={({ message, text }) => (
+          <li key={message.id} className={styles.point}>
             <span className={styles.words}>
               <CutText lines={2}>{text}</CutText>
-              <span className={styles.when}>{formatDate(at, { dateStyle: 'short', timeStyle: 'short' })}</span>
+              <span className={styles.when}>{formatDate(message.timestamp, { dateStyle: 'short', timeStyle: 'short' })}</span>
             </span>
-            <QuietButton size="small" disabled={isWorking} onClick={() => setMessageId(id)}>{t('chat.details.goBack.do')}</QuietButton>
+            <QuietButton size="small" onClick={() => setGoesTo(message)}>{t('chat.talk.goBack')}</QuietButton>
           </li>
         )}
       />
       <EarlierWork label={t('chat.details.goBack.earlier')} earlier={earlier} until="request" />
-      <RevertPreviewDialog
-        open={messageId !== undefined}
-        conversationId={chatId}
-        messageId={messageId ?? null}
-        onClose={() => setMessageId(undefined)}
-        onReverted={() => readAgain(chatId)}
-      />
+      {goesTo && talk.renderGoBack(goesTo, () => setGoesTo(undefined))}
     </Section>
   );
 }

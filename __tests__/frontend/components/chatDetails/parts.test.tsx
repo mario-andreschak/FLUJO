@@ -384,17 +384,23 @@ describe('Files', () => {
     expect(goBack.queryByRole('button', { name: 'Show earlier messages' })).toBeNull();
   });
 
-  it('goes back to one of the messages of the person, but only when nobody works', async () => {
+  it('goes back to a message of the person as in the talk, also while the agent works', async () => {
     const chat = await openedAt('files', ({ server, reads }) => {
+      server.addMessage('a', { id: 'first', role: 'user', content: 'Make a page' });
+      server.addMessage('a', { id: 'made', content: 'Here it is' });
       server.addMessage('a', { id: 'asked', role: 'user', content: 'Make it blue' });
+      server.startRun('a');
       reads.give('resources', { resources: [] });
     });
     const goBack = await waitFor(() => section('Go back'));
-    expect(goBack.getByText('Make it blue')).toBeVisible();
-    expect(goBack.getByRole('button', { name: 'Go back to here' })).toBeEnabled();
-    await doing(() => chat.server.startRun('a'));
-    expect(goBack.getByRole('button', { name: 'Go back to here' })).toBeDisabled();
-    expect(goBack.getByText('You can go back as soon as the agent is finished or stopped.')).toBeVisible();
+    await click(goBack.getAllByRole('button', { name: 'Go back to here' })[0]);
+    const sheet = within(await screen.findByRole('dialog', { name: 'Go back to here' }));
+    await click(sheet.getByRole('button', { name: 'Stop the agent' }));
+    await click(await sheet.findByRole('button', { name: 'Go back' }));
+    await waitFor(() => expect(goBack.queryByText('Make it blue')).toBeNull());
+    expect(goBack.getByText('Make a page')).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(chat.page.store.getState().wentBack.size).toBe(1);
   });
 });
 

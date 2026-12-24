@@ -241,8 +241,6 @@ export function createChatStore(
     openChat: chats.open,
     showBeside: chats.showBeside,
     listen: chats.listen,
-    /** The person took the chat back to an earlier state, so all of it is another one. */
-    readAgain: (chatId: string) => chats.copy(chatId)?.reset(),
     readBefore: chats.readBefore,
     readAfter: chats.readAfter,
     readNewest: chats.readNewest,

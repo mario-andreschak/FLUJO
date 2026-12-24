@@ -268,18 +268,16 @@ The page follows one chat. For the chat of a helper that is shown beside it
 of the whole family of the opened chat: its starter, its helpers and theirs. A
 changed row means that the chat is read again, once more when it changes while
 it is being read. A chat somebody shows or listens to is never let go of.
-`readAgain` starts the copy of a chat anew after the person went back to an
-earlier message.
 
 The panel in `src/frontend/chat/details` keeps on this device whether it is
 open, its part and its width, and in this window, for each chat, what was opened
-in it, its app views and a goal somebody has begun to write. The page
-gives it the talk of another chat and the steps of the work (`ChatWithDetails`),
-because the parts of the page do not know each other. Other parts lead into it
-with `useDetails().open({ part, section })`, and to the view of an app with
-`openApp`. An app has one view, which gets each newer result. The way to the
-opened chat itself closes the panel: two talks of one chat would share its pages,
-and each would let go of what the other one shows.
+in it, its app views and a goal somebody has begun to write. The page gives it
+the talk of another chat, the steps of the work and the way back to an earlier
+message (`ChatWithDetails`), because the parts of the page do not know each
+other. Other parts lead into it with `useDetails().open({ part, section })`, and
+to the view of an app with `openApp`. An app has one view, which gets each newer
+result. The way to the opened chat itself closes the panel: two talks of one
+chat would share its pages, and each would let go of what the other one shows.
 
 ## Drafts
 

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { McpAppFrameProps } from '@/frontend/components/Chat/McpAppFrame';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun, MessagePage } from '@/shared/types/chatPage';
 
 export interface WorkStep {
@@ -18,7 +19,7 @@ export interface WorkStep {
 export interface WorkTurn {
   key: string;
   /** The message of the person that started it. */
-  request?: { messageId: string; text: string; at: number };
+  request?: { message: FlujoChatMessage; text: string };
   startedAt: number;
   endedAt: number;
   live: boolean;
@@ -29,6 +30,8 @@ export interface WorkTurn {
 export interface TalkForDetails {
   /** The talk of another chat, to be read in the panel. */
   renderChat: (chatId: string) => ReactNode;
+  /** Asks what goes back before the chat returns to a message of the person. */
+  renderGoBack: (message: FlujoChatMessage, onClose: () => void) => ReactNode;
   /** Makes the work of messages, again and again for one chat. */
   createWorkReader: () => (pages: readonly MessagePage[], run: ChatRun | undefined) => readonly WorkTurn[];
   /** An app says something in the name of the person. */
