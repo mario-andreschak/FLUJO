@@ -23,6 +23,10 @@ if (out) {
     const bucket = sites[`${name} @ ${site}`] ??= { count: 0, ms: 0 };
     bucket.count++; bucket.ms += elapsed;
   };
+  // Callers also use what hangs on a function, such as realpathSync.native.
+  const replace = (target, key, probed) => {
+    target[key] = Object.defineProperties(probed, Object.getOwnPropertyDescriptors(target[key]));
+  };
   let handleWrapped = false;
   const wrapHandle = handle => {
     if (handleWrapped || !handle) return;
@@ -35,7 +39,7 @@ if (out) {
   function wrapAsync(target, key, name) {
     const original = target[key];
     if (typeof original !== 'function') return;
-    target[key] = function probed(...args) {
+    replace(target, key, function probed(...args) {
       const started = performance.now();
       const site = callSite();
       const result = original.apply(this, args);
@@ -48,20 +52,20 @@ if (out) {
       }
       record(name, started, site);
       return result;
-    };
+    });
   }
   const wrapSync = (target, key, name) => {
     const original = target[key];
     if (typeof original !== 'function') return;
-    target[key] = function probed(...args) {
+    replace(target, key, function probed(...args) {
       const started = performance.now();
       try { return original.apply(this, args); } finally { record(name, started, callSite()); }
-    };
+    });
   };
   const wrapCallback = (target, key, name) => {
     const original = target[key];
     if (typeof original !== 'function') return;
-    target[key] = function probed(...args) {
+    replace(target, key, function probed(...args) {
       const started = performance.now();
       const site = callSite();
       const callback = args.at(-1);
@@ -69,7 +73,7 @@ if (out) {
         args[args.length - 1] = function done(...results) { record(name, started, site); return callback.apply(this, results); };
       }
       return original.apply(this, args);
-    };
+    });
   };
   for (const key of ['open', 'writeFile', 'readFile', 'rename', 'mkdir', 'stat', 'lstat', 'readdir', 'unlink', 'appendFile',
     'realpath', 'rm', 'copyFile', 'access', 'opendir', 'link', 'utimes', 'chmod']) wrapAsync(fs.promises, key, `promises.${key}`);

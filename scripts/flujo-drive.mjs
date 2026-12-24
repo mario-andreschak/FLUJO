@@ -286,8 +286,9 @@ async function build(logFile, log) {
  * Reuses the production build when nothing it is built from changed since; builds it otherwise.
  * The fingerprint is taken before the build starts, so an edit made while it runs makes it stale.
  */
-async function ensureProductionBuild(log) {
+export async function ensureProductionBuild(log) {
   const key = path.basename(STATE_FILE, '.json');
+  mkdirSync(HOME, { recursive: true, mode: 0o700 });
   await withBuildLock(path.join(HOME, `build-${key}.lock`), async () => {
     for (let told = false; await buildInProgress(ROOT, { statOf: fileStat, now: Date.now() }); told = true) {
       if (!told) log('A build started outside flujo-drive is still writing the build folder; waiting until it is done.');
