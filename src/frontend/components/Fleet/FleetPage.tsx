@@ -22,6 +22,7 @@ import FleetProblemAlert from './FleetProblemAlert';
 import FleetSecretsNotice from './FleetSecretsNotice';
 import FleetTree from './FleetTree';
 import MachinePanel from './MachinePanel';
+import OutsideAgents from './OutsideAgents';
 import SwarmPanel from './SwarmPanel';
 import { buildingMachine, buildingPollNeeded, isBuilding, liveCreations, withBuilding } from './creations';
 import { relativeTime } from './fleetText';
@@ -213,6 +214,7 @@ export default function FleetPage() {
         <Typography variant="subtitle2" component="h2" sx={{ fontWeight: 780, mb: 1 }}>{t('fleet.page.machines', { count: machines.length })}</Typography>
         <FleetTree overview={overview} selection={selection} onSelect={select} />
       </Box>
+      <OutsideAgents onNotice={setNotice} />
       <ActivityFeed events={fleet.events} live={fleet.live} machineNames={machineNames} onSelectMachine={(machineId) => setSelection({ kind: 'machine', machineId })} />
     </Stack>
   ) : null;
