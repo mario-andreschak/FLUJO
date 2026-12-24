@@ -9,6 +9,7 @@ import {
 } from '@/backend/services/questionRegistry';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { addProblemReport, liveRunState, maskSecrets, offersReportProblem } from './reportProblemTool';
+import { pendingInputOwnerOf, persistPendingInput } from '../pendingInputStore';
 
 /**
  * The synthetic `question` tool (issue #258).
@@ -124,17 +125,17 @@ export interface QuestionToolContext {
   /** The asking process node (carried on the emitted event for the live view). */
   node?: NodeRef;
   emit?: EmitFn;
-  /**
-   * Unattended/headless run (issue #218/#258): no interactive user is present,
-   * so the tool degrades to a clear tool-error the model can proceed from
-   * rather than blocking the run.
-   */
+  /** An unattended run with a conversation saves the question and waits. */
   unattended?: boolean;
-  /** Override the registry wait timeout (tests). */
+  /** Deprecated compatibility input. Pending questions do not expire. */
   timeoutMs?: number;
+  /** Provider identity of the tool call that asked this question. */
+  toolCallId?: string;
   /** The logical run: an unattended run that saves no conversation is found by it. */
   runId?: string;
 }
+
+export class PendingQuestionParkedError extends Error {}
 
 export interface QuestionToolOutcome {
   success: boolean;
@@ -213,8 +214,7 @@ export function formatAnswers(questions: QuestionSpec[], answers: string[][]): s
 /**
  * Execute a `question` tool call. Never throws — always resolves to an outcome
  * the caller turns into a tool-result message. Emits `run:awaiting_question`,
- * then blocks on the questionRegistry until the user answers/declines or the
- * request times out.
+ * then blocks on the questionRegistry until the user answers or declines.
  */
 export async function executeQuestionTool(
   args: Record<string, unknown>,
@@ -242,12 +242,8 @@ async function executeQuestionToolImpl(
   }
   const { questions } = parsed;
 
-  // Headless / unattended: nobody can answer, so the run never blocks. The
-  // question is kept with the run for its owner (#1701), never discarded.
-  if (ctx.unattended) {
-    log.info('question tool called in unattended run; recording it for the owner', {
-      conversationId: ctx.conversationId,
-    });
+  if (ctx.unattended && !ctx.conversationId) {
+    log.info('question tool called without a conversation; recording it for the owner');
     return { success: true, data: recordUnattendedQuestion(ctx, questions) };
   }
 
@@ -260,7 +256,18 @@ async function executeQuestionToolImpl(
   let installed = false;
   const cancel = bindToCurrentWorkspace(() => installed && declinePendingQuestion(conversationId, questionId));
   try {
-    // The mailbox must exist before a synchronous event listener can answer.
+    const state = liveRunState(ctx);
+    await persistPendingInput(conversationId, {
+      id: questionId,
+      kind: 'question',
+      toolCallId: ctx.toolCallId ?? questionId,
+      ...(ctx.runId ? { runId: ctx.runId } : {}),
+      ...(ctx.node ? { node: ctx.node } : {}),
+      askedAt: Date.now(),
+      askedBy: state ? pendingInputOwnerOf(state, ctx.unattended) : { kind: 'model' },
+      text: questions.map(question => question.prompt).join('\n'),
+      questions,
+    });
     const pending = registerPendingQuestion(conversationId, questionId, questions, ctx.timeoutMs, { node: ctx.node });
     installed = true;
     observer?.signal?.addEventListener('abort', cancel, { once: true });
@@ -273,6 +280,7 @@ async function executeQuestionToolImpl(
   } finally {
     observer?.signal?.removeEventListener('abort', cancel);
   }
+  if (result.action === 'park') throw new PendingQuestionParkedError();
   try { observer?.callback(result); }
   catch (error) { log.warn('Question resolution observer failed', { error }); }
 
@@ -281,19 +289,10 @@ async function executeQuestionToolImpl(
     log.info('question answered', { conversationId: ctx.conversationId, questionId });
     return { success: true, data: prose };
   }
-  if (result.action === 'decline') {
-    log.info('question declined', { conversationId: ctx.conversationId, questionId });
-    return {
-      success: true,
-      declined: true,
-      data:
-        'The user declined to answer your question. Do not ask again; stop and end your turn.',
-    };
-  }
-  // timeout
-  log.warn('question timed out', { conversationId: ctx.conversationId, questionId });
+  log.info('question declined', { conversationId: ctx.conversationId, questionId });
   return {
-    success: false,
-    error: 'No answer was received in time. Proceed without the user\'s answer.',
+    success: true,
+    declined: true,
+    data: 'The user declined to answer your question. Do not ask again; stop and end your turn.',
   };
 }

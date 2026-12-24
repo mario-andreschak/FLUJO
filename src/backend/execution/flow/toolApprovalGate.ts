@@ -8,6 +8,7 @@ import {
 import { CALL_TOOL_TOOL_NAME } from '@/backend/execution/flow/toolLoading/deferredTools';
 import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
 import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
+import { persistLiveApproval } from './pendingInputStore';
 
 /**
  * FLUJO's one tool-approval gate (#1284, docs/architecture/tool-approval-single-gate-proposal.md).
@@ -21,24 +22,6 @@ import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
 /** Only `true` turns approval on. A missing value (older conversations) is off. */
 export function requireApprovalOf(value: boolean | null | undefined): boolean {
   return value === true;
-}
-
-/**
- * How long a run that cannot pause waits for a live answer (an agent SDK that
- * owns its tool loop, or a sub-flow). The wait holds a model process, so it
- * ends on its own: the tool does not run, the run ends with a plain message,
- * and the conversation is free again. Sending a message asks again.
- */
-export const LIVE_APPROVAL_WAIT_MS = 30 * 60 * 1000;
-
-/** Nobody answered a live approval request in time. The tool did not run. */
-export class ToolApprovalWaitExpiredError extends Error {
-  readonly code = 'approval_wait_expired';
-  constructor(readonly toolName: string, waitedMs: number) {
-    const minutes = Math.max(1, Math.round(waitedMs / 60_000));
-    super(`Nobody answered the approval request for "${toolName}" within ${minutes} minute${minutes === 1 ? '' : 's'}, so it did not run. Send a message to ask again.`);
-    this.name = 'ToolApprovalWaitExpiredError';
-  }
 }
 
 /** Approval is required, but this run has nobody who could answer. The tool did not run. */
@@ -64,7 +47,6 @@ export interface ToolApprovalCall {
 
 export interface LiveDecisionOptions {
   signal?: AbortSignal;
-  waitMs?: number;
 }
 
 function announce(conversationId: string): void {
@@ -76,23 +58,19 @@ function announce(conversationId: string): void {
 
 /**
  * Show one call on the conversation's approval card and wait for the answer.
- * Resolves true (approved) or false (rejected). Rejects when the wait expires
- * or the run stops; the card is taken back then and the tool never runs.
+ * Resolves true (approved) or false (rejected). Rejects when the run stops;
+ * the card is taken back then and the tool never runs.
  */
-export function waitForLiveToolDecision(
+export async function waitForLiveToolDecision(
   conversationId: string,
   toolCall: OpenAI.ChatCompletionMessageFunctionToolCall,
   options: LiveDecisionOptions = {},
 ): Promise<boolean> {
   const { signal } = options;
-  const waitMs = options.waitMs ?? LIVE_APPROVAL_WAIT_MS;
+  if (signal?.aborted) throw signal.reason ?? new Error('The run stopped before approval.');
+  await persistLiveApproval(conversationId, toolCall);
   return new Promise<boolean>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(signal.reason ?? new Error('The run stopped before approval.'));
-      return;
-    }
     const stopWaiting = () => {
-      clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
     };
     const withdraw = (error: unknown) => {
@@ -107,9 +85,7 @@ export function waitForLiveToolDecision(
     registerPendingApproval(conversationId, toolCall, (approved) => {
       stopWaiting();
       resolve(approved);
-    }, Date.now() + waitMs);
-    const timer = setTimeout(() => withdraw(new ToolApprovalWaitExpiredError(toolCall.function.name, waitMs)), waitMs);
-    timer.unref?.();
+    });
     signal?.addEventListener('abort', onAbort, { once: true });
     announce(conversationId);
   });

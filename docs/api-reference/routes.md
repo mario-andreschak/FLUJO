@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 317.
+Route files: 319.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -162,6 +162,8 @@ Route files: 317.
 | `/api/model/subscriptions` | GET, POST | [source](../../src/app/api/model/subscriptions/route.ts) |
 | `/api/model/test` | POST | [source](../../src/app/api/model/test/route.ts) |
 | `/api/model/{id}` | DELETE, GET, PUT | [source](../../src/app/api/model/[id]/route.ts) |
+| `/api/needs-you` | GET | [source](../../src/app/api/needs-you/route.ts) |
+| `/api/needs-you/{matterId}` | POST | [source](../../src/app/api/needs-you/[matterId]/route.ts) |
 | `/api/network-exposure` | GET | [source](../../src/app/api/network-exposure/route.ts) |
 | `/api/oauth/callback` | GET, POST | [source](../../src/app/api/oauth/callback/route.ts) |
 | `/api/oauth/initiate` | POST | [source](../../src/app/api/oauth/initiate/route.ts) |

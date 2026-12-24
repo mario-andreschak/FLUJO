@@ -527,7 +527,6 @@ const CustomNode = ({ id, data, nodeType, selected }: CustomNodeProps & { select
             title={t('flows.human.handleYes')}
             aria-label={t('flows.human.handleYes')}
           />
-          {/* A connection from these goes where a no, or a time-out, should lead (#1095). */}
           <Handle
             id={HUMAN_ROUTE_HANDLES.rejected}
             type="source"
@@ -535,14 +534,6 @@ const CustomNode = ({ id, data, nodeType, selected }: CustomNodeProps & { select
             style={{ ...getProcessHandleStyle(theme), backgroundColor: theme.palette.error.main }}
             title={t('flows.human.handleNo')}
             aria-label={t('flows.human.handleNo')}
-          />
-          <Handle
-            id={HUMAN_ROUTE_HANDLES.timed_out}
-            type="source"
-            position={Position.Right}
-            style={{ ...getProcessHandleStyle(theme), backgroundColor: theme.palette.warning.main }}
-            title={t('flows.human.handleTimeout')}
-            aria-label={t('flows.human.handleTimeout')}
           />
         </>
       );

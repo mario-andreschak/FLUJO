@@ -26,6 +26,8 @@ import { registerPendingApproval, listPendingToolCalls, clearPendingApprovals } 
 import { hidePresetParameters } from '@/utils/shared/toolParameterPresets';
 import { executeQuestionTool } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { declinePendingQuestion } from '@/backend/services/questionRegistry';
+import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import type { SharedState } from '@/backend/execution/flow/types';
 
 const codexCtorMock = jest.fn();
 jest.mock('@/backend/services/model/adapters/codexRuntimeUpdate', () => ({
@@ -304,14 +306,25 @@ describe('CodexAdapter — catalog snapshot lifetime', () => {
         yield turnCompleted({ input_tokens: 100, output_tokens: 20 });
       })() }), close: jest.fn(async () => {}), canSteer: () => false, usage: () => ({ input_tokens: 100, output_tokens: 20 }),
     }));
-    await new CodexAdapter().createCompletion(baseInput({ apiKey: '', conversationId, nodeId: 'process',
-      sessionResume: true, onCodexSessionChange,
-      tools: [{ type: 'function', function: { name: 'question', description: 'Ask', parameters: { type: 'object' } } }],
-      localToolExecutors: { question: args => executeQuestionTool(args, { conversationId,
-        emit: event => { if (event.type === 'run:awaiting_question') declinePendingQuestion(conversationId, event.questionId); },
-      }) },
-    }));
-    expect(onCodexSessionChange).toHaveBeenLastCalledWith(undefined);
+    FlowExecutor.conversationStates.set(conversationId, {
+      conversationId,
+      ephemeral: true,
+      status: 'running',
+      messages: [],
+    } as unknown as SharedState);
+    try {
+      await new CodexAdapter().createCompletion(baseInput({ apiKey: '', conversationId, nodeId: 'process',
+        sessionResume: true, onCodexSessionChange,
+        tools: [{ type: 'function', function: { name: 'question', description: 'Ask', parameters: { type: 'object' } } }],
+        localToolExecutors: { question: (args, context) => executeQuestionTool(args, { conversationId,
+          toolCallId: context?.toolCallId,
+          emit: event => { if (event.type === 'run:awaiting_question') declinePendingQuestion(conversationId, event.questionId); },
+        }) },
+      }));
+      expect(onCodexSessionChange).toHaveBeenLastCalledWith(undefined);
+    } finally {
+      FlowExecutor.conversationStates.delete(conversationId);
+    }
   });
 
   it('passes the speed tier and compaction carry to the thread, and leaves usage out when a recovered turn never reported it', async () => {
@@ -578,6 +591,16 @@ describe('CodexAdapter — thread setup', () => {
       { type: 'text', text: expect.stringContaining('hi') },
     ]);
   });
+});
+
+it('passes the model call identity to a local tool executor', async () => {
+  const execute = jest.fn(async () => 'Blue');
+  const tools: OpenAI.ChatCompletionFunctionTool[] = [{
+    type: 'function', function: { name: 'question', description: 'Ask', parameters: { type: 'object' } },
+  }];
+  await new CodexAdapter().createCompletion(baseInput({ tools, localToolExecutors: { question: execute } }));
+  await capturedBridgeTools[0].handler({ questions: [] }, 'exact-question-call');
+  expect(execute).toHaveBeenCalledWith({ questions: [] }, expect.objectContaining({ toolCallId: expect.stringMatching(/^call_/) }));
 });
 
 it('routes a native Codex callback through the durable Worker port without host tool fallback', async () => {

@@ -1,10 +1,13 @@
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
+import { clearPendingQuestions } from '@/backend/services/questionRegistry';
+import { clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import { workspaceCacheKey } from '@/utils/workspace';
 
 const ACTIVE_FLOW_STATUSES = new Set([
   'running',
+  'waiting',
   'awaiting_tool_approval',
   'paused_debug',
 ]);
@@ -112,6 +115,28 @@ export function hasRegisteredRun(conversationId: string): boolean {
     if (run.conversationId === conversationId) return true;
   }
   return false;
+}
+
+export function cancelConversationExecution(conversationId: string, reason: string): boolean {
+  let cancelled = false;
+  for (const run of currentRuns().values()) {
+    if (run.conversationId !== conversationId) continue;
+    run.controller.abort(new Error(reason));
+    cancelled = true;
+  }
+  const state = FlowExecutor.conversationStates.get(conversationId);
+  if (state && ACTIVE_FLOW_STATUSES.has(state.status ?? '')) {
+    state.isCancelled = true;
+    cancelled = true;
+  }
+  cancelAllToolCalls(conversationId);
+  if (state?.logicalRunId && state.logicalRunId !== conversationId) {
+    cancelAllToolCalls(state.logicalRunId);
+  }
+  clearPendingApprovals(conversationId);
+  clearPendingQuestions(conversationId);
+  clearPendingElicitations(conversationId);
+  return cancelled;
 }
 
 /**
@@ -247,6 +272,8 @@ export async function cancelAllRunningConversations(input: {
       cancelAllToolCalls(state.logicalRunId);
     }
     clearPendingApprovals(scope);
+    clearPendingQuestions(scope);
+    clearPendingElicitations(scope);
     if (!report.conversationIds.includes(scope)) report.conversationIds.push(scope);
   }
 

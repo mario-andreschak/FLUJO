@@ -4,7 +4,6 @@ import { NextResponse } from 'next/server';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { conversationWaitingFor, deliverCallerToolResults, offerCallerTools } from '@/backend/execution/flow/callerToolWait';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { callerToolWaitMs } from '@/backend/services/model/clientTools/clientToolTurns';
 import { trailingCallerToolResults } from '@/backend/services/model/clientTools/directTurn';
 import type { ExecutionEvent, RunAwaitingCallerToolsEvent } from '@/shared/types/execution/events';
 import { createLogger } from '@/utils/logger';
@@ -42,8 +41,7 @@ export function offerToRun(conversationId: string, tools: readonly OpenAI.ChatCo
       void run.catch(() => undefined).finally(() => {
         if (finishing.get(conversationId) === run) finishing.delete(conversationId);
         if (!withdraw) return;
-        if (FlowExecutor.conversationStates.get(conversationId)?.status !== 'awaiting_tool_approval') withdraw();
-        else setTimeout(withdraw, callerToolWaitMs()).unref?.();
+        if (!['waiting', 'awaiting_tool_approval'].includes(FlowExecutor.conversationStates.get(conversationId)?.status ?? '')) withdraw();
       });
       return run;
     },

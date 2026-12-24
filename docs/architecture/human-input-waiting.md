@@ -1,0 +1,27 @@
+# Human input waiting paths
+
+Questions, forms, and approvals use one durable contract. The conversation is the source of truth. A live registry only delivers an answer to a provider process that is still running. The saved record keeps the matter answerable when that process, or FLUJO itself, is gone.
+
+| Execution path | Live pause | Saved wait and restart |
+| --- | --- | --- |
+| API models using FLUJO's tool loop | The tool batch passes the provider call id into the question, form, and approval handlers ([toolCallProcessing.ts](../../src/backend/execution/flow/handlers/toolCallProcessing.ts#L441)). | The input is saved before its card is announced. A restart appends the answer to that same call id and resumes from saved messages ([pendingInputStore.ts](../../src/backend/execution/flow/pendingInputStore.ts#L116), [respond route](../../src/app/v1/chat/conversations/%5BconversationId%5D/respond/route.ts#L332)). |
+| Claude subscription | Claude calls the local executor with its tool-use id ([claudeSubscriptionAdapter.ts](../../src/backend/services/model/adapters/claudeSubscriptionAdapter.ts#L843)). | The common pending-input store saves the question, form, or approval. The saved call id is used if Claude's live loop is no longer present. |
+| Codex | Codex calls the local executor with its call id ([codexAdapter.ts](../../src/backend/services/model/adapters/codexAdapter.ts#L555)). | The common pending-input store and response path apply the answer to that call only. |
+| Antigravity | Antigravity calls the local executor with its call id and abort signal ([antigravityCliAdapter.ts](../../src/backend/services/model/adapters/antigravityCliAdapter.ts#L397)). | Parking can release the live process under pressure without removing the saved input. A later answer resumes from the saved call. |
+| Fleet callers | A remote caller's call id is passed into the local executor ([fleetCallerTools.ts](../../src/backend/services/model/adapters/fleetCallerTools.ts#L134)). | The same conversation record owns the wait, so reconnecting does not change which call receives the answer. |
+| MCP forms and links | The elicitation callback saves the form or link together with the outer MCP tool call id ([pendingInputStore.ts](../../src/backend/execution/flow/pendingInputStore.ts#L85)). | Forms and links have no expiry. Reload and restart rebuild their cards from the saved conversation and return the answer to the outer call. |
+| Sub-flows and helpers | A child uses its own conversation and names its parent helper lane ([pendingInputStore.ts](../../src/backend/execution/flow/pendingInputStore.ts#L58)). | Human steps and model inputs stay in the child state. The parent remains parked, and a restart follows the saved helper ownership back to the waiting child. |
+| Personas | A Persona input records the Persona owner ([pendingInputStore.ts](../../src/backend/execution/flow/pendingInputStore.ts#L57)). | After a restart, answering runs through the Persona dispatcher under a fresh execution authority before the Persona continues ([respond route](../../src/app/v1/chat/conversations/%5BconversationId%5D/respond/route.ts#L135)). |
+| Meetings | A participant input records its meeting and participant ids ([pendingInputStore.ts](../../src/backend/execution/flow/pendingInputStore.ts#L50)). | The participant conversation keeps the input and exact call id, so the meeting can continue after reload or restart. |
+| Automations | An unattended run with a conversation saves questions, forms, and approvals before it waits ([runQuestionTool.ts](../../src/backend/execution/flow/handlers/runQuestionTool.ts#L250)). | The durable record keeps the automation matter and exact call id available after a restart. It appears in the same needs-you list as chat matters. |
+| Human tasks | A Human step saves its task in the conversation and task index. It uses the task id and owning conversation to resume nested runs. | The sweep repairs and indexes tasks but does not expire them ([humanTaskSweep.ts](../../src/backend/services/humanTasks/humanTaskSweep.ts#L49)). The task waits until a person answers, stops the run, or deletes its owner. |
+
+## Durable contract
+
+Every pending input has a stable id, exact tool call id, run and node identity when available, owner, question text, and time asked ([pendingInputState.ts](../../src/backend/execution/flow/pendingInputState.ts#L7)). Saving happens before the event or card is published. Settling is idempotent, so two answers return the first saved result and cannot run an approved tool twice ([pendingInputState.ts](../../src/backend/execution/flow/pendingInputState.ts#L72)).
+
+Stop and delete clear the open inputs. Memory or run-slot pressure parks the oldest live wait while leaving its durable record in place ([pendingInputState.ts](../../src/backend/execution/flow/pendingInputState.ts#L125)). No timer ends a question, form, approval, or Human step.
+
+The chat detail route returns saved cards after reload. `GET /api/needs-you` lists the same open matters across chats, helpers, Personas, meetings, automations, and Human steps. `POST /api/needs-you/{matterId}` sends an action through the matter's existing locked and idempotent response route ([needs-you GET](../../src/app/api/needs-you/route.ts#L102), [needs-you POST](../../src/app/api/needs-you/%5BmatterId%5D/route.ts#L71)).
+
+Approval levels and saved standing permission are separate policy layers and are intentionally not part of this contract.

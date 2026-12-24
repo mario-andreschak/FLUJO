@@ -27,6 +27,10 @@ jest.mock('@/backend/services/mcp', () => {
   };
 });
 
+jest.mock('@/backend/execution/flow/pendingInputStore', () => ({
+  persistLiveApproval: jest.fn(async () => undefined),
+}));
+
 // The approval card: record what a person would see and answer it.
 const approvalCards: Array<{ conversationId: string; name: string; args: Record<string, unknown> }> = [];
 let approvalAnswer = true;

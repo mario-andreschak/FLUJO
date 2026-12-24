@@ -156,7 +156,6 @@ async function GET_handler(request: Request) {
         ...(state?.flowId ? { flowId: state.flowId } : {}),
         pendingToolCalls: [live.toolCall], // { id, name } only — no args
         createdAt: new Date(live.createdAt).toISOString(),
-        ...(live.expiresAt ? { expiresAt: new Date(live.expiresAt).toISOString() } : {}),
         live: true,
       });
     }

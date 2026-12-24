@@ -552,7 +552,7 @@ export class CodexAdapter implements CompletionAdapter {
                 let localMedia: CallToolResult['content'] = [];
                 let isError = false;
                 try {
-                  const localResult = await localExec(args ?? {});
+                  const localResult = await localExec(args ?? {}, { signal: requestSignal, toolCallId: callId });
                   const split = splitToolResultMedia(localResult as CallToolResult);
                   localMedia = split.mediaItems;
                   // Replay evidence already contains the original serialized tool result.

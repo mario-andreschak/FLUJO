@@ -5,7 +5,7 @@ something should not happen without a person's say: sending an email, paying a
 bill, publishing a post, or any answer you want to check first.
 
 While the flow waits, nothing keeps running in the background. The wait is saved,
-so it survives a restart of FLUJO.
+has no deadline, and survives a restart of FLUJO.
 
 ## The three kinds of Human step
 
@@ -48,32 +48,28 @@ In the settings you choose:
   the pick types, and a lowest and highest value for numbers.
 - **Result name:** where the answer is saved (`review` unless you change it). Later
   steps read it with `${var:review.value}`, and `${var:review.outcome}` says what
-  happened (`approved`, `rejected`, `submitted`, `declined` or `timed_out`).
-- **Wait up to:** how long the step waits. The default is 7 days; you can choose from
-  1 minute to 365 days.
+  happened (`approved`, `rejected`, `submitted` or `declined`).
 
 **Save** stays off, with a short note, until the step can run, for example while the
 question is empty.
 
-## Deadline, and what a no does
+## Waiting, and what a no does
 
-When the wait time runs out, the step counts as **timed out**. A time-out never
-counts as a yes.
+The step waits until a person answers. Stopping the run or deleting its conversation
+ends the wait.
 
-By default a no or a time-out **stops the run** with a message. You can write your
-own message for each, or keep the default ("Not approved." and "Nobody answered in
-time.").
+By default a no **stops the run** with a message. You can write your own message or
+keep the default, "Not approved."
 
-In the Expert builder a no or a time-out can lead somewhere else instead:
+In the Expert builder a no can lead somewhere else instead:
 
-- **Draw it.** The step has a red **No** handle on its left and an orange **Timed out**
-  handle on its right. Connect one to the step that should come next, for example
-  "rewrite the draft" after a no. That connection is taken for that answer, instead
-  of stopping. The handle at the bottom is the path after a yes.
-- **Or choose Go on** for a no or a time-out. The flow then continues on its plain
-  connections, and you can add a condition on `${var:review.outcome}` to one of them.
+- **Draw it.** The step has a red **No** handle on its left. Connect it to the step
+  that should come next, for example "rewrite the draft" after a no. The handle at
+  the bottom is the path after a yes.
+- **Or choose Go on** for a no. The flow then continues on its plain connections,
+  and you can add a condition on `${var:review.outcome}` to one of them.
 
-A flow that uses either of these only opens in the Expert builder.
+A flow that uses either choice only opens in the Expert builder.
 
 ## How to answer
 
@@ -92,9 +88,11 @@ A flow that uses either of these only opens in the Expert builder.
   Review and edit. `reject` or `decline` turns it down and needs no digest. The
   digest makes sure a yes only counts for exactly what the person saw: if the
   content changed in the meantime, the answer is refused. Sending the same answer
-  twice is safe; you get the first receipt back.
-- **Scheduled runs:** a step in a scheduled run waits in the same approval inbox as
-  other approvals.
+  twice is safe; you get the first receipt back. `GET /api/needs-you` lists the
+  same step with every other open matter, and `POST /api/needs-you/{matterId}` can
+  answer it.
+- **Scheduled runs:** a step in a scheduled run waits in the same needs-you list as
+  other questions and approvals.
 - **From an MCP client:** a flow you call as an MCP tool runs saved when it may ask a
   person. An MCP client that uses Tasks sees the task waiting for input, with a form
   for the step; its answer goes to the step, and the task then gets the flow's result,

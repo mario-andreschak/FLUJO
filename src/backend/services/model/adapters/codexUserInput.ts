@@ -73,8 +73,6 @@ export async function answerCodexAsyncUserInput(raw: unknown, signal: AbortSigna
   return { action: answered ? 'answer' : 'unanswered', text: 'User response to the preceding Codex question: ' + JSON.stringify({
     questions: questions.map(question => ({ id: question.id, question: question.question })),
     answers: result.answers,
-    ...(answered ? {} : { status: result.resolution?.action === 'timeout'
-      ? 'The question expired without an answer. Proceed without inventing one.'
-      : 'No answer was supplied under the flow question policy. Do not infer an answer.' }),
+    ...(answered ? {} : { status: 'No answer was supplied under the flow question policy. Do not infer an answer.' }),
   }) };
 }

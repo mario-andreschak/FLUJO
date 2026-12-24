@@ -91,10 +91,11 @@ import {
   PATCH,
 } from '@/app/v1/chat/conversations/[conversationId]/route';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { registerPendingQuestion, clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { registerPendingElicitation, clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import { waitForLiveToolDecision } from '@/backend/execution/flow/toolApprovalGate';
-import { clearPendingApprovals, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
+import { answerPendingApproval, clearPendingApprovals, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
 import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
@@ -289,7 +290,11 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
   it('brings back the card of a tool call a running agent waits on, and drops it once answered (#1284)', async () => {
     const conversationId = 'conv-live-tool';
     seedConversation(conversationId, 'running');
+    const state = structuredClone(stored[`conversations/${conversationId}`]);
+    getConversationStates().set(conversationId, state);
+    FlowExecutor.conversationStates.set(conversationId, state);
     const decision = waitForLiveToolDecision(conversationId, { id: 'sdk-1', type: 'function', function: { name: 'send_email', arguments: '{"to":"a@b.c"}' } });
+    await waitUntil(() => listPendingToolCalls(conversationId).length === 1, { waitingFor: 'the live approval' });
     const read = async () => (await GET(new NextRequest(`http://localhost/v1/chat/conversations/${conversationId}`, {
       headers: { host: 'localhost', origin: 'http://localhost' },
     }), { params: Promise.resolve({ conversationId }) })).json();
@@ -297,11 +302,13 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
       expect((await read()).pendingInputs.toolCalls).toEqual([
         { id: 'sdk-1', type: 'function', function: { name: 'send_email', arguments: '{"to":"a@b.c"}' } },
       ]);
-      resolvePendingApproval(conversationId, 'sdk-1', true);
+      await answerPendingApproval(conversationId, 'sdk-1', true);
       await expect(decision).resolves.toBe(true);
       expect((await read()).pendingInputs.toolCalls).toBeUndefined();
     } finally {
       clearPendingApprovals(conversationId);
+      getConversationStates().delete(conversationId);
+      FlowExecutor.conversationStates.delete(conversationId);
     }
   });
 

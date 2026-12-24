@@ -33,6 +33,10 @@ import { deleteRunResources } from '@/backend/services/runResources';
 import { deleteChatProject } from '@/backend/services/projects/chatProjectBindings';
 import { deleteModelTurnArchive } from '@/backend/execution/flow/modelTurnArchive';
 import { markConversationDeleted, unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
+import {
+  cancelConversationExecution,
+  hasRegisteredRun,
+} from '@/backend/execution/flow/cancellationCoordinator';
 import { deleteCollectionItem } from '@/utils/storage/backend';
 import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
@@ -55,7 +59,6 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { saveApprovalSettingDuringRun } from '@/backend/execution/flow/approvalSetting';
-import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -278,11 +281,37 @@ async function GET_handler(
       // A tool deadline can finish the run before its input mailbox expires.
       // Do not restore that orphaned prompt after the terminal stream closes.
       const inputClosed = sharedState.personaArchived || ['completed', 'error', 'capped'].includes(sharedState.status ?? '');
-      const liveToolCalls = inputClosed ? [] : listPendingToolCalls(conversationId);
+      const durableInputs = inputClosed ? [] : sharedState.pendingInputs ?? [];
+      const durableQuestions = durableInputs.flatMap(input => input.kind === 'question' ? [{
+        questionId: input.id,
+        questions: input.questions,
+        createdAt: input.askedAt,
+        ...(input.node ? { node: input.node } : {}),
+      }] : []);
+      const durableElicitations = durableInputs.flatMap(input => input.kind === 'form' ? [{
+        elicitationId: input.id,
+        message: input.text,
+        createdAt: input.askedAt,
+        mode: input.mode,
+        ...(input.serverName ? { serverName: input.serverName } : {}),
+        ...(input.node ? { node: input.node } : {}),
+        ...(input.mode === 'url' ? { url: input.url } : { requestedSchema: input.requestedSchema ?? {} }),
+      }] : []);
+      const questionIds = new Set(durableQuestions.map(input => input.questionId));
+      const elicitationIds = new Set(durableElicitations.map(input => input.elicitationId));
+      const liveQuestions = inputClosed ? [] : listPendingQuestions(conversationId)
+        .filter(input => !questionIds.has(input.questionId));
+      const liveElicitations = inputClosed ? [] : listPendingElicitations(conversationId)
+        .filter(input => !elicitationIds.has(input.elicitationId));
+      const durableToolCalls = durableInputs.flatMap(input => input.kind === 'approval' ? [input.toolCall] : []);
+      const toolCallIds = new Set(durableToolCalls.map(input => input.id));
+      const liveToolCalls = inputClosed ? [] : listPendingToolCalls(conversationId)
+        .filter(input => !toolCallIds.has(input.id));
+      const toolCalls = [...durableToolCalls, ...liveToolCalls];
       return NextResponse.json({ ...conversationData, pendingInputs: {
-        questions: inputClosed ? [] : listPendingQuestions(conversationId),
-        elicitations: inputClosed ? [] : listPendingElicitations(conversationId),
-        ...(liveToolCalls.length > 0 ? { toolCalls: liveToolCalls } : {}),
+        questions: [...durableQuestions, ...liveQuestions],
+        elicitations: [...durableElicitations, ...liveElicitations],
+        ...(toolCalls.length > 0 ? { toolCalls } : {}),
         nextSeq: executionEventBus.currentSeq(conversationId),
       } }, { headers: { 'Cache-Control': 'private, no-store' } });
     } else {
@@ -668,19 +697,14 @@ async function DELETE_handler(
     return NextResponse.json({ error: 'Invalid conversationId' }, { status: 400 });
   }
 
-  // A running legacy execution already holds the conversation lease. Preserve
-  // tombstone-first cancellation so DELETE does not wait for an unbounded run
-  // before it can request shutdown; ownership is still re-read authoritatively
-  // after the lease is acquired and no destructive write happens before then.
   const preLockLiveState = FlowExecutor.conversationStates.get(conversationId);
+  const hasLiveExecution = hasRegisteredRun(conversationId)
+    || ['running', 'waiting', 'awaiting_tool_approval', 'paused_debug'].includes(preLockLiveState?.status ?? '');
   let tombstonedBeforeLock = false;
-  if (
-    preLockLiveState?.status === 'running'
-    && !isPersonaOwnedConversationState(preLockLiveState)
-  ) {
+  if (hasLiveExecution && (!preLockLiveState || !isPersonaOwnedConversationState(preLockLiveState))) {
     markConversationDeleted(conversationId);
     tombstonedBeforeLock = true;
-    preLockLiveState.isCancelled = true;
+    cancelConversationExecution(conversationId, 'Conversation deleted.');
   }
 
   return withConversationExecutionLock(conversationId, async () => {

@@ -171,7 +171,7 @@ const PREF = {
 const MAX_REVEAL_ATTEMPTS = 10;
 const SEARCH_PAGE_SIZE = 50;
 
-const STATUS_OPTIONS: StatusFilter[] = ['all', 'running', 'awaiting_tool_approval', 'paused_debug', 'completed', 'stopped', 'error'];
+const STATUS_OPTIONS: StatusFilter[] = ['all', 'running', 'waiting', 'awaiting_tool_approval', 'paused_debug', 'completed', 'stopped', 'error'];
 const DATE_OPTIONS: DateFilter[] = ['all', 'today', '7d', '30d'];
 const GROUP_OPTIONS: GroupMode[] = ['none', 'date', 'flow', 'origin', 'wave', 'chain'];
 const ORIGIN_FILTER_OPTIONS: OriginFilter[] = ['all', 'chat', 'schedule', 'subflow', 'meeting'];
@@ -419,6 +419,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
   const statusLabel = (status: StatusFilter) => ({
     all: t('chat.status.any'),
     running: t('chat.status.processing'),
+    waiting: t('chat.status.awaiting'),
     awaiting_tool_approval: t('chat.status.awaiting'),
     paused_debug: t('chat.status.paused'),
     completed: t('chat.status.completed'),
@@ -466,6 +467,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
   const getStatusDescription = (status?: DisplayConversationStatus) => {
     switch (status) {
       case 'running': return t('chat.status.processing');
+      case 'waiting':
       case 'awaiting_tool_approval': return t('chat.status.waitingTooltip');
       case 'paused_debug': return t('chat.status.pausedTooltip');
       case 'completed': return t('chat.status.completed');
@@ -789,7 +791,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
     // be stopped without first switching to its conversation.
     const stoppable =
       !!onStopConversation &&
-      (conversation.status === 'running' || conversation.status === 'awaiting_tool_approval');
+      (conversation.status === 'running' || conversation.status === 'waiting' || conversation.status === 'awaiting_tool_approval');
     const meta = targetMeta(conversation);
     const isPersona = meta.key.startsWith('persona:');
     const isQuickChat = meta.key === 'flow:__quickchat__';
@@ -801,7 +803,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
     const originColor = conversationOriginColor(origin.key, muiTheme);
     const displayStatus = resolveDisplayConversationStatus(conversation);
     const statusColor = conversationStatusColor(displayStatus, muiTheme);
-    const live = displayStatus === 'running' || displayStatus === 'awaiting_tool_approval';
+    const live = displayStatus === 'running' || displayStatus === 'waiting' || displayStatus === 'awaiting_tool_approval';
     const metaTextSx = { display: 'inline-flex', alignItems: 'center', gap: 0.4, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } as const;
 
     return (

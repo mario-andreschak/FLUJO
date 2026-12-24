@@ -3,8 +3,8 @@
  *
  * A waiting step is frozen into `SharedState.humanTask` with a digest of exactly what
  * the person sees. An answer is checked here before it is saved: an accepting answer
- * must repeat that digest, typed answers must fit the questions, the deadline must not
- * have passed, and a second, different answer loses to the first. Everything in this
+ * must repeat that digest, typed answers must fit the questions, and a second,
+ * different answer loses to the first. Everything in this
  * module only reads and changes the given state; callers save it.
  */
 import { createHash, randomUUID } from 'node:crypto';
@@ -54,7 +54,7 @@ export function humanTaskDigest(task: HumanTaskState): string {
   return contentDigest(humanTaskView(task));
 }
 
-/** The pending call a waiting step shows, carrying its view, digest and deadline. */
+/** The pending call a waiting step shows, carrying its view and digest. */
 export function humanTaskCall(task: HumanTaskState): FlujoFunctionToolCall {
   const args: HumanTaskCallArguments = { ...humanTaskView(task), digest: task.digest, expiresAt: task.expiresAt };
   return { id: task.toolCallId, type: 'function', function: { name: HUMAN_STEP_TOOL_NAME, arguments: JSON.stringify(args) } };
@@ -93,7 +93,7 @@ export interface HumanDecisionInput {
  */
 export function isHumanTaskOpen(state: Pick<SharedState, 'humanTask' | 'status'> | undefined, requestId: string): boolean {
   return state?.humanTask?.requestId === requestId
-    && (state.status === 'awaiting_tool_approval' || state.status === 'running');
+    && (state.status === 'waiting' || state.status === 'awaiting_tool_approval' || state.status === 'running');
 }
 
 /** The waiting Human step this answer is for, if any. */
@@ -146,9 +146,6 @@ export function decideHumanTask(state: Pick<SharedState, 'humanTask'>, input: Hu
       ? { kind: 'repeat', receipt: receiptOf(task, task.decision) }
       : { kind: 'refused', status: 409, error: 'This step already has a different answer.' };
   }
-  if (now.getTime() >= Date.parse(task.expiresAt)) {
-    return { kind: 'refused', status: 410, error: 'This step timed out before the answer arrived.' };
-  }
   task.decision = {
     decisionId: randomUUID(),
     outcome,
@@ -158,14 +155,6 @@ export function decideHumanTask(state: Pick<SharedState, 'humanTask'>, input: Hu
     ...(idempotencyKey ? { idempotencyKey } : {}),
   };
   return { kind: 'recorded', receipt: receiptOf(task, task.decision) };
-}
-
-/** Record a time-out on a step whose deadline passed with no answer. Never approves. */
-export function expireHumanTask(state: Pick<SharedState, 'humanTask'>, now: Date = new Date()): HumanTaskReceipt | undefined {
-  const task = state.humanTask;
-  if (!task || task.decision || now.getTime() < Date.parse(task.expiresAt)) return undefined;
-  task.decision = { decisionId: randomUUID(), outcome: 'timed_out', decidedAt: now.toISOString(), channel: 'expiry' };
-  return receiptOf(task, task.decision);
 }
 
 /** The approve or reject action that carries a saved decision through the approval path. */

@@ -1,31 +1,9 @@
-import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
 
-const log = createLogger('backend/services/questionRegistry');
+/** Live delivery mailboxes for saved model questions. Conversation state owns the wait. */
 
-/**
- * In-memory registry of model-initiated `question` tool calls awaiting a user
- * answer (issue #258).
- *
- * The `question` synthetic tool lets a model ask the user a structured
- * multiple-choice question mid-run and KEEP WORKING with the answer in the same
- * node visit. Rather than the heavier disk-serialized approval pause/resume,
- * this uses the in-request blocking-promise pattern (mirroring
- * `mcp/elicitationRegistry.ts` and `toolApprovalRegistry.ts`): the tool
- * executor suspends the live turn by registering a promise here, emits a
- * `run:awaiting_question` SSE event, and awaits. The interactive `/respond`
- * route (or the headless approvals API) resolves or declines it, unblocking the
- * still-open request so the tool result flows back into the same tool loop.
- *
- * Module-level singleton kept on globalThis so it survives Next.js dev
- * hot-reloads, exactly like the elicitation registry and the ExecutionEventBus.
- */
-
-const QUESTION_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
-const MAX_PENDING_PER_CONVERSATION = 8;
-const MAX_PENDING_PROCESS = 128;
 const MAX_PROMPT_BYTES = 32 * 1024;
 
 /** One prompt the model asked, plus its offered options. */
@@ -44,7 +22,7 @@ export interface QuestionSpec {
 export type QuestionResolution =
   | { action: 'answer'; answers: string[][] }
   | { action: 'decline' }
-  | { action: 'timeout' };
+  | { action: 'park' };
 
 interface PendingQuestion {
   workspace: string;
@@ -55,19 +33,19 @@ interface PendingQuestion {
   node?: NodeRef;
   emit?: EmitFn;
   resolve: (result: QuestionResolution) => void;
-  timer: ReturnType<typeof setTimeout>;
 }
 
 export class InvalidQuestionAnswerError extends Error {
   constructor() { super('Answers must match the pending questions and their selection rules.'); }
 }
 
-/** Only the captured mailbox may settle; an older timer cannot clear a replacement. */
+/** Only the captured live mailbox may settle. */
 function settle(key: string, pending: PendingQuestion, result: QuestionResolution): boolean {
   if (registry.get(key) !== pending) return false;
-  clearTimeout(pending.timer);
   registry.delete(key);
-  pending.emit?.({ type: 'run:question_resolved', questionId: pending.questionId, action: result.action });
+  if (result.action !== 'park') {
+    pending.emit?.({ type: 'run:question_resolved', questionId: pending.questionId, action: result.action });
+  }
   pending.resolve(result);
   return true;
 }
@@ -92,22 +70,17 @@ export function hasPendingQuestion(conversationId: string, questionId: string): 
   return registry.has(keyOf(conversationId, questionId));
 }
 
-/**
- * Register a pending question and return a promise that resolves when the user
- * answers, declines, or the request times out (default 5 minutes — prevents a
- * blocked turn from leaking forever if no one ever answers).
- */
+/** Register a pending question until the person answers, declines, or stops the run. */
 export function registerPendingQuestion(
   conversationId: string,
   questionId: string,
   questions: QuestionSpec[],
-  timeoutMs: number = QUESTION_TIMEOUT_MS,
+  _timeoutMs?: number,
   metadata: { node?: NodeRef } = {},
 ): Promise<QuestionResolution> {
   const key = keyOf(conversationId, questionId);
-  if (registry.has(key) || registry.size >= MAX_PENDING_PROCESS
-    || listPendingQuestions(conversationId).length >= MAX_PENDING_PER_CONVERSATION) {
-    throw new Error('Too many pending questions or duplicate question ID.');
+  if (registry.has(key)) {
+    throw new Error('duplicate question ID.');
   }
   if (!Array.isArray(questions) || questions.length < 1 || questions.length > 16
     || questions.some(question => typeof question.prompt !== 'string' || !question.prompt.trim()
@@ -119,12 +92,6 @@ export function registerPendingQuestion(
   const workspace = getCurrentWorkspace();
   const emit = executionEventBus.emitterFor(conversationId);
   return new Promise<QuestionResolution>((resolve) => {
-    const timer = setTimeout(() => {
-      if (registry.get(key) === pending) {
-        log.warn(`Question ${questionId} (conv ${conversationId}) timed out after ${timeoutMs}ms`);
-        settle(key, pending, { action: 'timeout' });
-      }
-    }, timeoutMs);
     const pending: PendingQuestion = {
       workspace,
       conversationId,
@@ -134,7 +101,6 @@ export function registerPendingQuestion(
       ...(metadata.node ? { node: { ...metadata.node } } : {}),
       emit,
       resolve,
-      timer,
     };
     registry.set(key, pending);
   });
@@ -145,6 +111,18 @@ export function registerPendingQuestion(
  * question, aligned to the questions' order (free-text answers arrive as their
  * own labels). Returns true when a matching pending question existed.
  */
+export function validateQuestionAnswers(questions: QuestionSpec[], answers: string[][]): void {
+  if (!Array.isArray(answers) || answers.length !== questions.length
+    || answers.some((selected, index) => !Array.isArray(selected) || selected.length < 1
+      || selected.length > (questions[index].multiple ? 32 : 1)
+      || new Set(selected).size !== selected.length
+      || selected.some(answer => typeof answer !== 'string' || !answer.trim() || answer.length > 8192
+        || (questions[index].custom === false && !questions[index].options.includes(answer))))
+    || Buffer.byteLength(JSON.stringify(answers)) > MAX_PROMPT_BYTES) {
+    throw new InvalidQuestionAnswerError();
+  }
+}
+
 export function resolvePendingQuestion(
   conversationId: string,
   questionId: string,
@@ -153,15 +131,7 @@ export function resolvePendingQuestion(
   const key = keyOf(conversationId, questionId);
   const pending = registry.get(key);
   if (!pending) return false;
-  if (!Array.isArray(answers) || answers.length !== pending.questions.length
-    || answers.some((selected, index) => !Array.isArray(selected) || selected.length < 1
-      || selected.length > (pending.questions[index].multiple ? 32 : 1)
-      || new Set(selected).size !== selected.length
-      || selected.some(answer => typeof answer !== 'string' || !answer.trim() || answer.length > 8192
-        || (pending.questions[index].custom === false && !pending.questions[index].options.includes(answer))))
-    || Buffer.byteLength(JSON.stringify(answers)) > MAX_PROMPT_BYTES) {
-    throw new InvalidQuestionAnswerError();
-  }
+  validateQuestionAnswers(pending.questions, answers);
   return settle(key, pending, { action: 'answer', answers: answers.map(selected => [...selected]) });
 }
 
@@ -204,6 +174,19 @@ export function listAllPendingQuestions(): Array<{
     questions: cloneQuestions(p.questions),
     createdAt: p.createdAt,
   }));
+}
+
+/** Release live promises while leaving the saved questions unanswered for restart. */
+export function parkPendingQuestions(conversationId: string): number {
+  const workspace = getCurrentWorkspace();
+  let parked = 0;
+  for (const [key, pending] of registry.entries()) {
+    if (pending.workspace === workspace && pending.conversationId === conversationId
+      && settle(key, pending, { action: 'park' })) {
+      parked++;
+    }
+  }
+  return parked;
 }
 
 /** Decline + clear every pending question for a conversation (e.g. on cancel). */

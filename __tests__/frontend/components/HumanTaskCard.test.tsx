@@ -21,13 +21,13 @@ const renderCard = (task: Partial<HumanTaskCallArguments>, result: { ok: true } 
 };
 
 describe('HumanTaskCard', () => {
-  it('shows the question, what to approve and the deadline, with labelled buttons', () => {
+  it('shows the question and what to approve without an expiry, with labelled buttons', () => {
     renderCard({});
 
     expect(screen.getByText('Check the email')).toBeInTheDocument();
     expect(screen.getByText('Send this email?')).toBeInTheDocument();
     expect(screen.getByText('Dear Ben, the meeting moves to Friday.')).toBeInTheDocument();
-    expect(screen.getByText(/Answer by/)).toBeInTheDocument();
+    expect(screen.queryByText(/Answer by/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Reject' })).toBeEnabled();
   });

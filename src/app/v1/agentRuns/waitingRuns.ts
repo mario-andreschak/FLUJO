@@ -4,8 +4,8 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
-import { resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { answerPendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { flowService } from '@/backend/services/flow/index';
@@ -83,7 +83,7 @@ export async function decideRunApprovals(
   let decided = false;
   const paused: RunApprovalDecision[] = [];
   for (const decision of decisions) {
-    if (resolvePendingApproval(conversationId, decision.toolCallId, decision.approve)) decided = true;
+    if (await answerPendingApproval(conversationId, decision.toolCallId, decision.approve)) decided = true;
     else paused.push(decision);
   }
   if (paused.length === 0) return decided;

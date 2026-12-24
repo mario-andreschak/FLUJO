@@ -12,6 +12,9 @@ import { completeRequiredUrlElicitations, createElicitationCompleteHandler } fro
 import { clearElicitationContext, setElicitationContext } from '@/backend/services/mcp/elicitationContext';
 
 const emit = jest.fn();
+jest.mock('@/backend/execution/flow/pendingInputStore', () => ({
+  persistElicitationPendingInput: jest.fn(async () => undefined),
+}));
 jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({
   executionEventBus: { emitterFor: () => emit },
 }));

@@ -245,7 +245,7 @@ export interface CompletionInput {
    * offered it and runs through `clientToolRelay`; without a relay the adapter
    * throws before it starts. No offered tool is ever left out.
    */
-  localToolExecutors?: Record<string, (args: Record<string, unknown>, context?: { signal: AbortSignal }) => Promise<unknown>>;
+  localToolExecutors?: Record<string, (args: Record<string, unknown>, context?: { signal?: AbortSignal; toolCallId?: string }) => Promise<unknown>>;
   /**
    * The way back to whoever offered a tool FLUJO cannot run itself (an outside
    * app on /v1/responses, /v1/messages or /v1/chat/completions, or the machine

@@ -283,24 +283,28 @@ export function acquireFlowRunAdmission<T extends FlowRunAdmissionInput>(input: 
 export interface RunSlotsFull {
   workspace: string;
   processFull: boolean;
+  reason: 'slots' | 'memory';
 }
 
 const slotFreers = new Set<(full: RunSlotsFull) => boolean>();
 
 /**
- * Code whose runs can wait on someone outside FLUJO (callerToolWait.ts) frees
- * one of them when the run slots a waiting run needs are all taken.
+ * Code whose runs wait on a person or an external caller can park one when
+ * run slots or memory are needed. The returned function removes the listener.
  */
-export function onRunSlotsFull(free: (full: RunSlotsFull) => boolean): void {
+export function onRunSlotsFull(free: (full: RunSlotsFull) => boolean): () => void {
   slotFreers.add(free);
+  return () => slotFreers.delete(free);
 }
 
-function freeWaitingSlot(): boolean {
+function freeWaitingSlot(reason: RunSlotsFull['reason']): boolean {
   const config = limits();
   const workspace = getCurrentWorkspace();
   const processFull = runtime.active >= config.maxProcessRuns;
-  if (!processFull && (runtime.workspaces.get(workspace)?.active ?? 0) < config.maxWorkspaceRuns) return false;
-  for (const free of slotFreers) if (free({ workspace, processFull })) return true;
+  if (reason === 'slots'
+    && !processFull
+    && (runtime.workspaces.get(workspace)?.active ?? 0) < config.maxWorkspaceRuns) return false;
+  for (const free of slotFreers) if (free({ workspace, processFull, reason })) return true;
   return false;
 }
 
@@ -330,7 +334,9 @@ export async function acquireFlowRunAdmissionWhenAvailable<T extends FlowRunAdmi
       () => quietRefusals.run(true, () => {
         try { return acquireFlowRunAdmission(input); }
         catch (error) {
-          if (!freed && isFlowRunPressureError(error) && error.code === 'FLOW_RUN_BUSY') freed = freeWaitingSlot();
+          if (!freed && isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_TOO_LARGE') {
+            freed = freeWaitingSlot(error.code === 'FLOW_RUN_MEMORY' ? 'memory' : 'slots');
+          }
           throw error;
         }
       }),

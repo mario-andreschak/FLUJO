@@ -1,15 +1,16 @@
 /**
  * FLUJO's one tool-approval gate for runs that ask live (#1284): agent SDKs that
- * own their tool loop, and sub-flows. The registry, the event bus and the timer
- * are real; only time is moved forward by hand.
+ * own their tool loop, and sub-flows. The registry and event bus are real;
+ * durable conversation persistence is covered by the integration tests.
  */
+jest.mock('@/backend/execution/flow/pendingInputStore', () => ({
+  persistLiveApproval: jest.fn(async () => undefined),
+}));
 import type OpenAI from 'openai';
 import {
   createLiveToolApproval,
-  LIVE_APPROVAL_WAIT_MS,
   requireApprovalOf,
   ToolApprovalUnavailableError,
-  ToolApprovalWaitExpiredError,
   waitForLiveToolDecision,
 } from '@/backend/execution/flow/toolApprovalGate';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
@@ -39,6 +40,7 @@ describe('waitForLiveToolDecision', () => {
     const events: unknown[] = [];
     const unsubscribe = executionEventBus.subscribe('live-approve', (event) => events.push(event));
     const decision = waitForLiveToolDecision('live-approve', call('c1'));
+    await Promise.resolve();
 
     expect(listPendingToolCalls('live-approve').map((pending) => pending.id)).toEqual(['c1']);
     expect(events).toContainEqual(expect.objectContaining({ type: 'run:awaiting_approval' }));
@@ -47,30 +49,22 @@ describe('waitForLiveToolDecision', () => {
     unsubscribe();
   });
 
-  it('ends a wait nobody answers without running the tool, and takes the card back', async () => {
+  it('stays answerable after six hours', async () => {
     jest.useFakeTimers();
-    const decision = waitForLiveToolDecision('live-expire', call('c1'), { waitMs: 60_000 });
-    const outcome = decision.catch((error: unknown) => error);
+    const decision = waitForLiveToolDecision('live-wait', call('c1'));
+    await Promise.resolve();
 
-    jest.advanceTimersByTime(60_000);
+    jest.advanceTimersByTime(6 * 60 * 60 * 1000);
 
-    const error = await outcome;
-    expect(error).toBeInstanceOf(ToolApprovalWaitExpiredError);
-    expect((error as Error).message).toContain('did not run');
-    expect((error as Error).message).not.toContain('a@b.c');
-    expect(listPendingToolCalls('live-expire')).toEqual([]);
-    // A late click finds nothing to approve.
-    expect(resolvePendingApproval('live-expire', 'c1', true)).toBe(false);
-  });
-
-  it('uses a bounded default wait', () => {
-    expect(LIVE_APPROVAL_WAIT_MS).toBeGreaterThan(0);
-    expect(Number.isFinite(LIVE_APPROVAL_WAIT_MS)).toBe(true);
+    expect(listPendingToolCalls('live-wait').map((pending) => pending.id)).toEqual(['c1']);
+    expect(resolvePendingApproval('live-wait', 'c1', true)).toBe(true);
+    await expect(decision).resolves.toBe(true);
   });
 
   it('takes the card back when the run stops', async () => {
     const controller = new AbortController();
     const decision = waitForLiveToolDecision('live-abort', call('c1'), { signal: controller.signal });
+    await Promise.resolve();
 
     controller.abort(new Error('stopped'));
 
@@ -106,6 +100,7 @@ describe('createLiveToolApproval', () => {
 
     await expect(gate!({ id: 'r1', name: 'read_it', args: {} })).resolves.toBe(true);
     const asked = gate!({ id: 'w1', name: 'write_it', args: {} });
+    await Promise.resolve();
     expect(listPendingToolCalls('c').map((pending) => pending.id)).toEqual(['w1']);
     resolvePendingApproval('c', 'w1', false);
     await expect(asked).resolves.toBe(false);

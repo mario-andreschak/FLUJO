@@ -1,5 +1,4 @@
 import os from 'node:os';
-import { LIVE_APPROVAL_WAIT_MS } from '@/backend/execution/flow/toolApprovalGate';
 import type { OpenFleetStep } from '@/shared/openaiResponses/fleetSteps';
 import type { ResponseObject } from '@/shared/openaiResponses/wire';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -9,7 +8,7 @@ import type { ExternalChatTurn } from '../chat/completions/externalChatContinuit
  * The responses FLUJO keeps so a caller can continue them with `previous_response_id` (#1954): only those that end
  * waiting for the caller, because the model called a tool the caller offered, or because a Fleet run here waits for a
  * person's approval. Nothing else is kept. A kept response is forgotten once the caller's continuation got its answer
- * started, or when the caller cancels it, after the wait a run gives its caller, or, the least recently used first,
+ * started, or when the caller cancels it, or, the least recently used first,
  * when more responses wait than this machine keeps. A continuation that fails before its answer starts leaves the
  * response kept, so the caller can send it again. A caller whose response is gone sends the whole conversation again,
  * which every waiting run can continue from.
@@ -41,7 +40,6 @@ export interface WaitingResponse {
   answered: string;
   /** Where this response's answer stopped in the run's events: the continuation's answer starts right after it. */
   resumeSeq?: number;
-  expiresAt: number;
 }
 
 const BYTES_PER_KEPT_RESPONSE = 128 * 1024 * 1024;
@@ -52,10 +50,6 @@ export function waitingResponseCapacity(totalMemory = os.totalmem()): number {
 }
 
 const kept = new Map<string, WaitingResponse>();
-
-function forgetExpired(now: number): void {
-  for (const [id, entry] of kept) if (entry.expiresAt <= now) kept.delete(id);
-}
 
 /** Output items a later request sends back as history: the answer and the caller's tool calls, not this machine's steps. */
 function historyItemsOf(response: ResponseObject): unknown[] {
@@ -81,8 +75,6 @@ export function rememberWaitingResponse(input: {
   const callIds = response.output.flatMap(item => (item.type === 'function_call' || item.type === 'custom_tool_call' ? [item.call_id] : []));
   const asksApproval = Boolean(input.fleet) && response.output.some(item => item.type === 'mcp_approval_request');
   if (response.status !== 'completed' || (!callIds.length && !asksApproval)) return false;
-  const now = Date.now();
-  forgetExpired(now);
   kept.set(response.id, {
     id: response.id,
     workspace: getCurrentWorkspace(),
@@ -94,7 +86,6 @@ export function rememberWaitingResponse(input: {
     ...(input.turn ? { turn: input.turn } : {}),
     answered: (input.answeredBefore ?? '') + answeredText(response),
     ...(input.resumeSeq !== undefined ? { resumeSeq: input.resumeSeq } : {}),
-    expiresAt: now + LIVE_APPROVAL_WAIT_MS,
   });
   keepWithinCapacity();
   return true;
@@ -113,7 +104,6 @@ function keepWithinCapacity(): void {
  * same linked machine. Anyone else is told it does not exist.
  */
 export function findWaitingResponse(id: string, caller: { peerId?: string | null } = {}): WaitingResponse | undefined {
-  forgetExpired(Date.now());
   const entry = kept.get(id);
   if (!entry || entry.workspace !== getCurrentWorkspace()) return undefined;
   if (entry.fleet && entry.fleet.peerId !== caller.peerId) return undefined;
@@ -124,7 +114,7 @@ export function findWaitingResponse(id: string, caller: { peerId?: string | null
 
 /** Keeps a response again that a continuation took (forgot) and then failed before its answer started. */
 export function restoreWaitingResponse(entry: WaitingResponse): void {
-  if (entry.expiresAt <= Date.now() || kept.has(entry.id)) return;
+  if (kept.has(entry.id)) return;
   kept.set(entry.id, entry);
   keepWithinCapacity();
 }

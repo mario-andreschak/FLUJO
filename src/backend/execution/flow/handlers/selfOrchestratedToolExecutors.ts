@@ -49,7 +49,7 @@ export type SelfOrchestratedToolContext = {
  * tools this call actually offers get an executor.
  */
 export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedToolContext): {
-  localToolExecutors: Record<string, (args: Record<string, unknown>) => Promise<unknown>> | undefined;
+  localToolExecutors: NonNullable<import('@/backend/services/model/adapters/types').CompletionInput['localToolExecutors']> | undefined;
   shouldEndAgenticTurn: (() => boolean) | undefined;
 } {
   const {
@@ -126,7 +126,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
   const handBackCallNames = conversationId
     ? (tools ?? []).filter((t) => t.type === 'function' && isHandBackToolName(t.function.name)).map((t) => t.function.name)
     : [];
-  const localToolExecutors: Record<string, (args: Record<string, unknown>) => Promise<unknown>> | undefined =
+  const localToolExecutors: NonNullable<import('@/backend/services/model/adapters/types').CompletionInput['localToolExecutors']> | undefined =
     (hasRunResourceTool || hasMCPResourceTool || hasQuestionTool || hasTodoTool || hasReportProblemTool || hasMcpSkillTool || hasPersonaTool || hasMeetingTool || hasSubflowTool || hasBehaviorTool || hasDetachedSubflowTool || communicationToolNames.length > 0 || toolLoadingCallNames.length > 0 || toolSetCallNames.length > 0 || handBackCallNames.length > 0)
       ? {
           [WRITE_RESOURCE_TOOL_NAME]: async (args: Record<string, unknown>): Promise<unknown> => {
@@ -168,13 +168,14 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
           // question (issue #258): lets a self-orchestrating model ask the user
           // a structured multiple-choice question in-loop and block on the
           // answer, same as the request/response path's processToolCalls branch.
-          [QUESTION_TOOL_NAME]: async (args: Record<string, unknown>): Promise<unknown> => {
+          [QUESTION_TOOL_NAME]: async (args: Record<string, unknown>, localContext): Promise<unknown> => {
             const outcome = await executeQuestionTool(args, {
               conversationId,
               runId,
               node: runResourceNode,
               emit,
               unattended: input.unattended,
+              toolCallId: localContext?.toolCallId,
             });
             if (!outcome.success) throw new Error(outcome.error ?? 'question failed');
             return outcome.data;

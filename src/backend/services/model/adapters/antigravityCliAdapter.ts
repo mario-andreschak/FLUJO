@@ -394,7 +394,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               let resultContent: string;
               let isError = false;
               try {
-                resultContent = JSON.stringify(await awaitTool(() => localExec(args ?? {}, { signal: toolSignal }))) ?? 'null';
+                resultContent = JSON.stringify(await awaitTool(() => localExec(args ?? {}, { signal: toolSignal, toolCallId: callId }))) ?? 'null';
                 if (toolSignal.aborted) throw antigravityAbortError();
                 if (afterToolDispatch) await awaitTool(afterToolDispatch);
               } catch (err) {

@@ -80,6 +80,7 @@ import { publishRunFlowEvent } from './runFlowEvents';
 import { unattendedDriveForward } from './unattendedDriveForward';
 import { findStagedHandoffAssistant, isHandoffToolCall, unansweredOrdinaryCalls } from './stagedHandoff';
 import { decisionsOfThisRun, describeRunError, runSuccessOutput } from './runFlowResult';
+import { parkRunForPendingInput, runLoopFailureResponse } from './runFlowFailure';
 import { validateFlowRunInput } from './runInputValidation';
 import { assertLoadedStateMayRun, loadRunState } from './runStateLoading';
 import { createRunStatistics, resolveRunFlowRevision } from './runStatistics';
@@ -1608,34 +1609,25 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     } // --- End execution block ---
 
   } catch (loopError) {
-    sequenceErrorCleanup = true;
-    log.error(`Unhandled error during execution loop for conv ${effectiveConvId}`, { loopError });
-    if (abortGuard.reconcile(currentAction !== ERROR_ACTION)) {
-      currentAction = ERROR_ACTION;
-    }
-    if (currentAction !== ERROR_ACTION) {
-      const modelDetails = loopError && typeof loopError === 'object' && 'details' in loopError
-        ? loopError.details
-        : undefined;
-      sharedState.lastResponse = {
-        success: false,
-        error: loopError instanceof Error ? loopError.message : String(loopError),
-        errorDetails: loopError instanceof Error
-          ? {
-              name: loopError.name,
-              message: loopError.message,
-              stack: loopError.stack,
-              ...(modelDetails && typeof modelDetails === 'object' ? modelDetails : {}),
-            }
-          : undefined,
-      };
-      currentAction = ERROR_ACTION;
-      // Issue #383 (gap 1): this loop-level catch previously set lastResponse
-      // but never emitted an `error` event, so a failure caught here (as
-      // opposed to inside FlowExecutor.executeStep) was silent on a live run.
-      emitErrorOnce(sharedState, emit, loopError, {
-        nodeId: sharedState.currentNodeId,
-      });
+    if (parkRunForPendingInput(sharedState, isConversationDurabilityFailure(loopError))) {
+      log.info(`Parked conversation ${effectiveConvId} while it waits for a person.`);
+      currentAction = STAY_ON_NODE_ACTION;
+    } else {
+      sequenceErrorCleanup = true;
+      log.error(`Unhandled error during execution loop for conv ${effectiveConvId}`, { loopError });
+      if (abortGuard.reconcile(currentAction !== ERROR_ACTION)) {
+        currentAction = ERROR_ACTION;
+      }
+      if (currentAction !== ERROR_ACTION) {
+        sharedState.lastResponse = runLoopFailureResponse(loopError);
+        currentAction = ERROR_ACTION;
+        // Issue #383 (gap 1): this loop-level catch previously set lastResponse
+        // but never emitted an `error` event, so a failure caught here (as
+        // opposed to inside FlowExecutor.executeStep) was silent on a live run.
+        emitErrorOnce(sharedState, emit, loopError, {
+          nodeId: sharedState.currentNodeId,
+        });
+      }
     }
   }
   if (currentAction === ERROR_ACTION) sequenceErrorCleanup = true;
@@ -1645,7 +1637,11 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // stop, even when the model's answer won the race.
   // Evaluate cancellation even when the SDK abort became ERROR_ACTION, so its
   // durable recovery record cannot classify an intentional stop as retryable.
-  const endAbort = abortGuard.reconcile(currentAction !== ERROR_ACTION);
+  const parkedForPendingInput = currentAction === STAY_ON_NODE_ACTION && sharedState.status === 'waiting'
+    && !!sharedState.pendingInputs?.length;
+  const endAbort = parkedForPendingInput
+    ? undefined
+    : abortGuard.reconcile(currentAction !== ERROR_ACTION);
   if (endAbort) {
     if (currentAction !== ERROR_ACTION) {
       log.info(`Abort (${endAbort}) set at run end for conv ${effectiveConvId}; reporting terminal outcome instead of '${sharedState.status}'.`);
@@ -1738,7 +1734,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       await commitRecoveryTransition(storageKey, sharedState, 'completed', { durability: 'untilNextSave' }, terminalRecoveryEmit);
     } else if (finalStatus === 'capped') {
       await commitRecoveryTransition(storageKey, sharedState, 'capped', { durability: 'untilNextSave' }, terminalRecoveryEmit);
-    } else if (finalStatus === 'awaiting_tool_approval' || finalStatus === 'paused_debug') {
+    } else if (finalStatus === 'waiting' || finalStatus === 'awaiting_tool_approval' || finalStatus === 'paused_debug') {
       await commitRecoveryTransition(storageKey, sharedState, 'paused', {}, terminalRecoveryEmit);
     } else if (finalStatus === 'error') {
       const classified = classifyRecoveryFailure(sharedState.lastResponse);

@@ -35,7 +35,7 @@ import {
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
-import { findLiveApproval, resolvePendingApproval, type LiveApprovalListing } from '@/backend/execution/flow/toolApprovalRegistry';
+import { answerPendingApproval, findLiveApproval, type LiveApprovalListing } from '@/backend/execution/flow/toolApprovalRegistry';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/approvals/[id]/route');
@@ -104,7 +104,7 @@ async function answerLiveApproval(
   if (isPersonaOwnedConversationState(state) && !state?.personaAttribution) {
     return json({ error: 'Persona conversation attribution is incomplete; refusing an unfenced approval.' }, 409);
   }
-  if (!resolvePendingApproval(live.conversationId, live.toolCall.id, action === 'approve')) {
+  if (!await answerPendingApproval(live.conversationId, live.toolCall.id, action === 'approve')) {
     return json({ error: 'This approval is no longer awaiting a decision' }, 404);
   }
   log.info('Answered a live approval from the inbox', { approvalId, conversationId: live.conversationId, action });

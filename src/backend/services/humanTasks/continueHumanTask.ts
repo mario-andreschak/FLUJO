@@ -9,7 +9,7 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
 import {
-  approvalActionFor, decideHumanTask, delegatedHumanTasks, expireHumanTask, type HumanDecisionResult, type HumanTaskReceipt,
+  approvalActionFor, decideHumanTask, delegatedHumanTasks, type HumanDecisionResult, type HumanTaskReceipt,
 } from '@/backend/execution/flow/humanTask';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { acquireFlowRunAdmission, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
@@ -124,27 +124,16 @@ function receiptOf(state: SharedState | undefined, requestId: string): HumanTask
   return applied ? { requestId, decisionId: applied.decisionId, outcome: applied.outcome, decidedAt: applied.decidedAt } : undefined;
 }
 
-/** Record a time-out that is due, then hand the saved answer to the waiting call and save. */
+/** Hand the saved answer to the waiting call and save. */
 async function consumeSavedAnswer(
   conversationId: string,
   target: SharedState,
-  options: { overdue: boolean; now: Date },
 ): Promise<void> {
   const storageKey = `conversations/${conversationId}` as StorageKey;
   const task = target.humanTask;
   if (!task) return;
   const waiting = target.status === 'awaiting_tool_approval'
     && !!target.pendingToolCalls?.some((call) => call.id === task.toolCallId);
-  if (options.overdue && expireHumanTask(target, options.now)) {
-    log.info('A Human step timed out', { conversationId, requestId: task.requestId });
-    await syncHumanTaskEntry(() => updateHumanTaskEntry(task.requestId, {
-      status: 'decided', outcome: 'timed_out', decisionId: target.humanTask!.decision!.decisionId, decidedAt: target.humanTask!.decision!.decidedAt,
-    }), 'timed out');
-    if (!waiting) {
-      FlowExecutor.conversationStates.set(conversationId, target);
-      await persistConversationState(storageKey, target);
-    }
-  }
   if (!waiting || !target.humanTask?.decision) return;
   const applied = await applyApprovalDecision(target, task.toolCallId, approvalActionFor(target.humanTask.decision));
   if (applied.outcome === 'tool_not_found' || applied.outcome === 'human_refused') {
@@ -261,10 +250,10 @@ export async function continueWaitingParent(
 }
 
 /**
- * Continue a run whose Human step has a saved answer, or whose deadline passed.
+ * Continue a run whose Human step has a saved answer.
  *
  * Shared by the answer route, which replies first and continues afterwards, and by the
- * sweep, which picks up overdue steps and answers saved before a crash. Everything
+ * sweep, which picks up answers saved before a crash. Everything
  * happens under the conversation's lock, after reading the saved state again, so two
  * callers can never apply one answer twice: the second finds nothing left to do.
  * Capacity is reserved before the answer is used, so a busy FLUJO leaves the run
@@ -280,7 +269,6 @@ export async function continueHumanTask(
   options: { requestId?: string; expire?: boolean; now?: Date; answer?: HumanTaskAnswerOption } = {},
 ): Promise<HumanTaskContinuation> {
   const root = await waitingRootOf(conversationId);
-  const now = options.now ?? new Date();
   let handOff: { consumeChild?: (install: (state: SharedState) => void) => Promise<void>; source: FlowInvocationSource } | undefined;
   let requestId = options.requestId;
 
@@ -297,17 +285,16 @@ export async function continueHumanTask(
       if (!persona) recordAnswer(state, task.requestId, options.answer);
     }
 
-    const overdue = !task.decision && options.expire === true && now.getTime() >= Date.parse(task.expiresAt);
-    if (!task.decision && !overdue && !(persona && options.answer)) return { status: 'idle' };
+    if (!task.decision && !(persona && options.answer)) return { status: 'idle' };
     const waiting = state.status === 'awaiting_tool_approval'
       && !!state.pendingToolCalls?.some((call) => call.id === task.toolCallId);
     // A run that stopped after the answer was handed over but before the step used it
     // is still 'running' on disk. Anything else has moved on and is left alone.
     if (!waiting && state.status !== 'running') return { status: 'idle' };
-    const source: FlowInvocationSource = overdue || task.decision?.channel === 'expiry' ? 'internal' : 'chat';
+    const source: FlowInvocationSource = task.decision?.channel === 'expiry' ? 'internal' : 'chat';
     const consume = async (target: SharedState) => {
       recordAnswer(target, task.requestId, persona ? options.answer : undefined);
-      await consumeSavedAnswer(conversationId, target, { overdue, now });
+      await consumeSavedAnswer(conversationId, target);
     };
 
     if (root !== conversationId) {

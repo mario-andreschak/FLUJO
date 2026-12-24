@@ -115,6 +115,7 @@ describe('/api/human-tasks', () => {
     })]);
     expect(JSON.stringify(body)).not.toContain('Draft text.');
     expect(JSON.stringify(body)).not.toContain('Fix anything wrong.');
+    expect(body.tasks[0]).not.toHaveProperty('expiresAt');
   });
 
   it('shows one step with its content and digest, and reading changes nothing', async () => {
@@ -127,6 +128,7 @@ describe('/api/human-tasks', () => {
     expect(body).toMatchObject({
       requestId: view.requestId, status: 'waiting', candidate: 'Draft text.', prompt: 'Fix anything wrong.', digest: view.digest,
     });
+    expect(body).not.toHaveProperty('expiresAt');
     expect(FlowExecutor.conversationStates.get('opened')?.status).toBe('awaiting_tool_approval');
   });
 

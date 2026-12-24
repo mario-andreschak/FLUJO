@@ -105,11 +105,9 @@ describe('FlowBuilder CustomNodes', () => {
 
     expect(screen.getByTestId('handle-human-top')).toHaveAttribute('data-type', 'target');
     expect(screen.getByTestId('handle-human-bottom')).toHaveAttribute('data-type', 'source');
-    // A connection from these goes where a no, or a time-out, should lead (#1095).
     expect(screen.getByTestId('handle-human-no')).toHaveAttribute('data-type', 'source');
-    expect(screen.getByTestId('handle-human-timeout')).toHaveAttribute('data-type', 'source');
+    expect(screen.queryByTestId('handle-human-timeout')).not.toBeInTheDocument();
     expect(screen.getByLabelText('No: connect where a no should go')).toBeInTheDocument();
-    expect(screen.getByLabelText('Timed out: connect where a time-out should go')).toBeInTheDocument();
     const summary = within(screen.getByLabelText('Node summary'));
     expect(summary.getByText('Review and edit')).toBeInTheDocument();
     expect(summary.getByText(/Fix anything before it goes out/)).toBeInTheDocument();

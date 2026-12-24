@@ -12,6 +12,7 @@ import { decodeToolName, assertToolIdentityFresh, isToolOfferedInStep } from './
 import OpenAI from 'openai';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { mcpService } from '@/backend/services/mcp';
+import { withElicitationToolCallContext } from '@/backend/services/mcp/elicitationContext';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { combineAbortSignals } from '../combineAbortSignals';
 import { runWithConcurrency } from '@/backend/services/mcp/utils/boundedConcurrency';
@@ -444,6 +445,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             node,
             emit,
             unattended: input.unattended,
+            toolCallId: id,
           });
           const resultContent = outcome.success
             ? (typeof outcome.data === 'string' ? outcome.data : JSON.stringify(outcome.data))
@@ -867,21 +869,25 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             total: progress.total,
             message: progress.message,
           });
-          result = await mcpService.callTool(
-                serverName,
-                toolName,
-                args,
-                timeout,
-                onProgress,
-                decoded.nodeId,
-                callSignal,
-                'model',
-                runOwnerScope,
-                ...(conversationId || input.executionExtensionContext
-                  ? [conversationId ? { conversationId } : undefined] as const
-                  : [] as const),
-                ...(input.executionExtensionContext ? [input.executionExtensionContext] as const : [] as const),
-              );
+          result = await withElicitationToolCallContext({
+            toolCallId: id,
+            ...(runId ? { runId } : {}),
+            ...(node ? { node } : {}),
+          }, () => mcpService.callTool(
+            serverName,
+            toolName,
+            args,
+            timeout,
+            onProgress,
+            decoded.nodeId,
+            callSignal,
+            'model',
+            runOwnerScope,
+            ...(conversationId || input.executionExtensionContext
+              ? [conversationId ? { conversationId } : undefined] as const
+              : [] as const),
+            ...(input.executionExtensionContext ? [input.executionExtensionContext] as const : [] as const),
+          ));
           // The MCP abort is cooperative.  A result may arrive after the
           // Persona lease/meeting generation was replaced; reject it before
           // statistics, resource capture, lineage, or result events observe it.

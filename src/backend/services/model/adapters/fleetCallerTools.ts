@@ -131,7 +131,7 @@ export async function runCallerTool(input: CompletionInput, call: CallerToolCall
     signal.throwIfAborted();
     await input.beforeToolDispatch?.();
     try {
-      const result = await executor(parsed, { signal });
+      const result = await executor(parsed, { signal, toolCallId: call.callId });
       await input.afterToolDispatch?.();
       return outputOf(result as CallToolResult);
     } catch (error) {

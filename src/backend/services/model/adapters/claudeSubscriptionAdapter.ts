@@ -840,7 +840,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               abortController.signal.throwIfAborted();
               await beforeToolDispatch?.();
               abortController.signal.throwIfAborted();
-              const split = splitToolResultMedia(await localExec(args ?? {}) as CallToolResult);
+              const split = splitToolResultMedia(await localExec(args ?? {}, { signal: abortController.signal, toolCallId: callId }) as CallToolResult);
               localMedia = split.mediaItems;
               resultContent = JSON.stringify(split.textResult);
               await afterToolDispatch?.();

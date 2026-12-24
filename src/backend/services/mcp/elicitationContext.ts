@@ -13,7 +13,9 @@
  * Survives Next.js dev hot-reloads via globalThis (same pattern as the
  * ExecutionEventBus and toolApprovalRegistry).
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { workspaceCacheKey } from '@/utils/workspace';
+import type { NodeRef } from '@/shared/types/execution/events';
 
 export interface ElicitationRunContext {
   conversationId: string;
@@ -27,6 +29,25 @@ const globalForCtx = globalThis as typeof globalThis & {
 const contexts: Map<string, ElicitationRunContext> =
   globalForCtx.__flujoElicitationContexts ??
   (globalForCtx.__flujoElicitationContexts = new Map());
+
+export interface ElicitationToolCallContext {
+  toolCallId: string;
+  runId?: string;
+  node?: NodeRef;
+}
+
+const toolCallContext = new AsyncLocalStorage<ElicitationToolCallContext>();
+
+export function withElicitationToolCallContext<T>(
+  context: ElicitationToolCallContext,
+  work: () => Promise<T>,
+): Promise<T> {
+  return toolCallContext.run(context, work);
+}
+
+export function getElicitationToolCallContext(): ElicitationToolCallContext | undefined {
+  return toolCallContext.getStore();
+}
 
 /** Bind a run context to a server name. Called at run start by runFlow.ts. */
 export function setElicitationContext(

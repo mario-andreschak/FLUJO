@@ -1,5 +1,7 @@
 const mockCancelAllToolCalls = jest.fn();
 const mockClearPendingApprovals = jest.fn();
+const mockClearPendingQuestions = jest.fn();
+const mockClearPendingElicitations = jest.fn();
 const mockConversationStates = new Map<string, {
   status: string;
   logicalRunId?: string;
@@ -22,6 +24,12 @@ jest.mock('@/backend/execution/flow/toolCancelRegistry', () => ({
 jest.mock('@/backend/execution/flow/toolApprovalRegistry', () => ({
   clearPendingApprovals: (...args: unknown[]) => mockClearPendingApprovals(...args),
 }));
+jest.mock('@/backend/services/questionRegistry', () => ({
+  clearPendingQuestions: (...args: unknown[]) => mockClearPendingQuestions(...args),
+}));
+jest.mock('@/backend/services/mcp/elicitationRegistry', () => ({
+  clearPendingElicitations: (...args: unknown[]) => mockClearPendingElicitations(...args),
+}));
 
 const mockListPersonaFlowDispatches = jest.fn(async (
   ..._args: unknown[]
@@ -40,6 +48,7 @@ import {
   acquireWorkspaceRunBarrier,
   acquireWorkspaceRunBarrierWhenAvailable,
   cancelAllRunningConversations,
+  cancelConversationExecution,
   registerCancellableRun,
   waitForWorkspaceRunAdmission,
 } from '@/backend/execution/flow/cancellationCoordinator';
@@ -214,6 +223,31 @@ describe('workspace cancellation coordinator', () => {
     expect(report.directRunIds).toContain('other');
     initiating.release();
     other.release();
+  });
+
+  it('cancels a waiting conversation before delete takes its execution lock', async () => {
+    const state = {
+      status: 'waiting',
+      logicalRunId: 'delete-run',
+      conversationId: 'delete-conversation',
+      isCancelled: false,
+    };
+    mockConversationStates.set('delete-conversation', state);
+    const registration = await registerCancellableRun({
+      runId: 'delete-run',
+      conversationId: 'delete-conversation',
+    });
+
+    expect(cancelConversationExecution('delete-conversation', 'Conversation deleted.')).toBe(true);
+
+    expect(registration.signal.aborted).toBe(true);
+    expect(state.isCancelled).toBe(true);
+    expect(mockCancelAllToolCalls).toHaveBeenCalledWith('delete-conversation');
+    expect(mockCancelAllToolCalls).toHaveBeenCalledWith('delete-run');
+    expect(mockClearPendingApprovals).toHaveBeenCalledWith('delete-conversation');
+    expect(mockClearPendingQuestions).toHaveBeenCalledWith('delete-conversation');
+    expect(mockClearPendingElicitations).toHaveBeenCalledWith('delete-conversation');
+    registration.release();
   });
 
   it('cancels active tool calls and pending approvals for live conversations', async () => {

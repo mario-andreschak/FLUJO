@@ -10,12 +10,11 @@ import {
 import { createLogger } from '@/utils/logger';
 import { MCPServerConfig } from '@/shared/types/mcp';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { getElicitationContext } from './elicitationContext';
+import { getElicitationContext, getElicitationToolCallContext } from './elicitationContext';
 import {
   registerPendingElicitation,
   cancelConversationElicitation,
   completeServerUrlElicitation,
-  URL_ELICITATION_TIMEOUT_MS,
   type PendingElicitationMetadata,
 } from './elicitationRegistry';
 import { captureExternalAuthorizationElicitation } from './externalAuthorization';
@@ -27,6 +26,7 @@ import {
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { mcpElicitationEnabled } from '@/shared/utils/mcpClientFeatures';
 import { vetElicitationUrl } from '@/shared/utils/elicitationUrl';
+import { persistElicitationPendingInput } from '@/backend/execution/flow/pendingInputStore';
 
 const log = createLogger('backend/services/mcp/elicitation');
 
@@ -112,9 +112,8 @@ function promptOf(params: ElicitParams): ElicitationPrompt {
 
 /**
  * Show one request to the person in the run that called the tool and wait for
- * the answer. Background runs wait too, with the same bound; the request shows
- * in the conversation and in the approvals inbox, and it cancels itself when
- * nobody answers in time.
+ * the answer. Background runs wait too. The request shows in the conversation
+ * and in the needs-you inbox until it is answered or the run is stopped.
  */
 async function askPerson(
   serverName: string,
@@ -140,10 +139,19 @@ async function askPerson(
   await assertTaskInputCurrent(options);
   if (getElicitationContext(serverName) !== ctx) return { action: 'cancel' };
   const metadata: PendingElicitationMetadata = { ...prompt, conversationId: ctx.conversationId, serverName };
-  // Install the mailbox before publishing the request, including fast answers.
-  const pending = registerPendingElicitation(
-    elicitationId, prompt.mode === 'url' ? URL_ELICITATION_TIMEOUT_MS : undefined, metadata,
-  );
+  const toolCall = getElicitationToolCallContext();
+  await persistElicitationPendingInput(ctx.conversationId, {
+    id: elicitationId,
+    toolCallId: toolCall?.toolCallId ?? elicitationId,
+    ...(toolCall?.runId ? { runId: toolCall.runId } : {}),
+    ...(toolCall?.node ? { node: toolCall.node } : {}),
+    text: prompt.message,
+    mode: prompt.mode,
+    ...(prompt.mode === 'url' ? { url: prompt.url } : { requestedSchema: prompt.requestedSchema }),
+    serverName,
+    unattended: ctx.getUnattended(),
+  });
+  const pending = registerPendingElicitation(elicitationId, undefined, metadata);
   const emit = executionEventBus.emitterFor(ctx.conversationId);
   const cancel = bindToCurrentWorkspace(() => {
     if (cancelConversationElicitation(ctx.conversationId, elicitationId)) emit({ type: 'run:elicitation_cancelled', elicitationId });

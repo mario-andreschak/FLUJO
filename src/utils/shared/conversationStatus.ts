@@ -13,6 +13,7 @@
 
 export type DisplayConversationStatus =
   | 'running'
+  | 'waiting'
   | 'awaiting_tool_approval'
   | 'paused_debug'
   | 'completed'
@@ -50,6 +51,7 @@ export function resolveDisplayConversationStatus(
   if (isStoppedConversation(source)) return 'stopped';
   switch (source.status) {
     case 'running':
+    case 'waiting':
     case 'awaiting_tool_approval':
     case 'paused_debug':
     case 'completed':

@@ -16,6 +16,7 @@ import { delegatedHumanTasks } from '@/backend/execution/flow/humanTask';
 import { pauseChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
 import { createLogger } from '@/utils/logger';
+import { abandonPendingInputs } from './pendingInputState';
 
 const log = createLogger('backend/execution/flow/stopConversationRun');
 
@@ -51,6 +52,8 @@ export async function stopConversationRun(
   }, executionEventBus.emitterFor(conversationId));
   log.info(`Setting cancellation flag for conversation`, { requestId, conversationId });
   sharedState.isCancelled = true;
+  const wasWaitingForInput = sharedState.status === 'waiting';
+  abandonPendingInputs(sharedState, 'stop');
   clearPendingQuestions(conversationId);
   clearPendingElicitations(conversationId);
 
@@ -87,7 +90,7 @@ export async function stopConversationRun(
   const runEndedSilently = sharedState.status === 'running' && !isConversationExecutionLocked(conversationId);
   const wasParked =
     !hadLiveApprovals &&
-    (sharedState.status === 'awaiting_tool_approval' || sharedState.status === 'paused_debug' || runEndedSilently);
+    (wasWaitingForInput || sharedState.status === 'awaiting_tool_approval' || sharedState.status === 'paused_debug' || runEndedSilently);
   if (wasParked) {
     log.info(`Finalizing parked conversation on cancel`, { requestId, conversationId, parkedStatus: sharedState.status });
     sharedState.status = 'error';

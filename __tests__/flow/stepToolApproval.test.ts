@@ -25,6 +25,11 @@ jest.mock('@/backend/services/mcp', () => {
   // Other probes, such as resource listings, have nothing to report in this fixture.
   return { mcpService: new Proxy(known, { get: (target, name: string) => target[name] ?? (async () => ({})) }) };
 });
+const mockPersistLiveApproval = jest.fn(async (..._args: unknown[]) => undefined);
+jest.mock('@/backend/execution/flow/pendingInputStore', () => ({
+  persistLiveApproval: (...args: unknown[]) => mockPersistLiveApproval(...args),
+  persistPendingInputAnswer: jest.fn(async () => ({ state: {}, answer: {} })),
+}));
 let mockBaseUrl = '';
 jest.mock('@/backend/services/flow', () => ({
   flowService: { getFlow: async () => null, loadFlows: async () => [] },
@@ -247,18 +252,24 @@ describe('real runs', () => {
   });
 
   describe('in a sub-flow, which cannot pause on its own (#1284)', () => {
+    const showConversation = (conversationId: string, requireApproval: boolean) => {
+      FlowExecutor.conversationStates.set(conversationId, { conversationId, status: 'running', requireApproval, messages: [] } as never);
+    };
     const askedIn = async (conversationId: string, count: number) => {
-      await waitUntil(() => listPendingToolCalls(conversationId).length >= count, { waitingFor: `${count} pending tool call(s)` });
+      await waitUntil(() => mockPersistLiveApproval.mock.calls.filter((call) => call[0] === conversationId).length >= count,
+        { timeoutMs: 2_000, waitingFor: `${count} saved approval call(s)` });
+      await waitUntil(() => listPendingToolCalls(conversationId).length >= count, { timeoutMs: 2_000, waitingFor: `${count} pending tool call(s)` });
       return listPendingToolCalls(conversationId).map((call) => call.function.name);
     };
 
     it('asks in the conversation on screen and runs only what was approved', async () => {
+      showConversation('root-view', true);
       const run = start('sub-gate', {}, { mode: 'ephemeral', requireApproval: true, approvalConversationId: 'root-view' });
 
       expect(await askedIn('root-view', 2)).toEqual([READ_TOOL, WRITE_TOOL]);
       expect(calledTools()).toEqual([]);
-      resolvePendingApproval('root-view', 'call_0', true);
-      resolvePendingApproval('root-view', 'call_1', false);
+      expect(resolvePendingApproval('root-view', 'call_0', true)).toBe(true);
+      expect(resolvePendingApproval('root-view', 'call_1', false)).toBe(true);
       const result = await run;
 
       expect(result.status).toBe('completed');
@@ -268,10 +279,11 @@ describe('real runs', () => {
     });
 
     it('asks for a step rule instead of failing the run', async () => {
+      showConversation('root-view-2', false);
       const run = start('sub-step', { requireApprovalFor: ['write_it'] }, { mode: 'ephemeral', approvalConversationId: 'root-view-2' });
 
       expect(await askedIn('root-view-2', 1)).toEqual([WRITE_TOOL]);
-      resolvePendingApproval('root-view-2', 'call_1', true);
+      expect(resolvePendingApproval('root-view-2', 'call_1', true)).toBe(true);
 
       expect((await run).status).toBe('completed');
       expect(calledTools().sort()).toEqual(['read_it', 'write_it']);
@@ -384,10 +396,16 @@ describe('models that run their own tool loop', () => {
     } as never);
     const options = generate.mock.calls[0]?.[4] as { requestToolApproval?: (call: { id: string; name: string; args: Record<string, unknown> }) => Promise<boolean> } | undefined;
 
+    FlowExecutor.conversationStates.set('viewed-conv', {
+      conversationId: 'viewed-conv', status: 'running', requireApproval: true, messages: [],
+    } as never);
     const decision = options!.requestToolApproval!({ id: 'sdk-1', name: READ_TOOL, args: {} });
+    await waitUntil(() => mockPersistLiveApproval.mock.calls.some((call) => call[0] === 'viewed-conv'),
+      { timeoutMs: 2_000, waitingFor: 'the durable approval save' });
+    await waitUntil(() => listPendingToolCalls('viewed-conv').length === 1, { timeoutMs: 2_000, waitingFor: 'the saved approval' });
     expect(listPendingToolCalls('viewed-conv').map((call) => call.id)).toEqual(['sdk-1']);
     expect(listPendingToolCalls('child-run')).toEqual([]);
-    resolvePendingApproval('viewed-conv', 'sdk-1', true);
+    expect(resolvePendingApproval('viewed-conv', 'sdk-1', true)).toBe(true);
     await expect(decision).resolves.toBe(true);
   });
 
@@ -424,8 +442,9 @@ describe('models that run their own tool loop', () => {
 
       live.requireApproval = true; // what saving the box during the run does
       const decision = gate!({ id: 'after', name: READ_TOOL, args: {} });
+      await waitUntil(() => listPendingToolCalls(conversationId).length === 1, { timeoutMs: 2_000, waitingFor: 'the saved approval' });
       expect(listPendingToolCalls(conversationId).map((call) => call.id)).toEqual(['after']);
-      resolvePendingApproval(conversationId, 'after', false);
+      expect(resolvePendingApproval(conversationId, 'after', false)).toBe(true);
       await expect(decision).resolves.toBe(false);
 
       live.requireApproval = false;
