@@ -254,7 +254,7 @@ describe('saved native origin lineage', () => {
     const saved = JSON.parse(await fs.readFile(file, 'utf8'));
     await fs.writeFile(file, JSON.stringify({ ...saved, input: 'x'.repeat(5 * 1024 * 1024) }));
     const others = Array.from({ length: 5_000 }, (_, index) => `other-${index}`);
-    for (const id of others) await fs.writeFile(path.join(path.dirname(file), `${id}.json`), JSON.stringify({ taskId: id, childConversationId: 'someone-else' }));
+    await Promise.all(others.map((id) => fs.writeFile(path.join(path.dirname(file), `${id}.json`), JSON.stringify({ taskId: id, childConversationId: 'someone-else' }))));
     expect((await readNativeOriginLineage(input)).edges[0].receiptId).toBe(task.taskId);
     root.launchedTaskIds = [...others.slice(0, 300), task.taskId];
     await saveState(root);

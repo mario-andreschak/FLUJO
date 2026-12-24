@@ -12,6 +12,7 @@ import { checkUltrateamMember, checkUltrateamProposal, ULTRATEAM_EFFORTS, type U
 import { attachTeamToMeeting } from './meetingSink';
 import { enableUltrateamChat, loadUltrateamSettings, withOutsideFolder, withOutsideFolders } from './teamSettings';
 import { createTeamChat, resolveTeamModel } from './teamChat';
+import { sendBoardMessage } from './boardMessage';
 import { UltrateamActionError } from './teamErrors';
 import {
   ensureUltrateamRunning, giveSeatFreshAgent, occupantTurnsOf, releaseMember, startUltrateam, stopMemberLoop, stopOutsideWorker, stopUltrateam, withUltrateamBoard,
@@ -133,7 +134,7 @@ async function onOpenBoard<T>(teamId: string, change: (team: Board) => Promise<T
 async function tellLead(record: UltrateamRecord, text: string): Promise<void> {
   const lead = record.members.find((member) => member.role === 'lead');
   if (!lead) return;
-  await onOpenBoard(record.teamId, (team) => team.supervisor().call('factory_message', { recipient: lead.name, text, kind: 'progress' }))
+  await onOpenBoard(record.teamId, (team) => sendBoardMessage(team, { recipient: lead.name, text, kind: 'progress' }))
     .catch((error) => log.warn('Could not tell the lead about a change to its team', { teamId: record.teamId, error }));
 }
 
@@ -297,7 +298,7 @@ export async function messageUltrateamLead(teamId: string, text: unknown, taskId
   const about = stringChange(taskId, 'taskId', 128);
   const lead = record.members.find((member) => member.role === 'lead')!;
   try {
-    return await onOpenBoard(teamId, (team) => team.supervisor().call('factory_message', {
+    return await onOpenBoard(teamId, (team) => sendBoardMessage(team, {
       recipient: lead.name, text: message, ...(about.set && about.value ? { taskId: about.value } : {}),
     }));
   } catch (error) {
