@@ -42,7 +42,7 @@ test('private password changes remain available alongside optional retirement mi
     json: async () => ({ initialized: true, locked: true, protection: 'passphrase' }) });
   render(<EncryptionSettings open />);
   expect(await screen.findByText('settings.encryption.statusCustom')).toBeInTheDocument();
-  expect(screen.getByLabelText('settings.encryption.currentPassword')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'settings.encryption.changeAction' })).toBeInTheDocument();
   expect(screen.getByText('settings.migration.title')).toBeInTheDocument();
   expect(screen.queryByText('settings.encryption.migrationRequired')).not.toBeInTheDocument();
 });

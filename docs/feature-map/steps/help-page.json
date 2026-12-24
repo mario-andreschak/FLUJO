@@ -5,7 +5,7 @@
   {"do": "shot", "out": "help/guide.png"},
   {"do": "click", "role": "button", "name": "A report about this FLUJO, to send along"},
   {"do": "click", "role": "button", "name": "Create report"},
-  {"do": "expect-text", "text": "FLUJO diagnostic report", "timeout": 60000},
+  {"do": "expect-state", "role": "textbox", "name": "Report (read it before you share it)", "state": "filled", "timeout": 60000},
   {"do": "shot", "out": "help/report.png"},
   {"do": "click", "role": "button", "name": "Use FLUJO from other programs"},
   {"do": "click", "role": "link", "name": "All addresses (API)"},

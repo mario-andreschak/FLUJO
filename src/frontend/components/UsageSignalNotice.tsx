@@ -11,11 +11,11 @@ const ADDRESS = '/api/telemetry/daily-active';
 
 /** Says once, before anything is sent, that FLUJO counts how many people use it. For the start page. */
 export default function UsageSignalNotice() {
-  const { settings, updateSettings } = useStorage();
+  const { settings, settingsHydrated, updateSettings } = useStorage();
   const { t } = useI18n();
   const [isClosed, setIsClosed] = useState(false);
   const { value } = useReading<{ told: boolean }>(`${ADDRESS}/notice`);
-  const isShown = value?.told === false && settings.telemetry?.enabled !== false && !isClosed;
+  const isShown = settingsHydrated && value?.told === false && settings.telemetry?.enabled !== false && !isClosed;
 
   useEffect(() => {
     if (isShown) request(`${ADDRESS}/notice`, 'POST').catch(() => undefined);

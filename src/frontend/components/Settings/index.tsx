@@ -64,7 +64,7 @@ export default function Settings() {
               htmlInput: { 'aria-label': t('settings.search') },
               input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
             }}
-            sx={{ width: 'min(240px, 100%)' }}
+            sx={{ width: 240, maxWidth: '100%' }}
           />
         )}
       />

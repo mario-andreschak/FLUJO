@@ -3,9 +3,10 @@ import UsageSignalSettings from '@/frontend/components/Settings/UsageSignalSetti
 import UsageSignalNotice from '@/frontend/components/UsageSignalNotice';
 
 let mockTelemetry: { enabled?: boolean } | undefined;
+let mockHydrated = true;
 const mockUpdateSettings = jest.fn(async (_settings: unknown) => undefined);
 jest.mock('@/frontend/contexts/StorageContext', () => ({
-  useStorage: () => ({ settings: { speech: { enabled: true }, telemetry: mockTelemetry }, updateSettings: mockUpdateSettings }),
+  useStorage: () => ({ settings: { speech: { enabled: true }, telemetry: mockTelemetry }, settingsHydrated: mockHydrated, updateSettings: mockUpdateSettings }),
 }));
 
 const originalFetch = global.fetch;
@@ -44,6 +45,17 @@ it('tells once that FLUJO counts, remembers that it did, and takes no for an ans
   mockTelemetry = { enabled: false };
   rerender(<UsageSignalNotice />);
   expect(screen.queryByRole('region')).not.toBeInTheDocument();
+});
+
+it('waits until it knows what the person chose before', async () => {
+  mockHydrated = false;
+  const { rerender } = render(<UsageSignalNotice />);
+  await settle();
+  expect(screen.queryByRole('region')).not.toBeInTheDocument();
+  expect(posts).toEqual([]);
+  mockHydrated = true;
+  rerender(<UsageSignalNotice />);
+  expect(await screen.findByRole('region')).toBeInTheDocument();
 });
 
 it.each([['who were told already', true, undefined], ['who do not want to be counted', false, false]])('stays silent for people %s', async (_who, wasTold, enabled) => {

@@ -14,5 +14,5 @@
   {"do": "shot", "out": "settings/search.png"},
   {"do": "press", "key": "Escape"},
   {"do": "goto", "route": "/settings?section=theme"},
-  {"do": "expect-text", "text": "Same as my computer", "timeout": 60000}
+  {"do": "wait-for", "role": "combobox", "name": "Colours", "timeout": 60000}
 ]
