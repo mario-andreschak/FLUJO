@@ -49,7 +49,7 @@ import {
 } from '@/shared/types/model/provider';
 import { keyDestinationName, sameKeyDestination, type KeyDestination } from '@/shared/types/model/keyDestination';
 import { MASKED_API_KEY } from '@/shared/types/constants';
-import { FLEET_MODEL_PROVIDER, isFleetModel } from '@/shared/fleetModels';
+import { isA2AModel, runsElsewhere } from '@/shared/a2aModels';
 import { profileLabel } from '../providerLabel';
 import { modelService } from '@/frontend/services/model';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -148,7 +148,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
   const promptBuilderRef = useRef<PromptBuilderRef>(null);
   const discoveryRequestIdRef = useRef(0);
   const currentProfile = getProviderProfile(formState.provider, formState.adapter);
-  const runsElsewhere = isFleetModel(model);
+  const elsewhere = runsElsewhere(model);
   // Ollama ignores keys; like the guided setup, an empty key is stored as the placeholder "ollama".
   const keylessProvider = currentProfile.provider === 'ollama';
   const apiKeyOptional = keylessProvider || supportsLocalModelAuth(currentProfile.adapter);
@@ -720,11 +720,11 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                     labelId="provider-profile-label"
                     label={t('models.modal.provider')}
                     value={currentProfile.id}
-                    disabled={runsElsewhere}
+                    disabled={elsewhere}
                     onChange={(e) => handleSelectProfile(e.target.value)}
                   >
                     {/* Grouped by vendor with a mark per provider (#1278). */}
-                    {groupProviderProfiles(PROVIDER_PROFILES.filter(profile => runsElsewhere === (profile.provider === FLEET_MODEL_PROVIDER))).flatMap(({ group, profiles }) => [
+                    {groupProviderProfiles(PROVIDER_PROFILES.filter(profile => elsewhere ? profile.id === currentProfile.id : !runsElsewhere({ provider: profile.provider, id: '' }))).flatMap(({ group, profiles }) => [
                       <ListSubheader key={`group-${group}`} sx={{ lineHeight: 2.4, fontWeight: 700 }}>
                         {t(`models.providerGroup.${group}`)}
                       </ListSubheader>,
@@ -743,8 +743,8 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                   </Select>
                 </FormControl>
 
-                {runsElsewhere ? (
-                  <Alert severity="info" sx={{ mt: 1, mb: 1 }}>{t('models.fleet.modalInfo')}</Alert>
+                {elsewhere ? (
+                  <Alert severity="info" sx={{ mt: 1, mb: 1 }}>{t(isA2AModel(model) ? 'models.outside.modalInfo' : 'models.fleet.modalInfo')}</Alert>
                 ) : (
                 <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, mb: 1, display: 'block' }}>
                   {t('models.modal.usesSdk', { sdk: currentProfile.sdkLabel })}
@@ -794,7 +794,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                   />
                 )}
 
-                {!runsElsewhere && <Box sx={{ position: 'relative', mt: 1, mb: 1 }}>
+                {!elsewhere && <Box sx={{ position: 'relative', mt: 1, mb: 1 }}>
                   <TextField
                     name="ApiKey"
                     margin="dense"
@@ -861,7 +861,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                 )}
                 <Autocomplete
                   freeSolo
-                  disabled={runsElsewhere}
+                  disabled={elsewhere}
                   loading={isLoadingModels}
                   options={
                     canDiscoverProviderModels && visibleProviderModels.length > 0

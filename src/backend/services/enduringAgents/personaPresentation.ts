@@ -176,6 +176,7 @@ export function projectPersonaPresentation(
   options: {
     activeActivityId?: string;
     now?: number;
+    interruptedTaskIds?: ReadonlySet<string>;
   } & ActivityResults = {},
 ): PersonaPresentationSummary {
   const now = options.now ?? Date.now();
@@ -259,6 +260,7 @@ export function projectPersonaPresentation(
       blockerTitles: item.dependencyIds
         .filter((id) => byWorkItemId.get(id)?.status !== 'completed')
         .map((id) => byWorkItemId.get(id)?.title ?? 'Unavailable task'),
+      ...(options.interruptedTaskIds?.has(item.id) ? { interrupted: true as const } : {}),
       ...(item.completedAt !== undefined ? { completedAt: item.completedAt } : {}),
       ...(item.status === 'completed' && resultSummary ? { resultSummary } : {}),
       ...(links.length > 0 ? { recordLinks: links } : {}),

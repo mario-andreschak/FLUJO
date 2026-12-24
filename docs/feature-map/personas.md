@@ -16,6 +16,7 @@ A Persona is an agent with memory: a long-lived AI teammate made from a Role. It
 - `personas-memory-bring-back`: "Forgotten" at the end of "Memory" has "Bring back" on every note, and "Choose all" to bring back many at once.
 - `personas-memory-by-itself`: the switch "Keep by itself what came up in several chats" under "Memory" holds for all agents with memory of the workspace and is off at first.
 - `personas-tasks`: "Goals" with "Give it a goal", and the open tasks with "New task". A task has "Start", "Pause" or "Go on", and in "More for <task>" "Do it earlier", "Do it later", "Mark as done", "Stop" and "Delete"; a click on it opens its fields, which save by themselves. "Done and stopped" holds the rest.
+- `personas-interrupted-work`: when a run on another machine was stopped or lost in the middle, the task or goal says "This work was interrupted. What it had already done is not certain." with "Go on" and "Start again", under "Needs you" on "Overview" and in "Tasks". Nothing starts again before one of them is chosen.
 - `personas-goal`: a goal can be paused, stopped and, with "Undo" or "Go on", continued. "When it ends and how often it works" holds its limits (900 seconds between two times and 48 times a day at first).
 - `personas-history`: "Chats" with this agent, and "What it did" with the filters "Kind", "Outcome" and "Since".
 - `personas-delete`: "Delete agent" deletes at once and shows "Bring back", which returns it with its memory, tasks and history for as long as "Recently deleted" keeps things.

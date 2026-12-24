@@ -18,6 +18,11 @@ const createPublicRoleMock = jest.fn();
 const assertLocalRequestMock = jest.fn();
 const assertUnlockedMock = jest.fn();
 
+const interruptedTasksMock = jest.fn(async (_personaId: string, _taskIds: readonly string[]) => new Set<string>());
+jest.mock('@/backend/services/originalOwner/interrupted', () => ({
+  interruptedTasks: (...args: [string, readonly string[]]) => interruptedTasksMock(...args),
+}));
+
 jest.mock('@/backend/services/enduringAgents', () => {
   class PersonaFactoryConflictError extends Error {}
   class RoleVersionNotFoundError extends Error {
@@ -184,6 +189,25 @@ describe('/v1/personas', () => {
 });
 
 describe('/v1/personas/[personaId]', () => {
+  it('asks only for unfinished Tasks that nothing is working on whether they were interrupted', async () => {
+    const bundle = { persona: { id: 'jim' }, memoryItems: [], activities: [], mailboxItems: [], lease: null, workItems: [
+      { id: 'work_lost', status: 'blocked' }, { id: 'work_running', status: 'in_progress' },
+      { id: 'work_done', status: 'completed' }, { id: 'work_stopped', status: 'cancelled' }] };
+    readPersonaRuntimeSnapshotMock.mockResolvedValueOnce({ bundle, runtime: { projection: { active: null }, recentEvents: [] } });
+    listPersonaRuntimeRecordsStrictMock.mockResolvedValueOnce({ activities: [], mailboxItems: [] });
+    const dispatch = (id: string, state: string, sourceId: string) => ({ id, state, createdAt: 1, updatedAt: 1,
+      admission: { source: { kind: 'assignment', sourceId } } });
+    listPersonaFlowDispatchesMock.mockResolvedValueOnce([dispatch('old', 'error', 'work_lost'), dispatch('now', 'running', 'work_running')]);
+    interruptedTasksMock.mockResolvedValueOnce(new Set(['work_lost']));
+    projectPersonaPresentationMock.mockReturnValueOnce({});
+    const response = await getPersona(request('/v1/personas/jim') as never,
+      { params: Promise.resolve({ personaId: 'jim' }) } as never);
+    expect(response.status).toBe(200);
+    expect(interruptedTasksMock).toHaveBeenLastCalledWith('jim', ['work_lost']);
+    expect(projectPersonaPresentationMock).toHaveBeenLastCalledWith(bundle,
+      expect.objectContaining({ interruptedTaskIds: new Set(['work_lost']) }));
+  });
+
   it('returns a complete inspectable bundle or 404', async () => {
     const bundle = {
       persona: { id: 'jim' }, memoryItems: [], workItems: [],

@@ -126,6 +126,7 @@ export type PersonaWorkItemControlAction =
   | 'pause'
   | 'stop'
   | 'retry'
+  | 'restart'
   | 'move_earlier'
   | 'move_later';
 

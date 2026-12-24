@@ -7,15 +7,16 @@ import { resolveOwnerRequest } from '@/backend/services/security/ownerAccess';
 import { createOwnerSession } from '@/backend/services/security/ownerSession';
 import { issueOwnerCredential, type OwnerPolicy } from '@/backend/services/security/ownerCredentials';
 import { withOriginalOwnerHistoryAccess, assertOriginalOwnerHistoryAccess } from '@/backend/services/originalOwner/history';
-import { readOriginalOwnerBook } from '@/backend/services/originalOwner/store';
-import { ownerDigest, type OriginalOwnerBook } from '@/backend/services/originalOwner/types';
+import { readOriginalOwnerBook, readOriginalOwnerRuns } from '@/backend/services/originalOwner/store';
+import { ownerDigest, type OriginalOwnerBook, type OriginalOwnerRun } from '@/backend/services/originalOwner/types';
 import { assertExecutionStateAccess, assertExecutionExtensionCurrent, executionExtensionSinglePhysicalAttempt } from '@/backend/execution/extensions';
 
-jest.mock('@/backend/services/originalOwner/store', () => ({ readOriginalOwnerBook: jest.fn() }));
+jest.mock('@/backend/services/originalOwner/store', () => ({ readOriginalOwnerBook: jest.fn(), readOriginalOwnerRuns: jest.fn() }));
 
 let directory: string;
 let owner: Awaited<ReturnType<typeof installOwnerFixture>>;
 let book: OriginalOwnerBook;
+let runs: OriginalOwnerRun[];
 let state: {
   conversationId: string; logicalRunId: string; executionExtensionOwned: boolean; flowId: string;
   flowSnapshot: { id: string }; personaAttribution: { personaId: string; activityId: string; behaviorRevisionId: string };
@@ -44,20 +45,22 @@ beforeEach(async () => {
   directory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-original-owner-history-'));
   owner = await installOwnerFixture(directory);
   const approval = { ownerId: 'fixture-owner', credentialId: 'historical-owner-credential', policyRevision: ownerDigest('old policy') };
-  book = { version: 1, accounts: [{ id: 'account', ownerId: 'fixture-owner', modelId: 'model',
+  book = { accounts: [{ id: 'account', ownerId: 'fixture-owner', modelId: 'model',
     kind: 'openai', modelDigest: ownerDigest('model'), credential: 'encrypted:private-history-fixture',
     routingHeaders: {}, state: 'revoked', approval, createdAt: 1, updatedAt: 2 }],
   enrollments: [{ id: 'enrollment', workspace: getCurrentWorkspace(), ownerId: 'fixture-owner', personaId: 'persona', taskId: 'task',
     accountId: 'account', modelId: 'model', workerAuthorizationDigest: ownerDigest('old worker'),
     budget: { maxModelSteps: null, maxOutputTokens: null }, approval, allowedTools: [], commands: [],
-    state: 'revoked', createdAt: 1, updatedAt: 2 }], steps: [],
-  runs: [{ id: ownerDigest('genuine original run'), enrollmentId: 'enrollment', ownerId: 'fixture-owner',
+    state: 'revoked', createdAt: 1, updatedAt: 2 }], steps: [] };
+  runs = [{ id: ownerDigest('genuine original run'), enrollmentId: 'enrollment', ownerId: 'fixture-owner',
     workspace: getCurrentWorkspace(), personaId: 'persona', taskId: 'task', activityId: 'activity', dispatchId: 'dispatch',
     revisionId: 'revision', conversationId, runId: 'run', modelId: 'model', modelDigest: ownerDigest('model'),
-    flowId: 'flow', planDigest: ownerDigest('frozen flow'), createdAt: 1 }] };
+    flowId: 'flow', planDigest: ownerDigest('frozen flow'), createdAt: 1 }];
   state = { conversationId, logicalRunId: 'run', executionExtensionOwned: true, flowId: 'flow', flowSnapshot: { id: 'flow' },
     personaAttribution: { personaId: 'persona', activityId: 'activity', behaviorRevisionId: 'revision' } };
   jest.mocked(readOriginalOwnerBook).mockReset().mockImplementation(async () => book);
+  jest.mocked(readOriginalOwnerRuns).mockReset().mockImplementation(async ({ conversationId, runId }) => runs
+    .filter(run => run.conversationId === conversationId && run.runId === runId));
 });
 afterEach(async () => {
   await owner.restore();
@@ -105,24 +108,24 @@ it('refuses forged owner identity headers, an invalid bearer, and insufficient s
 });
 
 it('does not grant Controller or Worker DTO history without a private genuine run claim', async () => {
-  const privateRun = book.runs![0];
-  book.runs = undefined;
+  const privateRun = runs[0];
+  runs = [];
   const dto = { ...state, originalOwnerRun: privateRun, ownerId: 'fixture-owner' };
   await withOriginalOwnerHistoryAccess(request(), async () => {
     await expect(assertExecutionStateAccess(dto, conversationId))
       .rejects.toMatchObject({ code: 'trusted_execution_context_required' });
   });
-  book.runs = [privateRun];
+  runs = [privateRun];
   process.env.FLUJO_WORKER_MODE = '1';
   await withOriginalOwnerHistoryAccess(request(), async () => { await expect(inspect()).resolves.toBe(false); });
 });
 
 it.each(['owner', 'enrollment-owner', 'account-owner', 'workspace', 'persona', 'activity', 'revision', 'run', 'flow', 'model'] as const)
   ('refuses a mismatched %s in the private run and saved state join', async mismatch => {
-    if (mismatch === 'owner') book.runs![0].ownerId = 'another-owner';
+    if (mismatch === 'owner') runs[0].ownerId = 'another-owner';
     if (mismatch === 'enrollment-owner') book.enrollments[0].ownerId = 'another-owner';
     if (mismatch === 'account-owner') book.accounts[0].ownerId = 'another-owner';
-    if (mismatch === 'workspace') book.runs![0].workspace = 'another-workspace';
+    if (mismatch === 'workspace') runs[0].workspace = 'another-workspace';
     if (mismatch === 'persona') state.personaAttribution.personaId = 'another-persona';
     if (mismatch === 'activity') state.personaAttribution.activityId = 'another-activity';
     if (mismatch === 'revision') state.personaAttribution.behaviorRevisionId = 'another-revision';
