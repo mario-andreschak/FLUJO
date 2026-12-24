@@ -16,7 +16,7 @@ import { fleetActivity, recordFleetEvent, startFleetEvents } from './events';
 import { fingerprint, getThisMachine, isValidCard, thisMachineId } from './identity';
 import { hasOpenInbox } from './inbox';
 import { introductionsSoon, introductionsView } from './introductions';
-import { linkName, listLinks, updateLink } from './links';
+import { getLink, linkName, listLinks, updateLink } from './links';
 import { describeManaged } from './machines';
 import { machineCardAnswers, routeViews, type RouteView } from './routes';
 import { fleetSecretsView } from './sealing';
@@ -295,12 +295,12 @@ async function buildLocalDescription(workspace: string, tick: number): Promise<F
 
 /**
  * This machine's own description, for `GET /api/fleet/local/describe` and the Fleet page. Reads the workspace the
- * route selected; kept 15 seconds so linked machines polling it cost little.
+ * route selected; kept 15 seconds so linked machines polling it cost little. A `fresh` one is read now.
  */
-export async function describeThisMachine(): Promise<FleetLocalDescription> {
+export async function describeThisMachine({ fresh = false }: { fresh?: boolean } = {}): Promise<FleetLocalDescription> {
   const workspace = getCurrentWorkspace();
   const cache = shared().local;
-  const hit = cache.get(workspace);
+  const hit = fresh ? undefined : cache.get(workspace);
   if (hit?.work && canJoin(hit)) return hit.work;
   if (hit?.value && hit.at !== undefined && Date.now() - hit.at < LOCAL_CACHE_MS && isDescriptionCurrent(hit.tick)) return hit.value;
   const tick = startDescribeRead();
@@ -367,10 +367,17 @@ async function describePeer(link: FleetLinkRecord, force = false): Promise<Cache
   }
 }
 
-/** What a linked machine offers (names only), read through the link now. Wakes a sleeping machine, unless it is a `background` read. */
-export async function remoteResources(machineId: string, options: { background?: boolean } = {}): Promise<FleetRemoteResources> {
+/**
+ * What a linked machine offers (names only), read there now and not taken from what it said seconds ago. Wakes a
+ * sleeping machine; a `background` read fails instead of sending it anything, because a cloud machine starts as soon
+ * as a request reaches its address.
+ */
+export async function remoteResources(machineId: string, { background = false }: { background?: boolean } = {}): Promise<FleetRemoteResources> {
+  const link = background ? await getLink(machineId) : undefined;
+  const state = link && (await describeManaged(link)).state;
+  if (state && ASLEEP.has(state)) throw FleetError.of('PEER_UNREACHABLE', 'That machine is asleep, and looking again does not wake it.');
   const tick = startDescribeRead();
-  const value = await fleetJson<FleetLocalDescription>(machineId, DESCRIBE_PATH, { ...options, timeoutMs: DESCRIBE_TIMEOUT_MS * 3 });
+  const value = await fleetJson<FleetLocalDescription>(machineId, `${DESCRIBE_PATH}?refresh=1`, { background, timeoutMs: DESCRIBE_TIMEOUT_MS * 3 });
   const at = Date.now();
   keepPeerDescription(machineId, { at, tick, value, valueAt: at });
   return value.resources;

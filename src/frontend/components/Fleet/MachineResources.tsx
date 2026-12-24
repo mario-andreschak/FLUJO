@@ -28,6 +28,8 @@ const TABS: Array<{ key: ResourceTab; label: TranslationKey }> = [
   { key: 'personas', label: 'fleet.resources.personas' },
   { key: 'meetings', label: 'fleet.resources.meetings' },
 ];
+/** What opens on the machine it is on. */
+const OPENS_THERE: ReadonlySet<ResourceTab> = new Set(['agents', 'chats', 'personas', 'meetings']);
 
 export interface MachineResourcesProps {
   machine: FleetMachineView;
@@ -42,6 +44,8 @@ interface Row {
   chip?: string;
   /** The page that shows this item on that machine. */
   path?: string;
+  /** What a screen reader says for it, when "Open … on …" does not fit. */
+  openLabel?: string;
 }
 
 /** A tool server's state there, in plain words. */
@@ -127,6 +131,7 @@ export default function MachineResources({ machine, openWindow = defaultOpenWind
   const tabs = TABS.filter((entry) => entry.key !== 'meetings' || resources?.meetings);
   const shown = tabs.some((entry) => entry.key === tab) ? tab : 'models';
   const olderOf = (key: ResourceTab) => (key === 'chats' || key === 'meetings' ? resources?.older?.[key] : undefined) ?? 0;
+  const opensMachine = (name: string) => t('fleet.resources.opensMachine', { name, machine: machine.name });
   const openKey = (path: string) => `resource-open:${machine.machineId}:${path}`;
   const open = async (path: string) => {
     setOpenProblem(null);
@@ -161,7 +166,8 @@ export default function MachineResources({ machine, openWindow = defaultOpenWind
     const older = olderOf(shown);
     if (older > 0) {
       const allThere = shown === 'chats' ? '/chat' : '/meetings';
-      rows.push({ key: 'older', primary: t('fleet.resources.older', { count: formatNumber(older) }), path: canOpen ? allThere : undefined });
+      const primary = t('fleet.resources.older', { count: formatNumber(older) });
+      rows.push({ key: 'older', primary, path: canOpen ? allThere : undefined, openLabel: opensMachine(primary) });
     }
     if (rows.length === 0) return <Typography variant="body2" color="text.secondary" sx={{ py: 1.5 }}>{t('fleet.resources.empty')}</Typography>;
     return (
@@ -180,7 +186,7 @@ export default function MachineResources({ machine, openWindow = defaultOpenWind
                 <ListItemButton
                   onClick={() => void open(path)}
                   disabled={actions.isPending(openKey(path))}
-                  aria-label={t('fleet.resources.openThere', { name: row.primary, machine: machine.name })}
+                  aria-label={row.openLabel ?? t('fleet.resources.openThere', { name: row.primary, machine: machine.name })}
                   sx={{ gap: 1, py: 0.75, px: 0.5, borderRadius: 1.5 }}
                 >
                   {text}
@@ -225,8 +231,12 @@ export default function MachineResources({ machine, openWindow = defaultOpenWind
         )}
         {problem && <FleetProblemAlert problem={problem} onRetry={() => setRead({ wake: true })} />}
         {openProblem && <FleetProblemAlert problem={openProblem} />}
-        {shown === 'meetings' && (canOpen ? (
+        {!canOpen && OPENS_THERE.has(shown) && (
+          <Typography variant="body2" color="text.secondary">{controlWhy(machine.controls?.open, t)}</Typography>
+        )}
+        {canOpen && shown === 'meetings' && (
           <Button
+            aria-label={opensMachine(t('meetings.new'))}
             variant="outlined"
             size="small"
             startIcon={<AddRounded />}
@@ -237,9 +247,7 @@ export default function MachineResources({ machine, openWindow = defaultOpenWind
           >
             {t('meetings.new')}
           </Button>
-        ) : (
-          <Typography variant="body2" color="text.secondary">{controlWhy(machine.controls?.open, t)}</Typography>
-        ))}
+        )}
         {list}
       </Box>
     </Box>

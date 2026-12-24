@@ -2,9 +2,11 @@
 // Real check of meetings across machines (#1912): starts two throwaway FLUJOs from this checkout (A and B) and a local
 // stand-in AI (no key, no cost), links them, and then does in a real browser what a person does. On A's Fleet page it
 // opens B's Meetings tab, presses "New meeting", sets the meeting up in the window of B that opens (a Persona and an
-// AI of B and an AI of A take part), waits until the meeting on B is over, and sees it in A's list after coming back,
-// from where it opens. Then it holds a meeting on A in which an agent of B takes part. Prints one line per check and exits 1 when
-// any check fails. Both FLUJOs and the stand-in are stopped and their data folders removed at the end.
+// AI of B and an AI of A take part), sees it running in A's list, waits until the meeting on B is over, and sees it
+// without that mark after coming back, from where it opens. Then it holds a meeting on A in which an agent of B takes
+// part. A browser without a window never loses the focus, so the script itself tells the page that the person came back.
+// Prints one line per check and exits 1 when any check fails. Both FLUJOs and the stand-in are stopped and their data
+// folders removed at the end.
 //
 //   node scripts/fleet-meetings-real.mjs [--mode start|dev] [--proof-dir <folder>] [--ready-minutes 15]
 //
@@ -16,7 +18,7 @@ import {
 } from './fleet-instances.mjs';
 import { oneLine, proofFolder, settleProofFolder } from './fleet-proof.mjs';
 import { closeSharingNoticeWhenShown, gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
-import { STUB_MODEL_ID, STUB_TEST_REPLY, startStubModel } from './first-journey/stub-model.mjs';
+import { STUB_MODEL_ID, STUB_TEST_REPLY, planCompletion, startStubModel } from './first-journey/stub-model.mjs';
 
 function option(name, fallback) {
   const index = process.argv.indexOf(`--${name}`);
@@ -93,8 +95,13 @@ async function meetingsTab(page) {
   return panel;
 }
 
+async function comeBack(page) {
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+}
+
 /** Sets a meeting up in the dialog and waits until it is over. `picks`: [what is added, its name]. */
-async function holdMeeting(page, title, picks, name) {
+async function holdMeeting(page, title, picks, name, whileItRuns) {
   const dialog = page.getByRole('dialog', { name: 'Set up a meeting' });
   await dialog.getByRole('textbox', { name: 'Meeting name' }).fill(title, { timeout: WAIT });
   await dialog.getByRole('textbox', { name: 'Opening brief' }).fill('Say in one sentence what comes first.');
@@ -109,6 +116,7 @@ async function holdMeeting(page, title, picks, name) {
   await dialog.getByRole('button', { name: 'Next' }).click();
   await dialog.getByRole('button', { name: 'Next' }).click();
   await dialog.getByRole('button', { name: 'Create & start meeting' }).click();
+  await whileItRuns?.();
   await page.getByRole('button', { name: 'Continue meeting' }).first().waitFor({ timeout: WAIT });
   await shot(page, `${name}-over`);
 }
@@ -146,18 +154,27 @@ async function meetingThere(browser, a, b) {
   check('"New meeting" opens the setup of a meeting on B', ![a.port, b.port].includes(Number(opened.port)), opened.host);
   check('the setup opens once: its address is the plain Meetings page', opened.pathname === '/meetings' && opened.search === '', opened.pathname + opened.search);
 
-  await holdMeeting(popup, THERE, [['A Persona', PERSONA_OF_B], ['AI models', AI_OF_B], ['Other machines', AI_OF_A]], '03-meeting-on-b');
+  const row = panel.getByRole('button', { name: `Open ${THERE} on ${B_NAME}` });
+  const mark = row.getByText('Running', { exact: true });
+  let goOn;
+  answers = new Promise((resolve) => { goOn = resolve; });
+  await holdMeeting(popup, THERE, [['A Persona', PERSONA_OF_B], ['AI models', AI_OF_B], ['Other machines', AI_OF_A]], '03-meeting-on-b', async () => {
+    await popup.getByRole('dialog', { name: 'Set up a meeting' }).waitFor({ state: 'hidden', timeout: WAIT });
+    await comeBack(page);
+    check('the list on A shows it when the person comes back, and that it runs', await mark.waitFor({ timeout: WAIT }).then(() => true, () => false));
+    await shot(page, '04-runs-on-b');
+    goOn();
+    await popup.bringToFront();
+  });
   const held = await meetingOn(b, THERE);
   check('the meeting ran on B, with a Persona and an AI of B and an AI of A', held.status === 'completed' && held.spoke.length === 3, `${held.status}: ${held.spoke.join(', ')}`);
   check('A has no copy of it', (await meetingOn(a, THERE)).status === 'missing');
   await popup.close();
 
-  await page.bringToFront();
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  const row = panel.getByRole('button', { name: `Open ${THERE} on ${B_NAME}` });
-  check('the list on A shows it when the person comes back', await row.waitFor({ timeout: WAIT }).then(() => true, () => false));
-  check('and counts it', await panel.getByRole('tab', { name: 'Meetings (1)' }).isVisible());
-  await shot(page, '04-listed-on-a');
+  await comeBack(page);
+  check('the list on A says that it is over when the person comes back', await mark.waitFor({ state: 'detached', timeout: WAIT }).then(() => true, () => false));
+  check('and still lists and counts it', await row.isVisible() && await panel.getByRole('tab', { name: 'Meetings (1)' }).isVisible());
+  await shot(page, '04-over-on-b');
 
   const again = await popupOf(page, () => row.click());
   check('it opens from there', await again.getByRole('heading', { name: THERE }).first().waitFor({ timeout: WAIT }).then(() => true, () => false), again.url());
@@ -191,12 +208,13 @@ async function pictures(browser, a) {
   }
 }
 
+let answers = Promise.resolve();
 const instances = [];
 stopOnSignal(instances);
 let browser;
 let stub;
 try {
-  stub = await startStubModel();
+  stub = await startStubModel({ plan: async (body) => { await answers; return planCompletion(body); } });
   const sealSecret = newSealSecret();
   const extraEnv = (port) => ({ FLUJO_FLEET_PUBLIC_URL: `http://127.0.0.1:${port}` });
   for (const name of ['a', 'b']) instances.push(await startInstance(name, { mode, proofDir: proof.dir, sealSecret, extraEnv }));

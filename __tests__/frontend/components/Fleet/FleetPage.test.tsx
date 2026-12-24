@@ -349,7 +349,7 @@ describe('what another machine has', () => {
   it('starts a meeting there: "New meeting" opens that machine with the setup of a meeting', async () => {
     showPage();
     fireEvent.click(await within(await showResources()).findByRole('tab', { name: /^Meetings/ }));
-    fireEvent.click(await screen.findByRole('button', { name: t('meetings.new') }));
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.resources.opensMachine', { name: t('meetings.new'), machine: 'Travel laptop' }) }));
     await waitFor(() => expect(opened()).toEqual([{ path: '/meetings?new=1' }]));
     await waitFor(() => expect(window.open).toHaveBeenCalledWith(expect.stringContaining('/fleet-open/'), '_blank', 'noopener'));
   });
@@ -361,7 +361,7 @@ describe('what another machine has', () => {
     const reads = () => mock.calls.filter((call) => call.path === `/api/fleet/machines/${IDS.laptop}/resources`).map((call) => call.search);
     fireEvent.focus(window);
     expect(reads()).toEqual(['']);
-    fireEvent.click(screen.getByRole('button', { name: t('meetings.new') }));
+    fireEvent.click(screen.getByRole('button', { name: t('fleet.resources.opensMachine', { name: t('meetings.new'), machine: 'Travel laptop' }) }));
     await waitFor(() => expect(opened()).toHaveLength(1));
     fixture.resources.meetings!.unshift({ id: 'mt-2', title: 'Launch plan', running: true });
     await waitFor(() => {
@@ -378,7 +378,7 @@ describe('what another machine has', () => {
     const tabs = await showResources();
     const total = (fixture.resources[kind]!.length + 1_800).toLocaleString('en-US');
     fireEvent.click(await within(tabs).findByRole('tab', { name: `${label} (${total})` }));
-    fireEvent.click(await screen.findByRole('button', { name: t('fleet.resources.openThere', { name: t('fleet.resources.older', { count: '1,800' }), machine: 'Travel laptop' }) }));
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.resources.opensMachine', { name: t('fleet.resources.older', { count: '1,800' }), machine: 'Travel laptop' }) }));
     await waitFor(() => expect(opened()).toEqual([{ path }]));
   });
 

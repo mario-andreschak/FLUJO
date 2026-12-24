@@ -812,7 +812,9 @@ $0.10). The key is read from the file and never printed.
   memory and the team records alone, never from an older value; while the
   records are not known it is true. Callers in one workspace join
   the same running read even after 15 seconds; a completed answer is kept for
-  15 seconds from when the read ends.
+  15 seconds from when the read ends. `?refresh=1` reads it again now: the
+  list a person opens in a machine's panel asks for that, so it shows what is
+  there at that moment.
 - Each description part has one running read per workspace. After six seconds
   the description answers with that part's last completed value and names it in
   `stillReading`; the panel says so quietly. The read keeps going in the
@@ -1494,7 +1496,7 @@ like every other owner write.
 | `PATCH /api/fleet/links/[machineId]` `{name?, scopesGranted?}` | `{link}` |
 | `DELETE /api/fleet/links/[machineId]` | `FleetUnlinkResult {peerTold, problem?}` |
 | `GET` / `PATCH /api/fleet/this` `{name}` | `FleetThisMachine` (signed card + fingerprint) |
-| `GET /api/fleet/local/describe` | `FleetLocalDescription` (what a linked machine sees with `read`) |
+| `GET /api/fleet/local/describe` (`?refresh=1` skips the 15-second copy) | `FleetLocalDescription` (what a linked machine sees with `read`) |
 | `GET /api/fleet/machines/[machineId]/resources` | `FleetRemoteResources` of a linked machine |
 | `POST /api/fleet/machines/[machineId]/open` `FleetOpenRequest {path?}` | `FleetOpenResult {url, expiresAt}` |
 | `POST /api/fleet/links/preview` `{invite}` | `FleetLinkPreview` (read from the inviting machine's signed card; nothing is linked) |
@@ -1507,9 +1509,9 @@ like every other owner write.
 - `resources.meetings` lists the newest 200 meetings (id, title, last change,
   `running`), as `resources.chats` does for chats; `resources.older` says how
   many more of each there are. Second opinions of chats are left out, as on
-  the Meetings page: they belong to their chat. A new meeting is in the next
-  answer at once. A machine on a FLUJO from before meetings were listed leaves
-  `meetings` out; the Fleet page then shows no Meetings tab for it.
+  the Meetings page: they belong to their chat. A machine on a FLUJO from
+  before meetings were listed leaves `meetings` out; the Fleet page then shows
+  no Meetings tab for it.
 - Unlinking tells the other machine first (at most 8 seconds), then revokes
   the link here whatever the answer: `peerTold: false` with the `problem`
   means the other machine still shows the link until it next calls. Revoked
@@ -1992,7 +1994,7 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `GET /api/fleet/introductions` | | `FleetIntroductionsView {enabled}` ("Introduce my machines to each other" under This FLUJO; also in `FleetOverview.introductions`) | #1945 |
 | `PATCH /api/fleet/introductions` | `{ enabled }` | `FleetIntroductionsView` | #1945 |
 | `POST /api/fleet/machines/[machineId]/open` | `FleetOpenRequest` (`{}` opens the start page; `{ path }` asks for a page there: a team's chat, `/models` to sign in, `/automation/waves` for FACTORY) | `FleetOpenResult` | #1884 |
-| `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources`: models, agents, tool servers, chats, Personas and (`meetings?`) meetings, names only. Wakes a machine that sleeps when idle; with `?wake=0` it does not | #1884, #1912 |
+| `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources`: models, agents, tool servers, chats, Personas and (`meetings?`) meetings, names only. Wakes a machine that sleeps when idle; with `?wake=0` a sleeping one is sent nothing and the call fails | #1884, #1912 |
 | `GET /api/fleet/directory` | | `{ machines: FleetDirectoryEntry[] }`; "Use here" lists the `offers` of the chosen machine | #1884 |
 | `POST /api/fleet/machines/[machineId]/use` | `FleetUseRequest` | `FleetUseResult` (201) | #1884 |
 | `GET /api/fleet/machines` | | `FleetMachinesInfo` (sizes with cost hints, creations in progress) | #1885 |
@@ -2103,10 +2105,11 @@ on any machine); the page calls the team and FACTORY routes above directly.
   `POST /api/fleet/machines/[machineId]/open`, while "Open" is allowed for
   it. "New meeting" in the Meetings tab (#1912) opens `/meetings?new=1` there
   the same way: that machine's own setup of a meeting, with everything that is
-  on it. Without the right to open that machine the tab says how to allow it.
+  on it. Without the right to open that machine these tabs say how to allow it.
   "Older ones: n" at the end of the chats or meetings opens the page there that
   has them all. When the person comes back to the Fleet page after opening
-  something, the list is read again (`?wake=0`).
+  something, the list is read again (`?wake=0`); while the machine sleeps, it
+  stays as it was.
 - Copying asks first when keys, passwords or sign-ins would travel and names
   each one; "Copy without them" leaves sign-ins here. Each item answers on its
   own. Antigravity sign-ins never travel: the picker offers "Open … to sign
