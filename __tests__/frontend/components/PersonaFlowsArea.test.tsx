@@ -225,6 +225,7 @@ describe('PersonaFlowsArea Behavior versions', () => {
   });
 
   it('distinguishes a Persona copy and explains how to repair an invalid Flow without exposing diagnostics by default', async () => {
+    loadFlowsMock.mockResolvedValue([{ id: 'shared-source', name: 'Shared source', nodes: [], edges: [] }]);
     getCompositionMock.mockResolvedValue({ ...composition, behaviorCards: [{
       ...composition.behaviorCards[0],
       binding: { mode: 'persona_copy', sharedFlowRef: 'shared-source', personaFlowRef: 'flow_current' },
@@ -236,6 +237,16 @@ describe('PersonaFlowsArea Behavior versions', () => {
     expect(screen.getByText('Open this agent in the agent builder to check its model and connections before running it.')).toBeInTheDocument();
     expect(screen.getByText('Model missing at internal-node-id').closest('details')).not.toHaveAttribute('open');
     expect(screen.getByRole('button', { name: 'Reset to shared agent' })).toBeInTheDocument();
+  });
+
+  it('does not offer to go back to a shared agent that was deleted', async () => {
+    getCompositionMock.mockResolvedValue({ ...composition, behaviorCards: [{
+      ...composition.behaviorCards[0],
+      binding: { mode: 'persona_copy', sharedFlowRef: 'shared-source', personaFlowRef: 'flow_current' },
+    }] });
+    render(<PersonaFlowsArea detail={detail} onChanged={jest.fn()} />);
+    expect(await screen.findByText('Persona copy')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset to shared agent' })).not.toBeInTheDocument();
   });
 
   it.each(['Use this agent', 'Make a copy for this Persona'])('can add a new specialist through %s even when every existing binding is configured', async (choice) => {

@@ -47,6 +47,7 @@
     "scripts/bundled-mcp-build.cjs",
     "scripts/run-local-jest.cjs",
     "bin/**/*",
+    "docker/skillspector.Dockerfile",
     "mcp-servers/README.md",
     "mcp-servers/*/dist/**/*",
     "mcp-servers/*/package.json",

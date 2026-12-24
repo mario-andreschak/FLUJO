@@ -14,6 +14,8 @@ const issueMessageKeys: Record<string, TranslationKey> = {
   'no-finish-node': 'validation.noFinish',
   'process-missing-model': 'validation.processNoModel',
   'process-model-missing': 'validation.processModelMissing',
+  'process-model-stand-in': 'validation.processModelStandIn',
+  'subflow-target-missing': 'validation.subflowTargetMissing',
   'mcp-missing-server': 'validation.mcpNoServer',
   'mcp-server-missing': 'validation.serverMissing',
   'mcp-server-disconnected': 'validation.serverDisconnected',

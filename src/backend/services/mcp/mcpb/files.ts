@@ -1,7 +1,8 @@
 /**
  * Where MCP bundles live and how their folders are replaced and removed (#1230).
  *
- * Each bundle gets `mcp-servers/mcpb/<server name>` in the selected workspace.
+ * Each bundle gets `mcp-servers/mcpb/<server name>` in the selected workspace,
+ * or `<server name>-2` and so on while a deleted app still needs that folder.
  * An install unpacks into a `.staging-…` folder next to it and an upgrade moves
  * the old folder to `.old-…` before swapping, so a failed step never leaves a
  * half-written server. Leftover `.staging-…`/`.old-…` folders (a crash, or a
@@ -9,7 +10,7 @@
  * {@link LEFTOVER_AGE_MS}; nothing needs a restart.
  *
  * This module must not import the MCP service: the service calls
- * {@link removeMcpbServerFiles} when a bundle server is deleted.
+ * {@link removeMcpbServerFiles} once nothing needs a deleted bundle server.
  */
 import path from 'path';
 import fs from 'fs/promises';

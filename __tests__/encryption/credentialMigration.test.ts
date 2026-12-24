@@ -124,6 +124,46 @@ test.each(['journal_written', 'record_written', 'before_commit'] as const)('inte
   await assertMigrated();
 });
 
+describe('copies kept outside the lists', () => {
+  const trashed = (id: string, kind: string, payload: unknown) => ({ id, kind, itemId: id, label: id, payload, deletedAt: 1, expiresAt: Date.now() + 1e9 });
+  const appCopy = { name: 'server', transport: 'streamable', oauthTokens: { access_token: 'old-oauth-canary', token_type: 'Bearer', issuer: 'https://issuer.example' } };
+  beforeEach(async () => {
+    const ring = await unwrapKeyring(JSON.parse(sourceBytes.get('encryption_key')!.toString()), sourcePassphrase);
+    const copies = {
+      'trash/deleted-model': trashed('deleted-model', 'model', { id: 'old', ApiKey: `encrypted:${seal('deleted-canary', ring.activeKey, 'flujo:secret:v2')}` }),
+      'trash/deleted-app': trashed('deleted-app', 'mcp-server', appCopy),
+      'trash/deleted-ticket': trashed('deleted-ticket', 'ticket', { title: 'plain words' }),
+      'trash/unreadable': trashed('unreadable', 'model', { id: 'x', ApiKey: `encrypted:${seal('lost-canary', newKeyring(randomBytes(16).toString('hex')).activeKey, 'flujo:secret:v2')}` }),
+      'machine-changes/model-1': { id: 'model-1', kind: 'model', itemId: 'new', name: 'new', before: { id: 'new', ApiKey: `encrypted:${seal('before-canary', ring.activeKey, 'flujo:secret:v2')}` }, by: [] },
+    };
+    for (const [store, value] of Object.entries(copies)) {
+      await fs.mkdir(path.dirname(fileFor(store)), { recursive: true });
+      const bytes = Buffer.from(JSON.stringify(value)); sourceBytes.set(store, bytes);
+      await fs.writeFile(fileFor(store), bytes, { mode: 0o600 });
+    }
+  });
+
+  test('change their key with the rest, and one that cannot be opened stops nothing', async () => {
+    const inventory = await preflightCredentialMigration(options);
+    expect(inventory.stores.find(({ store }) => store === 'models')).toMatchObject({ credentials: 6 });
+    await migrateCredentials(options, inventory.planToken);
+    await assertMigrated();
+    await expect(decryptWithPassword((await readStore('trash/deleted-model')).payload.ApiKey.slice('encrypted:'.length))).resolves.toBe('deleted-canary');
+    await expect(decryptWithPassword((await readStore('machine-changes/model-1')).before.ApiKey.slice('encrypted:'.length))).resolves.toBe('before-canary');
+    expect((await readOAuthTokens((await readStore('trash/deleted-app')).payload))?.access_token).toBe('old-oauth-canary');
+    for (const store of ['trash/unreadable', 'trash/deleted-ticket']) expect(await fs.readFile(fileFor(store))).toEqual(sourceBytes.get(store));
+  });
+
+  test.each([false, true])('deleted for good while the migration waits do not hold it up (rollback=%s)', async rollback => {
+    await pending('record_written');
+    await fs.unlink(fileFor('trash/deleted-model'));
+    expect(await recoverCredentialMigration(options, rollback)).toMatchObject({ status: rollback ? 'rolled-back' : 'committed' });
+    await expect(fs.lstat(fileFor('trash/deleted-model'))).rejects.toMatchObject({ code: 'ENOENT' });
+    if (rollback) expect(await fs.readFile(fileFor('trash/deleted-app'))).toEqual(sourceBytes.get('trash/deleted-app'));
+    else await assertMigrated();
+  });
+});
+
 test('rollback after partial replacement restores every exact source byte and keeps an encrypted receipt', async () => {
   await pending('record_written');
   expect(await recoverCredentialMigration(options, true)).toMatchObject({ status: 'rolled-back' });
