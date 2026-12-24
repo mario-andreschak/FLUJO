@@ -1,9 +1,10 @@
 # Subscription allowance
 
-Models, fallback policies, Flow agents and Personas share the same expandable
-allowance display. The Models overview shows subscription accounts only, with
-readable percentages, shared model counts and a visible refresh action. Local
-inference and API billing never acquire subscription meters. Models using the same subscription share a segment; selecting
+Agents, steps and Personas share the same expandable allowance display. The page
+AI models says what is left at each model, and the page Usage has one card for
+each plan with "All limits" behind it. All of them read the same snapshot and
+follow the same rule. Local inference and API billing never acquire subscription
+meters. Models using the same subscription share a segment; selecting
 another model does not create another allowance balance. Policy details preserve
 the configured primary/fallback order, and Persona details include the Core and
 active Behavior model references, including captured dependency snapshots.
@@ -11,9 +12,8 @@ active Behavior model references, including captured dependency snapshots.
 A segment shows the most constrained known account window. Expand it to see
 models sharing that account, each provider window, its reset time and when it was
 observed. Separate accounts are alternatives, not percentages to add or average.
-In a current reading an unknown window prevents a numeric summary; an old reading
-shows the smallest number that is still known. All known window values are
-visible in the details. Provider quota aliases are displayed as account windows
+Windows without a known number do not count; the details say which ones they
+are. Provider quota aliases are displayed as account windows
 when their applicability to a specific model is not established.
 
 ## Provider support
@@ -45,8 +45,8 @@ when their applicability to a specific model is not established.
   used of one window, and a refusal means that window is used up (0% left)
   until its reset. "allowed" ends earlier warnings. FLUJO lays these windows
   over the last full reading and says where the numbers came from. Before a
-  first run, a setup-token that cannot open the usage page shows "Usage not
-  exposed".
+  first run, a setup-token that cannot open the usage page shows "Claude does
+  not say what is left".
 - Codex subscriptions: explicit Refresh uses a short-lived owned app-server to
   read the file-backed login and ChatGPT rate-limit windows. It never starts a
   thread or turn, runs tools, redeems credits, or changes login. API-key-only
@@ -87,8 +87,8 @@ available on hover.
 
 ## What the bar shows
 
-A bar appears for a complete reading, and for an old one as long as one of its windows has not reset. Its colour follows the
-percentage left: green above 25%, amber from 25% down to 11%, red at 10% or
+A bar appears as soon as one window has a known number, and shows the tightest one.
+The number of a window ends with its reset. The colour follows the percentage left: green above 25%, amber from 25% down to 11%, red at 10% or
 less. A reading older than five minutes also says "Checked … ago". Without a
 number the bar is replaced by plain words, never by 0%
 or 100%:
@@ -97,8 +97,7 @@ or 100%:
 |---|---|
 | No reading yet | FLUJO has not read this account since it started. |
 | Outdated, with "Checked … ago" | Every window has reset since the last reading. |
-| Partial reading | At least one window has no number, or it reset after the reading. |
-| Usage not exposed | Claude refused the usage page for this login (HTTP 403). |
+| Claude does not say what is left | Claude refused the usage page for this login (HTTP 403). |
 | Usage check paused, with "Try again …" | The provider asked FLUJO to wait (HTTP 429). |
 | Check failed | No number yet, and any other failure: expired login, provider error, unreadable answer. |
 | FLUJO can't read usage | The provider has no usage reading for other apps. |

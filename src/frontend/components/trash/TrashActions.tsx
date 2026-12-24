@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import {
   Alert,
@@ -32,6 +32,16 @@ export interface DeletedNotice {
   trashId: string;
   name: string;
   message: string;
+}
+
+/** What stands beside "Undo". */
+export function DeletedMessage({ name, message }: Pick<DeletedNotice, 'name' | 'message'>) {
+  return (
+    <>
+      <Typography sx={{ fontWeight: 'fontWeightMedium' }}>{name}</Typography>
+      <Typography>{message}</Typography>
+    </>
+  );
 }
 
 /** Says what was deleted and offers Undo for each. Render it all the time, also with nothing to say. */
@@ -69,12 +79,7 @@ export function TrashUndoToast({
       <UndoToast
         items={notices.map(({ trashId, name, message }) => ({
           id: trashId,
-          message: (
-            <>
-              <Typography sx={{ fontWeight: 'fontWeightMedium' }}>{name}</Typography>
-              <Typography>{message}</Typography>
-            </>
-          ),
+          message: <DeletedMessage name={name} message={message} />,
           onUndo: (id) => void undo(id),
         }))}
         onDismiss={onClose}
@@ -91,29 +96,55 @@ export function TrashUndoToast({
   );
 }
 
-/** "Recently deleted" for one kind of thing: bring it back, or delete it for good. */
-export function RecentlyDeletedMenu({
-  kind,
-  ownerId,
-  onRestored,
-}: {
+interface DeletedOfOneKind {
   kind: string;
   /** Only what belonged to this one thing, like the tasks of one agent. */
   ownerId?: string;
-  onRestored: () => unknown;
+  onRestored: () => void | Promise<void>;
+}
+
+/** What was deleted of one kind of thing: bring it back, or delete it for good. */
+export function RecentlyDeletedDialog({ kind, open, onClose, ...deleted }: DeletedOfOneKind & {
+  open: boolean;
+  onClose: () => void;
 }) {
+  const { t } = useI18n();
+  return (
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={`trash-${kind}`}>
+      <DialogTitle id={`trash-${kind}`}>{t('trash.recentlyDeleted')}</DialogTitle>
+      <DialogContent><DeletedItems kind={kind} {...deleted} /></DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{t('common.close')}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function DeletedItems({ kind, ownerId, onRestored }: DeletedOfOneKind) {
   const { t, formatDate } = useI18n();
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const [open, setOpen] = useState(false);
   const [items, setItems] = useState<TrashEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let shown = true;
+    trashService.list(kind, ownerId).then(
+      entries => { if (shown) setItems(entries); },
+      cause => {
+        log.warn('Failed to load deleted items', cause);
+        if (shown) setError(t('trash.loadFailed'));
+      },
+    );
+    return () => { shown = false; };
+  }, [kind, ownerId, t]);
 
   const attempt = async (failed: TranslationKey, task: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
       await task();
+      await onRestored();
+      setItems(await trashService.list(kind, ownerId));
     } catch (cause) {
       log.warn(failed, cause);
       setError(t(failed));
@@ -122,31 +153,55 @@ export function RecentlyDeletedMenu({
     }
   };
 
-  const load = async () => setItems(await trashService.list(kind, ownerId));
-
   const nameOf = (item: TrashEntry) => {
     const event = readTicketEvent(item.ticketEvent);
     return event ? ticketEventText(event, t).title : item.label;
   };
 
-  const show = () => {
-    setAnchor(null);
-    setItems(null);
-    setOpen(true);
-    void attempt('trash.loadFailed', load);
-  };
+  return (
+    <>
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+      {items?.length === 0 && <Typography color="text.secondary">{t('trash.none')}</Typography>}
+      <Stack spacing={1.5}>
+        {items?.map((item) => (
+          <Box
+            key={item.id}
+            sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', justifyContent: 'space-between' }}
+          >
+            <Box sx={{ minWidth: 0, flex: '1 1 200px' }}>
+              <Typography sx={{ overflowWrap: 'anywhere' }}>
+                {item.counts?.more
+                  ? t('trash.labelAndMore', { name: nameOf(item), count: item.counts.more })
+                  : nameOf(item)}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {t('trash.keptUntil', { date: formatDate(item.expiresAt, { month: 'long', day: 'numeric' }) })}
+              </Typography>
+            </Box>
+            <Box>
+              <Button disabled={busy} onClick={() => void attempt('trash.restoreFailed', () => trashService.restore(item.id))}>
+                {t('trash.restore')}
+              </Button>
+              <Button
+                color="error"
+                disabled={busy}
+                onClick={() => void attempt('trash.deleteFailed', () => trashService.deleteForGood(item.id))}
+              >
+                {t('trash.deleteForGood')}
+              </Button>
+            </Box>
+          </Box>
+        ))}
+      </Stack>
+    </>
+  );
+}
 
-  const restore = (id: string) => attempt('trash.restoreFailed', async () => {
-    await trashService.restore(id);
-    await onRestored();
-    await load();
-  });
-
-  const deleteForGood = (id: string) => attempt('trash.deleteFailed', async () => {
-    await trashService.deleteForGood(id);
-    await onRestored();
-    await load();
-  });
+/** "Recently deleted" behind a button of its own, for pages without a menu. */
+export function RecentlyDeletedMenu(deleted: DeletedOfOneKind) {
+  const { t } = useI18n();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [open, setOpen] = useState(false);
 
   return (
     <>
@@ -159,43 +214,9 @@ export function RecentlyDeletedMenu({
         <MoreVertIcon />
       </IconButton>
       <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
-        <MenuItem onClick={show}>{t('trash.recentlyDeleted')}</MenuItem>
+        <MenuItem onClick={() => { setAnchor(null); setOpen(true); }}>{t('trash.recentlyDeleted')}</MenuItem>
       </Menu>
-      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm" aria-labelledby={`trash-${kind}`}>
-        <DialogTitle id={`trash-${kind}`}>{t('trash.recentlyDeleted')}</DialogTitle>
-        <DialogContent>
-          {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-          {items?.length === 0 && <Typography color="text.secondary">{t('trash.none')}</Typography>}
-          <Stack spacing={1.5}>
-            {items?.map((item) => (
-              <Box
-                key={item.id}
-                sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', justifyContent: 'space-between' }}
-              >
-                <Box sx={{ minWidth: 0, flex: '1 1 200px' }}>
-                  <Typography sx={{ overflowWrap: 'anywhere' }}>
-                    {item.counts?.more
-                      ? t('trash.labelAndMore', { name: nameOf(item), count: item.counts.more })
-                      : nameOf(item)}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {t('trash.keptUntil', { date: formatDate(item.expiresAt, { month: 'long', day: 'numeric' }) })}
-                  </Typography>
-                </Box>
-                <Box>
-                  <Button disabled={busy} onClick={() => void restore(item.id)}>{t('trash.restore')}</Button>
-                  <Button color="error" disabled={busy} onClick={() => void deleteForGood(item.id)}>
-                    {t('trash.deleteForGood')}
-                  </Button>
-                </Box>
-              </Box>
-            ))}
-          </Stack>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setOpen(false)}>{t('common.close')}</Button>
-        </DialogActions>
-      </Dialog>
+      <RecentlyDeletedDialog {...deleted} open={open} onClose={() => setOpen(false)} />
     </>
   );
 }

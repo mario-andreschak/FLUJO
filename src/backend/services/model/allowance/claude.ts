@@ -37,13 +37,17 @@ function record(value: unknown): Record<string, unknown> | null {
     ? value as Record<string, unknown> : null;
 }
 
+/** Lengths as the other plans write them, so the page can say them in the person's language. */
+const FIVE_HOURS = '300 minutes';
+const WEEK = '10080 minutes';
+
 /** Claude's plan windows. The same ids name a window in usage reads and in
  * rate-limit events, so a newer event replaces the matching usage window. */
 const CLAUDE_WINDOWS: Record<string, readonly [label: string, model: string | null]> = {
-  five_hour: ['Five hours', null], seven_day: ['Weekly', null],
-  seven_day_oauth_apps: ['Weekly OAuth apps', null],
-  seven_day_opus: ['Weekly Opus', 'opus'], seven_day_sonnet: ['Weekly Sonnet', 'sonnet'],
-  seven_day_overage_included: ['Weekly Fable', 'fable'],
+  five_hour: [FIVE_HOURS, null], seven_day: [WEEK, null],
+  seven_day_oauth_apps: [`OAuth apps · ${WEEK}`, null],
+  seven_day_opus: [`Opus · ${WEEK}`, 'opus'], seven_day_sonnet: [`Sonnet · ${WEEK}`, 'sonnet'],
+  seven_day_overage_included: [`Fable · ${WEEK}`, 'fable'],
 };
 
 /** Usage at or above 100% leaves nothing, never an unknown balance. */
@@ -75,12 +79,12 @@ function serverLimitWindows(rows: unknown[]): ClaudeAllowanceWindow[] {
     const scope = record(row.scope);
     const model = displayName(scope?.model);
     const surface = displayName(scope?.surface);
-    if (kind === 'session') windows.push(window('five_hour', 'Five hours', row, null, 'percent'));
-    else if (kind === 'weekly_all') windows.push(window('seven_day', 'Weekly', row, null, 'percent'));
+    if (kind === 'session') windows.push(window('five_hour', FIVE_HOURS, row, null, 'percent'));
+    else if (kind === 'weekly_all') windows.push(window('seven_day', WEEK, row, null, 'percent'));
     else {
       const weekly = row.group === 'weekly' || kind.startsWith('weekly');
       const name = model ?? surface ?? kind;
-      windows.push(window(`limit:${index}`, weekly ? `Weekly ${name}` : name, row, model, 'percent'));
+      windows.push(window(`limit:${index}`, weekly ? `${name} · ${WEEK}` : name, row, model, 'percent'));
     }
   }
   return windows;

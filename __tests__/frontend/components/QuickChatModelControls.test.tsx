@@ -114,7 +114,7 @@ describe('QuickChatModelControls', () => {
     );
 
     const effortChip = await screen.findByTestId('quickchat-effort-chip');
-    expect(effortChip).toHaveTextContent(/Medium/i);
+    expect(effortChip).toHaveTextContent(/Balanced/i);
     expect(screen.queryByTestId('quickchat-thinking-chip')).not.toBeInTheDocument();
 
     fireEvent.click(effortChip);
@@ -179,7 +179,7 @@ describe('QuickChatModelControls', () => {
     const effortChip = await screen.findByTestId('quickchat-effort-chip');
     expect(effortChip).toHaveTextContent(/High/i);
     fireEvent.click(effortChip);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Default (Medium)' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Default (Balanced)' }));
     expect(onChangeOverrides).toHaveBeenCalledWith(undefined);
   });
 

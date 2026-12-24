@@ -1,13 +1,14 @@
-'use client';
-
+import { Suspense } from 'react';
 import { Box } from '@mui/material';
-import Statistics from '@/frontend/components/Statistics';
+import Spinner from '@/frontend/components/shared/Spinner';
+import UsagePage from '@/frontend/components/usage/UsagePage';
 
-/** Analytics dashboard. */
-export default function StatisticsPage() {
+export default function Usage() {
   return (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <Statistics />
+    <Box sx={{ p: { xs: 2, md: 3, lg: 4 } }}>
+      <Suspense fallback={<Spinner />}>
+        <UsagePage />
+      </Suspense>
     </Box>
   );
 }

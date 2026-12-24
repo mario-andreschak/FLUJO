@@ -56,7 +56,7 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
   },
   {
     id: 'connect-ai', path: '/models', route: () => '/models?add=1',
-    target: '[data-tour="ai-setup-wizard"]', placement: 'right',
+    target: '[data-tour="ai-setup-wizard"]', placement: 'left',
     title: 'tour.big.connectAi.title',
     body: 'tour.big.connectAi.body',
     next: 'go-to-chat', action: 'start', actionLabel: 'tour.big.connectAi.action', back: 'intro',

@@ -11,6 +11,7 @@ import {
 } from '@/backend/services/model/adapters/codexInputCompaction';
 import { isAntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
 import { isAntigravityProblem } from '@/backend/services/model/adapters/antigravityAcpErrors';
+import { A2AModelError } from '@/backend/services/model/adapters/a2aAdapter';
 import { FleetModelError } from '@/backend/services/model/adapters/fleetModelError';
 import { HostedCustomerRefusal } from '@/backend/services/security/hostedCustomer';
 import {
@@ -19,6 +20,7 @@ import {
 import {
   classifyStatisticsError,
 } from '@/backend/services/statistics';
+import { propertyOf } from '@/shared/utils/records';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/flow/execution/handlers/providerErrorShape');
@@ -195,6 +197,9 @@ export function shapeCompletionError(
     return { success: false, error: createModelError(error.code, error.message, modelId,
       undefined, { status: error.status, fleet: error.text }) };
   }
+  if (error instanceof A2AModelError) {
+    return { success: false, error: createModelError(error.code, error.message, modelId, undefined, { status: error.status }) };
+  }
   if (error instanceof HostedCustomerRefusal) {
     return { success: false, error: createModelError(error.code, error.message, modelId,
       undefined, { status: error.status, type: 'permission_error', param: 'model' }) };
@@ -267,7 +272,9 @@ export function shapeCompletionError(
       modelId,
       undefined,
       {
-        code: connectionFailureCode(error),
+        status: propertyOf(error, 'status'),
+        code: propertyOf(error, 'code') ?? connectionFailureCode(error),
+        retryAfter: responseHeader(propertyOf(error, 'headers'), 'retry-after'),
         // Include stack trace if available
         stack: error instanceof Error ? error.stack : undefined
       }

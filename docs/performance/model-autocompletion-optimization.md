@@ -37,10 +37,10 @@ We implemented a comprehensive caching and filtering system with the following c
 - **Route Enhancement** (`src/app/api/model/provider/route.ts`): Accepts search terms in requests
 - **Adapter Updates** (`src/app/api/model/backend-provider-adapter.ts`): Passes search terms through the chain
 
-#### 4. Frontend Optimizations (`src/frontend/components/models/modal/index.tsx`)
+#### 4. Frontend Optimizations (`src/frontend/components/models/page/useListedModels.ts`)
 
-- **Search Term Passing**: Sends user input as search parameter to backend
-- **Debounced Requests**: 300ms debounce to prevent excessive API calls
+- **One list**: Loads the list of a connection once and filters it while the person types
+- **Debounced Requests**: Asks 400 ms after the last change of the address or key
 - **Improved UX**: Better loading states and error handling
 
 ## Performance Improvements

@@ -2,6 +2,7 @@
 import { type Model } from '@/shared/types/model';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
 import { statisticsAttemptId, statisticsCacheOutcomeFromUsage, statisticsRevisionId } from '@/backend/services/statistics/metadata';
+import { serviceNameOf } from '@/shared/types/model/serviceNames';
 import type { StatisticsRevisions } from '@/shared/types/statistics';
 import type { GuidanceLevel } from '@/shared/types/model/guidanceChoice';
 
@@ -92,6 +93,7 @@ export function createProviderAttemptRecorder(context: ProviderAttemptContext): 
     if (!context.runId) return;
     try {
       const { model: routingModel, credentialId: opaqueCredentialId } = context.routing();
+      const providerId = routingModel.provider || routingModel.adapter || 'unknown';
       const attemptOrdinal = ++providerAttemptOrdinal;
       const attemptUsage = observation.usage ?? usageFromProviderResult(observation.result, context.contextWindow)
         ?? (routingModel.contextWindow ? { contextWindow: routingModel.contextWindow } : undefined);
@@ -100,10 +102,7 @@ export function createProviderAttemptRecorder(context: ProviderAttemptContext): 
         runId: context.runId,
         node: context.nodeId ? { id: context.nodeId } : undefined,
         model: { id: routingModel.id, name: routingModel.displayName || routingModel.name },
-        provider: {
-          id: routingModel.provider || routingModel.adapter || 'unknown',
-          name: routingModel.adapter || routingModel.provider,
-        },
+        provider: { id: providerId, name: serviceNameOf(providerId) },
         credentialId: opaqueCredentialId,
         attempt: attemptOrdinal,
         invocationId: context.invocationId,
