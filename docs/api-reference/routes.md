@@ -215,6 +215,7 @@ Route files: 330.
 | `/api/statistics` | GET | [source](../../src/app/api/statistics/route.ts) |
 | `/api/storage` | DELETE, GET, POST | [source](../../src/app/api/storage/route.ts) |
 | `/api/storage-status` | GET | [source](../../src/app/api/storage-status/route.ts) |
+| `/api/storage-usage` | GET, POST | [source](../../src/app/api/storage-usage/route.ts) |
 | `/api/team-copy` | GET, POST | [source](../../src/app/api/team-copy/route.ts) |
 | `/api/telemetry/daily-active` | GET, POST | [source](../../src/app/api/telemetry/daily-active/route.ts) |
 | `/api/tickets` | DELETE, GET, POST | [source](../../src/app/api/tickets/route.ts) |

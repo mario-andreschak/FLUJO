@@ -9,7 +9,6 @@ import type { TrustedAvatarVoiceContext } from './voice';
 
 /** Private BFF-to-worker capability; never a browser header or provider key. */
 export const AVATAR_AUTHORIZATION_HEADER = 'x-flujo-avatar-authorization';
-const MAX_SCOPES = 128;
 const POLL_MS = 250;
 interface Scope {
   expiresAt: number;
@@ -85,7 +84,6 @@ function scopeFor(authorization: OwnerRequestAuthorization, origin: string, requ
   }
   const existing = scopes.get(scopeKey);
   if (existing) return existing;
-  if (scopes.size >= MAX_SCOPES) throw new PublicError(429, 'avatar_scopes_busy', 'Voice is busy. Try again shortly.');
   const controller = new AbortController();
   let checking: Promise<void> | undefined;
   const scope: Scope = { expiresAt: principal.expiresAt, controller, trusted: undefined as never };

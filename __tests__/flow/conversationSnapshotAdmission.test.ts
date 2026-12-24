@@ -26,12 +26,13 @@ it('keeps complete large snapshot messages and admission through consumer adopti
   })).toEqual(state);
   expect(await fs.readFile(file(), 'utf8')).toBe(raw);
 });
-it('rejects pressure before descriptor reads or cache consumer', async () => {
-  await fs.writeFile(file(), '{}'); const consume = jest.fn(); const open = jest.spyOn(fs, 'open');
+it('reads a chat also when hardly any memory is left', async () => {
+  await fs.writeFile(file(), '{"kept":true}');
   const heap = v8.getHeapStatistics();
-  jest.mocked(v8.getHeapStatistics).mockReturnValue({ ...heap, heap_size_limit: heap.used_heap_size + 64 * 1024 * 1024 });
-  await expect(withConversationSnapshot('snapshot', consume)).rejects.toMatchObject({ status: 503 });
-  expect(open).not.toHaveBeenCalled(); expect(consume).not.toHaveBeenCalled();
+  jest.mocked(v8.getHeapStatistics).mockReturnValue({ ...heap, heap_size_limit: heap.used_heap_size });
+  await expect(withConversationSnapshot('snapshot', async state => state)).resolves.toEqual({ kept: true });
+  await expect(loadItem('conversations/snapshot' as StorageKey, undefined)).resolves.toEqual({ kept: true });
+  await expect(loadCollectionItem('conversations', 'snapshot', undefined)).resolves.toEqual({ kept: true });
 });
 it.each(['growth', 'replacement'] as const)('rejects %s between metadata and open before allocating/reading the larger file', async change => {
   await fs.writeFile(file(), '{}'); const open = fs.open.bind(fs); const reads = jest.fn();
@@ -70,13 +71,6 @@ it('preserves missing/empty snapshots and releases on cancellation-like consumer
   await expect(withConversationSnapshot('snapshot', async () => { throw cancelled; })).rejects.toBe(cancelled);
 });
 
-it.each(['item', 'collection'] as const)('guards raw %s conversation reads before materializing', async kind => {
-  await fs.writeFile(file(), '{}'); const open = jest.spyOn(fs, 'open');
-  const heap = v8.getHeapStatistics();
-  jest.mocked(v8.getHeapStatistics).mockReturnValue({ ...heap, heap_size_limit: heap.used_heap_size + 64 * 1024 * 1024 });
-  const read = kind === 'item' ? loadItem('conversations/snapshot' as StorageKey, undefined) : loadCollectionItem('conversations', 'snapshot', undefined);
-  await expect(read).rejects.toMatchObject({ status: 503 }); expect(open).not.toHaveBeenCalled();
-});
 it.each([null, false, 0, ''])('preserves valid primitive JSON %p through both raw wrappers', async value => {
   await fs.writeFile(file(), JSON.stringify(value));
   expect(await loadItem('conversations/snapshot' as StorageKey, 'fallback')).toEqual(value);

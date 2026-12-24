@@ -4,11 +4,15 @@ const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 /** Collection functions of the storage backend over a test's own map, with the id rule of the real files. */
 export function collectionStorage(items: () => Map<string, unknown>) {
-  const key = (collection: string, id: string) => {
+  const assertSafeCollectionId = (id: string) => {
     if (!FILE_RECORD_ID_RULE.pattern.test(id)) throw new Error(`Unsafe collection item id: ${JSON.stringify(id)}`);
+  };
+  const key = (collection: string, id: string) => {
+    assertSafeCollectionId(id);
     return `${collection}/${id}`;
   };
   return {
+    assertSafeCollectionId,
     saveCollectionItem: jest.fn(async (collection: string, id: string, value: unknown) => {
       items().set(key(collection, id), clone(value));
     }),

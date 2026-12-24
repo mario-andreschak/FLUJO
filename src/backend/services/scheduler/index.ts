@@ -68,6 +68,7 @@ import {
   anonymizeRunHistoryPersonaAttribution,
   deleteRunHistory,
   drainStableTerminalPublications,
+  findRunRecord,
   loadLastRunRecord,
   loadRunRecords,
   updateRunRecord,
@@ -134,8 +135,6 @@ import {
 
 const log = createLogger('backend/services/scheduler/index');
 
-/** Final assistant output is truncated to this many chars in run history. */
-const MAX_STORED_OUTPUT_CHARS = 4096;
 /** Events per poll; a larger backlog arrives in the next polls at once. */
 const MCP_EVENT_POLL_BATCH = 50;
 
@@ -2176,8 +2175,7 @@ export class SchedulerService {
   ): Promise<RunRecord | null> {
     return this.inWorkspace(async () => {
       const currentExecution = await this.get(input.executionId);
-      const records = await loadRunRecords(input.executionId);
-      let existing = records.find((candidate) => candidate.runId === input.runId);
+      let existing = await findRunRecord(input.executionId, input.runId);
       if (!existing && input.terminalPublication) {
         // Approval metadata is itself a durable recovery receipt. It can
         // reconstruct a missing pre-terminal row after dispatcher completion,
@@ -2455,7 +2453,7 @@ export class SchedulerService {
 
   /** FLUJO ended while this run was going: say so in the run history instead of doing its work twice. */
   private async closeInterruptedStart(start: SchedulerStart): Promise<RunRecord> {
-    const known = (await loadRunRecords(start.executionId)).find(({ runId }) => runId === start.runId);
+    const known = await findRunRecord(start.executionId, start.runId);
     const record: RunRecord = known ?? {
       runId: start.runId,
       conversationId: start.conversationId ?? '',
@@ -2545,7 +2543,7 @@ export class SchedulerService {
       if (invalid) throw new Error(invalid);
       await this.assertCurrentSchedule(execution);
       if (this.stablePersonaDeliveryId(execution, payload)) {
-        const prior = (await loadRunRecords(execution.id)).find(record => record.runId === runId);
+        const prior = await findRunRecord(execution.id, runId);
         if (prior?.conditionRejected) return { fire: false, reason: 'Previously checked delivery' };
         // Already admitted mailbox work owns its outcome; a delivery retry must
         // not replace it with a newly evaluated condition.
@@ -3564,7 +3562,7 @@ export class SchedulerService {
         status: 'needs_approval',
         triggerSummary: payload.summary,
         ...(result.problemReports?.length ? { problemReports: problemReportsForHistory(result.problemReports) } : {}),
-        outputText: this.truncateOutput(result.outputText),
+        outputText: result.outputText || undefined,
         usage: result.usage,
         error: isFailFast
           ? result.error?.message ?? 'Tool approval required'
@@ -3595,7 +3593,7 @@ export class SchedulerService {
       ...(result.problemReports?.length ? { problemReports: problemReportsForHistory(result.problemReports) } : {}),
       ...(result.sharedState?.stalled ? { stalled: true as const } : {}),
       triggerSummary: payload.summary,
-      outputText: this.truncateOutput(result.outputText),
+      outputText: result.outputText || undefined,
       usage: result.usage,
       error:
         result.status === 'completed' || result.status === 'capped'
@@ -3639,7 +3637,7 @@ export class SchedulerService {
             ? 'capped'
             : 'error',
       triggerSummary: meta.payload.summary,
-      outputText: this.truncateOutput(outcome?.outputText ?? ''),
+      outputText: outcome?.outputText || undefined,
       error: yielded
         ? pausedDebug
           ? 'Paused in debugger'
@@ -3859,15 +3857,6 @@ export class SchedulerService {
   ): string {
     // Every run gets the timing metadata; the `data` field is untrusted input.
     return composeTriggerPrompt(base, payload, runInfo);
-  }
-
-  private truncateOutput(text: string): string | undefined {
-    if (!text) {
-      return undefined;
-    }
-    return text.length > MAX_STORED_OUTPUT_CHARS
-      ? `${text.slice(0, MAX_STORED_OUTPUT_CHARS)}…`
-      : text;
   }
 }
 

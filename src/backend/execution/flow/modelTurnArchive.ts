@@ -9,8 +9,8 @@ import { projectArchiveSchema, isOwnedArchiveDescriptor, type ArchiveSchemaProje
 import { types as utilTypes } from 'node:util';
 import { withArchiveWriteMemory, recheckArchiveWriteMemory, closeArchiveWriteHandle, readArchiveLocalMedia,
   settleArchiveWrites, ModelTurnArchiveMemoryError, archiveOmission, isArchiveSchema, isArchivePlainObject,
-  getArchiveSchemaProjectionPolicy, type ArchiveWriteAdmissionOptions } from './modelTurnArchiveWriteBudget';
-import { estimateArchiveSnapshotBytes, estimateArchivePayload, MODEL_TURN_ARCHIVE_WRITE_LIMITS } from './modelTurnArchiveWriteBudget';
+  getArchiveSchemaProjectionPolicy } from './modelTurnArchiveWriteBudget';
+import { estimateArchiveSnapshotBytes, estimateArchivePayload } from './modelTurnArchiveWriteBudget';
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ModelInputSnapshot } from './types';
@@ -27,11 +27,9 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { commitFlowDurableMutation, type FlowDurableMutationContext } from './executionAuthority';
 import {
-  MODEL_TURN_ARCHIVE_READ_LIMITS,
   readBoundedModelTurnFile,
   readBoundedModelTurnJson,
   withModelTurnArchiveRead,
-  withModelTurnArchiveResponse,
 } from './modelTurnArchiveReadBudget';
 import { rewriteLegacyModelTurnOutcome } from './legacyModelTurnOutcomeStream';
 import { closeModelTurnResponseDescriptor, prepareModelTurnSnapshotResponse } from './modelTurnSnapshotResponse';
@@ -39,7 +37,6 @@ import { closeModelTurnResponseDescriptor, prepareModelTurnSnapshotResponse } fr
 const gzipAsync = promisify(gzip);
 const gunzipAsync = promisify(gunzip);
 const SAFE_ID = /^[A-Za-z0-9_-]+$/;
-const CANONICAL_PAGE_MAX_BYTES = 16 * 1024 * 1024;
 const ARCHIVE_STREAM_CHUNK_BYTES = 64 * 1024;
 const ARCHIVE_STREAM_SCRATCH_BYTES = 4 * 1024 * 1024;
 interface CanonicalPageWitness {
@@ -417,7 +414,7 @@ async function writeAtomic(file: string, data: Buffer | AsyncIterable<Uint8Array
 }
 
 export interface ArchiveModelDispatchInput {
-  writeAdmission?: ArchiveWriteAdmissionOptions;
+  signal?: AbortSignal;
   /** Explicit strict opt-in; default preserves existing arbitrary-Zod compatibility. */
   schemaProjectionPolicy?: ArchiveSchemaProjectionPolicy;
   /** Mandatory preallocated origin ID for a journalled native dispatch. */
@@ -455,9 +452,7 @@ export class PagedCanonicalArchive {
   get count(): number { return this.initialCount + this.addedCount; }
   capture(): CanonicalDispatchCapture {
     const pages = canonicalPageWitnesses.get(this);
-    if (!pages || this.updates.size > MODEL_TURN_ARCHIVE_WRITE_LIMITS.inspectedValues) {
-      throw new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT');
-    }
+    if (!pages) throw new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT');
     // upsert replaces a private clone; queued dispatches keep their boundary.
     const updates = new Map(this.updates);
     let largestWindow = 0;
@@ -547,14 +542,12 @@ function canonicalPagePath(conversationId: string, sha256: string): string {
 
 export async function preparePagedCanonicalArchive(
   conversationId: string, messages: readonly FlujoChatMessage[], durableContext: FlowDurableMutationContext = {},
-  // Ordinary dispatches opt in to waiting for archive capacity; protected and
-  // native callers omit this and keep fail-fast admission.
-  writeAdmission?: ArchiveWriteAdmissionOptions,
+  signal?: AbortSignal,
 ): Promise<PagedCanonicalArchive> {
   const pages: Array<{ sha256: string; count: number }> = [];
   const witnesses: CanonicalPageWitness[] = [];
   const media: ModelTurnMediaDescriptor[] = [];
-  if (!Array.isArray(messages) || utilTypes.isProxy(messages) || messages.length > MODEL_TURN_ARCHIVE_WRITE_LIMITS.inspectedValues) throw new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT');
+  if (!Array.isArray(messages) || utilTypes.isProxy(messages)) throw new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT');
   for (let offset = 0; offset < messages.length;) {
     const page: FlujoChatMessage[] = [];
     let estimatedBytes = 0;
@@ -570,12 +563,11 @@ export async function preparePagedCanonicalArchive(
     // Pages hold source references, not a retained structuredClone. The writer
     // separately admits sanitization/media buffers; reserving a full clone here
     // wrongly rejected a handful of large images before extracting their bytes.
-    await withArchiveWriteMemory(page, () => withWorkspaceMutation(() => commitFlowDurableMutation(durableContext, async () => {
+    await withWorkspaceMutation(() => withArchiveWriteMemory(page, () => commitFlowDurableMutation(durableContext, async () => {
       const ctx: SanitizeContext = { conversationId, media: [], writes: new Map() };
       const sanitized = await sanitizeValue(page, 'canonicalMessages', ctx);
       recheckArchiveWriteMemory(sanitized, true);
       const bytes = Buffer.from(JSON.stringify(sanitized), 'utf8');
-      if (bytes.length > CANONICAL_PAGE_MAX_BYTES) throw new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT');
       const sha256 = createHash('sha256').update(bytes).digest('hex');
       for (const [digest, data] of ctx.writes) await writeAtomic(mediaPath(conversationId, digest), data);
       const target = canonicalPagePath(conversationId, sha256);
@@ -583,7 +575,7 @@ export async function preparePagedCanonicalArchive(
       let compressedBytes: number;
       try {
         const stat = await fs.stat(target);
-        if (!stat.isFile() || !Number.isSafeInteger(stat.size) || stat.size < 1 || stat.size > CANONICAL_PAGE_MAX_BYTES) {
+        if (!stat.isFile() || !Number.isSafeInteger(stat.size) || stat.size < 1) {
           throw new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT');
         }
         // The same JSON digest can have another valid gzip encoding.
@@ -591,7 +583,6 @@ export async function preparePagedCanonicalArchive(
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         const compressed = await gzipAsync(bytes);
-        if (compressed.length > CANONICAL_PAGE_MAX_BYTES) throw new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT');
         await writeAtomic(target, compressed);
         compressedBytes = compressed.length;
       }
@@ -600,7 +591,7 @@ export async function preparePagedCanonicalArchive(
         materializationBytes: estimateArchivePayload(sanitized) * 4,
         ids: Object.freeze((sanitized as FlujoChatMessage[]).map(message => message.id)) }));
       media.push(...ctx.media);
-    })), 'legacy-unbounded', writeAdmission);
+    }), 'legacy-unbounded', signal));
   }
   const archive = new PagedCanonicalArchive(conversationId, Object.freeze(pages.map(page => Object.freeze(page))), messages.length,
     media, new Set(messages.map(message => message.id)));
@@ -611,9 +602,6 @@ export async function preparePagedCanonicalArchive(
 export async function archiveModelDispatch(
   input: ArchiveModelDispatchInput, prepare?: () => ArchiveModelDispatchInput,
 ): Promise<ModelTurnIndexEntry> {
-  // A journalled native invocation keeps its immediate refusal; every other
-  // dispatch, Persona and extension work included, waits its turn (#757).
-  const writeAdmission = input.id ? undefined : input.writeAdmission;
   const canonicalCapture = input.canonicalArchive?.capture();
   const pagedProvenance = (input.modelInput?.provenance.length ?? 0) > 1000;
   const modelInput = input.modelInput ? { inputMode: input.modelInput.inputMode, counts: input.modelInput.counts,
@@ -622,19 +610,20 @@ export async function archiveModelDispatch(
   const payload = { canonicalMessages: input.canonicalMessages, genericWire: input.genericWire,
     ...(input.canonicalArchive ? { canonicalUpdates: [...canonicalCapture!.updates.values()], media: input.canonicalArchive.media } : {}),
     sdkRequest: input.sdkRequest, modelInput };
-  return withArchiveWriteMemory(payload, () => withWorkspaceMutation(() => commitFlowDurableMutation(
+  // The workspace gate comes first: a write that waits at the gate must not keep a place needed by one already inside.
+  return withWorkspaceMutation(() => withArchiveWriteMemory(payload, () => commitFlowDurableMutation(
     input.durableContext ?? {}, () => {
-      writeAdmission?.signal?.throwIfAborted();
+      input.signal?.throwIfAborted();
       recheckArchiveWriteMemory(payload);
       const prepared = prepare ? prepare() : input;
       if (prepared.canonicalArchive !== input.canonicalArchive) throw new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT');
       return archiveModelDispatchWithinMutation(prepared, canonicalCapture);
     },
-  )), input.schemaProjectionPolicy ?? 'legacy-unbounded', writeAdmission,
+  ), input.schemaProjectionPolicy ?? 'legacy-unbounded', input.signal,
     (canonicalCapture?.scratchBytes ?? 0)
       // Provenance still uses object pages; retain its previous conservative
       // allowance until that independent path also has byte-page witnesses.
-      + (pagedProvenance ? 80 * 1024 * 1024 : 0));
+      + (pagedProvenance ? 80 * 1024 * 1024 : 0)));
 }
 
 async function archiveModelDispatchWithinMutation(
@@ -783,7 +772,7 @@ async function updateModelDispatchOutcomeWithinMutation(
 export function readModelTurnSnapshotResponse(
   conversationId: string, dispatchId: string, signal?: AbortSignal, framed = false,
 ): Promise<ReadableStream<Uint8Array> | undefined> {
-  return withModelTurnArchiveResponse(async () => {
+  return withModelTurnArchiveRead(async () => {
     if (!SAFE_ID.test(dispatchId)) return undefined;
     let source;
     let version: 1 | 2 = 2;
@@ -799,7 +788,7 @@ export function readModelTurnSnapshotResponse(
     }
     let outcome;
     try { outcome = version === 2 ? await readOutcome(conversationId, dispatchId, signal) : undefined; }
-    catch (error) { await closeModelTurnResponseDescriptor(source, error); throw error; }
+    catch (error) { await closeModelTurnResponseDescriptor(source); throw error; }
     return prepareModelTurnSnapshotResponse(source, { version, conversationId, dispatchId }, outcome?.outcome, signal, framed);
   }, signal);
 }
@@ -809,7 +798,7 @@ export async function readModelTurnSnapshot(
   dispatchId: string,
   signal?: AbortSignal,
 ): Promise<ModelTurnSnapshot | undefined> {
-  return withModelTurnArchiveRead(() => readModelTurnSnapshotWithinAdmission(conversationId, dispatchId, signal), signal);
+  return withModelTurnArchiveRead(() => readModelTurnSnapshotWithinAdmission(conversationId, dispatchId, signal), signal, 'whole history');
 }
 
 async function readModelTurnSnapshotWithinAdmission(
@@ -929,7 +918,7 @@ export async function readModelTurnMedia(
   mediaId: string,
   signal?: AbortSignal,
 ): Promise<{ descriptor: ModelTurnMediaDescriptor; bytes: Buffer } | undefined> {
-  return withModelTurnArchiveRead(() => readModelTurnMediaWithinAdmission(conversationId, dispatchId, mediaId, signal), signal);
+  return withModelTurnArchiveRead(() => readModelTurnMediaWithinAdmission(conversationId, dispatchId, mediaId, signal), signal, 'whole history');
 }
 
 async function readModelTurnMediaWithinAdmission(
@@ -946,7 +935,7 @@ async function readModelTurnMediaWithinAdmission(
   try {
     return {
       descriptor,
-      bytes: await readBoundedModelTurnFile(mediaPath(conversationId, descriptor.sha256), MODEL_TURN_ARCHIVE_READ_LIMITS.mediaBytes, signal),
+      bytes: await readBoundedModelTurnFile(mediaPath(conversationId, descriptor.sha256), undefined, signal),
     };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;

@@ -30,7 +30,7 @@ jest.mock('@/backend/services/flow/index', () => ({
   flowService: { getFlow: (id: string) => getFlowMock(id) },
 }));
 
-import { SubflowNode, MAX_DYNAMIC_FANOUT_LANES } from '@/backend/execution/flow/nodes/SubflowNode';
+import { SubflowNode } from '@/backend/execution/flow/nodes/SubflowNode';
 import type { SharedState, SubflowNodeParams } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
@@ -170,19 +170,19 @@ describe('SubflowNode spawn-with-brief — caller tasks (issue #156)', () => {
     expect(runFlowMock.mock.calls.map((call) => call[0].prompt)).toEqual(['DEFAULT', 'specific task']);
   });
 
-  it('does not cap the total caller task queue at MAX_DYNAMIC_FANOUT_LANES', async () => {
+  it('does not cap the total caller task queue', async () => {
     const node = makeNode();
     const params = makeParams({ subflowId: 'agent', allowCallerFanout: true, promptTemplate: 'D' });
     const shared = makeShared({
       handoffInput: {
         targetNodeId: 'sub-1',
         prompt: '',
-        tasks: Array.from({ length: MAX_DYNAMIC_FANOUT_LANES + 8 }, (_, i) => `t${i}`),
+        tasks: Array.from({ length: 40 }, (_, i) => `t${i}`),
       },
     });
     const prep = await node.prep(shared, params);
 
-    expect(prep.lanes).toHaveLength(MAX_DYNAMIC_FANOUT_LANES + 8);
+    expect(prep.lanes).toHaveLength(40);
   });
 
   it('honors a caller-supplied concurrencyLimit for spawn lanes', async () => {

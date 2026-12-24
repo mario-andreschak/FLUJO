@@ -200,3 +200,9 @@ describe('runFlow child cancellation via parentRunId (issue #109)', () => {
     expect(result.sharedState.parentRunId).toBe(PARENT_ID);
   });
 });
+
+it('stops a run any number of helpers below the cancelled one', () => {
+  const states = new Map(Array.from({ length: 40 }, (_, index) => [`run-${index}`,
+    { conversationId: `run-${index}`, isCancelled: index === 0, ...(index ? { parentRunId: `run-${index - 1}` } : {}) } as SharedState]));
+  expect(isCancelledByAncestry('run-39', states)).toBe(true);
+});

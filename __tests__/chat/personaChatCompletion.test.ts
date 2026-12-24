@@ -488,22 +488,6 @@ describe('Persona streaming reader ownership', () => {
     expect(executionStreamAdmission.diagnostics()).toMatchObject({ active: before.active, workspaces: before.workspaces, conversations: before.conversations });
   });
 
-  it('returns projection rejection before durable submission and releases the partial reader admission', async () => {
-    const before = executionStreamAdmission.diagnostics();
-    const projection = jest.spyOn(executionEventBus, 'ensureConversationProjection').mockReturnValue(false);
-    const subscribe = jest.spyOn(executionEventBus, 'subscribe');
-    try {
-      const response = await processChatCompletion(request as any, false, false, false, 'persona-projection-full', false, true, target);
-      expect(response.status).toBe(503);
-      expect(response.headers.get('Retry-After')).toBe('3');
-      expect(submitDispatchMock).not.toHaveBeenCalled();
-      expect(waitDispatchMock).not.toHaveBeenCalled();
-      expect(runFlowMock).not.toHaveBeenCalled();
-      expect(subscribe).not.toHaveBeenCalled();
-      expect(executionStreamAdmission.diagnostics()).toMatchObject({ active: before.active, workspaces: before.workspaces, conversations: before.conversations });
-    } finally { subscribe.mockRestore(); projection.mockRestore(); }
-  });
-
   it('pins through delayed submission and metadata churn, then attaches the reader before releasing the pin', async () => {
     const id = 'persona-delayed-admission';
     const before = executionStreamAdmission.diagnostics();

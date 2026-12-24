@@ -7,6 +7,10 @@ export function codexRecord(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid Codex protocol response.');
   return value as Record<string, unknown>;
 }
+/** The fields of a message Codex sends during a turn. One FLUJO cannot read has none, so it is skipped. */
+export function codexFields(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
 export function codexId(value: unknown): string {
   if (typeof value !== 'string' || !value || value.length > 256) throw new Error('Invalid Codex protocol identity.');
   return value;
@@ -90,6 +94,25 @@ export function describeCodexTurnError(value: unknown): string {
     ?? 'Codex reported an error.';
   const detail = typeof error.message === 'string' ? error.message.replace(/\s+/g, ' ').trim().slice(0, 600) : '';
   return `${lead}${detail && detail !== lead ? ` Codex says: "${detail}"` : ''} FLUJO did not send the input again.`;
+}
+
+const ACTS_WITHOUT_FLUJO = new Set(['commandExecution', 'fileChange', 'collabAgentToolCall', 'subAgentActivity',
+  'webSearch', 'imageView', 'imageGeneration']);
+/** Codex may act only through the tools FLUJO offers it, where FLUJO's approvals decide. FLUJO switches everything else
+ * off; an action that shows up anyway ends the run. */
+export function assertCodexActsThroughFlujo(item: Record<string, unknown>): void {
+  const type = String(item.type);
+  if (type === 'mcpToolCall') {
+    if (item.server === 'flujo') return;
+    // Codex's built-in cross-server discovery uses the synthetic server name
+    // "codex". It only lists the MCP servers in this isolated runtime; it is
+    // not an invocation of another tool server. This exception must not admit
+    // reads, arbitrary tools, or discovery targeting an unbound server.
+    if (item.server === 'codex' && ['list_mcp_resources', 'list_mcp_resource_templates'].includes(String(item.tool))
+      && (item.arguments == null || (typeof item.arguments === 'object' && !Array.isArray(item.arguments)
+        && codexFields(item.arguments).server == null))) return;
+  } else if (!ACTS_WITHOUT_FLUJO.has(type)) return;
+  throw new Error(`Codex tried to act on its own (${type}), past FLUJO's tools and approvals, so FLUJO stopped it.`);
 }
 
 /** Answers for Codex's own approval prompts. FLUJO runs Codex with its own

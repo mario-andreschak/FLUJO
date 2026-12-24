@@ -52,6 +52,7 @@ import { getSchedulerService } from '@/backend/services/scheduler';
 import { scheduleNextRuns } from '@/backend/services/scheduler/triggers/schedule';
 import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExecution';
 import { runFlow } from '@/backend/execution/flow/runFlow';
+import { callsGoInACircle, CIRCLE_MESSAGE } from '@/backend/execution/flow/flowCallChain';
 import { randomUUID } from 'node:crypto';
 import { flowMayWaitForPerson } from '@/utils/shared/flowApproval';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
@@ -109,23 +110,12 @@ import {
 import { harnessToolDefinitions, isHarnessTool, callHarnessTool } from './harnessTools';
 const log = createLogger('backend/services/mcp/internalTools');
 
-/**
- * A flow calling execute_flow can start a flow that itself calls execute_flow.
- * The counter is process-global (same rationale as __mcp_clients: several module
- * instances of this file can coexist across Next.js bundles) and bounds that
- * recursion instead of letting it run away.
- */
 declare global {
-  var __flujo_internal_flow_depth: number | undefined;
-  var __flujo_internal_flow_depth_als: AsyncLocalStorage<number> | undefined;
-}
-const MAX_EXECUTE_FLOW_DEPTH = 4;
-
-function internalFlowDepthStore(): AsyncLocalStorage<number> {
-  return global.__flujo_internal_flow_depth_als ??
-    (global.__flujo_internal_flow_depth_als = new AsyncLocalStorage<number>());
+  var __flujo_execute_flow_chain: AsyncLocalStorage<string[]> | undefined;
 }
 
+/** The flows that started each other through execute_flow, in the calls of one run; Next.js loads this file more than once. */
+const executeFlowChain = global.__flujo_execute_flow_chain ??= new AsyncLocalStorage<string[]>();
 
 /** read_conversation bounds (same rationale as the terminal output cap). */
 const READ_CONVERSATION_DEFAULT_LIMIT = 50;
@@ -635,7 +625,7 @@ export function internalToolDefinitions(): Tool[] {
     {
       name: 'kv_set',
       description:
-        'Write a value to FLUJO\'s PERSISTENT key-value store (the ${kv:NAME} store) — state that survives ACROSS flow runs. Last-write-wins. Defaults to the instance-global board; pass "scope" to target another board. Values are plain strings (never secrets — use ${global:} for those) and are size-capped; an oversized write is refused with { saved:false, skipped }.',
+        'Write a value to FLUJO\'s PERSISTENT key-value store (the ${kv:NAME} store) — state that survives ACROSS flow runs. Last-write-wins. Defaults to the instance-global board; pass "scope" to target another board. Values are plain strings of any length (never secrets — use ${global:} for those).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -665,24 +655,13 @@ async function executeFlow(args: Record<string, unknown>): Promise<CallToolResul
     return textResult({ error: `No flow named or with id "${ref}". Use list_flow_building_blocks to see the available flows.` }, true);
   }
 
-  const store = internalFlowDepthStore();
-  const inheritedDepth = store.getStore();
-  // The numeric global remains a compatibility-only test override. Runtime
-  // recursion lives in AsyncLocalStorage, so concurrent calls cannot consume
-  // one another's budget (within or across workspaces).
-  const depth = inheritedDepth ?? global.__flujo_internal_flow_depth ?? 0;
-  if (depth >= MAX_EXECUTE_FLOW_DEPTH) {
-    return textResult(
-      { error: `execute_flow nesting limit (${MAX_EXECUTE_FLOW_DEPTH}) reached — refusing to start "${flow.name}" to prevent runaway recursion.` },
-      true
-    );
-  }
+  const chain = [...executeFlowChain.getStore() ?? [], flow.id];
+  if (callsGoInACircle(chain)) return textResult({ error: CIRCLE_MESSAGE }, true);
 
   // A flow that may wait for a person runs saved, so it can stop and come back (#1095).
   const conversationId = !getHarnessExecution() && await flowMayWaitForPerson(flow, (id) => resolveFlow(id))
     ? randomUUID() : undefined;
-  return store.run(depth + 1, async () => {
-    try {
+  return executeFlowChain.run(chain, async () => {
     await assertBundledFlujoWorkloadEffectCurrent();
     const result = await runFlow({
       flowId: flow.id,
@@ -703,12 +682,7 @@ async function executeFlow(args: Record<string, unknown>): Promise<CallToolResul
       // Stopped for a person: say so, never an empty success. It goes on in FLUJO.
       return textResult(waitingHandoffText(conversationId, result.sharedState).text);
     }
-      return textResult(result.outputText ?? '');
-    } finally {
-      // Preserve the old observable reset used by the test suite without using
-      // this mutable value to track live runtime depth.
-      if (inheritedDepth === undefined) global.__flujo_internal_flow_depth = 0;
-    }
+    return textResult(result.outputText ?? '');
   });
 }
 
