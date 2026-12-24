@@ -207,6 +207,7 @@ describe('fleet_remove', () => {
 
   it('deletes an agent, a model and an app that are in use, names what uses them, and taking it back brings all of it back', async () => {
     const scheduler = getSchedulerService();
+    const trash = await onStudio(listTrash);
     const { execution } = await onStudio(() => scheduler.create({ name: 'Nightly', enabled: true, flowId: 'writer', prompt: 'Go', trigger: { type: 'schedule', cron: '0 3 * * *' } }));
     expect((await tool('fleet_remove', { kind: 'agent', name: 'Writer' })).body()).toMatchObject({ machine: 'Studio PC', deleted: 'Writer', usedBy: ['Nightly', 'Editor'] });
     expect(recentFleetEvents().at(-1)).toMatchObject({ kind: 'change', toMachineId: STUDIO, changed: { kind: 'agent', what: 'deleted', name: 'Writer' } });
@@ -222,7 +223,7 @@ describe('fleet_remove', () => {
       expect(await modelService.loadModels()).toMatchObject([{ id: 'gpt' }]);
       expect((await flowService.getFlow('editor'))!.nodes.map(node => node.data.properties).slice(2)).toMatchObject([{ subflowId: 'writer' }, { boundServer: 'search' }]);
       expect(await scheduler.get(execution!.id)).toMatchObject({ enabled: true, flowId: 'writer' });
-      expect((await listTrash()).filter(({ itemId }) => ['writer', 'gpt', 'search'].includes(itemId))).toEqual([]);
+      expect(await listTrash()).toEqual(trash);
       await scheduler.delete(execution!.id);
     });
   });
