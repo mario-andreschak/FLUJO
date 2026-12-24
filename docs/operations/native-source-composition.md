@@ -36,10 +36,14 @@ turns: as many run at once as the computer has processors, at least four, all
 runs together. A call waits for its turn before its Parent ticket is issued and
 before its time limit starts, and gives its place back when it ends in any way.
 The end of a run also ends the waits of its calls. When several Parents exist,
-the dispatcher uses the one whose Source is the active execution adapter. One
-limit remains: the owner's book keeps every tool call and run ever made and
-holds at most 20,000 of each and 16 MB; when it is full, new tool calls and runs
-are refused (#2044).
+the dispatcher uses the one whose Source is the active execution adapter. The
+owner's private record has no size at which it refuses work either: finished tool
+calls and runs leave it by themselves, see
+[owner model step transport](../features/owner-model-step-transport.md#the-private-record).
+
+When another program holds the Parent's tool port, the run waits a few seconds
+for it. If the port is still taken, that run fails before anything was done and
+the next run tries again; FLUJO does not need a restart.
 
 At build time set `FLUJO_NATIVE_PARENT_MODULE` to the absolute existing trusted
 producer module. The server build selects `configuredNativeSource.ts`, aliases

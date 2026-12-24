@@ -10,7 +10,7 @@ import { answerWithExpandedPaths } from '../utils/expandedPaths';
 import { createOriginalOwnerAccount, enrollOriginalOwnerTask, revokeOriginalOwnerRecord,
   listOriginalOwnerRecords } from '@/backend/services/originalOwner/administration';
 import { mutateOriginalOwnerBook, originalOwnerFilename, readOriginalOwnerBook } from '@/backend/services/originalOwner/store';
-import { BookSchema, BudgetSchema } from '@/backend/services/originalOwner/types';
+import { BudgetSchema } from '@/backend/services/originalOwner/types';
 import type { Model, ModelOperationResponse } from '@/shared/types/model';
 
 jest.mock('@/backend/services/enduringAgents/store', () => ({ getPersonaWorkItem: jest.fn() }));
@@ -24,6 +24,8 @@ jest.mock('@/backend/services/originalOwner/nativeAccount', () => ({ originalNat
   nativeProfile: { verifiedCliVersion: '0.157.1',verifiedCliSha256: 'a'.repeat(64),verifiedCliPath: '/private/codex',
     verifiedModelCatalogPath: '/private/catalog',verifiedModelCatalogSha256: 'b'.repeat(64) },nativeAccountScope: 'c'.repeat(64),
 }) }));
+
+const task = { personaId: 'persona', taskId: 'task' };
 
 describe('Original account durable transfer and administrative recovery', () => {
   let directory: string;
@@ -61,7 +63,7 @@ describe('Original account durable transfer and administrative recovery', () => 
     expect(created).toMatchObject({ kind: 'codex',state: 'active' });
     expect(await account()).toEqual(created);
     expect(await modelService.getModel('model')).toEqual(before);
-    expect((await readOriginalOwnerBook()).accounts[0]).toMatchObject({ credential: '',nativeAccountScope: 'c'.repeat(64) });
+    expect((await readOriginalOwnerBook(null)).accounts[0]).toMatchObject({ credential: '',nativeAccountScope: 'c'.repeat(64) });
     expect((await enroll(created.id)).workerAuthorization).toMatch(/^Bearer [A-Za-z0-9_-]{43}$/);
   });
   it('refuses finite Native budgets instead of silently changing the owner decision', async () => {
@@ -71,7 +73,7 @@ describe('Original account durable transfer and administrative recovery', () => 
     await expect(enrollOriginalOwnerTask(request(), { personaId: 'persona',taskId: 'task',accountId: created.id,
       budget: { maxModelSteps: 1,maxOutputTokens: null },allowedTools: [],commands: [] }))
       .rejects.toMatchObject({ code: 'original_owner_native_budget_unsupported' });
-    expect((await readOriginalOwnerBook()).enrollments).toEqual([]);
+    expect((await readOriginalOwnerBook(task)).enrollments).toEqual([]);
   });
 
   it('transfers a credential under the real catalog lock, writes a private book and retries idempotently', async () => {
@@ -81,7 +83,7 @@ describe('Original account durable transfer and administrative recovery', () => 
     const model = await modelService.getModel('model');
     expect(model?.ApiKey).toBe('');
     expect(model?.ownerCredentialBinding?.credentialId).toBe(created.id);
-    const book = BookSchema.parse(await readOriginalOwnerBook());
+    const book = await readOriginalOwnerBook(null);
     expect(book.accounts).toHaveLength(1);
     expect(book.accounts[0].routingHeaders).toEqual({});
     expect(book.accounts[0].credential).toBe('encrypted:fixture-sealed');
@@ -94,17 +96,17 @@ describe('Original account durable transfer and administrative recovery', () => 
       .mockResolvedValueOnce({ success: false, error: 'fixture catalog write failed' });
     await expect(account()).rejects.toMatchObject({ code: 'original_owner_model_binding_failed' });
     write.mockRestore();
-    const pending = (await readOriginalOwnerBook()).accounts[0];
+    const pending = (await readOriginalOwnerBook(null)).accounts[0];
     expect(pending.state).toBe('pending');
     expect((await modelService.getModel('model'))?.ownerCredentialBinding).toBeUndefined();
     expect(await account()).toMatchObject({ id: pending.id, state: 'active' });
-    expect((await readOriginalOwnerBook()).accounts).toHaveLength(1);
+    expect((await readOriginalOwnerBook(null)).accounts).toHaveLength(1);
   });
   it('recovers a flushed pending account after the catalog update without losing the held credential', async () => {
     const created = await account();
-    await mutateOriginalOwnerBook(async book => { book.accounts[0].state = 'pending'; });
+    await mutateOriginalOwnerBook(null, async book => { book.accounts[0].state = 'pending'; });
     expect(await account()).toEqual(created);
-    expect((await readOriginalOwnerBook()).accounts[0].credential).toBe('encrypted:fixture-sealed');
+    expect((await readOriginalOwnerBook(null)).accounts[0].credential).toBe('encrypted:fixture-sealed');
   });
   it('keeps a revoked account revoked on retry', async () => {
     const created = await account();
@@ -114,7 +116,7 @@ describe('Original account durable transfer and administrative recovery', () => 
   it('reloads durable revocation when a callback escapes a completed journal scope', async () => {
     const created = await account();
     let readLater!: () => ReturnType<typeof readOriginalOwnerBook>;
-    await mutateOriginalOwnerBook(async () => { readLater = AsyncResource.bind(() => readOriginalOwnerBook()); });
+    await mutateOriginalOwnerBook(null, async () => { readLater = AsyncResource.bind(() => readOriginalOwnerBook(null)); });
     await revokeOriginalOwnerRecord(request(), created.id);
     expect((await readLater()).accounts[0].state).toBe('revoked');
   });
@@ -128,7 +130,7 @@ describe('Original account durable transfer and administrative recovery', () => 
   });
   it.each(['sending', 'unknown'] as const)('does not erase an unresolved %s send by reenrolling a task', async state => {
     const created = await account(), enrollment = await enroll(created.id);
-    await mutateOriginalOwnerBook(async book => { book.steps.push({ id: 'step', enrollmentId: enrollment.id,
+    await mutateOriginalOwnerBook(task, async book => { book.steps.push({ id: 'step', enrollmentId: enrollment.id,
       accountId: created.id, kind: 'model', originalRunId: 'run', leaseId: 'lease', modelDigest: 'a'.repeat(64),
       state, usage: null, createdAt: 1, updatedAt: 1 }); });
     await revokeOriginalOwnerRecord(request(), enrollment.id);
@@ -140,7 +142,7 @@ describe('Original account durable transfer and administrative recovery', () => 
   it('reads the records below a folder that is addressed by its Windows short name', async () => {
     const created = await account();
     answerWithExpandedPaths();
-    expect((await readOriginalOwnerBook()).accounts[0].id).toBe(created.id);
+    expect((await readOriginalOwnerBook(null)).accounts[0].id).toBe(created.id);
   });
   it('saves the records although another program blocks the file for a moment', async () => {
     const created = await account();
@@ -155,7 +157,7 @@ describe('Original account durable transfer and administrative recovery', () => 
     });
     await revokeOriginalOwnerRecord(request(), created.id);
     expect(refused).toBe(3);
-    expect((await readOriginalOwnerBook()).accounts[0].state).toBe('revoked');
+    expect((await readOriginalOwnerBook(null)).accounts[0].state).toBe('revoked');
   });
   it('reads the records again when a writer replaced them during the read', async () => {
     const created = await account();
@@ -171,7 +173,7 @@ describe('Original account durable transfer and administrative recovery', () => 
       }
       return handle;
     });
-    expect((await readOriginalOwnerBook()).accounts[0].id).toBe(created.id);
+    expect((await readOriginalOwnerBook(null)).accounts[0].id).toBe(created.id);
     expect(replaced).toBe(true);
   });
 });

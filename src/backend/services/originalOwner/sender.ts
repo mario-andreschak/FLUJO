@@ -12,6 +12,7 @@ import type { Model } from '@/shared/types/model';
 import { assertOriginalApproval, readOriginalApprovalCheck } from './administration';
 import { assertOriginalOwnerAuthority, type OriginalOwnerAuthority } from './authority';
 import { mayReadNativeHeldFileAgain } from '@/backend/execution/flow/handlers/nativeHeldFile';
+import { liveSteps, usedBudget, wasSpent } from './record';
 import { mutateOriginalOwnerBook, flushOriginalOwnerBook, readOriginalOwnerBook } from './store';
 import {
   accountModelPlan, bytesDigest, ownerDigest, OriginalOwnerError, refuse,
@@ -27,11 +28,9 @@ type IssuedStep = {
 };
 const root = globalThis as typeof globalThis & {
   __flujoOriginalOwnerModelSteps?: WeakMap<object, IssuedStep>;
-  __flujoOriginalOwnerActiveSends?: Map<string, string>;
   __flujoOriginalOwnerTransport?: Agent;
 };
 const issued = root.__flujoOriginalOwnerModelSteps ??= new WeakMap<object, IssuedStep>();
-const activeSends = root.__flujoOriginalOwnerActiveSends ??= new Map<string, string>();
 // The admitted SDK/caller signal owns the lifetime; this sender introduces no
 // inference deadline or retry dispatcher. Share the pool across server graphs.
 const transport = root.__flujoOriginalOwnerTransport ??= new Agent({ pipelining: 0, headersTimeout: 0, bodyTimeout: 0 });
@@ -66,14 +65,14 @@ export async function assertOriginalOwnerModelStepCurrent(value: unknown): Promi
 export async function originalOwnerModelStepRouting(value: unknown): Promise<Readonly<OriginalOwnerBook['accounts'][number]['routingHeaders']>> {
   const step = record(value);
   await assertOriginalOwnerModelStepCurrent(value);
-  const { account } = await currentRecords(await readOriginalOwnerBook(), step.authority, step.model);
+  const { account } = await currentRecords(await readOriginalOwnerBook(step.authority.binding), step.authority, step.model);
   return Object.freeze({ ...account.routingHeaders });
 }
 async function reconcileUnobservedSends(book: OriginalOwnerBook, enrollmentId: string) {
   let changed = false;
   for (const row of book.steps) {
     if (row.kind === 'model' && row.enrollmentId === enrollmentId && row.state === 'sending'
-      && activeSends.get(row.id) !== row.senderId) {
+      && !liveSteps.has(row.id)) {
       row.state = 'unknown'; row.updatedAt = Date.now(); changed = true;
     }
   }
@@ -120,7 +119,7 @@ export async function issueOriginalOwnerModelStep(
   const binding = authority.binding;
   const id = ownerDigest([binding.workspace, binding.enrollmentId, binding.originalRunId, slot.nodeId, slot.ordinal]);
   const authorityDigest = ownerDigest(binding);
-  await authority.commitWhileCurrent(async () => mutateOriginalOwnerBook(async book => {
+  await authority.commitWhileCurrent(async () => mutateOriginalOwnerBook(binding, async book => {
     const { enrollment } = await currentRecords(book, authority, capturedModel);
     await reconcileUnobservedSends(book, enrollment.id);
     if (book.steps.some(value => value.kind === 'model' && value.enrollmentId === enrollment.id && value.state === 'unknown')) {
@@ -138,8 +137,9 @@ export async function issueOriginalOwnerModelStep(
       previous.leaseId = binding.leaseId; previous.authorityDigest = authorityDigest; previous.updatedAt = Date.now();
       return;
     }
-    if (enrollment.budget.maxModelSteps !== null && book.steps.filter(value =>
-      value.enrollmentId === enrollment.id && value.kind === 'model').length >= enrollment.budget.maxModelSteps) {
+    if (wasSpent(book, enrollment.id, binding.originalRunId, slot.nodeId, slot.ordinal)) refuse('original_owner_model_step_spent');
+    if (enrollment.budget.maxModelSteps !== null
+      && usedBudget(book, enrollment.id).modelSteps >= enrollment.budget.maxModelSteps) {
       refuse('original_owner_model_budget_exhausted');
     }
     const now = Date.now();
@@ -207,13 +207,6 @@ function snapshot(request: ExecutionOwnerModelDispatchRequest, model: ExecutionB
   if (outputLimit !== null && !Number.isSafeInteger(outputLimit)) refuse('original_owner_output_limit_invalid');
   return { request: { ...request, headers, body, model: { ...model, ownerCredentialBinding: { ...model.ownerCredentialBinding } },
     routingHeaderSha256: { ...request.routingHeaderSha256 } }, outputLimit, choices: choices as number };
-}
-function reservedOutput(step: OriginalOwnerStep): number | null {
-  if (!step.senderId) return 0;
-  if (step.state === 'completed' && step.usage?.outputTokens !== null && step.usage?.outputTokens !== undefined) {
-    return step.usage.outputTokens;
-  }
-  return step.maxOutputTokens ?? null;
 }
 function assertWireAccount(wire: Wire, account: OriginalOwnerBook['accounts'][number]) {
   for (const [name] of routing) {
@@ -324,7 +317,7 @@ class Receipt {
 function safeFailure(code: string, status = 403) { return new OriginalOwnerError(code, status); }
 async function settle(step: IssuedStep, senderId: string | undefined, state: OriginalOwnerStep['state'],
   detail: { status?: number; usage?: Usage; physicalSend?: boolean } = {}) {
-  const commit = () => mutateOriginalOwnerBook(async book => {
+  const commit = () => mutateOriginalOwnerBook(step.authority.binding, async book => {
     if (state === 'completed') await currentRecords(book, step.authority, step.model);
     const row = book.steps.find(value => value.id === step.id);
     if (!row || (senderId ? row.senderId !== senderId || !['sending', 'unknown'].includes(row.state)
@@ -359,7 +352,7 @@ export async function dispatchOriginalOwnerModelRequest(value: unknown, input: E
   let claimed = false;
   try {
     await step.authority.assertModelPlan({ nodeId: step.slot.nodeId, modelId: step.model.id });
-    await step.authority.commitWhileCurrent(async () => mutateOriginalOwnerBook(async book => {
+    await step.authority.commitWhileCurrent(async binding => mutateOriginalOwnerBook(binding, async book => {
       const { account, enrollment, saved } = await currentRecords(book, step.authority, step.model);
       await reconcileUnobservedSends(book, enrollment.id);
       const row = book.steps.find(value => value.id === step.id);
@@ -371,10 +364,9 @@ export async function dispatchOriginalOwnerModelRequest(value: unknown, input: E
         refuse('original_owner_output_limit_changed');
       }
       if (enrollment.budget.maxOutputTokens !== null) {
-        const previous = book.steps.filter(value => value.id !== row.id && value.enrollmentId === enrollment.id && value.kind === 'model')
-          .map(reservedOutput);
-        if (wire.outputLimit === null || previous.some(value => value === null)
-          || previous.reduce<number>((total, value) => total + (value ?? 0), 0) + wire.outputLimit > enrollment.budget.maxOutputTokens) {
+        const previous = usedBudget(book, enrollment.id, row.id).outputTokens;
+        if (wire.outputLimit === null || previous === null
+          || previous + wire.outputLimit > enrollment.budget.maxOutputTokens) {
           refuse('original_owner_output_budget_exhausted');
         }
       }
@@ -390,7 +382,7 @@ export async function dispatchOriginalOwnerModelRequest(value: unknown, input: E
       row.bodyDigest = request.bodySha256; row.headersDigest = request.headersSha256;
       row.urlDigest = bytesDigest(request.url); row.routingDigest = ownerDigest(request.routingHeaderSha256);
       row.maxOutputTokens = wire.outputLimit; row.updatedAt = Date.now();
-      claimed = true;
+      claimed = true; liveSteps.add(step.id);
       await flushOriginalOwnerBook();
       // The Original capability recognizes this exact active Persona fence and
       // refreshes persisted joins without acquiring that Persona lock again.
@@ -403,7 +395,6 @@ export async function dispatchOriginalOwnerModelRequest(value: unknown, input: E
         refuse('original_owner_model_aborted');
       }
       // No redirect, retry wrapper, SDK or global fetch may open another socket.
-      activeSends.set(step.id, senderId);
       pending = ownerFetch(request.url, { method: 'POST', headers, body: request.body,
         redirect: 'manual', signal: controller.signal, dispatcher: transport });
       // Observe immediately in case post-commit durability/current checks fail.
@@ -411,7 +402,7 @@ export async function dispatchOriginalOwnerModelRequest(value: unknown, input: E
     }));
   } catch (error) {
     controller.abort();
-    if (activeSends.get(step.id) === senderId) activeSends.delete(step.id);
+    if (claimed) liveSteps.delete(step.id);
     await settle(step, claimed ? senderId : undefined,
       pending ? 'unknown' : abortSignal.aborted ? 'aborted' : 'rejected', { physicalSend: Boolean(pending) });
     if (pending) void pending.then(response => response.body?.cancel()).catch(() => {});
@@ -433,7 +424,7 @@ export async function dispatchOriginalOwnerModelRequest(value: unknown, input: E
     stopped = true;
     if (timer) clearTimeout(timer);
     abortSignal.removeEventListener('abort', onAbort);
-    if (activeSends.get(step.id) === senderId) activeSends.delete(step.id);
+    liveSteps.delete(step.id);
   };
   const fail = async (code: string) => {
     if (terminal) return;
@@ -447,7 +438,7 @@ export async function dispatchOriginalOwnerModelRequest(value: unknown, input: E
     if (stopped) return;
     try {
       await step.authority.assertCurrent();
-      await currentRecords(await readOriginalOwnerBook(), step.authority, step.model);
+      await currentRecords(await readOriginalOwnerBook(step.authority.binding), step.authority, step.model);
     } catch (error) {
       if (options.looksAgainSoon && mayReadNativeHeldFileAgain(error)) return;
       await fail('original_owner_model_revoked');
