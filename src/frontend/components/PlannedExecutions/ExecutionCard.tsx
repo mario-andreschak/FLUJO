@@ -148,7 +148,7 @@ const statusLine = (
   if (!execution.enabled) return '';
   if (status.nextRun) return t('automations.card.nextRun', { time: formatTime(status.nextRun) });
   if (status.notArmedReason === 'paused') return t('automations.card.pausedGlobal');
-  if (status.armed) {
+  if (status.armed || status.notArmedReason === 'starting') {
     switch (execution.trigger.type) {
       case 'webhook':
         return t('automations.card.listeningWebhook');

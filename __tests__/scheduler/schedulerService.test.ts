@@ -21,6 +21,7 @@ import { restoreTrashItem } from '@/backend/services/trash';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { waitingSaves } from '@/utils/durableSave';
 import { waitUntil } from '../helpers/waitFor';
+import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 import type {
   PlannedExecutionsFile,
   PlannedExecutionState,
@@ -94,6 +95,26 @@ describe('SchedulerService', () => {
     scheduler = new SchedulerService();
     privateFixture = await installPrivateProfileFixture(metadata => { store.set('encryption_key', metadata); });
 });
+
+  it('lists the automations with their next run before it has started, and tells the pages once they are armed', async () => {
+    const { execution } = await scheduler.create(scheduleInput());
+    await scheduler.create(scheduleInput({ name: 'Off', enabled: false }));
+    const restarted = new SchedulerService();
+    const [daily, off] = await restarted.list();
+    expect(daily.status).toMatchObject({ armed: false, notArmedReason: 'starting', nextRun: scheduler.getStatus(execution!).nextRun });
+    expect(off.status).toMatchObject({ armed: false, notArmedReason: 'disabled' });
+
+    const heard: string[] = [];
+    const stop = followWorkspaceChanges((topic) => heard.push(topic));
+    await restarted.start();
+    stop();
+    expect(heard).toContain('automations');
+    const [armed] = await restarted.list();
+    expect(armed.status).toMatchObject({ armed: true, notArmedReason: undefined });
+
+    await restarted.setPaused(true);
+    expect((await new SchedulerService().list())[0].status.notArmedReason).toBe('paused');
+  });
 
   it('creates an execution, persists the envelope, and arms the schedule', async () => {
     const { execution, error } = await scheduler.create(scheduleInput());

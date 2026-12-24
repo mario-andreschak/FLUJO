@@ -45,6 +45,7 @@ jest.mock('@/backend/services/scheduler', () => ({
 
 jest.mock('@/backend/init', () => ({
   ensureBackendInitialized: (...args: unknown[]) => ensureBackendInitializedMock(...args),
+  startBackendInBackground: () => ensureBackendInitializedMock(),
 }));
 
 jest.mock('@/backend/services/scheduler/runHistory', () => ({
