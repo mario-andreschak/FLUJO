@@ -41,7 +41,7 @@ const knownIn = (chatId: string | undefined): Look => async (_query, onFound, si
   ]);
   const apps = Array.isArray(servers) ? servers : [];
   const items = [
-    ...flows.map(({ id, name, description }): Mentionable => ({
+    ...flows.filter(({ personaOwnership }) => !personaOwnership).map(({ id, name, description }): Mentionable => ({
       kind: 'agent', id: `agent:${id}`, name, note: description, words: linkTo('flow', name, id),
     })),
     ...personas.map(({ id, name }): Mentionable => ({

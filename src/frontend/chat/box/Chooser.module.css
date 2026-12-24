@@ -28,9 +28,9 @@
 }
 
 .content {
+  display: flex;
   max-height: min(440px, 60dvh);
-  padding: 6px;
-  overflow-y: auto;
+  flex-direction: column;
 }
 
 @media (pointer: coarse) {

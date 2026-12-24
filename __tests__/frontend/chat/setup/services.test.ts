@@ -29,6 +29,11 @@ test('agents that cannot be read are not taken for none, also when they were rea
   await expect(services.startsOf(chosen)).rejects.toThrow();
 });
 
+test('the parts an agent with memory works with are no agents one can choose', async () => {
+  answerWith({ '/api/flow': () => [mail, { ...mail, id: 'inner', name: 'Core', personaOwnership: { personaId: 'anna', kind: 'core' } }] });
+  expect((await createSetupServices().agents()).map(({ id }) => id)).toEqual(['mail']);
+});
+
 test('an agent made of a chat keeps what was chosen for its AI', async () => {
   answerWith({ '/api/flow/model-agent': () => ({ flowId: 'new', name: 'Travel' }) });
   const setup = { answerer: { kind: 'ai', id: 'claude', name: 'Claude' }, apps: [], level: 'ask', options: { effort: 'high' } } as const;

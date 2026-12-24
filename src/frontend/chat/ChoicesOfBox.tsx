@@ -10,6 +10,7 @@ import { isSamePath } from './setup/folders';
 import { LevelChooser } from './setup/LevelChooser';
 import type { SetupPlace } from './setup/SetupSheet';
 import type { SetupInHand } from './setup/useSetup';
+import styles from './ChatPage.module.css';
 
 /** What opens above the buttons of the message box. It is the same as in the setup sheet, which holds the rest. */
 export function ChoicesOfBox({ choice, inHand: { setup, change }, onDone, onOpenSetup }: {
@@ -31,36 +32,40 @@ export function ChoicesOfBox({ choice, inHand: { setup, change }, onDone, onOpen
   };
   return (
     <>
-      {choice === 'answerer' && (
-        <AnswererChooser
-          chosen={setup.answerer}
-          onChoose={answerer => take({ answerer })}
-          onConnect={() => open('connect')}
-          onInOrder={() => open('order')}
-        />
-      )}
-      {choice === 'folder' && (
-        <FolderChooser
-          folder={setup.folder}
-          onChange={folder => {
-            const mayChooseBranch = folder?.branch !== undefined && !(setup.folder && isSamePath(folder.path, setup.folder.path));
-            if (mayChooseBranch) void change({ folder });
-            else take({ folder });
-          }}
-        />
-      )}
-      {choice === 'level' && (
-        <div
-          onPointerDown={() => { isByKeys.current = false; }}
-          onKeyDown={event => {
-            isByKeys.current = true;
-            if (event.key === 'Enter') onDone();
-          }}
-        >
-          <LevelChooser level={setup.level} onChange={level => isByKeys.current ? void change({ level }) : take({ level })} />
-        </div>
-      )}
-      <QuietButton onClick={() => open('setup')}>{t('chat.box.wholeSetup')}</QuietButton>
+      <div className={styles.choices}>
+        {choice === 'answerer' && (
+          <AnswererChooser
+            chosen={setup.answerer}
+            onChoose={answerer => take({ answerer })}
+            onConnect={() => open('connect')}
+            onInOrder={() => open('order')}
+          />
+        )}
+        {choice === 'folder' && (
+          <FolderChooser
+            folder={setup.folder}
+            onChange={folder => {
+              const mayChooseBranch = folder?.branch !== undefined && !(setup.folder && isSamePath(folder.path, setup.folder.path));
+              if (mayChooseBranch) void change({ folder });
+              else take({ folder });
+            }}
+          />
+        )}
+        {choice === 'level' && (
+          <div
+            onPointerDown={() => { isByKeys.current = false; }}
+            onKeyDown={event => {
+              isByKeys.current = true;
+              if (event.key === 'Enter') onDone();
+            }}
+          >
+            <LevelChooser level={setup.level} onChange={level => isByKeys.current ? void change({ level }) : take({ level })} />
+          </div>
+        )}
+      </div>
+      <div className={styles.wholeSetup}>
+        <QuietButton onClick={() => open('setup')}>{t('chat.box.wholeSetup')}</QuietButton>
+      </div>
     </>
   );
 }

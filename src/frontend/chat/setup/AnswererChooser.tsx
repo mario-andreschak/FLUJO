@@ -5,7 +5,7 @@ import { InputAdornment, TextField, Typography } from '@mui/material';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { modelProviderLabel } from '@/frontend/components/models/providerLabel';
-import { ItemRow, QuietButton } from '@/frontend/components/ui';
+import { CutText, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
 import { distinctModelNames, distinctNames } from '@/utils/shared/distinctNames';
@@ -43,7 +43,7 @@ function Group({ title, rows, chosen, onChoose, more }: {
             <div key={answerer.id} data-answerer={answerer.id}>
               <ItemRow
                 primary={name}
-                secondary={about}
+                secondary={about && <CutText variant="inherit">{about}</CutText>}
                 selected={isChosen}
                 trailing={isChosen ? <CheckRounded color="primary" fontSize="small" /> : undefined}
                 onSelect={() => onChoose(answerer)}

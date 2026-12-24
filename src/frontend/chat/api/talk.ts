@@ -132,7 +132,7 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
       const names = new Map([...distinctModelNames(models), ...distinctFlowNames(agents)]);
       return [
         ...models.map(({ id, fallbackPolicy }) => ({ kind: fallbackPolicy ? 'choice' as const : 'ai' as const, id })),
-        ...agents.map(({ id }) => ({ kind: 'agent' as const, id })),
+        ...agents.filter(({ personaOwnership }) => !personaOwnership).map(({ id }) => ({ kind: 'agent' as const, id })),
       ].map(answerer => ({ ...answerer, name: names.get(answerer.id)! }));
     },
   };

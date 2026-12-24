@@ -100,7 +100,9 @@ export function createSetupServices(): SetupServices {
     ...createConnecting(),
 
     async agents() {
-      return (await flowService.readFlows()).map(({ id, name, description, folder }) => ({ id, name, description, folder }));
+      return (await flowService.readFlows())
+        .filter(({ personaOwnership }) => !personaOwnership)
+        .map(({ id, name, description, folder }) => ({ id, name, description, folder }));
     },
 
     async agentsWithMemory() {

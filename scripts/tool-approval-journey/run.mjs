@@ -125,11 +125,13 @@ const firstQuestion = (page) => questions(page).first();
 const isAsked = (page) => firstQuestion(page).waitFor({ timeout: WAIT });
 const allow = (question) => question.getByRole('button', { name: 'Allow', exact: true }).click({ timeout: WAIT });
 
-/** Says no without a word to the AI. */
+/** Says no. Where the card then asks for a word to the AI, there is none. */
 async function refuse(question) {
-  await question.getByRole('button', { name: 'Don’t allow' }).click({ timeout: WAIT });
-  await question.page().getByRole('region').filter({ has: question.page().getByLabel('What should the AI do instead?') })
-    .getByRole('button', { name: 'Don’t allow' }).click({ timeout: WAIT });
+  const no = question.getByRole('button', { name: 'Don’t allow' });
+  const word = question.getByLabel('What should the AI do instead?');
+  await no.click({ timeout: WAIT });
+  await Promise.any([word.waitFor({ timeout: WAIT }), question.waitFor({ state: 'detached', timeout: WAIT })]);
+  if (await word.isVisible()) await no.click({ timeout: WAIT });
 }
 
 /** The button under the message box that says how much the AI may do. */
