@@ -310,13 +310,23 @@ function convertTools(tools: unknown, bindings: ToolBindings, sink: ToolSink, li
   });
 }
 
+function leftOutToolsNamedBy(choice: unknown, leftOut: LeftOutTool[]): LeftOutTool[] {
+  const wanted = isObject(choice) ? text(choice.type) : undefined;
+  return leftOut.filter(({ type }) => wanted !== undefined && (type.startsWith(wanted) || wanted.startsWith(type)));
+}
+
+/** The left-out tools behind the `tools` of an `allowed_tools` choice, when it allows nothing else. */
+function onlyLeftOutToolsAllowed(allowed: unknown, leftOut: LeftOutTool[]): LeftOutTool[] {
+  const named = Array.isArray(allowed) ? allowed.map(choice => leftOutToolsNamedBy(choice, leftOut)) : [];
+  return named.every(tools => tools.length > 0) ? named.flat() : [];
+}
+
 /** Refuses a request that demands a tool the model cannot be given: any answer would pretend that tool had run. */
-function refuseDemandedLeftOutTool(toolChoice: unknown, sink: ToolSink): void {
+function refuseDemandedLeftOutTool(toolChoice: unknown, { tools, leftOut }: ToolSink): void {
   const choice = isObject(toolChoice) ? toolChoice : {};
-  const wanted = text(choice.type);
   const demanded = toolChoice === 'required' || choice.mode === 'required'
-    ? (sink.tools.length === 0 ? sink.leftOut : [])
-    : sink.leftOut.filter(({ type }) => wanted !== undefined && (type.startsWith(wanted) || wanted.startsWith(type)));
+    ? (tools.length === 0 ? leftOut : onlyLeftOutToolsAllowed(choice.tools, leftOut))
+    : leftOutToolsNamedBy(choice, leftOut);
   if (demanded.length > 0) throw new ResponsesRequestError('unsupported_tool_type', demandedToolMessage(leftOutToolLabels(demanded)), 'tool_choice');
 }
 

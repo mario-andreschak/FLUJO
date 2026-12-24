@@ -411,5 +411,20 @@ describe('calls of tools OpenAI defines (#1980)', () => {
     expect(call('shell', '{"commands":"[\\"ls\\",\\"pwd\\"]"}').streamed).toMatchObject([{ action: { commands: ['ls', 'pwd'] } }]);
     expect(call('local_shell', '{"command":"ls | wc -l"}').streamed).toMatchObject([{ action: { command: ['bash', '-lc', 'ls | wc -l'] } }]);
     expect(call('computer', '{"actions":{"type":"wait"}}').streamed).toMatchObject([{ actions: [{ type: 'wait' }] }]);
+    expect(call('shell', '{"command":"ls"}').streamed).toMatchObject([{ action: { commands: ['ls'] } }]);
+    expect(call('shell', '{"command":["bash","-lc","ls"]}').streamed).toMatchObject([{ action: { commands: [] } }]);
+    expect(call('computer', '{"type":"move","x":1,"y":2}').streamed).toMatchObject([{ actions: [{ type: 'move', x: 1, y: 2 }] }]);
+  });
+
+  it('gives the app numbers and lists of keys when a model wrote them as text', () => {
+    const actions = [
+      { type: 'keypress', keys: 'ctrl+c' }, { type: 'keypress', keys: ['ctrl++'] }, { type: 'keypress', keys: ['+'] },
+      { type: 'click', x: '5', y: ' 6 ' }, { type: 'drag', path: [{ x: '1', y: 2 }] }, { type: 'type', text: '5' }, { type: 'click', x: '', y: 'top' },
+    ];
+    expect(call('computer', JSON.stringify({ actions })).streamed).toMatchObject([{ actions: [
+      { keys: ['ctrl', 'c'] }, { keys: ['ctrl', '+'] }, { keys: ['+'] },
+      { x: 5, y: 6 }, { path: [{ x: 1, y: 2 }] }, { text: '5' }, { x: '', y: 'top' },
+    ] }]);
+    expect(call('shell', '{"commands":["ls"],"timeout_ms":"5000"}').streamed).toMatchObject([{ action: { timeout_ms: 5000 } }]);
   });
 });

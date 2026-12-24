@@ -1,4 +1,5 @@
 import { isRecord } from '@/shared/utils/records';
+import type { LeftOutTool } from '../leftOutTools';
 import { MessagesRequestError } from './wire';
 
 type JsonObject = Record<string, unknown>;
@@ -10,6 +11,11 @@ export interface ProvidedTool {
   toolset?: 'computer' | 'browser';
   description: string;
   parameters: JsonObject;
+}
+
+export interface ProviderTools {
+  offered: ProvidedTool[];
+  leftOut: LeftOutTool[];
 }
 
 interface Member {
@@ -189,32 +195,35 @@ const BROWSER_MEMBERS: Record<string, Member> = {
 };
 const OFF_UNLESS_ENABLED = new Set(['javascript_exec', 'file_upload', 'read_console', 'read_network']);
 
-function toolset(name: 'computer' | 'browser', members: Record<string, Member>, tool: JsonObject, param: string): ProvidedTool[] {
+function toolset(name: 'computer' | 'browser', members: Record<string, Member>, type: string, tool: JsonObject): ProviderTools {
   const configs = isRecord(tool.configs) ? tool.configs : {};
-  const unknown = Object.keys(configs).find(key => !Object.hasOwn(members, key));
-  if (unknown) throw new MessagesRequestError(`${param}.configs: FLUJO does not know a tool "${unknown}" in ${tool.type}.`, `${param}.configs.${unknown}`);
-  return Object.entries(members).flatMap(([memberName, { description, properties, required }]) => {
+  const offered = Object.entries(members).flatMap(([memberName, { description, properties, required }]) => {
     const config = configs[memberName];
     const enabled = isRecord(config) && typeof config.enabled === 'boolean' ? config.enabled : name === 'computer' || !OFF_UNLESS_ENABLED.has(memberName);
     return enabled ? [{ name: memberName, toolset: name, description, parameters: schema(properties, required) }] : [];
   });
+  const leftOut = Object.entries(configs)
+    .filter(([memberName, config]) => !Object.hasOwn(members, memberName) && isRecord(config) && config.enabled !== false)
+    .map(([memberName]) => ({ type, name: memberName }));
+  return { offered, leftOut };
 }
 
 /**
- * The tools behind a typed entry of `tools`, or undefined when the app does not run it. Types match without their
- * date, so a newer version of a known tool keeps working.
+ * The tools behind a typed entry of `tools`, and what FLUJO cannot offer of it. Types match without their date, so a
+ * newer version of a known tool keeps working.
  */
-export function providerTools(type: string, tool: JsonObject, param: string): ProvidedTool[] | undefined {
+export function providerTools(type: string, tool: JsonObject, param: string): ProviderTools {
   const family = /^(.+)_\d{8}$/.exec(type)?.[1];
-  if (family === 'computer_toolset') return toolset('computer', COMPUTER_MEMBERS, tool, param);
-  if (family === 'browser_toolset') return toolset('browser', BROWSER_MEMBERS, tool, param);
+  if (family === 'computer_toolset') return toolset('computer', COMPUTER_MEMBERS, type, tool);
+  if (family === 'browser_toolset') return toolset('browser', BROWSER_MEMBERS, type, tool);
   const provided = family === 'bash' ? BASH
     : family === 'text_editor' ? textEditor(type, tool)
       : family === 'memory' ? MEMORY
         : family === 'computer' ? computer(type, tool) : undefined;
-  if (!provided) return undefined;
-  if (typeof tool.name !== 'string' || !tool.name) throw new MessagesRequestError(`${param}.name: a tool needs a name.`, `${param}.name`);
-  return [{ name: tool.name, ...provided }];
+  const name = typeof tool.name === 'string' ? tool.name : undefined;
+  if (!provided) return { offered: [], leftOut: [{ type, name: name ?? (typeof tool.mcp_server_name === 'string' ? tool.mcp_server_name : undefined) }] };
+  if (!name) throw new MessagesRequestError(`${param}.name: a tool needs a name.`, `${param}.name`);
+  return { offered: [{ name, ...provided }], leftOut: [] };
 }
 
 const DOWNLOAD_EVENTS: Record<string, string> = { download_started: 'Download started', download_completed: 'Download completed', download_failed: 'Download failed' };

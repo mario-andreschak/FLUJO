@@ -44,7 +44,9 @@ schema of its own. FLUJO treats them by who runs them (#1980):
 | The provider | Web search, web fetch, code execution, file search, image generation, hosted tool servers, tool search, `shell` in a container | Leaves them out, because nobody but that provider can run them. The header `x-flujo-ignored-tools` names them to the app, and one line in the instructions names them to a model the app asks directly (a flow follows only its own instructions). A request that demands one with `tool_choice` gets an error that names it. |
 
 A type FLUJO does not know is treated like the second row, so an app that adds a new
-provider tool keeps working. The tables are `src/shared/anthropicMessages/providerTools.ts`
+provider tool keeps working. The same goes for a single tool of a newer computer or
+browser toolset: FLUJO offers the ones it knows and names the others in the header,
+unless the app switched them off. The tables are `src/shared/anthropicMessages/providerTools.ts`
 and `src/shared/openaiResponses/providerTools.ts`.
 
 ## How long a turn waits

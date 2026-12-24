@@ -239,8 +239,8 @@ function convertTools(tools: unknown, bindings: ToolBindings): ConvertedTools {
     const type = text(tool.type);
     if (type !== undefined && type !== 'custom') {
       const provided = providerTools(type, tool, param);
-      if (!provided) leftOut.push({ type, name: text(tool.name) ?? text(tool.mcp_server_name) });
-      for (const { name, toolset, description, parameters } of provided ?? []) {
+      leftOut.push(...provided.leftOut);
+      for (const { name, toolset, description, parameters } of provided.offered) {
         out.push({ type: 'function', function: { name: bindings.register({ kind: 'function', name, namespace: toolset }), description, parameters } });
       }
       return;

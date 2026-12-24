@@ -204,8 +204,16 @@ describe('tools Anthropic defines and the app runs (#1980)', () => {
     expect(bindings.resolve('browser__left_click')).toEqual({ kind: 'function', name: 'left_click', namespace: 'browser' });
   });
 
-  it('names a member of a toolset it does not know', () => {
-    expect(() => translate([{ type: 'browser_toolset_20270101', configs: { teleport: { enabled: true } } }])).toThrow(/tools\[0\]\.configs: .*"teleport"/);
+  it('offers the known tools of a newer toolset and names the ones it does not know, unless they are switched off', () => {
+    const newer = (configs: unknown, extra = {}) => translate([{ type: 'browser_toolset_20270101', configs }], undefined, extra);
+    const { chat, ignoredTools } = newer({ teleport: { enabled: true }, levitate: {}, vanish: { enabled: false }, sleep: null, zoom: { enabled: false } });
+    expect(ignoredTools).toEqual(['browser_toolset_20270101 (teleport)', 'browser_toolset_20270101 (levitate)']);
+    expect(chat.messages[0].content).toContain('browser_toolset_20270101 (teleport)');
+    expect(chat.tools).toHaveLength(26);
+    const withoutUnknown = newer({ teleport: { enabled: false }, sleep: null });
+    expect(withoutUnknown.ignoredTools).toEqual([]);
+    expect(withoutUnknown.chat.messages).toEqual([{ role: 'user', content: 'Hi' }]);
+    expect(() => newer({ teleport: {} }, { tool_choice: { type: 'tool', name: 'teleport' } })).toThrow(/teleport/);
   });
 
   it('reads the calls and results of a toolset, with the tabs and downloads the app reports', () => {

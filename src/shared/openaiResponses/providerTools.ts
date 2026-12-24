@@ -60,17 +60,36 @@ function texts(value: unknown): string[] {
   return listOf(value).filter((entry): entry is string => typeof entry === 'string');
 }
 
+/** A number a model gave, also when it gave it as text. */
 function numberOrNull(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const number = typeof value === 'string' && value.trim() ? Number(value) : value;
+  return typeof number === 'number' && Number.isFinite(number) ? number : null;
 }
 
 function withoutEmpty(value: unknown): JsonObject {
   return isRecord(value) ? Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== null && entry !== undefined)) : {};
 }
 
+const PIXEL_FIELDS = ['x', 'y', 'scroll_x', 'scroll_y'];
+
+function withPixelNumbers(value: JsonObject): JsonObject {
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, PIXEL_FIELDS.includes(key) ? numberOrNull(entry) ?? entry : entry]));
+}
+
+/** The keys to press together, also when a model joined them, such as "ctrl+c". */
+function keyList(value: unknown): string[] {
+  return texts(value).flatMap(keys => keys.split(/\+(?=.)/)).filter(Boolean);
+}
+
 function computerAction(value: unknown): JsonObject {
   const action = isRecord(value) ? value : {};
-  return typeof action.type === 'string' ? { ...ACTION_DEFAULTS[action.type], ...action } : { type: 'screenshot' };
+  if (typeof action.type !== 'string') return { type: 'screenshot' };
+  return {
+    ...ACTION_DEFAULTS[action.type],
+    ...withPixelNumbers(action),
+    ...(action.keys ? { keys: keyList(action.keys) } : {}),
+    ...(action.path ? { path: listOf(action.path).map(point => isRecord(point) ? withPixelNumbers(point) : point) } : {}),
+  };
 }
 
 function skillsText(tool: JsonObject): string {
@@ -94,7 +113,7 @@ const PROVIDER_TOOLS: Record<ProviderToolKind, ProviderTool> = {
       required: ['commands'],
     },
     toCall: input => ({
-      action: { commands: texts(input.commands), timeout_ms: numberOrNull(input.timeout_ms), max_output_length: numberOrNull(input.max_output_length) },
+      action: { commands: texts(input.commands ?? (typeof input.command === 'string' ? input.command : undefined)), timeout_ms: numberOrNull(input.timeout_ms), max_output_length: numberOrNull(input.max_output_length) },
       environment: { type: 'local' },
     }),
     toArguments: item => withoutEmpty(item.action),
@@ -163,7 +182,7 @@ const PROVIDER_TOOLS: Record<ProviderToolKind, ProviderTool> = {
       properties: { actions: { type: 'array', items: COMPUTER_ACTION, description: 'What to do, in order.' } },
       required: ['actions'],
     },
-    toCall: input => ({ actions: listOf(input.actions).map(computerAction), pending_safety_checks: [] }),
+    toCall: input => ({ actions: listOf(input.actions ?? (input.type ? input : undefined)).map(computerAction), pending_safety_checks: [] }),
     toArguments: item => ({ actions: listOf(item.actions) }),
   },
   computer_use_preview: {
@@ -208,24 +227,31 @@ export function providerCallOf(item: JsonObject): { kind: ProviderToolKind; argu
 function shellOutputText(entry: unknown): string {
   if (!isRecord(entry)) return String(entry);
   const outcome = isRecord(entry.outcome) ? entry.outcome : {};
+  const exitCode = numberOrNull(outcome.exit_code);
   return [
     entry.stdout,
     entry.stderr ? `stderr:\n${entry.stderr}` : '',
-    outcome.type === 'timeout' ? 'The command ran out of time.' : `Exit code: ${outcome.exit_code}`,
+    outcome.type === 'timeout' ? 'The command ran out of time.' : '',
+    exitCode === null ? '' : `Exit code: ${exitCode}`,
   ].filter(Boolean).join('\n');
 }
+
+const NO_SHELL_OUTPUT = 'The app returned no output for this call. A call whose "commands" list is empty runs nothing.';
 
 /** What the app answered a call with, as the output of an ordinary tool, or undefined when the item is no such answer. */
 export function providerCallOutput(item: JsonObject): { callId: unknown; output: unknown } | undefined {
   switch (item.type) {
     case 'shell_call_output':
-      return { callId: item.call_id, output: listOf(item.output).map(shellOutputText).join('\n\n') };
+      return { callId: item.call_id, output: listOf(item.output).map(shellOutputText).join('\n\n') || NO_SHELL_OUTPUT };
     case 'local_shell_call_output':
       return { callId: item.call_id ?? item.id, output: item.output };
     case 'apply_patch_call_output':
-      return { callId: item.call_id, output: `${item.status === 'failed' ? '[tool error] ' : ''}${item.output ?? item.status}` };
+      return { callId: item.call_id, output: `${item.status === 'failed' ? '[tool error] ' : ''}${item.output ?? item.status ?? ''}` };
     case 'computer_call_output':
-      return { callId: item.call_id, output: [{ ...(isRecord(item.output) ? item.output : {}), type: 'input_image' }] };
+      return {
+        callId: item.call_id,
+        output: isRecord(item.output) && (item.output.image_url || item.output.file_id) ? [{ ...item.output, type: 'input_image' }] : item.output,
+      };
     default:
       return undefined;
   }

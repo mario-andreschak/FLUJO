@@ -316,6 +316,17 @@ describe('tools OpenAI defines and the app runs (#1980)', () => {
     ]);
   });
 
+  it('puts only what the app sent in front of the model when a result lacks fields', () => {
+    const result = (item: Record<string, unknown>) =>
+      translateResponsesRequest({ model: 'm', input: [{ call_id: 'c', ...item }] }).chat.messages[0].content;
+    expect(result({ type: 'shell_call_output', output: [{ stdout: 'a.txt', stderr: '' }] })).toBe('a.txt');
+    expect(result({ type: 'shell_call_output', output: [] })).toContain('runs nothing');
+    expect(result({ type: 'apply_patch_call_output' })).toBe('');
+    expect(result({ type: 'apply_patch_call_output', status: 'failed' })).toBe('[tool error] failed');
+    expect(result({ type: 'computer_call_output', output: 'The screen is locked' })).toBe('The screen is locked');
+    expect(result({ type: 'computer_call_output' })).toBe('');
+  });
+
   it('names a screenshot it cannot read and a result without a call id', () => {
     expect(failure({ model: 'm', input: [{ type: 'computer_call_output', call_id: 'c', output: { type: 'computer_screenshot', file_id: 'file_1' } }] }).code)
       .toBe('unsupported_input_content');
@@ -341,12 +352,15 @@ describe('tools only OpenAI can run (#1980)', () => {
       demand({ type: 'web_search_preview' }),
       demand('required', [{ type: 'web_search' }]),
       demand({ type: 'allowed_tools', mode: 'required', tools: [{ type: 'web_search' }] }, [{ type: 'web_search' }]),
+      demand({ type: 'allowed_tools', mode: 'required', tools: [{ type: 'web_search' }] }),
     ]) {
       const error = failure(body);
       expect(error).toMatchObject({ code: 'unsupported_tool_type', param: 'tool_choice' });
       expect(error.message).toContain('web_search');
     }
-    for (const choice of ['auto', 'required', { type: 'function', name: 'get_weather' }]) {
+    const allowed = [{ type: 'web_search' }, { type: 'function', name: 'get_weather' }];
+    for (const choice of ['auto', 'required', { type: 'function', name: 'get_weather' },
+      { type: 'allowed_tools', mode: 'required', tools: allowed }, { type: 'allowed_tools', mode: 'auto', tools: [{ type: 'web_search' }] }]) {
       expect(translateResponsesRequest(demand(choice)).ignoredTools).toEqual(['web_search']);
     }
   });
