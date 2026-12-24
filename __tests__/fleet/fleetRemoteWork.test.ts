@@ -6,11 +6,12 @@
 jest.mock('@/backend/services/fleet/client', () => ({ fleetJson: jest.fn(), fleetFetch: jest.fn() }));
 jest.mock('@/backend/services/fleet/links', () => ({ ...jest.requireActual('@/backend/services/fleet/links'), getLink: jest.fn() }));
 
+import { LONGEST_CALL_MS } from '@/backend/services/fleet/patientFetch';
 import type { FleetOffers } from '@/shared/types/fleet';
 import { fleetFetch, fleetJson } from '@/backend/services/fleet/client';
 import { getLink } from '@/backend/services/fleet/links';
 import {
-  askMachine, changeTeamOn, checkTeamWorkspace, startTeamOn, teamEventsOn, teamOn, validateAsk, validateTeamChange, validateTeamStart,
+  askMachine, changeTeamOn, checkTeamWorkspace, readTeamOn, startTeamOn, teamEventsOn, teamOn, validateAsk, validateTeamChange, validateTeamStart,
 } from '@/backend/services/fleet/remoteWork';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
@@ -41,7 +42,7 @@ describe('askMachine', () => {
     jest.mocked(fleetFetch).mockResolvedValue(chatAnswer('Done.', { conversation_id: 'c-1' }));
     const result = await askMachine(MACHINE, validateAsk({ message: 'Build it' }));
     expect(result).toEqual({ machineId: MACHINE, asked: 'flow-FLUJO', answer: 'Done.', conversationId: 'c-1' });
-    expect(fleetFetch).toHaveBeenCalledWith(MACHINE, '/v1/chat/completions', expect.objectContaining({ method: 'POST', timeoutMs: 300_000 }));
+    expect(fleetFetch).toHaveBeenCalledWith(MACHINE, '/v1/chat/completions', expect.objectContaining({ method: 'POST', timeoutMs: LONGEST_CALL_MS }));
     expect(sentBody()).toEqual({ model: 'flow-FLUJO', messages: [{ role: 'user', content: 'Build it' }], stream: false });
   });
 
@@ -50,7 +51,7 @@ describe('askMachine', () => {
     const result = await askMachine(MACHINE, validateAsk({ message: 'x', model: 'qwen', conversationId: 'c-1', timeoutSeconds: 1 }));
     expect(result.answer).toBe('ab');
     expect(sentBody()).toMatchObject({ model: 'model-Qwen', metadata: { conversationId: 'c-1', appendMessages: 'true' } });
-    expect(jest.mocked(fleetFetch).mock.calls[0][2]!.timeoutMs).toBe(10_000);
+    expect(jest.mocked(fleetFetch).mock.calls[0][2]!.timeoutMs).toBe(1_000);
   });
 
   it('names what is missing and passes the other side\'s own words on', async () => {
@@ -59,6 +60,22 @@ describe('askMachine', () => {
     jest.mocked(fleetFetch).mockResolvedValue(new Response(JSON.stringify({ error: { message: 'Model quota exceeded' } }), { status: 429 }));
     await expect(askMachine(MACHINE, { message: 'x', agent: 'flow-Writer' }))
       .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'PEER_REFUSED', message: 'GPU Box could not answer.', detail: 'Model quota exceeded' }) });
+  });
+
+  it('passes a question of 300,000 characters and an answer of 6 million on whole', async () => {
+    const message = 'q'.repeat(300_000), content = 'a'.repeat(6_000_000);
+    jest.mocked(fleetFetch).mockResolvedValue(Response.json({ choices: [{ message: { content } }] }));
+    const result = await askMachine(MACHINE, validateAsk({ message, agent: 'flow-Writer' }));
+    expect(result.answer).toHaveLength(content.length);
+    expect(JSON.parse(String(jest.mocked(fleetFetch).mock.calls[0][2]!.body)).messages[0].content).toBe(message);
+  });
+
+  it('stops the work there when the caller stops', async () => {
+    const stopped = new AbortController();
+    jest.mocked(fleetFetch).mockResolvedValue(Response.json({ choices: [] }));
+    await askMachine(MACHINE, { message: 'x', agent: 'flow-Writer' }, stopped.signal);
+    stopped.abort();
+    expect(jest.mocked(fleetFetch).mock.calls[0][2]!.signal!.aborted).toBe(true);
   });
 
   it('gives up after the timeout with a plain message', async () => {
@@ -93,7 +110,9 @@ describe('teams on another machine', () => {
   });
 
   it('refuses a team without members and an answer without a team id', async () => {
-    expect(() => validateTeamStart({ goal: 'x', members: [] })).toThrow('between 1 and 16');
+    expect(() => validateTeamStart({ goal: 'x', members: [] })).toThrow('at least one member');
+    const members = Array.from({ length: 40 }, (_, index) => ({ name: `m${index}`, role: 'tests' }));
+    expect(validateTeamStart({ goal: 'g'.repeat(100_000), members }).members).toHaveLength(40);
     jest.mocked(fleetJson).mockResolvedValue({ error: 'nope' });
     await expect(startTeamOn(MACHINE, { goal: 'x', members: [{ name: 'a', role: 'b' }] }))
       .rejects.toMatchObject({ problem: expect.objectContaining({ code: 'PEER_REFUSED' }) });
@@ -102,7 +121,7 @@ describe('teams on another machine', () => {
   it('reads, messages and stops a team', async () => {
     jest.mocked(fleetJson).mockResolvedValue({ team: { id: TEAM, status: 'running' } });
     expect(await teamOn(MACHINE, TEAM, 'status')).toEqual({ team: { id: TEAM, status: 'running' } });
-    expect(jest.mocked(fleetJson).mock.calls[0]).toEqual([MACHINE, `/api/ultrateam/${TEAM}`, expect.not.objectContaining({ method: 'PATCH' })]);
+    expect(jest.mocked(fleetJson).mock.calls[0]).toEqual([MACHINE, `/api/ultrateam/${TEAM}`]);
     await teamOn(MACHINE, TEAM, { action: 'message', text: 'Focus on tests' });
     expect(JSON.parse(jest.mocked(fleetJson).mock.calls[1][2]!.body as string)).toEqual({ action: 'message', text: 'Focus on tests' });
     await teamOn(MACHINE, TEAM, { action: 'stop' });
@@ -138,6 +157,31 @@ describe('teams on another machine', () => {
     for (const bad of [{ action: 'add-task', name: 'ana' }, { action: 'add-task', text: 'Fix it' }, { action: 'message', text: 'x', taskId: 5 }]) {
       expect(() => validateTeamChange(bad)).toThrow(FleetError);
     }
+  });
+
+  it('passes a changed task on, in full, and says when the other machine is too old for that (#1918)', async () => {
+    const text = 'Fix the login page. '.repeat(3_000);
+    expect(validateTeamChange({ action: 'change-task', taskId: 'part-1', text, acceptance: 'It opens', model: 'dropped' })).toEqual({ action: 'change-task', taskId: 'part-1', text, acceptance: 'It opens' });
+    expect(validateTeamChange({ action: 'change-task', taskId: 'part-1', name: null })).toEqual({ action: 'change-task', taskId: 'part-1', name: null });
+    expect(validateTeamChange({ action: 'change-task', taskId: 'part-1', takenBack: false })).toEqual({ action: 'change-task', taskId: 'part-1', takenBack: false });
+    for (const bad of [{ action: 'change-task', text: 'x' }, { action: 'change-task', taskId: 'part-1', text: 5 }, { action: 'change-task', taskId: 'part-1', takenBack: 'yes' }]) {
+      expect(() => validateTeamChange(bad)).toThrow(FleetError);
+    }
+    const refused = (detail: string) => jest.mocked(fleetJson).mockRejectedValueOnce(FleetError.of('PEER_REFUSED', 'The other machine refused the request.', { detail }));
+    refused('400: Send JSON with "action": pause, resume, stop or add-task {name, text}.');
+    await expect(changeTeamOn(MACHINE, TEAM, { action: 'change-task', taskId: 'part-1', takenBack: true })).rejects.toMatchObject({
+      problem: { code: 'VERSION_MISMATCH', message: 'GPU Box runs an older FLUJO that cannot make this change to a team yet.', action: 'Update FLUJO on GPU Box.' },
+    });
+    refused('409: The task was not changed: it is done.');
+    await expect(changeTeamOn(MACHINE, TEAM, { action: 'change-task', taskId: 'part-1', takenBack: true })).rejects.toMatchObject({ problem: { code: 'PEER_REFUSED' } });
+  });
+
+  it('asks the other machine for what was changed about one task (#1918)', async () => {
+    jest.mocked(fleetJson).mockResolvedValueOnce({ team: {} });
+    await readTeamOn(MACHINE, TEAM, 'team-b', 'part-1');
+    const address = new URL(String(jest.mocked(fleetJson).mock.lastCall![1]), 'http://machine');
+    expect(address.pathname).toBe(`/api/ultrateam/${TEAM}`);
+    expect(address.searchParams.get('changesOf')).toBe('part-1');
   });
 
   it('reads a page of the team\'s board events there', async () => {

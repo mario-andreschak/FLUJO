@@ -56,7 +56,6 @@ A synthetic `toolCall` entry creates an assistant tool call and matching tool re
 |---|---|---|
 | FlowSpec | Invalid/non-object entry, role, kind, or incomplete tool call | Drop + `static-invalid-entry` |
 | FlowSpec | Non-empty invalid `argumentsJson` | Keep + `static-toolcall-invalid-json` |
-| FlowSpec | More than 200 entries | Truncate + `static-too-many-entries` |
 | FlowSpec | No valid entries | Legal no-op + `static-no-entries` |
 | FlowSpec | `injectOnce` present but not boolean | Ignore + `static-invalid-injectonce` |
 | Runtime | Entries not an array | Treat as `[]` |

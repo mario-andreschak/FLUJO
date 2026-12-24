@@ -39,6 +39,7 @@ import type {
   PersonaNativeAbilityId,
 } from '@/shared/types/enduringAgent';
 import type { FlowInvocationSource } from '@/shared/types/execution/invocation';
+import type { AnswerBeingWritten, ChosenForChat, NextSetup } from './chatSetup/types';
 
 // Retain the backend interface while shared consumers use the contract directly.
 export {
@@ -276,6 +277,10 @@ export interface ProcessNodeProperties {
      * Precedence: conversation override → node override → bound-model default.
      */
     reasoningEffort?: import('@/shared/types/model').ModelReasoningEffort;
+    /** The same for the other options an AI has in a chat. An agent made of a chat keeps them. */
+    thinkingLevel?: ConversationModelOverrides['thinkingLevel'];
+    serviceTier?: ConversationModelOverrides['serviceTier'];
+    temperature?: ConversationModelOverrides['temperature'];
     /**
      * Per-node summarizing-compaction control (issue #248). Compaction is on
      * for every node (#1449); `'off'` opts this node OUT, `'auto'` (or unset)
@@ -553,6 +558,8 @@ export interface SubflowLanePlan {
     /** Map-over-list: this lane's OWN input, overriding the node's shared
      *  runInput. Absent for fan-out lanes, which all share one input. */
     input?: { prompt: string } | { messages: FlujoChatMessage[] };
+    /** This lane's own task, said after the shared messages all lanes start with. */
+    task?: FlujoChatMessage;
     /** Map-over-list: 0-based item index, for attribution / live-view labels. */
     itemIndex?: number;
     /** Map-over-list: total item count, paired with `itemIndex`. */
@@ -1192,6 +1199,17 @@ export interface SharedState extends DebuggerStateView {
     flowSnapshot?: Flow;
     /** Per-conversation generation overrides (Quick Chat composer controls). */
     modelOverrides?: ConversationModelOverrides;
+    /** What a person chose for this chat and the fields above and `requireApproval` cannot say. */
+    chosen?: ChosenForChat;
+    /** The setup of the next answer. Kept apart while an answer goes on with the one it started with. */
+    nextSetup?: NextSetup;
+    answer?: AnswerBeingWritten;
+    /**
+     * The agents with memory that answered in this chat, in that order; an empty text stands for one that was deleted.
+     * Messages name them by their place in here. Older messages without a record are of the first one; `null` there
+     * says that somebody without memory wrote them.
+     */
+    memoryAgents?: Array<string | null>;
     /** Active policy is restored from the immutable Flow snapshot at boundaries. */
     behaviorRules?: Flow['behaviorRules'];
     savedBehaviorRules?: Flow['behaviorRules'];

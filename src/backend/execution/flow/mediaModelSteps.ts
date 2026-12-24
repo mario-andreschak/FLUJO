@@ -1,6 +1,7 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Model } from '@/shared/types/model';
 import { HANDOFF_TOOL_PREFIX, SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
+import { isQuickChatFlowId } from '@/utils/shared/quickChat';
 import { resolveOpenRouterMediaRoute } from '@/backend/services/model/adapters/openrouterMediaRouting';
 import { isCallerToolOffered } from './callerToolOffers';
 import type { ToolDefinition } from './types';
@@ -16,6 +17,14 @@ import type { ToolDefinition } from './types';
 
 export function makesPicturesOrVideos(model: Model | null | undefined): boolean {
   return model ? resolveOpenRouterMediaRoute(model).useMediaRoute : false;
+}
+
+/**
+ * Which AI is offered no tools at all. In a chat an AI answers alone, the tools
+ * are FLUJO's own offer; one that cannot use them would only answer with an error.
+ */
+export function takesNoTools(model: Model | null | undefined, flowId: string | undefined): boolean {
+  return makesPicturesOrVideos(model) || (model?.supportsTools === false && isQuickChatFlowId(flowId));
 }
 
 /** Whether a person or an app chose any of these tools, as opposed to FLUJO's own helpers. */

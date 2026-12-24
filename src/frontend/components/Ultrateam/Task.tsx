@@ -23,52 +23,56 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** One task: who has it and how far it is; opened, everything the board knows about it. */
-export default function Task({ task, children }: { task: UltrateamViewTask; children?: ReactNode }) {
+/** One task: who has it and how far it is, what a person can change about it; opened, everything the board knows about it. */
+export default function Task({ task, menu, form, children }: { task: UltrateamViewTask; menu: ReactNode; form: ReactNode; children?: ReactNode }) {
   const { t } = useI18n();
   const { taskId, title, assignee, reviewer, round, checklist, checklistItems, tests, problem, acceptance, reviewNote, reviewAccepted, parentTask, column } = task;
   const about = [
     taskName(taskId, t),
-    t('ultrateam.task.by', { name: assignee }),
+    assignee ? t('ultrateam.task.by', { name: assignee }) : t('ultrateam.task.nobody'),
     round && round > 1 && t('ultrateam.task.round', { count: round }),
     checklist,
     column === 'review' && t('ultrateam.task.reviewer', { name: reviewer }),
   ].filter(Boolean).join(' · ');
   const testState = tests && TEST_STATES[tests];
   return (
-    <Box component="li" data-task={taskId}>
-      <Fold
-        title={(
-          <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-            {title}
-            <Typography component="span" variant="body2" color="textSecondary" sx={{ display: 'block' }}>{about}</Typography>
-            {tests && (testState
-              ? <StatusLabel state={testState} label={t(`ultrateam.tests.${tests}`)} />
-              : <Typography component="span" variant="body2" color="textSecondary" sx={{ display: 'block' }}>{t(`ultrateam.tests.${tests}`)}</Typography>)}
-          </Box>
-        )}
-      >
-        <Stack spacing={1.5} sx={{ pl: 3 }}>
-          {tests === 'declined' && <Typography variant="body2" color="textSecondary">{t('ultrateam.tests.declinedHint')}</Typography>}
-          {parentTask && <Typography variant="body2" color="textSecondary">{t('ultrateam.task.part', { task: taskName(parentTask, t) })}</Typography>}
-          {problem && <Part title={t('ultrateam.task.problem')}>{problem}</Part>}
-          {acceptance && acceptance !== problem && <Part title={t('ultrateam.task.acceptance')}>{acceptance}</Part>}
-          {checklistItems && checklistItems.length > 0 && (
-            <Part title={t('ultrateam.task.checklistTitle')}>
-              <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-                {checklistItems.map((item, index) => (
-                  <Typography key={`${index}-${item.content}`} component="li" variant="body2" sx={{ textDecoration: item.status === 'cancelled' ? 'line-through' : undefined }}>
-                    <span aria-hidden="true">{CHECK_MARKS[item.status]} </span>{item.content}{' '}
-                    <Typography component="span" variant="body2" color="textSecondary">({t(`ultrateam.check.${item.status}`)})</Typography>
-                  </Typography>
-                ))}
-              </Box>
-            </Part>
+    <Stack component="li" direction="row" data-task={taskId} sx={{ alignItems: 'flex-start' }}>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Fold
+          title={(
+            <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+              {title}
+              <Typography component="span" variant="body2" color="textSecondary" sx={{ display: 'block' }}>{about}</Typography>
+              {tests && (testState
+                ? <StatusLabel state={testState} label={t(`ultrateam.tests.${tests}`)} />
+                : <Typography component="span" variant="body2" color="textSecondary" sx={{ display: 'block' }}>{t(`ultrateam.tests.${tests}`)}</Typography>)}
+            </Box>
           )}
-          {reviewNote && <Part title={`${t('ultrateam.task.reviewNote')} · ${t(reviewAccepted ? 'ultrateam.task.accepted' : 'ultrateam.task.changesAsked')}`}>{reviewNote}</Part>}
-          {children}
-        </Stack>
-      </Fold>
-    </Box>
+        >
+          <Stack spacing={1.5} sx={{ pl: 3 }}>
+            {tests === 'declined' && <Typography variant="body2" color="textSecondary">{t('ultrateam.tests.declinedHint')}</Typography>}
+            {parentTask && <Typography variant="body2" color="textSecondary">{t('ultrateam.task.part', { task: taskName(parentTask, t) })}</Typography>}
+            {problem && <Part title={t('ultrateam.task.problem')}>{problem}</Part>}
+            {acceptance && acceptance !== problem && <Part title={t('ultrateam.task.acceptance')}>{acceptance}</Part>}
+            {checklistItems && checklistItems.length > 0 && (
+              <Part title={t('ultrateam.task.checklistTitle')}>
+                <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+                  {checklistItems.map((item, index) => (
+                    <Typography key={`${index}-${item.content}`} component="li" variant="body2" sx={{ textDecoration: item.status === 'cancelled' ? 'line-through' : undefined }}>
+                      <span aria-hidden="true">{CHECK_MARKS[item.status]} </span>{item.content}{' '}
+                      <Typography component="span" variant="body2" color="textSecondary">({t(`ultrateam.check.${item.status}`)})</Typography>
+                    </Typography>
+                  ))}
+                </Box>
+              </Part>
+            )}
+            {reviewNote && <Part title={`${t('ultrateam.task.reviewNote')} · ${t(reviewAccepted ? 'ultrateam.task.accepted' : 'ultrateam.task.changesAsked')}`}>{reviewNote}</Part>}
+            {children}
+          </Stack>
+        </Fold>
+        {form}
+      </Box>
+      {menu}
+    </Stack>
   );
 }

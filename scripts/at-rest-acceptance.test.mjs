@@ -12,18 +12,20 @@ test('waits until FLUJO has done what it does only once with new data', async ()
   assert.equal(minute, 10);
 });
 
-test('a window that reconnects explains the reads of that minute and no others', async () => {
-  let minute = 0;
-  const upTo = (perMinute) => () => perMinute.slice(0, minute + 1).reduce((all, count) => all + count, 0);
-  const waitAMinute = async () => { minute += 1; };
-  assert.equal(await readsOfSignsOfLife(upTo([9, 0, 36, 2]), upTo([4, 0, 1, 0]), waitAMinute, 3), 36);
+test('a window that reconnects explains the reads around that moment and no others', async () => {
+  let look = 0;
+  const upTo = (perLook) => () => perLook.slice(0, look + 1).reduce((all, count) => all + count, 0);
+  const waitForNextLook = async () => { look += 1; };
+  assert.equal(await readsOfSignsOfLife(upTo([9, 5, 30, 6, 7, 0]), upTo([4, 0, 1, 0, 0, 0]), waitForNextLook, 5), 36);
 });
 
-test('one sign of life for each window is no question, anything else is', () => {
+test('a sign of life of each window every ten minutes is no question, anything else is', () => {
   const stream = 'GET /v1/chat/stream?changes';
-  assert.equal(askedAtRest({ chat: { [stream]: 1 }, fleet: { 'GET /api/fleet/events?after': 1 } }), 0);
-  assert.equal(askedAtRest({ chat: { [stream]: 3 } }), 2);
-  assert.equal(askedAtRest({ chat: { [stream]: 1, 'GET /v1/chat/conversations': 1 }, fleet: {} }), 1);
+  assert.equal(askedAtRest({ chat: { [stream]: 1 }, fleet: { 'GET /api/fleet/events?after': 1 } }, 10), 0);
+  assert.equal(askedAtRest({ fleet: { 'GET /api/fleet/events?after': 6 } }, 60), 0);
+  assert.equal(askedAtRest({ fleet: { 'GET /api/fleet/events?after': 7 } }, 60), 1);
+  assert.equal(askedAtRest({ chat: { [stream]: 3 } }, 10), 2);
+  assert.equal(askedAtRest({ chat: { [stream]: 1, 'GET /v1/chat/conversations': 1 }, fleet: {} }, 10), 1);
 });
 
 test('the same question counts as one, whatever chat or workspace it is about', () => {

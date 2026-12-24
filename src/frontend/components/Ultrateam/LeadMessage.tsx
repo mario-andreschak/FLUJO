@@ -7,13 +7,12 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Act } from './useTeam';
 
 /** Writes to the team's lead, about one task of the board when `taskId` is given. */
-export function LeadMessage({ act, busy, taskId }: { act: Act; busy: boolean; taskId?: string }) {
+export function LeadMessage({ act, busy, taskId, text, onText }: { act: Act; busy: boolean; taskId?: string; text: string; onText: (text: string) => void }) {
   const { t } = useI18n();
-  const [text, setText] = useState('');
   const [isSent, setIsSent] = useState(false);
   const send = async () => {
     if (!await act({ action: 'message', text: text.trim(), ...(taskId ? { taskId } : {}) })) return;
-    setText('');
+    onText('');
     setIsSent(true);
   };
   return (
@@ -24,7 +23,7 @@ export function LeadMessage({ act, busy, taskId }: { act: Act; busy: boolean; ta
         maxRows={4}
         label={t(taskId ? 'ultrateam.task.tellLead' : 'ultrateam.view.messageLead')}
         value={text}
-        onChange={(event) => { setText(event.target.value); setIsSent(false); }}
+        onChange={(event) => { onText(event.target.value); setIsSent(false); }}
       />
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
         <Box role="status" sx={{ typography: 'body2', color: 'text.secondary' }}>{isSent && t('ultrateam.view.sent')}</Box>

@@ -118,7 +118,7 @@ function keyStoreProblem(error: unknown): FleetKeysWaitingError {
       ? 'The keys of your machines are kept by the system key store, which cannot hand them over here.'
       : 'The keys of your machines are kept by the system key store, which did not answer just now.',
     detail: error instanceof Error ? error.message : String(error),
-    action: 'Unlock the keyring of this computer, or unlock FLUJO with your recovery key (Settings → Encryption). FLUJO tries again on its own and nothing is lost.',
+    action: 'Unlock the keyring of this computer, or unlock FLUJO with your recovery key (Settings, Password and keys). FLUJO tries again on its own and nothing is lost.',
     at: new Date().toISOString(),
   });
 }

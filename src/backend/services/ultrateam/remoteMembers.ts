@@ -184,7 +184,7 @@ export async function runRemoteTurn(machineId: string, request: RemoteTurnReques
     return await readTurn(response, machineId, controller, base);
   } catch (error) {
     if (signal.aborted) {
-      void cancelRemoteTurn(machineId, request);
+      await cancelRemoteTurn(machineId, request);
       return { ...base, status: 'cancelled' };
     }
     return failedCall(base, problemFrom(error, 'PEER_UNREACHABLE'), error instanceof FleetError ? error.status : undefined);
@@ -271,15 +271,16 @@ export function checkRemoteTurnRequest(input: unknown): { ok: true; request: Rem
   } };
 }
 
-const served = globalThis as typeof globalThis & { __flujoServedTeamTurns?: Map<string, AbortController> };
-const servedTurns = (): Map<string, AbortController> => (served.__flujoServedTeamTurns ??= new Map());
+interface ServedTurn { controller: AbortController; ended: Promise<void> }
+const served = globalThis as typeof globalThis & { __flujoServedTeamTurns?: Map<string, ServedTurn> };
+const servedTurns = (): Map<string, ServedTurn> => (served.__flujoServedTeamTurns ??= new Map());
 const servedKey = (homeMachineId: string, teamId: string, member: string) => `${homeMachineId}|${teamId}|${member}`;
 
 /** Stops the turn this machine runs for a member of another machine's team. */
 export function cancelServedTurn(homeMachineId: string, teamId: string, member: string): boolean {
-  const controller = servedTurns().get(servedKey(homeMachineId, teamId, member));
-  controller?.abort();
-  return Boolean(controller);
+  const turn = servedTurns().get(servedKey(homeMachineId, teamId, member));
+  turn?.controller.abort();
+  return Boolean(turn);
 }
 
 /** The chat on this machine that a team from another machine hangs its members' conversations under. */
@@ -325,13 +326,17 @@ async function runServedTurn(homeMachineId: string, request: RemoteTurnRequest, 
 
 /**
  * Runs one turn for a member of another machine's team and streams its lines (NDJSON). A newer turn for the same
- * member replaces an older one still running (home lost contact and tried again).
+ * member replaces an older one still running (home lost contact and tried again, or the member's task changed), and
+ * starts once that one has ended, because both use the same conversation.
  */
 export function serveRemoteTurn(homeMachineId: string, request: RemoteTurnRequest, requestSignal: AbortSignal): ReadableStream<Uint8Array> {
   const key = servedKey(homeMachineId, request.teamId, request.member);
-  servedTurns().get(key)?.abort();
+  const older = servedTurns().get(key);
+  older?.controller.abort();
   const controller = new AbortController();
-  servedTurns().set(key, controller);
+  let end!: () => void;
+  const turn: ServedTurn = { controller, ended: new Promise((resolve) => { end = resolve; }) };
+  servedTurns().set(key, turn);
   const stopWithRequest = () => controller.abort();
   requestSignal.addEventListener('abort', stopWithRequest, { once: true });
   const encoder = new TextEncoder();
@@ -342,6 +347,8 @@ export function serveRemoteTurn(homeMachineId: string, request: RemoteTurnReques
       heartbeat = setInterval(() => send({ type: 'alive' }), HEARTBEAT_MS);
       let result: HelperResult;
       try {
+        if (older) log.info('A member\'s next turn starts once the one before has ended', { teamId: request.teamId, member: request.member });
+        await older?.ended;
         result = await runServedTurn(homeMachineId, request, controller.signal, send);
       } catch (error) {
         const problem = problemFrom(error, 'PEER_UNREACHABLE');
@@ -349,7 +356,8 @@ export function serveRemoteTurn(homeMachineId: string, request: RemoteTurnReques
       }
       clearInterval(heartbeat);
       requestSignal.removeEventListener('abort', stopWithRequest);
-      if (servedTurns().get(key) === controller) servedTurns().delete(key);
+      if (servedTurns().get(key) === turn) servedTurns().delete(key);
+      end();
       send({ type: 'result', result });
       try { stream.close(); } catch { /* the caller went away */ }
     },

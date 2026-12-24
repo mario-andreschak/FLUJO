@@ -47,6 +47,14 @@ test('checks share a FLUJO when they need the same launch settings, the plain on
   assert.deepEqual(groups[0].env, {});
 });
 
+test('a check that needs nothing prepared never meets the AI and the chats another one prepared', () => {
+  const prepares = check({ label: 'chat', setup: { provides: 'an AI', before: async () => {} } });
+  const empty = check({ label: 'empty', setup: {} });
+  const looksAfter = check({ label: 'after', setup: { after: async () => {} } });
+  const groups = instanceGroups([prepares, empty, looksAfter]);
+  assert.deepEqual(groups.map((group) => group.checks.map(({ label }) => label)), [['empty', 'after'], ['chat']]);
+});
+
 test('prints help without starting anything', async () => {
   const lines = [];
   assert.equal(await main(['--help'], (line) => lines.push(line)), 0);

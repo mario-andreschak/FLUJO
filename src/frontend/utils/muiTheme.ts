@@ -316,11 +316,9 @@ export function createAppTheme(mode: PaletteMode) {
           input: {
             padding: '8px 12px',
             [TOUCH]: { paddingTop: 12, paddingBottom: 12 },
-            '.MuiInputBase-adornedStart > &': { paddingLeft: 0 },
-            '.MuiInputBase-adornedEnd > &': { paddingRight: 0 },
           },
-          adornedStart: { paddingLeft: 12 },
-          adornedEnd: { paddingRight: 12 },
+          adornedStart: { paddingLeft: 12, '& > .MuiInputBase-input': { paddingLeft: 0 } },
+          adornedEnd: { paddingRight: 12, '& > .MuiInputBase-input': { paddingRight: 0 } },
           multiline: {
             padding: 0,
           },

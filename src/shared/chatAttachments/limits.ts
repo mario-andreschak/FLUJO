@@ -1,4 +1,4 @@
-/** What the user can change about files added to a chat, in Settings > Chat files (#1224). */
+/** What people could change by hand about files added to a chat (#1224). It still counts. */
 export interface ChatAttachmentSettings {
   /** How much of a long text goes with the message itself. Missing: 400,000 characters (about 100,000 words). */
   maxTextCharacters?: number;

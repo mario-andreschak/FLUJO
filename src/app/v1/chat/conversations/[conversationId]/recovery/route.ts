@@ -9,7 +9,7 @@ import {
 } from '@/backend/execution/flow/subflowRecovery';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const SCOPES = new Set<SubflowRecoveryScope>(['branch', 'siblings', 'deepest']);
@@ -32,6 +32,8 @@ async function GET_handler(
     if (isPersonaOwnedConversationState(state)) {
       const personaNotLocal = assertLocalRequest(request);
       if (personaNotLocal) return personaNotLocal;
+    }
+    if (isAnsweredByPersona(state)) {
       return NextResponse.json(
         { error: 'Persona-owned recovery requires the Persona dispatcher.' },
         { status: 409 },
@@ -57,6 +59,8 @@ async function POST_handler(
   if (isPersonaOwnedConversationState(state)) {
     const personaNotLocal = assertLocalRequest(request);
     if (personaNotLocal) return personaNotLocal;
+  }
+  if (isAnsweredByPersona(state)) {
     return NextResponse.json(
       { error: 'Persona-owned recovery requires the Persona dispatcher.' },
       { status: 409 },

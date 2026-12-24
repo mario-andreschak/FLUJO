@@ -334,9 +334,10 @@ describe('memory candidate lifecycle', () => {
         const open = jest.spyOn(fs, 'open');
         try {
           await sweepMemoryCandidates();
+          await sweepMemoryCandidates(Date.now() + 23 * 60 * 60 * 1000);
           expect(read).not.toHaveBeenCalled();
           expect(open).not.toHaveBeenCalled();
-          await sweepMemoryCandidates(Date.now() + 2 * 60 * 60 * 1000);
+          await sweepMemoryCandidates(Date.now() + 25 * 60 * 60 * 1000);
           expect(read.mock.calls.map(([file]) => String(file)).filter(file => file.includes(personaId))).toEqual([]);
           expect(open).not.toHaveBeenCalled();
         } finally {
@@ -462,7 +463,7 @@ describe('memory candidate lifecycle', () => {
         let now = Date.now();
         for (const damaged of ['{', 'null', '{"version":1,"personas":{"x":null}}', `{"version":1,"personas":{"${personaId}":null}}`]) {
           await fs.writeFile(path.join(getWorkspaceDbDir(), 'persona-memory-upkeep.json'), damaged);
-          await expect(sweepMemoryCandidates(now += 2 * 60 * 60 * 1000)).resolves.toMatchObject({ expired: 0 });
+          await expect(sweepMemoryCandidates(now += 25 * 60 * 60 * 1000)).resolves.toMatchObject({ expired: 0 });
         }
         expect((await sweepMemoryCandidates(candidate.expiresAt!)).expired).toBe(1);
       });

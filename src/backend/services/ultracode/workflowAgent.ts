@@ -4,6 +4,7 @@ import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { compileFlowSpec } from '@/utils/shared/flowSpecCompiler';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { flowService } from '@/backend/services/flow';
 import { findParentStep } from '@/backend/execution/flow/helperAgents/helperFlow';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -20,7 +21,7 @@ export type SaveWorkflowAgentResult = { ok: true; flowId: string; name: string }
 
 export async function saveWorkflowAsAgent(record: WorkflowRunRecord, name?: string): Promise<SaveWorkflowAgentResult> {
   const parent = await loadConversationState(record.conversationId).catch(() => undefined);
-  const parentFlow = parent?.flowSnapshot ?? (parent?.flowId ? await flowService.getFlow(parent.flowId).catch(() => null) : null) ?? undefined;
+  const parentFlow = parent && (await agentOfChat(parent).catch(() => null) ?? undefined);
   const step = findParentStep(parentFlow, [record.nodeId, parent?.currentNodeId]);
   if (!step?.model) return { ok: false, error: 'The chat this workflow ran in has no AI to give the agent.' };
   const stored = await modelService.loadModels();

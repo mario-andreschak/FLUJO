@@ -5,6 +5,7 @@ import { FlowConverter } from '../FlowConverter';
 import { createLogger } from '@/utils/logger';
 import { ExecResult, IMPLICIT_SUBFLOW_RETURN_ACTION, PrepResult, ProcessNodePrepResult, SharedState } from '../types';
 import { EmitFn } from '@/shared/types/execution/events';
+import { answererIsMissing } from '../chatSetup/types';
 import { FlowEngine, ResolvedNode, RunNodeResult, HandoffResolution } from './FlowEngine';
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import cloneDeep from 'lodash/cloneDeep';
@@ -113,7 +114,7 @@ export class PocketflowEngine implements FlowEngine {
       reactFlow = (await flowService.getFlow(flowId)) ?? undefined;
       if (!reactFlow) {
         log.error(`Flow not found for flowId: ${flowId}`);
-        throw new Error(`Flow not found: ${flowId}`);
+        throw answererIsMissing('agent');
       }
     }
 

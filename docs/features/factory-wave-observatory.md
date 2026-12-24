@@ -54,8 +54,8 @@ factory operator present --fleet velita-a=/data/home/swarm/fleet --fleet velita-
 
 Then tell FLUJO where it is, either way:
 
-- **In the app**: Machines → "…" → *FACTORY connection* (also in Settings →
-  Ultrateam): the address
+- **In the app**: Machines → "…" → *FACTORY connection* (also in Settings → Running and limits → Helpers from
+  outside): the address
   (`http://127.0.0.1:<port>/v1/fleets`, or an `https://` address ending in
   `/v1/fleets`), the viewer token, the control token, who changes are made in the
   name of, and per fleet its model list (`policy/<name>`) and GitHub repository

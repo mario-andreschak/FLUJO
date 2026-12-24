@@ -87,7 +87,7 @@ export default function FactoryConnection({ fleetIds = [], onSaved }: { fleetIds
       {settings?.source === 'environment' && <Typography variant="body2" color="textSecondary">{t('ultrateam.fleet.connection.fromEnv')}</Typography>}
       <Field size="small" label={t('ultrateam.fleet.connection.url')} placeholder="http://127.0.0.1:4344/v1/fleets" value={url} onChange={(event) => setUrl(event.target.value)} />
       <Field size="small" type="password" autoComplete="off" label={t('ultrateam.fleet.connection.viewer')} help={keptKey(settings?.hasViewerToken)} value={viewerToken} onChange={(event) => setViewerToken(event.target.value)} />
-      <Field size="small" type="password" autoComplete="off" label={t('ultrateam.fleet.connection.control')} help={keptKey(settings?.hasControlToken)} value={controlToken} disabled={isRemovingControl} onChange={(event) => setControlToken(event.target.value)} />
+      <Field size="small" type="password" autoComplete="off" label={t('ultrateam.fleet.connection.control')} help={[t('ultrateam.fleet.connection.controlHelp'), keptKey(settings?.hasControlToken)].filter(Boolean).join(' ')} value={controlToken} disabled={isRemovingControl} onChange={(event) => setControlToken(event.target.value)} />
       {settings?.hasControlToken && (
         <SettingRow label={t('ultrateam.fleet.connection.removeControl')}>
           {({ id }) => <Switch id={id} checked={isRemovingControl} onChange={(event) => setIsRemovingControl(event.target.checked)} />}

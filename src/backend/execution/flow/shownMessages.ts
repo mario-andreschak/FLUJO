@@ -47,7 +47,10 @@ export class LoggedMessages {
 
   put(message: FlujoChatMessage): void {
     const index = this.index(), known = index.get(message.id);
-    if (known !== undefined) this.messages[known] = message;
+    if (known !== undefined) {
+      const answeredBy = this.messages[known]?.answeredBy;
+      this.messages[known] = answeredBy && !message.answeredBy ? { ...message, answeredBy } : message;
+    }
     else { index.set(message.id, this.messages.length); this.messages.push(message); }
   }
 
@@ -172,13 +175,14 @@ function shownForm(message: FlujoChatMessage, logged?: FlujoChatMessage): FlujoC
   if (message === logged) return message;
   const known = shownForms.get(message);
   if (known && known.logged === logged) return known.form;
-  const { executionOrigin: claimedOrigin, outOfContext: claimedPlace, ...own } = message;
-  if (!logged && message.id && !claimedOrigin && !claimedPlace) return message;
+  const { executionOrigin: claimedOrigin, outOfContext: claimedPlace, answeredBy: claimedRecord, ...own } = message;
+  if (!logged && message.id && !claimedOrigin && !claimedPlace && !claimedRecord) return message;
   const form: Record<string, unknown> = {
     ...own,
     id: message.id || crypto.randomUUID(),
     ...(logged?.executionOrigin ? { executionOrigin: logged.executionOrigin } : {}),
     ...(logged?.changedFiles ? { changedFiles: logged.changedFiles } : {}),
+    ...(logged?.answeredBy ? { answeredBy: logged.answeredBy } : {}),
   };
   for (const key of Object.keys(form)) if (form[key] === undefined) delete form[key];
   const same = [logged, known?.form].find(other => other && isDeepStrictEqual(form, { ...other }));

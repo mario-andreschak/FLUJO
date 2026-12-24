@@ -30,6 +30,7 @@ const INSTALLATION_WIDE = new Set([
   '/api/network-exposure',
   '/api/runtime-environment',
   '/api/telemetry/daily-active',
+  '/api/telemetry/daily-active/notice',
   '/api/update',
   '/api/worker/status',
   '/api/workspaces',
@@ -74,7 +75,7 @@ describe('workspace route coverage', () => {
 
       if (source.includes(MARKER)) {
         marked.push(pathname);
-        expect(INSTALLATION_WIDE.has(pathname)).toBe(true);
+        expect(INSTALLATION_WIDE).toContain(pathname);
         if (pathname === '/api/mcp/servers/[name]/host-consent') {
           expect(methods.sort()).toEqual(['DELETE', 'GET', 'POST']);
           expect(source).toContain('operatorWorkspace(');

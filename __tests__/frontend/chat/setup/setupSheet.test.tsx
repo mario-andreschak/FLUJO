@@ -10,11 +10,15 @@ import type { ProjectInfo } from '@/frontend/hooks/useProjects';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';
+import { installChangeStream } from '../../../helpers/changeStream';
 import { StandInServer } from '../standInServer';
 import { heldAnswer, letTheBrowserMeasure, showPart, tryAgainNow } from './setupPage';
 
 beforeAll(letTheBrowserMeasure);
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => {
+  window.localStorage.clear();
+  installChangeStream();
+});
 
 const claude: ChatSetup = {
   answerer: { kind: 'ai', id: 'claude', name: 'Claude Sonnet' },
@@ -39,6 +43,13 @@ async function openSetup(setup: Partial<ChatSetup> = {}, services: Partial<Setup
 }
 
 const agent = { kind: 'agent', id: 'agent-mail', name: 'Mail helper', version: '3' } as const;
+
+it('offers no apps for an agent with memory, which has its own', async () => {
+  const { sheet } = await openSetup({ answerer: { kind: 'memory', id: 'jim', name: 'Jim' } });
+  expect(sheet.queryByRole('button', { name: /^Apps/ })).toBeNull();
+  const other = await openSetup();
+  expect(other.sheet.getByRole('button', { name: /^Apps/ })).toBeTruthy();
+});
 
 const choose = async (combobox: HTMLElement, option: string) => {
   fireEvent.mouseDown(combobox);

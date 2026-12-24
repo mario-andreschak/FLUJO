@@ -1,5 +1,4 @@
 import { createLogger } from '@/utils/logger';
-import { releaseSubflowOutput } from '../subflowOutputBudget';
 import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
 import {
@@ -8,6 +7,7 @@ import {
   requestCancel,
   toTaskHandle,
 } from '@/backend/services/subflowTasks';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { flowService } from '@/backend/services/flow';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import {
@@ -157,11 +157,9 @@ async function runDetachedJob(
         }
         const { runSubflowLanes } = await import('../nodes/SubflowNode');
         const result = await runSubflowLanes({ ...prep, abortSignal: attempt.signal, emit: watched(prep.emit) }, withChecklist(runFlow, checklist), nodeRef, input);
-        try {
-          return result.success
-            ? { status: 'completed', outputText: result.outputText }
-            : { status: 'failed', error: result.error ?? 'Detached subflow failed.' };
-        } finally { releaseSubflowOutput(result); }
+        return result.success
+          ? { status: 'completed', outputText: result.outputText }
+          : { status: 'failed', error: result.error ?? 'Detached subflow failed.' };
       },
     });
     record(finished.status === 'completed' ? 'completed' : finished.status === 'cancelled' ? 'cancelled' : 'error',
@@ -206,8 +204,7 @@ async function startDetachedSubflow(
       return { success: false, error: 'The launching conversation was cancelled.' };
     }
 
-    const flow = shared.flowSnapshot
-      ?? await flowService.getFlow(shared.flowId);
+    const flow = await agentOfChat(shared);
     const node = flow?.nodes.find(item => item.id === targetNodeId);
     const props = node?.data?.properties as SubflowNodeProperties | undefined;
     if (!props?.subflowId) return { success: false, error: 'Target subflow node has no configured subflowId.' };

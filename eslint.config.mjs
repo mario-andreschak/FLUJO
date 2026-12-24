@@ -237,6 +237,13 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/app/**/*.{js,ts}', 'src/backend/**/*.{js,ts}'],
+    ignores: ['src/backend/execution/flow/chatSetup/agentOfChat.ts'],
+    rules: {
+      'flujo/agent-of-chat-through-helper': 'error',
+    },
+  },
+  {
     files: ['src/frontend/**/*.tsx', 'src/app/**/*.tsx', 'src/frontend/**/hooks/**/*.ts'],
     ignores: ['src/frontend/hooks/timing.ts'],
     rules: {
@@ -266,12 +273,11 @@ export default defineConfig([
       'src/frontend/components/HarnessLab/**/*.tsx',
       'src/frontend/components/Meetings/**/*.tsx',
       'src/frontend/components/Tour/**/*.tsx',
-      'src/frontend/components/Settings/SnapshotStorageSettings.tsx',
-      'src/frontend/components/Settings/UserAccountsSettings.tsx',
+      'src/frontend/components/Settings/**/*.tsx',
+      'src/frontend/components/Help/**/*.tsx',
       'src/frontend/components/WorkspaceBootstrap.tsx',
       'src/app/owner/login/**/*.tsx',
       'src/frontend/components/FirstOwnerPairing.tsx',
-      'src/frontend/components/Settings/OnboardingSettings.tsx',
     ],
     rules: {
       'react/jsx-no-literals': ['error', { noStrings: false, allowedStrings: ['·', '—', '–', '/', '(', ')', ':', '.', '…', '×', '%', '% ·', '+', '-', '|', '•', '→', '←', '✓', 's', 's ·', 'v', 'F', '/ 4', 'SHA-256:', 'KB ·', '↗', '↻', '↑', '↓', '↩', '· ↩', '＋', '◌', '◈', '···', 'FLUJO', 'flujo', 'Ollama · OpenRouter · API'] }],

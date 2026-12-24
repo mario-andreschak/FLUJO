@@ -13,8 +13,8 @@ const WORKING_REFRESH_MS = 3_000;
 const RESTING_REFRESH_MS = 30_000;
 const EVENTS_PER_PAGE = 1_000;
 
-/** Changes the team; false when it did not work (the team view then says why). */
-export type Act = (action: UltrateamAction) => Promise<boolean>;
+/** Changes the team; false when it did not work (the team view then says why). `task`: the task that was changed or made. */
+export type Act = (action: UltrateamAction) => Promise<{ task?: string } | false>;
 
 /** How the team's parts reach the machines: where the team lives, this machine's id, and the name of the team's machine. */
 export interface TeamMachines {
@@ -128,10 +128,10 @@ export function useTeam({ teamId, workspace, machineId, onChanged }: { teamId: s
     setIsBusy(true);
     setActionProblem(null);
     try {
-      const next = await actOnTeam(teamId, action, place);
-      setRead((now) => ({ of: teamId, answer: { ...(now?.of === teamId ? now.answer : {}), team: next } }));
-      onChanged?.(next);
-      return true;
+      const { team: changed, task } = await actOnTeam(teamId, action, place);
+      setRead((now) => ({ of: teamId, answer: { ...(now?.of === teamId ? now.answer : {}), team: changed } }));
+      onChanged?.(changed);
+      return { task };
     } catch (error) {
       setActionProblem(t('ultrateam.action.failed', { error: errorText(error) }));
       return false;

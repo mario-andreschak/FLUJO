@@ -24,7 +24,7 @@ export function Notices() {
   return (
     <>
       {hasNoPassword && (
-        <Alert severity="warning" action={<QuietButton href="/settings">{t('chat.start.setPassword')}</QuietButton>}>
+        <Alert severity="warning" action={<QuietButton href="/settings?section=encryption">{t('chat.start.setPassword')}</QuietButton>}>
           {t('chat.start.noPassword')}
         </Alert>
       )}

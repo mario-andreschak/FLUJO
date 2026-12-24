@@ -6,10 +6,11 @@ import {
 import type { UltrateamMachineChoice } from '@/shared/types/ultrateam';
 import { normalizeWorkspaceName } from '@/utils/workspace';
 import { fleetFetch, fleetJson } from './client';
-import { FleetError } from './errors';
+import { FleetError, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
 import { getLink, linkName } from './links';
 import { machineOffers } from './offers';
+import { LONGEST_CALL_MS } from './patientFetch';
 import { findOffered } from './use';
 
 /**
@@ -17,12 +18,6 @@ import { findOffered } from './use';
  * the answer, start an Ultrateam there and look after it. Every call goes through the signed fleet link.
  */
 
-export const ASK_DEFAULT_SECONDS = 300;
-const ASK_MIN_SECONDS = 10;
-const ASK_MAX_SECONDS = 3600;
-const MAX_MESSAGE_CHARS = 100_000;
-const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
-const TEAM_TIMEOUT_MS = 60_000;
 const TEAM_ID = /^team-[a-z0-9]+-[a-f0-9]{8}$/;
 const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -34,19 +29,19 @@ async function linked(machineId: string) {
 
 export function validateAsk(value: unknown): FleetAskRequest {
   const body = value as Partial<FleetAskRequest> | null;
-  if (!body || typeof body.message !== 'string' || !body.message.trim() || body.message.length > MAX_MESSAGE_CHARS) {
-    throw FleetError.of('INVALID_REQUEST', `Send a message (up to ${MAX_MESSAGE_CHARS} characters).`);
+  if (!body || typeof body.message !== 'string' || !body.message.trim()) {
+    throw FleetError.of('INVALID_REQUEST', 'Send a message.');
   }
   for (const key of ['agent', 'model', 'conversationId'] as const) {
-    if (body[key] !== undefined && (typeof body[key] !== 'string' || body[key]!.length > 256)) {
-      throw FleetError.of('INVALID_REQUEST', `"${key}" must be a short text.`);
+    if (body[key] !== undefined && typeof body[key] !== 'string') {
+      throw FleetError.of('INVALID_REQUEST', `"${key}" must be a text.`);
     }
   }
   if (body.conversationId !== undefined && !CONVERSATION_ID.test(body.conversationId)) {
     throw FleetError.of('INVALID_REQUEST', 'That is not a conversation id.');
   }
-  if (body.timeoutSeconds !== undefined && (typeof body.timeoutSeconds !== 'number' || !Number.isFinite(body.timeoutSeconds))) {
-    throw FleetError.of('INVALID_REQUEST', '"timeoutSeconds" must be a number.');
+  if (body.timeoutSeconds !== undefined && (typeof body.timeoutSeconds !== 'number' || !Number.isFinite(body.timeoutSeconds) || body.timeoutSeconds <= 0)) {
+    throw FleetError.of('INVALID_REQUEST', '"timeoutSeconds" must be a number above 0.');
   }
   return {
     message: body.message,
@@ -84,16 +79,6 @@ function answerText(content: unknown): string {
   return '';
 }
 
-async function readBounded(response: Response): Promise<string> {
-  const text = await response.text();
-  if (Buffer.byteLength(text) > MAX_ANSWER_BYTES) {
-    throw FleetError.of('PEER_REFUSED', 'The answer from the other machine is too long to pass on.', {
-      action: 'Ask for a shorter answer, or open the conversation on that machine.',
-    });
-  }
-  return text;
-}
-
 function peerWords(text: string): string {
   try {
     const parsed = JSON.parse(text) as { error?: { message?: unknown } | string; problem?: { message?: unknown } };
@@ -105,12 +90,12 @@ function peerWords(text: string): string {
 }
 
 /** `POST /api/fleet/machines/[machineId]/ask`. */
-export async function askMachine(machineId: string, request: FleetAskRequest): Promise<FleetAskResult> {
+export async function askMachine(machineId: string, request: FleetAskRequest, stopped?: AbortSignal): Promise<FleetAskResult> {
   const link = await linked(machineId);
-  const seconds = Math.min(ASK_MAX_SECONDS, Math.max(ASK_MIN_SECONDS, Math.round(request.timeoutSeconds ?? ASK_DEFAULT_SECONDS)));
+  const waitMs = Math.min(LONGEST_CALL_MS, (request.timeoutSeconds ?? Infinity) * 1000);
   const asked = await target(machineId, request);
   const timeout = new AbortController();
-  const timer = setTimeout(() => timeout.abort(), seconds * 1000);
+  const timer = setTimeout(() => timeout.abort(), waitMs);
   let response: Response;
   let text: string;
   try {
@@ -123,14 +108,14 @@ export async function askMachine(machineId: string, request: FleetAskRequest): P
         stream: false,
         ...(request.conversationId ? { metadata: { conversationId: request.conversationId, appendMessages: 'true' } } : {}),
       }),
-      signal: timeout.signal,
-      timeoutMs: seconds * 1000,
+      signal: stopped ? AbortSignal.any([timeout.signal, stopped]) : timeout.signal,
+      timeoutMs: waitMs,
     });
-    text = await readBounded(response);
+    text = await response.text();
   } catch (error) {
     if (timeout.signal.aborted) {
-      throw FleetError.of('PEER_TIMEOUT', `${link.card.name} did not answer within ${seconds} seconds.`, {
-        action: 'Ask again with a longer timeoutSeconds, or check the conversation on that machine.',
+      throw FleetError.of('PEER_TIMEOUT', `${link.card.name} did not answer within ${Math.round(waitMs / 1000)} seconds.`, {
+        action: 'Ask again without timeoutSeconds, or check the conversation on that machine.',
       });
     }
     throw error;
@@ -157,11 +142,11 @@ export async function askMachine(machineId: string, request: FleetAskRequest): P
 
 export function validateTeamStart(value: unknown): FleetTeamStartRequest {
   const body = value as Partial<FleetTeamStartRequest> | null;
-  if (!body || typeof body.goal !== 'string' || !body.goal.trim() || body.goal.length > 20_000) {
+  if (!body || typeof body.goal !== 'string' || !body.goal.trim()) {
     throw FleetError.of('INVALID_REQUEST', 'Say what the team should achieve (goal).');
   }
-  if (!Array.isArray(body.members) || body.members.length === 0 || body.members.length > 16) {
-    throw FleetError.of('INVALID_REQUEST', 'A team needs between 1 and 16 members.');
+  if (!Array.isArray(body.members) || body.members.length === 0) {
+    throw FleetError.of('INVALID_REQUEST', 'A team needs at least one member.');
   }
   for (const member of body.members) {
     if (!member || typeof member.name !== 'string' || !member.name.trim() || typeof member.role !== 'string' || !member.role.trim()) {
@@ -193,7 +178,7 @@ export async function startTeamOn(machineId: string, request: FleetTeamStartRequ
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(request),
-    timeoutMs: TEAM_TIMEOUT_MS,
+    timeoutMs: LONGEST_CALL_MS,
   });
   if (typeof started?.teamId !== 'string') {
     throw FleetError.of('PEER_REFUSED', `${link.card.name} did not start the team.`, {
@@ -219,13 +204,12 @@ export function checkTeamWorkspace(value: string | null | undefined): string | u
   }
 }
 
-const CHANGE_TEXT_LIMIT = 20_000;
 const SEAT_FIELDS = ['model', 'effort', 'machineId', 'instructions'] as const;
 const NEEDS_NAME: readonly FleetTeamChange[] = ['set-member', 'replace-member', 'retire-member'];
 
 function changeText(value: unknown, field: string, nullable: boolean): string | null | undefined {
   if (value === undefined || (nullable && value === null)) return value as null | undefined;
-  if (typeof value !== 'string' || value.length > CHANGE_TEXT_LIMIT) {
+  if (typeof value !== 'string') {
     throw FleetError.of('INVALID_REQUEST', `"${field}" must be a text${nullable ? ', or null to clear it' : ''}.`);
   }
   return value;
@@ -252,6 +236,21 @@ export function validateTeamChange(value: unknown): FleetTeamChangeRequest {
     const [name, text] = [changeText(body.name, 'name', false), changeText(body.text, 'text', false)];
     if (!name?.trim() || !text?.trim()) throw FleetError.of('INVALID_REQUEST', 'Say what to do (text) and which builder does it (name).');
     return { action: change, name, text };
+  }
+  if (change === 'change-task') {
+    const taskId = changeText(body.taskId, 'taskId', false);
+    if (!taskId?.trim()) throw FleetError.of('INVALID_REQUEST', 'Say which task to change (taskId).');
+    const request: FleetTeamChangeRequest = { action: change, taskId };
+    for (const field of ['text', 'acceptance'] as const) {
+      const value = body[field];
+      if (value !== undefined && typeof value !== 'string') throw FleetError.of('INVALID_REQUEST', `"${field}" must be a text.`);
+      if (value !== undefined) request[field] = value;
+    }
+    const name = changeText(body.name, 'name', true);
+    if (name !== undefined) request.name = name;
+    if (body.takenBack !== undefined && typeof body.takenBack !== 'boolean') throw FleetError.of('INVALID_REQUEST', '"takenBack" is true or false.');
+    if (body.takenBack !== undefined) request.takenBack = body.takenBack;
+    return request;
   }
   if (change === 'stop-member') {
     const member = changeText(body.member, 'member', false);
@@ -301,24 +300,39 @@ export interface TeamOnMachine {
   machinesProblem?: string;
 }
 
+/** What it answers to a change: the team as it is then and, for `change-task`, the id of the changed or newly made task. */
+export interface TeamChangedOnMachine {
+  team: unknown;
+  task?: string;
+}
+
 /** A team on another machine as its card shows it (that machine's `GET /api/ultrateam/[teamId]`). */
-export async function readTeamOn(machineId: string, teamId: string, workspace?: string): Promise<TeamOnMachine> {
+export async function readTeamOn(machineId: string, teamId: string, workspace?: string, changesOf?: string): Promise<TeamOnMachine> {
   await linked(machineId);
-  return fleetJson<TeamOnMachine>(machineId, teamPath(teamId, workspace), { timeoutMs: TEAM_TIMEOUT_MS });
+  const query = changesOf ? new URLSearchParams({ changesOf }) : undefined;
+  return fleetJson<TeamOnMachine>(machineId, teamPath(teamId, workspace, '', query));
+}
+
+/** This FLUJO knows every change it passes on; one the other machine does not know means an older FLUJO there. */
+function unknownChangeThere(error: unknown, name: string): unknown {
+  const problem = problemFrom(error);
+  return problem.code === 'PEER_REFUSED' && problem.detail?.startsWith('400: Send JSON with "action"')
+    ? FleetError.of('VERSION_MISMATCH', `${name} runs an older FLUJO that cannot make this change to a team yet.`, { action: `Update FLUJO on ${name}.` })
+    : error;
 }
 
 const DONE: Partial<Record<FleetTeamChangeRequest['action'], string>> = { pause: 'Paused', resume: 'Resumed', stop: 'Stopped' };
 
 /** A change to a team on another machine (that machine's `PATCH /api/ultrateam/[teamId]`), answered with the team. */
-export async function changeTeamOn(machineId: string, teamId: string, change: FleetTeamChangeRequest, workspace?: string): Promise<{ team: unknown }> {
+export async function changeTeamOn(machineId: string, teamId: string, change: FleetTeamChangeRequest, workspace?: string): Promise<TeamChangedOnMachine> {
   const link = await linked(machineId);
   const checked = validateTeamChange(change);
-  const answer = await fleetJson<{ team: unknown }>(machineId, teamPath(teamId, workspace), {
+  const answer = await fleetJson<TeamChangedOnMachine>(machineId, teamPath(teamId, workspace), {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(checked),
-    timeoutMs: TEAM_TIMEOUT_MS,
-  });
+    timeoutMs: LONGEST_CALL_MS,
+  }).catch((error: unknown) => { throw unknownChangeThere(error, linkName(link)); });
   recordFleetEvent({ kind: 'swarm', toMachineId: machineId, swarmId: teamId, text: `${DONE[checked.action] ?? 'Changed'} a team on ${linkName(link)}.` });
   return answer;
 }
@@ -327,9 +341,9 @@ export async function changeTeamOn(machineId: string, teamId: string, change: Fl
 export async function teamEventsOn(machineId: string, teamId: string, page: { after?: string | null; limit?: string | null }, workspace?: string): Promise<unknown> {
   await linked(machineId);
   const query = new URLSearchParams();
-  if (page.after) query.set('after', page.after.slice(0, 200));
-  if (page.limit) query.set('limit', page.limit.slice(0, 8));
-  return fleetJson<unknown>(machineId, teamPath(teamId, workspace, '/events', query), { timeoutMs: TEAM_TIMEOUT_MS });
+  if (page.after) query.set('after', page.after);
+  if (page.limit) query.set('limit', page.limit);
+  return fleetJson<unknown>(machineId, teamPath(teamId, workspace, '/events', query));
 }
 
 /** Status of, or a change to, a team on another machine, for the `fleet_team` tool and the Fleet page. */

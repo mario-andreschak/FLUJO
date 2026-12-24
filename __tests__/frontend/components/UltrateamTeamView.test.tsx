@@ -21,7 +21,7 @@ jest.mock('@xyflow/react', () => ({
   Position: { Top: 'top', Bottom: 'bottom' },
 }));
 
-import { UltrateamTeamView } from '@/frontend/components/Ultrateam/UltrateamTeamView';
+import { UltrateamTeamDialog, UltrateamTeamView } from '@/frontend/components/Ultrateam/UltrateamTeamView';
 import TalkGraph from '@/frontend/components/Ultrateam/TalkGraph';
 import { messagesOf, type MessageEvent } from '@/frontend/components/Ultrateam/replay';
 import UltrateamCard from '@/frontend/components/Chat/UltrateamCard';
@@ -164,11 +164,21 @@ describe('the team view', () => {
   describe('on the board (#1918)', () => {
     const sent = () => calls.filter((call) => call.init?.method === 'PATCH').map((call) => JSON.parse(String(call.init!.body)));
     const job = (column: 'doing' | 'review') => ({ taskId: 'goal', title: 'Write a short guide', assignee: 'boss', reviewer: 'rita', status: 'running', column });
+    const answerWith = (view: UltrateamView, made?: string) => {
+      routes[`/api/ultrateam/${TEAM}`] = (init) => ({ body: { team: view, ...(init?.method === 'PATCH' ? { task: made ?? JSON.parse(String(init.body)).taskId } : {}) } });
+    };
+    let stream: ReturnType<typeof installChangeStream>;
+    beforeEach(() => { stream = installChangeStream(); });
+    const teamBecomes = (view: UltrateamView) => {
+      answerWith(view);
+      act(() => stream.changed('teams'));
+    };
     const openBoard = async (view: UltrateamView) => {
-      routes[`/api/ultrateam/${TEAM}`] = () => ({ body: { team: view } });
+      answerWith(view);
       render(<UltrateamTeamView teamId={TEAM} />);
       await screen.findByText('Write part one');
     };
+    const newLook = { timeout: 8000 };
 
     it('adds a task for a builder', async () => {
       await openBoard(teamView({ tasks: [job('doing'), ...teamView().tasks] as UltrateamView['tasks'] }));
@@ -188,6 +198,171 @@ describe('the team view', () => {
       expect(screen.queryByRole('button', { name: 'Add task' })).toBeNull();
     });
 
+    const withJob = (tasks = teamView().tasks) => teamView({ tasks: [job('doing'), ...tasks] as UltrateamView['tasks'] });
+    const choose = async (task: string, action: string) => {
+      fireEvent.click(screen.getByRole('button', { name: `More for ${task}` }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: action }));
+    };
+
+    it('changes the text of a task, with Undo', async () => {
+      await openBoard(withJob());
+      await choose('Write part one', 'Change the text');
+      const form = await screen.findByRole('form', { name: 'Change the text' });
+      const text = within(form).getByLabelText('What should be done?') as HTMLTextAreaElement;
+      expect(text.value).toBe('Explain the setup.');
+      expect(document.activeElement).toBe(text);
+      fireEvent.change(text, { target: { value: 'Explain the setup on Windows. ' } });
+      fireEvent.submit(form);
+      await waitFor(() => expect(sent()).toEqual([{ action: 'change-task', taskId: 'part-1', text: 'Explain the setup on Windows.' }]));
+      expect(await screen.findByText('Text changed: Write part one')).toBeTruthy();
+      expect(screen.queryByRole('form', { name: 'Change the text' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(sent()[1]).toEqual({ action: 'change-task', taskId: 'part-1', text: 'Explain the setup.', acceptance: 'Readers can follow it.' }));
+    });
+
+    it('keeps what the person is writing, and where, when the card moves to another column', async () => {
+      await openBoard(withJob());
+      await choose('Write part one', 'Change the text');
+      const textOf = (form: HTMLElement) => within(form).getByLabelText('What should be done?') as HTMLTextAreaElement;
+      const before = textOf(await screen.findByRole('form', { name: 'Change the text' }));
+      fireEvent.change(before, { target: { value: 'A long new text' } });
+      before.setSelectionRange(2, 2);
+      fireEvent.mouseUp(before);
+      const [first, ...others] = teamView().tasks;
+      teamBecomes(withJob([{ ...first, status: 'review', column: 'review' }, ...others]));
+      await waitFor(() => expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Write part one')).toBeTruthy(), newLook);
+      const now = textOf(screen.getByRole('form', { name: 'Change the text' }));
+      expect(now.value).toBe('A long new text');
+      expect(now).not.toBe(before);
+      expect(document.activeElement).toBe(now);
+      expect(now.selectionStart).toBe(2);
+    }, 15_000);
+
+    it('sends nothing when nothing was changed, also in a text that ends with a new line', async () => {
+      const [first, ...others] = teamView().tasks;
+      await openBoard(withJob([{ ...first, problem: 'Explain the setup.\n' }, ...others]));
+      await choose('Write part one', 'Change the text');
+      fireEvent.submit(await screen.findByRole('form', { name: 'Change the text' }));
+      await waitFor(() => expect(screen.queryByRole('form', { name: 'Change the text' })).toBeNull());
+      expect(sent()).toEqual([]);
+    });
+
+    it('sends only what the person changed, and leaves a newer text of the lead alone', async () => {
+      await openBoard(withJob());
+      await choose('Write part one', 'Change the text');
+      const [first, ...others] = teamView().tasks;
+      teamBecomes(withJob([{ ...first, title: 'Newer text of the lead', problem: 'Newer text of the lead' }, ...others]));
+      expect(await screen.findByText('Newer text of the lead', {}, newLook)).toBeTruthy();
+      const form = screen.getByRole('form', { name: 'Change the text' });
+      fireEvent.change(within(form).getByLabelText('Done when'), { target: { value: 'Readers understand it.' } });
+      fireEvent.submit(form);
+      await waitFor(() => expect(sent()).toEqual([{ action: 'change-task', taskId: 'part-1', acceptance: 'Readers understand it.' }]));
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(sent()[1]).toEqual({ action: 'change-task', taskId: 'part-1', acceptance: 'Readers can follow it.' }));
+    }, 15_000);
+
+    it('keeps Undo until it worked', async () => {
+      await openBoard(withJob());
+      await choose('Write part one', 'Take back');
+      const answers = routes[`/api/ultrateam/${TEAM}`];
+      routes[`/api/ultrateam/${TEAM}`] = (init) => (init?.method === 'PATCH' ? { status: 500, body: { error: 'The board is busy.' } } : answers(init));
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+      expect(await screen.findByText(/The board is busy\./)).toBeTruthy();
+      routes[`/api/ultrateam/${TEAM}`] = answers;
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+      expect(sent()).toHaveLength(3);
+    });
+
+    it('gives a task to another member, shown with the AI it runs on, and back', async () => {
+      await openBoard(withJob());
+      await choose('Write part one', 'Give to…');
+      const members = await screen.findByRole('group', { name: 'Give to…' });
+      expect(within(members).getAllByRole('button').map((button) => button.textContent)).toEqual(['bosslead · Smart', 'beabuilder · Same as the chat', 'Nobody for now', 'Cancel']);
+      fireEvent.click(within(members).getByRole('button', { name: /^bea/ }));
+      await waitFor(() => expect(sent()).toEqual([{ action: 'change-task', taskId: 'part-1', name: 'bea' }]));
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(sent()[1]).toEqual({ action: 'change-task', taskId: 'part-1', name: 'ana' }));
+    });
+
+    it('takes a task back and brings it back', async () => {
+      const [first, ...others] = teamView().tasks;
+      const without = teamView({ tasks: [job('doing'), ...others] as UltrateamView['tasks'], takenBack: [{ ...first, status: 'cancelled' }] });
+      await openBoard(withJob());
+      answerWith(without);
+      await choose('Write part one', 'Take back');
+      await waitFor(() => expect(sent()).toEqual([{ action: 'change-task', taskId: 'part-1', takenBack: true }]));
+      expect(await screen.findByText('Taken back: Write part one')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Taken back: 1' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Bring back' }));
+      await waitFor(() => expect(sent()[1]).toEqual({ action: 'change-task', taskId: 'part-1', takenBack: false }));
+    });
+
+    it('offers Undo inside the dialog, where the keyboard and a screen reader reach it', async () => {
+      routes[`/api/ultrateam/${TEAM}`] = () => ({ body: { team: withJob() } });
+      render(<UltrateamTeamDialog open onClose={() => undefined} teamId={TEAM} />);
+      await screen.findByText('Write part one');
+      await choose('Write part one', 'Take back');
+      expect(await within(screen.getByRole('dialog')).findByRole('button', { name: 'Undo' })).toBeTruthy();
+    });
+
+    it('makes a new task from one that is done, and Undo takes the new one back', async () => {
+      await openBoard(withJob());
+      fireEvent.click(screen.getByRole('button', { name: 'More for Write part two' }));
+      expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Change the text']);
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Change the text' }));
+      const form = await screen.findByRole('form', { name: 'Change the text' });
+      expect(within(form).getByText('This task is done and stays as it is. Your text becomes a new task.')).toBeTruthy();
+      fireEvent.change(within(form).getByLabelText('What should be done?'), { target: { value: 'Write part two again' } });
+      answerWith(withJob(), 'part-2-2');
+      fireEvent.submit(form);
+      expect(await screen.findByText('New task made: Write part two again')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(sent()[1]).toEqual({ action: 'change-task', taskId: 'part-2-2', takenBack: true }));
+    });
+
+    it('takes back the right one of two new tasks made from the same finished one', async () => {
+      await openBoard(withJob());
+      for (const made of ['part-2-2', 'part-2-3']) {
+        await choose('Write part two', 'Change the text');
+        const form = await screen.findByRole('form', { name: 'Change the text' });
+        fireEvent.change(within(form).getByLabelText('What should be done?'), { target: { value: `Again ${made}` } });
+        answerWith(withJob(), made);
+        fireEvent.submit(form);
+        await screen.findByText(`New task made: Again ${made}`);
+      }
+      fireEvent.click(screen.getAllByRole('button', { name: 'Undo' })[0]);
+      await waitFor(() => expect(sent()[2]).toEqual({ action: 'change-task', taskId: 'part-2-2', takenBack: true }));
+    });
+
+    it('lets the person change only the text of the whole job, and nothing once the team is over', async () => {
+      await openBoard(withJob());
+      fireEvent.click(screen.getByRole('button', { name: 'More for Write a short guide' }));
+      expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Change the text']);
+    });
+
+    it('offers no change once the team is over, and still shows what was changed', async () => {
+      const [first, ...others] = teamView().tasks;
+      const over = (task: Partial<UltrateamView['tasks'][number]>) => ({ ...withJob([{ ...first, changedAt: 1, ...task }, ...others]), status: 'stopped' as const });
+      await openBoard(over({}));
+      expect(screen.queryByRole('button', { name: /^More for/ })).toBeNull();
+      fireEvent.click(screen.getByText('Write part one'));
+      answerWith(over({ changes: [
+        { at: 5, what: ['taken_back'], by: { kind: 'machine', name: 'Laptop' } },
+        { at: 4, what: ['assignee'], assignee: 'ana', by: { kind: 'chat' } },
+        { at: 3, what: ['assignee'], by: { kind: 'person' } },
+        { at: 1, what: ['text'], by: { kind: 'member', name: 'boss' }, reason: 'Too long', before: { problem: 'Explain everything.', acceptance: 'Explain everything.' } },
+      ] }));
+      expect(calls.some(({ url }) => url.includes('changesOf'))).toBe(false);
+      fireEvent.click(await screen.findByRole('button', { name: 'Changes' }));
+      expect(await screen.findByText(/^new text · by boss · .* · Too long$/)).toBeTruthy();
+      expect(screen.getByText(/ · by you · /)).toBeTruthy();
+      expect(screen.getByText(/ · by the AI in the chat · /)).toBeTruthy();
+      expect(screen.getByText(/ · from Laptop · /)).toBeTruthy();
+      expect(screen.getByText('Explain everything.')).toBeTruthy();
+      expect(calls.some(({ url }) => url === `/api/ultrateam/${TEAM}?changesOf=part-1`)).toBe(true);
+    });
+
     it('tells the lead about one task', async () => {
       await openBoard(teamView());
       fireEvent.click(screen.getByText('Write part one'));
@@ -196,6 +371,17 @@ describe('the team view', () => {
       fireEvent.submit(words.closest('form')!);
       await waitFor(() => expect(sent()).toEqual([{ action: 'message', text: 'Shorter, please.', taskId: 'part-1' }]));
     });
+
+    it('keeps what the person is writing to the lead about a task when its card moves', async () => {
+      await openBoard(teamView());
+      fireEvent.click(screen.getByText('Write part one'));
+      fireEvent.change(await screen.findByLabelText('Tell the lead about this'), { target: { value: 'Shorter' } });
+      const [first, ...others] = teamView().tasks;
+      teamBecomes(teamView({ tasks: [{ ...first, status: 'review', column: 'review' }, ...others] }));
+      await waitFor(() => expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Write part one')).toBeTruthy(), newLook);
+      if (!screen.queryByLabelText('Tell the lead about this')) fireEvent.click(screen.getByText('Write part one'));
+      expect((await screen.findByLabelText('Tell the lead about this') as HTMLTextAreaElement).value).toBe('Shorter');
+    }, 15_000);
   });
 
   it('reads its history once, page by page, and after that only what is new, when the team changed', async () => {

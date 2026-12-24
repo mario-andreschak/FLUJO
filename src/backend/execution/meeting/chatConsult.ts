@@ -8,7 +8,7 @@ import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
 import { withoutDisabledMessages } from '@/backend/execution/flow/disabledMessages';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { chatThatTakesChanges } from '@/backend/execution/flow/restingChat';
 import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
@@ -192,7 +192,7 @@ async function appendPassiveMessagesToChat(
     const state = await loadConversationState(conversationId, { throwOnReadError: true });
     if (!state) return (await deletedConversations()).has(conversationId) ? 'waiting' : 'gone';
     const missing = missingFrom(state);
-    if (isPersonaOwnedConversationState(state) || state.executionExtensionOwned) return handOver(missing);
+    if (isAnsweredByPersona(state) || state.executionExtensionOwned) return handOver(missing);
     if (missing.length === 0) return 'saved';
 
     const added = missing.map(toChatMsg);

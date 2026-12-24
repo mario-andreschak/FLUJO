@@ -422,6 +422,13 @@ describe('comparison runs', () => {
     }
   });
 
+  it('keeps an answer of 100,000 characters whole', async () => {
+    stepFlow('assistant');
+    script.small = { say: 'x'.repeat(100_000) };
+    const done = await compare({ variants: [{ flowId: 'assistant', modelId: 'small' }], cases: [{ input: 'Hello' }] });
+    expect(done.results[0].output).toHaveLength(100_000);
+  });
+
   it('counts a run stopped by the call limit as an error, not a failed check', async () => {
     stepFlow('assistant');
     script.small = { calls: [FETCH_TOOL], say: 'Done' };
