@@ -90,6 +90,13 @@ are sanitized by the adapter layer (API keys masked) before leaving the server.
 ### Provider Endpoints
 
 - `POST /api/model/provider`: Fetch models from a provider
+- `POST /api/model/test`: Test a saved model or a draft
+
+A stored key goes only to the origin and provider it was saved for. A create or
+update for another place saves everything else and answers with an empty
+`ApiKey`; the model list is read without the key; the test asks for it. A
+workspace variable (`${global:NAME}`) that saved models use counts as stored.
+Send `keyChosenHere: true` when the person chose that variable for the new place.
 
 ## Usage
 
