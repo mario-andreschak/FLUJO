@@ -629,6 +629,20 @@ tester.run('owner-only-mode-through-helper', rules['owner-only-mode-through-help
   ],
 });
 
+tester.run('route-origin-through-helper', rules['route-origin-through-helper'], {
+  valid: [
+    'const card = await buildCard(requestOrigin(request));',
+    'const query = new URL(request.url).searchParams;',
+    'const allowed = new URL(settings.address).origin;',
+    "const host = request.headers.get('host') ?? request.nextUrl.host;",
+  ],
+  invalid: [
+    { code: 'const card = await buildCard(new URL(request.url).origin);', errors: [{ messageId: 'listenerAddress' }] },
+    { code: "const back = new URL('/callback', new URL(req.url).origin);", errors: [{ messageId: 'listenerAddress' }] },
+    { code: 'const card = await buildCard(request.nextUrl.origin);', errors: [{ messageId: 'listenerAddress' }] },
+  ],
+});
+
 tester.run('route-request-required', rules['route-request-required'], {
   valid: [
     'export async function GET(request: Request) { return request; }',

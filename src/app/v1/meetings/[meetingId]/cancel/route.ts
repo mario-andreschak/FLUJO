@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
 import { meetingEngine } from '@/backend/execution/meeting';
 import {
   getMeeting,
   isPersonaScopedMeeting,
-  sanitizeMeetingForApi,
 } from '@/backend/services/meetings/store';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -36,7 +36,7 @@ async function POST_handler(
   const reason = typeof body?.reason === 'string' && body.reason.trim() ? body.reason.trim() : undefined;
   try {
     const meeting = await meetingEngine.cancel(meetingId, reason);
-    return NextResponse.json({ meeting: sanitizeMeetingForApi(meeting) });
+    return NextResponse.json({ meeting: await meetingForApi(meeting) });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to cancel meeting.';
     const status = message.includes('not found') ? 404 : /unsafe|invalid/i.test(message) ? 400 : 500;

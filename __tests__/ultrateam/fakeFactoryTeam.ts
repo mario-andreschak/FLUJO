@@ -22,6 +22,8 @@ export const board = {
   /** Stands in for the board's list of tasks when set: it can fail, or be held up. */
   listTasks: null as (() => Promise<unknown>) | null,
   addRefusal: null as string | null,
+  /** What happens while a board call by that name runs, before it answers. */
+  during: new Map<string, () => Promise<unknown>>(),
   /** Like FACTORY, a paused board takes no new members and no messages. */
   paused: false,
   /** The accepted work's files as FACTORY reads them: `size` in bytes (the text's own by default), `done` once all of it was read. */
@@ -34,7 +36,7 @@ export const board = {
     this.verify = null; this.output = {};
     this.waits.clear(); this.pending.clear(); this.listeners.length = 0; this.supervisorCalls.length = 0; this.memberCalls.length = 0;
     this.added.length = 0; this.created.length = 0; this.tasks.length = 0; this.history.clear(); this.addRefusal = null; this.paused = false; this.opened = 0; this.listTasks = null;
-    this.candidateFiles = null;
+    this.candidateFiles = null; this.during.clear();
   },
 };
 
@@ -60,6 +62,7 @@ class FakeMember {
   async call(name: string, args: Record<string, unknown> = {}) {
     if (this.agentId === 'root') board.supervisorCalls.push([name, args]);
     else board.memberCalls.push([this.agentId, name, args]);
+    await board.during.get(name)?.();
     if (name === 'factory_pause') board.paused = true;
     if (name === 'factory_resume') board.paused = false;
     if (name === 'factory_message' && board.paused) throw new Error('Factory is paused.');

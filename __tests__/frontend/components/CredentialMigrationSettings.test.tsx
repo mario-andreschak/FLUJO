@@ -9,7 +9,7 @@ jest.mock('@/frontend/utils/workspaceSelection', () => ({
 jest.mock('@/frontend/utils/encryptionLock', () => ({ ENCRYPTION_LOCKED_EVENT: 'fixture-locked' }));
 const savedFetch = global.fetch;
 let mockFetch: jest.Mock;
-const plan = { planToken: 'a'.repeat(64), protection: 'passphrase', retireActiveKey: false, activeKeyWillChange: false, stores: [{ store: 'models', credentials: 3 }] };
+const plan = { planToken: 'a'.repeat(64), protection: 'passphrase', retireActiveKey: false, activeKeyWillChange: false, stores: [{ store: 'models', credentials: 2 }, { store: 'a2a_agents', credentials: 1 }] };
 const response = (body: unknown, ok = true) => ({ ok, json: async () => body }) as Response;
 beforeEach(() => { mockFetch = jest.fn().mockResolvedValue(response(plan)); global.fetch = mockFetch; });
 afterEach(() => { global.fetch = savedFetch; });
