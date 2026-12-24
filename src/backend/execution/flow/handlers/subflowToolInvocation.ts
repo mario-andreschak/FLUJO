@@ -139,9 +139,8 @@ function childRunIdOf(result: unknown): string | undefined {
  * configuration from the CURRENT flow, build a single-lane plan, run it
  * through `runSubflowLanes()`, and return a structured JSON-able result.
  *
- * Depth-guarded the same way a normal Subflow child is: `runFlow` itself
- * refuses to start past `MAX_SUBFLOW_DEPTH`, so a chain of tool-mode calls
- * cannot recurse forever either.
+ * Guarded the same way a normal Subflow child is: `runFlow` itself stops flows
+ * that start each other in a circle, so tool-mode calls cannot recurse forever.
  *
  * Reads the LIVE SharedState via `FlowExecutor.conversationStates` (same
  * pattern as `todoTool.executeTodoTool`) rather than requiring the caller to

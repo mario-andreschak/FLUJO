@@ -14,8 +14,7 @@ let clients: PersonaProcessClient[];
 
 beforeEach(async () => {
   environment = await createPersonaProcessEnvironment('workspace-capture');
-  clients = [];
-  for (let index = 0; index < 2; index++) clients.push(await startPersonaProcess(environment));
+  clients = await Promise.all([startPersonaProcess(environment), startPersonaProcess(environment)]);
 });
 
 afterEach(async () => {

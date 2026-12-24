@@ -162,7 +162,6 @@ async function startInstance(name) {
   const env = {
     ...instanceEnv(process.env, { dataDir, port }, () => undefined),
     FLUJO_FLEET_SEAL_SECRET: sealSecret,
-    NEXT_TELEMETRY_DISABLED: '1',
     ...(distDir ? { FLUJO_NEXT_DIST_DIR: distDir } : {}),
   };
   delete env.FLUJO_FLEET_PUBLIC_URL;

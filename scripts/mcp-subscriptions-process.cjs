@@ -1,6 +1,8 @@
 // Read-only IPC observation of the isolated acceptance workspace. No HTTP test route.
 const path = require('node:path');
 const { createRequire } = require('node:module');
+const { UNCOUNTED_INSTANCE } = require('./uncounted-instance.mjs');
+process.env.FLUJO_TELEMETRY_URL ??= UNCOUNTED_INSTANCE.FLUJO_TELEMETRY_URL;
 const requireApplication = createRequire(path.join(process.cwd(), 'package.json'));
 const { startServer } = requireApplication('next/dist/server/lib/start-server');
 process.on('message', message => {

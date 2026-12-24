@@ -34,8 +34,7 @@ export type McpRemoteTaskDiagnostic =
   | 'transport-error'
   | 'input-required-unattended'
   | 'process-restart-resumed'
-  | 'owner-unavailable'
-  | 'poll-limit';
+  | 'owner-unavailable';
 
 export interface McpRemoteTaskOwnership {
   /** Conversation that owns the originating run, when known. */
@@ -101,10 +100,6 @@ export interface McpRemoteTaskSettings {
   requestedTtlMs: number;
   /** Fallback expiry applied when a server omits ttl. */
   fallbackTtlMs: number;
-  /** Global cap on concurrently polled remote tasks. */
-  maxConcurrentPolls: number;
-  /** Per-server cap on concurrently polled remote tasks. */
-  maxConcurrentPollsPerServer: number;
   /** Consecutive transient transport failures tolerated before failing closed. */
   maxTransientPollFailures: number;
 }
@@ -115,8 +110,6 @@ export const DEFAULT_MCP_REMOTE_TASK_SETTINGS: McpRemoteTaskSettings = {
   maxPollIntervalMs: 60_000,
   requestedTtlMs: 60 * 60 * 1_000,
   fallbackTtlMs: 60 * 60 * 1_000,
-  maxConcurrentPolls: 16,
-  maxConcurrentPollsPerServer: 4,
   maxTransientPollFailures: 5,
 };
 
