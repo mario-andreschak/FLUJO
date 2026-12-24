@@ -424,9 +424,10 @@ export const SubflowNodePropertiesModal = ({
           sx={{ width: 300, maxWidth: '100%' }}
           label={t('flows.subflow.maxCopies')}
           helperText={t('flows.subflow.defaultFour')}
-          value={nodeData.properties?.concurrencyLimit ?? 4}
+          value={nodeData.properties?.concurrencyLimit ?? ''}
+          placeholder="4"
           onChange={(event) => handlePropertyChange('concurrencyLimit', event.target.value === '' ? undefined : Number(event.target.value))}
-          slotProps={{ htmlInput: { min: 1, step: 1 } }}
+          slotProps={{ htmlInput: { min: 1, step: 1 }, inputLabel: { shrink: true } }}
         />
 
         <Typography variant="subtitle2" sx={{ mt: 3, mb: 1 }}>

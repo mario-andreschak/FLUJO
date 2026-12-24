@@ -82,7 +82,8 @@ describe('SubflowNodePropertiesModal — queued execution', () => {
     const saved = renderModal({ subflowId: 'child-1' });
     await screen.findByText('Execution');
 
-    expect(concurrencyField()).toHaveValue(4);
+    expect(concurrencyField()).toHaveValue(null);
+    expect(concurrencyField()).toHaveAttribute('placeholder', '4');
     expect(concurrencyField()).not.toHaveAttribute('max');
     save();
 
