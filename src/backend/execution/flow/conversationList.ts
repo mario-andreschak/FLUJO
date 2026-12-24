@@ -19,6 +19,7 @@ import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations, type DeletedConversation } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
+import { hasRunHere } from './runsHere';
 import { conversationSidebarTitle, lineOf, savedWaitOf } from './summarizeConversation';
 import { listLiveApprovals } from './toolApprovalRegistry';
 
@@ -40,7 +41,8 @@ export interface Chats {
 export function conversationNow(summary: ConversationSummary): ConversationSummary {
   const live = getConversationStates().get(summary.id);
   const saved = live?.status ?? summary.status;
-  const interrupted = saved === 'running' && (!live || executionEventBus.currentSeq(summary.id) === 0);
+  const interrupted = saved === 'running' && !hasRunHere(summary.id)
+    && (!live || executionEventBus.currentSeq(summary.id) === 0);
   const status = interrupted ? 'error' : saved;
   const recovery = live?.recovery ?? summary.recovery;
   const stopped = isStoppedConversation({ status, isCancelled: live?.isCancelled, recovery });

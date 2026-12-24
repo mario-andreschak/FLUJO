@@ -269,6 +269,7 @@ export const MCPNodePropertiesModal = ({
     : [];
   const selectedServerConfig = servers.find((server) => server.name === boundServer);
   const boundServerName = selectedServerConfig?.shownName || boundServer;
+  const shownLabel = nodeData.label === boundServer && !nodeData.properties?.nameIsCustom ? boundServerName : nodeData.label;
   const toolTimeout = nodeData.properties?.toolTimeout;
   const isTimeoutInfinite = (toolTimeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS) === TOOL_CALL_TIMEOUT_INFINITE;
 
@@ -451,7 +452,7 @@ export const MCPNodePropertiesModal = ({
       <TextField
         fullWidth
         label={t('flows.mcpNode.label')}
-        value={nodeData.label || ''}
+        value={shownLabel || ''}
         onChange={handleLabelChange}
         helperText={t('flows.mcpNode.labelHelp')}
         sx={{ mb: 2 }}
@@ -541,7 +542,7 @@ export const MCPNodePropertiesModal = ({
         } }}
       >
         <DialogHeaderActions
-          title={t('flows.modal.properties', { name: (nodeData.label === boundServer ? boundServerName : nodeData.label) || t('flows.mcpNode.title') })}
+          title={t('flows.modal.properties', { name: shownLabel || t('flows.mcpNode.title') })}
           onClose={onClose}
           titleProps={{ sx: { minWidth: 0, overflowWrap: 'anywhere' } }}
         />

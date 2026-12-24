@@ -26,7 +26,7 @@ jest.mock('@/frontend/services/model', () => ({ modelService: {
 jest.mock('@/frontend/services/flow', () => ({ flowService: {
   loadFlows: async () => [{ id: 'agent-1' }],
 } }));
-jest.mock('@/frontend/services/chat', () => ({ chatService: { countConversations: async () => 1 } }));
+jest.mock('@/frontend/services/chat', () => ({ chatService: { countConversations: async () => 0 } }));
 jest.mock('@/frontend/components/FeedbackBanner', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({
   info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn(),
@@ -126,7 +126,7 @@ describe('guided tour replay from Settings and Home', () => {
   ])('waits for real settings before replay from $path, including after an unsuccessful load', async ({ path, replayButton }) => {
     const saved = initialSettings();
     render(<Workspace initialSettings={createDefaultSettings()} initialPath={path} hydrationSettings={saved} />);
-    const replay = screen.getByRole('button', { name: replayButton });
+    const replay = await screen.findByRole('button', { name: replayButton });
     expect(replay).toBeDisabled();
     fireEvent.click(replay);
     fireEvent.click(screen.getByRole('button', { name: 'Force guide start' }));
@@ -255,7 +255,7 @@ describe('guided tour replay from Settings and Home', () => {
 
   it('still opens the page of each step the tour moves to', async () => {
     render(<Workspace initialSettings={initialSettings()} initialPath="/" />);
-    const replay = screen.getByRole('button', { name: 'Open setup guide' });
+    const replay = await screen.findByRole('button', { name: 'Open setup guide' });
     await waitFor(() => expect(replay).toBeEnabled());
     fireEvent.click(replay);
     await waitFor(() => expect(screen.getByLabelText('guide active')).toHaveTextContent('true'));

@@ -1,7 +1,7 @@
 import type OpenAI from 'openai';
 import { ToolBindings } from '../openaiResponses/toolBindings';
 import { demandedToolMessage, leftOutToolLabels, withLeftOutToolsNote, type LeftOutTool } from '../leftOutTools';
-import { toolResultContentLabel } from '../toolResultLabels';
+import { TOOL_ERROR_MARK, toolResultContentLabel } from '../toolResultLabels';
 import { browserStateText, providerTools } from './providerTools';
 import { MessagesRequestError } from './wire';
 
@@ -155,7 +155,7 @@ function toolResultText(block: JsonObject, param: string): { text: string; media
   const converted = content === undefined || content === null ? { texts: [], media: [] } : convertBlocks(content, `${param}.content`);
   const body = converted.texts.join(TEXT_JOINER);
   const value = body.length > 0 || converted.media.length === 0 ? body : '(image)';
-  return { text: block.is_error === true ? `[tool error] ${value}` : value, media: converted.media };
+  return { text: block.is_error === true ? `${TOOL_ERROR_MARK}${value}` : value, media: converted.media };
 }
 
 /**

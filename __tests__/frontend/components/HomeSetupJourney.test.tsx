@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const mockTryLoadModels = jest.fn();
 const mockLoadFlows = jest.fn();
@@ -99,10 +99,9 @@ describe('setup-first home journey', () => {
     Reflect.deleteProperty(globalThis, 'fetch');
   });
 
-  const renderCompletedDashboard = async () => {
+  const renderDashboard = async () => {
     mockTryLoadModels.mockResolvedValue([{ id: 'model-1' }]);
     mockLoadFlows.mockResolvedValue([{ id: 'assistant-1' }]);
-    mockCountConversations.mockResolvedValue(1);
 
     const result = render(<HomePage />);
     await waitFor(() => expect(screen.getByRole('button', { name: dismissLabels.ai })).toBeInTheDocument());
@@ -194,10 +193,13 @@ describe('setup-first home journey', () => {
   });
 
   it('does not claim successful use or run a model test when only saved setup and a chat record exist', async () => {
-    await renderCompletedDashboard();
+    mockTryLoadModels.mockResolvedValue([{ id: 'model-1' }]);
+    mockLoadFlows.mockResolvedValue([{ id: 'default-agent-flujo', name: 'FLUJO' }]);
+    mockCountConversations.mockResolvedValue(1);
+    render(<HomePage />);
 
-    expect(screen.getByText('Saved')).toBeInTheDocument();
-    expect(screen.getByText('1 created')).toBeInTheDocument();
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
+    expect(screen.getByText('FLUJO agent included')).toBeInTheDocument();
     expect(screen.getByText('Started')).toBeInTheDocument();
     expect(screen.queryByText(/^(Connected|Ready|Completed)$/)).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Test model' })).toHaveAttribute('href', '/models');
@@ -206,15 +208,34 @@ describe('setup-first home journey', () => {
     expect(requests).not.toContain('/api/avatar/work-model');
   });
 
+  it('stops asking for the setup once all three steps are done, and never shows the steps first', async () => {
+    mockTryLoadModels.mockResolvedValue([{ id: 'model-1' }]);
+    mockLoadFlows.mockResolvedValue([{ id: 'assistant-1' }]);
+    let countKnown = (_count: number) => {};
+    mockCountConversations.mockReturnValue(new Promise<number>((resolve) => { countKnown = resolve; }));
+
+    render(<HomePage />);
+    await waitFor(() => expect(mockCountConversations).toHaveBeenCalled());
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Set up once. Then just use it.')).not.toBeInTheDocument();
+
+    await act(async () => { countKnown(3); });
+    expect(screen.getByText('What do you want to do?')).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Follow these three steps/)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Start talking' })).toHaveAttribute('href', '/chat');
+  });
+
   it('no longer offers the collective hide/show toggle', async () => {
-    await renderCompletedDashboard();
+    await renderDashboard();
 
     expect(screen.queryByRole('button', { name: 'Hide completed setup steps' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Show setup steps' })).not.toBeInTheDocument();
   });
 
   it('exposes an accessible dismiss control on every dashboard card', async () => {
-    await renderCompletedDashboard();
+    await renderDashboard();
 
     for (const label of Object.values(dismissLabels)) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
@@ -222,7 +243,7 @@ describe('setup-first home journey', () => {
   });
 
   it('dismisses only the selected setup card and preserves unrelated settings', async () => {
-    await renderCompletedDashboard();
+    await renderDashboard();
 
     fireEvent.click(screen.getByRole('button', { name: dismissLabels.assistant }));
 
@@ -242,7 +263,7 @@ describe('setup-first home journey', () => {
   });
 
   it('dismisses the connected apps card without touching the setup cards', async () => {
-    await renderCompletedDashboard();
+    await renderDashboard();
 
     fireEvent.click(screen.getByRole('button', { name: dismissLabels.connectedApps }));
 
@@ -253,7 +274,7 @@ describe('setup-first home journey', () => {
   });
 
   it('keeps earlier dismissals when several cards are dismissed in sequence', async () => {
-    await renderCompletedDashboard();
+    await renderDashboard();
 
     fireEvent.click(screen.getByRole('button', { name: dismissLabels.ai }));
     expect(lastDismissedCards()).toEqual(['ai']);
@@ -271,7 +292,7 @@ describe('setup-first home journey', () => {
       onboarding: { completed: true, dashboardDismissedCards: ['talk', 'connectedApps'] },
     };
 
-    await renderCompletedDashboard();
+    await renderDashboard();
 
     expect(screen.getByRole('button', { name: dismissLabels.ai })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: dismissLabels.talk })).not.toBeInTheDocument();
@@ -285,12 +306,12 @@ describe('setup-first home journey', () => {
       if (payload.action === 'status') return okJson({ initialized: true, locked: false, protection: 'machine' }) as Response;
       return okJson({}) as Response;
     });
-    const first = await renderCompletedDashboard();
+    const first = await renderDashboard();
     const hint = await screen.findByText(/Protect stored credentials/);
     fireEvent.click(within(hint.closest('[role="alert"]') as HTMLElement).getByRole('button', { name: 'Close' }));
     expect(screen.queryByText(/Protect stored credentials/)).not.toBeInTheDocument();
     first.unmount();
-    await renderCompletedDashboard();
+    await renderDashboard();
     expect(screen.queryByText(/Protect stored credentials/)).not.toBeInTheDocument();
     window.localStorage.clear();
   });
