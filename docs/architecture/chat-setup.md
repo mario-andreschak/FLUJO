@@ -89,8 +89,9 @@ added apps become its own, and Start leads to the chosen first step.
 
 `answeredBy` on the first message of an answer says who made it: kind, id, name,
 version of the agent, the AIs and who is paid for them, a mark of the
-instructions, apps, folder, level and options. It is made when the answer starts
-and never changes. FLUJO alone writes it; what a request claims is dropped. It is
+instructions, apps, folder, level and options. The AIs are the ones that answer:
+when the chosen one cannot, that is its stand-in. The record is made when the
+answer starts and stays as it is from the first message on. FLUJO alone writes it; what a request claims is dropped. It is
 no part of what an AI is told.
 
 The line "From here: …" of the page is not stored. It stands where the record of

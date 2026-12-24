@@ -43,6 +43,7 @@ import { harnessPersonaToolPolicy } from '@/backend/services/harness/executionSc
 import { buildDetachedSubflowTool, SUBFLOW_DETACHED_TOOL_PREFIX } from '../handlers/subflowDetachedInvocation';
 import { buildSubflowCommunicationTools } from '../subflowCommunication';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
+import { noteWhoAnswers } from '@/backend/execution/flow/chatSetup/recordOfAnswer';
 import { flowService } from '@/backend/services/flow/index';
 import { modelService } from '@/backend/services/model';
 import { replaceResponsesSession } from '@/backend/services/model/adapters/responsesSessionState';
@@ -421,6 +422,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         return await super.run(sharedState);
       } catch (error) {
         if (!propertyOf(propertyOf(error, 'details'), 'leftToStandIn')) throw error;
+        const { conversationId, answer } = sharedState;
+        if (conversationId && answer && !answer.messageId) await noteWhoAnswers(conversationId, sharedState);
       }
     }
   }

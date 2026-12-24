@@ -77,11 +77,15 @@ async function withAi(conversationId: string, chat: Chat, now: ChatSetup, wanted
 
   if (!isSame && !await isQuickChatEnabled()) throw new ChatSetupError(QUICK_CHAT_DISABLED_MESSAGE, 403, QUICK_CHAT_DISABLED_CODE);
 
+  const aiToAsk = () => {
+    const answers = model ?? standInModel(models);
+    if (!answers) throw answererIsMissing('ai');
+    return answers;
+  };
   let flowSnapshot = copy;
   let { apps } = wanted;
   if (!keepsCopy) {
-    const answers = model ?? standInModel(models);
-    if (!answers) throw answererIsMissing('ai');
+    const answers = aiToAsk();
     const given = await appsForChat(wanted.apps, chat);
     const { tools } = given;
     apps = given.apps;
@@ -101,7 +105,9 @@ async function withAi(conversationId: string, chat: Chat, now: ChatSetup, wanted
   return {
     flowId: quickChatFlowId(conversationId),
     flowSnapshot,
-    modelOverrides: model ? overridesOf(wanted.options, model, models) : chat.modelOverrides,
+    modelOverrides: !model && isDeepStrictEqual(now.options, wanted.options)
+      ? chat.modelOverrides
+      : overridesOf(wanted.options, aiToAsk(), models),
     chosen: apps.length > 0 ? { apps } : undefined,
   };
 }
