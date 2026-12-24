@@ -3,9 +3,6 @@
  * turn after each reply until the agent says the goal is met. One goal per chat.
  */
 
-/** Longest goal text, like Claude Code's `/goal`. */
-export const CHAT_GOAL_TEXT_LIMIT = 4_000;
-
 /** Goal turns in a row that may do nothing before the goal pauses. */
 export const CHAT_GOAL_QUIET_ROUNDS = 3;
 

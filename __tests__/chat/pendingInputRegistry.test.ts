@@ -55,11 +55,12 @@ it('keeps same-named workspace and conversation mailboxes isolated during Stop',
   await Promise.all([second, sibling]);
 });
 
-it('refuses duplicate questions and bounds prompt storage without replacing the owner', async () => {
+it('refuses duplicate questions without replacing the owner and takes questions of any length', async () => {
   const pending = registerPendingQuestion('input-one', 'unique', questions);
   expect(() => registerPendingQuestion('input-one', 'unique', questions)).toThrow(/duplicate/);
-  expect(() => registerPendingQuestion('input-one', 'huge', [{ prompt: 'x'.repeat(40_000), options: ['x'] }])).toThrow(/limits/);
+  const long = registerPendingQuestion('input-one', 'long', [{ prompt: 'x'.repeat(400_000), options: ['x'] }]);
   declinePendingQuestion('input-one', 'unique'); await pending;
+  declinePendingQuestion('input-one', 'long'); await long;
 });
 
 it('validates the captured schema and cannot resolve another conversation or unbound authorization', async () => {
