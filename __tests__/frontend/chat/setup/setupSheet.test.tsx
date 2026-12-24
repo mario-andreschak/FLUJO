@@ -364,6 +364,39 @@ test('one AI of this computer is connected at a time, and one sees which', async
   await waitFor(() => expect(saved().answerer).toMatchObject({ id: 'small' }));
 });
 
+test('an AI that another machine shares answers here, and one hears why that did not work', async () => {
+  const machineId = 'm_abcdefghijklmnopqrstuvwxyz';
+  let isAwake = false;
+  const asked: unknown[] = [];
+  const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, headers: new Headers(), text: async () => JSON.stringify(body), json: async () => body });
+  global.fetch = (async (url: string, init?: RequestInit) => {
+    if (url.startsWith('/api/fleet/directory')) {
+      return answer({ machines: [{
+        machineId, name: 'Workshop', kind: 'local', isThis: false, state: 'online', scopesHeld: ['models'],
+        offers: { models: [{ id: 'big', name: 'Big', callAs: 'model-Big' }], agents: [], tools: [] },
+      }] });
+    }
+    if (!url.startsWith(`/api/fleet/machines/${machineId}/use`)) return answer([]);
+    asked.push(JSON.parse(String(init?.body)));
+    return isAwake
+      ? answer({ kind: 'model', machineId, localId: 'here', name: 'Big', updated: false })
+      : answer({ error: { code: 'PEER_UNREACHABLE', message: 'No answer', retryable: true } }, 502);
+  }) as unknown as typeof fetch;
+  const { sheet, saved } = await openSetup();
+  fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
+  fireEvent.click(await sheet.findByRole('button', { name: 'Connect another AI' }));
+  fireEvent.click(sheet.getByRole('button', { name: /^From another machine/ }));
+  const machine = within(await sheet.findByRole('group', { name: 'Workshop' }));
+  fireEvent.click(machine.getByRole('button', { name: 'Big' }));
+  expect(await sheet.findByRole('alert')).toBeTruthy();
+  expect(saved().answerer.id).not.toBe('here');
+
+  isAwake = true;
+  fireEvent.click(machine.getByRole('button', { name: 'Big' }));
+  await waitFor(() => expect(saved().answerer).toEqual({ kind: 'ai', id: 'here', name: 'Big · Workshop' }));
+  expect(asked.at(-1)).toEqual({ kind: 'model', id: 'model-Big' });
+});
+
 test('an Ollama on another machine is found through its address', async () => {
   let address = '';
   flujoKeepsAddresses(value => { address = value; });

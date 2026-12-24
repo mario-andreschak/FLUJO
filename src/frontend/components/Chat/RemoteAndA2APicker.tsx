@@ -19,7 +19,7 @@ import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { FLEET_API, fleetRequest } from '@/frontend/components/Fleet/api';
 import FleetProblemAlert from '@/frontend/components/Fleet/FleetProblemAlert';
-import { kindName, STATE_KEYS } from '@/frontend/components/Fleet/fleetText';
+import { kindName, machineStateName } from '@/frontend/components/Fleet/fleetText';
 import KindLogo from '@/frontend/components/Fleet/KindLogo';
 import { offerSections, type Offer } from '@/frontend/components/Fleet/UseHereDialog';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -144,7 +144,7 @@ function MachineCard({ machine, models, onPick, onRetry, disabled, ...picking }:
     const text = !allowed ? t('fleet.use.needModels', { name: machine.name })
       : machine.offers ? (machine.offers.models.length === 0 ? t('fleet.use.noModels', { name: machine.name }) : null)
         : machine.state === 'sleeping' ? t(saved.length > 0 ? 'chat.remote.asleepSaved' : 'fleet.use.asleep', { name: machine.name })
-          : t('chat.remote.cannotAsk', { name: machine.name, state: t(STATE_KEYS[machine.state]) });
+          : t('chat.remote.cannotAsk', { name: machine.name, state: machineStateName(machine, t) });
     return text && (
       <Alert
         severity="info"
@@ -164,7 +164,7 @@ function MachineCard({ machine, models, onPick, onRetry, disabled, ...picking }:
           <KindLogo kind={machine.kind} size={26} dimmed={machine.state !== 'online'} />
           <Typography variant="subtitle2" sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{machine.name}</Typography>
           <Typography variant="caption" color="text.secondary">{kindName(machine.kind, t)}</Typography>
-          <Chip size="small" color={machine.state === 'online' ? 'success' : machine.state === 'failed' ? 'error' : 'default'} label={t(STATE_KEYS[machine.state])} />
+          <Chip size="small" color={machine.state === 'online' ? 'success' : machine.state === 'failed' ? 'error' : 'default'} label={machineStateName(machine, t)} />
         </Stack>
         {explanation}
         {sections.map((section) => (
