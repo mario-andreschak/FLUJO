@@ -193,6 +193,29 @@ describe('memory candidate lifecycle', () => {
     });
   });
 
+  describe('scheduled upkeep', () => {
+    it('expires overdue notes of every Persona when the scheduled call names none', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        const { persona: other } = await createPersonaFromRole({
+          name: 'Second',
+          idempotencyKey: 'memory-lifecycle-second',
+        });
+        const first = await storeMemoryCandidate(userCandidate(personaId));
+        const second = await storeMemoryCandidate(userCandidate(other.id));
+
+        jest.useFakeTimers({ now: second.expiresAt! + 1, doNotFake: ['setImmediate', 'setTimeout', 'nextTick'] });
+        try {
+          await sweepMemoryCandidates();
+        } finally {
+          jest.useRealTimers();
+        }
+
+        expect((await getPersonaMemory(personaId, first.id)).status).toBe('forgotten');
+        expect((await getPersonaMemory(other.id, second.id)).status).toBe('forgotten');
+      });
+    });
+  });
+
   describe('review tracking', () => {
     it('records reviewedAt when a human activates a candidate', async () => {
       await inFreshWorkspace(async (personaId) => {
