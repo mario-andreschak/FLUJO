@@ -9,6 +9,7 @@
   { "do": "shot", "out": "connected-apps/over-http.png" },
   { "do": "goto", "route": "/mcp" },
   { "do": "click", "role": "button", "name": "Delete app", "within": { "role": "article", "name": "http-app" } },
-  { "do": "click", "role": "button", "name": "Delete app", "within": { "role": "dialog", "name": "Delete “http-app”?" } },
+  { "do": "expect-text", "text": "Deleted." },
+  { "do": "wait-for", "role": "button", "name": "Undo" },
   { "do": "expect-no-text", "text": "http-app" }
 ]

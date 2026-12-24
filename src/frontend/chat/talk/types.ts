@@ -86,7 +86,8 @@ export type MessageAction =
   | 'take-in'
   | 'copy-link'
   | 'open-request'
-  | 'try-again';
+  | 'try-again'
+  | 'take-back';
 
 export interface TalkHandle {
   /** Shows this message at the top. Loads it first when it is far away. */
