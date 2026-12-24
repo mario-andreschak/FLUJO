@@ -27,11 +27,6 @@ jest.mock('@/frontend/components/Flow/FlowDashboard/FlowCard', () => ({
   FlowCardSkeleton: () => <div />,
 }));
 
-jest.mock('@/frontend/components/shared/ScrollNavCluster', () => ({
-  __esModule: true,
-  default: () => null,
-}));
-
 jest.mock('@/utils/logger', () => ({
   createLogger: () => ({ debug: jest.fn(), warn: jest.fn(), error: jest.fn() }),
 }));

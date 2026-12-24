@@ -2,13 +2,13 @@
 
 Routes: `/chain-chat`
 
-Chain Chat is an experimental, read-only map of a conversation family. One main conversation sits at the top, and every conversation a sub-agent started branches out below it. Each card shows the latest message. The user can expand a card to read that chat in place, open it in Talk, switch between conversation chains, zoom the map, and refresh. Nothing can be sent from here.
+Chain Chat is an experimental, read-only map of a conversation family. One main conversation sits at the top, and every conversation a sub-agent started branches out below it. Each card shows the latest message. The user can expand a card to read that chat in place, open it in Chats, switch between conversation chains, zoom the map, and refresh. Nothing can be sent from here.
 
 ## Sub-features
 
 - `chain-chat-map`: the "Top-down conversation flow" map, with cards tagged "Root", "Subflow" or "Parent unavailable", a "{count} conversations" chip and, while something runs, a "{count} active" chip.
 - `chain-chat-read`: "Read conversation: <title>" expands a card into a "Conversation preview: <title>" panel, with "Open full chat" and "Close conversation preview".
-- `chain-chat-open`: "Open conversation: <title>" jumps to that conversation in Talk.
+- `chain-chat-open`: "Open conversation: <title>" jumps to that conversation in Chats.
 - `chain-chat-switch`: the "Conversation chain" field picks another chain. It appears only when there is more than one.
 - `chain-chat-zoom`: "Map zoom" holds "Zoom in", "Zoom out" and "Reset zoom", plus "Full screen" / "Exit full screen".
 - `chain-chat-refresh`: the "Refresh" button. A running chain also updates itself every few seconds.
@@ -32,6 +32,6 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 
 ## Gotchas
 
-- The page never sends messages. Chat in Talk first, then come back.
+- The page never sends messages. Chat in Chats first, then come back.
 - The map loads a skeleton first ("Mapping conversation chains…"). Wait for a card or the empty-state text before taking proof.
 - Very large chains are cut down to the most recently updated conversations, and a notice says so.
