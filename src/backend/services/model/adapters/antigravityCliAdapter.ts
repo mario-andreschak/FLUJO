@@ -56,6 +56,7 @@ import { ANTIGRAVITY_RESTART_STATUS } from '@/shared/types/model/antigravityProb
 import { assertAntigravitySignInUse, antigravitySignInWorked, outsideAppSignInError, withAntigravitySignInRun } from './antigravitySignIn';
 import { modelCallerOf } from './modelCaller';
 import { createRecordedAt } from './recordedAt';
+import { UNKNOWN_TOOL_ANSWER } from './unknownToolAnswers';
 
 const log = createLogger('backend/services/model/adapters/antigravityCliAdapter');
 /** agy offers each tool to the model as `mcp_flujo_<name>`, and Gemini function names end at 64 characters. */
@@ -595,6 +596,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       if (shouldEndAgenticTurn?.()) throw new Error('This agentic turn has ended.');
     };
     let activeToolCount = 0;
+    let answersMissing = false;
     let onToolsIdle: (() => void) | undefined;
     const waitForTools = async (): Promise<void> => {
       if (activeToolCount && !toolSignal.aborted) {
@@ -864,7 +866,6 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               }
               return turn.run(prompt);
             });
-            if (activeToolCount) throw new Error('Antigravity CLI ended before pending FLUJO tools completed.');
             if (fatalError) throw fatalError;
             if (abortController.signal.aborted) throw antigravityAbortError();
             if (outcome.stopReason === 'cancelled' && !endedByCaller && !endSpawning && !handoffCalls.length) {
@@ -872,6 +873,13 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             }
             if (!producedAssistantOutput && bridgeDispatches === 0 && !handoffCalls.length && !endedByCaller) {
               throw new Error('Antigravity CLI failed to complete a valid response: no assistant output or tool dispatch was returned.');
+            }
+            if (activeToolCount) {
+              log.warn('Antigravity ended its turn while tool calls had no answer; the next turn starts from the saved chat', {
+                conversationId, nodeId, toolCalls: activeToolCount });
+              answersMissing = true;
+              closingTools.abort();
+              settlePendingTools(UNKNOWN_TOOL_ANSWER);
             }
             break;
           } catch (error) {
@@ -901,7 +909,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         if (!lease) throw antigravityProblem('agy_stopped');
         const cleanEnd = (!endSpawning && !handoffCalls.length)
           || (finalizingPlainHandoff && handoffCalls.length === 1 && !rejectedPostHandoffTool);
-        if (session && outcome?.stopReason === 'end_turn' && !endedByCaller && cleanEnd && !fatalError) {
+        if (session && outcome?.stopReason === 'end_turn' && !endedByCaller && cleanEnd && !answersMissing && !fatalError) {
           try {
             await session.save({
               profileId: profile.id, acpSessionId: lease.sessionId, prefixHash: sessionPrefix!,

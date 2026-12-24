@@ -4,7 +4,7 @@
  * A detached job's handle is the ONLY thing that survives the parent run, so the
  * store's contract is load-bearing: SEP-2663 handle shape, terminal-state
  * bookkeeping, never-throw behaviour on a hostile id, serialized patches (no
- * lost updates), TTL sweep, and the restart reconciliation that turns an
+ * lost updates), keeping every task as long as its chat, and the restart reconciliation that turns an
  * orphaned `working` record into an honest `failed`.
  *
  * Storage is mocked at the collection layer (in-memory) but keeps the REAL
@@ -45,15 +45,19 @@ import {
   _clearSubflowTaskSettingsCache,
   buildSubflowTaskUri,
   createTask,
+  deleteTasksOf,
   getTask,
   listTasks,
   parseSubflowTaskUri,
   patchTask,
   reconcileOrphanedTasks,
   requestCancel,
-  sweepOldSubflowTasks,
+  packFinishedTasks,
   toTaskHandle,
 } from '@/backend/services/subflowTasks';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { getWorkspaceDataDir } from '@/utils/workspace';
 import { DEFAULT_SUBFLOW_TASK_SETTINGS, SUBFLOW_TASK_SCHEME } from '@/shared/types/subflowTasks';
 import * as backend from '@/utils/storage/backend';
 
@@ -177,16 +181,31 @@ describe('subflow task handles', () => {
     expect((await listTasks({ status: 'failed' })).map((t) => t.taskId)).toEqual([b!.taskId]);
   });
 
-  it('sweeps only tasks past the retention window', async () => {
-    const fresh = await seed();
-    const stale = await seed();
-    const retentionMs = DEFAULT_SUBFLOW_TASK_SETTINGS.retentionAgeDays * 24 * 60 * 60 * 1_000;
-    await patchTask(stale!.taskId, { status: 'completed', expiresAt: Date.now() - retentionMs - 1_000 });
+  it('packs a finished task after a while and still finds it, until its chat is deleted', async () => {
+    const open = await seed();
+    const finished = await seed();
+    await patchTask(finished!.taskId, { status: 'failed', failureReason: 'stalled' });
+    const muchLater = Date.now() + 400 * 24 * 60 * 60 * 1_000;
 
-    const { removed } = await sweepOldSubflowTasks();
-    expect(removed).toBe(1);
-    expect(await getTask(stale!.taskId)).toBeNull();
-    expect(await getTask(fresh!.taskId)).not.toBeNull();
+    expect(await packFinishedTasks()).toEqual({ packed: 0 });
+    expect(await packFinishedTasks(muchLater)).toEqual({ packed: 1 });
+    expect((await backend.listCollectionItems<{ taskId: string }>('subflow-tasks')).map((task) => task.taskId)).toEqual([open!.taskId]);
+
+    expect(await getTask(finished!.taskId)).toMatchObject({ status: 'failed', failureReason: 'stalled' });
+    expect((await listTasks({ conversationId: finished!.originConversationId })).map((task) => task.taskId).sort())
+      .toEqual([open!.taskId, finished!.taskId].sort());
+
+    expect((await listTasks({ conversationId: finished!.originConversationId, recent: true })).map((task) => task.taskId)).toEqual([open!.taskId]);
+
+    const chatFolder = path.join(getWorkspaceDataDir(), 'db', 'subflow-tasks-finished', finished!.originConversationId);
+    await fs.writeFile(path.join(chatFolder, '..', '.DS_Store'), '');
+    await fs.mkdir(path.join(chatFolder, 'unreadable.json.gz'));
+    expect(await getTask(finished!.taskId)).toMatchObject({ status: 'failed' });
+    expect(await listTasks({ conversationId: finished!.originConversationId })).toHaveLength(2);
+
+    await deleteTasksOf(new Set([finished!.originConversationId]), (_chat, removal) => removal());
+    expect(await getTask(finished!.taskId)).toBeNull();
+    expect(await getTask(open!.taskId)).not.toBeNull();
   });
 
   it('does not fail a current local launcher or a task without a proven interrupted child', async () => {

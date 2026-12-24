@@ -21,6 +21,7 @@ import { isPersonaOwnedConversationState } from './personaConversationOwnership'
 import { recordFailedRun } from './recordFailedRun';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
 import { enqueueSteeringMessage, withdrawSteeringMessage } from './steeringInbox';
+import { resultForChat } from './stepToolResults';
 import { savedWaitOf } from './summarizeConversation';
 import { requireApprovalOf } from './toolApprovalGate';
 import type { SharedState } from './types';
@@ -210,14 +211,19 @@ async function freePlace(chat: string, message: FlujoChatMessage, signal: AbortS
 /** An agent that wrote to one that had ended gets its answer, also when it has ended itself meanwhile. */
 async function answerAgent(chat: string, state: SharedState, { clientId, from, sentBy }: WaitingMessage, answer: string): Promise<void> {
   const { writeToAgent } = await import('./chatMessages');
-  const senderName = state.title ?? from!.recipientConversationId;
-  await writeToAgent(from!.senderConversationId, {
-    id: `${clientId}-answer`,
-    content: `[Agent result from ${senderName} (${chat})]\n${answer}`,
-    agentMessage: {
-      senderConversationId: chat, senderName, recipientConversationId: from!.senderConversationId, kind: 'completion',
-    },
-  }, sentBy).catch(error => log.warn(`The answer of chat ${chat} could not be brought back.`, error));
+  const asker = from!.senderConversationId;
+  const id = `${clientId}-answer`;
+  const senderName = state.title ?? chat;
+  try {
+    const result = await resultForChat(await loadConversationState(asker), asker, id, answer);
+    await writeToAgent(asker, {
+      id,
+      content: `[Agent result from ${senderName} (${chat})]\n${result}`,
+      agentMessage: { senderConversationId: chat, senderName, recipientConversationId: asker, kind: 'completion' },
+    }, sentBy);
+  } catch (error) {
+    log.warn(`The answer of chat ${chat} could not be brought back.`, error);
+  }
 }
 
 /** Starts a run with this message. Says why, when the message did not get into the talk. */

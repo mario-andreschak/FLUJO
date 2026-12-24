@@ -67,6 +67,7 @@ import { prepareClaudeRuntimeEnvironment } from './claudeRuntimeHome';
 import { CLAUDE_COMPUTER_LOGIN_ONE_PERSON } from './claudeComputerLogin';
 import { mayUseComputerSignIn } from '@/backend/services/accounts/hostAccess';
 import { createRecordedAt } from './recordedAt';
+import { answerOpenToolCalls } from './unknownToolAnswers';
 import { assertOwnerCredentialAdapterRoute } from '@/backend/execution/extensions';
 import { roundLimit } from '@/shared/types/model/model';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
@@ -623,7 +624,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     // matching ids. Each keeps the time it was recorded, still in order.
     const transcript: FlujoChatMessage[] = [];
     // Set when Claude Code's own compaction left FLUJO records out (#1091).
-    let compactionCarryIncomplete = false;
+    let sessionReusable = true;
     const nextMessageTime = createRecordedAt();
     const recordMessage = (msg: TranscriptMessage, id = `m_${uuidv4()}`): void => {
       const full = { ...msg, id, timestamp: nextMessageTime() } as FlujoChatMessage;
@@ -649,7 +650,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       }, messageId);
     };
     const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'> & { media?: import('@/shared/types/model/media').ModelMediaPart[] }): void => {
-      unansweredTools.delete(ti.id);
+      if (!unansweredTools.delete(ti.id)) return;
       recordMessage({
         role: 'tool',
         tool_call_id: ti.id,
@@ -1335,7 +1336,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             ? { continue: false, stopReason: 'FLUJO handed this run off.' }
             : {}] }],
           SessionStart: [{ hooks: [claudeCompactionCarryHook(() => [...messages, ...transcript],
-            () => { compactionCarryIncomplete = true; })] }],
+            () => { sessionReusable = false; })] }],
         },
         canUseTool: async (toolName, input, opts) => {
           try {
@@ -1542,6 +1543,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     let ambientTasks = 0;
     let foregroundSettled = false;
     let nativeSdkTerminal = false;
+    /** The latest message of the main conversation ended by itself: Claude had nothing more to do. */
+    let answerEnded = false;
     let interruptedBeforeTeardown = false;
     let nativeHandoffTerminated = false;
     let nativeLiveObserved = false;
@@ -1651,8 +1654,16 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     let limitResetsAt: number | undefined;
     let tracedFirstMessage = false;
     let tracedFirstDelta = false;
+    /** Claude Code can go away between a finished answer and its result message; that answer counts. */
+    const answeredWithoutResult = (): boolean => answerEnded && streamedText && !nativeToolPort && !nativeSdkTerminal
+      && !sdkDiagnostic && !signal?.aborted && backgroundTasks === 0 && resultCorrelation.pendingCount <= 1
+      && !queuedDelivery && !activeDelivery;
+    const messagesUntilGone = async function* () {
+      try { yield* exitInBackground ? withoutExitWait(response) : response; }
+      catch (error) { if (!answeredWithoutResult()) throw error; }
+    };
     const messageLoop = async (): Promise<void> => {
-      for await (const message of exitInBackground ? withoutExitWait(response) : response) {
+      for await (const message of messagesUntilGone()) {
         if (!tracedFirstMessage) { tracedFirstMessage = true; traceMark('claude.firstMessage'); }
         if (message.type === 'system' && message.subtype === 'init') traceMark('claude.init');
         logClaudeCompaction(message);
@@ -1720,7 +1731,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         recordAnswersByClaude(message);
         usageTracker.observe(message);
         if (message.type === 'system' && message.subtype === 'session_state_changed' && message.state === 'idle'
-          && foregroundSettled && backgroundTasks === 0 && resultCorrelation.pendingCount === 0 && !queuedDelivery && !activeDelivery && unansweredTools.size === 0) {
+          && foregroundSettled && backgroundTasks === 0 && resultCorrelation.pendingCount === 0 && !queuedDelivery && !activeDelivery) {
           closeInput();
           break;
         }
@@ -1734,6 +1745,10 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             stopClaude();
             break;
           }
+        }
+        if (message.type === 'stream_event' && !message.parent_tool_use_id) {
+          if (message.event.type === 'message_start') answerEnded = false;
+          else if (message.event.type === 'message_delta') answerEnded = message.event.delta?.stop_reason === 'end_turn';
         }
         if (message.type === 'stream_event' && !readingHandoffTurn) {
           const partial = message as SDKPartialAssistantMessage;
@@ -1894,7 +1909,6 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           for (const denial of message.permission_denials ?? []) {
             if (unansweredTools.has(denial.tool_use_id)) recordToolResult({ id: denial.tool_use_id, resultContent: 'tool denied by Claude permission policy' });
           }
-          if (!backgroundTasks && unansweredTools.size > 0) throw new Error('Claude terminal result has unresolved tool calls.');
           if (message.subtype === 'success' && !message.is_error) {
             resultText = (message as { result?: string }).result ?? '';
             nativeSdkTerminal = true;
@@ -1951,11 +1965,25 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       if (steeringFailure) throw steeringFailure;
       if (toolAuthorityFailure) throw toolAuthorityFailure;
       if (!handoffCalls.length && !endedByCaller && (!nativeSdkTerminal || !foregroundSettled || backgroundTasks > 0
-        || resultCorrelation.pendingCount > 0 || queuedDelivery || activeDelivery || unansweredTools.size > 0)) {
+        || resultCorrelation.pendingCount > 0 || queuedDelivery || activeDelivery || (nativeToolPort && unansweredTools.size > 0))) {
         if (sdkDiagnostic) {
           throw new Error(`Claude subscription run failed: ${withoutCredential(sdkDiagnostic.text || sdkDiagnostic.error)}`);
         }
-        throw new Error('Claude stream ended before a terminal result settled all submitted turns, tools and background work.');
+        if (!answeredWithoutResult()) {
+          throw new Error('Claude stream ended before a terminal result settled all submitted turns, tools and background work.');
+        }
+        log.warn('Claude Code went away right after its finished answer; the next turn starts from the saved chat', { conversationId, nodeId });
+        sessionReusable = false;
+      }
+      if (unansweredTools.size && !handoffCalls.length && !endedByCaller) {
+        log.warn('Claude Code ended its turn while tool calls had no answer; the next turn starts from the saved chat', {
+          conversationId, nodeId, toolCalls: unansweredTools.size });
+        for (const callId of unansweredTools) {
+          pendingToolCalls.delete(callId);
+          clientToolRelay?.withdraw?.(callId);
+        }
+        answerOpenToolCalls(transcript, unansweredTools, onTranscriptMessage);
+        sessionReusable = false;
       }
     } catch (err) {
       // A handoff aborts the run on purpose; only genuine errors (including an
@@ -2054,7 +2082,12 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           }),
         });
       }
-      if (teardownFailure && !(primaryFailure && isConversationDurabilityError(teardownFailure))) throw teardownFailure;
+      if (teardownFailure && !(primaryFailure && isConversationDurabilityError(teardownFailure))) {
+        if (nativeToolPort || primaryFailure || isConversationDurabilityError(teardownFailure) || isFlowExecutionAuthorityError(teardownFailure)) throw teardownFailure;
+        // Claude Code may still hold its conversation, so the next turn starts from the saved chat.
+        sessionReusable = false;
+        log.warn('Claude Code did not end as expected; its finished answer counts', { conversationId, nodeId, error: teardownFailure });
+      }
     }
 
     const finalText = resultText || accumulatedText;
@@ -2110,7 +2143,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       const transcriptCheckpoint = capturedSessionId && !endedByCaller && !handoffCalls.length && !ambientTasks
         ? await captureClaudeSessionTranscript(runtime.home, capturedSessionId) : undefined;
       if (endedByCaller || handoffCalls.length > 0 || ambientTasks > 0 || !capturedSessionId || !transcriptCheckpoint || !usageTracker.getCheckpoint()
-        || compactionCarryIncomplete) {
+        || !sessionReusable) {
         await invalidateSession(sessionTracking.key);
       } else {
         await recordSession(sessionTracking.key, {

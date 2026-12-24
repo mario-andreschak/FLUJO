@@ -230,6 +230,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/snapshots/open-folder': 'host', // opens a folder window on the server
   '/api/statistics': 'workspace',
   '/api/storage': 'workspace',
+  '/api/storage-usage': 'workspace', // how much the workspace holds, and removing what belongs to no chat any more
   '/api/storage-status': 'workspace', // what could not be saved yet, for the notice on every page
   '/api/team-copy': 'workspace', // copy into another workspace without secrets; checks the target too (#575)
   '/api/telemetry/daily-active': 'admin', // installation-wide usage heartbeat

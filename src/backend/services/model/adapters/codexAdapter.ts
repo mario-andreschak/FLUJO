@@ -59,6 +59,7 @@ import {
 } from './codexSessionStore';
 import { extractMediaParts, extractNativeMediaParts } from './messageUtils';
 import { createRecordedAt } from './recordedAt';
+import { answerOpenToolCalls } from './unknownToolAnswers';
 import {
   classifyStatisticsError,
   createStatisticsEvent,
@@ -379,6 +380,7 @@ export class CodexAdapter implements CompletionAdapter {
       }); } finally { recordToolCall(ti, messageId); }
     };
     const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'> & { media?: import('@/shared/types/model/media').ModelMediaPart[] }): void => {
+      if (!unansweredTools.delete(ti.id)) return;
       recordMessage({
         role: 'tool',
         tool_call_id: ti.id,
@@ -386,7 +388,6 @@ export class CodexAdapter implements CompletionAdapter {
         ...(ti.media?.length ? { media: ti.media } : {}),
         ...(ti.ui ? { ui: ti.ui } : {}),
       });
-      unansweredTools.delete(ti.id);
     };
     const recordToolPair = (ti: ToolInteraction): void => {
       recordToolCall(ti);
@@ -655,7 +656,7 @@ export class CodexAdapter implements CompletionAdapter {
                   })
                 : undefined,
               callerNodeId,
-              abortController.signal,
+              callSignal,
               'model',
               // Issue #413: the self-orchestrating adapters must derive the SAME
               // run owner key as the normal ModelHandler path. Without it a
@@ -670,7 +671,7 @@ export class CodexAdapter implements CompletionAdapter {
             }
             await afterToolDispatch?.();
             if (runId) {
-              const cancelled = Boolean(abortController.signal.aborted || toolCancellationReason(result));
+              const cancelled = Boolean(callSignal.aborted || toolCancellationReason(result));
               recordStatisticsEvent(createStatisticsEvent({
                 type: 'tool.invocation',
                 runId,
@@ -1085,7 +1086,7 @@ export class CodexAdapter implements CompletionAdapter {
           if (carry && !carry.complete) ordinarySessionCompatible = false;
           return carry?.text;
         },
-        onCompactionCarryLost: () => { ordinarySessionCompatible = false; },
+        onNotResumable: () => { ordinarySessionCompatible = false; },
         onCompacting: active => input.onSessionEvent?.(contextCompactionStatus(active)),
         ...(forkCandidate ? { fork: { threadId: forkCandidate.session.threadId, lastTurnId: forkCandidate.checkpoint.turnId,
           ...(forkCandidate.session.nativeSessionId ? { sessionId: forkCandidate.session.nativeSessionId } : {}) } } : {}),
@@ -1370,10 +1371,15 @@ export class CodexAdapter implements CompletionAdapter {
           primaryFailure = true;
           if (isConversationDurabilityError(err)) throw err;
           rethrowFlowExecutionAuthorityError(err);
-          // The SDK can yield turn.failed and then throw a generic CLI exit
-          // error. Preserve the provider's actionable reason (for example a
-          // model requiring a newer CLI) instead of replacing it with stderr.
-          attemptFailure ??= err instanceof Error ? err : new Error(String(err));
+          if (completedTurn && !nativeToolPort) {
+            log.warn('Codex failed after its finished answer; the next turn starts from the saved chat', { conversationId, nodeId, error: err });
+            ordinarySessionCompatible = false;
+          } else {
+            // The SDK can yield turn.failed and then throw a generic CLI exit
+            // error. Preserve the provider's actionable reason (for example a
+            // model requiring a newer CLI) instead of replacing it with stderr.
+            attemptFailure ??= err instanceof Error ? err : new Error(String(err));
+          }
         } finally {
           if (attemptFailure || signal?.aborted) {
             for (const [itemId, text] of streamedAgentText) {
@@ -1479,11 +1485,12 @@ export class CodexAdapter implements CompletionAdapter {
         onCodexSessionChange?.(undefined);
       }
       // A stale/missing persisted thread must not lose the current user request.
-      // Retry exactly once from the full flattened history on a new SDK thread.
+      // Retry exactly once from the full flattened history on a new thread, as
+      // long as Codex cannot have received this request yet.
       // Cancellation is terminal and must not start a replacement run.
-      if (!input.harnessTextOnly && !getHarnessExecution() && !ordinaryThread && !nativeToolPort && resumeThreadId && !signal?.aborted && handoffCalls.length === 0 && !endedByCaller
-        && transcript.length === 0) {
-        log.warn('Codex SDK thread resume failed; retrying on a fresh thread', {
+      if (!input.harnessTextOnly && !getHarnessExecution() && !ordinaryThread?.inputSent() && !nativeToolPort && (resumeThreadId || forkCandidate)
+        && !signal?.aborted && handoffCalls.length === 0 && !endedByCaller && transcript.length === 0) {
+        log.warn('Codex could not go on with its own conversation; starting a new one from the saved chat', {
           conversationId,
           nodeId,
           model: model.name,
@@ -1495,8 +1502,13 @@ export class CodexAdapter implements CompletionAdapter {
       if (handoffCalls.length === 0 && !endedByCaller) throw err;
     } finally {
       signal?.removeEventListener('abort', onExternalAbort);
-      let ordinaryClosureFailure: unknown;
-      try { await ordinaryThread?.close(); } catch (error) { ordinaryClosureFailure = error; }
+      const closingThread = ordinaryThread?.close().catch(error => {
+        // Another process may still hold this Codex thread, so the next turn starts from the saved chat.
+        ordinarySessionCompatible = false;
+        log.warn('Codex did not end as expected; its files stay until it has ended', { conversationId, error });
+      });
+      // Whoever stopped the run does not wait for Codex to end.
+      if (!signal?.aborted) await closingThread;
       await bridge?.close().catch(() => undefined);
       try {
         if (!ordinaryThread && runtimeHome && capturedThreadId && !nativeOriginalProcessHost) {
@@ -1517,29 +1529,28 @@ export class CodexAdapter implements CompletionAdapter {
             ? subtractKnownCodexUsage(usage, baselineSnapshot?.totalUsage) : undefined;
           unknownResumedSdkUsage = usage === undefined;
         }
-        if (scratchDir && !ordinaryClosureFailure) await fs.rm(scratchDir, { recursive: true, force: true }).catch(() => undefined);
       } finally {
         try {
           await privateRuntimeCleanup?.();
         } finally {
-          const retireOrdinaryResources = async () => {
+          const retireRunFiles = async () => {
+            if (scratchDir) await fs.rm(scratchDir, { recursive: true, force: true }).catch(() => undefined);
             await modelCatalogCleanup?.().catch(() => log.warn('Failed to remove Codex model catalog snapshot'));
             await codexLeaseCleanup?.().catch(() => log.warn('Failed to release Codex CLI lease'));
           };
-          if (!ordinaryClosureFailure) await retireOrdinaryResources();
-          else {
-            // An unconfirmed child keeps its executable retirement protection
-            // and process-needed files. Only the owned close signal may retire them.
-            log.warn('Codex runtime resources retained pending confirmed owned process closure');
-            const proof = ordinaryThread?.whenClosed();
-            if (proof) void proof.then(async () => {
-              if (scratchDir) await fs.rm(scratchDir, { recursive: true, force: true }).catch(() => undefined);
-              await retireOrdinaryResources();
-            }).catch(() => log.warn('Codex owned process closure remains unconfirmed'));
-          }
+          if (!ordinaryThread) await retireRunFiles();
+          // Codex, or a helper it left running, may still use them: they go once everything ended, and nobody waits for that.
+          else void closingThread!.then(() => ordinaryThread!.whenClosed()).then(retireRunFiles)
+            .catch(error => log.warn('Could not give back the files of a Codex run', { conversationId, error }));
         }
       }
-      if (ordinaryClosureFailure) throw ordinaryClosureFailure;
+    }
+
+    if (!nativeToolPort && unansweredTools.size && !handoffCalls.length && !endedByCaller) {
+      log.warn('Codex ended its turn while tool calls had no answer; the next turn starts from the saved chat', {
+        conversationId, nodeId, toolCalls: unansweredTools.size });
+      answerOpenToolCalls(transcript, unansweredTools, onTranscriptMessage);
+      ordinarySessionCompatible = false;
     }
 
     // Routing tool_calls / final answer — same contract as the Claude adapter:

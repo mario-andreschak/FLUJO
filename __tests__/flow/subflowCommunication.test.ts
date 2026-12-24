@@ -27,7 +27,9 @@ jest.mock('@/backend/services/subflowTasks', () => ({
 const writeToAgent = jest.fn(async (..._letter: unknown[]) => undefined);
 jest.mock('@/backend/execution/flow/chatMessages', () => ({ writeToAgent: (...letter: unknown[]) => writeToAgent(...letter) }));
 jest.mock('@/backend/execution/flow/chatDelivery', () => ({ goesOnByItself: () => false }));
+import { promises as fs } from 'node:fs';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { readRunResource } from '@/backend/services/runResources';
 import { executeSubflowCommunicationTool as execute, waitForActiveSubflows, publishSubflowCompletion, resumeSubflowOrchestrator } from '@/backend/execution/flow/subflowCommunication';
 import { takeSteeringMessages, peekSteeringMessages, clearSteeringInbox, markSteeringDelivered } from '@/backend/execution/flow/steeringInbox';
 import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
@@ -145,6 +147,28 @@ it('delivers completion once and lets the parent finish after it has seen the re
   await publishSubflowCompletion(completed);
   expect(peekSteeringMessages('parent')).toEqual([]);
   expect(await waitForActiveSubflows(parent)).toBe(false);
+});
+
+it('gives the parent a part of a very long result with the address of the whole', async () => {
+  state('parent'); state('child', 'parent');
+  const long = `start ${'x'.repeat(2_000_000)} the last line`;
+  await publishSubflowCompletion({ ...task('completed'), outputText: long });
+  const content = String(takeSteeringMessages('parent')[0].content);
+  expect(content.length).toBeLessThan(long.length);
+  expect(content).toContain('the last line');
+  const [address] = /flujo:\/\/run\/[\w/-]+/.exec(content)!;
+  expect(JSON.stringify((await readRunResource(address))?.contents)).toContain(long);
+});
+
+it('gives only a part, and says so, when the disk is too full to keep the whole result', async () => {
+  state('parent'); state('child', 'parent');
+  const long = `start ${'x'.repeat(2_000_000)} the last line`;
+  const full = jest.spyOn(fs, 'writeFile').mockRejectedValueOnce(Object.assign(new Error('full'), { code: 'ENOSPC' }));
+  await publishSubflowCompletion({ ...task('completed'), outputText: long });
+  full.mockRestore();
+  const content = String(takeSteeringMessages('parent')[0].content);
+  expect(content.length).toBeLessThan(long.length);
+  expect(content).toContain('the full result could not be stored');
 });
 
 it('cancellation stops an automatic parent wait', async () => {

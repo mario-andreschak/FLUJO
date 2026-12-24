@@ -167,11 +167,11 @@ Stored under `StorageKey.MCP_REMOTE_TASK_SETTINGS` (no secrets), defaults in
 | `maxConcurrentPolls` | 16 | global poll-concurrency cap |
 | `maxConcurrentPollsPerServer` | 4 | per-server poll-concurrency cap |
 | `maxTransientPollFailures` | 5 | bounded backoff before failing closed |
-| `retentionAgeDays` | 7 | terminal-record retention |
-| `maxResumePerStartup` | 25 | resume sweep budget |
 
 Exceeding a concurrency cap refuses the task (`task-poll-limit`) rather than
-creating a poll storm. An hourly cron sweeps expiry and retention per workspace.
+creating a poll storm. After a restart every task that is still open is
+followed again, as places become free. An hourly job marks tasks the server no
+longer keeps as expired. Records stay as long as their chat.
 
 ## Always on
 

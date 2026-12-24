@@ -1,4 +1,6 @@
 import { writeToAgent } from '../chatMessages';
+import { loadConversationState } from '../loadConversationState';
+import { resultForChat } from '../stepToolResults';
 import { summarizeWorkflowResult, type WorkflowRunRecord } from './workflowRunLog';
 
 /**
@@ -7,13 +9,16 @@ import { summarizeWorkflowResult, type WorkflowRunRecord } from './workflowRunLo
  */
 export async function deliverWorkflowResult(record: WorkflowRunRecord): Promise<void> {
   if (record.deliveredExecution === record.executions) return;
+  const { conversationId } = record;
+  const result = await resultForChat(
+    await loadConversationState(conversationId), conversationId, `workflow-result-${record.runId}`, summarizeWorkflowResult(record));
   const senderConversationId = `workflow-${record.runId}`;
   const senderName = `Workflow: ${record.meta.name}`;
   const status = record.status === 'completed' ? 'finished' : 'failed';
-  await writeToAgent(record.conversationId, {
+  await writeToAgent(conversationId, {
     id: `workflow-result-${record.runId}-${record.executions}`,
     content: `[Agent result from ${senderName} (${senderConversationId})]\nWorkflow run ${record.runId} ${status}. `
-      + `${record.helpersStarted} helper${record.helpersStarted === 1 ? '' : 's'} ran.\n${summarizeWorkflowResult(record)}`.slice(0, 12_000),
-    agentMessage: { senderConversationId, senderName, recipientConversationId: record.conversationId, kind: 'completion' },
+      + `${record.helpersStarted} helper${record.helpersStarted === 1 ? '' : 's'} ran.\n${result}`,
+    agentMessage: { senderConversationId, senderName, recipientConversationId: conversationId, kind: 'completion' },
   });
 }
