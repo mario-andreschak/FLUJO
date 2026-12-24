@@ -76,6 +76,9 @@ export interface PersonaRuntimeProjection {
   stuckIndicators: string[];
 }
 
+/** An app and what may be used of it; without a list of tools, all of them. */
+export type PersonaAppChoice = Pick<PersonaAppGrant, 'mcpServerName' | 'enabledTools' | 'toolParameterPresets'>;
+
 export interface PersonaDetail {
   persona: Persona;
   roleVersion: RoleVersion;
@@ -557,8 +560,8 @@ class PersonasService {
     ), 'POST', input);
   }
 
-  grantApp(personaId: string, mcpServerName: string): Promise<PersonaAppGrant> {
-    return jsonRequest(personaPath(personaId, '/app-grants'), 'POST', { mcpServerName });
+  grantApp(personaId: string, app: PersonaAppChoice): Promise<PersonaAppGrant> {
+    return jsonRequest(personaPath(personaId, '/app-grants'), 'POST', app);
   }
 
   revokeApp(personaId: string, grantId: string): Promise<void> {
@@ -568,32 +571,16 @@ class PersonasService {
     ), 'DELETE');
   }
 
-  replaceApp(
+  /** Other tools of the same app, or another app in its place. */
+  changeApp(
     personaId: string,
     grantId: string,
-    mcpServerName: string,
-    expectedUpdatedAt: number,
+    app: PersonaAppChoice & { expectedUpdatedAt: number },
   ): Promise<PersonaAppGrant> {
     return jsonRequest(personaPath(
       personaId,
       `/app-grants/${encodeURIComponent(grantId)}`,
-    ), 'PATCH', { mcpServerName, expectedUpdatedAt });
-  }
-
-  configureApp(
-    personaId: string,
-    grantId: string,
-    input: {
-      mcpServerName: string;
-      enabledTools: string[];
-      toolParameterPresets: NonNullable<PersonaAppGrant['toolParameterPresets']>;
-      expectedUpdatedAt: number;
-    },
-  ): Promise<PersonaAppGrant> {
-    return jsonRequest(personaPath(
-      personaId,
-      `/app-grants/${encodeURIComponent(grantId)}`,
-    ), 'PATCH', input);
+    ), 'PATCH', app);
   }
 
   authorizeAppLaunch(

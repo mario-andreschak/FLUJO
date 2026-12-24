@@ -5,9 +5,10 @@ import { visuallyHidden } from '@mui/utils';
 import { useEffect, useRef, useState } from 'react';
 
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { GOAL_STATUS, taskStatus } from './agentStatus';
 import type { Persona, PersonaTaskSummary, PersonaWorkItem } from '@/shared/types/enduringAgent';
 
-export default function PersonaStatusUpdates({ persona, tasks, workItems, lifecycleLabel }: {
+export default function StatusUpdates({ persona, tasks, workItems, lifecycleLabel }: {
   persona: Pick<Persona, 'id' | 'name' | 'lifecycleState'>;
   tasks: readonly PersonaTaskSummary[];
   workItems: readonly PersonaWorkItem[];
@@ -26,9 +27,9 @@ export default function PersonaStatusUpdates({ persona, tasks, workItems, lifecy
     const goals = workItems.filter(item => item.goal);
     const goalIds = new Set(goals.map(item => item.id));
     const records = [
-      ...goals.map(item => ({ id: item.id, name: item.title, state: `goal:${item.goal!.state}`, label: t(`personas.goal.${item.goal!.state}`) })),
+      ...goals.map(item => ({ id: item.id, name: item.title, state: `goal:${item.goal!.state}`, label: t(GOAL_STATUS[item.goal!.state].key) })),
       ...tasks.filter(task => !goalIds.has(task.id)).map(task => ({
-        id: task.id, name: task.title, state: `task:${task.state}`, label: t(`personas.taskState.${task.state}`),
+        id: task.id, name: task.title, state: `task:${task.state}`, label: t(taskStatus(task)?.key ?? 'agentPage.state.ready'),
       })),
     ];
     const before = previous.current;

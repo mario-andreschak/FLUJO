@@ -637,6 +637,7 @@ export const UpdatePersonaCompositionInputSchema = z.object({
   expectedUpdatedAt: TimestampSchema,
   name: NonEmptyText(NAME_MAX_LENGTH).optional(),
   coreFlowRef: WorkspaceFlowRefSchema.nullable().optional(),
+  coreBinding: PersonaFlowBindingSchema.optional(),
   memoryRefs: UniqueIdsSchema.optional(),
   behaviors: z.array(UpdatePersonaBehaviorCompositionSchema).max(64)
     .refine((items) => new Set(items.map((item) => item.ref)).size === items.length,

@@ -500,6 +500,8 @@ export interface UpdatePersonaCompositionInput {
   expectedUpdatedAt: number;
   name?: string;
   coreFlowRef?: string | null;
+  /** Like coreFlowRef, and it can also go back to a copy this Persona owns. */
+  coreBinding?: PersonaFlowBinding;
   memoryRefs?: string[];
   behaviors?: UpdatePersonaBehaviorComposition[];
 }

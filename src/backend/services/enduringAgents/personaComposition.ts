@@ -403,6 +403,7 @@ async function validateUpdate(
       sharedFlowRef: input.coreFlowRef,
     });
   }
+  if (input.coreBinding) await assertBindingOwnership(persona.id, input.coreBinding);
   if (input.memoryRefs) await requireMemories(persona, input.memoryRefs);
 
   if (input.behaviors) {
@@ -449,6 +450,9 @@ function nextPreferences(
             ? { mode: 'shared' as const, sharedFlowRef: input.coreFlowRef }
             : undefined,
         }
+      : {}),
+    ...(input.coreBinding
+      ? { coreFlowRef: effectiveFlowRef(input.coreBinding), coreBinding: input.coreBinding }
       : {}),
     ...(input.memoryRefs !== undefined ? { memoryRefs: input.memoryRefs } : {}),
     ...(input.behaviors !== undefined

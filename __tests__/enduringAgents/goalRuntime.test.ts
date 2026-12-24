@@ -542,6 +542,7 @@ describe('ongoing Persona goal runtime', () => {
       await reconcilePersonaGoals();
       expect(submitMock).toHaveBeenCalledTimes(2);
 
+      now += 1_000;
       await controlPersonaWorkItem(task.personaId, task.id, 'retry');
       expect(await current(task)).toMatchObject({ status: 'open', goal: { state: 'active' } });
       await reconcilePersonaGoals();
