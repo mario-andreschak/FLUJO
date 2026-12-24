@@ -1,8 +1,8 @@
 import { getPersona } from '@/backend/services/enduringAgents';
 import { flowService } from '@/backend/services/flow';
-import { chatTimeOf, type ChatListQuery, type ChatSearchAnswer, type ConversationListItem } from '@/shared/types/chatPage';
+import { chatTimeOf, type ChatListQuery, type ChatSearchAnswer, type ConversationListItem, type FoundChat } from '@/shared/types/chatPage';
 import { areLookedForInText, holdsWords, plainText, searchWords } from '@/shared/utils/searchWords';
-import { ChatListQueryError, chatListQueryOfUrl, chatsInList, helpersBelow, openChat } from './conversationList';
+import { ChatListQueryError, chatListQueryOfUrl, chatsInList, helpersBelow, openChat, type Chats } from './conversationList';
 import { flushConversationLogForRead } from './conversationLog';
 import { askForChats, askForPlaces, type SearchPlace } from './conversationSearchWorker';
 
@@ -55,7 +55,7 @@ export function chatSearchOfUrl(params: URLSearchParams): ChatSearch {
 }
 
 /** What the Personas of these chats are called now. The chat of one that was archived does not say its name any more. */
-export async function personaNamesOf(chats: ReadonlyArray<Pick<ConversationListItem, 'personaId' | 'personaArchived'>>): Promise<Map<string, string>> {
+export async function personaNamesOf(chats: ReadonlyArray<NonNullable<FoundChat['persona']>>): Promise<Map<string, string>> {
   const ids = [...new Set(chats.flatMap(chat => chat.personaId && !chat.personaArchived ? [chat.personaId] : []))];
   const names = new Map<string, string>();
   for (let from = 0; from < ids.length; from += 16) {
@@ -65,10 +65,13 @@ export async function personaNamesOf(chats: ReadonlyArray<Pick<ConversationListI
   return names;
 }
 
-async function chatsByName(rows: readonly ConversationListItem[], words: readonly string[]): Promise<Array<{ chat: ConversationListItem; place: NamePlace }>> {
-  const [flows, personaNames] = await Promise.all([flowService.loadFlows(), personaNamesOf(rows)]);
+async function chatsByName(rows: readonly ConversationListItem[], chats: Chats, words: readonly string[]): Promise<Array<{ chat: ConversationListItem; place: NamePlace }>> {
+  const [flows, personaNames] = await Promise.all([flowService.loadFlows(), personaNamesOf(rows.map(({ id }) => chats.get(id) ?? {}))]);
   const flowNames = new Map(flows.map(flow => [flow.id, flow.name]));
-  const agentOf = ({ personaId, flowId, agentName }: ConversationListItem) => personaId ? personaNames.get(personaId) : flowNames.get(flowId!) ?? agentName;
+  const agentOf = ({ id, flowId, agentName }: ConversationListItem) => {
+    const personaId = chats.get(id)?.personaId;
+    return personaId ? personaNames.get(personaId) : flowNames.get(flowId!) ?? agentName;
+  };
   return rows.flatMap(chat => {
     const group = holdsWords(chat.title, words) ? 0 : holdsWords(`${chat.title}\n${agentOf(chat) ?? ''}`, words) ? 1 : undefined;
     return group === undefined ? [] : [{ chat, place: [group, chatTimeOf(chat), chat.id] as NamePlace }];
@@ -83,11 +86,15 @@ export async function searchChats(search: ChatSearch, personas: boolean, signal:
   const { filter, words, inTitle, inText, eachHelper, limit, after } = search;
   if (words.length === 0) return { hits: [] };
   const { rows, chats } = await chatsInList(filter, personas, eachHelper);
-  const named = inTitle ? await chatsByName(rows, words) : [];
+  const named = inTitle ? await chatsByName(rows, chats, words) : [];
+  const foundChat = (chat: ConversationListItem): FoundChat => {
+    const { personaId, personaArchived }: NonNullable<FoundChat['persona']> = chats.get(chat.id) ?? {};
+    return { chat, ...(eachHelper && (personaId || personaArchived) ? { persona: { personaId, personaArchived } } : {}) };
+  };
   const left = named.filter(({ place }) => after === undefined || ('name' in after && comparePlaces(after.name, place) < 0));
   const shown = left.slice(0, limit);
   const cursorTo = (cursor: Cursor) => ({ nextCursor: Buffer.from(JSON.stringify(cursor)).toString('base64url') });
-  const hits: ChatSearchAnswer['hits'] = shown.map(({ chat }) => ({ chat }));
+  const hits = shown.map(({ chat }) => foundChat(chat));
   if (hits.length === limit || !inText) {
     const last = shown.at(-1);
     return { hits, ...(last && (left.length > shown.length || inText) ? cursorTo({ name: last.place }) : {}) };
@@ -101,7 +108,7 @@ export async function searchChats(search: ChatSearch, personas: boolean, signal:
     ...(after && 'text' in after ? { after: after.text } : {}),
   }, signal);
   return {
-    hits: [...hits, ...found.hits.map(hit => ({ chat: rowOf.get(hit.chat)!, hit }))],
+    hits: [...hits, ...found.hits.map(hit => ({ ...foundChat(rowOf.get(hit.chat)!), hit }))],
     ...(found.next === undefined ? {} : cursorTo({ text: found.next })),
     ...(found.indexed === undefined ? {} : { indexed: found.indexed }),
   };

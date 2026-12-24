@@ -211,6 +211,13 @@ describe.each(waysToSearch)('finding chats %s', (_way, prepare) => {
     expect(pages.every(page => page.length <= 2)).toBe(true);
   });
 
+  it('tells only the history, which shows it, whose chat it is', async () => {
+    await addChat('persona', ['My diary: marmalade'], { personaTargetId: 'p1' });
+    await addChat('mine', ['I like marmalade']);
+    expect((await search('marmalade', { helpers: 'own' })).hits.map(({ persona }) => persona)).toEqual([undefined, { personaId: 'p1' }]);
+    expect(JSON.stringify(await search('marmalade'))).not.toContain('p1');
+  });
+
   it('knows a chat by the name of its agent too, below those with the words in their title', async () => {
     jest.spyOn(flowService, 'loadFlows').mockResolvedValue([{ id: 'pilot', name: 'Travel Pilot', nodes: [], edges: [] }]);
     await addChat('titled', ['Hello'], { title: 'The pilot is late', flowId: 'other' });
@@ -250,6 +257,18 @@ describe.each(waysToSearch)('finding chats %s', (_way, prepare) => {
     expect(await found('pelican', { view: 'deleted', in: 'text' })).toEqual([]);
     await restoreConversations([gone], () => true);
     expect(await found('pelican', { in: 'text' })).toEqual([gone]);
+  });
+
+  it('goes on when a chat is deleted while the search runs', async () => {
+    const gone = `gone-${++lastGone}`;
+    await addChat(gone, ['The walrus']);
+    await addChat('stays', ['The walrus']);
+    expect(await found('walrus')).toEqual(['stays', gone]);
+    jest.spyOn(flowService, 'loadFlows').mockImplementationOnce(async () => {
+      await deleteConversations([gone], 'never', 'only-these');
+      return [];
+    });
+    expect((await found('walrus', { helpers: 'own' }))[0]).toBe('stays');
   });
 
   it('finds chats of Personas only for the owner at this machine', async () => {

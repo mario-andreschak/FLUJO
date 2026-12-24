@@ -4,7 +4,7 @@ The search looks at the titles of all chats and at everything that was said in t
 
 | Request | What it does |
 | --- | --- |
-| `GET /v1/chat/conversations/search?q=` | Looks in all chats. It takes the filters of the chat list (`view`, `folder`, `status`, ...), `in=title`, `in=text` or both, `limit` and `cursor`. Chats with the words in their title come first, then those whose agent or Persona has them in its name, then the others with the sentence that was found. Each part goes from the newest to the oldest, and every chat is there once. What a helper said counts for the chat that started it; `hit.chat` names the helper. With `helpers=own` the chats of helpers are found on their own, as the history of the page shows them. |
+| `GET /v1/chat/conversations/search?q=` | Looks in all chats. It takes the filters of the chat list (`view`, `folder`, `status`, ...), `in=title`, `in=text` or both, `limit` and `cursor`. Chats with the words in their title come first, then those whose agent or Persona has them in its name, then the others with the sentence that was found. Each part goes from the newest to the oldest, and every chat is there once. What a helper said counts for the chat that started it; `hit.chat` names the helper. With `helpers=own` the chats of helpers are found on their own and `persona` says whose chat it is, because the history of the page shows both. |
 | `GET /v1/chat/conversations/{id}/search?q=` | Every place in one chat, the newest first. Without `q`: everything the person said there. |
 | `GET /v1/chat/conversations?dimension=content&search=` | The older list, for other programs. It has every chat in which somebody said exactly this text, also when it is only one or two letters long, and none of what was said. |
 

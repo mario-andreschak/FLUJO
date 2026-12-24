@@ -54,8 +54,6 @@ export interface ConversationListItem {
   };
   ai?: string;
   agentName?: string;
-  personaId?: string;
-  personaArchived?: true;
   machine?: string;
   resumesAt?: number;
   pinned?: boolean;
@@ -202,6 +200,8 @@ export interface FoundChat {
   chat: ConversationListItem;
   /** Without it the title or the name of the agent has the words. `chat`: the chat the message stands in, this one or one of its helpers. */
   hit?: ChatHit & { chat: string };
+  /** Only with `helpers=own`: the Persona the chat belongs to. */
+  persona?: { personaId?: string; personaArchived?: true };
 }
 
 export interface ChatSearchAnswer {

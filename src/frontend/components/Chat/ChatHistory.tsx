@@ -337,7 +337,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
     });
     return {
       limit,
-      items: hits.map(({ chat }) => chat),
+      items: hits.map(({ chat, persona }) => ({ ...chat, ...persona })),
       foundTexts: new Map(hits.flatMap(({ chat, hit }) => hit ? [[chat.id, hit.text]] : [])),
       hasMore: nextCursor !== undefined,
       isIncomplete: indexed !== undefined,

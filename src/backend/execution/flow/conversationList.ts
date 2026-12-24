@@ -229,8 +229,6 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(chat.folder ? { folder: chat.folder } : {}),
       ...(chat.ai ? { ai: chat.ai } : {}),
       ...(chat.agentName ? { agentName: chat.agentName } : {}),
-      ...(chat.personaId ? { personaId: chat.personaId } : {}),
-      ...(chat.personaArchived ? { personaArchived: true as const } : {}),
       ...(chat.machine ? { machine: chat.machine } : {}),
       ...(mark?.pinned ? { pinned: true } : {}),
       ...(mark?.archivedAt !== undefined ? { archivedAt: mark.archivedAt } : {}),
