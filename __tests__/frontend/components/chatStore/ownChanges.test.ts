@@ -156,6 +156,23 @@ describe('deleting', () => {
     expect(page.own()).toEqual([]);
   });
 
+  it('brings back what the server keeps, with its draft, and says so', async () => {
+    const server = new StandInServer();
+    server.addChats(3);
+    server.undeletable.add('chat-1');
+    const page = await openWindow(server);
+    for (const chat of ['chat-0', 'chat-1']) page.store.changeDraft(chat, { text: `For ${chat}` });
+    await settle();
+    void page.store.deleteChats(['chat-0', 'chat-1']);
+    expect(page.state().list.order).toEqual(['chat-2']);
+    await settle();
+    expect(page.state().list.order).toEqual(['chat-2', 'chat-1']);
+    expect(page.state().problems.get('delete:chat-1')).toEqual({
+      key: 'chat.page.notDeleted', detail: 'It is still at work.',
+    });
+    expect([...page.device.drafts.keys()]).toEqual(['chat-1']);
+  });
+
   it('that is refused leaves the chat open and in the list', async () => {
     const server = new StandInServer();
     server.addChat({ id: 'a', messages: [{ id: 'm', role: 'user', content: 'Hello', timestamp: 1 }] });

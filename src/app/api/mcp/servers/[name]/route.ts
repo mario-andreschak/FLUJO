@@ -90,13 +90,15 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
 
     if ('error' in result) {
       const errMsg = typeof result.error === 'string' ? result.error : '';
-      const status = errMsg.includes('not found')
-        ? 404
-        : errMsg.includes('already exists')
-          ? 409
-          : 400;
+      const status = result.statusCode === 403
+        ? 403
+        : errMsg.includes('not found')
+          ? 404
+          : errMsg.includes('already exists')
+            ? 409
+            : 400;
       log.warn(`Error updating config for ${name}:`, result.error);
-      return json({ error: result.error }, status);
+      return json({ error: result.error, ...(result.errorCode ? { code: result.errorCode } : {}) }, status);
     }
     if (editor) {
       const finalName = typeof updates.name === 'string' && updates.name ? updates.name : name;

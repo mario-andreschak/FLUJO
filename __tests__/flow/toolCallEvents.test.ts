@@ -42,9 +42,8 @@ describe('ModelHandler.processToolCalls events', () => {
     });
 
     expect(result.success).toBe(true);
-    // The decoded (server, tool) reached mcpService with the default 5-minute
-    // timeout (no toolTimeout configured on the MCP node) and a progress callback.
-    expect(callToolMock).toHaveBeenCalledWith('srv', 'long_op', { a: 1 }, 300, expect.any(Function), undefined, undefined, 'model', undefined);
+    // With no setting, the tool keeps running until it replies or the person stops it.
+    expect(callToolMock).toHaveBeenCalledWith('srv', 'long_op', { a: 1 }, -1, expect.any(Function), undefined, undefined, 'model', undefined);
 
     const types = emit.mock.calls.map(([e]) => e.type);
     expect(types).toEqual(['tool:call', 'tool:progress', 'tool:result']);

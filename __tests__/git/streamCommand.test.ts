@@ -295,6 +295,33 @@ describe('git route streaming Install/Build (#65)', () => {
     }));
   });
 
+  it('does not arm a time limit for a quiet live install', async () => {
+    const timeoutSpy = jest.spyOn(global, 'setTimeout');
+    const child = makeChild();
+    const closeListenerAdded = new Promise<void>((resolve) => {
+      const onNewListener = (event: string) => {
+        if (event !== 'close') return;
+        child.off('newListener', onNewListener);
+        resolve();
+      };
+      child.on('newListener', onNewListener);
+    });
+    spawnMock.mockReturnValueOnce(child);
+    const res = await POST(request({ action: 'installStream', savePath: SAVE_PATH, installCommand: 'npm install' }));
+    const eventsPromise = drain(res);
+    await closeListenerAdded;
+    try {
+      expect(child.listenerCount('close')).toBeGreaterThan(0);
+      expect(timeoutSpy.mock.calls.some(([, delay]) => delay === 15 * 60 * 1000)).toBe(false);
+      expect(child.kill).not.toHaveBeenCalled();
+    } finally {
+      child.emit('close', 0);
+      timeoutSpy.mockRestore();
+    }
+    const events = await eventsPromise;
+    expect(events[events.length - 1]).toEqual(expect.objectContaining({ type: 'result', success: true }));
+  });
+
   it('buildStream reports failure (success:false) on a non-zero exit code', async () => {
     armSpawn(1);
     const res = await POST(request({ action: 'buildStream', savePath: SAVE_PATH, buildCommand: 'npm run build' }));

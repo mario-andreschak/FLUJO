@@ -919,13 +919,12 @@ const Chat: React.FC = () => {
   // Live execution stats, driven by the SSE event stream while a run is active.
   const [liveStats, setLiveStats] = useState<LiveRunStats | null>(null);
   const [agentReads, readAgentAgain] = useReducer((reads: number) => reads + 1, 0);
-  // Issue #400: the server hit a bounded provider session/rate limit and is
-  // WAITING before it replays the same model call. Carries the owning
-  // conversation so a background run can never paint a countdown onto whatever
-  // conversation is on screen. The deadline is absolute (server clock); the UI
-  // only counts down to it and NEVER re-sends anything itself.
+  // Issue #400: the AI is busy or cannot be reached and the server is WAITING
+  // before it replays the same model call. Carries the owning conversation so a
+  // background run can never paint its wait onto whatever conversation is on
+  // screen. The UI only shows the times and NEVER re-sends anything itself.
   const [retryWait, setRetryWait] = useState<
-    { conversationId: string; attempt: number; maxAttempts?: number; retryAt: number } | null
+    { conversationId: string; attempt: number; waitingSince: number; retryAt: number; busy: boolean } | null
   >(null);
   const [sdkStatus, setSdkStatus] = useState<ModelStatusLineState | null>(null);
   // Live node/resource activity (Tier 3): which nodes/artifacts the run is
@@ -2710,18 +2709,19 @@ const Chat: React.FC = () => {
         }
         break;
       case 'recovery:retry':
-        // NOT terminal: the server is waiting out a bounded provider session /
-        // rate limit before replaying the same call. Keep the conversation
-        // running (so the input stays gated and Stop stays live) and show a
-        // countdown instead of the terminal error banner. The frontend never
-        // re-issues the request when the countdown hits zero — the server owns
-        // the timer and the replay.
+        // NOT terminal: the server is waiting for a temporary provider
+        // failure before replaying the same call. Keep the conversation
+        // running (so the input stays gated and Stop stays live) and show
+        // the wait instead of the terminal error banner. The frontend never
+        // re-issues the request itself — the server owns the timer and the
+        // replay.
         if (event.conversationId) {
           setRetryWait({
             conversationId: event.conversationId,
             attempt: event.attempt,
-            maxAttempts: event.maxAttempts,
+            waitingSince: event.waitingSince,
             retryAt: event.retryAt,
+            busy: event.failure.category === 'rate_limit',
           });
           patchConversationStatus(event.conversationId, 'running');
         }

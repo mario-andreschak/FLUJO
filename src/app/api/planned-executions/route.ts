@@ -6,8 +6,8 @@ import { getSchedulerService } from '@/backend/services/scheduler';
 import { ensureBackendInitialized } from '@/backend/init';
 import { json } from './_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { unattributedAutomationsNeedSomeone } from '@/backend/services/accounts/automationStarter';
 import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
-import { withAutomationStarter } from '@/backend/services/accounts/automationStarter';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/planned-executions/route');
@@ -15,7 +15,9 @@ const log = createLogger('app/api/planned-executions/route');
 /**
  * GET /api/planned-executions
  * List all planned executions with live trigger status and last run.
- * Response: { paused, executions: [{ execution, status, lastRun }] }
+ * Response: { paused, executions: [{ execution, status, lastRun, needsStarter? }] }
+ * `needsStarter` marks an automation of a team that nobody is recorded for:
+ * it still acts for the team's owners until somebody takes it over.
  */
 async function GET_handler(request: Request) {
   const _lock = await assertUnlocked();
@@ -23,6 +25,11 @@ async function GET_handler(request: Request) {
 
   try {
     const scheduler = getSchedulerService();
+    const markUnattributed = await unattributedAutomationsNeedSomeone();
+    const marked = (entries: Awaited<ReturnType<typeof scheduler.list>>) => markUnattributed
+      ? entries.map(entry => (entry.execution.startedBy || entry.execution.personaRetired || entry.execution.personaArchived
+        ? entry : { ...entry, needsStarter: true }))
+      : entries;
     // Inspect persisted targets before backend initialization: initialization
     // may reconcile and arm triggers, which is itself a Persona control-plane
     // action. Public callers retain the legacy list but never see or arm
@@ -37,9 +44,9 @@ async function GET_handler(request: Request) {
         const paused = await scheduler.isPaused();
         return json({
           paused,
-          executions: preflight.filter(entry => (
+          executions: marked(preflight.filter(entry => (
             !isPersonaControlledPlannedExecution(entry.execution)
-          )),
+          ))),
         }, 200);
       }
     }
@@ -50,7 +57,7 @@ async function GET_handler(request: Request) {
       scheduler.isPaused(),
       scheduler.list(),
     ]);
-    return json({ paused, executions }, 200);
+    return json({ paused, executions: marked(executions) }, 200);
   } catch (error) {
     log.error('Error handling GET request', error);
     return json({ error: 'Internal server error' }, 500);
@@ -74,7 +81,7 @@ async function POST_handler(request: NextRequest) {
       const notLocal = assertLocalRequest(request, { strictLoopback: true });
       if (notLocal) return notLocal;
     }
-    const result = await getSchedulerService().create(withAutomationStarter(body));
+    const result = await getSchedulerService().create(body);
     if (result.error || !result.execution) {
       // A client-supplied id that collides with an existing execution is a
       // conflict, not a bad request — mirror POST /api/flow's 409 so package
