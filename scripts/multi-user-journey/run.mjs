@@ -150,7 +150,7 @@ export function teamStages(people) {
       see('Keys, passwords and sign-ins are not copied.', { within: { role: 'dialog', name: copyDialog } }),
       { do: 'select', label: 'Copy into', option: workspace, within: { role: 'dialog', name: copyDialog } },
       click('button', 'Copy', { exact: true, within: { role: 'dialog', name: copyDialog } }),
-      see(`as “${people.benFlow}” into ${workspace}.`, { within: { role: 'dialog', name: copyDialog } }),
+      see(`Copied “${people.benFlow}” to ${workspace}.`, { within: { role: 'dialog', name: copyDialog } }),
       click('button', 'Done', { exact: true, within: { role: 'dialog', name: copyDialog } }),
       goto(inTeam('/flows')), waitFor('article', people.benFlow, { exact: true }),
     ] },
