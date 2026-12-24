@@ -183,6 +183,7 @@ export interface ConversationLogWriter {
   append(events: Iterable<unknown>): Promise<void>;
   rollback(): Promise<void>;
   activeMessageIds(): Promise<string[]>;
+  position(): number;
 }
 
 /** One owned descriptor from inspection through append, snapshot, and optional
@@ -246,6 +247,7 @@ export async function withConversationLogWriter<T>(filename: string, task: (writ
     };
     const writer: ConversationLogWriter = {
       activeMessageIds: () => conversationPublicationIO(() => readActiveMessageIds(handle, Number(original.size))),
+      position: () => position,
       append: async events => {
         await verify();
         const appendStart = position;

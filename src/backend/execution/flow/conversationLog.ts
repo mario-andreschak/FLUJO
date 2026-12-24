@@ -26,6 +26,12 @@ import { publishConversation, publishConversationBatch, flushConversationPublica
 import { withConversationLogWriter, withConversationPublicationIntent } from './conversationPublicationIO';
 import { traceSpan } from './turnTrace';
 import { freezeFinishedMessages } from './conversationMessages';
+import {
+  clearConversationLogPositions,
+  currentConversationLogPosition,
+  noteConversationLogPosition,
+  restoreConversationLogPosition,
+} from './conversationLogPosition';
 
 const log = createLogger('backend/execution/flow/conversationLog');
 
@@ -116,6 +122,7 @@ export function _setConversationLogDirForTests(dir: string): string {
   // Counters are seeded from the store on cold start; switching stores must
   // re-seed from the new directory rather than reuse a stale counter.
   nextSeq.clear();
+  clearConversationLogPositions();
   sequenceAccounting.keyBytes = 0;
   sequenceAccounting.accountedCount = 0;
   return previous ?? dir;
@@ -309,6 +316,18 @@ async function commitConversationWrite<T>(
   return task();
 }
 
+function noteCoveredLogPosition(
+  conversationId: string,
+  offset: number,
+  events: Iterable<{ seq?: unknown }>,
+): void {
+  let sequence = currentConversationLogPosition(conversationId)?.sequence ?? -1;
+  for (const event of events) {
+    if (Number.isSafeInteger(event.seq)) sequence = Math.max(sequence, event.seq as number);
+  }
+  noteConversationLogPosition(conversationId, { offset, sequence });
+}
+
 /**
  * Bus tap: persist a just-emitted (stamped) event to its conversation's log.
  * Events emitted while an earlier one is still waiting to be written join the
@@ -331,7 +350,10 @@ export function appendFromBus(event: ExecutionEvent): void {
     try {
       await retryConversationPublication(() => commitConversationWrite(state, () => withWorkspaceMutation(() =>
         withConversationPublicationIntent(conversationId, () =>
-          withConversationLogWriter(logFilePath(conversationId), writer => traceSpan('log.write', () => writer.append(owned)))))));
+          withConversationLogWriter(logFilePath(conversationId), async writer => {
+            await traceSpan('log.write', () => writer.append(owned));
+            noteCoveredLogPosition(conversationId, writer.position(), owned);
+          })))));
     } catch (error) {
       fenceConversationPublication('required bus event was not acknowledged durably', error);
       throw error;
@@ -361,7 +383,10 @@ export async function appendRawForState(state: SharedState, raws: RawExecutionEv
     const pending = publishConversation(publicationKey(conversationId), raws,
       owned => retryConversationPublication(() => commitConversationWrite(state, () => withWorkspaceMutation(() =>
         withConversationPublicationIntent(conversationId, () =>
-          withConversationLogWriter(logFilePath(conversationId), writer => traceSpan('log.write', () => writer.append(owned))))))),
+          withConversationLogWriter(logFilePath(conversationId), async writer => {
+            await traceSpan('log.write', () => writer.append(owned));
+            noteCoveredLogPosition(conversationId, writer.position(), owned as Array<{ seq?: unknown }>);
+          }))))),
       undefined, owned => {
         for (const raw of owned) Object.assign(raw, { conversationId, seq: allocateSeq(conversationId), timestamp: Date.now() });
       });
@@ -424,6 +449,7 @@ export async function replaceConversationTranscript(
   return publishConversation(publicationKey(conversationId), null, () => withWorkspaceMutation(() => withConversationPublicationIntent(conversationId, () =>
     withConversationLogWriter(logFilePath(conversationId), async writer => {
       const originalMessages = state.messages;
+      const originalCoveredLogPosition = currentConversationLogPosition(conversationId, state.coveredLogPosition);
       const projectedIds = await writer.activeMessageIds();
       const baselineIds = projectedIds;
       if (!baselineIds.length) {
@@ -446,6 +472,7 @@ export async function replaceConversationTranscript(
       }
       await commitConversationWrite(state, () => writer.append(events()));
       state.messages = captured;
+      noteConversationLogPosition(conversationId, { offset: writer.position(), sequence: rewriteEnd - 1 });
       const commitsBefore = conversationPublicationSnapshotCommits();
       try { await persistConversationState(`conversations/${conversationId}` as StorageKey, state); }
       catch (error) {
@@ -457,6 +484,7 @@ export async function replaceConversationTranscript(
           try {
             await commitConversationWrite(state, () => writer.rollback());
             state.messages = originalMessages;
+            restoreConversationLogPosition(conversationId, originalCoveredLogPosition);
           } catch (rollbackError) {
             fenceConversationPublication('transcript rollback did not finish', rollbackError);
             log.error('Failed to roll back conversation transcript', { conversationId, rollbackError });
@@ -484,22 +512,39 @@ export async function readConversationLog(conversationId: string): Promise<Execu
 }
 
 /** Keeps read/projection admission until the consumer has adopted or discarded the complete history. */
-export async function withConversationLogEvents<T>(conversationId: string,
+export function withConversationLogEvents<T>(conversationId: string,
   consume: (events: ExecutionEvent[] | undefined) => Promise<T>, reservation?: ConversationReadReservation): Promise<T> {
-  if (!SAFE_ID.test(conversationId)) return consume(undefined);
+  return withConversationLogEventsFrom(conversationId, 0, events => consume(events), reservation);
+}
+
+async function withConversationLogEventsFrom<T>(
+  conversationId: string,
+  coveredOffset: number,
+  consume: (events: ExecutionEvent[] | undefined, endOffset: number) => Promise<T>,
+  reservation?: ConversationReadReservation,
+): Promise<T> {
+  if (!SAFE_ID.test(conversationId)) return consume(undefined, 0);
   let handle: Awaited<ReturnType<typeof fs.open>>;
   try {
     handle = await fs.open(logFilePath(conversationId), constants.O_RDONLY | constants.O_NONBLOCK);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return consume(undefined);
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return consume(undefined, 0);
     log.error(`Error reading conversation log ${conversationId}:`, error);
-    return consume(undefined);
+    return consume(undefined, 0);
   }
   let consuming = false;
   try {
     const stat = await handle.stat();
-    if (!stat.isFile()) { consuming = true; return await consume(undefined); }
-    return await withConversationLogReadAdmission(stat.size, async () => {
+    if (!stat.isFile()) { consuming = true; return await consume(undefined, 0); }
+    let readOffset = Number.isSafeInteger(coveredOffset) && coveredOffset >= 0 && coveredOffset <= stat.size
+      ? coveredOffset
+      : 0;
+    if (readOffset > 0) {
+      const boundary = Buffer.alloc(1);
+      const { bytesRead } = await handle.read(boundary, 0, 1, readOffset - 1);
+      if (bytesRead !== 1 || boundary[0] !== 0x0a) readOffset = 0;
+    }
+    return await withConversationLogReadAdmission(stat.size - readOffset, async () => {
       const events: ExecutionEvent[] = [];
       const buffer = Buffer.alloc(64 * 1024);
       const decoder = new StringDecoder('utf8');
@@ -518,7 +563,7 @@ export async function withConversationLogEvents<T>(conversationId: string,
           parse(fragments.join('')); fragments = []; start = end + 1;
         }
       };
-      let offset = 0;
+      let offset = readOffset;
       while (offset < stat.size) {
         const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, stat.size - offset), offset);
         if (!bytesRead) throw new Error('Conversation history changed during reading. Retry the read.');
@@ -528,14 +573,14 @@ export async function withConversationLogEvents<T>(conversationId: string,
       if (fragments.length) parse(fragments.join(''));
       if (skipped) log.warn(`Skipped ${skipped} unparseable line(s) in conversation log ${conversationId} (truncated append?)`);
       consuming = true;
-      return consume(events);
+      return consume(events, stat.size);
     }, reservation);
   } catch (error) {
     if (error instanceof ConversationLogReadPressureError) throw error;
     // Retain legacy storage-I/O fallback, but never swallow consumer or changed-history errors.
     if (!consuming && (error as NodeJS.ErrnoException).code) {
       log.error(`Error reading conversation log ${conversationId}:`, error);
-      return consume(undefined);
+      return consume(undefined, 0);
     }
     throw error;
   } finally { await handle.close(); }
@@ -640,15 +685,24 @@ export function projectModelContextMessages(events: ExecutionEvent[]): FlujoChat
 function projectMessageEvents(
   events: ExecutionEvent[],
   applyContextRemovals: boolean,
+  initial: readonly FlujoChatMessage[] = [],
 ): FlujoChatMessage[] {
-  const messages: FlujoChatMessage[] = [];
-  const indexById = new Map<string, number>();
+  const messages: FlujoChatMessage[] = [...initial];
+  const indexById = new Map(messages.map((message, index) => [message.id, index]));
   // The first Codex live-streaming release used SDK-local ids such as
   // `stream_codex_item_0`. Codex restarts that numbering on later model calls,
   // so distinct durable messages written during that release can share an id.
   // New messages carry a per-call namespace; preserve every legacy collision
   // here so old conversations recover on their next detail fetch.
   const legacyCodexIdOccurrences = new Map<string, number>();
+  for (const message of messages) {
+    const match = message.id.match(/^(stream_codex_item_.*?)(?:_legacy_(\d+))?$/);
+    if (!match) continue;
+    legacyCodexIdOccurrences.set(match[1], Math.max(
+      legacyCodexIdOccurrences.get(match[1]) ?? 0,
+      match[2] ? Number(match[2]) : 1,
+    ));
+  }
 
   for (const event of events) {
     if (event.type === 'message') {
@@ -893,22 +947,43 @@ export async function recoverMessagesFromLog(state: SharedState, reservation?: C
   const conversationId = state.conversationId;
   if (!conversationId || !SAFE_ID.test(conversationId)) return false;
 
-  return withConversationLogEvents(conversationId, async events => {
-  if (!events) return false;
+  const covered = state.coveredLogPosition;
+  if (covered && Number.isSafeInteger(covered.offset) && covered.offset >= 0
+    && Number.isSafeInteger(covered.sequence) && covered.sequence >= -1) {
+    return withConversationLogEventsFrom(conversationId, covered.offset, async (events, endOffset) => {
+      if (!events) return false;
+      const before = state.messages;
+      const recovered = projectMessageEvents(events, true, before).filter((message) => !((message.depth ?? 0) > 0));
+      let sequence = covered.sequence;
+      for (const event of events) if (Number.isSafeInteger(event.seq)) sequence = Math.max(sequence, event.seq);
+      state.coveredLogPosition = { offset: endOffset, sequence };
+      const changed = recovered.length !== before.length || recovered.some((message, index) => message !== before[index]);
+      if (!changed) return false;
+      log.info(`Recovered ${events.length} event(s) after the saved log position for ${conversationId}.`);
+      state.messages = recovered;
+      return true;
+    }, reservation);
+  }
 
-  const projectedParent = projectModelContextMessages(events).filter((m) => !((m.depth ?? 0) > 0));
-  const snapshotIds = (state.messages ?? [])
-    .filter((m) => m.role !== 'system' && !!m.id)
-    .map((m) => m.id);
-  if (projectedParent.length <= snapshotIds.length) return false;
-  const projectedIds = new Set(projectedParent.map((m) => m.id));
-  if (!snapshotIds.every((id) => projectedIds.has(id))) return false;
+  return withConversationLogEventsFrom(conversationId, 0, async (events, endOffset) => {
+    if (!events) return false;
 
-  log.info(
-    `Recovered ${projectedParent.length - snapshotIds.length} message(s) from the conversation log for ${conversationId} (snapshot was behind).`
-  );
-  state.messages = projectedParent;
-  return true;
+    const projectedParent = projectModelContextMessages(events).filter((message) => !((message.depth ?? 0) > 0));
+    const snapshotIds = (state.messages ?? [])
+      .filter((message) => message.role !== 'system' && !!message.id)
+      .map((message) => message.id);
+    const projectedIds = new Set(projectedParent.map((message) => message.id));
+    if (!snapshotIds.every((id) => projectedIds.has(id)) || projectedParent.length < snapshotIds.length) return false;
+    let sequence = -1;
+    for (const event of events) if (Number.isSafeInteger(event.seq)) sequence = Math.max(sequence, event.seq);
+    state.coveredLogPosition = { offset: endOffset, sequence };
+    if (projectedParent.length === snapshotIds.length) return false;
+
+    log.info(
+      `Recovered ${projectedParent.length - snapshotIds.length} message(s) from the conversation log for ${conversationId} (snapshot was behind).`
+    );
+    state.messages = projectedParent;
+    return true;
   }, reservation);
 }
 

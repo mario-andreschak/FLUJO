@@ -17,6 +17,7 @@ import { persistSubflowParent } from '@/backend/execution/flow/subflowRecovery';
 import { persistConversationSummary } from '@/backend/execution/flow/conversationSummaryStore';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { runWithWorkspace } from '@/utils/workspace';
+import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: jest.requireActual('@/backend/execution/flow/conversationStateRegistry').getConversationStates() } }));
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({ persistConversationSummary: jest.fn(async () => {}) }));
@@ -145,6 +146,48 @@ it('stores messages in bounded segments and rewrites only the changed tail segme
   const stored = (await Promise.all(secondState.messageSegments.map(async segment =>
     JSON.parse(await fs.readFile(path.join(messageDirectory, segment.file), 'utf8')) as FlujoChatMessage[]))).flat();
   expect(stored.map(item => item.id)).toEqual(value.messages.map(item => item.id));
+});
+
+it('removes unreferenced segment files while opening a chat', async () => {
+  const value = state();
+  value.messages = [message('kept')];
+  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
+  const messageDirectory = path.join(directory, 'db', 'conversation-messages', value.conversationId!);
+  const orphan = path.join(messageDirectory, '999-00000000-0000-4000-8000-000000000000.json');
+  await fs.writeFile(orphan, JSON.stringify([message('orphan')]));
+
+  expect((await fs.stat(orphan)).isFile()).toBe(true);
+  expect((await loadConversationFile<SharedState>(value.conversationId!, undefined as never)).messages.map(item => item.id))
+    .toEqual(['kept']);
+  await expect(fs.stat(orphan)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('opens an inline legacy chat, migrates it, and opens it again', async () => {
+  const value = state();
+  value.messages = [message('legacy')];
+  await fs.mkdir(path.dirname(snapshotPath(value)), { recursive: true });
+  await fs.writeFile(snapshotPath(value), JSON.stringify(value, null, 2));
+
+  const loaded = await loadConversationFile<SharedState>(value.conversationId!, undefined as never);
+  expect(loaded.messages.map(item => item.id)).toEqual(['legacy']);
+  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, loaded);
+  expect((await snapshotMessages(value)).map(item => item.id)).toEqual(['legacy']);
+  expect((await loadConversationFile<SharedState>(value.conversationId!, undefined as never)).messages.map(item => item.id))
+    .toEqual(['legacy']);
+});
+
+it('adopts inline messages saved by 3.51.4 over stale segment descriptors', async () => {
+  const value = state();
+  value.messages = [message('before-downgrade')];
+  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
+  const downgraded = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')) as SharedState;
+  downgraded.messages = [message('saved-by-3.51.4')];
+  await fs.writeFile(snapshotPath(value), JSON.stringify(downgraded, null, 2));
+
+  const loaded = await loadConversationFile<SharedState>(value.conversationId!, undefined as never);
+  expect(loaded.messages.map(item => item.id)).toEqual(['saved-by-3.51.4']);
+  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, loaded);
+  expect((await snapshotMessages(value)).map(item => item.id)).toEqual(['saved-by-3.51.4']);
 });
 
 it('coalesces four large live-parent checkpoints and acknowledges every lane outcome only after the trailing snapshot', async () => {

@@ -439,6 +439,30 @@ describe('recoverMessagesFromLog (crash recovery: snapshot behind the log)', () 
     expect(state.messages.map((m) => m.id)).toEqual(['u1', 'a1', 't1']);
   });
 
+  it('recovers only events after the log position covered by the snapshot', async () => {
+    const convId = 'conv-recover-covered-position';
+    const live = makeState(convId);
+    const original = msg('u1', 'user', 'already in the snapshot');
+    live.messages = [original];
+    await appendRawForState(live, [{ type: 'message', message: original }]);
+    const filename = path.join(tmpDir, `${convId}.jsonl`);
+    const covered = { offset: (await fs.stat(filename)).size, sequence: await latestSequence(convId) };
+    const snapshot = { ...live, messages: [original], coveredLogPosition: covered } as SharedState;
+
+    const later = msg('a1', 'assistant', 'durable after the snapshot');
+    live.messages = [original, later];
+    await appendRawForState(live, [{ type: 'message', message: later }]);
+    const handle = await fs.open(filename, 'r+');
+    try {
+      await handle.write(Buffer.alloc(covered.offset, 0x20), 0, covered.offset, 0);
+    } finally {
+      await handle.close();
+    }
+
+    expect(await recoverMessagesFromLog(snapshot)).toBe(true);
+    expect(snapshot.messages.map((message) => message.id)).toEqual(['u1', 'a1']);
+  });
+
   it('excludes depth>0 subflow steps from recovery (display-only, never transcript)', async () => {
     const convId = 'conv-recover-depth';
     const state = makeState(convId);

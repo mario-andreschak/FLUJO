@@ -12,6 +12,7 @@ import { publishConversation, freezeConversationSnapshot } from './conversationP
 import { workspaceCacheKey } from '@/utils/workspace';
 import { traceSpan } from './turnTrace';
 import { freezeFinishedMessages } from './conversationMessages';
+import { currentConversationLogPosition } from './conversationLogPosition';
 
 const log = createLogger('backend/execution/flow/persistConversationState');
 const RUNTIME_FIELDS = new Set(['executionTrace', 'emit', 'executionAuthority', 'executionExtensionContext',
@@ -74,11 +75,15 @@ async function persistConversationStateUntraced(key: StorageKey, state: SharedSt
     // capture; if it changed the winner, capture that resolved state afresh.
     if (await reconcileSubflowFold(state) || snapshot === null) return persistConversationState(key, state);
     freezeConversationSnapshot(snapshot);
-    const durableSnapshot = { ...snapshot, messages } as SharedState;
+    const coveredLogPosition = currentConversationLogPosition(idFromKey, state.coveredLogPosition);
+    const durableSnapshot = { ...snapshot, messages, coveredLogPosition } as SharedState;
     // Persona-attributed work may persist only while its exact Activity fence is
     // current. The capability itself remains runtime-only and is stripped from
     // the durable snapshot below.
-    const writeSnapshot = () => saveConversationFile(idFromKey, durableSnapshot);
+    const writeSnapshot = async () => {
+      await saveConversationFile(idFromKey, durableSnapshot);
+      state.coveredLogPosition = coveredLogPosition;
+    };
     if (extension) {
       await commitExecutionExtensionMutation(extension, async () => {
         await writeSnapshot();

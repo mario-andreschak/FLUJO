@@ -304,6 +304,11 @@ async function hydrateConversationMessages<T>(conversationId: string, value: T):
   if (value === null || typeof value !== 'object') return value;
   const record = value as ConversationRecord;
   if (!Array.isArray(record.messageSegments)) return freezeConversationMessages(value);
+  if (Array.isArray(record.messages) && record.messages.length > 0) {
+    delete record.messageSegments;
+    segmentLayouts.delete(segmentLayoutKey(conversationId));
+    return freezeConversationMessages(value);
+  }
   const groups: FlujoChatMessage[][] = [];
   for (const descriptor of record.messageSegments) {
     const group = await loadItem<FlujoChatMessage[]>(segmentStorageKey(conversationId, descriptor.file), []);
@@ -317,6 +322,7 @@ async function hydrateConversationMessages<T>(conversationId: string, value: T):
     descriptors: record.messageSegments,
     groups,
   });
+  await cleanupUnusedSegments(conversationId, record.messageSegments);
   return value;
 }
 
