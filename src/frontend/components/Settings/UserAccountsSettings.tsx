@@ -43,6 +43,7 @@ interface ApiToken {
 
 interface WorkspaceOwnerRow {
   name: string;
+  shownName?: string;
   ownerType: string | null;
   ownerId: string | null;
 }
@@ -50,6 +51,8 @@ interface WorkspaceOwnerRow {
 interface TeamName {
   id: string;
   name: string;
+  /** The name with what tells it apart from another team of the same name. */
+  shownName?: string;
 }
 
 interface PeopleList {
@@ -77,6 +80,7 @@ interface TeamRow {
   mayManage: boolean;
   members: TeamMemberRow[];
   workspaces: string[];
+  shownWorkspaces?: string[];
 }
 
 interface TeamCandidate {
@@ -168,6 +172,11 @@ async function callApi(url: string, method: string, body: unknown, signal: Abort
     error: typeof parsed.error === 'string' && parsed.error ? parsed.error : null,
     code: typeof parsed.code === 'string' ? parsed.code : null,
   };
+}
+
+function createdFolder(result: ApiResult): string | undefined {
+  const { workspace } = result.body;
+  return workspace && typeof workspace === 'object' && 'name' in workspace && typeof workspace.name === 'string' ? workspace.name : undefined;
 }
 
 function isPerson(value: unknown): value is Person {
@@ -629,7 +638,7 @@ function WorkspaceOwnersPanel({ people, reload }: { people: PeopleList; reload: 
   };
   const teamName = (id: string | null) => {
     const team = people.teams.find(candidate => candidate.id === id);
-    return team ? t('settings.users.workspaces.team', { name: team.name }) : t('settings.users.workspaces.goneTeam');
+    return team ? t('settings.users.workspaces.team', { name: team.shownName ?? team.name }) : t('settings.users.workspaces.goneTeam');
   };
   const ownerName = (key: string) => key.startsWith('team:') ? teamName(key.slice(5)) : personName(key.slice(5));
   const ownerText = (workspace: WorkspaceOwnerRow) => workspace.ownerType === 'user'
@@ -644,7 +653,7 @@ function WorkspaceOwnersPanel({ people, reload }: { people: PeopleList; reload: 
     const ownerType = key.startsWith('team:') ? 'team' : 'user';
     const result = await send('/api/accounts/users', 'PUT', { workspace: workspace.name, ownerId: key.slice(5), ownerType });
     if (!result?.ok) return;
-    setNotice({ severity: 'success', text: t('settings.users.workspaces.moved', { workspace: workspace.name, owner: ownerName(key) }) });
+    setNotice({ severity: 'success', text: t('settings.users.workspaces.moved', { workspace: workspace.shownName ?? workspace.name, owner: ownerName(key) }) });
     reload();
   };
 
@@ -664,11 +673,11 @@ function WorkspaceOwnersPanel({ people, reload }: { people: PeopleList; reload: 
           <TableBody>
             {people.workspaces.map(workspace => (
               <TableRow key={workspace.name}>
-                <TableCell>{workspace.name}</TableCell>
+                <TableCell>{workspace.shownName ?? workspace.name}</TableCell>
                 <TableCell>{ownerText(workspace)}</TableCell>
                 <TableCell>
                   <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <TextField select size="small" label={t('settings.users.workspaces.newOwner', { workspace: workspace.name })}
+                    <TextField select size="small" label={t('settings.users.workspaces.newOwner', { workspace: workspace.shownName ?? workspace.name })}
                       value={chosen(workspace)} disabled={busy} slotProps={{ select: { native: true } }}
                       onChange={event => setChoice(current => ({ ...current, [workspace.name]: event.target.value }))}>
                       {people.users.map(person => {
@@ -681,7 +690,7 @@ function WorkspaceOwnersPanel({ people, reload }: { people: PeopleList; reload: 
                       })}
                       {people.teams.map(team => (
                         <option key={team.id} value={`team:${team.id}`}>
-                          {t('settings.users.workspaces.team', { name: team.name })}
+                          {t('settings.users.workspaces.team', { name: team.shownName ?? team.name })}
                         </option>
                       ))}
                     </TextField>
@@ -767,24 +776,24 @@ function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
   const [how, setHow] = useState<'add' | 'invite'>('add');
   const [newName, setNewName] = useState('');
   const [workspaceName, setWorkspaceName] = useState('');
-  const [madeWorkspace, setMadeWorkspace] = useState<string | null>(null);
+  const [madeWorkspace, setMadeWorkspace] = useState<{ folder: string; title: string } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const candidates = people.filter(person => !team.members.some(member => member.userId === person.id));
   const chosenPerson = candidates.some(person => person.id === personId) ? personId : candidates[0]?.id ?? '';
 
   /** Send one change; on success show `done` and load the teams again. */
-  const run = async (url: string, method: string, body: unknown, done: string): Promise<boolean> => {
+  const run = async (url: string, method: string, body: unknown, done: string): Promise<ApiResult | null> => {
     const result = await send(url, method, body);
     if (result?.code === 'ACCOUNTS_CHANGED') {
       setNotice({ severity: 'error', text: t('settings.users.team.changed') });
       reload();
-      return false;
+      return null;
     }
-    if (!result?.ok) return false;
+    if (!result?.ok) return null;
     setNotice({ severity: 'success', text: done });
     reload();
-    return true;
+    return result;
   };
   const changeMember = (userId: string, change: Record<string, unknown>, done: string) =>
     run('/api/accounts/teams', 'PATCH', { teamId: team.id, member: { userId, ...change } }, done);
@@ -815,10 +824,11 @@ function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
     event.preventDefault();
     const name = workspaceName.trim();
     if (!name) return;
-    if (await run('/api/workspaces', 'POST', { name, teamId: team.id },
-      t('settings.users.team.workspaceMade', { workspace: name, team: team.name }))) {
+    const made = await run('/api/workspaces', 'POST', { name, teamId: team.id },
+      t('settings.users.team.workspaceMade', { workspace: name, team: team.name }));
+    if (made) {
       setWorkspaceName('');
-      setMadeWorkspace(name);
+      setMadeWorkspace({ folder: createdFolder(made) ?? name, title: name });
     }
   };
   const remove = async () => {
@@ -838,7 +848,7 @@ function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
         </Typography>
         <Typography variant="body2">
           {team.workspaces.length > 0
-            ? t('settings.users.team.workspaces', { list: formatList(team.workspaces) })
+            ? t('settings.users.team.workspaces', { list: formatList(team.shownWorkspaces ?? team.workspaces) })
             : t('settings.users.team.noWorkspace')}
         </Typography>
         <TableContainer>
@@ -948,8 +958,8 @@ function TeamCard({ team, people, isAdmin, reload, announce }: TeamCardProps) {
             </Box>
             {madeWorkspace && (
               <Box>
-                <Button size="small" onClick={() => openWorkspace(madeWorkspace)}>
-                  {t('settings.users.team.open', { workspace: madeWorkspace })}
+                <Button size="small" onClick={() => openWorkspace(madeWorkspace.folder)}>
+                  {t('settings.users.team.open', { workspace: madeWorkspace.title })}
                 </Button>
               </Box>
             )}

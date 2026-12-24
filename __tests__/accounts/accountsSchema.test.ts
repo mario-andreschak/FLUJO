@@ -29,12 +29,12 @@ describe('accounts.json format', () => {
     expect(problems({ ...noAdmin, enabled: false })).toEqual([]);
   });
 
-  it('rejects duplicate people, teams and tokens', () => {
+  it('rejects duplicate people, team ids and tokens', () => {
     const file = accountsFixture();
     expect(problems({ ...file, users: [...file.users, { ...file.users[1], id: 'u_another00000000000', name: 'anna' }] }))
       .toContain('Duplicate user name');
-    expect(problems({ ...file, teams: [...file.teams, { ...file.teams[0], id: 't_another00000000000', name: 'sales' }] }))
-      .toContain('Duplicate team name');
+    expect(problems({ ...file, teams: [...file.teams, file.teams[0]] })).toContain('Duplicate team id');
+    expect(problems({ ...file, teams: [...file.teams, { ...file.teams[0], id: 't_another00000000000', name: 'sales' }] })).toEqual([]);
     expect(problems({ ...file, apiTokens: [...file.apiTokens, { ...file.apiTokens[0], id: 'tok-copy' }] }))
       .toContain('Duplicate token digest');
     const team = { ...file.teams[0], members: [...file.teams[0].members, { userId: ids.anna, role: 'member', state: 'member' }] };

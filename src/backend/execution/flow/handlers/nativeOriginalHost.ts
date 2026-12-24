@@ -344,6 +344,8 @@ export interface NativeOriginalProcessHost {
 type NativeOriginalHostInput = {
   authority?: FlowExecutionAuthority; conversationId?: string; runId?: string; nodeId?: string;
   modelId: string; flowId?: string; flowSnapshot?: Flow;
+  /** The copy of the model the running step works with; without it the saved model must stay as it is. */
+  model?: Model;
   personaAttribution?: PersonaAttribution;
 };
 
@@ -359,7 +361,7 @@ export async function createProcessNativeOriginalHost(input: NativeOriginalHostI
   if (input.context && executionExtensionSupportsNativeWorkerRoot(input.context)) {
     return createWorkerNativeOriginalHost({ context: input.context,
       conversationId: input.conversationId, runId: input.runId, nodeId: input.nodeId,
-      modelId: input.modelId, flowId: input.flowId, flowSnapshot: input.flowSnapshot });
+      modelId: input.modelId, model: input.model, flowId: input.flowId, flowSnapshot: input.flowSnapshot });
   }
   return createPersonaNativeOriginalHost(input);
 }
@@ -379,7 +381,8 @@ export async function createWorkerNativeOriginalHost(input: Omit<NativeOriginalH
 }) {
   if (!executionExtensionSupportsNativeWorkerRoot(input.context)) return undefined;
   const { modelService } = await import('@/backend/services/model');
-  const model = await modelService.getModel(input.modelId);
+  const currentModel = async () => input.model ?? modelService.getModel(input.modelId);
+  const model = await currentModel();
   if (model?.adapter !== 'codex-cli') return undefined;
   if (!input.conversationId || !input.runId || !input.nodeId) return held();
   const state = getConversationStates().get(input.conversationId);
@@ -410,7 +413,7 @@ export async function createWorkerNativeOriginalHost(input: Omit<NativeOriginalH
     if (getCurrentWorkspace() !== expected.workspace || getConversationStates().get(expected.conversationId) !== state
       || state.executionExtensionContext !== input.context || state.logicalRunId !== expected.runId || state.isCancelled
       || nativeDigest(state.flowSnapshot) !== expected.flowDigest
-      || nativeDigest(modelPlan(await modelService.getModel(input.modelId))) !== expected.modelDigest) return held();
+      || nativeDigest(modelPlan(await currentModel())) !== expected.modelDigest) return held();
     const child=descendant?await executionExtensionNativeWorkerDescendant(input.context,expected):undefined;
     if(descendant&&nativeDigest(child)!==nativeDigest(descendant))return held();
     const current = child?.root??await executionExtensionNativeWorkerRoot(input.context, expected);
@@ -440,7 +443,8 @@ async function createBoundNativeOriginalHost(input: NativeOriginalHostInput): Pr
   const binding = input.authority && bindings.get(input.authority);
   if (!binding && !input.personaAttribution) return undefined;
   const { modelService } = await import('@/backend/services/model');
-  const model = await modelService.getModel(input.modelId);
+  const currentModel = async () => input.model ?? modelService.getModel(input.modelId);
+  const model = await currentModel();
   if (!binding) {
     if (model?.adapter !== 'claude-cli' && model?.adapter !== 'codex-cli') return undefined;
     const attribution = input.personaAttribution!;
@@ -622,7 +626,7 @@ async function createBoundNativeOriginalHost(input: NativeOriginalHostInput): Pr
       if (!original || !child) return held();
       await assertCurrent();
       await assertDescendantCurrent();
-      if (nativeDigest(modelPlan(await modelService.getModel(input.modelId))) !== modelPlanDigest) return held();
+      if (nativeDigest(modelPlan(await currentModel())) !== modelPlanDigest) return held();
       await assertCurrent();
     },
     prepareHandoff: async (invocationId, toolInvocationId) => {
@@ -683,7 +687,7 @@ async function createBoundNativeOriginalHost(input: NativeOriginalHostInput): Pr
     },
     assertTurnBudget: async value => {
       if (!original || value !== maxTurns
-        || nativeDigest(modelPlan(await modelService.getModel(input.modelId))) !== modelPlanDigest) return held();
+        || nativeDigest(modelPlan(await currentModel())) !== modelPlanDigest) return held();
       await assertCurrent();
       if (adapter === 'codex-cli') {
         await authority.commitWhileCurrent!(() => update(async reservation => {
@@ -711,7 +715,7 @@ async function createBoundNativeOriginalHost(input: NativeOriginalHostInput): Pr
     },
     beforeFirstPrompt: async () => {
       if (!child || exited || closed || !original) return held();
-      if (nativeDigest(modelPlan(await modelService.getModel(input.modelId))) !== modelPlanDigest) return held();
+      if (nativeDigest(modelPlan(await currentModel())) !== modelPlanDigest) return held();
       await assertCurrent();
       await assertDescendantCurrent();
       if (!await probeRuntimeProcessIdentity(child.identity) || exited || closed) return held();

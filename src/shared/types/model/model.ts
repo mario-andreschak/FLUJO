@@ -50,6 +50,8 @@ export interface Model {
     id: string;
     name: string;
     displayName?: string;
+    /** The name for programs, set by FLUJO when another model already has this display name. See `withApiNames`. */
+    apiName?: string;
     description?: string;
     ApiKey: string;
     baseUrl?: string;

@@ -63,6 +63,13 @@ function renderDialog(overrides: Partial<React.ComponentProps<typeof FlowDeleteD
 }
 
 describe('FlowDeleteDialog (#1389)', () => {
+  it('tells replacements with the same name apart', () => {
+    renderDialog({ flows: [{ id: 'one', name: 'Writer' }, { id: 'two', name: 'Writer', apiName: 'Writer-2' }] as Flow[] });
+    fireEvent.mouseDown(within(screen.getByRole('group', { name: 'Jim: Persona, Main agent' })).getByRole('combobox'));
+    expect(screen.getByRole('option', { name: 'Writer' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Writer (Writer-2)' })).toBeInTheDocument();
+  });
+
   it('names every place that still uses the agent and deletes only once each has an answer', () => {
     const { onConfirm } = renderDialog();
 

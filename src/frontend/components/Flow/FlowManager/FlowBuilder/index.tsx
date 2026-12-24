@@ -686,18 +686,6 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       return t('flows.page.nameCharacters');
     }
     
-    // Check for duplicate names (only if it's a new flow or the name has changed)
-    if (!initialFlow || (initialFlow && initialFlow.name !== name)) {
-      const isDuplicate = allFlows.some(flow => 
-        flow.id !== (initialFlow?.id || '') && 
-        flow.name.trim().toLowerCase() === name.trim().toLowerCase()
-      );
-      
-      if (isDuplicate) {
-        return t('flows.page.nameDuplicate');
-      }
-    }
-    
     return null;
   };
 
@@ -2835,7 +2823,6 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
           nodes,
           edges,
         }}
-        existingFlowNames={allFlows.map(flow => flow.name)}
         onClose={() => setConversionProcessId(null)}
         onAccept={handleAcceptProcessConversion}
       />

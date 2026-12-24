@@ -130,7 +130,7 @@ it('says why the environment of an app was not saved (#1970)', async () => {
     <ServerDetailsModal
       server={{ name: 'filesystem', shownName: undefined, status: 'connected', env: { MODE: 'safe' } }}
       onClose={jest.fn()}
-      onSaveEnv={jest.fn(async () => ({ ok: false as const, nameTaken: false, hostAccessRequired: true }))}
+      onSaveEnv={jest.fn(async () => ({ ok: false as const, hostAccessRequired: true }))}
       onServerRestart={jest.fn()}
     />,
   );

@@ -25,9 +25,15 @@ jest.mock('@/backend/services/mcp/config', () => ({
   saveConfig: (configs: unknown) => saveConfigMock(configs),
 }));
 
+const callToolMock = jest.fn();
 jest.mock('@/backend/services/mcp/tools', () => ({
   listServerTools: jest.fn(async () => ({ tools: [] })),
-  callTool: jest.fn(),
+  callTool: (...a: unknown[]) => callToolMock(...a),
+}));
+
+jest.mock('@/backend/services/mcp/isolation', () => ({
+  ...jest.requireActual('@/backend/services/mcp/isolation'),
+  assertMcpIsolationDispatch: jest.fn(async () => undefined),
 }));
 
 const createNewClientMock = jest.fn();
@@ -79,6 +85,65 @@ describe('updateServerConfig on a connected, still-enabled server', () => {
     // The connected server was re-applied: stale client closed + a fresh client built.
     expect(safelyCloseClientMock).toHaveBeenCalled();
     expect(createNewClientMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts the changed app for new calls and leaves a running call its connection until it ends', async () => {
+    const svc = new MCPService();
+    createNewClientMock.mockImplementation(makeClient);
+    const { lease: running } = await svc.acquireServerLease('srv');
+    shouldRecreateClientMock.mockReturnValue({ needsNewClient: true, reason: 'Command changed' });
+
+    await svc.updateServerConfig('srv', { command: 'y' } as any);
+
+    expect(safelyCloseClientMock).not.toHaveBeenCalled();
+    shouldRecreateClientMock.mockReturnValue({ needsNewClient: false });
+    const { lease: next } = await svc.acquireServerLease('srv');
+    expect(next!.client).not.toBe(running!.client);
+    next!.release();
+    expect(safelyCloseClientMock).not.toHaveBeenCalled();
+    running!.release();
+    expect(safelyCloseClientMock.mock.calls.map(([client]) => client)).toEqual([running!.client]);
+  });
+
+  it('closes a replaced connection at shutdown although a call still runs on it', async () => {
+    const svc = new MCPService();
+    createNewClientMock.mockImplementation(makeClient);
+    const { lease: running } = await svc.acquireServerLease('srv');
+    shouldRecreateClientMock.mockReturnValue({ needsNewClient: true, reason: 'Command changed' });
+    await svc.updateServerConfig('srv', { command: 'y' } as any);
+
+    await svc.disconnectAll('test');
+    expect(safelyCloseClientMock.mock.calls.map(([client]) => client)).toContain(running!.client);
+    safelyCloseClientMock.mockClear();
+    running!.release();
+    expect(safelyCloseClientMock).not.toHaveBeenCalled();
+  });
+
+  it('never starts an isolated app beside a connection it still has', async () => {
+    const isolated = { name: 'srv', transport: 'stdio', command: 'x', args: [], env: {}, disabled: false, isolation: { mode: 'container' } };
+    loadServerConfigsMock.mockResolvedValue([isolated]);
+    const svc = new MCPService();
+    createNewClientMock.mockImplementation(makeClient);
+    const { lease: running } = await svc.acquireServerLease('srv');
+
+    await svc.updateServerConfig('srv', { name: 'renamed' } as any);
+
+    expect(safelyCloseClientMock.mock.calls.map(([client]) => client)).toContain(running!.client);
+    running!.release();
+  });
+
+  it('a run that began before an app was renamed still reaches it by the old name', async () => {
+    const svc = new MCPService();
+    createNewClientMock.mockImplementation(makeClient);
+    await svc.connectServer('srv');
+    saveConfigMock.mockImplementation(async (configs: unknown) => {
+      loadServerConfigsMock.mockResolvedValue(configs);
+      return { success: true };
+    });
+    callToolMock.mockResolvedValue({ success: true, data: 'done' });
+
+    await svc.updateServerConfig('srv', { name: 'files' } as any);
+    expect(await svc.callTool('srv', 'read', {})).toEqual({ success: true, data: 'done' });
   });
 
   it('does NOT rebuild when nothing meaningful changed (cheap no-op)', async () => {
