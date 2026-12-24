@@ -1,0 +1,583 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { DetailsPart } from '@/frontend/chat/details/place';
+import { chatService } from '@/frontend/services/chat';
+import type { ModelTurnInspection } from '@/frontend/services/chat/modelTurnInspection';
+import type { ChatHelper } from '@/shared/types/chatPage';
+import { aWhile } from '../../chat/chatWindow';
+import { StandInApiError } from '../../chat/standInServer';
+import { chatWithDetails, click, doing } from './detailsPage';
+
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
+jest.mock('@/frontend/components/Chat/ModelTurnJsonPreview', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/DebuggerCanvas', () => ({
+  __esModule: true,
+  default: ({ isHosted, onStep, onCancel, breakpoints }: {
+    isHosted: boolean; onStep: () => void; onCancel: () => void; breakpoints: string[];
+  }) => (
+    <>
+      <button onClick={onStep}>{`Debugger ${isHosted ? 'without a frame' : ''} ${breakpoints.join()}`}</button>
+      <button onClick={onCancel}>Stop the held work</button>
+    </>
+  ),
+}));
+jest.mock('@/frontend/components/Chat/ExecutedFlowPanel', () => ({
+  __esModule: true,
+  default: ({ flowId, executedNodeIds, onClose }: { flowId: string; executedNodeIds: string[]; onClose?: () => void }) => (
+    <p>{`Path of ${flowId}: ${executedNodeIds.join()}${onClose ? ' with a frame' : ''}`}</p>
+  ),
+}));
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  window.matchMedia = (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
+  global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+});
+
+const section = (name: string | RegExp) => within(screen.getByRole('region', { name }));
+const press = (name: string | RegExp, inside: Pick<typeof screen, 'getByRole'> = screen) =>
+  click(inside.getByRole('button', { name }));
+
+async function openedAt(part: DetailsPart, prepare: (chat: ReturnType<typeof chatWithDetails>) => void) {
+  const chat = chatWithDetails();
+  chat.reads.give('goal', { goal: null });
+  prepare(chat);
+  const page = await chat.show();
+  await doing(() => page.details().open({ part }));
+  return { ...chat, page };
+}
+
+const says = (chat: Awaited<ReturnType<typeof openedAt>>, facts: Parameters<typeof chat.server.event>[1]) =>
+  doing(() => chat.server.event('a', facts));
+
+/** Lets answers of the panel wait until a test lets them go on. */
+function slowly<Answer>(answer: () => Answer) {
+  const held: Array<() => void> = [];
+  const wait = { isSlow: false, release: () => { for (const goOn of held.splice(0)) goOn(); } };
+  const answers = async () => {
+    if (wait.isSlow) await new Promise<void>(resolve => { held.push(resolve); });
+    return answer();
+  };
+  return Object.assign(wait, { answers });
+}
+
+const fails = () => { throw new StandInApiError('It broke', 500); };
+
+describe('Progress', () => {
+  it('shows the goal, takes a change of it, and reads it again only when it is another one', async () => {
+    const goal = { id: 'g', conversationId: 'a', text: 'Make it fast', state: 'active', rounds: 2, createdAt: 1, updatedAt: 1, quietRounds: 0, failedRounds: 0 };
+    let now: Partial<typeof goal> | null = goal;
+    const given: unknown[] = [];
+    const chat = await openedAt('progress', ({ reads }) => {
+      reads.give('goal', () => ({ goal: now }));
+      reads.give('PATCH goal', (sent: unknown) => { given.push(sent); now = { ...goal, state: 'paused' }; return { goal: now }; });
+      reads.give('POST goal', (sent: unknown) => { given.push(sent); now = { ...goal, ...(sent as object) }; return { goal: now }; });
+      reads.give('DELETE goal', () => { now = null; return { goal: null }; });
+    });
+    expect(await screen.findByText('Make it fast')).toBeVisible();
+    await says(chat, { type: 'message', message: { id: 'm', role: 'assistant', content: 'Still working' } });
+    expect(chat.reads.asked.filter(asked => asked === 'GET /v1/chat/conversations/a/goal')).toHaveLength(1);
+
+    await press('Pause');
+    expect(await screen.findByRole('button', { name: 'Go on' })).toBeVisible();
+    await press('Change');
+    fireEvent.change(screen.getByRole('textbox', { name: 'What should be reached?' }), { target: { value: 'Make it faster' } });
+    await press('Save');
+    expect(await screen.findByText('Make it faster')).toBeVisible();
+    expect(given).toEqual([expect.objectContaining({ action: 'pause' }), expect.objectContaining({ text: 'Make it faster' })]);
+
+    now = { ...goal, text: 'Changed by the agent' };
+    await says(chat, { type: 'goal:update' });
+    expect(await screen.findByText('Changed by the agent')).toBeVisible();
+    await press('Remove');
+    expect(await screen.findByRole('button', { name: 'Set a goal' })).toBeVisible();
+  });
+
+  it('says why a press did not work, where it was pressed, and keeps the rest', async () => {
+    await openedAt('progress', ({ reads }) => {
+      reads.give('goal', { goal: { id: 'g', text: 'Make it fast', state: 'active', rounds: 1 } });
+    });
+    await screen.findByText('Make it fast');
+    await press('Pause');
+    const problem = await screen.findByRole('alert');
+    expect(problem.textContent).toContain('That did not work. Try again.');
+    expect(screen.queryByText('Not found')).toBeNull();
+    await click(within(problem).getByText('Technical details'));
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
+    expect(screen.getByText('Make it fast')).toBeVisible();
+  });
+
+  it('keeps a goal somebody writes, whatever happens to the goal and to the page', async () => {
+    let goal: object | null = null;
+    const chat = await openedAt('progress', ({ reads }) => {
+      reads.give('goal', () => ({ goal }));
+      reads.give('POST goal', (sent: unknown) => { goal = { id: 'g', state: 'active', rounds: 0, ...(sent as object) }; return { goal }; });
+    });
+    await press('Set a goal');
+    const field = () => screen.getByRole('textbox', { name: 'What should be reached?' });
+    expect(document.activeElement).toBe(field());
+    fireEvent.change(field(), { target: { value: 'My long text' } });
+    const written = field();
+    goal = { id: 'g', text: 'Of the agent', state: 'active', rounds: 1 };
+    await says(chat, { type: 'goal:update' });
+    expect(field()).toBe(written);
+    expect(document.activeElement).toBe(written);
+    chat.page.unmount();
+    await chat.show();
+    expect(await screen.findByDisplayValue('My long text')).toBeVisible();
+    await press('Save');
+    expect(await screen.findByText('My long text')).toBeVisible();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change' }));
+  });
+
+  it('says that the server is in trouble, not that there is nothing', async () => {
+    let isBroken = true;
+    const chat = await openedAt('progress', ({ reads }) => {
+      reads.give('goal', () => isBroken ? fails() : { goal: { id: 'g', text: 'Make it fast', state: 'active', rounds: 1 } });
+    });
+    const goal = await waitFor(() => section('Goal'));
+    expect(goal.getByText('This could not be loaded yet. FLUJO keeps trying.')).toBeVisible();
+    expect(screen.queryByText(/When the agent makes a list of tasks/)).toBeNull();
+    isBroken = false;
+    await act(async () => { await jest.advanceTimersByTimeAsync(aWhile); });
+    expect(section('Goal').getByText('Make it fast')).toBeVisible();
+    expect(chat.reads.count('/goal')).toBeGreaterThan(1);
+  });
+
+  it('shows the to-do list as it is now', async () => {
+    const todo = (id: string, status: string) => ({ id, content: `Task ${id}`, status, createdAt: 1, updatedAt: 1 });
+    const chat = await openedAt('progress', ({ server }) => {
+      server.startRun('a');
+      server.event('a', { type: 'todo:update', todos: [todo('1', 'in_progress'), todo('2', 'pending')] });
+    });
+    expect(section('To do · 0 of 2').getByText('Working')).toBeInTheDocument();
+    await says(chat, { type: 'todo:update', todos: [todo('1', 'done'), todo('2', 'in_progress')] });
+    expect(section('To do · 1 of 2').getByText('Done')).toBeInTheDocument();
+  });
+
+  it('shows the to-do list while the rest is still on its way, and leads nobody away once all of it is there', async () => {
+    const goal = slowly(() => ({ goal: null }));
+    goal.isSlow = true;
+    Element.prototype.scrollIntoView = jest.fn();
+    const chat = await openedAt('progress', ({ server, reads }) => {
+      server.event('a', { type: 'todo:update', todos: [{ id: '1', content: 'Measure', status: 'pending', createdAt: 1, updatedAt: 1 }] });
+      reads.give('goal', goal.answers);
+    });
+    expect(screen.getByText('Measure')).toBeVisible();
+    expect(screen.getByText('Loading')).toBeVisible();
+    await doing(() => chat.page.details().open({ part: 'progress', section: 'helpers' }));
+    await doing(() => goal.release());
+    expect(screen.queryByText('Loading')).toBeNull();
+    await doing(() => screen.getByRole('button', { name: 'Set a goal' }).focus());
+    await doing(() => {
+      chat.server.addChat({ id: 'one', title: 'Helper one', parentConversationId: 'a' });
+      chat.server.changeRow('a', { helpers: { total: 1, working: 0, waiting: 0 } });
+    });
+    expect(section('Helpers · 1').getByText('Helper one')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Set a goal' })).toHaveFocus();
+  });
+
+  it('shows teams and workflows and lets the person pause and stop a team', async () => {
+    const team = { teamId: 't', conversationId: 'a', title: 'Fast team', goal: 'Fast', status: 'working', createdAt: Date.now(), members: [{ name: 'ana', role: 'builder', state: 'working' }] };
+    const acts: unknown[] = [];
+    const chat = await openedAt('progress', ({ reads }) => {
+      reads.give('GET /api/ultrateam', () => ({ teams: [{ ...team, status: acts.length ? 'paused' : 'working' }] }));
+      reads.give('PATCH /api/ultrateam/t', (sent: unknown) => { acts.push(sent); return { team }; });
+      reads.give('workflows', { runs: [{
+        runId: 'w', name: 'Check pages', status: 'paused', enteredPhases: ['Measure'], phases: [], helpers: [], logs: [],
+        helperCount: 2, usage: {}, createdAt: Date.now(), updatedAt: Date.now(),
+      }] });
+    });
+    const teams = await waitFor(() => section('AI team'));
+    expect(teams.getByRole('button', { name: /Fast team.*1 member works/ })).toBeVisible();
+    await press('Pause', teams);
+    expect(await teams.findByRole('button', { name: 'Go on' })).toBeVisible();
+    expect(acts).toEqual([{ action: 'pause' }]);
+    expect(section('Workflow').getByRole('button', { name: /Paused.*Check pages.*Measure · 2 helpers/ })).toBeVisible();
+
+    const before = chat.reads.count('GET /api/ultrateam');
+    await says(chat, { type: 'team:update', teamId: 't' });
+    expect(chat.reads.count('GET /api/ultrateam')).toBe(before + 1);
+    await press(/Check pages/);
+    expect(screen.getByRole('heading', { name: 'Check pages' })).toBeVisible();
+  });
+
+  it('shows helpers with those that need somebody first, stops one, and opens its chat', async () => {
+    const helper = (id: string, facts: Partial<ChatHelper>): Partial<ChatHelper> & { id: string } => ({
+      id, title: `Helper ${id}`, flowId: null, createdAt: 1, updatedAt: 2, status: 'completed', parentConversationId: 'a', rootConversationId: 'a', ...facts,
+    });
+    const chat = await openedAt('progress', ({ server }) => {
+      server.addChat(helper('done', {}));
+      server.addChat(helper('busy', {}));
+      server.startRun('busy');
+      server.addChat(helper('asks', { status: 'awaiting_tool_approval', waitingText: 'Wants to run npm' }));
+    });
+    const helpers = await waitFor(() => section('Helpers · 3'));
+    expect(helpers.getAllByRole('listitem').map(item => within(item).getAllByText(/^Helper /)[0].textContent)).toEqual(['Helper asks', 'Helper busy', 'Helper done']);
+    expect(helpers.getByRole('button', { name: /Helper asks.*Wants to run npm/ })).toBeVisible();
+    const busy = within(helpers.getAllByRole('listitem')[1]);
+    await doing(() => chat.server.changeRow('busy', { activity: { key: 'chat.step.read', values: { target: 'a.ts' } } }));
+    expect(busy.getByRole('button', { name: /Helper busy.*Read a\.ts/ })).toBeVisible();
+    await press('Stop', busy);
+    expect(chat.server.row('busy').status).not.toBe('running');
+    await press(/Helper done/, helpers);
+    expect(await screen.findByText('Talk of done')).toBeVisible();
+  });
+
+  it('says so when a helper could not be stopped, and lets the person try again', async () => {
+    const chat = await openedAt('progress', ({ server }) => {
+      server.addChat({ id: 'busy', title: 'Busy', parentConversationId: 'a' });
+      server.startRun('busy');
+    });
+    const helpers = await waitFor(() => section('Helpers · 1'));
+    chat.network.refuseNext('stopChat', 500, 'It broke');
+    await press('Stop', helpers);
+    expect(helpers.getByRole('alert').textContent).toContain('The chat could not be stopped. Try again.');
+    await press('Stop', helpers);
+    expect(helpers.queryByRole('alert')).toBeNull();
+    expect(chat.server.row('busy').status).toBe('completed');
+
+    await doing(() => chat.server.startRun('busy'));
+    await press('Stop', helpers);
+    expect(chat.server.row('busy').status).toBe('completed');
+  });
+
+  it('shows what a helper does as it changes, and leaves the cards in their places while somebody points at them', async () => {
+    const chat = await openedAt('progress', ({ server }) => {
+      for (const id of ['first', 'second']) {
+        server.addChat({ id, title: `Helper ${id}`, parentConversationId: 'a' });
+        server.startRun(id);
+      }
+    });
+    const helpers = await waitFor(() => section('Helpers · 2'));
+    const names = () => helpers.getAllByRole('listitem').map(item => within(item).getAllByText(/^Helper /)[0].textContent);
+    expect(names()).toEqual(['Helper second', 'Helper first']);
+    const list = helpers.getByRole('list').parentElement!;
+    await doing(() => fireEvent.pointerEnter(list));
+    await doing(() => chat.server.finishRun('second'));
+    await says(chat, { type: 'subflow:done', subflowId: 'second', status: 'completed' });
+    expect(within(helpers.getAllByRole('listitem')[0]).getByText('Done', { selector: '.detail' })).toBeVisible();
+    expect(names()).toEqual(['Helper second', 'Helper first']);
+    await doing(() => fireEvent.pointerLeave(list));
+    expect(names()).toEqual(['Helper first', 'Helper second']);
+  });
+});
+
+describe('The map of all chats that belong together', () => {
+  /** The opened chat is a helper of another one, and has a helper itself. */
+  async function openedMap() {
+    const family = ['top', 'a', 'one'];
+    const chat = await openedAt('progress', ({ server, reads }) => {
+      server.addChat({ id: 'top', title: 'The first chat', helpers: { total: 2, working: 0, waiting: 0 } });
+      server.changeRow('a', { parentConversationId: 'top', rootConversationId: 'top' });
+      server.addChat({ id: 'one', title: 'Helper one', parentConversationId: 'a', rootConversationId: 'top' });
+      reads.give('/v1/chat/conversation-chains', () => ({ chains: [{
+        rootId: 'top',
+        nodes: family.map(id => server.row(id)).map(({ parentConversationId = null, rootConversationId = null, ...row }) => ({
+          ...row, parentConversationId, rootConversationId, active: row.status === 'running', lastMessage: null,
+        })),
+      }] }));
+    });
+    await press('Open the whole map');
+    return { ...chat, family };
+  }
+  const card = (title: string) => screen.getByRole('button', { name: `Open conversation: ${title}` });
+
+  it('leads from the card of the opened chat back to its talk, and shows the others in the panel', async () => {
+    const chat = await openedMap();
+    await waitFor(() => card('My chat'));
+    await click(card('My chat'));
+    expect(screen.queryByText('Talk of a')).toBeNull();
+    expect(chat.page.details().isOpen).toBe(false);
+    await doing(() => chat.page.details().open());
+    await click(card('The first chat'));
+    expect(await screen.findByText('Talk of top')).toBeVisible();
+  });
+
+  it('shows helpers that start and finish in the background', async () => {
+    const { server, family } = await openedMap();
+    await waitFor(() => card('Helper one'));
+    await doing(() => {
+      server.addChat({ id: 'two', title: 'Helper two', status: 'running', parentConversationId: 'top', rootConversationId: 'top' });
+      family.push('two');
+      server.changeRow('top', { helpers: { total: 3, working: 1, waiting: 0 } });
+    });
+    const two = () => card('Helper two').closest('[data-branch-active]')!;
+    expect(two().getAttribute('data-branch-active')).toBe('true');
+    await doing(() => {
+      server.changeRow('two', { status: 'completed' });
+      server.changeRow('top', { helpers: { total: 3, working: 0, waiting: 0 } });
+    });
+    expect(two().getAttribute('data-branch-active')).toBe('false');
+  });
+});
+
+const patch = `diff --git a/app/page.tsx b/app/page.tsx
+--- a/app/page.tsx
++++ b/app/page.tsx
+@@ -1,2 +1,2 @@
+ one
+-two
++three
+`;
+const resource = (id: string, facts: object) => ({
+  id, conversationId: 'a', uri: `flujo://run/a/${id}`, kind: 'text', mimeType: 'text/x-patch', size: 10, encoding: 'utf8', createdAt: 2, readBy: [],
+  producedBy: { source: 'snapshot', nodeName: 'Work' }, ...facts,
+});
+
+describe('Files', () => {
+  it('shows what was changed with its differences, what was made, and what is no longer kept', async () => {
+    await openedAt('files', ({ reads }) => {
+      reads.give('resources', { resources: [
+        resource('p', {}),
+        resource('swept', { createdAt: 1 }),
+        resource('report', { name: 'report.md', mimeType: 'text/markdown', size: 2_000, producedBy: { source: 'capture' } }),
+        resource('answer', { name: 'long answer', producedBy: { source: 'tool-result' } }),
+        resource('bad', { name: 'A trap', kind: 'link', origin: { uri: 'javascript:alert(1)' }, producedBy: { source: 'mcp-link' } }),
+      ] });
+      reads.give('resources/p/content', patch);
+    });
+    expect(await screen.findByRole('region', { name: 'Changed files · 1' })).toBeVisible();
+    expect(screen.getByText('The differences of 1 older step are no longer kept.')).toBeVisible();
+    const made = section('Made for you · 2');
+    expect(made.getAllByRole('link')).toHaveLength(1);
+    expect(made.getByRole('link', { name: /report\.md/ }).getAttribute('href')).toContain('/a/resources/report/content');
+    expect(screen.queryByText('long answer')).toBeNull();
+
+    await press(/page\.tsx/);
+    const differences = await screen.findByRole('group', { name: 'Differences' });
+    expect(differences.textContent).toContain('three');
+    expect(within(differences).getByText('Removed:')).toBeInTheDocument();
+  });
+
+  it('keeps what is shown and the keyboard while more steps are read', async () => {
+    const patches = slowly(() => patch);
+    await openedAt('files', ({ reads }) => {
+      reads.give('resources', { resources: Array.from({ length: 45 }, (_, index) => resource(`r${index}`, { createdAt: index })) });
+      for (let index = 0; index < 45; index += 1) reads.give(`resources/r${index}/content`, patches.answers);
+    });
+    const files = await waitFor(() => section('Changed files · 1'));
+    patches.isSlow = true;
+    const more = files.getByRole('button', { name: 'Show more (15)' });
+    await doing(() => more.focus());
+    await click(more);
+    expect(files.getByRole('button', { name: /page\.tsx/ })).toBeVisible();
+    expect(document.activeElement).toBe(more);
+    expect(more.getAttribute('aria-disabled')).toBe('true');
+    await doing(() => patches.release());
+    expect(more.isConnected).toBe(false);
+    expect(files.getByRole('button', { name: /page\.tsx/ })).toHaveFocus();
+  });
+
+  it('finds an earlier message of the person to go back to, however long the work behind it is', async () => {
+    await openedAt('files', ({ server, reads }) => {
+      server.addMessage('a', { id: 'asked', role: 'user', content: 'Make it blue' });
+      for (let index = 0; index < 200; index += 1) server.addMessage('a', { id: `step-${index}` });
+      reads.give('resources', { resources: [] });
+    });
+    const goBack = await waitFor(() => section('Go back'));
+    expect(goBack.queryByText('Make it blue')).toBeNull();
+    await press('Show earlier messages', goBack);
+    await doing();
+    expect(goBack.getByText('Make it blue')).toBeVisible();
+    expect(goBack.queryByRole('button', { name: 'Show earlier messages' })).toBeNull();
+  });
+
+  it('goes back to a message of the person as in the talk, also while the agent works', async () => {
+    const chat = await openedAt('files', ({ server, reads }) => {
+      server.addMessage('a', { id: 'first', role: 'user', content: 'Make a page' });
+      server.addMessage('a', { id: 'made', content: 'Here it is' });
+      server.addMessage('a', { id: 'asked', role: 'user', content: 'Make it blue' });
+      server.startRun('a');
+      reads.give('resources', { resources: [] });
+    });
+    const goBack = await waitFor(() => section('Go back'));
+    await click(goBack.getAllByRole('button', { name: 'Go back to here' })[0]);
+    const sheet = within(await screen.findByRole('dialog', { name: 'Go back to here' }));
+    await click(sheet.getByRole('button', { name: 'Stop the agent' }));
+    await click(await sheet.findByRole('button', { name: 'Go back' }));
+    await waitFor(() => expect(goBack.queryByText('Make it blue')).toBeNull());
+    expect(goBack.getByText('Make a page')).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(chat.page.store.getState().wentBack.size).toBe(1);
+  });
+});
+
+describe('Steps', () => {
+  it('shows all of the work as a tree with the chats of helpers in it, their time and their cost', async () => {
+    const call = (id: string, name: string, args: object) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
+    const chat = await openedAt('steps', ({ server, reads }) => {
+      server.addChat({ id: 'helper', title: 'Pictures', parentConversationId: 'a' });
+      server.addMessage('helper', { id: 'h1', role: 'user', content: 'Smaller, please', timestamp: 1_000 });
+      server.addMessage('helper', { id: 'h2', role: 'assistant', content: '', timestamp: 2_000, tool_calls: [call('look', 'read_file', { path: 'start.png' })] } as never);
+      server.addMessage('helper', { id: 'h3', role: 'tool', tool_call_id: 'look', content: 'a picture', timestamp: 5_000 } as never);
+      server.addMessage('a', { id: '1', role: 'user', content: 'Make it fast', timestamp: 1_000 });
+      server.addMessage('a', { id: '2', role: 'assistant', content: '', timestamp: 2_000, tool_calls: [call('sub', 'call_subflow_pictures', { prompt: 'Smaller, please' })] } as never);
+      server.addMessage('a', {
+        id: '3', role: 'tool', tool_call_id: 'sub', timestamp: 62_000,
+        content: JSON.stringify({ success: true, lanes: [{ subflowName: 'Pictures', conversationId: 'helper' }] }),
+      } as never);
+      reads.give('', { id: 'a', messages: [], usage: { promptTokens: 1_000, completionTokens: 200, totalTokens: 1_200, costUsd: 0.5 } });
+      reads.give('', { id: 'helper', messages: [], usage: { promptTokens: 300, completionTokens: 0, totalTokens: 300 } }, 'helper');
+    });
+    expect(await screen.findByText('1,200 tokens · $0.50')).toBeVisible();
+    expect(screen.getByText('Make it fast')).toBeVisible();
+    await click(screen.getByText('Asked helper Pictures'));
+    expect(await screen.findByText('Read start.png')).toBeVisible();
+    expect(await screen.findByText('300 tokens')).toBeVisible();
+    await click(screen.getByText('Read start.png'));
+    await click(screen.getAllByText('What the tool got and answered')[0]);
+    expect(screen.getByLabelText('Answer of the tool').textContent).toBe('a picture');
+    await press('Read this chat');
+    expect(await screen.findByText('Talk of helper')).toBeVisible();
+    expect(chat.page.store.getState().openedChat).toBe('a');
+  });
+
+  it('keeps all work it has read, whatever the talk lets go of, and goes on with the newest', async () => {
+    const chat = await openedAt('steps', ({ server }) => {
+      for (let index = 0; index < 600; index += 1) {
+        server.addMessage('a', { id: `m${index}`, role: index % 4 ? 'assistant' : 'user', content: `Text ${index}` });
+      }
+    });
+    const work = await waitFor(() => section('All of the work'));
+    const asked = () => work.getAllByText(/^Text /).map(({ textContent }) => textContent);
+    await waitFor(() => expect(asked()[0]).toBe('Text 596'));
+    const before = asked();
+    await press('Show earlier work', work);
+    await press('Show earlier work', work);
+    expect(asked().length).toBeGreaterThan(before.length);
+    expect(asked().slice(0, before.length)).toEqual(before);
+    const all = asked();
+    const { letGo, getState } = chat.page.store;
+    const older = getState().chats.get('a')!.pages.slice(0, -1).flatMap(({ messages }) => messages.map(({ id }) => id));
+    await doing(() => letGo('a', new Set(older)));
+    await doing(() => chat.server.addMessage('a', { id: 'new', role: 'user', content: 'Text new' }));
+    expect(asked()).toEqual(['Text new', ...all]);
+    await doing(() => { chat.server.forgetWords(); chat.server.breakStreams(); });
+    await doing(() => chat.server.addMessage('a', { id: 'newer', role: 'user', content: 'Text newer' }));
+    await act(async () => { await jest.advanceTimersByTimeAsync(aWhile); });
+    expect(asked()).toEqual(['Text newer', 'Text new', ...all]);
+  });
+
+  it('says why earlier work does not come yet, and shows it when it comes', async () => {
+    const chat = await openedAt('steps', ({ server }) => {
+      for (let index = 0; index < 200; index += 1) {
+        server.addMessage('a', { id: `m${index}`, role: index % 4 ? 'assistant' : 'user', content: `Text ${index}` });
+      }
+    });
+    const work = await waitFor(() => section('All of the work'));
+    const shown = work.getAllByText(/^Text /).length;
+    chat.network.refuseNext('messages', 503, 'Restarting');
+    await press('Show earlier work', work);
+    expect(work.getByRole('alert').textContent).toContain('This could not be loaded yet. FLUJO keeps trying.');
+    await act(async () => { await jest.advanceTimersByTimeAsync(aWhile); });
+    expect(work.queryByRole('alert')).toBeNull();
+    expect(work.getAllByText(/^Text /).length).toBeGreaterThan(shown);
+  });
+
+  it('shows the path through an agent, but not for a chat with an AI', async () => {
+    const agent = { kind: 'agent', id: 'web', name: 'Web pages' } as const;
+    await openedAt('steps', ({ server }) => {
+      server.changeSetup('a', { ...server.openChat('a', {}).setup, answerer: agent });
+      server.addMessage('a', { id: '1', role: 'assistant', content: 'Done', processNodeId: 'work' });
+    });
+    expect(await screen.findByText('Path of web: work')).toBeVisible();
+  });
+});
+
+describe('AI', () => {
+  it('says who answers, what was used and what each request was, and reads on when one more is made', async () => {
+    const request = (id: string, facts: object = {}) => ({
+      id, conversationId: 'a', node: { nodeId: 'work', nodeName: 'Work' }, modelId: 'm', modelName: `AI ${id}`, timestamp: 1_000,
+      outcome: 'completed', attempt: 1, canonicalMessageCount: 3, wireMessageCount: 3, mediaCount: 0, archiveVersion: 2, ...facts,
+    });
+    const turns = [request('one'), request('two', { outcome: 'error', attempt: 2, timestamp: 2_000 })];
+    const chat = await openedAt('ai', ({ reads }) => {
+      reads.give('', { id: 'a', messages: [], usage: {
+        promptTokens: 900, completionTokens: 100, totalTokens: 1_000,
+        byNode: { work: { promptTokens: 700, completionTokens: 50, totalTokens: 750 }, plan: { promptTokens: 200, completionTokens: 50, totalTokens: 250 } },
+      }, contextInfo: { totalTokens: 50_000, contextWindow: 200_000 } });
+      reads.give('model-turns', () => ({ conversationId: 'a', turns }));
+    });
+    expect(await screen.findByText('This AI is chosen for the chat.')).toBeVisible();
+    expect(await screen.findByText('The AI has 50,000 of 200,000 tokens in view (25%)')).toBeVisible();
+    const requests = await waitFor(() => section('Requests · 2'));
+    await click(screen.getByText('By step'));
+    expect(screen.getByText('Work: 750 tokens')).toBeVisible();
+    expect(requests.getAllByRole('listitem')[0].textContent).toMatch(/AI two.*attempt 2/);
+    await says(chat, { type: 'model:dispatch', node: { nodeId: 'work' }, turn: request('three', { outcome: 'running', timestamp: 3_000 }) });
+    expect(section('Requests · 3').getAllByRole('listitem')[0].textContent).toMatch(/Working.*AI three/);
+    await says(chat, { type: 'model:dispatch-result', node: { nodeId: 'work' }, dispatchId: 'three', outcome: 'completed' });
+    expect(section('Requests · 3').getAllByRole('listitem')[0].textContent).toMatch(/Done.*AI three/);
+    expect(chat.reads.count('/model-turns')).toBe(1);
+    expect(chat.reads.asked.filter(asked => asked === 'GET /v1/chat/conversations/a')).toHaveLength(1);
+  });
+
+  it('shows in an opened request when its answer has come', async () => {
+    const entry = {
+      id: 'one', conversationId: 'a', node: { nodeId: 'work', nodeName: 'Work' }, modelId: 'm', modelName: 'AI one', timestamp: 1_000,
+      outcome: 'running', attempt: 1, canonicalMessageCount: 1, wireMessageCount: 1, mediaCount: 0, archiveVersion: 2,
+    };
+    const chat = await openedAt('ai', ({ reads }) => {
+      reads.give('', { id: 'a', messages: [] });
+      reads.give('model-turns', { conversationId: 'a', turns: [entry] });
+    });
+    jest.spyOn(chatService, 'getModelTurnInspection').mockResolvedValue({ entry, media: [], source: {} } as unknown as ModelTurnInspection);
+    await press(/AI one/);
+    expect(await screen.findByText(/^Waiting for the answer/)).toBeVisible();
+    await says(chat, { type: 'model:dispatch-result', node: { nodeId: 'work' }, dispatchId: 'one', outcome: 'completed' });
+    expect(screen.getByText(/^Answered/)).toBeVisible();
+  });
+});
+
+describe('Test', () => {
+  it('asks for a pause, says that it comes, and shows the debugger when the work stands', async () => {
+    let state: object = { status: 'completed', breakpoints: [], debugState: {} };
+    const chat = await openedAt('test', ({ reads }) => {
+      reads.give('debug/state', () => state);
+      reads.give('POST debug/attach', () => { state = { ...state, debugState: { debugPauseRequested: true } }; return { paused: false }; });
+      reads.give('POST debug/step', () => { state = { status: 'completed', breakpoints: [], debugState: {} }; return {}; });
+    });
+    await click(await screen.findByRole('button', { name: 'Pause at my next message' }));
+    expect(await screen.findByText('When you send your next message, the work stops before its first step.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Do not pause' })).toBeEnabled();
+    state = { status: 'paused_debug', breakpoints: ['work'], debugState: {} };
+    await says(chat, { type: 'breakpoint:hit', node: { nodeId: 'work' } });
+    await click(await screen.findByRole('button', { name: 'Debugger without a frame work' }));
+    expect(await screen.findByRole('button', { name: 'Pause at my next message' })).toBeVisible();
+  });
+});
+
+describe('stopping the held work', () => {
+  it('says so when it did not work', async () => {
+    const chat = await openedAt('test', ({ server, reads }) => {
+      server.startRun('a');
+      reads.give('debug/state', { status: 'paused_debug', breakpoints: [], debugState: {} });
+    });
+    chat.network.refuseNext('stopChat', 500, 'It broke');
+    await press('Stop the held work');
+    expect((await screen.findByRole('alert')).textContent).toContain('The chat could not be stopped. Try again.');
+  });
+});
+
+describe('a part that gets no answer', () => {
+  it('says so, keeps trying, and shows the answer as soon as it comes', async () => {
+    let isThere = false;
+    const chat = chatWithDetails();
+    chat.reads.give('resources', () => {
+      if (!isThere) throw new Error('No connection');
+      return { resources: [] };
+    });
+    const page = await chat.show();
+    await act(async () => {
+      page.details().open({ part: 'files' });
+      await jest.advanceTimersByTimeAsync(2_000);
+    });
+    expect(screen.getByRole('alert').textContent).toContain('This could not be loaded yet. FLUJO keeps trying.');
+    isThere = true;
+    await act(async () => { await jest.advanceTimersByTimeAsync(aWhile); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('No file was changed in this chat.')).toBeVisible();
+  });
+});

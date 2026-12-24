@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
+import { closeNotices, lookAtEveryPicture, placesOfFirstVisible } from './pictures.mjs';
 import { workWithoutBreak } from './workWithoutBreak.mjs';
 
 let environment;
@@ -17,48 +18,9 @@ test.afterAll(async () => {
   }
 });
 
-/** Runs in the page, to see what a person sees: where the browser paints something, picture by picture. */
-function lookAtEveryPicture() {
-  const scroller = () => document.querySelector('[data-testid="talk-scroller"]');
-  const topOf = element => element.getBoundingClientRect().top - scroller().getBoundingClientRect().top;
-  /**
-   * Where the browser paints this element in the column, picture by picture. A new observer reports once, after all
-   * other work of the picture, and says where both of them were in that picture.
-   */
-  const watch = (element, look = (rect, column) => Math.round(rect.top - column.top)) => {
-    const seen = new Set();
-    let goesOn = true;
-    const next = () => {
-      const observer = new IntersectionObserver(([entry]) => {
-        observer.disconnect();
-        seen.add(look(entry.boundingClientRect, entry.rootBounds));
-      }, { root: scroller() });
-      observer.observe(element);
-      if (goesOn) requestAnimationFrame(next);
-    };
-    next();
-    return () => {
-      goesOn = false;
-      return [...seen];
-    };
-  };
-  const firstVisible = (what = '[data-message]') => [...scroller().querySelectorAll(what)]
-    .find(element => topOf(element) >= 0);
-  window.look = {
-    scroller, watch, firstVisible,
-    toTop: element => { scroller().scrollTop += topOf(element); },
-    toEnd: () => scroller().scrollHeight - scroller().scrollTop - scroller().clientHeight,
-    pictures: count => new Promise(resolve => {
-      const next = () => (count -= 1) < 0 ? resolve() : requestAnimationFrame(next);
-      next();
-    }),
-  };
-}
-
 async function open(page, demo) {
   await page.addInitScript(lookAtEveryPicture);
-  const notice = page.getByRole('alert').filter({ hasText: 'Anonymous daily activity' });
-  await page.addLocatorHandler(notice, () => notice.getByRole('button', { name: 'Close' }).click());
+  await closeNotices(page);
   await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
   await expect(page.locator('[data-message]').first()).toBeVisible();
   await page.waitForTimeout(500);
@@ -76,16 +38,6 @@ async function turnWheel(page, by) {
     await page.evaluate(() => window.look.pictures(4));
     return await talk(page).evaluate(node => node.scrollTop) - before;
   }).toBe(0);
-}
-
-/** Watches the first visible block while something happens, and says where all it was painted. */
-async function placesOfFirstVisible(page, happens) {
-  await page.evaluate(() => {
-    window.stopLooking = window.look.watch(window.look.firstVisible('[data-message], p, li, tr'));
-  });
-  await happens();
-  await page.evaluate(() => window.look.pictures(10));
-  return page.evaluate(() => window.stopLooking());
 }
 
 test('answers that arrive below do not move what the person reads, and the button leads to them', async ({ page }) => {

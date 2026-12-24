@@ -28,7 +28,7 @@ export function useChatActions(): ChatStore {
 const askingElsewhere = createAsking();
 
 /** Asks until there is an answer. Parts of the chat page that other pages use as well have no store there. */
-export const useAsk = () => useContext(ChatStoreContext)?.ask ?? askingElsewhere.until;
+export const useAsk = () => useContext(ChatStoreContext)?.ask ?? askingElsewhere.ask;
 
 /** What a part shows. It is painted again only when this changes; a list or object of values is compared by its values. */
 export function useChatStore<Value>(select: (state: ChatPageState) => Value): Value {

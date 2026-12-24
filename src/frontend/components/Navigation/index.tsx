@@ -114,6 +114,7 @@ const navItems: NavItem[] = [
         tour: 'nav-meetings',
         icon: GroupsRounded,
       },
+      { type: 'link', label: 'usage.title', path: '/statistics', tour: 'nav-statistics', icon: InsightsRounded },
       { type: 'link', label: 'harness.title', path: '/harness', tour: 'nav-harness', icon: AutoFixHighRounded },
       { type: 'link', label: 'nav.packages', path: '/packages', tour: 'nav-packages', icon: Inventory2Rounded },
       { type: 'link', label: 'nav.help', path: '/docs', tour: 'nav-docs', icon: MenuBookRounded },
@@ -134,14 +135,6 @@ const navItems: NavItem[] = [
         icon: AutoStoriesRounded,
         experimental: true,
         parent: '/personas',
-      },
-      {
-        type: 'link',
-        label: 'nav.activity',
-        path: '/statistics',
-        tour: 'nav-statistics',
-        icon: InsightsRounded,
-        experimental: true,        
       },
       {
         type: 'link',
@@ -659,6 +652,7 @@ export default function Navigation() {
             minHeight: 'var(--subnav-height)',
             borderTop: 1,
             borderColor: 'divider',
+            mt: '-1px',
             backgroundColor: 'background.paper',
           }}
         >

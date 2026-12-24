@@ -1,6 +1,7 @@
 'use client';
 
 import { createLogger } from '@/utils/logger';
+import type { RunResourceEntry } from '@/shared/types/runResources';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { EXECUTION_STREAM_CONTROL_EVENT, parseExecutionStreamControl, type ExecutionStreamControl } from '@/shared/types/execution/streamControl';
 import type {
@@ -385,6 +386,24 @@ class ChatService {
     return withWorkspaceUrl(
       `${BASE}/${encodeURIComponent(conversationId)}/model-turns/${encodeURIComponent(dispatchId)}/media/${encodeURIComponent(mediaId)}`,
     );
+  }
+
+  /** What was made while the chat worked: files, pictures, and the differences of every step that changed files. */
+  async getRunResources(conversationId: string): Promise<RunResourceEntry[]> {
+    const response = await fetch(withWorkspaceUrl(`${BASE}/${encodeURIComponent(conversationId)}/resources`));
+    return (await parse<{ resources: RunResourceEntry[] }>(response)).resources;
+  }
+
+  runResourceUrl(conversationId: string, resourceId: string): string {
+    return withWorkspaceUrl(
+      `${BASE}/${encodeURIComponent(conversationId)}/resources/${encodeURIComponent(resourceId)}/content`);
+  }
+
+  /** A resource never changes, so the browser keeps what it read once. `undefined` when the server keeps it no longer. */
+  async getRunResourceText(conversationId: string, resourceId: string): Promise<string | undefined> {
+    const response = await fetch(this.runResourceUrl(conversationId, resourceId));
+    if (response.status === 404) return undefined;
+    return response.ok ? response.text() : parse<string>(response);
   }
 
   /**

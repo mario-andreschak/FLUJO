@@ -3,7 +3,6 @@ import { globalMessageRows } from './catalogs/global';
 import { sharedMessageRows } from './catalogs/shared';
 import { settingsMessageRows } from './catalogs/settings';
 import { systemKeyMessageRows } from './catalogs/systemKey';
-import { statisticsMessageRows } from './catalogs/statistics';
 import { modelsMessageRows } from './catalogs/models';
 import { automationsMessageRows } from './catalogs/automations';
 import { automationFormMessageRows } from './catalogs/automationForm';
@@ -16,6 +15,7 @@ import { flowMessageRows } from './catalogs/flows';
 import { chatMessageRows } from './catalogs/chat';
 import { chatBoxMessageRows } from './catalogs/chatBox';
 import { chatCardMessageRows } from './catalogs/chatCards';
+import { chatDetailsMessageRows } from './catalogs/chatDetails';
 import { chatListMessageRows } from './catalogs/chatList';
 import { chatSetupMessageRows } from './catalogs/chatSetup';
 import { aiModelsMessageRows } from './catalogs/aiModels';
@@ -42,6 +42,7 @@ import { fleetIntroductionMessageRows } from './catalogs/fleetIntroductions';
 import { fleetInStepMessageRows } from './catalogs/fleetInStep';
 import { machineChangeMessageRows } from './catalogs/machineChanges';
 import { fleetReachMessageRows } from './catalogs/fleetReach';
+import { usageMessageRows } from './catalogs/usage';
 import type { MessageRow } from './schema';
 
 /**
@@ -85,7 +86,6 @@ const messageRows = {
   'nav.more': ['More', 'Más', 'Mehr', 'Plus', 'Altro', 'Mais', '更多'],
   'nav.automations': ['Automations', 'Automatizaciones', 'Automationen', 'Automatisations', 'Automazioni', 'Automações', '自动化'],
   'nav.packages': ['Packages', 'Paquetes', 'Pakete', 'Paquets', 'Pacchetti', 'Pacotes', '软件包'],
-  'nav.activity': ['Activity', 'Actividad', 'Aktivität', 'Activité', 'Attività', 'Atividade', '活动'],
   'nav.chainChat': ['Chain Chat', 'Chat en cadena', 'Ketten-Chat', 'Chat en chaîne', 'Chat a catena', 'Chat em cadeia', '对话链'],
   'nav.help': ['Help', 'Ayuda', 'Hilfe', 'Aide', 'Aiuto', 'Ajuda', '帮助'],
   'whereUsed.modelUsedBy': ['Used by {count}', 'Usado por {count}', 'Verwendet von {count}', 'Utilisé par {count}', 'Usato da {count}', 'Usado por {count}', '被 {count} 处使用'],
@@ -258,7 +258,7 @@ const messageRows = {
   ...sharedMessageRows,
   ...settingsMessageRows,
   ...systemKeyMessageRows,
-  ...statisticsMessageRows,
+  ...usageMessageRows,
   ...modelsMessageRows,
   ...automationsMessageRows,
   ...automationFormMessageRows,
@@ -271,6 +271,7 @@ const messageRows = {
   ...chatMessageRows,
   ...chatBoxMessageRows,
   ...chatCardMessageRows,
+  ...chatDetailsMessageRows,
   ...chatListMessageRows,
   ...chatSetupMessageRows,
   ...aiModelsMessageRows,

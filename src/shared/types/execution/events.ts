@@ -161,6 +161,8 @@ export type ExecutionEventType =
   | 'resource:write'
   | 'todo:update'
   | 'workflow:update'
+  | 'goal:update'
+  | 'team:update'
   | 'breakpoint:hit'
   | 'error';
 
@@ -645,6 +647,15 @@ export interface WorkflowUpdateEvent extends ExecutionEventBase {
   helperCount?: number;
   error?: string;
 }
+/** The goal of this chat changed. Live-view only: whoever shows the goal reads it again. */
+export interface GoalUpdateEvent extends ExecutionEventBase {
+  type: 'goal:update';
+}
+/** A team of this chat, its members or its board changed. Live-view only: whoever shows the team reads it again. */
+export interface TeamUpdateEvent extends ExecutionEventBase {
+  type: 'team:update';
+  teamId: string;
+}
 export interface ErrorEvent extends ExecutionEventBase {
   type: 'error';
   node?: NodeRef;
@@ -691,6 +702,8 @@ export type ExecutionEvent =
   | TodoUpdateEvent
   | WorkflowUpdateEvent
   | BreakpointHitEvent
+  | GoalUpdateEvent
+  | TeamUpdateEvent
   | ErrorEvent;
 
 /** Distributes Omit across a union so the discriminant is preserved. */
