@@ -23,10 +23,10 @@ const receipt = { startedAtUTC: new Date().toISOString(),
 let child, closed, browser, portServer, base, serverLog = '', failure;
 const headers = { authorization: `Bearer ${operator.token}` };
 const check = name => { receipt.checks.push(name); console.log(`Passed: ${name}`); };
-const api = (route, body) => fetch(base + route, { headers: { ...headers, 'content-type': 'application/json' },
-  ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) });
-async function json(route, body) {
-  const response = await api(route, body);
+const api = (route, body, method = 'POST') => fetch(base + route, { headers: { ...headers, 'content-type': 'application/json' },
+  ...(body === undefined ? {} : { method, body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) });
+async function json(route, body, method) {
+  const response = await api(route, body, method);
   assert.equal(response.status, 200, route);
   return response.json();
 }
@@ -86,9 +86,7 @@ try {
     assert.equal((await json('/api/encryption/secure', { action, password })).success, true);
   }
   await json('/api/init');
-  const servers = await json('/api/storage?key=mcp_servers');
-  await json('/api/storage', { key: 'mcp_servers', value: Object.fromEntries(
-    Object.entries(servers.value ?? {}).map(([key, value]) => [key, { ...value, disabled: true }])) });
+  for (const { name } of await json('/api/mcp/servers')) await json(`/api/mcp/servers/${encodeURIComponent(name)}`, { disabled: true }, 'PUT');
   const settings = await json('/api/storage?key=speech_settings');
   await json('/api/storage', { key: 'speech_settings', value: { ...settings.value,
     telemetry: { enabled: false, notifyDaily: false }, onboarding: { completed: true } } });

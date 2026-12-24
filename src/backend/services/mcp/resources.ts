@@ -1,9 +1,10 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import type { ToolCallSource } from './appsProtocol';
 import { getManagedTrustedHost } from './trustedHost';
+import { approvalRefusal, valueForServer } from './valueForServer';
 import { mcpProtocolError, mcpErrorStatus } from './protocolErrors';
 import { listResourcePages, listResourceTemplatePages } from './catalogPagination';
 import { createLogger } from '@/utils/logger';
-import { resolveGlobalVars } from '@/backend/utils/resolveGlobalVars';
 import {
   MCPResource,
   MCPResourceTemplate,
@@ -96,13 +97,14 @@ export async function listServerResourceTemplates(
  * Read a resource's contents (resources/read).
  *
  * `uri` may contain global-variable references (e.g. for a template URI bound to a flow
- * variable at design time), so it is resolved through resolveGlobalVars first — matching
+ * variable at design time). valueForServer fills them in, except for an MCP App — matching
  * how callTool resolves variables in its arguments.
  */
 export async function readResource(
   client: Client | undefined,
   serverName: string,
-  uri: string
+  uri: string,
+  source: ToolCallSource = 'host',
 ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
   log.debug('Entering readResource method');
   if (!client) {
@@ -111,11 +113,12 @@ export async function readResource(
   }
 
   try {
-    const resolvedUri = (await resolveGlobalVars(uri)) as string;
-    log.info(`Reading resource ${resolvedUri} from server ${serverName}`);
-    const response = await client.readResource({ uri: resolvedUri });
+    log.info(`Reading resource ${uri} from server ${serverName}`);
+    const response = await client.readResource({ uri: await valueForServer(client, serverName, uri, source) });
     return { success: true, data: response as MCPReadResourceResult };
   } catch (error) {
+    const refusal = approvalRefusal(error);
+    if (refusal) return refusal;
     log.warn(`Failed to read resource ${uri} on server ${serverName}:`, error);
     let errorMessage = error instanceof Error ? error.message : 'Unknown error';
     let statusCode = 500;

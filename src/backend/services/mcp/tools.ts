@@ -25,6 +25,7 @@ import {
   checkToolCallVisibility,
   filterToolsForAudience,
   ToolCallSource,
+  fillsGlobalVariables,
   ToolListAudience,
 } from "./appsProtocol";
 import {
@@ -215,8 +216,8 @@ export async function callTool(
       catch { throw new TrustedHostMcpError('HOST_POLICY_INVALID'); }
     }
     if (!privateExecution && !isolated && !trustedHost) log.debug(`Original args for tool ${toolName}:`, args);
-    // Private execution arguments do not read the shared interpolation/secret store.
-    const resolvedArgs = privateExecution || isolated || trustedHost ? args : await resolveGlobalVars(args);
+    // Private execution arguments and those of an App or another program do not read the shared interpolation/secret store.
+    const resolvedArgs = privateExecution || isolated || trustedHost || !fillsGlobalVariables(source) ? args : await resolveGlobalVars(args);
 
     // Ensure resolvedArgs is a record before normalizing
     const argsRecord =

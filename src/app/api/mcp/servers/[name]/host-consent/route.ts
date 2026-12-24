@@ -66,6 +66,13 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
   }
 }
 
+async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
+  const owner = await resolveOwnerRequest(request, scopes, { requireBearer: true }); if (!owner.ok) return owner.response;
+  const locked = await assertUnlocked(); if (locked) return locked;
+  try { return json(await revokeBundledHostConsent(request, (await params).name)); }
+  catch (error) { if (error instanceof BundledConsentError) return error.response; return json({ error: 'Private consent revocation failed.' }, 409); }
+}
+
 // FLUJO_INSTALLATION_WIDE_ROUTE: strict private owner provisioning remains
 // reachable before worker MCP readiness; snapshot/import authority is excluded.
 function operatorWorkspace(handler: (request: NextRequest, context: RouteContext) => Promise<Response>) {
@@ -83,8 +90,4 @@ function operatorWorkspace(handler: (request: NextRequest, context: RouteContext
 }
 export const GET = operatorWorkspace(GET_handler);
 export const POST = operatorWorkspace(POST_handler);
-export const DELETE = operatorWorkspace(async (request: NextRequest, { params }: RouteContext) => {
-  const owner = await resolveOwnerRequest(request, scopes, { requireBearer: true }); if (!owner.ok) return owner.response;
-  try { return json(await revokeBundledHostConsent(request, (await params).name)); }
-  catch (error) { if (error instanceof BundledConsentError) return error.response; return json({ error: 'Private consent revocation failed.' }, 409); }
-});
+export const DELETE = operatorWorkspace(DELETE_handler);

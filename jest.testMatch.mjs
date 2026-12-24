@@ -56,6 +56,17 @@ export function testPatternsForRoot(root) {
 // Union of every project's collection globs, relative to root (for the guard).
 export const ALL_TEST_GLOBS = [...NODE_TEST_GLOBS, ...JSDOM_TEST_GLOBS];
 
+/**
+ * Persona history cleanup switches itself on and off, deletes files and survives a killed process, so a release waits
+ * for these suites although the other Enduring Agents suites have their own workflow.
+ */
+export const PERSONA_CLEANUP_TEST_FILES = [
+  '__tests__/enduringAgents/personaRuntimeRetention.test.ts',
+  '__tests__/enduringAgents/personaRuntimeRetentionSweep.test.ts',
+  '__tests__/enduringAgents/personaRuntimeRetentionProcess.test.ts',
+  '__tests__/enduringAgents/compactRuntime.test.ts',
+];
+
 // ---------------------------------------------------------------------------
 // Isolated (process-boundary and intensive integration) stage — issue #457.
 //
@@ -100,6 +111,7 @@ export const ISOLATED_TEST_FILES = [
   '__tests__/chat/claudeFlowStandIn.test.ts',
   // The official Antigravity CLI: one long-running agy and a worker process per conversation.
   '__tests__/model/antigravityCliIntegration.test.ts',
+  ...PERSONA_CLEANUP_TEST_FILES,
 ];
 
 // Environment switch consulted by jest.config.mjs. scripts/run-local-jest.cjs

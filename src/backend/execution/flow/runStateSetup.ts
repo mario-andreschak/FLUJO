@@ -401,7 +401,7 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
   if (sharedState.toolRepeatGuard.logicalRunId !== logicalRunId) {
     sharedState.toolRepeatGuard = { logicalRunId, entries: [] };
   }
-  sharedState.debugResumeAfterDetach = false;
+  sharedState.resumesPausedRun = false;
   sharedState.statisticsRunStartedAt ??= Date.now();
   initializeRecovery(sharedState, logicalRunId);
   if (input.lane) sharedState.subflowLane = input.lane;

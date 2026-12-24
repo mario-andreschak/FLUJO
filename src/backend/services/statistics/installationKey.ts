@@ -3,6 +3,7 @@ import { promises as fs, type BigIntStats } from 'node:fs';
 import path from 'node:path';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { grantsOthers } from '@/utils/privateFileMode';
+import { canonicalRealpath } from '@/utils/realpath';
 
 export class StatisticsKeyAdmissionError extends Error {
   readonly code = 'UNSAFE_STATISTICS_KEY';
@@ -48,14 +49,14 @@ export async function loadInstallationKey(directory: string): Promise<Buffer> {
     await fs.mkdir(resolved, { recursive: true, mode: 0o700 });
     const parent = await fs.lstat(resolved, { bigint: true });
     admitDirectory(parent);
-    const canonical = await fs.realpath(resolved);
+    const canonical = await canonicalRealpath(resolved);
     const verifyDirectory = async (): Promise<void> => {
       const current = await fs.lstat(resolved, { bigint: true });
       admitDirectory(current);
       for (const field of ['dev', 'ino', 'mode', 'uid', 'gid'] as const) {
         if (current[field] !== parent[field]) throw new StatisticsKeyAdmissionError();
       }
-      if (await fs.realpath(resolved) !== canonical) throw new StatisticsKeyAdmissionError();
+      if (await canonicalRealpath(resolved) !== canonical) throw new StatisticsKeyAdmissionError();
     };
     await verifyDirectory();
 

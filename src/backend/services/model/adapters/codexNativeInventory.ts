@@ -4,7 +4,7 @@ import path from 'node:path';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { admitCodexDirectory } from './codexRuntimeFiles';
 import { createQualificationCodexThread } from './codexQualificationThread';
-import { RESTRICTED_CODEX_CONFIG } from './codexRestrictedProfile';
+import { neutralProjectOverrides, RESTRICTED_CODEX_CONFIG } from './codexRestrictedProfile';
 import type { CodexOwnedProcessRegistration } from './codexAppServerProcess';
 
 // No account, business input, external responder or valid command payload is
@@ -77,7 +77,7 @@ export async function qualifyCodexNativeInventory(input:{executable:string;catal
       register:async value=>{registration=value;void value.close.then(()=>{closeObserved=true;});
         await input.assertCurrent();input.signal.throwIfAborted();},
       beforePrompt:async()=>{await input.assertCurrent();input.signal.throwIfAborted();},observeUsage:async()=>{},
-      configOverrides:['project_root_markers=[]',`projects.${JSON.stringify(cwd)}.trust_level="untrusted"`],
+      configOverrides:neutralProjectOverrides(cwd),
       config:{...restricted,model_catalog_json:input.catalogPath,model_provider:'inventory',
         check_for_update_on_startup:false,analytics:{enabled:false},
         features:{...restricted.features,enable_request_compression:false,unbounded_connection_retries:false},

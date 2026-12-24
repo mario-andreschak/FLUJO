@@ -1,8 +1,8 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { mcpProtocolError, mcpErrorStatus } from './protocolErrors';
 import { listPromptPages } from './catalogPagination';
+import { approvalRefusal, valueForServer } from './valueForServer';
 import { createLogger } from '@/utils/logger';
-import { resolveGlobalVars } from '@/backend/utils/resolveGlobalVars';
 import {
   MCPPrompt,
   MCPGetPromptResult,
@@ -53,7 +53,7 @@ export async function listServerPrompts(
  * Fetch a prompt template, expanded with the given arguments (prompts/get).
  *
  * Argument values may contain global-variable references (a prompt bound to flow variables
- * at design time), so they are resolved through resolveGlobalVars first — matching callTool.
+ * at design time), so valueForServer fills them in first — matching callTool.
  */
 export async function getPrompt(
   client: Client | undefined,
@@ -68,22 +68,16 @@ export async function getPrompt(
   }
 
   try {
-    let resolvedArgs: Record<string, string> | undefined;
-    if (args && Object.keys(args).length > 0) {
-      const resolved = await resolveGlobalVars(args);
-      resolvedArgs =
-        typeof resolved === 'object' && resolved !== null
-          ? (resolved as Record<string, string>)
-          : undefined;
-    }
-
+    const givenArgs = args && Object.keys(args).length > 0 ? args : undefined;
     log.info(`Getting prompt ${promptName} from server ${serverName}`);
     const response = await client.getPrompt({
       name: promptName,
-      arguments: resolvedArgs,
+      arguments: await valueForServer(client, serverName, givenArgs, 'host'),
     });
     return { success: true, data: response as MCPGetPromptResult };
   } catch (error) {
+    const refusal = approvalRefusal(error);
+    if (refusal) return refusal;
     log.warn(`Failed to get prompt ${promptName} on server ${serverName}:`, error);
     let errorMessage = error instanceof Error ? error.message : 'Unknown error';
     let statusCode = 500;

@@ -6,16 +6,26 @@ import { createLogger } from '@/utils/logger';
 import { v4 as uuidv4 } from 'uuid';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { mcpFolderAccessOf } from '@/shared/config/mcpFolderAccess';
+import { settingsChangeRefused } from '@/backend/services/accounts/settingsReach';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/storage/route');
 
-// These files are authoritative state machines, not generic preferences. Raw
-// replacement would bypass scheduler target validation, Persona admission,
-// run-history invariants, approval lifecycle checks, and Persona conversation
-// ownership. They are accessible only through their dedicated typed
-// services/routes (or the preflighted backup/restore workflow).
+// These files hold secrets or are authoritative state machines, not generic
+// preferences. A raw read would hand out stored keys and passwords, and
+// replacing the encryption record would make every stored secret unreadable.
+// Raw replacement would also bypass scheduler target validation, Persona
+// admission, run-history invariants, approval lifecycle checks, and Persona
+// conversation ownership. They are accessible only through their dedicated
+// typed services/routes (or the preflighted backup/restore workflow).
 const RESERVED_INTERNAL_KEYS = new Set<StorageKey>([
+  StorageKey.ENCRYPTION_KEY,
+  StorageKey.GLOBAL_ENV_VARS,
+  StorageKey.MODELS,
+  StorageKey.MCP_SERVERS,
+  StorageKey.MCP_INTERNAL_OVERRIDES,
+  StorageKey.FLOWS,
+  StorageKey.REGISTRY_ACCOUNT,
   StorageKey.PLANNED_EXECUTIONS,
   StorageKey.PENDING_APPROVALS,
   StorageKey.HUMAN_TASKS,
@@ -37,6 +47,15 @@ function isGenericStorageKey(key: string | null | undefined): key is StorageKey 
   );
 }
 
+/** The saved settings; undefined when they cannot be read, so a damaged file stays repairable by saving over it. */
+async function savedSettings(): Promise<{ value: unknown } | undefined> {
+  return loadItem<unknown>(StorageKey.SPEECH_SETTINGS, null).then(value => ({ value }), () => undefined);
+}
+
+class SettingsRefused extends Error {
+  constructor(readonly response: Response) { super('Only the owner or an admin may change these settings'); }
+}
+
 async function GET_handler(request: NextRequest) {
   const _lock = await assertUnlocked();
   if (_lock) return _lock;
@@ -55,9 +74,16 @@ async function GET_handler(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid storage key' }, { status: 400 });
   }
 
+  let fallback: unknown = null;
+  try {
+    if (defaultValue) fallback = JSON.parse(defaultValue);
+  } catch {
+    return NextResponse.json({ error: 'defaultValue is not valid JSON.' }, { status: 400 });
+  }
+
   try {
     log.debug(`Loading item with key: ${key} [${requestId}]`);
-    const value = await loadItem(key as StorageKey, defaultValue ? JSON.parse(defaultValue) : null);
+    const value = await loadItem(key as StorageKey, fallback);
     log.info(`Successfully loaded item with key: ${key} [${requestId}]`);
     return NextResponse.json({ value });
   } catch (error) {
@@ -79,20 +105,24 @@ async function POST_handler(request: NextRequest) {
     const { key, value } = jsonBody.value;
     log.debug(`Request body [${requestId}]`, { key });
 
-    if (!isGenericStorageKey(key) || key === StorageKey.MODELS) {
+    if (!isGenericStorageKey(key)) {
       log.error(`Invalid storage key: ${key} [${requestId}]`);
       return NextResponse.json({ error: 'Invalid storage key' }, { status: 400 });
     }
 
     const settingsSave = key === StorageKey.SPEECH_SETTINGS;
-    // A damaged settings file must stay repairable by saving over it.
-    const folderAccessBefore = settingsSave
-      ? await loadItem(key, null).then(mcpFolderAccessOf, () => undefined)
-      : undefined;
+    let settingsBefore: Awaited<ReturnType<typeof savedSettings>>;
+    const compareSettings = async () => {
+      settingsBefore = await savedSettings();
+      const refused = await settingsChangeRefused(settingsBefore, value);
+      if (refused) throw new SettingsRefused(refused);
+    };
+    // Compared in this save's turn, so an earlier save cannot change the access in between.
+    let compared: Promise<void> | undefined;
     log.debug(`Saving item with key: ${key} [${requestId}]`);
-    await saveItem(key as StorageKey, value);
+    await saveItem(key as StorageKey, value, settingsSave ? () => compared ??= compareSettings() : undefined);
     log.info(`Successfully saved item with key: ${key} [${requestId}]`);
-    if (settingsSave && folderAccessBefore !== mcpFolderAccessOf(value)) {
+    if (settingsSave && (!settingsBefore || mcpFolderAccessOf(settingsBefore.value) !== mcpFolderAccessOf(value))) {
       // Connected servers ask for their folders again (Settings → Folder access).
       try {
         const { mcpService } = await import('@/backend/services/mcp');
@@ -103,6 +133,7 @@ async function POST_handler(request: NextRequest) {
     }
     return NextResponse.json({ success: true });
   } catch (error) {
+    if (error instanceof SettingsRefused) return error.response;
     log.error(`Failed to save data [${requestId}]`, error);
     return NextResponse.json({ error: 'Failed to save data' }, { status: 500 });
   }
@@ -120,12 +151,14 @@ async function DELETE_handler(request: NextRequest) {
   
   log.debug(`Request parameters [${requestId}]`, { key });
 
-  if (!isGenericStorageKey(key) || key === StorageKey.MODELS) {
+  if (!isGenericStorageKey(key)) {
     log.error(`Invalid storage key: ${key} [${requestId}]`);
     return NextResponse.json({ error: 'Invalid storage key' }, { status: 400 });
   }
 
   try {
+    const refused = key === StorageKey.SPEECH_SETTINGS ? await settingsChangeRefused(await savedSettings(), null) : null;
+    if (refused) return refused;
     log.debug(`Clearing item with key: ${key} [${requestId}]`);
     await clearItem(key as StorageKey);
     log.info(`Successfully cleared item with key: ${key} [${requestId}]`);

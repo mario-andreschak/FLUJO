@@ -107,11 +107,18 @@ export function createControllerNativeSourceAdapter(transport: ControllerNativeT
   const requesterDigest=digest(requester??null);
   const existing = adapters.get(transport.bindingId);
   if (existing) {if(existing.requesterDigest!==requesterDigest)throw denied();return existing.composed;}
-  if (adapters.size >= 16) throw denied();
   const contexts = new WeakMap<object, Active>();
   const childContexts = new WeakMap<object, Child>();
   const active = new Set<Active>();
-  const conversations = new Set<string>();
+  const conversations = new Map<string, number>();
+  const retainConversation = (conversation: string) => {
+    conversations.set(conversation, (conversations.get(conversation) ?? 0) + 1);
+  };
+  const releaseConversation = (conversation: string) => {
+    const remaining = (conversations.get(conversation) ?? 0) - 1;
+    if (remaining > 0) conversations.set(conversation, remaining);
+    else conversations.delete(conversation);
+  };
   let closed = false;
   const item = (context: object) => {
     const selected = contexts.get(context)??childContexts.get(context)?.root;
@@ -195,7 +202,7 @@ export function createControllerNativeSourceAdapter(transport: ControllerNativeT
       const child:Child={root:selected,plan,conversationId:input.conversationId,handoffs:new Set(),
         parentLogicalRunId:parent.logicalRunId,invocationId:input.lane.invocationId,laneId:input.lane.laneId};
       const value=Object.freeze({});childContexts.set(value,child);selected.child=child;
-      conversations.add(child.conversationId);return value;
+      retainConversation(child.conversationId);return value;
     },
     async validateLoadedState(context, state) {
       const selected=item(context); await current(selected);
@@ -324,7 +331,7 @@ export function createControllerNativeSourceAdapter(transport: ControllerNativeT
   const composed: ControllerNativeSourceAdapter = Object.freeze({ adapter,
     async withWorkerRun<T>(workerAuthorization: string, claim: Claim, task: (context: ExecutionExtensionContext)=>Promise<T>, signal?:AbortSignal) {
       signal?.throwIfAborted();
-      if (closed || typeof task!=='function' || active.size>=100 || conversations.size>=256) throw denied();
+      if (closed || typeof task!=='function') throw denied();
       const captured=Object.freeze(structuredClone(claim));
       const remote=await transport.admit(workerAuthorization,captured);
       let observed: Awaited<ReturnType<ControllerNativeTransport['observe']>>;
@@ -339,11 +346,11 @@ export function createControllerNativeSourceAdapter(transport: ControllerNativeT
       const value = Object.freeze({});
       let failed = false, primary: unknown;
       try {
-        if (closed || active.size>=100 || conversations.size>=256) throw denied();
+        if (closed) throw denied();
         const plan=checkedPlan(await transport.readPlan(remote));
         const children=checkedChildren(await transport.readChildren?.(remote)??[]);
         selected={remote,claim:captured,plan,children,watch,handoffs:new Set()};
-        contexts.set(value,selected); active.add(selected); conversations.add(captured.rootConversationId);
+        contexts.set(value,selected); active.add(selected); retainConversation(captured.rootConversationId);
         const context=createExecutionExtensionContext(adapter,value);
         selected.context=context;
         await current(selected);
@@ -358,6 +365,11 @@ export function createControllerNativeSourceAdapter(transport: ControllerNativeT
         catch (error) {
           if (failed) throw new AggregateError([primary,error],'Controller run and observer cleanup failed.');
           throw error;
+        } finally {
+          if (selected) {
+            releaseConversation(captured.rootConversationId);
+            if (selected.child) releaseConversation(selected.child.conversationId);
+          }
         }
       }
     },
