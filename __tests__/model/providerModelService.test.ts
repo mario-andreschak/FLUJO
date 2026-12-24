@@ -272,28 +272,45 @@ describe('profile-aware provider model service', () => {
     expect(diagnostics).not.toContain(secondIdentity.credentialFingerprint);
   });
 
-  it.each(['https://other.example/v1', 'https://api.openai.com/other', 'https://api.openai.com/v1//', 'http://api.openai.com/v1',
-    'https://api.openai.com:8443/v1', 'https://api.openai.com/v1?account=other',
-    'https://user:synthetic-secret@api.openai.com/v1', 'https://api.openai.com/v1#other'])
-  ('does not resolve or forward a stored key to unsaved endpoint %s', async requested => {
+  it.each(['https://other.example/v1', 'http://api.openai.com/v1', 'https://api.openai.com:8443/v1',
+    'https://api.openai.com@other.example/v1'])
+  ('lists models at the unsaved address %s without the stored key', async requested => {
     storageMock.loadItem.mockResolvedValue([{ id: 'saved-id', name: 'fixture', ApiKey: 'encrypted:stored-key',
       baseUrl: 'https://api.openai.com/v1', provider: 'openai', adapter: 'openai' }]);
-    expect(await modelService.fetchProviderModels(requested, 'saved-id', undefined, '********')).toEqual([]);
+    expect(await modelService.fetchProviderModels(requested, 'saved-id', undefined, '********')).toEqual(discovered);
     expect(encryptionMock.resolveAndDecryptApiKey).not.toHaveBeenCalled();
-    expect(providerMock.fetchModelsFromProvider).not.toHaveBeenCalled();
-    expect(cacheMock.modelCache.get).not.toHaveBeenCalled();
+    expect(providerMock.fetchModelsFromProvider).toHaveBeenCalledWith('openai', requested, null, 'openai');
   });
 
-  it('refuses a changed native profile before resolving a stored HTTP credential', async () => {
+  it.each(['gemini-native', 'openrouter', 'antigravity-cli', 'codex'])
+  ('never resolves the stored key for the unsaved provider %s', async profileId => {
     storageMock.loadItem.mockResolvedValue([{ id: 'saved-id', name: 'fixture', ApiKey: 'encrypted:stored-key',
       baseUrl: 'https://api.openai.com/v1', provider: 'openai', adapter: 'openai' }]);
-    expect(await modelService.fetchProviderModels('', 'saved-id', undefined, undefined, 'gemini-native')).toEqual([]);
+    await modelService.fetchProviderModels(profileId === 'openrouter' ? 'https://api.openai.com/v1' : '', 'saved-id', undefined, undefined, profileId);
     expect(encryptionMock.resolveAndDecryptApiKey).not.toHaveBeenCalled();
-    expect(providerMock.fetchModelsFromProvider).not.toHaveBeenCalled();
   });
 
-  it.each(['https://API.OPENAI.COM:443/v1/', 'https://api.openai.com/v1'])
-  ('reuses the saved key at canonical matching endpoint %s', async requested => {
+  it('keeps the key of a Codex model with its own address away from api.openai.com', async () => {
+    storageMock.loadItem.mockResolvedValue([{ id: 'saved-id', name: 'fixture', ApiKey: 'encrypted:stored-key',
+      baseUrl: 'https://gateway.example/v1', provider: 'codex', adapter: 'codex-cli' }]);
+    await modelService.fetchProviderModels('', 'saved-id', undefined, undefined, 'codex');
+    expect(encryptionMock.resolveAndDecryptApiKey).not.toHaveBeenCalled();
+  });
+
+  it('lists models at another address with a variable only when the person chose it there', async () => {
+    storageMock.loadItem.mockResolvedValue([{ id: 'saved-id', name: 'fixture', ApiKey: '${global:OPENAI}',
+      baseUrl: 'https://api.openai.com/v1', provider: 'openai', adapter: 'openai' }]);
+    encryptionMock.resolveAndDecryptApiKey.mockResolvedValue('variable-value');
+    for (const modelId of ['saved-id', 'unsaved-id', undefined]) {
+      await modelService.fetchProviderModels('https://other.example/v1', modelId, undefined, '${global:OPENAI}', 'openai');
+    }
+    expect(encryptionMock.resolveAndDecryptApiKey).not.toHaveBeenCalled();
+    await modelService.fetchProviderModels('https://other.example/v1', 'saved-id', undefined, '${global:OPENAI}', 'openai', true);
+    expect(providerMock.fetchModelsFromProvider).toHaveBeenLastCalledWith('openai', 'https://other.example/v1', 'variable-value', 'openai');
+  });
+
+  it.each(['https://API.OPENAI.COM:443/v1/', 'https://api.openai.com/v1', 'https://api.openai.com./v1', 'https://api.openai.com/other?account=2'])
+  ('reuses the saved key at the same origin %s', async requested => {
     storageMock.loadItem.mockResolvedValue([{ id: 'saved-id', name: 'fixture', ApiKey: 'encrypted:stored-key',
       baseUrl: 'https://api.openai.com/v1', provider: 'openai', adapter: 'openai' }]);
     encryptionMock.resolveAndDecryptApiKey.mockResolvedValue('resolved-stored-key');

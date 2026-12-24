@@ -435,6 +435,7 @@ class ModelService {
     apiKey?: string,
     profileId?: string,
     throwOnError = false,
+    keyChosenHere = false,
   ): Promise<NormalizedModel[]> {
     try {
       log.debug('Fetching provider models', {
@@ -458,6 +459,7 @@ class ModelService {
           // The key the user just typed (or a "${global:VAR}" binding). Lets us fetch the
           // provider's model list for a brand-new model WITHOUT first persisting it to disk.
           apiKey,
+          ...(keyChosenHere ? { keyChosenHere } : {}),
         }),
       });
       
