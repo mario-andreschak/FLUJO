@@ -299,11 +299,14 @@ describe('changing an Ultrateam while it works (#1870, #1880, #1889)', () => {
       expect(records.get(started.teamId)!.members[1]).toMatchObject({ effort: 'high' });
     });
 
-    it('uses a given chat, once per chat, and refuses what it cannot do', async () => {
+    it('uses a given chat, for as many teams as asked, and refuses what it cannot do', async () => {
       const started = await startUltrateamTeam({ goal: 'Write a guide', members, conversationId: 'chat-1' });
       expect(started.conversationId).toBe('chat-1');
       expect(createTeamChat).not.toHaveBeenCalled();
-      await refused(startUltrateamTeam({ goal: 'Again', members, conversationId: 'chat-1' }), /already has a team at work/, 409);
+      const second = await startUltrateamTeam({ goal: 'Translate the guide', members, conversationId: 'chat-1' });
+      expect(second.conversationId).toBe('chat-1');
+      expect(second.teamId).not.toBe(started.teamId);
+      expect([...records.values()].filter((record) => record.conversationId === 'chat-1' && record.status === 'working')).toHaveLength(2);
       await refused(startUltrateamTeam({ goal: 'x', members, conversationId: 'no-such-chat' }), /no such chat/, 404);
       await refused(startUltrateamTeam({ goal: 'x', members: [{ name: 'boss', role: 'lead' }] }), /exactly one reviewer[\s\S]*at least one builder/);
       await refused(startUltrateamTeam({ goal: 'x', members: [{ name: 'boss', role: 'lead', model: 'missing' }, ...members.slice(1)] }), /no AI called "missing"/, 409);

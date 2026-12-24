@@ -447,7 +447,7 @@ const CURATED_GROUPS: ApiGroup[] = [
       {
         method: 'GET',
         path: '/api/planned-executions/{id}/runs',
-        summary: 'The execution’s run history (newest 100 runs, oldest first).',
+        summary: 'The execution’s run history: the newest runs, oldest first. "older" in the answer is the "before" of the request for the runs before them.',
       },
       {
         method: 'POST',
@@ -796,7 +796,7 @@ const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'GET /api/flow/{id}': { response: 'Flow · 404' },
   'POST /api/flow/prompt-renderer': { paramsLabel: 'Body', params: [p('flowId', 'string', 'Agent id.', true), p('nodeId', 'string', 'Node to render.', true), p('options', 'object', '{ renderMode?, includeConversationHistory?, excludeModelPrompt?, excludeStartNodePrompt?, excludeSystemPrompt?, excludeSystemPromptSections? }')], response: '{ prompt } · 400 · 500' },
   'GET /api/planned-executions/{id}': { response: 'PlannedExecution · 404' },
-  'GET /api/planned-executions/{id}/runs': { response: '{ runs: RunRecord[] } (newest 100, oldest first) · 404' },
+  'GET /api/planned-executions/{id}/runs': { response: '{ runs: RunRecord[], older: number | null } (newest runs, oldest first; ask again with ?before=<older> for the runs before them) · 404' },
   'POST /api/planned-executions/{id}/run': { paramsLabel: 'Body', params: [p('wait', 'boolean', 'false answers 202 at once instead of waiting for the run (default true).'), p('interruptedRunId', 'string', 'With wait: false, runs a run that FLUJO did not finish once more, with the same data.')], response: '{ record: RunRecord } after the run finishes · 202 { queued, runId, queuedAt } · 404 · 500' },
   'POST /api/webhooks/mcp/{id}': { paramsLabel: 'Body', params: [p('(event)', 'object', 'eventId, name, timestamp and data, signed with webhook-id, webhook-timestamp and webhook-signature headers.', true)], response: '202 { accepted, runId } · 200 duplicate, steered into a running conversation, or { challenge } · 400 · 401 · 410 · 413 · 503' },
   'GET /api/mcp/servers/{name}/events': { response: '{ supported, channel, events, error? }' },

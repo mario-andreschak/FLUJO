@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { createLogger } from '@/utils/logger';
@@ -9,6 +10,7 @@ import { loadItem, writeFileAtomic, runInWriteChain } from '@/utils/storage/back
 import { StorageKey } from '@/shared/types/storage';
 import {
   KvEntry,
+  KvRecord,
   KvScopeId,
   KvStoreSettings,
   DEFAULT_KV_STORE_SETTINGS,
@@ -17,9 +19,10 @@ import {
 /**
  * Persistent (cross-run) key-value store — Tier 4 state (`${kv:NAME}`).
  *
- * Persists small plain-string scalars that SURVIVE ACROSS FLOW RUNS under
- *   db/kv-store/<scope>/index.json   (KvEntry[] — values inline, no payload files)
- * and serves them back to the engine (`resolveKvNodeRefs`) and the internal
+ * Persists plain strings that SURVIVE ACROSS FLOW RUNS under
+ *   db/kv-store/<scope>/index.json      (one record per key; short values inline)
+ *   db/kv-store/<scope>/values/<id>.json (each long value in a file of its own)
+ * so that saving a value costs the same however much a board holds, and serves them back to the engine (`resolveKvNodeRefs`) and the internal
  * `flujo` MCP tools (`kv_get`/`kv_set`).
  *
  * Mirrors the shape of `services/runResources` (global-backed cache, atomic
@@ -34,8 +37,8 @@ import {
  * Deliberately dependency-light: this module must never import mcpService or
  * flow modules (both import THIS), to stay out of the internalTools import cycle.
  *
- * Writes NEVER throw at a run: `kvSet` returns a `{ skipped }` marker when a cap
- * or the master switch refuses the write, and call sites treat that as a no-op.
+ * Writes NEVER throw at a run: `kvSet` returns a `{ skipped }` marker when
+ * the master switch is off, and call sites treat that as a no-op.
  */
 
 const log = createLogger('backend/services/kvStore');
@@ -68,12 +71,13 @@ function assertSafeName(name: string): void {
 
 const scopeDir = (scope: KvScopeId) => path.join(kvStoreDir(), scope);
 const indexPath = (scope: KvScopeId) => path.join(scopeDir(scope), 'index.json');
+const valuePath = (scope: KvScopeId, file: string) => path.join(scopeDir(scope), 'values', file);
 const chainKey = (scope: KvScopeId) => `kv-store/${scope}`;
 
 // --- Settings ---------------------------------------------------------------
 
 // Keyed by workspace: kv-store settings are ordinary workspace-owned storage, so
-// caching a single value would leak workspace A's caps into workspace B.
+// caching a single value would leak workspace A's switch into workspace B.
 const settingsCache = new Map<string, { value: KvStoreSettings; at: number }>();
 registerWorkspaceCache(settingsCache);
 const SETTINGS_TTL_MS = 30_000;
@@ -106,18 +110,21 @@ export function _clearKvStoreSettingsCache(): void {
 
 // --- Index cache -------------------------------------------------------------
 
+/** The index is written whole for every change, so only values of up to this many bytes stay in it. */
+const INLINE_VALUE_BYTES = 4096;
+
 // Global-backed like runResources' __flujo_run_resources: Next.js can
 // instantiate this module more than once and every instance must share the
 // cache. Disk is the cold-start source of truth.
 declare global {
-  var __flujo_kv_store: Map<string, KvEntry[]> | undefined;
-  var __flujo_kv_store_loads: Map<string, Promise<KvEntry[]>> | undefined;
+  var __flujo_kv_store: Map<string, KvRecord[]> | undefined;
+  var __flujo_kv_store_loads: Map<string, Promise<KvRecord[]>> | undefined;
 }
-const indexCache: Map<string, KvEntry[]> =
+const indexCache: Map<string, KvRecord[]> =
   global.__flujo_kv_store ?? (global.__flujo_kv_store = new Map());
 registerWorkspaceCache(indexCache);
 // Readers and writers share one load, so only one of them can set a damaged file aside.
-const indexLoads: Map<string, Promise<KvEntry[]>> =
+const indexLoads: Map<string, Promise<KvRecord[]>> =
   global.__flujo_kv_store_loads ?? (global.__flujo_kv_store_loads = new Map());
 registerWorkspaceCache(indexLoads);
 
@@ -126,7 +133,7 @@ registerWorkspaceCache(indexLoads);
 // entries straight out of memory (#406).
 const cacheKey = (scope: KvScopeId) => workspaceCacheKey('kv', scope);
 
-async function loadIndex(scope: KvScopeId): Promise<KvEntry[]> {
+async function loadIndex(scope: KvScopeId): Promise<KvRecord[]> {
   const evaluation = getHarnessExecution();
   if (evaluation) {
     const boards = evaluation.kvBoards ??= {};
@@ -136,7 +143,7 @@ async function loadIndex(scope: KvScopeId): Promise<KvEntry[]> {
   return loadLiveIndex(scope);
 }
 
-async function loadLiveIndex(scope: KvScopeId): Promise<KvEntry[]> {
+async function loadLiveIndex(scope: KvScopeId): Promise<KvRecord[]> {
   const key = cacheKey(scope);
   const cached = indexCache.get(key);
   if (cached) return cached;
@@ -144,7 +151,7 @@ async function loadLiveIndex(scope: KvScopeId): Promise<KvEntry[]> {
   if (underWay) return underWay;
   // A workspace that was renamed or deleted meanwhile is forgotten, so its values must not come back into memory.
   const stillWanted = () => indexLoads.get(key) === loading;
-  const loading: Promise<KvEntry[]> = readIndex(scope).then((entries) => {
+  const loading: Promise<KvRecord[]> = readIndex(scope).then((entries) => {
     if (stillWanted()) indexCache.set(key, entries);
     return entries;
   }).finally(() => { if (stillWanted()) indexLoads.delete(key); });
@@ -152,16 +159,16 @@ async function loadLiveIndex(scope: KvScopeId): Promise<KvEntry[]> {
   return loading;
 }
 
-function parseIndex(content: string): KvEntry[] | undefined {
+function parseIndex(content: string): KvRecord[] | undefined {
   try {
     const parsed: unknown = JSON.parse(content);
-    return Array.isArray(parsed) ? parsed as KvEntry[] : undefined;
+    return Array.isArray(parsed) ? parsed as KvRecord[] : undefined;
   } catch {
     return undefined;
   }
 }
 
-async function readIndex(scope: KvScopeId): Promise<KvEntry[]> {
+async function readIndex(scope: KvScopeId): Promise<KvRecord[]> {
   const file = indexPath(scope);
   let content: string;
   try {
@@ -207,7 +214,7 @@ async function reportDamagedIndex(scope: KvScopeId, setAside: string): Promise<v
  */
 async function mutateIndex<T>(
   scope: KvScopeId,
-  mutator: (entries: KvEntry[]) => { next: KvEntry[]; result: T }
+  mutator: (entries: KvRecord[]) => { next: KvRecord[]; result: T }
 ): Promise<T> {
   return runInWriteChain(chainKey(scope), async () => {
     const entries = await loadIndex(scope);
@@ -220,15 +227,50 @@ async function mutateIndex<T>(
     }
     if (next !== entries) {
       await fs.mkdir(scopeDir(scope), { recursive: true });
-      await writeFileAtomic(indexPath(scope), JSON.stringify(next, null, 2));
-      indexCache.set(cacheKey(scope), next);
+      const saved = await moveLongValuesToFiles(scope, next);
+      await writeFileAtomic(indexPath(scope), JSON.stringify(saved, null, 2));
+      indexCache.set(cacheKey(scope), saved);
+      await deleteUnusedValueFiles(scope, entries, saved);
     }
     return result;
   });
 }
 
+async function moveLongValuesToFiles(scope: KvScopeId, entries: KvRecord[]): Promise<KvRecord[]> {
+  const saved = [...entries];
+  for (const [index, entry] of entries.entries()) {
+    if (entry.value === undefined || entry.size <= INLINE_VALUE_BYTES) continue;
+    const { value, ...record } = entry;
+    const valueFile = `${randomUUID()}.json`;
+    await writeFileAtomic(valuePath(scope, valueFile), JSON.stringify(value));
+    saved[index] = { ...record, valueFile };
+  }
+  return saved;
+}
+
+/** Runs in the write chain, where the index just saved names every value file that counts. */
+async function deleteUnusedValueFiles(scope: KvScopeId, before: KvRecord[], saved: KvRecord[]): Promise<void> {
+  const used = new Set(saved.map(entry => entry.valueFile));
+  if (before.every(entry => used.has(entry.valueFile) || entry.valueFile === undefined)) return;
+  const files = await fs.readdir(path.join(scopeDir(scope), 'values')).catch(() => []);
+  await Promise.allSettled(files.filter(file => !used.has(file)).map(file => fs.unlink(valuePath(scope, file))));
+}
+
+/** The value of a record, or undefined when its file is gone. */
+async function readValue(scope: KvScopeId, entry: KvRecord): Promise<string | undefined> {
+  const { value, valueFile } = entry;
+  if (valueFile === undefined) return value;
+  try {
+    return await harnessResourceSnapshot(`kv-value:${valueFile}`, async () => JSON.parse(
+      await retryTransientFileOperation(() => fs.readFile(valuePath(scope, valueFile), 'utf-8'), { label: 'kv-value-read' })) as string);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
 /** An entry is live when it has no TTL or the TTL is still in the future. */
-function isLive(entry: KvEntry, now: number): boolean {
+function isLive(entry: Pick<KvEntry, 'expiresAt'>, now: number): boolean {
   return typeof entry.expiresAt !== 'number' || entry.expiresAt > now;
 }
 
@@ -236,12 +278,12 @@ function isLive(entry: KvEntry, now: number): boolean {
 
 export type KvSetResult =
   | KvEntry
-  | { skipped: 'disabled' | 'size-cap' | 'scope-cap' | 'keys-cap' };
+  | { skipped: 'disabled' };
 
 /**
  * Set (create or overwrite) a key on a board. Last-write-wins, mirroring
  * captureVariable/captureResource. Returns a `{ skipped }` marker (never throws)
- * when the master switch or a cap refuses the write.
+ * when the master switch is off.
  */
 export async function kvSet(
   scope: KvScopeId,
@@ -258,30 +300,13 @@ export async function kvSet(
 
   const str = typeof value === 'string' ? value : String(value ?? '');
   const size = Buffer.byteLength(str, 'utf8');
-  if (size > settings.maxValueBytes) {
-    log.warn(`kv write skipped (size ${size} > cap ${settings.maxValueBytes})`, { scope, name });
-    return { skipped: 'size-cap' };
-  }
-
-  // The read (loadIndex), the cap checks that depend on the current index, and
-  // the compute of `next` all run INSIDE one per-scope critical section, so a
+  // The read (loadIndex) and the compute of `next` both run INSIDE one per-scope critical section, so a
   // concurrent writer to the same scope can never clobber this write.
   return mutateIndex<KvSetResult>(scope, (entries) => {
     const existing = entries.find(e => e.name === name);
 
-    if (!existing && entries.length >= settings.maxKeysPerScope) {
-      log.warn(`kv write skipped (keys ${entries.length} >= cap ${settings.maxKeysPerScope})`, { scope, name });
-      return { next: entries, result: { skipped: 'keys-cap' } };
-    }
-
-    const usedBytes = entries.reduce((sum, e) => sum + (e === existing ? 0 : e.size), 0);
-    if (usedBytes + size > settings.maxScopeBytes) {
-      log.warn(`kv write skipped (scope budget ${usedBytes}+${size} > ${settings.maxScopeBytes})`, { scope, name });
-      return { next: entries, result: { skipped: 'scope-cap' } };
-    }
-
     const now = Date.now();
-    const entry: KvEntry = {
+    const entry = {
       scope,
       name,
       value: str,
@@ -301,13 +326,21 @@ export async function kvSet(
 export async function kvGet(scope: KvScopeId, name: string): Promise<string | undefined> {
   assertSafeScope(scope);
   assertSafeName(name);
-  const entries = await loadIndex(scope);
-  const entry = entries.find(e => e.name === name);
-  if (!entry) return undefined;
+  const find = async () => (await loadIndex(scope)).find(e => e.name === name);
+  let entry = await find();
   // Lazy expiry-on-read (TTL is reserved for a later version, but honour it if
   // an entry somehow carries one).
-  if (!isLive(entry, Date.now())) return undefined;
-  return entry.value;
+  while (entry && isLive(entry, Date.now())) {
+    const value = await readValue(scope, entry);
+    if (value !== undefined) return value;
+    const now = await find();
+    if (now === entry) {
+      log.warn(`The file with the value of kv ${scope}/${name} is gone`, { file: entry.valueFile });
+      return undefined;
+    }
+    entry = now;
+  }
+  return undefined;
 }
 
 /** Delete a key. No-op when absent. */
@@ -324,8 +357,12 @@ export async function kvDelete(scope: KvScopeId, name: string): Promise<void> {
 /** All live entries on a board. */
 export async function listKv(scope: KvScopeId): Promise<KvEntry[]> {
   assertSafeScope(scope);
-  const now = Date.now();
-  return (await loadIndex(scope)).filter(e => isLive(e, now));
+  const all: KvEntry[] = [];
+  for (const { valueFile: _file, ...entry } of await loadIndex(scope)) {
+    const value = await kvGet(scope, entry.name);
+    if (value !== undefined) all.push({ ...entry, value });
+  }
+  return all;
 }
 
 /**
@@ -333,13 +370,7 @@ export async function listKv(scope: KvScopeId): Promise<KvEntry[]> {
  * cold start (the global cache is empty after a fresh process).
  */
 export async function loadKvSnapshot(scope: KvScopeId): Promise<Record<string, string>> {
-  assertSafeScope(scope);
-  const now = Date.now();
-  const map: Record<string, string> = {};
-  for (const e of await loadIndex(scope)) {
-    if (isLive(e, now)) map[e.name] = e.value;
-  }
-  return map;
+  return Object.fromEntries((await listKv(scope)).map(entry => [entry.name, entry.value]));
 }
 
 /** All board ids that exist on disk (for UI/inspection). */
@@ -356,11 +387,8 @@ export async function listKvScopes(): Promise<string[]> {
 /** Every live entry across every board (newest-updated first). For inspection. */
 export async function listAllKv(): Promise<KvEntry[]> {
   const scopes = await listKvScopes();
-  const now = Date.now();
   const all: KvEntry[] = [];
-  for (const scope of scopes) {
-    all.push(...(await loadIndex(scope)).filter(e => isLive(e, now)));
-  }
+  for (const scope of scopes) all.push(...await listKv(scope));
   all.sort((a, b) => b.updatedAt - a.updatedAt);
   return all;
 }

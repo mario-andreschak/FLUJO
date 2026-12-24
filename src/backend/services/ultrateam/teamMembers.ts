@@ -6,14 +6,14 @@ import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { getLink, listLinks } from '@/backend/services/fleet/links';
 import { isQuickChatEnabled } from '@/backend/services/workspace/modelAccess';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { checkUltrateamMember, checkUltrateamProposal, INSTRUCTIONS_LIMIT, ULTRATEAM_EFFORTS } from './teamSpec';
+import { checkUltrateamMember, checkUltrateamProposal, ULTRATEAM_EFFORTS } from './teamSpec';
 import { enableUltrateamChat, loadUltrateamSettings, withOutsideFolder, withOutsideFolders } from './teamSettings';
 import { createTeamChat, resolveTeamModel } from './teamChat';
 import { UltrateamActionError } from './teamErrors';
 import {
   ensureUltrateamRunning, giveSeatFreshAgent, occupantTurnsOf, releaseMember, startUltrateam, stopMemberLoop, stopOutsideWorker, withUltrateamBoard,
 } from './teamRunner';
-import { listChatUltrateams, loadUltrateam, mutateUltrateam, type UltrateamMemberRecord, type UltrateamRecord } from './teamStore';
+import { loadUltrateam, mutateUltrateam, type UltrateamMemberRecord, type UltrateamRecord } from './teamStore';
 
 /**
  * Changing a team while it works (#1870, #1880, #1889): add a builder, give a
@@ -23,7 +23,6 @@ import { listChatUltrateams, loadUltrateam, mutateUltrateam, type UltrateamMembe
  */
 
 const log = createLogger('backend/services/ultrateam/teamMembers');
-const TITLE_LIMIT = 120;
 const MESSAGE_LIMIT = 20_000;
 const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const CLOSED_TASK = new Set(['accepted', 'delivered', 'cancelled']);
@@ -71,10 +70,10 @@ export async function memberMachineChoices(): Promise<UltrateamMachineChoice[]> 
 /** A field a change leaves out keeps its value; null or "" clears it. */
 type Change<T> = { set: false } | { set: true; value: T | undefined };
 
-function stringChange(value: unknown, field: string, limit: number): Change<string> {
+function stringChange(value: unknown, field: string, limit = Infinity): Change<string> {
   if (value === undefined) return { set: false };
   if (value === null || value === '') return { set: true, value: undefined };
-  if (typeof value !== 'string' || value.trim().length > limit) throw new UltrateamActionError(`${field} is a text of at most ${limit} characters, or null to clear it.`);
+  if (typeof value !== 'string' || value.trim().length > limit) throw new UltrateamActionError(`${field} is a text${Number.isFinite(limit) ? ` of at most ${limit} characters` : ''}, or null to clear it.`);
   return { set: true, value: value.trim() || undefined };
 }
 
@@ -103,7 +102,7 @@ async function memberChanges(member: UltrateamMemberRecord, input: SeatChanges, 
     changes.machineId = machine.value;
   }
   if (options.instructions) {
-    const instructions = stringChange(input.instructions, 'instructions', INSTRUCTIONS_LIMIT);
+    const instructions = stringChange(input.instructions, 'instructions');
     if (instructions.set) changes.instructions = instructions.value;
   }
   return changes;
@@ -269,13 +268,11 @@ export async function startUltrateamTeam(input: unknown): Promise<UltrateamStart
   const checked = checkUltrateamProposal(withOutsideFolders(raw, settings.outsideFolder), { outsideAllowed: settings.outsideAllowed });
   if (!checked.ok) throw new UltrateamActionError(`The team was not started:\n- ${checked.errors.join('\n- ')}`);
   for (const member of checked.team.members) if (member.machineId) await checkMemberMachine(member.machineId);
-  const title = stringChange(raw.title, 'title', TITLE_LIMIT);
+  const title = stringChange(raw.title, 'title');
   let conversationId: string;
   if (raw.conversationId !== undefined && raw.conversationId !== null) {
     if (typeof raw.conversationId !== 'string' || !CONVERSATION_ID.test(raw.conversationId)) throw new UltrateamActionError('conversationId is the id of a chat.');
     if (!await loadConversationState(raw.conversationId).catch(() => undefined)) throw new UltrateamActionError('There is no such chat.', 404);
-    const working = (await listChatUltrateams(raw.conversationId)).find((team) => team.status === 'working' || team.status === 'paused');
-    if (working) throw new UltrateamActionError(`This chat already has a team at work (${working.teamId}). Stop it first, or start the team in a new chat.`, 409);
     conversationId = raw.conversationId;
   } else {
     if (!await isQuickChatEnabled()) throw new UltrateamActionError('Quick Chat is switched off here, so the team cannot get a chat of its own. Give the conversationId of an existing chat.', 409);

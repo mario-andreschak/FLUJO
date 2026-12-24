@@ -26,7 +26,6 @@ const log = createLogger('backend/services/questionRegistry');
 const QUESTION_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 const MAX_PENDING_PER_CONVERSATION = 8;
 const MAX_PENDING_PROCESS = 128;
-const MAX_PROMPT_BYTES = 32 * 1024;
 
 /** One prompt the model asked, plus its offered options. */
 export interface QuestionSpec {
@@ -109,12 +108,11 @@ export function registerPendingQuestion(
     || listPendingQuestions(conversationId).length >= MAX_PENDING_PER_CONVERSATION) {
     throw new Error('Too many pending questions or duplicate question ID.');
   }
-  if (!Array.isArray(questions) || questions.length < 1 || questions.length > 16
+  if (!Array.isArray(questions) || questions.length < 1
     || questions.some(question => typeof question.prompt !== 'string' || !question.prompt.trim()
-      || !Array.isArray(question.options) || question.options.length < 1 || question.options.length > 32
-      || question.options.some(option => typeof option !== 'string' || !option.trim()))
-    || Buffer.byteLength(JSON.stringify({ questions, node: metadata.node })) > MAX_PROMPT_BYTES) {
-    throw new Error('Question prompt exceeds the supported input limits.');
+      || !Array.isArray(question.options) || question.options.length < 1
+      || question.options.some(option => typeof option !== 'string' || !option.trim()))) {
+    throw new Error('A question needs a prompt and at least one option.');
   }
   const workspace = getCurrentWorkspace();
   const emit = executionEventBus.emitterFor(conversationId);
@@ -155,11 +153,10 @@ export function resolvePendingQuestion(
   if (!pending) return false;
   if (!Array.isArray(answers) || answers.length !== pending.questions.length
     || answers.some((selected, index) => !Array.isArray(selected) || selected.length < 1
-      || selected.length > (pending.questions[index].multiple ? 32 : 1)
+      || (!pending.questions[index].multiple && selected.length > 1)
       || new Set(selected).size !== selected.length
-      || selected.some(answer => typeof answer !== 'string' || !answer.trim() || answer.length > 8192
-        || (pending.questions[index].custom === false && !pending.questions[index].options.includes(answer))))
-    || Buffer.byteLength(JSON.stringify(answers)) > MAX_PROMPT_BYTES) {
+      || selected.some(answer => typeof answer !== 'string' || !answer.trim()
+        || (pending.questions[index].custom === false && !pending.questions[index].options.includes(answer))))) {
     throw new InvalidQuestionAnswerError();
   }
   return settle(key, pending, { action: 'answer', answers: answers.map(selected => [...selected]) });

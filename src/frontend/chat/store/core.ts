@@ -1,0 +1,279 @@
+import isEqual from 'lodash/isEqual';
+import { createStore } from 'zustand/vanilla';
+import {
+  chatGroupOf,
+  compareChats,
+  isInChatList,
+  type ChatListQuery,
+  type ConversationListItem,
+  type Matter,
+} from '@/shared/types/chatPage';
+import { findMessage } from './messagePages';
+import {
+  problemId,
+  type ChatContent,
+  type ChatPageState,
+  type ChatProblem,
+  type ProblemAbout,
+} from './state';
+
+/** How much of a list the server has given so far. */
+export interface LoadedList {
+  query: ChatListQuery;
+  /** The last chat of the last page. Everything in front of it is known, what stands behind it is still to come. */
+  end?: ConversationListItem;
+  cursor?: string;
+  total: number;
+  loaded: boolean;
+}
+
+/**
+ * One change this person made, until the server's copy has it. It is never written into the copy: what the page shows
+ * is the copy with these changes on top, in the order they were made.
+ */
+export interface OwnChange {
+  chats: ReadonlySet<string>;
+  row?: (row: ConversationListItem | undefined) => ConversationListItem | undefined;
+  content?: (content: ChatContent | undefined) => ChatContent | undefined;
+  hidesMatter?: (matter: Matter) => boolean;
+}
+
+const emptyState: ChatPageState = {
+  rows: new Map(),
+  list: { query: {}, order: [], needsYou: 0, working: 0, total: 0, more: false, loaded: false },
+  chats: new Map(),
+  matters: new Map(),
+  drafts: new Map(),
+  unfolded: new Map(),
+  problems: new Map(),
+  connected: false,
+};
+
+type Rows = ReadonlyMap<string, ConversationListItem>;
+
+function stands(row: ConversationListItem | undefined, list: LoadedList): boolean {
+  return row !== undefined
+    && isInChatList(row, list.query)
+    && (list.end === undefined || compareChats(row, list.end) <= 0);
+}
+
+function placeIn(order: readonly string[], row: ConversationListItem, rows: Rows): number {
+  let low = 0;
+  let high = order.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (compareChats(row, rows.get(order[middle])!) < 0) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
+
+function orderAgain(before: readonly string[], changed: ReadonlySet<string>, rows: Rows, list: LoadedList) {
+  const order = before.filter(id => !changed.has(id));
+  for (const id of changed) {
+    const row = rows.get(id);
+    if (row && stands(row, list)) order.splice(placeIn(order, row, rows), 0, id);
+  }
+  return isEqual(order, before) ? before : order;
+}
+
+function orderAll(before: readonly string[], rows: Rows, list: LoadedList) {
+  const order = [...rows.values()].filter(row => stands(row, list)).sort(compareChats).map(row => row.id);
+  return isEqual(order, before) ? before : order;
+}
+
+/** A message stands in the pages or among the person's own messages, never in both. */
+function withoutPlacedMessages(content: ChatContent): ChatContent {
+  const outbox = content.outbox.filter(message => !findMessage(content.pages, message.clientId));
+  return outbox.length === content.outbox.length ? content : { ...content, outbox };
+}
+
+/** A page nobody sees gets no frames. Returns what takes the request back. */
+function nextFrame(callback: () => void): () => void {
+  if (globalThis.document?.visibilityState === 'visible') {
+    const frame = requestAnimationFrame(callback);
+    return () => cancelAnimationFrame(frame);
+  }
+  const timer = setTimeout(callback);
+  return () => clearTimeout(timer);
+}
+
+/** Holds the server's copies and the person's own changes, and publishes what the two give together. */
+export function createCore() {
+  const state = createStore<ChatPageState>(() => emptyState);
+  const rows = new Map<string, ConversationListItem>();
+  const contents = new Map<string, ChatContent>();
+  let matters: ReadonlyMap<string, Matter> = new Map();
+  let list: LoadedList = { query: {}, total: 0, loaded: false };
+  const ownChanges = new Set<OwnChange>();
+
+  let changedRows = new Set<string>();
+  let changedContents = new Set<string>();
+  let mattersChanged = false;
+  let listChanged = false;
+  let rangeChanged = false;
+  let local: Partial<ChatPageState> = {};
+  let cancelFrame: (() => void) | undefined;
+
+  const changesOf = (chatId: string) => [...ownChanges].filter(change => change.chats.has(chatId));
+
+  const shownRows = (before: Rows): Rows => {
+    if (!changedRows.size) return before;
+    const shown = new Map(before);
+    let same = true;
+    for (const id of changedRows) {
+      const row = changesOf(id).reduce((value, change) => change.row ? change.row(value) : value, rows.get(id));
+      if (isEqual(row, before.get(id))) continue;
+      same = false;
+      if (row) shown.set(id, row);
+      else shown.delete(id);
+    }
+    return same ? before : shown;
+  };
+
+  const shownList = (before: ChatPageState, now: Rows) => {
+    if (!listChanged && now === before.rows) return before.list;
+    const order = rangeChanged
+      ? orderAll(before.list.order, now, list)
+      : orderAgain(before.list.order, changedRows, now, list);
+    const groups = { 'needs-you': 0, working: 0 };
+    for (const id of order) {
+      const group = chatGroupOf(now.get(id)!);
+      if (group !== 'needs-you' && group !== 'working') break;
+      groups[group] += 1;
+    }
+    const shown = {
+      query: list.query,
+      order,
+      needsYou: groups['needs-you'],
+      working: groups.working,
+      total: list.loaded && list.cursor === undefined ? order.length : list.total,
+      more: list.cursor !== undefined,
+      loaded: list.loaded,
+    };
+    return isEqual(shown, before.list) ? before.list : shown;
+  };
+
+  const shownChats = (before: ChatPageState['chats']) => {
+    if (!changedContents.size) return before;
+    const shown = new Map(before);
+    for (const id of changedContents) {
+      const content = changesOf(id)
+        .reduce((value, change) => change.content ? change.content(value) : value, contents.get(id));
+      if (content) shown.set(id, withoutPlacedMessages(content));
+      else shown.delete(id);
+    }
+    return shown;
+  };
+
+  const shownMatters = (before: ChatPageState['matters']) => {
+    if (!mattersChanged) return before;
+    const hiding = [...ownChanges].filter(change => change.hidesMatter);
+    if (!hiding.length) return matters;
+    return new Map([...matters].filter(([, matter]) => !hiding.some(change => change.hidesMatter!(matter))));
+  };
+
+  /** Shows everything that changed since the last time, all at once. */
+  const publish = () => {
+    cancelFrame?.();
+    cancelFrame = undefined;
+    const before = state.getState();
+    const now = shownRows(before.rows);
+    const next: ChatPageState = {
+      ...before,
+      ...local,
+      rows: now,
+      list: shownList(before, now),
+      chats: shownChats(before.chats),
+      matters: shownMatters(before.matters),
+    };
+    changedRows = new Set();
+    changedContents = new Set();
+    mattersChanged = false;
+    listChanged = false;
+    rangeChanged = false;
+    local = {};
+    if (Object.entries(next).some(([key, value]) => before[key as keyof ChatPageState] !== value)) {
+      state.setState(next, true);
+    }
+  };
+
+  /** What the server says is shown with the next frame: many words, one repaint. */
+  const publishSoon = () => {
+    cancelFrame ??= nextFrame(publish);
+  };
+
+  const touch = (change: OwnChange) => {
+    for (const id of change.chats) {
+      if (change.row) changedRows.add(id);
+      if (change.content) changedContents.add(id);
+    }
+    mattersChanged ||= change.hidesMatter !== undefined;
+    publishSoon();
+  };
+
+  const setLocal = (patch: Partial<ChatPageState>) => {
+    local = { ...local, ...patch };
+    publishSoon();
+  };
+
+  return {
+    state,
+    publish,
+    setLocal,
+    openedChat: () => 'openedChat' in local ? local.openedChat : state.getState().openedChat,
+    /** What the server said last, without the person's own changes. */
+    server: {
+      row: (id: string) => rows.get(id),
+      rowIds: () => [...rows.keys()],
+      content: (id: string) => contents.get(id),
+      contentIds: () => [...contents.keys()],
+      list: () => list,
+      setRow(id: string, row: ConversationListItem | undefined) {
+        if (row) rows.set(id, row);
+        else rows.delete(id);
+        changedRows.add(id);
+        publishSoon();
+      },
+      setContent(id: string, content: ChatContent | undefined) {
+        if (content) contents.set(id, content);
+        else contents.delete(id);
+        changedContents.add(id);
+        publishSoon();
+      },
+      matters: () => matters,
+      setMatters(next: ReadonlyMap<string, Matter>) {
+        matters = next;
+        mattersChanged = true;
+        publishSoon();
+      },
+      setList(next: LoadedList) {
+        rangeChanged ||= next.query !== list.query || next.end !== list.end;
+        listChanged = true;
+        list = next;
+        publishSoon();
+      },
+    },
+    addChange(change: OwnChange) {
+      ownChanges.add(change);
+      touch(change);
+    },
+    /** A change that is there now shows something else. */
+    touchChange: touch,
+    dropChange(change: OwnChange) {
+      ownChanges.delete(change);
+      touch(change);
+    },
+    setProblem(about: ProblemAbout, id: string | undefined, problem: ChatProblem | undefined) {
+      const key = problemId(about, id);
+      const before = local.problems ?? state.getState().problems;
+      if (isEqual(before.get(key), problem)) return;
+      const problems = new Map(before);
+      if (problem) problems.set(key, problem);
+      else problems.delete(key);
+      setLocal({ problems });
+    },
+  };
+}
+
+export type Core = ReturnType<typeof createCore>;

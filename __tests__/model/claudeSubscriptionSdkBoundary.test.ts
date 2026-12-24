@@ -262,13 +262,72 @@ describe('ClaudeSubscriptionAdapter — every tool call keeps its own answer', (
     }))).rejects.toBe(lost);
   });
 
-  it('still fails when a call got no answer from anyone', async () => {
+  it('counts the finished answer although a call got no answer from anyone, and the next turn is told so', async () => {
+    let finishLate!: (value: string) => void;
+    let late: Promise<unknown> | undefined;
     queryMock.mockImplementationOnce(({ options }: { options: SdkOptions }) => (async function* () {
       await preToolUse(options, 'local', 'orphaned');
-      yield success('orphan');
+      await preToolUse(options, 'local', 'still-running', { slow: true });
+      late = handlerOf(options, 'local')({ slow: true }, sentWith('still-running')).catch(() => undefined);
+      yield { type: 'assistant', uuid: 'frame-1', message: { id: 'msg-1', content: [{ type: 'text', text: 'All done.' }] } };
+      yield success('All done.');
     })());
-    await expect(new ClaudeSubscriptionAdapter().createCompletion(baseInput({
+    const result = await new ClaudeSubscriptionAdapter().createCompletion(baseInput({
+      tools: localTool(), localToolExecutors: { local: () => new Promise<string>(resolve => { finishLate = resolve; }) },
+    }));
+    expect(result.completion.choices[0].message.content).toBe('All done.');
+    expect(toolAnswers(result.transcript)).toEqual([
+      ['orphaned', expect.stringMatching(/not known.*may already have taken effect/)],
+      ['still-running', expect.stringMatching(/not known.*may already have taken effect/)],
+    ]);
+    expect(result.transcript!.at(-1)).toMatchObject({ role: 'assistant', content: 'All done.' });
+    const recorded = result.transcript!.length;
+    finishLate('late');
+    await late;
+    expect(result.transcript).toHaveLength(recorded);
+  });
+
+  const streamed = (event: Record<string, unknown>) => ({ type: 'stream_event', uuid: 'part', session_id: 'boundary-session', parent_tool_use_id: null, event });
+  const answerFrames = (stopReason: string) => [
+    streamed({ type: 'message_start', message: { id: 'msg-1' } }),
+    { type: 'assistant', uuid: 'frame-1', message: { id: 'msg-1', content: [{ type: 'text', text: 'All done.' }] } },
+    streamed({ type: 'message_delta', delta: { stop_reason: stopReason }, usage: { output_tokens: 3 } }),
+    streamed({ type: 'message_stop' }),
+  ];
+
+  it.each(['ends', 'fails'])('counts the finished answer when the connection %s right after it', async how => {
+    queryMock.mockImplementationOnce(() => (async function* () {
+      yield* answerFrames('end_turn');
+      if (how === 'fails') throw new Error('Claude Code process exited with code 1');
+    })());
+    const result = await new ClaudeSubscriptionAdapter().createCompletion(baseInput());
+    expect(result.completion.choices[0].message.content).toBe('All done.');
+    expect(result.transcript).toHaveLength(1);
+  });
+
+  it.each([['tool_use', []], ['end_turn', [streamed({ type: 'message_start', message: { id: 'msg-2' } })]]])(
+    'still fails when Claude Code goes away in the middle of its work (%s)', async (stopReason, more) => {
+      queryMock.mockImplementationOnce(() => (async function* () {
+        yield* answerFrames(stopReason);
+        yield* more;
+        throw new Error('Claude Code process exited with code 1');
+      })());
+      await expect(new ClaudeSubscriptionAdapter().createCompletion(baseInput())).rejects.toThrow('exited with code 1');
+    });
+
+  it('ends once Claude Code is idle, although a call of its background work got no answer', async () => {
+    queryMock.mockImplementationOnce(({ options }: { options: SdkOptions }) => (async function* () {
+      await preToolUse(options, 'local', 'orphaned');
+      yield { type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'work', task_type: 'local_agent' }] };
+      yield success('All done.');
+      yield { type: 'system', subtype: 'background_tasks_changed', tasks: [] };
+      yield { type: 'system', subtype: 'session_state_changed', state: 'idle' };
+      throw new Error('FLUJO still waits for Claude Code');
+    })());
+    const result = await new ClaudeSubscriptionAdapter().createCompletion(baseInput({
       tools: localTool(), localToolExecutors: { local: async () => 'ran' },
-    }))).rejects.toThrow('Claude terminal result has unresolved tool calls.');
+    }));
+    expect(result.completion.choices[0].message.content).toBe('All done.');
+    expect(toolAnswers(result.transcript)).toEqual([['orphaned', expect.stringContaining('not known')]]);
   });
 });

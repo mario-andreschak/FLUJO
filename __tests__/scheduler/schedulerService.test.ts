@@ -672,7 +672,7 @@ describe('SchedulerService', () => {
     }
   });
 
-  it('run history is a ring buffer capped at 100 records', async () => {
+  it('the run history keeps every run', async () => {
     const { execution } = await scheduler.create(scheduleInput());
     const { appendRunRecord } = await import('@/backend/services/scheduler/runHistory');
     for (let i = 0; i < 105; i++) {
@@ -685,9 +685,8 @@ describe('SchedulerService', () => {
       });
     }
     const runs = readRuns(execution!.id);
-    expect(runs).toHaveLength(100);
-    expect(runs[0].runId).toBe('run-5');
-    expect(runs[99].runId).toBe('run-104');
+    expect(runs).toHaveLength(105);
+    expect(runs[0].runId).toBe('run-0');
   });
 
   it('concurrent history appends do not lose records', async () => {

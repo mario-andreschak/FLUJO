@@ -22,7 +22,10 @@ import { latestMeetingSequence, readMeetingEvents } from '@/backend/services/mee
 import {
   createMeeting,
   createMeetingRecord,
+  deleteCopiedChat,
   getMeeting,
+  keepCopiedChat,
+  loadCopiedChat,
   saveMeeting,
 } from '@/backend/services/meetings/store';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -638,6 +641,21 @@ function lastNewAssistantMessage(
     && (Boolean(textFromMessage(message)) || Boolean(message.media?.length)));
 }
 
+/** A chat that exists already is never taken over or refused: its participant gets a chat of its own that starts from this copy. */
+async function copyExistingChats(participants: CreateMeetingInput['participants']) {
+  const copies = new Map<string, FlujoChatMessage[]>();
+  if (!Array.isArray(participants)) return { participants, copies };
+  const withOwnChats = await Promise.all(participants.map(async (participant) => {
+    if (typeof participant?.conversationId !== 'string') return participant;
+    const chat = await loadConversationState(participant.conversationId, { throwOnReadError: true });
+    if (!chat) return participant;
+    const conversationId = randomUUID();
+    copies.set(conversationId, structuredClone(chat.messages ?? []));
+    return { ...participant, conversationId };
+  }));
+  return { participants: withOwnChats, copies };
+}
+
 async function runParticipantTurn(
   meeting: MeetingRecord,
   participant: MeetingParticipant,
@@ -684,7 +702,7 @@ async function runParticipantTurn(
           );
         }
       }
-      const previousMessages = existing?.messages ?? [];
+      const previousMessages = existing?.messages ?? await loadCopiedChat(participant.conversationId);
       const previousIds = new Set(previousMessages.map((message) => message.id));
       const executionAuthority = meetingExecutionAuthority(
         meeting.id,
@@ -744,6 +762,10 @@ async function runParticipantTurn(
       }
       if (result.status === 'error') {
         throw new Error(result.error?.message ?? 'Participant flow failed.');
+      }
+      if (!existing) {
+        await deleteCopiedChat(participant.conversationId)
+          .catch((error) => log.warn('A copied chat that is no longer needed could not be deleted', { meetingId: meeting.id, error }));
       }
       const assistant = lastNewAssistantMessage(result, previousIds);
       const newMedia = [...result.messages].reverse().find((message) =>
@@ -1133,8 +1155,9 @@ export class MeetingEngine {
     // Validate/normalize the request before deriving a filesystem lock id. When
     // the caller omitted an id, carry this generated id into the eventual
     // persisted constructor so the admission lock protects the exact record.
-    const meetingId = createMeetingRecord(input).id;
-    const creationInput = input.id ? input : { ...input, id: meetingId };
+    const { participants, copies } = await copyExistingChats(input.participants);
+    const meetingId = createMeetingRecord({ ...input, participants }).id;
+    const creationInput = { ...input, participants, id: meetingId };
     const seenPersonaIds = new Set<string>();
     for (const participant of input.participants) {
       if (!participant.personaId) continue;
@@ -1158,12 +1181,6 @@ export class MeetingEngine {
         throw new Error(`Participant flow ${participant.flowId} has no Start node.`);
       }
     }));
-    for (const participant of input.participants) {
-      if (!participant.conversationId) continue;
-      if (await loadConversationState(participant.conversationId)) {
-        throw new Error(`Conversation ${participant.conversationId} is already in use.`);
-      }
-    }
     await this.failpoints.afterCreateValidationBeforePersist?.();
 
     const personaIds = [...seenPersonaIds].sort();
@@ -1177,7 +1194,11 @@ export class MeetingEngine {
         const personaBehaviorRevisionPins = await resolvePersonaBehaviorRevisionPins(
           input.participants,
         );
-        let meeting = await createMeeting(creationInput, personaBehaviorRevisionPins);
+        await Promise.all([...copies].map(([conversationId, messages]) => keepCopiedChat(conversationId, messages)));
+        let meeting = await createMeeting(creationInput, personaBehaviorRevisionPins).catch(async (error) => {
+          await Promise.allSettled([...copies.keys()].map(deleteCopiedChat));
+          throw error;
+        });
         const event = await meetingEventBus.emit(meeting.id, {
           type: 'meeting:created',
           audience: 'public',
@@ -1538,8 +1559,8 @@ export class MeetingEngine {
    */
   async messageParticipants(meetingId: string, content: string): Promise<MeetingEvent> {
     const normalizedContent = content.trim();
-    if (!normalizedContent || normalizedContent.length > 12_000) {
-      throw new Error('Participant message must contain between 1 and 12,000 characters.');
+    if (!normalizedContent) {
+      throw new Error('Participant message must contain text.');
     }
 
     return withControlLock(meetingId, async () => {
@@ -2383,7 +2404,7 @@ export class MeetingEngine {
           requestParticipantId: participant.id,
           participantIds: participants,
           topic: action.topic,
-          maxRounds: Math.max(1, Math.min(action.maxRounds ?? 2, 12)),
+          maxRounds: Math.max(1, action.maxRounds ?? 2),
           eventId,
         });
       }

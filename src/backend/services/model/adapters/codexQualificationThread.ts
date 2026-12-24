@@ -75,7 +75,7 @@ export function createQualificationCodexThread(input: {
             args:['app-server','--stdio',...nativeCodexStartupArguments({cwd:input.cwd,config:input.config,
               authentication,neutralTrustOverrides:input.configOverrides})],env:input.env,cwd:input.cwd,
             owner:input.owner,register:input.register,signal:input.signal,onNotification});
-          void child.registration.close.then(()=>{processClosed=true;wake?.();});
+          void child.registration.ended.then(()=>{processClosed=true;wake?.();});
           options.signal?.throwIfAborted();
           await child.request('initialize',{clientInfo:{name:'flujo_source',title:'FLUJO Source',version:'3.46.3'}});
           child.notify('initialized');

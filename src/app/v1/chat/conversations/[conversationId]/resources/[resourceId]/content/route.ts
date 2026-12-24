@@ -1,10 +1,8 @@
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { NextRequest, NextResponse } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import {
   buildRunResourceUri,
-  readRunResource,
   readRunResourceRange,
 } from '@/backend/services/runResources';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -15,10 +13,27 @@ import { storedFileHeaders } from '@/shared/contentDisposition';
 /**
  * Browser-facing payload endpoint for persisted model/tool media.
  *
- * The run-resource index remains the source of truth; this route simply turns
- * its MCP read shape back into HTTP bytes so <img>, <audio>, and <video> can
- * consume it without putting base64 in conversation JSON.
+ * The run-resource index remains the source of truth; this route hands out its
+ * bytes page by page so <img>, <audio>, and <video> can consume a file of any
+ * size without putting base64 in conversation JSON.
  */
+const PAGE_BYTES = 4 * 1024 * 1024;
+
+function restOfFile(uri: string, first: Buffer, total: number): ReadableStream<Uint8Array> {
+  let sent = 0;
+  let next: Buffer | undefined = first;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const data = next ?? (await readRunResourceRange(uri, sent, sent + PAGE_BYTES - 1))?.data;
+      next = undefined;
+      if (!data?.byteLength && sent < total) return controller.error(new Error('The file is not here any more.'));
+      if (data?.byteLength) controller.enqueue(Uint8Array.from(data));
+      sent += data?.byteLength ?? 0;
+      if (sent >= total) controller.close();
+    },
+  });
+}
+
 async function GET_handler(
   request: NextRequest,
   {
@@ -54,7 +69,7 @@ async function GET_handler(
         return new NextResponse(null, { status: 416 });
       }
       const start = Number(match[1]);
-      const end = match[2] ? Number(match[2]) : Number.MAX_SAFE_INTEGER;
+      const end = match[2] ? Number(match[2]) : start + PAGE_BYTES - 1;
       const ranged = await readRunResourceRange(uri, start, end, access);
       if (!ranged) {
         return NextResponse.json({ error: 'Resource not found' }, { status: 404 });
@@ -77,31 +92,19 @@ async function GET_handler(
       });
     }
 
-    const read = await readRunResource(uri, {
-      at: Date.now(),
-      source: 'res-ref',
-    });
+    const read = await readRunResourceRange(uri, 0, PAGE_BYTES - 1, access);
     if (!read) {
       return NextResponse.json({ error: 'Resource not found' }, { status: 404 });
     }
-    const content = read.contents.contents[0];
-    if (!content || ('text' in content && read.entry.kind === 'link')) {
-      return NextResponse.json({ error: 'Resource has no local payload' }, { status: 404 });
-    }
-
-    const body = 'blob' in content && content.blob
-      ? Buffer.from(content.blob, 'base64')
-      : Buffer.from(('text' in content && content.text) || '', 'utf8');
-    return new NextResponse(body, {
+    return new NextResponse(restOfFile(uri, read.data, read.total), {
       headers: {
-        ...storedFileHeaders(content.mimeType ?? read.entry.mimeType, read.entry.name ?? read.entry.id),
-        'Content-Length': String(body.byteLength),
+        ...storedFileHeaders(read.entry.mimeType, read.entry.name ?? read.entry.id),
+        'Content-Length': String(read.total),
         'Accept-Ranges': 'bytes',
         'Cache-Control': 'private, max-age=31536000, immutable',
       },
     });
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
     if (error instanceof Error && error.message.startsWith('Unsafe run-resource')) {
       return NextResponse.json({ error: 'Invalid resource identifier' }, { status: 400 });
     }

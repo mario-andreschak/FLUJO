@@ -15,16 +15,17 @@ import {
   RunResourceSettings,
   DEFAULT_RUN_RESOURCE_SETTINGS,
 } from '@/shared/types/runResources';
+import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import type { MCPReadResourceResult } from '@/shared/types/mcp';
 import type { VisualArchiveResourceMetadata } from '@/shared/types/visualArchive';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
+import { copyChangingFile } from '@/utils/copyChangingFile';
 import { readPayloadProjection } from './readPayloadProjection';
 import { copyPayloadSnapshot, fingerprintPayloadSnapshot } from './copyPayloadSnapshot';
 import { prepareJsonPayload } from './jsonPayload';
-import { withRunResourceCopyAdmission } from './copyAdmission';
+import { waitingLine } from '@/utils/waitingLine';
 import { clearRunResourceIndexCache, invalidateRunResourceIndex, loadRunResourceIndex, publishRunResourceIndex } from './indexCache';
-export { getRunResourceCopyPressure } from './copyAdmission';
-export { getRunResourceIndexPressure, RunResourceIndexPressureError } from './indexCache';
+export { getRunResourceIndexPressure } from './indexCache';
 
 /**
  * Run-scoped resource store (Tier 3 data flow).
@@ -39,12 +40,14 @@ export { getRunResourceIndexPressure, RunResourceIndexPressureError } from './in
  * (auto-capture) import THIS module, and pulling their imports in here would
  * join the internalTools import cycle.
  *
+ * There is no limit per resource or chat: only a full disk keeps a payload out.
  * Writes never throw at callers that must not fail a run: writeRunResource
- * returns a `{ skipped }` marker instead when a cap refuses the payload, and
- * capture call sites treat any thrown error as "keep the inline content".
+ * returns a `{ skipped }` marker then, and capture call sites treat any thrown
+ * error as "keep the inline content".
  */
 
 const log = createLogger('backend/services/runResources');
+const copies = waitingLine('run resources: copies');
 
 // Mutable so tests can point the store at a temp directory (same seam pattern
 // as conversationLog's _setConversationLogDirForTests).
@@ -236,15 +239,16 @@ export type WriteRunResourceInput = {
   mimeType?: string;
   kind: RunResourceKind;
   /** Payload; absent for kind 'link' (a tracked pointer, no stored bytes).
-   * JSON data is measured before admission and persisted in bounded chunks. */
-  data?: { text: string } | { base64: string } | { json: unknown };
+   * JSON data is measured first and persisted in bounded chunks;
+   * `file` names a file of FLUJO's own, which moves into the store under `id`:
+   * asking again with the same id finds what was kept. */
+  data?: { text: string } | { base64: string } | { json: unknown } | { file: string; id: string };
   producedBy: RunResourceProducer;
   origin?: { server: string; uri: string };
   archive?: VisualArchiveResourceMetadata;
 };
 
-export type WriteRunResourceResult = RunResourceEntry | { skipped: 'size-cap' | 'conversation-cap' };
-export type CopyRunResourceResult = WriteRunResourceResult | { skipped: 'copy-pressure' };
+export type WriteRunResourceResult = RunResourceEntry | { skipped: 'disk-full' };
 
 export class RunResourceIdempotencyError extends Error {
   constructor() { super('Run-resource idempotency key conflicts with different content or metadata'); this.name = 'RunResourceIdempotencyError'; }
@@ -263,22 +267,42 @@ export type CopyRunResourceInput = {
 
 export async function writeRunResource(input: WriteRunResourceInput): Promise<WriteRunResourceResult> {
   assertSafeId(input.conversationId, 'conversationId');
-  const settings = await getRunResourceSettings();
-
   if (input.data && 'json' in input.data) {
-    return storePreparedRunResource(input, settings, prepareJsonPayload(input.data.json));
+    return storePreparedRunResource(input, prepareJsonPayload(input.data.json));
   }
 
-  // Measure before allocating UTF-8. The per-conversation quota transaction
-  // invokes persist only after both quotas (and an existing receipt) pass.
+  if (input.data && 'file' in input.data) {
+    const { file: source, id } = input.data;
+    assertSafeId(id, 'id');
+    // An earlier try may have moved the file and then failed to write the index.
+    const { size } = await fs.stat(source).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return fs.stat(payloadPath(input.conversationId, id));
+    });
+    return storePreparedRunResource(input, {
+      id, size, encoding: input.kind === 'text' ? 'utf8' : 'base64',
+      persist: async filename => {
+        await fs.rename(source, filename).catch(async (error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return fs.access(filename);
+          if (error.code !== 'EXDEV') throw error;
+          await copyChangingFile(source, filename);
+          await fs.rm(source, { force: true });
+        });
+        return undefined;
+      },
+    });
+  }
+
+  // Measure before allocating UTF-8: a retried effect is found by its receipt
+  // without encoding the text again.
   if (input.data && 'text' in input.data) {
     const text = input.data.text;
-    return storePreparedRunResource(input, settings, {
+    return storePreparedRunResource(input, {
       size: Buffer.byteLength(text, 'utf8'), encoding: 'utf8',
       fingerprint: input.idempotencyKey ? async () => createHash('sha256').update(text).digest('hex') : undefined,
       persist: async filename => {
         const payload = Buffer.from(text, 'utf8');
-        await fs.writeFile(filename, payload, { flag: 'wx' });
+        await writeNewFile(filename, payload);
         return createHash('sha256').update(payload).digest('hex');
       },
     });
@@ -292,29 +316,42 @@ export async function writeRunResource(input: WriteRunResourceInput): Promise<Wr
       encoding = 'base64';
     }
   }
-  return storePreparedRunResource(input, settings, {
+  return storePreparedRunResource(input, {
     size: payload?.byteLength ?? 0,
     encoding,
     persist: payload ? async filename => {
-      await fs.writeFile(filename, payload, { flag: 'wx' });
+      await writeNewFile(filename, payload);
       return createHash('sha256').update(payload).digest('hex');
     } : undefined,
   });
 }
 
-function isDurableTextSummary(entry: RunResourceEntry): boolean {
-  if (typeof entry.spillQuotaExempt === 'boolean') return entry.spillQuotaExempt;
-  // Older summaries predate the explicit classification. Structured payloads
-  // written now always record false, regardless of their supplied MIME label.
-  return entry.producedBy.source === 'compaction-artifact' && entry.kind === 'text'
-    && entry.encoding === 'utf8' && (!entry.mimeType || /^text\/(plain|markdown)(?:;|$)/i.test(entry.mimeType));
+const isFromPerson = (producer: RunResourceProducer) => producer.source === 'user-input';
+
+/** The entry of this address when it is a file or text a person added to that chat. */
+export async function fileFromPerson(uri: string): Promise<RunResourceEntry | undefined> {
+  const parsed = parseRunResourceUri(uri);
+  if (!parsed) return undefined;
+  const entry = (await loadIndex(parsed.conversationId)).find(({ id }) => id === parsed.id);
+  return entry && isFromPerson(entry.producedBy) ? structuredClone(entry) : undefined;
 }
 
-/** The same quota/overwrite transaction serves ordinary writes and streamed copies. */
+/** Leaves no half-written file behind, so the same write can be tried again. */
+async function writeNewFile(filename: string, payload: Buffer): Promise<void> {
+  try {
+    await fs.writeFile(filename, payload, { flag: 'wx' });
+  } catch (error) {
+    if (fileErrorCode(error) !== 'EEXIST') await fs.rm(filename, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+const isDiskFull = (error: unknown) => ['ENOSPC', 'EDQUOT'].includes(fileErrorCode(error) ?? '');
+
+/** The same overwrite transaction serves ordinary writes and streamed copies. */
 async function storePreparedRunResource(
   input: WriteRunResourceInput,
-  settings: RunResourceSettings,
-  payload: { size: number; encoding: 'utf8' | 'base64'; fingerprint?: string | (() => Promise<string>); persist?: (filename: string) => Promise<string> },
+  payload: { id?: string; size: number; encoding: 'utf8' | 'base64'; fingerprint?: string | (() => Promise<string>); persist?: (filename: string) => Promise<string | undefined> },
 ): Promise<WriteRunResourceResult> {
   const { size, encoding } = payload;
   let contentFingerprint: string | undefined;
@@ -328,48 +365,30 @@ async function storePreparedRunResource(
   })).digest('hex');
   };
   if (input.idempotencyKey && payload.persist && !payload.fingerprint) throw new Error('Run-resource idempotency requires a content fingerprint');
-  const durableMemory = input.producedBy.source === 'compaction-artifact' && input.kind === 'text'
-    && encoding === 'utf8' && input.data !== undefined && 'text' in input.data
-    && (!input.mimeType || /^text\/(plain|markdown)(?:;|$)/i.test(input.mimeType));
-  const oversized = !durableMemory && size > settings.maxResourceBytes;
-  if (oversized && !input.idempotencyKey) {
-    log.warn(`Run-resource write skipped (size ${size} > cap ${settings.maxResourceBytes})`, {
-      conversationId: input.conversationId, name: input.name, kind: input.kind,
-    });
-    return { skipped: 'size-cap' };
-  }
-
   let replacedToUnlink: RunResourceEntry | undefined;
 
-  // The read (loadIndex), the conversation-byte cap check, the payload file
-  // write, and the index compute all run INSIDE one per-conversation critical
-  // section, so a concurrent writer to the same conversation can never clobber
-  // this write and the payload + index stay mutually consistent.
-  const result = await mutateIndex<WriteRunResourceResult>(input.conversationId, async (entries) => {
+  // The read (loadIndex), the payload file write, and the index compute all run
+  // INSIDE one per-conversation critical section, so a concurrent writer to the
+  // same conversation can never clobber this write and the payload + index stay
+  // mutually consistent.
+  const store = () => mutateIndex<RunResourceEntry>(input.conversationId, async (entries) => {
+    const kept = payload.id ? entries.find(entry => entry.id === payload.id) : undefined;
+    if (kept) return { next: entries, result: kept };
     const priorEffect = input.idempotencyKey ? entries.find(entry => entry.idempotencyKey === input.idempotencyKey) : undefined;
     if (priorEffect) {
       if (priorEffect.size !== size) throw new RunResourceIdempotencyError();
       if (priorEffect.effectFingerprint !== await fingerprintEffect()) throw new RunResourceIdempotencyError();
       return { next: entries, result: priorEffect };
     }
-    if (oversized) return { next: entries, result: { skipped: 'size-cap' } };
     // Named overwrite: a repeated captureResource NAME replaces the previous
     // entry (and its payload) so `${res:NAME}` is stable — mirrors the
     // captureVariable last-write-wins semantics.
     const replaced = input.name ? entries.find(e => e.name === input.name) : undefined;
 
-    const usedBytes = entries.reduce((sum, e) => sum + ((e === replaced && !e.idempotencyKey) || isDurableTextSummary(e) ? 0 : e.size), 0);
-    if (!durableMemory && usedBytes + size > settings.maxConversationBytes) {
-      log.warn(`Run-resource write skipped (conversation budget ${usedBytes}+${size} > ${settings.maxConversationBytes})`, {
-        conversationId: input.conversationId, name: input.name, kind: input.kind,
-      });
-      return { next: entries, result: { skipped: 'conversation-cap' } };
-    }
-
     let sha256: string | undefined;
     const effectFingerprint = await fingerprintEffect();
     const id = input.idempotencyKey ? createHash('sha256').update(input.conversationId).update('\0')
-      .update(input.idempotencyKey).update('\0').update(effectFingerprint!).digest('hex') : randomUUID();
+      .update(input.idempotencyKey).update('\0').update(effectFingerprint!).digest('hex') : payload.id ?? randomUUID();
     if (payload.persist) {
       await fs.mkdir(conversationDir(input.conversationId), { recursive: true });
       const filename = payloadPath(input.conversationId, id);
@@ -397,7 +416,7 @@ async function storePreparedRunResource(
           }
         } finally { await previous?.close(); }
       }
-      sha256 ??= await payload.persist(filename);
+      sha256 ??= await retryTransientFileOperation(() => payload.persist!(filename), { label: 'run-resource-write' });
     }
     const entry: RunResourceEntry = {
       id,
@@ -410,7 +429,6 @@ async function storePreparedRunResource(
       sha256,
       kind: input.kind,
       encoding,
-      spillQuotaExempt: durableMemory,
       createdAt: Date.now(),
       producedBy: input.producedBy,
       origin: input.origin,
@@ -429,6 +447,14 @@ async function storePreparedRunResource(
     log.debug(`Stored run resource ${entry.uri}`, { kind: entry.kind, size, name: entry.name });
     return { next, result: entry };
   });
+  let result: RunResourceEntry;
+  try {
+    result = await store();
+  } catch (error) {
+    if (!isDiskFull(error)) throw error;
+    log.warn('The disk is full: a run resource is not stored', { conversationId: input.conversationId, name: input.name, kind: input.kind, size });
+    return { skipped: 'disk-full' };
+  }
 
   if (replacedToUnlink) {
     // Best-effort: the replaced payload is already unreferenced by the index.
@@ -624,17 +650,17 @@ export async function readRunResourceRange(
  * child URI directly creates a visible attachment that `read_resource` quite
  * correctly refuses. This promotion helper preserves the bytes and MIME/kind
  * metadata while issuing a new parent-owned URI. It streams the opened bytes
- * through the same quota/overwrite transaction without text/base64 clones.
+ * through the same overwrite transaction without text/base64 clones.
  */
 export async function copyRunResourceToConversation(
   input: CopyRunResourceInput,
-): Promise<CopyRunResourceResult | null> {
+): Promise<WriteRunResourceResult | null> {
   assertSafeId(input.conversationId, 'conversationId');
   const parsed = parseRunResourceUri(input.uri);
   if (!parsed) return null;
   // Enter the workspace gate first: a copy blocked behind a snapshot must not
   // hold a slot needed by an already admitted mutation that the snapshot drains.
-  return withWorkspaceMutation(() => withRunResourceCopyAdmission(async () => {
+  return withWorkspaceMutation(() => copies.run(async () => {
     const entries = await loadIndex(parsed.conversationId);
     const source = entries.find(entry => entry.id === parsed.id);
     if (!source) return null;
@@ -662,8 +688,7 @@ export async function copyRunResourceToConversation(
     }
     try {
       if (source.conversationId === input.conversationId) return structuredClone(source);
-      const settings = await getRunResourceSettings();
-      return await storePreparedRunResource(destination, settings, {
+      return await storePreparedRunResource(destination, {
         size: Number(initial.size), encoding: source.encoding,
         fingerprint: input.idempotencyKey ? () => fingerprintPayloadSnapshot(handle, initial) : undefined,
         persist: filename => copyPayloadSnapshot(handle, initial, filename),
@@ -813,83 +838,12 @@ export function withRunResourcesOf(conversationId: string, task: () => Promise<v
   });
 }
 
-/** Remove a conversation's resources (called from conversation DELETE). */
+/** Remove a conversation's resources, with the chat. Nothing removes them because of their age or number. */
 export async function deleteRunResources(conversationId: string): Promise<void> {
   await withRunResourcesOf(conversationId, async () => {
-    try {
-      await fs.rm(conversationDir(conversationId), { recursive: true, force: true });
-      log.debug(`Deleted run resources for conversation ${conversationId}`);
-    } catch (error) {
-      log.warn(`Failed to delete run resources for ${conversationId}`, error);
-    }
+    await fs.rm(conversationDir(conversationId), { recursive: true, force: true });
+    log.debug(`Deleted run resources for conversation ${conversationId}`);
   });
-}
-
-/**
- * Retention sweep (issue #251): delete spilled run resources whose `createdAt`
- * is older than `retentionAgeDays` days across ALL conversations. Runs on an
- * hourly background cron (armed in init.ts). Returns the number removed.
- *
- * `retentionAgeDays <= 0` disables the sweep (a no-op). Each conversation's
- * index is rewritten through the same per-conversation write chain as every
- * other mutation, so a concurrent write can never be clobbered; payload files
- * are unlinked best-effort after the index no longer references them.
- */
-export async function sweepOldRunResources(now: number = Date.now()): Promise<{ removed: number }> {
-  const settings = await getRunResourceSettings();
-  const ageDays = settings.retentionAgeDays ?? 0;
-  if (!ageDays || ageDays <= 0) return { removed: 0 };
-  const cutoff = now - ageDays * 86_400_000;
-
-  let conversationIds: string[] = [];
-  try {
-    const dirents = await fs.readdir(runResourcesDir(), { withFileTypes: true });
-    conversationIds = dirents.filter(d => d.isDirectory() && SAFE_ID.test(d.name)).map(d => d.name);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { removed: 0 };
-    throw error;
-  }
-
-  let removed = 0;
-  for (const conversationId of conversationIds) {
-    const toUnlink: RunResourceEntry[] = [];
-    await mutateIndex<void>(conversationId, async (entries) => {
-      // A range may reference older captured tool payloads as well as child
-      // ranges. Keep the conversation's resource graph until its conversation
-      // is explicitly deleted; time alone cannot invalidate durable memory.
-      if (entries.some(entry => entry.producedBy.source === 'compaction-artifact')) {
-        return { next: entries, result: undefined };
-      }
-      const keep = entries.filter((e) => {
-        // These are durable conversation memory, not disposable tool spills.
-        // Removing a leaf would leave a valid persisted summary pointing at a
-        // missing original after restart. Conversation deletion owns cleanup.
-        const durableMemory = e.producedBy.source === 'compaction-artifact' || e.producedBy.source === 'image-input';
-        const expired = !durableMemory && e.createdAt < cutoff;
-        if (expired) toUnlink.push(e);
-        return !expired;
-      });
-      // No-op (same reference) when nothing expired — skips the index rewrite.
-      return keep.length === entries.length
-        ? { next: entries, result: undefined }
-        : { next: keep, result: undefined };
-    });
-    await withWorkspaceMutation(async () => {
-      for (const e of toUnlink) {
-        if (e.size > 0) {
-          await fs.unlink(payloadPath(conversationId, e.id)).catch(() => { /* may not exist */ });
-          const materialized = materializedPayloadPath(e);
-          if (materialized) await fs.unlink(materialized).catch(() => { /* may not exist */ });
-        }
-        removed++;
-      }
-    });
-  }
-
-  if (removed > 0) {
-    log.debug(`Retention sweep removed ${removed} run resource(s) older than ${ageDays}d`);
-  }
-  return { removed };
 }
 
 /** Test seam: point the store at a temp directory. Returns the previous dir. */
