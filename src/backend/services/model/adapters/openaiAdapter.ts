@@ -700,7 +700,7 @@ export class OpenAiAdapter implements CompletionAdapter {
         for (const part of choice.delta.tool_calls ?? []) {
           const index = part.index;
           const prior = calls[index];
-          const id = part.id ?? prior?.id ?? `call_${uuidv4()}`;
+          const id = part.id || prior?.id || `call_${uuidv4()}`;
           const nameDelta = part.function?.name ?? '';
           const argumentsDelta = part.function?.arguments ?? '';
           calls[index] = {

@@ -12,6 +12,7 @@ jest.mock('@/backend/services/model', () => ({
 
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
 import { modelService } from '@/backend/services/model';
+import { acquireChatIngress, finishChatInputParsing } from '@/utils/http/chatIngress';
 import type { DirectModelStreamHooks } from '@/app/v1/chat/completions/directModelStream';
 
 const generate = modelService.generateChatCompletion as jest.Mock;
@@ -111,6 +112,28 @@ describe('direct model streaming', () => {
     expect(hooks.signal.aborted).toBe(false);
     await response.body!.cancel();
     expect(hooks.signal.aborted).toBe(true);
+  });
+
+  it.each([[true], [false]])('aborts the provider call when the client goes away before the first text (stream: %s)', async (stream) => {
+    const caller = new AbortController();
+    const ingress = acquireChatIngress({
+      method: 'POST', url: 'http://localhost/v1/chat/completions', headers: new Headers(), signal: caller.signal,
+    });
+    finishChatInputParsing(ingress, 128, 10);
+    let signal: AbortSignal | undefined;
+    generate.mockImplementation((params: DirectModelStreamHooks) => {
+      signal = params.signal;
+      return new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(signal?.reason)));
+    });
+    const pending = processChatCompletion(request(stream), false, false, false,
+      undefined, false, false, undefined, ingress);
+    pending.catch(() => undefined);
+    while (!generate.mock.calls.length) await new Promise(resolve => setImmediate(resolve));
+    expect(signal?.aborted).toBe(false);
+    caller.abort();
+    expect(signal?.aborted).toBe(true);
+    await expect(pending).rejects.toBe(caller.signal.reason);
+    ingress.release();
   });
 
   it('does not stream for non-streaming requests', async () => {
