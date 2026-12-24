@@ -20,7 +20,7 @@ describe('the list this device keeps for the next visit', () => {
   });
 
   it('is not kept where several people sign in, because the next visit may be of somebody else', async () => {
-    const answerAs = (session: object) => { global.fetch = jest.fn(async () => Response.json(session)); };
+    const answerAs = (session: object) => { global.fetch = jest.fn(async () => ({ ok: true, json: async () => session })) as jest.Mock; };
     const visit = async () => {
       const device = createDeviceStorage();
       await device.readAll().catch(() => undefined);

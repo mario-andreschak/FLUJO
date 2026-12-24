@@ -17,7 +17,7 @@ async function openWithFive() {
   for (let index = 1; index <= 5; index += 1) {
     server.addChat({
       id: `Chat ${index}`, title: `Chat ${index}`, updatedAt: hoursAgo(index), source: 'chat',
-      ...(index === 2 ? { helpers: { working: 0, total: 1 } } : {}),
+      ...(index === 2 ? { helpers: { working: 0, total: 1, waiting: 0 } } : {}),
     });
   }
   server.addChat({ id: 'Helper', title: 'Helper', parentConversationId: 'Chat 2' });

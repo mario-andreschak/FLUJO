@@ -339,7 +339,7 @@ describe('filter and groups', () => {
 describe('helpers', () => {
   it('stand under their chat when they are opened, with the ones of the ones, and follow the news', async () => {
     const { server } = await openPage(serverWith(
-      { id: 'Boss', helpers: { working: 1, total: 2 } },
+      { id: 'Boss', helpers: { working: 1, total: 2, waiting: 0 } },
       { id: 'Reader', parentConversationId: 'Boss', status: 'running' },
       { id: 'Reader’s reader', parentConversationId: 'Reader' },
       { id: 'Other', createdAt: hoursAgo(2) },
@@ -351,7 +351,7 @@ describe('helpers', () => {
     expect(shownNames()).toEqual(['Boss', 'Reader', 'Reader’s reader', 'Other']);
     expect(rowOf('Reader’s reader')).toHaveAttribute('aria-level', '3');
     server.addChat({ id: 'Writer', title: 'Writer', parentConversationId: 'Boss' });
-    server.changeRow('Boss', { helpers: { working: 2, total: 3 } });
+    server.changeRow('Boss', { helpers: { working: 2, total: 3, waiting: 0 } });
     await pass();
     expect(shownNames()).toContain('Writer');
     fireEvent.click(linkOf('Writer'));
