@@ -120,6 +120,18 @@ it('switches an app off at once and saves it by itself', async () => {
   await waitFor(() => expect(update).toHaveBeenCalledWith('calendar', { disabled: true }));
 });
 
+it('shows only values a person can change, and keeps the ones FLUJO sets itself', async () => {
+  const { update } = renderPage([app('mail', { env: { FLUJO_WORKSPACE: 'default-workspace', REGION: 'eu' } } as never)]);
+  type(await screen.findByLabelText('REGION'), 'us');
+  expect(screen.queryByLabelText('FLUJO_WORKSPACE')).toBeNull();
+  click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(update).toHaveBeenCalled());
+  expect(update.mock.calls[0][1].env).toEqual({
+    FLUJO_WORKSPACE: { value: 'default-workspace', metadata: { isSecret: false } },
+    REGION: { value: 'us', metadata: { isSecret: false } },
+  });
+});
+
 it('deletes without a question and brings the app back with Undo', async () => {
   const { flujo } = renderPage(three());
   await heading('calendar');

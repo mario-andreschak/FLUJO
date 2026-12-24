@@ -32,7 +32,18 @@ function NameField({ name, onRename }: { name: string; onRename: (name: string) 
   );
 }
 
-const valuesOf = (app: AppConfig, place: ValuePlace): Values => (place === 'env' ? app.env : 'headers' in app ? app.headers : undefined) ?? {};
+const SET_AT_EVERY_START = new Set(['FLUJO_PARENT_DATA_DIR', 'FLUJO_DATA_DIR', 'FLUJO_WORKSPACE']);
+
+/** What a person can change, and what FLUJO sets itself whenever the app starts. */
+function valuesOf(app: AppConfig, place: ValuePlace): { own: Values; fixed: SavedValues } {
+  const all = (place === 'env' ? app.env : 'headers' in app ? app.headers : undefined) ?? {};
+  const isFixed = ([name]: [string, unknown]) => SET_AT_EVERY_START.has(name);
+  return {
+    own: Object.fromEntries(Object.entries(all).filter(entry => !isFixed(entry))),
+    fixed: Object.fromEntries(Object.entries(all).filter(isFixed)
+      .map(([name, value]) => [name, typeof value === 'string' ? { value, metadata: { isSecret: false } } : value])),
+  };
+}
 
 /** What the app is called and what it needs to know: keys, addresses, choices. */
 export default function AppSettings({ app, onRename, onSave }: {
@@ -45,9 +56,11 @@ export default function AppSettings({ app, onRename, onSave }: {
   const [problem, setProblem] = useState<SaveProblem>();
   const place: ValuePlace = runsHere(app) ? 'env' : 'headers';
   const missing = missingRequiredValues(app);
-  const values = { ...Object.fromEntries(missing.map(name => [name, { value: '', metadata: { isSecret: true } }])), ...valuesOf(app, place) };
+  const { own, fixed } = valuesOf(app, place);
+  const values = { ...Object.fromEntries(missing.map(name => [name, { value: '', metadata: { isSecret: true } }])), ...own };
 
-  const save = async (next: SavedValues) => {
+  const save = async (typed: SavedValues) => {
+    const next = { ...fixed, ...typed };
     const { requiredValues } = withMcpValues(app, { [place]: next });
     const refused = await onSave({ [place]: next, ...(requiredValues ? { requiredValues } : {}) });
     setProblem(refused);
