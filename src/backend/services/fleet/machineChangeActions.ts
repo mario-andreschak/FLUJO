@@ -58,13 +58,15 @@ async function currentItem(change: MachineChange): Promise<object | null> {
 
 function textOf(value: unknown, names: ReadonlyMap<string, string>): string {
   if (typeof value === 'string') return names.get(value) ?? value;
-  if (Array.isArray(value) && value.every(item => typeof item !== 'object')) return value.map(item => textOf(item, names)).join(', ');
+  if (Array.isArray(value) && isPlainList(value)) return value.map(item => textOf(item, names)).join('\n');
   return JSON.stringify(value, null, 2);
 }
 
-/** Every single value of `value` by its path; `masked` is the same value without secrets. */
+const isPlainList = (value: unknown) => Array.isArray(value) && value.every(item => !isRecord(item));
+
+/** Every single value of `value` by its path, a list of words as one; `masked` is the same value without secrets. */
 function leaves(value: unknown, masked: unknown, names: ReadonlyMap<string, string>, path = '', out = new Map<string, Leaf>()): Map<string, Leaf> {
-  if (isRecord(value)) {
+  if (isRecord(value) && !isPlainList(value)) {
     for (const [key, item] of Object.entries(value)) {
       if (item === undefined || item === null || NOT_SHOWN.has(key)) continue;
       leaves(item, isRecord(masked) ? masked[key] : MASKED_API_KEY, names, path ? `${path}.${key}` : key, out);
@@ -130,6 +132,7 @@ async function itemNames(): Promise<Map<string, string>> {
 
 async function itemValues(change: MachineChange): Promise<MachineChangeValue[]> {
   const names = await itemNames();
+  if (change.kind === 'persona') for (const { id, content } of await listMemoryItems(change.itemId)) names.set(id, content);
   const after = await currentItem(change);
   if (change.kind === 'agent') return agentValues(change.before as Flow | null, after as Flow | null, names);
   const read = (item: unknown) => {

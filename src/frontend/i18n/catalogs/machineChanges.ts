@@ -39,6 +39,7 @@ export const machineChangeMessageRows = {
   'machineChange.field.helper': ['Helper', 'Ayudante', 'Helfer', 'Assistant', 'Aiutante', 'Ajudante', '助手'],
   'machineChange.field.app': ['App', 'Aplicación', 'App', 'Application', 'App', 'Aplicativo', '应用'],
   'machineChange.field.apps': ['Apps it may use', 'Aplicaciones que puede usar', 'Apps, die er benutzen darf', 'Applications qu’il peut utiliser', 'App che può usare', 'Aplicativos que pode usar', '可使用的应用'],
+  'machineChange.field.inMind': ['Always in mind', 'Siempre presente', 'Immer im Kopf', 'Toujours en tête', 'Sempre presente', 'Sempre em mente', '始终记得'],
   'machineChange.field.memory': ['Memory', 'Recuerdo', 'Erinnerung', 'Souvenir', 'Ricordo', 'Memória', '记忆'],
   'machineChange.field.tools': ['Tools', 'Herramientas', 'Werkzeuge', 'Outils', 'Strumenti', 'Ferramentas', '工具'],
   'machineChange.field.key': ['Key', 'Clave', 'Schlüssel', 'Clé', 'Chiave', 'Chave', '密钥'],

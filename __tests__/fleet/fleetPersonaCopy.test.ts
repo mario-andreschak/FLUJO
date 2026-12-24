@@ -22,6 +22,7 @@ import {
 import { fleetJson } from '@/backend/services/fleet/client';
 import { itemByName } from '@/backend/services/fleet/byName';
 import { copyToMachine } from '@/backend/services/fleet/copy';
+import { deleteItem } from '@/backend/services/fleet/deleteItem';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
 import { listMachineChanges } from '@/backend/services/fleet/machineChanges';
 import { describeMachineChange, undoMachineChange } from '@/backend/services/fleet/machineChangeActions';
@@ -217,6 +218,7 @@ describe('copying an agent with memory', () => {
     const change = (await onStudio(listMachineChanges)).find(entry => entry.itemId === persona.id);
     expect(change).toMatchObject({ kind: 'persona', what: 'changed' });
     expect((await onStudio(() => describeMachineChange(change!.id))).values).toEqual(expect.arrayContaining([
+      { field: 'composition.memoryRefs', before: 'The person likes short answers.', after: null },
       { field: 'apps', before: 'notes: read', after: 'notes: read, write' },
       { field: `memory.${facts[0].id}`, before: 'Fact number 0', after: null },
       { field: `memory.${facts[1].id}`, before: 'Fact number 1', after: 'Corrected again' },
@@ -240,8 +242,10 @@ describe('copying an agent with memory', () => {
     expect((await onStudio(() => readPersonaComposition(persona.id)))!.memories).toEqual([]);
   });
 
-  it('keeps the agents it is made of out of what another machine can name', async () => {
+  it('keeps the agents it is made of out of what another machine can name, and is named itself when they use something', async () => {
     await copy();
+    const { usedBy } = await onStudio(() => deleteItem('model', 'model-test')) as { usedBy: string[] };
+    expect(usedBy.filter(name => name.includes(`${sequence}`))).toEqual([persona.name, `Lookup ${sequence}`]);
     const answer = onStudio(() => itemByName('flow', 'nobody')).catch(error => error.problem.action);
     expect(await answer).toContain(`"Lookup ${sequence}"`);
     expect(await answer).not.toContain(persona.name);

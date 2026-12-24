@@ -1,4 +1,5 @@
 import type { FleetRemoveKind } from '@/shared/types/fleet';
+import { listPersonas } from '@/backend/services/enduringAgents/store';
 import { flowService } from '@/backend/services/flow';
 import { deleteFlowAndMoveUses, findFlowUsage } from '@/backend/services/flow/flowDeletion';
 import { deleteMcpServerAndMoveUses, findMcpServerUsage } from '@/backend/services/mcp/serverDeletion';
@@ -18,9 +19,11 @@ function placeNames(uses: ReadonlyArray<{ place: object }> = []): string[] {
 /** Moves an agent, app or AI model to the trash here. What uses it still names it, and works again once it is back. */
 export async function deleteItem(kind: FleetRemoveKind, id: string): Promise<ItemDeletion> {
   if (kind === 'model') {
-    const [flows, models] = await Promise.all([flowService.loadFlows(), modelService.loadModels()]);
+    const [flows, models, personas] = await Promise.all([flowService.loadFlows(), modelService.loadModels(), listPersonas()]);
     if (!models.some(model => model.id === id)) return { deleted: true, usedBy: [] };
-    const usedBy = (modelUsage(flows, models)[id] ?? []).map(use => use.name);
+    const personaNames = new Map(personas.map(persona => [persona.id, persona.name]));
+    const shown = flows.map(flow => ({ ...flow, name: personaNames.get(flow.personaOwnership?.personaId ?? '') ?? flow.name }));
+    const usedBy = [...new Set((modelUsage(shown, models)[id] ?? []).map(use => use.name))];
     const result = await modelService.deleteModel(id);
     return result.success ? { deleted: true, usedBy } : { deleted: false, reason: result.error };
   }
