@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, type CSSProperties, type RefObject } fr
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { BIG_TUTORIAL_EVENT, emitBigTutorialEvent, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
 import { MenuButton, QuietButton } from '@/frontend/components/ui';
+import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsVisible } from '@/frontend/hooks/useIsVisible';
 import type { TranslationKey } from '@/frontend/i18n';
@@ -123,6 +124,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, onOp
           <TalkHere ref={talk} chatId={chatId} onOpen={onOpen} onMoved={onBecome} onWriteOn={writeOn} />
         </div>
       )}
+      <div ref={offerToastPlace} className={styles.messages} />
       {inHand?.setup.folder && (
         <FolderNote
           className={styles.problem}

@@ -1,5 +1,7 @@
+import type { TranslationKey } from '@/frontend/i18n';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FileReference } from '@/shared/types/chatPage';
+import type { FlujoNoticeKind } from '@/shared/types/flujoNotice';
 import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import type { SavedFile } from './types';
@@ -51,6 +53,18 @@ export function savedFileOf(result: FlujoChatMessage): SavedFile | undefined {
 
 export function isSummary(message: FlujoChatMessage): boolean {
   return textOf(message).startsWith(COMPACTION_SUMMARY_MARKER);
+}
+
+/** What FLUJO told the AI on its own. The words for the AI are not for people. */
+const notes: Partial<Record<FlujoNoticeKind, TranslationKey>> = {
+  repeat_hint: 'chat.messages.note.repeat_hint',
+  unattended_nudge: 'chat.messages.note.unattended_nudge',
+  turn_limit: 'chat.messages.note.turn_limit',
+  run_limit: 'chat.messages.note.run_limit',
+};
+
+export function noteOf({ flujoNotice }: FlujoChatMessage): TranslationKey | undefined {
+  return flujoNotice && notes[flujoNotice];
 }
 
 /** What stopped an answer early or left it empty. */

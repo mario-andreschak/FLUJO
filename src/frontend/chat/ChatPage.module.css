@@ -91,6 +91,16 @@
   flex: 1;
 }
 
+/* Small messages with Undo stand above the box, so that they never cover Send. On Start they stand at the end of the window. */
+.messages {
+  z-index: 1;
+  height: 0;
+}
+
+.chat:not([data-new]) > .messages {
+  contain: layout;
+}
+
 .problem {
   display: flex;
   flex: none;

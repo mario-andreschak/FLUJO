@@ -2,6 +2,7 @@
 
 import { memo, useMemo, useState, type ReactNode } from 'react';
 import partition from 'lodash/partition';
+import { changeTime } from '@/frontend/components/MachineChanges/changeWords';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDuration } from '@/frontend/hooks/useDuration';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -53,7 +54,7 @@ function WorkNow({ run, isStopping, isAfterText }: { run: ChatRun; isStopping: b
   const { t, formatDate } = useI18n();
   const words = () => {
     if (isStopping) return t('chat.talk.stopping');
-    if (run.retryAt) return t('chat.talk.retry', { time: formatDate(run.retryAt, { hour: 'numeric', minute: '2-digit' }) });
+    if (run.retryAt) return t('chat.talk.retry', { time: changeTime(run.retryAt, formatDate) });
     return t(run.waitsFor ? `chat.talk.state.${run.waitsFor}` : 'chat.talk.thinking');
   };
   return (

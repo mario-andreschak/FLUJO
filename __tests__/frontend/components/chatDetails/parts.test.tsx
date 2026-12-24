@@ -240,11 +240,11 @@ describe('Progress', () => {
       server.addChat(helper('done', {}));
       server.addChat(helper('busy', {}));
       server.startRun('busy');
-      server.addChat(helper('asks', { status: 'awaiting_tool_approval', waitingText: 'Wants to run npm' }));
+      server.addChat(helper('asks', { status: 'awaiting_tool_approval', waitingFor: 'approval', waitingText: 'files__run_npm' }));
     });
     const helpers = await waitFor(() => section('Helpers · 3'));
     expect(helpers.getAllByRole('listitem').map(item => within(item).getAllByText(/^Helper /)[0].textContent)).toEqual(['Helper asks', 'Helper busy', 'Helper done']);
-    expect(helpers.getByRole('button', { name: /Helper asks.*Wants to run npm/ })).toBeVisible();
+    expect(helpers.getByRole('button', { name: /Helper asks.*Wants to use files run npm/ })).toBeVisible();
     const busy = within(helpers.getAllByRole('listitem')[1]);
     await doing(() => chat.server.changeRow('busy', { activity: { key: 'chat.step.read', values: { target: 'a.ts' } } }));
     expect(busy.getByRole('button', { name: /Helper busy.*Read a\.ts/ })).toBeVisible();

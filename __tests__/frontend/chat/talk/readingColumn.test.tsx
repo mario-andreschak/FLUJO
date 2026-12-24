@@ -80,6 +80,20 @@ describe('ReadingColumn', () => {
     expect(screen.queryByText('Ran npm test')).toBeNull();
   });
 
+  it('says in plain words what FLUJO told the AI, not the words written for the AI', () => {
+    const note = asks('4', 'SYSTEM NOTICE', { flujoNotice: 'turn_limit', injected: true });
+    show({ pages: pagesOf([...worked.slice(0, 3), note, answers('5')]), shownWork: 'everything' });
+    expect(screen.getByText('The AI has taken as many steps as this agent allows. FLUJO asked it to sum up.')).toBeTruthy();
+    expect(screen.queryByText(/SYSTEM NOTICE/)).toBeNull();
+  });
+
+  it('says when the AI is asked again, with the day when that is not today', () => {
+    const retryAt = Date.now() + 3 * 24 * 60 * 60_000;
+    show({ pages: pagesOf([asks('1')]), run: { id: 'r', startedAt: 1000, steps: [], retryAt } });
+    const day = new Date(retryAt).toLocaleDateString('en', { dateStyle: 'medium' });
+    expect(screen.getByText(text => text.startsWith('The AI does not answer. Next try: ') && text.includes(day))).toBeTruthy();
+  });
+
   it('says in one line what goes on now to whoever wants only the answer', () => {
     const pages = pagesOf([
       asks('1', 'Look at it'), calls('2', 'a', 'bash__run', { command: 'npm test' }), results('3', 'a'),

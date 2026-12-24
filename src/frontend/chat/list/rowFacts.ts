@@ -16,7 +16,7 @@ type I18n = ReturnType<typeof useI18n>;
 /** What the second line of a row says. A chat about which there is nothing to say has no second line. */
 type RowFact =
   | { kind: 'asks'; row: ConversationListItem }
-  | { kind: 'wants' | 'failed'; text?: string }
+  | { kind: 'failed'; text?: string }
   | { kind: 'paused'; until?: number }
   | { kind: 'step'; step: ChatActivity }
   | { kind: 'archived' }
@@ -29,10 +29,9 @@ export interface WorthSaying {
 }
 
 function stateFact(row: ConversationListItem, state: ChatState): RowFact | undefined {
-  const text = row.waitingText;
   switch (state) {
-    case 'needs-you': return row.waitingFor === 'approval' ? { kind: 'wants', text } : { kind: 'asks', row };
-    case 'failed': return { kind: 'failed', text };
+    case 'needs-you': return { kind: 'asks', row };
+    case 'failed': return { kind: 'failed', text: row.waitingText };
     case 'paused': return { kind: 'paused', until: row.resumesAt };
     case 'working': return row.activity === undefined ? undefined : { kind: 'step', step: row.activity };
     case 'done': return undefined;
@@ -65,11 +64,9 @@ function sayFact(fact: RowFact, today: number, { t, formatDate }: I18n): string 
   switch (fact.kind) {
     case 'asks': {
       const text = waitingWords(fact.row, t);
-      return text ? t('chat.list.asks', { text }) : t('chat.list.asksYou');
+      if (!text) return t('chat.list.asksYou');
+      return fact.row.waitingFor === 'approval' ? text : t('chat.list.asks', { text });
     }
-    case 'wants': return fact.text
-      ? t('chat.list.wants', { tool: fact.text.replaceAll('_', ' ') })
-      : t('chat.list.asksYou');
     case 'failed': return fact.text ? t('chat.list.notFinished', { text: fact.text }) : t('chat.list.stoppedEarly');
     case 'paused':
       if (fact.until === undefined) return t('chat.list.state.paused');

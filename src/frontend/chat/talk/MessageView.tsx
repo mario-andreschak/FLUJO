@@ -10,17 +10,18 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { OwnMessage } from '../store';
 import { Media } from './cards/Media';
 import { MessageActions } from './MessageActions';
-import { mediaOf, remarkOf, textOf } from './messageContent';
+import { mediaOf, noteOf, remarkOf, textOf } from './messageContent';
 import { speakerOf } from './speaker';
 import { useTalk } from './talkContext';
 import styles from './ReadingColumn.module.css';
 
 function Content({ message }: { message: FlujoChatMessage }) {
   const { t } = useI18n();
+  const note = noteOf(message);
   const remark = remarkOf(message);
   return (
     <>
-      <RichText text={textOf(message)} />
+      <RichText text={note ? t(note) : textOf(message)} />
       {mediaOf(message).map((part, index) => <Media key={index} part={part} />)}
       {remark && <p className={styles.remark}>{t(remark)}</p>}
     </>
