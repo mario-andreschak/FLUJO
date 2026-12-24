@@ -962,7 +962,12 @@ const ConfigureTab: React.FC<TabProps> = ({
         </Box>
       )}
 
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 1, mt: 3 }}>
+      <Box sx={{
+        display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 1, mt: 1, pt: 2,
+        position: 'sticky', bottom: 0, zIndex: 2, bgcolor: 'background.paper',
+        // Reaches over the padding of the window, so it stands at the same place at the end of the form too.
+        pb: { xs: 2, sm: 3 }, mb: { xs: -2, sm: -3 },
+      }}>
         <Button
           variant="outlined"
           onClick={onClose}

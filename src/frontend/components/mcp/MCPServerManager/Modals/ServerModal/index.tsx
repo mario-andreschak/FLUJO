@@ -148,7 +148,7 @@ const ServerModal: React.FC<ServerModalProps> = ({
         onClose={handleClose}
       />
 
-      <DialogContent sx={{ p: 0 }}>
+      <DialogContent sx={{ p: 0, scrollPaddingBottom: '88px' }}>
         {/* Only show tabs in creation mode, not in edit mode */}
         {!initialConfig ? (
           <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>

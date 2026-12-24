@@ -74,6 +74,10 @@ for (const [transport, title, endpoint] of [
       expect(environment.fixture.state.snapshot().toolCalls).toBe(0);
       record('connection details entered through associated labels; no tool call');
 
+      // The long form folds its parts as it goes on; the button stays where it is, so a quick press never misses it.
+      const addServer = configure.getByRole('button', { name: 'Add server', exact: true });
+      await expect(addServer).toBeInViewport({ ratio: 1 });
+      const before = await addServer.boundingBox();
       const testRun = configure.getByRole('button', { name: '3) Test run', exact: true });
       await testRun.click();
       await expect(configure.getByRole('alert').filter({ hasText: 'Connection test passed. The server is reachable.' }))
@@ -83,7 +87,8 @@ for (const [transport, title, endpoint] of [
       await expect(testRun).toBeEnabled();
       expect(environment.fixture.state.snapshot().toolCalls).toBe(0);
       record('actual connection handshake passed without a tool invocation');
-      await configure.getByRole('button', { name: 'Add server', exact: true }).click();
+      expect(await addServer.boundingBox()).toEqual(before);
+      await addServer.click();
       await expect(configure).not.toBeVisible();
       await expect.poll(async () => (await environment.request('/api/mcp/servers'))
         .some(config => config.name === name && config.disabled !== true)).toBe(true);
