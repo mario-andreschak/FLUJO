@@ -43,7 +43,7 @@ jest.mock('@/utils/workspace', () => ({
   ...jest.requireActual('@/utils/workspace'),
   DEFAULT_WORKSPACE: 'default-workspace',
   listWorkspaces: () => mockListWorkspaces(),
-  createWorkspace: (name: string) => mockCreateWorkspace(name),
+  createNamedWorkspace: (name: string) => mockCreateWorkspace(name),
   renameWorkspace: (name: string, newName: string) => mockRenameWorkspace(name, newName),
   updateWorkspaceRoots: (name: string, roots: unknown) => mockUpdateWorkspaceRoots(name, roots),
 }));
