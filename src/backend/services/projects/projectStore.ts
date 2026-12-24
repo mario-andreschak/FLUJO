@@ -223,6 +223,13 @@ export async function resolveConversationProjectDir(conversationId: string): Pro
   }
 }
 
+/** The folder `resolveConversationProjectDir` answers, without pinning a chat that is only looked at. */
+export async function peekConversationProjectDir(conversationId: string): Promise<string | undefined> {
+  const { stored, binding } = await readEffectiveChatBinding(conversationId);
+  if (binding) return binding.path;
+  return stored ? undefined : (await loadProjectState()).activeProject;
+}
+
 /**
  * The workspace roots MCP servers receive: projects with the active one first,
  * plus each project's `<repo>.worktrees` folder when it exists, so a chat that

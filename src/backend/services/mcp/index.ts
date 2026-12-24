@@ -127,7 +127,7 @@ import {
   getStdioOAuthMrtrController,
   negotiatedProtocolVersion,
 } from "./betaClient";
-import { foldersForToolCall, setNodeRoots as setNodeRootsOverlay } from "./roots";
+import { foldersForResourceList, foldersForToolCall, setNodeRoots as setNodeRootsOverlay } from "./roots";
 import { ToolCallSource, ToolListAudience } from "./appsProtocol";
 import {
   createdTicketIdFromMcpResult,
@@ -2164,16 +2164,21 @@ export class MCPService {
 
   /**
    * List the resources a server publishes (#15). Reconnect-and-retry like listServerTools.
+   * Pass the chat the list is for: FLUJO's own file server offers a project chat its own project's files.
    */
   async listServerResources(
     serverName: string,
     cursor?: string,
+    conversationId?: string,
   ): Promise<{ resources: MCPResource[]; nextCursor?: string; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { resources: [], error: 'execution_protocol_surface_forbidden' };
     log.debug(`listServerResources: Entering method for server ${serverName}`);
+    const folders = conversationId
+      ? await foldersForResourceList(await this.getServerConfig(serverName).catch(() => null), conversationId)
+      : {};
     return this.listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(serverName, (client, name) => cursor === undefined
-      ? cachedMcpList(client, 'resources', 'resources', () => listResources(client, name, cursor))
-      : listResources(client, name, cursor), { resources: [] });
+      ? cachedMcpList(client, 'resources', `resources:${JSON.stringify(folders)}`, () => listResources(client, name, cursor, folders))
+      : listResources(client, name, cursor, folders), { resources: [] });
   }
 
   /**
