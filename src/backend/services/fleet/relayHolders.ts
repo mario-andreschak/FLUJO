@@ -36,6 +36,16 @@ export function pointsAtRelay(url: unknown, machineId: string, route: RelayRoute
   return path !== null && path === relayPath(machineId, route);
 }
 
+/** The machine and its tool server that `url` reaches through this FLUJO's relay, or null for any other address. */
+export function serverRelayOf(url: unknown): { machineId: string; server: string } | null {
+  const [, machineId, server] = /^\/api\/fleet\/machines\/([^/]+)\/mcp\/([^/]+)$/.exec(pathOf(url) ?? '') ?? [];
+  try {
+    return machineId && server ? { machineId, server: decodeURIComponent(server) } : null;
+  } catch {
+    return null;
+  }
+}
+
 const routeOf = (holder: RelayTokenHolder): RelayRoute => (holder.kind === 'model' ? { kind: 'model' } : { kind: 'tool-server', server: holder.id });
 
 const unreadable = (what: string, detail: string) => FleetError.of('INTERNAL', `FLUJO could not read its ${what}, so it cannot check this relay key now.`, {

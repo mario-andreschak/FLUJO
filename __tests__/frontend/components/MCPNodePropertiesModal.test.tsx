@@ -121,6 +121,15 @@ describe('MCPNodePropertiesModal', () => {
     expect(screen.queryByText('read_record')).not.toBeInTheDocument();
   });
 
+  it('names the chosen app as the app list does', () => {
+    mockUseServerStatus.mockReturnValue({
+      servers: [{ name: 'records', shownName: 'records · Studio PC', status: 'connected', transport: 'stdio' }],
+      isLoading: false, loadError: null, retryServer: jest.fn(),
+    } as any);
+    renderModal();
+    expect(screen.getByTestId('mcp-server-pane')).toHaveTextContent('records · Studio PC');
+  });
+
   it('activates and deactivates every available tool', async () => {
     const onSave = jest.fn();
     renderModal({ onSave });

@@ -97,7 +97,7 @@ export default function InstalledPackagesList() {
     setReplacements({
       flows,
       servers: Array.isArray(servers)
-        ? servers.map((server: { name: string; disabled?: boolean }) => ({ name: server.name, disabled: server.disabled === true }))
+        ? servers.map((server: McpServerChoice) => ({ name: server.name, shownName: server.shownName, disabled: server.disabled === true }))
         : [],
     });
   }, []);
