@@ -194,6 +194,44 @@ it('is tried once per fold when the model has no summary to give', async () => {
   expect((await buildWireContext(deps, step('failing'), chatOf(0.8, near)))!.checkpoint!.summary).toBe('It works again.');
 });
 
+it('is written once, kept and used after the person went back to before the last fold', async () => {
+  const state = open('went-back');
+  const first = chatOf(0.8);
+  const boundaryId = (await buildWireContext(deps, step('went-back'), first))!.checkpoint!.boundaryId;
+  const back = first.slice(0, first.findIndex(message => message.id === boundaryId) - 1);
+  generate.mockClear();
+  generate.mockResolvedValueOnce(answer('Written ahead after going back.'));
+
+  let near = chatOf(0.62, back);
+  await replied('went-back', near);
+  expect(state.contextCheckpoints).toBeUndefined();
+  for (let reply = 0; reply < 3; reply++) {
+    near = chatOf(0.62, near);
+    expect(await buildWireContext(deps, step('went-back'), near)).toBeNull();
+    prepareNextFold(deps, step('went-back'), [...near, say('assistant', 'Done.')]);
+    for (let turn = 0; turn < 20; turn++) await nextTurn();
+  }
+
+  const result = await buildWireContext(deps, step('went-back'), chatOf(0.8, near));
+  expect(result!.checkpoint!.summary).toBe('Written ahead after going back.');
+  expect(generate).toHaveBeenCalledTimes(1);
+});
+
+it('is called off by "/compact", which folds everything now', async () => {
+  const state = open('compacted');
+  const near = chatOf(0.62);
+  const summary = heldSummary();
+  prepareNextFold(deps, step('compacted'), [...near, say('assistant', 'Done.')]);
+  await waitForCalls(generate);
+  state.compactionRequest = { requestedAt: 1 };
+
+  const result = await buildWireContext(deps, step('compacted'), near);
+  expect(summary.calledOff()).toBe(true);
+  expect(result!.checkpoint!.summary).toBe('Written while the person waited.');
+  for (let turn = 0; turn < 20; turn++) await nextTurn();
+  expect(state.preparedFolds).toBeUndefined();
+});
+
 it('is not written for a run that ends with this reply and is never continued', async () => {
   const state = open('helper', { ephemeral: true, status: 'running' });
   const near = chatOf(0.62);

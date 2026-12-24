@@ -272,8 +272,10 @@ type SummaryFields = Pick<ContextCheckpoint, 'summary' | 'summarizedThroughId'>;
  * Brings the running summary up to `boundary`, from where it last reached
  * rather than from this fold's start, so the turns of a fold whose summary
  * failed are in the next one: oldest first, in as many requests as their
- * size needs. When the older ones fail again and the new ones alone do not,
- * the model refuses what they say, and the summary goes on without them.
+ * size needs. A failed request with owed turns is asked again for a part of
+ * them; when that fails too and a later one works, the model refuses what
+ * they say, and the summary goes on without that part. New turns that fail
+ * stay owed.
  */
 async function summarizeFolded(
   messages: readonly FlujoChatMessage[],
@@ -292,11 +294,12 @@ async function summarizeFolded(
     const known = reached === undefined ? leading - 1 : findIndexFromEnd(messages, reached, leading, start - 1);
     const from = known < 0 && reached !== undefined ? start : known + 1;
     const records = foldRecords(messages, leading, from, start, boundary, previous);
-    const firstNew = records.findIndex(record => record.end >= start);
+    const owed = records.filter(record => record.end < start).length;
     const room = chars(SUMMARY_INPUT_SHARE);
+    let partEnd: number | undefined;
     for (let next = 0; next < records.length;) {
       let end = next + 1;
-      for (let used = records[next].text.length; end < records.length && used + records[end].text.length + 1 <= room; end++) {
+      for (let used = records[next].text.length; end < (partEnd ?? records.length) && used + records[end].text.length + 1 <= room; end++) {
         used += records[end].text.length + 1;
       }
       const written = await deps.summarize({
@@ -309,10 +312,14 @@ async function summarizeFolded(
         reached = messages[end === records.length ? boundary : records[end - 1].end].id;
         summarized = true;
         next = end;
-      } else if (next < firstNew) {
-        next = firstNew;
-      } else {
+        partEnd = undefined;
+      } else if (next >= owed) {
         break;
+      } else if (partEnd === undefined) {
+        partEnd = end > owed ? owed : next + Math.ceil((end - next) / 2);
+      } else {
+        next = end;
+        partEnd = undefined;
       }
     }
   }

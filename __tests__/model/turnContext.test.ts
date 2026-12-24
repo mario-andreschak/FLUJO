@@ -251,6 +251,79 @@ describe('turn-based context', () => {
       expect([...requests.join('\n').matchAll(/"call_id":"([^"]+)"/g)].map(match => match[1])).toEqual(calls);
     });
 
+    it.each([1, 2, 3])('and is being made up for loses no turn when request %i fails once', async failing => {
+      const messages = [system()];
+      let checkpoint: ContextCheckpoint | undefined;
+      for (let round = 0; round < 8; round++) {
+        for (let index = 0; index < 40; index++) messages.push(...turn(`Round ${round} task ${index}: ${'detail '.repeat(60)}`, 1, 100));
+        checkpoint = (await buildTurnContext({ messages, budget, previous: checkpoint }, { summarize: async () => undefined })).checkpoint;
+      }
+      for (let index = 0; index < 40; index++) messages.push(...turn(`Last task ${index}`, 4, 400));
+
+      let calls = 0;
+      const summarizedTurns: string[] = [];
+      const result = await buildTurnContext({ messages, budget, previous: checkpoint }, {
+        summarize: async ({ folded }) => {
+          if (++calls === failing) return undefined;
+          summarizedTurns.push(...offered(folded));
+          return 'Everything so far.';
+        },
+      });
+
+      expect(summarizedTurns).toEqual(foldedRequests(messages, result.checkpoint!));
+      expect(result.checkpoint!.summarizedThroughId).toBe(result.checkpoint!.boundaryId);
+    });
+
+    it('for one fold loses no turn when the next fold fails once too', async () => {
+      const messages = [system()];
+      for (let index = 0; index < 40; index++) messages.push(...turn(`Task ${index}`, 4, 400));
+      const first = await buildTurnContext({ messages, budget }, { summarize: async () => undefined });
+      for (let index = 40; index < 80; index++) messages.push(...turn(`Task ${index}`, 4, 400));
+
+      let calls = 0;
+      const summarizedTurns: string[] = [];
+      const second = await buildTurnContext({ messages, budget, previous: first.checkpoint }, {
+        summarize: async ({ folded }) => {
+          if (++calls === 1) return undefined;
+          summarizedTurns.push(...offered(folded));
+          return 'Everything so far.';
+        },
+      });
+
+      expect(summarizedTurns).toEqual(foldedRequests(messages, second.checkpoint!));
+    });
+
+    it('goes on without only the part that the model refuses again, and stays behind while nothing works', async () => {
+      const messages = [system()];
+      let checkpoint: ContextCheckpoint | undefined;
+      for (let round = 0; round < 8; round++) {
+        for (let index = 0; index < 40; index++) {
+          messages.push(...turn(`Round ${round} task ${index}: ${round === 4 && index === 0 ? 'POISON' : 'detail '.repeat(60)}`, 1, 100));
+        }
+        checkpoint = (await buildTurnContext({ messages, budget, previous: checkpoint }, { summarize: async () => undefined })).checkpoint;
+      }
+      expect(checkpoint!.foldedTurns).toBeGreaterThan(0);
+      expect(checkpoint!.summarizedThroughId).toBeUndefined();
+      for (let index = 0; index < 40; index++) messages.push(...turn(`Last task ${index}`, 4, 400));
+
+      const requests: string[] = [];
+      const summarizedTurns: string[] = [];
+      const result = await buildTurnContext({ messages, budget, previous: checkpoint }, {
+        summarize: async ({ folded }) => {
+          requests.push(folded);
+          if (folded.includes('POISON')) return undefined;
+          summarizedTurns.push(...offered(folded));
+          return 'Everything else.';
+        },
+      });
+
+      const expected = foldedRequests(messages, result.checkpoint!);
+      const refused = requests.filter(folded => folded.includes('POISON')).at(-1)!;
+      expect(summarizedTurns).toEqual(expected.filter(turnId => !offered(refused).includes(turnId)));
+      expect(refused.length).toBeLessThanOrEqual(0.2 * 60_000 + 1_000);
+      expect(result.checkpoint!.summarizedThroughId).toBe(result.checkpoint!.boundaryId);
+    });
+
     it('does not hold up the summary for good when it is the old turns the model refuses', async () => {
       const messages = [system(), ...turn('POISON', 1, 100)];
       for (let index = 0; index < 40; index++) messages.push(...turn(`Task ${index}`, 4, 400));

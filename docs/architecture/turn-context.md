@@ -136,9 +136,11 @@ request is sent:
    summary failure never blocks a request.** The checkpoint then keeps the old
    summary, records how far it reaches (`summarizedThroughId`) and says so in
    the request, and the next roll summarizes every turn from there, oldest
-   first, in as many requests as the 40 % asks for. Should the model refuse the
-   turns it owes, the roll goes on with the newly folded ones, so one turn it
-   cannot summarize never stops all later summaries.
+   first, in as many requests as the 40 % asks for. When a request with owed
+   turns fails, a part of them is asked for again. Only when that fails too and
+   a later request works does the summary go on without that part, so a turn
+   the model refuses never stops all later summaries, and one failure never
+   loses a turn.
 5. Rules are taken from the folded user messages that set one, never from
    the AI summary. The same rule said again counts once, where it was last
    said. Within the rules share, the earliest rules that forbid or allow
@@ -160,10 +162,14 @@ request changes until the roll, so the provider's prompt cache keeps working.
 
 - The roll uses it when it goes on from the same checkpoint and every message
   it covers still reads the same (a fingerprint, `source`). After an edit, a
-  restore or a `/compact` it no longer fits and is not used.
+  restore or a `/compact` it no longer fits and is not used; `/compact` also
+  ends one still being written.
 - It is saved with the chat, so it is still there after a restart.
 - A request that has to roll while it is being written waits for it instead of
   writing the same summary again, at most five minutes, and Stop ends both.
+- A checkpoint whose boundary is gone, because the person went back in the
+  chat, is removed by the next request, so the summary written ahead starts
+  from the same place as the roll.
 - When it is missing or failed, the roll writes the summary itself. It is
   tried once per roll.
 - It gives way to a change of its AI model. A server that answers one request

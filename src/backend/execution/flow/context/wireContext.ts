@@ -193,9 +193,19 @@ interface FoldInPreparation {
 const host = globalThis as typeof globalThis & { __flujoFoldsInPreparation?: Map<string, FoldInPreparation> };
 const foldsInPreparation = host.__flujoFoldsInPreparation ??= new Map<string, FoldInPreparation>();
 
-function withoutPreparedFold(folds: SharedState['preparedFolds'], scope: string): SharedState['preparedFolds'] {
-  const kept = Object.entries(folds ?? {}).filter(([key]) => key !== scope);
+const preparationKey = (conversationId: string, scope: string) => workspaceCacheKey('fold-in-preparation', conversationId, scope);
+
+function withoutScope<T>(entries: Record<string, T> | undefined, scope: string): Record<string, T> | undefined {
+  const kept = Object.entries(entries ?? {}).filter(([key]) => key !== scope);
   return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
+/** The checkpoint `source` goes on from. One whose boundary is gone from it, because the chat went back before it, is removed. */
+function currentCheckpoint(state: SharedState | undefined, scope: string, source: readonly FlujoChatMessage[]): ContextCheckpoint | undefined {
+  const checkpoint = state?.contextCheckpoints?.[scope];
+  if (!state || !checkpoint || source.some(message => message.id === checkpoint.boundaryId)) return checkpoint;
+  state.contextCheckpoints = withoutScope(state.contextCheckpoints, scope);
+  return undefined;
 }
 
 /**
@@ -213,8 +223,9 @@ export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, so
   const savedByItsRunOnly = Boolean(state.ephemeral || durableContext.executionAuthority || durableContext.personaAttribution);
   if (savedByItsRunOnly && !runGoesOn) return;
   const scope = checkpointScope(nodeId, view);
-  const key = workspaceCacheKey('fold-in-preparation', conversationId, scope);
+  const key = preparationKey(conversationId, scope);
   if (foldsInPreparation.has(key)) return;
+  const previous = currentCheckpoint(state, scope, source);
 
   const write = async (): Promise<PreparedFold | undefined> => {
     const settings = await foldSettings(step, source);
@@ -226,7 +237,7 @@ export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, so
     const endsAt = Date.now() + SUMMARY_DEADLINE_MS;
     const cost: SummaryCost = { calls: 0, latencyMs: 0 };
     const existing = state.preparedFolds?.[scope];
-    const prepared = await prepareFold({ messages: source, previous: state.contextCheckpoints?.[scope], ...settings },
+    const prepared = await prepareFold({ messages: source, previous, ...settings },
       isPreparedFold(existing) ? existing : undefined,
       { summarize: summaryWriter(deps, step, cost, cancelled, () => endsAt) });
     if (!prepared || (!prepared.summary && cancelled())) return undefined;
@@ -288,7 +299,9 @@ export async function buildWireContext(
   if (!settings) return null;
   const { budget } = settings;
   const scope = checkpointScope(nodeId, view);
-  const previous = state?.contextCheckpoints?.[scope];
+  const previous = currentCheckpoint(state, scope, source);
+  const preparation = conversationId ? foldsInPreparation.get(preparationKey(conversationId, scope)) : undefined;
+  if (forced && preparation) preparation.abandoned = () => true;
 
   let announced = false;
   const announce = () => {
@@ -317,7 +330,6 @@ export async function buildWireContext(
 
   const foldDeps: TurnContextDeps = conversationId ? {
     prepared: async () => {
-      const preparation = foldsInPreparation.get(workspaceCacheKey('fold-in-preparation', conversationId, scope));
       if (preparation) {
         waitForSummary();
         preparation.abandoned = cancelled;
@@ -356,7 +368,7 @@ export async function buildWireContext(
 
     if (result.checkpointChanged && state && result.checkpoint) {
       state.contextCheckpoints = { ...state.contextCheckpoints, [scope]: result.checkpoint };
-      if (result.rolled) state.preparedFolds = withoutPreparedFold(state.preparedFolds, scope);
+      if (result.rolled) state.preparedFolds = withoutScope(state.preparedFolds, scope);
       try {
         const { persistConversationState } = await import('@/backend/execution/flow/persistConversationState');
         await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
