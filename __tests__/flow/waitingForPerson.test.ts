@@ -113,6 +113,9 @@ jest.mock('@/backend/services/model', () => ({
     resolveAndDecryptApiKey: async () => 'loopback-fixture-key',
   },
 }));
+jest.mock('@/backend/execution/flow/chatName', () => ({
+  ...jest.requireActual('@/backend/execution/flow/chatName'), nameChatByItsAi: () => undefined,
+}));
 jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
   validateFlowForRun: async () => ({ isRunnable: true, issues: [] }),
   validateFlowObjectForRun: async () => ({ isRunnable: true, issues: [] }),
@@ -176,12 +179,19 @@ function startFlujo(): void {
   flujo.setWorkspaceLayoutPreparation(Promise.resolve());
 }
 
-/** Kills FLUJO once what it knows of its chats is on disk: that is all that remains. */
-async function restart(): Promise<void> {
+/** What FLUJO knows of its chats is on disk, and nothing writes any more. */
+async function allSaved(): Promise<void> {
   const known = (chat: SharedState | undefined) => JSON.stringify([chat?.status, chat?.messages.map(({ id }) => id), chat?.pendingInputs, chat?.pendingInputAnswers]);
-  const isSaved = async (id: string) => known(flujo.getConversationStates().get(id)) === known(await savedChat(id));
+  const isSaved = async (id: string) => {
+    const chat = flujo.getConversationStates().get(id);
+    return !chat || known(chat) === known(await savedChat(id));
+  };
   await waitUntil(async () => (await Promise.all([...chats].map(isSaved))).every(Boolean)
     && flujo.getConversationPublicationDiagnostics().owners === 0, { waitingFor: 'the chats to be saved' });
+}
+/** Kills FLUJO: what is on disk is all that remains. */
+async function restart(): Promise<void> {
+  await allSaved();
   startFlujo();
 }
 
@@ -241,6 +251,7 @@ beforeEach(() => {
   requests = [];
   mockCallTool.mockReset().mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'sent' }] } });
 });
+afterEach(() => allSaved());
 
 function node(id: string, type: string, properties: Record<string, unknown> = {}): FlowNode {
   return { id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } } as FlowNode;

@@ -5217,6 +5217,7 @@ const Chat: React.FC = () => {
   const viewedConversationAwaitingApproval =
     currentConversationSummary?.status === 'awaiting_tool_approval' ||
     !!pendingToolCalls;
+  const viewedConversationAsks = !!pendingQuestion || !!pendingElicitation;
   const viewedConversationParked =
     viewedConversationAwaitingApproval ||
     currentConversationSummary?.status === 'paused_debug';
@@ -6214,6 +6215,7 @@ const Chat: React.FC = () => {
                   liveStats={liveStats}
                   lanes={liveLanes}
                   onOpenLane={setCurrentConversationId}
+                  awaitingApproval={viewedConversationAsks}
                   onStop={handleCancelRequest}
                   stopDisabled={!currentConversationId}
                   // #400: only the conversation on screen may paint a countdown.
@@ -6396,6 +6398,7 @@ const Chat: React.FC = () => {
             liveStats={liveStats}
             lanes={liveLanes}
             onOpenLane={setCurrentConversationId}
+            awaitingApproval={viewedConversationAsks}
             onStop={handleCancelRequest}
             stopDisabled={!currentConversationId}
             // #400: only the conversation on screen may paint a countdown.
