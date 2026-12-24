@@ -54,6 +54,50 @@ export async function listTags(signal?: AbortSignal): Promise<OllamaTag[]> {
   }
 }
 
+/** What FLUJO needs at least, so that an agent keeps its instructions, its apps and the chat in mind. */
+export const WHOLE_CONTEXT = 200_000;
+
+/** How many tokens this installed model can hold at most, as Ollama says it. */
+async function longestContextOf(model: string): Promise<number> {
+  const res = await fetch(`${getOllamaUrl()}/api/show`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model }),
+  });
+  if (!res.ok) throw new Error(`Ollama could not describe "${model}" (HTTP ${res.status})`);
+  const { model_info: info = {} } = (await res.json()) as { model_info?: Record<string, unknown> };
+  const length = Object.entries(info).find(([key]) => key.endsWith('.context_length'))?.[1];
+  return typeof length === 'number' ? length : 0;
+}
+
+const WHOLE_CONTEXT_COPY = '-flujo';
+
+/** The installed models that can hold the whole context. */
+export async function listWholeContextModels(): Promise<string[]> {
+  const names = (await listTags()).map(({ name }) => name).filter(name => !name.endsWith(WHOLE_CONTEXT_COPY));
+  const lengths = await Promise.all(names.map(name => longestContextOf(name).catch(() => 0)));
+  return names.filter((_, index) => lengths[index] >= WHOLE_CONTEXT);
+}
+
+/**
+ * Ollama starts a model with a few thousand tokens whatever it can hold, and a chat request cannot change that. So the
+ * model gets a second name with the whole context as its setting. It shares its files with the first one.
+ */
+export async function withWholeContext(model: string): Promise<string> {
+  if (await longestContextOf(model) < WHOLE_CONTEXT) {
+    throw new Error(`"${model}" cannot hold ${WHOLE_CONTEXT} tokens`);
+  }
+  const name = `${model}${model.includes(':') ? '' : ':latest'}${WHOLE_CONTEXT_COPY}`;
+  const res = await fetch(`${getOllamaUrl()}/api/create`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: name, from: model, parameters: { num_ctx: WHOLE_CONTEXT }, stream: false }),
+  });
+  if (!res.ok) throw new Error(`Ollama could not prepare "${model}" (HTTP ${res.status})`);
+  await res.text();
+  return name;
+}
+
 /**
  * Pull a model, invoking `onProgress` for every progress line Ollama streams.
  *

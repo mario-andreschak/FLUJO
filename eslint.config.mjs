@@ -143,6 +143,13 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/frontend/chat/**/*.{js,jsx,ts,tsx}'],
+    plugins: { flujo },
+    rules: {
+      'flujo/chat-folder-imports': 'error',
+    },
+  },
+  {
     // These files are generated from flujo-avatar and kept byte for byte
     // (src/vendor/avatar/PROVENANCE.json, checked by
     // __tests__/architecture/vendorAvatarProvenance.test.ts). Fix them in
@@ -235,7 +242,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/app/**/*.tsx', 'src/frontend/components/**/*.tsx'],
+    files: ['src/app/**/*.tsx', 'src/frontend/components/**/*.tsx', 'src/frontend/chat/**/*.tsx'],
     rules: {
       'flujo/no-cut-text-without-full-text': 'error',
       'flujo/no-floating-over-content': 'error',

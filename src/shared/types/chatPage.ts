@@ -183,6 +183,7 @@ export interface ChatSetup {
     kind: 'ai' | 'agent' | 'memory' | 'choice';
     id: string;
     name: string;
+    /** The version of the agent this chat keeps. Without one the next answer comes from the newest. */
     version?: string;
   };
   instructions?: string;
@@ -199,6 +200,9 @@ export interface ChatSetup {
   options?: {
     effort?: string;
     speed?: string;
+    temperature?: number;
+    maxTokens?: number;
+    /** A step of the agent, or an ability of the agent with memory. */
     startAt?: string;
   };
   newerVersion?: boolean;
@@ -337,7 +341,8 @@ export type ChatPageWord =
    * nothing counts on from the life before. A stream that is silent for two pings is broken.
    */
   | { type: 'hello'; data: { life: string; pingEvery: number; from: Positions } }
-  | { type: 'ping'; data: Record<string, never> }
+  /** Everything up to the numbers in `from` was said on this stream. A copy that is behind them missed a word. */
+  | { type: 'ping'; data: { from: Positions } }
   | {
       type: 'list';
       data: {

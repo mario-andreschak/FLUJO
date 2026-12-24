@@ -1,0 +1,203 @@
+'use client';
+
+import { createContext, useContext } from 'react';
+import { v4 as uuid } from 'uuid';
+import { flowService } from '@/frontend/services/flow';
+import { mcpService } from '@/frontend/services/mcp';
+import { modelService } from '@/frontend/services/model';
+import { personasService } from '@/frontend/services/personas';
+import type { ProjectAction, ProjectInfo } from '@/frontend/hooks/useProjects';
+import { serverIsUsable } from '@/shared/config/mcpIdleClose';
+import type { ChatSetup } from '@/shared/types/chatPage';
+import type { Model } from '@/shared/types/model';
+import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
+import { withListedCapabilities } from '@/shared/types/model/listedCapabilities';
+import { getConversationModelCapabilities } from '@/shared/types/model/overrides';
+import { resolveModelAdapter, type ModelConfigurationCapabilities } from '@/shared/types/model/provider';
+import type { Answerer } from './answerers';
+import { createConnecting, type Connecting } from './connecting';
+import { jsonOf, post } from './http';
+
+export interface AgentChoice {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+export interface AppChoice {
+  server: string;
+  name: string;
+  /** The app is connected, but it cannot be used before the person did something on the Apps page. */
+  needsAttention: boolean;
+}
+
+export interface ToolChoice {
+  name: string;
+  description?: string;
+}
+
+/** Where an agent can start: one of its steps, or what an agent with memory can do. */
+export interface StartChoice {
+  id: string;
+  name: string;
+}
+
+export interface FolderContent {
+  path: string;
+  parent: string | null;
+  home: string;
+  drives: string[];
+  folders: Array<{ name: string; path: string }>;
+}
+
+/** What the setup of a chat asks this installation for. */
+export interface SetupServices extends Connecting {
+  /** The AIs that can answer in a chat, the favorites first. */
+  ais(): Promise<Model[]>;
+  agents(): Promise<AgentChoice[]>;
+  agentsWithMemory(): Promise<AgentChoice[]>;
+  startsOf(answerer: Answerer): Promise<StartChoice[]>;
+  /** What one can set for this AI. */
+  optionsOf(aiId: string): Promise<ModelConfigurationCapabilities>;
+  apps(): Promise<AppChoice[]>;
+  toolsOf(server: string): Promise<ToolChoice[]>;
+  projects(): Promise<ProjectInfo[]>;
+  changeProjects(action: ProjectAction, values: Record<string, unknown>): Promise<ProjectInfo[]>;
+  folder(path: string): Promise<FolderContent>;
+  saveAsAgent(name: string, setup: ChatSetup): Promise<AgentChoice>;
+  /** Whether others can use this installation without a password. */
+  isOpenToOthers(): Promise<boolean>;
+  updateIsReady(): Promise<boolean>;
+  /** Resolves with whether this server now goes away for a moment and comes back. */
+  update(): Promise<boolean>;
+}
+
+const RUNNABLE_STEPS = new Set(['start', 'process', 'subflow']);
+
+async function allModels(): Promise<Model[]> {
+  const models = await modelService.tryLoadModels();
+  if (!models) throw new Error('The AI models could not be read.');
+  return models;
+}
+
+export function createSetupServices(): SetupServices {
+  const listedByProvider = async (model: Model) => {
+    const adapter = resolveModelAdapter(model.provider, model.adapter);
+    if (model.fallbackPolicy || (adapter !== 'codex-cli' && adapter !== 'antigravity-cli')) return undefined;
+    const listed = await modelService.fetchProviderModels(model.baseUrl ?? '', model.id, undefined, undefined, adapter);
+    return listed.find(candidate => candidate.id === model.name);
+  };
+
+  return {
+    ...createConnecting(),
+
+    async ais() {
+      const models = await allModels();
+      return models
+        .filter(model => materializeFallbackPolicy(model, models).supportsTools !== false)
+        .sort((left, right) => Number(right.favorite === true) - Number(left.favorite === true));
+    },
+
+    async agents() {
+      return (await flowService.loadFlows()).map(({ id, name, description }) => ({ id, name, description }));
+    },
+
+    async agentsWithMemory() {
+      return (await personasService.list())
+        .filter(({ provisioningState, lifecycleState }) =>
+          provisioningState !== 'pending' && lifecycleState !== 'disabled' && lifecycleState !== 'error')
+        .map(({ id, name, mission }) => ({ id, name, description: mission }));
+    },
+
+    async startsOf({ kind, id }) {
+      if (kind === 'memory') {
+        return (await personasService.getComposition(id)).behaviorCards.map(({ slotKey, name }) => ({ id: slotKey, name }));
+      }
+      if (kind !== 'agent') return [];
+      return ((await flowService.getFlow(id))?.nodes ?? [])
+        .filter(({ type, data }) => RUNNABLE_STEPS.has(type ?? data.type))
+        .map(node => ({ id: node.id, name: node.data.label }));
+    },
+
+    async optionsOf(aiId) {
+      const models = await allModels();
+      const model = models.find(({ id }) => id === aiId);
+      if (!model) return { maxOutputTokens: false };
+      return withListedCapabilities(
+        getConversationModelCapabilities(model, models),
+        resolveModelAdapter(model.provider, model.adapter),
+        await listedByProvider(model).catch(() => undefined),
+      );
+    },
+
+    async apps() {
+      const configs = await mcpService.loadServerConfigs();
+      if (!Array.isArray(configs)) throw new Error(configs.error);
+      const connected = (configs as Array<{ name: string; shownName?: string; disabled?: boolean }>)
+        .filter(({ disabled }) => disabled !== true);
+      return Promise.all(connected.map(async ({ name, shownName }) => ({
+        server: name,
+        name: shownName || name,
+        needsAttention: !serverIsUsable(await mcpService.getServerStatus(name)),
+      })));
+    },
+
+    async toolsOf(server) {
+      const { tools, error } = await mcpService.listServerTools(server);
+      if (error) throw new Error(error);
+      return tools.map(({ name, description }) => ({ name, description }));
+    },
+
+    async projects() {
+      return (await jsonOf<{ projects: ProjectInfo[] }>(await fetch('/api/projects', { cache: 'no-store' }))).projects;
+    },
+
+    async changeProjects(action, values) {
+      const answer = await fetch('/api/projects', post({ action, ...values }));
+      return (await jsonOf<{ projects: ProjectInfo[] }>(answer)).projects;
+    },
+
+    async folder(path) {
+      const { entries, ...content } = await jsonOf<Omit<FolderContent, 'folders'> & {
+        entries: Array<{ name: string; path: string; isDirectory: boolean }>;
+      }>(await fetch(`/api/browse?path=${encodeURIComponent(path)}`));
+      return { ...content, folders: entries.filter(({ isDirectory }) => isDirectory) };
+    },
+
+    async saveAsAgent(name, setup) {
+      const { flowId, name: savedAs } = await flowService.createModelAgent({
+        creationId: uuid(),
+        modelId: setup.answerer.id,
+        name,
+        servers: setup.apps.map(({ server, tools }) => ({ name: server, ...(tools ? { enabledTools: tools } : {}) })),
+        ...(setup.instructions ? { systemPrompt: setup.instructions } : {}),
+      });
+      return { id: flowId, name: savedAs };
+    },
+
+    async isOpenToOthers() {
+      const { initialized, protection, systemKey } = await jsonOf<{
+        initialized: boolean;
+        protection: string;
+        systemKey?: { available?: boolean };
+      }>(await fetch('/api/encryption/secure', post({ action: 'status' })));
+      return !initialized && !(protection === 'uninitialized' && systemKey?.available);
+    },
+
+    async updateIsReady() {
+      return (await jsonOf<{ updateAvailable?: boolean }>(await fetch('/api/update'))).updateAvailable === true;
+    },
+
+    async update() {
+      const { success, error, restarting } = await jsonOf<{ success?: boolean; error?: string; restarting?: boolean }>(
+        await fetch('/api/update', post({ action: 'apply' })),
+      );
+      if (success === false) throw new Error(error);
+      return restarting === true;
+    },
+  };
+}
+
+export const SetupServicesContext = createContext<SetupServices>(createSetupServices());
+
+export const useSetupServices = (): SetupServices => useContext(SetupServicesContext);
