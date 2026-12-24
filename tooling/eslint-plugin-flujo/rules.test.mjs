@@ -539,6 +539,9 @@ tester.run('mcp-feature-defaults', rules['mcp-feature-defaults'], {
     { code: 'if (config.enableMcpSkills !== true) return;', errors: [{ messageId: 'compare', data: { name: 'enableMcpSkills' } }] },
     { code: 'const on = true === server?.enableMcpApps;', errors: [{ messageId: 'compare' }] },
     { code: 'const on = config.elicitation?.enabled === true;', errors: [{ messageId: 'compare', data: { name: 'elicitation.enabled' } }] },
+    { code: 'const saved = { enableMcpApps: descriptor.enableMcpApps ?? false };', errors: [{ messageId: 'fallback', data: { name: 'enableMcpApps' } }] },
+    { code: 'const on = config?.elicitation?.enabled ?? true;', errors: [{ messageId: 'fallback', data: { name: 'elicitation.enabled' } }] },
+    { code: 'function Card({ name, enableMcpSkills = false }) { return name; }', errors: [{ messageId: 'fallback', data: { name: 'enableMcpSkills' } }] },
   ],
 });
 

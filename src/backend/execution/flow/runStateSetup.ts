@@ -171,7 +171,10 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
   if (userTurn && !resumingPausedLogicalRun && !input.parentRunId && (input.depth ?? 0) === 0) {
     sharedState.staticInjected = undefined;
   }
-  if (userTurn) sharedState.modelsUsed = undefined;
+  if (userTurn) {
+    sharedState.modelsUsed = undefined;
+    sharedState.answeringModelId = undefined;
+  }
   if (userTurn && sharedState.humanTask) {
     // A new message replaces a waiting Human step, as it does a Static node's wait.
     const replaced = sharedState.humanTask;

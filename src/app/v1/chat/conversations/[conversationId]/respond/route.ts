@@ -18,6 +18,7 @@ import type { HumanAnswer } from '@/utils/shared/humanStep';
 import { findDelegatedHumanTask } from '@/backend/execution/flow/humanTask';
 import { answerHumanTask, continueAnsweredHumanTask } from '@/backend/services/humanTasks/answerHumanTask';
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
+import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { ChatCompletionRequest } from '@/app/v1/chat/completions/requestParser';
 import { flowService } from '@/backend/services/flow/index';
 import { FlujoChatMessage } from '@/shared/types/chat';
@@ -377,14 +378,14 @@ async function POST_handler(
     };
 
     log.info(`Resuming execution after tool response`, { requestId, conversationId });
-    const response = await processChatCompletion(
+    const response = await continueLinkedWork(sharedState, () => processChatCompletion(
       simulatedRequestData,
       true, // flujo
       // The conversation's saved setting decides later batches; missing is off (#1284).
       requireApprovalOf(sharedState.requireApproval),
       false, // flujodebug param ignored on resume (debugMode already in state)
       conversationId
-    );
+    ));
 
     return response;
 

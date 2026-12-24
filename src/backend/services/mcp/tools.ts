@@ -10,7 +10,7 @@ import {
   MCPServiceResponse,
 } from "@/shared/types/mcp";
 import { classifyToolCallResult } from "@/shared/types/mcp/tasks";
-import { isBetaClient } from "./betaClient";
+import { isNegotiatingClient } from "./negotiatingClient";
 import {
   buildTaskAugmentation,
   decideTaskAugmentation,
@@ -44,7 +44,8 @@ import type { ToolCallFolders } from './roots';
 import { serverGoneMessage, toolTimeoutMessage } from './toolTimeout';
 import { watchServerLife } from './serverSignOfLife';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
-import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
+import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
+import { watchToolCallFiles, type WatchedToolCall } from '@/backend/services/snapshot/toolCallFiles';
 import { workerToolPlaces } from './workerToolPlaces';
 import { toolCallInFlight } from './toolCallsInFlight';
 import {
@@ -91,7 +92,7 @@ export async function listServerTools(
     log.info(`Listing tools for server ${serverName}`);
     const options = getManagedTrustedHost(client.transport) ? { timeout: 180_000 } : undefined;
     const response = cursor === undefined ? await listCompleteTools(client, options)
-      : isBetaClient(client) ? await client.listTools({ cursor }, options)
+      : isNegotiatingClient(client) ? await client.listTools({ cursor }, options)
       // SDK1 listTools replaces its validator cache with a single page. Raw
       // validated cursor reads preserve the already complete dispatch cache.
       : await client.request({ method: 'tools/list', params: { cursor } }, ListToolsResultSchema, options);
@@ -177,6 +178,7 @@ export async function callTool(
   let giveBackPlace: (() => void) | undefined;
   const serverGone = new AbortController();
   let life: ReturnType<typeof watchServerLife> | undefined;
+  let watched: WatchedToolCall | undefined;
 
   try {
     const privateExecution = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
@@ -275,8 +277,8 @@ export async function callTool(
       goOn?.();
     }
 
-    // The ONE v1/v2 signature difference FLUJO hits (see betaClient.ts): v1 is
-    // callTool(params, resultSchema?, options?), the v2-beta SDK dropped the
+    // The ONE v1/v2 signature difference FLUJO hits (see negotiatingClient.ts): v1 is
+    // callTool(params, resultSchema?, options?), the v2 SDK dropped the
     // schema parameter — passing options in the v1 slot would silently discard
     // the timeout and progress forwarding.
     // This hook sees finalized business arguments. Authority never enters tool maps
@@ -284,7 +286,7 @@ export async function callTool(
     const privateMeta = privateExecution
       ? await executionToolRequestMeta(executionExtensionContext!, serverName, toolName, normalizedArgs) : undefined;
     const dispatchIdentity = taskDecision.request ? await resolveServerIdentity(serverName) : undefined;
-    const fleetCaller = isolated || trustedHost ? undefined : linkedMachineCaller();
+    const fleetCaller = isolated || trustedHost ? undefined : linkedMachineMark();
     const requestParams = {
       name: toolName,
       arguments: normalizedArgs,
@@ -315,12 +317,17 @@ export async function callTool(
     const modernTasks = taskDecision.request && taskDecision.negotiation.generation === '2026-07-28'
       ? getTasksExtensionSession(client) : undefined;
     if (modernTaskCall && !modernTasks) throw new Error('Modern MCP Tasks session retired before submission');
+    watched = await watchToolCallFiles({
+      serverName, callerNodeId, chatFolder: folders.cwd, args: normalizedArgs,
+      changesNothing: async () => (await listServerTools(client, serverName, 'all')).tools
+        .find(tool => tool.name === toolName)?.annotations?.readOnlyHint === true,
+    });
     life = watchServerLife(client, () => serverGone.abort());
     const response = modernTasks
       ? await modernTasks.callTool(JSON.parse(JSON.stringify(requestParams)), { ...extensionDispatchOptions(callOptions), expectedConversationId: trustedConversationId })
-      : isBetaClient(client)
+      : isNegotiatingClient(client)
       ? await (
-          // eslint-disable-next-line flujo/no-double-cast -- betaClient.ts types a v2-beta client as the SDK1 Client, whose callTool takes a result schema before the options.
+          // eslint-disable-next-line flujo/no-double-cast -- negotiatingClient.ts types a v2 client as the SDK1 Client, whose callTool takes a result schema before the options.
           client.callTool as unknown as (
             params: typeof requestParams,
             options?: typeof callOptions,
@@ -328,6 +335,7 @@ export async function callTool(
         ).call(client, requestParams, callOptions)
       : await client.callTool(requestParams, undefined, callOptions);
     life.stop();
+    watched?.answered(response);
 
     if (privateExecution) {
       await assertExecutionExtensionCurrent(executionExtensionContext);
@@ -553,5 +561,6 @@ export async function callTool(
     };
   } finally {
     giveBackPlace?.();
+    await watched?.end();
   }
 }

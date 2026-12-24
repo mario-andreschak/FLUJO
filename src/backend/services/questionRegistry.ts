@@ -1,23 +1,13 @@
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
+import type { EmitFn, NodeRef, QuestionPrompt } from '@/shared/types/execution/events';
 
 /**
  * The runs that wait for an answer to a question right now. The question itself is
  * saved with its chat (pendingInputs.ts); this only brings the answer to the live call.
  */
 
-/** One prompt the model asked, plus its offered options. */
-export interface QuestionSpec {
-  /** The question text shown to the user. */
-  prompt: string;
-  /** The offered options (already including any auto-appended custom option). */
-  options: string[];
-  /** Whether more than one option may be selected. */
-  multiple?: boolean;
-  /** Whether a free-text "Type your own answer" option is offered. */
-  custom?: boolean;
-}
+export type QuestionSpec = QuestionPrompt;
 
 /** How a pending question was resolved. */
 export type QuestionResolution =

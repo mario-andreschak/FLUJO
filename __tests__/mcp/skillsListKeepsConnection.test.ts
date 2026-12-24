@@ -4,7 +4,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { RequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { z } from 'zod';
-import { createNewBetaClient } from '@/backend/services/mcp/betaClient';
+import { createNegotiatingClient } from '@/backend/services/mcp/negotiatingClient';
 import { listMcpSkills } from '@/backend/services/mcp/skills';
 import { listServerSkills, type McpSkillsHost } from '@/backend/services/mcp/serviceSkills';
 import { MCP_SKILLS_EXTENSION_ID } from '@/shared/types/mcp';
@@ -41,7 +41,7 @@ async function connectedClient() {
   );
   server.setRequestHandler(RequestSchema.extend({ method: z.literal('skills/list') }), async () =>
     ({ resultType: 'complete', skills: [entry] }));
-  const client = createNewBetaClient(config);
+  const client = createNegotiatingClient(config);
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
   await client.connect(clientSide);

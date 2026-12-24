@@ -2,7 +2,7 @@ import path from 'node:path';
 import { identityDigest } from '@/backend/utils/identityDigest';
 import { z } from 'zod';
 import { DEFAULT_INHERITED_ENV_VARS } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { DEFAULT_INHERITED_ENV_VARS as BETA_INHERITED_ENV_VARS } from '@modelcontextprotocol/client/stdio';
+import { DEFAULT_INHERITED_ENV_VARS as V2_INHERITED_ENV_VARS } from '@modelcontextprotocol/client/stdio';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
 import { getCurrentWorkspace, getWorkspaceDataDir, isValidWorkspaceName } from '@/utils/workspace';
@@ -146,7 +146,7 @@ async function retireIsolated(managed: ManagedMcpIsolation, onRetire?: () => Pro
 
 /** Override SDK defaults as well as explicit values; the CLI needs no account home/PATH. */
 export function isolatedSdkEnvironment(launch: IsolatedMcpLaunch): Record<string, string> {
-  const inheritedNames = new Set([...DEFAULT_INHERITED_ENV_VARS, ...BETA_INHERITED_ENV_VARS]);
+  const inheritedNames = new Set([...DEFAULT_INHERITED_ENV_VARS, ...V2_INHERITED_ENV_VARS]);
   const env = Object.fromEntries([...inheritedNames].map(name => [name, '']));
   Object.assign(env, launch.env);
   if (process.platform === 'win32') env.SYSTEMROOT = launch.env.SystemRoot || 'C:\\Windows';

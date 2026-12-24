@@ -13,4 +13,4 @@ choices. A switch goes together with every read of it: neither list has a
 Enforced by:
 - `__tests__/architecture/noFeatureSwitches.test.ts`
 - `testSetting` in `src/shared/testSetting.ts`
-- `withoutRetiredSettings` in `src/shared/config/retiredSettings.ts`
+- `readSavedSettings` in `src/shared/config/savedSettings.ts`

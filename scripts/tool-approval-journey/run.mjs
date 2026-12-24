@@ -17,8 +17,8 @@ import { fileURLToPath } from 'node:url';
 import { EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, routeUrl, save, settle } from '../flujo-drive.mjs';
 import { startProductionFlujo } from '../first-journey/production.mjs';
 import { STAGES as FIRST_USE_STAGES } from '../first-journey/run.mjs';
-import { planCompletion, startStubModel } from '../first-journey/stub-model.mjs';
-import { startAnthropicStandIn, textOf } from '../anthropic-stand-in.mjs';
+import { STUB_CHAT_NAME, asksForChatName, planCompletion, startStubModel } from '../first-journey/stub-model.mjs';
+import { startAnthropicStandIn, systemTextOf, textOf } from '../anthropic-stand-in.mjs';
 
 const WAIT = 120_000;
 /** How long a stage watches for something that must not happen (a tool running, a card coming back). */
@@ -539,6 +539,7 @@ export async function main(argv = process.argv.slice(2), log = console.log, { st
   const stub = await startStubModel({ plan: (body) => approvalPlan(body, folder) });
   const claude = { requests: [] };
   const anthropic = await startAnthropicStandIn({ requireCredential: false, reply: ({ body }) => {
+    if (asksForChatName(systemTextOf(body.system))) return { blocks: [{ type: 'text', text: STUB_CHAT_NAME }], usage: { output_tokens: 8 } };
     claude.requests.push(Date.now());
     return { blocks: [claudeReply(body, folder)], usage: { output_tokens: 8 } };
   } });

@@ -71,9 +71,8 @@ export type GenerateCompletionOptions = {
   runResourceMarkers?: Map<string, ToolResourceMarker>;
   /** #1226: the step's own tool result size limit and where moved results are kept. */
   toolResults?: CompletionInput['toolResults'];
-  /** #154: opt-in to Agent SDK session reuse (resume + delta) for the Claude
-   * subscription adapter. Resolved by callModel from the experimental setting
-   * and node eligibility. */
+  /** #154: Agent SDK session reuse (resume + delta) for the Claude subscription
+   * adapter. Resolved by callModel from what the step allows. */
   sessionResume?: boolean;
   /** True when a compatible Antigravity ACP checkpoint matches the durable history. */
   antigravityMayResume?: boolean;
