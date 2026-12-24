@@ -406,6 +406,12 @@ describe('the chat\'s team header', () => {
     expect(await screen.findByText(/The team list is busy\./)).toBeTruthy();
   });
 
+  it('opens the whole team in a window that has a name', async () => {
+    render(<UltrateamCard conversationId="chat-1" refreshKey="1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    expect(await screen.findByRole('dialog', { name: 'AI team' })).toBeTruthy();
+  });
+
   it('has the chat read itself again when the team asks the person something or takes it back (#1965)', async () => {
     const onProgress = jest.fn();
     const asks = (...waitingCalls: string[]) => { routes['/api/ultrateam'] = () => ({ body: { teams: [teamView({ waitingCalls })] } }); };

@@ -172,6 +172,12 @@ describe('what it may do here', () => {
     expect(within(sheet).getByRole('switch', { name: t('fleet.scope.chat') })).toBeChecked();
   });
 
+  it('names only what there is on this computer', async () => {
+    showPage({ at: `?machine=${IDS.studio}`, prepare: ({ overview }) => { Object.assign(overview.thisMachine.resources!, { models: 0, agents: 1, tools: 0 }); } });
+    const offers = await within(await details('This computer')).findByRole('region', { name: t('machines.offers.title') });
+    expect(within(offers).getByText('1 agent')).toBeInTheDocument();
+  });
+
   it('stands beside what this computer offers', async () => {
     showPage({ at: `?machine=${IDS.studio}` });
     const offers = await within(await details('This computer')).findByRole('region', { name: t('machines.offers.title') });

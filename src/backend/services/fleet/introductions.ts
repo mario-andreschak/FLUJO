@@ -193,7 +193,7 @@ async function introducePair(key: string, first: FleetLinkRecord, second: FleetL
         await forgetIfRemovedMeanwhile(inviter.machineId, joiner.machineId, now);
         recordFleetEvent({
           kind: 'machine.introduced', machineId: inviter.machineId, toMachineId: joiner.machineId,
-          text: `Introduced ${linkName(inviter)} and ${linkName(joiner)} to each other: they are linked directly now`,
+          text: `Introduced ${linkName(inviter)} and ${linkName(joiner)} to each other: they are connected directly now`,
         });
         return;
       }

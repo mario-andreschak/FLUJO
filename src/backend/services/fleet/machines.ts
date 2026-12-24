@@ -567,7 +567,7 @@ async function runCreation(creationId: string, resumed: { ref: FleetProviderMach
       const link = await linkNewMachine({ invite: buildFleetInviteLink({ address, machineId: card.machineId, code: join }), name: record.name, managed }, record.joinExpiresAt, signal, machineOutput);
       await changeManaged(link.machineId, () => ({ machineId: link.machineId, machineKey: record?.machineKey ?? '', sealedSeal: record?.sealedSeal ?? '', createdAt: new Date().toISOString() }));
       record = await changeCreation(creationId, (value) => ({ ...value, machineId: link.machineId }));
-      recordFleetEvent({ kind: 'machine.created', machineId: link.machineId, text: `"${record.name}" was made on ${PROVIDER_NAMES[record.provider]} and linked.` });
+      recordFleetEvent({ kind: 'machine.created', machineId: link.machineId, text: `"${record.name}" was made on ${PROVIDER_NAMES[record.provider]} and connected.` });
       powerEntry(link.machineId).state = 'online';
       powerEntry(link.machineId).stateAt = Date.now();
     }
