@@ -7,8 +7,8 @@ import { withListedCapabilities } from '@/shared/types/model/listedCapabilities'
 import { getProviderProfile, resolveModelAdapter } from '@/shared/types/model/provider';
 import type { NormalizedModel } from '@/shared/types/model';
 import { quickChatFlowId, synthesizeQuickChatFlow } from '@/utils/shared/quickChat';
+import { saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { isFleetModel } from '@/shared/fleetModels';
-import { saveCollectionItem } from '@/utils/storage/backend';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { modelService } from '@/backend/services/model';
 import { buildQuickChatFlow } from '@/backend/services/flow/quickChat';
@@ -131,7 +131,7 @@ export async function createTeamChat(options: { title: string; modelId: string; 
       source: 'chat',
     };
     unmarkConversationDeleted(conversationId);
-    await retryTransientFileOperation(() => saveCollectionItem('conversations', conversationId, state), { label: 'ultrateam-chat-save' });
+    await retryTransientFileOperation(() => saveConversationFile(conversationId, state), { label: 'ultrateam-chat-save' });
     await persistConversationSummary(conversationId, state);
     return conversationId;
   });

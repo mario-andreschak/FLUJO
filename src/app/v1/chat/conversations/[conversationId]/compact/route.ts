@@ -9,11 +9,10 @@ import { isPersonaOwnedConversationState } from '@/backend/execution/flow/person
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import type { ManualCompactionResponse } from '@/shared/types/contextCompaction';
-import { StorageKey } from '@/shared/types/storage/storage';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
-import { loadItem, saveItem } from '@/utils/storage/backend';
+import { loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/compact/route');
 
@@ -71,12 +70,11 @@ async function POST_handler(
   }
 
   return withConversationExecutionLock(conversationId, async () => {
-    const storageKey = `conversations/${conversationId}` as StorageKey;
-    const saved = await loadItem<SharedState | undefined>(storageKey, undefined);
+    const saved = await loadConversationFile<SharedState | undefined>(conversationId, undefined);
     if (!saved) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
     const cached = FlowExecutor.conversationStates.get(conversationId);
     return respond(cached ?? saved, false, async () => {
-      await saveItem(storageKey, { ...saved, compactionRequest: { requestedAt } });
+      await saveConversationFile(conversationId, { ...saved, compactionRequest: { requestedAt } });
       if (cached) cached.compactionRequest = { requestedAt };
     });
   });

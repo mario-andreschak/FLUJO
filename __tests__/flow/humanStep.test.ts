@@ -38,10 +38,9 @@ import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterAppro
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { decideHumanTask } from '@/backend/execution/flow/humanTask';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { StorageKey } from '@/shared/types/storage';
 import { flowRequiresStepApproval } from '@/utils/shared/flowApproval';
 import { HUMAN_STEP_TOOL_NAME, parseHumanTaskCall, type HumanStepProperties } from '@/utils/shared/humanStep';
-import { loadItem, saveItem } from '@/utils/storage/backend';
+import { loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { getHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { continueHumanTask } from '@/backend/services/humanTasks/continueHumanTask';
 import { sweepHumanTasks } from '@/backend/services/humanTasks/humanTaskSweep';
@@ -351,7 +350,7 @@ describe('a Human step', () => {
 
       FlowExecutor.conversationStates.clear();
       FlowExecutor.clearFlowCache();
-      const saved = await loadItem<SharedState | undefined>(`conversations/${conversationId}` as StorageKey, undefined);
+      const saved = await loadConversationFile<SharedState | undefined>(conversationId, undefined);
       expect(saved?.status).toBe('awaiting_tool_approval');
       expect(saved?.humanTask).toMatchObject({ requestId: before.requestId, digest: before.digest, candidate: DRAFT });
 
@@ -359,7 +358,7 @@ describe('a Human step', () => {
         answer: { digest: before.digest, value: 'Changed after restart.' }, channel: 'chat',
       });
       expect(decision.outcome).toBe('ready');
-      await saveItem(`conversations/${conversationId}` as StorageKey, saved);
+      await saveConversationFile(conversationId, saved);
 
       const done = await resume(conversationId);
       expect(done.outputText).toBe('Sent: Changed after restart.');
@@ -372,7 +371,7 @@ describe('a Human step', () => {
       const { view } = waitingCall(conversationId);
       const state = stateOf(conversationId);
       decideHumanTask(state, { requestId: view.requestId, accept: true, answer: { digest: view.digest }, channel: 'api' });
-      await saveItem(`conversations/${conversationId}` as StorageKey, state);
+      await saveConversationFile(conversationId, state);
       FlowExecutor.conversationStates.clear();
 
       // The minute sweep only opens steps that are due; the start-up sweep opens them all.
@@ -440,7 +439,7 @@ describe('a Human step', () => {
     const { view } = waitingCall(conversationId);
     const state = stateOf(conversationId);
     decideHumanTask(state, { requestId: view.requestId, accept: true, answer: { digest: view.digest }, channel: 'api' });
-    await saveItem(`conversations/${conversationId}` as StorageKey, state);
+    await saveConversationFile(conversationId, state);
 
     expect(await continueHumanTask(conversationId, { requestId: view.requestId })).toMatchObject({ status: 'continued', runStatus: 'completed' });
     expect(await getPendingApproval(conversationId)).toBeNull();
