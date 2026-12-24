@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { LOCALE_STORAGE_KEY } from '@/frontend/i18n/locales';

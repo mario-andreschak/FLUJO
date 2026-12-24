@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import Link from 'next/link';
 

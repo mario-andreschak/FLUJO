@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { render, screen } from '@testing-library/react';
 import PersonaAppToolsDialog from '@/frontend/components/Personas/PersonaAppToolsDialog';
 import CardPickerGrid from '@/frontend/components/shared/CardPickerGrid';

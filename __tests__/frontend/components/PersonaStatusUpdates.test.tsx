@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { act, render, screen } from '@testing-library/react';
 import PersonaStatusUpdates from '@/frontend/components/Personas/PersonaStatusUpdates';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';

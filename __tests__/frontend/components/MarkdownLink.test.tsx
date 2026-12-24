@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 /**
  * Render-level guard for the chat markdown link fix.
  *

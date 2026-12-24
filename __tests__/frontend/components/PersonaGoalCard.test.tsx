@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { formatDate } from '@/frontend/i18n/core';
 import type { PersonaWorkItem } from '@/shared/types/enduringAgent';

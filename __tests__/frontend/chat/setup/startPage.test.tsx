@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { DemoBoxOfNewChat } from '@/frontend/chat/StartDemo';
 import { StartPage } from '@/frontend/chat/StartPage';

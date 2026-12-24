@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import PersonaMemoryArea from '@/frontend/components/Personas/PersonaMemoryArea';

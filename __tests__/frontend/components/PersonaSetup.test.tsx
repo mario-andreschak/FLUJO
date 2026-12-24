@@ -1,4 +1,3 @@
-/** @jest-environment jsdom */
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import type { PersonaDetail } from '@/frontend/services/personas';
 
