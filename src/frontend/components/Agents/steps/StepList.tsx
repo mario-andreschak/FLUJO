@@ -1,7 +1,7 @@
 'use client';
 
 import { Box, Paper, Stack, Typography } from '@mui/material';
-import { ItemRow, MoreMenu, QuietButton, StatusLabel } from '@/frontend/components/ui';
+import { ItemRow, MoreMenu, QuietButton, SIDE_BY_SIDE, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import type { FlowNode } from '@/shared/types/flow';
@@ -30,7 +30,8 @@ export default function StepList({ items, selected }: { items: readonly ListItem
 function Items({ items, selected, way, before }: { items: readonly ListItem[]; selected?: string; way?: Way; before?: FlowNode }) {
   const { t } = useI18n();
   const last = items.at(-1);
-  const end = last?.kind === 'step' ? last.step : undefined;
+  const lastStep = last?.kind === 'done' ? items.at(-2) : last;
+  const end = lastStep?.kind === 'step' ? lastStep.step : undefined;
   return (
     <Stack component="ol" sx={{ m: 0, p: 0, listStyle: 'none' }}>
       {items.map((item, index) => {
@@ -43,6 +44,7 @@ function Items({ items, selected, way, before }: { items: readonly ListItem[]; s
             </Box>
           );
         }
+        if (item.kind === 'done') return <Typography component="li" key="done" variant="body2" color="textSecondary" sx={{ mt: index ? 1 : 0 }}>{t('agentEdit.kind.finish.about')}</Typography>;
         if (item.kind === 'back') return <Box component="li" key={`back-${item.to.id}`}><BackTo to={item.to} /></Box>;
         return (
           <Box component="li" key={`ways-${item.from.id}`} sx={{ my: 1 }}>
@@ -52,7 +54,7 @@ function Items({ items, selected, way, before }: { items: readonly ListItem[]; s
           </Box>
         );
       })}
-      {last?.kind !== 'back' && last?.kind !== 'ways' && (
+      {lastStep?.kind !== 'back' && lastStep?.kind !== 'ways' && (
         <Box component="li" sx={{ mt: items.length ? 1 : 0 }}>
           <AddStep place={end ? { after: end.id } : way && before ? { after: before.id, way: way.edge.id } : undefined} />
         </Box>
@@ -68,7 +70,7 @@ function StepCard({ step, isSelected }: { step: FlowNode; isSelected: boolean })
   const problem = stepProblem(step, editor, t);
   const name = stepName(step, t);
   return (
-    <Paper variant="outlined" sx={{ borderColor: isSelected ? 'primary.main' : 'divider' }}>
+    <Paper variant="outlined" sx={{ [SIDE_BY_SIDE]: isSelected ? { borderColor: 'primary.main' } : {} }}>
       <ItemRow
         roomy
         selected={isSelected}
@@ -84,8 +86,20 @@ function StepCard({ step, isSelected }: { step: FlowNode; isSelected: boolean })
 
 function Between({ name, after }: { name: string; after: string }) {
   return (
-    <Box sx={{ position: 'relative', display: 'flex', justifyContent: 'center', height: 28, alignItems: 'center', '&::before': { content: '""', position: 'absolute', insetBlock: 0, left: '50%', borderLeft: 1, borderColor: 'divider' } }}>
-      <Box sx={{ position: 'relative', bgcolor: 'background.default', color: 'text.secondary', borderRadius: 1 }}><AddStep between={name} place={{ after }} /></Box>
+    <Box
+      sx={{
+        position: 'relative',
+        display: 'flex',
+        alignItems: 'center',
+        height: 32,
+        pl: 1.5,
+        '&::before': { content: '""', position: 'absolute', insetBlock: 0, left: 24, borderLeft: 1, borderColor: 'divider' },
+        '& .MuiIconButton-root': { width: 24, height: 24 },
+        '& .MuiIconButton-root:not(:hover) .MuiSvgIcon-root': { bgcolor: 'background.default' },
+        '@media (pointer: coarse)': { height: 44, '& .MuiIconButton-root': { width: 44, height: 44, ml: -1.25 } },
+      }}
+    >
+      <AddStep between={name} place={{ after }} />
     </Box>
   );
 }

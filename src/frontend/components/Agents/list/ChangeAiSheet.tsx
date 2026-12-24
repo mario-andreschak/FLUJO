@@ -9,24 +9,40 @@ import { Field, MainButton, QuietButton, Sheet } from '@/frontend/components/ui'
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
 import type { AgentRow } from '@/shared/types/agents';
-import type { Flow } from '@/shared/types/flow';
+import type { Flow, FlowNode } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
-import { remapFlowModelBindings, type FlowModelReplacementMap } from '@/utils/shared/flowModelReplacement';
+import { standInModel } from '@/utils/shared/flowModelReplacement';
+import { withAi } from '../steps/stepEdits';
 
 const AS_IT_IS = '';
+const NO_AI = '';
 
 export interface ChangedAgent {
   before: Flow;
   after: Flow;
 }
 
+/** The AI that does a step now. A step whose AI is gone counts to the one that stands in for it, as in the list. */
+function aiNow({ type, properties }: FlowNode['data'], models: readonly Model[], standIn?: Model): string | undefined {
+  if (type !== 'process') return undefined;
+  const bound = properties?.boundModel;
+  if (typeof bound !== 'string' || !bound) return NO_AI;
+  return models.some(({ id }) => id === bound) ? bound : standIn?.id ?? NO_AI;
+}
+
 /** Gives the steps of all agents another AI. Steps with an AI that was not chosen stay as they are. */
-async function changeAis(ids: readonly string[], instead: FlowModelReplacementMap): Promise<ChangedAgent[]> {
+async function changeAis(ids: readonly string[], models: readonly Model[], instead: ReadonlyMap<string, Model>): Promise<ChangedAgent[]> {
   const changed: ChangedAgent[] = [];
   for (const id of ids) {
     const before = await flowService.readFlow(id);
-    const { flow, replacedNodeCount } = before ? remapFlowModelBindings(before, instead) : { flow: null, replacedNodeCount: 0 };
-    if (before && flow && replacedNodeCount) changed.push({ before, after: await flowService.saveChanges(before, flow) });
+    if (!before) continue;
+    const standIn = standInModel(models, before.allowedModels);
+    const nodes = before.nodes.map(node => {
+      const now = aiNow(node.data, models, standIn);
+      const model = now === undefined ? undefined : instead.get(now);
+      return model ? { ...node, data: withAi(node.data, model, models.find(item => item.id === now)) } : node;
+    });
+    if (nodes.some((node, index) => node !== before.nodes[index])) changed.push({ before, after: await flowService.saveChanges(before, { ...before, nodes }) });
   }
   return changed;
 }
@@ -41,21 +57,25 @@ export default function ChangeAiSheet({ agents, models, onClose, onChanged }: {
   const { t, tp } = useI18n();
   const [instead, setInstead] = useState<Record<string, string>>({});
   const doing = useDoing();
-  const used = [...new Set(agents.flatMap(row => row.models))].map(id => ({
-    id,
-    name: nameOfModel(models.find(model => model.id === id) ?? { name: id }),
-    count: agents.filter(row => row.models.includes(id)).length,
-  }));
-  const chosen = Object.entries(instead).flatMap(([id, other]) => {
+  const withoutAi = agents.filter(({ needsAi }) => needsAi).length;
+  const used = [
+    ...(withoutAi ? [{ id: NO_AI, name: t('agents.changeAi.without'), count: withoutAi }] : []),
+    ...[...new Set(agents.flatMap(row => row.models))].map(id => ({
+      id,
+      name: nameOfModel(models.find(model => model.id === id) ?? { name: id }),
+      count: agents.filter(row => row.models.includes(id)).length,
+    })),
+  ];
+  const chosen = new Map(Object.entries(instead).flatMap(([id, other]) => {
     const model = other === id ? undefined : models.find(item => item.id === other);
-    return model ? [[id, { id: model.id, name: model.name }] as const] : [];
-  });
+    return model ? [[id, model] as const] : [];
+  }));
 
   return (
     <Sheet open title={t('agents.changeAi')} onClose={onClose}>
       <Stack component="form" spacing={2.5} onSubmit={event => {
         event.preventDefault();
-        void doing.run(() => changeAis(agents.map(({ id }) => id), Object.fromEntries(chosen)), onChanged);
+        void doing.run(() => changeAis(agents.map(({ id }) => id), models, chosen), onChanged);
       }}>
         {used.length === 0 && <Typography>{t('agents.changeAi.none')}</Typography>}
         {used.map(({ id, name, count }) => (
@@ -74,7 +94,7 @@ export default function ChangeAiSheet({ agents, models, onClose, onChanged }: {
         ))}
         <Failed reason={doing.failed}>{t('agents.changeAi.failed')}</Failed>
         <Stack direction="row" spacing={1}>
-          <MainButton type="submit" loading={doing.isBusy} disabled={chosen.length === 0}>{t('agents.changeAi.do')}</MainButton>
+          <MainButton type="submit" loading={doing.isBusy} disabled={chosen.size === 0}>{t('agents.changeAi.do')}</MainButton>
           <QuietButton onClick={onClose}>{t('common.cancel')}</QuietButton>
         </Stack>
       </Stack>

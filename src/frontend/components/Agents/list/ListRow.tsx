@@ -34,7 +34,7 @@ export function useAiText() {
 
 function Now({ item, at }: { item: AgentItem; at: number }) {
   const { t, localeInfo: { languageTag } } = useI18n();
-  if (item.state) return <StatusLabel state={item.state} label={t(`agents.state.${item.state}`)} />;
+  if (item.state) return <Box component="span" sx={{ flexShrink: 0 }}><StatusLabel state={item.state} label={t(`agents.state.${item.state}`)} /></Box>;
   const used = item.usedAt ? t('agents.used', { when: relativeTime(new Date(item.usedAt).toISOString(), languageTag, t, at) })
     : item.kind === 'agent' ? t('agents.neverUsed') : '';
   return used && <Typography component="span" variant="body2" color="textSecondary" sx={{ flexShrink: 0 }}>{used}</Typography>;
@@ -82,7 +82,7 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
             direction={{ xs: 'row', sm: 'column' }}
             sx={{ columnGap: 1.5, flexBasis: { xs: '100%', sm: 'auto' }, minWidth: 0, maxWidth: { sm: 220 }, alignItems: { sm: 'flex-end' }, justifyContent: { xs: 'space-between', sm: 'flex-start' } }}
           >
-            {ai && <CutText variant="body2" color={item.needsAi ? 'error' : 'textSecondary'}>{ai}</CutText>}
+            {ai && <CutText variant="body2" color={item.needsAi ? 'warning.main' : 'textSecondary'}>{ai}</CutText>}
             <Now item={item} at={at} />
           </Stack>
         )}

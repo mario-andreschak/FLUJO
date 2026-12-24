@@ -179,7 +179,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     mockStorageValue = { settings: {}, settingsHydrated: true, updateSettings: mockUpdateSettings };
     render(<Navigation />);
 
-    expect(screen.getByRole('tab', { name: 'Agents' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('link', { name: 'Agents' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('tablist', { name: 'More sections' })).toBeNull();
   });
 

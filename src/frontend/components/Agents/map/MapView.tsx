@@ -31,6 +31,8 @@ import { useMapSteps } from './useMapSteps';
 /** An automation is added on its own page, and an agent starts in one place. */
 const canFollow = (type: NodeType): type is FollowingKind => type !== 'trigger' && type !== 'start';
 
+const ALL_OF_IT = { maxZoom: 1, padding: '8%' } as const;
+
 type OpenMenu = { at: MapPoint } & (
   | { kind: 'follow'; origin: Origin; position: MapPoint }
   | { kind: 'step' | 'way'; id: string }
@@ -199,7 +201,7 @@ function TheMap({ shown }: { shown?: string }) {
           onSelectionContextMenu={event => openMenu(event, { kind: 'several' })}
           onKeyDown={onKeyDown}
           fitView
-          fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
+          fitViewOptions={ALL_OF_IT}
           minZoom={0.1}
           maxZoom={2}
           snapToGrid
@@ -212,7 +214,7 @@ function TheMap({ shown }: { shown?: string }) {
               <AddStep place={shown && agent.nodes.some(({ id, data }) => id === shown && !['mcp', 'resource', 'finish', 'trigger'].includes(data.type)) ? { after: shown } : undefined} />
               <QuietButton onClick={() => {
                 change(current => ({ ...current, nodes: computeAutoLayout(current.nodes, current.edges) }));
-                onNextFrame(() => void fitView({ maxZoom: 1, padding: 0.2 }));
+                onNextFrame(() => void fitView(ALL_OF_IT));
               }}>{t('agentEdit.tidyUp')}</QuietButton>
             </Box>
           </Panel>

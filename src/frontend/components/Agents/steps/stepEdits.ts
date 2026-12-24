@@ -1,7 +1,9 @@
 import { v4 as uuidv4 } from 'uuid';
 import type { Edge } from '@xyflow/react';
 import type { Flow, FlowNode, NodeType } from '@/shared/types/flow';
+import type { Model } from '@/shared/types/model';
 import { flowService } from '@/frontend/services/flow';
+import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
 import { createEdgeFromConnection } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/edgeUtils';
 import { migrateHandoffPills } from '@/frontend/components/Flow/FlowManager/FlowBuilder/utils/handoffPillMigration';
 import { reconcileStaticToolConnections } from '@/frontend/components/Flow/FlowManager/FlowBuilder/utils/staticToolConnections';
@@ -226,6 +228,17 @@ export function withValues(data: StepData, values: Record<string, unknown>): Ste
     else properties[key] = value;
   }
   return { ...data, properties };
+}
+
+/** Another AI for a step. A step that is named after its AI is named after the new one. */
+export function withAi(data: StepData, model: Model, before?: Model): StepData {
+  return withValues({
+    ...data,
+    label: resolveAutoNodeLabel({
+      currentLabel: data.label, nameIsCustom: data.properties?.nameIsCustom === true, defaultLabel: 'Process Node',
+      previousAutoLabel: before && nameOfModel(before), nextAutoLabel: nameOfModel(model),
+    }),
+  }, { boundModel: model.id, modelName: model.name, reasoningEffort: undefined });
 }
 
 const touches = (edge: Edge, one: string, other: string) =>

@@ -5,10 +5,9 @@ import { Field, QuietButton } from '@/frontend/components/ui';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
-import { resolveAutoNodeLabel } from '@/shared/utils/nodeLabel';
 import { standInModel } from '@/utils/shared/flowModelReplacement';
 import { useAgentEditor, useStep } from '../editor';
-import { withValues } from '../stepEdits';
+import { withAi } from '../stepEdits';
 
 const CONNECT = 'connect-an-ai';
 
@@ -24,13 +23,7 @@ export default function ModelField({ step }: { step: FlowNode }) {
   const choose = (modelId: string) => {
     const model = models?.find(item => item.id === modelId);
     if (!model) return;
-    changeData(data => withValues({
-      ...data,
-      label: resolveAutoNodeLabel({
-        currentLabel: data.label, nameIsCustom: data.properties?.nameIsCustom === true, defaultLabel: 'Process Node',
-        previousAutoLabel: chosen && nameOfModel(chosen), nextAutoLabel: nameOfModel(model),
-      }),
-    }, { boundModel: model.id, modelName: model.name, reasoningEffort: undefined }));
+    changeData(data => withAi(data, model, chosen));
   };
 
   if (models && !models.length) {

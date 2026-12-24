@@ -55,6 +55,7 @@ const agentListMessageRows = {
   'agents.readyMade': ['Ready-made agents', 'Agentes ya hechos', 'Fertige Agenten', 'Agents tout prêts', 'Agenti già pronti', 'Agentes prontos', '现成的智能体'],
   'agents.shareTogether': ['Share together', 'Compartir juntos', 'Zusammen teilen', 'Partager ensemble', 'Condividi insieme', 'Compartilhar juntos', '一起分享'],
   'agents.changeAi': ['Change the AI', 'Cambiar la IA', 'KI ändern', 'Changer d’IA', 'Cambia l’IA', 'Trocar a IA', '更换 AI'],
+  'agents.changeAi.without': ['Steps without an AI', 'Pasos sin IA', 'Schritte ohne KI', 'Étapes sans IA', 'Passi senza IA', 'Passos sem IA', '没有 AI 的步骤'],
   'agents.changeAi.none': ['These agents have no step with an AI.', 'Estos agentes no tienen ningún paso con IA.', 'Diese Agenten haben keinen Schritt mit einer KI.', 'Ces agents n’ont aucune étape avec une IA.', 'Questi agenti non hanno nessun passo con un’IA.', 'Estes agentes não têm nenhum passo com IA.', '这些智能体没有使用 AI 的步骤。'],
   'agents.changeAi.in.one': ['In {count} agent', 'En {count} agente', 'In {count} Agenten', 'Dans {count} agent', 'In {count} agente', 'Em {count} agente', '在 {count} 个智能体中'],
   'agents.changeAi.in.other': ['In {count} agents', 'En {count} agentes', 'In {count} Agenten', 'Dans {count} agents', 'In {count} agenti', 'Em {count} agentes', '在 {count} 个智能体中'],

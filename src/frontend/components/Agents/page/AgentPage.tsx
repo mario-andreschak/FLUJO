@@ -13,7 +13,7 @@ import { AGENT_TABS, type AgentsNavigation, type AgentTab } from '../useAgentsAd
 import type { useAis, useApps } from '../useAgentsData';
 import type { AgentDocument } from './agentDocument';
 import AgentHead from './AgentHead';
-import BuildTab from './BuildTab';
+import BuildTab, { ViewChoice } from './BuildTab';
 import ChangeWithAi from './ChangeWithAi';
 import CheckAgent from './CheckAgent';
 import ImproveTab from './ImproveTab';
@@ -115,7 +115,7 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
     save: work.flush,
   };
   const content: Record<AgentTab, () => ReactNode> = {
-    build: () => <BuildTab view={navigation.view} shown={navigation.step} onView={view => navigation.change({ view })} />,
+    build: () => <BuildTab view={navigation.view} shown={navigation.step} />,
     improve: () => <ImproveTab />,
     versions: () => <VersionsTab />,
     share: () => <ShareTab />,
@@ -140,7 +140,13 @@ function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnect
             {isGone && <Alert severity="warning" sx={{ mt: 1.5 }} action={<BringBack id={id} onBack={() => void work.flush()} />}>{t('agentEdit.gone')}</Alert>}
           </div>
           <Box sx={{ mt: 2 }}>
-            <TabbedContent label={t('agentEdit.tabs')} tabs={AGENT_TABS.map(key => ({ key, label: t(`agentEdit.tab.${key}`) }))} selected={navigation.tab} onSelect={tab => navigation.change({ tab })}>
+            <TabbedContent
+              label={t('agentEdit.tabs')}
+              tabs={AGENT_TABS.map(key => ({ key, label: t(`agentEdit.tab.${key}`) }))}
+              selected={navigation.tab}
+              onSelect={tab => navigation.change({ tab })}
+              action={navigation.tab === 'build' && <ViewChoice view={navigation.view} onView={view => navigation.change({ view })} />}
+            >
               <Box sx={{ pt: 2.5 }}>{content[navigation.tab]()}</Box>
             </TabbedContent>
           </Box>

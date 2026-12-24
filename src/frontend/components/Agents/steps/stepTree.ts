@@ -15,7 +15,9 @@ export type ListItem =
   | { kind: 'step'; step: FlowNode }
   | { kind: 'ways'; from: FlowNode; ways: Way[] }
   /** The agent goes back to a step that stands further up. */
-  | { kind: 'back'; to: FlowNode };
+  | { kind: 'back'; to: FlowNode }
+  /** The agent is done on this way, while others go on below. */
+  | { kind: 'done' };
 
 /** Connections that lead from one step to the next, without helpers, apps and files. */
 export function stepConnections({ nodes, edges }: Pick<Flow, 'nodes' | 'edges'>): Edge[] {
@@ -68,7 +70,10 @@ export function stepList(flow: Pick<Flow, 'nodes' | 'edges'>): ListItem[] | null
         items.push({ kind: 'back', to: step });
         break;
       }
-      if (step.data.type === 'finish') break;
+      if (step.data.type === 'finish') {
+        if (end) items.push({ kind: 'done' });
+        break;
+      }
       if (seen.has(id)) {
         fits = false;
         break;
@@ -83,8 +88,8 @@ export function stepList(flow: Pick<Flow, 'nodes' | 'edges'>): ListItem[] | null
       }
       const goals = ways.map(({ target }) => way.has(target) ? [] : reached(target, way));
       const onward = goals.filter(goal => goal.length > 0);
-      const together: string | undefined = onward.length > 1
-        ? onward[0].find(goal => byId.get(goal)?.data.type !== 'finish' && onward.every(other => other.includes(goal))) : undefined;
+      const whereMeet = (many: number) => onward.flat().find(goal => byId.get(goal)?.data.type !== 'finish' && onward.filter(other => other.includes(goal)).length >= many);
+      const together: string | undefined = onward.length > 1 ? whereMeet(onward.length) ?? whereMeet(2) : undefined;
       items.push({
         kind: 'ways',
         from: step,
