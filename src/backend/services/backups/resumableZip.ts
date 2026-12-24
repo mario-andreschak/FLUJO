@@ -24,7 +24,7 @@ export async function openResumableZip(archive: string, journal: string) {
   const size = await fs.stat(archive).then(stats => stats.size, () => 0);
   const members = (await readJournal<ZipMember>(journal)).filter(({ end }) => end <= size);
   await fs.writeFile(journal, asLines(members), { mode: 0o600 });
-  const output = await openZipOutput(archive, members.at(-1)?.end ?? 0);
+  const output = await openZipOutput(archive, members.reduce((last, { end }) => Math.max(last, end), 0));
   const zip = new ZipWriter(output, members);
   return {
     zip,

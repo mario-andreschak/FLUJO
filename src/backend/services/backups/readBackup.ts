@@ -24,6 +24,7 @@ import { RUN_RESOURCE_SCHEME, type RunResourceEntry } from '@/shared/types/runRe
 import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, loadItem, saveItem } from '@/utils/storage/backend';
+import { fileErrorCode } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { readChatFile } from './chatFile';
 import { APPS_FOLDER, BACKUP_INFO, BACKUP_VERSION, BackupFileError, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isAgentMemoryChat, isDiskFull, isRecord } from './layout';
@@ -106,7 +107,10 @@ function namedInBackup(value: unknown, selections: readonly string[]): LeftOut[]
 async function openBackup(input: ZipInput) {
   let members: Map<string, StoredZipMember>;
   try { members = new Map((await readZipMembers(input)).map(member => [member.name, member])); }
-  catch { throw new BackupFileError('invalid', 'Invalid backup file'); }
+  catch (error) {
+    if (fileErrorCode(error)) throw error;
+    throw new BackupFileError('invalid', 'Invalid backup file');
+  }
   const info = members.get(BACKUP_INFO);
   if (!info) throw new BackupFileError('invalid', 'Invalid backup file: missing metadata');
   const metadata = await readJson(input, info).catch(() => undefined);

@@ -12,6 +12,9 @@ import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
 import { PersonaRecoveryError, PersonaRecoveryNewerError } from '@/backend/services/enduringAgents/personaRecoveryError';
 import { previewPersonaRecovery, restorePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryRestore';
+import {
+  getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, withWorkspaceRuntimeLock, type RuntimeProcessIdentity,
+} from '@/backend/services/enduringAgents/runtimeLock';
 import { diskSpace } from '@/backend/services/storageCare/diskSpace';
 import { isUploadId, uploadPath } from '@/backend/services/uploads';
 import { atomicWriteWithoutLinks } from '@/backend/services/workspace/backupRestoreFs';
@@ -44,6 +47,8 @@ interface StoredJob extends BackupJob {
   startedBy?: string;
   /** The person agreed to what the preview shows. */
   confirmed?: boolean;
+  /** The FLUJO that works on it. Another one on the same data folder takes it over only when this one is gone. */
+  worker?: RuntimeProcessIdentity;
 }
 interface Work { job: StoredJob; stop: AbortController; ended: Promise<void> }
 
@@ -222,7 +227,7 @@ function start(job: StoredJob): void {
   atWork.set(key, { job, stop, ended });
 }
 
-async function shown({ source: _source, startedBy: _startedBy, confirmed: _confirmed, ...job }: StoredJob): Promise<BackupJob> {
+async function shown({ source: _source, startedBy: _startedBy, confirmed: _confirmed, worker: _worker, ...job }: StoredJob): Promise<BackupJob> {
   const hasFile = job.kind === 'backup' && job.state === 'finished' && await mayStartHostProgram();
   return hasFile ? { ...job, path: filesOf(job.id).archive } : job;
 }
@@ -236,6 +241,7 @@ export async function startBackup(selections: string[], source?: BackupSource, d
     fileName: source && 'uploadId' in source ? source.fileName : source ? (await load(source.backupId))?.fileName ?? '' : `flujo-${isOfAgents({ selections }) ? 'agents-' : ''}backup-${stamp}.zip`,
     bytesDone: 0, bytesTotal: 0, leftOut: [], source, startedBy: currentAccountPrincipal()?.userId,
     agents: source && isOfAgents({ selections }) ? { destination } : undefined,
+    worker: await getRuntimeProcessIdentity(),
   };
   await save(job);
   start(job);
@@ -247,12 +253,13 @@ export async function startBackup(selections: string[], source?: BackupSource, d
  * `confirmed` what the preview shows.
  */
 export async function retryBackup(id: string, confirmed = false): Promise<BackupJob | undefined> {
+  const worker = await getRuntimeProcessIdentity();
   const job = await load(id);
   if (!job) return undefined;
   const mayStart = job.state === 'review' ? confirmed : job.state === 'failed' || job.kind === 'restore';
   if (!isAtWork(job) && mayStart) {
     await atWork.get(workKey(id))?.ended;
-    Object.assign(job, { bytesDone: 0, restore: undefined, startedBy: currentAccountPrincipal()?.userId, confirmed });
+    Object.assign(job, { bytesDone: 0, restore: undefined, startedBy: currentAccountPrincipal()?.userId, confirmed, worker });
     start(job);
   }
   return shown(job);
@@ -301,10 +308,23 @@ export async function openBackupFile(id: string) {
   };
 }
 
+const isLeft = (job: StoredJob) => isAtWork(job) && !atWork.has(workKey(job.id));
+
 /** Backups and restores that FLUJO was at when it stopped go on. */
 export async function resumeInterruptedBackups(): Promise<{ resumed: number }> {
   if (await isLocked()) return { resumed: 0 };
-  const interrupted = (await loadAll()).filter(job => isAtWork(job) && !atWork.has(workKey(job.id)));
-  interrupted.forEach(start);
-  return { resumed: interrupted.length };
+  if (!(await loadAll()).some(isLeft)) return { resumed: 0 };
+  return withWorkspaceRuntimeLock('backups', async () => {
+    const worker = await getRuntimeProcessIdentity();
+    let resumed = 0;
+    for (const job of (await loadAll()).filter(isLeft)) {
+      const isElsewhere = job.worker && job.worker.processInstanceId !== worker.processInstanceId && await isRuntimeProcessIdentityAlive(job.worker);
+      if (isElsewhere) continue;
+      job.worker = worker;
+      await save(job);
+      start(job);
+      resumed += 1;
+    }
+    return { resumed };
+  });
 }

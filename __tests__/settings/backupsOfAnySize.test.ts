@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -11,6 +13,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import { resumeInterruptedBackups } from '@/backend/services/backups';
+import { captureRuntimeChildIdentity } from '@/backend/services/enduringAgents/runtimeLock';
 import { getRunResourceLocalPath, runResourceFiles, writeRunResource } from '@/backend/services/runResources';
 import { receiveUpload, uploadPath } from '@/backend/services/uploads';
 import type { BackupJob } from '@/shared/types/backup';
@@ -198,6 +201,30 @@ describe('backups of any size', () => {
     expect(await finished(id)).toMatchObject({ restore: { status: 'complete', selectionResults: { chatHistory: { restored: 2, failed: 0 } } } });
     await restartFlujo('one');
     expect((await loadConversationState('one'))!.messages.map(({ id: message }) => message)).toEqual(['m-1', 'later']);
+  });
+
+  it('leaves a backup to the other FLUJO on this data folder that works on it, until that one is gone', async () => {
+    const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    try {
+      await addAndSave(newChat('talk'), [says('m-1')]);
+      const { id } = await finished((await start({ selections: ['chatHistory'] })).id);
+      await host.__flujoBackupWork!.values().next().value?.ended;
+      const record = path.join(path.dirname(archiveOf(id)), 'job.json');
+      const worker = await captureRuntimeChildIdentity(other.pid!);
+      await fs.writeFile(record, JSON.stringify({ ...JSON.parse(await fs.readFile(record, 'utf8')), state: 'running', worker }));
+      const before = await fs.readFile(archiveOf(id));
+
+      expect(await resumeInterruptedBackups()).toEqual({ resumed: 0 });
+      expect(await fs.readFile(archiveOf(id))).toEqual(before);
+      expect((await list())[0]).toMatchObject({ state: 'running' });
+      expect((await list())[0]).not.toHaveProperty('worker');
+
+      const gone = once(other, 'exit');
+      other.kill();
+      await gone;
+      await waitUntil(async () => (await resumeInterruptedBackups()).resumed === 1);
+      expect(await finished(id)).toMatchObject({ state: 'finished', backup: { status: 'complete' } });
+    } finally { other.kill(); }
   });
 
   it('stops and removes a backup that is at work', async () => {
