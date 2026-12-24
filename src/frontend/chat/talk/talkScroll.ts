@@ -45,18 +45,29 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     return selection !== null && !selection.isCollapsed && content.contains(selection.anchorNode);
   };
 
-  /** The first visible block, and the blocks around it for when it is gone. */
-  const firstVisible = (): Held[] => {
+  /** The block at the upper edge, the blocks around it for when it is gone, and the next one when the edge cuts it. */
+  const atUpperEdge = () => {
     const line = scroller.getBoundingClientRect().top;
-    const found: Held[] = [];
-    let candidates: Iterable<Element> = content.querySelectorAll(':scope > [data-turn]');
+    const blocks: Held[] = [];
+    let below: Element | undefined;
+    let candidates = [...content.querySelectorAll(':scope > [data-turn]')];
     for (;;) {
-      const next = [...candidates].find(element => element.getBoundingClientRect().bottom > line && !isInLine(element));
-      if (!next) return found;
-      found.push({ element: next, top: topOf(next) });
-      if (next.getBoundingClientRect().top >= line) return found;
-      candidates = next.children;
+      const index = candidates.findIndex(element => element.getBoundingClientRect().bottom > line && !isInLine(element));
+      if (index < 0) return { blocks, below };
+      const element = candidates[index];
+      const top = topOf(element);
+      blocks.push({ element, top });
+      if (top >= 0) return { blocks, below: undefined };
+      below = candidates.slice(index + 1).find(next => !isInLine(next)) ?? below;
+      candidates = [...element.children];
     }
+  };
+
+  /** A text that the upper edge cuts can get more lines or fewer, so the first block that starts in view is held. */
+  const firstVisible = (): Held[] => {
+    const { blocks, below } = atUpperEdge();
+    const top = below ? topOf(below) : -1;
+    return below && top >= 0 && top < scroller.clientHeight ? [...blocks, { element: below, top }] : blocks;
   };
 
   const setFollowing = (next: boolean) => {
@@ -126,7 +137,7 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     },
     /** The next change is one the person makes here, like opening a step: it must not move away from them. */
     hold() {
-      held = firstVisible();
+      held = atUpperEdge().blocks;
       setFollowing(false);
     },
     /** The message that is read now and where it stands, or nothing at the end. */
