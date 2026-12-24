@@ -26,7 +26,7 @@ const cards = page => talk(page).getByRole('region');
 
 test('everything that waits can be answered with the keyboard alone', async ({ page }) => {
   await open(page, 'needs-you');
-  await expect(cards(page)).toHaveCount(8);
+  await expect(cards(page)).toHaveCount(9);
   const press = async (...keys) => { for (const key of keys) await page.keyboard.press(key); };
   const isFocused = target => target.evaluate(node => node === document.activeElement);
   const tabTo = async target => {
@@ -73,7 +73,7 @@ test('everything that waits can be answered with the keyboard alone', async ({ p
     await tabTo(page.getByRole('button', { name: 'Approve' }));
     await press('Enter');
   });
-  await expect(cards(page)).toHaveCount(4);
+  await expect(cards(page)).toHaveCount(5);
 });
 
 test('words are found in a chat with 100,000 messages, and the place is loaded and marked', async ({ page }) => {

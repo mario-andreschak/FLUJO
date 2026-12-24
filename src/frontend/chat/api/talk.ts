@@ -24,6 +24,7 @@ export interface TalkApi {
   previewGoBack(chatId: string, messageId: string): Promise<RevertPreview>;
   /** Takes out this message and everything behind it. Asked again with the same id it is done once. */
   goBack(chatId: string, messageId: string, previewId: string, mode: RestoreMode, operationId: string): Promise<void>;
+  /** 404: this was never done. 410: the chat went on, and it cannot be undone any more. */
   undoGoBack(chatId: string, operationId: string): Promise<void>;
   /** A new chat with everything up to this message, and the message. Asked again with the same id it is one chat. */
   branchChat(chatId: string, messageId: string, title: string, branchId: string): Promise<string>;

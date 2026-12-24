@@ -171,6 +171,13 @@ const waiting: Matter[] = [
     text: 'FLUJO was closed while this ran. Did it happen?', why: 'Nobody knows whether the mail went out.',
     actions: ['happened', 'again', 'stop'], options: { tool: 'mail__send', arguments: JSON.stringify({ to: 'anna@example.com', subject: 'Your order' }) },
   }),
+  matter('question', 'questions', {
+    text: 'Which size?\nWhich colours?', actions: ['answer', 'decline'],
+    options: [
+      { prompt: 'Which size?', options: ['Small', 'Large'], custom: false },
+      { prompt: 'Which colours?', options: ['Red', 'Green', 'Blue'], multiple: true },
+    ],
+  }),
 ];
 
 /** One of every card that waits for the person, and a plan that is used up. */

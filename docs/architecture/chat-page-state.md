@@ -128,7 +128,10 @@ with one id, whatever shows it: the list, a card in the talk, a notification.
 `MatterOptions` says what each kind shows, `actions` what can be answered. A
 card offers only the actions the server names, so a new one such as `always`
 appears with the server that knows it. With `takesReason` the server hands a
-`reason` to the AI with the no; without it the card asks for none.
+`reason` to the AI with the no; without it the card asks for none. An approval
+names the app of its tool: in the name (`app__tool`), or in `app` when the name
+does not say it. Without that a person would take work elsewhere for work on
+this computer.
 
 The first answer counts. The server closes the matter with the next word, and
 every place that showed it is empty. An answer that comes too late gets the one
@@ -159,11 +162,17 @@ Going back takes out a message and everything behind it. The person's own
 message returns into the box with its files, in front of what stands there. Undo
 puts the messages back and takes only those words and files out of the box again.
 It is offered (`wentBack`) until the server has done it or the person puts it
-away. A chat at work is stopped first.
+away. Once the chat went on it cannot be undone any more: the server says 410
+and the page says so. A chat at work is stopped first.
 
 Going back and a branch carry an id made by the page (`operationId`, and `id` of
 the new chat). Asked again with the same id, the server does nothing and gives
-the same answer.
+the same answer. The page asks again while the first request may still be at
+work, so going back and its Undo wait for each other in the lock of the chat.
+
+Whoever cancels going back while it is on its way has it undone with the same
+id, because the server may have done it. 404 means that it never happened. What
+the person sends meanwhile goes out after that.
 
 A changed message never replaces the old one: it is sent in a branch that ends
 before it. A changed first message is sent in a new chat with the same setup.
