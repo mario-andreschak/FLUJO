@@ -458,7 +458,6 @@ async function PATCH_handler(
 
     // 3. Save updated state back to storage
     await saveConversationFile(conversationId, updatedState);
-    await persistConversationSummary(conversationId, updatedState);
     let targetDeletedAfterSave = false;
     if (allowedUpdates.personaTargetId && !existingState.personaTargetId) {
       try {
@@ -479,15 +478,16 @@ async function PATCH_handler(
     }
     log.info(`Successfully updated and saved conversation state`, { requestId, conversationId, updatedFields: Object.keys(allowedUpdates) });
 
-    // 4. Update in-memory state if it exists
+    // 4. The state in memory first: the list, which hears of the change next, shows that one
     if (FlowExecutor.conversationStates.has(conversationId)) {
       const inMemoryState = FlowExecutor.conversationStates.get(conversationId);
       if (inMemoryState) {
-         const updatedInMemoryState = { ...inMemoryState, ...allowedUpdates, updatedAt: updatedState.updatedAt };
+         const updatedInMemoryState = { ...inMemoryState, ...allowedUpdates, ...nowTheirOwnName, updatedAt: updatedState.updatedAt };
          FlowExecutor.conversationStates.set(conversationId, updatedInMemoryState);
          log.debug(`Updated conversation state in memory`, { requestId, conversationId });
       }
     }
+    await persistConversationSummary(conversationId, updatedState);
     if (clearQuickChatCache) {
       FlowExecutor.clearFlowCache(quickChatFlowId(conversationId));
     }

@@ -83,6 +83,11 @@ function nextMessage(state: SharedState, outbox: Outbox): WaitingMessage | undef
   return now ?? (outbox.held || failed ? undefined : waiting[0]);
 }
 
+/** Nobody works in the chat and nothing in it goes on by itself, so what the person writes now goes out at once. */
+export function isAtRest(chat: string, state: SharedState, outbox: Outbox): boolean {
+  return !isAtWork(chat) && !isWaitingChat(state) && !outbox.given.size && !nextMessage(state, outbox);
+}
+
 /** The inbox of a Persona is durable and knows its messages by their key, so what is given to it needs no watch here. */
 async function giveToPersona(chat: string, state: SharedState, outbox: Outbox): Promise<void> {
   const personaId = state.personaAttribution?.personaId ?? state.personaTargetId;

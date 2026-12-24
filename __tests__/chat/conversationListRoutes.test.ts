@@ -234,7 +234,8 @@ describe('the stream of a window', () => {
     const abort = new AbortController();
     closing.push(() => abort.abort());
     const words: ChatPageWord[] = [];
-    const window = { words, controls: 0, close: () => abort.abort(), response: undefined as Response | undefined };
+    const pings: ChatPageWord[] = [];
+    const window = { words, pings, controls: 0, close: () => abort.abort(), response: undefined as Response | undefined };
     void (async () => {
       const response = await route('stream').GET(request('stream', 'GET', undefined, search, abort.signal), { params: Promise.resolve({}) });
       window.response = response;
@@ -252,7 +253,7 @@ describe('the stream of a window', () => {
           const type = /^event: (.*)$/m.exec(frame)?.[1];
           const data = /^data: (.*)$/m.exec(frame)?.[1];
           if (type === 'flujo-stream-control') window.controls += 1;
-          else if (type && data) words.push({ type, data: JSON.parse(data) } as ChatPageWord);
+          else if (type && data) (type === 'ping' ? pings : words).push({ type, data: JSON.parse(data) } as ChatPageWord);
         }
       }
     })().catch(() => {});
@@ -272,11 +273,11 @@ describe('the stream of a window', () => {
     await saveChat(server, 'chat-1', { title: 'Again', updatedAt: 9_000 });
     await saveChat(server, 'chat-1', { title: 'And again', updatedAt: 9_001 });
     await saveChat(server, 'chat-new');
-    await said(window, 2);
-    const [change] = lists(window);
-    expect(change.rows.map(row => row.id).sort()).toEqual(['chat-1', 'chat-new']);
-    expect(change.rows.find(row => row.id === 'chat-1')!.title).toBe('And again');
-    expect(change).toMatchObject({ from: (window.words[0].data as { from: { list: number } }).from.list, removed: [], total: 6 });
+    const rows = () => new Map(lists(window).flatMap(change => change.rows.map(row => [row.id, row.title] as const)));
+    await waitUntil(() => rows().has('chat-new'), { waitingFor: 'the new chat' });
+    expect([...rows()].sort()).toEqual([['chat-1', 'And again'], ['chat-new', expect.any(String)]]);
+    expect(lists(window)[0].from).toBe((window.words[0].data as { from: { list: number } }).from.list);
+    expect(lists(window).at(-1)).toMatchObject({ removed: [], total: 6 });
   });
 
   it('goes on from the copy a window has, with every chat once and without a gap', async () => {
@@ -304,11 +305,12 @@ describe('the stream of a window', () => {
       const begun = (window.words[0].data as { from: { list: number } }).from.list;
       await saveChat(server, 'chat-a', { updatedAt: 9_000 });
       jest.advanceTimersByTime(15_000);
-      await said(window, 3);
-      expect(window.words[1]).toEqual({ type: 'ping', data: { from: { list: begun, matters: expect.any(Number) } } });
+      await said(window, 2);
+      const from = (list: number) => ({ type: 'ping', data: { from: { list, matters: expect.any(Number) } } });
+      expect(window.pings).toEqual([from(begun), from(begun)]);
       jest.advanceTimersByTime(15_000);
-      await said(window, 4);
-      expect(window.words[3]).toEqual({ type: 'ping', data: { from: { list: lists(window)[0].version, matters: expect.any(Number) } } });
+      await waitUntil(() => window.pings.length === 3, { waitingFor: 'the next ping' });
+      expect(window.pings[2]).toEqual(from(lists(window)[0].version));
       expect(lists(window)[0].version).toBeGreaterThan(begun);
     } finally {
       jest.useRealTimers();

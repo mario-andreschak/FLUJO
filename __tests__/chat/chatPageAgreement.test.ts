@@ -4,6 +4,7 @@
  */
 import type { ChatPageApi } from '@/frontend/chat/api';
 import type { ChatPageWord, ChatSetup, Positions, SendMessage } from '@/shared/types/chatPage';
+import { turnsCutBy } from '@/shared/utils/talkTurns';
 import { StandInNetwork, StandInServer, standInSetup } from '../frontend/chat/standInServer';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
@@ -240,6 +241,13 @@ describe.each([['the stand-in', standIn], ['FLUJO', flujo]] as const)('%s keeps 
       expect(ids(page)).toEqual(all.slice(-2));
     }
     expect(ids(await api.openChat(chat, { around: 'third', limit: 60 }))).toEqual(all);
+
+    const talk = (await open()).messages;
+    for (const [index, { id }] of talk.entries()) {
+      const { begin, end } = turnsCutBy(at => talk[at], talk.length, index, index + 1);
+      const page = await api.messages(chat, index ? { after: talk[index - 1].id, limit: 1 } : { before: talk[1].id, limit: 1 });
+      expect([ids(page), page.begin, page.end]).toEqual([[id], begin, end]);
+    }
   });
 
   it('tells what waits for the person, and takes the first answer', async () => {
@@ -325,7 +333,8 @@ describe.each([['the stand-in', standIn], ['FLUJO', flujo]] as const)('%s keeps 
       const messages = heard.flatMap(word => word.type === 'chat' && word.data.event.type === 'message' && word.data.event.message.role === 'user'
         ? [word.data.event.message.id] : []);
       expect(messages).toEqual(['second']);
-      expect(heard.some(word => word.type === 'list' && word.data.rows.some(row => row.id === chat && row.title === 'A new name'))).toBe(true);
+      const titles = heard.flatMap(word => word.type === 'list' ? word.data.rows.map(({ id, title }) => `${id} ${title}`) : []);
+      expect(titles).toContain(`${chat} A new name`);
     });
 
     it('goes on where it broke', async () => {

@@ -67,6 +67,15 @@ it('sets a chat with an AI of its own up as its first message says', async () =>
   expect((await open()).setup).toMatchObject({ answerer: { kind: 'ai', id: 'played', name: 'played' }, instructions: 'Answer in one word.', level: 'ask' });
 });
 
+it('gives a chat its first words as a name, and later the one its AI thinks of', async () => {
+  flujo.ai.thinks = true;
+  await send('first');
+  await isWorkingOn('first');
+  expect((await open()).row.title).toBe(`first of ${chat}`);
+  await finish('first');
+  await waitUntil(async () => (await open()).row.title === 'Named by its AI', { waitingFor: 'the name from the AI' });
+});
+
 describe('two senders at once', () => {
   it('make one chat with both messages', async () => {
     const ids = ['mine', 'yours'];
@@ -92,6 +101,22 @@ describe('two senders at once', () => {
     await waitUntil(async () => (await said()).length === 22, { waitingFor: 'all messages in the talk' });
     expect(await said()).toEqual(['first', ...inLine]);
   });
+});
+
+it('a message that is written just when the agent has ended goes behind the ones that wait', async () => {
+  flujo.ai.thinks = true;
+  await send('first');
+  await isWorkingOn('first');
+  await send('second');
+  const { withConversationExecutionLock } = flujo.part<typeof import('@/backend/execution/flow/conversationExecutionLock')>(
+    'backend/execution/flow/conversationExecutionLock');
+  const between = withConversationExecutionLock(chat, () => send('third'));
+  await finish('first');
+  await between;
+  await isWorkingOn('second');
+  expect(await said()).toEqual(['first', 'second']);
+  flujo.ai.finishAll();
+  await isSaid('first', 'second', 'third');
 });
 
 describe('a message for now', () => {

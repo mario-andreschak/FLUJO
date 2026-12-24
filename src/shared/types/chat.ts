@@ -77,6 +77,7 @@ export interface ChatCompletionMetadata {
 }
 
 import OpenAI from 'openai';
+import type { TurnPart } from './chatPage';
 import type { ModelMediaPart } from './model/media';
 import type { FlujoFunctionToolCall } from './openai';
 
@@ -400,4 +401,5 @@ export interface ConversationMessageSegment {
   tellsContextUsage?: true;
   /** One of the messages says on which machine it was made. */
   tellsMachine?: true;
+  turn?: TurnPart;
 }

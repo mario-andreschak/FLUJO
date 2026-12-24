@@ -105,6 +105,8 @@ export async function followChatPage(
   const positions = (): Positions => Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, part.position]));
   say(session, { type: 'hello', data: { life: serverLife, pingEvery: PING_EVERY_MS, from: positions() } });
   Object.values(parts).forEach(part => part.begin());
-  const pings = setInterval(() => say(session, { type: 'ping', data: { from: positions() } }), PING_EVERY_MS);
+  const ping = () => say(session, { type: 'ping', data: { from: positions() } });
+  ping();
+  const pings = setInterval(ping, PING_EVERY_MS);
   session.onCleanup(() => clearInterval(pings));
 }

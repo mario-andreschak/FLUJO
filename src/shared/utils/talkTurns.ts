@@ -1,5 +1,5 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { MessagePage, TurnBegin } from '@/shared/types/chatPage';
+import type { MessagePage, TurnBegin, TurnPart } from '@/shared/types/chatPage';
 
 export function isFromPerson({ role, agentMessage, triggerEvent, goalTurn, flujoNotice }: FlujoChatMessage): boolean {
   return role === 'user' && !agentMessage && !triggerEvent && !goalTurn && !flujoNotice;
@@ -36,6 +36,15 @@ export function turnWith(soFar: TurnBegin | undefined, message: FlujoChatMessage
   const steps = stepsIn(message);
   if (!turn || (!steps && !message.changedFiles?.length)) return turn;
   return { ...turn, steps: turn.steps + steps, files: withFiles(turn.files, message.changedFiles) };
+}
+
+export function turnPartOf(messages: readonly FlujoChatMessage[]): TurnPart {
+  const talk = messages.filter(belongsToTalk);
+  const firstStart = talk.findIndex(startsTurn);
+  const last = (firstStart < 0 ? talk : talk.slice(0, firstStart)).at(-1)?.id;
+  const { id, at, steps, files } = talk.slice(Math.max(0, talk.findLastIndex(startsTurn)))
+    .reduce<TurnBegin>((turn, message) => turnWith(turn, message)!, { id: '', at: 0, steps: 0, files: [] });
+  return { steps, files, ...(firstStart < 0 ? {} : { begin: { id, at } }), ...(last === undefined ? {} : { last }) };
 }
 
 /**

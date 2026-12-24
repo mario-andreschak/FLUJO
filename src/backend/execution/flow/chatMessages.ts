@@ -5,7 +5,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { parseMcpAppModelContexts } from '@/backend/mcpApps/modelContext';
 import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/services/accounts/context';
 import { isConversationDeleted } from './cancellation';
-import { deliverSoon, isAtWork, isStartingWith, isWaitingChat, takeFromAgent } from './chatDelivery';
+import { deliverSoon, isAtRest, isAtWork, isStartingWith, isWaitingChat, takeFromAgent } from './chatDelivery';
 import { keepFiles } from './chatFiles';
 import { changeOutbox, entryOf, openOutbox } from './chatOutbox';
 import { inOutboxLane, type WaitingMessage } from './chatOutboxStore';
@@ -100,7 +100,7 @@ async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<Wait
   if (files) message.files = await keepFiles(chat, files);
   const withoutIt = (now: WaitingMessage[]) => now.filter(other => other.clientId !== clientId);
   if (existing) {
-    if (when === 'after' && !isAtWork(chat) && !isWaitingChat(existing)) message.when = 'now';
+    if (when === 'after' && isAtRest(chat, existing, outbox)) message.when = 'now';
     await changeOutbox(chat, outbox, { messages: now => [...now, message] });
   } else {
     message.when = 'now';

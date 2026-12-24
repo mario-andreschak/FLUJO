@@ -10,6 +10,7 @@ import { createChatPageApi } from '@/frontend/chat/api';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import type { StorageKey } from '@/shared/types/storage';
+import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
 import { nextTurn, waitUntil } from './waitFor';
 
 /**
@@ -26,7 +27,7 @@ export class PlayedAi {
   thinks = false;
   /** Set, the AI refuses the next question with this text. */
   refusesWith: string | undefined;
-  /** The questions it has got, with everything it was told. */
+  /** The questions it has got, with everything it was told. It names chats without being told here. */
   readonly told: string[] = [];
   private open: Asked[] = [];
 
@@ -50,6 +51,10 @@ export class PlayedAi {
   async hear(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const body = JSON.parse(await textOf(request)) as { stream?: boolean; messages: unknown[] };
     const text = JSON.stringify(body.messages);
+    if (text.includes(CHAT_NAME_INSTRUCTION)) {
+      speak(response, body.stream === true, 'Named by its AI', 0);
+      return;
+    }
     this.told.push(text);
     if (this.refusesWith !== undefined) {
       const message = this.refusesWith;
@@ -285,7 +290,8 @@ export class RealChatServer {
     const { getConversationPublicationDiagnostics } = this.part<typeof import('@/backend/execution/flow/conversationPublication')>(
       'backend/execution/flow/conversationPublication');
     const { getFlowRunAdmissionDiagnostics } = this.part<typeof import('@/backend/execution/flow/runAdmission')>('backend/execution/flow/runAdmission');
-    await waitUntil(() => deliveries.size === 0 && getFlowRunAdmissionDiagnostics().activeRuns === 0
+    const beingNamed = (globalThis as { __flujoChatsBeingNamed?: Map<string, unknown> }).__flujoChatsBeingNamed;
+    await waitUntil(() => deliveries.size === 0 && !beingNamed?.size && getFlowRunAdmissionDiagnostics().activeRuns === 0
       && getConversationPublicationDiagnostics().owners === 0, { waitingFor: 'the agents to finish' });
   }
 
@@ -316,7 +322,10 @@ export class RealChatServer {
     await prepare();
     this.server = createServer((incoming, outgoing) => {
       this.busy += 1;
-      void answerRequest(incoming, outgoing).catch(() => outgoing.destroy()).finally(() => { this.busy -= 1; });
+      void answerRequest(incoming, outgoing).catch(error => {
+        if (outgoing.headersSent) outgoing.destroy();
+        else outgoing.writeHead(500, { Connection: 'close' }).end(JSON.stringify({ error: String(error) }));
+      }).finally(() => { this.busy -= 1; });
     });
     this.port = await listen(this.server);
     await this.part<typeof import('@/backend/execution/flow/chatDelivery')>('backend/execution/flow/chatDelivery').startChatDelivery();

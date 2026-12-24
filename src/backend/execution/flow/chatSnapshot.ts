@@ -18,11 +18,13 @@ import { deletedConversations } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
 import { displayedMessage } from './shownMessages';
 
-export function messagePageOf({ messages, hasMoreBefore, hasMoreAfter }: ConversationMessagePage): MessagePage {
+export function messagePageOf({ messages, hasMoreBefore, begin, hasMoreAfter, end }: ConversationMessagePage): MessagePage {
   return {
     messages,
     ...(hasMoreBefore && messages.length ? { before: messages[0].id } : {}),
+    ...(begin ? { begin } : {}),
     ...(hasMoreAfter && messages.length ? { after: messages[messages.length - 1].id } : {}),
+    ...(end === undefined ? {} : { end }),
   };
 }
 
