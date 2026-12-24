@@ -937,32 +937,6 @@
       "count": 1
     }
   },
-  "src/frontend/components/PlannedExecutions/ExecutionCard.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 6
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 5
-    }
-  },
-  "src/frontend/components/PlannedExecutions/ExecutionModal.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/PlannedExecutions/OptionCard.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/PlannedExecutions/WatchToolPanel.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 2
-    }
-  },
   "src/frontend/components/Projects/BranchDialog.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -1074,27 +1048,6 @@
       "count": 1
     }
   },
-  "src/frontend/components/Waves/ClockAnchorNode.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Waves/DayView.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 3
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 8
-    }
-  },
-  "src/frontend/components/Waves/DayViewMiniMonth.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 3
-    }
-  },
   "src/frontend/components/Waves/FactoryObservatoryPanel.tsx": {
     "flujo/ui-text-from-catalogs": {
       "count": 11
@@ -1103,51 +1056,6 @@
   "src/frontend/components/Waves/FleetControls.tsx": {
     "flujo/no-cut-text-without-full-text": {
       "count": 1
-    }
-  },
-  "src/frontend/components/Waves/PlaygroundCanvas.tsx": {
-    "flujo/no-blur-or-slow-motion": {
-      "count": 2
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 7
-    }
-  },
-  "src/frontend/components/Waves/PlaygroundNodes.tsx": {
-    "flujo/no-blur-or-slow-motion": {
-      "count": 6
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 10
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 24
-    }
-  },
-  "src/frontend/components/Waves/SubflowTree.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 2
-    }
-  },
-  "src/frontend/components/Waves/TriggerChainNode.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 13
-    }
-  },
-  "src/frontend/components/Waves/WaveCanvas.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 5
-    }
-  },
-  "src/frontend/components/Waves/index.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 5
     }
   },
   "src/frontend/components/mcp/GlobalMcpAppsHost.tsx": {

@@ -37,7 +37,7 @@ An automation lets an agent work by itself: at a set time, or when something hap
 - On a window 1200 px wide or wider, choose `More` in the top navigation; it opens Automations first. Both the `More` link and the `Automations` section tab carry `data-tour="nav-executions"`.
 - On a narrower window, choose "Open navigation menu", then `Automations`.
 - From any other page in the More group (Meetings, Settings), choose the `Automations` tab in the row of section tabs.
-- Open `http://127.0.0.1:<port>/automation/triggers` directly. `?automation=<id>` opens one automation, `?new=1` a new one, `?edit=<id>` its settings, `?view=day&day=2026-12-24` one day, `?view=map&automation=<id>` the map with what follows from one, and `?view=teams` the teams.
+- Open `http://127.0.0.1:<port>/automation/triggers` directly. `?automation=<id>` opens one automation, `?add=1` a new one, `?edit=<id>` its settings, `?view=day&day=2026-12-24` one day, `?view=map&automation=<id>` the map with what follows from one, and `?view=teams` the teams.
 
 ## Driving it with flujo-drive
 
@@ -53,7 +53,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 
 ## Gotchas
 
-- Every command except `steps` opens a fresh page, so a sheet opened by one command is gone in the next. Use `steps` for anything with more than one click, or an address such as `/automation/triggers?new=1`.
+- Every command except `steps` opens a fresh page, so a sheet opened by one command is gone in the next. Use `steps` for anything with more than one click, or an address such as `/automation/triggers?add=1`.
 - "At a set time" starts as every day at 09:00; that automation will not start during a short test. Use "Run now".
 - From about 1000 px on, the first automation is open beside the list without being in the address. Below that the list stands alone until a row is chosen.
 - The list reads itself again every 10 seconds (every 3 seconds while a run is going), the day and the map every 30 seconds. Wait for text instead of taking a snapshot straight away. FLUJO must keep running for automations to start.
