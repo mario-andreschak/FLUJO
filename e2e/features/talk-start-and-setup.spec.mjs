@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
+import { cutOff } from './cut-off.mjs';
 
 let environment;
 
@@ -22,18 +23,6 @@ async function open(page, demo) {
   await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
   await expect(box(page)).toBeVisible();
 }
-
-/** Texts that are cut off and a page that is wider than its window. */
-const cutOff = page => page.evaluate(() => {
-  const isCut = node => node.clientWidth > 0
-    && node.scrollWidth > node.clientWidth + 1
-    && getComputedStyle(node).overflowX !== 'visible'
-    && !node.matches('input, textarea')
-    && node.textContent.trim() !== '';
-  const cut = [...document.querySelectorAll('main *, [role="dialog"] *')].filter(isCut).map(node => node.textContent);
-  const { scrollWidth, clientWidth } = document.documentElement;
-  return [...cut, ...(scrollWidth > clientWidth ? [`page ${scrollWidth} > ${clientWidth}`] : [])];
-});
 
 test('from the first visit to the first answer it takes two clicks', async ({ page }) => {
   await open(page, 'first');
