@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { closeNotice, cutOff } from './page-checks.mjs';
+import { cutOff } from './page-checks.mjs';
 
 let environment;
 
@@ -38,7 +38,6 @@ const open = async (page, address = '/models') => {
 };
 
 test('a person finds, renames, deletes and brings back an AI with the keyboard alone', async ({ page }) => {
-  await closeNotice(page);
   await open(page);
   await names(page).first().focus();
   await page.keyboard.press('Enter');
@@ -71,7 +70,6 @@ test('a person finds, renames, deletes and brings back an AI with the keyboard a
 });
 
 test('old addresses lead to the same places, and Back leads to the list', async ({ page }) => {
-  await closeNotice(page);
   await open(page, '/models?add=manual');
   await expect(page.getByRole('dialog', { name: 'Add an AI' }).getByLabel('Address', { exact: true })).toBeVisible();
   await open(page);
@@ -83,7 +81,6 @@ test('old addresses lead to the same places, and Back leads to the list', async 
 });
 
 test('an AI far down the list opens where the person is', async ({ page }) => {
-  await closeNotice(page);
   await page.setViewportSize({ width: page.viewportSize().width, height: 300 });
   await open(page);
   await names(page).last().click();
@@ -91,7 +88,6 @@ test('an AI far down the list opens where the person is', async ({ page }) => {
 });
 
 test('an AI that is opened from the details of another one starts at its top', async ({ page }) => {
-  await closeNotice(page);
   await page.setViewportSize({ width: page.viewportSize().width, height: 300 });
   await open(page, '/models?edit=claude');
   await page.locator('section').getByRole('link', { name: 'First Claude, then GPT' }).click();
@@ -99,7 +95,6 @@ test('an AI that is opened from the details of another one starts at its top', a
 });
 
 test('"Enter the key" leads to the key at every click, wherever it stands', async ({ page }) => {
-  await closeNotice(page);
   await open(page);
   const key = page.getByLabel('Key', { exact: true });
   await list(page).getByRole('button', { name: 'Enter the key' }).first().click();
@@ -113,7 +108,6 @@ test('"Enter the key" leads to the key at every click, wherever it stands', asyn
 test('a number is read the way the language writes it', async ({ browser }, { project }) => {
   const context = await browser.newContext({ viewport: project.use.viewport, locale: 'de-DE' });
   const page = await context.newPage();
-  await closeNotice(page);
   await open(page, '/models?edit=claude');
   await page.getByRole('button', { name: /^Anmeldung und technische/ }).click();
   const memory = page.locator('[name="contextWindow"]');
@@ -129,7 +123,6 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
     for (const viewport of [{ width, height }, { width: Math.max(width / 2, 320), height: height / 2 }]) {
       const context = await browser.newContext({ viewport, locale, colorScheme, reducedMotion: 'reduce' });
       const page = await context.newPage();
-      await closeNotice(page);
       for (const address of ['/models', '/models?edit=claude', '/models?edit=workshop', '/models?edit=nokey', '/models?edit=both', '/models?add=1', '/models?add=manual']) {
         await open(page, address);
         const fold = page.getByRole('button', { name: /^(Anmeldung und technische|Technische|Connexion et détails|Détails techniques)/ });

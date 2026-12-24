@@ -1,7 +1,7 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import HomePage from '@/app/page';
-import OnboardingSettings from '@/frontend/components/Settings/OnboardingSettings';
+import TourRows from '@/frontend/components/Help/TourRows';
 import TourOverlay from '@/frontend/components/Tour/TourOverlay';
 import { TourProvider, useTour } from '@/frontend/contexts/TourContext';
 import { createDefaultSettings } from '@/shared/config/defaultSettings';
@@ -9,7 +9,7 @@ import type { Settings } from '@/shared/types/storage';
 
 const mockUseStorage = jest.fn();
 const mockPersist = jest.fn();
-let mockPathname = '/settings';
+let mockPathname = '/docs';
 let mockNavigate: (path: string) => void;
 let mockLatestSettings: Settings;
 const mockRouter = { push: jest.fn((path: string) => mockNavigate(path)) };
@@ -48,17 +48,25 @@ function TourStatus() {
   </>;
 }
 
-/** Models StorageContext's real contract: publish settings only after the save. */
-function Workspace({ initialSettings, initialPath = '/settings', hydrationSettings }: {
+/** Models StorageContext's real contract: one change after the other, on what is saved by then, shown only after the save. */
+function Workspace({ initialSettings, initialPath = '/docs', hydrationSettings }: {
   initialSettings: Settings; initialPath?: string; hydrationSettings?: Settings;
 }) {
   const [settings, setSettings] = useState(initialSettings);
   const [path, setPath] = useState(initialPath);
   const [settingsHydrated, setSettingsHydrated] = useState(!hydrationSettings);
   const [isLoading, setIsLoading] = useState(!!hydrationSettings);
-  const updateSettings = useCallback(async (nextSettings: Settings) => {
-    await mockPersist(nextSettings);
-    setSettings(nextSettings);
+  const earlierSaves = useRef<Promise<unknown>>(Promise.resolve());
+  const updateSettings = useCallback((change: (now: Settings) => Settings) => {
+    const save = earlierSaves.current.then(async () => {
+      const nextSettings = change(mockLatestSettings);
+      if (nextSettings === mockLatestSettings) return;
+      await mockPersist(nextSettings);
+      mockLatestSettings = nextSettings;
+      setSettings(nextSettings);
+    });
+    earlierSaves.current = save;
+    return save;
   }, []);
   mockLatestSettings = settings;
   mockPathname = path;
@@ -76,7 +84,7 @@ function Workspace({ initialSettings, initialPath = '/settings', hydrationSettin
         setIsLoading(false);
       }}>Load saved settings</button>
     </>}
-    {path === '/settings' ? <OnboardingSettings /> : <HomePage />}
+    {path === '/docs' ? <TourRows /> : <HomePage />}
     <TourStatus />
     <TourOverlay />
   </TourProvider>;
@@ -105,7 +113,7 @@ describe('guided tour replay from Settings and Home', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockPersist.mockResolvedValue(undefined);
-    window.history.replaceState({}, '', '/settings');
+    window.history.replaceState({}, '', '/docs');
     Object.defineProperty(globalThis, 'fetch', {
       configurable: true, writable: true,
       value: jest.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -121,7 +129,7 @@ describe('guided tour replay from Settings and Home', () => {
   });
 
   it.each([
-    { path: '/settings', replayButton: 'Replay guided tour' },
+    { path: '/docs', replayButton: 'Start the tour' },
     { path: '/', replayButton: 'Open setup guide' },
   ])('waits for real settings before replay from $path, including after an unsuccessful load', async ({ path, replayButton }) => {
     const saved = initialSettings();
@@ -156,13 +164,13 @@ describe('guided tour replay from Settings and Home', () => {
     expect(screen.queryByRole('button', { name: labels.connectedApps })).not.toBeInTheDocument();
   });
 
-  it('restores Settings replay targets before its slow save finishes and preserves other settings', async () => {
+  it('restores Help replay targets before its slow save finishes and preserves other settings', async () => {
     let finishSave!: () => void;
     mockPersist.mockImplementationOnce(() => new Promise<void>((resolve) => { finishSave = resolve; }));
     const original = initialSettings();
     render(<Workspace initialSettings={original} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Replay guided tour' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start the tour' }));
     await waitFor(expectSetupTargets);
     expect(mockRouter.push).toHaveBeenCalledWith('/');
     expect(screen.queryByRole('button', { name: labels.connectedApps })).not.toBeInTheDocument();
@@ -179,11 +187,11 @@ describe('guided tour replay from Settings and Home', () => {
     expectSetupTargets();
   });
 
-  it('restores legacy collectively hidden cards from Settings without hiding connected apps', async () => {
+  it('restores legacy collectively hidden cards from Help without hiding connected apps', async () => {
     const settings = initialSettings();
     settings.onboarding = { completed: true, dashboardCardsHidden: true };
     render(<Workspace initialSettings={settings} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Replay guided tour' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start the tour' }));
 
     await waitFor(expectSetupTargets);
     expect(screen.getByRole('button', { name: labels.connectedApps })).toBeInTheDocument();
@@ -222,7 +230,7 @@ describe('guided tour replay from Settings and Home', () => {
     mockPersist.mockImplementationOnce(() => new Promise<void>((resolve) => { finishSave = resolve; }));
     const original = initialSettings();
     render(<Workspace initialSettings={original} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Replay guided tour' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start the tour' }));
     await waitFor(expectSetupTargets);
     fireEvent.click(screen.getByRole('button', { name: 'End guide' }));
     expect(mockPersist).toHaveBeenCalledTimes(1);

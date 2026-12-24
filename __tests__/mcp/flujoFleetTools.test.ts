@@ -25,17 +25,14 @@ describe('how long a fleet tool may wait', () => {
     expect([...FLEET_TOOL_NAMES]).toEqual([...GUARDED_TOOL_NAMES]);
   });
 
-  it('FLUJO lets fleet_ask run longer than its longest wait (an hour, plus a minute)', () => {
-    expect((FLEET_TOOL_SECONDS.fleet_ask ?? 0) * 1000).toBeGreaterThan((3600 + 60) * 1000);
-  });
-
   it('raises only the fleet tools of FLUJO\'s own tool server, and keeps a longer or switched-off limit', () => {
     const builtIn = createShippedServerConfig(SHIPPED_MCP_SERVERS.find((server) => server.packageDirectory === 'flujo')!) as MCPServerConfig;
     const other = { ...builtIn, name: 'other', source: { type: 'marketplace', id: '@someone/flujo-lookalike' } } as unknown as MCPServerConfig;
     expect(toolTimeoutFor('fleet_power', builtIn, undefined)).toBeUndefined();
-    expect(toolTimeoutFor('fleet_ask', builtIn, 60)).toBe(FLEET_TOOL_SECONDS.fleet_ask);
-    expect(toolTimeoutFor('fleet_ask', builtIn, 99_999)).toBe(99_999);
-    expect(toolTimeoutFor('fleet_ask', builtIn, -1)).toBe(-1);
+    expect(toolTimeoutFor('fleet_power', builtIn, 60)).toBe(FLEET_TOOL_SECONDS.fleet_power);
+    expect(toolTimeoutFor('fleet_power', builtIn, 99_999)).toBe(99_999);
+    expect(toolTimeoutFor('fleet_power', builtIn, -1)).toBe(-1);
+    expect(toolTimeoutFor('fleet_ask', builtIn, 60)).toBe(0);
     expect(toolTimeoutFor('fleet_machines', builtIn, undefined)).toBeUndefined();
     expect(toolTimeoutFor('a2a_invoke', builtIn, 60)).toBe(0);
     expect(toolTimeoutFor('fleet_copy', builtIn, 60)).toBe(0);
@@ -194,7 +191,7 @@ describe('fleet_ask', () => {
   it('accepts a machine id and passes agent, model and conversation on', async () => {
     answers[`POST /api/fleet/machines/${MACHINE}/ask`] = () => ({ status: 200, body: { asked: 'model-Qwen', answer: 'ok' } });
     await callFleetTool('fleet_ask', { machine: MACHINE, message: 'hi', model: 'Qwen', conversationId: 'c-1' });
-    expect(calls[1].body).toEqual({ message: 'hi', model: 'Qwen', conversationId: 'c-1', timeoutSeconds: 300 });
+    expect(calls[1].body).toEqual({ message: 'hi', model: 'Qwen', conversationId: 'c-1' });
   });
 
   it('turns a refusal into readable text with what to do', async () => {

@@ -1,0 +1,236 @@
+import type { ComponentType } from 'react';
+import type { TranslationKey } from '@/frontend/i18n';
+import { RUNTIME_ENVIRONMENT_DEFINITIONS } from '@/shared/runtimeEnvironment';
+import AccessSettings from './AccessSettings';
+import AgentCapacitySettings from './AgentCapacitySettings';
+import AppearanceSettings from './AppearanceSettings';
+import AppsKeptReadySettings from './AppsKeptReadySettings';
+import CreateBackupSettings from './CreateBackupSettings';
+import EncryptionSettings from './EncryptionSettings';
+import FileStatesSettings from './FileStatesSettings';
+import GlobalEnvSettings from './GlobalEnvSettings';
+import LimitSettings from './LimitSettings';
+import NetworkExposureSettings from './NetworkExposureSettings';
+import NotificationSettings from './NotificationSettings';
+import RestoreBackupSettings from './RestoreBackupSettings';
+import RuntimeEnvironmentSettings from './RuntimeEnvironmentSettings';
+import type { Matcher } from './searching';
+import SpeechRecognitionSettings from './SpeechRecognitionSettings';
+import StorageUsageSettings from './StorageUsageSettings';
+import TransferSettings from './TransferSettings';
+import UltrateamSettings from './UltrateamSettings';
+import UpdateSettings from './UpdateSettings';
+import UsageSignalSettings from './UsageSignalSettings';
+import UserAccountsSettings from './UserAccountsSettings';
+
+export const GROUPS = [
+  { id: 'general', title: 'settings.group.general' },
+  { id: 'notifications', title: 'settings.group.notifications' },
+  { id: 'access', title: 'settings.group.access' },
+  { id: 'storage', title: 'settings.group.storage' },
+  { id: 'people', title: 'settings.group.people' },
+  { id: 'running', title: 'settings.group.running' },
+] as const satisfies readonly { id: string; title: TranslationKey }[];
+
+export type GroupId = typeof GROUPS[number]['id'];
+
+export interface SectionProps {
+  /** The person looks for this section, so nothing in it is folded away. */
+  open: boolean;
+  /** What the person searches for, for sections with a long list. */
+  matches?: Matcher;
+}
+
+export interface SettingsSection {
+  /** Its place in the address: `/settings?section=<id>`. */
+  id: string;
+  group: GroupId;
+  title: TranslationKey;
+  description?: TranslationKey;
+  /** What else the search finds it by. */
+  words: readonly TranslationKey[];
+  /** The same in names that no language changes. */
+  names?: readonly string[];
+  Component: ComponentType<SectionProps>;
+}
+
+export const SECTIONS: readonly SettingsSection[] = [
+  {
+    id: 'appearance',
+    group: 'general',
+    title: 'settings.section.theme',
+    words: ['settings.theme.aria', 'settings.theme.dark', 'settings.theme.landscape', 'language.title', 'settings.words.appearance'],
+    Component: AppearanceSettings,
+  },
+  {
+    id: 'updates',
+    group: 'general',
+    title: 'settings.section.updates',
+    words: ['settings.update.checkStartup', 'settings.update.version', 'settings.words.updates'],
+    Component: UpdateSettings,
+  },
+  {
+    id: 'chatNotes',
+    group: 'notifications',
+    title: 'settings.section.notifications',
+    words: ['settings.notifications.chats', 'settings.notifications.sound', 'settings.words.chatNotes'],
+    Component: NotificationSettings,
+  },
+  {
+    id: 'speech',
+    group: 'notifications',
+    title: 'settings.section.speech',
+    words: ['settings.speech.enable', 'settings.speech.transcriptionModel', 'settings.speech.language', 'settings.words.speech'],
+    Component: SpeechRecognitionSettings,
+  },
+  {
+    id: 'folderAccess',
+    group: 'access',
+    title: 'settings.section.folderAccess',
+    words: ['settings.folderAccess.label', 'settings.appViews.ask', 'settings.modelAccess.quickLabel', 'settings.modelAccess.directLabel', 'settings.words.folderAccess'],
+    Component: AccessSettings,
+  },
+  {
+    id: 'network',
+    group: 'access',
+    title: 'settings.section.network',
+    words: ['settings.network.aria', 'settings.network.localNetwork', 'settings.network.public', 'settings.network.appViewAddress', 'settings.words.network'],
+    Component: NetworkExposureSettings,
+  },
+  {
+    id: 'encryption',
+    group: 'access',
+    title: 'settings.section.encryption',
+    words: ['settings.encryption.changeTitle', 'settings.systemKey.recoveryTitle', 'settings.migration.title', 'settings.words.encryption'],
+    Component: EncryptionSettings,
+  },
+  {
+    id: 'privacy',
+    group: 'access',
+    title: 'settings.section.privacy',
+    words: ['settings.privacy.shareLabel', 'settings.privacy.shareDescription', 'settings.words.privacy'],
+    Component: UsageSignalSettings,
+  },
+  {
+    id: 'storageUsage',
+    group: 'storage',
+    title: 'settings.storageUsage.title',
+    description: 'settings.storageUsage.help',
+    words: ['settings.storageUsage.tidy', 'settings.storageUsage.free', 'settings.words.storageUsage'],
+    Component: StorageUsageSettings,
+  },
+  {
+    id: 'fileStates',
+    group: 'storage',
+    title: 'settings.fileStates.title',
+    description: 'settings.fileStates.help',
+    words: ['settings.fileStates.delete', 'settings.words.fileStates'],
+    Component: FileStatesSettings,
+  },
+  {
+    id: 'backup',
+    group: 'storage',
+    title: 'settings.backup.create',
+    words: ['settings.backup.title', 'settings.words.backup'],
+    Component: CreateBackupSettings,
+  },
+  {
+    id: 'restore',
+    group: 'storage',
+    title: 'settings.backup.restore',
+    words: ['settings.backup.title', 'settings.backup.selectFile', 'settings.words.restore'],
+    Component: RestoreBackupSettings,
+  },
+  {
+    id: 'transfer',
+    group: 'storage',
+    title: 'settings.section.transfer',
+    description: 'settings.section.transferHelp',
+    words: ['settings.credentialTransfer.title', 'settings.personaRecovery.title', 'settings.words.transfer'],
+    Component: TransferSettings,
+  },
+  {
+    id: 'users',
+    group: 'people',
+    title: 'settings.section.users',
+    words: ['settings.users.people.title', 'settings.users.teams.title', 'settings.users.tokens.title', 'settings.users.password', 'settings.words.users'],
+    Component: UserAccountsSettings,
+  },
+  {
+    id: 'agentCapacity',
+    group: 'running',
+    title: 'settings.section.agentCapacity',
+    description: 'settings.section.agentCapacityDescription',
+    words: ['settings.agentCapacity.workflowSize', 'settings.agentCapacity.maxRuns', 'settings.agentCapacity.maxHelpers', 'settings.words.agentCapacity'],
+    Component: AgentCapacitySettings,
+  },
+  {
+    id: 'mcpStartup',
+    group: 'running',
+    title: 'settings.appsKeptReady.title',
+    description: 'settings.appsKeptReady.help',
+    words: ['settings.words.mcpStartup'],
+    Component: AppsKeptReadySettings,
+  },
+  {
+    id: 'limits',
+    group: 'running',
+    title: 'settings.section.limits',
+    words: ['settings.limits.toolResultLimit', 'settings.words.limits'],
+    Component: LimitSettings,
+  },
+  {
+    id: 'ultrateam',
+    group: 'running',
+    title: 'settings.section.ultrateam',
+    words: ['ultrateam.settings.allow', 'ultrateam.fleet.connection', 'settings.words.ultrateam'],
+    Component: UltrateamSettings,
+  },
+  {
+    id: 'globalEnv',
+    group: 'running',
+    title: 'settings.section.globalEnv',
+    description: 'settings.globalEnv.description',
+    words: ['settings.words.globalEnv'],
+    Component: GlobalEnvSettings,
+  },
+  {
+    id: 'runtimeEnv',
+    group: 'running',
+    title: 'settings.section.runtimeEnv',
+    words: ['settings.runtimeEnv.open', 'settings.words.runtimeEnv', ...RUNTIME_ENVIRONMENT_DEFINITIONS.map(({ name }) => `settings.start.${name}` as const)],
+    names: RUNTIME_ENVIRONMENT_DEFINITIONS.map(({ name }) => name),
+    Component: RuntimeEnvironmentSettings,
+  },
+];
+
+/** What people look for here although it stands somewhere else. */
+export const ELSEWHERE = [
+  { id: 'tour', title: 'settings.elsewhere.tour', words: 'settings.words.elsewhere.tour', href: '/docs#tour' },
+  { id: 'problem', title: 'help.problem', words: 'settings.words.elsewhere.problem', href: '/docs#problem' },
+  { id: 'models', title: 'settings.elsewhere.models', words: 'settings.words.elsewhere.models', href: '/models' },
+  { id: 'apps', title: 'settings.elsewhere.apps', words: 'settings.words.elsewhere.apps', href: '/mcp' },
+  { id: 'usage', title: 'settings.elsewhere.usage', words: 'settings.words.elsewhere.usage', href: '/statistics' },
+] as const satisfies readonly { id: string; title: TranslationKey; words: TranslationKey; href: string }[];
+
+/** Where the sections of earlier versions stand now, so that links to them keep working. */
+const EARLIER: Readonly<Record<string, string>> = {
+  theme: 'appearance',
+  language: 'appearance',
+  modelAccess: 'folderAccess',
+  chatFiles: 'limits',
+  experimental: 'limits',
+};
+
+export interface Place {
+  group: GroupId;
+  section?: string;
+}
+
+/** What an address opens. Without a section, or with one nobody knows, it opens the first group. */
+export function placeOf(address: string | null): Place {
+  const id = address === null ? undefined : EARLIER[address] ?? address;
+  const section = SECTIONS.find((candidate) => candidate.id === id);
+  if (section) return { group: section.group, section: section.id };
+  return { group: GROUPS.find((group) => group.id === id)?.id ?? 'general' };
+}

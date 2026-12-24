@@ -3,13 +3,6 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { afterNextFrame } from '../../helpers/animationFrame';
 
-// #372: the preference is read via useUiPreference — mock it so each test can
-// control the escape-hatch value independently of localStorage.
-const mockUseUiPreference = jest.fn();
-jest.mock('@/frontend/hooks/useUiPreference', () => ({
-  useUiPreference: (...args: unknown[]) => mockUseUiPreference(...args),
-}));
-
 import { useAutoFocusSearch, UseAutoFocusSearchOptions } from '@/frontend/hooks/useAutoFocusSearch';
 
 function TestInput(props: UseAutoFocusSearchOptions) {
@@ -30,7 +23,6 @@ function OtherFocusedInput(props: UseAutoFocusSearchOptions) {
 describe('useAutoFocusSearch', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUseUiPreference.mockReturnValue([true, jest.fn()]);
     (window as unknown as { matchMedia?: unknown }).matchMedia = jest.fn().mockReturnValue({
       matches: false,
     });
@@ -58,13 +50,6 @@ describe('useAutoFocusSearch', () => {
     const input = (await screen.findByLabelText('search')) as HTMLInputElement;
     await waitFor(() => expect(input).toHaveFocus());
     expect(input.selectionStart).toBe(input.selectionEnd);
-  });
-
-  it('does not focus when the search.autoFocus preference is false', async () => {
-    mockUseUiPreference.mockReturnValue([false, jest.fn()]);
-    render(<TestInput />);
-    await afterNextFrame();
-    expect(screen.getByLabelText('search')).not.toHaveFocus();
   });
 
   it('does not focus when enabled is false', async () => {

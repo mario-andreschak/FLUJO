@@ -69,7 +69,7 @@ export default function FleetConnectionForm({ fleetIds, onSaved }: { fleetIds: s
         <TextField size="small" label={t('ultrateam.fleet.connection.url')} placeholder="http://127.0.0.1:4344/v1/fleets" value={url} onChange={(event) => setUrl(event.target.value)} />
         <TextField size="small" type="password" autoComplete="off" label={t('ultrateam.fleet.connection.viewer')} value={viewerToken}
           placeholder={settings?.hasViewerToken ? t('ultrateam.fleet.connection.kept') : ''} onChange={(event) => setViewerToken(event.target.value)} />
-        <TextField size="small" type="password" autoComplete="off" label={t('ultrateam.fleet.connection.control')} value={controlToken} disabled={removeControl}
+        <TextField size="small" type="password" autoComplete="off" label={t('ultrateam.fleet.connection.control')} value={controlToken} disabled={removeControl} helperText={t('ultrateam.fleet.connection.controlHelp')}
           placeholder={settings?.hasControlToken ? t('ultrateam.fleet.connection.kept') : ''} onChange={(event) => setControlToken(event.target.value)} />
         {settings?.hasControlToken && (
           <FormControlLabel control={<Checkbox size="small" checked={removeControl} onChange={(event) => setRemoveControl(event.target.checked)} />}

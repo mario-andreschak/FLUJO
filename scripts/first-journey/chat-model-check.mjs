@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  EVIDENCE_DIR, gotoWithRetry, closeSharingNoticeWhenShown, loadChromium, parseArgs, parseViewport, readState, routeUrl, save, settle,
+  EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, parseViewport, readState, routeUrl, save, settle,
 } from '../flujo-drive.mjs';
 import { startStubModel } from './stub-model.mjs';
 
@@ -347,7 +347,6 @@ export async function runChatModelCheck({ baseUrl, viewport, out, log = console.
     const context = await browser.newContext({ viewport, locale: 'en-US' });
     await context.addInitScript(() => { try { localStorage.setItem('flujo.locale', 'en'); } catch { /* storage blocked */ } });
     view.page = await context.newPage();
-    await closeSharingNoticeWhenShown(view.page);
     view.page.on('pageerror', (error) => report.problems.push(`page error: ${error.message}`));
     view.page.on('console', (message) => {
       if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) report.problems.push(`console error: ${message.text().slice(0, 300)}`);

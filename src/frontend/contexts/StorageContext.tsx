@@ -4,7 +4,6 @@ import React, { createContext, useContext, useCallback, useState, useEffect, use
 import {
   saveItem,
   StorageKey,
-  StorageSaveError,
 } from '@/utils/storage';
 import { isSecretEnvVar } from '@/utils/shared/common';
 import { createLogger } from '@/utils/logger';
@@ -14,8 +13,6 @@ import {
   ENCRYPTION_UNLOCKED_EVENT,
   encryptionSessionStorageKey,
 } from '@/frontend/utils/encryptionLock';
-import { useLatest } from '@/frontend/hooks/useLatest';
-import { reapplyChange } from '@/frontend/utils/reapplyChange';
 
 // Create a logger instance for this file
 const log = createLogger('frontend/contexts/StorageContext');
@@ -48,14 +45,9 @@ interface StorageContextType {
    * (post-unlock) read.
    */
   settingsHydrated: boolean;
-  updateSettings: (newSettings: Settings) => Promise<void>; // Update settings
-  /** Why the last change was not saved: only an admin may make it, or saving failed. */
-  settingsSaveProblem?: SettingsSaveProblem;
-  /** The person saw the problem and moved on. */
-  dismissSettingsSaveProblem: () => void;
+  /** Runs `change` on the settings saved by then and saves the result. Fails when it could not be saved. */
+  updateSettings: (change: (current: Settings) => Settings) => Promise<void>;
 }
-
-type SettingsSaveProblem = 'admin' | 'failed';
 
 /** FLUJO starts by itself. Nothing on the page waits for its apps and automations. */
 async function makeSureFlujoStarts(): Promise<void> {
@@ -82,7 +74,6 @@ const StorageContext = createContext<StorageContextType>({
   settings: createDefaultSettings(),
   settingsHydrated: false,
   updateSettings: async () => {},
-  dismissSettingsSaveProblem: () => {},
 });
 
 export const useStorage = () => useContext(StorageContext);
@@ -530,35 +521,19 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, []);
   
-  const [settingsSaveProblem, setSettingsSaveProblem] = useState<SettingsSaveProblem>();
-  const dismissSettingsSaveProblem = useCallback(() => setSettingsSaveProblem(undefined), []);
-  const shownSettings = useLatest(settings);
-  const newestSave = useRef(0);
-  // Update application settings
-  const updateSettings = useCallback(async (newSettings: Settings) => {
-    log.debug('updateSettings: Updating settings', { newSettings });
-    const before = shownSettings.current;
-    const thisSave = ++newestSave.current;
-    const save = async (value: Settings): Promise<SettingsSaveProblem | undefined> => {
-      try {
-        await saveItem(StorageKey.SPEECH_SETTINGS, value);
-        setSettings(value);
-        return undefined;
-      } catch (error) {
-        log.error('updateSettings: Error updating settings:', error);
-        return error instanceof StorageSaveError && error.code === 'WORKSPACE_ADMIN_REQUIRED' ? 'admin' : 'failed';
-      }
-    };
-    let problem = await save(newSettings);
-    if (problem === 'admin') {
-      // An admin may have changed the access after this page loaded: put only the person's own change on top of that.
+  const earlierSaves = useRef<Promise<unknown>>(Promise.resolve());
+  const updateSettings = useCallback((change: (current: Settings) => Settings) => {
+    const save = earlierSaves.current.then(async () => {
       const saved = await loadSettings();
-      if (saved && JSON.stringify(saved) !== JSON.stringify(before)) {
-        problem = await save(reapplyChange(before, newSettings, saved));
-      }
-    }
-    if (thisSave === newestSave.current) setSettingsSaveProblem(problem);
-  }, [loadSettings, shownSettings]);
+      if (!saved) throw new Error('The saved settings could not be read');
+      const changed = change(saved);
+      if (changed === saved) return;
+      await saveItem(StorageKey.SPEECH_SETTINGS, changed);
+      setSettings(changed);
+    });
+    earlierSaves.current = save.catch(() => undefined);
+    return save;
+  }, [loadSettings]);
 
   return (
     <StorageContext.Provider
@@ -577,8 +552,6 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         settings,
         settingsHydrated,
         updateSettings,
-        settingsSaveProblem,
-        dismissSettingsSaveProblem,
       }}
     >
       {children}

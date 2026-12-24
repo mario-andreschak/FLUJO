@@ -23,7 +23,7 @@ This section provides detailed documentation for Flujo's features.
 
 ## Reach a model without a flow
 
-Direct model calls on the `/v1` API and Quick Chat let a person talk to a model without a saved flow, so a flow's checks do not apply to them. A workspace can switch off either one under **Settings > Model access**. Both are on by default.
+Direct model calls on the `/v1` API and Quick Chat let a person talk to a model without a saved flow, so a flow's checks do not apply to them. A workspace can switch off either one under **Settings → Privacy and access**. Both are on by default.
 
 | Switch | When it is off |
 |---|---|
@@ -164,7 +164,7 @@ A Subflow node references exactly one child flow. One visit is always represente
 job queue: an ordinary traversal creates one job, while repeated model handoff calls
 create multiple jobs for that same child.
 
-`Maximum simultaneous children` controls active workers, not accepted work. A value of
+`Helpers at once` controls active workers, not accepted work. A value of
 `1` runs jobs sequentially; a higher value runs up to that many in parallel. Additional
 jobs wait in the queue, available worker slots are kept full, and all results are folded
 in request order after the queue drains.

@@ -49,7 +49,7 @@ async function directories(create: boolean, last: string) {
 async function read<T>(filename: string, schema: z.ZodType<T>): Promise<T | undefined> {
   let bytes: Buffer;
   try {
-    bytes = await retryTransientFileOperation(() => readNativeHeldFile(filename, Number.MAX_SAFE_INTEGER, { privateOwner: true }),
+    bytes = await retryTransientFileOperation(() => readNativeHeldFile(filename, { privateOwner: true }),
       { label: 'original-owner-book-read', delaysMs: REPLACE_FILE_RETRY_DELAYS_MS, jitterMs: 10, isTransient: mayReadNativeHeldFileAgain });
   } catch (error) {
     if (isNotThere(error)) return undefined;

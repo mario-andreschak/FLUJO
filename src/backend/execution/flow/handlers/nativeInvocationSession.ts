@@ -123,9 +123,6 @@ export function createNativeInvocationSession(
   emit: (kind: NativeSessionEvent['kind'], outcome?: NativeSessionSdkOutcome) => void;
   settle: (terminal: NativeSessionTerminal) => void;
 } {
-  if (Buffer.byteLength(JSON.stringify(descriptor), 'utf8') > 16 * 1024) {
-    throw new Error('Native session descriptor exceeds the host ledger envelope bound.');
-  }
   const frozen = deepFreeze(structuredClone(descriptor));
   const listeners = new Set<(event: NativeSessionEvent) => void>();
   let sequence = 0;

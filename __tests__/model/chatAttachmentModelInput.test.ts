@@ -254,7 +254,7 @@ describe('sound files for models that cannot listen (#1224)', () => {
   it('says clearly what is missing when no transcript can be made', async () => {
     const model = { provider: 'anthropic' as const, adapter: 'anthropic' as const };
     const noModel = await adaptMediaInputsForModel(await soundMessage('sample.mp3', 'audio/mpeg'), model, loadLimits, async () => ({ kind: 'no-model' }));
-    expect(texts(noModel[0].content).at(-1)).toBe('[Audio "sample.mp3" not sent: this model cannot listen to audio, and no transcription model is set up. Choose one in Settings > Speech to get transcripts.]');
+    expect(texts(noModel[0].content).at(-1)).toBe('[Audio "sample.mp3" not sent: this model cannot listen to audio, and no transcription model is set up. Choose one in Settings to get transcripts.]');
     const failed = await adaptMediaInputsForModel(await soundMessage('sample.mp3', 'audio/mpeg'), model, loadLimits, async () => ({ kind: 'failed', reason: 'it took too long' }));
     expect(texts(failed[0].content).at(-1)).toBe('[Audio "sample.mp3" not sent: this model cannot listen to audio, and making a transcript failed (it took too long). FLUJO tries again with the next message.]');
   });

@@ -7,7 +7,7 @@ import { FleetError, problemFrom } from './errors';
 import { startFleetEvents, subscribeFleetEvents } from './events';
 import { getThisMachine, thisMachineId } from './identity';
 import {
-  ensureInboxKeeper, inboxWanted, postReplyChunks, runningInboxKeepers, stopInboxKeeper, streamReply, wasNeverDelivered,
+  answeringCall, ensureInboxKeeper, inboxWanted, postReplyChunks, runningInboxKeepers, stopInboxKeeper, streamReply, wasNeverDelivered,
   type InboxKeeperDeps, type ReplyTarget,
 } from './inbox';
 import { startIntroductions, stopIntroductions } from './introductions';
@@ -74,6 +74,15 @@ export async function answerInboxCall(envelope: FleetRpcEnvelope, holder: ReplyT
     return;
   }
   const abort = new AbortController();
+  const answered = answeringCall(id, holder, abort, fetcher);
+  try {
+    await answerCall(id, envelope, holder, abort, fetcher);
+  } finally {
+    answered();
+  }
+}
+
+async function answerCall(id: string, envelope: FleetRpcEnvelope, holder: ReplyTarget, abort: AbortController, fetcher: FleetFetch): Promise<void> {
   let response: Response;
   try {
     const verified = await verifyFleetRequest({ method: 'POST', path: RPC_PATH, headers: envelope.headers, body: envelope.body }, { relay: true });

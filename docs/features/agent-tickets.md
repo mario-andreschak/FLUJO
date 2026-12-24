@@ -18,7 +18,7 @@ It also files one, labelled `saved-values`, when a file with values that agents 
 A ticket of FLUJO's own is shown in the language chosen in FLUJO: the card, its labels, the label filter, the search,
 **Ask FLUJO** and **Recently deleted**. Such a ticket stores what happened in `event` (`TicketEvent`), and the page
 writes the text from that. Its `title` and `message` hold the same in English, for programs that read
-`/api/tickets`, for **Report a bug**, and for tickets whose `event` this FLUJO does not know. Tickets from before
+`/api/tickets`, for **Report a problem**, and for tickets whose `event` this FLUJO does not know. Tickets from before
 `event` existed keep their saved text. Changing `title` or `message` removes `event`, so the new text is shown.
 What an agent reported or asked is always shown in the agent's own words.
 
