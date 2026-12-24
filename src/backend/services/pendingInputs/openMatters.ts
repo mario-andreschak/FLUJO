@@ -1,5 +1,6 @@
 // Everything that waits for a person right now, from every chat, helper, Persona, meeting and automation.
-import { listConversationSummaries } from '@/backend/execution/flow/conversationSummaryStore';
+import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
+import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { delegatedHumanTasks, humanTaskView } from '@/backend/execution/flow/humanTask';
 import { loadConversationState, loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import type { PendingApprovalInput, PendingInput } from '@/backend/execution/flow/pendingInputs';
@@ -8,8 +9,7 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult } from '@/backend/services/humanTasks/answerHumanTask';
 import { listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
 import { listPendingQuestions } from '@/backend/services/questionRegistry';
-import type { Matter } from '@/shared/types/chatPage';
-import type { HumanAnswer } from '@/utils/shared/humanStep';
+import type { Matter, MatterAnswer } from '@/shared/types/chatPage';
 import { answerPendingInput, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
 
 /** The chat that asked and the matter in it. It stays the same until the matter ends. */
@@ -112,26 +112,15 @@ function withUnsaved(matters: Matter[]): Matter[] {
 }
 
 export async function listOpenMatters(): Promise<Matter[]> {
+  const chats = await openConversationIndex();
   const matters: Matter[] = [];
-  for (const { id, waitingFor } of await listConversationSummaries()) {
-    if (waitingFor) matters.push(...await savedMattersOf(id));
-  }
+  for (const id of [...chats.ids()]) if (chats.get(id)?.waitingFor) matters.push(...await savedMattersOf(id));
   return withUnsaved(matters);
 }
 
 /** What waits in this one chat, not in its helpers. */
 export async function openMattersOf(id: string): Promise<Matter[]> {
   return withUnsaved(await savedMattersOf(id)).filter((matter) => chatOfMatter(matter.id) === id);
-}
-
-export interface MatterAnswer {
-  action: string;
-  /** A question's chosen options, one list per question. */
-  answers?: string[][];
-  /** A form's fields. */
-  content?: Record<string, string | number | boolean | string[]>;
-  /** A Human step's answer. */
-  human: HumanAnswer;
 }
 
 const ACCEPTS = new Set(['approve', 'submit', 'accept']);
@@ -143,7 +132,7 @@ function personAnswerFor(input: PendingInput | undefined, { action, answers, con
     return action === 'answer' && answers ? { kind, resolution: { action, answers } } : undefined;
   }
   if (kind === 'approval') return action === 'approve' || action === 'reject' ? { kind, approved: action === 'approve' } : undefined;
-  if (action === 'submit') return content ? { kind, result: { action: 'accept', content } } : undefined;
+  if (action === 'submit') return content ? { kind, result: { action: 'accept', content: content as ElicitResult['content'] } } : undefined;
   if (action === 'done') return { kind, result: { action: 'accept' } };
   return action === 'decline' || action === 'cancel' ? { kind, result: { action } } : undefined;
 }
@@ -159,7 +148,7 @@ export async function answerMatter(
   const state = await loadConversationState(conversationId);
   if (state?.humanTask?.requestId === inputId || state?.humanTaskLog?.some((step) => step.requestId === inputId)) {
     const task = await answerHumanTask({
-      requestId: inputId, conversationId, accept: ACCEPTS.has(answer.action), answer: answer.human, channel: 'api', fromThisComputer,
+      requestId: inputId, conversationId, accept: ACCEPTS.has(answer.action), answer, channel: 'api', fromThisComputer,
     });
     if (task.kind === 'saved') continueAnsweredHumanTask(task);
     return { task };

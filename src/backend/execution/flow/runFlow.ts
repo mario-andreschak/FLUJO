@@ -52,8 +52,8 @@ import { emitErrorOnce, emitNormalizedErrorOnce, deriveLastErrorFromLastResponse
 import { flowService } from '@/backend/services/flow/index';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
-import { CIRCLE_MESSAGE, startsInACircle } from '@/backend/execution/flow/flowCallChain';
 import { createRunAbortGuard, endsWithoutError, isConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { CIRCLE_MESSAGE, startsInACircle } from '@/backend/execution/flow/flowCallChain';
 import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
 import { countStepNotice, logLandingMessages, pushStepNotice, turnLimitMessages } from './flujoControlMessage';
