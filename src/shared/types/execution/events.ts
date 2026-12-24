@@ -512,6 +512,8 @@ export interface MessageEvent extends ExecutionEventBase {
 export interface MessageRemovedEvent extends ExecutionEventBase {
   type: 'message:removed';
   messageId: string;
+  /** The person took it out of the chat (went back, edited): it is no longer shown either. */
+  fromChat?: true;
 }
 /** A SubflowNode started its child run (child events follow with depth+1). */
 export interface SubflowStartEvent extends ExecutionEventBase {

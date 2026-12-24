@@ -66,12 +66,10 @@ beforeEach(() => {
   executeSubflowToolCallMock.mockReset();
   loadServerConfigsMock.mockReset();
   loadServerConfigsMock.mockResolvedValue([]); // no per-server caps unless a test sets them
-  writeRunResourceMock.mockReset().mockResolvedValue({ skipped: 'size-cap' });
+  writeRunResourceMock.mockReset().mockResolvedValue({ skipped: 'disk-full' });
   getRunResourceSettingsMock.mockReset().mockResolvedValue({
     autoCaptureEnabled: true,
     textThresholdChars: 32,
-    maxResourceBytes: 10 * 1024 * 1024,
-    maxConversationBytes: 20 * 1024 * 1024,
     replaceLargeTextWithStub: false,
     toolResultMaxBytes: 1024,
     toolResultMaxLines: 200,

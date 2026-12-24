@@ -1,0 +1,96 @@
+import type { ChangeAnswer, Positions } from '@/shared/types/chatPage';
+import { detailOf, isGone, isRefusal, statusOf, type Asking } from './asking';
+import type { Core, OwnChange } from './core';
+import type { Lanes } from './lanes';
+import type { ProblemAbout } from './state';
+
+export interface ChangeOrder<Answer extends ChangeAnswer> extends OwnChange {
+  /** Changes with a lane in common go to the server one after the other. */
+  lanes: readonly string[];
+  request: () => Promise<Answer>;
+  about: ProblemAbout;
+  id: string;
+  /** The sentence for a no. */
+  refused: string;
+  /** Other sentences for a no with a certain number. */
+  refusedWith?: Readonly<Record<number, string>>;
+  /** Set when it is fine that what this change is about is not there: what counts as the answer then. */
+  whenGone?: Answer;
+  /** The change also stays until this is so. */
+  isIn?: () => boolean;
+}
+
+interface Options {
+  asking: Asking;
+  core: Core;
+  lanes: Lanes;
+  /** Remembers where the copies are; what it returns says later whether they have reached the numbers of an answer. */
+  mark: (chatIds: Iterable<string>) => (at: Positions) => boolean;
+  /** The server does not know what the page shows. */
+  onStale: () => void;
+}
+
+/**
+ * The person's own changes. A change shows at once, on top of the server's copy. It goes when the copy has it, or when
+ * the server says no. Nothing else ends it: while there is no answer the same request is made again.
+ */
+export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
+  const accepted = new Map<OwnChange, () => boolean>();
+
+  const settle = () => {
+    for (const [change, isIn] of [...accepted]) {
+      if (!isIn()) continue;
+      accepted.delete(change);
+      core.dropChange(change);
+    }
+  };
+
+  const settleWhen = (change: OwnChange, isIn: () => boolean) => {
+    if (isIn()) core.dropChange(change);
+    else accepted.set(change, isIn);
+  };
+
+  return {
+    mark,
+    /** The copies moved: changes they have now are no longer needed on top. */
+    settle,
+    settleWhen,
+    /** Returns the server's answer, or nothing when it said no. */
+    async make<Answer extends ChangeAnswer>(order: ChangeOrder<Answer>): Promise<Answer | undefined> {
+      const { about, id } = order;
+      core.setProblem(about, id, undefined);
+      core.addChange(order);
+      core.publish();
+      asking.wake();
+      let reached = mark(order.chats);
+      try {
+        const answer = await lanes.run(order.lanes, () => asking.until(() => {
+          reached = mark(order.chats);
+          return order.request();
+        }, {
+          isFinal: isRefusal,
+          onTrouble: error => core.setProblem(about, id, error
+            ? { key: 'chat.page.notSavedYet', detail: detailOf(error) }
+            : undefined),
+        })).catch((error: unknown) => {
+          if (isGone(error)) onStale();
+          if (!isGone(error) || !order.whenGone) throw error;
+          core.setProblem(about, id, undefined);
+          return order.whenGone;
+        });
+        settleWhen(order, () => reached(answer.at) && (order.isIn?.() ?? true));
+        return answer;
+      } catch (error) {
+        core.dropChange(order);
+        core.setProblem(about, id, {
+          key: order.refusedWith?.[statusOf(error) ?? 0] ?? order.refused,
+          detail: detailOf(error),
+        });
+        core.publish();
+        return undefined;
+      }
+    },
+  };
+}
+
+export type Changes = ReturnType<typeof createChanges>;

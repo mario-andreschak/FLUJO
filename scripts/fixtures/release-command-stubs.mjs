@@ -62,6 +62,22 @@ childProcess.spawnSync = (command, args) => {
     if (args[1] === 'repos/mario-andreschak/FLUJO/actions/workflows/publish-npm.yml') {
       return { status: 0, stdout: JSON.stringify({ id: 456, path: '.github/workflows/publish-npm.yml', state: 'active' }) };
     }
+    // Main's check (run 61) passed; RELEASE_TEST_FULL_CHECK says how the full check (run 62) stands.
+    const fullCheck = process.env.RELEASE_TEST_FULL_CHECK ?? 'success';
+    const check = /\/workflows\/(verify(?:-full)?\.yml)\/runs\?/.exec(args[1])?.[1];
+    if (check) {
+      const outcome = check === 'verify.yml' ? 'success' : fullCheck;
+      return { status: 0, stdout: JSON.stringify([{ id: check === 'verify.yml' ? 61 : 62, path: `.github/workflows/${check}`, event: check === 'verify.yml' ? 'push' : 'workflow_dispatch',
+        head_branch: 'main', head_sha: 'a'.repeat(40), run_attempt: 1, created_at: new Date().toISOString(), html_url: `https://github.com/run/${check}`,
+        ...(outcome === 'running' ? { status: 'in_progress', conclusion: null } : { status: 'completed', conclusion: outcome }) }]) };
+    }
+    const checkJobs = /\/actions\/runs\/(61|62)\/attempts\/1\/jobs/.exec(args[1])?.[1];
+    if (checkJobs) {
+      const outcome = checkJobs === '61' ? 'success' : fullCheck;
+      return { status: 0, stdout: JSON.stringify({ jobs: outcome === 'running' ? [] : [{ id: 620, name: 'verification', conclusion: outcome, runner_name: 'r', steps: [{ name: 'Check', conclusion: outcome }] }] }) };
+    }
+    if (args[1].endsWith('/check-runs/620/annotations?per_page=100')) return { status: 0, stdout: '[]' };
+    if (args[1].endsWith('/620/logs')) return { status: 0, stdout: '2026-12-23T11:00:00.0000000Z not ok 1 - a test' };
     if (/^repos\/mario-andreschak\/FLUJO\/actions\/runs\/\d+$/.test(args[1])) {
       const sha = process.env.RELEASE_TEST_RUN_SHA ?? 'a'.repeat(40);
       const version = process.env.RELEASE_TEST_RUN_VERSION ?? '0.0.1';

@@ -64,8 +64,6 @@ jest.mock('@/backend/services/runResources', () => ({
     toolResultTruncationEnabled: true,
     toolResultMaxBytes: 50_000,
     toolResultMaxLines: 2000,
-    maxResourceBytes: 50 * 1024 * 1024,
-    maxConversationBytes: 256 * 1024 * 1024,
   })),
 }));
 jest.mock('@/backend/services/model/adapters/claudeRuntimeHome', () => ({
