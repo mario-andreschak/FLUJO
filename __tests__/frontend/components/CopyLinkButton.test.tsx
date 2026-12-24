@@ -71,3 +71,12 @@ it('clears the failure message after the same delay and keeps a custom idle labe
   advance(1);
   expect(screen.getByRole('button', { name: 'Copy link to this page' })).toBeInTheDocument();
 });
+
+it('leaves the focus where it was when the browser only knows the old way to copy', async () => {
+  writeText.mockRejectedValue(new Error('not allowed'));
+  execCommand.mockReturnValue(true);
+  render(<CopyLinkButton target={{ kind: 'flow', id: 'flow-1' }} />);
+  screen.getByRole('button').focus();
+  await clickButton();
+  expect(screen.getByRole('button', { name: 'Link copied' })).toHaveFocus();
+});

@@ -335,7 +335,7 @@ svg.chevron {
   border-radius: 12px;
 }
 
-.files > .list + .list,
+.files > * + *,
 .files > .list > li + li {
   border-top: 1px solid var(--line);
 }
