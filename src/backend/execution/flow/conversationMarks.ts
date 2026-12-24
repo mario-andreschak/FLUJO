@@ -6,7 +6,7 @@ import type { ChatMarks } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
 import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import { getWorkspaceDataDir } from '@/utils/workspace';
 import { touchConversationsInIndex } from './conversationIndex';
 
 const log = createLogger('backend/execution/flow/conversationMarks');
@@ -26,7 +26,6 @@ const known = host.__flujoConversationMarks ??= new Map();
 
 const marksDir = () => path.join(getWorkspaceDataDir(), 'db', 'conversation-marks');
 const fileOf = (person: string) => path.join(marksDir(), `${crypto.createHash('sha256').update(person).digest('hex')}.json`);
-const keyOf = (person: string) => workspaceCacheKey('conversation-marks', person);
 const currentPerson = () => currentAccountPrincipal()?.userId ?? 'workspace-owner';
 
 function readable(value: unknown, person: string): value is PersonMarks {
@@ -54,7 +53,7 @@ async function readFileOf(person: string): Promise<PersonMarks | undefined> {
 
 /** Runs in the queue of this person's marks, so that a change never starts from an older copy. */
 async function ownMarks(person: string): Promise<PersonMarks> {
-  const key = keyOf(person);
+  const key = fileOf(person);
   const have = known.get(key);
   if (have) return have;
   const stored = await readFileOf(person);
@@ -68,7 +67,7 @@ async function ownMarks(person: string): Promise<PersonMarks> {
 export async function loadConversationMarks(): Promise<PersonMarks> {
   const person = currentPerson();
   try {
-    return known.get(keyOf(person)) ?? await runInWriteChain(keyOf(person), () => ownMarks(person));
+    return known.get(fileOf(person)) ?? await runInWriteChain(fileOf(person), () => ownMarks(person));
   } catch (error) {
     log.warn('The marks of the chats cannot be read right now; the list is shown without them.', error);
     return { person, since: Date.now(), marks: {} };
@@ -77,14 +76,14 @@ export async function loadConversationMarks(): Promise<PersonMarks> {
 
 /** The newest marks, for a row that has to fit to the version read in the same moment. */
 export function newestMarks(loaded: PersonMarks): PersonMarks {
-  return known.get(keyOf(loaded.person)) ?? loaded;
+  return known.get(fileOf(loaded.person)) ?? loaded;
 }
 
 async function change(person: string, edit: (marks: PersonMarks) => PersonMarks): Promise<void> {
-  await runInWriteChain(keyOf(person), async () => {
+  await runInWriteChain(fileOf(person), async () => {
     const next = edit(await ownMarks(person));
     await writeFileAtomic(fileOf(person), JSON.stringify(next));
-    known.set(keyOf(person), next);
+    known.set(fileOf(person), next);
   });
 }
 

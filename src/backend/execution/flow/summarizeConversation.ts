@@ -36,8 +36,8 @@ function machineOf(state: SharedState): string | undefined {
   return undefined;
 }
 
-export function chatFolderOf(binding: ChatProjectBinding, before?: ConversationSummary['folder']): ConversationSummary['folder'] {
-  const branch = knownBranch(binding.path) ?? (before?.path === binding.path ? before.branch : undefined);
+export function chatFolderOf(binding: ChatProjectBinding): NonNullable<ConversationSummary['folder']> {
+  const branch = knownBranch(binding.path);
   return { path: binding.path, name: path.basename(binding.project), ...(branch ? { branch } : {}) };
 }
 

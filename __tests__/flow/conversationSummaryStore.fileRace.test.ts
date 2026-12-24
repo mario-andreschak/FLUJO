@@ -7,6 +7,9 @@ const warnings = jest.fn();
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ warn: (...args: unknown[]) => warnings(...args) }) }));
 jest.mock('@/utils/workspace', () => ({
   getWorkspaceDataDir: () => workspaceDir,
+  getWorkspaceDbDir: () => path.join(workspaceDir, 'db'),
+  getCurrentWorkspace: () => 'default-workspace',
+  bindToCurrentWorkspace: (task: unknown) => task,
   workspaceCacheKey: (...parts: string[]) => JSON.stringify([workspaceDir, ...parts]),
 }));
 jest.mock('@/utils/storage/backend', () => ({
@@ -102,8 +105,8 @@ it.each(['cached', 'malformed'] as const)('closes the descriptor on the %s path'
   });
   const summaries = await listConversationSummaries();
   expect(summaries).toHaveLength(mode === 'cached' ? 1 : 0);
-  expect(closes).toHaveLength(1);
-  expect(closes[0]).toHaveBeenCalledTimes(1);
+  expect(closes).toHaveLength(mode === 'cached' ? 0 : 1);
+  for (const close of closes) expect(close).toHaveBeenCalledTimes(1);
 });
 
 it('omits a snapshot replaced with a directory before opening', async () => {

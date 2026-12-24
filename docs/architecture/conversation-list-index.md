@@ -1,33 +1,48 @@
-# Conversation list index and trash
+# Conversation list, live updates and trash
 
-The conversation list is a workspace projection. It does not discover chats by opening every conversation when a request arrives.
+The chat list never opens the chats to show itself. The server keeps one line per chat in memory, tells every open window what changed, and moves deleted chats to a trash.
 
-## Durable projection
+The shapes that the page and the server share are in `src/shared/types/chatPage.ts`. The page and the server use the same functions from there for the state, the group and the order of a chat and for the filter of a list.
 
-`src/backend/execution/flow/conversationIndex.ts` owns one in-memory map for each workspace. Its durable copy is `db/conversation-index.json`. Each entry contains the shared conversation summary plus the size and modification time of the state snapshot that produced it.
+## The list
 
-The first read loads that one index file. If it is missing or invalid, FLUJO rebuilds from the per-chat summary files and then from state snapshots where needed. A valid index answers immediately while reconciliation runs in the background. Reconciliation compares directory entries and file metadata with processor-scaled workers. It rereads only new or changed snapshots, removes missing chats, and keeps the last good summary when a changed snapshot is corrupt or unreadable.
+`conversationIndex.ts` holds the lines of all chats of a workspace. Their copy on disk is `db/conversation-index.json`; every line remembers the size and the time of the chat file it was made from.
 
-A conversation save updates the memory map before writing its summary sidecar. Index persistence is atomic and runs outside the save path, at most once every two seconds. Shutdown flushes dirty workspace state. A restart repairs any crash between the state, sidecar, and index writes.
+- At the start the copy is read and used at once. Then the chat files are compared with it in the background: only file times are looked at, and only chats that changed are read, the newest first. When the copy is missing, damaged or of an older release, the summaries in `db/conversation-summaries` answer first.
+- A save puts its chat into the list itself. It never waits for the list to be loaded or compared. When a slower reading of the same chat ends later, the newer one stays.
+- The copy is written every two seconds when something changed, and when the server stops. A crash loses nothing: the comparison finds what is newer.
+- Files can also change without FLUJO. When the folder of the chats changed, opening the list starts another comparison.
+- What a chat does right now is only in memory. What it waits for is asked from the places that hold the open questions, forms and approvals, so an answered one cannot stay behind.
 
-Project folders come from existing chat bindings and the project Git cache. List projection never starts Git. Execution events update waiting, activity, AI, completion, and version fields between durable saves. Activity is cleared when work finishes.
+`conversationList.ts` makes rows out of the lines. One function, `conversationNow`, says how a chat stands: a saved "running" that nobody works on is shown as interrupted, a stopped chat is neither running nor failed. The old list (`GET /v1/chat/conversations?paged=1`), the new one and the stream use it. Chats of Personas are only for the owner at this machine; the list, the helpers, the stream, deleting and bringing back use the same rule.
 
-## List contract
+| Request | What it does |
+| --- | --- |
+| `GET /v1/chat/conversations/list` | A page of a list with its filter. The first page holds everything that needs the person or works. The cursor names the last row, so the next page goes on there whatever moved. |
+| `GET /v1/chat/conversations/{id}/helpers` | The helpers of a chat as a tree. |
+| `PATCH /v1/chat/conversations/marks` | Pins, archives or marks chats as seen. A mark that is not named stays; `null` takes it away. |
+| `POST /v1/chat/conversations/delete` | Deletes the chats with these ids, or all chats of a list. For the list of deleted chats it empties the trash. |
+| `POST /v1/chat/conversations/restore` | Brings deleted chats back. |
+| `GET /v1/chat/stream` | Tells one window what changes. |
 
-The shared summary contract is in `src/shared/types/conversationSummary.ts`. `GET /v1/chat/conversations/list` reads only the memory projection and the current person's marks. It supports active, archived, deleted, and all views plus state, agent, AI, folder, machine, date, title, cursor, and page-size filters.
+A filter that is not understood is refused, never ignored: the same reading of a filter decides what is deleted.
 
-Helpers are folded into their root row. The root contains total, working, and waiting helper counts, and the earliest helper that needs a person is lifted to the root. `GET /v1/chat/conversations/{id}/helpers` returns the full helper tree. The established `GET /v1/chat/conversations?paged=1` response stays compatible and now gets its summaries from the same index.
+## Marks
 
-Marks are stored in one small file per person and workspace. Single and batch PATCH routes update pinned, archived, snoozed, and seen values. Unread means a finish or wait time is newer than that person's seen time. The batch route can import browser pins once.
+`conversationMarks.ts` keeps one file for each person with `pinned`, `archivedAt` and `seenAt`. What finished before the file was made counts as seen, so an update does not turn old chats into news. A damaged file is set aside and the marks start again; the list is shown in any case.
 
-The list event stream uses monotonic workspace versions. It sends changed rows or removed ids, replays changes after a reconnect, and sends `list:reset` when the requested version is outside the retained journal.
+## The stream
 
-## Deletion and recovery
+`chatListWindow.ts` follows the list for one window. Every change has a number. The numbers start from the clock, so they are not given twice after a crash, and `hello` names the life of the server, so a window knows when its copy belongs to another one.
 
-Single and bulk deletion stop running work before moving chat artifacts to `db/trash`. Selecting a root includes every helper below it. State, message segments, summary, log, model-turn archives, run resources, and project binding move together. Person-owned project files are not touched.
+A window that says how far its copy goes gets what it missed, each chat once. Changes that come together are told together, and only the changed chats are made into rows. When something cannot be told, the window is asked to read the list again; nothing is left out in silence.
 
-Trash manifests retain the last list summary, so deleted chats remain available through `view=deleted`. Restore moves the same artifact set back and refreshes the index without restarting work. A scheduled sweep removes entries after 30 days. Because Node cannot schedule the whole retention period in one timer, maintenance schedules the longest supported delay and checks again until the real expiry time.
+## Deleting
 
-## API consumers
+`deleteConversations.ts` stops the whole family of a chat first. Then each chat moves as soon as its run has let go of it. `conversationTrash.ts` moves the saved chat and everything beside it (summary, log, folder, model turns, run files) to `db/trash/<time>-<id>`, each part in the queue of the code that writes it, the saved chat first. From that moment the chat is deleted.
 
-The typed client in `src/frontend/services/chat` covers list reads, per-chat and batch marks, helper trees, list events, bulk deletion by ids or filters, restore, and the existing compatibility calls. The current Chat component is not coupled to these new contracts.
+- Moving and bringing back can be interrupted at any place and made again. The saved chat comes back last. What lies in the place of a part is never written over; it goes into the trash record.
+- Helpers come back with the chat they were deleted with, not those that were deleted earlier.
+- After 30 days a record is removed. A record that cannot be removed does not keep the others, and is tried again after a longer and longer wait. Nothing of this holds up the start of the server.
+- A full disk never keeps a chat from being deleted: the oldest records make room, and without any the chat is deleted for good.
+- Deleting a Persona also removes its chats from the trash.

@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 324.
+Route files: 317.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -238,10 +238,6 @@ Route files: 324.
 | `/v1/chat/completions` | GET, OPTIONS, POST | [source](../../src/app/v1/chat/completions/route.ts) |
 | `/v1/chat/conversation-chains` | GET | [source](../../src/app/v1/chat/conversation-chains/route.ts) |
 | `/v1/chat/conversations` | DELETE, GET, POST | [source](../../src/app/v1/chat/conversations/route.ts) |
-| `/v1/chat/conversations/delete` | POST | [source](../../src/app/v1/chat/conversations/delete/route.ts) |
-| `/v1/chat/conversations/list` | GET | [source](../../src/app/v1/chat/conversations/list/route.ts) |
-| `/v1/chat/conversations/marks` | PATCH | [source](../../src/app/v1/chat/conversations/marks/route.ts) |
-| `/v1/chat/conversations/restore` | POST | [source](../../src/app/v1/chat/conversations/restore/route.ts) |
 | `/v1/chat/conversations/{conversationId}` | DELETE, GET, PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/route.ts) |
 | `/v1/chat/conversations/{conversationId}/breakpoints` | PUT | [source](../../src/app/v1/chat/conversations/[conversationId]/breakpoints/route.ts) |
 | `/v1/chat/conversations/{conversationId}/cancel` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/cancel/route.ts) |
@@ -253,9 +249,7 @@ Route files: 324.
 | `/v1/chat/conversations/{conversationId}/edit-state` | PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/edit-state/route.ts) |
 | `/v1/chat/conversations/{conversationId}/events` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/events/route.ts) |
 | `/v1/chat/conversations/{conversationId}/goal` | DELETE, GET, PATCH, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/goal/route.ts) |
-| `/v1/chat/conversations/{conversationId}/helpers` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/helpers/route.ts) |
 | `/v1/chat/conversations/{conversationId}/inject` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/inject/route.ts) |
-| `/v1/chat/conversations/{conversationId}/marks` | PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/marks/route.ts) |
 | `/v1/chat/conversations/{conversationId}/model-turns` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/model-turns/route.ts) |
 | `/v1/chat/conversations/{conversationId}/model-turns/{dispatchId}` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/route.ts) |
 | `/v1/chat/conversations/{conversationId}/model-turns/{dispatchId}/media/{mediaId}` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/media/[mediaId]/route.ts) |
@@ -263,7 +257,6 @@ Route files: 324.
 | `/v1/chat/conversations/{conversationId}/resources` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/route.ts) |
 | `/v1/chat/conversations/{conversationId}/resources/{resourceId}/content` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/[resourceId]/content/route.ts) |
 | `/v1/chat/conversations/{conversationId}/respond` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/respond/route.ts) |
-| `/v1/chat/conversations/{conversationId}/restore` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/restore/route.ts) |
 | `/v1/chat/conversations/{conversationId}/revert` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/revert/route.ts) |
 | `/v1/chat/conversations/{conversationId}/ultracode` | GET, PUT | [source](../../src/app/v1/chat/conversations/[conversationId]/ultracode/route.ts) |
 | `/v1/chat/conversations/{conversationId}/wire-preview` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/wire-preview/route.ts) |

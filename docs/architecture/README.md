@@ -27,9 +27,9 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
 
 ## Decision Records
 
-- [Conversation list index and trash](./conversation-list-index.md): the
-  workspace list projection, per-person marks, helper folding, versioned live
-  updates, and recoverable deletion contract.
+- [Conversation list, live updates and trash](./conversation-list-index.md): how
+  the chat list shows at once, how windows learn what changed, and how deleted
+  chats can come back.
 - [Multi-user and teams plan](./multi-user-plan.md): opt-in accounts, the
   workspace as the unit of ownership, team workspaces, data layout, migration
   and the step order for #573, #574 and #575 (epic #212).

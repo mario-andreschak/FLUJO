@@ -1,7 +1,6 @@
-# Long retention waits stay within the platform timer range
+# Waits longer than about 24 days are cut into several timers
 
-A retention period can be longer than Node's largest timer delay. Schedule the longest supported delay and check the real expiry time again instead of allowing the delay to wrap and run at once.
+Node starts a timer at once when its wait is longer than 2,147,483,647 ms. A longer wait, such as the 30 days of the trash, waits as long as a timer can and then looks again how much time is left.
 
 Enforced by:
 - `__tests__/flow/conversationTrash.test.ts`
-- `MAX_TIMER_DELAY_MS` in `src/backend/execution/flow/conversationTrash.ts`

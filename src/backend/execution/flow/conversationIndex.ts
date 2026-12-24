@@ -5,7 +5,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
 import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { bindToCurrentWorkspace, getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import { bindToCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { getChatProject } from '@/backend/services/projects/projectStore';
 import { CONVERSATION_SUMMARY_VERSION, type ConversationSummary } from '@/shared/types/conversationSummary';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
@@ -59,7 +59,7 @@ export const serverLife = host.__flujoServerLife ??= randomUUID();
 
 function currentIndex(): ConversationIndex {
   const indexes = host.__flujoConversationIndexes ??= new Map();
-  const key = workspaceCacheKey('conversation-index');
+  const key = getWorkspaceDataDir();
   let index = indexes.get(key);
   if (!index) {
     const db = path.join(getWorkspaceDataDir(), 'db');
@@ -190,10 +190,29 @@ async function inParallel<T>(items: T[], task: (item: T) => Promise<void>): Prom
   }));
 }
 
+function sameFolder(folder: ConversationSummary['folder'], before: ConversationSummary['folder']): ConversationSummary['folder'] {
+  return folder && folder.path === before?.path ? { ...before, ...folder } : folder;
+}
+
+/** Everything comes from the saved chat. Only what the chat file does not say is taken from before. */
+function withWhatWasKnown(summary: ConversationSummary, before: ConversationSummary): ConversationSummary {
+  const next = { ...summary };
+  if (before.ai && !next.ai) next.ai = before.ai;
+  if (next.folder) next.folder = sameFolder(next.folder, before.folder);
+  if (next.finishedAt && before.finishedAt) next.finishedAt = before.finishedAt;
+  if (next.waitingFor && next.waitingFor === before.waitingFor && next.waitingText === before.waitingText) {
+    next.waitingSince = before.waitingSince;
+  }
+  return next;
+}
+
 /** A chat that was saved or read while the index was loading is newer than what the index remembered. */
 function remember(index: ConversationIndex, id: string, summary: unknown, version: unknown, file: FileMark | undefined): void {
-  if (!isSummaryOf(id, summary) || index.entries.has(id) || isConversationDeleted(id)) return;
-  setEntry(index, id, { summary, ...(version === CONVERSATION_SUMMARY_VERSION && file ? { file } : {}) });
+  if (!isSummaryOf(id, summary) || isConversationDeleted(id)) return;
+  const newer = index.entries.get(id);
+  setEntry(index, id, newer
+    ? { ...newer, summary: withWhatWasKnown(newer.summary, summary) }
+    : { summary, ...(version === CONVERSATION_SUMMARY_VERSION && file ? { file } : {}) });
 }
 
 async function loadIndexFile(index: ConversationIndex): Promise<boolean> {
@@ -246,29 +265,24 @@ function load(index: ConversationIndex): Promise<void> {
   })();
 }
 
-async function folderOf(id: string, before: ConversationSummary | undefined): Promise<ConversationSummary['folder']> {
+async function folderOf(index: ConversationIndex, id: string): Promise<ConversationSummary['folder']> {
   try {
     const binding = await getChatProject(id);
-    return binding && chatFolderOf(binding, before?.folder);
+    return binding && chatFolderOf(binding);
   } catch (error) {
     log.warn(`Could not read the folder of chat ${id}.`, error);
-    return before?.folder;
+    return index.entries.get(id)?.summary.folder;
   }
 }
 
-/** Everything comes from the saved chat. Only what the chat file does not say is taken from before. */
 async function summaryOf(
   index: ConversationIndex, id: string, state: SharedState, earlier?: ConversationSummary,
 ): Promise<ConversationSummary> {
-  const folder = await folderOf(id, index.entries.get(id)?.summary ?? earlier);
+  const folder = await folderOf(index, id);
   const before = index.entries.get(id)?.summary ?? earlier;
   const next: ConversationSummary = { ...summarizeConversation(state, id), id, ...(folder ? { folder } : {}) };
-  if (before?.ai) next.ai = before.ai;
-  if (next.waitingFor && next.waitingFor === before?.waitingFor && next.waitingText === before.waitingText) {
-    next.waitingSince = before.waitingSince;
-  }
-  if (FINISHED.has(next.status) && !isStoppedConversation(state)) next.finishedAt = before?.finishedAt ?? next.updatedAt;
-  return next;
+  if (FINISHED.has(next.status) && !isStoppedConversation(state)) next.finishedAt = next.updatedAt;
+  return before ? withWhatWasKnown(next, before) : next;
 }
 
 async function writeSummaryFile(index: ConversationIndex, id: string, entry: Entry): Promise<void> {
@@ -475,8 +489,8 @@ function take(index: ConversationIndex, news: ConversationNews): void {
     case 'recovery:retry':
     case 'approval:answered': changed(index, id); break;
     case 'folder:changed':
-      void folderOf(id, index.entries.get(id)?.summary).then(folder => {
-        patch({ folder });
+      void folderOf(index, id).then(folder => {
+        patch({ folder: sameFolder(folder, index.entries.get(id)?.summary.folder) });
         changed(index, id);
         saveSoon(index);
       });

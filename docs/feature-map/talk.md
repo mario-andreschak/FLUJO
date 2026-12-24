@@ -6,7 +6,7 @@ Here a user chats. They can talk to one of their saved agents, or start a Quick 
 
 ## Sub-features
 
-- `talk-history`: the "Conversations" sidebar with search and filters, or "No conversations yet" / "Start a new conversation" when empty. Its server list comes from a workspace index instead of opening every chat. Rows can be grouped into "Needs you" and "Working", helpers are folded under their chat with counts, and each person has their own pinned, archived, snoozed, seen and unread state. The list can filter by state, agent, AI, folder, machine, date and title, and reconnects to versioned live updates without loading the whole list again.
+- `talk-history`: the "Conversations" sidebar with search and filters, or "No conversations yet" / "Start a new conversation" when empty.
 - `talk-new-conversation`: the "New" button starts a chat with the last picked, favorite or first agent.
 - `talk-choose-agent`: the "Select an agent, Persona or model" button opens a picker with "Agents", "Personas" and "Models" tabs (see `talk-choose-model`). With no agents it says "No agents available. Create an agent first."
 - `talk-choose-model`: the "Models" tab of that picker lists the connected AIs that can use tools, or "Connect an AI to start" with a "Connect AI" link. Choosing one starts a Quick Chat with it; inside a Quick Chat it switches that chat's AI. The picker button of a Quick Chat shows its AI's name and opens on this tab.
@@ -24,7 +24,7 @@ Here a user chats. They can talk to one of their saved agents, or start a Quick 
 - `talk-executed-steps`: the "Toggle executed steps panel" button (tooltip "Show executed steps" / "Hide executed steps") shows the steps the agent ran.
 - `talk-rename`: "Rename conversation" changes the chat title.
 - `talk-copy-link`: "Copy link to this chat" in the top bar, shown only while a conversation is open.
-- `talk-delete`: "Delete conversation" on a sidebar row, with a confirmation. Deleting a chat stops running work and removes its helpers with it. FLUJO keeps the chat, messages, logs, AI turn records, run files and project binding in Trash for 30 days so it can be restored without restarting its work; expired Trash entries are removed by themselves.
+- `talk-delete`: "Delete conversation" on a sidebar row, with a confirmation. Work in the chat is stopped first, and its helper chats go with it.
 - `talk-project-folder`: the folder chip under the message box shows the folder this chat's agents work in (project, branch, uncommitted changes), or "No project". Its menu changes the project, moves the chat into a worktree, switches or creates a branch, and copies the path. Each chat keeps its own folder. When the agents cannot use the folder, the chip turns orange with a warning sign and the menu says why: the folder "cannot be found" (deleted, renamed or its drive is not connected), or "Restrict MCP filesystem access to configured roots" is on and the folder is outside your projects. The menu then also offers "Add project".
 - `talk-recovery-banner`: when FLUJO stopped in the middle of a turn (a crash or a restart), the chat shows "The last turn stopped at the step “<step name>”." (or "Recovery required" when the step has no name) with "Restart turn".
 - `talk-cut-off-notice`: when a reply stops early because it reached the model's length limit, the reply stays and a grey note under it says "The answer was cut off because it hit the length limit. Ask it to continue." It is not an error banner. A tool call the limit cut in half is dropped, never run.

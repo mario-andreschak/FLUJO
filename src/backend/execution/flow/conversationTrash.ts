@@ -83,7 +83,7 @@ async function moveIfThere(from: string, to: string): Promise<boolean> {
 
 /** The trash as it lies on disk; read once, then kept up to date by the functions here. A failed reading is tried again. */
 function openTrash(): Promise<Trash> {
-  const key = workspaceCacheKey('conversation-trash');
+  const key = trashDir();
   const opened = known.get(key);
   if (opened) return opened;
   const opening = (async () => {
@@ -238,8 +238,8 @@ export async function restoreConversations(
       await refreshConversationInIndex(id, deleted.get(id)!.summary);
     });
   }
-  const there = await Promise.all(ids.map(id => back.has(id) || exists(path.join(dbDir(), stateFile(id)))));
-  return ids.filter((_id, at) => there[at]);
+  const chats = await openConversationIndex();
+  return ids.filter(id => { const chat = chats.get(id); return chat && mayRestore(chat); });
 }
 
 async function throwAway(records: TrashRecord[], trash: Trash): Promise<boolean> {
