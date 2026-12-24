@@ -8,7 +8,8 @@
  * machine-readable result of a Jest run (`jest --json --outputFile=...`)
  * against a checked-in baseline and failing when the executed suite/test count
  * drops below the recorded minimum, or when a suite fails outside the
- * quarantine allowlist.
+ * quarantine allowlist. It also names what took longest, and fails when a file or
+ * a test takes more of the whole time than maxTimePercent allows.
  *
  * Usage:
  *   node scripts/verify-test-baseline.cjs --stage=ci --results=jest-results.json
@@ -26,6 +27,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const { formatSlowest, slowestTests, tooSlow } = require('./slowest-tests.cjs');
 const { joinParts, parsePart, partProblems, planPathFor, readParts } = require('./test-parts.cjs');
 
 const REPOSITORY_ROOT = path.resolve(__dirname, '..');
@@ -137,6 +139,7 @@ function summarizeJestResults(results, root = REPOSITORY_ROOT) {
     passedSuites,
     skippedTests,
     invalidResults,
+    slowest: slowestTests(results, (name) => toPosixRelative(name, root)),
   };
 }
 
@@ -224,6 +227,11 @@ function compareToBaseline({ stage, baseline, summary, part }) {
     failures.push(`Test suite failed: ${suite}`);
   }
 
+  if (!part && entry.maxTimePercent && summary.slowest) {
+    // The limits come from GitHub's Linux machines; elsewhere starting a process takes another share of the time.
+    (process.platform === 'linux' ? failures : warnings).push(...tooSlow(summary.slowest, entry.maxTimePercent));
+  }
+
   return {
     stage,
     ok: failures.length === 0,
@@ -252,6 +260,7 @@ function formatReport(verdict) {
   if (verdict.warnings.length > 0) {
     lines.push('', '**Warnings**', ...verdict.warnings.map((warning) => `- ${warning}`));
   }
+  if (!verdict.part && verdict.observed.slowest?.files.length) lines.push(...formatSlowest(verdict.observed.slowest));
   return `${lines.join('\n')}\n`;
 }
 

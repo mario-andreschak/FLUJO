@@ -1,4 +1,4 @@
-import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import type { StorageKey } from '@/shared/types/storage';
@@ -136,7 +136,7 @@ export async function stopConversationRun(
   }
 
   // 4. Save updated state (both memory and storage)
-  FlowExecutor.conversationStates.set(conversationId, sharedState); // Update memory map
+  getConversationStates().set(conversationId, sharedState); // Update memory map
   try {
     await persistConversationState(storageKey, sharedState); // Save to storage (trace stripped)
     log.info(`Saved updated state after setting cancel flag`, { requestId, conversationId });

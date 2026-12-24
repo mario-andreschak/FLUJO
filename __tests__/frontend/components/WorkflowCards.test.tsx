@@ -1,4 +1,3 @@
-/** @jest-environment jsdom */
 /**
  * Ultracode in the chat (#1706): the plan card shows a workflow's phases with
  * "Run it", "Show script" and "No"; the live card groups helpers by phase and

@@ -47,7 +47,6 @@ it('keeps its model while another process changes it during preparation; the nex
     sandboxRoot,
     dataDir: process.env.FLUJO_DATA_DIR!,
     rootsDir,
-    transpileCacheDir: path.join(sandboxRoot, 'transpile-cache'),
     workspaceId: 'default-workspace',
   };
   let worker: PersonaProcessClient | undefined;

@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Persona, PersonaComposition } from '@/shared/types/enduringAgent';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';

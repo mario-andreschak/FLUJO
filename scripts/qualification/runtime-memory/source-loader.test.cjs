@@ -45,5 +45,5 @@ test('bridge refuses undeclared, absent, nonregular and escaping targets without
     write({ ...metadata, exports: { ...metadata.exports, './core': { import: target } } });
     assert.throws(() => declaredImportBridge(root));
   }
-  write({ ...metadata, version: '0.2.3' }); assert.throws(() => declaredImportBridge(root), /version changed/);
+  write({ ...metadata, version: undefined }); assert.throws(() => declaredImportBridge(root), /import bridge version/);
 });
