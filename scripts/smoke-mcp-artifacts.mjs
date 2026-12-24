@@ -31,12 +31,14 @@ import { validateCandidate } from './npm-release.mjs';
 import { cleanupSmokeSandbox, observeSmokeChild, stopSmokeChild, withSmokeCleanup, withTimeout } from './mcp-smoke-cleanup.mjs';
 import { approveSmokeServer, createSmokeOperator } from './smoke-bundled-operator.mjs';
 import { assertNoRefusal, findServerConfig, qualifyUnderLocks } from './smoke-file-locks.mjs';
+import { createStepClock } from './step-clock.mjs';
 import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const publicPackages = ['filesystem', 'bash', 'browser', 'flujo'];
 const timeoutMs = Number(process.env.FLUJO_SMOKE_TIMEOUT_MS || 90_000);
+const step = createStepClock();
 
 function cleanEnv(extra = {}) {
   return {
@@ -195,11 +197,18 @@ export async function probeProxy(baseUrl, expectedRoot, ownerToken) {
   // Next.js can accept requests before the fire-and-forget backend startup has
   // provisioned and connected the shipped MCP servers. Join that same memoized
   // initialization explicitly so the proxy probe tests artifacts, not timing.
-  const initialized = await fetch(new URL('/api/init', baseUrl), { headers });
+  const initialized = await step('Installed app: finish starting', () => fetch(new URL('/api/init', baseUrl), { headers }));
   if (!initialized.ok) {
     throw new Error(`FLUJO initialization returned ${initialized.status}: ${await initialized.text()}`);
   }
 
+  await step('Installed app: use the filesystem app', () => probeFilesystem(baseUrl, expectedRoot, ownerToken));
+  await step('Installed app: use the bash app', () => probeBash(baseUrl, ownerToken));
+  await step('Installed app: use the FLUJO app', () => probeFlujo(baseUrl, ownerToken));
+  await step('Installed app: switch the bash app off and on', () => probeDisabledGate(baseUrl, headers, ownerToken));
+}
+
+async function probeFilesystem(baseUrl, expectedRoot, ownerToken) {
   const filesystem = await connectProxy(baseUrl, 'filesystem', ownerToken);
   try {
     const listed = await filesystem.listTools(undefined, { timeout: 240_000 });
@@ -231,7 +240,9 @@ export async function probeProxy(baseUrl, expectedRoot, ownerToken) {
   } finally {
     await filesystem.close();
   }
+}
 
+async function probeBash(baseUrl, ownerToken) {
   const bash = await connectProxy(baseUrl, 'bash', ownerToken);
   try {
     const names = (await bash.listTools(undefined, { timeout: 240_000 })).tools.map((tool) => tool.name);
@@ -241,7 +252,9 @@ export async function probeProxy(baseUrl, expectedRoot, ownerToken) {
   } finally {
     await bash.close();
   }
+}
 
+async function probeFlujo(baseUrl, ownerToken) {
   const flujo = await connectProxy(baseUrl, 'flujo', ownerToken);
   try {
     const names = (await flujo.listTools(undefined, { timeout: 240_000 })).tools.map((tool) => tool.name);
@@ -266,7 +279,9 @@ export async function probeProxy(baseUrl, expectedRoot, ownerToken) {
   } finally {
     await renewedFlujo.close();
   }
+}
 
+async function probeDisabledGate(baseUrl, headers, ownerToken) {
   await updateBuiltIn(baseUrl, 'bash', { disabled: true }, ownerToken);
   const rejected = await fetch(new URL('/mcp-proxy/bash', baseUrl), {
     method: 'POST',
@@ -318,12 +333,14 @@ export async function probeResourceListing(baseUrl, ownerToken, { logs, dataDir,
   const flujo = await connect(baseUrl, 'flujo', ownerToken);
   let bashDisabled = false;
   try {
-    for (let round = 0; round < 12; round += 1) await listResourcesOnce(flujo);
-    await Promise.all(Array.from({ length: 4 }, () => listResourcesOnce(flujo)));
+    await step('Installed app: list resources 12 times in a row', async () => {
+      for (let round = 0; round < 12; round += 1) await listResourcesOnce(flujo);
+    });
+    await step('Installed app: list resources 4 times at once', () => Promise.all(Array.from({ length: 4 }, () => listResourcesOnce(flujo))));
     if (platform === 'win32') {
       const serverConfig = await findServerConfig(dataDir);
       const list = () => listResourcesOnce(flujo);
-      await qualifyUnderLocks([
+      await step('Installed app: list, approve and save while files are locked', () => qualifyUnderLocks([
         { name: 'resource listing', file: ownerFile, kind: 'exclusive', labels: ['owner-policy', 'private-approval'], operation: list },
         { name: 'resource listing', file: approvalFile, kind: 'exclusive', labels: ['private-approval'], operation: list },
         { name: 'resource listing', file: serverConfig, kind: 'exclusive', labels: ['workload-config', 'plain-file-open', 'storage-read'], operation: list },
@@ -331,9 +348,11 @@ export async function probeResourceListing(baseUrl, ownerToken, { logs, dataDir,
           operation: () => approve(baseUrl, 'filesystem', ownerToken, timeoutMs) },
         { name: 'server settings save', file: serverConfig, kind: 'reader', labels: ['storage-replace'],
           operation: () => { bashDisabled = !bashDisabled; return update(baseUrl, 'bash', { disabled: bashDisabled }, ownerToken); } },
-      ], { logs, hold, log });
+      ], { logs, hold, log }));
       if (bashDisabled) { await update(baseUrl, 'bash', { disabled: false }, ownerToken); bashDisabled = false; }
-      for (let round = 0; round < 3; round += 1) await listResourcesOnce(flujo);
+      await step('Installed app: list resources 3 more times', async () => {
+        for (let round = 0; round < 3; round += 1) await listResourcesOnce(flujo);
+      });
     }
   } finally {
     await flujo.close();
@@ -424,13 +443,14 @@ async function smokePackedArtifacts(candidateDirectory) {
       const manifest = validateCandidate({ directory: candidateDirectory, sha, version });
       tarballs = manifest.packages.map((item) => path.join(candidateDirectory, item.filename));
     } else {
-      tarballs = [await pack('.', tarballsDir)];
-      for (const packageName of publicPackages) {
-        tarballs.push(await pack(`./mcp-servers/${packageName}`, tarballsDir));
-      }
+      tarballs = await step('Pack FLUJO and its apps', async () => {
+        const packed = [];
+        for (const target of ['.', ...publicPackages.map((name) => `./mcp-servers/${name}`)]) packed.push(await pack(target, tarballsDir));
+        return packed;
+      });
     }
     await fs.writeFile(path.join(installDir, 'package.json'), JSON.stringify({ private: true }), 'utf8');
-    await run(npmCommand, [
+    await step('Install the packages', () => run(npmCommand, [
       'install',
       '--prefer-online',
       '--ignore-scripts',
@@ -447,7 +467,7 @@ async function smokePackedArtifacts(candidateDirectory) {
       // Refresh packuments: a warm developer cache may predate the versions in
       // these candidate packages even when their lockfile tarballs are present.
       env: cleanEnv({ npm_config_offline: 'false', npm_config_prefer_offline: 'false' }),
-    });
+    }));
 
     const installedModules = path.join(installDir, 'node_modules');
     const entries = Object.fromEntries(publicPackages.map((name) => [
@@ -461,7 +481,7 @@ async function smokePackedArtifacts(candidateDirectory) {
       }
     }
 
-    await withStdio(entries.filesystem, {
+    await step('Start the filesystem app alone', () => withStdio(entries.filesystem, {
       FLUJO_DATA_DIR: dataDir,
       FLUJO_FS_ROOTS: rootsDir,
     }, [rootsDir], async (client, child) => {
@@ -479,33 +499,33 @@ async function smokePackedArtifacts(candidateDirectory) {
       ) {
         throw new Error('Packed filesystem did not enforce the disposable root.');
       }
-    });
+    }));
 
-    await withStdio(entries.bash, {
+    await step('Start the bash app alone', () => withStdio(entries.bash, {
       FLUJO_DATA_DIR: dataDir,
       FLUJO_BASH_ROOTS: rootsDir,
     }, [rootsDir], async (client, child) => {
       const names = (await client.listTools()).tools.map((tool) => tool.name);
       if (!names.includes('run') || child.pid === process.pid) throw new Error('Packed bash did not cross a process boundary.');
-    });
+    }));
 
-    await withStdio(entries.browser, { FLUJO_DATA_DIR: dataDir }, [], async (client, child) => {
+    await step('Start the browser app alone', () => withStdio(entries.browser, { FLUJO_DATA_DIR: dataDir }, [], async (client, child) => {
       const names = (await client.listTools()).tools.map((tool) => tool.name);
       if (!names.includes('browser_open') || child.pid === process.pid) {
         throw new Error('Packed browser did not cross a process boundary.');
       }
-    });
+    }));
 
     const fakeApi = await startFakeFlujoApi();
     try {
-      await withStdio(entries.flujo, { FLUJO_BASE_URL: fakeApi.url }, [], async (client, child) => {
+      await step('Start the FLUJO app alone', () => withStdio(entries.flujo, { FLUJO_BASE_URL: fakeApi.url }, [], async (client, child) => {
         const names = (await client.listTools()).tools.map((tool) => tool.name);
         if (names.join(',') !== PACKED_FLUJO_TOOLS.join(',') || child.pid === process.pid) {
           throw new Error(`Packed flujo did not cross a process boundary: it listed ${names.join(', ')}; expected ${PACKED_FLUJO_TOOLS.join(', ')}.`);
         }
         const called = await client.callTool({ name: 'list_flows', arguments: {} });
         if (!JSON.stringify(called.content).includes('packed-pong')) throw new Error('Packed flujo did not call its localhost control API.');
-      });
+      }));
     } finally {
       await fakeApi.close();
     }
@@ -534,23 +554,23 @@ async function smokePackedArtifacts(candidateDirectory) {
     appChild.stdout.on('data', (chunk) => appLogs.push(String(chunk)));
     appChild.stderr.on('data', (chunk) => appLogs.push(String(chunk)));
     appChild.once('error', (error) => appLogs.push(`Installed FLUJO spawn error: ${error.stack ?? error.message}\n`));
-    await waitFor(
+    await step('Installed app: answer its first request', () => waitFor(
       async () => (await fetch(new URL('/api/cwd', baseUrl), { headers: { authorization: `Bearer ${operator.token}` } })).status,
       (status) => status === 200,
       `installed FLUJO readiness at ${baseUrl}`,
-    );
+    ));
     await probeProxy(baseUrl, rootsDir, operator.token);
     await probeResourceListing(baseUrl, operator.token, {
       logs: { mark: () => appLogs.length, since: (mark) => appLogs.slice(mark).join('') },
       dataDir, ownerFile: operator.env.FLUJO_OWNER_AUTH_FILE, approvalFile: operator.env.FLUJO_MCP_TRUSTED_HOST_FILE,
     });
-  }, () => withSmokeCleanup(() => cleanupSmokeSandbox({
+  }, () => step('Stop and remove everything', () => withSmokeCleanup(() => cleanupSmokeSandbox({
     stop: async () => {
       if (appObservation) await stopSmokeChild(appObservation, 'installed flujo CLI');
     },
     remove: fs.rm,
     sandbox,
-  }), async () => { if (operator) await operator.restore(); })).catch((error) => {
+  }), async () => { if (operator) await operator.restore(); }))).catch((error) => {
     const logs = appLogs.join('');
     throw new Error(`${error instanceof Error ? error.stack ?? error.message : String(error)}${logs ? `\nInstalled FLUJO logs:\n${logs}` : ''}`, { cause: error });
   });
