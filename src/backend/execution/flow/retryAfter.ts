@@ -1,16 +1,21 @@
+import { isContextOverflowText } from '@/backend/services/model/adapters/contextOverflow';
+
 /**
  * Abort-aware provider recovery.
  *
  * A valid Retry-After is the provider's schedule and is followed exactly.
- * Busy and unreachable providers that name no time are tried again with
+ * Busy, broken and unreachable providers that name no time are tried again with
  * growing pauses of at most five minutes until the person stops the run.
- * The HTTP status decides first: a refused request (any other 4xx) stays final
- * whatever its text says, so the person sees the real error. Used-up plans stay
- * final too, so durable plan waiting can resume them separately.
+ * An error that knows whether it passes decides first, then the HTTP status: a
+ * refused request (any other 4xx) stays final whatever its text says, so the
+ * person sees the real error. Used-up plans stay final too, so durable plan
+ * waiting can resume them separately.
  */
 
 const BUSY_STATUSES = new Set([429, 529]);
-const TEMPORARY_STATUSES = new Set([408, 425, 502, 503, 504, ...BUSY_STATUSES]);
+const TEMPORARY_REFUSALS = new Set([408, 425, 429]);
+/** The server does not know this kind of request, today and tomorrow. */
+const NEVER_SERVED = new Set([501, 505]);
 const BUSY_SIGNATURE = /concurren|overload|too many requests|rate[\s_-]?limit|throttl|try again (later|shortly)|server is busy|capacity/i;
 const UNREACHABLE_SIGNATURE = /ECONN|ENET|EHOST|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|UND_ERR|timed out|fetch failed|network error|connection[\s_](error|failed|lost|reset|refused)|socket hang up/i;
 /** The address answers, but no wait makes this connection work: a certificate, an encryption or an address problem. */
@@ -74,9 +79,17 @@ export function parseRetryAfterMs(value: unknown, now: number = Date.now()): num
 interface RetryErrorFacts {
   status?: number;
   code?: string;
+  /** The error itself knows whether it ends without anybody doing something. */
+  transient?: boolean;
   message: string;
   retryAfter?: unknown;
   retryAfterMs?: number;
+}
+
+/** Routers put the HTTP status of the provider behind them into the code of an answer that was itself delivered. */
+function relayedStatus(code: unknown): number | undefined {
+  const status = numberField(code);
+  return status !== undefined && status >= 400 && status < 600 ? status : undefined;
 }
 
 /** Flatten the normalized model error / raw error into the fields we gate on. */
@@ -95,8 +108,9 @@ export function extractRetryErrorFacts(error: unknown): RetryErrorFacts {
     '';
 
   return {
-    status: numberField(details.status) ?? numberField(details.statusCode),
+    status: numberField(details.status) ?? numberField(details.statusCode) ?? relayedStatus(details.code),
     code: stringField(details.code) ?? stringField(details.type) ?? stringField(root.code),
+    ...(typeof details.transient === 'boolean' ? { transient: details.transient } : {}),
     message,
     retryAfter: details.retryAfter,
     retryAfterMs: numberField(details.retryAfterMs),
@@ -168,6 +182,9 @@ export function busyRetryDelayMs(retriesUsed: number, spread: number = Math.rand
   );
 }
 
+const isTemporaryStatus = (status: number): boolean =>
+  TEMPORARY_REFUSALS.has(status) || (status >= 500 && !NEVER_SERVED.has(status));
+
 export function planAutomaticRetry(
   error: unknown,
   options: { now?: number; retriesUsed?: number } = {},
@@ -176,17 +193,18 @@ export function planAutomaticRetry(
   const facts = extractRetryErrorFacts(error);
   const text = `${facts.code ?? ''} ${facts.message}`;
   const retriesUsed = options.retriesUsed ?? 0;
-  const temporaryStatus = facts.status !== undefined && TEMPORARY_STATUSES.has(facts.status);
-  if (facts.status !== undefined && facts.status < 500 && !temporaryStatus) return undefined;
+  const passes = facts.transient ?? (facts.status !== undefined && isTemporaryStatus(facts.status));
+  if (!passes && (facts.transient === false || (facts.status !== undefined && facts.status < 500))) return undefined;
+  if (isContextOverflowText(text)) return undefined;
   if (facts.code && PERMANENT_CONNECTION_CODE.test(facts.code)) return undefined;
   const announced = announcedDelayMs(facts, now);
   if (announced === undefined) {
-    if (NOT_BUSY_SIGNATURE.test(text)) return undefined;
+    if (!facts.transient && NOT_BUSY_SIGNATURE.test(text)) return undefined;
     const interrupted = [
       'provider_response_not_completed', 'provider_stream_incomplete',
       'server_error', 'internal_server_error', 'temporarily_unavailable',
     ].includes(facts.code ?? '');
-    if (!temporaryStatus && !interrupted && !isProviderBusyFailure(error) && !UNREACHABLE_SIGNATURE.test(text)) return undefined;
+    if (!passes && !interrupted && !isProviderBusyFailure(error) && !UNREACHABLE_SIGNATURE.test(text)) return undefined;
   }
   const repeatedFloorMs = retriesUsed === 0 ? 0 : Math.min(LONGEST_REPEATED_FLOOR_MS, 1_000 * 2 ** (retriesUsed - 1));
   const delayMs = announced === undefined ? busyRetryDelayMs(retriesUsed) : Math.max(announced, repeatedFloorMs);

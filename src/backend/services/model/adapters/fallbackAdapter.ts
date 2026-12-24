@@ -44,9 +44,12 @@ export function fallbackReason(error: unknown): FallbackTrigger | undefined {
 export class FallbackRoutingError extends Error {
   readonly code = 'fallback_exhausted';
   readonly status = 503;
+  /** An AI of the list is only busy or away. Without one, nothing changes by waiting. */
+  readonly transient: boolean;
   constructor(readonly routing: ModelRouteReceipt) {
     super('No eligible model in the fallback policy completed the request.');
     this.name = 'FallbackRoutingError';
+    this.transient = routing.attempts.some(({ outcome }) => outcome === 'failed' || outcome === 'cooldown');
   }
 }
 

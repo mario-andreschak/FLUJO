@@ -524,6 +524,7 @@ export class ModelHandler {
     // streamed delta, transcript message, or in-loop tool execution flips this
     // flag and permanently disables replay for that attempt.
     let attemptProducedOutput = false;
+    let codexSession = opts?.codexSession;
     let singlePhysicalAttempt = false;
 
     try {
@@ -1053,8 +1054,11 @@ export class ModelHandler {
               conversationId: opts?.conversationId,
               runId: opts?.runId,
               nodeId: opts?.nodeId,
-              codexSession: nativeToolPort ? undefined : opts?.codexSession,
-              onCodexSessionChange: nativeToolPort ? undefined : opts?.onCodexSessionChange,
+              codexSession: nativeToolPort ? undefined : codexSession,
+              onCodexSessionChange: nativeToolPort || !opts?.onCodexSessionChange ? undefined : (session: typeof codexSession) => {
+                if (!session) codexSession = undefined;
+                opts.onCodexSessionChange!(session);
+              },
               responsesSession: nativeToolPort ? undefined : opts?.responsesSession,
               onResponsesSessionChange: nativeToolPort ? undefined : opts?.onResponsesSessionChange,
               runResourceMarkers: opts?.runResourceMarkers, toolResults: opts?.toolResults,
@@ -1327,7 +1331,8 @@ export class ModelHandler {
        *
        * Replay stays inside the safe no-output boundary. Provider-named waits
        * are exact; other transient waits grow to five minutes and continue
-       * until Stop.
+       * until Stop. A list of AIs begins again with its first one, and those
+       * that are resting are passed over.
        */
       const discardedUsage = createDiscardedUsageLedger();
       const attemptWithLimitRetry = async (
@@ -1347,13 +1352,8 @@ export class ModelHandler {
           if (abortController.signal.aborted || opts?.shouldAbort?.()) return attemptResult;
           if (opts?.nativeBrokerAuthority) return attemptResult;
           if (attemptProducedOutput) return attemptResult;
-          // The policy has already applied its trigger and replay boundaries.
-          // An outer rate-limit replay must not restart that decision (including
-          // a disabled trigger or steering/approval activity observed inside it).
-          if (model.fallbackPolicy) return attemptResult;
           const left = leftToStandIn(model, opts, attemptResult.error);
           if (left) return left;
-          if (['codex-cli', 'antigravity-cli', 'fleet', 'a2a'].includes(resolveModelAdapter(model.provider, model.adapter))) return attemptResult;
           const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryAttempts });
           if (!plan) return attemptResult;
 
