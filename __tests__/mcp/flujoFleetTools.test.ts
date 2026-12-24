@@ -174,9 +174,9 @@ describe('fleet_machines', () => {
     expect(calls[0].workspace).toBeTruthy();
   });
 
-  it('says how to link a machine when there is none', async () => {
+  it('says how to connect a machine when there is none', async () => {
     answers['GET /api/fleet/directory'] = () => ({ status: 200, body: { machines: [] } });
-    expect(textOf(await callFleetTool('fleet_machines', {}))).toMatch(/Fleet page/);
+    expect(textOf(await callFleetTool('fleet_machines', {}))).toMatch(/page Machines/);
   });
 });
 
