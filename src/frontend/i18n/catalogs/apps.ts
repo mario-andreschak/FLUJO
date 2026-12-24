@@ -165,6 +165,11 @@ export const appsMessageRows = {
 
   'apps.presets': ['Values its tools always get', 'Valores que siempre reciben sus herramientas', 'Werte, die ihre Werkzeuge immer bekommen', 'Valeurs que ses outils reçoivent toujours', 'Valori che i suoi strumenti ricevono sempre', 'Valores que as ferramentas sempre recebem', '工具始终使用的值'],
   'apps.presets.about': ['An AI does not see or fill in what you set here.', 'La IA no ve ni rellena lo que pongas aquí.', 'Was du hier festlegst, sieht und füllt keine KI aus.', 'Une IA ne voit ni ne remplit ce que vous fixez ici.', 'L’IA non vede né compila ciò che imposti qui.', 'A IA não vê nem preenche o que você define aqui.', 'AI 看不到也不会填写你在此设定的内容。'],
+  'apps.presets.set': ['Set', 'Fijar', 'Festlegen', 'Définir', 'Imposta', 'Definir', '设定'],
+  'apps.presets.count.one': ['1 value set', '1 valor fijado', '1 Wert festgelegt', '1 valeur définie', '1 valore impostato', '1 valor definido', '已设定 1 个值'],
+  'apps.presets.count.other': ['{count} values set', '{count} valores fijados', '{count} Werte festgelegt', '{count} valeurs définies', '{count} valori impostati', '{count} valores definidos', '已设定 {count} 个值'],
+  'apps.presets.value': ['A value, or @ to pick one', 'Un valor, o @ para elegir uno', 'Ein Wert, oder @ zum Auswählen', 'Une valeur, ou @ pour en choisir une', 'Un valore, o @ per sceglierne uno', 'Um valor, ou @ para escolher um', '输入值，或用 @ 选择'],
+  'apps.presets.none': ['Its tools ask for nothing.', 'Sus herramientas no piden nada.', 'Ihre Werkzeuge brauchen keine Angaben.', 'Ses outils ne demandent rien.', 'I suoi strumenti non chiedono nulla.', 'As ferramentas dele não pedem nada.', '它的工具不需要任何值。'],
   'apps.presets.notNow': ['This needs the app to run.', 'Para esto la app tiene que funcionar.', 'Dafür muss die App laufen.', 'Pour cela, l’application doit fonctionner.', 'Per questo l’app deve essere in funzione.', 'Para isto o app precisa estar funcionando.', '需要应用正常运行。'],
 
   'apps.others': ['Others may use it', 'Otros pueden usarla', 'Andere dürfen sie benutzen', 'D’autres peuvent l’utiliser', 'Altri possono usarla', 'Outros podem usá-lo', '供其他程序使用'],
