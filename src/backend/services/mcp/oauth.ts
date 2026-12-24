@@ -87,6 +87,9 @@ const OAUTH_CHALLENGE_TIMEOUT_MS = 10_000;
 /** Answers that mean "not now" rather than "no": the request is worth repeating shortly. */
 const TRANSIENT_STATUSES = new Set([429, 502, 503, 504]);
 const AUTHORIZATION_RETRY_DELAYS_MS = [250, 1000];
+/** A sign-in that has no page after this long never got one; the next one takes its place. */
+const SIGN_IN_START_MS = 10_000;
+const SIGN_IN_START_CHECK_MS = 100;
 const MAX_RETRY_AFTER_MS = 5000;
 
 function grantType(init: RequestInit | undefined): string | null {
@@ -615,7 +618,13 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
 
   async saveCodeVerifier(codeVerifier: string): Promise<void> {
     log.debug(`Saving code verifier for ${this.config.name}`);
-    await withAuthorizationLock(() => withServerConfigTurn(async (turn) => {
+    while (!await this.trySaveCodeVerifier(codeVerifier)) await pause(SIGN_IN_START_CHECK_MS);
+    log.debug(`Code verifier saved for ${this.config.name}`);
+  }
+
+  /** False while another sign-in for this server is starting: its page is about to be ready to share. */
+  private trySaveCodeVerifier(codeVerifier: string): Promise<boolean> {
+    return withAuthorizationLock(() => withServerConfigTurn(async (turn) => {
       const configs = await loadServerConfigs();
       const pending = Array.isArray(configs) ? configs.find(config => config.name === this.config.name) as MCPStreamableConfig | undefined : undefined;
       if (pending?.oauthState && pending.oauthState !== this.config.oauthState
@@ -627,11 +636,7 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
           error.name = 'OAuthAuthenticationRequired';
           throw error;
         }
-        if (!pending.authorizationUrl && Date.now() - pending.oauthStateCreatedAt! < 10_000) {
-          const error = new Error('OAuth authentication required. Sign-in is starting. Select Authenticate again in a moment.');
-          error.name = 'OAuthAuthorizationInProgress';
-          throw error;
-        }
+        if (!pending.authorizationUrl && Date.now() - pending.oauthStateCreatedAt! < SIGN_IN_START_MS) return false;
       }
       await this.persistWithinLock({
         oauthCodeVerifier: await sealOAuthCredential('verifier', codeVerifier),
@@ -641,8 +646,8 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
         oauthStateDiscovery: this.config.oauthStateDiscovery,
         authorizationUrl: undefined,
       }, turn);
+      return true;
     }));
-    log.debug(`Code verifier saved for ${this.config.name}`);
   }
 
   /**
