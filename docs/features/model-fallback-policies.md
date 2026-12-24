@@ -2,9 +2,13 @@
 
 When a model reaches a usage limit or its provider is unavailable, a fallback policy tries another saved model in the order you choose. Configure the policy once and select it in the normal model picker for a Process, agent, or AI operation. Each member uses its own saved provider, adapter, credentials, temperature, reasoning settings and output-token limit. Explicit caller token/temperature overrides take precedence.
 
+## One stand-in
+
+The shortest way needs no policy: open an AI on **AI models** and choose another one under **When it cannot answer**. When its plan is used up, the service is down or no answer comes, the other AI answers, as long as no answer has begun and no app was used. The chat shows which AI answered. The stand-in must be allowed wherever the first AI is used, and it does not pass on to its own stand-in.
+
 ## UI
 
-Open **AI models → Create fallback policy** (the button appears once at least two AI connections are saved). Enter a display name and a stable API alias such as `production`. Add at least two saved models. The first is primary; the remainder are backups. The arrow buttons change the order. Select the failure conditions that should try a backup, then save. Policies appear alongside models with a **Fallback policy** badge and member count. Edit and delete them using the existing card actions. A referenced model cannot be deleted until it is removed from its policies.
+Open **AI models → Add an AI → First this, then that** (offered once two AIs are saved). It becomes an entry of the same list. Its details show the order; the arrows change it, **Add one more** adds an AI, and the first one is asked first. Under **Technical details** choose when the next one answers, how long one that failed is left out, and the name other programs use, such as `production`. Deleting an AI that a policy uses is allowed: the policy goes on with the others.
 
 Policies contain no API keys. Members must exist in the same workspace. Chains contain 2–8 unique models; nested policies are rejected. Workspace snapshots carry policies in `db/models.json` with the ordinary model records.
 

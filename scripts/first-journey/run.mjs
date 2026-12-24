@@ -64,7 +64,7 @@ export const STAGES = [
       await openNavigationTo(page, baseUrl, log);
       await link(page, 'Connect AI').waitFor({ timeout: WAIT });
       notes.setupCards = (await page.getByRole('region', { name: 'Getting started' }).innerText()).replace(/\s+/g, ' ');
-      notes.tourShown = await page.getByText('Start with your AI setup').isVisible();
+      notes.tourShown = await page.getByText('Start with an AI').isVisible();
     },
   },
   {
@@ -73,15 +73,15 @@ export const STAGES = [
     async run({ page, log, stub }) {
       // The guided tour may open on Home; following its highlighted button must not bounce back.
       await link(page, 'Connect AI').click();
-      await seeText(page, 'Let’s connect your AI!');
-      await button(page, 'I’m an expert').click();
-      await seeText(page, 'Connect your AI');
-      await visible(page.getByLabel('Display name')).fill(NAMES.ai);
-      await visible(page.getByRole('combobox', { name: 'Provider' })).click();
+      await visible(page.getByRole('dialog', { name: 'Add an AI' })).waitFor({ timeout: WAIT });
+      await button(page, 'Another provider or address').click();
+      await visible(page.getByLabel('Name', { exact: true })).fill(NAMES.ai);
+      await visible(page.getByRole('combobox', { name: 'Service' })).click();
       await visible(page.getByRole('option', { name: 'Ollama', exact: true })).click();
-      await visible(page.getByLabel('Base URL')).fill(stub.url);
-      await visible(page.getByLabel('Technical name')).fill(STUB_MODEL_ID);
-      await button(page, /^Save$/).click();
+      await visible(page.getByLabel('Address')).fill(stub.url);
+      await visible(page.getByLabel('Model at this service')).fill(STUB_MODEL_ID);
+      await button(page, /^Connect$/).click();
+      await visible(page.getByRole('heading', { name: NAMES.ai })).waitFor({ timeout: WAIT });
       await seeText(page, NAMES.ai);
       await settle(page, log);
     },
@@ -90,7 +90,8 @@ export const STAGES = [
     id: 'test-ai',
     title: 'Test the AI, including a real tool round-trip',
     async run({ page }) {
-      await button(page, 'Test model').click();
+      await button(page, `More for ${NAMES.ai}`).click();
+      await visible(page.getByRole('menuitem', { name: 'Test it' })).click();
       await seeText(page, 'The AI answered.');
       await button(page, 'Show details').click();
       await seeText(page, 'The FLUJO tool round-trip also passed.');

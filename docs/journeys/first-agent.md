@@ -18,7 +18,7 @@ The remaining walkthrough follows the original demo at **localhost:4200**:
 
 [![The installed FLUJO home page with Connect AI and the top navigation visible](../../githubpages/assets/journeys/01-installed-home.png)](../../githubpages/assets/journeys/01-installed-home.png)
 
-Open **AI models → Add an AI**. Choose a provider you have access to, or a local Ollama model. Save it, then use **Test model** on the model card. Continue when the test succeeds. A saved connection or a loaded model list does not prove that the account has allowance for a request. If a test reports a quota or credit error, resolve it with the provider or test another connection before continuing.
+Open **AI models → Add an AI**. Choose a provider you have access to, or a local Ollama model. Connect it, then choose **Test it** in its **⋯** menu. Continue when the test succeeds. A saved connection or a loaded model list does not prove that the account has allowance for a request. If a test reports a quota or credit error, resolve it with the provider or test another connection before continuing.
 
 Cloud-model tests and conversations may use quota or incur provider charges. Keep credentials in the connection fields. [Model setup help](../features/models/connecting.md).
 

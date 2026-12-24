@@ -236,7 +236,7 @@ it('points a suspended account to Google\'s appeal and to Test model, and offers
   const appeal = 'https://forms.gle/AbCdEfGh12';
   const { onChanged } = show({ kind: 'failed', error: refused('antigravity_sign_in_suspended', `Google has suspended Antigravity. To appeal, use ${appeal} while signed in.`) });
   expect(screen.getByText(/Google has suspended Antigravity for the Google account signed in on this computer/)).toBeInTheDocument();
-  expect(screen.getByText(/choose Test model on the model to use the sign-in again/)).toBeInTheDocument();
+  expect(screen.getByText(/choose “Test it” on the AI to use the sign-in again/)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: appeal })).toHaveAttribute('href', appeal);
   expect(screen.queryByRole('button', { name: 'Sign in with Google' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));

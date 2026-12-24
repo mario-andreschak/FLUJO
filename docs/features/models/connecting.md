@@ -1,12 +1,12 @@
 # Connect a model
 
-Open **AI models → Add an AI**. Guided setup creates model configurations for a selected provider. For the full model form, open the dropdown beside **Connect AI → Manual creation**, or choose **I’m an expert** in the wizard. The form lets you specify the provider, technical model name, endpoint, and supported settings; the selected provider profile determines the adapter.
+Open **AI models → Add an AI**. What FLUJO found on this computer comes first (**Use** adds it in one click), then the well-known services with a sign-in or a key, then AIs that run on this computer. **Another provider or address** takes any other service: choose it, enter its address and key, and pick the model it offers or type its exact name.
 
 - **Cloud API:** use a credential issued by that provider with access to the selected model. An OpenAI-compatible endpoint is not necessarily identical to OpenAI; choose the appropriate adapter and base URL.
 - **Subscription CLI:** install and authenticate the supported CLI on the machine running FLUJO. Credentials in a browser on another machine do not automatically authenticate the server.
 - **Ollama:** start Ollama, download a model, and use its reachable address. With Docker, configure a container-reachable endpoint rather than the host's `localhost`.
 
-Saving creates a configuration. Use **Test model** (the flask icon on the model card) to check actual access before using it in an agent. Tests can consume model quota. For failures, inspect authentication, model availability, endpoint, rate limits, and the runtime's PATH. Use **Edit model** (the pencil icon) to replace credentials; masked credential placeholders should not be copied to other connections.
+Saving creates a configuration. Use **Test it** (in the **⋯** menu of the open AI, or under **Sign-in and technical details**) to check actual access before using it in an agent. Tests can consume model quota. For failures, inspect authentication, model availability, endpoint, rate limits, and the runtime's PATH. Open **Sign-in and technical details** to replace the key; masked credential placeholders should not be copied to other connections.
 
 A saved key stays with the address and provider it was saved for. When you change either one, FLUJO asks for the key again, also when the key comes from a workspace variable. You can save the other changes first and enter the key later. Another path at the same address, a new name or other settings keep the key.
 
@@ -22,7 +22,7 @@ Continue with [your first conversation](../../getting-started/README.md) or [mod
 
 ## LiteLLM
 
-For a new connection, **LiteLLM** uses Responses. If your proxy only supports Chat Completions, choose **LiteLLM Chat Completions**. Existing saved connections keep their selected format; older connections without a saved format keep Chat Completions. Use **Test model** to check your proxy before running an agent.
+For a new connection, **LiteLLM** uses Responses. If your proxy only supports Chat Completions, choose **LiteLLM Chat Completions**. Existing saved connections keep their selected format; older connections without a saved format keep Chat Completions. Use **Test it** to check your proxy before running an agent.
 
 ## MartLLM
 
@@ -30,7 +30,7 @@ For a new connection, **LiteLLM** uses Responses. If your proxy only supports Ch
 
 The technical name has the form `vendor/model`, for example `deepseek/deepseek-v4.1-flash`. FLUJO loads MartLLM's model list, so you can pick a name from the suggestions. Prices are listed at [martllm.com/models](https://martllm.com/models).
 
-MartLLM was called UberLLM until November 2026. Connections that still use an `uberllm.dev` address keep working, and FLUJO recognises them as MartLLM. Use **Test model** to check your key before running an agent.
+MartLLM was called UberLLM until November 2026. Connections that still use an `uberllm.dev` address keep working, and FLUJO recognises them as MartLLM. Use **Test it** to check your key before running an agent.
 
 ## Codex
 

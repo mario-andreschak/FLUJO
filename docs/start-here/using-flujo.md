@@ -4,9 +4,9 @@ Start with a working model connection, then add the tools your task needs. The [
 
 ## Connect an AI once
 
-Open **AI models → Add an AI**. Choose guided setup or **Manual creation**, select a provider and supply its credentials or supported local login. Save, then use **Test model** on the card before adding it to an agent. Edit the model to replace a bad key; masked placeholders are not credentials to copy.
+Open **AI models → Add an AI**. Use what was found on this computer, choose a service and sign in or enter its key, or take **Another provider or address**. Then choose **Test it** in the **⋯** menu before adding it to an agent. The one at the top of the list answers new chats.
 
-Saved connections can be reused across agents and conversations. Folders and favorites help organize them. Once two connections are saved, **Create fallback policy** lets you choose a primary connection and ordered backups for selected limits or outages. It does not restart a run after output or tool activity has begun.
+Saved connections can be reused across agents and conversations. Folders and favorites help organize them. **When it cannot answer** chooses another AI that takes over at a limit or an outage; **First this, then that** does the same with a longer list. Neither restarts an answer that has begun or used an app.
 
 [Connection choices](../features/models/connecting.md) · [Model settings](../features/models/settings.md) · [Fallback policies](../features/model-fallback-policies.md)
 
