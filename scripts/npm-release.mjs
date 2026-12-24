@@ -369,6 +369,9 @@ export async function finalizeCandidate({ run, directory, sha, version, tagToken
     dispatchAndFind({ run, workflow: 'installer.yml', ref: tag, sha, wait, now }),
     dispatchAndFind({ run, workflow: 'publish-image.yml', ref: tag, sha, fields: ['-f', `expected_sha=${sha}`, '-f', `expected_version=${version}`], wait, now }),
   ]);
+  // The desktop apps wait for the release by themselves, so nothing here waits for them or fails because of them.
+  const desktopApp = dispatchAndFind({ run, workflow: 'desktop-app.yml', ref: tag, sha, wait, now })
+    .catch((error) => log(`::warning::The desktop apps were not started; the release supervisor starts them once ${version} is released. ${error.message}`));
   const deadline = now() + ARTIFACT_WATCH_MS;
   const whyNotRerun = (image, runId) => async (state, { lackedMachine }) => {
     const hold = await releaseHold({ repo: REPOSITORY, run, wait, now });
@@ -387,6 +390,7 @@ export async function finalizeCandidate({ run, directory, sha, version, tagToken
   const outcomes = await Promise.allSettled([[installerRun, 'Installer', false], [imageRun, 'Image', true]].map(([runId, kind, image]) => followRunToSuccess({
     run, repository: REPOSITORY, runId, label: `${kind} run ${runId}`, deadline, reruns: ARTIFACT_RERUNS, whyNotRerun: whyNotRerun(image, runId), wait, now, log,
   }).catch((error) => { log(`::error::${error.message}`); throw error; })));
+  await desktopApp;
   const failures = outcomes.filter(({ status }) => status === 'rejected').map(({ reason }) => reason);
   if (failures.length === 1) throw failures[0];
   if (failures.length > 1) throw new Error(failures.map(({ message }) => message).join(' '), { cause: failures[0] });

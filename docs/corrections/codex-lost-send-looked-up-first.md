@@ -3,7 +3,9 @@
 Every `turn/start` and `turn/steer` carries a fresh `clientUserMessageId`.
 After a drop the thread resumes and reads `thread/turns/list`: a finished turn
 is shown, an interrupted one is continued without its input, and anything
-that cannot be confirmed ends the turn with nothing resent.
+that cannot be confirmed ends the turn with nothing resent. After a finished
+answer nothing is looked up: the answer counts, and the next turn starts from
+the saved chat.
 
 Enforced by:
 - `__tests__/model/codexAppServerRecovery.test.ts`

@@ -263,6 +263,80 @@ describe('a full disk', () => {
   });
 });
 
+it('keeps the helper tasks of a chat while it can come back, and removes them with it for good', async () => {
+  await wholeChat('chat');
+  await wholeChat('other');
+  const [task, foreign] = [inDb('subflow-tasks', 'task.json'), inDb('subflow-tasks', 'foreign.json')];
+  await fs.mkdir(path.dirname(task), { recursive: true });
+  await fs.writeFile(task, JSON.stringify({ taskId: 'task', originConversationId: 'chat', status: 'completed', updatedAt: 1 }));
+  await fs.writeFile(foreign, JSON.stringify({ taskId: 'foreign', originConversationId: 'other', status: 'completed', updatedAt: 1 }));
+  await remove('chat');
+  expect(await exists(task)).toBe(true);
+  await server.trash.emptyConversationTrash(all);
+  expect([await exists(task), await exists(foreign)]).toEqual([false, true]);
+});
+
+describe('a record that cannot be removed', () => {
+  const task = () => inDb('subflow-tasks', 'task.json');
+  let locked = true;
+  beforeEach(async () => {
+    locked = true;
+    await fs.mkdir(path.dirname(task()), { recursive: true });
+    await fs.writeFile(task(), JSON.stringify({ taskId: 'task', originConversationId: 'chat', status: 'completed', updatedAt: 1 }));
+    const unlink = fs.unlink.bind(fs);
+    jest.spyOn(fs, 'unlink').mockImplementation(async (file) => {
+      if (locked && String(file).endsWith('task.json')) throw Object.assign(new Error('locked'), { code: 'EPERM' });
+      await unlink(file);
+    });
+  });
+
+  it('keeps its chat in the trash, and nothing else, until it can go', async () => {
+    for (const id of ['chat', 'other']) await saveChat(server, id);
+    await server.marks.changeConversationMarks([{ id: 'chat', marks: { pinned: true } }, { id: 'other', marks: { pinned: true } }]);
+    await remove('chat', 'other');
+    await expect(server.trash.emptyConversationTrash(all)).rejects.toThrow();
+    expect(await deleted()).toEqual(['chat']);
+    expect(Object.keys((await server.marks.loadConversationMarks()).marks)).toEqual(['chat']);
+
+    locked = false;
+    await server.trash.emptyConversationTrash(all);
+    expect([await deleted(), await exists(task())]).toEqual([[], false]);
+    expect((await server.marks.loadConversationMarks()).marks).toEqual({});
+  });
+
+  it('is tried again by itself after the thirty days', async () => {
+    const timeout = setTimeout;
+    const waits: Array<() => void> = [];
+    jest.spyOn(global, 'setTimeout').mockImplementation(((over: () => void, ms = 0) => {
+      if (ms < 60_000) return timeout(over, ms);
+      waits.push(over);
+      return { unref: () => {} };
+    }) as never);
+    const folder = inDb('conversation-trash', `${Date.now() - 31 * 24 * 60 * 60 * 1_000}-chat`, 'conversations');
+    await fs.mkdir(folder, { recursive: true });
+    await fs.writeFile(path.join(folder, 'chat.json'), JSON.stringify(chatState('chat')));
+    server.trash.startConversationTrash();
+    await waitUntil(() => waits.length === 1);
+    expect(await exists(folder)).toBe(true);
+    locked = false;
+    waits[0]();
+    await waitUntil(async () => !await exists(folder));
+    expect(await exists(task())).toBe(false);
+  });
+
+  it('never keeps a full disk from taking the next chat', async () => {
+    for (const id of ['chat', 'now']) await saveChat(server, id);
+    await remove('chat');
+    const mkdir = fs.mkdir.bind(fs);
+    jest.spyOn(fs, 'mkdir').mockImplementation((async (...args: Parameters<typeof fs.mkdir>) => {
+      if (String(args[0]).includes('trash')) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+      return mkdir(...args);
+    }) as typeof fs.mkdir);
+    expect((await remove('now')).kept.size).toBe(0);
+    expect(await live()).toEqual([]);
+  });
+});
+
 it('reads no chat of the trash again while many chats are deleted', async () => {
   const ids = Array.from({ length: 12 }, (_none, at) => `chat-${at}`);
   for (const id of ids) await saveChat(server, id);

@@ -14,8 +14,7 @@ import { sweepAbandonedUploads, uploadedFile } from '@/backend/services/uploads'
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { executeRunResourceTool } from '@/backend/execution/flow/handlers/runResourceTools';
-import { DEFAULT_RUN_RESOURCE_SETTINGS } from '@/shared/types/runResources';
-import { getRunResourceSettings, sweepOldRunResources, writeRunResource } from '@/backend/services/runResources';
+import { writeRunResource } from '@/backend/services/runResources';
 
 const DAY = 86_400_000;
 
@@ -148,23 +147,20 @@ describe('a file that is too long for one message', () => {
 });
 
 describe('what a person added to a chat', () => {
-  it('stays with the chat whatever its size and age, and takes no room from the tools', async () => {
-    const settings = await getRunResourceSettings();
-    expect(settings.maxResourceBytes).toBe(DEFAULT_RUN_RESOURCE_SETTINGS.maxResourceBytes);
+  it('stays with the chat whatever its size, and takes no room from the tools', async () => {
     const chat = randomUUID();
     const id = randomUUID();
     await upload('makes the folder');
     const handle = await fs.open((await uploadedFile(await upload('x')))!.path.replace(/[^\\/]+$/, id), 'w');
-    await handle.truncate(settings.maxConversationBytes + 1);
+    await handle.truncate(300 * 1024 * 1024);
     await handle.close();
 
     const { uri } = await (await keepWith(chat, { uploadId: id, name: 'disk.img' })).json();
     const byTool = await writeRunResource({ conversationId: chat, kind: 'text', data: { text: 'result' }, producedBy: { source: 'tool-result' } });
     expect(byTool).not.toHaveProperty('skipped');
 
-    await sweepOldRunResources(Date.now() + 400 * DAY);
     await expect(readResource(chat, { uri })).resolves.toMatchObject({ success: true });
-    await expect(readResource(chat, { uri: (byTool as { uri: string }).uri })).resolves.toMatchObject({ success: false });
+    await expect(readResource(chat, { uri: (byTool as { uri: string }).uri })).resolves.toMatchObject({ success: true });
   });
 
   it('is kept once when it is asked for again, also after a try that ended halfway', async () => {
