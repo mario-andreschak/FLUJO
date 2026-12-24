@@ -18,9 +18,10 @@
       "rule": "js/http-to-file-access",
       "location": "scripts/calendar-browser-acceptance.mjs",
       "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It saves a local test server's reply as a proof file in its own output folder.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "flagged": "JSON.stringify(receipt, null, 2)",
+      "reason": "The flagged expression JSON.stringify(receipt, null, 2) writes the receipt of the calendar browser check, receipt.json, into the evidence folder of that run. Values the local test FLUJO answered are only data in it. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -28,9 +29,10 @@
       "rule": "js/http-to-file-access",
       "location": "scripts/prompt-editor-browser-acceptance.mjs",
       "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It saves a local test server's reply as a proof file in its own output folder.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "flagged": "JSON.stringify(receipt, null, 2)",
+      "reason": "The flagged expression JSON.stringify(receipt, null, 2) writes the receipt of the prompt editor browser check, receipt.json, into the evidence folder of that run. Values the local test FLUJO answered are only data in it. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -68,9 +70,10 @@
       "rule": "js/file-system-race",
       "location": "scripts/operations-acceptance/build-evidence.mjs",
       "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It works in a throwaway folder it created itself; a race needs someone who can already write there.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "flagged": "fs.readFile(filename)",
+      "reason": "The flagged expression fs.readFile(filename) reads the build evidence file named on the command line once, and exactly the bytes it read are judged. A file swapped in after the look at it only makes the hashes in it fail. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -78,9 +81,10 @@
       "rule": "js/file-system-race",
       "location": "scripts/operations-acceptance/build-evidence.mjs",
       "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It works in a throwaway folder it created itself; a race needs someone who can already write there.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "flagged": "fs.readFile(logPath)",
+      "reason": "The flagged expression fs.readFile(logPath) reads back the build log this script created itself with the flag wx, to put its hash into the report. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -99,9 +103,10 @@
       "rule": "js/file-system-race",
       "location": "scripts/operations-acceptance/installation-restore.mjs",
       "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It works in a throwaway folder it created itself; a race needs someone who can already write there.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "flagged": "fs.readFile(file)",
+      "reason": "The flagged expression fs.readFile(file) reads a file of the throwaway installation this check created, after its FLUJO was stopped, and records the hash of the bytes it read. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -131,9 +136,10 @@
       "rule": "js/file-system-race",
       "location": "scripts/operations-acceptance/operator-upgrade.mjs",
       "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It works in a throwaway folder it created itself; a race needs someone who can already write there.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "flagged": "fs.readFile(filename)",
+      "reason": "The flagged expression fs.readFile(filename) reads a file of the throwaway installation this check created, after its FLUJO was stopped, and records the hash of the bytes it read. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -246,9 +252,10 @@
       "rule": "js/http-to-file-access",
       "location": "scripts/meeting-transcript-browser-acceptance.mjs",
       "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It saves a local test server's reply as a proof file in its own output folder.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "flagged": "JSON.stringify(receipt, null, 2)",
+      "reason": "The flagged expression JSON.stringify(receipt, null, 2) writes the receipt of the meeting transcript browser check, receipt.json, into the evidence folder of that run. Values the local test FLUJO answered are only data in it. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -256,9 +263,10 @@
       "rule": "js/http-to-file-access",
       "location": "scripts/persona-goal-runtime-read-acceptance.mjs",
       "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It saves a local test server's reply as a proof file in its own output folder.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "flagged": "JSON.stringify(evidence, null, 2)",
+      "reason": "The flagged expression JSON.stringify(evidence, null, 2) writes the report of this check to the path given on the command line. Answers of the local test FLUJO are only data in it. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",

@@ -1302,7 +1302,7 @@ jobs:
     # A push to main starts the night's full check when GitHub skipped its schedule (#1704). GitHub starts no workflow_run
     # follow-up for a run started with the built-in token, so this job starts the nightly report, on every rerun too. The
     # report waits until this run has finished. It never fails the run.
-    needs: verification
+    needs: [verification, security-alerts]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'github-actions[bot]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -21,9 +21,10 @@ export interface ResponsesReplayRecord {
 }
 
 /** Derived replay state checkpointed with its canonical conversation.
- * Contains no credential bytes, remote handles or tool execution authority. */
+ * Contains no credential bytes, remote handles or tool execution authority.
+ * Version 1 named its owner without the installation's key, so it is dropped on load. */
 export interface ResponsesSessionState {
-  version: 1;
+  version: 2;
   workspace: string;
   conversationId: string;
   nodeId?: string;
@@ -71,7 +72,7 @@ export function validateResponsesSession(
   try {
     if (!value || typeof value !== 'object') return undefined;
     const state = value as ResponsesSessionState;
-    if (state.version !== 1 || state.workspace !== scope.workspace
+    if (state.version !== 2 || state.workspace !== scope.workspace
       || state.conversationId !== scope.conversationId || state.nodeId !== scope.nodeId
       || !digest(state.owner) || (scope.owner !== undefined && state.owner !== scope.owner)
       || !Array.isArray(state.records) || !state.records.length || state.records.length > 64

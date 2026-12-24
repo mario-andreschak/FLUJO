@@ -176,7 +176,7 @@ test('a full check a push started hands its result to the report itself, on ever
   assert.ok(full.concurrency['cancel-in-progress'], 'why a start must wait while a full check runs on main');
   const job = full.jobs['nightly-report'];
   assert.ok(job, 'verify-full.yml needs the nightly-report job: GitHub sends no workflow_run for a run the built-in token started');
-  assert.equal(job.needs, 'verification', 'a rerun of failed jobs reruns verification, and with it this job');
+  assert.deepEqual(job.needs, ['verification', 'security-alerts'], 'a rerun of failed jobs reruns verification, and with it this job; the report waits only minutes for jobs still going');
   for (const condition of ['!cancelled()', "github.event_name == 'workflow_dispatch'", "github.ref == 'refs/heads/main'", "github.actor == 'github-actions[bot]'"]) {
     assert.ok(job.if.includes(condition), condition);
   }
