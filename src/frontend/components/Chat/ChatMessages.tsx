@@ -89,6 +89,7 @@ import {
 import { ChatMarkdownContent } from './ChatMarkdown';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { lastLines, useLiveToolOutput } from './liveToolOutput';
+import { fleetResultWords } from './fleetTexts';
 import FleetRunNote, { FLEET_NOTICES_SAID_ONCE } from './FleetRunNote';
 
 const log = createLogger('frontend/components/Chat/ChatMessages'); // Initialize logger
@@ -775,10 +776,11 @@ const DeferredToolResultView: React.FC<{
   content: unknown;
   payload?: LazyToolPayloadRef;
   showRaw: boolean;
-}> = ({ content, payload, showRaw }) => {
-  const { t } = useI18n();
+  fleetText?: ChatMessage['fleetText'];
+}> = ({ content, payload, showRaw, fleetText }) => {
+  const { t, formatNumber } = useI18n();
   const fallback = typeof content === 'string' ? content : '[Invalid tool content]';
-  const pageRemote = Boolean(payload && payload.size > LARGE_TOOL_RESULT_CHARS);
+  const pageRemote = Boolean(payload && payload.size > LARGE_TOOL_RESULT_CHARS && !fleetText);
   const loaded = useLazyToolPayload(pageRemote ? undefined : payload, fallback);
   if (pageRemote && payload) return <PagedRemoteToolResult payload={payload} />;
   if (loaded.loading) {
@@ -788,6 +790,7 @@ const DeferredToolResultView: React.FC<{
       </Typography>
     );
   }
+  const shown = fleetResultWords(loaded.value, showRaw ? undefined : fleetText, t, formatNumber);
   return (
     <Box>
       {loaded.error && (
@@ -795,7 +798,8 @@ const DeferredToolResultView: React.FC<{
           {t('chat.messages.payloadLoadFailed')}
         </Typography>
       )}
-      <ToolResultView content={loaded.value} showRaw={showRaw} />
+      {(shown.content || !shown.note) && <ToolResultView content={shown.content} showRaw={showRaw} />}
+      {shown.note && <Typography variant="body2" color="text.secondary">{shown.note}</Typography>}
     </Box>
   );
 };
@@ -998,6 +1002,7 @@ const ToolCallDetails: React.FC<{
             content={pair.result.content}
             payload={pair.resultPayload}
             showRaw={showRaw}
+            fleetText={pair.result.fleetText}
           />
         </>
       ) : (
@@ -1482,19 +1487,13 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
           maxWidth: isHumanMessage ? '88%' : '100%',
           borderRadius: 1.25,
           border: '1px solid',
-          // Markdown links read the `--flujo-link-color` var. Accent-filled
-          // bubbles (user / system) can't carry a brand tint - a violet link on
-          // the violet user bubble was ~1.05:1 contrast in the light modern
-          // theme - so there links inherit the bubble's contrast text color and
-          // stay recognizable via the underline. Neutral paper bubbles keep a
-          // brand-tinted link that actually contrasts with the surface.
-          ...markdownLinkVars(theme, !hasNeutralBubble && !isHumanMessage),
+          ...markdownLinkVars(theme),
           bgcolor: isHumanMessage
             ? alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.14 : 0.06)
             : hasNeutralBubble
               ? 'background.paper'
               : 'info.light',
-          color: isHumanMessage || hasNeutralBubble ? 'text.primary' : 'info.contrastText',
+          color: 'text.primary',
           position: 'relative',
           borderLeftWidth: message.role === 'tool' ? 3 : 1,
           borderColor: isHumanMessage
@@ -1674,6 +1673,7 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
                     content={message.content}
                     payload={message.toolPayloads?.[message.tool_call_id]?.result}
                     showRaw={showRaw}
+                    fleetText={message.fleetText}
                   />
                 </AccordionDetails>
               )}

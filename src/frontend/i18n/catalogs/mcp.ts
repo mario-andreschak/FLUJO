@@ -539,6 +539,42 @@ export const mcpMessageRows = {
     "Prompt: {name}",
     "提示词：{name}",
   ],
+  "mcp.refused.globalVariable": [
+    "This protected app does not get FLUJO’s global variables. Write the value itself instead of ${global:…}.",
+    "Esta app protegida no recibe las variables globales de FLUJO. Escribe el valor mismo en lugar de ${global:…}.",
+    "Diese geschützte App bekommt keine globalen Variablen von FLUJO. Schreibe den Wert selbst statt ${global:…}.",
+    "Cette app protégée ne reçoit pas les variables globales de FLUJO. Écrivez la valeur elle-même au lieu de ${global:…}.",
+    "Questa app protetta non riceve le variabili globali di FLUJO. Scrivi il valore stesso al posto di ${global:…}.",
+    "Este app protegido não recebe as variáveis globais do FLUJO. Escreva o próprio valor em vez de ${global:…}.",
+    "此受保护的应用不会收到 FLUJO 的全局变量。请直接写出值，而不要使用 ${global:…}。",
+  ],
+  "mcp.refused.isolationUnavailable": [
+    "The protection for this app is not available right now. Check that Docker is running and has the app’s image, then try again.",
+    "La protección de esta app no está disponible ahora. Comprueba que Docker esté en marcha y tenga la imagen de la app, y vuelve a intentarlo.",
+    "Der Schutz für diese App ist gerade nicht verfügbar. Prüfe, ob Docker läuft und das Abbild der App hat, und versuche es noch einmal.",
+    "La protection de cette app n’est pas disponible pour le moment. Vérifiez que Docker fonctionne et possède l’image de l’app, puis réessayez.",
+    "La protezione di questa app non è disponibile al momento. Controlla che Docker sia in esecuzione e abbia l’immagine dell’app, poi riprova.",
+    "A proteção deste app não está disponível agora. Verifique se o Docker está em execução e tem a imagem do app e tente novamente.",
+    "此应用的保护目前不可用。请检查 Docker 是否正在运行并具有该应用的镜像，然后重试。",
+  ],
+  "mcp.refused.reviewSettings": [
+    "The protection settings of this app are not valid. Check them, approve the app again, then try again.",
+    "Los ajustes de protección de esta app no son válidos. Revísalos, aprueba la app de nuevo y vuelve a intentarlo.",
+    "Die Schutz-Einstellungen dieser App sind ungültig. Prüfe sie, gib die App neu frei und versuche es noch einmal.",
+    "Les réglages de protection de cette app ne sont pas valides. Vérifiez-les, approuvez de nouveau l’app, puis réessayez.",
+    "Le impostazioni di protezione di questa app non sono valide. Controllale, approva di nuovo l’app e riprova.",
+    "As configurações de proteção deste app não são válidas. Verifique-as, aprove o app novamente e tente de novo.",
+    "此应用的保护设置无效。请检查设置，重新批准该应用，然后重试。",
+  ],
+  "mcp.refused.renewApproval": [
+    "This protected app has no valid approval for its current settings. Approve it again, then try again.",
+    "Esta app protegida no tiene una aprobación válida para sus ajustes actuales. Apruébala de nuevo y vuelve a intentarlo.",
+    "Diese geschützte App hat keine gültige Freigabe für ihre jetzigen Einstellungen. Gib sie neu frei und versuche es noch einmal.",
+    "Cette app protégée n’a pas d’approbation valide pour ses réglages actuels. Approuvez-la de nouveau, puis réessayez.",
+    "Questa app protetta non ha un’approvazione valida per le impostazioni attuali. Approvala di nuovo e riprova.",
+    "Este app protegido não tem uma aprovação válida para as configurações atuais. Aprove-o novamente e tente de novo.",
+    "此受保护的应用没有适用于当前设置的有效批准。请重新批准，然后重试。",
+  ],
   "mcp.capabilities.readFailed": [
     "Failed to read resource",
     "No se pudo leer el recurso",
@@ -818,6 +854,8 @@ export const mcpMessageRows = {
     "Os aplicativos rodam no sandbox isolado de aplicativos MCP do FLUJO.",
     "应用通过 FLUJO 现有的隔离 MCP 应用沙箱运行。",
   ],
+  "mcp.apps.open": ['Open app', 'Abrir aplicación', 'App öffnen', 'Ouvrir l’application', 'Apri app', 'Abrir aplicativo', '打开应用'],
+  "mcp.apps.openHelp": ['The app stays open while you use other pages', 'La aplicación sigue abierta mientras usas otras páginas', 'Die App bleibt offen, während du andere Seiten benutzt', 'L’application reste ouverte pendant que vous utilisez d’autres pages', 'L’app resta aperta mentre usi altre pagine', 'O aplicativo continua aberto enquanto você usa outras páginas', '使用其他页面时，应用会保持打开'],
   "mcp.apps.preview": [
     "Preview — {app}",
     "Vista previa — {app}",
@@ -1380,15 +1418,6 @@ export const mcpMessageRows = {
     "Atualizar",
     "更新",
   ],
-  "mcp.server.eyebrow": [
-    "Connect",
-    "Conectar",
-    "Verbinden",
-    "Connecter",
-    "Collega",
-    "Conectar",
-    "连接",
-  ],
   "mcp.server.title": [
     "Connected Apps",
     "Aplicaciones conectadas",
@@ -1433,15 +1462,6 @@ export const mcpMessageRows = {
     "Formato {name}",
     "Formato {name}",
     "{name} 格式",
-  ],
-  "mcp.server.add": [
-    "Add app",
-    "Añadir app",
-    "App hinzufügen",
-    "Ajouter une appli",
-    "Aggiungi app",
-    "Adicionar app",
-    "添加应用",
   ],
   "mcp.server.connectApp": [
     "Connect App",
@@ -6058,6 +6078,9 @@ export const mcpMessageRows = {
   "mcp.delete.personaCopy": ["{persona}’s own copy of an agent", "Copia propia de un agente de {persona}", "Eigene Kopie eines Agenten von {persona}", "Copie d’un agent propre à {persona}", "Copia di un agente propria di {persona}", "Cópia própria de um agente de {persona}", "{persona} 自己的智能体副本"],
   "mcp.delete.removeWarning": ["{names} will stop using this app. A step without an app does nothing until you choose another one, and a turned-off automation stays off until you turn it on again.", "{names} dejará de usar esta app. Un paso sin app no hace nada hasta que elijas otra, y una automatización desactivada sigue apagada hasta que la vuelvas a activar.", "{names} nutzt diese App nicht mehr. Ein Schritt ohne App tut nichts, bis du eine andere wählst, und eine ausgeschaltete Automatisierung bleibt aus, bis du sie wieder einschaltest.", "{names} n’utilisera plus cette appli. Une étape sans appli ne fait rien tant que vous n’en choisissez pas une autre, et une automatisation désactivée reste éteinte jusqu’à ce que vous la réactiviez.", "{names} smetterà di usare questa app. Un passaggio senza app non fa nulla finché non ne scegli un’altra, e un’automazione disattivata resta spenta finché non la riattivi.", "{names} deixará de usar este app. Uma etapa sem app não faz nada até você escolher outro, e uma automação desligada continua desligada até você ligá-la de novo.", "{names} 将不再使用此应用。没有应用的步骤在你选择其他应用之前不会执行任何操作，已关闭的自动化在你重新开启之前保持关闭。"],
   "mcp.delete.failed": ["Could not delete “{name}”.", "No se pudo eliminar «{name}».", "„{name}“ konnte nicht gelöscht werden.", "Impossible de supprimer « {name} ».", "Impossibile eliminare “{name}”.", "Não foi possível excluir “{name}”.", "无法删除“{name}”。"],
+  'mcp.configure.toolParametersLoading': ['Loading tool parameters…', 'Cargando los parámetros de las herramientas…', 'Tool-Parameter werden geladen…', 'Chargement des paramètres des outils…', 'Caricamento dei parametri degli strumenti…', 'Carregando os parâmetros das ferramentas…', '正在加载工具参数…'],
+  'mcp.configure.toolParametersTitle': ['Tool parameters for this app', 'Parámetros de herramientas de esta aplicación', 'Tool-Parameter für diese App', 'Paramètres des outils de cette application', 'Parametri degli strumenti per questa app', 'Parâmetros de ferramentas deste aplicativo', '此应用的工具参数'],
+  'mcp.configure.toolParametersDescription': ['These values are used everywhere this app runs. An app step can replace individual values.', 'Estos valores se usan siempre que se ejecuta la aplicación. Un paso de aplicación puede sustituir valores individuales.', 'Diese Werte gelten überall, wo die App läuft. Ein App-Schritt kann einzelne Werte ersetzen.', 'Ces valeurs sont utilisées partout où l’application s’exécute. Une étape d’application peut remplacer certaines valeurs.', 'Questi valori vengono usati ovunque venga eseguita l’app. Un passaggio app può sostituire singoli valori.', 'Estes valores são usados sempre que o aplicativo é executado. Uma etapa de aplicativo pode substituir valores individuais.', '此应用在任何位置运行时都会使用这些值。应用步骤可以替换个别值。'],
 } satisfies Record<string, MessageRow>;
 
 export default mcpMessageRows;

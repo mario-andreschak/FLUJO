@@ -19,10 +19,10 @@ import {
   Tooltip,
   Typography,
   useMediaQuery,
-  useTheme as useMuiTheme,
 } from '@mui/material';
 import {
   AccountTreeRounded,
+  AddCommentRounded,
   AutoStoriesRounded,
   BoltRounded,
   Brightness4Rounded,
@@ -46,14 +46,12 @@ import {
   ScienceRounded,
   WavesRounded,
 } from '@mui/icons-material';
-import { alpha } from '@mui/material/styles';
 import { ElementType, Fragment, Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
 import BugReportButton from '@/frontend/components/BugReport/BugReportButton';
 import AskFlujoButton from '@/frontend/components/AskFlujo/AskFlujoButton';
-import QuickActionsMenu from '@/frontend/components/Navigation/QuickActionsMenu';
 import WorkspaceTabs from '@/frontend/components/Navigation/WorkspaceTabs';
 import LanguageMenu from '@/frontend/components/LanguageMenu';
 import CopyLinkButton from '@/frontend/components/shared/CopyLinkButton';
@@ -62,6 +60,7 @@ import { useTheme } from '@/frontend/contexts/ThemeContext';
 import { useTour } from '@/frontend/contexts/TourContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { interceptNavigation } from '@/frontend/utils/navigationGuard';
+import { createQuickActionToken, emitNewChatRequest, newChatPath } from '@/frontend/utils/quickActions';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('frontend/components/Navigation');
@@ -208,15 +207,11 @@ const drawerSubheaderSx = {
   px: 2.5,
   color: 'text.secondary',
   bgcolor: 'transparent',
-  fontSize: '0.68rem',
-  fontWeight: 760,
-  letterSpacing: '0.13em',
-  lineHeight: 2.8,
-  textTransform: 'uppercase',
+  fontWeight: 570,
+  lineHeight: 2.4,
 } as const;
 
 function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStartTour }: NavigationEntriesProps) {
-  const theme = useMuiTheme();
   const { t } = useI18n();
 
   const renderLink = (item: NavLink, nested = false) => {
@@ -240,7 +235,7 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStar
             pl: item.parent ? 5 : nested ? 3 : 1.5,
             minHeight: 48,
             '&.Mui-selected': {
-              boxShadow: `inset 0 0 0 1px ${alpha(theme.palette.primary.main, 0.22)}`,
+              borderColor: 'primary.main',
             },
           }}
         >
@@ -249,7 +244,7 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStar
           </ListItemIcon>
           <ListItemText
             primary={t(item.label)}
-            slotProps={{ primary: { sx: { fontWeight: active ? 700 : 590, fontSize: '0.92rem' } } }}
+            slotProps={{ primary: { sx: { fontWeight: active ? 700 : 590 } } }}
           />
           {active && (
             <Box
@@ -258,8 +253,7 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStar
                 width: 6,
                 height: 6,
                 borderRadius: '50%',
-                bgcolor: 'secondary.main',
-                boxShadow: `0 0 12px ${theme.palette.secondary.main}`,
+                bgcolor: 'primary.main',
               }}
             />
           )}
@@ -284,15 +278,14 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStar
           minHeight: 32,
           px: 1.1,
           border: '1px solid',
-          borderColor: active ? alpha(theme.palette.primary.main, 0.26) : 'transparent',
+          borderColor: active ? 'primary.main' : 'transparent',
           borderRadius: 1,
           color: active ? 'text.primary' : 'text.secondary',
-          bgcolor: active ? alpha(theme.palette.primary.main, 0.11) : 'transparent',
+          bgcolor: active ? 'action.selected' : 'transparent',
           textDecoration: 'none',
-          fontSize: '0.82rem',
+          typography: 'body2',
           fontWeight: active ? 680 : 580,
           whiteSpace: 'nowrap',
-          transition: 'all 170ms ease',
           ...LAPTOP_LINK_SX,
           '&::after': active ? {
             position: 'absolute',
@@ -302,17 +295,15 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStar
             height: 2,
             borderRadius: 2,
             content: '""',
-            background: `linear-gradient(90deg, ${theme.palette.primary.main}, ${theme.palette.secondary.main})`,
-            boxShadow: `0 0 14px ${alpha(theme.palette.primary.main, 0.7)}`,
+            backgroundColor: 'primary.main',
           } : undefined,
           '&:hover': {
             color: 'text.primary',
-            bgcolor: alpha(theme.palette.primary.main, active ? 0.14 : 0.07),
-            transform: 'translateY(-1px)',
+            bgcolor: 'action.hover',
           },
         }}
       >
-        <Icon sx={{ fontSize: 15, color: active ? 'primary.light' : 'text.secondary' }} />
+        <Icon fontSize="small" sx={{ color: active ? 'primary.main' : 'text.secondary' }} />
         {t(item.label)}
       </Box>
     );
@@ -374,15 +365,14 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStar
               minHeight: 42,
               px: 1.35,
               border: '1px solid',
-              borderColor: active ? alpha(theme.palette.primary.main, 0.26) : 'transparent',
-              borderRadius: 2.5,
+              borderColor: active ? 'primary.main' : 'transparent',
+              borderRadius: 1,
               color: active ? 'text.primary' : 'text.secondary',
-              bgcolor: active ? alpha(theme.palette.primary.main, 0.11) : 'transparent',
+              bgcolor: active ? 'action.selected' : 'transparent',
               textDecoration: 'none',
-              fontSize: '0.88rem',
+              typography: 'body2',
               fontWeight: active ? 720 : 620,
               whiteSpace: 'nowrap',
-              transition: 'all 170ms ease',
               ...LAPTOP_LINK_SX,
               '&::after': active ? {
                 position: 'absolute',
@@ -392,16 +382,15 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStar
                 height: 2,
                 borderRadius: 2,
                 content: '""',
-                background: `linear-gradient(90deg, ${theme.palette.primary.main}, ${theme.palette.secondary.main})`,
+                backgroundColor: 'primary.main',
               } : undefined,
               '&:hover': {
                 color: 'text.primary',
-                bgcolor: alpha(theme.palette.primary.main, active ? 0.14 : 0.07),
-                transform: 'translateY(-1px)',
+                bgcolor: 'action.hover',
               },
             }}
           >
-            <Icon sx={{ fontSize: 17, color: active ? 'primary.light' : 'text.secondary' }} />
+            <Icon fontSize="small" sx={{ color: active ? 'primary.main' : 'text.secondary' }} />
             {t(item.label)}
           </Box>
         );
@@ -442,7 +431,6 @@ function CurrentChatLinkButton() {
         color: 'inherit',
         border: 1,
         borderColor: 'divider',
-        '& .MuiSvgIcon-root': { fontSize: 20 },
       }}
     />
   );
@@ -451,7 +439,6 @@ function CurrentChatLinkButton() {
 export default function Navigation() {
   const { toggleTheme, isDarkMode } = useTheme();
   const { t } = useI18n();
-  const theme = useMuiTheme();
   const pathname = usePathname();
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -519,13 +506,15 @@ export default function Navigation() {
     }
   };
 
-  /**
-   * Programmatic sibling of `handleNavClick` for controls that are not links
-   * (the quick-actions menu, #396). Route changes keep flowing through the same
-   * navigation-guard contract, so a page with unsaved work can still defer or
-   * refuse them.
-   */
-  const navigateTo = (href: string) => {
+  const handleNewChat = () => {
+    setDrawerOpen(false);
+    const token = createQuickActionToken();
+    if (pathname === '/chat') {
+      emitNewChatRequest(token);
+      return;
+    }
+
+    const href = newChatPath(token);
     if (!interceptNavigation(() => router.push(href))) router.push(href);
   };
 
@@ -583,20 +572,13 @@ export default function Navigation() {
               height: 28,
               placeItems: 'center',
               overflow: 'hidden',
-              border: `1px solid ${alpha(theme.palette.common.white, 0.18)}`,
-              borderRadius: '8px',
-              color: '#fff',
-              background: `linear-gradient(145deg, ${theme.palette.primary.light}, ${theme.palette.primary.main} 48%, ${theme.palette.secondary.main})`,
-              boxShadow: `0 4px 12px ${alpha(theme.palette.primary.main, 0.28)}`,
-              fontSize: '0.85rem',
+              border: '1px solid',
+              borderColor: 'primary.main',
+              borderRadius: 1,
+              color: 'primary.contrastText',
+              backgroundColor: 'primary.main',
               fontWeight: 850,
               letterSpacing: '-0.06em',
-              '&::after': {
-                position: 'absolute',
-                inset: 0,
-                content: '""',
-                background: 'linear-gradient(145deg, rgba(255,255,255,.32), transparent 38%)',
-              },
             }}
           >
             <Box component="span" sx={{ zIndex: 1 }}>F</Box>
@@ -605,7 +587,7 @@ export default function Navigation() {
             data-app-brand-copy
             sx={{ display: { xs: 'none', sm: 'block' }, lineHeight: 1, '@media (min-width:1200px) and (max-width:1439px)': { display: 'none' } }}
           >
-            <Typography title={t('nav.tagline')} sx={{ fontSize: '0.86rem', fontWeight: 800, letterSpacing: '-0.04em' }}>
+            <Typography variant="subtitle2" title={t('nav.tagline')} sx={{ fontWeight: 800, letterSpacing: '-0.04em' }}>
               FLUJO.COM.CO
             </Typography>
           </Box>
@@ -634,12 +616,24 @@ export default function Navigation() {
 
         {isCompact && <Box sx={{ flex: 1 }} />}
 
-        {/* The chat link adds a fifth action. Keep each control's hit area and
+        {/* The chat link adds a sixth action. Keep each control's hit area and
             use smaller gaps on phones so the whole row fits at 320px. */}
         <Stack direction="row" spacing={{ xs: 0.25, sm: 0.5 }} sx={{ alignItems: "center", '& .MuiIconButton-root': { width: 32, height: 32 } }}>
           {/* The workspace menu owns namespace selection and management. It is
               always visible so a single-workspace install can create another. */}
           {!isCompact && <WorkspaceTabs />}
+
+          <Tooltip title={t('nav.newChat')}>
+            <IconButton
+              onClick={handleNewChat}
+              color="inherit"
+              aria-label={t('nav.newChat')}
+              data-app-new-chat
+              sx={{ border: 1, borderColor: 'divider' }}
+            >
+              <AddCommentRounded fontSize="small" />
+            </IconButton>
+          </Tooltip>
 
           {/* Rendered in this shared action cluster so it is present in both the
               desktop and the compact/mobile navbar. */}
@@ -681,7 +675,7 @@ export default function Navigation() {
             minHeight: 'var(--subnav-height)',
             borderTop: 1,
             borderColor: 'divider',
-            backgroundColor: alpha(theme.palette.background.paper, 0.34),
+            backgroundColor: 'background.paper',
           }}
         >
           <Tabs
@@ -697,7 +691,7 @@ export default function Navigation() {
                   <Tab
                     key={EXPERIMENTAL_TAB}
                     value={EXPERIMENTAL_TAB}
-                    icon={<ScienceRounded sx={{ fontSize: 16 }} />}
+                    icon={<ScienceRounded fontSize="small" />}
                     iconPosition="start"
                     label={activeExperimental ? `${t('nav.experimental')} · ${t(activeExperimental.label)}` : t('nav.experimental')}
                     aria-haspopup="menu"
@@ -713,7 +707,7 @@ export default function Navigation() {
                   <Tab
                     key={child.path}
                     value={child.path}
-                    icon={<Icon sx={{ fontSize: 16 }} />}
+                    icon={<Icon fontSize="small" />}
                     iconPosition="start"
                     label={t(child.label)}
                     data-tour={child.tour}
@@ -731,7 +725,7 @@ export default function Navigation() {
                   href={child.path}
                   aria-current={child.path === activeSubtab ? 'page' : undefined}
                   value={child.path}
-                  icon={<Icon sx={{ fontSize: 16 }} />}
+                  icon={<Icon fontSize="small" />}
                   iconPosition="start"
                   label={t(child.label)}
                   data-tour={child.tour}
@@ -820,20 +814,14 @@ export default function Navigation() {
             flexDirection: 'column',
             width: { xs: 'min(88vw, 340px)', sm: 340 },
             p: 1,
-            borderRight: `1px solid ${alpha(theme.palette.primary.main, 0.16)}`,
-            backgroundColor: alpha(theme.palette.background.paper, isDarkMode ? 0.68 : 0.6),
-            backgroundImage: `linear-gradient(145deg, ${alpha(theme.palette.primary.main, 0.06)}, transparent 42%)`,
-            boxShadow: `18px 0 56px ${alpha(theme.palette.common.black, isDarkMode ? 0.3 : 0.12)}`,
-            backdropFilter: 'blur(20px) saturate(125%)',
+            borderRight: 1,
+            borderColor: 'divider',
+            backgroundColor: 'background.paper',
+            backgroundImage: 'none',
+            boxShadow: 4,
           },
         },
           transition: { onEntered: handleDrawerEntered },
-          backdrop: {
-            sx: {
-              backgroundColor: alpha(theme.palette.common.black, isDarkMode ? 0.2 : 0.1),
-              backdropFilter: 'blur(2px)',
-            },
-          },
         }}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 1, py: 1.2 }}>
@@ -851,9 +839,9 @@ export default function Navigation() {
                 width: 38,
                 height: 38,
                 placeItems: 'center',
-                borderRadius: '13px',
-                color: '#fff',
-                background: `linear-gradient(145deg, ${theme.palette.primary.light}, ${theme.palette.primary.main} 48%, ${theme.palette.secondary.main})`,
+                borderRadius: 1.5,
+                color: 'primary.contrastText',
+                backgroundColor: 'primary.main',
                 fontWeight: 850,
               }}
             >
@@ -869,9 +857,9 @@ export default function Navigation() {
           </IconButton>
         </Box>
 
-        <Box sx={{ mx: 1, mb: 1.4, p: 1.2, border: 1, borderColor: 'divider', borderRadius: 3, bgcolor: alpha(theme.palette.success.main, 0.06) }}>
+        <Box sx={{ mx: 1, mb: 1.4, p: 1.2, border: 1, borderColor: 'divider', borderRadius: 3, bgcolor: 'action.hover' }}>
           <Stack direction="row" sx={{ alignItems: "center" }} spacing={1}>
-            <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'success.main', boxShadow: `0 0 12px ${theme.palette.success.main}` }} />
+            <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: 'success.main' }} />
             <Typography variant="caption" sx={{ color: 'text.secondary' }}>
               {t('nav.privateWorkspace')}
             </Typography>
@@ -882,6 +870,10 @@ export default function Navigation() {
         <WorkspaceTabs variant="drawer" onSwitch={() => setDrawerOpen(false)} />
 
         <List disablePadding sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+          <ListItemButton onClick={handleNewChat} sx={{ mx: 1, mb: 0.5, pl: 1.5, minHeight: 48 }}>
+            <ListItemIcon sx={{ minWidth: 38, color: 'text.secondary' }}><AddCommentRounded fontSize="small" /></ListItemIcon>
+            <ListItemText primary={t('nav.newChat')} />
+          </ListItemButton>
           <NavigationEntries
             items={navItems}
             pathname={pathname}
@@ -891,36 +883,8 @@ export default function Navigation() {
           />
         </List>
 
-        {/* #396: the compact layout has no viewport corner to own, so the same
-            quick action is pinned to the bottom of the navigation Drawer. */}
-        <Box sx={{ mt: 'auto', px: 1, pt: 1.4, pb: 0.6 }}>
-          <QuickActionsMenu
-            variant="drawer"
-            pathname={pathname}
-            onNavigate={navigateTo}
-            onAction={() => setDrawerOpen(false)}
-          />
-        </Box>
       </Drawer>
     </AppBar>
-
-    {/* #396: bottom-left quick actions. Rendered as a sibling of the sticky
-        AppBar so it is anchored to the viewport corner rather than to the top
-        bar, and only in the desktop layout — in compact layouts the equivalent
-        control lives at the bottom of the navigation Drawer. */}
-    {!isCompact && (
-      <Box
-        data-app-quick-actions-dock
-        sx={{
-          position: 'fixed',
-          bottom: 12,
-          left: 12,
-          zIndex: theme.zIndex.drawer - 1,
-        }}
-      >
-        <QuickActionsMenu pathname={pathname} onNavigate={navigateTo} />
-      </Box>
-    )}
     </>
   );
 }

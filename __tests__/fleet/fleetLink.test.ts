@@ -9,7 +9,7 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
 
 import { randomUUID } from 'node:crypto';
 import type { FleetLinkRecord } from '@/shared/types/fleet';
-import { setAdvertisedPower } from '@/backend/services/fleet/advertised';
+import { setAdvertisedAddresses, setAdvertisedPower } from '@/backend/services/fleet/advertised';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { fleetFetch, fleetJson, fleetReachability, setFleetTransportForTests } from '@/backend/services/fleet/client';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
@@ -17,6 +17,7 @@ import { getThisMachine, thisMachineId } from '@/backend/services/fleet/identity
 import { hasOpenInbox } from '@/backend/services/fleet/inbox';
 import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
 import { createInvite, getLink, linkWithInvite, previewInvite, setPairingTransportForTests, unlink, updateLink } from '@/backend/services/fleet/links';
+import type { FleetFetch } from '@/backend/services/fleet/patientFetch';
 import { mutateLinks } from '@/backend/services/fleet/linkStore';
 import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin';
 import { handleCard, handleInbox, handlePair, handleReply, handleRpc, handleUnlink } from '@/backend/services/fleet/protocol';
@@ -34,6 +35,7 @@ import { makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine }
 const LOOPBACK = 'http://127.0.0.1:4999';
 const ADDRESS = { b: 'https://b.fleet.test', r: 'https://r.fleet.test', c: 'https://c.fleet.test', s: 'https://s.fleet.test' };
 const B_AT_HOME = 'http://192.168.77.2:4210';
+const B_AT_HOME_ENCRYPTED = 'https://192.168.77.2:4210';
 
 let a: TestMachine, b: TestMachine, r: TestMachine, c: TestMachine, s: TestMachine;
 let ids: Record<'a' | 'b' | 'r' | 'c' | 's', string>;
@@ -150,7 +152,7 @@ beforeAll(async () => {
   process.env.FLUJO_FLEET_SEAL_SECRET = SEAL_SECRET;
   process.env.__NEXT_PRIVATE_ORIGIN = LOOPBACK;
   [a, b, r, c, s] = await Promise.all([makeMachine('a'), makeMachine('b'), makeMachine('r'), makeMachine('c'), makeMachine('s')]);
-  byOrigin.set(ADDRESS.b, b).set(ADDRESS.r, r).set(ADDRESS.c, c).set(ADDRESS.s, s).set(B_AT_HOME, b);
+  byOrigin.set(ADDRESS.b, b).set(ADDRESS.r, r).set(ADDRESS.c, c).set(ADDRESS.s, s).set(B_AT_HOME, b).set(B_AT_HOME_ENCRYPTED, b);
   ids = {
     a: (await a.run(getThisMachine)).card.machineId,
     b: (await b.run(getThisMachine)).card.machineId,
@@ -410,6 +412,40 @@ describe('reverse inbox', () => {
     expect(screens()).toBe(0);
   });
 
+  it('pairs, calls and keeps the open line encrypted on the home network, with the key the invite names', async () => {
+    const calls: Array<{ path: string; origin: string; peerKey?: string }> = [];
+    const noted: FleetFetch = (input, init) => {
+      const url = new URL(String(input));
+      calls.push({ path: url.pathname, origin: url.origin, peerKey: init?.peerKey });
+      return route(input, init);
+    };
+    b.run(() => setAdvertisedAddresses('network', [B_AT_HOME]));
+    setPairingTransportForTests(noted);
+    setRuntimeTransportForTests(noted);
+    try {
+      const { publicKey } = (await b.run(getThisMachine)).card;
+      await s.run(() => unlink(ids.b));
+      await s.run(() => reconsiderInboxes());
+      await pair(b, s);
+      expect(calls).toEqual([
+        { path: CARD_PATH, origin: B_AT_HOME, peerKey: undefined },
+        { path: PAIR_PATH, origin: B_AT_HOME_ENCRYPTED, peerKey: publicKey },
+      ]);
+      expect(await s.run(() => reconsiderInboxes())).toEqual([ids.b]);
+      await until(() => b.run(() => hasOpenInbox(ids.s, { encrypted: true })), 'the encrypted inbox of s on b');
+      const answered = await b.run(() => fleetFetch(ids.s, '/api/env', { timeoutMs: 3000 }));
+      expect(answered.status).toBe(404);
+      expect(loopbackCalls.at(-1)).toMatchObject({ machine: ids.s, path: '/api/env' });
+      const onTheLine = calls.slice(2).filter(call => call.path === INBOX_PATH || call.path === REPLY_PATH);
+      expect(new Set(onTheLine.map(call => call.path)).size).toBe(2);
+      expect(onTheLine.every(call => call.origin === B_AT_HOME_ENCRYPTED && call.peerKey === publicKey)).toBe(true);
+    } finally {
+      setPairingTransportForTests(route);
+      setRuntimeTransportForTests(route);
+      b.run(() => setAdvertisedAddresses('network', []));
+    }
+  });
+
   it('passes the refusal of the answering machine back', async () => {
     await a.run(() => updateLink(ids.b, link => ({ ...link, scopesGranted: ['read'] })));
     expect(await codeOf(b.run(() => fleetJson(ids.a, '/v1/models')))).toBe('SCOPE_DENIED');
@@ -587,13 +623,13 @@ describe('relays and proxies', () => {
       scopesGranted: [], scopesHeld: ['read'], pairedAt: new Date().toISOString(),
     };
     await a.run(() => mutateLinks(links => ({ links: [plainRelay, ...links], result: undefined })));
-    offline.add(ADDRESS.b);
+    for (const address of [ADDRESS.b, B_AT_HOME, B_AT_HOME_ENCRYPTED]) offline.add(address);
     try {
       const error = await a.run(() => fleetJson(ids.b, '/api/env', { timeoutMs: 3000 })).catch((caught: unknown) => caught);
       expect((error as FleetError).problem.code).toBe('PEER_UNREACHABLE');
       expect((error as FleetError).problem.message).toContain('cannot be reached right now');
     } finally {
-      offline.delete(ADDRESS.b);
+      for (const address of [ADDRESS.b, B_AT_HOME, B_AT_HOME_ENCRYPTED]) offline.delete(address);
       await a.run(() => mutateLinks(links => ({ links: links.filter(link => link.machineId !== plainRelay.machineId), result: undefined })));
     }
   });
