@@ -8,7 +8,7 @@ import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import type { HumanTaskView } from '@/utils/shared/humanStep';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { NormalizedChatError } from './execution/errors';
-import type { ExecutionEvent, RecoveryRecord } from './execution/events';
+import type { ExecutionEvent, RecoveryRecord, TodoEventItem } from './execution/events';
 import type { StepSentence } from '../utils/stepLineOf';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
@@ -438,6 +438,8 @@ export interface ChatSnapshot extends MessagePage {
   outbox: OutboxEntry[];
   /** What is open in this chat, also when it is the chat of a helper. */
   matters: Matter[];
+  /** The agent's to-do list, when it has one. */
+  todos?: TodoEventItem[];
   /** Where the person was last time. */
   seen?: SeenMessage;
 }
@@ -464,7 +466,10 @@ export type ChatPageWord =
       data: {
         from: number;
         version: number;
-        /** Changed chats of the list, and the chat of this stream when it is a helper. A deleted chat has `deletedAt`. */
+        /**
+         * Changed chats of the list, and changed helpers of the family the chat of this stream belongs to. They carry
+         * `parentConversationId`. A deleted chat has `deletedAt`.
+         */
         rows: ConversationListItem[];
         /** Chats that are gone for good. */
         removed: string[];

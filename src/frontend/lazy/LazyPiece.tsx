@@ -148,7 +148,7 @@ export interface OptionalPieceOptions {
  * so the rest of the screen keeps working and the piece comes back without a page reload.
  * It takes no children: a piece that wraps the screen is essential.
  */
-export function lazyOptional<P extends { children?: never }>(load: PieceLoader<P>, options: OptionalPieceOptions): ComponentType<P> {
+export function lazyOptional<P extends object & { children?: never }>(load: PieceLoader<P>, options: OptionalPieceOptions): ComponentType<P> {
   return createLazyPiece(load, {
     name: options.name,
     fallback: options.fallback ?? (() => null),

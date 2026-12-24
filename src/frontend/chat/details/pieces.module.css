@@ -1,0 +1,201 @@
+.mark,
+.sign {
+  display: inline-grid;
+  flex: none;
+  width: 15px;
+  height: 20px;
+  place-items: center;
+}
+
+.sign svg {
+  width: 15px;
+  height: 15px;
+}
+
+.circle {
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid var(--strong);
+  border-radius: 50%;
+}
+
+.ring {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: turn 900ms linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring {
+    animation: none;
+  }
+}
+
+.bad {
+  color: var(--bad);
+}
+
+.wait {
+  color: var(--wait);
+}
+
+.took {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.opens {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  align-items: center;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+button.opens {
+  cursor: pointer;
+}
+
+button.opens:hover {
+  background: var(--hover);
+}
+
+button.opens:focus-visible,
+.fold > summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.opens .name {
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.detail {
+  grid-column: 2 / -1;
+  color: var(--text-2);
+  font-size: var(--font-small);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  margin-left: -10px;
+}
+
+/* A button with a colour begins at the edge itself, not its text. */
+.buttons:has(> :global(.MuiButton-contained):first-child) {
+  margin-left: 0;
+}
+
+.buttons > :is(a, button) {
+  min-width: 0;
+}
+
+.card > .buttons {
+  margin: -4px 0 0;
+  padding: 0 6px 6px 27px;
+}
+
+.trouble {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--bad-soft);
+}
+
+.card > .trouble {
+  margin: 0 8px 8px;
+}
+
+.trouble p {
+  margin: 0;
+}
+
+.quiet {
+  margin: 0 0 8px;
+  color: var(--text-2);
+}
+
+.fold > summary {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 28px;
+  padding: 2px 6px 2px 0;
+  border-radius: 6px;
+  color: var(--text-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold > summary:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.chevron {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.fold[open] > summary > .chevron {
+  transform: rotate(90deg);
+}
+
+.inside {
+  padding: 2px 0 6px 24px;
+}
+
+.raw {
+  margin: 4px 0 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--code);
+  color: var(--text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--font-small);
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.raw:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}

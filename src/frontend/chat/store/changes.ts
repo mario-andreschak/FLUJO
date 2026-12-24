@@ -1,3 +1,4 @@
+import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { ChangeAnswer, Positions } from '@/shared/types/chatPage';
 import { detailOf, isGone, isRefusal, statusOf, type Asking } from './asking';
 import type { Core, OwnChange } from './core';
@@ -13,9 +14,9 @@ export interface ChangeOrder<Answer extends ChangeAnswer> extends OwnChange {
   /** The chats that say what went wrong, for something that no longer stands there itself. */
   saidIn?: readonly string[];
   /** The sentence for a no. */
-  refused: string;
+  refused: TranslationKey;
   /** Other sentences for a no with a certain number. */
-  refusedWith?: Readonly<Record<number, string>>;
+  refusedWith?: Readonly<Record<number, TranslationKey>>;
   /** Set when it is fine that what this change is about is not there: what counts as the answer then. */
   whenGone?: Answer;
   /** The change also stays until this is so. */

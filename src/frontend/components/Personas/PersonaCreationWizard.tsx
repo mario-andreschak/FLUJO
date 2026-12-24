@@ -36,7 +36,6 @@ import CardPickerGrid from '@/frontend/components/shared/CardPickerGrid';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
 import {
-  PersonasApiError,
   personasService,
   type PersonaBundle,
   type RolesResponse,
@@ -52,6 +51,7 @@ import type {
   PersonaFlowReadiness,
 } from '@/shared/types/enduringAgent';
 import { LINK_MAX_LENGTH, LONG_TEXT_MAX_LENGTH, NAME_MAX_LENGTH } from '@/shared/types/enduringAgent';
+import type { TrashEntry } from '@/shared/types/trash';
 
 import RoleVersionCard from './RoleVersionCard';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
@@ -62,7 +62,7 @@ interface PersonaCreationWizardProps {
   onClose: () => void;
   onCreated: (detail: PersonaBundle) => void;
   onDraftSaved: (draft: PersonaCreationDraft) => void;
-  onDraftDiscarded: (draftId: string) => void;
+  onDraftDiscarded: (draft: PersonaCreationDraft, trashed: TrashEntry | undefined) => void;
 }
 
 const EMPTY_READINESS: PersonaFlowReadiness = { state: 'missing', issues: [] };
@@ -495,10 +495,7 @@ export default function PersonaCreationWizard({
     try {
       const payload = draftPayload();
       const saved = draftRecord
-        ? await personasService.updateDraft(draftRecord.id, {
-            expectedRevision: draftRecord.revision,
-            payload,
-          })
+        ? await personasService.updateDraft(draftRecord.id, { payload, before: draftRecord.payload })
         : await personasService.createDraft({
             // The final-create key is stable for this wizard session, so a
             // transient POST retry addresses the same draft record.
@@ -510,12 +507,7 @@ export default function PersonaCreationWizard({
       reset();
       onDraftSaved(saved);
     } catch (cause) {
-      const message = cause instanceof PersonasApiError && cause.status === 409
-        ? t('personas.create.draftConflict')
-        : cause instanceof Error
-          ? cause.message
-          : t('personas.create.draftSaveFailed');
-      setError(message);
+      setError(cause instanceof Error ? cause.message : t('personas.create.draftSaveFailed'));
       setStatus(null);
     } finally {
       setSavingDraft(false);
@@ -527,21 +519,14 @@ export default function PersonaCreationWizard({
     setError(null);
     try {
       if (draftRecord) {
-        await personasService.deleteDraft(draftRecord.id, {
-          expectedRevision: draftRecord.revision,
-        });
-        onDraftDiscarded(draftRecord.id);
+        onDraftDiscarded(draftRecord, await personasService.deleteDraft(draftRecord.id));
       }
       setConfirmCancel(false);
       reset();
       onClose();
     } catch (cause) {
       setConfirmCancel(false);
-      setError(cause instanceof PersonasApiError && cause.status === 409
-        ? t('personas.create.draftConflict')
-        : cause instanceof Error
-          ? cause.message
-          : t('personas.create.draftDiscardFailed'));
+      setError(cause instanceof Error ? cause.message : t('personas.create.draftDiscardFailed'));
     } finally {
       setSavingDraft(false);
     }
@@ -574,16 +559,6 @@ export default function PersonaCreationWizard({
           ? { initialMemories: initialMemories.map((content) => ({ content })) }
           : {}),
       });
-      if (draftRecord) {
-        try {
-          await personasService.deleteDraft(draftRecord.id, {
-            expectedRevision: draftRecord.revision,
-          });
-          onDraftDiscarded(draftRecord.id);
-        } catch {
-          // Persona creation succeeded; draft cleanup must never trigger a duplicate publish retry.
-        }
-      }
       reset();
       onCreated(detail);
     } catch (cause) {

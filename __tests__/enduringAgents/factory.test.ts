@@ -2,7 +2,6 @@ import {
   createPersonaFromRole as createPersonaFromRoleProduction,
   getPersonaCreationReadiness,
   hashBehaviorFlow,
-  PersonaFactoryConflictError,
   reconcilePersonaRoleBehaviors,
 } from '@/backend/services/enduringAgents';
 import { flowService } from '@/backend/services/flow';
@@ -558,18 +557,18 @@ describe('createPersonaFromRole', () => {
     });
   });
 
-  it('rejects a changed payload that reuses an idempotency key', async () => {
+  it('makes a second Persona when the request was changed after a lost answer, and repeats neither', async () => {
     await inFreshWorkspace(async () => {
       const first = await createPersonaFromRole({
         name: 'Jim',
         idempotencyKey: 'one-logical-persona',
       });
 
-      await expect(createPersonaFromRole({
-        name: 'James',
-        idempotencyKey: 'one-logical-persona',
-      })).rejects.toBeInstanceOf(PersonaFactoryConflictError);
-      expect(await listPersonas()).toEqual([first.persona]);
+      const changed = { name: 'James', idempotencyKey: 'one-logical-persona' };
+      const second = await createPersonaFromRole(changed);
+      expect((await createPersonaFromRole(changed)).persona).toEqual(second.persona);
+      expect((await listPersonas()).map(({ name }) => name).sort()).toEqual(['James', 'Jim']);
+      expect(await getPersona(first.persona.id)).toEqual(first.persona);
     });
   });
 
