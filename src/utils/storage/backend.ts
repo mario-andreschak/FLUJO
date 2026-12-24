@@ -124,13 +124,14 @@ function readStoredText(filePath: string): Promise<string> {
 }
 
 type ConversationJson = { conversation: true; value: unknown };
-export async function writeFileAtomic(filePath: string, data: string | ConversationJson, assertCurrent?: () => Promise<void>): Promise<void> {
+export async function writeFileAtomic(filePath: string, content: string | Iterable<Uint8Array> | ConversationJson, assertCurrent?: () => Promise<void>): Promise<void> {
+  const snapshot = typeof content === 'object' && 'conversation' in content ? content : undefined;
   let authorityFailed = false;
   let authorityFailure: unknown;
   const authority = async (task: () => Promise<void>) => {
     try { await task(); } catch (error) { authorityFailed = true; authorityFailure = error; throw error; }
   };
-  const io = <T>(task: () => Promise<T>) => typeof data === 'string' ? task() : conversationPublicationIO(task);
+  const io = <T>(task: () => Promise<T>) => snapshot ? conversationPublicationIO(task) : task();
   await assertCredentialStoreReady(filePath);
   await withWorkspaceMutation(async () => {
     await assertCredentialStoreReady(filePath);
@@ -173,11 +174,11 @@ export async function writeFileAtomic(filePath: string, data: string | Conversat
           await authority(() => assertWorkspaceMutationOwned());
           await authority(() => assertBundledFlujoWorkloadEffectCurrent());
         }
-        if (typeof data === 'string') await handle.writeFile(data);
+        if (!snapshot) await handle.writeFile(content as string | Iterable<Uint8Array>);
         else {
           let position = 0;
           const hash = createHash('sha256');
-          for (const bytes of conversationJsonChunks([data.value], false)) {
+          for (const bytes of conversationJsonChunks([snapshot.value], false)) {
             hash.update(bytes);
             let offset = 0;
             while (offset < bytes.length) {
@@ -196,14 +197,14 @@ export async function writeFileAtomic(filePath: string, data: string | Conversat
       } catch (error) {
         try { await handle.close(); } catch {
           closeUncertain = true;
-          if (typeof data !== 'string') fenceConversationPublication('snapshot descriptor closure is uncertain', undefined, true);
+          if (snapshot) fenceConversationPublication('snapshot descriptor closure is uncertain', undefined, true);
         }
         throw error;
       }
       if (!closeUncertain) {
         try { await handle.close(); } catch (error) {
           closeUncertain = true;
-          if (typeof data !== 'string') throw fenceConversationPublication('snapshot descriptor closure is uncertain', error, true);
+          if (snapshot) throw fenceConversationPublication('snapshot descriptor closure is uncertain', error, true);
           throw error;
         }
       }
@@ -240,10 +241,10 @@ export async function writeFileAtomic(filePath: string, data: string | Conversat
       } });
       created = false;
       published = true;
-      if (typeof data !== 'string') recordConversationSnapshotCommit();
+      if (snapshot) recordConversationSnapshotCommit();
       await authority(() => assertWorkspaceMutationOwned());
     } catch (error) {
-      if (typeof data !== 'string' && renameStarted && !published && owned) {
+      if (snapshot && renameStarted && !published && owned) {
         // A rejected rename/acknowledgement can follow an actual commit. Only
         // exact owned identities distinguish committed from not committed.
         const readIdentity = async (filename: string) => {
@@ -324,6 +325,9 @@ export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () 
     return publishConversation(workspaceCacheKey('conversation-publication', id), value,
       owned => retryConversationPublication(() => withWorkspaceMutation(() => withConversationPublicationIntent(id,
         () => writeFileAtomic(filePath, { conversation: true, value: owned }, assertCurrent)))));
+  }
+  if (key.startsWith('conversation-messages/')) {
+    return retryConversationPublication(() => writeFileAtomic(filePath, conversationJsonChunks([value], false), assertCurrent));
   }
   if (key === StorageKey.SPEECH_SETTINGS) value = withoutRetiredSettings(value);
   await assertCredentialStoreReady(filePath);

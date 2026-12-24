@@ -2,7 +2,7 @@ import path from 'path';
 import { constants, promises as fs } from 'fs';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
-import { conversationStateFiles, conversationSummaryFiles } from './conversationFiles';
+import { conversationStateFiles, conversationSummaryFiles, findLastSavedMessage } from './conversationFiles';
 import { ConversationLogReadPressureError, withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import {
   assertSafeCollectionId,
@@ -10,6 +10,7 @@ import {
   writeFileAtomic,
 } from '@/utils/storage/backend';
 import type { SharedState } from './types';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import { CONVERSATION_SUMMARY_VERSION as SUMMARY_VERSION } from '@/shared/types/conversationSummary';
@@ -98,14 +99,23 @@ function summaryPath(id: string): string {
   return path.join(summariesDir(), `${id}.json`);
 }
 
-function latestAssistantText(state: SharedState): string | undefined {
-  for (let index = state.messages.length - 1; index >= 0; index -= 1) {
-    const message = state.messages[index];
-    if (message.role === 'assistant' && typeof message.content === 'string' && message.content.trim()) {
-      return message.content;
-    }
-  }
-  return undefined;
+const isAnswer = (message: FlujoChatMessage): boolean =>
+  message.role === 'assistant' && typeof message.content === 'string' && message.content.trim() !== '';
+
+/** A saved chat with the one message its title may need. */
+export async function withTitleMessage(conversationId: string, saved: object): Promise<SharedState> {
+  const answer = isTitledByAnswer(saved as SharedState) ? await findLastSavedMessage(conversationId, saved, isAnswer) : undefined;
+  return { ...saved, messages: answer ? [answer] : [] } as unknown as SharedState;
+}
+
+function isAutomation(state: SharedState): boolean {
+  return state.source === 'schedule'
+    || (!state.source && Boolean(state.plannedExecutionId) && !state.parentConversationId);
+}
+
+function isTitledByAnswer(state: SharedState): boolean {
+  return isAutomation(state) && (state.status === 'completed' || state.status === 'capped')
+    && !(typeof state.lastResponse === 'string' && state.lastResponse.trim());
 }
 
 /**
@@ -122,14 +132,10 @@ export function conversationSidebarTitle(
   state: SharedState,
   fallbackTitle = 'Untitled Conversation',
 ): string {
-  const isAutomation = state.source === 'schedule'
-    || (!state.source && Boolean(state.plannedExecutionId) && !state.parentConversationId);
-  if (!isAutomation) return state.title || fallbackTitle;
+  if (!isAutomation(state)) return state.title || fallbackTitle;
 
   if (state.status === 'completed' || state.status === 'capped') {
-    const outputText = typeof state.lastResponse === 'string' && state.lastResponse.trim()
-      ? state.lastResponse
-      : latestAssistantText(state);
+    const outputText = isTitledByAnswer(state) ? state.messages.findLast(isAnswer)?.content as string | undefined : state.lastResponse as string;
     if (outputText) return buildConversationTitle(outputText);
   }
 
@@ -338,7 +344,7 @@ async function scanConversationSummaries(): Promise<ConversationSummary[]> {
           }
 
           await rebuildWithAdmission(stats.size, async () => {
-            const state = JSON.parse(await snapshot.readFile('utf8')) as SharedState;
+            const state = await withTitleMessage(fallbackId, JSON.parse(await snapshot.readFile('utf8')));
             results[index] = summarizeConversation(state, fallbackId);
             await writeSummary(fallbackId, state, stats);
           });

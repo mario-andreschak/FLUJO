@@ -8,7 +8,7 @@ import {
   loadItem,
   saveItem,
 } from '@/utils/storage/backend';
-import { loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
+import { loadConversationFileMetadata, restoreConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { flowService } from '@/backend/services/flow';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
@@ -240,7 +240,7 @@ async function POST_handler(request: NextRequest) {
       for (const { conversationId } of conversationRestorePlan) {
         // Failure to inspect the destination is an authority failure, not a
         // malformed archive entry that may be skipped before other writes.
-        const existing = await loadConversationFile<Record<string, unknown> | null>(conversationId, null);
+        const existing = await loadConversationFileMetadata<Record<string, unknown>>(conversationId);
         if (isPersonaConversationSnapshot(existing)) {
           return NextResponse.json(
             { error: 'Restore cannot overwrite an existing Persona conversation.' },
@@ -267,10 +267,7 @@ async function POST_handler(request: NextRequest) {
         } catch {
           continue;
         }
-        const existing = await loadConversationFile<Record<string, unknown> | null>(
-          conversationId,
-          null,
-        );
+        const existing = await loadConversationFileMetadata<Record<string, unknown>>(conversationId);
         if (isPersonaConversationSnapshot(existing)) {
           return NextResponse.json(
             { error: 'Restore cannot overwrite an existing Persona conversation.' },
@@ -335,7 +332,7 @@ async function POST_handler(request: NextRequest) {
 
     for (const { conversationId, conversation } of conversationRestorePlan) {
       try {
-        await saveConversationFile(conversationId, conversation);
+        await restoreConversationFile(conversationId, conversation);
         selectionResults.chatHistory.restored++;
         log.debug(`Restored conversation [${requestId}]:`, conversationId);
       } catch (error) {

@@ -356,6 +356,7 @@ function fitsOnePart(value: object, budget: number): boolean {
   let bytes = 0;
   while (pending.length) {
     const item = pending.pop();
+    if (item === undefined) continue;
     if (typeof item === 'string') bytes += item.length * 6 + 2;
     else if (typeof item === 'number' || typeof item === 'boolean' || item === null) bytes += 24;
     else if (typeof item !== 'object') return false;
@@ -401,9 +402,11 @@ function* jsonParts(value: unknown): Generator<string> {
   let count = 0;
   for (const key in value) {
     if (!Object.hasOwn(value, key)) continue;
+    const child = (value as Record<string, unknown>)[key];
+    if (!array && omitted(child)) continue;
     if (count++) yield ',';
     if (!array) { yield* stringParts(key); yield ':'; }
-    yield* jsonParts((value as Record<string, unknown>)[key]);
+    yield* jsonParts(omitted(child) ? null : child);
   }
   yield array ? ']' : '}';
 }

@@ -1,6 +1,5 @@
 import { constants, promises as fs } from 'fs';
 import path from 'path';
-import { randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { withConversationLogReadAdmission, ConversationLogReadPressureError, type ConversationReadReservation } from './conversationLogReadAdmission';
 import {
@@ -17,8 +16,7 @@ import type { StorageKey } from '@/shared/types/storage';
 import { isConversationDeleted } from './cancellation';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
-import { conversationLogFiles } from './conversationFiles';
-import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { conversationLogFiles, loadConversationFileMetadata } from './conversationFiles';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { scanConversationLogSequence, scanConversationLogSequenceAsync, requireAllocatableSequence, getConversationSequenceScanDiagnostics } from './conversationLogSequence';
 import { CONVERSATION_SEQUENCE_REGISTRY_LIMITS, admitSequenceRegistryKey, insertSequenceRegistryKey, newSequenceRegistryAccounting, refuseNewSequenceRegistryKey, sequenceRegistryDiagnostics,
@@ -29,11 +27,19 @@ import { withConversationLogWriter, withConversationPublicationIntent } from './
 import { traceSpan } from './turnTrace';
 import { freezeFinishedMessages } from './conversationMessages';
 import {
-  clearConversationLogPositions,
-  currentConversationLogPosition,
-  noteConversationLogPosition,
-  restoreConversationLogPosition,
-} from './conversationLogPosition';
+  chatHistory,
+  displayedMessage,
+  isInModelContext,
+  isNestedStep,
+  LoggedMessages,
+  mergeShownMessages,
+  noteChatEvents,
+  noteChatRewrite,
+  noteLogGrowth,
+  setChatHistory,
+  shownMessages,
+  type LogPosition,
+} from './shownMessages';
 import { answersOpenToolCallsItself, parkedToolCallIds } from './toolCallIds';
 
 const log = createLogger('backend/execution/flow/conversationLog');
@@ -125,7 +131,6 @@ export function _setConversationLogDirForTests(dir: string): string {
   // Counters are seeded from the store on cold start; switching stores must
   // re-seed from the new directory rather than reuse a stale counter.
   nextSeq.clear();
-  clearConversationLogPositions();
   sequenceAccounting.keyBytes = 0;
   sequenceAccounting.accountedCount = 0;
   return previous ?? dir;
@@ -133,104 +138,6 @@ export function _setConversationLogDirForTests(dir: string): string {
 
 function logFilePath(conversationId: string): string {
   return path.join(logDir(), `${conversationId}.jsonl`);
-}
-
-export const CONVERSATION_LOG_PART_BYTES = 16 * 1024 * 1024;
-const LOG_PART_FILE = /^\d{12}\.jsonl$/;
-
-function logPartDirectory(conversationId: string): string {
-  return path.join(logDir(), `${conversationId}.parts`);
-}
-
-function logPartFile(conversationId: string, index: number): string {
-  return path.join(logPartDirectory(conversationId), `${String(index).padStart(12, '0')}.jsonl`);
-}
-
-async function hasCompleteLogPart(conversationId: string, index: number): Promise<boolean> {
-  try {
-    const existing = await fs.lstat(logPartFile(conversationId, index));
-    return existing.isFile() && !existing.isSymbolicLink() && existing.size === CONVERSATION_LOG_PART_BYTES;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
-    throw error;
-  }
-}
-
-async function cleanupExtraLogParts(conversationId: string, completeParts: number): Promise<void> {
-  let entries: import('node:fs').Dirent[];
-  try { entries = await fs.readdir(logPartDirectory(conversationId), { withFileTypes: true }); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-    throw error;
-  }
-  for (const entry of entries) {
-    if (!entry.isFile() || !LOG_PART_FILE.test(entry.name) || Number.parseInt(entry.name, 10) < completeParts) continue;
-    await retryTransientFileOperation(() => fs.unlink(path.join(logPartDirectory(conversationId), entry.name)), {
-      label: 'conversation-log-part-cleanup',
-    });
-  }
-}
-
-async function syncCompleteLogParts(conversationId: string, totalBytes: number, firstPart = 0): Promise<void> {
-  const completeParts = Math.floor(totalBytes / CONVERSATION_LOG_PART_BYTES);
-  const directory = logPartDirectory(conversationId);
-  if (completeParts === 0) return cleanupExtraLogParts(conversationId, 0);
-  await fs.mkdir(directory, { recursive: true });
-  const parent = await fs.lstat(directory);
-  if (!parent.isDirectory() || parent.isSymbolicLink()) throw new Error('Conversation log part directory is unsafe');
-  const source = await fs.open(logFilePath(conversationId), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  const buffer = Buffer.alloc(64 * 1024);
-  try {
-    const sourceStat = await source.stat();
-    if (!sourceStat.isFile() || sourceStat.size < completeParts * CONVERSATION_LOG_PART_BYTES) {
-      throw new Error('Conversation log changed while its parts were being written');
-    }
-    for (let index = firstPart; index < completeParts; index++) {
-      const destination = logPartFile(conversationId, index);
-      if (await hasCompleteLogPart(conversationId, index)) continue;
-      const temporary = `${destination}.tmp-${randomUUID()}`;
-      let output: Awaited<ReturnType<typeof fs.open>> | undefined;
-      try {
-        output = await fs.open(temporary, 'wx', 0o600);
-        let copied = 0;
-        while (copied < CONVERSATION_LOG_PART_BYTES) {
-          const length = Math.min(buffer.length, CONVERSATION_LOG_PART_BYTES - copied);
-          const read = await source.read(buffer, 0, length, index * CONVERSATION_LOG_PART_BYTES + copied);
-          if (!read.bytesRead) throw new Error('Conversation log made no read progress while writing a part');
-          let written = 0;
-          while (written < read.bytesRead) {
-            const result = await output.write(buffer, written, read.bytesRead - written, copied + written);
-            if (!result.bytesWritten) throw new Error('Conversation log part made no write progress');
-            written += result.bytesWritten;
-          }
-          copied += read.bytesRead;
-        }
-        await output.sync();
-        await output.close();
-        output = undefined;
-        await replaceFileWithRetry(temporary, destination, { label: 'conversation-log-part-replace' });
-      } finally {
-        await output?.close().catch(() => undefined);
-        await fs.unlink(temporary).catch(() => undefined);
-      }
-    }
-  } finally {
-    await source.close();
-  }
-  if (firstPart === 0) await cleanupExtraLogParts(conversationId, completeParts);
-}
-
-async function healConversationLogParts(conversationId: string, totalBytes: number, appendStart?: number): Promise<void> {
-  try {
-    let firstPart = 0;
-    if (appendStart !== undefined) {
-      const completedBefore = Math.floor(appendStart / CONVERSATION_LOG_PART_BYTES);
-      if (completedBefore > 0 && await hasCompleteLogPart(conversationId, completedBefore - 1)) firstPart = completedBefore;
-    }
-    await syncCompleteLogParts(conversationId, totalBytes, firstPart);
-  } catch (error) {
-    log.warn('Conversation log parts will be repaired on the next read or append', { conversationId, error });
-  }
 }
 
 // Per-conversation append chains so concurrent appends for the same log never
@@ -320,9 +227,20 @@ export async function warmConversationSequence(conversationId: string): Promise<
   const key = ck(conversationId);
   if (nextSeq.has(key)) return;
   let max: number;
-  try { max = await scanConversationLogSequenceAsync(logFilePath(conversationId)); }
+  try { max = await savedSequence(conversationId) ?? await scanConversationLogSequenceAsync(logFilePath(conversationId)); }
   catch { return; }
-  // A synchronous allocation may have seeded the counter while this scan ran.
+  seedSequence(conversationId, key, max);
+}
+
+/** The highest sequence number of a chat that saved how much of its log it holds: only the rest is read. */
+async function savedSequence(conversationId: string): Promise<number | undefined> {
+  const saved = await loadConversationFileMetadata<SharedState>(conversationId);
+  if (!saved?.coveredLogPosition) return undefined;
+  return (await foldConversationLog(conversationId, saved.coveredLogPosition, () => undefined))?.sequence;
+}
+
+function seedSequence(conversationId: string, key: string, max: number): void {
+  // A synchronous allocation may have seeded the counter while the log was read.
   if (nextSeq.has(key) || ck(conversationId) !== key) return;
   try {
     requireAllocatableSequence(max + 1);
@@ -417,18 +335,6 @@ async function commitConversationWrite<T>(
   return task();
 }
 
-function noteCoveredLogPosition(
-  conversationId: string,
-  offset: number,
-  events: Iterable<{ seq?: unknown }>,
-): void {
-  let sequence = currentConversationLogPosition(conversationId)?.sequence ?? -1;
-  for (const event of events) {
-    if (Number.isSafeInteger(event.seq)) sequence = Math.max(sequence, event.seq as number);
-  }
-  noteConversationLogPosition(conversationId, { offset, sequence });
-}
-
 /**
  * Bus tap: persist a just-emitted (stamped) event to its conversation's log.
  * Events emitted while an earlier one is still waiting to be written join the
@@ -452,16 +358,16 @@ export function appendFromBus(event: ExecutionEvent): void {
       await retryConversationPublication(() => commitConversationWrite(state, () => withWorkspaceMutation(() =>
         withConversationPublicationIntent(conversationId, () =>
           withConversationLogWriter(logFilePath(conversationId), async writer => {
-            const appendStart = writer.position();
+            const start = writer.position();
             await traceSpan('log.write', () => writer.append(owned));
-            await healConversationLogParts(conversationId, writer.position(), appendStart);
-            noteCoveredLogPosition(conversationId, writer.position(), owned);
+            noteLogGrowth(state, start, writer.position(), owned);
           })))));
     } catch (error) {
       fenceConversationPublication('required bus event was not acknowledged durably', error);
       throw error;
     }
   }, state);
+  noteChatEvents(state, [event]);
   void trackCommit(conversationId, pending).catch((err) =>
     log.warn(`Failed to append event to conversation log ${event.conversationId}`, { err })
   );
@@ -487,14 +393,14 @@ export async function appendRawForState(state: SharedState, raws: RawExecutionEv
       owned => retryConversationPublication(() => commitConversationWrite(state, () => withWorkspaceMutation(() =>
         withConversationPublicationIntent(conversationId, () =>
           withConversationLogWriter(logFilePath(conversationId), async writer => {
-            const appendStart = writer.position();
+            const start = writer.position();
             await traceSpan('log.write', () => writer.append(owned));
-            await healConversationLogParts(conversationId, writer.position(), appendStart);
-            noteCoveredLogPosition(conversationId, writer.position(), owned as Array<{ seq?: unknown }>);
+            noteLogGrowth(state, start, writer.position(), owned as Array<{ seq?: unknown }>);
           }))))),
       undefined, owned => {
         for (const raw of owned) Object.assign(raw, { conversationId, seq: allocateSeq(conversationId), timestamp: Date.now() });
       });
+    noteChatEvents(state, raws);
     await trackCommit(conversationId, pending);
   } catch (err) {
     log.warn(`Failed to append ${raws.length} event(s) to conversation log ${conversationId}`, { err });
@@ -532,8 +438,8 @@ export async function flushConversationLogForRead(conversationId: string): Promi
 
 /**
  * Authoritatively replace a persisted conversation transcript while preserving
- * the append-only audit log. The log receives removals for every prior projected
- * message followed by the replacement in canonical order; the SharedState
+ * the append-only audit log. The log receives removals for every message the AI was
+ * given before, followed by the replacement in canonical order; the SharedState
  * snapshot is then persisted. A definitely uncommitted snapshot permits owned
  * suffix rollback; committed or unknown outcomes preserve the replacement.
  */
@@ -549,37 +455,34 @@ export async function replaceConversationTranscript(
 
   freezeFinishedMessages(replacement);
   const captured = replacement.slice();
-  const reservedEvents = state.messages.length + captured.length;
+  const reservedEvents = shownMessages(state).length + captured.length;
   let rewriteEnd = 0;
   return publishConversation(publicationKey(conversationId), null, () => withWorkspaceMutation(() => withConversationPublicationIntent(conversationId, () =>
     withConversationLogWriter(logFilePath(conversationId), async writer => {
       const originalMessages = state.messages;
-      const originalCoveredLogPosition = currentConversationLogPosition(conversationId, state.coveredLogPosition);
-      const projectedIds = await writer.activeMessageIds();
-      const baselineIds = projectedIds;
-      if (!baselineIds.length) {
-        for (const message of originalMessages) {
-          if (message.role !== 'system') baselineIds.push(message.id);
-        }
+      const originalPosition = chatHistory(state).covered;
+      const given = new Set(shownMessages(state).filter(isInModelContext).map(message => message.id));
+      if (!originalPosition) {
+        for (const message of projectModelContextMessages(await readConversationLog(conversationId) ?? [])) given.add(message.id);
       }
       let replacementEvents = 0;
       for (const message of captured) if (message.role !== 'system') replacementEvents++;
       // Seal the reserved high-water mark in the final durable event, so a
       // cold scan after restart cannot regress a successfully rewritten cursor.
-      let rewriteSeq = rewriteEnd - baselineIds.length - replacementEvents;
       function* events(): Generator<ExecutionEvent> {
-        for (const messageId of baselineIds) yield { type: 'message:removed', messageId, conversationId,
+        let rewriteSeq = rewriteEnd - given.size - replacementEvents;
+        for (const messageId of given) yield { type: 'message:removed', messageId, conversationId,
           seq: rewriteSeq++, timestamp: Date.now() } as ExecutionEvent;
         for (const message of captured) {
           if (message.role !== 'system') yield { type: 'message', message, conversationId,
             seq: rewriteSeq++, timestamp: Date.now() } as ExecutionEvent;
         }
       }
-      const appendStart = writer.position();
+      const start = writer.position();
       await commitConversationWrite(state, () => writer.append(events()));
-      await healConversationLogParts(conversationId, writer.position(), appendStart);
       state.messages = captured;
-      noteConversationLogPosition(conversationId, { offset: writer.position(), sequence: rewriteEnd - 1 });
+      const takeBack = noteChatRewrite(state, events());
+      noteLogGrowth(state, start, writer.position(), [{ seq: rewriteEnd - 1 }]);
       const commitsBefore = conversationPublicationSnapshotCommits();
       try { await persistConversationState(`conversations/${conversationId}` as StorageKey, state); }
       catch (error) {
@@ -591,7 +494,8 @@ export async function replaceConversationTranscript(
           try {
             await commitConversationWrite(state, () => writer.rollback());
             state.messages = originalMessages;
-            restoreConversationLogPosition(conversationId, originalCoveredLogPosition);
+            takeBack();
+            chatHistory(state).covered = originalPosition;
           } catch (rollbackError) {
             fenceConversationPublication('transcript rollback did not finish', rollbackError);
             log.error('Failed to roll back conversation transcript', { conversationId, rollbackError });
@@ -621,74 +525,86 @@ export async function readConversationLog(conversationId: string): Promise<Execu
 /** Keeps read/projection admission until the consumer has adopted or discarded the complete history. */
 export function withConversationLogEvents<T>(conversationId: string,
   consume: (events: ExecutionEvent[] | undefined) => Promise<T>, reservation?: ConversationReadReservation): Promise<T> {
-  return withConversationLogEventsFrom(conversationId, 0, events => consume(events), reservation);
+  const events: ExecutionEvent[] = [];
+  return foldConversationLog(conversationId, undefined, event => { events.push(event); }, reservation,
+    end => consume(end && events));
 }
 
-async function withConversationLogEventsFrom<T>(
+/** A crash can leave a broken last line; whatever is appended after it starts on a new one. */
+async function startsAtLine(handle: Awaited<ReturnType<typeof fs.open>>, offset: number, size: number): Promise<boolean> {
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > size) return false;
+  if (offset === 0 || offset === size) return true;
+  const around = Buffer.alloc(2);
+  await handle.read(around, 0, 2, offset - 1);
+  return around.includes(0x0a);
+}
+
+/**
+ * Reads the log after `covered`, one event at a time, or all of it when the log has no line there.
+ * Accepting an event a second time changes nothing, so that is always safe. Resolves to where the
+ * log ends now, or to undefined without a log. `consume` still runs within the memory this read
+ * was granted.
+ */
+async function foldConversationLog<T = LogPosition | undefined>(
   conversationId: string,
-  coveredOffset: number,
-  consume: (events: ExecutionEvent[] | undefined, endOffset: number) => Promise<T>,
+  covered: LogPosition | undefined,
+  accept: (event: ExecutionEvent) => void,
   reservation?: ConversationReadReservation,
+  consume: (end: LogPosition | undefined) => Promise<T> = async end => end as T,
 ): Promise<T> {
-  if (!SAFE_ID.test(conversationId)) return consume(undefined, 0);
+  if (!SAFE_ID.test(conversationId)) return consume(undefined);
   let handle: Awaited<ReturnType<typeof fs.open>>;
   try {
     handle = await fs.open(logFilePath(conversationId), constants.O_RDONLY | constants.O_NONBLOCK);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return consume(undefined, 0);
-    log.error(`Error reading conversation log ${conversationId}:`, error);
-    return consume(undefined, 0);
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log.error(`Error reading conversation log ${conversationId}:`, error);
+    return consume(undefined);
   }
   let consuming = false;
   try {
     const stat = await handle.stat();
-    if (!stat.isFile()) { consuming = true; return await consume(undefined, 0); }
-    if (coveredOffset === 0) await healConversationLogParts(conversationId, stat.size);
-    let readOffset = Number.isSafeInteger(coveredOffset) && coveredOffset >= 0 && coveredOffset <= stat.size
-      ? coveredOffset
-      : 0;
-    if (readOffset > 0) {
-      const boundary = Buffer.alloc(1);
-      const { bytesRead } = await handle.read(boundary, 0, 1, readOffset - 1);
-      if (bytesRead !== 1 || boundary[0] !== 0x0a) readOffset = 0;
-    }
-    return await withConversationLogReadAdmission(stat.size - readOffset, async () => {
-      const events: ExecutionEvent[] = [];
+    if (!stat.isFile()) { consuming = true; return await consume(undefined); }
+    const start = covered && await startsAtLine(handle, covered.offset, stat.size) ? covered.offset : 0;
+    return await withConversationLogReadAdmission(stat.size - start, async () => {
       const buffer = Buffer.alloc(64 * 1024);
       const decoder = new StringDecoder('utf8');
       let fragments: string[] = [];
-      let skipped = 0;
+      let skipped = 0, sequence = covered?.sequence ?? -1;
       const parse = (line: string) => {
         if (!line.trim()) return;
-        try { events.push(JSON.parse(line) as ExecutionEvent); } catch { skipped++; }
+        let event: ExecutionEvent;
+        try { event = JSON.parse(line) as ExecutionEvent; } catch { skipped++; return; }
+        if (!event) return;
+        if (Number.isSafeInteger(event.seq)) sequence = Math.max(sequence, event.seq);
+        accept(event);
       };
-      const accept = (text: string) => {
-        let start = 0;
+      const split = (text: string) => {
+        let from = 0;
         for (;;) {
-          const end = text.indexOf('\n', start);
-          if (end < 0) { if (start < text.length) fragments.push(text.slice(start)); break; }
-          fragments.push(text.slice(start, end));
-          parse(fragments.join('')); fragments = []; start = end + 1;
+          const end = text.indexOf('\n', from);
+          if (end < 0) { if (from < text.length) fragments.push(text.slice(from)); break; }
+          fragments.push(text.slice(from, end));
+          parse(fragments.join('')); fragments = []; from = end + 1;
         }
       };
-      let offset = readOffset;
+      let offset = start;
       while (offset < stat.size) {
         const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, stat.size - offset), offset);
         if (!bytesRead) throw new Error('Conversation history changed during reading. Retry the read.');
-        offset += bytesRead; accept(decoder.write(buffer.subarray(0, bytesRead)));
+        offset += bytesRead; split(decoder.write(buffer.subarray(0, bytesRead)));
       }
-      accept(decoder.end());
+      split(decoder.end());
       if (fragments.length) parse(fragments.join(''));
       if (skipped) log.warn(`Skipped ${skipped} unparseable line(s) in conversation log ${conversationId} (truncated append?)`);
       consuming = true;
-      return consume(events, stat.size);
+      return consume({ offset: stat.size, sequence });
     }, reservation);
   } catch (error) {
     if (error instanceof ConversationLogReadPressureError) throw error;
     // Retain legacy storage-I/O fallback, but never swallow consumer or changed-history errors.
     if (!consuming && (error as NodeJS.ErrnoException).code) {
       log.error(`Error reading conversation log ${conversationId}:`, error);
-      return consume(undefined, 0);
+      return consume(undefined);
     }
     throw error;
   } finally { await handle.close(); }
@@ -756,13 +672,6 @@ export async function deleteConversationLog(conversationId: string): Promise<voi
         log.warn(`Error deleting conversation log ${conversationId}:`, error);
       }
     }
-    try {
-      await retryTransientFileOperation(() => fs.rm(logPartDirectory(conversationId), { recursive: true, force: true }), {
-        label: 'conversation-log-parts-delete',
-      });
-    } catch (error) {
-      log.warn(`Error deleting conversation log parts ${conversationId}:`, error);
-    }
   });
 }
 
@@ -784,7 +693,7 @@ export async function deleteConversationLog(conversationId: string): Promise<voi
  *    it must never erase the canonical Chat transcript.
  */
 export function projectMessages(events: ExecutionEvent[]): FlujoChatMessage[] {
-  return projectMessageEvents(events, false);
+  return projectLoggedMessages('shown', events).map(displayedMessage);
 }
 
 /**
@@ -794,86 +703,13 @@ export function projectMessages(events: ExecutionEvent[]): FlujoChatMessage[] {
  * projectMessages instead.
  */
 export function projectModelContextMessages(events: ExecutionEvent[]): FlujoChatMessage[] {
-  return projectMessageEvents(events, true);
+  return projectLoggedMessages('context', events);
 }
 
-function projectMessageEvents(
-  events: ExecutionEvent[],
-  applyContextRemovals: boolean,
-  initial: readonly FlujoChatMessage[] = [],
-): FlujoChatMessage[] {
-  const messages: FlujoChatMessage[] = [...initial];
-  const indexById = new Map(messages.map((message, index) => [message.id, index]));
-  // The first Codex live-streaming release used SDK-local ids such as
-  // `stream_codex_item_0`. Codex restarts that numbering on later model calls,
-  // so distinct durable messages written during that release can share an id.
-  // New messages carry a per-call namespace; preserve every legacy collision
-  // here so old conversations recover on their next detail fetch.
-  const legacyCodexIdOccurrences = new Map<string, number>();
-  for (const message of messages) {
-    const match = message.id.match(/^(stream_codex_item_.*?)(?:_legacy_(\d+))?$/);
-    if (!match) continue;
-    legacyCodexIdOccurrences.set(match[1], Math.max(
-      legacyCodexIdOccurrences.get(match[1]) ?? 0,
-      match[2] ? Number(match[2]) : 1,
-    ));
-  }
-
-  for (const event of events) {
-    if (event.type === 'message') {
-      const incoming = event.message;
-      if (!incoming || !incoming.id) continue;
-      if (incoming.role === 'system') continue;
-      const depth = event.depth ?? 0;
-      let projectedId = incoming.id;
-      let existingIndex = indexById.get(projectedId);
-      if (existingIndex !== undefined && /^stream_codex_item_/.test(projectedId)) {
-        const occurrence = (legacyCodexIdOccurrences.get(projectedId) ?? 1) + 1;
-        legacyCodexIdOccurrences.set(projectedId, occurrence);
-        projectedId = `${projectedId}_legacy_${occurrence}`;
-        existingIndex = undefined;
-      } else if (!legacyCodexIdOccurrences.has(projectedId)) {
-        legacyCodexIdOccurrences.set(projectedId, 1);
-      }
-      const withRecoveredId =
-        projectedId === incoming.id ? incoming : { ...incoming, id: projectedId };
-      const { executionOrigin: _discardedOrigin, ...untrustedFields } = withRecoveredId;
-      // Provenance belongs to the log event, not its caller-controlled message.
-      // Legacy events remain unknown rather than inferring origin from content.
-      const projected: FlujoChatMessage = {
-        ...untrustedFields,
-        ...(depth > 0 ? { depth } : {}),
-        ...(!applyContextRemovals && (event.messageOrigin === 'input' || event.messageOrigin === 'internal')
-          ? { executionOrigin: event.messageOrigin } : {}),
-      } as FlujoChatMessage;
-      if (existingIndex !== undefined) {
-        messages[existingIndex] = projected;
-      } else {
-        indexById.set(projectedId, messages.length);
-        messages.push(projected);
-      }
-    } else if (event.type === 'node:changed-files') {
-      const nodeId = event.node?.nodeId;
-      if (!nodeId || event.changedFiles.length === 0) continue;
-      for (let i = messages.length - 1; i >= 0; i--) {
-        if (messages[i].processNodeId !== nodeId) continue;
-        messages[i] = {
-          ...messages[i],
-          changedFiles: event.changedFiles.map(({ path, status }) => ({ path, status })),
-        };
-        break;
-      }
-    } else if (applyContextRemovals && event.type === 'message:removed') {
-      const existingIndex = indexById.get(event.messageId);
-      if (existingIndex === undefined) continue;
-      messages.splice(existingIndex, 1);
-      indexById.delete(event.messageId);
-      for (const [id, i] of indexById) {
-        if (i > existingIndex) indexById.set(id, i - 1);
-      }
-    }
-  }
-  return messages;
+function projectLoggedMessages(view: 'shown' | 'context', events: ExecutionEvent[]): FlujoChatMessage[] {
+  const logged = new LoggedMessages(view, [], true);
+  for (const event of events) logged.accept(event);
+  return logged.list();
 }
 
 // Change signature for the reconcile diff: which fields make a message "the
@@ -922,11 +758,14 @@ export async function reconcileConversationLog(
 
   const baselineById = new Map(baseline.map((m) => [m.id, m]));
   const currentIds = new Set(current.map((m) => m.id));
+  const { logged } = chatHistory(state);
+  const historyKnown = logged.list().length > 0;
 
   const raws: RawExecutionEvent[] = [];
   for (const m of current) {
     const previous = baselineById.get(m.id);
-    if (!previous || messageSignature(previous) !== messageSignature(m)
+    if (!previous || (historyKnown && !logged.has(m.id))
+      || (previous !== m && messageSignature(previous) !== messageSignature(m))
       || (m.role === 'user' && inputMessageIds.has(m.id))) {
       raws.push({ type: 'message', message: m,
         ...(inputMessageIds.has(m.id) ? { messageOrigin: 'input' as const } : {}) });
@@ -1029,122 +868,48 @@ export function repairDanglingToolCalls(
 }
 
 /**
- * Crash recovery: fold log messages missing from a storage-loaded snapshot
- * back into the state. Per-step durability is the LOG (appends); the full
- * SharedState snapshot is only written at run boundaries, so a crash mid-run
- * leaves the snapshot behind the log. Adopt the log's parent-level projection
- * (depth>0 subflow steps are display-only and never enter the transcript)
- * ONLY when it strictly extends the snapshot — every snapshot message id
- * present, plus at least one more. Anything else (no log, log incomplete or
- * diverged) keeps the snapshot untouched. Returns true when recovery applied.
+ * Folds in what the log holds beyond a loaded state. Every step is appended to the log at once,
+ * the state is only saved now and then, so a crash leaves the state behind.
+ *
+ * A saved chat says how much of the log it already holds, and only the rest is read. A chat saved
+ * by FLUJO 3.51.4 or older, or one that lost a message file, is read from the whole log once: its
+ * messages for the AI are replaced only when the log holds all of them and more. Otherwise the
+ * two have gone different ways and the saved ones stay. Returns true when messages were added.
  */
 export async function recoverMessagesFromLog(state: SharedState, reservation?: ConversationReadReservation): Promise<boolean> {
   if (state.ephemeral) return false;
   const conversationId = state.conversationId;
   if (!conversationId || !SAFE_ID.test(conversationId)) return false;
 
-  const covered = state.coveredLogPosition;
-  if (covered && Number.isSafeInteger(covered.offset) && covered.offset >= 0
-    && Number.isSafeInteger(covered.sequence) && covered.sequence >= -1) {
-    return withConversationLogEventsFrom(conversationId, covered.offset, async (events, endOffset) => {
-      if (!events) return false;
-      const before = state.messages;
-      const recovered = projectMessageEvents(events, true, before).filter((message) => !((message.depth ?? 0) > 0));
-      let sequence = covered.sequence;
-      for (const event of events) if (Number.isSafeInteger(event.seq)) sequence = Math.max(sequence, event.seq);
-      state.coveredLogPosition = { offset: endOffset, sequence };
-      const changed = recovered.length !== before.length || recovered.some((message, index) => message !== before[index]);
-      if (!changed) return false;
-      log.info(`Recovered ${events.length} event(s) after the saved log position for ${conversationId}.`);
-      state.messages = recovered;
-      return true;
-    }, reservation);
-  }
-
-  return withConversationLogEventsFrom(conversationId, 0, async (events, endOffset) => {
-    if (!events) return false;
-
-    const projectedParent = projectModelContextMessages(events).filter((message) => !((message.depth ?? 0) > 0));
-    const snapshotIds = (state.messages ?? [])
-      .filter((message) => message.role !== 'system' && !!message.id)
-      .map((message) => message.id);
-    const projectedIds = new Set(projectedParent.map((message) => message.id));
-    if (!snapshotIds.every((id) => projectedIds.has(id)) || projectedParent.length < snapshotIds.length) return false;
-    let sequence = -1;
-    for (const event of events) if (Number.isSafeInteger(event.seq)) sequence = Math.max(sequence, event.seq);
-    state.coveredLogPosition = { offset: endOffset, sequence };
-    if (projectedParent.length === snapshotIds.length) return false;
-
-    log.info(
-      `Recovered ${projectedParent.length - snapshotIds.length} message(s) from the conversation log for ${conversationId} (snapshot was behind).`
-    );
-    state.messages = projectedParent;
-    return true;
+  const { covered, logged: known } = chatHistory(state);
+  const before = state.messages ?? [];
+  const logged = covered ? known : new LoggedMessages('shown', [], true);
+  const context = covered ? new LoggedMessages('context', before) : new LoggedMessages('context', [], true);
+  const end = await foldConversationLog(conversationId, covered, event => {
+    logged.accept(event);
+    context.accept(event);
   }, reservation);
-}
+  const reached = end ?? { offset: 0, sequence: covered?.sequence ?? -1 };
+  if (end) seedSequence(conversationId, ck(conversationId), reached.sequence);
+  const recovered = context.list().filter(message => !isNestedStep(message));
 
-/**
- * Inverse of recoverMessagesFromLog: repair a log that lost events so the
- * projection fell BEHIND the SharedState snapshot (issue #49). The
- * conversation-log bus tap used to drop every event of a planned
- * (saveConversations) run because FlowExecutor.conversationStates was
- * per-instance; the fix global-backs that map, but conversations already
- * written keep a complete `.json` snapshot and a truncated `.jsonl` (often just
- * the turn-start reconcile line). Because the display route prefers the
- * projection, those still render as one message until the log is rebuilt.
- *
- * We rebuild ONLY when it is safe and clearly the #49 signature:
- *  - a log exists, and
- *  - its parent-level projection is STRICTLY shorter than the snapshot's
- *    non-system messages, and
- *  - every projected id still exists in the snapshot (a subset) — so we are
- *    extending a truncated prefix, not clobbering a legitimately diverged log
- *    (edited/pruned history, where lengths match or ids differ).
- * On a match the snapshot-only messages are APPENDED as `message` events
- * (system messages excluded). Existing audit history and context tombstones
- * remain intact. The authoritative active messages are returned for display;
- * otherwise this returns undefined and leaves the log untouched. Resource pressure propagates.
- */
-export async function repairTruncatedConversationLog(
-  state: SharedState,
-): Promise<FlujoChatMessage[] | undefined> {
-  if (state.ephemeral) return undefined;
-  if (isExecutionProtectedState(state) && !state.executionExtensionContext) return undefined;
-  if (state.personaAttribution && !state.executionAuthority) {
-    // A read/detail route must never rewrite a Persona-owned transcript. The
-    // dispatcher may perform this repair only after reinstalling live authority.
-    return undefined;
+  if (covered) {
+    chatHistory(state).covered = reached;
+    if (recovered.length === before.length && recovered.every((message, index) => message === before[index])) return false;
+    state.messages = recovered;
+    log.info(`Recovered what ${conversationId} logged after it was last saved.`);
+    return true;
   }
-  const conversationId = state.conversationId;
-  if (!conversationId || !SAFE_ID.test(conversationId)) return undefined;
 
-  return withConversationLogEvents(conversationId, async events => {
-  if (!events) return undefined; // no log — route falls back to the snapshot itself
-
-  const projectedParent = projectModelContextMessages(events).filter((m) => !((m.depth ?? 0) > 0));
-  const snapshot = (state.messages ?? []).filter((m) => m.role !== 'system' && !!m.id);
-  // Not the truncation signature: log is level with / ahead of the snapshot.
-  if (projectedParent.length >= snapshot.length) return undefined;
-  const snapshotIds = new Set(snapshot.map((m) => m.id));
-  // Diverged (not a truncated prefix) — don't clobber a legitimately edited log.
-  if (!projectedParent.every((m) => snapshotIds.has(m.id))) return undefined;
-
-  const projectedIds = new Set(projectedParent.map((message) => message.id));
-  const missing = snapshot.filter((message) => !projectedIds.has(message.id));
-  try {
-    await appendRawForState(
-      state,
-      missing.map((message) => ({ type: 'message' as const, message })),
-    );
-    log.info(
-      `Repaired truncated conversation log for ${conversationId} from snapshot (${projectedParent.length} → ${snapshot.length} active message(s), ${missing.length} append(s)); issue #49 self-heal.`
-    );
-  } catch (err) {
-    log.warn(`Failed to repair truncated conversation log ${conversationId}`, { err });
-    // Still return the snapshot for display; the append can retry next read.
-  }
-  return snapshot;
-  });
+  const given = before.filter(message => message.role !== 'system' && !!message.id);
+  const adopted = recovered.length > given.length && given.every(message => context.has(message.id));
+  if (adopted) state.messages = recovered;
+  const inContext = new Set(state.messages?.map(message => message.id));
+  const shown = mergeShownMessages(logged.list(), known.list()).map(message =>
+    isInModelContext(message) && !inContext.has(message.id) ? { ...message, outOfContext: true as const } : message);
+  setChatHistory(state, shown, reached);
+  if (adopted) log.info(`Recovered ${recovered.length - given.length} message(s) from the conversation log for ${conversationId}.`);
+  return adopted;
 }
 
 export interface RecoveredConversationTranscript {
@@ -1152,48 +917,28 @@ export interface RecoveredConversationTranscript {
   source: 'snapshot' | 'durable-log';
 }
 
-/**
- * Resolve the canonical Chat transcript and self-heal recoverable persistence
- * gaps. The JSONL is the durable source of truth for anything it observed;
- * context tombstones are ignored, and snapshot-only messages are merged as a
- * crash/legacy fallback. This function never mutates `state.messages`, because
- * that array is the active model-context view.
- */
-export async function recoverConversationTranscript(
-  state: SharedState,
-): Promise<RecoveredConversationTranscript> {
-  const snapshot = (state.messages ?? [])
-    .filter((message) => message.role !== 'system')
-    .map((message) => {
-      const projected = { ...message, id: message.id || crypto.randomUUID() };
-      // Snapshots may contain round-tripped input. Only log events can attest
-      // origin, including when snapshot-only messages fill a damaged log gap.
-      delete projected.executionOrigin;
-      return projected;
-    });
-  if (state.ephemeral) return { messages: snapshot, source: 'snapshot' };
-
-  const conversationId = state.conversationId;
-  if (!conversationId || !SAFE_ID.test(conversationId)) {
-    return { messages: snapshot, source: 'snapshot' };
+/** Everything the chat shows, with what was logged since `state` was saved. `state` stays as it is. */
+export async function recoverConversationTranscript(state: SharedState): Promise<RecoveredConversationTranscript> {
+  const view = { ...state };
+  if (!state.ephemeral && SAFE_ID.test(state.conversationId ?? '')) {
+    await flushConversationLogForRead(state.conversationId!);
+    const { logged, covered } = chatHistory(state);
+    setChatHistory(view, logged.list(), covered);
+    await recoverMessagesFromLog(view);
   }
-
-  await flushConversationLogForRead(conversationId);
-  await repairTruncatedConversationLog(state);
-  return withConversationLogEvents(conversationId, async events => {
-  const durable = events ? projectMessages(events) : [];
-  if (durable.length === 0) return { messages: snapshot, source: 'snapshot' };
-
-  // A crash can leave the materialized snapshot one append ahead of a damaged
-  // log tail. Keep all durable history, then surface any snapshot-only messages
-  // until a later successful self-heal makes them durable too.
-  const durableIds = new Set(durable.map((message) => message.id));
-  const snapshotOnly = snapshot.filter((message) => !durableIds.has(message.id));
   return {
-    messages: [...durable, ...snapshotOnly],
-    source: 'durable-log',
+    messages: shownMessages(view).map(displayedMessage),
+    source: chatHistory(view).logged.list().length > 0 ? 'durable-log' : 'snapshot',
   };
+}
+
+/** Did the chat change after `covered`? Then the messages saved with that position are not all of them. */
+export async function hasMessagesAfter(conversationId: string, covered: LogPosition): Promise<boolean> {
+  let changed = false;
+  await foldConversationLog(conversationId, covered, event => {
+    changed ||= event.type === 'message' || event.type === 'message:removed' || event.type === 'node:changed-files';
   });
+  return changed;
 }
 
 /** True if a persisted log exists for this conversation. */

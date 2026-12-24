@@ -1,6 +1,8 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 
+/** A finished message never changes in place. Only this function freezes one, always as a whole. */
 export function freezeFinishedMessage<T extends FlujoChatMessage>(message: T): T {
+  if (Object.isFrozen(message)) return message;
   const pending: object[] = [message];
   const seen = new Set<object>();
   while (pending.length > 0) {

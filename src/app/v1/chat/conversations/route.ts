@@ -8,6 +8,7 @@ import { readPlainFile } from '@/utils/readPlainFile';
 import { createLogger } from '@/utils/logger';
 import { SharedState } from '@/backend/execution/flow/types';
 import { Flow } from '@/shared/types/flow';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import { assertSafeCollectionId } from '@/utils/storage/backend';
 import {
   conversationStateFile,
@@ -15,6 +16,7 @@ import {
   deleteConversationFile,
   loadConversationFile,
   saveConversationFile,
+  savedConversationMessages,
 } from '@/backend/execution/flow/conversationFiles';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
@@ -32,7 +34,7 @@ import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSA
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { collectPinnedConversationIds } from '@/utils/shared/conversationPins';
 import { deleteConversationLog } from '@/backend/execution/flow/conversationLog';
-import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
+import { isInterruptedRun, reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import type { StorageKey } from '@/shared/types/storage';
 import {
   conversationSidebarTitle,
@@ -40,6 +42,7 @@ import {
   listConversationSummaries,
   persistConversationSummary,
   persistConversationSummaryStrict,
+  withTitleMessage,
 } from '@/backend/execution/flow/conversationSummaryStore';
 import { flowService } from '@/backend/services/flow';
 import { deleteChatProject } from '@/backend/services/projects/chatProjectBindings';
@@ -160,21 +163,16 @@ function descendantIds(items: ConversationListItem[], ancestorId: string): Set<s
  *  Handles plain-string content and the multimodal array/object shapes (by
  *  stringifying non-string content). Short-circuits on the first match and
  *  never returns the matched text. */
-function messageContentMatches(state: SharedState, qLower: string): boolean {
-  const messages = Array.isArray(state?.messages) ? state.messages : [];
-  for (const m of messages) {
-    const content: unknown = m.content;
-    if (typeof content === 'string') {
-      if (content.toLowerCase().includes(qLower)) return true;
-    } else if (content != null) {
-      try {
-        if (JSON.stringify(content).toLowerCase().includes(qLower)) return true;
-      } catch {
-        /* ignore unstringifiable content */
-      }
-    }
+async function messageContentMatches(conversationId: string, saved: object, qLower: string): Promise<boolean> {
+  for await (const messages of savedConversationMessages(conversationId, saved)) {
+    if (messages.some(message => messageMatches(message, qLower))) return true;
   }
   return false;
+}
+
+function messageMatches({ content }: FlujoChatMessage, qLower: string): boolean {
+  const text = typeof content === 'string' ? content : JSON.stringify(content ?? '');
+  return text.toLowerCase().includes(qLower);
 }
 
 // Define the expected structure for the POST request body
@@ -394,7 +392,7 @@ async function GET_handler(request: NextRequest) {
         let base: CachedConversationListItem;
         // Content search always needs the parsed body, so it bypasses the
         // summary-only cache-hit fast path (it still repopulates the cache).
-        let parsedState: SharedState | undefined;
+        let saved: object | undefined;
         const cacheHit = !!cached && cached.snapshotIdentity === snapshotIdentity;
         if (cacheHit && !contentSearch) {
           base = cached!.item;
@@ -409,13 +407,14 @@ async function GET_handler(request: NextRequest) {
             maxBytes: contentSearch ? MAX_CONTENT_SCAN_BYTES : undefined,
             signal: request.signal,
           })).toString('utf-8');
-          const state = JSON.parse(fileContent) as SharedState;
+          saved = JSON.parse(fileContent) as object;
+          let state = await withTitleMessage(conversationIdFromFile, saved);
           if (isExecutionProtectedState(state)) return null;
-          parsedState = state;
           if (!personaControlAllowed && isPersonaOwnedConversationState(state)) return null;
           // On the first sidebar load after a process restart, convert a running
           // record owned by the prior process into a durable interrupted state.
-          if (!isPersonaOwnedConversationState(state)) {
+          if (!isPersonaOwnedConversationState(state) && isInterruptedRun(state)) {
+            state = await loadConversationFile(conversationIdFromFile, state);
             await reconcileInterruptedRecovery(
               `conversations/${state.conversationId || conversationIdFromFile}` as StorageKey,
               state,
@@ -476,7 +475,7 @@ async function GET_handler(request: NextRequest) {
         // Content search (issue #182): exclude conversations whose message
         // bodies don't contain the term. Only the id/metadata projection is
         // returned below — the matched text itself never leaves the server.
-        if (contentSearch && (!parsedState || !messageContentMatches(parsedState, contentQuery))) {
+        if (contentSearch && !(saved && await messageContentMatches(conversationIdFromFile, saved, contentQuery))) {
           return null;
         }
 

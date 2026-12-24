@@ -18,8 +18,9 @@ import { persistConversationSummaryStrict } from '@/backend/execution/flow/conve
 import { deleteModelTurnArchive } from '@/backend/execution/flow/modelTurnArchive';
 import { deleteCollectionItem } from '@/utils/storage/backend';
 import {
-  listConversationFileEntries,
+  listConversationFileMetadata,
   loadConversationFile,
+  loadConversationFileMetadata,
   saveConversationFile,
 } from '@/backend/execution/flow/conversationFiles';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -90,7 +91,10 @@ function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-function stateBelongsToPersona(state: SharedState, personaId: string): boolean {
+function stateBelongsToPersona(
+  state: Pick<SharedState, 'personaAttribution' | 'personaTargetId' | 'personaInstructionContext'>,
+  personaId: string,
+): boolean {
   return state.personaAttribution?.personaId === personaId
     || state.personaTargetId === personaId
     || state.personaInstructionContext?.personaId === personaId;
@@ -151,7 +155,7 @@ function anonymizePersonaConversationState(state: SharedState): void {
 }
 
 async function anonymizePersonaConversations(personaId: string): Promise<void> {
-  const entries = await listConversationFileEntries<SharedState>();
+  const entries = await listConversationFileMetadata<SharedState>();
   const liveStates = FlowExecutor.conversationStates;
   const durableIds = new Set<string>();
 
@@ -160,17 +164,14 @@ async function anonymizePersonaConversations(personaId: string): Promise<void> {
     // same lease as every conversation writer; otherwise a stale scan could
     // erase a newer archive or a concurrent writer could restore its identity.
     await withConversationExecutionLock(id, async () => {
-      const current = await loadConversationFile<SharedState | undefined>(
-        id,
-        undefined,
-      );
+      const current = await loadConversationFileMetadata<SharedState>(id);
       if (!current) return;
       // Rebuild every prior anonymized archive too. This makes a retry complete
       // an interrupted sidecar write even though its identifying fields were
       // deliberately removed by the already-successful snapshot write.
       if (!stateBelongsToPersona(current, personaId) && !current.personaArchived) return;
       durableIds.add(id);
-      const archived = structuredClone(current);
+      const archived = (await loadConversationFile<SharedState | undefined>(id, undefined))!;
       anonymizePersonaConversationState(archived);
       await saveConversationFile(id, archived);
       await persistConversationSummaryStrict(id, archived);

@@ -26,7 +26,6 @@ import {
   recoverMessagesFromLog,
   repairDanglingToolCalls,
   INTERRUPTED_TOOL_RESULT_CONTENT,
-  repairTruncatedConversationLog,
   allocateSeq,
   latestSequence,
   _setConversationLogDirForTests,
@@ -38,6 +37,7 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { ExecutionEvent, MessageEvent } from '@/shared/types/execution/events';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { setChatHistory } from '@/backend/execution/flow/shownMessages';
 
 let tmpDir: string;
 let previousDir: string;
@@ -139,23 +139,6 @@ describe('conversation log store', () => {
 
     const events = await readConversationLog(convId);
     expect(events?.map((e) => e.type)).toEqual(['run:start', 'message', 'run:done']);
-  });
-
-  it('cuts the compatibility log into complete 16 MB parts', async () => {
-    const convId = 'conv-store-parts';
-    const content = 'x'.repeat(16 * 1024 * 1024);
-    await appendRawForState(makeState(convId), [{ type: 'message', message: msg('large', 'assistant', content) }]);
-
-    const parts = path.join(tmpDir, `${convId}.parts`);
-    expect(await fs.readdir(parts)).toEqual(['000000000000.jsonl']);
-    const part = path.join(parts, '000000000000.jsonl');
-    expect((await fs.stat(part)).size).toBe(16 * 1024 * 1024);
-    await fs.unlink(part);
-    const stored = await readConversationLog(convId);
-    expect((stored?.[0] as MessageEvent).message.content).toBe(content);
-    expect((await fs.stat(part)).size).toBe(16 * 1024 * 1024);
-    await deleteConversationLog(convId);
-    await expect(fs.stat(parts)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('filters transient event types (model:delta, run:paused) out of the log', async () => {
@@ -446,7 +429,7 @@ describe('recoverMessagesFromLog (crash recovery: snapshot behind the log)', () 
     const convId = 'conv-recover-stale';
     const state = makeState(convId);
     state.messages = [msg('u1', 'user', 'task')];
-    await appendRawForState(state, [
+    await appendRawForState(makeState(convId), [
       { type: 'message', message: msg('u1', 'user', 'task') },
       { type: 'message', message: msg('a1', 'assistant', 'streamed mid-run') },
       { type: 'message', message: msg('t1', 'tool', 'tool result') },
@@ -465,7 +448,8 @@ describe('recoverMessagesFromLog (crash recovery: snapshot behind the log)', () 
     await appendRawForState(live, [{ type: 'message', message: original }]);
     const filename = path.join(tmpDir, `${convId}.jsonl`);
     const covered = { offset: (await fs.stat(filename)).size, sequence: await latestSequence(convId) };
-    const snapshot = { ...live, messages: [original], coveredLogPosition: covered } as SharedState;
+    const snapshot = { ...makeState(convId), messages: [original] };
+    setChatHistory(snapshot, [original], covered);
 
     const later = msg('a1', 'assistant', 'durable after the snapshot');
     live.messages = [original, later];
@@ -481,11 +465,55 @@ describe('recoverMessagesFromLog (crash recovery: snapshot behind the log)', () 
     expect(snapshot.messages.map((message) => message.id)).toEqual(['u1', 'a1']);
   });
 
+  it('starts over when the log was replaced by a shorter one, and keeps what was saved', async () => {
+    const convId = 'conv-recover-replaced-log';
+    await appendRawForState(makeState(convId), [{ type: 'message', message: msg('u2', 'user') }]);
+    const snapshot = { ...makeState(convId), messages: [msg('u1', 'user'), msg('a1', 'assistant')] };
+    setChatHistory(snapshot, snapshot.messages, { offset: 1_000_000, sequence: 40 });
+
+    expect(await recoverMessagesFromLog(snapshot)).toBe(true);
+    expect(snapshot.messages.map((message) => message.id)).toEqual(['u1', 'a1', 'u2']);
+  });
+
+  it('continues after a line that a crash cut short', async () => {
+    const convId = 'conv-recover-cut-line';
+    const live = makeState(convId);
+    await appendRawForState(live, [{ type: 'message', message: msg('u1', 'user') }]);
+    const filename = path.join(tmpDir, `${convId}.jsonl`);
+    await fs.appendFile(filename, '{"type":"message","mess');
+    const covered = { offset: (await fs.stat(filename)).size, sequence: 0 };
+    await appendRawForState(live, [{ type: 'message', message: msg('a1', 'assistant') }]);
+
+    const snapshot = { ...makeState(convId), messages: [msg('u1', 'user')] };
+    setChatHistory(snapshot, snapshot.messages, covered);
+    expect(await recoverMessagesFromLog(snapshot)).toBe(true);
+    expect(snapshot.messages.map((message) => message.id)).toEqual(['u1', 'a1']);
+  });
+
+  it('folds in ten thousand removed messages without looking at each of the others again', async () => {
+    const convId = 'conv-recover-removals';
+    const count = 10_000;
+    const ids = Array.from({ length: count }, (_, index) => `m${index}`);
+    await appendRawForState(makeState(convId), [
+      ...ids.map(id => ({ type: 'message' as const, message: msg(id, 'user') })),
+      ...ids.slice(0, -1).map(messageId => ({ type: 'message:removed' as const, messageId })),
+    ]);
+    const splice = jest.spyOn(Array.prototype, 'splice');
+    try {
+      const state = makeState(convId);
+      await recoverMessagesFromLog(state);
+      expect(state.messages.map(message => message.id)).toEqual([ids.at(-1)]);
+      expect(splice.mock.calls.length).toBeLessThan(count);
+    } finally {
+      splice.mockRestore();
+    }
+  });
+
   it('excludes depth>0 subflow steps from recovery (display-only, never transcript)', async () => {
     const convId = 'conv-recover-depth';
     const state = makeState(convId);
     state.messages = [msg('u1', 'user')];
-    await appendRawForState(state, [
+    await appendRawForState(makeState(convId), [
       { type: 'message', message: msg('u1', 'user') },
       { type: 'message', message: { ...msg('c1', 'assistant', 'child step'), depth: 1 }, depth: 1 },
       { type: 'message', message: msg('a1', 'assistant', 'answer') },
@@ -505,7 +533,7 @@ describe('recoverMessagesFromLog (crash recovery: snapshot behind the log)', () 
     // Log diverged: snapshot has a message the log lacks.
     const diverged = makeState('conv-recover-diverged');
     diverged.messages = [msg('u1', 'user'), msg('local-only', 'assistant')];
-    await appendRawForState(diverged, [
+    await appendRawForState(makeState('conv-recover-diverged'), [
       { type: 'message', message: msg('u1', 'user') },
       { type: 'message', message: msg('a1', 'assistant') },
     ]);
@@ -515,7 +543,7 @@ describe('recoverMessagesFromLog (crash recovery: snapshot behind the log)', () 
     // Log equal to snapshot: nothing to recover.
     const equal = makeState('conv-recover-equal');
     equal.messages = [msg('u1', 'user')];
-    await appendRawForState(equal, [{ type: 'message', message: msg('u1', 'user') }]);
+    await appendRawForState(makeState('conv-recover-equal'), [{ type: 'message', message: msg('u1', 'user') }]);
     expect(await recoverMessagesFromLog(equal)).toBe(false);
   });
 
@@ -523,7 +551,7 @@ describe('recoverMessagesFromLog (crash recovery: snapshot behind the log)', () 
     const convId = 'conv-recover-system';
     const state = makeState(convId);
     state.messages = [msg('sys', 'system', 'old node prompt'), msg('u1', 'user')];
-    await appendRawForState(state, [
+    await appendRawForState(makeState(convId), [
       { type: 'message', message: msg('u1', 'user') },
       { type: 'message', message: msg('a1', 'assistant') },
     ]);
@@ -560,58 +588,30 @@ describe('FlowExecutor.conversationStates is global-backed (issue #49 root cause
   });
 });
 
-describe('repairTruncatedConversationLog (issue #49: log behind the snapshot)', () => {
-  // The inverse of recoverMessagesFromLog. A planned run whose bus events were
-  // dropped keeps a COMPLETE .json snapshot but a TRUNCATED .jsonl (often just
-  // the turn-start reconcile line). Because the display route prefers the
-  // projection, it renders one message until the log is rebuilt.
-
-  it('repairs the log from the snapshot when the active projection is a strict truncated subset', async () => {
-    const convId = 'conv-repair-truncated';
-    // Truncated log: only the first (reconcile) message survived.
+describe('a log that lost messages the saved chat still has (issue #49)', () => {
+  it('shows them all, and the next turn writes the missing ones into the log', async () => {
+    const convId = 'conv-log-lost-messages';
     await appendRawForState(makeState(convId), [{ type: 'message', message: msg('u1', 'user') }]);
-
-    // Authoritative snapshot has the full transcript.
     const state = makeState(convId);
     state.messages = [msg('u1', 'user'), msg('a1', 'assistant', 'answer'), msg('u2', 'user', 'thanks')];
 
-    const repaired = await repairTruncatedConversationLog(state);
-    expect(repaired?.map((m) => m.id)).toEqual(['u1', 'a1', 'u2']);
+    expect((await recoverConversationTranscript(state)).messages.map((m) => m.id)).toEqual(['u1', 'a1', 'u2']);
+    expect(await recoverMessagesFromLog(state)).toBe(false);
+    await reconcileConversationLog(state, state.messages);
 
-    // The repair is append-only and future reads project the full transcript.
-    await flushConversationLog(convId);
     const events = await readConversationLog(convId);
-    expect(projectMessages(events!).map((m) => m.id)).toEqual(['u1', 'a1', 'u2']);
-    expect(events?.filter((event) => event.type === 'message')).toHaveLength(3);
+    expect(events?.map((event) => (event as MessageEvent).message.id)).toEqual(['u1', 'a1', 'u2']);
   });
 
-  it('does nothing when the log is level with or ahead of the snapshot', async () => {
-    const convId = 'conv-repair-level';
-    await appendRawForState(makeState(convId), [{ type: 'message', message: msg('u1', 'user') }]);
-    const state = makeState(convId);
-    state.messages = [msg('u1', 'user')];
-    expect(await repairTruncatedConversationLog(state)).toBeUndefined();
-  });
-
-  it('does not clobber a legitimately diverged log (projected id absent from snapshot)', async () => {
-    const convId = 'conv-repair-diverged';
-    // Log holds a message the snapshot no longer has (edited/pruned history).
+  it('keeps a chat and a log that went different ways as they are', async () => {
+    const convId = 'conv-log-went-elsewhere';
     await appendRawForState(makeState(convId), [{ type: 'message', message: msg('x1', 'user') }]);
     const state = makeState(convId);
-    state.messages = [msg('u1', 'user'), msg('a1', 'assistant')]; // shorter projection but NOT a subset
+    state.messages = [msg('u1', 'user'), msg('a1', 'assistant')];
 
-    expect(await repairTruncatedConversationLog(state)).toBeUndefined();
-    // Log untouched.
-    const events = await readConversationLog(convId);
-    expect(events?.map((e) => (e as MessageEvent).message.id)).toEqual(['x1']);
-  });
-
-  it('never rewrites an ephemeral state', async () => {
-    const convId = 'conv-repair-ephemeral';
-    const eph = makeState(convId, true);
-    eph.messages = [msg('u1', 'user'), msg('a1', 'assistant')];
-    expect(await repairTruncatedConversationLog(eph)).toBeUndefined();
-    expect(await hasConversationLog(convId)).toBe(false);
+    expect(await recoverMessagesFromLog(state)).toBe(false);
+    expect(state.messages.map((m) => m.id)).toEqual(['u1', 'a1']);
+    expect((await recoverConversationTranscript(state)).messages.map((m) => m.id)).toEqual(['x1', 'u1', 'a1']);
   });
 });
 

@@ -1,0 +1,51 @@
+import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
+import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
+import { shownMessages } from '@/backend/execution/flow/shownMessages';
+import type { StorageKey } from '@/shared/types/storage';
+import { assertUnlocked } from '@/utils/encryption/lockGate';
+import { assertLocalRequest } from '@/utils/http/localRequest';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { NextRequest, NextResponse } from 'next/server';
+
+/** Takes a message and everything after it out of the chat. A run that is still going ends first. */
+async function POST_handler(
+  request: NextRequest,
+  { params }: { params: Promise<{ conversationId: string }> },
+) {
+  const locked = await assertUnlocked({ openai: true });
+  if (locked) return locked;
+  const notLocal = assertLocalRequest(request);
+  if (notLocal) return notLocal;
+
+  const { conversationId } = await params;
+  const { messageId } = await readJsonBodyOr(request, {}) as { messageId?: unknown };
+  if (typeof messageId !== 'string' || !messageId) {
+    return NextResponse.json({ error: 'messageId is required' }, { status: 400 });
+  }
+
+  return withConversationExecutionLock(conversationId, async () => {
+    const state = await loadConversationState(conversationId);
+    if (!state) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+    if (isPersonaOwnedConversationState(state)) {
+      return NextResponse.json(
+        { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
+        { status: 409 },
+      );
+    }
+    const messages = shownMessages(state);
+    const index = messages.findIndex(message => message.id === messageId);
+    if (index < 0) return NextResponse.json({ error: 'Message not found in conversation' }, { status: 404 });
+
+    await appendRawForState(state, removeFromChat(state, messages.slice(0, index), messages.slice(index)));
+    state.updatedAt = Date.now();
+    await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
+    return NextResponse.json({ messageCount: state.messages.length });
+  });
+}
+
+export const POST = withWorkspaceRoute(POST_handler);

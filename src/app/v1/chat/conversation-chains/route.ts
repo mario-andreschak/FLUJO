@@ -25,7 +25,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { createLogger } from '@/utils/logger';
-import { conversationStateFiles } from '@/backend/execution/flow/conversationFiles';
+import { conversationStateFiles, savedConversationMessages, type ConversationMetadata } from '@/backend/execution/flow/conversationFiles';
+import { isInModelContext } from '@/backend/execution/flow/shownMessages';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
@@ -210,15 +212,24 @@ async function resolvePreview(
     const state = JSON.parse((await readPlainFile(filePath, {
       expected: stats,
       maxBytes: MAX_SNAPSHOT_SCAN_BYTES,
-    })).toString('utf8')) as SharedState;
+    })).toString('utf8')) as ConversationMetadata<SharedState>;
+    const messages: FlujoChatMessage[] = [];
+    if ((state.messageSegments ?? []).reduce((bytes, segment) => bytes + segment.bytes, 0) > MAX_SNAPSHOT_SCAN_BYTES) {
+      return {
+        lastMessage: null,
+        ...(conversation.flowName ? { flowName: conversation.flowName } : {}),
+        previewUnavailable: true,
+      };
+    }
+    for await (const part of savedConversationMessages(id, state)) messages.push(...part.filter(isInModelContext));
     const flowName = projectedFlowName(
       state?.flowId ?? conversation.flowId,
       state?.flowSnapshot?.name,
       state?.statisticsFlowName,
     ) ?? conversation.flowName;
     return {
-      lastMessage: extractLatestDisplayableMessage(state?.messages, CHAIN_MESSAGE_PREVIEW_MAX_CHARS),
-      messageCount: countDisplayableConversationSteps(state?.messages),
+      lastMessage: extractLatestDisplayableMessage(messages, CHAIN_MESSAGE_PREVIEW_MAX_CHARS),
+      messageCount: countDisplayableConversationSteps(messages),
       ...(flowName ? { flowName } : {}),
     };
   } catch (error) {

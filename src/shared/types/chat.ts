@@ -144,6 +144,9 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   /** Server-projected, repository-relative changes associated with this message. */
   changedFiles?: Array<{ path: string; status: string }>;
 
+  /** Saved chats only: the chat still shows this message, but the AI is no longer given it. */
+  outOfContext?: true;
+
   /** Display-only destination metadata for MCP calls, keyed by tool-call id. */
   mcpToolCalls?: Record<string, {
     serverName: string;
@@ -370,6 +373,7 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
 
 export type FlujoChatMessage = DeepReadonly<OpenFlujoChatMessage>;
 
+/** One file of a saved chat's messages. */
 export interface ConversationMessageSegment {
   file: string;
   count: number;
@@ -378,5 +382,6 @@ export interface ConversationMessageSegment {
   firstAt: number;
   lastAt: number;
   bytes: number;
-  idHashes?: string;
+  /** Two bytes for each message id, in order: finds the file that holds a message without reading them all. */
+  idMarks: string;
 }

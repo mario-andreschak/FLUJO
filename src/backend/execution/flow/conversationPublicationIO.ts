@@ -1,7 +1,6 @@
 import { constants, promises as fs, type BigIntStats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
-import { StringDecoder } from 'node:string_decoder';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { getWorkspaceDataDir } from '@/utils/workspace';
@@ -182,7 +181,6 @@ async function assertCurrent(): Promise<void> {
 export interface ConversationLogWriter {
   append(events: Iterable<unknown>): Promise<void>;
   rollback(): Promise<void>;
-  activeMessageIds(): Promise<string[]>;
   position(): number;
 }
 
@@ -246,7 +244,6 @@ export async function withConversationLogWriter<T>(filename: string, task: (writ
       } catch { return false; }
     };
     const writer: ConversationLogWriter = {
-      activeMessageIds: () => conversationPublicationIO(() => readActiveMessageIds(handle, Number(original.size))),
       position: () => position,
       append: async events => {
         await verify();
@@ -287,97 +284,4 @@ export async function withConversationLogWriter<T>(filename: string, task: (writ
     // failing here would make a retry duplicate a durable append.
     try { await handle.close(); } catch { /* descriptor is released with the process */ }
   }
-}
-
-/** Keep JSON grammar and short metadata, replacing long string tokens before
- * JSON.parse. Large content, tool arguments, and resource text never become a
- * second full string or parsed message. Per-line scratch and projected IDs are
- * bounded independently of the file length. */
-async function readActiveMessageIds(handle: FileHandle, size: number): Promise<string[]> {
-  const maxIdChars = 4096;
-  const buffer = Buffer.alloc(64 * 1024);
-  const decoder = new StringDecoder('utf8');
-  const ids = new Set<string>(), occurrences = new Map<string, number>();
-  let parts: string[] = [], part = '', token = '', inString = false, escaped = false, dropped = false;
-  let pendingDrop = false, invalid = false, unicodeLeft = 0, depth = 0;
-  const limit = () => { throw new ConversationPublicationError('CONVERSATION_PUBLICATION_DATA', 'transcript contains invalid message metadata'); };
-  const resetLine = () => { parts = []; part = ''; depth = 0; };
-  const emit = (text: string) => {
-    for (let start = 0; start < text.length;) {
-      const count = Math.min(4096 - part.length, text.length - start);
-      part += text.slice(start, start + count); start += count;
-      if (part.length === 4096) {
-        // Flatten bounded ropes as they fill, rather than retaining one cons
-        // node per byte for a metadata-dense historical record.
-        parts.push(Buffer.from(part, 'utf16le').toString('utf16le')); part = '';
-      }
-    }
-  };
-  const finish = () => {
-    if (invalid) { invalid = false; resetLine(); return; }
-    if (part) parts.push(part);
-    const line = parts.join(''); resetLine();
-    if (!line.trim()) return;
-    let event: { type?: unknown; messageId?: unknown; message?: { id?: unknown; role?: unknown } };
-    try { event = JSON.parse(line); } catch { return; }
-    if (event?.type === 'message' && event.message && event.message.role !== 'system') {
-      const rawId = event.message.id;
-      // A discarded long ID is distinguishable from a legitimate empty ID.
-      if (rawId === null) limit();
-      if (typeof rawId !== 'string' || !rawId) return;
-      if (rawId.length > maxIdChars) limit();
-      let id = rawId;
-      if (ids.has(id) && /^stream_codex_item_/.test(id)) {
-        const count = (occurrences.get(id) ?? 1) + 1;
-        occurrences.set(id, count); id = `${id}_legacy_${count}`;
-      } else if (/^stream_codex_item_/.test(id) && !occurrences.has(id)) {
-        occurrences.set(id, 1);
-      }
-      ids.add(id);
-    } else if (event?.type === 'message:removed') {
-      if (event.messageId === null) limit();
-      if (typeof event.messageId === 'string') ids.delete(event.messageId);
-    }
-  };
-  const accept = (text: string) => {
-    for (let index = 0; index < text.length; index++) {
-      const char = text[index];
-      if (pendingDrop) {
-        if (char === ' ' || char === '\t' || char === '\r') continue;
-        emit(char === ':' ? '""' : 'null'); pendingDrop = false;
-      }
-      if (char === '\n') {
-        if (!inString) finish();
-        else { resetLine(); invalid = false; } // Raw newline invalidates this record.
-        inString = false; escaped = false; token = ''; dropped = false; unicodeLeft = 0;
-        continue;
-      }
-      if (!inString) {
-        if (char === '{' || char === '[') { if (++depth > 128) limit(); }
-        else if (char === '}' || char === ']') depth--;
-        if (char === '"') { inString = true; token = '"'; dropped = false; }
-        else emit(char);
-        continue;
-      }
-      if (!dropped) { token += char; if (token.length > maxIdChars * 6 + 2) { dropped = true; token = ''; } }
-      if (unicodeLeft) {
-        if (!/[0-9a-f]/i.test(char)) invalid = true;
-        unicodeLeft--;
-      } else if (escaped) {
-        escaped = false;
-        if (char === 'u') unicodeLeft = 4;
-        else if (!'"\\/bfnrt'.includes(char)) invalid = true;
-      }
-      else if (char === '\\') escaped = true;
-      else if (char === '"') { inString = false; if (dropped) pendingDrop = true; else emit(token); token = ''; }
-      else if (char.charCodeAt(0) < 32) invalid = true;
-    }
-  };
-  for (let offset = 0; offset < size;) {
-    const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, size - offset), offset);
-    if (!bytesRead) throw new Error('Conversation log changed while reading rewrite metadata');
-    offset += bytesRead; accept(decoder.write(buffer.subarray(0, bytesRead)));
-  }
-  accept(decoder.end()); if (pendingDrop) emit('null'); if (!inString) finish();
-  return [...ids];
 }

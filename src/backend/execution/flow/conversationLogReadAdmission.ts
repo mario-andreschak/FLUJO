@@ -31,14 +31,13 @@ function fits(bytes: number): boolean {
 }
 function wake(): void { for (const resolve of waiters.splice(0)) resolve(); }
 
-/** Wait (FIFO wake-ups, bounded) for a root slot and heap headroom. Memory is
- * refused only when the read cannot fit even with no other read running. */
+/** Wait (FIFO wake-ups, bounded) for a root slot and heap headroom. A read that
+ * runs alone always goes ahead: no other read could make more room for it. */
 async function admitRoot(bytes: number): Promise<void> {
   const deadline = Date.now() + CONVERSATION_LOG_READ_WAIT_MS;
   for (;;) {
     const slot = admission.active < CONVERSATION_LOG_READ_CONCURRENCY;
-    if (slot && fits(bytes)) return;
-    if (slot && admission.active === 0) throw new ConversationLogReadPressureError('CONVERSATION_LOG_READ_MEMORY', 503);
+    if (slot && (admission.active === 0 || fits(bytes))) return;
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
       throw slot ? new ConversationLogReadPressureError('CONVERSATION_LOG_READ_MEMORY', 503)
@@ -61,8 +60,7 @@ export async function withConversationLogReadAdmission<T>(size: number,
     const state = token && reservations.get(token);
     if (!state?.open) throw new Error('Conversation read reservation is invalid or has expired.');
     const bytes = reservationBytes(size);
-    // A nested read already owns its root slot; waiting here could deadlock.
-    if (!fits(bytes)) throw new ConversationLogReadPressureError('CONVERSATION_LOG_READ_MEMORY', 503);
+    // A nested read already owns its root slot: waiting here could deadlock, so only others wait.
     admission.bytes += bytes;
     const pending = Promise.resolve().then(() => task(token)).finally(() => { admission.bytes -= bytes; wake(); });
     state.pending.add(pending);

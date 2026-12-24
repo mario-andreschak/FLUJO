@@ -1,14 +1,7 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import {
-  ConversationMessageNotFoundError,
-  loadConversationFileMetadata,
-  pageConversationMessages,
-  readConversationMessagePage,
-  type ConversationMessagePageQuery,
-} from '@/backend/execution/flow/conversationFiles';
+import { ConversationMessageNotFoundError, type ConversationMessagePageQuery } from '@/backend/execution/flow/conversationFiles';
+import { readConversationPage } from '@/backend/execution/flow/conversationPage';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
-import type { SharedState } from '@/backend/execution/flow/types';
 import { projectLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -43,25 +36,24 @@ async function GET_handler(
   const query = pageQuery(request);
   if (!query) return NextResponse.json({ error: 'Invalid message page' }, { status: 400 });
 
-  const liveState = FlowExecutor.conversationStates.get(conversationId);
-  const state = liveState ?? await loadConversationFileMetadata<SharedState | undefined>(conversationId, undefined);
-  if (!state) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-  if (isPersonaOwnedConversationState(state)) {
-    const notLoopback = assertLocalRequest(request, { strictLoopback: true });
-    if (notLoopback) return notLoopback;
-  }
-
   try {
-    const page = liveState
-      ? pageConversationMessages(liveState.messages.filter(message => message.role !== 'system'), query)
-      : await readConversationMessagePage(conversationId, query);
-    const messages = request.nextUrl.searchParams.get('compactToolPayloads') === '1'
-      ? await projectLazyToolPayloads(page.messages, conversationId)
-      : page.messages;
+    const chat = await readConversationPage(conversationId, query);
+    if (!chat) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+    const { state, live, messages, totalCount, startIndex, endIndex, hasMoreBefore, hasMoreAfter } = chat;
+    if (isPersonaOwnedConversationState(state)) {
+      const notLoopback = assertLocalRequest(request, { strictLoopback: true });
+      if (notLoopback) return notLoopback;
+    }
     return NextResponse.json({
-      ...page,
-      messages,
-      ...(liveState?.openMessage ? { openMessage: liveState.openMessage } : {}),
+      messages: request.nextUrl.searchParams.get('compactToolPayloads') === '1'
+        ? await projectLazyToolPayloads(messages, conversationId)
+        : messages,
+      totalCount,
+      startIndex,
+      endIndex,
+      hasMoreBefore,
+      hasMoreAfter,
+      ...(live && state.openMessage ? { openMessage: state.openMessage } : {}),
     });
   } catch (error) {
     if (error instanceof ConversationMessageNotFoundError) {

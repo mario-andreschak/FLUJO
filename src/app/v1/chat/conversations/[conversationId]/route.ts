@@ -7,10 +7,7 @@ import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
-import {
-  deleteConversationLog,
-  recoverConversationTranscript,
-} from '@/backend/execution/flow/conversationLog';
+import { deleteConversationLog } from '@/backend/execution/flow/conversationLog';
 import { SharedState } from '@/backend/execution/flow/types';
 import { StorageKey } from '@/shared/types/storage';
 import { ConversationListItem } from '@/frontend/components/Chat'; // Import for response type
@@ -35,13 +32,9 @@ import { markConversationDeleted, unmarkConversationDeleted } from '@/backend/ex
 import {
   deleteConversationFile,
   loadConversationFile,
-  loadConversationFileMetadata,
-  pageConversationMessages,
-  readConversationMessagePage,
   saveConversationFile,
-  type ConversationMessagePage,
 } from '@/backend/execution/flow/conversationFiles';
-import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
+import { readConversationPage, type ConversationPage } from '@/backend/execution/flow/conversationPage';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
 import {
@@ -135,75 +128,20 @@ async function GET_handler(
   }
 
   try {
-    let sharedState: SharedState | undefined = undefined;
-    let storedMessagePage: ConversationMessagePage | undefined;
-    let stateSource: 'memory' | 'storage' | 'not_found' = 'not_found';
-
-    // 1. Check in-memory state first (most up-to-date during execution)
-    // Use variable
-    if (FlowExecutor.conversationStates.has(conversationId)) {
-      sharedState = FlowExecutor.conversationStates.get(conversationId);
-      stateSource = 'memory';
-      log.debug(`Found conversation state in memory`, { requestId, conversationId });
-    } else {
-      // 2. If not in memory, try loading from storage
-      log.debug(`Conversation state not in memory, trying storage`, { requestId, conversationId });
-      // Use variable
-      const storageKey = `conversations/${conversationId}` as StorageKey;
-      try {
-        sharedState = messageLimit === undefined
-          ? await loadConversationFile<SharedState | undefined>(conversationId, undefined)
-          : await loadConversationFileMetadata<SharedState | undefined>(conversationId, undefined);
-        if (sharedState) {
-          stateSource = 'storage';
-          if (messageLimit !== undefined) {
-            storedMessagePage = await readConversationMessagePage(conversationId, { limit: messageLimit });
-          } else if (!isPersonaOwnedConversationState(sharedState)) {
-            await reconcileInterruptedRecovery(storageKey, sharedState);
-          }
-          log.debug(`Found conversation state in storage`, { requestId, conversationId });
-          // Optional: Add to in-memory map if loaded from storage?
-          // FlowExecutor.conversationStates.set(conversationId, sharedState);
-        } else {
-          log.info(`Conversation state not found in storage`, { requestId, conversationId });
-        }
-      } catch (storageError) {
-        if (storageError instanceof ConversationLogReadPressureError) throw storageError;
-        log.warn(`Error loading conversation state from storage`, { requestId, conversationId, error: storageError });
-        // Continue, maybe it's just not created yet or error is transient
-      }
+    let chat: ConversationPage | undefined;
+    try {
+      chat = await readConversationPage(conversationId, messageLimit === undefined ? undefined : { limit: messageLimit });
+    } catch (storageError) {
+      if (storageError instanceof ConversationLogReadPressureError) throw storageError;
+      log.warn(`Error loading conversation state from storage`, { requestId, conversationId, error: storageError });
+      // Continue, maybe it's just not created yet or error is transient
     }
 
-    // 3. Handle based on whether state was found
-    if (sharedState) {
+    if (chat) {
+      const { state: sharedState, messages: displayedMessages, totalCount, source: transcriptSource } = chat;
       if (isPersonaOwnedConversationState(sharedState)) {
         const notLoopback = assertLocalRequest(request, { strictLoopback: true });
         if (notLoopback) return notLoopback;
-      }
-      // --- Resolve the displayed messages ---
-      // Preferred source: the append-only conversation log's projection
-      // (execution-core v2 Phase 3) — it carries attribution/depth (nested
-      // subflow steps) and never contains node system prompts. Conversations
-      // from before the log existed (or whose log is missing) fall back to the
-      // legacy SharedState messages. System-role messages are model plumbing
-      // and are excluded from the displayed transcript on BOTH paths.
-      // Full exports retain the durable-log projection. Bounded reads use the
-      // message segments directly so opening the newest page does not scan history.
-      let displayedMessages: SharedState['messages'];
-      let transcriptSource: 'snapshot' | 'durable-log';
-      let totalCount: number;
-      if (messageLimit !== undefined) {
-        const page = stateSource === 'memory'
-          ? pageConversationMessages(sharedState.messages.filter(message => message.role !== 'system'), { limit: messageLimit })
-          : storedMessagePage!;
-        displayedMessages = page.messages;
-        transcriptSource = 'snapshot';
-        totalCount = page.totalCount;
-      } else {
-        const recoveredTranscript = await recoverConversationTranscript(sharedState);
-        displayedMessages = recoveredTranscript.messages;
-        transcriptSource = recoveredTranscript.source;
-        totalCount = displayedMessages.length;
       }
       const transcriptWindow = {
         truncated: totalCount > displayedMessages.length,
@@ -216,7 +154,7 @@ async function GET_handler(
         : displayedMessages;
 
       // Use variable for logging
-      log.info(`Returning conversation state`, { requestId, conversationId, stateSource, messageCount: messagesWithIds.length, status: sharedState.status });
+      log.info(`Returning conversation state`, { requestId, conversationId, live: chat.live, messageCount: messagesWithIds.length, status: sharedState.status });
 
       // Construct the response object matching the structure expected by the frontend's Conversation type
       // Note: We are not explicitly typing with the frontend 'Conversation' type here to avoid backend importing frontend types.
@@ -224,7 +162,7 @@ async function GET_handler(
         id: sharedState.conversationId || conversationId, // Prefer state ID, fallback to param
         title: sharedState.title || 'Untitled Conversation',
         messages: messagesWithIds, // Use messages with guaranteed IDs
-        ...(stateSource === 'memory' && sharedState.openMessage ? { openMessage: sharedState.openMessage } : {}),
+        ...(chat.live && sharedState.openMessage ? { openMessage: sharedState.openMessage } : {}),
         transcriptWindow,
         // Only the durable event projection supplies authoritative origins.
         ...(transcriptSource === 'durable-log' ? { messageProvenanceVersion: 1 } : {}),
@@ -274,7 +212,7 @@ async function GET_handler(
         // state) + the context snapshot of the latest model call — powers the
         // chat header's token counter and context meter.
         usage: sharedState.usage,
-        contextInfo: await buildContextInfo(sharedState),
+        contextInfo: await buildContextInfo({ ...sharedState, messages: chat.contextUsage ? [chat.contextUsage] : [] }),
         // MCP App context is host-managed conversation state. Returning the
         // latest per-View map lets the chat hydrate it when a conversation is
         // revisited instead of accidentally replacing persisted context with

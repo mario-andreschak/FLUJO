@@ -1133,9 +1133,8 @@ export interface SharedState extends DebuggerStateView {
     };
     // Messages are the immutable-under-compaction canonical source of truth.
     messages: FlujoChatMessage[];
+    /** The message being streamed right now. Never saved. */
     openMessage?: OpenFlujoChatMessage;
-    messageSegments?: ConversationMessageSegment[];
-    coveredLogPosition?: { offset: number; sequence: number };
     /** The person's latest "/compact"; honoured by the next model call (#1225). */
     compactionRequest?: ManualCompactionRequest;
     /** Folded history per node and view; what each request sends before its newest messages (#1877). */
