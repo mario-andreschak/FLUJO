@@ -25,11 +25,18 @@ export function systemName(platform: string | undefined): string | undefined {
   return Object.hasOwn(SYSTEM_NAMES, system) ? SYSTEM_NAMES[system] : platform;
 }
 
+const isToday = (at: Date) => at.toDateString() === new Date().toDateString();
+
 /** "18:02", with the day when it was not today. */
-export function clock(iso: string, { formatDate }: Pick<Words, 'formatDate'>, now = new Date()): string {
+export function clock(iso: string, { formatDate }: Pick<Words, 'formatDate'>): string {
   const at = new Date(iso);
-  const isToday = at.toDateString() === now.toDateString();
-  return formatDate(at, isToday ? { timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short' });
+  return formatDate(at, isToday(at) ? { timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/** "18:02" of today, else only the day. */
+function clockOrDay(iso: string, { formatDate }: Pick<Words, 'formatDate'>): string {
+  const at = new Date(iso);
+  return formatDate(at, isToday(at) ? { timeStyle: 'short' } : { dateStyle: 'medium' });
 }
 
 export const machineName = (machine: FleetMachineView, { t }: Pick<Words, 't'>): string =>
@@ -93,7 +100,7 @@ export function machineState(machine: FleetMachineView, words: Words): Shown {
   if (state === 'offline' || state === 'unknown') {
     if (state === 'unknown' && problem) return { state: 'failed', text: problemWords(problem, t, locale).title };
     if (state === 'unknown') return { text: t('machines.state.asking') };
-    return { text: lastSeenAt ? t('machines.state.awaySince', { time: clock(lastSeenAt, words) }) : t('machines.state.away') };
+    return { text: lastSeenAt ? t('machines.state.awaySince', { time: clockOrDay(lastSeenAt, words) }) : t('machines.state.away') };
   }
   if (state === 'failed') return { state: 'failed', text: problem ? problemWords(problem, t, locale).title : t(STATE_KEYS.failed) };
   return { state: 'working', text: t(STATE_KEYS[state]) };
