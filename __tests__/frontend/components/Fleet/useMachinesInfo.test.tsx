@@ -1,11 +1,12 @@
 /**
- * The Fleet page asks how cloud machines being built are getting on (#1894): only while the tab is shown, and never
- * a second time while the first answer is still on its way.
+ * The Fleet page asks how cloud machines being built are getting on (#1894): once for all its parts, again only when
+ * FLUJO says that something changed, and never a second time while the first answer is still on its way.
  */
 import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useMachinesInfo } from '@/frontend/components/Fleet/useMachinesInfo';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { installChangeStream } from '../../../helpers/changeStream';
 
 const realFetch = global.fetch;
 let reads = 0;
@@ -33,20 +34,55 @@ afterEach(() => {
 
 const wrapper = ({ children }: { children: React.ReactNode }) => <I18nProvider>{children}</I18nProvider>;
 
-it('reads again only while the tab is shown, and never twice at once', async () => {
-  const { result } = renderHook(() => useMachinesInfo(true, 4_000), { wrapper });
-  await waitFor(() => expect(result.current.loading).toBe(false));
-  const first = reads;
+const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+
+it('reads once for every part of the page, and again only after a change and while the tab is shown', async () => {
+  const stream = installChangeStream();
+  const { result } = renderHook(() => [useMachinesInfo(), useMachinesInfo(), useMachinesInfo(false)], { wrapper });
+  await waitFor(() => expect(result.current.map((machines) => machines.loading)).toEqual([false, false, false]));
+  expect(reads).toBe(1);
+  await stream.quiet(10 * 60_000, passTime);
+  expect(reads).toBe(1);
+
+  stream.changed('fleet');
+  await passTime(1_000);
+  expect(reads).toBe(2);
 
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
-  await act(async () => { jest.advanceTimersByTime(20_000); });
-  expect(reads).toBe(first);
-
+  stream.changed('fleet');
+  await passTime(20_000);
+  expect(reads).toBe(2);
   Reflect.deleteProperty(document, 'visibilityState');
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  await passTime(1_000);
+  expect(reads).toBe(3);
+});
+
+it('never reads a second time while the first answer is on its way, and reads once more after it', async () => {
+  const stream = installChangeStream();
   holdReads = true;
-  await act(async () => { jest.advanceTimersByTime(20_000); });
-  expect(reads).toBe(first + 1);
+  renderHook(() => useMachinesInfo(), { wrapper });
+  await passTime(0);
+  stream.changed('fleet');
+  await passTime(20_000);
+  expect(reads).toBe(1);
+  holdReads = false;
   await act(async () => { held.splice(0).forEach((resolve) => resolve()); });
-  await act(async () => { jest.advanceTimersByTime(4_100); });
-  expect(reads).toBe(first + 2);
+  await passTime(1_000);
+  expect(reads).toBe(2);
+});
+
+it('reads once more when something changed while the answer the page itself asked for was on its way', async () => {
+  const stream = installChangeStream();
+  const { result } = renderHook(() => useMachinesInfo(), { wrapper });
+  await passTime(1_000);
+  holdReads = true;
+  act(() => { result.current.reload(); });
+  stream.changed('fleet');
+  await passTime(1_000);
+  expect(reads).toBe(2);
+  holdReads = false;
+  await act(async () => { held.splice(0).forEach((resolve) => resolve()); });
+  await passTime(1_000);
+  expect(reads).toBe(3);
 });

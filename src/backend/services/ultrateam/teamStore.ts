@@ -120,20 +120,40 @@ export async function loadUltrateam(teamId: string): Promise<UltrateamRecord | n
   return record && typeof record === 'object' && record.teamId === teamId ? record : null;
 }
 
-/** Every saved team of the current workspace; an unreadable file is skipped. */
-export async function listUltrateams(): Promise<UltrateamRecord[]> {
-  const records = await teams.list();
-  return records.filter((record) => record && typeof record === 'object' && typeof record.teamId === 'string' && Array.isArray(record.members));
+export interface UltrateamIndexEntry {
+  conversationId: string;
+  /** The meeting that gets what the team made. */
+  meetingId?: string;
+  /** Has work left: it goes on by itself, or messages wait to reach its chat. */
+  open: boolean;
+  /** When it ended, or changed last. */
+  changedAt: number;
+}
+
+/** Every saved team of the current workspace by its id, without reading its record again. */
+export const ultrateamIndex = teams.index<UltrateamIndexEntry>((record) =>
+  record && typeof record.teamId === 'string' && Array.isArray(record.members)
+    ? {
+      conversationId: record.conversationId,
+      ...(record.sink?.kind === 'meeting' && { meetingId: record.sink.meetingId }),
+      open: !hasUltrateamEnded(record) || Boolean(record.outbox?.length),
+      changedAt: record.finishedAt ?? record.updatedAt,
+    }
+    : undefined);
+
+/** The saved teams of the current workspace, or only those `wanted` asks for; an unreadable one is skipped. */
+export async function listUltrateams(wanted: (team: UltrateamIndexEntry) => boolean = () => true): Promise<UltrateamRecord[]> {
+  const ids = [...await ultrateamIndex()].filter(([, team]) => wanted(team)).map(([teamId]) => teamId);
+  const records = await Promise.all(ids.map((teamId) => loadUltrateam(teamId).catch(() => null)));
+  return records.filter((record) => record !== null);
 }
 
 export async function listChatUltrateams(conversationId: string): Promise<UltrateamRecord[]> {
-  return (await listUltrateams()).filter((record) => record.conversationId === conversationId).sort((a, b) => a.createdAt - b.createdAt);
+  return (await listUltrateams((team) => team.conversationId === conversationId)).sort((a, b) => a.createdAt - b.createdAt);
 }
 
 export async function listMeetingUltrateams(meetingId: string): Promise<UltrateamRecord[]> {
-  return (await listUltrateams())
-    .filter((record) => record.sink?.kind === 'meeting' && record.sink.meetingId === meetingId)
-    .sort((a, b) => a.createdAt - b.createdAt);
+  return (await listUltrateams((team) => team.meetingId === meetingId)).sort((a, b) => a.createdAt - b.createdAt);
 }
 
 const store = globalThis as typeof globalThis & { __flujoUltrateamChains?: Map<string, Promise<unknown>> };

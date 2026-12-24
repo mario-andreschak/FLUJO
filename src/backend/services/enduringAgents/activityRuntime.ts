@@ -48,7 +48,7 @@ import {
   type PersonaActivitySnapshot,
 } from './personaActivitySnapshot';
 import { resolvePersonaCoreRevision } from './personaCoreResolver';
-import { randomEnduringAgentId, stableEnduringAgentId } from './ids';
+import { activityIdForMailbox, randomEnduringAgentId, stableEnduringAgentId } from './ids';
 import { getPersonaRuntimeClock } from './runtimeClock';
 import {
   type PersonaRuntimeLock,
@@ -454,13 +454,6 @@ function sha256(value: string): string {
 
 function defaultBehaviorSlot(kind: PersonaMailboxItem['kind']): string {
   return kind === 'maintenance' ? 'maintain_memory' : 'primary';
-}
-
-function activityIdForMailbox(mailboxItemId: string): string {
-  return stableEnduringAgentId('activity', {
-    purpose: 'persona-mailbox-activity-v1',
-    mailboxItemId,
-  });
 }
 
 function leaseIdForAcquisition(

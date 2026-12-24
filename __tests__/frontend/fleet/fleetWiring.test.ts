@@ -2,7 +2,7 @@ import { made } from '@/frontend/components/Fleet/api';
 import { adapterOf } from '@/frontend/components/Fleet/CopyPicker';
 import { noticeText } from '@/frontend/components/Fleet/CopyDialog';
 import {
-  BUILDING_PREFIX, FAILED_VISIBLE_MS, buildingMachine, buildingPollNeeded, isBuilding, liveCreations, withBuilding,
+  BUILDING_PREFIX, FAILED_VISIBLE_MS, buildingMachine, isBuilding, liveCreations, withBuilding,
 } from '@/frontend/components/Fleet/creations';
 import { eventMachineId, eventMachineName, machineSubtitle, splitOnName } from '@/frontend/components/Fleet/fleetText';
 import { layoutFleet, swarmNodeId } from '@/frontend/components/Fleet/layout';
@@ -138,14 +138,6 @@ describe('machines being built', () => {
     expect(overview.machines).toHaveLength(fixture.overview.machines.length + 1);
     const layout = layoutFleet(overview.thisMachine, overview.machines, overview.swarms);
     expect(layout.links.some((link) => link.id === `link:${BUILDING_PREFIX}${creation.creationId}`)).toBe(true);
-  });
-
-  it('keeps asking while one is running or a live step names one it has not heard of', () => {
-    expect(buildingPollNeeded({ creations: [creation] }, [], new Set(), new Set())).toBe(true);
-    expect(buildingPollNeeded({ creations: [] }, [], new Set(), new Set())).toBe(false);
-    expect(buildingPollNeeded({ creations: [] }, [], new Set(), new Set(['cr-new']))).toBe(true);
-    expect(buildingPollNeeded(null, [], new Set(), new Set())).toBe(false);
-    expect(buildingPollNeeded({ creations: [{ ...creation, state: 'failed' }] }, [], new Set(), new Set())).toBe(false);
   });
 });
 

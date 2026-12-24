@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
-import { loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
+import { deleteCollectionItem, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
+import { createLogger } from '@/utils/logger';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import type { HarnessObservation, HarnessProfile, HarnessToolReplay } from '@/shared/types/harnessIntegration';
 import { normalizeHarnessTask, type HarnessRun } from '@/shared/types/harness';
@@ -12,6 +13,8 @@ import { assertHarnessEnabled, createHarnessRun, getHarnessRun, advanceHarnessRu
 import { hasSeenHarnessTask } from './history';
 import { captureHarnessTarget, harnessTargetPrompt } from './targets';
 import { getHarnessExecution, harnessDigest } from './executionScope';
+
+const log = createLogger('backend/services/harness/worker');
 
 interface Queue { pending: string[]; job?: { id: string; observations: string[] }; nextRunAt?: number }
 const queues = 'harness-queues';
@@ -73,7 +76,11 @@ export async function observeHarnessConversation(state: SharedState, admission: 
     const queued = await withWorkspaceRuntimeLock(harnessDigest({ lock: 'queue', id: profile.id }), async () => {
       if (await loadCollectionItem(observations(profile.id), id, null)) return false;
       const queue = await getQueue(profile.id);
-      if (queue.pending.length >= 128) return false;
+      if (queue.pending.length >= 128) {
+        const oldest = queue.pending.shift()!;
+        await deleteCollectionItem(observations(profile.id), oldest);
+        log.info('More tasks wait than automatic improvement gets to; the newest one takes the place of the oldest', { profileId: profile.id });
+      }
       const output = [...messages].reverse().find(message => message.role === 'assistant' && typeof message.content === 'string')?.content;
       const observation: HarnessObservation = { id, profileId: profile.id, sourceRunId, createdAt: Date.now(), input,
         output: typeof output === 'string' ? output.slice(0, 32000) : '', tools, messages: structuredClone(history), executionInputs,
@@ -91,7 +98,6 @@ export async function observeHarnessConversation(state: SharedState, admission: 
     });
     queuedEvidence ||= queued;
   }
-  // Startup and profile changes start the worker; a turn wakes it only with new evidence to drain.
   if (queuedEvidence) startHarnessWorker();
 }
 
@@ -165,41 +171,72 @@ export async function drainHarnessProfile(profile: HarnessProfile) {
   });
 }
 
-const root = globalThis as typeof globalThis & { __flujoHarnessWorkers?: Map<string, { timer?: ReturnType<typeof setInterval>; running: boolean; cursor?: number }> };
+const FIRST_RETRY_MS = 60_000;
+const LONGEST_RETRY_MS = 60 * 60_000;
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+
+interface Worker { running: boolean; again: boolean; failures: number; timer?: ReturnType<typeof setTimeout> }
+const root = globalThis as typeof globalThis & { __flujoHarnessWorkers?: Map<string, Worker> };
 const workers = root.__flujoHarnessWorkers ??= new Map();
-export function wakeHarnessWorker() {
-  if (isWorkerMode()) return;
-  const workspace = getCurrentWorkspace();
-  let worker = workers.get(workspace);
-  if (!worker) { worker = { running: false }; workers.set(workspace, worker); }
-  if (worker.running) return;
-  worker.running = true;
-  void runWithWorkspace(workspace, async () => {
-    try {
-      await assertHarnessEnabled();
-      await listHarnessRunSummaries(); // One-time legacy migration before admitting automatic holdouts.
-      await withWorkspaceRuntimeLock('harness-background-worker', async () => {
-        // One bounded batch per target per pass; subsequent generations use the newly active baseline.
-        const profiles = (await listHarnessProfiles()).filter(item => item.policy.automatic).sort((a, b) => a.id.localeCompare(b.id));
-        const cursor = (worker!.cursor ?? 0) % Math.max(1, profiles.length);
-        const selected = [...profiles.slice(cursor), ...profiles.slice(0, cursor)].slice(0, 20);
-        worker!.cursor = cursor + selected.length;
-        for (const profile of selected) await drainHarnessProfile(profile);
-      });
-    } catch { /* OFF/locked workspaces and another owner's lease are idle states */ }
-    finally { worker!.running = false; }
-  });
+
+/** When this profile has something to do, or undefined while it has to wait for new evidence. */
+async function dueAt(profile: HarnessProfile): Promise<number | undefined> {
+  const queue = await getQueue(profile.id);
+  return queue.job || queue.pending.length >= 4 ? queue.nextRunAt ?? 0 : undefined;
 }
+
+/** One batch for each profile that is due. Returns when the next one is due. */
+async function drainDueProfiles(): Promise<number | undefined> {
+  await assertHarnessEnabled();
+  await listHarnessRunSummaries(); // One-time legacy migration before admitting automatic holdouts.
+  const profiles = (await listHarnessProfiles()).filter(item => item.policy.automatic);
+  let next: number | undefined;
+  for (const profile of profiles) {
+    let due = await dueAt(profile);
+    if (due !== undefined && due <= Date.now()) {
+      try {
+        // Only this profile is held while its model works, so that no other FLUJO on the same data runs the same batch.
+        await withWorkspaceRuntimeLock(harnessDigest({ lock: 'drain', id: profile.id }), () => drainHarnessProfile(profile));
+      } catch (error) {
+        log.warn('Automatic improvement could not work on a profile; it is tried again', { profileId: profile.id, error });
+      }
+      due = await dueAt(profile);
+    }
+    if (due !== undefined) next = Math.min(next ?? Infinity, due);
+  }
+  return next;
+}
+
+/** Works on what is due now and sleeps until the next batch is due; without evidence it waits for the next call. */
 export function startHarnessWorker() {
   if (isWorkerMode()) return;
   const workspace = getCurrentWorkspace();
-  const worker = workers.get(workspace) ?? { running: false };
+  const worker = workers.get(workspace) ?? { running: false, again: false, failures: 0 };
   workers.set(workspace, worker);
-  if (!worker.timer) {
-    worker.timer = setInterval(() => runWithWorkspace(workspace, () => wakeHarnessWorker()), 60000);
+  worker.again = true;
+  if (worker.running) return;
+  worker.running = true;
+  clearTimeout(worker.timer);
+  void runWithWorkspace(workspace, async () => {
+    let next: number | undefined;
+    try {
+      while (worker.again) {
+        worker.again = false;
+        next = await drainDueProfiles();
+      }
+    } catch (error) {
+      log.info('Automatic improvement cannot work right now; it is tried again', error);
+      next = 0;
+    }
+    worker.running = false;
+    const now = Date.now();
+    const stuck = next !== undefined && next <= now;
+    worker.failures = stuck ? worker.failures + 1 : 0;
+    if (stuck) next = now + Math.min(LONGEST_RETRY_MS, FIRST_RETRY_MS * 2 ** (worker.failures - 1));
+    if (next === undefined) return;
+    worker.timer = setTimeout(() => runWithWorkspace(workspace, startHarnessWorker), Math.min(LONGEST_TIMER_MS, next - now));
     worker.timer.unref?.();
-  }
-  wakeHarnessWorker();
+  });
 }
 export async function harnessQueueSummary(profileId: string) {
   const queue = await getQueue(profileId);

@@ -133,18 +133,23 @@ export function workflowRunStored(runId: string): Promise<void> {
 
 /** The workflow runs of chats go with the chats. One that is not over stays until it is. */
 export async function deleteWorkflowRunsOf(chats: ReadonlySet<string>, remove: RemoveChatRecord): Promise<void> {
-  for (const run of await listWorkflowRuns()) {
-    if (chats.has(run.conversationId) && run.finishedAt) await remove(run.conversationId, () => runLogs.delete(run.runId));
+  for (const run of await listWorkflowRuns(({ conversationId }) => chats.has(conversationId))) {
+    if (run.finishedAt) await remove(run.conversationId, () => runLogs.delete(run.runId));
   }
 }
 
-export async function listWorkflowRuns(options: { conversationId?: string } = {}): Promise<WorkflowRunRecord[]> {
+export type WorkflowRunIndexEntry = Pick<WorkflowRunRecord, 'conversationId' | 'status' | 'ownerId'>;
+
+const runIndex = runLogs.index<WorkflowRunIndexEntry>((run) => run?.version === 1
+  ? { conversationId: run.conversationId, status: withoutGoAhead(run).status, ownerId: run.ownerId }
+  : undefined);
+
+/** Reads only the runs that `wanted` asks for: a finished run of another chat stays closed. */
+export async function listWorkflowRuns(wanted: (run: WorkflowRunIndexEntry) => boolean = () => true): Promise<WorkflowRunRecord[]> {
   try {
-    const all = await runLogs.list();
-    return all
-      .filter((run) => run && run.version === 1 && (!options.conversationId || run.conversationId === options.conversationId))
-      .map(withoutGoAhead)
-      .sort((a, b) => b.createdAt - a.createdAt);
+    const ids = [...await runIndex()].filter(([, run]) => wanted(run)).map(([runId]) => runId);
+    const wantedRuns = await Promise.all(ids.map(loadWorkflowRun));
+    return wantedRuns.filter((run) => run !== null).sort((a, b) => b.createdAt - a.createdAt);
   } catch (error) {
     log.warn('Could not list workflow runs', error);
     return [];

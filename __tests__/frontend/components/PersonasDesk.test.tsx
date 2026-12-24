@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { installChangeStream } from '../../helpers/changeStream';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { LOCALE_STORAGE_KEY } from '@/frontend/i18n/locales';
 
@@ -773,12 +774,15 @@ it('presents ongoing goal progress without asking the owner to review a successf
 });
 
 it('discovers externally started work while the persona detail was idle', async () => {
+  jest.useFakeTimers({ advanceTimers: true });
+  const stream = installChangeStream();
   render(<PersonasDesk initialPersonaId="jim" />);
   expect(await screen.findByRole('heading', { name: 'Jim' })).toBeInTheDocument();
   getMock.mockResolvedValue({ ...detail, persona: { ...persona, lifecycleState: 'busy' } });
-  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  await act(async () => { stream.changed('personas'); await jest.advanceTimersByTimeAsync(3_000); });
   expect(await screen.findByText('Working', { selector: '.MuiChip-label' })).toBeInTheDocument();
   expect(getMock).toHaveBeenCalledTimes(2);
+  jest.useRealTimers();
 });
 
 it('shows a blocked task next step and evidence instead of a zero-blocker message', async () => {

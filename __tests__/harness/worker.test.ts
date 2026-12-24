@@ -1,6 +1,7 @@
-import { drainHarnessProfile, observeHarnessConversation } from '@/backend/services/harness/worker';
+import { drainHarnessProfile, observeHarnessConversation, startHarnessWorker } from '@/backend/services/harness/worker';
+import { listHarnessProfiles } from '@/backend/services/harness/profiles';
 import { advanceHarnessRun, createHarnessRun, promoteHarnessRun, getHarnessRun, cancelHarnessRun } from '@/backend/services/harness/service';
-import { withHarnessExecution, type HarnessExecutionScope } from '@/backend/services/harness/executionScope';
+import { harnessDigest, withHarnessExecution, type HarnessExecutionScope } from '@/backend/services/harness/executionScope';
 import { HarnessPolicySchema, type HarnessProfile } from '@/shared/types/harnessIntegration';
 import type { HarnessRun } from '@/shared/types/harness';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -11,6 +12,7 @@ let mockRun: HarnessRun | undefined;
 jest.mock('@/utils/storage/backend', () => ({
   loadCollectionItem: jest.fn(async (collection, id, fallback) => structuredClone(mockData.get(`${collection}/${id}`) ?? fallback)),
   saveCollectionItem: jest.fn(async (collection, id, value) => { mockData.set(`${collection}/${id}`, structuredClone(value)); }),
+  deleteCollectionItem: jest.fn(async (collection, id) => mockData.delete(`${collection}/${id}`)),
 }));
 jest.mock('@/utils/workspace', () => ({ getCurrentWorkspace: () => 'test', runWithWorkspace: async (_workspace: string, task: () => unknown) => task() }));
 jest.mock('@/backend/services/workspace/workerMode', () => ({ isWorkerMode: () => false }));
@@ -19,7 +21,7 @@ jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({ withWorkspac
   return task({ assertOwned: async () => {} });
 }) }));
 jest.mock('@/backend/services/harness/profiles', () => ({
-  listHarnessProfiles: async () => [], // Tests explicitly drive a drain; background discovery stays idle.
+  listHarnessProfiles: jest.fn(async () => []),
   harnessProfilesForTarget: async () => [structuredClone(mockProfile)],
   getHarnessProfile: async () => structuredClone(mockProfile),
   saveHarnessProfile: async (profile: HarnessProfile) => { mockProfile = structuredClone(profile); },
@@ -109,6 +111,78 @@ it('honors disablement and retains a stopped-job event when a dispatch cannot co
   expect(cancelHarnessRun).toHaveBeenCalledTimes(1);
   expect(promoteHarnessRun).not.toHaveBeenCalled();
   expect(mockProfile.events.at(-1)?.action).toBe('generation_stopped');
+});
+
+describe('the background worker', () => {
+  const passTime = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+  const forget = () => (globalThis as typeof globalThis & { __flujoHarnessWorkers: Map<string, unknown> }).__flujoHarnessWorkers.clear();
+  beforeEach(() => {
+    forget();
+    jest.mocked(listHarnessProfiles).mockImplementation(async () => [structuredClone(mockProfile)]);
+  });
+  afterEach(() => {
+    forget();
+    jest.mocked(listHarnessProfiles).mockResolvedValue([]);
+  });
+
+  it('looks once at the start and then waits for evidence, without looking again every minute', async () => {
+    startHarnessWorker();
+    await passTime(60 * 60_000);
+    expect(listHarnessProfiles).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('wakes exactly when the quiet time after the fourth task is over', async () => {
+    for (const task of ['one', 'two', 'three', 'four']) await observeHarnessConversation(turn(task), { source: 'chat' });
+    await passTime(59_000);
+    expect(createHarnessRun).not.toHaveBeenCalled();
+    await passTime(1_000);
+    expect(createHarnessRun).toHaveBeenCalledTimes(1);
+    expect(mockProfile.events.at(-1)?.action).toBe('generation_accepted');
+    const looked = jest.mocked(listHarnessProfiles).mock.calls.length;
+    await passTime(24 * 60 * 60_000);
+    expect(listHarnessProfiles).toHaveBeenCalledTimes(looked);
+  });
+
+  it('tries again with longer and longer pauses while it cannot work', async () => {
+    jest.mocked(listHarnessProfiles).mockRejectedValue(new Error('busy'));
+    startHarnessWorker();
+    await passTime(60_000 + 120_000 + 240_000);
+    expect(listHarnessProfiles).toHaveBeenCalledTimes(4);
+    jest.mocked(listHarnessProfiles).mockImplementation(async () => [structuredClone(mockProfile)]);
+    await evidence();
+    await passTime(480_000);
+    expect(createHarnessRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('works on the other profiles while one is held by another FLUJO', async () => {
+    await evidence();
+    const { withWorkspaceRuntimeLock } = jest.requireMock('@/backend/services/enduringAgents/runtimeLock') as { withWorkspaceRuntimeLock: jest.Mock };
+    const free = withWorkspaceRuntimeLock.getMockImplementation()!;
+    const other = { ...structuredClone(mockProfile), id: 'held' };
+    mockData.set('harness-queues/held', { pending: ['a', 'b', 'c', 'd'], nextRunAt: 0 });
+    jest.mocked(listHarnessProfiles).mockImplementation(async () => [other, structuredClone(mockProfile)]);
+    const heldLock = harnessDigest({ lock: 'drain', id: 'held' });
+    withWorkspaceRuntimeLock.mockImplementation(async (name: string, ...rest: unknown[]) => {
+      if (name.includes(heldLock)) throw new Error('held');
+      return free(name, ...rest);
+    });
+    startHarnessWorker();
+    for (let turns = 0; turns < 50; turns += 1) await passTime(1);
+    withWorkspaceRuntimeLock.mockImplementation(free);
+    expect(createHarnessRun).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(createHarnessRun).mock.calls[0][1]?.profileId).toBe('profile');
+  });
+});
+
+it('keeps the newest tasks when more wait than it gets to', async () => {
+  for (let task = 0; task < 130; task += 1) await observeHarnessConversation(turn(`task ${task}`), { source: 'chat' });
+  const queue = mockData.get('harness-queues/profile') as { pending: string[] };
+  expect(queue.pending).toHaveLength(128);
+  const kept = [...mockData.entries()].filter(([key]) => key.startsWith('harness-observations/')).map(([, value]) => (value as { input: string }).input);
+  expect(kept).toHaveLength(128);
+  expect(kept).toContain('task 129');
+  expect(kept).not.toContain('task 1');
 });
 
 it('wakes the background worker only when a turn queues new evidence', async () => {
