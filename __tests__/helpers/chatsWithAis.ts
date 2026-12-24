@@ -35,6 +35,8 @@ type RequestBody = { model: string; stream?: boolean; messages: Array<{ role: st
 /** Chats through the real routes, storage and locks, answered by a server of the test's own. */
 export class ChatsWithAis {
   readonly asked: AskedAi[] = [];
+  /** The tools the AIs use next, one after the other, before they answer in words. */
+  toolsToUse: string[] = [];
   private held: Array<() => void> | undefined;
   private env: Array<string | undefined> = [];
   private logs = '';
@@ -48,16 +50,16 @@ export class ChatsWithAis {
         const parts: Buffer[] = [];
         for await (const part of request) parts.push(Buffer.from(part as Buffer));
         const body = JSON.parse(Buffer.concat(parts).toString('utf8')) as RequestBody;
-        const content = await chats.answer(body);
+        const said = await chats.answer(body);
         const answer = { id: `answer-${randomUUID()}`, created: 1, model: body.model };
-        const said = { role: 'assistant', content };
+        const finish = 'tool_calls' in said ? 'tool_calls' : 'stop';
         const usage = { prompt_tokens: 5, completion_tokens: 5, total_tokens: 10 };
         response.writeHead(200, { 'content-type': body.stream ? 'text/event-stream' : 'application/json' });
         if (!body.stream) {
-          response.end(JSON.stringify({ ...answer, object: 'chat.completion', choices: [{ index: 0, message: said, finish_reason: 'stop' }], usage }));
+          response.end(JSON.stringify({ ...answer, object: 'chat.completion', choices: [{ index: 0, message: said, finish_reason: finish }], usage }));
           return;
         }
-        for (const [delta, finish_reason] of [[said, null], [{}, 'stop']]) {
+        for (const [delta, finish_reason] of [[said, null], [{}, finish]]) {
           response.write(`data: ${JSON.stringify({ ...answer, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason }], usage })}\n\n`);
         }
         response.end('data: [DONE]\n\n');
@@ -111,15 +113,19 @@ export class ChatsWithAis {
     return flow;
   }
 
-  private async answer({ model, messages, tools = [] }: RequestBody): Promise<string> {
-    if (messages[0]?.content === CHAT_NAME_INSTRUCTION) return 'A chat with AIs';
+  private async answer({ model, messages, tools = [] }: RequestBody): Promise<object> {
+    const role = 'assistant';
+    if (messages[0]?.content === CHAT_NAME_INSTRUCTION) return { role, content: 'A chat with AIs' };
     this.asked.push({
       model,
       said: messages.map(({ content }) => typeof content === 'string' ? content : JSON.stringify(content)).join('\n'),
       tools: tools.flatMap(tool => tool.function ? [tool.function.name] : []),
     });
     if (this.held) await new Promise<void>(resolve => this.held?.push(resolve));
-    return `Answer of ${model}`;
+    const wanted = this.toolsToUse.shift();
+    if (!wanted) return { role, content: `Answer of ${model}` };
+    const name = tools.find(tool => tool.function?.name.includes(wanted))?.function?.name;
+    return { role, content: null, tool_calls: [{ index: 0, id: randomUUID(), type: 'function', function: { name, arguments: '{}' } }] };
   }
 
   /** From now on every AI waits with its answer. */
@@ -171,6 +177,20 @@ export class ChatsWithAis {
   async patch(chat: string, body: Record<string, unknown>): Promise<Response> {
     const { PATCH } = await import('@/app/v1/chat/conversations/[conversationId]/route');
     return PATCH(this.request(`/v1/chat/conversations/${chat}`, 'PATCH', body), { params: Promise.resolve({ conversationId: chat }) });
+  }
+
+  /** The person says yes to what the chat asks. */
+  async allow(chat: string): Promise<Response> {
+    const { POST } = await import('@/app/v1/chat/conversations/[conversationId]/respond/route');
+    const [{ id: toolCallId }] = getConversationStates().get(chat)!.pendingToolCalls!;
+    return POST(this.request(`/v1/chat/conversations/${chat}/respond`, 'POST', { action: 'approve', toolCallId }),
+      { params: Promise.resolve({ conversationId: chat }) });
+  }
+
+  async disableMessage(chat: string, messageId: string): Promise<Response> {
+    const { PATCH } = await import('@/app/v1/chat/conversations/[conversationId]/disabled-messages/route');
+    return PATCH(this.request(`/v1/chat/conversations/${chat}/disabled-messages`, 'PATCH', { messageIds: [messageId], disabled: true }),
+      { params: Promise.resolve({ conversationId: chat }) });
   }
 
   async remove(chat: string): Promise<Response> {

@@ -1,6 +1,5 @@
 import type { SharedState } from './types';
 import { getConversationStates } from './conversationStateRegistry';
-import { saveDuringRun } from './conversationChange';
 import { workspaceCacheKey } from '@/utils/workspace';
 
 /**
@@ -42,12 +41,12 @@ export function approvalSettingForRun(requested: boolean | undefined, saved: boo
   return requested === undefined ? saved === true : requested;
 }
 
-/** `saveDuringRun` for this setting: while it is being saved, the next batch asks. */
-export async function saveApprovalSettingDuringRun(...[conversationId, settings, persist]: Parameters<typeof saveDuringRun>): ReturnType<typeof saveDuringRun> {
+/** Saves this setting. The next batch asks meanwhile. */
+export async function saveApprovalSetting<T>(conversationId: string, save: () => Promise<T>): Promise<T> {
   const key = workspaceCacheKey(conversationId);
   savesInFlight.set(key, (savesInFlight.get(key) ?? 0) + 1);
   try {
-    return await saveDuringRun(conversationId, settings, persist);
+    return await save();
   } finally {
     const left = (savesInFlight.get(key) ?? 1) - 1;
     if (left > 0) savesInFlight.set(key, left);

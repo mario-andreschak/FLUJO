@@ -68,8 +68,12 @@ export async function withFolderOfChat(conversationId: string, folder: ChatProje
   }
 }
 
-/** A copy of a chat works where the chat does. One that never got a folder of its own goes on without. */
-export async function copyFolderOfChat(from: string, to: string): Promise<void> {
+/**
+ * A copy of a chat works where the next answer of the chat does: in `next` when a folder was picked for it. A chat that
+ * never got a folder of its own goes on without.
+ */
+export async function copyFolderOfChat(from: string, to: string, next?: ChatProjectBinding | null): Promise<void> {
+  if (next !== undefined) return setFolderOfChat(to, next);
   const { stored, binding } = await readEffectiveChatBinding(from);
   if (binding) await bindChatProject(to, binding.project, binding.path);
   else if (stored === 'none') await setFolderOfChat(to, null);

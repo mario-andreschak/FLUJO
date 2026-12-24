@@ -10,12 +10,13 @@ import { BehaviorSlotKeySchema } from '@/shared/types/enduringAgent';
 import type { Flow } from '@/shared/types/flow';
 import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { isFleetModel } from '@/shared/fleetModels';
+import { standInModel } from '@/utils/shared/flowModelReplacement';
 import { isQuickChatFlowId, quickChatFlowId, withQuickChatModel } from '@/utils/shared/quickChat';
 import type { SharedState } from '../types';
 import { agentVersionOf, appsOfAgent, withAdditions, withoutAdditions } from './agentCopy';
 import { orNone, overridesOf } from './options';
 import { MAIN_ROLE, memoryAgentOf, setupOfChat } from './setupOfChat';
-import { ChatSetupError, memoryAgentIsDeleted, type ChosenForChat, type SetupFields } from './types';
+import { answererIsMissing, ChatSetupError, memoryAgentIsDeleted, type ChosenForChat, type SetupFields } from './types';
 
 type Apps = ChatSetup['apps'];
 type Chat = Readonly<SharedState>;
@@ -79,18 +80,21 @@ async function withAi(conversationId: string, chat: Chat, now: ChatSetup, wanted
   let flowSnapshot = copy;
   let { apps } = wanted;
   if (!keepsCopy) {
+    const answers = model ?? standInModel(models);
+    if (!answers) throw answererIsMissing('ai');
     const given = await appsForChat(wanted.apps, chat);
     const { tools } = given;
     apps = given.apps;
-    const usesApps = !model || materializeFallbackPolicy(model, models).supportsTools !== false;
+    const usesApps = materializeFallbackPolicy(answers, models).supportsTools !== false;
     const built = await buildQuickChatFlow({
       conversationId,
-      modelId: wanted.answerer.id,
+      modelId: answers.id,
       ...(wanted.instructions ? { systemPrompt: wanted.instructions } : {}),
       servers: usesApps ? Object.entries(tools).map(([name, enabledTools]) => ({ name, enabledTools })) : [],
     }, { tools, isDiscoveryOptional: true });
     if (!built.success) throw new ChatSetupError(built.error, built.statusCode);
-    flowSnapshot = copy ? withStepsOf(copy, built.flow) : built.flow;
+    const flow = withQuickChatModel(built.flow, wanted.answerer.id);
+    flowSnapshot = copy ? withStepsOf(copy, flow) : flow;
   } else if (!isSame) {
     flowSnapshot = withQuickChatModel(copy, wanted.answerer.id);
   }
@@ -125,6 +129,7 @@ async function withAgent(chat: Chat, wanted: ChatSetup, { followsAgent = false }
   };
 }
 
+/** It works with the apps on its own page, so none are kept here. */
 async function withMemory(chat: Chat, wanted: ChatSetup): Promise<SetupFields> {
   const { id } = wanted.answerer;
   const slot = BehaviorSlotKeySchema.safeParse(wanted.options?.startAt ?? MAIN_ROLE);
@@ -134,12 +139,7 @@ async function withMemory(chat: Chat, wanted: ChatSetup): Promise<SetupFields> {
     personaBehaviorSlotKey: slot.data,
     chosen: wanted.instructions ? { instructions: wanted.instructions } : undefined,
   };
-  if (memoryAgentOf(chat) === id) {
-    if (wanted.apps.length > 0) {
-      throw new ChatSetupError('An agent with memory works with the apps on its own page. Connect the app there.', 409, 'apps_of_its_own');
-    }
-    return { ...fields, flowId: chat.flowId, flowSnapshot: chat.flowSnapshot };
-  }
+  if (memoryAgentOf(chat) === id) return { ...fields, flowId: chat.flowId, flowSnapshot: chat.flowSnapshot };
   if (await getPersonaDeletionTombstone(id)) throw memoryAgentIsDeleted();
   const persona = await getPersona(id);
   if (!persona) throw new ChatSetupError(`The agent with memory "${wanted.answerer.name || id}" is gone.`, 404, 'answerer_missing');

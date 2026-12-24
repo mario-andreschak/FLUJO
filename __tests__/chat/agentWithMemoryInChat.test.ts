@@ -9,7 +9,7 @@ import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/
 import { persistConversationAtRest } from '@/backend/execution/flow/persistConversationState';
 import type { SharedState } from '@/backend/execution/flow/types';
 import {
-  createPersonaFromRole, deletePersona, listPersonaFlowDispatches, PersonaDeletionConflictError, previewPersonaDeletion,
+  createPersonaFromRole, deletePersona, listPersonaFlowDispatches, PersonaDeletionConflictError, previewPersonaDeletion, quiescePersonaFlowDispatcher,
 } from '@/backend/services/enduringAgents';
 import { buildMemoryMaintenancePlan } from '@/backend/services/enduringAgents/memoryMaintenance';
 import { ensureTestRole, TEST_ROLE_VERSION_ID } from '../enduringAgents/fixtures/personaFactory';
@@ -32,6 +32,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await waitUntil(async () => (await listPersonaFlowDispatches()).every(({ state }) => state !== 'queued' && state !== 'running'),
     { timeoutMs: 60_000, waitingFor: 'the agents with memory to look back on what they did' });
+  for (const { personaId } of await listPersonaFlowDispatches()) await quiescePersonaFlowDispatcher(personaId);
   await chats.stop();
 });
 
@@ -58,6 +59,9 @@ it('answers between others, with the whole talk before it, and remembers its own
   expect(chats.asked.at(-1)!.said).toMatch(/A secret for the first AI[^]*Hello Jim/);
   await chats.setup('mixed', { answerer: ai('one') });
   await chats.ask('mixed', 'Back to the first AI');
+  const { messages } = await chats.read('mixed');
+  expect((await chats.disableMessage('mixed', messages.at(-1)!.id)).status).toBe(200);
+  expect((await chats.read('mixed')).messages.at(-1)).toMatchObject({ disabled: true });
 
   expect(await answersOf('mixed')).toEqual([['ai', 'one', 'AI one'], ['memory', jim, 'Jim'], ['ai', 'one', 'AI one']]);
   const plan = await buildMemoryMaintenancePlan({
@@ -179,11 +183,12 @@ it('follows the instructions of the chat, and has no apps but its own', async ()
   expect(await chats.setup('told', { answerer: memory(sue) })).toMatchObject({ instructions: 'Answer in rhyme.', apps: [] });
   await chats.ask('told', 'Hello Sue', { personaId: sue });
   expect(toldWith('Hello Sue')).toMatch(/I am an agent with memory\.[^]*Answer in rhyme\./);
+  const { messages } = await chats.read('told');
+  expect((await chats.disableMessage('told', messages.at(-1)!.id)).status).toBe(409);
   await chats.setup('told', { instructions: null });
   await chats.ask('told', 'Without a rhyme?', { personaId: sue });
   expect(toldWith('Without a rhyme?')).not.toContain('Answer in rhyme.');
-  const refused = await chats.changeSetup('told', { apps: [{ server: 'mail' }] });
-  expect([refused.status, (await refused.json()).code]).toEqual([409, 'apps_of_its_own']);
+  expect((await chats.setup('told', { apps: [{ server: 'mail' }] })).apps).toEqual([]);
 });
 
 it('lets its chat be renamed while it answers', async () => {

@@ -342,9 +342,11 @@ describe('an agent that was changed or deleted', () => {
       const answer = await chats.send(chat, 'Hello?');
       if (kind === 'agent') expect(JSON.stringify(await answer.json())).toContain('Choose who answers');
       await chats.settle();
-      expect((await chats.setup(chat, { level: 'ask' })).missing).toMatchObject({ kind, name });
+      expect(await chats.setup(chat, { level: 'ask', instructions: 'Answer in rhyme.' }))
+        .toMatchObject({ level: 'ask', instructions: 'Answer in rhyme.', missing: { kind, name } });
       expect((await chats.setup(chat, { answerer: setup.missing!.instead }))).not.toHaveProperty('missing');
       await chats.ask(chat, 'Hello again');
+      expect(chats.asked.at(-1)!.said).toContain('Answer in rhyme.');
       expect((await answersOf(chat)).map(({ name: who }) => who)).toEqual([name, ...(kind === 'ai' ? ['AI one'] : []), 'AI one']);
     }
   });
@@ -358,6 +360,8 @@ describe('an agent that was changed or deleted', () => {
       const refused = await chats.send('nobody-left', 'Hello?');
       expect(JSON.stringify(await refused.json())).toContain('Choose who answers');
       await chats.settle();
+      const unchanged = await chats.changeSetup('nobody-left', { instructions: 'Answer in rhyme.' });
+      expect([unchanged.status, (await unchanged.json()).code]).toEqual([404, 'answerer_missing']);
     } finally {
       others.mockRestore();
     }
@@ -379,6 +383,36 @@ it('copies a chat with its setup, which then goes its own way', async () => {
   expect(records(copy.messages)).toEqual(records(messages));
   await chats.setup(conversationId, { answerer: ai('two') });
   expect((await chats.read('original')).setup).toEqual(setup);
+});
+
+it('copies a chat that is being answered with everything its next answer has', async () => {
+  const folders = await Promise.all(['now', 'next'].map(async name => {
+    const folder = path.join(process.env.FLUJO_DATA_DIR!, '..', `folder-${name}`);
+    await fs.mkdir(folder, { recursive: true });
+    return folder;
+  }));
+  const [now, next] = [await addProject(folders[0]), await addProject(folders[1])];
+  await chats.newChat('copied-meanwhile');
+  await chats.setup('copied-meanwhile', { answerer: ai('one'), folder: { path: now } });
+  await chats.ask('copied-meanwhile', 'Where?');
+  for (const folder of [{ path: next }, null]) {
+    const asked = chats.asked.length;
+    chats.holdAnswers();
+    const answer = chats.send('copied-meanwhile', 'And now?');
+    await waitUntil(() => chats.asked.length > asked, { waitingFor: 'the AI to be asked' });
+    const setup = await chats.setup('copied-meanwhile', { answerer: ai('two'), folder });
+    const { conversationId } = await (await chats.copy('copied-meanwhile')).json();
+    const copied = await chats.read(conversationId);
+    await chats.setup('copied-meanwhile', { folder: { path: now } });
+    chats.letAnswer();
+    await answer;
+    expect(copied.setup).toEqual(setup);
+    await chats.ask(conversationId, 'Where am I?');
+    const { folder: works } = (await answersOf(conversationId)).at(-1)!;
+    expect(works).toBe(folder?.path);
+  }
+  await removeProject(now);
+  await removeProject(next);
 });
 
 it('saves the setup of a chat as an agent and leaves the chat as it is', async () => {

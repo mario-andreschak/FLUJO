@@ -31,7 +31,7 @@ import { listPendingElicitations } from '@/backend/services/mcp/elicitationRegis
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
-import { saveApprovalSettingDuringRun } from '@/backend/execution/flow/approvalSetting';
+import { saveApprovalSetting } from '@/backend/execution/flow/approvalSetting';
 import { changeAtRest, saveDuringRun } from '@/backend/execution/flow/conversationChange';
 import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -343,8 +343,8 @@ async function PATCH_handler(
   if (!hasQuickChatConfigUpdate && Object.keys(allowedUpdates).every(key => key === 'title' || key === 'requireApproval')
     && hasRegisteredRun(conversationId)) {
     try {
-      const saveNow = 'requireApproval' in allowedUpdates ? saveApprovalSettingDuringRun : saveDuringRun;
-      const saved = await saveNow(conversationId, { ...allowedUpdates, ...nowTheirOwnName }, (state) => persistConversationState(storageKey, state));
+      const save = () => saveDuringRun(conversationId, { ...allowedUpdates, ...nowTheirOwnName }, (state) => persistConversationState(storageKey, state));
+      const saved = await (requireApproval === undefined ? save() : saveApprovalSetting(conversationId, save));
       if (saved) {
         log.info('Saved the change into the running conversation', { requestId, conversationId });
         if (saved.nextSetup && requireApproval !== undefined) await changeSetupOfChat(conversationId, withRequested);
@@ -373,7 +373,7 @@ async function PATCH_handler(
     }
     let updated = chat;
     if (changesAnswerer || hasModelOverridesUpdate || requireApproval !== undefined) {
-      updated = await changeSetupOfChat(conversationId, withRequested, { followsAgent: Boolean(flowId) });
+      updated = await changeSetupOfChat(conversationId, withRequested, { followsAgent: Boolean(flowId), asksAtOnce: requireApproval !== undefined });
     }
     if (title !== undefined) {
       updated = await withConversationExecutionLock(conversationId, async () => {

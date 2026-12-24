@@ -34,7 +34,9 @@ async function answeringModelId(state: SharedState): Promise<string | undefined>
  */
 export function bestOtherModel(models: readonly Model[], answeringId: string | undefined): Model | undefined {
   const chosen = models.find((model) => model.id === answeringId);
-  const answering = models.find((model) => model.id === (chosen?.fallbackPolicy?.modelIds[0] ?? answeringId));
+  const answering = chosen?.fallbackPolicy
+    ? chosen.fallbackPolicy.modelIds.map((id) => models.find((model) => model.id === id)).find(Boolean)
+    : chosen;
   const drawbacks = (model: Model) => [
     runsElsewhere(model), !model.favorite, isSmallModel(model), Boolean(answering && companyOf(model) === companyOf(answering)),
   ].map(Number);

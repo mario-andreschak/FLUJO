@@ -6,6 +6,7 @@ import type { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { forgetPromptsOfAgent, forgetWorkOfAgent } from '../agentWork';
+import { saveApprovalSetting } from '../approvalSetting';
 import { hasRegisteredRun } from '../cancellationCoordinator';
 import { changeAndSave, changeAtRest } from '../conversationChange';
 import { withConversationExecutionLock } from '../conversationExecutionLock';
@@ -20,6 +21,11 @@ import { orNone } from './options';
 import { newestCopy, prepareSetup, type PrepareOptions } from './prepareSetup';
 import { asNextAnswerFinds, memoryAgentOf, savedAgentInstead, setupFieldsOf, setupOfChat, writeSetupFields } from './setupOfChat';
 import { ChatSetupError, memoryAgentIsDeleted, type NextSetup, type SetupFields } from './types';
+
+interface ChangeOptions extends PrepareOptions {
+  /** Whether the chat asks counts for an answer that goes on, too. */
+  asksAtOnce?: boolean;
+}
 
 const log = createLogger('backend/execution/flow/chatSetup/changeSetup');
 const LOOK_AGAIN_MS = 20;
@@ -71,7 +77,12 @@ async function installAtRest(conversationId: string, chat: SharedState, next: Ne
   return await loadConversationState(conversationId, { throwOnReadError: true }) ?? chat;
 }
 
-async function keepAtRest(conversationId: string, next: NextSetup): Promise<SharedState> {
+function leaveForNextAnswer(chat: SharedState, next: NextSetup, asksAtOnce: boolean): void {
+  chat.nextSetup = next;
+  if (asksAtOnce) chat.requireApproval = next.fields.requireApproval;
+}
+
+async function keepAtRest(conversationId: string, next: NextSetup, asksAtOnce: boolean): Promise<SharedState> {
   const chat = await loadConversationState(conversationId, { throwOnReadError: true });
   if (!chat) throw new ChatSetupError('Conversation not found', 404);
   // Deleting an agent with memory leaves its mark first and then waits for this lock, so it finds what is saved here.
@@ -80,7 +91,7 @@ async function keepAtRest(conversationId: string, next: NextSetup): Promise<Shar
     throw memoryAgentIsDeleted();
   }
   if (!waitsForPerson(chat)) return installAtRest(conversationId, chat, next);
-  await changeAtRest(conversationId, chat, () => { chat.nextSetup = next; });
+  await changeAtRest(conversationId, chat, () => leaveForNextAnswer(chat, next, asksAtOnce));
   return chat;
 }
 
@@ -88,10 +99,11 @@ async function keepAtRest(conversationId: string, next: NextSetup): Promise<Shar
  * An answer that goes on keeps what it started with, so the change is put into its own state and saved with it.
  * Without one the change is made at once. A run that is only just starting holds the lock before it shows itself.
  */
-async function keep(conversationId: string, next: NextSetup): Promise<SharedState> {
+async function keep(conversationId: string, next: NextSetup, asksAtOnce = false): Promise<SharedState> {
   const intoTheRun = async (chat: SharedState): Promise<SharedState> => {
-    await changeAndSave(chat, () => { chat.nextSetup = next; },
+    const save = () => changeAndSave(chat, () => leaveForNextAnswer(chat, next, asksAtOnce),
       () => persistConversationState(`conversations/${conversationId}` as StorageKey, chat));
+    await (asksAtOnce ? saveApprovalSetting(conversationId, save) : save());
     return chat;
   };
   const answering = answerInProgress(conversationId);
@@ -100,7 +112,7 @@ async function keep(conversationId: string, next: NextSetup): Promise<SharedStat
   const atRest = withConversationExecutionLock(conversationId, async () => {
     if (isTaken) return undefined;
     isTaken = true;
-    return keepAtRest(conversationId, next);
+    return keepAtRest(conversationId, next, asksAtOnce);
   });
   while (!isTaken) {
     await Promise.race([atRest, new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS))]);
@@ -145,7 +157,7 @@ async function tellPages(conversationId: string): Promise<void> {
 export function changeSetupOfChat(
   conversationId: string,
   change: (now: ChatSetup) => ChatSetup,
-  options?: PrepareOptions,
+  { asksAtOnce, ...options }: ChangeOptions = {},
 ): Promise<SharedState> {
   return oneByOne(conversationId, async () => {
     const chat = await loadConversationState(conversationId, { throwOnReadError: true });
@@ -158,7 +170,7 @@ export function changeSetupOfChat(
     const changed = await keep(conversationId, {
       fields: await prepareSetup(conversationId, asNextAnswerFinds(chat), wanted, options),
       ...(folder === undefined ? {} : { folder }),
-    });
+    }, asksAtOnce);
     await tellPages(conversationId);
     return changed;
   });

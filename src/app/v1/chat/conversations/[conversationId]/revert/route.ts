@@ -1,9 +1,11 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import crypto from 'crypto';
 import path from 'path';
+import { validate as isUuid } from 'uuid';
 import { NextRequest, NextResponse } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import {
   appendAsOne,
   projectModelContextMessages,
@@ -15,6 +17,7 @@ import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
+import type { SharedState } from '@/backend/execution/flow/types';
 import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
 import { StorageKey } from '@/shared/types/storage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -35,6 +38,16 @@ type FileRestoreUnavailableReason =
   | 'multiple-roots'
   | 'unsafe-path';
 type FileRestoreTarget = NodeChangedFilesEvent & { messageId: string };
+type RestoreOperation = NonNullable<SharedState['revertOperations']>[string];
+
+interface RestoreRequest {
+  messageId?: string;
+  previewId?: string;
+  /** Made by the caller, so that the same request can be made again when its answer was lost. */
+  operationId?: string;
+  action?: 'undo';
+  mode?: RestoreMode;
+}
 
 interface RestoreContext {
   events: ExecutionEvent[];
@@ -184,6 +197,38 @@ function runningConflict() {
   );
 }
 
+function restored(operationId: string, mode: RestoreMode) {
+  return NextResponse.json({
+    operationId,
+    restoredChat: restoresChat(mode),
+    restoredFiles: restoresFiles(mode),
+  });
+}
+
+function cannotBeUndoneAnyMore() {
+  return NextResponse.json({ error: 'The chat went on after the restore, so it can no longer be undone' }, { status: 410 });
+}
+
+/** An agent with memory looks after the chats it answers in; one it only answered in before is opened on this computer. */
+function refusedForMemoryAgent(request: NextRequest, state: SharedState): NextResponse | null {
+  const notThisComputer = isPersonaOwnedConversationState(state) ? assertLocalRequest(request, { strictLoopback: true }) : null;
+  if (notThisComputer || !isAnsweredByPersona(state)) return notThisComputer;
+  return NextResponse.json(
+    { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
+    { status: 409 },
+  );
+}
+
+/** The answer to a request that changes nothing: it was done before, or it cannot be done now. */
+function answerWithoutWork(state: SharedState, { action, operationId }: RestoreRequest): NextResponse | undefined {
+  const operation = operationId ? state.revertOperations?.[operationId] : undefined;
+  const mode = operation?.mode ?? 'files-only';
+  if (operation && action !== 'undo') return restored(operationId!, mode);
+  if (operation?.undoneAt) return new NextResponse(null, { status: 204 });
+  if (!state.status || !ACTIVE_STATUSES.has(state.status)) return undefined;
+  return action === 'undo' && restoresChat(mode) ? cannotBeUndoneAnyMore() : runningConflict();
+}
+
 async function GET_handler(
   request: NextRequest,
   { params }: { params: Promise<{ conversationId: string }> },
@@ -195,16 +240,8 @@ async function GET_handler(
   if (!messageId) return NextResponse.json({ error: 'messageId is required' }, { status: 400 });
   const state = await loadConversationState(conversationId);
   if (!state) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-  if (isPersonaOwnedConversationState(state)) {
-    const notLocal = assertLocalRequest(request);
-    if (notLocal) return notLocal;
-  }
-  if (isAnsweredByPersona(state)) {
-    return NextResponse.json(
-      { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
-      { status: 409 },
-    );
-  }
+  const refused = refusedForMemoryAgent(request, state);
+  if (refused) return refused;
   if (state.status && ACTIVE_STATUSES.has(state.status)) return runningConflict();
   return withRestoreContext(conversationId, messageId, async context => {
     if (!context) return NextResponse.json({ error: 'Message not found in conversation' }, { status: 404 });
@@ -212,106 +249,67 @@ async function GET_handler(
   });
 }
 
-async function POST_handler(
-  request: NextRequest,
-  { params }: { params: Promise<{ conversationId: string }> },
-) {
-  const locked = await assertUnlocked({ openai: true });
-  if (locked) return locked;
-  const notLocal = assertLocalRequest(request);
-  if (notLocal) return notLocal;
-
-  const { conversationId } = await params;
-  const state = await loadConversationState(conversationId);
-  if (!state) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-  if (isPersonaOwnedConversationState(state)) {
-    const personaNotLocal = assertLocalRequest(request);
-    if (personaNotLocal) return personaNotLocal;
-  }
-  if (isAnsweredByPersona(state)) {
-    return NextResponse.json(
-      { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
-      { status: 409 },
-    );
-  }
-  if (state.status && ACTIVE_STATUSES.has(state.status)) return runningConflict();
-  const body = await readJsonBodyOr(request, ({})) as {
-    messageId?: string;
-    previewId?: string;
-    operationId?: string;
-    action?: 'undo';
-    mode?: RestoreMode;
-  };
-
-  if (body.action === 'undo') {
-    const operation = body.operationId ? state.revertOperations?.[body.operationId] : undefined;
-    if (!operation || operation.undoneAt) {
-      return NextResponse.json({ error: 'Undo operation not found or already used' }, { status: 404 });
+async function undoRestore(conversationId: string, state: SharedState, operation: RestoreOperation): Promise<NextResponse> {
+  const mode = operation.mode ?? 'files-only';
+  const executeUndo = async (events: ExecutionEvent[] | undefined) => {
+    let restoredMessages: Array<{ message: FlujoChatMessage; depth?: number }> | null = null;
+    if (restoresChat(mode)) {
+      if (!events || !operation.chatHeadMessageIds || !operation.chatTailMessageIds) {
+        return NextResponse.json({ error: 'Chat undo data is unavailable' }, { status: 409 });
+      }
+      const head = JSON.stringify(operation.chatHeadMessageIds);
+      const unchanged = [projectMessages, projectModelContextMessages]
+        .some(project => JSON.stringify(project(events).map(message => message.id)) === head);
+      if (!unchanged) return cannotBeUndoneAnyMore();
+      restoredMessages = latestMessageEvents(events, operation.chatTailMessageIds);
+      if (!restoredMessages) {
+        return NextResponse.json({ error: 'Original chat messages are unavailable' }, { status: 409 });
+      }
     }
-    const mode = operation.mode ?? 'files-only';
-    const executeUndo = async (events: ExecutionEvent[] | undefined) => {
-      let restoredMessages: Array<{ message: FlujoChatMessage; depth?: number }> | null = null;
-      if (restoresChat(mode)) {
-        if (!events || !operation.chatHeadMessageIds || !operation.chatTailMessageIds) {
-          return NextResponse.json({ error: 'Chat undo data is unavailable' }, { status: 409 });
-        }
-        const head = JSON.stringify(operation.chatHeadMessageIds);
-        const unchanged = [projectMessages, projectModelContextMessages]
-          .some(project => JSON.stringify(project(events).map(message => message.id)) === head);
-        if (!unchanged) {
-          return NextResponse.json(
-            { error: 'The chat changed after the restore and can no longer be undone safely' },
-            { status: 409 },
-          );
-        }
-        restoredMessages = latestMessageEvents(events, operation.chatTailMessageIds);
-        if (!restoredMessages) {
-          return NextResponse.json({ error: 'Original chat messages are unavailable' }, { status: 409 });
-        }
+
+    if (restoresFiles(mode)) {
+      if (!operation.root || !operation.snapshotId || !operation.paths) {
+        return NextResponse.json({ error: 'File undo data is unavailable' }, { status: 409 });
       }
+      const undoAnchor = await shadowRepoService.revert(
+        operation.root,
+        operation.snapshotId,
+        operation.paths,
+      );
+      if (!undoAnchor) return NextResponse.json({ error: 'Unable to undo file restore' }, { status: 409 });
+    }
 
-      if (restoresFiles(mode)) {
-        if (!operation.root || !operation.snapshotId || !operation.paths) {
-          return NextResponse.json({ error: 'File undo data is unavailable' }, { status: 409 });
-        }
-        const undoAnchor = await shadowRepoService.revert(
-          operation.root,
-          operation.snapshotId,
-          operation.paths,
-        );
-        if (!undoAnchor) return NextResponse.json({ error: 'Unable to undo file restore' }, { status: 409 });
-      }
+    if (restoredMessages) {
+      const rawMessages: RawExecutionEvent[] = restoredMessages.map(({ message, depth }) => ({
+        type: 'message',
+        message,
+        ...(depth ? { depth } : {}),
+      }));
+      await appendAsOne(state, rawMessages);
+      const existingIds = new Set(state.messages.map(message => message.id));
+      state.messages.push(...restoredMessages
+        .filter(({ message, depth }) => !depth && !existingIds.has(message.id))
+        .map(({ message }) => message));
+      state.currentNodeId = [...restoredMessages]
+        .reverse()
+        .find(({ message, depth }) => !depth && message.processNodeId)
+        ?.message.processNodeId ?? state.currentNodeId;
+      const lastUser = [...state.messages].reverse().find(message => message.role === 'user');
+      state.lastUserMessageAt = lastUser?.timestamp;
+    }
 
-      if (restoredMessages) {
-        const rawMessages: RawExecutionEvent[] = restoredMessages.map(({ message, depth }) => ({
-          type: 'message',
-          message,
-          ...(depth ? { depth } : {}),
-        }));
-        await appendAsOne(state, rawMessages);
-        const existingIds = new Set(state.messages.map(message => message.id));
-        state.messages.push(...restoredMessages
-          .filter(({ message, depth }) => !depth && !existingIds.has(message.id))
-          .map(({ message }) => message));
-        state.currentNodeId = [...restoredMessages]
-          .reverse()
-          .find(({ message, depth }) => !depth && message.processNodeId)
-          ?.message.processNodeId ?? state.currentNodeId;
-        const lastUser = [...state.messages].reverse().find(message => message.role === 'user');
-        state.lastUserMessageAt = lastUser?.timestamp;
-      }
+    operation.undoneAt = Date.now();
+    state.updatedAt = Date.now();
+    FlowExecutor.conversationStates.set(conversationId, state);
+    await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
+    return new NextResponse(null, { status: 204 });
+  };
+  return restoresChat(mode)
+    ? withConversationLogEvents(conversationId, executeUndo)
+    : executeUndo(undefined);
+}
 
-      operation.undoneAt = Date.now();
-      state.updatedAt = Date.now();
-      FlowExecutor.conversationStates.set(conversationId, state);
-      await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
-      return new NextResponse(null, { status: 204 });
-    };
-    return restoresChat(mode)
-      ? withConversationLogEvents(conversationId, executeUndo)
-      : executeUndo(undefined);
-  }
-
+async function restore(conversationId: string, state: SharedState, body: RestoreRequest): Promise<NextResponse> {
   if (!body.messageId || !body.previewId || !isRestoreMode(body.mode)) {
     return NextResponse.json(
       { error: 'messageId, previewId, and a valid restore mode are required' },
@@ -354,7 +352,7 @@ async function POST_handler(
       await appendAsOne(state, removeFromChat(state, messages.slice(0, selectedIndex), messages.slice(selectedIndex)));
     }
 
-    const operationId = crypto.randomUUID();
+    const operationId = body.operationId ?? crypto.randomUUID();
     state.revertOperations = {
       ...(state.revertOperations ?? {}),
       [operationId]: {
@@ -379,11 +377,39 @@ async function POST_handler(
     state.updatedAt = Date.now();
     FlowExecutor.conversationStates.set(conversationId, state);
     await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
-    return NextResponse.json({
-      operationId,
-      restoredChat: restoresChat(mode),
-      restoredFiles: restoresFiles(mode),
-    });
+    return restored(operationId, mode);
+  });
+}
+
+async function POST_handler(
+  request: NextRequest,
+  { params }: { params: Promise<{ conversationId: string }> },
+) {
+  const locked = await assertUnlocked({ openai: true });
+  if (locked) return locked;
+  const notLocal = assertLocalRequest(request);
+  if (notLocal) return notLocal;
+
+  const { conversationId } = await params;
+  const body = await readJsonBodyOr(request, ({})) as RestoreRequest;
+  if (body.action !== 'undo' && body.operationId !== undefined && !isUuid(body.operationId)) {
+    return NextResponse.json({ error: 'operationId must be a UUID' }, { status: 400 });
+  }
+  // A run holds the chat until it ends: nobody waits that long for a no.
+  const live = FlowExecutor.conversationStates.get(conversationId);
+  const early = live?.status === 'running' ? refusedForMemoryAgent(request, live) ?? answerWithoutWork(live, body) : undefined;
+  if (early) return early;
+
+  return withConversationExecutionLock(conversationId, async () => {
+    const state = await loadConversationState(conversationId, { throwOnReadError: true });
+    if (!state) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+    const answer = refusedForMemoryAgent(request, state) ?? answerWithoutWork(state, body);
+    if (answer) return answer;
+    if (body.action !== 'undo') return restore(conversationId, state, body);
+    const operation = body.operationId ? state.revertOperations?.[body.operationId] : undefined;
+    return operation
+      ? undoRestore(conversationId, state, operation)
+      : NextResponse.json({ error: 'Undo operation not found' }, { status: 404 });
   });
 }
 

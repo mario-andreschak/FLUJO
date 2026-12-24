@@ -74,6 +74,8 @@ export interface RouteCall {
 
 const RECEIVE_PATH = '/api/fleet/receive';
 const IN_STEP_PATH = `${RECEIVE_PATH}/in-step`;
+/** Deleting names an item and carries no key, so the home network may carry it. */
+export const REMOVE_PATH = '/api/fleet/remove';
 const WITHOUT_KEYS = 'keys=none';
 /** A machine's name, which the FLUJO that may change it sets: a name is no secret, so the home network may carry it. */
 const NAME_PATH = '/api/fleet/this';
@@ -92,6 +94,7 @@ export function receivePath(carriesKeys: boolean, inStep = false): string {
 export function carriesSecrets(call: RouteCall): boolean {
   const [pathname, query = ''] = call.path.split('?');
   if (pathname === RECEIVE_PATH || pathname === IN_STEP_PATH) return new URLSearchParams(query).get('keys') !== 'none';
+  if (pathname === REMOVE_PATH) return false;
   if (pathname === NAME_PATH && call.method.toUpperCase() === 'PATCH') return false;
   if (pathname.startsWith(RECEIVE_PATH) || pathname.startsWith('/api/fleet/logins/')) return true;
   try {

@@ -1,5 +1,7 @@
 /** The PATCH programs already use for who answers, through the same way as the setup of a chat. */
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { flowService } from '@/backend/services/flow';
+import { mcpService } from '@/backend/services/mcp';
 import { modelService } from '@/backend/services/model';
 import { getQuickChatModelId } from '@/utils/shared/quickChat';
 import { ChatsWithAis } from '../helpers/chatsWithAis';
@@ -99,4 +101,48 @@ it('takes the copy and the settings of the AI away when an agent takes over, whi
   await chats.saveAgent('first', 'thinks', 'I was changed.');
   await chats.ask('to-agent', 'Hello');
   expect(chats.asked.at(-1)!.said).toContain('I was changed.');
+});
+
+describe('whether the chat asks, changed while it waits for a yes or no', () => {
+  const used = () => jest.mocked(mcpService.callTool).mock.calls.map(([, tool]) => tool).filter(tool => ['read', 'send'].includes(tool));
+  beforeAll(async () => {
+    const agent = await chats.saveAgent('careful', 'thinks', 'Ask before you read.');
+    agent.nodes[1].data.properties!.requireApprovalFor = ['read'];
+    await flowService.saveFlow(agent);
+  });
+  beforeEach(() => {
+    jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue([{ name: 'mail', transport: 'stdio', command: 'mail', args: [], disabled: false }] as never);
+    jest.spyOn(mcpService, 'connectServer').mockResolvedValue({ success: true } as never);
+    jest.spyOn(mcpService, 'getClient').mockReturnValue({} as never);
+    jest.spyOn(mcpService, 'listServerTools').mockResolvedValue({ tools: ['read', 'send'].map(name => ({ name, inputSchema: { type: 'object' } })) } as never);
+    jest.spyOn(mcpService, 'callTool').mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'done' }] } } as never);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    ['off, before the yes', 'ask', false, false],
+    ['off, together with the yes', 'ask', false, true],
+    ['on, before the yes', 'never', true, false],
+    ['on, together with the yes', 'never', true, true],
+  ])('counts for the rest of the answer: %s', async (_when, level, asks, isTogether) => {
+    const chat = `asks-${asks}-${isTogether}`;
+    await chats.newChat(chat, { flowId: 'careful' });
+    await chats.setup(chat, { apps: [{ server: 'mail' }], level });
+    chats.toolsToUse = ['read', 'send'];
+    await chats.ask(chat, 'Read it, then send it.');
+    expect((await chats.read(chat)).status).toBe('awaiting_tool_approval');
+    expect(used()).toEqual([]);
+
+    if (isTogether) chats.holdAnswers();
+    const goesOn = isTogether ? chats.allow(chat) : undefined;
+    expect((await chats.patch(chat, { requireApproval: asks })).status).toBe(200);
+    chats.letAnswer();
+    expect((await (goesOn ?? chats.allow(chat))).status).toBe(200);
+    await chats.settle();
+
+    expect(await chats.read(chat)).toMatchObject({ status: asks ? 'awaiting_tool_approval' : 'completed', setup: { level: asks ? 'ask' : 'never' } });
+    expect(used()).toEqual(asks ? ['read'] : ['read', 'send']);
+    await chats.restart(chat);
+    expect((await chats.read(chat)).setup.level).toBe(asks ? 'ask' : 'never');
+  });
 });
