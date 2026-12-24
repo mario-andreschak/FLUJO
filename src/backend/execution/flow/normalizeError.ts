@@ -1,4 +1,5 @@
 import { classifyStatisticsError } from '@/backend/services/statistics';
+import type { FleetErrorText } from '@/shared/fleetModels';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { EmitFn } from '@/shared/types/execution/events';
 import type { SharedState } from './types';
@@ -129,6 +130,10 @@ export function normalizeChatError(
 
   const retryAfter = readString(details?.retryAfter);
 
+  const fleet = details?.fleet && typeof details.fleet === 'object'
+    ? redactValue(details.fleet, 0) as FleetErrorText
+    : undefined;
+
   const redactedDetails = details?.providerError !== undefined
     ? redactErrorDetails(details.providerError)
     : undefined;
@@ -153,6 +158,7 @@ export function normalizeChatError(
     ...(ctx?.nodeName ? { nodeName: ctx.nodeName } : {}),
     ...(retryAfter ? { retryAfter } : {}),
     occurredAt: Date.now(),
+    ...(fleet ? { fleet } : {}),
     ...(redactedDetails ? { details: redactedDetails } : {}),
   };
 }

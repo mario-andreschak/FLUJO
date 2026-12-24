@@ -41,6 +41,12 @@ const STATUS: Record<FleetErrorCode, number> = {
   KEY_SECRET_MISSING: 503,
 };
 
+/** Problems that end by themselves: the machine is off, busy, waking or lost contact for a moment. */
+export const PASSING_PROBLEMS: ReadonlySet<string> = new Set<FleetErrorCode>([
+  'PEER_UNREACHABLE', 'PEER_TIMEOUT', 'MACHINE_BUSY', 'MACHINE_BOOT_FAILED', 'PROVIDER_NO_CAPACITY', 'PROVIDER_UNAVAILABLE',
+  'DOCKER_NOT_RUNNING', 'CLOCK_SKEW', 'REPLAYED', 'ROUTE_MISMATCH',
+]);
+
 export function fleetProblem(
   code: FleetErrorCode,
   message: string,
