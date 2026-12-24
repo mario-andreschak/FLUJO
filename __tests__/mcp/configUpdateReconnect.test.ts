@@ -157,6 +157,16 @@ describe('updateServerConfig on a connected, still-enabled server', () => {
     expect(safelyCloseClientMock).not.toHaveBeenCalled();
   });
 
+  it('saves an app the page showed as failed, without what the page knew about its state', async () => {
+    const seen = { status: 'requires_authentication', error: 'It needs a key.', tools: [], path: '/x', stderrOutput: 'no key' };
+    loadServerConfigsMock.mockResolvedValue([
+      { name: 'srv', transport: 'stdio', command: 'x', args: [], env: {}, disabled: false, error: 'An older failure' },
+    ]);
+    const saved = { name: 'srv', transport: 'stdio', command: 'x', args: ['--now'], env: {}, disabled: false };
+    await expect(new MCPService().updateServerConfig('srv', { ...saved, ...seen } as any)).resolves.toEqual(saved);
+    expect((saveConfigMock.mock.calls[0][0] as Map<string, unknown>).get('srv')).toEqual(saved);
+  });
+
   it('persists env global bindings verbatim instead of baking their current value', async () => {
     const svc = new MCPService();
     await svc.updateServerConfig('srv', {
@@ -222,6 +232,37 @@ describe('static Authorization header OAuth-scope cleanup', () => {
 
     expect(result.success).toBe(true);
     expect(saveConfigMock).not.toHaveBeenCalled();
+  });
+
+  describe('an online app whose publisher says it needs an Authorization header nobody entered', () => {
+    const online = { name: 'online', transport: 'streamable', serverUrl: 'https://weather.example/mcp', headers: { Authorization: '' }, env: {},
+      disabled: false, requiredValues: ['Authorization'] };
+    const refuse = (error: Error) => createNewClientMock.mockReturnValue({ ...makeClient(), connect: jest.fn(async () => { throw error; }) });
+    const unauthorized = () => Object.assign(new Error('HTTP 401 Unauthorized'), { code: 401 });
+    beforeEach(() => loadServerConfigsMock.mockResolvedValue([online]));
+
+    it('connects when the app answers without it', async () => {
+      const svc = new MCPService();
+      expect(await svc.connectServer('online')).toMatchObject({ success: true });
+    });
+
+    it('offers signing in when the app does', async () => {
+      refuse(unauthorized());
+      expect(await new MCPService().connectServer('online')).toMatchObject({ requiresAuthentication: true, oauthCapable: true });
+      expect((saveConfigMock.mock.calls[0][0] as Map<string, { oauthScopes?: string[] }>).get('online')?.oauthScopes).toEqual(['read']);
+    });
+
+    it.each([['refuses to answer', unauthorized(), undefined], ['fails', new Error('Which region?'), expect.stringContaining('Which region?')]])(
+      'names it when the app %s', async (_how, error, reason) => {
+        probeOAuthSupportMock.mockResolvedValue({ oauthCapable: false });
+        refuse(error);
+        const svc = new MCPService();
+        global.__mcp_starting_up = false;
+        await svc.connectServer('online');
+        expect(await svc.getServerStatus('online')).toMatchObject({
+          status: 'requires_authentication', message: expect.stringContaining('Authorization'), ...(reason ? { stderrOutput: reason } : {}),
+        });
+      });
   });
 
   it('does not infer or persist OAuth when an explicit Authorization header is rejected', async () => {
