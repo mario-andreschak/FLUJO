@@ -93,6 +93,13 @@ async function loadState(): Promise<UpkeepState> {
   return {};
 }
 
+/** What decides whether a Persona's notes may be confirmed without a person. */
+async function confirmationRules(personaId: string, settings: Required<MemorySettings>): Promise<string> {
+  if (!settings.autoPromoteEnabled) return 'off';
+  if ((await getPersona(personaId))?.autonomyLevel === 'locked') return 'locked';
+  return `${settings.autoPromoteMinCorroborations}:${settings.autoPromoteMinAgeHours}`;
+}
+
 /** One value per Persona that differs as soon as one of its notes was added, changed or removed. */
 async function fingerprintNotes(): Promise<Map<string, string>> {
   const totals = new Map<string, { count: number; hash: number }>();
@@ -276,13 +283,12 @@ export async function sweepMemoryCandidates(now = Date.now()): Promise<SweepStat
   rests.set(workspace, now);
   let nextLookAt = now + HOUR_MS;
   const settings = await getMemorySettings();
-  const rules = `${settings.autoPromoteEnabled}:${settings.autoPromoteMinCorroborations}:${settings.autoPromoteMinAgeHours}`;
   const notes = await fingerprintNotes();
   const known = Object.entries(await loadState()).filter(([personaId]) => notes.has(personaId));
   const state: UpkeepState = Object.fromEntries(known);
 
   for (const [personaId, fingerprint] of notes) {
-    const seen = `${rules}:${fingerprint}`;
+    const seen = `${await confirmationRules(personaId, settings)}:${fingerprint}`;
     const last = state[personaId];
     if (last?.seen === seen && (last.dueAt === null || last.dueAt > now)) {
       nextLookAt = Math.min(nextLookAt, last.dueAt ?? nextLookAt);

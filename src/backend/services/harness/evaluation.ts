@@ -1,4 +1,4 @@
-import type { HarnessCandidate, HarnessCase, HarnessProbe } from '@/shared/types/harness';
+import type { HARNESS_REASONS, HarnessCandidate, HarnessCase, HarnessProbe } from '@/shared/types/harness';
 
 /** "4,182", "4'182" and 4 182 with a narrow or no-break space are all the number 4182. */
 const withoutDigitGroups = (text: string) => text.replace(/(\d)[,'\u2019\u00a0\u202f\u2009](?=\d{3}(?!\d))/g, '$1');
@@ -63,19 +63,17 @@ export function selectHarnessCandidate(candidates: HarnessCandidate[]): HarnessC
   })[0] ?? baseline;
 }
 
+/** `checked` says how many new examples stand behind the decision; without any it only shows that the learned ones work. */
 export function decideHarnessAdoption(baseline: HarnessCandidate, selected: HarnessCandidate) {
-  const reasons: string[] = [];
-  if (baseline.id === selected.id || baseline.prompt === selected.prompt) reasons.push('The baseline remains the best supported choice.');
-  for (const split of ['train', 'holdout'] as const) {
-    if (!noProbeRegressions(baseline.probes.filter(probe => probe.split === split), selected.probes.filter(probe => probe.split === split))) {
-      reasons.push(`${split === 'train' ? 'Training' : 'Held-out'} checks regressed, were incomplete, or violated a forbidden-output check.`);
-    }
-  }
+  const reasons: Array<typeof HARNESS_REASONS[number]> = [];
+  const same = baseline.id === selected.id || baseline.prompt === selected.prompt;
+  const of = (candidate: HarnessCandidate, split: HarnessCase['split']) => candidate.probes.filter(probe => probe.split === split);
+  if (same) reasons.push('present-is-best');
+  if (!noProbeRegressions(of(baseline, 'train'), of(selected, 'train'))) reasons.push('worse-on-learned');
+  const checks = of(baseline, 'holdout');
+  if ((checks.length || of(selected, 'holdout').length) && !noProbeRegressions(checks, of(selected, 'holdout'))) reasons.push('worse-on-new');
   const before = harnessMetrics(baseline, 'train'), after = harnessMetrics(selected, 'train');
-  if (!(after.quality > before.quality || after.compliance > before.compliance || after.promptChars < before.promptChars)) {
-    reasons.push('No measured training improvement in required checks, forbidden-output checks, or prompt length.');
-  }
+  if (!same && !(after.quality > before.quality || after.compliance > before.compliance || after.promptChars < before.promptChars)) reasons.push('no-gain');
   const eligible = reasons.length === 0;
-  if (eligible) reasons.push('Training improved and no per-example check regressed on the held-out set. The selected revision qualifies for activation.');
-  return { eligible, reasons };
+  return { eligible, reasons: eligible ? ['better' as const] : reasons, checked: checks.length };
 }

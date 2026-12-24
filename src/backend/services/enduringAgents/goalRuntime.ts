@@ -155,7 +155,7 @@ export function projectPersonaGoalOutcome(
     recoveryNotes: progress ? original.recoveryNotes : [...(original.recoveryNotes ?? []),
       `${outcome?.resolution ?? activity.status}: ${outcome?.summary ?? activity.error ?? 'No structured progress reported.'} ${outcome?.nextAction ?? ''}`.slice(0, 2_000)].slice(-10),
     ...(progress ? { lastProgressAt: now } : {}),
-    progressSummary: outcome?.summary ?? original.progressSummary,
+    progressSummary: (outcome?.decisionSource === 'engine' ? undefined : outcome?.summary) ?? original.progressSummary,
     interventionReason: humanBlocker ? reason : undefined,
     lastActivityId: activity.id,
   };

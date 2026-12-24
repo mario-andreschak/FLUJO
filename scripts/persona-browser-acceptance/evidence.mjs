@@ -6,10 +6,10 @@ export const journeySteps = Object.freeze([
   'Create a Persona, accept one suggested App and replace another',
   'Select a model-ready Core and add a shared Behavior',
   'Make a Persona-owned Behavior copy',
-  'Add, correct, pin/unpin and forget a Memory, retaining earlier history',
+  'Add, correct, pin/unpin and forget a Memory, take forgetting back, retaining earlier history',
   'Save a Task and chat through the Core, copied Behavior and granted App',
   'Queue the saved Task while busy; restart and run it exactly once',
-  'Filter History, export only configuration, and cancel deletion preview',
+  'Filter History, export only configuration, delete the agent and bring it back',
   'Keep the second workspace isolated',
 ]);
 

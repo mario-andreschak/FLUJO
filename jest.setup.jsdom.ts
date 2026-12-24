@@ -17,6 +17,15 @@ if (typeof globalThis.EventSource === 'undefined') {
   class SilentEventSource extends EventTarget { close(): void { /* nothing to close */ } }
   Object.defineProperty(globalThis, 'EventSource', { value: SilentEventSource, configurable: true, writable: true });
 }
+// Browsers and Node both read a Blob with a promise; jsdom has only the older FileReader for it.
+Blob.prototype.arrayBuffer ??= function arrayBuffer(this: Blob) {
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(this);
+  });
+};
 // Browsers and Node both have structuredClone; jsdom does not.
 if (typeof globalThis.structuredClone === 'undefined') {
   Object.defineProperty(globalThis, 'structuredClone', { value: <T,>(value: T): T => deserialize(serialize(value)) as T, configurable: true, writable: true });

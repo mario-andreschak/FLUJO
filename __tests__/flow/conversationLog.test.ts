@@ -772,6 +772,7 @@ describe('repairDanglingToolCalls (issue #256)', () => {
     for (const m of synthesized) {
       expect(m.role).toBe('tool');
       expect(m.content).toBe(INTERRUPTED_TOOL_RESULT_CONTENT);
+      expect(m.toolFailed).toBe(true);
       expect(m.id).toBeTruthy();
       expect((m as any).processNodeId).toBe('node-x'); // carried over from the assistant turn
     }

@@ -157,6 +157,24 @@ task fails. The anonymous usage pulse goes to a local stand-in
 (`scripts/scripted-pilot/pulse-collector.mjs`), never to the real collector.
 The broad CI run (`verify-full`) runs it on Linux and Windows.
 
+## Lots of data
+
+`node scripts/flujo-drive.mjs seed --size little|much|huge [--seed N]` fills
+the running throwaway FLUJO: a new person after a week, a heavy user after a
+year, or 10,000 chats of which one has 100,000 messages. The same number and
+day (`--today`) give the same data. It writes through FLUJO's own stores
+(`scripts/lots-of-data`), so a new kind of thing or a new state belongs there
+too. It never touches a data folder that `flujo-drive` did not make.
+
+`node scripts/lots-of-data-acceptance.mjs` starts the production build with the
+huge data, opens every page at 1440 px and 390 px, works in the longest chat
+and opens the busiest pages again while twenty answers arrive. It writes
+`results.md`, `results.json` and a screenshot of each page to the evidence
+folder (`--size`, `--only /chat,/flows` and `--out DIR` change what it does).
+It fails when a page or a step in the chat fails, lets the person wait for more
+than 5 seconds or blocks the server for more than a second. Compare every other number with an earlier run on the
+same computer.
+
 ## Features
 
 The order below doubles as the sweep order for a broad "did we break the app" pass.
@@ -176,7 +194,7 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 - [Chain Chat](chain-chat.md): a read-only map of a conversation and the chats its sub-agents started.
 - [Statistics](statistics.md): how agents have been behaving: runs, success, tokens and time.
 - [World](world.md): a full-screen, playful front door with an animated companion.
-- [Harness Lab](harness-lab.md): improve an agent's instructions by experiment (experimental).
+- [Improve agents](improve-agents.md): test better instructions on examples, use them, go back.
 - [Help](help.md): API reference, tutorials and online guides.
 - [Settings](settings.md): access, security, look and feel, and experimental switches.
 - [Owner login](owner-login.md): signing in when owner sign-in is set up for remote access.

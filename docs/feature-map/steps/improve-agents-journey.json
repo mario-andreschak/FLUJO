@@ -1,0 +1,18 @@
+[
+  { "do": "click", "role": "button", "name": "Make examples from my last chats", "exact": true },
+  { "do": "expect-text", "text": "Example 3", "timeout": 60000 },
+  { "do": "shot", "out": "improve-agents/examples.png" },
+  { "do": "click", "role": "button", "name": "Start the test", "exact": true, "settle": false },
+  { "do": "expect-text", "text": "A better version was found.", "timeout": 180000 },
+  { "do": "expect-text", "text": "It was checked on new examples: 1." },
+  { "do": "shot", "out": "improve-agents/result.png" },
+  { "do": "aria", "out": "improve-agents/result.yml" },
+  { "do": "click", "role": "button", "name": "Use the better version", "exact": true },
+  { "do": "expect-text", "text": "The agent has the better version.", "timeout": 60000 },
+  { "do": "shot", "out": "improve-agents/used.png" },
+  { "do": "click", "role": "button", "name": "Go back to this version", "exact": true },
+  { "do": "wait-for", "role": "button", "name": "Use this version", "timeout": 60000 },
+  { "do": "expect-no-text", "text": "The agent has the better version." },
+  { "do": "shot", "out": "improve-agents/gone-back.png" },
+  { "do": "aria", "out": "improve-agents/gone-back.yml" }
+]

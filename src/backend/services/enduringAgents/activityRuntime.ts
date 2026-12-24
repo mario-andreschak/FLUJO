@@ -429,6 +429,19 @@ export class PersonaRuntimeCorruptionError extends Error {
   }
 }
 
+/** This Persona no longer works on the Activity. Any other error may pass, and the lease is still held. */
+export function isPersonaActivityLost(
+  error: unknown,
+  { personaId, activityId }: Pick<PersonaLeaseFence, 'personaId' | 'activityId'>,
+): boolean {
+  if (error instanceof PersonaRuntimeNotFoundError) {
+    return error.recordId === personaId || error.recordId === activityId;
+  }
+  return (error instanceof PersonaLeaseLostError
+    || error instanceof PersonaRuntimeUnavailableError
+    || error instanceof PersonaRuntimeCorruptionError) && error.personaId === personaId;
+}
+
 export class PersonaRuntimeRecoveryConflictError extends Error {
   readonly code = 'PERSONA_RUNTIME_RECOVERY_CONFLICT' as const;
 

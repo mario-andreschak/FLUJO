@@ -11,6 +11,7 @@ import {
   type InboxKeeperDeps, type ReplyTarget,
 } from './inbox';
 import { startIntroductions, stopIntroductions } from './introductions';
+import { startKeepingInStep, stopKeepingInStep } from './keepInStep';
 import { registerJoinInvite } from './invites';
 import { acceptUnlinkNotice } from './links';
 import { readActiveLink, readAllLinks } from './linkStore';
@@ -26,7 +27,7 @@ const log = createLogger('backend/services/fleet/runtime');
 
 /**
  * Fleet work that runs while FLUJO runs: the join invite a cloud machine was started with, the reverse inboxes
- * this machine keeps open on peers that cannot call it, introducing and naming linked machines, and giving Fleet's
+ * this machine keeps open on peers that cannot call it, introducing and naming linked machines, keeping linked machines in step, and giving Fleet's
  * keys stronger protection once a key store appears. Started once per process from instrumentation; starting it again
  * does nothing.
  */
@@ -168,6 +169,7 @@ export async function startFleetRuntime(): Promise<void> {
   void protectKey().catch(() => undefined);
   void startReach().catch(error => log.warn('Could not start what lets other FLUJOs reach this one', error));
   startIntroductions();
+  startKeepingInStep();
 }
 
 /** Stops everything the runtime started (tests, and a FLUJO shutting down). */
@@ -177,6 +179,7 @@ export function stopFleetRuntime(): void {
   for (const unsubscribe of state.unsubscribe.splice(0)) unsubscribe();
   for (const machineId of runningInboxKeepers()) stopInboxKeeper(machineId);
   stopIntroductions();
+  stopKeepingInStep();
   void stopReach().catch(error => log.warn('Could not stop what lets other FLUJOs reach this one', error));
   state.started = false;
 }

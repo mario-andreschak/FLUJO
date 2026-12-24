@@ -1,0 +1,29 @@
+"use client";
+
+import React, { useState } from 'react';
+import { Stack, Typography } from '@mui/material';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useShownSection } from '../useShownSection';
+import About from './About';
+import Apps from './Apps';
+import HowItWorks from './HowItWorks';
+import OnItsOwn from './OnItsOwn';
+import Suggestions from './Suggestions';
+import { useSettingsOptions } from './useSettingsOptions';
+
+export default function Setup({ section }: { section?: string }) {
+  const { t } = useI18n();
+  const options = useSettingsOptions();
+  const [abilitiesShown, setAbilitiesShown] = useState(false);
+  useShownSection(section, abilitiesShown);
+  return (
+    <Stack spacing={4}>
+      <Typography color="textSecondary">{t('agentPage.setup.appliesNext')}</Typography>
+      <About options={options} />
+      <HowItWorks opened={section} onShown={setAbilitiesShown} />
+      <Apps opened={section} />
+      <OnItsOwn options={options} />
+      <Suggestions />
+    </Stack>
+  );
+}

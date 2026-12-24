@@ -1059,6 +1059,14 @@ export async function deleteCollectionItem(collection: string, id: string): Prom
   });
 }
 
+/** Removes a collection with everything in it. */
+export async function deleteCollection(collection: string): Promise<void> {
+  const ids = await listCollectionItemIds(collection);
+  await withWorkspaceMutation(() => fs.rm(getCollectionDir(collection), { recursive: true, force: true }));
+  for (const id of ids) tellStoredChange(collection, id);
+}
+
+/** The ids of a collection in alphabetical order, without reading the items. */
 export async function listCollectionItemIds(collection: string): Promise<string[]> {
   let entries: string[];
   try {
@@ -1072,7 +1080,8 @@ export async function listCollectionItemIds(collection: string): Promise<string[
   // that isn't a .json (the .tmp.* files end in a counter, not .json).
   return entries
     .filter(entry => entry.endsWith('.json') && !entry.includes('.tmp.') && !entry.includes('.corrupted.'))
-    .map(entry => entry.slice(0, -'.json'.length));
+    .map(entry => entry.slice(0, -'.json'.length))
+    .sort();
 }
 
 /** Each item with its id, or `error` when it cannot be read: one bad file never hides the others. */
