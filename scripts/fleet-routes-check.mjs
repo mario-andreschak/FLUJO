@@ -2,8 +2,8 @@
 // Real check of the routes between machines (#1894): starts two throwaway FLUJOs from this checkout without
 // FLUJO_FLEET_PUBLIC_URL. With default settings B's invite carries no address and A is told to turn on the
 // home-network setting on B; once B lets FLUJOs on the home network reach it, B's plain invite carries a
-// home-network address of a real adapter and A links with it. Then a signed call, a streamed chat answer, a copy
-// without keys over the home network and a copy with keys refused there; with --cloudflared, B opens a Cloudflare
+// home-network address of a real adapter and A links with it. Then a signed call, a streamed chat answer, a copy with
+// a key and B's own screens over the home network, all of it encrypted; with --cloudflared, B opens a Cloudflare
 // quick tunnel and closes the home-network door, and A finds B through the tunnel: a signed call, the copy with keys,
 // a fleet event stream and a chat stream. Prints one line per check and exits 1 when any check fails. Both FLUJOs (and cloudflared with them) are stopped and their
 // temporary folders removed at the end, whatever happened.
@@ -307,12 +307,14 @@ async function steps(a, b, cardA, cardB, stub) {
       && /new invite/.test(refusedProblem?.action ?? ''), `${refusedLink.status} ${refusedProblem?.action ?? refusedLink.text.slice(0, 300)}`);
 
   const network = await call(b.port, '/api/fleet/reach', { method: 'PATCH', headers: OWNER_WRITE, body: JSON.stringify({ network: true }) });
-  let lan = network.json?.addresses?.find((entry) => entry.kind === 'network')?.address;
+  const encryptedLan = network.json?.addresses?.find((entry) => entry.kind === 'network')?.address;
+  let lan = encryptedLan?.replace(/^https:/, 'http:');
   if (!check('B lets FLUJOs on the home network reach it', network.status === 200 && network.json?.listener?.state === 'on' && lan,
     `${network.status} listener ${network.json?.listener?.state} on port ${network.json?.listener?.port}, ${lan ?? 'no home-network address'}`)) {
     note(network.text.slice(0, 500));
     return;
   }
+  check('B shows its home-network addresses as encrypted ones', encryptedLan.startsWith('https:'), encryptedLan);
   const lanUrl = new URL(lan);
   const lanCall = (pathname, options = {}) => call(Number(lanUrl.port), pathname, { ...options, hostname: lanUrl.hostname, host: lanUrl.host });
   const nonce = randomBytes(18).toString('base64url');
@@ -345,6 +347,10 @@ async function steps(a, b, cardA, cardB, stub) {
 
   const described = await call(a.port, `/api/fleet/machines/${cardB.machineId}/resources`);
   check('a signed call reaches B over the home network', described.status === 200, `${described.status} ${described.text.slice(0, 160)}`);
+  const seenByA = (await call(a.port, '/api/fleet')).json?.machines?.find((machine) => machine.machineId === cardB.machineId);
+  const routes = (seenByA?.routes ?? []).filter((route) => route.kind === 'network');
+  check('A calls B at its encrypted home-network addresses only', routes.some((route) => route.answeredAt && route.address.startsWith('https:'))
+    && routes.every((route) => route.address.startsWith('https:')) && !seenByA.homeNetworkNotEncrypted, routes.map((route) => `${route.address} ${route.state}`).join(', '));
 
   const model = await call(b.port, '/api/model', { method: 'POST', headers: OWNER_WRITE, body: JSON.stringify({
     id: STUB_MODEL, name: STUB_MODEL, displayName: 'Routes check stand-in', provider: 'openai', adapter: 'openai',
@@ -353,6 +359,8 @@ async function steps(a, b, cardA, cardB, stub) {
   check('B gets a local stand-in model that answers in pieces', model.status === 201, `${model.status} ${model.text.slice(0, 160)}`);
   const viewLan = await openView(a, cardB.machineId);
   if (!check('A opens B', viewLan.cookie?.startsWith('flujo_fleet_open='), viewLan.problem ?? '')) return;
+  const secretScreen = await call(viewLan.viewPort, '/api/env', { host: viewLan.host, headers: { cookie: viewLan.cookie } });
+  check('A reads B\'s settings screen over the home network, which only travels encrypted', secretScreen.status === 200, `${secretScreen.status} ${secretScreen.status === 200 ? '' : secretScreen.text.slice(0, 200)}`);
   const chatLan = await chatThroughView(viewLan, 'home network');
   check('a chat answer streams from B over the home network, piece by piece',
     chatLan.status === 200 && chatLan.content.includes(`piece ${STUB_PIECES}`) && chatLan.spreadMs >= (STUB_PIECES - 2) * STUB_GAP_MS,
@@ -363,15 +371,10 @@ async function steps(a, b, cardA, cardB, stub) {
     ApiKey: 'stand-in-key-not-a-secret', baseUrl: stub.url,
   }) });
   check('A gets a model with a key to copy', copyModelMade.status === 201, `${copyModelMade.status} ${copyModelMade.text.slice(0, 160)}`);
-  const plainCopy = await copyModel(a, cardB.machineId, false);
-  const plainResult = plainCopy.json?.results?.[0];
-  check('A copies the model without its key to B over the home network', plainCopy.status === 200 && plainResult?.ok === true,
-    `${plainCopy.status} ${plainResult?.ok ? `left out: ${plainResult.leftOut?.join(', ')}` : JSON.stringify(plainResult?.problem ?? plainCopy.text.slice(0, 300))}`);
   const keyedCopy = await copyModel(a, cardB.machineId, true);
   const keyedResult = keyedCopy.json?.results?.[0];
-  check('the copy with its key is refused over the home network, saying how to get an encrypted route',
-    keyedResult?.ok === false && /encrypted route/.test(keyedResult.problem?.message ?? '') && /Tailscale on both of them/.test(keyedResult.problem?.action ?? ''),
-    `${keyedCopy.status} ${keyedResult?.problem?.message ?? keyedCopy.text.slice(0, 300)}`);
+  check('the copy with its key goes over the home network, encrypted', keyedCopy.status === 200 && keyedResult?.ok === true && !keyedResult.leftOut?.length,
+    `${keyedCopy.status} ${keyedResult?.ok ? `left out: ${keyedResult.leftOut?.join(', ') || 'nothing'}` : JSON.stringify(keyedResult?.problem ?? keyedCopy.text.slice(0, 300))}`);
 
   if (!cloudflared) {
     note('No --cloudflared given: the Cloudflare tunnel part was not checked.');

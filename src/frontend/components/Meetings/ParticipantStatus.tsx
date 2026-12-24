@@ -93,9 +93,9 @@ export default function ParticipantStatus({ participant, compact = false, onClic
               height: compact ? 34 : 40,
               fontSize: compact ? '0.72rem' : '0.82rem',
               fontWeight: 800,
-              color: participant.status === 'error' ? 'error.light' : 'primary.contrastText',
+              color: participant.status === 'error' ? 'error.main' : 'primary.contrastText',
               background: participant.status === 'error'
-                ? alpha(theme.palette.error.main, 0.25)
+                ? theme.palette.error.light
                 : `linear-gradient(145deg, ${theme.palette.primary.main}, ${theme.palette.secondary.main})`,
             }}
           >
