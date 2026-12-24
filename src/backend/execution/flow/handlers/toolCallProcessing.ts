@@ -1112,7 +1112,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
           )
             ? (result.error || 'Tool execution cancelled.')
             : undefined;
-        const uiLink = await resolveToolUiLink(
+        const uiLink = result.errorType === 'not-allowed' ? undefined : await resolveToolUiLink(
           serverName,
           toolName,
           result.data,

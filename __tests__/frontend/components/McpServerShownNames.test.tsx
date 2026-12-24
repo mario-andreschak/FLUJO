@@ -38,6 +38,7 @@ jest.mock('@/frontend/components/mcp/MCPToolManager/ToolTester', () => () => nul
 jest.mock('@/frontend/components/AskFlujo/AskFlujoButton', () => () => null);
 jest.mock('@/frontend/components/BugReport/BugReportButton', () => () => null);
 jest.mock('@/frontend/components/mcp/MCPServerManager/McpAgentJourney', () => () => null);
+jest.mock('@/frontend/components/mcp/MCPServerManager/ComputerPermissions', () => () => null);
 jest.mock('@/frontend/components/mcp/McpAppsDashboard', () => () => null);
 jest.mock('@/frontend/components/mcp/MCPServerManager/McpConnectionWizard', () => () => null);
 
