@@ -1,29 +1,42 @@
 import { execFile, spawnSync } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 
-/** @typedef {{ pid: number, parent?: number, group?: number, started?: string }} Program */
+/**
+ * Without a start time nothing is known about the program just now, only that it may still run.
+ * @typedef {{ pid: number, parent?: number, group?: number, started?: string }} Program
+ */
 
 /** Programs that have ended and only wait to be collected are left out. */
 const running = (/** @type {string} */ state) => !/^[ZX]/.test(state);
 
-/** @returns {Promise<Program[]>} */
-async function programsFromProc() {
-  const pids = (await readdir('/proc').catch(() => /** @type {string[]} */ ([]))).filter((entry) => /^\d+$/.test(entry));
-  const programs = await Promise.all(pids.map(async (pid) => {
+/** @param {number} pid @returns {Promise<Program[]>} */
+async function programFromProc(pid) {
+  try {
     // "pid (name) state parent group ... started ..."; the name may contain spaces and brackets.
-    const stat = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
+    const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
     const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-    return stat && running(fields[0])
-      ? [{ pid: Number(pid), parent: Number(fields[1]), group: Number(fields[2]), started: fields[19] }] : [];
-  }));
-  return programs.flat();
+    return running(fields[0]) ? [{ pid, parent: Number(fields[1]), group: Number(fields[2]), started: fields[19] }] : [];
+  } catch (error) {
+    const { code } = /** @type {NodeJS.ErrnoException} */ (error);
+    return code === 'ENOENT' || code === 'ESRCH' ? [] : [{ pid }];
+  }
+}
+
+async function programsFromProc() {
+  /** @type {Program[]} */
+  const programs = [];
+  for (const entry of await readdir('/proc')) if (/^\d+$/.test(entry)) programs.push(...await programFromProc(Number(entry)));
+  return programs;
 }
 
 /** @returns {Promise<Program[]>} */
 function programsFromPs() {
-  return new Promise((resolve) => {
-    execFile('/bin/ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart='], { maxBuffer: Infinity }, (_error, stdout) => {
-      resolve(stdout.split('\n').filter(Boolean).flatMap((line) => {
+  return new Promise((resolve, reject) => {
+    // The start time is compared as text, so it must not change with the time zone or language of the computer.
+    const env = { ...process.env, TZ: 'UTC', LC_ALL: 'C' };
+    execFile('/bin/ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart='], { env, maxBuffer: Infinity }, (error, stdout) => {
+      if (error) reject(error);
+      else resolve(stdout.split('\n').filter(Boolean).flatMap((line) => {
         const [pid, parent, group, state, ...started] = line.trim().split(/\s+/);
         return running(state) ? [{ pid: Number(pid), parent: Number(parent), group: Number(group), started: started.join(' ') }] : [];
       }));
@@ -31,7 +44,23 @@ function programsFromPs() {
   });
 }
 
-const runningPrograms = process.platform === 'linux' ? programsFromProc : programsFromPs;
+const listPrograms = process.platform === 'linux' ? programsFromProc : programsFromPs;
+
+/** @type {Promise<Program[]>} */
+let latestListing = Promise.resolve([]);
+/** @type {Promise<Program[]> | undefined} */
+let waitingListing;
+
+/**
+ * What runs on this computer, or nothing when it is too busy to tell. All trees share one listing at a time,
+ * and nobody gets one that began before they asked.
+ */
+function runningPrograms() {
+  return waitingListing ??= latestListing = latestListing.then(() => {
+    waitingListing = undefined;
+    return listPrograms();
+  }).catch(() => []);
+}
 
 /** @param {number} pid @param {NodeJS.Signals} name */
 export function signalProgram(pid, name) {
@@ -68,8 +97,8 @@ export class ProcessTree {
     if (programs.size > 0) {
       for (const [pid, known] of this.#members) {
         const now = programs.get(pid);
-        if (now && (known.started ?? now.started) === now.started) this.#members.set(pid, now);
-        else this.#members.delete(pid);
+        if (!now || (now.started && known.started && now.started !== known.started)) this.#members.delete(pid);
+        else if (now.started) this.#members.set(pid, now);
       }
       for (const member of this.#members.keys()) {
         for (const program of programs.values()) if (program.parent === member) this.#members.set(program.pid, program);

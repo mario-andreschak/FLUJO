@@ -36,7 +36,13 @@ counterpart of `killProcessTree()`: tree kill (`taskkill /T /F` on Windows,
 `{ exited, forced, durationMs, pid }`. The MCP SDK starts its servers without a
 group of their own, so for them it gets a `ProcessTree` (`bin/process-tree.mjs`,
 shared with the launcher): it follows the wrapper, the real server behind it and
-what that one opened, also when a program in between has already ended.
+what that one opened, also when a program in between has already ended. All
+servers share one look at the running programs, and a program that cannot be
+looked at just now counts as still running.
+A server that ends by itself after its input is closed keeps what it put in a
+group of its own, such as the browser window of a login page. A server that has
+to be ended by force takes that browser with it when the tool started it, as on
+Windows, so work not saved in that browser is lost.
 
 `safelyCloseClient()` keeps the graceful path first (close stdin, wait), then
 escalates through the tree killer instead of `child.kill()` (`endStdioServer()` in

@@ -10,7 +10,8 @@ Every local tool server therefore gets `attachWholeServerEnd` right after its
 transport is created, and it is ended only through `endStdioServer`. Both follow
 the programs with `ProcessTree`, the same way the launcher ends a hanging FLUJO.
 A server that ends by itself keeps what it put in a group of its own, such as
-the person's browser.
+the person's browser. Only a program the computer reports as gone counts as
+ended: one that cannot be looked at stays in the tree.
 
 Enforced by:
 - `__tests__/mcp/mcpConnectionLifecycle.test.ts` (real programs that ignore the stop signal, with both generations of the MCP library)

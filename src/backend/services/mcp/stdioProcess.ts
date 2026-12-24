@@ -41,9 +41,9 @@ function follow(child: ChildProcess): StdioServer {
 }
 
 async function closeInputThenEnd(child: ChildProcess, { tree }: StdioServer, patience: StdioPatience): Promise<KillTreeResult> {
-  const startedAt = Date.now();
   await tree?.look();
   if (child.stdin && !child.stdin.destroyed) child.stdin.end();
+  const startedAt = Date.now();
   // What the server put in a process group of its own is meant to outlive it, such as the person's browser.
   const endedByItself = await waitForExit(child, patience.gracePeriodMs)
     && (!tree || await treeProgramsEnd(tree, startedAt + patience.gracePeriodMs - Date.now(), ({ group }) => group === tree.group));
@@ -60,7 +60,12 @@ async function closeInputThenEnd(child: ChildProcess, { tree }: StdioServer, pat
 export function endStdioServer(child: ChildProcess, patience: StdioPatience): Promise<KillTreeResult> {
   if (hasExited(child) && !servers.has(child)) return Promise.resolve({ exited: true, forced: false, durationMs: 0, pid: child.pid });
   const server = follow(child);
-  server.ending ??= closeInputThenEnd(child, server, patience).finally(() => servers.delete(child));
+  server.ending ??= closeInputThenEnd(child, server, patience)
+    .then((result) => {
+      if (result.exited) servers.delete(child);
+      return result;
+    })
+    .finally(() => { server.ending = undefined; });
   return server.ending;
 }
 
