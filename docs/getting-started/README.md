@@ -35,11 +35,11 @@ The [model connection guide](../features/models/connecting.md) covers credential
 
 ## Create an agent and get an answer
 
-1. Open **Agents → Start simple**. The editor calls this the **Simple** view.
-2. If asked whether AI should help build the agent, choose **No, I’ll build it myself** for this first manual setup.
-3. In **Workflow goal**, enter `Answer the user's question clearly.` and select **Create goal step**.
-4. Select the new **AI step**. In its settings panel, use **Choose an AI** under **AI for this step**, then select the model you tested.
-5. Set **Agent name** to `My first assistant`. Choose **Try my agent** (or **Try it** in the toolbar). FLUJO saves the agent and opens a chat. To open it again later, use **Chats → New** and select the saved agent.
+1. Open **Agents → New agent** and choose **Start with an empty agent**.
+2. In **What should it do?**, enter `Answer the user's question clearly.`
+3. Under **AI model**, check that the model you tested is chosen.
+4. Choose **Untitled agent** at the top and enter the name `My first assistant`. Everything saves by itself.
+5. Choose **Try it**. A chat with the agent opens beside its steps. To talk to it again later, use **Chat** in the list of agents, or **Chats → New**.
 6. Send `Reply with one sentence explaining what you can help me with.`
 
 Success means an actual assistant reply appears and the run completes. A saved agent, empty message, spinner, or error does not count. The longer tutorial is optional: open **Settings → Onboarding → Start Stage 1** when you are ready to add web tools. Paused tutorials can be resumed there; a saved active tutorial resumes after a reload.
@@ -48,7 +48,7 @@ Success means an actual assistant reply appears and the run completes. A saved a
 
 | Symptom | Next step |
 | --- | --- |
-| No model / missing model binding | Select the agent's AI step, use **Choose an AI** in its settings panel, select an existing model, and save |
+| No model / missing model binding | Open the agent, choose its AI step and choose an existing one under **AI model** |
 | Authentication or permission error | Edit and test the connection; verify key/login and model access |
 | Quota or rate limit error | Check provider allowance; retry when available |
 | Ollama unreachable | Start Ollama on the server running FLUJO; a container's localhost is not the host computer |

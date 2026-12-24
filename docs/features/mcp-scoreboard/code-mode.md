@@ -58,14 +58,14 @@ size limit (#1226); a longer one is stored as a run resource for `read_resource`
 
 ## When it is on
 
-Each Process step has a **Code mode** setting (Expert view → step → Full
-settings → Input / output; FlowSpec field `codeMode`):
+Each AI step has the setting **Scripts** (More options for this step → How it uses
+tools; FlowSpec field `codeMode`):
 
 | Setting | Meaning |
 |---|---|
-| Automatic (`auto`, default) | On whenever the step defers tool descriptions, which `auto` tool loading does for large tool sets ([deferred-tools.md](deferred-tools.md)). That is exactly the case the cited article is about: many tools and big results. |
-| On (`on`) | Always offered when the step has MCP tools. |
-| Off (`off`) | Never offered. |
+| When it helps (`auto`, default) | On whenever the step defers tool descriptions, which `auto` tool loading does for large tool sets ([deferred-tools.md](deferred-tools.md)). That is exactly the case the cited article is about: many tools and big results. |
+| Always possible (`on`) | Always offered when the step has MCP tools. |
+| Never (`off`) | Never offered. |
 
 Code mode is never offered in private executions or tool-free terminal steps.
 With deferred descriptions a program can call a deferred tool without loading
@@ -151,7 +151,7 @@ start step, a "Folder report" step bound to the built-in `filesystem` app with
 it: replace `<your model>` with the name of one of your AI models, send the file
 as `{ "spec": …, "save": true }` to `POST /api/flow/compile`, then open the new
 agent and ask in the chat "What is in my notes folder?". Or build the same step
-by hand in Expert view and set "Tool descriptions" and "Code mode".
+by hand and set "How tools are described" and "Scripts".
 
 What happens:
 

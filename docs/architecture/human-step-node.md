@@ -180,17 +180,16 @@ right. A connection from the No or Timed out handle is saved with
 place of stopping. A connection without one is the plain path: taken after a yes, and
 after a no or a time-out only when the author chose **Go on**. Conditions on
 `${var:review.outcome}` still work among the plain connections. FlowSpec carries the
-answer as `humanOutcome` on an edge, and the simple builder sends such a flow to the
-Expert view, because it is no longer a straight line.
+answer as `humanOutcome` on an edge.
 
 ## Builders
 
-- **Visual builder:** a **Human step** node in the palette with its own
-  properties dialog (mode, question, what to review, fields, output variable,
-  deadline, what a no or a time-out does) and the three handles above.
-- **Simple builder:** a step can be a Human step (`{ "id": "review", "human": { … } }`
-  in SimpleFlowSpec). The guided composer has an **Add human step** button.
-  Simple flows stay a straight line: approve or submit goes on, anything else stops.
+- **The page of an agent:** **Add a step → Ask me** in the list and on the map, with
+  the same settings in both (`src/frontend/components/Agents/steps/forms/PersonStepForm.tsx`):
+  question, mode, what to show, fields, deadline, what a no or a time-out does, name
+  of the saved answer. The map has the three connection points above.
+- **SimpleFlowSpec:** `{ "id": "review", "human": { … } }`, for what an AI builds. Such
+  a flow stays a straight line: approve or submit goes on, anything else stops.
 - **FlowSpec:** `type: "human"` round-trips through the compiler, and so does an
   edge's `humanOutcome`.
 
@@ -212,6 +211,6 @@ from this computer.
   dispatcher, all through runFlow and saved state.
 - `__tests__/api/humanTasksRoute.test.ts`: the answer API.
 - `scripts/human-step-journey/run.mjs` (`npm run journey:human-step`): a browser
-  check on a throwaway FLUJO with a local stand-in model: Simple view, Expert canvas,
+  check on a throwaway FLUJO with a local stand-in model: list, map,
   Draft → Review and edit → Send in the chat, and a Fill-in step at phone width with a
   wrong answer first and the conversation opened again afterwards.

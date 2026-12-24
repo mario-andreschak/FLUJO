@@ -48,16 +48,16 @@ so a later change of the default cannot flip it.
 ## An agent's own limit
 
 Each AI step of an agent can set its own limit, which wins over the
-workspace setting for that step. In the agent editor, switch on **Expert
-view**, select the AI step and choose **Full settings** → tab **Input /
-output** → **Tool result size limit**:
+workspace setting for that step. On the page of the agent, choose the AI step
+and open **More options for this step → How it uses tools → Large results of
+tools**:
 
 | Choice | What it does |
 |---|---|
-| Use the workspace setting (Settings → Running and limits) | The default. The step follows Settings → Running and limits. |
-| Automatic (based on the model) | The automatic size for the step model's context window (16 KB to 64 KB), even when the workspace slider is at Off. |
-| Custom size | **Size limit for this step (KB)**, whole kilobytes from 1 to 102,400. "Save changes" stays off until the number is valid. |
-| Keep results in full | Results stay in the conversation, even when the workspace slider is set to a size. The safety net below still applies. |
+| As in Settings | The default. The step follows Settings → Running and limits. |
+| What fits the AI model | The automatic size for the step model's context window (16 KB to 64 KB), even when the workspace slider is at Off. |
+| Up to a size of your own | **Size in kilobytes**, a whole number from 1 to 102,400. Another number is not saved, and the field says so. |
+| Always in full | Results stay in the conversation, even when the workspace slider is set to a size. The safety net below still applies. |
 
 The choice is saved with the agent (the step's `toolResultLimit`), so it
 travels with copies, packages and exports. In an agent description (FlowSpec) the same choice is

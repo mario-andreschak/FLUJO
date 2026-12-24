@@ -69,11 +69,11 @@ Run the tool. Check that its result contains the coffee article, rather than a l
 
 ## 4. Make the Workshop helper
 
-1. Open **Agents → Start simple**. Use the **Simple** editor; choose **No, I'll build it myself** if asked whether AI should help.
-2. In **Workflow goal**, describe the job: `Read the full source I provide with fetch_readable, using max_length 20000. If it is cut off, retrieve the rest before answering. Help me prepare a small beginner coffee workshop. Separate source facts from your suggestions; do not guess missing advice or send invitations or make purchases.` Choose **Create goal step**.
-3. Select the **AI step**. Under **AI for this step**, use **Choose an AI** and select your tested connection.
-4. Use **+** beside **Uses Apps** to add **fetch-mcp**. The instructions above tell the helper to use its **fetch_readable** tool.
-5. Set **Agent name** to `Coffee workshop helper`, save, and choose **Try it** in the toolbar. The initial setup may also offer **Try my agent**.
+1. Open **Agents → New agent** and choose **Start with an empty agent**.
+2. In **What should it do?**, describe the job: `Read the full source I provide with fetch_readable, using max_length 20000. If it is cut off, retrieve the rest before answering. Help me prepare a small beginner coffee workshop. Separate source facts from your suggestions; do not guess missing advice or send invitations or make purchases.`
+3. Under **AI model**, choose your tested connection.
+4. Under **Apps**, choose **Add an app → fetch-mcp**. The instructions above tell the helper to use its **fetch_readable** tool.
+5. Choose **Untitled agent** at the top and enter the name `Coffee workshop helper`. Everything saves by itself. Choose **Try it** to talk to it.
 
 [![Coffee workshop helper has fetch-mcp under Uses Apps, Workshop AI selected, and Save and Try it controls visible](../../githubpages/assets/journeys/05-agent-app.png)](../../githubpages/assets/journeys/05-agent-app.png)
 

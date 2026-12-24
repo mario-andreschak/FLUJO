@@ -68,12 +68,13 @@ The [connected apps guide](../../features/mcp/overview.md) explains the screens.
 
 ### Task 3: build an agent that uses the app
 
-1. Choose **Agents → Start simple**.
-2. Write a goal, for example: *"Use the connected app to read
-   practice-note.txt and tell me its receipt phrase. Don't guess."*
-3. Make sure the step uses the AI you tested and the app from task 2.
-4. Give the agent a name and choose **Try my agent**.
-5. In **Talk**, ask it the question.
+1. Choose **Agents → New agent**, then **Start with an empty agent**.
+2. In **What should it do?**, write for example: *"Use the connected app to
+   read practice-note.txt and tell me its receipt phrase. Don't guess."*
+3. Check that **AI model** shows the AI you tested, and add the app from task 2
+   under **Apps**.
+4. Choose **Untitled agent** at the top and give it a name. It saves by itself.
+5. Choose the agent in the list, then **Chat**, and ask it the question.
 
 **It worked when** the executed steps (the **Show executed steps** button)
 show a call to the app's tool, and the answer uses what the tool returned (for

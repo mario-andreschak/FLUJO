@@ -9,7 +9,7 @@ This page describes capability maturity and release limits. A package version or
 | MCP tools/resources/prompts/Apps | Available | Local servers execute on the host; remote servers receive request data |
 | Workspaces and portable workers | Available | Logical isolation is not multi-user auth; snapshots can contain credentials |
 | Schedules and triggers | Available | Server must be running; failures and approvals may need owner attention |
-| Personas, Roles, persistent goals | Experimental | Short tests and controlled acceptance do not prove indefinite unattended operation |
+| Agents with memory and their own goals | Experimental | Short tests and controlled acceptance do not prove indefinite unattended operation |
 | Meetings and Waves | Experimental | Supervision and recovery can be needed; no long real-model runs are recorded |
 | Shared or team use (several users on one FLUJO) | Not supported | One owner per installation; multi-user ownership and team isolation are deferred ([#212](https://github.com/mario-andreschak/FLUJO/issues/212)) |
 | Conversation-scoped MCP Skills / experimental generator | Opt-in | Feature/server configuration determines availability |

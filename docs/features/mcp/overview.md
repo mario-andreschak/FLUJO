@@ -10,14 +10,14 @@ An MCP server exposes tools, resources, prompts, or interactive Apps to FLUJO. A
 
 Open **Your first AI + app agent** on Connected Apps for the normal first-use
 path. It links to AI models, the way to connect an app and the tool inspector,
-then Agents in the Simple authoring mode. Select a saved enabled app to inspect;
+then **Agents → New agent**. Select a saved enabled app to inspect;
 disabled apps must first be enabled from their cards.
 
 A saved connection is not a successful test. Even a connected MCP server still
-needs a successful test of the operation you want. In Agents, choose **Start
-simple**, bind the tested AI and the specific tool, save, and use **Try my agent**.
-Confirm an actual tool result and assistant reply. Tool approvals, the Expert
-graph, debugger and proxy/API reuse remain available; the guide opens existing
+needs a successful test of the operation you want. Make an agent whose
+step has the tested AI and the app with the specific tool, and use **Try it**.
+Confirm an actual tool result and assistant reply. Tool approvals, the map of
+steps, debugger and proxy/API reuse remain available; the guide opens existing
 controls and does not invoke a model or tool for you.
 
 Local servers run as processes with the host user's permissions. Installing a repository can execute its installation/build scripts. A remote server receives requests at its configured URL. Tool approvals help review actions but do not turn arbitrary local processes into a sandbox.

@@ -78,7 +78,7 @@ The original GitHub configuration showed **Update server**; the later manual con
 
 ## 3. Save a reusable Website Builder
 
-Open **Agents → Start simple → No, I'll build it myself**. In **Workflow goal**, enter the approach you want this agent to reuse. Before pasting the recorded goal below, replace `/workspace/website-projects` with your own project folder on the machine running FLUJO.
+Open **Agents → New agent → Start with an empty agent**. In **What should it do?**, enter the approach you want this agent to reuse. Before pasting the recorded goal below, replace `/workspace/website-projects` with your own project folder on the machine running FLUJO.
 
 ```text
 Build working websites from the brief. Use your connected tools to create the files, serve a local preview, and check the small-screen layout and interactions. Ask for missing essentials and use sensible defaults. Keep each project inside /workspace/website-projects. Prefer simple HTML, CSS and JavaScript when suitable. Do not delete files or run cleanup commands.
@@ -86,7 +86,7 @@ Build working websites from the brief. Use your connected tools to create the fi
 
 Keep each site's audience, content and design brief for its chat.
 
-Choose **Create goal step**. In the step inspector, select **Website Builder AI** under **AI for this step**. Use **Apps this step can use → +** to attach **DesktopCommanderMCP**.
+Choose **Website Builder AI** under **AI model**. Use **Apps → Add an app** to attach **DesktopCommanderMCP**.
 
 [![The AI task has Website Builder AI selected and DesktopCommanderMCP attached](../../githubpages/film/media/walkthrough/act3-tool-attached.png)](../../githubpages/film/media/walkthrough/act3-tool-attached.png)
 

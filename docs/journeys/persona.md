@@ -10,11 +10,11 @@ This recording uses published **FLUJO 3.46.2**, with **Workshop AI** connected t
 
 ## Set Maya up
 
-Start with the tested AI and public coffee source from [the first-agent guide](first-agent.md). Open **More → Experimental** to find Personas and Roles.
+Start with the tested AI and public coffee source from [the first-agent guide](first-agent.md).
 
-Open **Personas → Create Persona**. The wizard moves through **About → Role → Apps → Supplemental behaviors → Review**. Name her `Maya` and give her a one-sentence purpose: help prepare a small beginner coffee workshop while keeping confirmed decisions distinct from suggestions.
+Open **Agents → New agent → An agent with memory**. Name her `Maya` and say what she is there for: help prepare a small beginner coffee workshop while keeping confirmed decisions distinct from suggestions.
 
-Choose a Role, or use **Create a simple Role**. A Role is reusable setup for this kind of helper; it supplies the instructions and the flow that runs its AI. If readiness shows **Configure models**, open the Role and choose the AI for its flow before continuing. The Persona wizard does not have a separate model picker. The recorded example uses **Workshop planner** with **Workshop AI** and **fetch-mcp**. Review the setup, then choose **Create Persona**.
+Choose the template she **Starts from**, or write your own under **Templates**. A template says how she thinks and works, and brings its apps. If no AI is connected yet, you can connect one in the same place. The recorded example uses the template **Workshop planner** with **Workshop AI** and **fetch-mcp**. Then choose **Create it**. Her apps, abilities and what she may do on her own are set on her page under **Setup**.
 
 [![Maya's review screen confirms Workshop planner, Workshop AI and fetch-mcp before Create Persona](../../githubpages/assets/journeys/08-maya-review.png)](../../githubpages/assets/journeys/08-maya-review.png)
 
