@@ -130,12 +130,12 @@ describe('the page of an agent', () => {
 
   it('compares with the version that was chosen last, also when an earlier answer comes later', async () => {
     renderAgents({ agents: [report()], address: `${page}&tab=versions` });
-    const versions = ['monday', 'friday'].map(versionId => ({ versionId, savedAt: '2026-12-21T08:00:00.000Z' }));
-    jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue(versions as Awaited<ReturnType<typeof flowService.listFlowVersions>>);
+    const savedAt = Date.parse('2026-12-21T08:00:00.000Z');
+    jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue(['monday', 'friday'].map(versionId => ({ versionId, savedAt, name: 'Weekly report', nodeCount: 3, edgeCount: 2 })));
     const answers = new Map<string, () => void>();
-    jest.spyOn(flowService, 'getFlowVersion').mockImplementation((_agent, versionId) => new Promise(resolve => {
+    jest.spyOn(flowService, 'getFlowVersion').mockImplementation((flowId, versionId) => new Promise(resolve => {
       const values = [{ field: 'prompt', before: `Written on ${versionId}.`, after: 'Write it.' }];
-      answers.set(versionId, () => resolve({ versionId, flow: report(), values } as unknown as Awaited<ReturnType<typeof flowService.getFlowVersion>>));
+      answers.set(versionId, () => resolve({ versionId, flowId, savedAt, flow: report(), values }));
     }));
     const [monday, friday] = await screen.findAllByRole('button', { name: 'Compare' });
     click(monday);
