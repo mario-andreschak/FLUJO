@@ -3,6 +3,7 @@
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { mcpService } from '@/frontend/services/mcp';
+import { personasService } from '@/frontend/services/personas';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { entry, minutesAgo, NOW, run } from './automations';
 import { flows, navigationOfTheWindow, renderPage, rowNames, rowOf } from './automationsPage';
@@ -444,6 +445,17 @@ describe('the form', () => {
     await seconds(11);
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Agent' })).toHaveValue('Research assistant'));
     expect(screen.queryByText('The agents could not be loaded.')).not.toBeInTheDocument();
+  });
+
+  it('lets an agent with memory that is turned off be chosen, and says so', async () => {
+    const { update } = renderPage([mail()], { address: '/automation/triggers?edit=mail', withMemory: [{ id: 'mia', name: 'Mia', lifecycleState: 'disabled', provisioningState: 'pending' }] as never });
+    jest.spyOn(personasService, 'getComposition').mockResolvedValue({ core: { effectiveFlowRef: 'mia-work', readiness: { state: 'ready' } }, behaviorCards: [] } as never);
+    const form = await screen.findByRole('dialog', { name: 'Change the automation' });
+    await pick('Agent', 'Mia Turned off');
+    expect(await within(form).findByText('Turned off')).toBeInTheDocument();
+    await waitFor(() => expect(within(form).getByRole('button', { name: 'Save' })).toBeEnabled());
+    click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith('mail', expect.objectContaining({ personaId: 'mia', flowId: 'mia-work' })));
   });
 
   it.each([

@@ -1,7 +1,6 @@
 import { flowService } from '@/backend/services/flow';
 import { rewriteSavedFlow } from '@/backend/services/flow/flowRewrite';
 import {
-  PersonaDomainBusyError,
   PersonaDomainConflictError,
   PersonaDomainNotFoundError,
 } from '@/backend/services/enduringAgents/domainMutation';
@@ -50,7 +49,7 @@ export type FlowDeleteOutcome =
   | { status: 'deleted'; deleted: DeletedSummary; summary?: FlowDeleteSummary }
   | { status: 'not-found' }
   | { status: 'in-use'; usage: FlowUsage; changed: boolean }
-  | { status: 'refused'; error: string; busy?: boolean };
+  | { status: 'refused'; error: string };
 
 async function schedulerService() {
   return (await import('@/backend/services/scheduler')).getSchedulerService();
@@ -287,9 +286,6 @@ async function releasePersonas(
       if (error instanceof PersonaDomainConflictError && error.code === 'FLOW_USE_CHANGED') {
         const fresh = await findFlowUsage(flowId);
         return fresh ? { status: 'in-use', usage: fresh, changed: true } : { status: 'not-found' };
-      }
-      if (error instanceof PersonaDomainBusyError) {
-        return { status: 'refused', busy: true, error: notDeleted(`Persona "${name}" is working right now. Try again when it finishes.`) };
       }
       if (error instanceof PersonaDomainConflictError) return { status: 'refused', error: notDeleted(error.message) };
       if (error instanceof PersonaDomainNotFoundError) continue;

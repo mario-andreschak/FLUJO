@@ -81,11 +81,6 @@ interface DraftConsultGuest {
   input: CreateMeetingParticipantInput;
 }
 
-const personaCanReceiveChat = (persona: Persona): boolean =>
-  persona.provisioningState !== 'pending'
-  && persona.lifecycleState !== 'disabled'
-  && persona.lifecycleState !== 'error';
-
 function uniqueGuestName(base: string, existing: DraftConsultGuest[]): string {
   const trimmed = base.trim() || 'Guest';
   const taken = new Set(existing.map((g) => g.input.name.toLocaleLowerCase()));
@@ -233,10 +228,6 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
     return () => window.removeEventListener(BIG_TUTORIAL_EVENT, listener);
   }, []);
 
-  const availablePersonas = useMemo(
-    () => personas.filter(personaCanReceiveChat),
-    [personas],
-  );
   const selectedPersona = personas.find((persona) => persona.id === selectedPersonaId);
   const selectedModel = models.all.find((model) => model.id === selectedModelId);
   const selectedModelLabel = selectedModel?.displayName || selectedModel?.name || '';
@@ -730,7 +721,7 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
             </Box>
           ) : error ? (
             <Alert severity="error">{error}</Alert>
-          ) : availablePersonas.length === 0 ? (
+          ) : personas.length === 0 ? (
             <Typography color="text.secondary">{t('chat.target.empty')}</Typography>
           ) : (
             <Box>
@@ -738,7 +729,7 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
                 {t('chat.target.choosePersona')}
               </Typography>
               <List disablePadding>
-                {availablePersonas.map((persona) => (
+                {personas.map((persona) => (
                   <ListItemButton
                     key={persona.id}
                     onClick={() => setCandidatePersona(persona)}

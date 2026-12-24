@@ -65,17 +65,12 @@ describe('adding a specialist Behavior after Persona creation', () => {
     expect((await resolveEffectiveBehaviorById(personaId, card.ref)).revision.flowSnapshot.name).toContain('Audit specialist');
   }));
 
-  it('fences duplicate clicks and concurrent stale edits without extra bindings', () => isolated(async () => {
+  it('adds an ability once, also when it is clicked twice', () => isolated(async () => {
     const { personaId, source, composition } = await setup();
     const input = { expectedUpdatedAt: composition.expectedUpdatedAt, sourceFlowRef: source.id, mode: 'shared' };
-    const results = await Promise.allSettled([
-      addPersonaCompositionBehavior(personaId, input), addPersonaCompositionBehavior(personaId, input),
-    ]);
-    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-    expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
-    const current = (await getPersona(personaId))!;
-    await expect(addPersonaCompositionBehavior(personaId, { ...input, expectedUpdatedAt: current.updatedAt }))
-      .rejects.toThrow('already has a Behavior');
+    await Promise.all([addPersonaCompositionBehavior(personaId, input), addPersonaCompositionBehavior(personaId, input)]);
+    const again = await addPersonaCompositionBehavior(personaId, input);
+    expect(again.behaviors).toHaveLength(composition.behaviors.length + 1);
     expect(await listBehaviorBindings(personaId)).toHaveLength(composition.behaviors.length + 1);
   }));
 
@@ -160,7 +155,7 @@ describe('adding a specialist Behavior after Persona creation', () => {
     expect((await getPersona(personaId))!.updatedAt).toBe(composition.expectedUpdatedAt);
   }));
 
-  it('refuses changes while an Activity owns the Persona lease', () => isolated(async () => {
+  it('takes a new ability while the agent works', () => isolated(async () => {
     const { personaId, source, composition } = await setup();
     await enqueuePersonaMailboxItem({
       personaId, idempotencyKey: 'busy-activity', kind: 'assignment',
@@ -170,7 +165,7 @@ describe('adding a specialist Behavior after Persona creation', () => {
     await expect(addPersonaCompositionBehavior(personaId, {
       expectedUpdatedAt: (await getPersona(personaId))!.updatedAt,
       sourceFlowRef: source.id, mode: 'shared',
-    })).rejects.toMatchObject({ code: 'PERSONA_DOMAIN_BUSY' });
-    expect(await listBehaviorBindings(personaId)).toHaveLength(composition.behaviors.length);
+    })).resolves.toBeDefined();
+    expect(await listBehaviorBindings(personaId)).toHaveLength(composition.behaviors.length + 1);
   }));
 });

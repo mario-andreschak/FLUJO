@@ -1,5 +1,4 @@
 import {
-  PersonaDraftConflictError,
   createPersonaCreationDraft,
   deletePersonaCreationDraft,
   getPersonaCreationDraft,
@@ -7,7 +6,10 @@ import {
   listPersonas,
   updatePersonaCreationDraft,
 } from '@/backend/services/enduringAgents';
+import { listTrash } from '@/backend/services/trash';
+import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { runWithWorkspace } from '@/utils/workspace';
+import { createPersonaFromRole } from './fixtures/personaFactory';
 
 let workspaceSequence = 0;
 
@@ -49,7 +51,7 @@ describe('Persona creation drafts', () => {
     });
   });
 
-  it('makes create and update retries idempotent and rejects stale writes', async () => {
+  it('makes create and update retries idempotent and lets the newest save count', async () => {
     await runWithWorkspace(workspaceId('revision'), async () => {
       const created = await createPersonaCreationDraft({
         id: 'draft_revision',
@@ -73,8 +75,36 @@ describe('Persona creation drafts', () => {
       })).resolves.toEqual(updated);
       await expect(updatePersonaCreationDraft(created.id, {
         expectedRevision: created.revision,
-        payload: { ...nextPayload, mission: 'Stale overwrite' },
-      })).rejects.toBeInstanceOf(PersonaDraftConflictError);
+        payload: { ...nextPayload, mission: 'Newest text' },
+      })).resolves.toMatchObject({ revision: 3, payload: { mission: 'Newest text' } });
+    });
+  });
+
+  it('keeps what two windows wrote, and what had to give way as a draft of its own', async () => {
+    await runWithWorkspace(workspaceId('two-windows'), async () => {
+      const { id } = await createPersonaCreationDraft({ id: 'draft_two_windows', payload });
+      await updatePersonaCreationDraft(id, { payload: { ...payload, name: 'Mina', step: 3 }, before: payload });
+      const both = await updatePersonaCreationDraft(id, {
+        payload: { ...payload, mission: 'Answer mail', memories: [...payload.memories, 'Likes tea'] }, before: payload,
+      });
+      expect(both.payload).toMatchObject({ name: 'Mina', mission: 'Answer mail', memories: [...payload.memories, 'Likes tea'] });
+      expect(await listTrash({ kind: 'persona-draft' })).toEqual([]);
+
+      const newest = await updatePersonaCreationDraft(id, { payload: { ...payload, mission: 'Answer calls' }, before: payload });
+      expect(newest.payload).toMatchObject({ name: 'Mina', mission: 'Answer calls' });
+      const [replaced] = await listTrash({ kind: 'persona-draft' });
+      await restoreDeletedEntity(replaced.id);
+      expect((await listPersonaCreationDrafts()).map((draft) => draft.payload.mission).sort()).toEqual(['Answer calls', 'Answer mail']);
+    });
+  });
+
+  it('is gone without a trace in the trash once it is an agent', async () => {
+    await runWithWorkspace(workspaceId('finished'), async () => {
+      await createPersonaCreationDraft({ id: 'draft_finished', payload: { ...payload, name: 'Mina' } });
+      await createPersonaCreationDraft({ id: 'draft_other', payload: { ...payload, idempotencyKey: 'another' } });
+      await createPersonaFromRole({ name: 'Mina', idempotencyKey: payload.idempotencyKey });
+      expect((await listPersonaCreationDrafts()).map(({ id }) => id)).toEqual(['draft_other']);
+      expect(await listTrash({ kind: 'persona-draft' })).toEqual([]);
     });
   });
 
@@ -98,11 +128,14 @@ describe('Persona creation drafts', () => {
 
     await runWithWorkspace(firstWorkspace, async () => {
       expect((await getPersonaCreationDraft(first.id))?.payload.name).toBe('');
-      await deletePersonaCreationDraft(first.id, {
-        expectedRevision: first.revision,
-      });
+      await deletePersonaCreationDraft(first.id);
       expect(await getPersonaCreationDraft(first.id)).toBeNull();
       expect(await listPersonaCreationDrafts()).toEqual([]);
+
+      const [entry] = await listTrash({ kind: 'persona-draft' });
+      await restoreDeletedEntity(entry.id);
+      expect(await getPersonaCreationDraft(first.id)).toEqual(first);
+      await deletePersonaCreationDraft(first.id);
     });
     await runWithWorkspace(secondWorkspace, async () => {
       const updated = await updatePersonaCreationDraft(second.id, {

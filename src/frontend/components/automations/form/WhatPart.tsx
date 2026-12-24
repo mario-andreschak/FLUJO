@@ -16,18 +16,16 @@ export interface AgentChoice {
   id: string;
   name: string;
   hasMemory: boolean;
-  isReady: boolean;
+  isOff: boolean;
 }
-
-const isReady = ({ provisioningState, lifecycleState }: Persona) => provisioningState === 'ready' && lifecycleState !== 'disabled';
 
 const byName = (a: AgentChoice, b: AgentChoice) => a.name.localeCompare(b.name);
 
 /** Every agent a person can choose, by name, those with memory last. */
 export function useAgentChoices(flows: readonly Flow[], withMemory: readonly Persona[]): AgentChoice[] {
   return useMemo(() => [
-    ...[...distinctFlowNames(flows)].map(([id, name]) => ({ id, name, hasMemory: false, isReady: true })).sort(byName),
-    ...withMemory.map(persona => ({ id: persona.id, name: persona.name, hasMemory: true, isReady: isReady(persona) })).sort(byName),
+    ...[...distinctFlowNames(flows)].map(([id, name]) => ({ id, name, hasMemory: false, isOff: false })).sort(byName),
+    ...withMemory.map(({ id, name, lifecycleState }) => ({ id, name, hasMemory: true, isOff: lifecycleState === 'disabled' })).sort(byName),
   ], [flows, withMemory]);
 }
 
@@ -51,7 +49,7 @@ export default function WhatPart({ draft, onChange, choices, agents, memoryAgent
   const skill = skills?.find(({ key }) => key === behaviorSlotKey);
   const isRead = Boolean(personaId ? agents.withMemory : agents.flows);
   const isGone = isRead && Boolean(personaId ?? flowId) && !chosen;
-  const isUnready = chosen && (!chosen.isReady || (skills && !skill?.isReady));
+  const isUnready = chosen && skills && !skill?.isReady;
   const problem = () => {
     if (isGone) return t('automations.form.agentGone');
     if (isUnready) return t('automations.form.agentNotReady');
@@ -72,7 +70,14 @@ export default function WhatPart({ draft, onChange, choices, agents, memoryAgent
         groupBy={choices.some(({ hasMemory }) => hasMemory) ? ({ hasMemory }) => t(hasMemory ? 'automations.form.withMemory' : 'automations.form.agents') : undefined}
         getOptionKey={({ id }) => id}
         getOptionLabel={({ name }) => name}
-        getOptionDisabled={choice => !choice.isReady}
+        renderOption={({ key, ...props }, { name, isOff }) => (
+          <li key={key} {...props}>
+            <div>
+              {name}
+              {isOff && <Typography component="div" variant="body2" color="textSecondary">{t('agentPage.state.off')}</Typography>}
+            </div>
+          </li>
+        )}
         isOptionEqualToValue={(option, value) => option.id === value.id}
         onChange={(_event, picked) => onChange({
           flowId: picked && !picked.hasMemory ? picked.id : '',
@@ -84,6 +89,7 @@ export default function WhatPart({ draft, onChange, choices, agents, memoryAgent
             {...params}
             label={t('automations.form.agent')}
             error={problem()}
+            help={chosen?.isOff ? t('agentPage.state.off') : undefined}
           />
         )}
       />

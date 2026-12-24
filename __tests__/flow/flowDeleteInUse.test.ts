@@ -32,6 +32,7 @@ import {
   readPersonaComposition,
   updatePersonaComposition,
 } from '@/backend/services/enduringAgents/personaComposition';
+import { claimNextPersonaActivity, enqueuePersonaMailboxItem } from '@/backend/services/enduringAgents/activityRuntime';
 import { getPersona } from '@/backend/services/enduringAgents/store';
 import { releasePersonaFlow } from '@/backend/services/enduringAgents/personaFlowRelease';
 import { flowService } from '@/backend/services/flow';
@@ -178,8 +179,12 @@ describe('deleting a flow that is still used', () => {
     expect(await flowService.getFlow('target')).toBeNull();
   }));
 
-  it('switches one Persona to another flow and deletes', () => isolated(async () => {
+  it('switches a Persona to another flow and deletes, also while it works', () => isolated(async () => {
     const { personaId, template } = await personaOnCore('Jim', 'research', 'jim');
+    await enqueuePersonaMailboxItem({
+      personaId, idempotencyKey: 'work', kind: 'assignment', source: { kind: 'assignment', sourceId: 'work' }, summary: 'Work',
+    });
+    expect(await claimNextPersonaActivity({ personaId, ttlMs: 30_000 })).not.toBeNull();
     await saveShared(template, 'research-v2', 'Research v2');
 
     const outcome = await deleteFlowAndMoveUses('research', {
@@ -190,7 +195,7 @@ describe('deleting a flow that is still used', () => {
     expect(await flowService.getFlow('research')).toBeNull();
     const persona = (await getPersona(personaId))!;
     expect(persona.composition?.coreBinding).toEqual({ mode: 'shared', sharedFlowRef: 'research-v2' });
-    expect(persona.lifecycleState).toBe('idle');
+    expect(persona.lifecycleState).toBe('busy');
     expect((await readPersonaComposition(personaId))!.core?.readiness.state).not.toBe('missing');
   }));
 

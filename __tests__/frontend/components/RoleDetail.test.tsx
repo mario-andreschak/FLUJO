@@ -37,7 +37,7 @@ describe('RoleDetail', () => {
         { key: 'custom', name: 'My custom behavior', description: 'Keep this exact description.' },
       ],
     });
-    impactMock.mockResolvedValue({ personaCount: 0, personaIds: [], pinnedRoleVersionIds: [], hardDeleteAllowed: true });
+    impactMock.mockResolvedValue({ personaCount: 0, personaIds: [], pinnedRoleVersionIds: [] });
     render(<I18nProvider><RoleDetail roleId="role_test" /></I18nProvider>);
     expect(await screen.findByText('Hauptaufgabe')).toBeInTheDocument();
     expect(screen.getByText('Erinnerungen pflegen')).toBeInTheDocument();
@@ -77,8 +77,6 @@ describe('RoleDetail', () => {
       personaIds: ['jim'],
       personaCount: 1,
       pinnedRoleVersionIds: ['rolever_product_owner_v1'],
-      hardDeleteAllowed: false,
-      safeAction: 'archive',
     });
 
     render(<RoleDetail roleId="role_product_owner" />);

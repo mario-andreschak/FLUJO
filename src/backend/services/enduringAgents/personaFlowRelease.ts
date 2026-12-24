@@ -6,10 +6,8 @@ import {
   type PersonaCompositionPreferences,
   type PersonaFlowBinding,
 } from '@/shared/types/enduringAgent';
-import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 
 import {
-  PersonaDomainBusyError,
   PersonaDomainConflictError,
   withPersonaDomainMutation,
 } from './domainMutation';
@@ -52,18 +50,6 @@ export interface PersonaFlowAnswers {
 export interface PersonaFlowReleaseResult {
   changed: boolean;
   paused: boolean;
-}
-
-/** The waits while a Persona finishes its current work: about 15 s in total. */
-const BUSY_RETRY_DELAYS_MS = Object.freeze([250, 500, 1000, 2000, 4000, 7500]);
-
-/** Runs `change` once the Persona's current work is done; still busy after the waits, the last refusal is thrown. */
-export function whenPersonaIsFree<T>(change: () => Promise<T>): Promise<T> {
-  return retryTransientFileOperation(change, {
-    label: 'persona-change',
-    delaysMs: BUSY_RETRY_DELAYS_MS,
-    isTransient: (error) => error instanceof PersonaDomainBusyError,
-  });
 }
 
 function coreBindingOf(composition: PersonaCompositionPreferences | undefined): PersonaFlowBinding | undefined {
@@ -161,18 +147,14 @@ function unanswered(personaName: string): never {
  * Apply the person's answers for one Persona: switch each place to another
  * flow, or take the flow away (a Persona without a main flow is paused). The
  * note of where an own copy came from is dropped so its "go back to the shared
- * flow" button never points at a missing flow. Waits while the Persona finishes
- * its current work.
+ * flow" button never points at a missing flow.
  */
 export async function releasePersonaFlow(
   personaId: string,
   flowId: string,
   answers: PersonaFlowAnswers,
 ): Promise<PersonaFlowReleaseResult> {
-  return retryTransientFileOperation(() => withPersonaDomainMutation(personaId, {}, async ({ persona, updatePersona }) => {
-    if (persona.provisioningState === 'pending') {
-      throw new PersonaDomainConflictError(`Persona "${persona.name}" is still being set up. Try again in a moment.`);
-    }
+  return withPersonaDomainMutation(personaId, {}, async ({ persona, updatePersona }) => {
     const { requiredSlotKeys, slotKeyByRef } = await personaRoleSlots(persona);
     const places = personaFlowPlaces(persona, flowId, requiredSlotKeys, slotKeyByRef);
     if (!personaUsesFlow(places)) return { changed: false, paused: false };
@@ -227,9 +209,5 @@ export async function releasePersonaFlow(
       updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
     }));
     return { changed: true, paused };
-  }), {
-    label: 'persona-flow-release',
-    delaysMs: BUSY_RETRY_DELAYS_MS,
-    isTransient: (error) => error instanceof PersonaDomainBusyError,
   });
 }

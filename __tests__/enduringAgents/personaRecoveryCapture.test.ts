@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { archiveModelDispatch, updateModelDispatchOutcome } from '@/backend/execution/flow/modelTurnArchive';
 import { encodeFrame, frameAt, type Frame, type FrameContent } from '@/backend/execution/flow/modelTurnFrames';
@@ -9,12 +10,15 @@ import { PERSONA_RECOVERY_MANIFEST, inspectPersonaRecoveryFiles, validatePersona
 import { PersonaRecoveryFileReader } from '@/backend/services/enduringAgents/personaRecoveryFiles';
 import { decodePersonaRecoveryZip, PERSONA_RECOVERY_ZIP_LIMITS } from '@/backend/services/enduringAgents/personaRecoveryZip';
 import { flowService } from '@/backend/services/flow';
+import { areWorkspaceWritesHeld, withWorkspaceRecoveryCapture } from '@/backend/services/workspace/workspaceMutationGate';
 import { snapshotBehaviorFlowDependencies } from '@/backend/services/enduringAgents/behaviorRevisions';
 import { ENDURING_AGENT_COLLECTIONS as c } from '@/backend/services/enduringAgents/collections';
+import { movePersonaToTrash } from '@/backend/services/enduringAgents/personaTrash';
 import { claimNextPersonaActivity, completePersonaActivity, enqueuePersonaMailboxItem } from '@/backend/services/enduringAgents/activityRuntime';
 import { createRoleVersion, getPersonaActivity, listMemoryItems, savePersonaActivity } from '@/backend/services/enduringAgents/store';
 import { conversationMessageFiles, loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { appendRawForState, projectMessages } from '@/backend/execution/flow/conversationLog';
+import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { persistConversationSummaryStrict } from '@/backend/execution/flow/conversationSummaryStore';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { ModelTurnIndexEntry } from '@/shared/types/modelTurn';
@@ -25,6 +29,16 @@ import { getCurrentWorkspace, getWorkspaceDataDir, runWithWorkspace } from '@/ut
 import { keepLogsNextToChats } from '../helpers/chatOnDisk';
 import { writeFormerTurn } from '../flow/fixtures/formerModelTurnArchive';
 import { buildTestRoleVersion, createPersonaFromRole } from './fixtures/personaFactory';
+
+jest.mock('node:timers/promises', () => {
+  const actual = jest.requireActual('node:timers/promises');
+  return { ...actual, setTimeout: jest.fn(actual.setTimeout) };
+});
+
+jest.mock('@/backend/services/workspace/workspaceMutationGate', () => {
+  const actual = jest.requireActual('@/backend/services/workspace/workspaceMutationGate');
+  return { ...actual, withWorkspaceRecoveryCapture: jest.fn(actual.withWorkspaceRecoveryCapture) };
+});
 
 jest.setTimeout(60_000);
 let sequence = 0;
@@ -184,11 +198,11 @@ describe('Persona recovery capture and complete manifest preflight', () => {
     expect(recovered.graph.records.find((record) => record.id === persona.id)?.parsed.name).toBe(persona.name);
   }));
 
-  it('fails capture during execution and succeeds after real lease release with runtime evidence', async () => fresh(async () => {
+  it('captures while a Persona works, and with the runtime evidence of what it finished', async () => fresh(async () => {
     const { persona } = await fixture();
     await enqueuePersonaMailboxItem({ personaId: persona.id, idempotencyKey: 'activity', kind: 'assignment', source: { kind: 'assignment', sourceId: 'activity' } });
     const claim = (await claimNextPersonaActivity({ personaId: persona.id, ttlMs: 120_000 }))!;
-    await expect(capturePersonaRecovery()).rejects.toThrow('active execution lease');
+    expect(validatePersonaRecoveryArchive(decodePersonaRecoveryZip((await capturePersonaRecovery()).bytes)).manifest.counts[c.personas]).toBe(1);
     await completePersonaActivity({
       workspaceId: getCurrentWorkspace(), personaId: persona.id, activityId: claim.activity.id,
       leaseId: claim.lease.id, holderId: claim.lease.holderId, fencingToken: claim.lease.fencingToken, status: 'completed',
@@ -345,12 +359,89 @@ describe('Persona recovery capture and complete manifest preflight', () => {
       ? { ...file, bytes: Buffer.from('{"type":"message","seq":"invalid"}\n') } : file), getCurrentWorkspace())).toThrow('Invalid recovery conversation log');
   }));
 
-  it('rejects unsafe home files without producing a partial backup', async () => fresh(async () => {
-    const { home } = await fixture();
-    await fs.writeFile(path.join(home, 'state.db'), Buffer.from('SQLite format 3\0unfinished database'));
-    await expect(capturePersonaRecovery()).rejects.toThrow('export Persona home databases');
-    await fs.unlink(path.join(home, 'state.db'));
+  it('takes the home as it is and says which links it left out', async () => fresh(async () => {
+    const { persona, home, root } = await fixture();
+    const database = Buffer.from('SQLite format 3\0unfinished database');
+    await fs.mkdir(path.join(home, 'work'));
+    await fs.writeFile(path.join(home, 'work', 'state.db'), database);
     await fs.link(path.join(home, 'notes.txt'), path.join(home, 'alias.txt'));
-    await expect(capturePersonaRecovery()).rejects.toThrow('hard link');
+    await fs.symlink(root, path.join(home, 'work', 'elsewhere'), process.platform === 'win32' ? 'junction' : 'dir');
+    const { bytes, leftOut } = await capturePersonaRecovery();
+    const files = decodePersonaRecoveryZip(bytes).filter((file) => file.path.startsWith('home/'));
+    const notes = Buffer.from('Private home file');
+    expect(files.sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+      { path: `home/${persona.id}/alias.txt`, bytes: notes },
+      { path: `home/${persona.id}/notes.txt`, bytes: notes },
+      { path: `home/${persona.id}/work/state.db`, bytes: database },
+    ]);
+    expect(leftOut).toEqual(['work/elsewhere']);
+  }));
+
+  it('waits for a file in the home to hold still, and leaves out one that disappears', async () => fresh(async () => {
+    const { persona, home } = await fixture();
+    const notes = path.join(home, 'notes.txt');
+    const open = fs.open.bind(fs);
+    let reads = 0;
+    const opened = jest.spyOn(fs, 'open').mockImplementation(async (...args: Parameters<typeof fs.open>) => {
+      if (String(args[0]).endsWith('gone.txt')) await fs.rm(String(args[0]), { force: true });
+      const handle = await open(...args);
+      if (args[0] === notes && ++reads === 1) await fs.writeFile(notes, 'Written meanwhile');
+      return handle;
+    });
+    await fs.writeFile(path.join(home, 'gone.txt'), 'gone soon');
+    const { bytes, leftOut } = await capturePersonaRecovery().finally(() => opened.mockRestore());
+    expect(decodePersonaRecoveryZip(bytes).filter((file) => file.path.startsWith('home/')))
+      .toEqual([{ path: `home/${persona.id}/notes.txt`, bytes: Buffer.from('Written meanwhile') }]);
+    expect(leftOut).toEqual([]);
+  }));
+
+  it('holds writes back only for what changed, and never opens an unrelated chat', async () => fresh(async () => {
+    const { root } = await fixture();
+    const changed = path.join(root, 'db', 'conversations', 'conversation_recovery.json');
+    const readWhileHeld: string[] = [];
+    const readBefore: string[] = [];
+    const open = fs.open.bind(fs);
+    const opened = jest.spyOn(fs, 'open').mockImplementation(async (...args: Parameters<typeof fs.open>) => {
+      if (args[1] !== 'wx' && String(args[0]).startsWith(path.join(root, 'db')) && String(args[0]).endsWith('.json')) {
+        (areWorkspaceWritesHeld() ? readWhileHeld : readBefore).push(String(args[0]));
+      }
+      return open(...args);
+    });
+    const capture = jest.mocked(withWorkspaceRecoveryCapture).getMockImplementation()!;
+    jest.mocked(withWorkspaceRecoveryCapture).mockImplementationOnce(async (task, options) => {
+      const saved = JSON.parse(await fs.readFile(changed, 'utf8'));
+      await fs.writeFile(changed, JSON.stringify({ ...saved, title: 'Changed before the writes were held' }));
+      return capture(task, options);
+    });
+    const { bytes } = await capturePersonaRecovery().finally(() => opened.mockRestore());
+    expect(bytes.length).toBeGreaterThan(0);
+    expect(readBefore).toContain(changed);
+    expect(readWhileHeld).toEqual([changed]);
+    expect(decodePersonaRecoveryZip(bytes).find((file) => file.path === 'conversations/conversation_recovery.json')!.bytes.toString())
+      .toContain('Changed before the writes were held');
+  }));
+
+  it('is possible after a chat of a Persona was deleted', async () => fresh(async () => {
+    const { persona } = await fixture();
+    await enqueuePersonaMailboxItem({ personaId: persona.id, idempotencyKey: 'chat', kind: 'assignment', source: { kind: 'assignment', sourceId: 'chat' } });
+    const claim = (await claimNextPersonaActivity({ personaId: persona.id, ttlMs: 120_000 }))!;
+    await savePersonaActivity({ ...claim.activity, conversationId: 'conversation_recovery', updatedAt: claim.activity.updatedAt + 1 });
+    const { deleted } = await deleteConversations(['conversation_recovery'], 'with-owner-rules', 'only-these');
+    expect([...deleted]).toEqual(['conversation_recovery']);
+    const recovered = validatePersonaRecoveryArchive(decodePersonaRecoveryZip((await capturePersonaRecovery()).bytes));
+    expect(recovered.manifest.counts).toMatchObject({ [c.activities]: 1 });
+    expect(recovered.conversations.size).toBe(0);
+  }));
+
+  it('tries again while something is being written, and leaves out Personas in the trash', async () => fresh(async () => {
+    const { persona, root } = await fixture();
+    const { persona: deleted } = await createPersonaFromRole({ id: 'persona_in_trash', name: 'In the trash', initialMemories: [{ content: 'TRASHED_SENTINEL' }] });
+    await movePersonaToTrash(deleted.id);
+    const unfinished = path.join(root, 'db', c.personas, 'half.json');
+    await fs.writeFile(unfinished, '{');
+    jest.mocked(delay).mockImplementationOnce(() => fs.unlink(unfinished));
+    const files = decodePersonaRecoveryZip((await capturePersonaRecovery()).bytes);
+    expect(validatePersonaRecoveryArchive(files).graph.records.filter(({ collection }) => collection === c.personas).map(({ id }) => id)).toEqual([persona.id]);
+    expect(files.some((file) => file.bytes.includes('TRASHED_SENTINEL'))).toBe(false);
   }));
 });
