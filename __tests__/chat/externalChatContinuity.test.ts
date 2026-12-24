@@ -20,7 +20,6 @@ jest.mock('@/backend/services/workspace/workerMode', () => ({ isWorkerMode: jest
 
 import { beginExternalChatTurn, isExternalChatRequest } from '@/app/v1/chat/completions/externalChatContinuity';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import type OpenAI from 'openai';
 
@@ -181,16 +180,6 @@ describe('continuing a chat from an outside app', () => {
     mockStates.set('conversation-a', { status: 'error', messages: [{ id: 'appended' }] });
     await failed.release();
     expect(mockLinks.size).toBe(0);
-  });
-
-  it('keeps the link when the conversation is only busy being read', async () => {
-    await finishFirstTurn('conversation-a', 'hello', 'hi there');
-    const pressure = Object.create(ConversationLogReadPressureError.prototype) as Error;
-    jest.mocked(loadConversationState).mockRejectedValueOnce(pressure);
-    const messages = [user('hello'), assistant('hi there'), user('next')];
-    await expect(beginExternalChatTurn({ model, messages })).rejects.toBe(pressure);
-    const retry = await beginExternalChatTurn({ model, messages });
-    expect(retry.conversationId).toBe('conversation-a');
   });
 
   it('stores only hashes and ids, never the chat text', async () => {

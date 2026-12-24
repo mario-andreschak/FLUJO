@@ -66,7 +66,7 @@ it('continues on the OpenAI route after handoff projection and archives unchange
     expect(snapshot!.entry.outcome).toBe('completed');
     expect(snapshot!.canonicalMessages).toEqual(messages);
     expect(JSON.stringify(messages)).toBe(before);
-    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
+    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0 });
   } finally {
     _setModelTurnArchiveDirForTests(priorArchive);
     server.closeAllConnections();

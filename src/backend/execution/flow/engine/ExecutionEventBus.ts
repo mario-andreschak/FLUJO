@@ -32,6 +32,7 @@ const GLOBAL_REPLAY_PROCESS_UTF8_BYTES = EXECUTION_REPLAY_LIMITS.maxProcessUtf8B
 // buffer of up to RING_BUFFER_SIZE message payloads per conversation ever run.
 const CHANNEL_TTL_AFTER_DONE_MS = 5 * 60 * 1000;
 
+/** Channels and workspaces nobody watches are dropped beyond these counts; watched ones always stay. */
 export const CONVERSATION_REPLAY_LIMITS = Object.freeze({
   maxConversationUtf8Bytes: 4 * 1024 * 1024,
   maxChannels: 1024, maxWorkspaces: 64,
@@ -154,13 +155,13 @@ export class ExecutionEventBus {
     else this.evictGlobalReplayPrefix(owner.firehose);
   }
 
-  private getFirehose(): WorkspaceFirehose | undefined {
+  private getFirehose(): WorkspaceFirehose {
     const workspace = getCurrentWorkspace();
     let firehose = this.firehoses.get(workspace);
     if (!firehose) {
-      if (this.firehoses.size >= CONVERSATION_REPLAY_LIMITS.maxWorkspaces) {
+      while (this.firehoses.size >= CONVERSATION_REPLAY_LIMITS.maxWorkspaces) {
         const unused = [...this.firehoses].find(([, entry]) => entry.emitter.listenerCount('event') === 0);
-        if (!unused) return undefined;
+        if (!unused) break;
         while (unused[1].buffer.length) this.evictGlobalReplayPrefix(unused[1]);
         this.firehoses.delete(unused[0]);
       }
@@ -172,13 +173,13 @@ export class ExecutionEventBus {
     return firehose;
   }
 
-  private getChannel(conversationId: string): ConversationChannel | undefined {
+  private getChannel(conversationId: string): ConversationChannel {
     const key = workspaceCacheKey(conversationId);
     let channel = this.channels.get(key);
     if (!channel) {
-      if (this.channels.size >= CONVERSATION_REPLAY_LIMITS.maxChannels) {
+      while (this.channels.size >= CONVERSATION_REPLAY_LIMITS.maxChannels) {
         const unused = [...this.channels].find(([, entry]) => entry.emitter.listenerCount('event') === 0);
-        if (!unused) return undefined;
+        if (!unused) break;
         this.removeChannel(unused[0], unused[1]);
       }
       const emitter = new EventEmitter();
@@ -227,9 +228,6 @@ export class ExecutionEventBus {
       this.evictConversationReplayPrefix(channel);
     }
   }
-
-  ensureConversationProjection(conversationId: string): boolean { return this.getChannel(conversationId) !== undefined; }
-  ensureGlobalProjection(): boolean { return this.getFirehose() !== undefined; }
 
   private cancelCleanup(key: string): void {
     const timer = this.cleanupTimers.get(key);
@@ -287,15 +285,11 @@ export class ExecutionEventBus {
 
     const channel = this.getChannel(conversationId);
     const key = workspaceCacheKey(conversationId);
-    if (channel) {
-      channel.seq = seq + 1; // durable high-water mirror; never grants execution authority
-      this.cancelCleanup(key);
-      channel.terminalSeq = raw.type === 'run:done' ? channel.seq : undefined;
-    }
-    if (channel) {
-      this.retainConversationReplay(channel, event);
-      channel.emitter.emit('event', event);
-    }
+    channel.seq = seq + 1; // durable high-water mirror; never grants execution authority
+    this.cancelCleanup(key);
+    channel.terminalSeq = raw.type === 'run:done' ? channel.seq : undefined;
+    this.retainConversationReplay(channel, event);
+    channel.emitter.emit('event', event);
     // Fan the same event onto the global firehose. The per-conversation channel
     // above already delivered it (chat is unaffected); this is an extra tap for
     // all-conversations subscribers.
@@ -304,7 +298,7 @@ export class ExecutionEventBus {
 
     // Terminal event → the channel becomes garbage once nobody replays it.
     // Any other event (e.g. run:start of a resumed conversation) revives it.
-    if (channel && event.type === 'run:done' && channel.seq === seq + 1 && channel.terminalSeq === seq + 1) {
+    if (event.type === 'run:done' && channel.seq === seq + 1 && channel.terminalSeq === seq + 1) {
       // A synchronous listener can emit a resumed run. The old terminal event
       // must not schedule cleanup for that newer channel revision.
       this.scheduleCleanup(key, channel, seq + 1);
@@ -344,7 +338,6 @@ export class ExecutionEventBus {
   /** Subscribe to live events. Returns an unsubscribe function. */
   subscribe(conversationId: string, listener: (event: ExecutionEvent) => void): () => void {
     const channel = this.getChannel(conversationId);
-    if (!channel) throw new Error('Execution event channel capacity exhausted');
     const key = workspaceCacheKey(conversationId);
     this.cancelCleanup(key);
     channel.emitter.on('event', listener);
@@ -401,7 +394,6 @@ export class ExecutionEventBus {
    *  and retaining it in the global ring buffer for replay. */
   private publishGlobal(event: ExecutionEvent): void {
     const firehose = this.getFirehose();
-    if (!firehose) return; // optional projection only; appendFromBus has already run
     const wrapped: GlobalEvent = { globalSeq: firehose.seq++, event };
     this.retainGlobalReplay(firehose, wrapped);
     firehose.emitter.emit('event', wrapped);
@@ -410,7 +402,6 @@ export class ExecutionEventBus {
   /** Subscribe to the firehose (all conversations). Returns an unsubscribe fn. */
   subscribeGlobal(listener: (e: GlobalEvent) => void): () => void {
     const firehose = this.getFirehose();
-    if (!firehose) throw new Error('Execution firehose capacity exhausted');
     firehose.emitter.on('event', listener);
     return () => {
       firehose.emitter.off('event', listener);
@@ -421,9 +412,9 @@ export class ExecutionEventBus {
    *  >= fromSeq. Count/byte pressure or an uncacheable event can evict a prefix;
    *  unlike conversation replay, the global stream has no durable fallback. */
   getGlobalBufferedSince(fromSeq: number): GlobalEvent[] {
-    return this.getFirehose()?.buffer
+    return this.getFirehose().buffer
       .filter((entry) => entry.globalSeq >= fromSeq)
-      .map((entry) => JSON.parse(entry.json) as GlobalEvent) ?? [];
+      .map((entry) => JSON.parse(entry.json) as GlobalEvent);
   }
 
   /** Serialized replay-cache accounting, excluding object overhead/live/SSE. */
@@ -445,13 +436,12 @@ export class ExecutionEventBus {
 
   /** The next globalSeq the firehose will assign (current high-water mark). */
   currentGlobalSeq(): number {
-    return this.getFirehose()?.seq ?? 0;
+    return this.getFirehose().seq;
   }
 
   globalReplayWindow(): ReplayWindow {
     const firehose = this.getFirehose();
-    return { firstSeq: firehose?.buffer[0]?.globalSeq ?? firehose?.seq ?? 0,
-      nextSeq: firehose?.seq ?? 0, epoch: firehose?.epoch };
+    return { firstSeq: firehose.buffer[0]?.globalSeq ?? firehose.seq, nextSeq: firehose.seq, epoch: firehose.epoch };
   }
 
   getConversationReplayPressure() {

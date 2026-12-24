@@ -2,7 +2,6 @@ import { NextRequest } from 'next/server';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { Flow } from '@/shared/types/flow';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { flowService } from '@/backend/services/flow';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -97,11 +96,5 @@ describe('GET /v1/chat/conversations/{conversationId}/flow', () => {
     jest.mocked(assertUnlocked).mockResolvedValue(new Response(null, { status: 423 }) as never);
     expect((await read()).status).toBe(423);
     expect(loadConversationStateReadOnly).not.toHaveBeenCalled();
-  });
-
-  it('leaves a busy read to the shared wrapper, which tells the page when to try again', async () => {
-    const pressure = new ConversationLogReadPressureError('CONVERSATION_LOG_READ_BUSY', 429);
-    jest.mocked(loadConversationStateReadOnly).mockRejectedValue(pressure);
-    await expect(read()).rejects.toBe(pressure);
   });
 });

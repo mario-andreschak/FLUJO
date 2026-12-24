@@ -2,8 +2,9 @@ import type { FileHandle } from 'node:fs/promises';
 import { z } from 'zod';
 import { observeSdkRequest } from '@/backend/services/model/adapters/types';
 import { runWithWorkspace } from '@/utils/workspace';
+import { occupyEveryPlace } from '../helpers/occupyEveryPlace';
 import { closeArchiveWriteHandle, estimateArchivePayload, getArchiveWritePressure,
-  MODEL_TURN_ARCHIVE_WRITE_LIMITS, ModelTurnArchiveMemoryError, reserveArchiveSnapshot,
+  UNMEASURED_SCHEMA_BYTES, ModelTurnArchiveMemoryError, reserveArchiveSnapshot,
   settleArchiveWrites, withArchiveWriteMemory, recheckArchiveWriteMemory } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 
 function deferred() {
@@ -12,10 +13,14 @@ function deferred() {
   return { promise, resolve };
 }
 
+const GIB = 1024 ** 3;
+
+const occupy = () => occupyEveryPlace(held => withArchiveWriteMemory('small', () => held), () => getArchiveWritePressure().waiting);
+
 describe('archive write allocation ownership', () => {
   afterEach(() => {
     jest.useRealTimers();
-    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
+    expect(getArchiveWritePressure()).toEqual({ bytes: 0, writers: 0, waiting: 0 });
   });
 
   it('charges repeated archive media data URLs once and does not double-count base64 alongside decoded bytes (#1812)', () => {
@@ -47,17 +52,13 @@ describe('archive write allocation ownership', () => {
       recheckArchiveWriteMemory('larger payload');
       expect(getArchiveWritePressure().bytes).toBe(scratch + estimateArchivePayload('larger payload', true) * 4);
     }, 'owned-only', undefined, scratch);
-    const entered = jest.fn(async () => undefined);
-    await expect(withArchiveWriteMemory('small', entered, 'owned-only', undefined, MODEL_TURN_ARCHIVE_WRITE_LIMITS.writeBytes))
-      .rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_LIMIT' });
-    expect(entered).not.toHaveBeenCalled();
   });
 
   it('includes scratch inside the existing full-cap legacy schema reservation', async () => {
     await withArchiveWriteMemory({ schema: z.string() }, async () => {
-      expect(getArchiveWritePressure().bytes).toBe(MODEL_TURN_ARCHIVE_WRITE_LIMITS.writeBytes);
+      expect(getArchiveWritePressure().bytes).toBe(UNMEASURED_SCHEMA_BYTES);
       recheckArchiveWriteMemory({ schema: z.string() });
-      expect(getArchiveWritePressure().bytes).toBe(MODEL_TURN_ARCHIVE_WRITE_LIMITS.writeBytes);
+      expect(getArchiveWritePressure().bytes).toBe(UNMEASURED_SCHEMA_BYTES);
     }, 'legacy-unbounded', undefined, 1024);
   });
 
@@ -71,24 +72,14 @@ describe('archive write allocation ownership', () => {
     expect(trap).not.toHaveBeenCalled();
   });
 
-  it('shares count admission across workspaces and never calls rejected clone factories', async () => {
-    const gate = deferred();
-    const entered = deferred();
-    let active = 0;
-    const writes = Array.from({ length: MODEL_TURN_ARCHIVE_WRITE_LIMITS.concurrentWrites }, (_, index) =>
-      runWithWorkspace(`budget-${index}`, () => withArchiveWriteMemory('small', async () => {
-        if (++active === MODEL_TURN_ARCHIVE_WRITE_LIMITS.concurrentWrites) entered.resolve();
-        await gate.promise;
-      })));
+  it('waits for a place shared by all workspaces, and copies nothing before it is its turn', async () => {
+    const active = await runWithWorkspace('budget', occupy);
+    expect(active.places).toBeGreaterThanOrEqual(4);
     const clone = jest.fn(async () => undefined);
-    try {
-      await entered.promise;
-      await expect(runWithWorkspace('other-budget', () => withArchiveWriteMemory('small', clone)))
-        .rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_BUSY', status: 429 });
-      expect(clone).not.toHaveBeenCalled();
-      expect(getArchiveWritePressure().writers).toBe(4);
-    } finally { gate.resolve(); await Promise.allSettled(writes); }
-    await withArchiveWriteMemory('small', clone);
+    const waiting = runWithWorkspace('other-budget', () => withArchiveWriteMemory('small', clone));
+    try { await new Promise(resolve => setImmediate(resolve)); expect(clone).not.toHaveBeenCalled(); }
+    finally { await active.release(); }
+    await waiting;
     expect(clone).toHaveBeenCalledTimes(1);
   });
 
@@ -102,29 +93,32 @@ describe('archive write allocation ownership', () => {
     expect(getArchiveWritePressure().bytes).toBe(0);
   });
 
-  it('shares byte capacity between held snapshots and writes before entering a rejected factory', async () => {
-    const held: ReturnType<typeof reserveArchiveSnapshot>[] = [];
-    const clone = jest.fn(async () => undefined);
+  it('waits for the memory of the chats in use while others write, and goes ahead when nobody does', async () => {
+    const snapshot = reserveArchiveSnapshot('small');
+    const write = jest.fn(async () => undefined);
+    const held = deferred();
     try {
-      for (let index = 0; index < 8; index++) {
-        const before = getArchiveWritePressure().bytes;
-        const reservation = reserveArchiveSnapshot('small');
-        held.push(reservation);
-        reservation.grow(MODEL_TURN_ARCHIVE_WRITE_LIMITS.snapshotBytes - (getArchiveWritePressure().bytes - before));
-      }
-      expect(getArchiveWritePressure().bytes).toBe(MODEL_TURN_ARCHIVE_WRITE_LIMITS.processBytes);
-      await expect(withArchiveWriteMemory('small', clone)).rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_BUSY' });
-      expect(clone).not.toHaveBeenCalled();
-    } finally { for (const reservation of held) reservation.release(); }
-    await withArchiveWriteMemory('small', clone);
-    expect(clone).toHaveBeenCalledTimes(1);
+      snapshot.grow(64 * GIB);
+      await withArchiveWriteMemory('small', write);
+      expect(write).toHaveBeenCalledTimes(1);
+      const working = withArchiveWriteMemory('small', () => held.promise);
+      const waiting = withArchiveWriteMemory('small', write);
+      await new Promise(resolve => setImmediate(resolve));
+      expect(write).toHaveBeenCalledTimes(1);
+      snapshot.grow(-64 * GIB);
+      await waiting;
+      expect(write).toHaveBeenCalledTimes(2);
+      held.resolve();
+      await working;
+    } finally { held.resolve(); snapshot.release(); }
   });
 
-  it('rejects a sparse oversized clone input before entering the writer', async () => {
+  it('writes a turn of any length and size', async () => {
     const clone = jest.fn(async () => undefined);
-    await expect(withArchiveWriteMemory(new Array(MODEL_TURN_ARCHIVE_WRITE_LIMITS.inspectedValues + 1), clone))
-      .rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_LIMIT', status: 413 });
-    expect(clone).not.toHaveBeenCalled();
+    const numbers = Array.from({ length: 300_000 }, (_, index) => index);
+    await withArchiveWriteMemory([numbers, 'x'.repeat(40_000_000)], clone);
+    await withArchiveWriteMemory('small', clone, 'owned-only', undefined, 64 * GIB);
+    expect(clone).toHaveBeenCalledTimes(2);
   });
 
   it('waits for pending sibling writes before exposing failure or recycling memory', async () => {
@@ -147,18 +141,11 @@ describe('archive write allocation ownership', () => {
     expect(await observed).toBe(primary);
   });
 
-  it('does not lend an original permit to reentrant or escaped async work', async () => {
-    let escaped!: () => Promise<void>;
-    const called = jest.fn(async () => undefined);
-    await withArchiveWriteMemory('history', async () => {
-      await expect(withArchiveWriteMemory('other', called)).rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_BUSY' });
-      // Capture a callback bound to this scope through a pending promise.
-      const gate = deferred();
-      const late = gate.promise.then(() => withArchiveWriteMemory('late', called));
-      escaped = async () => { gate.resolve(); await late; };
-    });
-    await expect(escaped()).rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_BUSY' });
-    expect(called).not.toHaveBeenCalled();
+  it('lets a write inside a write share its place', async () => {
+    const active = await occupy();
+    const nested = withArchiveWriteMemory('outer', () => withArchiveWriteMemory('inner', async () => 'done'));
+    await active.release();
+    await expect(nested).resolves.toBe('done');
   });
 
   it('surfaces unscoped ambiguous close as typed uncertainty without retrying a cached close promise', async () => {
@@ -187,9 +174,9 @@ describe('archive write allocation ownership', () => {
   it('propagates typed refusal through the SDK boundary with zero provider calls', async () => {
     const provider = jest.fn(async () => 'unexpected');
     await expect(observeSdkRequest({ onSdkRequest: async () => {
-      throw new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_BUSY');
+      throw new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT');
     } }, { adapter: 'openai', operation: 'chat.completions.create', request: {} }, provider))
-      .rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_BUSY' });
+      .rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_LIMIT' });
     expect(provider).not.toHaveBeenCalled();
     // Existing optional diagnostics remain best-effort.
     await observeSdkRequest({ onSdkRequest: async () => { throw new Error('optional diagnostic'); } },
@@ -199,95 +186,37 @@ describe('archive write allocation ownership', () => {
 });
 
 
-describe('ordinary archive writer waiting', () => {
-  async function occupy() {
-    const held = deferred(); const entered = deferred(); let count = 0;
-    const writers = Array.from({ length: 4 }, () => withArchiveWriteMemory('small', async () => {
-      if (++count === 4) entered.resolve(); await held.promise;
-    }));
-    await entered.promise;
-    return { release: async () => { held.resolve(); await Promise.all(writers); } };
-  }
-  it('keeps a 600-request burst bounded to 512 queued references and aborts without any factory', async () => {
-    const active = await occupy(); const abort = new AbortController(); const factory = jest.fn(async () => {});
-    const requests = Array.from({ length: 600 }, () => withArchiveWriteMemory('small', factory, 'owned-only', { wait: true, signal: abort.signal }));
-    const settled = Promise.allSettled(requests);
+describe('waiting for an archive writer', () => {
+  it('keeps a burst of 5,000 writes in order without refusing one', async () => {
+    const active = await occupy();
+    const order: number[] = [];
+    const writes = Array.from({ length: 5_000 }, (_, index) => withArchiveWriteMemory('small', async () => { order.push(index); }));
+    await active.release();
+    await Promise.all(writes);
+    expect(order).toEqual(Array.from({ length: 5_000 }, (_, index) => index));
+  });
+
+  it('runs nothing for callers that left', async () => {
+    const active = await occupy();
+    const abort = new AbortController();
+    const factory = jest.fn(async () => {});
+    const reason = new Error('cancelled batch');
+    const settled = Promise.allSettled(Array.from({ length: 600 }, () => withArchiveWriteMemory('small', factory, 'owned-only', abort.signal)));
     try {
-      expect(getArchiveWritePressure().writers).toBe(4);
-      const queue = (globalThis as typeof globalThis & { __flujoArchiveWriteQueue: unknown[] }).__flujoArchiveWriteQueue;
-      expect(queue).toHaveLength(512);
-      abort.abort(new Error('cancelled batch'));
-      const results = await settled;
-      expect(results.filter(result => result.status === 'rejected')).toHaveLength(600);
-      expect(factory).not.toHaveBeenCalled(); expect(queue).toHaveLength(0);
+      abort.abort(reason);
+      expect((await settled).every(result => result.status === 'rejected' && result.reason === reason)).toBe(true);
     } finally { await active.release(); }
-    expect(getArchiveWritePressure()).toMatchObject({ writers: 0, bytes: 0 });
-  });
-  it('grants queued tasks FIFO in their own async context and releases their bytes', async () => {
-    const active = await occupy(); const order: number[] = [];
-    const writes = Array.from({ length: 12 }, (_, i) => withArchiveWriteMemory('small', async () => { order.push(i); }, 'owned-only', { wait: true }));
-    await active.release(); await Promise.all(writes);
-    expect(order).toEqual(Array.from({ length: 12 }, (_, i) => i));
-    expect(getArchiveWritePressure()).toMatchObject({ writers: 0, bytes: 0 });
-  });
-  it('expires a waiter without allowing a later factory after slots become free', async () => {
-    const active = await occupy(); const factory = jest.fn(async () => {});
-    try {
-      await expect(withArchiveWriteMemory('small', factory, 'owned-only', { wait: true, timeoutMs: 1 })).rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_BUSY' });
-    } finally { await active.release(); }
-    expect(factory).not.toHaveBeenCalled(); expect(getArchiveWritePressure()).toMatchObject({ writers: 0, bytes: 0 });
-  });
-  it('waits for process byte capacity instead of refusing an opted-in writer', async () => {
-    const held: ReturnType<typeof reserveArchiveSnapshot>[] = [];
-    const factory = jest.fn(async () => undefined);
-    try {
-      for (let index = 0; index < 8; index++) {
-        const before = getArchiveWritePressure().bytes;
-        const reservation = reserveArchiveSnapshot('small');
-        held.push(reservation);
-        reservation.grow(MODEL_TURN_ARCHIVE_WRITE_LIMITS.snapshotBytes - (getArchiveWritePressure().bytes - before));
-      }
-      expect(getArchiveWritePressure().bytes).toBe(MODEL_TURN_ARCHIVE_WRITE_LIMITS.processBytes);
-      // Fail-fast callers still refuse; an opted-in writer queues without a byte hold.
-      await expect(withArchiveWriteMemory('small', factory)).rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_BUSY' });
-      const waiting = withArchiveWriteMemory('small', factory, 'owned-only', { wait: true });
-      const later = withArchiveWriteMemory('small', factory, 'owned-only', { wait: true });
-      await new Promise(resolve => setImmediate(resolve));
-      expect(factory).not.toHaveBeenCalled();
-      expect(getArchiveWritePressure().bytes).toBe(MODEL_TURN_ARCHIVE_WRITE_LIMITS.processBytes);
-      held.pop()!.release();
-      await Promise.all([waiting, later]);
-      expect(factory).toHaveBeenCalledTimes(2);
-    } finally { for (const reservation of held) reservation.release(); }
-    expect(getArchiveWritePressure()).toMatchObject({ writers: 0, bytes: 0 });
-  });
-  it('expires a byte-capacity waiter as busy and refuses an over-limit write before queueing', async () => {
-    const held: ReturnType<typeof reserveArchiveSnapshot>[] = [];
-    const factory = jest.fn(async () => undefined);
-    const queue = (globalThis as typeof globalThis & { __flujoArchiveWriteQueue: unknown[] }).__flujoArchiveWriteQueue;
-    try {
-      for (let index = 0; index < 8; index++) {
-        const before = getArchiveWritePressure().bytes;
-        const reservation = reserveArchiveSnapshot('small');
-        held.push(reservation);
-        reservation.grow(MODEL_TURN_ARCHIVE_WRITE_LIMITS.snapshotBytes - (getArchiveWritePressure().bytes - before));
-      }
-      await expect(withArchiveWriteMemory('small', factory, 'owned-only', { wait: true, timeoutMs: 1 }))
-        .rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_BUSY' });
-      expect(queue).toHaveLength(0);
-    } finally { for (const reservation of held) reservation.release(); }
-    await expect(withArchiveWriteMemory('small', factory, 'owned-only', { wait: true }, MODEL_TURN_ARCHIVE_WRITE_LIMITS.writeBytes))
-      .rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_LIMIT' });
     expect(factory).not.toHaveBeenCalled();
-    expect(queue).toHaveLength(0);
-    expect(getArchiveWritePressure()).toMatchObject({ writers: 0, bytes: 0 });
   });
-  it('rechecks payload expansion after waiting before invoking its clone factory', async () => {
-    const active = await occupy(); const payload: unknown[] = []; const factory = jest.fn(async () => {});
-    const queued = withArchiveWriteMemory(payload, factory, 'owned-only', { wait: true });
-    const result = expect(queued).rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_LIMIT' });
-    payload.push(new Array(MODEL_TURN_ARCHIVE_WRITE_LIMITS.inspectedValues + 1));
-    await active.release(); await result;
-    expect(factory).not.toHaveBeenCalled(); expect(getArchiveWritePressure()).toMatchObject({ writers: 0, bytes: 0 });
+
+  it('counts what a payload grew to while it waited', async () => {
+    const active = await occupy();
+    const payload: string[] = [];
+    let used = 0;
+    const waiting = withArchiveWriteMemory(payload, async () => { used = getArchiveWritePressure().bytes; });
+    payload.push('x'.repeat(1_000_000));
+    await active.release();
+    await waiting;
+    expect(used).toBeGreaterThan(8_000_000);
   });
 });

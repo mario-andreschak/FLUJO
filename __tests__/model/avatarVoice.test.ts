@@ -2,6 +2,8 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conv
 jest.mock('@/backend/execution/flow/conversationLog', () => ({ recoverConversationTranscript: jest.fn() }));
 jest.mock('@/utils/storage/backend', () => ({ loadItem: jest.fn(), saveItem: jest.fn(async () => {}) }));
 jest.mock('@/backend/services/model/encryption', () => ({ resolveAndDecryptApiKey: jest.fn(async (value: string) => value.replace('sealed:', '')) }));
+jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: jest.fn() }));
+jest.mock('@/backend/execution/flow/cancellationCoordinator', () => ({ hasRegisteredRun: jest.fn(() => false) }));
 jest.mock('@/utils/workspace', () => ({ getCurrentWorkspace: jest.fn(() => 'default-workspace') }));
 jest.mock('@/backend/services/model', () => ({ modelService: { loadModels: jest.fn(async () => []) } }));
 jest.mock('@/backend/services/avatar/connectionDiscovery', () => ({ discoverAvatarConnections: jest.fn(async () => ({ candidates: [{ label: 'Codex', runtime: 'available', authentication: 'login-detected', nextAction: 'use-and-test' }] })) }));
@@ -13,12 +15,14 @@ import { PublicError } from '@/vendor/avatar/server/support.mjs';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { recoverConversationTranscript } from '@/backend/execution/flow/conversationLog';
 import { getCurrentWorkspace } from '@/utils/workspace';
-import { loadItem } from '@/utils/storage/backend';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { modelService } from '@/backend/services/model';
 import { discoverAvatarConnections } from '@/backend/services/avatar/connectionDiscovery';
 import { readAvatarWorkModel } from '@/backend/services/avatar/workModel';
 import { avatarVoiceKey, chooseAvatarVoice, readAvatarVoiceChoice } from '@/backend/services/avatar/voiceConnection';
 import { createHash } from 'node:crypto';
+import { nextTurn } from '../helpers/waitFor';
 
 const request = (body: object, id = crypto.randomUUID()) => new Request('http://localhost/api/avatar/native-turn', { method: 'POST', headers: { 'x-flujo-avatar-client': id, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const state = (status = 'completed') => ({ conversationId: 'conversation', status, messages: [] });
@@ -95,7 +99,8 @@ describe('avatar native voice uses canonical Flujo results', () => {
     jest.clearAllMocks(); FlowExecutor.conversationStates.clear();
     process.env.FLUJO_AVATAR_OPENROUTER_KEY = 'TEST_ONLY';
     jest.mocked(getCurrentWorkspace).mockReturnValue('default-workspace');
-    jest.mocked(loadItem).mockResolvedValue(undefined);
+    jest.mocked(loadConversationState).mockImplementation(async id => FlowExecutor.conversationStates.get(id));
+    jest.mocked(hasRegisteredRun).mockReturnValue(false);
     jest.mocked(recoverConversationTranscript).mockResolvedValue(transcript() as never);
     jest.mocked(modelService.loadModels).mockResolvedValue([]);
     jest.mocked(readAvatarWorkModel).mockResolvedValue(null);
@@ -112,15 +117,74 @@ describe('avatar native voice uses canonical Flujo results', () => {
     const denied = new Error('private denial');
     jest.mocked(assertExecutionConversationAccess).mockRejectedValueOnce(denied);
     await expect(canonicalVoiceResult('conversation', 'reply')).rejects.toBe(denied);
-    expect(loadItem).not.toHaveBeenCalled(); expect(recoverConversationTranscript).not.toHaveBeenCalled();
+    expect(loadConversationState).not.toHaveBeenCalled(); expect(recoverConversationTranscript).not.toHaveBeenCalled();
     FlowExecutor.conversationStates.set('conversation', state() as never);
     jest.mocked(assertExecutionStateAccess).mockRejectedValueOnce(denied);
     await expect(canonicalVoiceResult('conversation', 'reply')).rejects.toBe(denied);
     expect(recoverConversationTranscript).not.toHaveBeenCalled();
   });
-  it('refuses running work, stale replies, child contributions and path traversal', async () => {
+  it('waits for a reply that is still being written, until the caller leaves', async () => {
     FlowExecutor.conversationStates.set('conversation', state('running') as never);
-    await expect(canonicalVoiceResult('conversation', 'reply')).rejects.toMatchObject({ code: 'result_not_ready' });
+    jest.mocked(hasRegisteredRun).mockReturnValue(true);
+    const leaving = new AbortController();
+    const left = expect(canonicalVoiceResult('conversation', 'reply', leaving.signal)).rejects.toThrow('left');
+    const pending = canonicalVoiceResult('conversation', 'reply');
+    leaving.abort(new Error('left'));
+    await left;
+    FlowExecutor.conversationStates.set('conversation', state() as never);
+    expect(await pending).toMatchObject({ reply: 'A recorded result.', status: 'completed' });
+  });
+  it.each(['running', undefined])('answers at once in a chat an old crash left as "%s": nothing there will ever finish', async status => {
+    FlowExecutor.conversationStates.set('conversation', { ...state(), status } as never);
+    expect(await canonicalVoiceResult('conversation', 'reply')).toMatchObject({ reply: 'A recorded result.' });
+    expect(loadConversationState).toHaveBeenCalledTimes(1);
+  });
+  it('does not wait for new work once the wanted reply is no longer the latest message', async () => {
+    jest.mocked(hasRegisteredRun).mockReturnValue(true);
+    const messages = [{ id: 'reply', role: 'assistant', content: 'Old.' }, { id: 'next', role: 'user', content: 'And now?' }];
+    FlowExecutor.conversationStates.set('conversation', { ...state('running'), messages } as never);
+    await expect(canonicalVoiceResult('conversation', 'reply')).rejects.toMatchObject({ code: 'result_not_current' });
+  });
+  it('speaks for one chat while a reply in another chat is still being written, and stops speaking when new work starts', async () => {
+    process.env.FLUJO_AVATAR_POCKET_ORIGIN = 'http://127.0.0.1:43947';
+    const wav = Buffer.from(recordingPayload().audio, 'base64'), client = crypto.randomUUID(), original = global.fetch;
+    const speak = (conversationId: string) => handleAvatarVoice(request({ conversationId, messageId: 'reply', locale: 'en' }, client), 'local-speech');
+    FlowExecutor.conversationStates.set('busy', { ...state('running'), conversationId: 'busy' } as never);
+    FlowExecutor.conversationStates.set('conversation', state() as never);
+    jest.mocked(hasRegisteredRun).mockImplementation(id => id === 'busy');
+    global.fetch = jest.fn(async () => new Response(wav)) as typeof fetch;
+    try {
+      const later = speak('busy');
+      await waitForCondition(() => jest.mocked(hasRegisteredRun).mock.calls.length > 0);
+      expect((await speak('conversation')).status).toBe(200);
+      FlowExecutor.conversationStates.set('busy', { ...state(), conversationId: 'busy' } as never);
+      expect((await later).status).toBe(200);
+      global.fetch = jest.fn(async () => {
+        FlowExecutor.conversationStates.set('conversation', state('running') as never);
+        jest.mocked(hasRegisteredRun).mockReturnValue(true);
+        return new Response(wav);
+      }) as typeof fetch;
+      const cutOff = await speak('conversation');
+      expect(cutOff.status).toBe(409); expect((await cutOff.json()).code).toBe('result_not_current');
+    } finally { global.fetch = original; delete process.env.FLUJO_AVATAR_POCKET_ORIGIN; }
+  });
+  it('lets any number of recordings of one person and of many people wait for their turn', async () => {
+    const original = global.fetch, client = crypto.randomUUID();
+    let atOnce = 0, most = 0;
+    global.fetch = jest.fn(async () => {
+      most = Math.max(most, ++atOnce);
+      for (let turn = 0; turn < 5; turn++) await nextTurn();
+      atOnce--;
+      return Response.json({ text: 'Heard.' });
+    });
+    try {
+      const clients = [...Array(30).fill(client), ...Array.from({ length: 140 }, () => crypto.randomUUID())];
+      const answers = await Promise.all(clients.map(id => handleAvatarVoice(request(recordingPayload(), id), 'native-input')));
+      expect(answers.map(answer => answer.status).filter(status => status === 429)).toEqual([]);
+      expect(most).toBeGreaterThan(1); expect(most).toBeLessThan(clients.length);
+    } finally { global.fetch = original; }
+  });
+  it('refuses stale replies, child contributions and path traversal', async () => {
     FlowExecutor.conversationStates.set('conversation', state() as never);
     await expect(canonicalVoiceResult('conversation', 'older')).rejects.toMatchObject({ code: 'result_not_current' });
     jest.mocked(recoverConversationTranscript).mockResolvedValue({ messages: [{ id: 'reply', role: 'assistant', content: 'Child', depth: 1 }], source: 'snapshot' } as never);
@@ -259,7 +323,7 @@ describe('avatar native voice uses canonical Flujo results', () => {
     const auth = trusted(); const context = { ...auth.context, workspace: 'another-workspace' };
     const req = request({}), read = jest.fn(); Object.defineProperty(req, 'body', { value: { getReader: read } });
     expect((await handleAuthenticatedAvatarVoice(req, 'native-reset', context)).status).toBe(403);
-    expect(read).not.toHaveBeenCalled(); expect(loadItem).not.toHaveBeenCalled(); expect(auth.context.recheck).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled(); expect(loadConversationState).not.toHaveBeenCalled(); expect(auth.context.recheck).not.toHaveBeenCalled();
   });
   it('rechecks authority after canonical lookup before committing a receipt', async () => {
     FlowExecutor.conversationStates.set('conversation', state() as never);
