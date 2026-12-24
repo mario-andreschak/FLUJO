@@ -296,7 +296,7 @@ export async function loadVerifiedSkill(
     };
   }
 
-  const approval = getApprovedMcpSkill({
+  const approval = await getApprovedMcpSkill({
     conversationId,
     serverName,
     skillUri: normalizedSkillUri,

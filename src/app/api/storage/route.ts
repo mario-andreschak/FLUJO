@@ -42,6 +42,7 @@ const RESERVED_INTERNAL_KEYS = new Set<StorageKey>([
   // Their own routes check who may allow the screen, what the administrator set and the shape of the value.
   StorageKey.AGENT_PERMISSIONS,
   StorageKey.TOOL_PERMISSIONS,
+  StorageKey.MCP_SKILL_APPROVALS,
   StorageKey.AVATAR_VOICE,
 ]);
 

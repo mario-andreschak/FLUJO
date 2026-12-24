@@ -81,6 +81,8 @@ export interface WorkflowRunRecord {
   finishedAt?: number;
   /** The chat already got this execution's result. */
   deliveredExecution?: number;
+  /** The app tools the script may call. A run that goes on after a restart finds them in its chat again by these names. */
+  toolNames?: string[];
   /** False for a saved agent's step, which answers with the result itself. */
   deliver?: false;
 }

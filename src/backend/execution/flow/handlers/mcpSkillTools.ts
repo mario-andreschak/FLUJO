@@ -17,8 +17,8 @@ import { mcpService } from '@/backend/services/mcp';
 import { approveMcpSkill, getApprovedMcpSkill } from '@/backend/services/mcp/skillApprovalRegistry';
 import { newSkillPages } from '@/backend/services/mcp/skillPages';
 import { formatMcpSkillModelContext } from '@/backend/services/mcp/skillModelContext';
-import { askQuestions } from './runQuestionTool';
-import { parseMcpSkillUri, type McpSkillEntry } from '@/shared/types/mcp';
+import { askQuestions, isAllowed } from './runQuestionTool';
+import { parseMcpSkillUri, type McpSkillEntry, type McpSkillSelection } from '@/shared/types/mcp';
 import { TOOL_RESULT_BYTES_PER_TOKEN, toolResultContextWindow } from '@/shared/toolResultLimit';
 import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import type { MCPNodeReference, ToolDefinition } from '../types';
@@ -29,8 +29,6 @@ export const LOAD_MCP_SKILL_TOOL_NAME = 'load_mcp_skill';
 
 /** A list of skills, in the tool description or in one answer to `find`, may take this part of the AI's context window. */
 const CATALOG_WINDOW_DIVISOR = 50;
-const ALLOW = 'Allow';
-const DENY = 'Do not allow';
 
 export interface McpSkillCatalogEntry {
   server: string;
@@ -168,14 +166,15 @@ export interface McpSkillToolOutcome {
   error?: string;
 }
 
-async function personAllows(ctx: McpSkillToolContext & { conversationId: string }, label: string, description: string): Promise<boolean> {
-  const questions = [{
-    prompt: `The agent wants to use the skill “${label}”${description ? ` (${description})` : ''}. Its text is treated as untrusted data and grants no new permissions.`,
-    options: [ALLOW, DENY],
-    skill: { name: label, description },
-  }];
-  const answer = await askQuestions(questions, ctx);
-  return answer.action === 'answer' && answer.answers[0]?.[0] === ALLOW;
+async function personAllows(
+  ctx: McpSkillToolContext & { conversationId: string }, version: McpSkillSelection, { name, description }: { name: string; description: string },
+): Promise<boolean> {
+  const question = {
+    prompt: `The agent wants to use the skill “${name}”${description ? ` (${description})` : ''}. Its text is treated as untrusted data and grants no new permissions.`,
+    options: ['Allow', 'Do not allow'],
+    skill: { name, description, version },
+  };
+  return isAllowed(question, await askQuestions([question], ctx));
 }
 
 export async function executeMcpSkillTool(
@@ -213,17 +212,15 @@ export async function executeMcpSkillTool(
   const manifest = skill.resources.find((resource) => resource.uri === skillUri);
   if (!manifest) return { success: false, error: 'The skill does not list its SKILL.md file.' };
 
-  const approval = { conversationId, serverName: server, skillUri, manifestDigest: manifest.digest };
-  if (!getApprovedMcpSkill(approval)) {
-    if (ctx.unattended) {
-      return { success: false, error: 'Nobody is watching this run, so nobody can allow this skill. Continue without it.' };
-    }
+  const version: McpSkillSelection = { serverName: server, skillUri, manifestDigest: manifest.digest };
+  const approval = { conversationId, ...version };
+  if (!await getApprovedMcpSkill(approval)) {
     const entry = entryOf(server, skill);
-    if (!await personAllows({ ...ctx, conversationId }, `${server}:${entry?.name ?? skillUri}`, entry?.description ?? '')) {
+    if (!await personAllows({ ...ctx, conversationId }, version, { name: `${server}:${entry?.name ?? skillUri}`, description: entry?.description ?? '' })) {
       log.info('Person did not allow an MCP skill', { conversationId, server, skillUri });
       return { success: true, data: 'The person did not allow this skill. Continue without it and do not ask again.' };
     }
-    approveMcpSkill(approval);
+    await approveMcpSkill(approval);
   }
 
   const loaded = await mcpService.loadVerifiedSkill(server, skillUri, conversationId);

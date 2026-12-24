@@ -368,7 +368,8 @@ describe('ongoing Persona goal runtime', () => {
       const { task } = await goal();
       await Promise.all([reconcilePersonaGoals(task.personaId), reconcilePersonaGoals(task.personaId)]);
       expect(submitMock).toHaveBeenCalledTimes(1);
-      expect(submitMock.mock.calls[0][0].flowInput).toMatchObject({ requireApproval: false, onApprovalRequired: 'fail' });
+      expect(submitMock.mock.calls[0][0].flowInput).toMatchObject({ requireApproval: false });
+      expect(submitMock.mock.calls[0][0].flowInput).not.toHaveProperty('onApprovalRequired');
       // The round tells the Persona the limits that can stop it (#1701).
       expect(submitMock.mock.calls[0][0].flowInput.messages[0].content).toMatch(/^Round 1(?: of \d+)?; round 1 of \d+ allowed today\.$/m);
       await finish(task);

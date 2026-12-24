@@ -211,6 +211,7 @@ async function POST_handler(
   if (given.answer.kind !== 'approval') return NextResponse.json({ error: 'This chat no longer waits for this answer.' }, { status: 404 });
 
   const { action, toolCallId, human } = requestBody as { action: 'approve' | 'reject'; toolCallId: string; human?: HumanAnswer };
+  const { said } = given.answer;
   const humanContext = { answer: human, channel: 'chat' as const };
   log.info(`Processing response action`, { requestId, conversationId, action, toolCallId });
 
@@ -302,7 +303,7 @@ async function POST_handler(
             action,
             humanContext,
             undefined,
-            given.answer.kind === 'approval' ? given.answer.said : undefined,
+            said,
           );
           if (decision.outcome === 'tool_not_found') {
             throw new Error(`Pending tool call with ID ${toolCallId} disappeared during resume.`);
@@ -327,7 +328,7 @@ async function POST_handler(
     // flip back to 'running' when done). Shared with the headless approval
     // inbox (POST /api/approvals/:id) via applyApprovalDecision so both paths
     // behave identically (issue #115).
-    const decision = await applyApprovalDecision(sharedState, toolCallId, action, humanContext, undefined, given.answer.said);
+    const decision = await applyApprovalDecision(sharedState, toolCallId, action, humanContext, undefined, said);
     if (decision.outcome === 'tool_not_found') {
       log.warn(`Pending tool call not found`, { requestId, conversationId, toolCallId });
       return NextResponse.json({ error: `Pending tool call with ID ${toolCallId} not found` }, { status: 404 });

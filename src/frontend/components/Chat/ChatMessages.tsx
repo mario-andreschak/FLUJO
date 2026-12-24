@@ -1773,7 +1773,7 @@ const QuestionCard: React.FC<QuestionCardProps> = ({ question, onAnswer, onDecli
 
   const isCustom = (opt: string) => opt === CUSTOM_OPTION_LABEL;
   const promptText = ({ prompt, skill }: QuestionPrompt) => skill
-    ? t(skill.description ? 'chat.question.skillDescribed' : 'chat.question.skill', skill)
+    ? t(skill.description ? 'chat.question.skillDescribed' : 'chat.question.skill', { name: skill.name, description: skill.description })
     : prompt;
   const optionText = ({ options, skill }: QuestionPrompt, opt: string) => {
     if (skill) return t(opt === options[0] ? 'chat.question.skillAllow' : 'chat.question.skillDeny');

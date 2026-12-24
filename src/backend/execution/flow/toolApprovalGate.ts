@@ -139,7 +139,7 @@ export interface LiveToolApprovalOptions extends LiveDecisionOptions {
  * yes on its own.
  */
 export function createLiveToolApproval(options: LiveToolApprovalOptions): (call: ToolApprovalCall) => Promise<ToolDecision> {
-  const follows = options.followSetting === true && Boolean(options.conversationId) && options.onApprovalRequired === undefined;
+  const follows = options.followSetting === true && Boolean(options.conversationId) && (options.onApprovalRequired ?? 'auto') === 'auto';
   const levelNow = () => (follows ? approvalLevelNow(options.conversationId, options.level) : options.level);
   return async (call) => {
     const args = JSON.stringify(call.args ?? {});

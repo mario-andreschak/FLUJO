@@ -25,10 +25,22 @@ import { waitUntil } from '../helpers/waitFor';
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => undefined }));
 jest.mock('@/utils/http/localRequest', () => ({ ...jest.requireActual('@/utils/http/localRequest'), assertLocalRequest: () => null }));
 const mockCallTool = jest.fn();
+const mockSkill = {
+  uri: 'skill://refunds/SKILL.md', frontmatter: { name: 'refunds', description: 'Refunds by the rules' },
+  resources: [{ uri: 'skill://refunds/SKILL.md', digest: `sha256:${'a'.repeat(64)}`, size: 10 }],
+};
+const mockUpdateServerConfig = jest.fn();
+let mockServerConfigs: unknown[] = [];
 jest.mock('@/backend/services/mcp', () => {
   const known: Record<string, unknown> = {
     callTool: (...args: unknown[]) => mockCallTool(...args),
-    loadServerConfigs: async () => [],
+    loadServerConfigs: async () => mockServerConfigs,
+    updateServerConfig: (...args: unknown[]) => mockUpdateServerConfig(...args),
+    getServerSkill: async () => ({ success: true, data: { skill: mockSkill } }),
+    loadVerifiedSkill: async () => ({ success: true, data: {
+      identity: { serverName: 'srv', skillUri: mockSkill.uri }, entry: mockSkill, verification: 'sha256', trust: 'untrusted-external-content',
+      manifest: { ...mockSkill.resources[0], mimeType: 'text/markdown', text: 'Step 1' }, resources: [{ ...mockSkill.resources[0], mimeType: 'text/markdown', text: 'Step 1' }],
+    } }),
     getClient: () => ({}),
     getClientGeneration: () => 0,
     getToolSchemaHash: () => undefined,
@@ -145,6 +157,8 @@ function loadFlujo() {
     ...require('@/backend/execution/flow/conversationPublication') as typeof import('@/backend/execution/flow/conversationPublication'),
     ...require('@/backend/execution/flow/conversationStateRegistry') as typeof import('@/backend/execution/flow/conversationStateRegistry'),
     ...names,
+    ...require('@/backend/execution/flow/handlers/mcpSkillTools') as typeof import('@/backend/execution/flow/handlers/mcpSkillTools'),
+    ...require('@/backend/services/agentPermissions') as typeof import('@/backend/services/agentPermissions'),
     ...require('@/backend/services/mcp/elicitation') as typeof import('@/backend/services/mcp/elicitation'),
     ...require('@/backend/services/mcp/toolCallsInFlight') as typeof import('@/backend/services/mcp/toolCallsInFlight'),
     ...require('@/backend/services/pendingInputs/answerPendingInput') as typeof import('@/backend/services/pendingInputs/answerPendingInput'),
@@ -750,6 +764,72 @@ describe('an automation', () => {
     expect(toolCalls('send_it')).toHaveLength(1);
     await waitUntil(async () => (await flujo.listPendingApprovals()).length === 0, { waitingFor: 'the inbox to be empty' });
   });
+});
+
+describe.each(['running', 'restarted', 'automation'])('a permission in a chat that is %s', (kind) => {
+  const input = kind === 'automation' ? { source: 'schedule' } : {};
+  /** The model calls the tool, and once more when it hears that it may. */
+  const asks = async (id: string, work: (signal: AbortSignal | undefined) => Promise<unknown>) => {
+    script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'read_it') }], [{ name: flujo.encodeToolName('srv', 'read_it') }]] };
+    mockCallTool.mockImplementation(async (serverName: string, ...[, , , , , signal]: unknown[]) => serverName !== 'srv' ? { success: true }
+      : { success: true, data: { content: [{ type: 'text', text: String(await work(signal as AbortSignal | undefined)) }] } });
+    const run = start(id, chatFlow(id, 'Ask main.'), input);
+    const [open] = await matters();
+    if (kind === 'automation') expect((await run).status).toBe('awaiting_tool_approval');
+    if (kind === 'restarted') await restart();
+    expect(await matters()).toEqual([open]);
+    return open;
+  };
+  const results = async (id: string) => {
+    const done = await finished(id);
+    return ['Askmain_0_0', 'Askmain_1_0'].flatMap((call) => resultOf(done, call));
+  };
+
+  it.each([['for this agent', 'Allow for this agent', true], ['not now', 'Not now', false]])('to use the browser waits for its answer: %s', async (_name, option, allowed) => {
+    const id = `browser-${kind}-${allowed}`;
+    await flujo.setAgentPermission('browser', { everyone: false, agents: [] });
+    const open = await asks(id, async (signal) => await flujo.permissionRefusal('browser', id, signal) ?? 'A page');
+    expect(open).toMatchObject({ kind: 'question', chat: id, options: [expect.objectContaining({ permission: 'browser' })] });
+    await answer(open.id, pick(option));
+    const [first, second] = await results(id);
+    if (kind === 'running') expect(first).toContain(allowed ? 'A page' : 'Not now');
+    else expect(first).toContain(allowed ? 'Make the same call again' : 'did not allow');
+    expect(second).toContain(allowed ? 'A page' : 'Not now');
+    expect((await flujo.agentPermissionsView()).browser).toMatchObject({ everyone: false, agents: allowed ? [{ id, name: id }] : [] });
+  });
+
+  it('to read a skill waits for its answer, and nobody is asked twice', async () => {
+    const id = `skill-${kind}`;
+    const open = await asks(id, async (signal) => {
+      const { data, error } = await flujo.executeMcpSkillTool({ server: 'srv', uri: mockSkill.uri }, {
+        conversationId: id, mcpNodes: [{ id: 'tools', properties: { boundServer: 'srv' } }] as never, signal, toolCallId: 'Askmain_0_0', unattended: kind === 'automation',
+      });
+      return data ?? error;
+    });
+    expect(open).toMatchObject({ kind: 'question', chat: id, options: [expect.objectContaining({ skill: expect.objectContaining({ name: 'srv:refunds' }) })] });
+    await answer(open.id, pick('Allow'));
+    const [first, second] = await results(id);
+    expect(first).toContain(kind === 'running' ? 'Step 1' : 'Make the same call again');
+    expect(second).toContain('Step 1');
+  });
+});
+
+it('turns on the browser app an agent asked for, also when FLUJO was restarted before the answer', async () => {
+  const { createShippedServerConfig, SHIPPED_MCP_SERVERS } = require('@/backend/services/mcp/shippedServers') as typeof import('@/backend/services/mcp/shippedServers');
+  const browser = { ...createShippedServerConfig(SHIPPED_MCP_SERVERS.find((server) => server.defaultName === 'browser')!, { FLUJO_APP_ROOT: process.cwd() }), disabled: true };
+  mockServerConfigs = [browser];
+  try {
+    const id = 'browser-turned-off';
+    script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'read_it') }]] };
+    mockCallTool.mockImplementation(async (serverName: string, ...[, , , , , signal]: unknown[]) => serverName !== 'srv' ? { success: true }
+      : { success: true, data: { content: [{ type: 'text', text: await flujo.offerBrowser(browser, id, signal as AbortSignal) }] } });
+    void start(id, chatFlow(id, 'Ask main.'));
+    const [open] = await matters();
+    await restart();
+    await answer(open.id, pick('Always allow'));
+    await finished(id);
+    expect(mockUpdateServerConfig).toHaveBeenCalledWith('browser', { disabled: false });
+  } finally { mockServerConfigs = []; }
 });
 
 describe('a form of an app', () => {

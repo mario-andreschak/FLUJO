@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { FactoryTeam, FactoryTeamMember } from 'flujo-factory/team';
 import type { VerificationGate } from 'flujo-factory/workflows';
@@ -18,7 +18,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
 import type { AskedCall } from '@/shared/types/approval';
 import type { UltrateamViewTask } from '@/shared/types/ultrateam';
-import { loadUltrateam } from './teamStore';
+import { loadUltrateam, mutateUltrateam, type TestAnswer, type UltrateamRecord } from './teamStore';
 import { endRunner, endTestPrograms, programsOfRunner } from './testPrograms';
 import { recordTestResult, runnerOf } from './testRuns';
 
@@ -50,7 +50,6 @@ export interface GatedTask {
   verifications?: GateResult[];
 }
 interface RunState { status: string; result?: GateResult }
-type Answer = 'yes' | 'no' | 'nobody to ask';
 interface DueGate { task: GatedTask; gate: Gate; key: string; chat: SharedState; asks?: AskedCall }
 
 function commandLine(gate: Gate): string {
@@ -134,8 +133,8 @@ export class TeamGates {
   private looking = false;
   /** The tasks whose tests are being worked on. Each has one test at a time, and no task waits for another. */
   private readonly busy = new Map<string, 'waiting' | 'asking' | 'running'>();
-  /** The person's answers, by hand-in and test: a yes also covers a run that has to start again. */
-  private readonly answers = new Map<string, Answer>();
+  /** The person's answers, by hand-in and test: a yes also covers a run that has to start again. Kept in the team's record. */
+  private answers: NonNullable<UltrateamRecord['testAnswers']> | undefined;
   private readonly lost = new Map<string, { times: number; notBefore: number }>();
 
   constructor(private readonly teamId: string, private readonly team: FactoryTeam, private readonly chatWasStopped: () => Promise<unknown>) {
@@ -153,8 +152,14 @@ export class TeamGates {
 
   /** The person set the team going again: tests they did not allow are asked about once more. */
   lookAgain(): void {
-    for (const [key, answer] of this.answers) if (answer !== 'yes') this.answers.delete(key);
+    for (const given of Object.values(this.answers ?? {})) if (given.answer !== 'yes') given.answer = undefined;
+    void this.keepAnswers();
     this.look();
+  }
+
+  private async keepAnswers(): Promise<void> {
+    await mutateUltrateam(this.teamId, (record) => ({ ...record, testAnswers: structuredClone(this.answers) }))
+      .catch((error) => log.warn('Could not save what the person said to a team\'s tests; the next answer saves it too', { teamId: this.teamId, error }));
   }
 
   stop(): void {
@@ -164,7 +169,7 @@ export class TeamGates {
   /** What happens right now with the tests of a task that waits for them. */
   stateOf(task: GatedTask): NonNullable<UltrateamViewTask['tests']> {
     return this.busy.get(task.taskId)
-      ?? (task.gates?.some((gate) => this.answers.get(runNames(task.candidate!.id, gate.id)) === 'no') ? 'declined' : 'waiting');
+      ?? (task.gates?.some((gate) => this.answers?.[runNames(task.candidate!.id, gate.id)]?.answer === 'no') ? 'declined' : 'waiting');
   }
 
   private async startDue(): Promise<void> {
@@ -193,6 +198,7 @@ export class TeamGates {
   private async working(): Promise<{ conversationId: string; lead: string } | undefined> {
     const record = await loadUltrateam(this.teamId);
     if (record?.status !== 'working') return undefined;
+    this.answers ??= structuredClone(record.testAnswers) ?? {};
     return { conversationId: record.conversationId, lead: record.members.find((member) => member.role === 'lead')!.name };
   }
 
@@ -210,7 +216,7 @@ export class TeamGates {
     const chat = getConversationStates().get(team.conversationId) ?? await loadConversationState(team.conversationId);
     if (!chat) return [];
     const due = (await Promise.all(waiting.map(async (found) => ({ ...found, chat, asks: await askedBefore(found.gate, chat) }))))
-      .filter(({ key, asks }) => !asks || (this.answers.get(key) ?? 'yes') === 'yes');
+      .filter(({ key, asks }) => !asks || (this.answers?.[key]?.answer ?? 'yes') === 'yes');
     return due.filter(({ task }, index) => due.findIndex((other) => other.task === task) === index);
   }
 
@@ -228,7 +234,7 @@ export class TeamGates {
       await this.tryLater(due, times, 1, `The test "${gate.id}" of ${task.taskId} cannot start: there is no program "${missing}" on this computer that starts without a shell. The builder cannot change that, and neither can you: a test stays as it was given out. Tell the person (recipient root): FLUJO runs the test by itself once that program is installed. If it cannot be installed, the team has to be started again with another test. ${TEST_COMMANDS}`);
       return;
     }
-    if (due.asks && !this.answers.has(key) && !await this.wasStarted(key)) {
+    if (due.asks && !this.answers?.[key]?.answer && !await this.wasStarted(key)) {
       this.busy.set(task.taskId, 'asking');
       await this.ask(due);
       return;
@@ -267,10 +273,11 @@ export class TeamGates {
   private async ask({ task, gate, key, chat, asks }: DueGate): Promise<void> {
     const conversationId = chat.approvalConversationId ?? chat.conversationId!;
     const approve = createLiveToolApproval({ conversationId, level: 'ask', onApprovalRequired: chat.onApprovalRequired });
-    let answer: Answer;
+    let answer: TestAnswer;
+    const asked = this.answers?.[key]?.asked ?? 0;
     let said: string | undefined;
     try {
-      const decision = await approve({ id: `${key}-${randomUUID()}`, name: RUN_TESTS, asks, args: { task: task.taskId, command: commandLine(gate), ...(gate.scope === 'development' ? {} : { scope: gate.scope }) }, background: { signal: this.ended.signal } });
+      const decision = await approve({ id: `${key}-${asked}`, name: RUN_TESTS, asks, args: { task: task.taskId, command: commandLine(gate), ...(gate.scope === 'development' ? {} : { scope: gate.scope }) }, background: { signal: this.ended.signal } });
       answer = decision.approved ? 'yes' : 'no';
       ({ said } = decision);
     } catch (error) {
@@ -282,7 +289,8 @@ export class TeamGates {
       await this.chatWasStopped();
       return;
     }
-    this.answers.set(key, answer);
+    this.answers = { ...this.answers, [key]: { answer, asked: asked + 1 } };
+    await this.keepAnswers();
     if (answer === 'yes') return;
     const team = await this.working();
     if (team) await this.tell(team.lead, task.taskId, `${answer === 'no' ? `The person did not allow the test "${gate.id}" (${commandLine(gate)})` : `The test "${gate.id}" (${commandLine(gate)}) needs the person's OK, and nobody can be asked in this chat`}, so ${task.taskId} cannot be accepted yet. FLUJO asks again when the team is paused and resumed. ${said ? `The person said: ${said}` : 'Tell the person (recipient root) what the test is for.'}`);

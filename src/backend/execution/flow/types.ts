@@ -1438,6 +1438,8 @@ export interface SharedState extends DebuggerStateView {
     helperCalls?: Record<string, string>;
     // Calls a person allowed that could not run because FLUJO was restarted. Each passes the approval once.
     allowedCalls?: Array<{ name: string; arguments: string }>;
+    // What a person did not allow this chat's agent, with the run they said it in: that run does not ask again.
+    declinedPermissions?: Partial<Record<import('@/shared/agentPermissions').AgentCapability, string>>;
     // Tool calls awaiting user approval
     pendingToolCalls?: HeldToolCall[];
     // Flag to indicate if cancellation was requested

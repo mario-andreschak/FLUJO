@@ -5,7 +5,7 @@ import type OpenAI from 'openai';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
-import { questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
+import { isAllowed, questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import {
   ancestorsOf, answerOpenCall, approvalResult, hasAllAnswers, isWaitingForPerson, parkWaitingChat, saveChats, settlePendingInput,
@@ -25,13 +25,15 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { resumePersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
 import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { reconcileScheduledRun } from '@/backend/services/humanTasks/continueHumanTask';
+import { takePermissionAnswer } from '@/backend/services/agentPermissions';
 import { formResult } from '@/backend/services/mcp/elicitation';
+import { approveMcpSkill } from '@/backend/services/mcp/skillApprovalRegistry';
 import type { ToolDecision } from '@/shared/types/approval';
 import {
   hasPendingElicitation, InvalidElicitationResponseError, resolveConversationElicitation, validateElicitationResponse,
 } from '@/backend/services/mcp/elicitationRegistry';
 import {
-  declinePendingQuestion, hasPendingQuestion, InvalidQuestionAnswerError, resolvePendingQuestion, validateQuestionAnswers, type QuestionResolution,
+  declinePendingQuestion, hasPendingQuestion, InvalidQuestionAnswerError, resolvePendingQuestion, validateQuestionAnswers, type QuestionResolution, type QuestionSpec,
 } from '@/backend/services/questionRegistry';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
 import { createLogger } from '@/utils/logger';
@@ -75,7 +77,7 @@ async function askingChat(conversationId: string, inputId: string): Promise<Shar
 function resolutionOf({ conversationId = '' }: SharedState, input: PendingInput, answer: PersonAnswer, programIsGone: boolean): PendingInputResolution {
   if (input.kind === 'question' && answer.kind === 'question') {
     if (answer.resolution.action === 'answer') validateQuestionAnswers(input.questions, answer.resolution.answers);
-    return questionResult(input.questions, answer.resolution);
+    return questionResult(input.questions, answer.resolution, programIsGone);
   }
   if (input.kind === 'form' && answer.kind === 'form') {
     const checked = validateElicitationResponse(input.mode === 'url'
@@ -113,6 +115,13 @@ function runnableCall(state: SharedState, call: OpenAI.ChatCompletionMessageFunc
   return names.length === 1 ? { ...call, function: { ...call.function, name: names[0] } } : undefined;
 }
 
+/** The run that asked for a permission or a skill is gone, so its yes is kept here for the call the AI makes again. */
+async function keepPermission(state: SharedState, question: QuestionSpec, resolution: QuestionResolution): Promise<void> {
+  const { permission, skill } = question;
+  if (permission) await takePermissionAnswer({ ...question, permission }, state, resolution);
+  if (skill?.version && isAllowed(question, resolution)) await approveMcpSkill({ conversationId: state.conversationId!, ...skill.version });
+}
+
 /**
  * Gives the answer to the open call of a chat whose program is gone. An approved call runs now, once.
  * When its start cannot be saved it does not run, and the person is asked again. Every other save that
@@ -122,6 +131,7 @@ async function answerParkedChat(
   state: SharedState, input: PendingInput, answer: PersonAnswer, onToolStart: (answer: PendingInputAnswer) => void,
 ): Promise<PendingInputAnswer> {
   const resolution = resolutionOf(state, input, answer, true);
+  if (input.kind === 'question' && answer.kind === 'question') await keepPermission(state, input.questions[0], answer.resolution);
   if (state.status === 'running') parkWaitingChat(state);
   const { answer: receipt, changed, takeBack } = settlePendingInput(state, input.id, resolution)!;
   const held = state.pendingToolCalls ?? [];

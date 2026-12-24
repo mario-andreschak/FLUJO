@@ -760,6 +760,8 @@ describe('the Ultrateam runner (#1706)', () => {
       board.tasks = [inVerification(), inVerification('part-2')];
       accepted();
       await until(() => board.tasks[1].status === 'accepted', 1_000);
+      await until(() => messages().length === 1, 1_000);
+      expect(messages()[0]).toMatchObject({ recipient: 'boss', text: expect.stringMatching(/ended 2 times without a result/) });
     });
 
     it('wait while the team is paused and run when it goes on, without counting the pause as a lost run', async () => {
@@ -812,6 +814,29 @@ describe('the Ultrateam runner (#1706)', () => {
         await until(() => cards().length === 1);
         // An open page hides a call it answered, so the new question needs a name of its own.
         expect(cards()[0].id).not.toBe(refused);
+      });
+
+      it('are asked under the same name after a restart, and a no given before it still counts', async () => {
+        chat.requireApproval = true;
+        await start('team-t23');
+        board.tasks = [inVerification()];
+        accepted();
+        await until(() => cards().length === 1);
+        const [{ id }] = cards();
+        const restart = async () => {
+          for (const kept of ['__flujoUltrateams', '__flujoToolApprovals'] as const) (globalThis as unknown as Record<string, Map<string, unknown>>)[kept].clear();
+          await ensureUltrateamRunning(records.get('team-t23')!);
+        };
+        await restart();
+        await until(() => cards().length === 1);
+        expect(cards()[0].id).toBe(id);
+        resolvePendingApproval('chat-1', id, { approved: false, said: 'Not on my computer.' });
+        await until(() => messages().length === 1);
+        expect(messages()[0]).toMatchObject({ recipient: 'boss', text: expect.stringContaining('The person said: Not on my computer.') });
+        await restart();
+        await settled(20);
+        expect(cards()).toEqual([]);
+        expect(calls('start')).toEqual([]);
       });
 
       it('wait for the person as long as it takes', async () => {
