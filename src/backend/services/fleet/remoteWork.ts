@@ -245,7 +245,13 @@ export function validateTeamChange(value: unknown): FleetTeamChangeRequest {
   if (change === 'message') {
     const text = changeText(body.text, 'text', false);
     if (!text?.trim()) throw FleetError.of('INVALID_REQUEST', 'Say what to tell the team (text).');
-    return { action: change, text };
+    const taskId = changeText(body.taskId, 'taskId', false);
+    return { action: change, text, ...(taskId ? { taskId } : {}) };
+  }
+  if (change === 'add-task') {
+    const [name, text] = [changeText(body.name, 'name', false), changeText(body.text, 'text', false)];
+    if (!name?.trim() || !text?.trim()) throw FleetError.of('INVALID_REQUEST', 'Say what to do (text) and which builder does it (name).');
+    return { action: change, name, text };
   }
   if (change === 'stop-member') {
     const member = changeText(body.member, 'member', false);

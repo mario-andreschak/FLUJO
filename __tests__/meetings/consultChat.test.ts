@@ -197,6 +197,7 @@ describe('another AI, when nobody is named', () => {
     ['never the same model over another access', [claude, ai('again', { name: 'claude-opus-5-5' })], 'claude', undefined],
     ['never one that cannot use tools, unless it is another program', [claude, ai('text', { supportsTools: false })], 'claude', undefined],
     ['the first of a fallback list counts as the one that answers', [ai('list', { fallbackPolicy: { modelIds: ['gpt'] } } as never), gpt, claude], 'list', 'claude'],
+    ['another company than the first of the list that was not deleted', [ai('list', { fallbackPolicy: { modelIds: ['gone', 'claude'] } } as never), gpt, sonnet, claude], 'list', 'gpt'],
     ['somebody, when nobody has answered yet', [gpt], undefined, 'gpt'],
     ['one that writes, not one that draws', [gpt, ai('image', { name: 'anthropic/draws', outputModalities: ['image'] }), ai('small', { name: 'claude-haiku' })], 'gpt', 'small'],
   ])('is %s', (_what, models, answering, expected) => {
