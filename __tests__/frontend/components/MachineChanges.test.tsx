@@ -1,0 +1,141 @@
+import React from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
+import MachineChangesList from '@/frontend/components/MachineChanges/MachineChangesList';
+import { differingLines, fieldName } from '@/frontend/components/MachineChanges/changeWords';
+import { refreshMachineChanges, useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
+import { eventLine } from '@/frontend/components/Fleet/problemWords';
+import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { translate } from '@/frontend/i18n/core';
+import type { FleetEvent, MachineChangeDetail, MachineChangeView } from '@/shared/types/fleet';
+
+const change = (extra: Partial<MachineChangeView> = {}): MachineChangeView => ({
+  id: `agent-${'a'.repeat(40)}`, kind: 'agent', itemId: 'a1', name: 'Writer', what: 'changed',
+  by: [{ machineId: 'm_abcdefghijklmnopqrstuvwxyz', name: 'Studio PC', at: Date.now() }], ...extra,
+});
+const detail = (extra: Partial<MachineChangeDetail> = {}): MachineChangeDetail => ({
+  ...change(), canUndo: true, values: [{ step: 'Write', field: 'properties.promptTemplate', before: 'same\nmine\nend', after: 'same\ntheirs\nend' }], ...extra,
+});
+
+let changes: MachineChangeView[];
+let shown: MachineChangeDetail;
+let post: jest.Mock;
+
+beforeEach(() => {
+  changes = [change()];
+  shown = detail();
+  post = jest.fn(() => ({ status: 200, body: { ok: true } }));
+  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    const { status, body } = init?.method === 'POST' ? post(url, JSON.parse(String(init.body)))
+      : { status: 200, body: String(url).endsWith('/changes') ? { changes } : shown };
+    return { ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) };
+  }) as unknown as typeof fetch;
+});
+
+const show = (node: React.ReactNode) => render(<I18nProvider>{node}</I18nProvider>);
+
+describe('the mark on a card', () => {
+  it('names the machine, shows the difference and takes it back with one click, then lets the page load again', async () => {
+    const reload = jest.fn();
+    const Page = () => { useAfterMachineChangeUndone('agent', reload); return <MachineChangeMark kind="agent" itemId="a1" />; };
+    const cardClicked = jest.fn();
+    show(<div onClick={cardClicked}><Page /></div>);
+    fireEvent.click(await screen.findByRole('button', { name: /^Changed by Studio PC, / }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Agent "Writer"' });
+    const difference = await within(dialog).findByRole('group', { name: 'Write · Instructions' });
+    expect([...difference.querySelectorAll('pre')].map(box => box.textContent)).toEqual(['…\nmine\n…', '…\ntheirs\n…']);
+
+    changes = [];
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Studio PC/ })).toBeNull());
+    expect(post).toHaveBeenCalledWith(`/api/fleet/changes/${change().id}`, { action: 'undo' });
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(cardClicked).not.toHaveBeenCalled();
+  });
+
+  it('is not there for an item nobody else changed, and goes away once the person saved the item', async () => {
+    show(<><MachineChangeMark kind="agent" itemId="a1" /><MachineChangeMark kind="agent" itemId="other" /><MachineChangeMark kind="model" itemId="a1" /></>);
+    expect(await screen.findAllByRole('button')).toHaveLength(1);
+    changes = [];
+    act(() => { window.dispatchEvent(new Event('flujo:models-changed')); });
+    await waitFor(() => expect(screen.queryByRole('button')).toBeNull());
+  });
+
+  it('keeps what it shows when FLUJO does not answer', async () => {
+    show(<MachineChangeMark kind="agent" itemId="a1" />);
+    await screen.findByRole('button');
+    (global.fetch as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+    await act(() => refreshMachineChanges());
+    expect(screen.getByRole('button')).toBeInTheDocument();
+  });
+
+  it('says why an undo failed and lets the person try again', async () => {
+    post.mockReturnValueOnce({ status: 409, body: { problem: { code: 'MACHINE_BUSY', message: '"Writer" is working right now.', at: '' } } });
+    show(<MachineChangeMark kind="agent" itemId="a1" />);
+    fireEvent.click(await screen.findByRole('button'));
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    await waitFor(() => expect(undo).toBeEnabled());
+    fireEvent.click(undo);
+    expect(await screen.findByText('FLUJO couldn’t put this back.')).toBeInTheDocument();
+    expect(screen.getByText('"Writer" is working right now.')).toBeInTheDocument();
+    await waitFor(() => expect(undo).toBeEnabled());
+  });
+});
+
+describe('the list on the Fleet page', () => {
+  it('shows deleted items and folders too, and offers no undo when the earlier files are gone', async () => {
+    const folder = change({ id: `files-${'b'.repeat(40)}`, kind: 'files', itemId: '/work/site', name: 'site' });
+    changes = [change({ what: 'deleted' }), folder];
+    shown = { ...folder, values: [], canUndo: false, patch: '' };
+    const onNotice = jest.fn();
+    show(<MachineChangesList onNotice={onNotice} />);
+    expect(await screen.findByText('Changed by other machines (2)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Agent "Writer".*Deleted by Studio PC/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Files in "site"/ }));
+    expect(await screen.findByText(/no longer has these files/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+    await waitFor(() => expect(onNotice).toHaveBeenCalledWith('"site" stays as it is.'));
+  });
+
+  it('draws a very long difference in few pieces and says what else an undo of files takes back', async () => {
+    const folder = change({ id: `files-${'b'.repeat(40)}`, kind: 'files', itemId: '/work/site', name: 'site' });
+    changes = [folder];
+    shown = { ...folder, values: [], canUndo: true, patch: `@@ -1 +1,20000 @@\n-old\n${'+new\n'.repeat(20_000)} end` };
+    show(<MachineChangesList onNotice={jest.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Files in "site"/ }));
+    const difference = (await screen.findByText('-old')).closest('pre')!;
+    expect(difference.children).toHaveLength(4);
+    expect(difference.children[2].textContent).toBe(Array(20_000).fill('+new').join('\n'));
+    expect(screen.getByText(/before that work first touched it/)).toBeInTheDocument();
+  });
+
+  it('takes no room when nothing was changed', async () => {
+    changes = [];
+    const { container } = show(<MachineChangesList onNotice={jest.fn()} />);
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('the words', () => {
+  const t = (key: Parameters<typeof translate>[1], values?: Parameters<typeof translate>[2]) => translate('de', key, values);
+
+  it('names fields plainly, and keeps the name of a variable', () => {
+    expect(fieldName('properties.promptTemplate', t)).toBe('Anweisungen');
+    expect(fieldName('env.GITHUB_TOKEN.value', t)).toBe('GITHUB_TOKEN');
+    expect(fieldName('maxTurns', t)).toBe('Max turns');
+    expect(fieldName('constructor', t)).toBe('Constructor');
+  });
+
+  it('cuts only the lines both texts share', () => {
+    expect(differingLines({ field: 'x', before: 'a\nb', after: 'a\nb\nc' })).toEqual({ before: '…', after: '…\nc' });
+    expect(differingLines({ field: 'x', before: 'a', after: null })).toMatchObject({ before: 'a', after: null });
+  });
+
+  it('writes the activity line in the person\'s language', () => {
+    const event = { id: '1', at: '', kind: 'change', text: 'Studio PC changed the agent "Writer"', changed: { kind: 'agent', what: 'changed', name: 'Writer' } } as FleetEvent;
+    expect(eventLine(event, 'Studio PC', t, 'de', () => '')).toBe('Studio PC hat geändert: Agent „Writer“');
+  });
+});
