@@ -64,7 +64,7 @@ import { getNodeTypes } from './nodeTypeCatalog';
 import { FlowValidationButton } from './FlowValidationButton';
 import InspectorPanel from './InspectorPanel';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import type { InspectorMcpServerOption } from './InspectorMcpServers';
+import type { InspectorMcpConnection, InspectorMcpServerOption } from './InspectorMcpServers';
 import GuidedFlowComposer from './GuidedFlowComposer';
 import type { GuidedAgentConnection } from './GuidedAgentConnections';
 import FlowAssistanceDialog from './FlowAssistanceDialog';
@@ -105,6 +105,8 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
 import { useDebouncedCallback, useTimeout } from '@/frontend/hooks/timing';
+import { useAfterNextRender } from '@/frontend/hooks/useAfterNextRender';
+import { useLatest } from '@/frontend/hooks/useLatest';
 import { clearEditBase, flowRevision, setEditBase } from '@/frontend/services/sharedItems';
 import EditingNotice from '@/frontend/components/shared/sharedEditing/EditingNotice';
 import ChangeHistoryDialog from '@/frontend/components/shared/sharedEditing/ChangeHistoryDialog';
@@ -450,7 +452,10 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
   const [assistanceFocus, setAssistanceFocus] = useState<'apps' | 'agents' | 'review'>('apps');
   const fallbackFlowId = useRef(initialFlow?.id ?? uuidv4());
   const editRevisionRef = useRef(0);
+  const submittedRevisionRef = useRef(0);
+  const requestedRevisionRef = useRef(0);
   const savePromiseRef = useRef<Promise<SaveResult> | null>(null);
+  const afterNextRender = useAfterNextRender();
   // Synchronous reservation closes the gap between rapid creation events and
   // React's next render, so two quick clicks cannot enqueue two Trigger nodes.
   const triggerCreationReservedRef = useRef(nodes.some(node => node.type === 'trigger'));
@@ -701,84 +706,95 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     setSaveStatus('unsaved');
   }, []);
 
-  // Handle save flow
-  const handleSave = useCallback((): Promise<SaveResult> => {
-    // Keyboard shortcuts and pointer actions share this promise. This matters
-    // most for a new draft, where duplicate in-flight POSTs could create two
-    // flows before the parent has received the first saved result.
+  const saveOnce = async (): Promise<SaveResult> => {
+    const submittedRevision = editRevisionRef.current;
+    submittedRevisionRef.current = submittedRevision;
+    log.debug(`saveOnce: Attempting to save flow "${flowName}"`);
+
+    // Validate flow name
+    const error = validateFlowName(flowName);
+    if (error) {
+      log.warn(`saveOnce: Invalid flow name - ${error}`);
+      setFlowNameError(error);
+      return 'invalid-name';
+    }
+    // Ensure there's at least a Start node in the flow
+    let flowNodes = [...nodes];
+
+    // If there are no nodes, add a Start node
+    if (flowNodes.length === 0) {
+      log.debug(`saveOnce: No nodes found, adding a default Start node`);
+      flowNodes = [flowService.createStartNode()];
+      setNodes(flowNodes);
+    }
+
+    const flow: Flow = {
+      id: initialFlow?.id || fallbackFlowId.current,
+      name: flowName.trim(),
+      description: flowDescription,
+      nodes: flowNodes,
+      edges,
+      folder: initialFlow?.folder,    // Preserve folder assignment
+      ...(initialFlow?.allowedModels ? { allowedModels: initialFlow.allowedModels } : {}),
+      favorite: initialFlow?.favorite, // Preserve favorite status
+    };
+
+    log.info(`saveOnce: Saving flow "${flowName}" with ${flowNodes.length} nodes and ${edges.length} edges`);
+    setSaveStatus('saving');
+    try {
+      const result = await onSave(flow);
+      if (result === false) {
+        setSaveStatus('error');
+        return 'failed';
+      }
+      // If the user changed the canvas while the request was in flight, the
+      // submitted snapshot is saved but the newer working state remains dirty.
+      if (editRevisionRef.current === submittedRevision) {
+        setHasUnsavedChanges(false);
+        setSaveStatus('saved');
+      } else {
+        setHasUnsavedChanges(true);
+        setSaveStatus('unsaved');
+      }
+      return 'saved';
+    } catch (error) {
+      log.error('saveOnce: Persistence failed', error);
+      setSaveStatus('error');
+      setHasUnsavedChanges(true);
+      return 'failed';
+    }
+  };
+  const latestSaveOnce = useLatest(saveOnce);
+
+  /**
+   * Saves every edit made up to this call; `leaving` also takes in edits made until the save ends. Saves run one
+   * after another: the next one needs the page to know the saved agent, or a new draft would be created twice.
+   */
+  const handleSave = useCallback((leaving = false): Promise<SaveResult> => {
+    requestedRevisionRef.current = Math.max(requestedRevisionRef.current, leaving ? Infinity : editRevisionRef.current);
     if (savePromiseRef.current) return savePromiseRef.current;
 
     const savePromise = (async (): Promise<SaveResult> => {
-      log.debug(`handleSave: Attempting to save flow "${flowName}"`);
-
-      // Validate flow name
-      const error = validateFlowName(flowName);
-      if (error) {
-        log.warn(`handleSave: Invalid flow name - ${error}`);
-        setFlowNameError(error);
-        return 'invalid-name';
+      let result = await latestSaveOnce.current();
+      while (submittedRevisionRef.current < Math.min(requestedRevisionRef.current, editRevisionRef.current)) {
+        await afterNextRender();
+        result = await latestSaveOnce.current();
       }
-      // Ensure there's at least a Start node in the flow
-      let flowNodes = [...nodes];
-
-      // If there are no nodes, add a Start node
-      if (flowNodes.length === 0) {
-        log.debug(`handleSave: No nodes found, adding a default Start node`);
-        flowNodes = [flowService.createStartNode()];
-        setNodes(flowNodes);
-      }
-
-      const flow: Flow = {
-        id: initialFlow?.id || uuidv4(),
-        name: flowName.trim(),
-        description: flowDescription,
-        nodes: flowNodes,
-        edges,
-        folder: initialFlow?.folder,    // Preserve folder assignment
-        ...(initialFlow?.allowedModels ? { allowedModels: initialFlow.allowedModels } : {}),
-        favorite: initialFlow?.favorite, // Preserve favorite status
-      };
-
-      log.info(`handleSave: Saving flow "${flowName}" with ${flowNodes.length} nodes and ${edges.length} edges`);
-      const submittedRevision = editRevisionRef.current;
-      setSaveStatus('saving');
-      try {
-        const result = await onSave(flow);
-        if (result === false) {
-          setSaveStatus('error');
-          return 'failed';
-        }
-        // If the user changed the canvas while the request was in flight, the
-        // submitted snapshot is saved but the newer working state remains dirty.
-        if (editRevisionRef.current === submittedRevision) {
-          setHasUnsavedChanges(false);
-          setSaveStatus('saved');
-        } else {
-          setHasUnsavedChanges(true);
-          setSaveStatus('unsaved');
-        }
-        return 'saved';
-      } catch (error) {
-        log.error('handleSave: Persistence failed', error);
-        setSaveStatus('error');
-        setHasUnsavedChanges(true);
-        return 'failed';
-      }
+      return result;
     })();
 
     savePromiseRef.current = savePromise;
     void savePromise.finally(() => {
-      if (savePromiseRef.current === savePromise) {
-        savePromiseRef.current = null;
-      }
+      savePromiseRef.current = null;
+      requestedRevisionRef.current = 0;
     });
     return savePromise;
-  }, [flowName, flowDescription, nodes, edges, initialFlow, onSave]);
+  }, [afterNextRender, latestSaveOnce]);
 
   const handleTry = useCallback(async () => {
     if (!onTry) return;
     if (isDraft || hasUnsavedChanges || saveStatus !== 'saved') {
-      const result = await handleSave();
+      const result = await handleSave(true);
       if (result !== 'saved') return;
     }
     onTry();
@@ -827,7 +843,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     setFlowName(info.flow.name);
     setFlowDescription(info.flow.description || '');
     setFlowNameError(validateFlowName(info.flow.name));
-    setHasUnsavedChanges(true);
+    markDirty();
 
     const freshInstalls = info.installedServers.filter((s) => !s.alreadyExisted);
     const installNote = freshInstalls.length > 0
@@ -877,7 +893,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     setFlowName(restored.name);
     setFlowDescription(restored.description || '');
     setFlowNameError(validateFlowName(restored.name));
-    setHasUnsavedChanges(true);
+    markDirty();
     setImproveNotice({
       severity: 'info',
       message: t('flows.builder.restored'),
@@ -908,7 +924,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     log.info(`Applying static auto-repair to the canvas (${changes.length} change(s))`);
     setNodes(repaired.nodes || []);
     setEdges(filterInvalidEdges(repaired.edges || []));
-    setHasUnsavedChanges(true);
+    markDirty();
     const added = changes.filter((c) => c.code === 'auto-added-start' || c.code === 'auto-added-finish').length;
     const wired = changes.length - added;
     const parts: string[] = [];
@@ -1031,6 +1047,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       setSaveStatus('saved');
       // If the rename was reached from "Save Changes" in the unsaved-changes
       // dialog, the save is now done — continue the interrupted navigation.
+      await afterNextRender();
       runPendingNavigation();
     }
 
@@ -1047,8 +1064,9 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
   // Handle save and continue: only navigate when something was actually
   // saved — an invalid name or a rename diversion must not lose the edits.
   const handleSaveAndContinue = async () => {
-    const result = await handleSave();
+    const result = await handleSave(true);
     if (result === 'saved') {
+      await afterNextRender();
       runPendingNavigation();
       handleDialogClose();
     } else if (result === 'invalid-name') {
@@ -1575,8 +1593,17 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
   }, [selectedNode, technicalDetailsNodeId]);
 
   const addableNodeTypes = useMemo(() => getNodeTypes(t), [t]);
+  const [shownServerNames, setShownServerNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const loadServerConfigs = useCallback(async () => {
+    const result = await mcpService.loadServerConfigs();
+    if (Array.isArray(result)) {
+      setShownServerNames(new Map((result as MCPServerConfig[]).map(server => [server.name, server.shownName || server.name])));
+    }
+    return result;
+  }, []);
+  useEffect(() => { void loadServerConfigs(); }, [loadServerConfigs]);
   const mcpConnectionsByProcess = useMemo(() => {
-    const result = new Map<string, Array<{ nodeId: string; serverName: string }>>();
+    const result = new Map<string, InspectorMcpConnection[]>();
     const nodeById = new Map(nodes.map(node => [node.id, node]));
     edges.forEach((edge) => {
       if ((edge.data as { edgeType?: string } | undefined)?.edgeType !== 'mcp') return;
@@ -1588,11 +1615,11 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       if (!process || !mcp || typeof serverName !== 'string' || !serverName) return;
       result.set(process.id, [
         ...(result.get(process.id) ?? []),
-        { nodeId: mcp.id, serverName },
+        { nodeId: mcp.id, serverName, shownName: shownServerNames.get(serverName) },
       ]);
     });
     return result;
-  }, [edges, nodes]);
+  }, [edges, nodes, shownServerNames]);
   const connectedInspectorMcpServers = selectedNode?.data.type === 'process'
     ? mcpConnectionsByProcess.get(selectedNode.id) ?? []
     : [];
@@ -2082,7 +2109,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
   }, [edges, nodes]);
 
   const loadInspectorMcpServers = useCallback(async (): Promise<InspectorMcpServerOption[]> => {
-    const result = await mcpService.loadServerConfigs();
+    const result = await loadServerConfigs();
     if (!Array.isArray(result)) {
       throw new Error(result?.error || t('flows.inspector.mcpLoadError'));
     }
@@ -2092,7 +2119,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       const status = typeof statusResult === 'string' ? statusResult : statusResult.status;
       return { ...server, status };
     }));
-  }, [t]);
+  }, [loadServerConfigs, t]);
 
   // Open the appropriate properties modal based on node type
   const openNodeProperties = useCallback((node: FlowNode, mode: 'create' | 'edit' = 'edit') => {
@@ -2642,6 +2669,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
           onConnectMcpServer={handleConnectMcpServer}
           onRemoveMcpServer={handleRemoveMcpServer}
           loadMcpServers={loadInspectorMcpServers}
+          shownServerNames={shownServerNames}
           onSelectMcpNodeServer={handleSelectMcpNodeServer}
           currentFlowId={initialFlow?.id ?? fallbackFlowId.current}
           availableAgents={allFlows}

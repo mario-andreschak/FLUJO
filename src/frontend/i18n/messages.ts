@@ -17,6 +17,7 @@ import { ultrateamMessageRows } from './catalogs/ultrateam';
 import { docsMessageRows } from './catalogs/docs';
 import { validationMessageRows } from './catalogs/validation';
 import { ticketsMessageRows } from './catalogs/tickets';
+import { trashMessageRows } from './catalogs/trash';
 import { meetingsMessageRows } from './catalogs/meetings';
 import { personasMessageRows } from './catalogs/personas';
 import { rolesMessageRows } from './catalogs/roles';
@@ -30,7 +31,6 @@ import { fleetMessageRows } from './catalogs/fleet';
 import { fleetProblemMessageRows } from './catalogs/fleetProblems';
 import { fleetIntroductionMessageRows } from './catalogs/fleetIntroductions';
 import { fleetReachMessageRows } from './catalogs/fleetReach';
-import { trashMessageRows } from './catalogs/trash';
 import type { MessageRow } from './schema';
 
 /**
@@ -265,6 +265,7 @@ const messageRows = {
   ...docsMessageRows,
   ...validationMessageRows,
   ...ticketsMessageRows,
+  ...trashMessageRows,
   ...meetingsMessageRows,
   ...personasMessageRows,
   ...rolesMessageRows,
@@ -278,7 +279,6 @@ const messageRows = {
   ...fleetProblemMessageRows,
   ...fleetReachMessageRows,
   ...fleetIntroductionMessageRows,
-  ...trashMessageRows,
 } satisfies Record<string, MessageRow>;
 
 export type TranslationKey = keyof typeof messageRows;

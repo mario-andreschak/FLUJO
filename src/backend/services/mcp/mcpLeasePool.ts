@@ -19,6 +19,8 @@
  */
 import os from 'node:os';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { runningChatsWith } from '@/backend/execution/flow/conversationStateRegistry';
+import type { MCPServerConfig } from '@/shared/types/mcp';
 import { createLogger } from '@/utils/logger';
 import { DEFAULT_IDLE_CLOSE_MINUTES } from '@/shared/config/mcpIdleClose';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace } from '@/utils/workspace';
@@ -33,6 +35,7 @@ import {
   peekRuntime,
   removeLease,
   removePin,
+  runtimeKey,
   type McpRuntimeRecord,
   type McpRuntimeState,
 } from './lifecycleCoordinator';
@@ -103,62 +106,55 @@ interface PoolCounters {
   lruEvictions: number;
 }
 
-interface ServerRetirement {
-  backend: Pick<LeaseBackend, 'disconnectServer'>;
-  closing?: Promise<void>;
-}
-
 declare global {
   var __flujo_mcp_pool_counters: PoolCounters | undefined;
   var __flujo_mcp_pool_counters_by_workspace: Map<string, PoolCounters> | undefined;
-  var __flujo_mcp_server_retirements: Map<string, ServerRetirement> | undefined;
+  var __flujo_mcp_retiring_servers: Map<string, MCPServerConfig> | undefined;
 }
 
-function retirementKey(serverName: string): string {
-  return `${getCurrentWorkspace()}\0${serverName}`;
+const RETIREMENT_CHECK_MS = 1_000;
+
+function retiringServers(): Map<string, MCPServerConfig> {
+  return global.__flujo_mcp_retiring_servers ??= new Map();
 }
 
-function retirements(): Map<string, ServerRetirement> {
-  return global.__flujo_mcp_server_retirements ??= new Map();
+/** The settings of a deleted app that work begun before still uses. */
+export function retiringServerConfig(serverName: string): MCPServerConfig | undefined {
+  return retiringServers().get(runtimeKey(serverName));
 }
 
-function retryRetirement(serverName: string, retirement: ServerRetirement): void {
-  const timer = setTimeout(() => finishServerRetirement(serverName, retirement), 1_000);
-  timer.unref?.();
-}
-
-function finishServerRetirement(serverName: string, retirement: ServerRetirement): void {
-  const key = retirementKey(serverName);
-  if (retirements().get(key) !== retirement || retirement.closing || hasWorkToInterrupt(serverName)) return;
-  retirement.closing = retirement.backend.disconnectServer(serverName, {
-    onlyIf: () => !hasWorkToInterrupt(serverName),
-  }).then((result) => {
-    if (result.success || /not found/i.test(result.error ?? '')) retirements().delete(key);
-    else retryRetirement(serverName, retirement);
-  }).catch(() => {
-    retryRetirement(serverName, retirement);
-  }).finally(() => {
-    retirement.closing = undefined;
-  });
-}
-
-export function activeServerLeaseCount(serverName: string): number {
-  return peekRuntime(serverName)?.leases ?? 0;
-}
-
-/** Stop new leases now, then close the live app after every existing lease releases. */
-export function retireServerWhenIdle(
-  backend: Pick<LeaseBackend, 'disconnectServer'>,
-  serverName: string,
-): void {
-  const retirement: ServerRetirement = { backend };
-  retirements().set(retirementKey(serverName), retirement);
-  finishServerRetirement(serverName, retirement);
-}
-
-/** A restored app may accept leases again. */
+/** An app of this name is saved again. */
 export function cancelServerRetirement(serverName: string): void {
-  retirements().delete(retirementKey(serverName));
+  retiringServers().delete(runtimeKey(serverName));
+}
+
+function usedByWork(serverName: string): boolean {
+  const record = peekRuntime(serverName);
+  return Boolean(record && (record.leases > 0 || record.holds.size > 0))
+    || runningChatsWith((flow) => flow.nodes.some((node) => node.data?.properties?.boundServer === serverName)) > 0;
+}
+
+/**
+ * Keeps an app that is being deleted for the work that uses it. The returned
+ * function closes it now, or once that work has ended.
+ */
+export function retireServer(
+  backend: Pick<LeaseBackend, 'getClient' | 'disconnectServer'>,
+  config: MCPServerConfig,
+): () => Promise<void> {
+  const key = runtimeKey(config.name);
+  const isRetiring = () => retiringServers().get(key) === config;
+  const mayClose = () => isRetiring() && !usedByWork(config.name);
+  retiringServers().set(key, config);
+  const close = async (): Promise<void> => {
+    if (mayClose()) {
+      await backend.disconnectServer(config.name, { onlyIf: mayClose })
+        .catch((error: unknown) => log.warn(`Could not close the deleted app ${config.name} yet`, error));
+      if (isRetiring() && !backend.getClient(config.name)) retiringServers().delete(key);
+    }
+    if (isRetiring()) setTimeout(() => void close(), RETIREMENT_CHECK_MS).unref?.();
+  };
+  return close;
 }
 
 function counters(): PoolCounters {
@@ -205,8 +201,6 @@ function makeLease(serverName: string, client: Client, generation: number): McpL
       if (released) return;
       released = true;
       removeLease(serverName);
-      const retirement = retirements().get(retirementKey(serverName));
-      if (retirement) finishServerRetirement(serverName, retirement);
     },
   };
 }
@@ -225,10 +219,6 @@ export async function acquireLease(
   connectServer: (serverName: string) => Promise<{ success: boolean; error?: string }> = (name) => backend.connectServer(name),
 ): Promise<AcquireResult> {
   counters().acquires += 1;
-
-  if (retirements().has(retirementKey(serverName))) {
-    return { success: false, error: `Server '${serverName}' was deleted.` };
-  }
 
   if (await backend.isServerDisabled(serverName)) {
     return {

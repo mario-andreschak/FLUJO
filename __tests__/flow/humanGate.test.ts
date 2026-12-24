@@ -219,6 +219,28 @@ describe('waiting for a person', () => {
       expect((await resume(conversationId)).outputText).toBe(AFTER);
     });
 
+    it('goes on with the same run after an approval, and only a new message starts a new one', async () => {
+      const conversationId = 'gate-same-run';
+      const definition = flowWith(conversationId, [gate({ text: 'First?' }), gate({ text: 'Second?' })]);
+      const first = await start(conversationId, definition);
+      const helpers = { helper: { conversationId: 'child-of-this-run' } } as unknown as SharedState['subflowSessions'];
+      stateOf(conversationId).subflowSessions = helpers;
+
+      await decide(conversationId, 'approve');
+      const second = await resume(conversationId);
+      expect(second.status).toBe('awaiting_tool_approval');
+      expect(second.runId).toBe(first.runId);
+      expect(stateOf(conversationId).subflowSessions).toEqual(helpers);
+
+      await decide(conversationId, 'approve');
+      const done = await resume(conversationId);
+      expect(done.status).toBe('completed');
+      expect(done.runId).toBe(first.runId);
+
+      expect((await start(conversationId, definition)).runId).not.toBe(first.runId);
+      expect(stateOf(conversationId).subflowSessions).toBeUndefined();
+    });
+
     it('survives a restart', async () => {
       const conversationId = 'gate-restart';
       await start(conversationId, flowWith(conversationId, [gate()]));

@@ -50,6 +50,12 @@ jest.mock('@/backend/services/flow/flowRewrite', () => ({
   rewriteSavedFlow: jest.fn(),
 }));
 
+const mockTestModelConnection = jest.fn(async (_params: unknown) => ({ ok: true }));
+jest.mock('@/backend/services/model/testConnection', () => ({
+  testModelConnection: (params: unknown) => mockTestModelConnection(params),
+}));
+
+import { POST as testModel } from '@/app/api/model/test/route';
 import { GET as listModels, POST as createModel } from '@/app/api/model/route';
 import { GET as getModel, PUT as updateModel, DELETE as deleteModel } from '@/app/api/model/[id]/route';
 import { withModelCatalogLease } from '@/backend/services/model/catalogAdmission';
@@ -71,6 +77,7 @@ const modelFixture = (over: Partial<Model> = {}): Model => ({
 
 beforeEach(async () => {
   for (const k of Object.keys(store)) delete store[k];
+  mockTestModelConnection.mockClear();
     privateFixture = await installPrivateProfileFixture(metadata => { store['encryption_key'] = metadata; });
 });
 
@@ -105,6 +112,103 @@ describe('Model REST API', () => {
     // Without a source, the mask never becomes a key.
     await createModel(req({ ...modelFixture({ id: 'm3', displayName: 'No source' }), ApiKey: MASKED_API_KEY }));
     expect((store['models'] as Model[]).find(model => model.id === 'm3')!.ApiKey).toBe('');
+  });
+
+  describe('a stored key stays with the address and provider it was saved for', () => {
+    const storedModel = (id = 'm1') => (store['models'] as Array<Model & Record<string, unknown>>).find(model => model.id === id)!;
+
+    it.each<[string, Partial<Model>]>([
+      ['another address', { baseUrl: 'https://other.example/v1' }],
+      ['another port', { baseUrl: 'https://api.openai.com:8443/v1' }],
+      ['another provider', { provider: 'openrouter' }],
+      ['the address of a command-line tool', { provider: 'claude-subscription', adapter: 'claude-cli', baseUrl: '' }],
+    ])('PUT saves %s and everything else, but asks for the key again', async (_, change) => {
+      await createModel(req(modelFixture()));
+      for (const ApiKey of [MASKED_API_KEY, 'encrypted:sk-secret-123']) {
+        const res = await updateModel(req(modelFixture({ ...change, displayName: 'Renamed', ApiKey })), ctx('m1'));
+        expect(res.status).toBe(200);
+        expect((await res.json()).ApiKey).toBe('');
+        expect(storedModel()).toMatchObject({ ...change, displayName: 'Renamed', ApiKey: '' });
+        store['models'] = [modelFixture({ ApiKey: 'encrypted:sk-secret-123' })];
+      }
+    });
+
+    it('PUT keeps the key for a new name and for another path at the same address', async () => {
+      await createModel(req(modelFixture()));
+      await updateModel(req(modelFixture({ displayName: 'Renamed', ApiKey: MASKED_API_KEY })), ctx('m1'));
+      await updateModel(req(modelFixture({ baseUrl: 'https://API.openai.com./v2', ApiKey: MASKED_API_KEY })), ctx('m1'));
+      expect(storedModel()).toMatchObject({ baseUrl: 'https://API.openai.com./v2', ApiKey: 'encrypted:sk-secret-123' });
+    });
+
+    it('PUT takes a key typed for the new address', async () => {
+      await createModel(req(modelFixture()));
+      await updateModel(req(modelFixture({ baseUrl: 'https://other.example/v1', ApiKey: 'sk-other' })), ctx('m1'));
+      expect(storedModel()).toMatchObject({ baseUrl: 'https://other.example/v1', ApiKey: 'encrypted:sk-other' });
+    });
+
+    it('PUT keeps an Ollama model usable at another address, which needs no key', async () => {
+      const ollama = { provider: 'ollama' as const, baseUrl: 'http://localhost:11434/v1' };
+      await createModel(req(modelFixture({ ...ollama, ApiKey: 'ollama' })));
+      await updateModel(req(modelFixture({ ...ollama, baseUrl: 'http://192.168.0.7:11434/v1', ApiKey: MASKED_API_KEY })), ctx('m1'));
+      expect(storedModel().ApiKey).toBe('encrypted:ollama');
+    });
+
+    it('treats a workspace variable as stored until the person chooses it for the new address', async () => {
+      const ApiKey = '${global:OPENAI}';
+      await createModel(req(modelFixture({ ApiKey })));
+      const moved = modelFixture({ ApiKey, baseUrl: 'https://other.example/v1' });
+      await updateModel(req(moved), ctx('m1'));
+      expect(storedModel().ApiKey).toBe('');
+
+      store['models'] = [modelFixture({ ApiKey })];
+      await updateModel(req({ ...moved, keyChosenHere: true }), ctx('m1'));
+      expect(storedModel().ApiKey).toBe(ApiKey);
+      expect(storedModel().keyChosenHere).toBeUndefined();
+    });
+
+    it('POST copies a key or a used variable only to the same address', async () => {
+      await createModel(req(modelFixture()));
+      const copy = modelFixture({ id: 'm2', displayName: 'Copy', ApiKey: MASKED_API_KEY, baseUrl: 'https://other.example/v1' });
+      expect((await createModel(req({ ...copy, credentialSourceId: 'm1' }))).status).toBe(201);
+      expect(storedModel('m2').ApiKey).toBe('');
+
+      await createModel(req(modelFixture({ id: 'm3', displayName: 'Variable', ApiKey: '${global:OPENAI}' })));
+      await createModel(req(modelFixture({ id: 'm4', displayName: 'Same variable', ApiKey: '${global:OPENAI}', baseUrl: 'https://other.example/v1' })));
+      expect(storedModel('m3').ApiKey).toBe('${global:OPENAI}');
+      expect(storedModel('m4').ApiKey).toBe('');
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ['another address', { baseUrl: 'https://other.example/v1' }],
+      ['another provider', { provider: 'openrouter' }],
+      ['another address with the masked key', { baseUrl: 'https://other.example/v1', apiKey: MASKED_API_KEY }],
+      ['another address with the encrypted key', { baseUrl: 'https://other.example/v1', apiKey: 'encrypted:sk-secret-123' }],
+    ])('the connection test never tries the stored key at %s', async (_, draft) => {
+      await createModel(req(modelFixture()));
+      const res = await testModel(req({ modelId: 'm1', ...draft }));
+      await expect(res.json()).resolves.toMatchObject({
+        ok: false, sdk: { skipped: true }, axios: { skipped: true },
+        diagnosis: 'The saved key belongs to api.openai.com. Enter the key to use here.',
+      });
+      expect(mockTestModelConnection).not.toHaveBeenCalled();
+    });
+
+    it('the connection test uses the stored key at its own address and a typed key anywhere', async () => {
+      await createModel(req(modelFixture()));
+      await testModel(req({ modelId: 'm1', name: 'gpt-other', baseUrl: 'https://api.openai.com/v2' }));
+      expect(mockTestModelConnection).toHaveBeenLastCalledWith(expect.objectContaining({ apiKey: 'encrypted:sk-secret-123' }));
+      await testModel(req({ modelId: 'm1', baseUrl: 'https://other.example/v1', apiKey: 'sk-other' }));
+      expect(mockTestModelConnection).toHaveBeenLastCalledWith(expect.objectContaining({ baseUrl: 'https://other.example/v1', apiKey: 'sk-other' }));
+    });
+
+    it('the connection test of an unsaved model never tries a variable another model uses elsewhere', async () => {
+      await createModel(req(modelFixture({ ApiKey: '${global:OPENAI}' })));
+      const draft = { name: 'gpt-other', provider: 'openai', baseUrl: 'https://other.example/v1', apiKey: '${global:OPENAI}' };
+      await testModel(req(draft));
+      expect(mockTestModelConnection).not.toHaveBeenCalled();
+      await testModel(req({ ...draft, keyChosenHere: true }));
+      expect(mockTestModelConnection).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('allows two models sharing a technical name when display names differ', async () => {

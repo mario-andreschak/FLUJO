@@ -315,6 +315,23 @@ tester.run('no-sync-fs', rules['no-sync-fs'], {
   ],
 });
 
+tester.run('no-sync-child-process', rules['no-sync-child-process'], {
+  valid: [
+    "import { spawn } from 'node:child_process';\nspawn(command, args);",
+    "import childProcess from 'child_process';\nchildProcess.exec(command, callback);",
+    'runner.execSync(command);',
+  ],
+  invalid: [
+    { code: "import { execSync } from 'child_process';\nexecSync(command);", errors: [{ messageId: 'syncChildProcess', data: { name: 'execSync' } }] },
+    { code: "import { spawnSync as run } from 'node:child_process';\nrun(command);", errors: [{ messageId: 'syncChildProcess', data: { name: 'spawnSync' } }] },
+    { code: "import * as childProcess from 'child_process';\nchildProcess.execFileSync(file);", errors: [{ messageId: 'syncChildProcess', data: { name: 'execFileSync' } }] },
+    { code: "const { execSync: run } = require('node:child_process');\nrun(command);", errors: [{ messageId: 'syncChildProcess', data: { name: 'execSync' } }] },
+    { code: "const { spawnSync } = await import('node:child_process');\nspawnSync(command);", errors: [{ messageId: 'syncChildProcess', data: { name: 'spawnSync' } }] },
+    { code: "import * as childProcess from 'child_process';\nrunWith(childProcess.execSync);", errors: [{ messageId: 'syncChildProcess', data: { name: 'execSync' } }] },
+    { code: "require('child_process').spawnSync(command);", errors: [{ messageId: 'syncChildProcess', data: { name: 'spawnSync' } }] },
+  ],
+});
+
 tester.run('no-adhoc-startup-error-match', rules['no-adhoc-startup-error-match'], {
   valid: [
     'const hint = findStartupFailureHint(result.error);',
@@ -331,6 +348,28 @@ tester.run('no-adhoc-startup-error-match', rules['no-adhoc-startup-error-match']
     { code: "if (text.startsWith(`Error: Cannot find module ${name}`)) warn();", errors: [{ messageId: 'adhocMatch' }] },
     { code: "const isMissing = stderr.includes(\"can't open file\");", errors: [{ messageId: 'adhocMatch' }] },
     { code: "const isMissing = codes.includes('MODULE_NOT_FOUND');", errors: [{ messageId: 'adhocMatch' }] },
+  ],
+});
+
+tester.run('realpath-through-helper', rules['realpath-through-helper'], {
+  valid: [
+    "import { realpath } from '@/utils/realpath'; if (await realpath(folder) !== folder) refuse();",
+    "import { canonicalRealpath } from '@/utils/realpath'; const same = await canonicalRealpath(a) === await canonicalRealpath(b);",
+    "import { promises as fs } from 'node:fs'; await fs.lstat(folder);",
+    "sftp.realpath('.', done);",
+  ],
+  invalid: [
+    {
+      code: "import { promises as fs } from 'node:fs'; if (path.relative(directory, await fs.realpath(directory)) !== '') refuse();",
+      errors: [{ messageId: 'direct' }],
+    },
+    { code: "import fs from 'node:fs/promises'; await fs.realpath(target);", errors: [{ messageId: 'direct' }] },
+    { code: "import fs from 'fs'; const parent = await fs.promises.realpath(folder);", errors: [{ messageId: 'direct' }] },
+    { code: "import * as fs from 'node:fs'; fs.realpath(target, done);", errors: [{ messageId: 'direct' }] },
+    { code: "import { realpath } from 'node:fs/promises';", errors: [{ messageId: 'direct' }] },
+    { code: "import fs from 'fs'; const { realpath } = fs.promises;", errors: [{ messageId: 'direct' }] },
+    { code: "const { promises: files } = require('node:fs'); files.realpath(target);", errors: [{ messageId: 'direct' }] },
+    { code: "const resolved = (await import('node:fs/promises')).realpath(target);", errors: [{ messageId: 'direct' }] },
   ],
 });
 

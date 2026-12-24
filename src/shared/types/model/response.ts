@@ -9,13 +9,6 @@ export interface ModelServiceResponse {
   success: boolean;
   error?: string;
   code?: 'MODEL_CATALOG_BUSY';
-  trashId?: string;
-  deleteSummary?: {
-    runningCopies: number;
-    flows: number;
-    fallbackPolicies: number;
-    needsReplacement: number;
-  };
 }
 
 /**
@@ -30,6 +23,8 @@ export interface ModelListResponse extends ModelServiceResponse {
  */
 export interface ModelOperationResponse extends ModelServiceResponse {
   model?: Model;
+  /** The model was saved without its key, because the stored key belongs to this other place. */
+  keyNeeded?: string;
 }
 
 /**

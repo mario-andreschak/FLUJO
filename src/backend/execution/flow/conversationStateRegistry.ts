@@ -1,3 +1,4 @@
+import type { Flow } from '@/shared/types/flow';
 import type { SharedState } from './types';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace } from '@/utils/workspace';
 
@@ -42,4 +43,15 @@ export function countLiveConversations(statuses: ReadonlySet<string>): number {
     for (const state of states.values()) if (state.status && statuses.has(state.status)) count++;
   }
   return count;
+}
+
+const AT_WORK: ReadonlySet<SharedState['status']> = new Set(['running', 'awaiting_tool_approval', 'paused_debug'] as const);
+
+/** Chats of this workspace at work whose agent, or one of whose helpers, matches. A chat counts once with all its helpers. */
+export function runningChatsWith(uses: (flow: Flow) => boolean): number {
+  const chats = new Set<string>();
+  for (const [id, state] of getConversationStates()) {
+    if (AT_WORK.has(state.status) && state.flowSnapshot && uses(state.flowSnapshot)) chats.add(state.rootConversationId ?? id);
+  }
+  return chats.size;
 }

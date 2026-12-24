@@ -151,7 +151,6 @@ ledger, a provider authentication probe or proof of remote/descendant cleanup.
 | `run-error-hint:timeout` or `:rate-limit` | Inspect the original run/provider outcome and current budget/OFF/retry policy before any retry. The hint classifies text; it does not prove the provider was contacted or that an effect failed. |
 | `run-error-hint:bad-request` or `:authentication` | Diagnose the original request or credential through the protected provider profile. Do not publish raw headers, prompts, requests or provider errors. Do not automatically rotate/replay. |
 | `approval-index-needs-census` | The durable index is discoverability metadata. Verify that the exact stored conversation and pending call still exist before an explicit approval decision. Diagnostics neither prune the index nor accept/reject the call. |
-| `queue-pressure` | Inspect a queue reaching its per-queue cap and active/exclusive ownership. Many independent overlap queues can have a large sum without any one reaching its cap. Avoid adding parallel writers. |
 | `shutdown-exit-unobserved` | Match runtime UUID and generation against actual owned process/OS observations. Cold/error state, missing cache and close/stop acknowledgement do not prove exit. A CLI exit also does not prove isolated container removal. |
 | `rss-budget-reached` | Inspect the sampled process RSS against the memory threshold. The threshold can be changed only by tests. It is an alert threshold, not enforcement or an agreed scorecard memory limit. Observe children/container resources separately. |
 | `diagnostic-source-unavailable` or `diagnostic-row-budget-reached` | Treat the observation as partial. Inspect protected storage, permissions, size/corruption and the relevant complete source through an authorized bounded procedure. No silent empty/healthy fallback or automatic repair. |
@@ -284,11 +283,13 @@ for Docker) and its own port:
     work with no new consent, and resetting the sign-in must revoke the grant.
 11. Stop normally; the app must end and free its port.
 
-With `--from npm:latest` (or `--from image:...` for Docker) the previous release
-starts first, writes the test data and takes the backup. The release under test
-must then open that data folder, show the same data and restore the older
-backup. CI uses the latest published release, so every release is checked as an
-upgrade from the one before it.
+With `--from npm:previous` (or `--from image:...` for Docker) the release before
+the one under test starts first, writes the test data and takes the backup. The
+release under test must then open that data folder, show the same data and
+restore the older backup. `npm:previous` is the newest published release older
+than the one under test, so every release is checked as an upgrade from the one
+before it, also when it is on npm already. Checks of main use `npm:latest`: the
+last release, upgraded to the code that will follow it.
 
 What these checks do not cover: the test data is one flow, one finished
 conversation, the theme and one non-secret setting, plus the stand-in schedule
@@ -308,7 +309,7 @@ checks on your own machine, for example against a Linux installation made by
 `scripts/install.sh`:
 
 ```sh
-node scripts/packaged-acceptance.mjs --form checkout --app-root "$HOME/FLUJO" --from npm:latest --report "$HOME/flujo-acceptance.json"
+node scripts/packaged-acceptance.mjs --form checkout --app-root "$HOME/FLUJO" --from npm:previous --report "$HOME/flujo-acceptance.json"
 ```
 
 The [operator runbook](operator-runbook.md) is followed word for word by

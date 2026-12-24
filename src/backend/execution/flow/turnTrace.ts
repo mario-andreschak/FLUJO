@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { appendFile } from 'node:fs/promises';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 
 /**
@@ -8,6 +10,8 @@ import { performance } from 'node:perf_hooks';
  * Off unless FLUJO_TURN_TRACE_FILE names a file when the server starts. Then
  * each traced request appends one JSON line with its named spans and marks,
  * relative to the request start. scripts/flow-turn-benchmark.mjs reads it.
+ * A file that got its share of the disk goes on as `<file>.1`, in place of
+ * the one before it, so the traces never fill the disk.
  * When off, every helper calls straight through: no async context, no clock
  * reads and no allocation beyond the call itself.
  */
@@ -29,6 +33,7 @@ const MAX_ENTRIES = 5_000;
 
 declare global {
   var __flujoTurnTraceStore: AsyncLocalStorage<TurnTrace> | undefined;
+  var __flujoTurnTraceNotWritten: boolean | undefined;
 }
 
 // Several Next bundles may load this module; they must share one store.
@@ -38,6 +43,34 @@ const store = traceFile
 
 export function isTurnTraceEnabled(): boolean {
   return store !== undefined;
+}
+
+/** True from a line that could not be written until the next one that could. */
+export function isTurnTraceNotWritten(): boolean {
+  return globalThis.__flujoTurnTraceNotWritten === true;
+}
+
+/** Both files together take at most 1 % of the free disk, and less on a small machine. */
+async function moveOnWhenFull(file: string, bytes: number): Promise<void> {
+  const { size } = await fs.stat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return { size: 0 };
+    throw error;
+  });
+  if (!size) return;
+  const disk = await fs.statfs(path.dirname(file));
+  const budget = Math.min(os.totalmem() / 64, disk.bavail * disk.bsize / 100);
+  if (size + bytes > budget / 2) await fs.rename(file, `${file}.1`);
+}
+
+// Diagnostics never affect a turn.
+async function appendLine(file: string, line: string): Promise<void> {
+  try {
+    await moveOnWhenFull(file, Buffer.byteLength(line));
+    await fs.appendFile(file, line);
+    globalThis.__flujoTurnTraceNotWritten = false;
+  } catch {
+    globalThis.__flujoTurnTraceNotWritten = true;
+  }
 }
 
 // Lines are appended one after another, in the order the traces finished.
@@ -53,8 +86,8 @@ function write(trace: TurnTrace): void {
     spans: trace.spans,
     marks: trace.marks,
   })}\n`;
-  // Diagnostics never affect a turn.
-  pendingWrite = pendingWrite.then(() => appendFile(traceFile, line)).catch(() => undefined);
+  const file = traceFile;
+  pendingWrite = pendingWrite.then(() => appendLine(file, line));
 }
 
 /** Resolves once every finished trace is on disk. */

@@ -9,7 +9,7 @@ import { formatErrorResponse } from '@/utils/mcp/utils';
 import { checkBaseRevision, currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import { parseDeletePlan } from '@/shared/types/deletePlan';
-import { json, getServerConfigByName, validateServerName } from '../../_helpers';
+import { json, getServerConfigByName, redactServerConfig, validateServerName, withoutSignIn } from '../../_helpers';
 import { readJsonBody, readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/mcp/servers/[name]/route');
@@ -18,7 +18,7 @@ type RouteContext = { params: Promise<{ name: string }> };
 
 /**
  * GET /api/mcp/servers/{name}
- * Get a single MCP server configuration by name.
+ * Get a single MCP server configuration by name (with secrets redacted for the browser).
  */
 async function GET_handler(_request: NextRequest, { params }: RouteContext) {
   const _lock = await assertUnlocked();
@@ -35,7 +35,7 @@ async function GET_handler(_request: NextRequest, { params }: RouteContext) {
       return json({ error: `Server "${name}" not found` }, 404);
     }
 
-    return json(config, 200);
+    return json(redactServerConfig(config), 200);
   } catch (error) {
     log.error('Error handling GET request', error);
     return json(formatErrorResponse(error), 500);
@@ -86,7 +86,7 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
     const conflict = await checkBaseRevision(request, editor, 'mcp-server', name, before);
     if (conflict) return conflict;
 
-    const result = await mcpService.updateServerConfig(name, updates);
+    const result = await mcpService.updateServerConfig(name, withoutSignIn(updates));
 
     if ('error' in result) {
       const errMsg = typeof result.error === 'string' ? result.error : '';
@@ -105,7 +105,7 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
     }
 
     log.info(`Successfully updated config for ${name}`);
-    return json(result, 200);
+    return json('transport' in result ? redactServerConfig(result) : result, 200);
   } catch (error) {
     log.error('Error handling PUT request', error);
     return json(formatErrorResponse(error), 500);
@@ -162,16 +162,9 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
         return json({ success: false, ...mcpServerInUseBody(outcome.usage, outcome.changed) }, 409);
       case 'refused':
         return json({ success: false, error: outcome.error, code: 'MCP_SERVER_DELETE_REFUSED' }, 409);
-      case 'deleted': {
+      case 'deleted':
         log.info(`Successfully deleted config for ${name}`);
-        const counts = {
-          runningCopies: outcome.summary.runningCopies,
-          needsReplacement: outcome.summary.needsReplacement.length,
-          automations: outcome.summary.automations.length,
-          flows: outcome.summary.flows.length,
-        };
-        return json({ success: true, summary: outcome.summary, counts }, 200);
-      }
+        return json({ success: true, ...(plan ? { summary: outcome.summary } : {}) }, 200);
     }
   } catch (error) {
     log.error('Error handling DELETE request', error);

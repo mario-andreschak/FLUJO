@@ -414,7 +414,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // writer cannot turn a missing or ordinary model into an owner-bound model
     // between the preflight and any preparation effect.
     return withModelCatalogLease(async () => {
-      const admission = await admitCatalogModel(boundModel);
+      const admission = await admitCatalogModel(boundModel, sharedState.executionExtensionContext ? undefined
+        : { startedAt: sharedState.statisticsRunStartedAt, allowedModels: sharedState.allowedModels });
       return this.prepAdmitted(sharedState, node_params, admission);
     }, { modelIds: [boundModel] });
   }

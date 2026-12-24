@@ -10,6 +10,32 @@ export function contentDisposition(kind: 'inline' | 'attachment', filename: stri
   return `${kind}; filename="${fallback}"; filename*=UTF-8''${encodeExtValue(filename)}`;
 }
 
+/**
+ * Types no browser runs scripts from. The whole value has to match: browsers end a type at a space or
+ * a bracket and may pick any part of a list, so `text/html x` and `text/plain, text/html` are web pages.
+ */
+const OPENS_IN_PLACE = new RegExp(
+  '^(?:(?:image|audio|video)/[\\w.-]+'
+  + '|application/(?:pdf|json|jsonl|x-ndjson|geo\\+json|x-ipynb\\+json|x-subrip|octet-stream)'
+  + '|text/(?:plain|markdown|x-markdown|x-rst|x-patch|csv|tab-separated-values|css|javascript|yaml|vtt|calendar|vcard))'
+  + '[ \\t]*(?:;[^,]*)?$', 'i');
+
+/**
+ * Headers for a stored chat file, which a model or tool may have written and named
+ * any type. A web page or SVG would act as FLUJO in its own tab, so only pictures,
+ * PDF, sound, video and text open in place; everything else is downloaded and sandboxed.
+ */
+export function storedFileHeaders(mimeType: string | undefined, filename: string): Record<string, string> {
+  const type = mimeType && /^[\x20-\x7e\t]+$/.test(mimeType) ? mimeType : 'application/octet-stream';
+  const opens = OPENS_IN_PLACE.test(type);
+  return {
+    'Content-Type': type,
+    'Content-Disposition': contentDisposition(opens ? 'inline' : 'attachment', filename),
+    'X-Content-Type-Options': 'nosniff',
+    ...(opens ? {} : { 'Content-Security-Policy': 'sandbox' }),
+  };
+}
+
 /** The file name a `Content-Disposition` header names, preferring the UTF-8 one. */
 export function contentDispositionFilename(header: string | null | undefined): string | undefined {
   if (!header) return undefined;

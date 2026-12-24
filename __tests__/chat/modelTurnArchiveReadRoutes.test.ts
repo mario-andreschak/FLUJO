@@ -62,6 +62,18 @@ describe('model-turn archive read limit responses', () => {
     expect((await invoke(route)).status).toBe(404);
   });
 
+  it.each([
+    ['image/svg+xml', undefined, 'attachment; filename="media"', 'sandbox'],
+    ['image/png', 'chart.png', 'inline; filename="chart.png"', null],
+  ])('sends archived %s so that a tab never runs its scripts', async (mimeType, filename, disposition, policy) => {
+    reader('media').mockResolvedValueOnce({ bytes: Buffer.from('x'), descriptor: { mimeType, filename } } as never);
+    const response = await invoke('media');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Disposition')).toBe(disposition);
+    expect(response.headers.get('Content-Security-Policy')).toBe(policy);
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+  });
+
   it.each(['snapshot', 'media'] as const)('checks the conversation before reading %s', async route => {
     jest.mocked(loadConversationStateReadOnly).mockResolvedValueOnce(undefined);
     expect((await invoke(route)).status).toBe(404);

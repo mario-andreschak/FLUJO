@@ -5,11 +5,16 @@
  * answers and the go-ahead every 1,000 helpers.
  */
 const items = new Map<string, string>();
+let workflowSaveFailure: Error | undefined;
+const mockSaveCollectionItem = jest.fn(async (collection: string, id: string, value: unknown) => {
+  if (collection === 'conversation-workflows' && workflowSaveFailure) throw workflowSaveFailure;
+  items.set(`${collection}/${id}`, JSON.stringify(value));
+});
 jest.mock('@/utils/storage/backend', () => {
   const actual = jest.requireActual('@/utils/storage/backend');
   return {
     ...actual,
-    saveCollectionItem: jest.fn(async (collection: string, id: string, value: unknown) => { items.set(`${collection}/${id}`, JSON.stringify(value)); }),
+    saveCollectionItem: (...args: unknown[]) => mockSaveCollectionItem(...args as [string, string, unknown]),
     loadCollectionItem: jest.fn(async (collection: string, id: string, fallback: unknown) => {
       const hit = items.get(`${collection}/${id}`);
       return hit === undefined ? fallback : JSON.parse(hit);
@@ -44,18 +49,25 @@ jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConvers
 let owner = 'owner-now';
 jest.mock('@/backend/execution/flow/recoveryCheckpoint', () => ({ recoveryOwnerId: () => owner }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: {} }));
+jest.mock('@/backend/execution/flow/subflowCommunication', () => ({ publishSubflowCompletion: jest.fn() }));
 
+import { setAgentCapacitySettings } from '@/backend/execution/flow/agentCapacityNow';
+import { runBackgroundChildJob } from '@/backend/execution/flow/backgroundChildJob';
+import { backgroundPlaceDiagnostics } from '@/backend/execution/flow/backgroundPlaces';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import {
   _waitForWorkflowRun,
   continueWorkflowRun,
   getWorkflowRun,
+  pauseWorkflowRun,
   resumeInterruptedWorkflowRuns,
   startWorkflowRun,
+  stopWorkflowHelper,
   stopWorkflowRun,
   usageLimitResetAt,
 } from '@/backend/execution/flow/ultracode/workflowEngine';
 import { loadWorkflowRun, saveWorkflowRun } from '@/backend/execution/flow/ultracode/workflowRunLog';
+import { createTask } from '@/backend/services/subflowTasks';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { HelperRequest, HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
 import { waitUntil } from '../helpers/waitFor';
@@ -72,7 +84,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-const until = (condition: () => boolean) => waitUntil(condition);
+const until = (condition: () => boolean | Promise<boolean>) => waitUntil(condition);
 
 async function run(script: string, args?: unknown) {
   const started = await startWorkflowRun({ conversationId: 'chat', script, args });
@@ -90,11 +102,36 @@ beforeEach(() => {
   startHelper.mockReset();
   deliver.mockClear();
   owner = 'owner-now';
+  workflowSaveFailure = undefined;
+  mockSaveCollectionItem.mockClear();
   getConversationStates().clear();
   getConversationStates().set('chat', { conversationId: 'chat', status: 'completed', messages: [], flowId: 'f' } as unknown as SharedState);
 });
 
 describe('the workflow API', () => {
+  it('keeps a finished result pending and visible until its run log is saved', async () => {
+    const helper = deferred<HelperResult>();
+    startHelper.mockReturnValue(helper.promise);
+    const started = await startWorkflowRun({
+      conversationId: 'chat',
+      script: `export const meta = { name: 'Durable result' };\nreturn await agent('work');`,
+    });
+    if (!started.ok) throw new Error(started.error);
+    await until(() => startHelper.mock.calls.length === 1);
+
+    workflowSaveFailure = Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    helper.resolve(done('kept result'));
+    await until(async () => (await getWorkflowRun(started.run.runId))?.saveProblem === 'full');
+
+    expect(await getWorkflowRun(started.run.runId)).toMatchObject({ status: 'running', saveProblem: 'full' });
+    expect(events.some(event => event.change === 'finished')).toBe(false);
+
+    workflowSaveFailure = undefined;
+    await _waitForWorkflowRun(started.run.runId);
+    expect(await getWorkflowRun(started.run.runId)).toMatchObject({ status: 'completed', result: 'kept result' });
+    expect(events.filter(event => event.change === 'finished')).toHaveLength(1);
+  });
+
   it('runs helpers with agent(), returns the script result and hands it to the chat', async () => {
     startHelper.mockImplementation(async (request: HelperRequest) => done(`answer to ${request.prompt}`));
     const view = await run(`export const meta = { name: 'Two helpers', phases: [{ title: 'Ask' }] };
@@ -203,6 +240,21 @@ return [a, b, c];`;
     expect(view.helpers.map((helper) => Boolean(helper.replayed))).toEqual([true, false, false]);
   });
 
+  it('Stop does not wait for a full disk', async () => {
+    const hanging = deferred<HelperResult>();
+    startHelper.mockImplementation(async (request: HelperRequest) => {
+      request.signal?.addEventListener('abort', () => hanging.resolve({ status: 'cancelled', childConversationId: 'c1' }));
+      return hanging.promise;
+    });
+    const started = await startWorkflowRun({ conversationId: 'chat', script: script() });
+    if (!started.ok) throw new Error(started.error);
+    await until(() => startHelper.mock.calls.length === 1);
+    workflowSaveFailure = Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    expect(await stopWorkflowRun(started.run.runId, 'chat')).toMatchObject({ ok: true, run: { status: 'stopped' } });
+    workflowSaveFailure = undefined;
+    await until(() => items.get(`conversation-workflows/${started.run.runId}`)?.includes('"status":"stopped"') ?? false);
+  });
+
   it('reruns the first changed call and every call after it', async () => {
     startHelper.mockImplementation(async (request: HelperRequest) => done(request.prompt));
     const first = await run(script());
@@ -288,5 +340,111 @@ describe('limits that heal', () => {
     await _waitForWorkflowRun(finished.runId);
     expect(promptsAsked()).toEqual(['one more 2']);
     expect((await getWorkflowRun(finished.runId))!.helperCount).toBe(1_001);
+  });
+
+  /** Continues a run that asks for six helpers at once, with this many already started. */
+  async function continueWithSixHelpers(helpersStarted: number, status: 'stopped' | 'paused' = 'stopped'): Promise<string> {
+    const finished = await run(`export const meta = { name: 'Together' };
+const answers = parallel(args.names.map((name) => () => agent(name)));
+log('asked');
+return await answers;`, { names: [] });
+    const record = (await loadWorkflowRun(finished.runId))!;
+    Object.assign(record, { args: { names: ['a', 'b', 'c', 'd', 'e', 'f'] }, status, helpersStarted, logs: [] });
+    await saveWorkflowRun(record);
+    await continueWorkflowRun(finished.runId);
+    await waitUntil(async () => (await getWorkflowRun(finished.runId))!.logs.length > 0);
+    return finished.runId;
+  }
+  const statusOf = async (runId: string) => (await getWorkflowRun(runId))!.status;
+
+  it('asks for the go-ahead at exactly 1,000 helpers, also when many go on together after a pause', async () => {
+    startHelper.mockImplementation(async (request: HelperRequest) => done(request.prompt));
+    const runId = await continueWithSixHelpers(998, 'paused');
+    expect(startHelper).not.toHaveBeenCalled();
+    await continueWorkflowRun(runId);
+    await waitUntil(async () => await statusOf(runId) === 'waiting_for_go_ahead');
+    expect(promptsAsked()).toEqual(['a', 'b']);
+    await continueWorkflowRun(runId);
+    await _waitForWorkflowRun(runId);
+    expect(await getWorkflowRun(runId)).toMatchObject({ result: ['a', 'b', 'c', 'd', 'e', 'f'], helperCount: 1_004 });
+  });
+
+  it('pauses at a usage limit while it waits for the go-ahead too', async () => {
+    const limited = deferred<HelperResult>();
+    startHelper.mockReturnValueOnce(limited.promise).mockImplementation(async (request: HelperRequest) => done(request.prompt));
+    const runId = await continueWithSixHelpers(999);
+    await waitUntil(async () => await statusOf(runId) === 'waiting_for_go_ahead');
+    limited.resolve({ status: 'failed', error: 'Usage limit reached. Try again in 1 second.', childConversationId: 'c1' });
+    await waitUntil(async () => await statusOf(runId) === 'paused');
+    expect(promptsAsked()).toEqual(['a']);
+    await waitUntil(async () => await statusOf(runId) === 'waiting_for_go_ahead');
+    await continueWorkflowRun(runId);
+    await _waitForWorkflowRun(runId);
+    expect((await getWorkflowRun(runId))!.result).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+  });
+
+  /** Helpers run as real background children; `finish` ends the ones that started. */
+  function helpersAsBackgroundChildren(preparation?: Promise<void>): Map<string, () => void> {
+    const finish = new Map<string, () => void>();
+    startHelper.mockImplementation(async (request: HelperRequest): Promise<HelperResult> => {
+      await preparation;
+      const controller = new AbortController();
+      request.signal?.addEventListener('abort', () => controller.abort(), { once: true });
+      if (request.signal?.aborted) controller.abort();
+      const task = await createTask({ status: 'working', originConversationId: 'chat', flowId: 'helper', childConversationId: request.prompt, input: { prompt: request.prompt } });
+      const ended = await runBackgroundChildJob({
+        task: task!, owner: 'chat', controller, stallMs: 600_000, deliverToParent: false, heldBack: request.heldBack,
+        run: () => new Promise((resolve) => finish.set(request.prompt, () => resolve({ status: 'completed', outputText: request.prompt }))),
+      });
+      return { status: ended.status as HelperResult['status'], text: ended.outputText, childConversationId: request.prompt };
+    });
+    return finish;
+  }
+
+  it('ends a helper that is stopped while a paused workflow still prepares it', async () => {
+    const preparation = deferred<void>();
+    const finish = helpersAsBackgroundChildren(preparation.promise);
+    const started = await startWorkflowRun({ conversationId: 'chat', script: `export const meta = { name: 'Prepare' };
+return await agent('one');` });
+    if (!started.ok) throw new Error(started.error);
+    const { runId } = started.run;
+    await until(() => startHelper.mock.calls.length === 1);
+    await pauseWorkflowRun(runId, 'chat');
+    expect(stopWorkflowHelper(runId, 0, 'chat')).toBe(true);
+    preparation.resolve();
+    await waitUntil(async () => (await getWorkflowRun(runId))!.helpers[0].state === 'cancelled');
+    await _waitForWorkflowRun(runId);
+    expect(finish.size).toBe(0);
+  });
+
+  it('starts no helper during a pause, not even one that already waits for a free place', async () => {
+    setAgentCapacitySettings({ maxHelpers: 1 });
+    const finish = helpersAsBackgroundChildren();
+    try {
+      const started = await startWorkflowRun({ conversationId: 'chat', script: `export const meta = { name: 'Pause' };
+return await parallel(['one', 'two', 'three'].map((name) => () => agent(name)));` });
+      if (!started.ok) throw new Error(started.error);
+      const { runId } = started.run;
+      const helperStates = async () => (await getWorkflowRun(runId))!.helpers.map((helper) => helper.state);
+      await until(() => finish.has('one') && backgroundPlaceDiagnostics().waiting === 2);
+      await pauseWorkflowRun(runId, 'chat');
+      finish.get('one')!();
+      await waitUntil(async () => (await helperStates())[0] === 'completed');
+      await until(() => backgroundPlaceDiagnostics().waiting === 0);
+      expect(backgroundPlaceDiagnostics().running).toBe(0);
+      expect([...finish.keys()]).toEqual(['one']);
+
+      expect(stopWorkflowHelper(runId, 1, 'chat')).toBe(true);
+      await waitUntil(async () => (await helperStates())[1] === 'cancelled');
+      expect((await helperStates())[2]).toBe('waiting');
+
+      await continueWorkflowRun(runId);
+      await until(() => finish.has('three'));
+      finish.get('three')!();
+      await _waitForWorkflowRun(runId);
+      expect((await getWorkflowRun(runId))!.result).toEqual(['one', null, 'three']);
+    } finally {
+      setAgentCapacitySettings({});
+    }
   });
 });

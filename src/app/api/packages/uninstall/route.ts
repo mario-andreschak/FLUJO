@@ -14,9 +14,10 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
  * Body: { packageName: string, plan?: { flows: { [flowId]: { choices } }, servers: { [name]: { choices } } } }
  * Response: the UninstallSummary (removed / skipped / errors). Partial failures
  * still return 200 with `hasErrors: true` so the client can surface them.
- * An unknown package returns 404. A legacy plan is still accepted, but a plan
- * is not required: outside uses are repaired automatically and retained in the
- * workspace trash for Undo.
+ * An unknown package returns 404. When a Persona, automation or flow outside
+ * the package still uses one of its flows or apps, nothing is removed and the
+ * answer is 409 `PACKAGE_IN_USE` with every such place (#1389); send the
+ * person's answers as `plan` to switch or release them first.
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -84,15 +85,7 @@ async function POST_handler(request: NextRequest) {
   if (summary.refusal) {
     return NextResponse.json({ error: summary.refusal, code: 'PACKAGE_UNINSTALL_REFUSED' }, { status: 409 });
   }
-  const { deleteImpact, ...response } = summary;
-  return NextResponse.json({
-    ...response,
-    counts: {
-      removed: summary.removed.length,
-      skipped: summary.skipped.length,
-      ...deleteImpact,
-    },
-  }, { status: 200 });
+  return NextResponse.json(summary, { status: 200 });
 }
 
 export const POST = withWorkspaceRoute(POST_handler);

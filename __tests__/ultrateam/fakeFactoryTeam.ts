@@ -17,14 +17,23 @@ export const board = {
   tasks: [] as Array<Record<string, unknown>>,
   /** Board history: `changes({after})` yields the batch whose `after` matches. */
   history: new Map<string | 0, Batch>(),
+  /** How many boards were opened. */
+  opened: 0,
+  /** Stands in for the board's list of tasks when set: it can fail, or be held up. */
+  listTasks: null as (() => Promise<unknown>) | null,
   addRefusal: null as string | null,
   /** Like FACTORY, a paused board takes no new members and no messages. */
   paused: false,
   /** The accepted work's files as FACTORY reads them: `size` in bytes (the text's own by default), `done` once all of it was read. */
   candidateFiles: null as Array<{ path: string; text: string; size?: number; done?: boolean }> | null,
+  /** Answers `factory_verification` (a task's tests); without one there is no run. */
+  verify: null as ((args: Record<string, unknown>) => unknown) | null,
+  /** What `factory_artifact` reads: the output of a test run. */
+  output: {} as Record<string, unknown>,
   reset() {
+    this.verify = null; this.output = {};
     this.waits.clear(); this.pending.clear(); this.listeners.length = 0; this.supervisorCalls.length = 0; this.memberCalls.length = 0;
-    this.added.length = 0; this.created.length = 0; this.tasks.length = 0; this.history.clear(); this.addRefusal = null; this.paused = false;
+    this.added.length = 0; this.created.length = 0; this.tasks.length = 0; this.history.clear(); this.addRefusal = null; this.paused = false; this.opened = 0; this.listTasks = null;
     this.candidateFiles = null;
   },
 };
@@ -55,7 +64,7 @@ class FakeMember {
     if (name === 'factory_resume') board.paused = false;
     if (name === 'factory_message' && board.paused) throw new Error('Factory is paused.');
     if (name === 'factory_workflow' && args.action === 'get') return { status: 'working', candidate: { id: 'goal-v1', summary: 'The guide.' } };
-    if (name === 'factory_workflow' && args.action === 'list') return { tasks: board.tasks };
+    if (name === 'factory_workflow' && args.action === 'list') return board.listTasks ? board.listTasks() : { tasks: board.tasks };
     if (name === 'factory_candidate_files' && board.candidateFiles) {
       const sized = board.candidateFiles.map((file) => ({ ...file, size: file.size ?? Buffer.byteLength(file.text) }));
       if (!args.path) return { files: sized.map(({ path, size }) => ({ path, size })) };
@@ -63,6 +72,12 @@ class FakeMember {
       return { text: file?.text ?? '', size: file?.size ?? 0, done: file?.done ?? true };
     }
     if (name === 'factory_candidate_files') return args.path ? { text: '# Guide\n' } : { files: [{ path: 'guide.md', size: 8 }] };
+    if (name === 'factory_status') return { control: { status: board.paused ? 'paused' : 'active' } };
+    if (name === 'factory_verification') {
+      if (!board.verify) throw new Error('Verifier run not found.');
+      return board.verify(args);
+    }
+    if (name === 'factory_artifact') return { data: Buffer.from(JSON.stringify(board.output)).toString('base64'), done: true };
     if (name === 'factory_workers') return { workers: [] };
     if (name === 'factory_message') return { messageId: 'm-sent', recipient: args.recipient };
     return {};
@@ -70,7 +85,7 @@ class FakeMember {
 }
 
 export class FactoryTeam {
-  constructor(public database: string) {}
+  constructor(public database: string) { board.opened += 1; }
   member(id: string) { return new FakeMember(id); }
   supervisor() { return new FakeMember('root'); }
   subscribe(listener: (batch: { events: unknown[] }) => void) { board.listeners.push(listener); return () => undefined; }

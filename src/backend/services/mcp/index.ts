@@ -61,6 +61,7 @@ import {
   acquireLease,
   getPoolDiagnostics,
   pinServer,
+  retiringServerConfig,
   unpinServer,
   type AcquireResult,
 } from "./mcpLeasePool";
@@ -71,11 +72,8 @@ import {
   callTool as callToolFunction,
   ToolCallProgress,
 } from "./tools";
-import {
-  listServerResources as listResources,
-  listServerResourceTemplates as listResourceTemplates,
-  readResource as readResourceFn,
-} from "./resources";
+import { resourceListFor, resourceTemplatesOf } from "./resourceLists";
+import { readResource as readResourceFn } from "./resources";
 import {
   listServerPrompts as listPrompts,
   getPrompt as getPromptFn,
@@ -127,7 +125,7 @@ import {
   getStdioOAuthMrtrController,
   negotiatedProtocolVersion,
 } from "./betaClient";
-import { foldersForToolCall, setNodeRoots as setNodeRootsOverlay } from "./roots";
+import { foldersForResourceList, foldersForToolCall, setNodeRoots as setNodeRootsOverlay } from "./roots";
 import { ToolCallSource, ToolListAudience } from "./appsProtocol";
 import {
   createdTicketIdFromMcpResult,
@@ -488,7 +486,7 @@ export class MCPService {
       return null;
     }
 
-    const config = configs.find((c) => c.name === serverName);
+    const config = configs.find((c) => c.name === serverName) ?? retiringServerConfig(serverName);
 
     if (!config) {
       log.warn(`getServerConfig: Server ${serverName} not found in configs`);
@@ -2093,7 +2091,7 @@ export class MCPService {
     const appAccess = await this.checkMcpAppAccess(serverName);
     if (appAccess)
       return appAccess as MCPServiceResponse<MCPReadResourceResult>;
-    return this.readResource(serverName, uri);
+    return this.readResource(serverName, uri, 'app');
   }
 
   /**
@@ -2164,16 +2162,20 @@ export class MCPService {
 
   /**
    * List the resources a server publishes (#15). Reconnect-and-retry like listServerTools.
+   * Pass the chat the list is for: FLUJO's own file server offers a project chat its own project's files.
    */
   async listServerResources(
     serverName: string,
     cursor?: string,
+    conversationId?: string,
   ): Promise<{ resources: MCPResource[]; nextCursor?: string; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { resources: [], error: 'execution_protocol_surface_forbidden' };
     log.debug(`listServerResources: Entering method for server ${serverName}`);
-    return this.listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(serverName, (client, name) => cursor === undefined
-      ? cachedMcpList(client, 'resources', 'resources', () => listResources(client, name, cursor))
-      : listResources(client, name, cursor), { resources: [] });
+    const folders = conversationId
+      ? await foldersForResourceList(await this.getServerConfig(serverName).catch(() => null), conversationId)
+      : {};
+    return this.listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(serverName, (client, name) =>
+      resourceListFor(client, name, cursor, folders), { resources: [] });
   }
 
   /**
@@ -2187,9 +2189,8 @@ export class MCPService {
     log.debug(
       `listServerResourceTemplates: Entering method for server ${serverName}`,
     );
-    return this.listWithReconnect<{ resourceTemplates: MCPResourceTemplate[]; nextCursor?: string; error?: string }>(serverName, (client, name) => cursor === undefined
-      ? cachedMcpList(client, 'resources', 'templates', () => listResourceTemplates(client, name, cursor))
-      : listResourceTemplates(client, name, cursor), {
+    return this.listWithReconnect<{ resourceTemplates: MCPResourceTemplate[]; nextCursor?: string; error?: string }>(serverName, (client, name) =>
+      resourceTemplatesOf(client, name, cursor), {
       resourceTemplates: [],
     });
   }
@@ -2200,19 +2201,17 @@ export class MCPService {
   async readResource(
     serverName: string,
     uri: string,
+    source: ToolCallSource = 'host',
   ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
-    return harnessResourceSnapshot(JSON.stringify([serverName, uri]), () => this.readResourceUncached(serverName, uri));
+    return harnessResourceSnapshot(JSON.stringify([serverName, uri, source]), () => this.readResourceUncached(serverName, uri, source));
   }
 
-  private async readResourceUncached(serverName: string, uri: string): Promise<MCPServiceResponse<MCPReadResourceResult>> {
+  private async readResourceUncached(serverName: string, uri: string, source: ToolCallSource): Promise<MCPServiceResponse<MCPReadResourceResult>> {
     if (isProtectedExecutionServer(serverName)) return { success: false, error: 'execution_protocol_surface_forbidden' };
-    log.debug(
-      `readResource: Entering method for server ${serverName}, uri ${uri}`,
-    );
     const acquired = await this.acquireServerLease(serverName);
     if (!acquired.lease) return { success: false, error: acquired.error || 'Server not connected' };
     try {
-      const result = await readResourceFn(acquired.lease.client, serverName, uri);
+      const result = await readResourceFn(acquired.lease.client, serverName, uri, source);
       log.info(`readResource: Read resource ${uri} on ${serverName}`);
       return result;
     } finally {
@@ -2328,7 +2327,7 @@ export class MCPService {
       getClient: (name) => this.getClient(name),
       connectServer: (configOrName) => typeof configOrName === 'string'
         ? this.connectServer(configOrName) : this.connectServer(configOrName),
-      disconnectServer: (name) => this.disconnectServer(name),
+      disconnectServer: (name, options) => this.disconnectServer(name, options),
       clearRetryTimer: (name) => this.clearRetryTimer(name),
       notifyRootsChanged: (name) => this.notifyRootsChanged(name),
       ensureManagedServerRootDir: (config) => this.ensureManagedServerRootDir(config),
@@ -2356,6 +2355,14 @@ export class MCPService {
 
   async deleteServerConfig(serverName: string): Promise<MCPServiceResponse> {
     return serverConfigUpdate.removeServerConfig(this.configUpdateHost(), serverName);
+  }
+
+  restoreServerConfig(deleted: MCPServerConfig): Promise<void> {
+    return serverConfigUpdate.restoreServerConfig(this.configUpdateHost(), deleted);
+  }
+
+  forgetDeleted(deleted: MCPServerConfig): Promise<void> {
+    return serverConfigUpdate.forgetDeletedServer(this.configUpdateHost(), deleted);
   }
 
   /**

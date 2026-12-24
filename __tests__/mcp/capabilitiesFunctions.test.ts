@@ -82,6 +82,30 @@ describe('listServerResources', () => {
   });
 });
 
+describe("the calling chat's folders", () => {
+  const folders = { cwd: '/code/shop', roots: ['/code/shop', '/code/blog'] };
+
+  it('go with every page of a resource list', async () => {
+    const listResources = jest.fn()
+      .mockResolvedValueOnce({ resources: [{ uri: 'file://a', name: 'A' }], nextCursor: 'two' })
+      .mockResolvedValueOnce({ resources: [{ uri: 'file://b', name: 'B' }] });
+
+    const listed = await listServerResources(makeClient({ listResources }), 'filesystem', undefined, folders);
+
+    expect(listed.resources).toHaveLength(2);
+    expect(listResources.mock.calls.map(([params]) => params)).toEqual([
+      { _meta: { flujo: folders } },
+      { cursor: 'two', _meta: { flujo: folders } },
+    ]);
+  });
+
+  it('add nothing to a list without any', async () => {
+    const listResources = jest.fn(async () => ({ resources: [] }));
+    await listServerResources(makeClient({ listResources }), 'srv', undefined, { cwd: undefined });
+    expect(listResources).toHaveBeenCalledWith(undefined, undefined);
+  });
+});
+
 describe('listServerResourceTemplates', () => {
   it('swallows method-not-found as an empty list', async () => {
     const client = makeClient({
@@ -102,6 +126,12 @@ describe('readResource', () => {
     const result = await readResource(client, 'srv', 'file://${var}/path');
     expect(result.success).toBe(true);
     expect(readMock).toHaveBeenCalledWith({ uri: 'file://RESOLVED/path' });
+  });
+
+  it.each(['app', 'relay'] as const)('leaves global variables as written when the call comes from outside (%s)', async source => {
+    const readMock = jest.fn(async () => ({ contents: [] }));
+    await readResource(makeClient({ readResource: readMock }), 'srv', 'file://${var}/path', source);
+    expect(readMock).toHaveBeenCalledWith({ uri: 'file://${var}/path' });
   });
 
   it('returns success:false with a 404 when there is no client', async () => {

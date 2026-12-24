@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import ServerCard from '@/frontend/components/mcp/MCPServerManager/ServerCard';
+import type { MCPServerConfig } from '@/shared/types/mcp';
 
 jest.mock('@/frontend/services/mcp', () => ({ mcpService: { updateServerConfig: jest.fn() } }));
 jest.mock('@/frontend/contexts/I18nContext', () => ({
@@ -25,7 +26,7 @@ describe('Connected Apps card for keyboard and screen-reader users', () => {
     render(<ServerCard name="filesystem" status="connected" path="" enabled transport="stdio" onClick={onClick} />);
     const open = screen.getByRole('button', { name: 'mcp.card.open filesystem' });
     expect(open.tagName).toBe('BUTTON');
-    open.focus();
+    act(() => open.focus());
     expect(open).toHaveFocus();
     fireEvent.click(open);
     expect(onClick).toHaveBeenCalledTimes(1);
@@ -35,5 +36,32 @@ describe('Connected Apps card for keyboard and screen-reader users', () => {
   it('adds no inner button where the whole card is already the picker button', () => {
     render(<ServerCard name="filesystem" status="connected" path="" enabled transport="stdio" pickerMode onClick={jest.fn()} />);
     expect(screen.queryByRole('button', { name: 'mcp.card.open filesystem' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the saved key while its visible name follows a machine rename', () => {
+    const config = (shownName: string) => ({
+      name: 'github-studio-pc',
+      shownName,
+      transport: 'streamable',
+      serverUrl: 'http://127.0.0.1:4200/api/fleet/machines/m_abcdefghijklmnopqrstuvwxyz/mcp/github',
+      disabled: false,
+    } as unknown as MCPServerConfig);
+    const props = {
+      name: 'github-studio-pc',
+      status: 'connected' as const,
+      path: '',
+      enabled: true,
+      transport: 'streamable' as const,
+      pickerMode: true,
+      onClick: jest.fn(),
+    };
+    const { rerender } = render(<ServerCard {...props} serverConfig={config('github · Studio PC')} />);
+
+    expect(screen.getByText('github · Studio PC')).toBeInTheDocument();
+    rerender(<ServerCard {...props} serverConfig={config('github · Rechner im Arbeitszimmer')} />);
+    const shownName = screen.getByText('github · Rechner im Arbeitszimmer');
+    expect(shownName).toBeInTheDocument();
+    expect(shownName.closest('h3')).not.toHaveClass('MuiTypography-noWrap');
+    expect(screen.queryByText('github-studio-pc')).not.toBeInTheDocument();
   });
 });

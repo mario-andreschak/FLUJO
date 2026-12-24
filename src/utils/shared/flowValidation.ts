@@ -17,6 +17,7 @@
  * checks that need them are simply skipped when absent.
  */
 import { decisionRuleIssues } from './decisionRules';
+import { standInModel } from './flowModelReplacement';
 import { findBindings } from './mcpBinding';
 import { buildHandoffToolNameMap, type HandoffTargetRef } from '@/shared/utils/handoffNaming';
 import { CONDITION_SOURCE_NODE_TYPES, EdgeCondition, isValidConditionKind, isRegexCompilable } from './edgeConditions';
@@ -72,6 +73,8 @@ export type FileAccessMcpSnapshot = Record<string, FileAccessMcpServerSnapshot>;
 export interface FlowValidationContext {
   /** Known models, for detecting a deleted/renamed bound model. Omit to skip those checks. */
   models?: Array<{ id: string; name?: string; displayName?: string; fallbackPolicy?: { modelIds: string[] } }>;
+  /** Whether another AI answers for one that was deleted, so that a run goes on with it. */
+  standInForDeletedModels?: boolean;
   /** Known MCP servers, for detecting a deleted/renamed bound server. Omit to skip. */
   servers?: Array<{ name: string; status?: string }>;
   /**
@@ -347,6 +350,7 @@ export function validateFlow(flow: VFlow, context: FlowValidationContext = {}): 
   const modelById = new Map((context.models ?? []).map((m) => [m.id, m]));
   const serverByName = new Map((context.servers ?? []).map((s) => [s.name, s]));
   const haveModels = !!context.models;
+  const standIn = context.standInForDeletedModels ? standInModel(context.models ?? [], flow?.allowedModels) : undefined;
   const haveServers = !!context.servers;
 
   const startNodes = nodes.filter((n) => getNodeType(n) === 'start');
@@ -411,12 +415,11 @@ export function validateFlow(flow: VFlow, context: FlowValidationContext = {}): 
       add('error', 'process-missing-model', `Process node "${getNodeLabel(node)}" has no model bound.`, node);
     } else if (haveModels && !modelById.has(boundModel)) {
       const cachedName = typeof props.modelName === 'string' && props.modelName ? ` (was "${props.modelName}")` : '';
-      add(
-        'error',
-        'process-model-missing',
-        `Process node "${getNodeLabel(node)}" is bound to a model that no longer exists${cachedName}.`,
-        node
-      );
+      if (standIn) {
+        add('warning', 'process-model-stand-in', `The model of process node "${getNodeLabel(node)}" was deleted${cachedName}. Another model answers until you choose one.`, node);
+      } else {
+        add('error', 'process-model-missing', `Process node "${getNodeLabel(node)}" is bound to a model that no longer exists${cachedName}.`, node);
+      }
     }
   }
 
@@ -658,7 +661,7 @@ export function validateFlow(flow: VFlow, context: FlowValidationContext = {}): 
         if (typeof bound !== 'string' || !bound) {
           add('error', 'model-decision-no-model', `Static node "${getNodeLabel(node)}" has a model decision with no model.`, node);
         } else if (haveModels && !modelById.has(bound)) {
-          add('error', 'model-decision-unknown-model', `Static node "${getNodeLabel(node)}" has a model decision with a model that no longer exists.`, node);
+          add(standIn ? 'warning' : 'error', 'model-decision-unknown-model', `Static node "${getNodeLabel(node)}" has a model decision with a model that no longer exists.`, node);
         }
       }
       if (entry && typeof entry === 'object' && 'kind' in entry && entry.kind === 'humanGate') {

@@ -11,6 +11,7 @@ import path from 'node:path';
 import {
   EXCLUDE_ISOLATED_SUITES_ENV,
   ISOLATED_TEST_FILES,
+  PERSONA_CLEANUP_TEST_FILES,
   isolatedTestPathIgnorePatterns,
   shouldExcludeIsolatedSuites,
   testPatternsForRoot,
@@ -41,7 +42,8 @@ describe('isolated test stage', () => {
     expect(script).toContain('__tests__/enduringAgents/');
     expect(script).not.toContain('--exclude-');
     expect(packageJson.scripts['test:ci']).toContain('--exclude-enduring-agents');
-    expect(packageJson.scripts['test:isolated']).not.toContain('__tests__/enduringAgents/');
+    const insideRelease = packageJson.scripts['test:isolated'].match(/__tests__\/enduringAgents\/\S+/g) ?? [];
+    expect([...insideRelease].sort()).toEqual([...PERSONA_CLEANUP_TEST_FILES].sort());
     const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/verify-enduring-agents.yml'), 'utf8');
     expect(workflow).toContain('run: npm run test:enduring-agents');
     expect(workflow).toContain('--stage=enduring-agents --results=jest-results-enduring-agents.json');
@@ -73,9 +75,9 @@ describe('isolated test stage', () => {
   });
 
   it('builds standalone MCP artifacts before running the isolated suites', () => {
-    const isolatedJob = verifyWorkflow.slice(verifyWorkflow.indexOf('  test-isolated:'));
+    const isolatedJob = verifyWorkflow.slice(verifyWorkflow.indexOf('  test-isolated-part:'), verifyWorkflow.indexOf('  test-isolated:'));
     const buildIndex = isolatedJob.indexOf('run: npm run build:mcp');
-    const testIndex = isolatedJob.indexOf('run: npm run test:isolated');
+    const testIndex = isolatedJob.indexOf('run: npm run test:isolated -- --shard=');
 
     expect(buildIndex).toBeGreaterThan(-1);
     expect(testIndex).toBeGreaterThan(buildIndex);

@@ -111,7 +111,7 @@ response = query({ prompt: prompt(), options: {
     [server, createSdkMcpServer({ name: server, version: '1.0.0', tools: tools.map(definition => tool(
       definition.name, definition.description,
       Object.fromEntries(definition.properties.map(property => [property, z.string().optional()])),
-      args => relay('tool', { server, name: definition.name, args: [args] }),
+      (args, extra) => relay('tool', { server, name: definition.name, args: [args, { _meta: extra?._meta }] }),
     )) })])),
 } });
 

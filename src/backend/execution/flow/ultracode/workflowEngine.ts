@@ -29,6 +29,7 @@ import {
   MAX_RUN_LOG_LINES,
   saveWorkflowRun,
   summarizeWorkflowResult,
+  workflowRunStored,
   workflowRunView,
   type WorkflowCallEntry,
   type WorkflowRunRecord,
@@ -82,6 +83,8 @@ interface LiveRun {
   approve?: ApproveFn;
   stopRequested: boolean;
   persist: { dirty: boolean; writing?: Promise<void> };
+  /** The script ended and its result waits for the storage. */
+  unsavedEnd: boolean;
   done: Promise<void>;
 }
 
@@ -102,6 +105,8 @@ function emit(run: LiveRun, event: Omit<Extract<RawExecutionEvent, { type: 'work
     log.warn('Could not send a workflow update to the chat', { runId: run.record.runId, error });
   }
 }
+
+const view = (run: LiveRun): WorkflowRunView => workflowRunView(run.record, run.unsavedEnd);
 
 /** Save the record; saves are coalesced, and the latest state always lands. */
 function persist(run: LiveRun): Promise<void> {
@@ -128,18 +133,19 @@ function notify(run: LiveRun): void {
   for (const wake of [...run.waiters]) wake();
 }
 
-function waitForChange(run: LiveRun, until?: number): Promise<void> {
+function waitForChange(run: LiveRun, signal: AbortSignal, until?: number): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
   return new Promise((resolve) => {
     const finish = () => {
       run.waiters.delete(finish);
       if (timer) clearTimeout(timer);
-      run.controller.signal.removeEventListener('abort', finish);
+      signal.removeEventListener('abort', finish);
       resolve();
     };
     const timer = until ? setTimeout(finish, Math.max(0, until - Date.now())) : undefined;
     timer?.unref?.();
     run.waiters.add(finish);
-    run.controller.signal.addEventListener('abort', finish, { once: true });
+    signal.addEventListener('abort', finish, { once: true });
   });
 }
 
@@ -152,26 +158,37 @@ function setStatus(run: LiveRun, status: WorkflowRunStatus, extra: { pauseReason
   notify(run);
 }
 
-/** Wait while the run is paused or waits for a go-ahead. False when it was stopped meanwhile. */
-async function mayStart(run: LiveRun, countsAsHelper: boolean): Promise<boolean> {
-  for (;;) {
-    if (run.controller.signal.aborted) return false;
-    const { status, pausedUntil } = run.record;
-    if (status === 'paused') {
-      if (pausedUntil && Date.now() >= pausedUntil) { setStatus(run, 'running'); continue; }
-      await waitForChange(run, pausedUntil);
-      continue;
+/** Nothing new starts until the run goes on; running helpers finish. */
+function pauseRun(run: LiveRun, extra: { pauseReason: string; pausedUntil?: number }): void {
+  if (run.record.status === 'running' || run.record.status === 'waiting_for_go_ahead') setStatus(run, 'paused', extra);
+}
+
+/** Gives a promise while the run is paused; it settles when to ask again. A pause whose time passed ends here. */
+function whilePaused(run: LiveRun, signal: AbortSignal): Promise<void> | undefined {
+  const { status, pausedUntil } = run.record;
+  if (status !== 'paused') return undefined;
+  if (!pausedUntil || Date.now() < pausedUntil) return waitForChange(run, signal, pausedUntil);
+  setStatus(run, 'running');
+  return undefined;
+}
+
+/** Wait while the run is paused; a new helper also waits for its go-ahead and is counted. False when the run was stopped meanwhile. */
+async function mayStart(run: LiveRun, newHelper: boolean): Promise<boolean> {
+  const { signal } = run.controller;
+  while (!signal.aborted) {
+    const paused = whilePaused(run, signal);
+    if (paused) { await paused; continue; }
+    if (!newHelper) return true;
+    if (run.record.helpersStarted < run.record.goAheadAt) {
+      run.record.helpersStarted += 1;
+      return true;
     }
-    if (countsAsHelper && run.record.helpersStarted >= run.record.goAheadAt) {
-      if (status !== 'waiting_for_go_ahead') {
-        setStatus(run, 'waiting_for_go_ahead', { pauseReason: `It started ${run.record.helpersStarted} helpers. Continue to let it start more.` });
-      }
-      await waitForChange(run);
-      continue;
+    if (run.record.status !== 'waiting_for_go_ahead') {
+      setStatus(run, 'waiting_for_go_ahead', { pauseReason: `It started ${run.record.helpersStarted} helpers. Continue to let it start more.` });
     }
-    if (status === 'waiting_for_go_ahead') setStatus(run, 'running');
-    return true;
+    await waitForChange(run, signal);
   }
+  return false;
 }
 
 function nextKey(run: LiveRun, hash: string): string {
@@ -275,7 +292,6 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
     state: 'waiting', startedAt: Date.now(), attempts: 0,
   };
   putEntry(run, entry);
-  run.record.helpersStarted += 1;
   void persist(run);
   emit(run, { change: 'helper', helper: helperView(entry), helperCount: run.record.helpersStarted });
 
@@ -296,6 +312,7 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
       ...(run.record.nodeId ? { parentNodeId: run.record.nodeId } : {}),
       signal: combineAbortSignals(run.controller.signal, helper.controller.signal),
       deliverToParent: false,
+      heldBack: (signal) => whilePaused(run, signal),
     };
     const result = await startHelper(request, {
       onProgress: (event) => {
@@ -328,12 +345,10 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
       if (kind !== 'other') {
         // A usage limit pauses the whole run; it goes on after the reset (or a click when credits ran out).
         const pausedUntil = kind === 'usage-limit' ? usageLimitResetAt(result.error ?? '') ?? Date.now() + USAGE_LIMIT_PAUSE_MS : undefined;
-        if (run.record.status === 'running') {
-          setStatus(run, 'paused', {
-            pauseReason: kind === 'usage-limit' ? 'An AI reached its usage limit; the run goes on after the reset.' : 'An AI has no credits left. Add credits, then continue the run.',
-            ...(pausedUntil ? { pausedUntil } : {}),
-          });
-        }
+        pauseRun(run, {
+          pauseReason: kind === 'usage-limit' ? 'An AI reached its usage limit; the run goes on after the reset.' : 'An AI has no credits left. Add credits, then continue the run.',
+          ...(pausedUntil ? { pausedUntil } : {}),
+        });
         entry.attempts -= 1;
         if (await mayStart(run, false)) continue;
       }
@@ -410,6 +425,21 @@ async function handleCall(run: LiveRun, name: string, args: Record<string, unkno
   }
 }
 
+/** Says that the run ended once its result is stored. A person's Stop does not wait for a storage that refuses it. */
+async function sayFinished(run: LiveRun): Promise<void> {
+  const { record } = run;
+  run.unsavedEnd = !run.stopRequested;
+  await persist(run);
+  if (!run.controller.signal.aborted) {
+    await new Promise<void>((resolve) => {
+      run.controller.signal.addEventListener('abort', () => resolve(), { once: true });
+      void workflowRunStored(record.runId).then(resolve);
+    });
+  }
+  run.unsavedEnd = false;
+  emit(run, { change: 'finished', status: record.status, usage: { ...record.usage }, helperCount: record.helpersStarted, ...(record.error ? { error: record.error } : {}) });
+}
+
 async function execute(run: LiveRun): Promise<void> {
   const { record } = run;
   record.executions += 1;
@@ -455,8 +485,7 @@ async function execute(run: LiveRun): Promise<void> {
     for (const line of outcome.logs.split('\n').filter(Boolean)) record.logs.push({ at: Date.now(), message: line.slice(0, 2_000) });
     if (record.logs.length > MAX_RUN_LOG_LINES) record.logs.splice(0, record.logs.length - MAX_RUN_LOG_LINES);
   }
-  await persist(run);
-  emit(run, { change: 'finished', status: record.status, usage: { ...record.usage }, helperCount: record.helpersStarted, ...(record.error ? { error: record.error } : {}) });
+  await sayFinished(run);
   if (record.taskId) {
     await patchTask(record.taskId, record.status === 'completed'
       ? { status: 'completed', outputText: summarizeWorkflowResult(record) }
@@ -468,7 +497,7 @@ async function execute(run: LiveRun): Promise<void> {
     try {
       if (await deliverWorkflowResult(record)) {
         record.deliveredExecution = record.executions;
-        await saveWorkflowRun(record).catch(() => undefined);
+        await persist(run);
       }
     } catch (error) {
       log.warn('Could not hand the workflow result to the chat', { runId: record.runId, error });
@@ -490,6 +519,7 @@ function launch(record: WorkflowRunRecord, extras: { stepTools?: StepToolsSnapsh
     ...(extras.approve ? { approve: extras.approve } : {}),
     stopRequested: false,
     persist: { dirty: false },
+    unsavedEnd: false,
     done: Promise.resolve(),
   };
   const key = runKey(record.runId);
@@ -501,7 +531,8 @@ function launch(record: WorkflowRunRecord, extras: { stepTools?: StepToolsSnapsh
       log.error('A workflow run ended with an unexpected error', { runId: record.runId, error });
       record.status = 'failed';
       record.error = error instanceof Error ? error.message : String(error);
-      await persist(run);
+      record.finishedAt = Date.now();
+      await sayFinished(run);
     } finally {
       if (runs.get(key) === run) runs.delete(key);
     }
@@ -583,14 +614,17 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
 
 export async function getWorkflowRun(runId: string): Promise<WorkflowRunView | null> {
   const live = runs.get(runKey(runId));
-  if (live) return workflowRunView(live.record);
+  if (live) return view(live);
   const stored = await loadWorkflowRun(runId);
   return stored ? workflowRunView(stored) : null;
 }
 
 export async function listConversationWorkflowRuns(conversationId: string): Promise<WorkflowRunView[]> {
   const stored = await listWorkflowRuns({ conversationId });
-  return stored.map((record) => workflowRunView(runs.get(runKey(record.runId))?.record ?? record));
+  return stored.map((record) => {
+    const live = runs.get(runKey(record.runId));
+    return live ? view(live) : workflowRunView(record);
+  });
 }
 
 export type WorkflowControlResult = { ok: true; run: WorkflowRunView } | { ok: false; error: string };
@@ -599,12 +633,11 @@ function belongs(record: WorkflowRunRecord | undefined | null, conversationId?: 
   return Boolean(record && (!conversationId || record.conversationId === conversationId));
 }
 
-/** Let new helpers wait; running helpers finish. */
 export async function pauseWorkflowRun(runId: string, conversationId?: string): Promise<WorkflowControlResult> {
   const run = runs.get(runKey(runId));
   if (!run || !belongs(run.record, conversationId)) return { ok: false, error: 'That workflow is not running.' };
-  if (run.record.status === 'running') setStatus(run, 'paused', { pauseReason: 'Paused by a person.' });
-  return { ok: true, run: workflowRunView(run.record) };
+  pauseRun(run, { pauseReason: 'Paused by a person.' });
+  return { ok: true, run: view(run) };
 }
 
 /**
@@ -622,13 +655,13 @@ export async function continueWorkflowRun(
     if (live.record.status === 'waiting_for_go_ahead') live.record.goAheadAt = live.record.helpersStarted + GO_AHEAD_EVERY;
     if (live.record.status === 'paused' || live.record.status === 'waiting_for_go_ahead') setStatus(live, 'running');
     if (options.stepTools && !live.stepTools) live.stepTools = options.stepTools;
-    return { ok: true, run: workflowRunView(live.record) };
+    return { ok: true, run: view(live) };
   }
   const stored = await loadWorkflowRun(runId);
   if (!belongs(stored, options.conversationId)) return { ok: false, error: 'There is no such workflow in this chat.' };
   if (stored.status === 'completed') return { ok: false, error: 'That workflow already finished.' };
   const resumed = await resumeRecord(stored, options);
-  return { ok: true, run: workflowRunView(resumed.record) };
+  return { ok: true, run: view(resumed) };
 }
 
 async function resumeRecord(stored: WorkflowRunRecord, extras: { stepTools?: StepToolsSnapshot; approve?: ApproveFn }): Promise<LiveRun> {
@@ -666,7 +699,7 @@ export async function stopWorkflowRun(runId: string, conversationId?: string): P
   run.controller.abort();
   notify(run);
   await run.done;
-  return { ok: true, run: workflowRunView(run.record) };
+  return { ok: true, run: view(run) };
 }
 
 function helperAt(runId: string, position: number, conversationId?: string): { run: LiveRun; helper: LiveHelper } | undefined {

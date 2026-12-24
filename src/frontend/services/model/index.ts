@@ -21,13 +21,6 @@ export interface ModelResult {
   error?: string;
   /** Multi-user mode (#575): someone else saved this model first; nothing was saved. */
   conflict?: EditConflict;
-  trashId?: string;
-  counts?: {
-    runningCopies: number;
-    needsReplacement: number;
-    flows: number;
-    fallbackPolicies: number;
-  };
 }
 
 /** A failed request, with the answer the server gave. */
@@ -341,19 +334,9 @@ class ModelService {
         displayName: model.displayName 
       });
 
-      const response = await fetch(`/api/model/${encodeURIComponent(id)}`, {
+      await this.fetchWithErrorHandling(`/api/model/${encodeURIComponent(id)}`, {
         method: 'DELETE',
       });
-      if (!response.ok) {
-        const data = await response.json().catch(() => null) as { error?: string } | null;
-        throw new ModelRequestError(data?.error || `Request failed with status ${response.status}`, response.status, data);
-      }
-      const counts = {
-        runningCopies: Number(response.headers.get('X-FLUJO-Running-Copies') ?? 0),
-        needsReplacement: Number(response.headers.get('X-FLUJO-Needs-Replacement') ?? 0),
-        flows: Number(response.headers.get('X-FLUJO-Flows') ?? 0),
-        fallbackPolicies: Number(response.headers.get('X-FLUJO-Fallback-Policies') ?? 0),
-      };
       
       // Log successful deletion
       log.debug('Model deleted successfully', { 
@@ -363,11 +346,7 @@ class ModelService {
 
       this.notifyCatalogChanged();
 
-      return {
-        success: true,
-        trashId: response.headers.get('X-FLUJO-Trash-Id') ?? undefined,
-        counts,
-      };
+      return { success: true };
     } catch (error) {
       // Get model details for error logging if possible
       let displayName: string | undefined;
@@ -456,6 +435,7 @@ class ModelService {
     apiKey?: string,
     profileId?: string,
     throwOnError = false,
+    keyChosenHere = false,
   ): Promise<NormalizedModel[]> {
     try {
       log.debug('Fetching provider models', {
@@ -479,6 +459,7 @@ class ModelService {
           // The key the user just typed (or a "${global:VAR}" binding). Lets us fetch the
           // provider's model list for a brand-new model WITHOUT first persisting it to disk.
           apiKey,
+          ...(keyChosenHere ? { keyChosenHere } : {}),
         }),
       });
       

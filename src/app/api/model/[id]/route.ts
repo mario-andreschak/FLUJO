@@ -123,16 +123,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
     }
     await recordChange(editor, { kind: 'model', itemId: id, action: 'deleted', before, after: null });
 
-    return new Response(null, {
-      status: 204,
-      headers: {
-        ...(result.trashId ? { 'X-FLUJO-Trash-Id': result.trashId } : {}),
-        'X-FLUJO-Running-Copies': String(result.deleteSummary?.runningCopies ?? 0),
-        'X-FLUJO-Needs-Replacement': String(result.deleteSummary?.needsReplacement ?? 0),
-        'X-FLUJO-Flows': String(result.deleteSummary?.flows ?? 0),
-        'X-FLUJO-Fallback-Policies': String(result.deleteSummary?.fallbackPolicies ?? 0),
-      },
-    });
+    return new Response(null, { status: 204 });
   } catch (error) {
     log.error('Error handling DELETE request', error);
     return new Response(JSON.stringify({ error: 'Internal server error' }), {

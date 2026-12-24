@@ -10,6 +10,10 @@ export enum StorageKey {
   AVATAR_WORLD = 'avatar_world',
   FLOWS = 'flows',
   TICKETS = 'tickets',
+  /** Starts of automations that still have to run, one file each. */
+  SCHEDULER_STARTS = 'scheduler-starts',
+  /** Deleted things that can still be brought back, one file each. */
+  TRASH = 'trash',
   CHAT_HISTORY = 'history',
   THEME = 'theme',
   // Visual generation is stored separately from light/dark for backwards
@@ -73,8 +77,6 @@ export enum StorageKey {
   // entities each installed package created, so re-installs are idempotent and
   // the status endpoint can report the last outcome. Never stores secret values.
   PACKAGE_INSTALLS = 'package_installs',
-  /** Complete deleted records and their reference snapshots, retained for 30 days. */
-  TRASH = 'trash',
   // Experimental features toggle (issue #184): a single boolean gating
   // in-progress/unstable UI (e.g. the Waves nav entry). UI-only flag.
   EXPERIMENTAL_SETTINGS = 'experimental_settings',
@@ -106,6 +108,8 @@ export enum StorageKey {
 export const StorageKeys = {
   MODELS: StorageKey.MODELS,
   FLOWS: StorageKey.FLOWS,
+  SCHEDULER_STARTS: StorageKey.SCHEDULER_STARTS,
+  TRASH: StorageKey.TRASH,
   CHAT_HISTORY: StorageKey.CHAT_HISTORY,
   THEME: StorageKey.THEME,
   THEME_STYLE: StorageKey.THEME_STYLE,
@@ -140,7 +144,6 @@ export const StorageKeys = {
   MCP_SHIPPED_FLUJO_REPAIR_MIGRATION_V7: StorageKey.MCP_SHIPPED_FLUJO_REPAIR_MIGRATION_V7,
   MCP_SHIPPED_BASH_REPAIR_MIGRATION_V8: StorageKey.MCP_SHIPPED_BASH_REPAIR_MIGRATION_V8,
   PACKAGE_INSTALLS: StorageKey.PACKAGE_INSTALLS,
-  TRASH: StorageKey.TRASH,
   EXPERIMENTAL_SETTINGS: StorageKey.EXPERIMENTAL_SETTINGS,
   REGISTRY_ACCOUNT: StorageKey.REGISTRY_ACCOUNT,
   REGISTRY_SETTINGS: StorageKey.REGISTRY_SETTINGS,

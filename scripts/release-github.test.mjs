@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-  dispatchRelease, followBudget, followMoves, MainMovedError, readMainFacts, startReleaseRun, followDecision, inFlightDecision, isLoginError, jobStartedWriting, landVersionCommit,
+  cancelLandedPullRequestCheck, dispatchRelease, followBudget, followMoves, MainMovedError, readMainFacts, startReleaseRun, followDecision, inFlightDecision, isLoginError, jobStartedWriting, landVersionCommit,
   QUIET_ATTEMPTS, readInFlight, readReleaseWorkflow, resumeRelease, staleRecordReason, validateReleaseRun, watchRelease,
 } from './release-github.mjs';
 
@@ -275,6 +275,51 @@ test('a rate-limited merge waits for the reset instead of failing the release (#
     now: () => clock, wait: async (ms) => { clock += ms; } }), repo.merged);
   assert.ok(clock >= 40 * 60_000, 'it waited the rate limit out');
   assert.equal(github.calls.some((args) => args.includes('--auto')), false);
+});
+
+// --- The merged release pull request's own check ----------------------------
+
+const BUMP = 'e'.repeat(40);
+const ownCheck = (fields = {}) => ({ id: 7, event: 'pull_request', head_sha: BUMP, head_branch: `release/${VERSION}`, status: 'in_progress', ...fields });
+/** GitHub with these checks of the commit; the list may still be empty for the first `after` looks. */
+function checksOf(runs, { after = 0, failing = null } = {}) {
+  const cancelled = [];
+  let looks = 0;
+  const gh = (args) => {
+    if (args.includes('POST')) { cancelled.push(args.at(-1)); return ''; }
+    if (failing) throw new Error(failing);
+    assert.match(args[1], new RegExp(`actions/workflows/verify\\.yml/runs\\?event=pull_request&head_sha=${BUMP}`));
+    looks += 1;
+    return JSON.stringify({ workflow_runs: looks > after ? runs : [] });
+  };
+  return { gh, cancelled };
+}
+const stopOwnCheck = async (github) => {
+  let clock = 0;
+  const said = [];
+  const ids = await cancelLandedPullRequestCheck({ gh: github.gh, version: VERSION, localSha: BUMP, now: () => clock, wait: async (ms) => { clock += ms; }, log: (line) => said.push(line) });
+  return { ids, clock, said: said.join('\n') };
+};
+
+test('the check of the merged release pull request is stopped, and nothing else', async () => {
+  const github = checksOf([ownCheck(), ownCheck({ id: 8, event: 'push', head_branch: 'main' }), ownCheck({ id: 9, head_branch: 'feature' }), ownCheck({ id: 10, head_sha: SHA }), ownCheck({ id: 11, status: 'completed' })]);
+  assert.deepEqual((await stopOwnCheck(github)).ids, [7]);
+  assert.deepEqual(github.cancelled, ['repos/mario-andreschak/FLUJO/actions/runs/7/cancel']);
+});
+
+test('a check GitHub shows a little later is still found, and a finished or missing one ends the look', async () => {
+  assert.deepEqual((await stopOwnCheck(checksOf([ownCheck()], { after: 2 }))).ids, [7]);
+  const finished = await stopOwnCheck(checksOf([ownCheck({ status: 'completed' })]));
+  assert.deepEqual([finished.ids, finished.clock], [[], 0]);
+  const missing = await stopOwnCheck(checksOf([]));
+  assert.deepEqual(missing.ids, []);
+  assert.ok(missing.clock <= 60_000);
+});
+
+test('GitHub refusing to stop that check never fails the release', async () => {
+  const refused = await stopOwnCheck(checksOf([ownCheck()], { failing: 'gh: Resource not accessible by integration (HTTP 403)' }));
+  assert.deepEqual(refused.ids, []);
+  assert.match(refused.said, /keeps running: gh: Resource not accessible/);
 });
 
 // --- Starting the run, and watching it (#1591, #1616, #1662) -----------------

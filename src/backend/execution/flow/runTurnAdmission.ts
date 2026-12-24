@@ -1,17 +1,20 @@
 // Admits a turn's messages into the conversation and pins the flow of a new one.
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { getConversationStates } from './conversationStateRegistry';
 import { traceMark, traceSpan } from './turnTrace';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { ERROR_ACTION, type SharedState } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { flowService } from '@/backend/services/flow/index';
+import { readTrashItems } from '@/backend/services/trash';
 import { Flow } from '@/shared/types/flow';
 import { StorageKey } from '@/shared/types/storage';
 import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult } from './runFlowContract';
 import type { RunStateSource } from './runStateLoading';
 import { stampTurnClock } from './messageClock';
+import { giveToolCallsOwnIds } from './toolCallIds';
 
 const log = createLogger('backend/execution/flow/runTurnAdmission');
 
@@ -33,12 +36,21 @@ export type TurnAdmission = {
   finalizeRun: (result: Omit<FlowRunResult, 'runId'>) => FlowRunResult;
 };
 
+/** A helper that was deleted while the agent that starts it was already at work. */
+async function flowKeptForParent(flowId: string, parentRunId: string | undefined): Promise<Flow | undefined> {
+  const parentStartedAt = parentRunId && getConversationStates().get(parentRunId)?.statisticsRunStartedAt;
+  if (!parentStartedAt) return undefined;
+  const deleted = await readTrashItems<Flow>({ kind: 'flow', itemId: flowId });
+  return deleted.find((item) => item.deletedAt >= parentStartedAt)?.payload;
+}
+
 /**
  * Admits this request's messages: a new conversation resolves and pins its
  * flow, takes the caller's messages and saves its first snapshot; an existing
  * one replaces or extends its transcript and resets per-turn debugger state.
- * A keyed follow-up of a finished child starts a new turn at Start. Returns
- * the finished error result when no flow can be resolved.
+ * A keyed follow-up of a finished child starts a new turn at Start. Repeated
+ * tool-call ids get their own. Returns the finished error result when no flow
+ * can be resolved.
  */
 export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowRunResult | undefined> {
   const { sharedState, stateSource, input, data, effectiveConvId, storageKey, userTurn, flujodebug, admittedMessageIds, finalizeRun } = admission;
@@ -93,7 +105,8 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     // Loaded conversations deliberately keep their original snapshot (or its
     // absence for legacy runs); current catalog data is not historical proof.
     if (!input.flowDefinition) {
-      resolvedFlow ??= await flowService.getFlow(resolvedFlowId) ?? undefined;
+      resolvedFlow ??= await flowService.getFlow(resolvedFlowId)
+        ?? await flowKeptForParent(resolvedFlowId, input.parentRunId);
       if (resolvedFlow) sharedState.flowSnapshot = structuredClone(resolvedFlow);
       traceMark('flow.resolved');
     }
@@ -221,5 +234,6 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     sharedState.isCancelled = false;
   }
 
+  giveToolCallsOwnIds(sharedState);
   return undefined;
 }

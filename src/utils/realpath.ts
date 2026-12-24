@@ -12,3 +12,12 @@ export function realpath(target: string): Promise<string> {
     fs.realpath(target, (error, resolved) => (error ? reject(error) : resolve(resolved)));
   });
 }
+
+/**
+ * The one spelling the operating system gives a path, whichever short name or
+ * letter case it was asked with. Compare it only with another path that came
+ * from here; to ask whether a path contains a link, use {@link realpath}.
+ */
+export function canonicalRealpath(target: string): Promise<string> {
+  return fs.promises.realpath(target);
+}

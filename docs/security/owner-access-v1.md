@@ -60,7 +60,8 @@ An OpenAI execution grant authorizes owner-configured flows and their effects;
 it is not an OS/process or model-spend limit. Review those flows before issuance.
 
 The existing exposure and Origin checks still apply. Exact OAuth callbacks
-(MCP GET/form POST and registry GET), POST token-authenticated webhooks, and the
+(MCP GET/form POST and registry GET), POST token-authenticated webhooks, POST
+signed MCP events (`/api/webhooks/mcp/{id}`), and the
 six existing snapshot routes with their exact methods retain their own protocol
 authentication; snapshot routes keep the separate control bearer. OAuth
 initiate/reset require owner authority once the profile is enabled. A callback

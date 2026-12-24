@@ -37,6 +37,7 @@ import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
 import { createLogger } from '@/utils/logger';
 import { Model } from '@/shared/types';
 import { resolveModelAdapter } from '@/shared/types/model/provider';
+import { keyDestinationName, sameKeyDestination } from '@/shared/types/model/keyDestination';
 import { getModelService, ModelResult } from '@/frontend/services/model';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { collectFolders } from '@/utils/shared/cardGrouping';
@@ -52,11 +53,7 @@ import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { navigateWorkspaceRoute } from '@/frontend/utils/workspaceNavigation';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import FallbackPolicyDialog from '@/frontend/components/models/FallbackPolicyDialog';
-import {
-  RecentlyDeletedMenu,
-  TrashUndoToast,
-  type DeletedNotice,
-} from '@/frontend/components/trash/TrashActions';
+import ConfirmDeleteDialog from '@/frontend/components/shared/ConfirmDeleteDialog';
 import { useHydrated } from '@/frontend/hooks/useBrowserValue';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 
@@ -79,14 +76,14 @@ const blankModelDraft = (): Model => ({
 } as Model);
 
 export default function ModelClient() {
-  const { t, tp, formatList } = useI18n();
+  const { t, formatList } = useI18n();
   const { settings } = useStorage();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [models, setModels] = useState<Model[]>([]);
   const [modelsLoaded, setModelsLoaded] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [deletedNotice, setDeletedNotice] = useState<DeletedNotice | null>(null);
   // #372: caret placed automatically; this page scrolls the document, so the
   // search toolbar also needs to stay pinned while scrolling (see wrapper below).
   const searchInputRef = useAutoFocusSearch();
@@ -208,6 +205,9 @@ export default function ModelClient() {
         // Refresh models list
         const updatedModels = await service.loadModels();
         setModels(updatedModels);
+        if (model.ApiKey && !result.model?.ApiKey) {
+          setError(t('models.modal.apiKeyNeededAgain', { place: keyDestinationName(models.find(item => item.id === model.id) ?? model) }));
+        }
 
         // Save and cancel consume the same modal history entry.
         await handleCloseModal();
@@ -300,6 +300,7 @@ export default function ModelClient() {
           model.provider === candidate.provider &&
           resolveModelAdapter(model.provider, model.adapter) === resolveModelAdapter(candidate.provider, candidate.adapter) &&
           model.name.trim().toLowerCase() === candidate.name.trim().toLowerCase() &&
+          (!candidate.ApiKey?.trim() || candidate.provider === 'ollama' || sameKeyDestination(model, candidate)) &&
           (candidate.provider !== 'azure' || (
             (model.baseUrl || '').replace(/\/+$/, '').toLowerCase() ===
               (candidate.baseUrl || '').replace(/\/+$/, '').toLowerCase() &&
@@ -364,6 +365,9 @@ export default function ModelClient() {
     }
   };
 
+  const confirmDeleteModel = models.find(model => model.id === confirmDeleteId);
+  const requestDelete = async (modelId: string) => { setConfirmDeleteId(modelId); };
+
   const handleDelete = async (modelId: string) => {
     if (deletingModelIdsRef.current.has(modelId)) return;
     deletingModelIdsRef.current.add(modelId);
@@ -374,12 +378,6 @@ export default function ModelClient() {
       const result = await service.deleteModel(modelId);
       if (result.success) {
         setModels(await service.loadModels());
-        if (result.trashId) {
-          const parts = [t('trash.deleted')];
-          if (result.counts?.runningCopies) parts.push(tp('trash.runningCopies', result.counts.runningCopies, { count: result.counts.runningCopies }));
-          if (result.counts?.needsReplacement) parts.push(tp('trash.needsReplacement', result.counts.needsReplacement, { count: result.counts.needsReplacement }));
-          setDeletedNotice({ trashId: result.trashId, message: parts.join(' ') });
-        }
         return;
       }
       const reloaded = await service.tryLoadModels();
@@ -398,8 +396,6 @@ export default function ModelClient() {
       setIsLoading(false);
     }
   };
-
-  const requestDelete = (modelId: string) => handleDelete(modelId);
 
   // Assign or clear a model's organizing folder (#80). Reuses the normal update
   // path: we re-load the fresh record (whose ApiKey arrives MASKED from the
@@ -605,7 +601,6 @@ export default function ModelClient() {
             sx={{ maxWidth: { sm: 300 }, width: '100%' }}
           />
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            <RecentlyDeletedMenu kind="model" onRestored={reloadModels} />
             {/* A fallback needs at least two AIs to choose between (#1567). */}
             {models.filter(item => !item.fallbackPolicy).length >= 2 && (
               <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setPolicyDraft({
@@ -744,10 +739,11 @@ export default function ModelClient() {
           />
         ) : null
       }
-      <TrashUndoToast
-        notice={deletedNotice}
-        onClose={() => setDeletedNotice(null)}
-        onRestored={reloadModels}
+      <ConfirmDeleteDialog
+        name={confirmDeleteModel ? confirmDeleteModel.displayName || confirmDeleteModel.name : null}
+        confirmLabel={t('models.card.deleteAria')}
+        onCancel={() => setConfirmDeleteId(null)}
+        onConfirm={() => { if (confirmDeleteId) void handleDelete(confirmDeleteId); setConfirmDeleteId(null); }}
       />
     </>
   );

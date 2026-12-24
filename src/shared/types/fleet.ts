@@ -294,6 +294,11 @@ export interface FleetLinkRecord {
    * again" line, so a restart neither repeats the first nor loses the second.
    */
   unreachableSince?: string;
+  /**
+   * Since when this machine took too long to answer. Kept apart from `unreachableSince` because a busy machine may
+   * still be online; cleared when it answers again.
+   */
+  slowSince?: string;
   /** The relay that passed calls on to this machine last time, when `lastRoute` is `relay`. */
   lastRelayVia?: string;
   revokedAt?: string;
@@ -415,6 +420,10 @@ export interface FleetMachineView {
   flujoVersion?: string;
   platform?: string;
   lastSeenAt?: string;
+  /** The machine answers, but its description took too long: what is shown here is from this time. */
+  slowDescriptionAt?: string;
+  /** Part of what is shown is an older value, because the machine still reads the newer one. */
+  stillReading?: boolean;
   scopesGranted: FleetScope[];
   scopesHeld: FleetScope[];
   managed?: Omit<FleetProviderMachineRef, 'resources'>;
@@ -502,6 +511,8 @@ export interface FleetEvent {
     | 'problem';
   text: string;
   problem?: FleetProblem;
+  /** `machine.reachable`: whether the machine had been away or had taken too long to answer. */
+  recoveredFrom?: 'away' | 'slow';
   /** For pulses on the map: the machine a call went to. */
   toMachineId?: string;
   /** `machine.step`: the creation this step belongs to (before the new machine has a fleet id). */
@@ -914,6 +925,8 @@ export interface FleetLocalDescription extends SignedFleetMachineCard, FleetLoca
   lastFleetCallAt?: string;
   /** Parts that could not be read; everything else is still filled in. */
   problems?: FleetProblem[];
+  /** Parts that take long to read: they show their last known value until the read ends. */
+  stillReading?: string[];
 }
 
 export interface FleetAccountRequest {

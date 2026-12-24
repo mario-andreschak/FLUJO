@@ -738,12 +738,29 @@ $0.10). The key is read from the file and never printed.
   boolean wins; otherwise running chats in `counts` or `resources`, or a
   working, running or starting team, mean busy (a FACTORY fleet is listed but
   runs elsewhere, so it does not keep the machine awake). The machine sleeps
-  only when it is not busy, or when it has not answered for three sweeps
-  while its provider reports it running.
+  only when it is not busy, or when it has not answered for three sweeps while
+  its provider reports it running. When those sweeps ran out of time, its
+  signed machine card is asked too: a machine that answers there stays awake,
+  and the person is told once that it is too slow to say whether it works.
 - `GET /api/fleet/local/describe` answers `FleetLocalDescription`: the signed
   card, `counts`, `swarms` (`listFleetSwarms({ machineId: thisMachineId() })`,
   teams and FACTORY fleets) and `busy`, which is true while any conversation
-  of any workspace is running or a team works.
+  of any workspace is running or a team works. That is taken from the chats in
+  memory and the team records alone, never from an older value; while the
+  records are not known it is true. Callers in one workspace join
+  the same running read even after 15 seconds; a completed answer is kept for
+  15 seconds from when the read ends.
+- Each description part has one running read per workspace. After six seconds
+  the description answers with that part's last completed value and names it in
+  `stillReading`; the panel says so quietly. The read keeps going in the
+  background and its result is reused; one that has not ended after a minute is
+  replaced by a fresh one. Parts that take more than three seconds are named
+  with their duration in the log.
+- A linked machine whose background description gets `PEER_TIMEOUT` while its
+  signed card still answers keeps its last complete description and stays
+  online (a cloud machine keeps the state its provider names). Its panel says
+  "Answers slowly, seen ..." quietly instead of showing a red problem. When the
+  card does not answer either, it is offline as before.
 - Use wakes, looking does not: `fleetFetch` wakes a sleeping machine
   (`ensureAwake`) and counts as use (`noteActivity`) unless the call is made
   with `background: true`. The sleep sweep's own question and the directory
@@ -898,6 +915,10 @@ them through its own stores, so encryption stays per machine.
   `effort`. A member on another machine runs its turns there through
   `/v1/chat/conversations` over the link; its board tools come back to this
   machine's board through the link (`/api/ultrateam/[teamId]/board`).
+- A team started without a chat (from a linked machine or through
+  `POST /api/ultrateam`) gets a chat with the built-in agent's tools, so its
+  members on that machine have a shell and files. The tests a task was given
+  out with run on the machine that holds the team (`teamGates.ts`, #1965).
 - Members can be added, removed, given another model, effort or machine, or
   "replaced" (a fresh agent takes over the same board seat, which is how a
   failed member's work moves on, #1880).
@@ -1414,14 +1435,28 @@ like every other owner write.
   next one.
 - Problems and activity lines name a linked machine the way this machine
   calls it (its name here, else its own name).
+- The newest 500 lines of the activity list are kept in `fleet/events.json`
+  with their ids, so the list survives a restart and an event stream goes on
+  after its last line. Calls between machines (`rpc`, the pulses on the map)
+  and the steps of making a machine are only kept in memory and never take the
+  place of a line. A burst is saved once, after two seconds, and a FLUJO that
+  shuts down saves what is left while it stops its tool servers. A line in the
+  file that cannot be used is left out; a damaged file starts an empty list.
+  While the file cannot be read, Fleet works and lists what happens now, tries
+  again with growing pauses, never writes over the file, and adds the saved
+  lines once it can read them.
 - A machine no route reaches ("cannot be reached right now", or an open line
   this machine keeps there that cannot connect) is put on the activity list
   once, and once more as a `machine.reachable` event ("can be reached again")
   when any route reaches it, however often the page, the open lines or the
   relays try it in between (#1947). `FleetLinkRecord.unreachableSince` keeps
   that it is away, so a restart neither repeats the first line nor loses the
-  second; linking the machine again starts afresh. Every other problem with a
-  linked machine is put on the list once until the machine answers again.
+  second; linking the machine again starts afresh.
+- A machine that takes too long to answer is slow, not away. Its timeout is
+  listed once and its next answer adds one "answers again" line.
+  `FleetLinkRecord.slowSince` keeps that state across a restart. Every other
+  problem with a linked machine is put on the list once until the machine
+  answers again.
 - In multi-user mode a linked machine's loopback call acts as the
   installation's first active admin; without one, or with a damaged accounts
   file, the call is refused with `PEER_REFUSED` saying so.
@@ -1532,8 +1567,14 @@ board and its lead stay on the machine that started the team ("home").
 `listFleetSwarms({ machineId?, now? })` in `swarms.ts` answers the Ultrateams
 of every workspace on this machine (working and paused ones, and ended ones
 from the last 24 hours) and, when a FACTORY fleet server is set up, its
-fleets. A FACTORY server that cannot be read is recorded once per 10 minutes
-as a fleet `problem` event and leaves the teams in the answer.
+fleets. Each team is read with `ultrateamFleetSummary`, without its messages or
+event history. When a team finishes (after its answer reached the chat and its
+last turn ended) or is stopped (after its turns were cut off), its summary is
+saved in the team record before its board closes; later descriptions use only
+that saved value. It is saved only when the board was really read; otherwise,
+and for a record from an older FLUJO, the next description reads and saves it.
+A FACTORY server that cannot be read is recorded once per 10 minutes as a
+fleet `problem` event and leaves the teams in the answer.
 `FleetSwarmSummary.workspace` names a team's workspace when it is not the
 default one.
 ### Copy and receive on the wire (#1887)
@@ -1646,9 +1687,10 @@ default one.
     FLUJO runs it like any tool call of the chat (`fleetCallerTools.ts`: this
     chat's approvals, hooks, timeouts and Stop) and sends the result back as a
     `function_call_output` item with `previous_response_id`, and the run there
-    goes on. When the other machine no longer keeps that response
-    (`previous_response_not_found`, for example after a restart) the whole
-    turn is sent again. A tool the chat offers that nothing here can run is
+    goes on. Waiting responses survive a restart on that machine. When the
+    other machine no longer keeps one (`previous_response_not_found`, for
+    example after it expired or its chat was deleted) the whole turn is sent
+    again. A tool the chat offers that nothing here can run is
     refused before the turn starts, never dropped.
   - The other machine's tool steps arrive as `mcp_call` items and show in the
     chat like any agent's tool calls, named "<server> · <machine>", also in
@@ -1731,6 +1773,15 @@ default one.
   - A tool server becomes a streamable tool server pointing at
     `/api/fleet/machines/[machineId]/mcp/[server]`, which passes MCP requests
     (with their session headers) to the other machine's `/mcp-proxy/[server]`.
+    A new app is saved under `<app>-<machine>` without an English `on`. If that
+    key already belongs to any other app, the machine id makes it distinct;
+    creating it is atomic, so another save that wins the same key is kept and
+    this save reloads the list and chooses another key. Existing `-on-` keys
+    stay unchanged. The Apps page, its windows, Quick Chat and the app pickers
+    show `<app> · <current machine name>` without changing the saved key, so a
+    machine rename follows everywhere. When two shown names would be alike, each
+    app of another machine also shows the short machine id, as models do:
+    `<app> · <machine> (abcdef)`. A name the person gave the app wins.
   - Both relays accept only the relay token that "use here" created for that
     machine (`<data>/fleet/relay.json` keeps hashes only). Each token belongs
     to the one model or tool server it was made for, in its workspace: a

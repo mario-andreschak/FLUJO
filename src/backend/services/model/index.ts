@@ -23,7 +23,6 @@ import {
   normalizeReasoningEffortOptions,
   validateModelConfiguration,
 } from '@/shared/types/model/provider';
-import { MASKED_API_KEY } from '@/shared/types/constants';
 import {
   encryptApiKey,
   decryptApiKey,
@@ -38,8 +37,9 @@ import {
   getProviderFromBaseUrl
 } from './provider';
 import { modelCache, filterModels } from './cache';
-import { sameCatalogueEndpoint } from './catalogueDestination';
+import { keyForDestination, keyNeededMessage, type KeyRequest } from './storedKey';
 import { testModelConnection } from './testConnection';
+import { keyDestinationName } from '@/shared/types/model/keyDestination';
 import { ModelTestResult } from '@/shared/types/model/response';
 import { getCompletionAdapter, type ModelCaller } from './adapters';
 import { resolveCompletionAdapterRoute } from './adapters/completionRoute';
@@ -64,12 +64,25 @@ import {
 } from './catalogAdmission';
 import { ModelCatalogBusyError } from '@/backend/services/enduringAgents/runtimeLock';
 import { loadStoredModels } from './storedModels';
+import { v4 as uuidv4 } from 'uuid';
 import { newRecordId } from '@/shared/recordId';
+import type { Flow } from '@/shared/types/flow';
+import type { DeletedSummary } from '@/shared/types/trash';
+import { discardTrashItem, putInTrash } from '@/backend/services/trash';
+import { deletedSummary } from '@/backend/services/trash/deletedSummary';
+import { stepModelIds } from '@/utils/shared/flowModelBoundary';
+import { standInModel } from '@/utils/shared/flowModelReplacement';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isRecord } from '@/shared/utils/records';
 import { HOSTED_CUSTOMER_REFUSED, assertHostedCustomerMayRun, hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
-import { discardTrashItem, putInTrash } from '@/backend/services/trash';
-import { remapFlowModelBindings } from '@/utils/shared/flowModelReplacement';
+
+/** What a save may carry beside the model itself; neither is stored. */
+type ModelToSave = Model & {
+  /** Copy the stored key of this model (a duplicate). */
+  credentialSourceId?: unknown;
+  /** The person chose the key's workspace variable for this address. */
+  keyChosenHere?: unknown;
+};
 
 function catalogWriteFailure(error: unknown): ModelServiceResponse {
   return {
@@ -101,19 +114,6 @@ export type DirectCompletionResult =
 
 // Create a logger instance for this file
 const log = createLogger('backend/services/model/index');
-
-const catalogMutations = new Map<string, Promise<unknown>>();
-
-function serializeCatalogMutation<T>(task: () => Promise<T>): Promise<T> {
-  const workspace = getCurrentWorkspace();
-  const previous = catalogMutations.get(workspace) ?? Promise.resolve();
-  const current = previous.catch(() => undefined).then(task);
-  catalogMutations.set(workspace, current);
-  void current.catch(() => undefined).finally(() => {
-    if (catalogMutations.get(workspace) === current) catalogMutations.delete(workspace);
-  });
-  return current;
-}
 
 /** How long to wait before trying again to write back healed model ids. */
 const MODEL_ID_HEAL_RETRY_MS = 5_000;
@@ -290,8 +290,14 @@ class ModelService {
       // point that prevents an unencrypted key from being written to disk. A duplicate
       // arrives with the masked placeholder and names its source: its stored key is
       // copied server-side, so the browser never holds it (#1278).
-      const { credentialSourceId, ...incoming } = model as Model & { credentialSourceId?: unknown };
-      const credentialSource = typeof credentialSourceId === 'string' ? models.find(item => item.id === credentialSourceId) : undefined;
+      const { credentialSourceId, keyChosenHere, ...incoming } = model as ModelToSave;
+      const { ApiKey, keyNeeded } = await this.resolveApiKeyForSave({
+        given: incoming.ApiKey ?? '',
+        chosenHere: keyChosenHere === true,
+        source: typeof credentialSourceId === 'string' ? models.find(item => item.id === credentialSourceId) : undefined,
+        wanted: incoming,
+        models,
+      });
       const normalizedEffortOptions = normalizeReasoningEffortOptions(incoming.reasoningEffortOptions);
       const modelToSave: Model = {
         ...incoming,
@@ -300,7 +306,7 @@ class ModelService {
         ...(normalizedEffortOptions.ok && normalizedEffortOptions.value
           ? { reasoningEffortOptions: normalizedEffortOptions.value } : {}),
         ...(incoming.reasoningEffortWire ? { reasoningEffortWire: incoming.reasoningEffortWire } : {}),
-        ApiKey: await this.resolveApiKeyForSave(incoming.ApiKey, credentialSource?.ApiKey)
+        ApiKey,
       };
       if (!modelToSave.reasoningEffort) delete modelToSave.reasoningEffort;
       if (!modelToSave.reasoningEffortOptions?.length) delete modelToSave.reasoningEffortOptions;
@@ -308,7 +314,7 @@ class ModelService {
 
       await saveItem(StorageKey.MODELS, [...models, modelToSave]);
 
-      return { success: true, model: modelToSave };
+      return { success: true, model: modelToSave, ...(keyNeeded ? { keyNeeded } : {}) };
     } catch (error) {
       log.warn('addModel: Failed to add model:', error);
       return { 
@@ -322,7 +328,9 @@ class ModelService {
    * Decide what to persist for a model's API key on save.
    *
    * The frontend never holds the real key (the API adapter masks it), so it cannot send it
-   * back. This resolves the incoming value against the existing stored key:
+   * back. A stored key asked to go to another origin or provider stays home: the rest is
+   * saved, the key is empty and `keyNeeded` names its place (see storedKey.ts). Otherwise this
+   * resolves the incoming value against the existing stored key:
    *   - masked placeholder  -> keep the existing stored key unchanged (the key was not edited)
    *   - "${global:VAR}"      -> store the reference verbatim; it is not a secret and is
    *                             resolved+decrypted on demand at use time
@@ -333,12 +341,16 @@ class ModelService {
    * This is the single authoritative place that prevents the masked placeholder from ever
    * overwriting (and destroying) a real stored key.
    */
-  private async resolveApiKeyForSave(incomingApiKey: string | undefined, existingApiKey: string | undefined): Promise<string> {
-    let incoming = incomingApiKey ?? '';
+  private async resolveApiKeyForSave(request: KeyRequest): Promise<{ ApiKey: string; keyNeeded?: string }> {
+    const { key, savedFor } = keyForDestination(request);
+    if (!savedFor) return { ApiKey: await this.keyToStore(key) };
+    // Ollama takes any key, so nobody has to enter one.
+    return request.wanted.provider === 'ollama'
+      ? { ApiKey: await this.keyToStore('ollama') }
+      : { ApiKey: '', keyNeeded: keyDestinationName(savedFor) };
+  }
 
-    if (incoming === MASKED_API_KEY) {
-      incoming = existingApiKey ?? '';
-    }
+  private async keyToStore(incoming: string): Promise<string> {
     if (incoming.startsWith('${global:')) {
       return incoming;
     }
@@ -426,9 +438,10 @@ class ModelService {
   }
 
   private async updateModelWithinLease(
-    model: Model,
+    requested: Model,
     maySave: (existing: Model, next: Model) => boolean = () => true,
   ): Promise<ModelOperationResponse> {
+    const { keyChosenHere, ...model } = requested as ModelToSave;
     log.debug('updateModel: Entering method');
     try {
       log.debug('updateModel: validating model metadata', {
@@ -466,7 +479,9 @@ class ModelService {
         return { success: false, error: configurationError };
       }
 
-      const policyError = validateFallbackPolicy(model, models);
+      const policyError = validateFallbackPolicy(model, models, {
+        withDeletedMembers: String(model.fallbackPolicy?.modelIds) === String(existingModel.fallbackPolicy?.modelIds),
+      });
       if (policyError) return { success: false, error: policyError };
       if (model.fallbackPolicy && models.some(item => item.id !== model.id && item.fallbackPolicy?.modelIds.includes(model.id))) {
         return { success: false, error: 'A referenced model cannot become a fallback policy' };
@@ -518,7 +533,10 @@ class ModelService {
       // Resolve the API key against the existing stored value. Critically, a masked
       // placeholder coming from the frontend means "unchanged" and must preserve the
       // existing key rather than be encrypted on top of it.
-      updatedModel.ApiKey = await this.resolveApiKeyForSave(model.ApiKey, existingModel.ApiKey);
+      const { ApiKey, keyNeeded } = await this.resolveApiKeyForSave({
+        given: model.ApiKey ?? '', chosenHere: keyChosenHere === true, source: existingModel, wanted: updatedModel, models,
+      });
+      updatedModel.ApiKey = ApiKey;
       const ownerBindingError = validateOwnerCredentialBinding(updatedModel);
       if (ownerBindingError) return { success: false, error: ownerBindingError };
       if (isOwnerCredentialBoundModel(updatedModel) && resolveCompletionAdapterRoute(updatedModel) !== 'openai') {
@@ -543,7 +561,7 @@ class ModelService {
         displayName: updatedModel.displayName
       });
       
-      return { success: true, model: updatedModel };
+      return { success: true, model: updatedModel, ...(keyNeeded ? { keyNeeded } : {}) };
     } catch (error) {
       // Log detailed error
       log.error('updateModel: Failed to update model', { 
@@ -561,110 +579,53 @@ class ModelService {
     }
   }
 
-  /** Delete immediately. Calls that already admitted this model keep their frozen copy. */
-  async deleteModel(id: string, options: { trashParentId?: string } = {}): Promise<ModelServiceResponse> {
-    return serializeCatalogMutation(async () => {
-      log.debug('deleteModel: Entering method');
-      if (!id) return { success: false, error: 'Model ID is required' };
-
-      try {
+  /** Moves a model to the trash at once. Work that uses it goes on; see `admitCatalogModel`. */
+  async deleteModel(id: string, trashParentId?: string): Promise<ModelServiceResponse & { deleted?: DeletedSummary }> {
+    try {
+      return await withModelCatalogAdditionLease(async () => {
         const { models } = await loadStoredModels();
-        const existingModel = models.find((model) => model.id === id);
-        if (!existingModel) return { success: false, error: 'Model not found' };
-
-        const remaining = models.filter((model) => model.id !== id);
-        const standard = remaining.find((model) => !model.fallbackPolicy) ?? remaining[0];
-        const policies = remaining.filter((model) => model.fallbackPolicy?.modelIds.includes(id));
-        const [{ flowService }, { rewriteSavedFlow }] = await Promise.all([
-          import('@/backend/services/flow'),
-          import('@/backend/services/flow/flowRewrite'),
-        ]);
-        const flows = await flowService.loadFlows();
-        const affectedFlows = flows.filter((flow) => (
-          flow.allowedModels?.includes(id)
-          || flow.nodes.some((node) => node.data?.properties?.boundModel === id)
-        ));
-        const trash = await putInTrash({
-          kind: 'model',
-          itemId: id,
-          label: existingModel.displayName || existingModel.name || id,
-          ...(options.trashParentId ? { parentId: options.trashParentId } : {}),
-          payload: {
-            item: structuredClone(existingModel),
-            catalog: structuredClone(models),
-            references: {
-              fallbackPolicies: structuredClone(policies),
-              flows: structuredClone(affectedFlows),
-            },
-          },
-          counts: {
-            flows: affectedFlows.length,
-            fallbackPolicies: policies.length,
-            needsReplacement: standard ? 0 : affectedFlows.length + policies.length,
-          },
+        const position = models.findIndex(model => model.id === id);
+        if (position < 0) return { success: false, error: 'Model not found' };
+        const model = models[position];
+        const remaining = models.filter(other => other !== model);
+        const { deleted, standIn } = await this.agentsLeftBy(id, remaining);
+        const trash = await putInTrash<DeletedModel>({
+          kind: 'model', itemId: id, label: modelDisplayLabel(model), payload: { model, position }, parentId: trashParentId,
         });
-
-        const updatedModels = remaining.map((model) => {
-          if (!model.fallbackPolicy?.modelIds.includes(id) || !standard) return model;
-          const modelIds = model.fallbackPolicy.modelIds.map((memberId) => (
-            memberId === id ? standard.id : memberId
-          ));
-          return {
-            ...model,
-            fallbackPolicy: { ...model.fallbackPolicy, modelIds: [...new Set(modelIds)] },
-          };
-        });
-
         try {
-          await saveItem(StorageKey.MODELS, updatedModels);
+          await saveItem(StorageKey.MODELS, remaining);
         } catch (error) {
           await discardTrashItem(trash.id);
           throw error;
         }
+        return { success: true, deleted: { ...deleted, trashId: trash.id, standIn } };
+      });
+    } catch (error) {
+      log.error('deleteModel: Failed to delete model', { modelId: id, error });
+      return catalogWriteFailure(error);
+    }
+  }
 
-        let changedFlows = 0;
-        if (standard) {
-          const replacement = { [id]: { id: standard.id, name: standard.displayName || standard.name } };
-          for (const flow of affectedFlows) {
-            const error = await rewriteSavedFlow(
-              flow.id,
-              (current) => current.allowedModels?.includes(id)
-                || current.nodes.some((node) => node.data?.properties?.boundModel === id),
-              (current) => remapFlowModelBindings(current, replacement).flow,
-              null,
-            );
-            if (error) {
-              log.warn('AI was deleted but an agent still needs its replacement saved', {
-                modelId: id,
-                flowId: flow.id,
-                error,
-              });
-            } else {
-              changedFlows += 1;
-            }
-          }
-        }
+  /** Which agents go on with another model once `id` is gone, and which need one. */
+  private async agentsLeftBy(id: string, remaining: Model[]): Promise<{ deleted: DeletedSummary; standIn: DeletedSummary['standIn'] }> {
+    const { flowService } = await import('@/backend/services/flow');
+    const uses = (flow: Flow) => flow.nodes.some(node => (
+      stepModelIds(node.data?.type ?? node.type, node.data?.properties).includes(id)));
+    const flows = (await flowService.loadFlows()).filter(uses);
+    const standard = standInModel(remaining);
+    const agents = flows.filter(flow => standard && standInModel(remaining, flow.allowedModels) === standard).length;
+    return {
+      deleted: deletedSummary('', uses, flows.filter(flow => !standInModel(remaining, flow.allowedModels)).map(flow => flow.name)),
+      standIn: standard && agents > 0 ? { name: modelDisplayLabel(standard), agents } : undefined,
+    };
+  }
 
-        return {
-          success: true,
-          trashId: trash.id,
-          deleteSummary: {
-            runningCopies: 0,
-            flows: changedFlows,
-            fallbackPolicies: policies.length,
-            needsReplacement: standard ? 0 : affectedFlows.length + policies.length,
-          },
-        };
-      } catch (error) {
-        log.error('deleteModel: Failed to delete model', {
-          modelId: id,
-          error: error instanceof Error ? error.message : error,
-        });
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : 'An unexpected error occurred while deleting the model',
-        };
-      }
+  /** Brings a deleted model back to its place. A new one under the same id keeps it; the old one then gets its own. */
+  async restoreModel({ model, position }: DeletedModel): Promise<void> {
+    await withModelCatalogAdditionLease(async () => {
+      const { models } = await loadStoredModels();
+      const restored = models.some(other => other.id === model.id) ? { ...model, id: uuidv4() } : model;
+      await saveItem(StorageKey.MODELS, [...models.slice(0, position), restored, ...models.slice(position)]);
     });
   }
 
@@ -708,6 +669,7 @@ class ModelService {
     searchTerm?: string,
     apiKey?: string,
     profileId?: string,
+    keyChosenHere?: boolean,
   ): Promise<NormalizedModel[]> {
     log.debug('fetchProviderModels: Fetching provider catalogue', {
       hasModelId: Boolean(modelId),
@@ -728,14 +690,11 @@ class ModelService {
         return [];
       }
 
-      let storedModel: Model | undefined;
-      if (modelId) {
-        const models = await this.loadModels();
-        storedModel = models.find(model => model.id === modelId);
-        if (storedModel && hasOwnerBoundFallbackMember(storedModel, models)) {
-          ownerTransportRequired = true;
-          throw new Error('Owner-bound models require an authorized model-step transport.');
-        }
+      const models = await this.loadModels();
+      const storedModel = modelId ? models.find(model => model.id === modelId) : undefined;
+      if (storedModel && hasOwnerBoundFallbackMember(storedModel, models)) {
+        ownerTransportRequired = true;
+        throw new Error('Owner-bound models require an authorized model-step transport.');
       }
       if (storedModel && isOwnerCredentialBoundModel(storedModel)) {
         ownerTransportRequired = true;
@@ -749,29 +708,30 @@ class ModelService {
       if (hostedCustomerModelRefusal({ provider, adapter })) return [];
       const usesNativeGemini = provider === 'gemini' && adapter === 'gemini';
       const usesCodex = provider === 'codex' && adapter === 'codex-cli';
+      const keyToUse = (given: string | undefined) => keyForDestination({
+        given, chosenHere: keyChosenHere, source: storedModel, wanted: { provider, adapter, baseUrl }, models,
+      });
 
       if (provider === 'antigravity-cli' && adapter === 'antigravity-cli') {
         if (baseUrl.trim()) return [];
-        const supplied = apiKey !== undefined && apiKey !== MASKED_API_KEY;
-        if (!supplied && storedModel && storedModel.provider !== 'antigravity-cli') return [];
-        const selected = supplied ? apiKey : storedModel?.ApiKey;
-        const key = selected?.trim() ? await resolveAndDecryptApiKey(selected) : '';
-        if (selected?.trim() && (!key?.trim() || key.includes('${global:'))) throw new Error('Could not resolve the selected Antigravity API key.');
-        const models = await fetchAntigravityCliModels(key || '');
-        return searchTerm?.trim() ? filterModels(models, searchTerm) : models;
+        const { key: selected, savedFor } = keyToUse(apiKey);
+        if (savedFor) return [];
+        const key = selected.trim() ? await resolveAndDecryptApiKey(selected) : '';
+        if (selected.trim() && (!key?.trim() || key.includes('${global:'))) throw new Error('Could not resolve the selected Antigravity API key.');
+        const listed = await fetchAntigravityCliModels(key || '');
+        return searchTerm?.trim() ? filterModels(listed, searchTerm) : listed;
       }
 
       if (usesCodex) {
         // Subscription discovery cannot send a stored key to an edited endpoint.
         if (baseUrl.trim()) return [];
-        const suppliedKey = apiKey && apiKey !== MASKED_API_KEY ? await resolveAndDecryptApiKey(apiKey) : null;
-        const savedKey = !suppliedKey && storedModel?.provider === 'codex'
-          ? await resolveAndDecryptApiKey(storedModel.ApiKey) : null;
+        const { key: selected } = keyToUse(apiKey || undefined);
+        const key = selected ? await resolveAndDecryptApiKey(selected) : null;
         // Explicit API-billed connections use their API catalogue, never the subscription login.
-        const models = suppliedKey || savedKey
-          ? await fetchModelsFromProvider('openai', 'https://api.openai.com/v1', suppliedKey || savedKey, 'openai')
+        const listed = key
+          ? await fetchModelsFromProvider('openai', 'https://api.openai.com/v1', key, 'openai')
           : await fetchCodexModels();
-        return searchTerm?.trim() ? filterModels(models, searchTerm) : models;
+        return searchTerm?.trim() ? filterModels(listed, searchTerm) : listed;
       }
 
       if (!baseUrl.trim() && !usesNativeGemini) {
@@ -785,28 +745,10 @@ class ModelService {
 
       // Resolve the credential before consulting the cache because catalogue
       // visibility can vary by account. Only its cache-lifetime keyed fingerprint enters the key.
-      let resolvedApiKey: string | null = null;
-      if (apiKey && apiKey !== MASKED_API_KEY) {
-        resolvedApiKey = await resolveAndDecryptApiKey(apiKey);
-        log.debug('Using directly supplied API key for provider fetch');
-      } else if (storedModel) {
-        const storedProvider = storedModel.provider ?? getProviderFromBaseUrl(storedModel.baseUrl ?? '');
-        const storedNativeGemini = storedProvider === 'gemini' && storedModel.adapter === 'gemini';
-        // A masked/missing key cannot authorize sending the stored credential to
-        // an unsaved URL or another native provider. Native Gemini's SDK has a
-        // fixed destination; HTTP-compatible adapters share the saved endpoint.
-        if (provider !== storedProvider || usesNativeGemini !== storedNativeGemini
-          || (!usesNativeGemini && !sameCatalogueEndpoint(storedModel.baseUrl, baseUrl))) {
-          log.warn('Stored catalogue credential cannot be reused for a changed destination or provider');
-          return [];
-        }
-        resolvedApiKey = await resolveAndDecryptApiKey(storedModel.ApiKey);
-        log.debug('Resolved stored API key for provider fetch');
-      } else if (modelId) {
-        log.warn(`Model with ID ${modelId} not found for API key resolution`);
-      } else {
-        log.warn('Provider fetch will be unauthenticated');
-      }
+      const { key: selected, savedFor } = keyToUse(apiKey || undefined);
+      if (savedFor) log.info('The stored key belongs to another destination; listing models without it');
+      if (!selected) log.debug('Provider fetch will be unauthenticated', { modelFound: Boolean(storedModel) });
+      const resolvedApiKey = selected ? await resolveAndDecryptApiKey(selected) : null;
 
       const credentialFingerprint = modelCache.credentialFingerprint(resolvedApiKey ?? '');
       const cacheIdentity = {
@@ -875,10 +817,11 @@ class ModelService {
     apiKey?: string;
     provider?: ModelProvider;
     adapter?: ModelAdapter;
+    keyChosenHere?: boolean;
   }): Promise<ModelTestResult> {
     const { modelId, apiKey } = params;
+    const models = await this.loadModels();
     if (modelId) {
-      const models = await this.loadModels();
       const selected = models.find(model => model.id === modelId);
       if (selected && (isOwnerCredentialBoundModel(selected) || hasOwnerBoundFallbackMember(selected, models))) {
         throw new Error('Owner-bound models require an authorized model-step transport.');
@@ -890,14 +833,8 @@ class ModelService {
     let provider = params.provider;
     let adapter = params.adapter;
     let storedModel: Model | null = null;
-    let resolvedApiKey: string | null = null;
 
-    if (apiKey && apiKey !== MASKED_API_KEY) {
-      resolvedApiKey = await resolveAndDecryptApiKey(apiKey);
-    }
-
-    // Fill in any missing fields (and the key, if no usable one was supplied)
-    // from the stored model record.
+    // Fill in any missing fields from the stored model record.
     if (modelId) {
       storedModel = await this.getModel(modelId);
       if (storedModel) {
@@ -924,9 +861,6 @@ class ModelService {
         baseUrl = baseUrl || storedModel.baseUrl;
         provider = provider || storedModel.provider;
         adapter = adapter || storedModel.adapter;
-        if (apiKey === undefined || apiKey === MASKED_API_KEY) {
-          resolvedApiKey = await resolveAndDecryptApiKey(storedModel.ApiKey);
-        }
       }
     }
 
@@ -935,14 +869,22 @@ class ModelService {
     }
     adapter = resolveModelAdapter(provider, adapter);
     assertHostedCustomerMayRun({ provider, adapter });
+    const { key: configuredKey, savedFor } = keyForDestination({
+      given: apiKey, chosenHere: params.keyChosenHere === true, source: storedModel ?? undefined,
+      wanted: { provider, adapter, baseUrl }, models,
+    });
+    if (savedFor) {
+      const skipped = { ok: false, skipped: true, durationMs: 0, content: 'Not sent: the key for this address is missing.' };
+      return { ok: false, model: modelName, baseUrl, provider, sdk: skipped, axios: skipped, diagnosis: keyNeededMessage(keyDestinationName(savedFor)) };
+    }
+    let resolvedApiKey = configuredKey ? await resolveAndDecryptApiKey(configuredKey) : null;
     if (adapter === 'antigravity-cli' && resolvedApiKey?.includes('${global:')) {
       throw new Error('Could not resolve the selected Antigravity API key.');
     }
     if (!resolvedApiKey) {
-      const configuredKey = apiKey !== undefined && apiKey !== MASKED_API_KEY ? apiKey : storedModel?.ApiKey;
       // Empty-key CLI models use the operator's local login. A failed key
       // binding/decryption must still fail rather than selecting another account.
-      if (supportsLocalModelAuth(adapter) && !configuredKey?.trim()) {
+      if (supportsLocalModelAuth(adapter) && !configuredKey.trim()) {
         resolvedApiKey = '';
       } else {
         throw new Error('Could not resolve an API key for this model');

@@ -7,6 +7,11 @@ import {
   Button,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   Paper,
   InputAdornment,
   Stack,
@@ -16,11 +21,18 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import Trans from '@/frontend/components/shared/Trans';
+import PackageUninstallDialog from './PackageUninstallDialog';
+import { flowService } from '@/frontend/services/flow';
+import { mcpService } from '@/frontend/services/mcp';
+import type { Flow } from '@/frontend/types/flow/flow';
+import type { McpServerChoice } from '@/frontend/components/mcp/MCPServerManager/McpServerDeleteDialog';
 import {
-  RecentlyDeletedMenu,
-  TrashUndoToast,
-  type DeletedNotice,
-} from '@/frontend/components/trash/TrashActions';
+  PACKAGE_IN_USE_CODE,
+  type PackageInUseResponse,
+  type PackageUninstallPlan,
+  type PackageUsage,
+} from '@/shared/types/package/uninstall';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/Packages/InstalledPackagesList');
@@ -46,8 +58,6 @@ interface UninstallSummary {
   removed: EntityRef[];
   skipped: EntityRef[];
   errors: EntityRef[];
-  trashId?: string;
-  counts?: { removed: number; skipped: number; needsReplacement: number };
 }
 
 /**
@@ -66,10 +76,31 @@ export default function InstalledPackagesList() {
   const [packages, setPackages] = useState<InstalledPackage[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<InstalledPackage | null>(null);
   const [busy, setBusy] = useState(false);
   const [lastResult, setLastResult] = useState<UninstallSummary | null>(null);
-  const [deletedNotice, setDeletedNotice] = useState<DeletedNotice | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  // #1389: agents or apps of the package that are still used outside it ask what each place uses instead.
+  const [inUse, setInUse] = useState<{
+    pkg: InstalledPackage;
+    usage: PackageUsage;
+    error: string | null;
+    notice: string | null;
+  } | null>(null);
+  const [replacements, setReplacements] = useState<{ flows: Flow[]; servers: McpServerChoice[] }>({ flows: [], servers: [] });
+
+  const loadReplacements = useCallback(async () => {
+    const [flows, servers] = await Promise.all([
+      flowService.loadFlows({ refresh: true }).catch(() => [] as Flow[]),
+      mcpService.loadServerConfigs(),
+    ]);
+    setReplacements({
+      flows,
+      servers: Array.isArray(servers)
+        ? servers.map((server: McpServerChoice) => ({ name: server.name, shownName: server.shownName, disabled: server.disabled === true }))
+        : [],
+    });
+  }, []);
 
   /** Fetches the installed packages; the list starts loading, and load shows it again. */
   const fetchInstalled = useCallback(() => readInstalledPackages((status) => t('packages.installed.loadFailed', { status }))
@@ -90,33 +121,51 @@ export default function InstalledPackagesList() {
     void fetchInstalled();
   }, [fetchInstalled]);
 
-  const uninstall = useCallback(async (pkg: InstalledPackage) => {
+  const uninstall = useCallback(async (pkg: InstalledPackage, plan?: PackageUninstallPlan) => {
     setBusy(true);
     setLastResult(null);
     try {
       const res = await fetch('/api/packages/uninstall', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ packageName: pkg.packageName }),
+        body: JSON.stringify({ packageName: pkg.packageName, ...(plan ? { plan } : {}) }),
       });
-      const body = (await res.json()) as UninstallSummary & { error?: string };
-      if (!res.ok) throw new Error(body.error ?? t('packages.installed.uninstallFailed', { status: res.status }));
-      setLastResult(body);
-      if (body.trashId) {
-        const parts = [t('trash.deleted')];
-        if (body.counts?.needsReplacement) {
-          parts.push(tp('trash.needsReplacement', body.counts.needsReplacement, { count: body.counts.needsReplacement }));
-        }
-        setDeletedNotice({ trashId: body.trashId, message: parts.join(' ') });
+      const body = (await res.json()) as UninstallSummary & Partial<PackageInUseResponse> & { error?: string; removed?: EntityRef[] };
+      if (res.status === 409 && body.code === PACKAGE_IN_USE_CODE && body.usage) {
+        await loadReplacements();
+        const removedFirst = body.removed?.length ?? 0;
+        setInUse({
+          pkg,
+          usage: body.usage,
+          error: null,
+          notice: body.changed
+            ? removedFirst > 0
+              ? `${t('flows.delete.changed')} ${tp('packages.uninstall.removedFirst', removedFirst, { count: removedFirst })}`
+              : t('flows.delete.changed')
+            : null,
+        });
+        if (removedFirst > 0) await load();
+        return;
       }
+      if (!res.ok) {
+        const message = body.error ?? t('packages.installed.uninstallFailed', { status: res.status });
+        if (plan) {
+          setInUse((current) => (current ? { ...current, error: message } : current));
+          return;
+        }
+        throw new Error(message);
+      }
+      setInUse(null);
+      setLastResult(body);
       await load();
     } catch (err) {
       log.warn('Uninstall failed', err);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+      setConfirmTarget(null);
     }
-  }, [load, t, tp]);
+  }, [load, loadReplacements, t, tp]);
 
   const filteredPackages = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -133,7 +182,6 @@ export default function InstalledPackagesList() {
         <Button size="small" startIcon={<ActionIcon.Refresh />} onClick={() => void load()} disabled={loading}>
           {t('packages.installed.refresh')}
         </Button>
-        <RecentlyDeletedMenu kind="package" onRestored={load} />
       </Stack>
 
       {packages.length > 0 && (
@@ -206,7 +254,7 @@ export default function InstalledPackagesList() {
                 color="error"
                 size="small"
                 startIcon={<ActionIcon.Delete />}
-                onClick={() => void uninstall(pkg)}
+                onClick={() => setConfirmTarget(pkg)}
                 disabled={busy}
               >
                 {t('packages.installed.uninstall')}
@@ -216,11 +264,40 @@ export default function InstalledPackagesList() {
         </Stack>
       )}
 
-      <TrashUndoToast
-        notice={deletedNotice}
-        onClose={() => setDeletedNotice(null)}
-        onRestored={load}
+      <PackageUninstallDialog
+        usage={inUse?.usage ?? null}
+        flows={replacements.flows}
+        servers={replacements.servers}
+        busy={busy}
+        error={inUse?.error ?? null}
+        notice={inUse?.notice ?? null}
+        onCancel={() => setInUse(null)}
+        onConfirm={(plan) => { if (inUse) void uninstall(inUse.pkg, plan); }}
       />
+
+      <Dialog open={confirmTarget !== null} onClose={() => (busy ? undefined : setConfirmTarget(null))}>
+        <DialogTitle>{t('packages.installed.confirmTitle', { name: confirmTarget?.packageName ?? '' })}</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            <Trans
+              message="packages.installed.confirmHelp"
+              values={{ created: <strong>{t('packages.installed.created')}</strong> }}
+            />
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmTarget(null)} disabled={busy}>{t('packages.installed.cancel')}</Button>
+          <Button
+            color="error"
+            variant="contained"
+            onClick={() => confirmTarget && void uninstall(confirmTarget)}
+            disabled={busy}
+            startIcon={busy ? <CircularProgress size={16} /> : <ActionIcon.Delete />}
+          >
+            {t('packages.installed.uninstall')}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

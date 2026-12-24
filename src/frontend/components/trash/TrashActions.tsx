@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import {
   Alert,
@@ -18,27 +18,19 @@ import {
   Typography,
 } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n';
+import { trashService } from '@/frontend/services/trash';
+import type { TrashEntry } from '@/shared/types/trash';
+import { createLogger } from '@/utils/logger';
+
+const log = createLogger('frontend/components/trash/TrashActions');
 
 export interface DeletedNotice {
   trashId: string;
   message: string;
 }
 
-interface TrashEntry {
-  id: string;
-  kind: string;
-  itemId: string;
-  label: string;
-  deletedAt: number;
-  expiresAt: number;
-  counts?: Record<string, number>;
-}
-
-async function restoreDeleted(id: string): Promise<void> {
-  const response = await fetch(`/api/trash/${encodeURIComponent(id)}/restore`, { method: 'POST' });
-  if (!response.ok) throw new Error('restore failed');
-}
-
+/** Says that something was deleted and offers Undo. It stays while the person works on, and goes after a while. */
 export function TrashUndoToast({
   notice,
   onClose,
@@ -57,10 +49,11 @@ export function TrashUndoToast({
     setRestoring(true);
     setError(false);
     try {
-      await restoreDeleted(notice.trashId);
-      await onRestored();
+      await trashService.restore(notice.trashId);
       onClose();
-    } catch {
+      await onRestored();
+    } catch (cause) {
+      log.warn('Failed to restore', cause);
       setError(true);
     } finally {
       setRestoring(false);
@@ -70,25 +63,33 @@ export function TrashUndoToast({
   return (
     <>
       <Snackbar
+        key={notice?.trashId}
         open={notice !== null}
-        autoHideDuration={10_000}
+        autoHideDuration={15_000}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
         onClose={(_event, reason) => {
           if (reason !== 'clickaway') onClose();
         }}
-        message={notice?.message ?? ''}
+        message={notice?.message}
         action={(
-          <Button color="inherit" disabled={restoring} onClick={() => void undo()}>
+          <Button color="inherit" disabled={restoring} onClick={() => void undo()} sx={{ minHeight: 44 }}>
             {t('trash.undo')}
           </Button>
         )}
       />
-      <Snackbar open={error} autoHideDuration={6000} onClose={() => setError(false)}>
+      <Snackbar
+        open={error}
+        autoHideDuration={6000}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        onClose={() => setError(false)}
+      >
         <Alert severity="error" onClose={() => setError(false)}>{t('trash.restoreFailed')}</Alert>
       </Snackbar>
     </>
   );
 }
 
+/** "Recently deleted" for one kind of thing: bring it back, or delete it for good. */
 export function RecentlyDeletedMenu({
   kind,
   onRestored,
@@ -96,76 +97,93 @@ export function RecentlyDeletedMenu({
   kind: string;
   onRestored: () => void | Promise<void>;
 }) {
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<TrashEntry[]>([]);
-  const [error, setError] = useState(false);
-  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [items, setItems] = useState<TrashEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    setError(false);
-    const response = await fetch(`/api/trash?kind=${encodeURIComponent(kind)}`);
-    if (!response.ok) throw new Error('load failed');
-    setItems(await response.json() as TrashEntry[]);
-  }, [kind]);
-
-  const show = async () => {
-    setAnchor(null);
-    setOpen(true);
+  const attempt = async (failed: TranslationKey, task: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
     try {
-      await load();
-    } catch {
-      setError(true);
-    }
-  };
-
-  const restore = async (id: string) => {
-    setRestoringId(id);
-    setError(false);
-    try {
-      await restoreDeleted(id);
-      await load();
-      await onRestored();
-    } catch {
-      setError(true);
+      await task();
+    } catch (cause) {
+      log.warn(failed, cause);
+      setError(t(failed));
     } finally {
-      setRestoringId(null);
+      setBusy(false);
     }
   };
+
+  const load = async () => setItems(await trashService.list(kind));
+
+  const show = () => {
+    setAnchor(null);
+    setItems(null);
+    setOpen(true);
+    void attempt('trash.loadFailed', load);
+  };
+
+  const restore = (id: string) => attempt('trash.restoreFailed', async () => {
+    await trashService.restore(id);
+    await onRestored();
+    await load();
+  });
+
+  const deleteForGood = (id: string) => attempt('trash.deleteFailed', async () => {
+    await trashService.deleteForGood(id);
+    await onRestored();
+    await load();
+  });
 
   return (
     <>
-      <IconButton aria-label={t('trash.more')} onClick={(event) => setAnchor(event.currentTarget)}>
+      <IconButton
+        aria-label={t('trash.more')}
+        aria-haspopup="menu"
+        onClick={(event) => setAnchor(event.currentTarget)}
+        sx={{ width: 44, height: 44 }}
+      >
         <MoreVertIcon />
       </IconButton>
       <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
-        <MenuItem onClick={() => void show()}>{t('trash.recentlyDeleted')}</MenuItem>
+        <MenuItem onClick={show}>{t('trash.recentlyDeleted')}</MenuItem>
       </Menu>
-      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">
-        <DialogTitle>{t('trash.recentlyDeleted')}</DialogTitle>
+      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm" aria-labelledby={`trash-${kind}`}>
+        <DialogTitle id={`trash-${kind}`}>{t('trash.recentlyDeleted')}</DialogTitle>
         <DialogContent>
-          {error && <Alert severity="error" sx={{ mb: 2 }}>{t('trash.restoreFailed')}</Alert>}
-          {items.length === 0 && !error ? (
-            <Typography color="text.secondary">{t('trash.none')}</Typography>
-          ) : (
-            <Stack spacing={1}>
-              {items.map((item) => (
-                <Box key={item.id} sx={{ display: 'flex', gap: 2, alignItems: 'center', justifyContent: 'space-between' }}>
-                  <Typography sx={{ overflowWrap: 'anywhere' }}>{item.label}</Typography>
-                  <Button
-                    disabled={restoringId !== null}
-                    onClick={() => void restore(item.id)}
-                  >
-                    {t('trash.restore')}
+          {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+          {items?.length === 0 && <Typography color="text.secondary">{t('trash.none')}</Typography>}
+          <Stack spacing={1.5}>
+            {items?.map((item) => (
+              <Box
+                key={item.id}
+                sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', justifyContent: 'space-between' }}
+              >
+                <Box sx={{ minWidth: 0, flex: '1 1 200px' }}>
+                  <Typography sx={{ overflowWrap: 'anywhere' }}>
+                    {item.counts?.more
+                      ? t('trash.labelAndMore', { name: item.label, count: item.counts.more })
+                      : item.label}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {t('trash.keptUntil', { date: formatDate(item.expiresAt, { month: 'long', day: 'numeric' }) })}
+                  </Typography>
+                </Box>
+                <Box>
+                  <Button disabled={busy} onClick={() => void restore(item.id)}>{t('trash.restore')}</Button>
+                  <Button color="error" disabled={busy} onClick={() => void deleteForGood(item.id)}>
+                    {t('trash.deleteForGood')}
                   </Button>
                 </Box>
-              ))}
-            </Stack>
-          )}
+              </Box>
+            ))}
+          </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setOpen(false)}>{t('trash.close')}</Button>
+          <Button onClick={() => setOpen(false)}>{t('common.close')}</Button>
         </DialogActions>
       </Dialog>
     </>

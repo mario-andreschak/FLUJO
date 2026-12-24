@@ -1,9 +1,12 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import type { ToolCallSource } from './appsProtocol';
+import { getManagedMcpIsolation } from './isolation';
+import type { ToolCallFolders } from './roots';
 import { getManagedTrustedHost } from './trustedHost';
+import { approvalRefusal, valueForServer } from './valueForServer';
 import { mcpProtocolError, mcpErrorStatus } from './protocolErrors';
 import { listResourcePages, listResourceTemplatePages } from './catalogPagination';
 import { createLogger } from '@/utils/logger';
-import { resolveGlobalVars } from '@/backend/utils/resolveGlobalVars';
 import {
   MCPResource,
   MCPResourceTemplate,
@@ -12,6 +15,12 @@ import {
 } from '@/shared/types/mcp';
 
 const log = createLogger('backend/services/mcp/resources');
+
+/** The calling chat's folders as they travel with a request, as with a tool call. */
+function chatFolders(client: Client, { cwd, roots }: ToolCallFolders): { _meta?: { flujo: ToolCallFolders } } {
+  if ((!cwd && !roots) || getManagedTrustedHost(client.transport) || getManagedMcpIsolation(client.transport)) return {};
+  return { _meta: { flujo: { ...(cwd ? { cwd } : {}), ...(roots ? { roots } : {}) } } };
+}
 
 /**
  * List the static resources a server publishes (resources/list).
@@ -25,6 +34,7 @@ export async function listServerResources(
   client: Client | undefined,
   serverName: string,
   cursor?: string,
+  folders: ToolCallFolders = {},
 ): Promise<{ resources: MCPResource[]; nextCursor?: string; error?: string }> {
   log.debug('Entering listServerResources method');
   if (!client) {
@@ -34,7 +44,9 @@ export async function listServerResources(
 
   try {
     log.info(`Listing resources for server ${serverName}`);
-    const response = await listResourcePages(client, cursor, getManagedTrustedHost(client.transport) ? { timeout: 180_000 } : undefined);
+    const response = await listResourcePages(
+      client, cursor, getManagedTrustedHost(client.transport) ? { timeout: 180_000 } : undefined, chatFolders(client, folders),
+    );
     const resources = (response.resources || []) as MCPResource[];
     log.verbose('Processed resources:', resources);
     return { resources, ...(response.nextCursor === undefined ? {} : { nextCursor: response.nextCursor }) };
@@ -96,13 +108,14 @@ export async function listServerResourceTemplates(
  * Read a resource's contents (resources/read).
  *
  * `uri` may contain global-variable references (e.g. for a template URI bound to a flow
- * variable at design time), so it is resolved through resolveGlobalVars first — matching
+ * variable at design time). valueForServer fills them in, except for an MCP App — matching
  * how callTool resolves variables in its arguments.
  */
 export async function readResource(
   client: Client | undefined,
   serverName: string,
-  uri: string
+  uri: string,
+  source: ToolCallSource = 'host',
 ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
   log.debug('Entering readResource method');
   if (!client) {
@@ -111,11 +124,12 @@ export async function readResource(
   }
 
   try {
-    const resolvedUri = (await resolveGlobalVars(uri)) as string;
-    log.info(`Reading resource ${resolvedUri} from server ${serverName}`);
-    const response = await client.readResource({ uri: resolvedUri });
+    log.info(`Reading resource ${uri} from server ${serverName}`);
+    const response = await client.readResource({ uri: await valueForServer(client, serverName, uri, source) });
     return { success: true, data: response as MCPReadResourceResult };
   } catch (error) {
+    const refusal = approvalRefusal(error);
+    if (refusal) return refusal;
     log.warn(`Failed to read resource ${uri} on server ${serverName}:`, error);
     let errorMessage = error instanceof Error ? error.message : 'Unknown error';
     let statusCode = 500;

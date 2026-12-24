@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { FINISH_WAIT_MS, GATE_JOB, LABEL, main, NO_MACHINE_ATTEMPTS, planReport, TITLE } from './report.mjs';
+import { ALERTS_JOB, FINISH_WAIT_MS, GATE_JOB, LABEL, main, NO_MACHINE_ATTEMPTS, planReport, TITLE } from './report.mjs';
 
 const runUrl = 'https://github.com/o/r/actions/runs/7';
 const sha = 'abcdef0123456789';
@@ -54,6 +54,18 @@ test('a real failure is reported at once, with the jobs GitHub found no machine 
   assert.equal(action.type, 'create');
   assert.match(action.body, /Failed jobs:\n- First-use journey\n\nGitHub also had no machine free for these jobs, so they never started and no FLUJO code ran in them:\n- Claude Code/);
   assert.match(action.body, /Fix it before the next release/);
+});
+
+test('open security alerts are reported with what to do about them, and never keep the other jobs from their rerun', () => {
+  const full = YAML.parse(readFileSync(new URL('../../.github/workflows/verify-full.yml', import.meta.url), 'utf8'));
+  assert.equal(full.jobs['security-alerts'].name, ALERTS_JOB);
+  const alone = planReport({ conclusion: 'failure', failed: [ALERTS_JOB], runUrl, sha });
+  assert.equal(alone.type, 'create');
+  assert.match(alone.body, /which alerts need a fix or a written reason\. What to do: https:\/\/github\.com\/o\/r\/blob\/main\/docs\/security\/vulnerability-response\.md$/);
+  assert.match(planReport({ conclusion: 'failure', failed: [ALERTS_JOB, 'lint'], runUrl, sha }).body, /vulnerability-response\.md\n\nFix the other failed jobs before the next release/);
+  assert.deepEqual(planReport({ conclusion: 'failure', failed: [ALERTS_JOB], noMachine: macs, runUrl, sha }), { type: 'rerun', attempt: 1 });
+  const last = planReport({ conclusion: 'failure', attempt: NO_MACHINE_ATTEMPTS, failed: [ALERTS_JOB], noMachine: macs, runUrl, sha });
+  assert.match(last.body, /Open security alerts[^]*no machine free for these jobs[^]*Claude Code \(macos-latest\)/);
 });
 
 test('a rerun that did not work, or jobs GitHub would not list, are reported instead of dropped', () => {
