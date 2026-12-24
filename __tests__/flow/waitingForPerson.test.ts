@@ -146,6 +146,7 @@ function loadFlujo() {
     ...require('@/backend/execution/flow/handlers/handedBackToolCalls') as typeof import('@/backend/execution/flow/handlers/handedBackToolCalls'),
     ...require('@/backend/execution/flow/chatSetup/changeSetup') as typeof import('@/backend/execution/flow/chatSetup/changeSetup'),
     ...require('@/backend/execution/flow/chatSnapshot') as typeof import('@/backend/execution/flow/chatSnapshot'),
+    ...require('@/backend/services/scheduler/whenAtRest') as typeof import('@/backend/services/scheduler/whenAtRest'),
     ...require('@/backend/execution/flow/conversationFiles') as typeof import('@/backend/execution/flow/conversationFiles'),
     ...require('@/backend/execution/flow/conversationPublication') as typeof import('@/backend/execution/flow/conversationPublication'),
     ...require('@/backend/execution/flow/conversationStateRegistry') as typeof import('@/backend/execution/flow/conversationStateRegistry'),
@@ -1166,6 +1167,20 @@ describe('an AI that takes no more work', () => {
     later(4 * HOUR);
     await goOn();
     expect(requests).toHaveLength(2);
+  });
+
+  it.each(['running', 'restarted'])('is one run for the automation that started it (%s), until its work is done', async (kind) => {
+    const id = `automation-${kind}`;
+    const run = await paused(id, { source: 'schedule' });
+    if (kind === 'restarted') await restartAsOther();
+    let isOver = false;
+    const result = (kind === 'restarted' ? flujo.resultAtRest(id) : flujo.whenAtRest(run)).finally(() => { isOver = true; });
+    later(2 * HOUR);
+    await goOn();
+    expect(isOver).toBe(false);
+    later(4 * HOUR);
+    await goOn();
+    expect(await result).toMatchObject({ status: 'completed', conversationId: id, outputText: 'Ask main. is done' });
   });
 
   it('is asked again at once when the person writes something new', async () => {

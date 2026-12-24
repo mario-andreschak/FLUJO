@@ -14,6 +14,7 @@ import { ElicitResultV2Schema, type InputRequestsV2 } from '@modelcontextprotoco
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { delegatedHumanTasks } from '@/backend/execution/flow/humanTask';
+import { pausedUntil } from '@/backend/execution/flow/pendingInputs';
 import { completedOutputFromState } from '@/backend/execution/flow/subflowRecovery';
 import type { HumanTaskState, SharedState } from '@/backend/execution/flow/types';
 import { answerHumanTask, continueAnsweredHumanTask } from '@/backend/services/humanTasks/answerHumanTask';
@@ -48,6 +49,14 @@ export function waitingHandoffText(conversationId: string, state: SharedState | 
   text: string;
   structured: Record<string, unknown>;
 } {
+  const resumesAt = state && pausedUntil(state);
+  if (resumesAt !== undefined) {
+    const at = new Date(resumesAt).toISOString();
+    return {
+      text: `The AI of this flow takes no more work until ${at}. The flow goes on by itself then, in the chat of conversation ${conversationId}.`,
+      structured: { status: 'waiting_for_ai', conversationId, resumesAt: at, steps: [] },
+    };
+  }
   const own = state?.humanTask && !state.humanTask.decision ? [state.humanTask] : [];
   const steps = [
     ...own.map((task) => ({ requestId: task.requestId, title: task.title, expiresAt: task.expiresAt })),

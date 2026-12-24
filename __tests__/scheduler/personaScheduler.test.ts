@@ -1,5 +1,7 @@
 import { SchedulerService } from '@/backend/services/scheduler';
 import { listTrash } from '@/backend/services/trash';
+import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
+import { waitUntil } from '../helpers/waitFor';
 import { getFlowRunEventBus } from '@/backend/services/scheduler/flowRunEventBus';
 import {
   _setRunHistoryExecutionIdsForTests,
@@ -1239,7 +1241,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
         status: 'awaiting_tool_approval',
       },
     };
-    mockLoadConversationState.mockResolvedValueOnce({
+    mockLoadConversationState.mockResolvedValue({
       status: 'awaiting_tool_approval',
       pendingToolCalls: [{
         id: 'call_persona_approval',
@@ -1313,6 +1315,25 @@ describe('SchedulerService Persona dispatch adapter', () => {
       .toEqual(['completed', 'completed', 'error']);
   });
 
+  it('counts work whose AI takes nothing more for a while as one run, until it has ended', async () => {
+    const { execution } = await scheduler.create(scheduleInput({ personaId: PERSONA_ID }));
+    const work = { personaId: PERSONA_ID, kind: 'scheduled', source: { kind: 'schedule', sourceId: execution!.id },
+      flowInput: { runId: 'run_paused', conversationId: 'conversation_paused' } };
+    const completed = completedDispatch(work, 'paused');
+    const paused = { ...completed, state: 'waiting', waitingReason: 'approval', completedAt: undefined };
+    mockLoadConversationState.mockResolvedValue({ status: 'awaiting_tool_approval', pendingInputs: [{ kind: 'pause', id: 'pause', resumesAt: Date.now() + 3_600_000 }] });
+    mockSubmitPersonaFlowDispatch.mockResolvedValueOnce({ dispatch: paused, decision: 'queued' });
+    mockGetPersonaFlowDispatch.mockResolvedValue(completed);
+    const fired = scheduler.fire(execution!, { kind: 'schedule', summary: 'Every hour' }, 'run_paused');
+    await waitUntil(() => mockLoadConversationState.mock.calls.length > 1);
+    expect(readRuns(execution!.id)).toEqual([]);
+
+    mockLoadConversationState.mockResolvedValue({ status: 'completed' });
+    touchConversationsInIndex(['conversation_paused']);
+    expect(await fired).toMatchObject({ status: 'completed', runId: 'run_paused' });
+    expect(storage.get('pending_approvals')).toBeUndefined();
+  });
+
   it('publishes approved Persona completion from pinned metadata after a Persona-to-legacy edit', async () => {
     const execution = (await scheduler.create(scheduleInput({
       personaId: PERSONA_ID,
@@ -1334,7 +1355,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
         status: 'awaiting_tool_approval',
       },
     };
-    mockLoadConversationState.mockResolvedValueOnce({
+    mockLoadConversationState.mockResolvedValue({
       status: 'awaiting_tool_approval',
       pendingToolCalls: [{
         id: 'call_pinned_approval',
