@@ -273,11 +273,6 @@ it.each(['helper','helper-holding-output','helper-writing-output'])('a normal st
     await child.stop();
     expect(performance.now()-await exit).toBeLessThan(5_000);
     expect(await child.registration.exit).toEqual({code:0,signal:null});
-<<<<<<< HEAD
-    await waitUntil(()=>!running(),{waitingFor:'the helper process to end'});
-  } finally {if(running())process.kill(helperPid,'SIGKILL');}
-});
-=======
     await child.registration.close;
     expect(running(helperPid)).toBe(false);
   } finally {if(running(helperPid))process.kill(helperPid,'SIGKILL');}
@@ -306,7 +301,6 @@ it.each(['last-words','last-words-with-helper'])('reads everything Codex wrote b
   expect(lines).toEqual(Array.from({length:200},(_,line)=>line));
   await child.registration.close;
 },60_000);
->>>>>>> origin/main
 
 it.each(['program','working folder'])('fails at once with the real error when the %s Codex needs is missing',async missing=>{
   const input=options();const register=jest.fn(async()=>{});
