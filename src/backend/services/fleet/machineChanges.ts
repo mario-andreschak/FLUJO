@@ -132,7 +132,7 @@ export async function noteItemSave(kind: Exclude<MachineChangeKind, 'files'>, sa
   }
 }
 
-/** Called after a copy replaced apps or memories of the agent with memory `personaId`, which its settings do not hold. */
+/** Called after a copy replaced apps or memories of the agent with memory `itemId`, which its settings do not hold. */
 export async function notePersonaParts({ itemId, name, settings }: { itemId: string; name: string; settings: object }, parts: PersonaParts): Promise<void> {
   const machineId = linkedMachineAtWork();
   if (!machineId || (!parts.apps && Object.keys(parts.memories).length === 0)) return;
