@@ -267,7 +267,8 @@ const PromptBuilder = forwardRef<PromptBuilderRef, PromptBuilderProps>(({
       <Paper
         elevation={0}
         sx={{
-          border: '1px solid rgba(0, 0, 0, 0.12)',
+          border: 1,
+          borderColor: 'var(--strong)',
           borderRadius: 1,
           overflow: 'visible',
           flexGrow: 1,

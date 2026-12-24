@@ -923,12 +923,12 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
         }}
         sx={{
           border: bare ? 'none' : '1px solid',
-          borderColor: 'rgba(0, 0, 0, 0.23)',
+          borderColor: 'var(--strong)',
           borderRadius: bare ? 0 : 1,
-          px: bare ? 0 : 1.75,
+          px: bare ? 0 : 1.5,
           py: bare ? 0 : 1,
           bgcolor: disabled ? 'action.disabledBackground' : 'background.paper',
-          '&:focus-within': bare ? {} : { borderColor: 'primary.main', borderWidth: 2, px: '13px', py: '7px' },
+          '&:focus-within': bare ? {} : { borderColor: 'primary.main', outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
         }}
       >
         <Slate editor={editor} initialValue={initialValue} onChange={handleChange}>
