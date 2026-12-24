@@ -46,7 +46,7 @@ import { flowService } from '@/frontend/services/flow';
 import { setEditBase, type EditConflict } from '@/frontend/services/sharedItems';
 import EditConflictDialog from '@/frontend/components/shared/sharedEditing/EditConflictDialog';
 import { RecentlyDeletedMenu, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
-import { useDeletedNotice } from '@/frontend/components/trash/useDeletedNotice';
+import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import {
   remapFlowModelBindings,
   type FlowModelReplacementMap,
@@ -121,7 +121,7 @@ const FlowsPage = () => {
   // the draft discards these too.
   const [draftDescendants, setDraftDescendants] = useState<Flow[]>([]);
   const latestDraft = useLatest({ flow: draftFlow, descendants: draftDescendants });
-  const { notice, showDeleted, hideDeleted } = useDeletedNotice();
+  const { notices, showDeleted, hideDeleted } = useDeletedNotices();
   // Multi-user mode (#575): a save refused because someone else saved first.
   // The builder's save waits until the person chooses what to keep.
   const [flowConflict, setFlowConflict] = useState<{ conflict: EditConflict; flow: Flow } | null>(null);
@@ -1011,7 +1011,7 @@ const FlowsPage = () => {
         onGenerated={handleGenerated}
       />
 
-      <TrashUndoToast notice={notice} onClose={hideDeleted} onRestored={reloadFlows} />
+      <TrashUndoToast notices={notices} onClose={hideDeleted} onRestored={reloadFlows} />
     </Box>
   );
 };

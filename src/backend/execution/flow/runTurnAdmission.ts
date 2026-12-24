@@ -1,7 +1,7 @@
 // Admits a turn's messages into the conversation and pins the flow of a new one.
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { getConversationStates } from './conversationStateRegistry';
+import { getConversationStates, workStartedAt } from './conversationStateRegistry';
 import { traceMark, traceSpan } from './turnTrace';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { ERROR_ACTION, type SharedState } from '@/backend/execution/flow/types';
@@ -38,7 +38,7 @@ export type TurnAdmission = {
 
 /** A helper that was deleted while the agent that starts it was already at work. */
 async function flowKeptForParent(flowId: string, parentRunId: string | undefined): Promise<Flow | undefined> {
-  const parentStartedAt = parentRunId && getConversationStates().get(parentRunId)?.statisticsRunStartedAt;
+  const parentStartedAt = parentRunId && workStartedAt(getConversationStates().get(parentRunId));
   if (!parentStartedAt) return undefined;
   const deleted = await readTrashItems<Flow>({ kind: 'flow', itemId: flowId });
   return deleted.find((item) => item.deletedAt >= parentStartedAt)?.payload;

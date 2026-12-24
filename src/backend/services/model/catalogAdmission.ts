@@ -223,6 +223,14 @@ async function deletedModels(ids: readonly string[], since = 0): Promise<Model[]
     .filter(model => !isOwnerCredentialBoundModel(model));
 }
 
+/** The model that answers for `modelId`: itself, its deleted copy for work begun before, or a stand-in. */
+export async function answeringModel(modelId: string, models: readonly Model[], run: ModelRun): Promise<Model | undefined> {
+  const stored = models.find(model => model.id === modelId);
+  if (stored && canAnswer(stored, models)) return stored;
+  const [copy] = await deletedModels([modelId], run.startedAt);
+  return copy ?? standInModel(models, run.allowedModels);
+}
+
 function catalogGeneration(models: readonly Model[]): string {
   return createHash('sha256').update(JSON.stringify(models.map(withoutLiveEffortSettings))).digest('hex');
 }
@@ -285,12 +293,8 @@ function grewOnlyByAdditions(models: readonly Model[], admission: ModelCatalogAd
 export async function admitCatalogModel(modelId: string, run?: ModelRun): Promise<ModelCatalogAdmission> {
   const loadTarget = async () => {
     let models = await readCatalog();
-    let stored = models.find(model => model.id === modelId);
-    if (run && !(stored && canAnswer(stored, models))) {
-      const [copy] = await deletedModels([modelId], run.startedAt);
-      if (copy) models = [...models, copy];
-      stored = copy ?? standInModel(models, run.allowedModels);
-    }
+    const stored = run ? await answeringModel(modelId, models, run) : models.find(model => model.id === modelId);
+    if (stored && !models.includes(stored)) models = [...models, stored];
     if (!stored || hasOwnerBoundFallbackMember(stored, models)) {
       throw new ExecutionExtensionError('execution_model_not_found');
     }

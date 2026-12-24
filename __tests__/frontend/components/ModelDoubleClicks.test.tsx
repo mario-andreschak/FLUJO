@@ -96,7 +96,7 @@ describe('deleting a model (#1509)', () => {
 
     await deleteFixtureModel(1);
 
-    expect(await screen.findByRole('button', { name: 'trash.undo' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'ui.undo' })).toBeInTheDocument();
     expect(screen.getByText('trash.deleted')).toBeInTheDocument();
   });
 

@@ -5,8 +5,9 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
  * The de-provisioning counterpart to POST /api/packages/install: reverse a
  * package install by moving only the entities the install actually CREATED
  * (flows, models, MCP servers, planned executions) and the ledger entry to the
- * trash, as one entry that brings everything back. Entities the install adopted/updated in place (e.g. a pre-existing
- * model matched by displayName) are left intact.
+ * trash, as one entry that brings everything back. Entities the install
+ * adopted/updated in place (e.g. a pre-existing model matched by displayName)
+ * are left intact.
  *
  * Same posture as install: fail-closed behind `assertUnlocked` +
  * `assertLocalRequest`, and deliberately NOT on the public API allow-list.
@@ -73,12 +74,10 @@ async function POST_handler(request: NextRequest) {
   });
   if (summary.usage) {
     return NextResponse.json({
-      error: summary.changed
-        ? 'Something changed while you were choosing. Check the choices again.'
-        : "Some of this package's flows or apps are still used outside it. Choose what each place uses instead, and remove the package again.",
+      error: 'Something changed while you were choosing. Check the choices again.',
       code: PACKAGE_IN_USE_CODE,
       usage: summary.usage,
-      ...(summary.changed ? { changed: true } : {}),
+      changed: true,
       removed: summary.removed,
     }, { status: 409 });
   }

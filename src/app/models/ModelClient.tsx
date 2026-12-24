@@ -55,7 +55,7 @@ import { navigateWorkspaceRoute } from '@/frontend/utils/workspaceNavigation';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import FallbackPolicyDialog from '@/frontend/components/models/FallbackPolicyDialog';
 import { RecentlyDeletedMenu, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
-import { useDeletedNotice } from '@/frontend/components/trash/useDeletedNotice';
+import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import { useHydrated } from '@/frontend/hooks/useBrowserValue';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 
@@ -84,7 +84,7 @@ export default function ModelClient() {
   const searchParams = useSearchParams();
   const [models, setModels] = useState<Model[]>([]);
   const [modelsLoaded, setModelsLoaded] = useState(false);
-  const { notice, showDeleted, hideDeleted } = useDeletedNotice();
+  const { notices, showDeleted, hideDeleted } = useDeletedNotices();
   const [searchTerm, setSearchTerm] = useState('');
   // #372: caret placed automatically; this page scrolls the document, so the
   // search toolbar also needs to stay pinned while scrolling (see wrapper below).
@@ -735,7 +735,7 @@ export default function ModelClient() {
           />
         ) : null
       }
-      <TrashUndoToast notice={notice} onClose={hideDeleted} onRestored={reloadModels} />
+      <TrashUndoToast notices={notices} onClose={hideDeleted} onRestored={reloadModels} />
     </>
   );
 }

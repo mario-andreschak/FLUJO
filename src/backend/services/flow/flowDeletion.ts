@@ -13,8 +13,8 @@ import {
   type PersonaFlowAnswers,
 } from '@/backend/services/enduringAgents/personaFlowRelease';
 import { getPersonaDeletionTombstone, listPersonas } from '@/backend/services/enduringAgents/store';
+import { BundledFlujoWorkloadError } from '@/backend/services/security/bundledFlujoWorkload';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
-import { discardTrashItem, putInTrash } from '@/backend/services/trash';
 import { deletedSummary } from '@/backend/services/trash/deletedSummary';
 import type { Flow } from '@/shared/types/flow';
 import type { DeletedSummary } from '@/shared/types/trash';
@@ -320,22 +320,22 @@ export function usesFlow(flow: Flow, flowIds: readonly string[]): boolean {
 }
 
 async function moveFlowToTrash(
-  usage: FlowUsage,
+  flowId: string,
+  needsReplacement: readonly string[],
   editor: SharedEditor | null,
   trashParentId?: string,
 ): Promise<FlowDeleteOutcome> {
-  const flowId = usage.flowId;
-  const flow = await flowService.getFlow(flowId);
-  if (!flow) return { status: 'not-found' };
-  const deleted = deletedSummary('', (used) => usesFlow(used, [flowId]), needingAnotherFlow(usage));
-  const trash = await putInTrash({ kind: 'flow', itemId: flowId, label: flow.name || flowId, payload: flow, parentId: trashParentId });
-  const result = await flowService.deleteFlow(flowId, { keepVersions: true });
-  if (!result.success) {
-    await discardTrashItem(trash.id);
-    return { status: 'refused', error: result.error || 'Failed to delete flow.' };
+  const deleted = deletedSummary((used) => usesFlow(used, [flowId]), needsReplacement);
+  let moved: Awaited<ReturnType<typeof flowService.moveToTrash>>;
+  try {
+    moved = await flowService.moveToTrash(flowId, trashParentId);
+  } catch (error) {
+    if (error instanceof BundledFlujoWorkloadError) throw error;
+    return { status: 'refused', error: error instanceof Error ? error.message : 'Failed to delete flow.' };
   }
-  await recordChange(editor, { kind: 'flow', itemId: flowId, action: 'deleted', before: flow, after: null });
-  return { status: 'deleted', deleted: { ...deleted, trashId: trash.id } };
+  if (!moved) return { status: 'not-found' };
+  await recordChange(editor, { kind: 'flow', itemId: flowId, action: 'deleted', before: moved.flow, after: null });
+  return { status: 'deleted', deleted: { ...deleted, trashId: moved.trashId } };
 }
 
 /**
@@ -349,9 +349,13 @@ export async function deleteFlowAndMoveUses(
   editor: SharedEditor | null,
   trashParentId?: string,
 ): Promise<FlowDeleteOutcome> {
+  if (!plan) {
+    const usage = await findFlowUsage(flowId)
+      .catch((error: unknown) => log.warn('Could not find out what uses the deleted agent', { flowId, error }));
+    return moveFlowToTrash(flowId, usage ? needingAnotherFlow(usage) : [], editor, trashParentId);
+  }
   const usage = await findFlowUsage(flowId);
   if (!usage) return { status: 'not-found' };
-  if (!plan) return moveFlowToTrash(usage, editor, trashParentId);
   const effectivePlan: FlowDeletePlan = plan;
   if (!planAnswersEvery(usage.uses, effectivePlan)) return { status: 'in-use', usage, changed: true };
   const replacementError = await checkReplacements(usage, effectivePlan);
@@ -416,7 +420,7 @@ export async function deleteFlowAndMoveUses(
   ))), summary);
   if (lateCopies) return lateCopies;
 
-  const outcome = await moveFlowToTrash(remaining, editor, trashParentId);
+  const outcome = await moveFlowToTrash(flowId, needingAnotherFlow(remaining), editor, trashParentId);
   if (outcome.status !== 'deleted') return outcome;
   log.info('Flow deleted after moving the places that used it', {
     flowId,

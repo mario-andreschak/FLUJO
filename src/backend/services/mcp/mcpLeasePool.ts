@@ -22,6 +22,7 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { runningChatsWith } from '@/backend/execution/flow/conversationStateRegistry';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { createLogger } from '@/utils/logger';
+import { stepUsesApp } from '@/utils/shared/whereUsed';
 import { DEFAULT_IDLE_CLOSE_MINUTES } from '@/shared/config/mcpIdleClose';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace } from '@/utils/workspace';
 import {
@@ -117,16 +118,17 @@ const RETIREMENT_CHECK_MS = 1_000;
 function usedByWork(serverName: string, begunBy: number): boolean {
   const record = peekRuntime(serverName);
   return Boolean(record && (record.leases > 0 || record.holds.size > 0))
-    || runningChatsWith((flow) => flow.nodes.some((node) => node.data?.properties?.boundServer === serverName), begunBy) > 0;
+    || runningChatsWith((flow) => flow.nodes.some((node) => stepUsesApp(node, serverName)), begunBy) > 0;
 }
 
 /**
  * Keeps an app that is being deleted for the work that uses it. The returned
- * function closes it now, or once that work has ended.
+ * function closes it now, or once that work has ended, and then calls `onClosed`.
  */
 export function retireServer(
   backend: Pick<LeaseBackend, 'getClient' | 'disconnectServer'>,
   config: MCPServerConfig,
+  onClosed: () => Promise<void>,
 ): () => Promise<void> {
   const deletedAt = Date.now();
   const isRetiring = () => retiringServerConfig(config.name) === config;
@@ -136,7 +138,10 @@ export function retireServer(
     if (mayClose()) {
       await backend.disconnectServer(config.name, { onlyIf: mayClose })
         .catch((error: unknown) => log.warn(`Could not close the deleted app ${config.name} yet`, error));
-      if (isRetiring() && !backend.getClient(config.name)) forgetRetiringServer(config.name);
+      if (isRetiring() && !backend.getClient(config.name)) {
+        forgetRetiringServer(config.name);
+        await onClosed().catch((error: unknown) => log.warn(`Could not remove the files of the deleted app ${config.name}`, error));
+      }
     }
     if (isRetiring()) setTimeout(() => void close(), RETIREMENT_CHECK_MS).unref?.();
   };

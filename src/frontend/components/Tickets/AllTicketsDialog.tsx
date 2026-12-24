@@ -29,7 +29,8 @@ import { ticketLabelText } from '@/frontend/utils/ticketText';
 import type { Ticket, TicketStatus } from '@/shared/types/ticket';
 
 import { TicketCard } from './TicketCard';
-import { TrashUndoToast, type DeletedNotice } from '@/frontend/components/trash/TrashActions';
+import { TrashUndoToast } from '@/frontend/components/trash/TrashActions';
+import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
@@ -56,7 +57,7 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
   // A link can open the list already filtered, also when the dialog first mounts open (Home's first load).
   const [label, setLabel] = useState(initialLabel ?? '');
   const [error, setError] = useState<string | null>(null);
-  const [deleted, setDeleted] = useState<DeletedNotice | null>(null);
+  const { notices, showDeleted, hideDeleted, clearDeleted } = useDeletedNotices();
 
   // Only the newest request may fill the list, and every request reads the
   // filters as they are now: fast typing starts one request per key press, an
@@ -102,7 +103,7 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
       return;
     }
     setSelected([]);
-    setDeleted(null);
+    clearDeleted();
   });
 
   const labelOptions = useMemo(() => {
@@ -121,7 +122,7 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
     if (!ids.length) return;
     try {
       const result = await ticketService.deleteTickets(ids);
-      if (result.undoId) setDeleted({ trashId: result.undoId, message: t('trash.deleted') });
+      if (result.undoId) showDeleted({ trashId: result.undoId });
       if (result.errors > 0) setError(t('tickets.toast.actionFailed'));
       setSelected((current) => current.filter((id) => !ids.includes(id)));
       await load();
@@ -255,8 +256,8 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
           <Button onClick={onClose}>{t('common.close')}</Button>
         </DialogActions>
         <TrashUndoToast
-          notice={deleted}
-          onClose={() => setDeleted(null)}
+          notices={notices}
+          onClose={hideDeleted}
           onRestored={async () => { await load(); onChanged(); }}
         />
       </Dialog>

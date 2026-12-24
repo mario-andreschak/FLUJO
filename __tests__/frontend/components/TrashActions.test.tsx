@@ -28,12 +28,12 @@ it('keeps Undo while the person clicks elsewhere, and restores with it', async (
   mockFetch.mockResolvedValue(answer({ restored: true }));
   const onClose = jest.fn();
   const onRestored = jest.fn();
-  render(<TrashUndoToast notice={{ trashId: 'trash-1', message: 'Deleted' }} onClose={onClose} onRestored={onRestored} />);
+  render(<TrashUndoToast notices={[{ trashId: "trash-1", message: "Deleted" }]} onClose={onClose} onRestored={onRestored} />);
   // The click-away listener of the toast starts one turn after it opened.
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   fireEvent.click(document.body);
   expect(onClose).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'trash.undo' }));
+  fireEvent.click(screen.getByRole('button', { name: 'ui.undo' }));
   await waitFor(() => expect(onRestored).toHaveBeenCalled());
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(mockFetch).toHaveBeenCalledWith('/api/trash/trash-1/restore', { method: 'POST' });
@@ -41,10 +41,10 @@ it('keeps Undo while the person clicks elsewhere, and restores with it', async (
 
 it('says when Undo did not work and still offers it', async () => {
   mockFetch.mockResolvedValue(answer({}, false));
-  render(<TrashUndoToast notice={{ trashId: 'trash-1', message: 'Deleted' }} onClose={jest.fn()} onRestored={jest.fn()} />);
-  fireEvent.click(screen.getByRole('button', { name: 'trash.undo' }));
+  render(<TrashUndoToast notices={[{ trashId: "trash-1", message: "Deleted" }]} onClose={jest.fn()} onRestored={jest.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'ui.undo' }));
   expect(await screen.findByText('trash.restoreFailed')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'trash.undo' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'ui.undo' })).toBeEnabled();
 });
 
 it('lists what was deleted, restores one thing and deletes another for good', async () => {

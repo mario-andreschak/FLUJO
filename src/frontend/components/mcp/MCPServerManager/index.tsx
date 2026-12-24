@@ -14,7 +14,7 @@ import McpConnectionWizard from './McpConnectionWizard';
 import ServerDetailsModal from './ServerDetailsModal';
 import McpAgentJourney from './McpAgentJourney';
 import { RecentlyDeletedMenu, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
-import { useDeletedNotice } from '@/frontend/components/trash/useDeletedNotice';
+import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import { useMcpBundleInstaller } from './McpBundleInstaller';
 import McpAppsDashboard, { type McpAppsDashboardSelection } from '../McpAppsDashboard';
 import type { ToolTesterPrefill } from '../MCPToolManager/ToolTester';
@@ -158,7 +158,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   const [showImportModal, setShowImportModal] = useState(false);
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
-  const { notice, showDeleted, hideDeleted } = useDeletedNotice();
+  const { notices, showDeleted, hideDeleted } = useDeletedNotices();
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const deletingServersRef = useRef(new Set<string>());
   const [isImporting, setIsImporting] = useState(false);
@@ -1324,7 +1324,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       />
       {/* Multi-user mode (#575): "someone else saved this server first". */}
       <EditConflictHost kind="mcp-server" onReload={loadServers} />
-      <TrashUndoToast notice={notice} onClose={hideDeleted} onRestored={loadServers} />
+      <TrashUndoToast notices={notices} onClose={hideDeleted} onRestored={loadServers} />
       <Snackbar open={deleteError !== null} autoHideDuration={6000} onClose={() => setDeleteError(null)}>
         <Alert severity="error" onClose={() => setDeleteError(null)}>{deleteError}</Alert>
       </Snackbar>

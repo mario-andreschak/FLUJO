@@ -47,6 +47,17 @@ export function countLiveConversations(statuses: ReadonlySet<string>): number {
 
 const AT_WORK: ReadonlySet<SharedState['status']> = new Set(['running', 'awaiting_tool_approval', 'paused_debug'] as const);
 
+/** When the work a chat is part of began. A helper is part of the work of the chat that started it. */
+export function workStartedAt(state: SharedState | undefined): number | undefined {
+  const line = new Set<SharedState>();
+  for (let current = state; current && !line.has(current);) {
+    line.add(current);
+    current = current.parentRunId ? getConversationStates().get(current.parentRunId) : undefined;
+  }
+  const starts = [...line].flatMap(({ statisticsRunStartedAt }) => statisticsRunStartedAt ?? []);
+  return starts.length > 0 ? Math.min(...starts) : undefined;
+}
+
 /**
  * Chats of this workspace at work whose agent, or one of whose helpers, matches.
  * A chat counts once with all its helpers. `begunBy`: only work begun until then.
@@ -54,7 +65,7 @@ const AT_WORK: ReadonlySet<SharedState['status']> = new Set(['running', 'awaitin
 export function runningChatsWith(uses: (flow: Flow) => boolean, begunBy = Infinity): number {
   const chats = new Set<string>();
   for (const [id, state] of getConversationStates()) {
-    if (!AT_WORK.has(state.status) || (state.statisticsRunStartedAt ?? 0) > begunBy) continue;
+    if (!AT_WORK.has(state.status) || (workStartedAt(state) ?? 0) > begunBy) continue;
     if (state.flowSnapshot && uses(state.flowSnapshot)) chats.add(state.rootConversationId ?? id);
   }
   return chats.size;
