@@ -39,14 +39,15 @@ function Group({ title, rows, chosen, onChoose, more }: {
         {rows.map(({ answerer, name, about }) => {
           const isChosen = answerer.id === chosen.id;
           return (
-            <ItemRow
-              key={answerer.id}
-              primary={name}
-              secondary={about}
-              selected={isChosen}
-              trailing={isChosen ? <CheckRounded color="primary" fontSize="small" /> : undefined}
-              onSelect={() => onChoose(answerer)}
-            />
+            <div key={answerer.id} data-answerer={answerer.id}>
+              <ItemRow
+                primary={name}
+                secondary={about}
+                selected={isChosen}
+                trailing={isChosen ? <CheckRounded color="primary" fontSize="small" /> : undefined}
+                onSelect={() => onChoose(answerer)}
+              />
+            </div>
           );
         })}
       </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
@@ -12,7 +12,7 @@ import { IconButton } from '@mui/material';
 import { CutText, MenuButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { saveFile } from '@/frontend/utils/saveFile';
-import { chatAddress } from './addresses';
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { DetailsButton } from './details/Details';
 import { fileNameOf, writtenTalk } from './exportTalk';
 import { actionsFor, NameField, RowMenu, useListActions, type MenuEntry } from './list';
@@ -37,6 +37,7 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onExport }: {
   const asker = useChatStore(({ rows }) => row?.parentConversationId && rows.get(row.parentConversationId));
   const folder = useChatStore(({ chats }) => chats.get(chatId)?.setup?.folder);
   const { actions } = useListActions({ openedChat: chatId, addressOf: chatAddress, onOpen }, nothingMore);
+  const renames = useId();
   const [isRenaming, setRenaming] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement>();
   if (!row) return <header className={styles.head}><MenuButton /></header>;
@@ -71,8 +72,9 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onExport }: {
       ) : (
         <h1 className={styles.title}>
           {can.has('rename') ? (
-            <button type="button" aria-description={t('chat.list.rename')} onClick={() => setRenaming(true)}>
+            <button type="button" aria-describedby={renames} onClick={() => setRenaming(true)}>
               <CutText variant="h3">{row.title}</CutText>
+              <span id={renames} hidden>{t('chat.list.rename')}</span>
             </button>
           ) : <CutText variant="h3">{row.title}</CutText>}
         </h1>

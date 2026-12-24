@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
+import type { QuestionPrompt } from '@/shared/types/execution/events';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { isQuickChatFlowId } from '@/utils/shared/quickChat';
@@ -20,12 +21,29 @@ export function lineOf(value: unknown): string | undefined {
   return [...value.replace(/\s+/g, ' ').trim()].slice(0, 200).join('') || undefined;
 }
 
+export type ChatWait = Pick<ConversationSummary, 'waitingFor' | 'waitingSince' | 'waitingText' | 'waitingAbout'>;
+
+/** What stands in the list for these questions. */
+export function waitOfQuestions(questions: readonly QuestionPrompt[]): Pick<ChatWait, 'waitingText' | 'waitingAbout'> {
+  const [{ prompt, permission, skill }] = questions;
+  const text = lineOf(prompt);
+  return {
+    ...(text ? { waitingText: text } : {}),
+    ...(permission || skill ? { waitingAbout: { ...(permission ? { permission } : {}), ...(skill ? { skill } : {}) } } : {}),
+  };
+}
+
 /** What a chat waits for, whether its run is still there or not. */
-export function savedWaitOf(state: SharedState): Pick<ConversationSummary, 'waitingFor' | 'waitingSince' | 'waitingText'> {
+export function savedWaitOf(state: SharedState): ChatWait {
   const asked = state.pendingInputs?.[0];
   if (asked) {
     const text = lineOf(asked.text);
-    return { waitingFor: asked.kind, waitingSince: asked.askedAt, ...(text ? { waitingText: text } : {}) };
+    return {
+      waitingFor: asked.kind,
+      waitingSince: asked.askedAt,
+      ...(text ? { waitingText: text } : {}),
+      ...(asked.kind === 'question' && asked.questions.length ? waitOfQuestions(asked.questions) : {}),
+    };
   }
   if (state.status !== 'awaiting_tool_approval' || hasAllAnswers(state)) return {};
   const text = lineOf(state.humanTask?.prompt || state.humanTask?.title || state.pendingToolCalls?.[0]?.function?.name);

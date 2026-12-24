@@ -2,16 +2,20 @@ import { actOnTeam, readChatTeams } from '@/frontend/components/Ultrateam/api';
 import { chatService, type RestoreMode, type RevertPreview } from '@/frontend/services/chat';
 import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
+import { personasService } from '@/frontend/services/personas';
 import { workflowService, type WorkflowAction } from '@/frontend/services/workflows';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import type { ChatGoal } from '@/shared/types/chatGoal';
 import type { ChangeAnswer, ChatFindAnswer, ChatSetup } from '@/shared/types/chatPage';
+import type { Persona } from '@/shared/types/enduringAgent';
 import type { MeetingStatus, MeetingSummary } from '@/shared/types/meeting';
 import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNames';
 
 export type { RestoreMode, RevertPreview, WorkflowAction };
+
+export type AgentState = Persona['lifecycleState'];
 
 /** Other AIs that were asked what they think of a chat. */
 export type SecondOpinion = Pick<MeetingSummary, 'id' | 'participantNames'>;
@@ -30,6 +34,8 @@ export interface TalkApi {
   /** A new chat with everything up to this message, and the message. Asked again with the same id it is one chat. */
   branchChat(chatId: string, messageId: string, title: string, branchId: string): Promise<string>;
   leaveOut(chatId: string, messageId: string, disabled: boolean): Promise<ChangeAnswer>;
+  /** Stops what one tool does. The agent hears it and goes on. */
+  stopStep(chatId: string, stepId: string): Promise<void>;
   /** Another AI reads the chat up to this message and answers into the chat. */
   askAnotherAi(chatId: string, upToMessageId: string): Promise<void>;
   /** The ones that are not finished. What the others said stands in the chat. */
@@ -40,6 +46,10 @@ export interface TalkApi {
   actOnWorkflow(chatId: string, runId: string, action: WorkflowAction): Promise<void>;
   teams(chatId: string): Promise<UltrateamView[]>;
   actOnTeam(teamId: string, action: UltrateamAction): Promise<void>;
+  /** How an agent with memory is. Nothing: it is not there any more. */
+  stateOfAgent(agentId: string): Promise<AgentState | undefined>;
+  /** Turns an agent on that was off, paused or got stuck. */
+  wakeAgent(agentId: string, state: AgentState): Promise<void>;
   /** Everybody who can answer in a chat. */
   answerers(): Promise<Array<ChatSetup['answerer']>>;
 }
@@ -65,6 +75,7 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
       at: {},
       ...await ask<Partial<ChangeAnswer>>(`${chat(chatId)}/disabled-messages`, 'PATCH', { messageIds: [messageId], disabled }),
     }),
+    stopStep: async (chatId, stepId) => { await chatService.cancelToolCall(chatId, stepId); },
     askAnotherAi: (conversationId, upToMessageId) =>
       ask(`${meetings}/consult`, 'POST', { conversationId, upToMessageId }, OWNER_ACTION_HEADERS),
     secondOpinions: async chatId => (await ask<Array<MeetingSummary & { origin?: { conversationId: string } }>>(
@@ -76,6 +87,11 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
     actOnWorkflow: (chatId, runId, action) => workflowService.act(chatId, runId, action),
     teams: chatId => readChatTeams(chatId),
     actOnTeam: async (teamId, action) => { await actOnTeam(teamId, action); },
+    stateOfAgent: async agentId => (await personasService.list()).find(({ id }) => id === agentId)?.lifecycleState,
+    async wakeAgent(agentId, state) {
+      if (state === 'error') await personasService.recoverRuntime(agentId);
+      else await personasService.update(agentId, { lifecycleState: 'idle' });
+    },
     async answerers() {
       const [models, agents] = await Promise.all([modelService.tryLoadModels(), flowService.readFlows()]);
       if (!models) throw new Error('The AIs could not be loaded.');

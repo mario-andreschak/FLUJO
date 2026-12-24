@@ -1,7 +1,7 @@
 import memoize from 'lodash/memoize';
 import once from 'lodash/once';
 import { v4 as uuid } from 'uuid';
-import type { ChatPageApi, RestoreMode, RevertPreview, WorkflowAction } from '@/frontend/chat/api';
+import type { AgentState, ChatPageApi, RestoreMode, RevertPreview, WorkflowAction } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { UltrateamAction } from '@/shared/types/ultrateam';
@@ -185,6 +185,9 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
       sending.sendBeside(branch, { ...message, when: 'now' });
       return branch;
     },
+    stopStep: (chatId: string, stepId: string) => api.stopStep(chatId, stepId),
+    stateOfAgent: (agentId: string) => api.stateOfAgent(agentId),
+    wakeAgent: (agentId: string, state: AgentState) => api.wakeAgent(agentId, state),
     async askAnotherAi(chatId: string, messageId: string) {
       await api.askAnotherAi(chatId, messageId);
       await work.look(chatId, 'opinions');

@@ -1,4 +1,5 @@
 import mapValues from 'lodash/mapValues';
+import pick from 'lodash/pick';
 import { exposeExecutionConversationInList } from '@/backend/execution/extensions';
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
 import { listAllPendingElicitations, listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
@@ -24,10 +25,8 @@ import { executionEventBus } from './engine/ExecutionEventBus';
 import { hasAllAnswers } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { hasRunHere } from './runsHere';
-import { conversationSidebarTitle, lineOf, savedWaitOf } from './summarizeConversation';
+import { conversationSidebarTitle, lineOf, savedWaitOf, waitOfQuestions, type ChatWait } from './summarizeConversation';
 import { listLiveApprovals } from './toolApprovalRegistry';
-
-type Waiting = Pick<ConversationListItem, 'waitingFor' | 'waitingSince' | 'waitingText'>;
 
 /** Which chats somebody may see, and which chat is the helper of which. */
 export interface Chats {
@@ -48,8 +47,8 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
   const answered = live !== undefined && hasAllAnswers(live);
   const runIsGone = saved === 'running' && !hasRunHere(summary.id)
     && (!live || executionEventBus.currentSeq(summary.id) === 0);
-  const { lastError, waitingFor, waitingSince, waitingText, finishedAt, ...rest } = summary;
-  const waits = waitingFor || !live ? { waitingFor, waitingSince, waitingText } : savedWaitOf(live);
+  const { lastError, waitingFor, waitingSince, waitingText, waitingAbout, finishedAt, ...rest } = summary;
+  const waits = waitingFor || !live ? { waitingFor, waitingSince, waitingText, waitingAbout } : savedWaitOf(live);
   const status = answered ? 'running' : !runIsGone ? saved : waits.waitingFor ? 'awaiting_tool_approval' : 'error';
   const recovery = live?.recovery ?? summary.recovery;
   const stopped = isStoppedConversation({ status, isCancelled: live?.isCancelled, recovery });
@@ -155,23 +154,27 @@ export function helpersBelow(chats: Pick<Chats, 'get' | 'helpersOf'>, ids: Itera
 }
 
 /** What is asked right now, from the places that hold the open questions. The one that waits longest stands in the list. */
-function openQuestions(): Map<string, Waiting> {
-  const found = new Map<string, Waiting & { waitingSince: number }>();
-  const add = (id: string, waitingFor: NonNullable<Waiting['waitingFor']>, waitingSince: number, text: unknown) => {
+function openQuestions(): Map<string, ChatWait> {
+  const found = new Map<string, ChatWait & { waitingSince: number }>();
+  const add = (
+    id: string, waitingFor: NonNullable<ChatWait['waitingFor']>, waitingSince: number, asks: Omit<ChatWait, 'waitingFor' | 'waitingSince'>,
+  ) => {
     const known = found.get(id);
-    if (known && known.waitingSince <= waitingSince) return;
-    const waitingText = lineOf(text);
-    found.set(id, { waitingFor, waitingSince, ...(waitingText ? { waitingText } : {}) });
+    if (!known || known.waitingSince > waitingSince) found.set(id, { waitingFor, waitingSince, ...asks });
   };
-  for (const question of listAllPendingQuestions()) {
-    add(question.conversationId, 'question', question.createdAt, question.questions[0]?.prompt);
+  const saying = (text: unknown) => {
+    const waitingText = lineOf(text);
+    return waitingText ? { waitingText } : {};
+  };
+  for (const { conversationId, createdAt, questions } of listAllPendingQuestions()) {
+    add(conversationId, 'question', createdAt, questions.length ? waitOfQuestions(questions) : {});
   }
   for (const form of listAllPendingElicitations()) {
     const asked = listPendingElicitations(form.conversationId).find(item => item.elicitationId === form.elicitationId);
-    add(form.conversationId, 'form', form.createdAt, asked?.message);
+    add(form.conversationId, 'form', form.createdAt, saying(asked?.message));
   }
   for (const approval of listLiveApprovals()) {
-    add(approval.conversationId, 'approval', approval.createdAt, approval.toolCall.name);
+    add(approval.conversationId, 'approval', approval.createdAt, saying(approval.toolCall.name));
   }
   return found;
 }
@@ -192,7 +195,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
   const now = (id: string) => {
     const chat = conversationNow(chats.get(id)!);
     const waiting = questions.get(id)
-      ?? (chat.waitingFor && { waitingFor: chat.waitingFor, waitingSince: chat.waitingSince, waitingText: chat.waitingText });
+      ?? (chat.waitingFor && pick(chat, 'waitingFor', 'waitingSince', 'waitingText', 'waitingAbout'));
     return { chat, waiting };
   };
   return id => {

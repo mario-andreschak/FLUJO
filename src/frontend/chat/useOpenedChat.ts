@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useKeyedState } from '@/frontend/components/Chat/hooks/useKeyedState';
-import { AT_MESSAGE, chatAddress, CONNECTED_CHATS, DETAILS, WITH_AGENT } from './addresses';
+import { answererOfLink, AT_MESSAGE, chatAddress, CONNECTED_CHATS, DETAILS } from '@/frontend/utils/chatAddresses';
 import { NEW_CHAT } from './store';
 import { useChatActions } from './store/react';
 
@@ -24,12 +24,12 @@ export function useOpenedChat() {
   }), [params]);
   const [place, setPlace] = useKeyedState(params.toString(), named);
 
-  const agent = named.chatId === undefined ? params.get(WITH_AGENT) : null;
   useEffect(() => {
-    if (!agent) return;
-    changeDraft(NEW_CHAT, { setup: { answerer: { kind: 'agent', id: agent, name: '' } } });
+    const answerer = named.chatId === undefined ? answererOfLink(params) : undefined;
+    if (!answerer) return;
+    changeDraft(NEW_CHAT, { setup: { answerer } });
     window.history.replaceState(null, '', chatAddress(undefined, named.details));
-  }, [agent, changeDraft, named]);
+  }, [params, changeDraft, named]);
 
   /** Shows a chat, or without one the page for a new chat. */
   const open = useCallback((chatId?: string) => {

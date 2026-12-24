@@ -5,6 +5,7 @@ import { visuallyHidden } from '@mui/utils';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { ChatRun } from '@/shared/types/chatPage';
 import { ANNOUNCE_EVERY, createAnnouncements } from './announcements';
 import { textOf } from './messageContent';
 
@@ -13,7 +14,7 @@ interface AnnouncerProps {
   written?: readonly FlujoChatMessage[];
   open?: FlujoChatMessage;
   endedAt: number;
-  state: 'working' | 'waiting' | 'stopping' | 'retry' | 'done';
+  state: 'working' | 'waiting' | 'stopping' | 'retry' | 'done' | NonNullable<ChatRun['waitsFor']>;
 }
 
 /** Says for screen readers what a person sees happen: a new state at once, text in finished sentences now and then. */

@@ -243,6 +243,13 @@ svg.chevron {
   border-left: 1px solid var(--line);
 }
 
+.keys {
+  margin: 0;
+  padding-inline-start: 20px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
 .list {
   margin: 0;
   padding: 0;

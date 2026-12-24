@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { blocksOf, type TextBlock } from '@/frontend/chat/talk/textBlocks';
+import { blocksOf, type TextBlock } from '@/frontend/components/ui/textBlocks';
 
 // react-markdown is ESM, which Jest cannot load. So it runs beside it, as it runs in the browser.
 const render = `

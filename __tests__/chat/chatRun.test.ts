@@ -1,0 +1,41 @@
+import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
+import { chatRunAfter } from '@/shared/chatRun';
+import type { ChatRun } from '@/shared/types/chatPage';
+import type { ExecutionEvent } from '@/shared/types/execution/events';
+import { ANTIGRAVITY_RESTART_STATUS } from '@/shared/types/model/antigravityProblems';
+import { ANTIGRAVITY_RUN_WAIT_STATUS } from '@/shared/types/model/antigravitySignIn';
+
+type Facts<Event = ExecutionEvent> = Event extends ExecutionEvent ? Omit<Event, 'conversationId' | 'seq' | 'timestamp'> : never;
+
+const after = (...events: Facts[]) => events.reduce<ChatRun | undefined>(
+  (run, event, at) => chatRunAfter(run, { conversationId: 'chat', seq: at, timestamp: at, ...event } as ExecutionEvent), undefined,
+);
+const begun = { type: 'run:start' } as Facts;
+const status = (facts: object) => ({ type: 'model:status', ...facts }) as Facts;
+
+describe('what a chat works on', () => {
+  it.each([
+    [{ kind: 'status', state: 'compacting' }, 'room'],
+    [{ kind: 'api_retry', state: 'retrying' }, 'claude'],
+    [{ kind: 'rate_limit_event', state: 'rejected' }, 'claude-limit'],
+    [{ kind: ANTIGRAVITY_RUN_WAIT_STATUS, state: 'waiting' }, 'antigravity'],
+    [{ kind: ANTIGRAVITY_RESTART_STATUS, state: 'restarting' }, 'antigravity-restart'],
+    [{ kind: A2A_UNREACHABLE_STATUS, state: 'waiting' }, 'agent'],
+  ])('knows what keeps the AI from going on: %o', (facts, waitsFor) => {
+    expect(after(begun, status(facts))).toMatchObject({ waitsFor });
+  });
+
+  it('forgets a wait with the next thing that happens, but not when only the cost is told', () => {
+    const waits = [begun, status({ kind: 'api_retry', state: 'retrying' })];
+    expect(after(...waits, status({ kind: 'accounting' }))).toHaveProperty('waitsFor', 'claude');
+    expect(after(...waits, status({ kind: 'status', state: 'working' }))).not.toHaveProperty('waitsFor');
+  });
+
+  it('keeps the last line a tool wrote while it works', () => {
+    const call = { type: 'tool:call', toolCallId: 'a', name: 'bash__run', args: '{}' } as Facts;
+    const says = (message: string) => ({ type: 'tool:progress', toolCallId: 'a', name: 'bash__run', progress: 1, message }) as Facts;
+    expect(after(begun, call, says('one'), says('two\nthree\n'))?.steps).toMatchObject([{ id: 'a', state: 'working', said: 'three' }]);
+    expect(after(begun, call, says('one'), says(' '))?.steps).toMatchObject([{ said: 'one' }]);
+    expect(after(begun, says('one'))?.steps).toEqual([]);
+  });
+});

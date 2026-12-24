@@ -27,6 +27,8 @@ describe('what a row says', () => {
 
   it.each([
     [{ waitingFor: 'question', waitingText: 'Which one?' }, 'Asks: Which one?', 'question'],
+    [{ waitingFor: 'question', waitingText: 'English', waitingAbout: { permission: 'screen' } }, 'Asks: This agent wants to see your screen.', 'question'],
+    [{ waitingFor: 'question', waitingText: 'English', waitingAbout: { skill: { name: 'Invoices', description: '' } } }, 'Asks: The agent wants to use the skill “Invoices”.', 'question'],
     [{ waitingFor: 'approval', waitingText: 'run_command' }, 'Wants to use run command', 'approval'],
     [{ waitingFor: 'question' }, 'Asks you something', 'question'],
     [{ status: 'error', waitingText: 'No connection.' }, 'Could not finish: No connection.', 'failed'],

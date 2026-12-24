@@ -7,6 +7,7 @@ import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import RemoveRounded from '@mui/icons-material/RemoveRounded';
 import { CutText } from '@/frontend/components/ui';
+import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useDuration } from '@/frontend/hooks/useDuration';
@@ -14,7 +15,6 @@ import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { GapMark } from './GapMark';
 import { useTalk } from './talkContext';
 import { turnsOf } from './turns';
-import { TalkText } from './TalkText';
 import { textOf } from './messageContent';
 import type { StepGap, TalkHelper, TalkStep } from './types';
 import styles from './ReadingColumn.module.css';
@@ -49,6 +49,7 @@ const StepRow = memo(function StepRow({ step }: { step: TalkStep }) {
     <>
       <span className={styles.mark} aria-hidden="true">{marks[step.state]}</span>
       <CutText className={styles.sentence}>{t(key, values)}</CutText>
+      {step.state === 'working' && step.said && <CutText className={styles.lastLine}>{step.said}</CutText>}
       {step.state === 'working' && <span style={visuallyHidden}>{t('chat.talk.stepWorking')}</span>}
       {(step.state === 'failed' || step.state === 'stopped') && (
         <span className={styles.took}>{t(step.state === 'failed' ? 'chat.talk.stepFailed' : 'chat.talk.stepStopped')}</span>
@@ -92,7 +93,7 @@ function HelperWork({ helper: { chat, name }, isNamed, isWorking }: {
   const parts = useMemo(
     () => messages && turnsOf([{ messages: [...messages] }], isWorking ? { id: chat, startedAt: 0, steps: [] } : undefined, [])
       .flatMap(turn => turn.parts)
-      .map(part => part.kind === 'steps' ? { ...part, steps: part.steps.map(standsInHelper) } : part),
+      .map(part => part.kind === 'steps' ? { ...part, steps: part.steps.map(step => standsInHelper(step, chat)) } : part),
     [messages, chat, isWorking],
   );
   useEffect(() => {
@@ -105,7 +106,7 @@ function HelperWork({ helper: { chat, name }, isNamed, isWorking }: {
         ? parts.map(part => {
             if (part.kind === 'steps') return <Steps key={part.id} {...part} />;
             return part.kind === 'text'
-              ? <div key={part.id} className={styles.helperWords}><TalkText text={textOf(part.message)} /></div>
+              ? <div key={part.id} className={styles.helperWords}><RichText text={textOf(part.message)} /></div>
               : null;
           })
         : <p className={styles.helperName}>{t('chat.talk.loading')}</p>}
@@ -114,8 +115,8 @@ function HelperWork({ helper: { chat, name }, isNamed, isWorking }: {
 }
 
 /** Its message stands in the chat of the helper, not in this talk. */
-function standsInHelper({ messageId: _, ...step }: TalkStep): TalkStep {
-  return step;
+function standsInHelper({ messageId: _, ...step }: TalkStep, chat: string): TalkStep {
+  return { ...step, chat };
 }
 
 interface StepsProps {

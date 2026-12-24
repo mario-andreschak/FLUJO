@@ -5,6 +5,7 @@
  */
 import type {
   ChatPageApi, ChatPageStreamHandlers, FileToUpload, MessagePageQuery, RestoreMode, RevertPreview, SecondOpinion,
+  AgentState,
 } from '@/frontend/chat/api';
 import type { DeviceNews, DeviceStorage, SavedList, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -103,6 +104,9 @@ export class StandInServer {
   opinions = new Map<string, SecondOpinion[]>();
   workflows = new Map<string, WorkflowRunView[]>();
   goals = new Map<string, ChatGoal>();
+  /** Agents with memory, and how they are. */
+  agents = new Map<string, AgentState>();
+  readonly stoppedSteps: Array<[chat: string, step: string]> = [];
   teams = new Map<string, UltrateamView[]>();
   private wentBack = new Map<string, { taken: FlujoChatMessage[]; head: string[]; isUndone?: true }>();
   /** While set, messages wait before the agent takes them, as when every place for work is taken. */
@@ -928,6 +932,9 @@ export class StandInNetwork {
       undoGoBack: (id, operationId) => ask('undoGoBack', () => server.undoGoBack(id, operationId)),
       branchChat: (id, messageId, title, branch) => ask('branchChat', () => server.branchChat(id, messageId, title, branch)),
       leaveOut: (id, messageId, disabled) => ask('leaveOut', () => server.leaveOut(id, messageId, disabled)),
+      stopStep: (id, step) => ask('stopStep', () => { server.stoppedSteps.push([id, step]); }),
+      stateOfAgent: id => ask('stateOfAgent', () => server.agents.get(id)),
+      wakeAgent: id => ask('wakeAgent', () => { server.agents.set(id, 'idle'); }),
       askAnotherAi: id => ask('askAnotherAi', () => {
         server.setWork(id, { opinions: [{ id: `opinion-${id}`, participantNames: ['Gemini'] }] });
       }),

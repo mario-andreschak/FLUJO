@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo } from 'react';
 import { CutText, Raw } from '@/frontend/components/ui';
-import type { ChatMessage } from '@/frontend/components/Chat';
+import type { ChatMessage } from '@/shared/chatAttachments/apiContent';
 import { modelTurnChatMessages } from '@/frontend/components/Chat/modelTurnChatMessages';
 import ModelTurnJsonPreview from '@/frontend/components/Chat/ModelTurnJsonPreview';
 import { useI18n } from '@/frontend/contexts/I18nContext';

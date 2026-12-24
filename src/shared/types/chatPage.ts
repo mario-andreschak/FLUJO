@@ -7,7 +7,7 @@ import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import type { HumanTaskView } from '@/utils/shared/humanStep';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { NormalizedChatError } from './execution/errors';
-import type { ExecutionEvent, RecoveryRecord, TodoEventItem } from './execution/events';
+import type { ExecutionEvent, QuestionPrompt, RecoveryRecord, TodoEventItem } from './execution/events';
 import type { StepSentence } from '../utils/stepLineOf';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
@@ -42,6 +42,8 @@ export interface ConversationListItem {
   waitingFor?: ChatWaitingFor;
   waitingSince?: number;
   waitingText?: string;
+  /** FLUJO itself asks for this, so the page has its own words for it. */
+  waitingAbout?: Pick<QuestionPrompt, 'permission' | 'skill'>;
   activity?: ChatActivity;
   finishedAt?: number;
   helpers?: {
@@ -310,6 +312,8 @@ export interface StepLine {
   state: 'working' | 'done' | 'failed';
   helperChat?: string;
   helperName?: string;
+  /** The last line it wrote while it works. */
+  said?: string;
 }
 
 export interface ChatRun {
@@ -319,6 +323,8 @@ export interface ChatRun {
   steps: StepLine[];
   /** Set while the AI does not answer and FLUJO waits before it asks again. */
   retryAt?: number;
+  /** What keeps the AI from going on with its answer. */
+  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent';
 }
 
 /**
@@ -389,7 +395,7 @@ export interface Matter {
 
 /** What a card reads from the `options` of a matter, by its kind. */
 export interface MatterOptions {
-  question: Array<{ prompt: string; options: string[]; multiple?: boolean; custom?: boolean }>;
+  question: QuestionPrompt[];
   /** `app`: where the tool belongs, when its name does not say it. `arguments`: JSON as the AI wrote it. */
   approval: { tool: string; app?: string; arguments?: string };
   /** With `url` the app asks for something on that page instead of a form. */

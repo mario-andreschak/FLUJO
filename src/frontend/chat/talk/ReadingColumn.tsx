@@ -193,7 +193,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
     [loaded, hasEnd],
   );
   const news = isFollowing || lastSeen === undefined ? undefined : newMessagesAfter(loaded, lastSeen, live ? open : undefined);
-  const state = isWaiting ? 'waiting' : !live ? 'done' : stopping ? 'stopping' : run?.retryAt ? 'retry' : 'working';
+  const state = isWaiting ? 'waiting' : !live ? 'done' : stopping ? 'stopping' : run?.retryAt ? 'retry' : run?.waitsFor ?? 'working';
   const mark = useMemo(() => firstNew && {
     messageId: firstNew,
     element: <div role="listitem" className={styles.newSince}>{t('chat.talk.newSince')}</div>,
@@ -217,7 +217,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
                     turn={turn}
                     {...(turn === live ? { open, run } : {})}
                     isStopping={turn === live && stopping}
-                    isWaiting={turn === live && isWaiting}
+                    needsPerson={turn === live && isWaiting}
                     isFollowing={isFollowing}
                     own={own?.find(message => message.clientId === turn.key)}
                     mark={mark && turn.messages.some(message => message.id === mark.messageId) ? mark : undefined}

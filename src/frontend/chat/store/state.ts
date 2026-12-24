@@ -1,13 +1,15 @@
-import type {
-  ChatListQuery,
-  ChatRun,
-  ChatSetup,
-  ConversationListItem,
-  FileReference,
-  Matter,
-  MessagePage,
-  OutboxEntry,
-  SeenMessage,
+import {
+  chatStateOf,
+  type ChatListQuery,
+  type ChatRun,
+  type ChatSetup,
+  type ChatState,
+  type ConversationListItem,
+  type FileReference,
+  type Matter,
+  type MessagePage,
+  type OutboxEntry,
+  type SeenMessage,
 } from '@/shared/types/chatPage';
 import type { I18nContextValue } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
@@ -234,6 +236,14 @@ const atWork = new Set<ConversationListItem['status']>(['running', 'awaiting_too
 /** The agent works, or stands in the middle of its work. */
 export function isAtWork(state: ChatPageState, chatId: string): boolean {
   return state.chats.get(chatId)?.run !== undefined || atWork.has(state.rows.get(chatId)?.status);
+}
+
+/** How a chat stands, also while the server does not know yet what this person just sent. */
+export function stateOfChat(state: ChatPageState, chatId: string): ChatState | undefined {
+  const row = state.rows.get(chatId);
+  const chat = state.chats.get(chatId);
+  const now = row && chatStateOf(row);
+  return now === 'done' && (chat?.run || messagesAtTheEnd(chat).length) ? 'working' : now;
 }
 
 type Outbox = Pick<ChatContent, 'outbox' | 'run'> | undefined;

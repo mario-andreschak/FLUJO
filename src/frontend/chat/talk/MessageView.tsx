@@ -3,6 +3,7 @@
 import { memo, useState, type FocusEvent, type MouseEvent, type PointerEvent } from 'react';
 import { visuallyHidden } from '@mui/utils';
 import { QuietButton } from '@/frontend/components/ui';
+import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -12,7 +13,6 @@ import { MessageActions } from './MessageActions';
 import { mediaOf, remarkOf, textOf } from './messageContent';
 import { speakerOf } from './speaker';
 import { useTalk } from './talkContext';
-import { TalkText } from './TalkText';
 import styles from './ReadingColumn.module.css';
 
 function Content({ message }: { message: FlujoChatMessage }) {
@@ -20,7 +20,7 @@ function Content({ message }: { message: FlujoChatMessage }) {
   const remark = remarkOf(message);
   return (
     <>
-      <TalkText text={textOf(message)} />
+      <RichText text={textOf(message)} />
       {mediaOf(message).map((part, index) => <Media key={index} part={part} />)}
       {remark && <p className={styles.remark}>{t(remark)}</p>}
     </>

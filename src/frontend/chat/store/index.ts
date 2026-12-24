@@ -324,6 +324,9 @@ export function createChatStore(
     /** Keeps `work` of this chat up to date until the returned function is called. */
     followWork: work.follow,
     askAnotherAi: talk.askAnotherAi,
+    stopStep: talk.stopStep,
+    stateOfAgent: talk.stateOfAgent,
+    wakeAgent: talk.wakeAgent,
     stopSecondOpinion: talk.stopSecondOpinion,
     actOnWorkflow: talk.actOnWorkflow,
     actOnTeam: talk.actOnTeam,

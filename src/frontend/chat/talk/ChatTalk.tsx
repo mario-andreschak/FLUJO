@@ -21,7 +21,7 @@ import { StepResult } from './StepResult';
 import { TalkNotice } from './TalkNotice';
 import { TalkOfChat } from './TalkOfChat';
 import { messageElement } from './talkScroll';
-import type { MessageAction, ReadingColumnProps, TalkHandle, TalkSlot, TalkTarget } from './types';
+import type { MessageAction, TalkHandle, TalkSlot, TalkStep, TalkTarget } from './types';
 import { useHelperTalks } from './useHelperTalks';
 import styles from './ChatTalk.module.css';
 
@@ -62,8 +62,6 @@ function useOpenedAt(chatId: string): number {
 export function ChatTalk(props: ChatTalkProps) {
   return <Talk key={props.chatId} {...props} />;
 }
-
-const renderStep: ReadingColumnProps['renderStep'] = step => <StepResult step={step} />;
 
 function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkProps) {
   const store = useChatActions();
@@ -157,6 +155,8 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
   const renderSlot = useCallback((slot: TalkSlot) => (
     <SlotCard slot={slot} chatId={chatId} openedAt={openedAt} onShow={onShow} />
   ), [chatId, openedAt, onShow]);
+
+  const renderStep = useCallback((step: TalkStep) => <StepResult step={step} chatId={chatId} />, [chatId]);
 
   const openedAbout = opened?.message.id;
   const close = useCallback(() => {

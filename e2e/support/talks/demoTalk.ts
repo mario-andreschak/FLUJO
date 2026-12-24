@@ -39,6 +39,9 @@ export function createDemoTalk(chat: DemoChat, { total, messageAt, setHidden, se
       setLeftOut(messageId, disabled);
       return { at: {} };
     },
+    stopStep: async () => undefined,
+    stateOfAgent: async () => 'idle',
+    wakeAgent: async () => undefined,
     async askAnotherAi() { asked = ['Gemini']; },
     secondOpinions: async () => asked.length ? [{ id: 'opinion', participantNames: [...asked] }] : [],
     async stopSecondOpinion() { asked = []; },

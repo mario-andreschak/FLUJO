@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ChatPage } from '@/frontend/chat/ChatPage';
 import { NEW_CHAT } from '@/frontend/chat/store';
+import { BIG_TUTORIAL_EVENT, emitBigTutorialEvent, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
 import { completeWindow } from '../components/chatBox/boxWindow';
 import { showPart } from './setup/setupPage';
 import { StandInServer } from './standInServer';
@@ -69,6 +70,20 @@ test('a link to an agent begins a chat with it, and shows its steps when it asks
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(stand.gotText('Begin')).toBe(true));
   expect(await screen.findByRole('tab', { name: 'Steps', selected: true })).toBeInTheDocument();
+});
+
+test('the tutorial asks its question on the start page and sees how the chat goes on', async () => {
+  const { server: stand } = await openAt('/');
+  const began = jest.fn();
+  window.addEventListener(BIG_TUTORIAL_EVENT, event => { if (isBigTutorialEvent(event)) began(event.detail); });
+  act(() => emitBigTutorialEvent({ type: 'send-example', message: 'What is new today?' }));
+  const chat = new URLSearchParams(window.location.search).get('conversation');
+  expect(began).toHaveBeenCalledWith({ type: 'conversation-created', conversationId: chat });
+  const shown = () => document.querySelector<HTMLElement>(`[data-chat="${chat}"]`)?.dataset.state;
+  expect(shown()).toBe('working');
+  await waitFor(() => expect(stand.gotText('What is new today?')).toBe(true));
+  await act(async () => { stand.finishRun(chat!); });
+  await waitFor(() => expect(shown()).toBe('done'));
 });
 
 describe('the address of the connected chats', () => {

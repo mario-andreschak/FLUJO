@@ -7,6 +7,7 @@ import { AnsweredCard } from './AnsweredCard';
 import { AppCard } from './AppCard';
 import { ChecklistCard } from './ChecklistCard';
 import { FilesCard } from './FilesCard';
+import { MachineNote } from './MachineNote';
 import { MatterCard } from './MatterCard';
 import { SetupLine } from './SetupLine';
 import { SummaryCard } from './SummaryCard';
@@ -30,6 +31,7 @@ export const SlotCard = memo(function SlotCard({ slot, chatId, openedAt, onShow 
     case 'checklist': return <ChecklistCard id={slot.id} items={slot.items} />;
     case 'workflow': return <WorkflowCard id={slot.id} chatId={chatId} step={slot.step} onShow={onShow} />;
     case 'team': return <TeamCard id={slot.id} chatId={chatId} teamId={slot.teamId} onShow={onShow} />;
+    case 'machine': return <MachineNote chatId={chatId} run={slot.run} since={slot.since} />;
     case 'summary': return <SummaryCard message={slot.message} />;
     case 'setup': return <SetupLine id={slot.id} change={slot.change} />;
     case 'app': return (

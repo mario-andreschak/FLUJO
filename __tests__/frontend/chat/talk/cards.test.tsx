@@ -1,9 +1,11 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, fireEvent, screen, within } from '@testing-library/react';
+import { PERMISSION_ANSWERS } from '@/shared/agentPermissions';
 import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Matter } from '@/shared/types/chatPage';
+import { SEND_KEYS } from '@/shared/types/fleet';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import { aWhile } from '../chatWindow';
 import { choose, click, fieldOf, messageWith, openTalk, wait, withMatter, write } from './openTalk';
@@ -62,6 +64,42 @@ describe('what waits for the person', () => {
   ])('says which app will do it', async (options, question, by) => {
     await withMatter({ ...mayRun, options });
     expect(within(screen.getByRole('region', { name: question })).getByText(by)).toBeTruthy();
+  });
+
+  it('asks in the words of the person what an agent may do, and one click answers it', async () => {
+    const { given } = await withMatter({
+      text: 'This agent wants to use a browser on this computer.',
+      options: [{ prompt: 'This agent wants to use a browser on this computer.', options: Object.values(PERMISSION_ANSWERS), permission: 'browser' }],
+    });
+    const card = screen.getByRole('region', { name: 'This agent wants to use a browser.' });
+    expect(within(card).getByText('It opens web pages in its own window on this computer.')).toBeTruthy();
+    expect(screen.queryByRole('radio')).toBeNull();
+    await click('Always allow');
+    expect(given()).toEqual({ action: 'answer', answers: [[PERMISSION_ANSWERS.everyone]] });
+  });
+
+  it.each([['Allow in this chat', 'Yes, use it'], ['Do not allow', 'No']])('asks whether an agent may use a skill: %s', async (button, answer) => {
+    const { given } = await withMatter({
+      options: [{ prompt: 'English', options: ['Yes, use it', 'No'], skill: { name: 'Invoices', description: 'Writes invoices.' } }],
+    });
+    const card = screen.getByRole('region', { name: 'The agent wants to use the skill “Invoices”.' });
+    expect(within(card).getByText(/^Writes invoices\. A skill is a set of instructions/)).toBeTruthy();
+    await click(button);
+    expect(given()).toEqual({ action: 'answer', answers: [[answer]] });
+  });
+
+  it('names every key that would go to another machine', async () => {
+    const { given } = await withMatter({
+      ...mayRun,
+      options: {
+        tool: SEND_KEYS,
+        arguments: JSON.stringify({ machine: 'Office', keys: [{ of: 'Claude', key: 'API key' }, { of: 'github', key: 'Header Authorization' }] }),
+      },
+    });
+    const card = screen.getByRole('region', { name: 'Send keys to Office?' });
+    expect(within(card).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual(['Claude: API key', 'github: Header Authorization']);
+    await click('Send the keys');
+    expect(given()).toEqual({ action: 'approve' });
   });
 
   it('asks for no word to the AI where nobody would read it', async () => {

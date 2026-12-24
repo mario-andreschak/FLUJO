@@ -2,9 +2,11 @@
 
 import { useState, type ReactNode } from 'react';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
+import { RichText } from '@/frontend/components/ui/RichText';
+import { secretWords } from '@/frontend/components/Fleet/secretWords';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
-import { TalkText } from '../TalkText';
+import { SEND_KEYS, type SendKeysQuestion } from '@/shared/types/fleet';
 import { AskCard } from './Card';
 import { useMatter, useTyped } from './matterCards';
 import { toolRequestOf } from './request';
@@ -84,10 +86,30 @@ function Decide({ matter, title, why, yes, no, digest, children }: DecideProps) 
   );
 }
 
+/** Keys and sign-ins would go to another machine and work there. */
+function SendKeysCard({ matter, machine, keys }: { matter: Matter } & SendKeysQuestion) {
+  const { t } = useI18n();
+  return (
+    <Decide
+      matter={matter}
+      title={t('chat.sendKeys.title', { machine })}
+      why={t('chat.sendKeys.help', { machine })}
+      yes={t('chat.sendKeys.yes')}
+      no={t('chat.sendKeys.no')}
+    >
+      <ul className={styles.keys}>
+        {keys.map(({ of, key }) => <li key={`${of}:${key}`}>{t('chat.sendKeys.key', { of, key: secretWords(key, t) })}</li>)}
+      </ul>
+    </Decide>
+  );
+}
+
 /** The agent wants to do something it may not do without the person. */
 export function ApprovalCard({ matter }: { matter: Matter }) {
   const { t } = useI18n();
-  const request = toolRequestOf((matter.options ?? { tool: matter.text }) as MatterOptions['approval']);
+  const asked = (matter.options ?? { tool: matter.text }) as MatterOptions['approval'];
+  if (asked.tool === SEND_KEYS) return <SendKeysCard matter={matter} {...JSON.parse(asked.arguments!) as SendKeysQuestion} />;
+  const request = toolRequestOf(asked);
   return (
     <Decide
       matter={matter}
@@ -115,7 +137,7 @@ export function TaskApprovalCard({ matter }: { matter: Matter }) {
       no={t('chat.approval.reject')}
       digest={digest}
     >
-      {candidate && <div className={styles.result} tabIndex={0}><TalkText text={candidate} /></div>}
+      {candidate && <div className={styles.result} tabIndex={0}><RichText text={candidate} /></div>}
     </Decide>
   );
 }

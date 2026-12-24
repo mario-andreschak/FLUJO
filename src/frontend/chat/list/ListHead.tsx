@@ -8,7 +8,7 @@ import SearchRounded from '@mui/icons-material/SearchRounded';
 import { useGoing } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useAnimationFrame } from '@/frontend/hooks/timing';
-import { chatAddress, CONNECTED_CHATS } from '../addresses';
+import { chatAddress, CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
 import { useChatStore } from '../store/react';
 import { FilterPanel } from './FilterPanel';
 import type { ListView } from './listView';

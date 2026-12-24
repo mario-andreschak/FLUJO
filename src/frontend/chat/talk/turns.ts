@@ -129,6 +129,16 @@ function createWork(isLive: boolean, done: number) {
     return added;
   };
 
+  /** One line for each machine that answered, at its last answer. */
+  const addMachine = ({ id: messageId, fleetRun: run, timestamp }: FlujoChatMessage) => {
+    if (!run) return;
+    const id = `machine:${run.machineId}:${run.conversationId ?? messageId}`;
+    const before = parts.findIndex(part => part.id === id);
+    const [known] = before < 0 ? [] : parts.splice(before, 1);
+    const since = known?.kind === 'slot' && known.slot.kind === 'machine' ? known.slot.since : timestamp;
+    addSlot({ kind: 'machine', id, run, since });
+  };
+
   /** What the person decided is one line, not a step and a card. */
   const replaceWithCard = (step: TalkStep, slot: TalkSlot) => {
     const workflow = parts.findIndex(({ id }) => id === workflowOf(step));
@@ -159,6 +169,7 @@ function createWork(isLive: boolean, done: number) {
     }
     if (isSummary(message)) addSlot({ kind: 'summary', id, message });
     else if (saysSomething(message)) parts.push({ kind: 'text', id, message });
+    addMachine(message);
     const list = checklistIn(message);
     if (list.length) checklist = list;
     for (const call of message.tool_calls ?? []) {
@@ -194,7 +205,7 @@ function createWork(isLive: boolean, done: number) {
       ?? (helperChat && withHelpers.find(step => step.helpers.some(({ chat }) => chat === helperChat)));
     if (known) {
       known.startedAt = Math.min(known.startedAt, fact.startedAt);
-      if (!known.result || fact.state === 'failed') Object.assign(known, { state: fact.state, endedAt: fact.endedAt });
+      if (!known.result || fact.state === 'failed') Object.assign(known, { state: fact.state, endedAt: fact.endedAt, said: fact.said });
       return;
     }
     if (!isMessageLoaded()) return;

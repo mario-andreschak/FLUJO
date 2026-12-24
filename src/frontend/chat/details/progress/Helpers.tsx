@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
+import { waitingWords } from '@/frontend/utils/waitingWords';
 import { chatStateOf, type ChatHelper } from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
 import { problemId } from '../../store';
@@ -40,7 +41,7 @@ export function HelperCard({ helper, says, onChanged }: { helper: ChatHelper; sa
   const isWorking = goesOn(state);
   const facts = [
     says,
-    helper.waitingText ?? (isWorking && helper.activity ? sayStep(helper.activity, t) : t(`chat.details.state.${state}`)),
+    waitingWords(helper, t) ?? (isWorking && helper.activity ? sayStep(helper.activity, t) : t(`chat.details.state.${state}`)),
     helper.machine && t('chat.details.onMachine', { machine: helper.machine }),
     helper.children.length > 0 && tp('chat.details.helperCount', helper.children.length),
   ];

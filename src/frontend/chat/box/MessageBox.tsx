@@ -212,7 +212,7 @@ export function MessageBox({
         {chatId !== undefined && <Alongside chatId={chatId} onOpen={onOpenDetails} />}
         {chatId !== undefined && <WaitingMessages chatId={chatId} onEdit={edit} onTakeBack={takeBack} onGone={comeBack} />}
       </div>
-      <div className={styles.box} data-dropping={isDropping || undefined}>
+      <div className={styles.box} data-tour="chat-input" data-dropping={isDropping || undefined}>
         {suggestions.isOpen && <Suggestions id={listId} options={suggestions.options} marked={index} onMark={mark} />}
         <Files box={box} files={files} nameOfPastedText={nameOfPastedText} onIntoText={file => void putIntoText(file)} onRemoved={comeBack} />
         <SkillChips
@@ -248,6 +248,7 @@ export function MessageBox({
               <Chooser
                 {...choice('answerer')}
                 label={t('chat.box.whoAnswers')}
+                tour="chat-answerer"
                 value={setup.answerer.name || t(isLooking ? 'chat.start.looking' : 'chat.setup.chooseAi')}
                 isMissing={isMissing}
               />

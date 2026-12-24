@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from 'react';
+import type { FleetRunInfo } from '@/shared/fleetModels';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type {
   ChatRun, Matter, MessagePage, SeenMessage, SetupChange, StepLine,
@@ -16,6 +17,10 @@ export interface TalkStep extends Omit<StepLine, 'state' | 'helperChat' | 'helpe
   /** `stopped`: the work ended before this step had a result. */
   state: StepLine['state'] | 'stopped';
   app?: string;
+  /** The app runs on this other machine. */
+  machine?: string;
+  /** The chat it was done in, when it is the one of a helper. */
+  chat?: string;
   /** The message the AI asked for it in. */
   messageId?: string;
   helpers: readonly TalkHelper[];
@@ -29,6 +34,8 @@ export type TalkSlot =
   | { kind: 'files'; id: string; files: ReadonlyArray<{ path: string; status: string }>; saved: readonly SavedFile[] }
   | { kind: 'workflow'; id: string; step: TalkStep }
   | { kind: 'team'; id: string; teamId: string }
+  /** Another machine answered, `since` its first message in this turn. */
+  | { kind: 'machine'; id: string; run: FleetRunInfo; since: number }
   /** The view of an app: a tool result with `ui`. */
   | { kind: 'app'; id: string; message: FlujoChatMessage; step: TalkStep }
   /** A step the person decided about: their answer to a question, or their no. */

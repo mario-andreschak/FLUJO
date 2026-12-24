@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useChatActions, useChatStore } from '@/frontend/chat/store/react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { waitingWords } from '@/frontend/utils/waitingWords';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { createChatNews, type ChatNews } from './chatNews';
 import { useNotificationPreferences } from './preferences';
@@ -59,8 +60,8 @@ function Tell({ keepsWatch }: { keepsWatch: boolean }) {
 
   const tell = useEffectEvent(async (news: ChatNews[]) => {
     if (news.length === 0 || await isAnyWindowInFront()) return;
-    for (const { chat, title, state, text } of news) {
-      const looks = { body: text || t(TEXTS[state]), tag: chat, renotify: true, icon: '/favicon.ico', silent: !sound };
+    for (const { chat, title, state, asks } of news) {
+      const looks = { body: (asks && waitingWords(asks, t)) || t(TEXTS[state]), tag: chat, renotify: true, icon: '/favicon.ico', silent: !sound };
       const note = new Notification(title, looks);
       note.onclick = () => {
         window.focus();

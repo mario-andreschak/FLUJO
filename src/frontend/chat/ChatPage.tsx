@@ -1,13 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, type CSSProperties, type RefObject } from 'react';
 import { useKeyedState } from '@/frontend/components/Chat/hooks/useKeyedState';
+import { BIG_TUTORIAL_EVENT, emitBigTutorialEvent, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
 import { MenuButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsVisible } from '@/frontend/hooks/useIsVisible';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatNewsAt } from '@/shared/types/chatPage';
-import { CONNECTED_CHATS } from './addresses';
+import { CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
 import { MessageBox, type MessageBoxHandle } from './box/MessageBox';
 import { useKeyboardHeight } from './box/useKeyboardHeight';
 import { ChatHead } from './ChatHead';
@@ -16,7 +17,7 @@ import { ChoicesOfBox } from './ChoicesOfBox';
 import { useDetails, type DetailsPart } from './details/place';
 import { SetupSheetOfChat, type SetupPlace } from './setup/SetupSheet';
 import { useSetupOfChat } from './setup/useSetup';
-import { problemId } from './store';
+import { NEW_CHAT, problemId, stateOfChat } from './store';
 import { useChatActions, useChatStore } from './store/react';
 import type { ChatTalkHandle } from './talk/ChatTalk';
 import { TalkHere } from './TalkHere';
@@ -38,6 +39,20 @@ function useSeen(chatId: string | undefined) {
   });
   const isSeen = useIsVisible();
   useEffect(() => { if (chatId !== undefined && newsAt && isSeen) void store.markSeen(chatId); }, [store, chatId, newsAt, isSeen]);
+}
+
+/** The tutorial asks its question in the message box. */
+function useTutorial(chatId: string | undefined, box: RefObject<MessageBoxHandle | null>) {
+  const { changeDraft } = useChatActions();
+  useEffect(() => {
+    const ask = (event: Event) => {
+      if (!isBigTutorialEvent(event) || event.detail.type !== 'send-example') return;
+      changeDraft(chatId ?? NEW_CHAT, { text: event.detail.message });
+      box.current?.send();
+    };
+    window.addEventListener(BIG_TUTORIAL_EVENT, ask);
+    return () => window.removeEventListener(BIG_TUTORIAL_EVENT, ask);
+  }, [changeDraft, chatId, box]);
 }
 
 interface Ways {
@@ -77,7 +92,9 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, onOp
   const inHand = isStart ? start.inHand : inHandOfChat;
   const isLoaded = inHandOfChat !== undefined;
   const writeOn = useCallback(() => box.current?.focus(), []);
+  const state = useChatStore(all => chatId === undefined ? undefined : stateOfChat(all, chatId));
   useSeen(chatId);
+  useTutorial(chatId, box);
 
   useEffect(() => { if (isStart) box.current?.focus(); }, [isStart]);
   useEffect(() => { if (messageId !== undefined && isLoaded) talk.current?.goTo(messageId); }, [messageId, isLoaded]);
@@ -87,7 +104,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, onOp
   }, [mapOf, openDetails, t]);
 
   return (
-    <div className={styles.chat} data-new={isStart || undefined}>
+    <div className={styles.chat} data-new={isStart || undefined} data-chat={chatId} data-state={state}>
       {isStart ? <header className={styles.headOfStart}><MenuButton /></header> : (
         <ChatHead
           key={chatId}
@@ -114,7 +131,10 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, onOp
           <ChoicesOfBox choice={choice} inHand={inHand} onDone={onDone} onOpenSetup={isStart ? start.openSetup : setSetupAt} />
         )}
         isLooking={isStart && start.isLooking}
-        onStarted={start.onStarted}
+        onStarted={started => {
+          emitBigTutorialEvent({ type: 'conversation-created', conversationId: started });
+          start.onStarted(started);
+        }}
         onNewChat={isStart ? undefined : () => onOpen()}
         onMoved={onBecome}
         onNoAnswerer={start.onNoAnswerer}

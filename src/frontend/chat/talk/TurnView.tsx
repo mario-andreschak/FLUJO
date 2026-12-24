@@ -37,21 +37,23 @@ function WorkLine({ turn }: { turn: TalkTurn }) {
   );
 }
 
+const isWaiting = ({ retryAt, waitsFor }: ChatRun) => retryAt !== undefined || waitsFor !== undefined;
+
 /** What the AI does when no step and no text says it. */
 function WorkNow({ run, isStopping, isAfterText }: { run: ChatRun; isStopping: boolean; isAfterText: boolean }) {
   const { t, formatDate } = useI18n();
-  const words = isStopping
-    ? t('chat.talk.stopping')
-    : run.retryAt
-      ? t('chat.talk.retry', { time: formatDate(run.retryAt, { hour: 'numeric', minute: '2-digit' }) })
-      : t('chat.talk.thinking');
+  const words = () => {
+    if (isStopping) return t('chat.talk.stopping');
+    if (run.retryAt) return t('chat.talk.retry', { time: formatDate(run.retryAt, { hour: 'numeric', minute: '2-digit' }) });
+    return t(run.waitsFor ? `chat.talk.state.${run.waitsFor}` : 'chat.talk.thinking');
+  };
   return (
     <div
       role="listitem"
-      className={`${styles.step} ${styles.now} ${isAfterText && !isStopping && !run.retryAt ? styles.late : ''}`}
+      className={`${styles.step} ${styles.now} ${isAfterText && !isStopping && !isWaiting(run) ? styles.late : ''}`}
     >
       <span className={styles.mark} aria-hidden="true"><span className={styles.ring} /></span>
-      {words}
+      {words()}
     </div>
   );
 }
@@ -64,7 +66,7 @@ interface TurnViewProps {
   run?: ChatRun;
   isStopping: boolean;
   /** Something in this turn waits for the person. */
-  isWaiting: boolean;
+  needsPerson: boolean;
   /** The person sees the end grow. Someone who reads further up keeps the work open they may be reading in. */
   isFollowing: boolean;
   own?: OwnMessage;
@@ -86,7 +88,7 @@ function withText(parts: readonly TalkPart[], message: FlujoChatMessage): TalkPa
 }
 
 export const TurnView = memo(function TurnView({
-  turn, open, run, isStopping, isWaiting, isFollowing, own, mark,
+  turn, open, run, isStopping, needsPerson, isFollowing, own, mark,
 }: TurnViewProps) {
   const { unfolded, renderSlot } = useTalk();
   const isOpen = idsOfWork(turn).some(id => unfolded.has(id));
@@ -99,8 +101,8 @@ export const TurnView = memo(function TurnView({
   const isWriting = open !== undefined && saysSomething(open) && !turn.parts.some(part => part.id === open.id);
   const parts: readonly TalkPart[] = isWriting ? withText(turn.parts, open) : turn.parts;
   const lastSteps = parts.findLast(part => part.kind === 'steps');
-  const isBusy = isWriting || isWaiting || steps.some(step => step.state === 'working');
-  const saysNow = run !== undefined && (isStopping || run.retryAt !== undefined || !isBusy);
+  const isBusy = isWriting || needsPerson || steps.some(step => step.state === 'working');
+  const saysNow = run !== undefined && (isStopping || isWaiting(run) || !isBusy);
   const isInWork = (part: TalkPart) => canFold(part) && !answers.has(part.id);
   const endsWithText = run !== undefined && parts.at(-1)?.kind === 'text';
   const workNow = saysNow && <WorkNow run={run} isStopping={isStopping} isAfterText={endsWithText} />;

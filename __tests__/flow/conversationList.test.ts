@@ -71,10 +71,11 @@ describe('what needs the person', () => {
   });
 
   it('is a question a run asked before a restart ended it', async () => {
-    const asked = { kind: 'question', id: 'q1', askedAt: 5_000, askedBy: { kind: 'model' }, text: 'Red?', questions: [] };
+    const skill = { name: 'Colours', description: '' };
+    const asked = { kind: 'question', id: 'q1', askedAt: 5_000, askedBy: { kind: 'model' }, text: 'Red?', questions: [{ prompt: 'Red?', options: ['yes', 'no'], skill }] };
     await saveChat(server, 'chat', { status: 'running', pendingInputs: [asked] as never, updatedAt: 9_000 });
     server = startServer();
-    expect(await row('chat')).toMatchObject({ status: 'awaiting_tool_approval', waitingFor: 'question', waitingSince: 5_000, waitingText: 'Red?' });
+    expect(await row('chat')).toMatchObject({ status: 'awaiting_tool_approval', waitingFor: 'question', waitingSince: 5_000, waitingText: 'Red?', waitingAbout: { skill } });
     expect(chatStateOf(await row('chat'))).toBe('needs-you');
   });
 

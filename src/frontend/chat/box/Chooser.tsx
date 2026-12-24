@@ -30,13 +30,15 @@ export interface ChooserProps {
   /** Closed, with or without a choice: the cursor goes back into the text. */
   onClose: () => void;
   className?: string;
+  /** What the tour points at. */
+  tour?: string;
   isMissing?: boolean;
   /** Read only while it is open. */
   children: ReactNode;
 }
 
 /** One quiet button under the text. It opens its choices in place, above the box, also where there is no room for the button. */
-export function Chooser({ label, value, icon, open, onOpen, onClose, className, isMissing, children }: ChooserProps) {
+export function Chooser({ label, value, icon, open, onOpen, onClose, className, tour, isMissing, children }: ChooserProps) {
   const button = useRef<HTMLButtonElement>(null);
   const popover = useRef<PopoverActions>(null);
   const standAboveButton = useCallback((content: HTMLElement | null) => {
@@ -50,6 +52,7 @@ export function Chooser({ label, value, icon, open, onOpen, onClose, className, 
     <>
       <QuietButton
         ref={button}
+        data-tour={tour}
         className={[styles.button, isMissing ? styles.missing : '', className].join(' ')}
         startIcon={icon}
         aria-label={`${label}: ${value}`}

@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AppFrame } from '@/frontend/components/ui';
 import { WORLD } from '@/frontend/components/ui/columnWidth';
 import { interceptNavigation } from '@/frontend/utils/navigationGuard';
-import { chatAddress, isChatPage } from './addresses';
+import { chatAddress, isChatPage } from '@/frontend/utils/chatAddresses';
 import { ChatColumn, useChatsThatNeedYou, useListView } from './list';
 import { ChatStoreProvider } from './store/react';
 import { Undos } from './Undos';

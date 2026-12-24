@@ -1,5 +1,6 @@
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { waitingWords } from '@/frontend/utils/waitingWords';
 import {
   chatStateOf,
   chatTimeOf,
@@ -14,7 +15,8 @@ type I18n = ReturnType<typeof useI18n>;
 
 /** What the second line of a row says. A chat about which there is nothing to say has no second line. */
 type RowFact =
-  | { kind: 'asks' | 'wants' | 'failed'; text?: string }
+  | { kind: 'asks'; row: ConversationListItem }
+  | { kind: 'wants' | 'failed'; text?: string }
   | { kind: 'paused'; until?: number }
   | { kind: 'step'; step: ChatActivity }
   | { kind: 'archived' }
@@ -29,7 +31,7 @@ export interface WorthSaying {
 function stateFact(row: ConversationListItem, state: ChatState): RowFact | undefined {
   const text = row.waitingText;
   switch (state) {
-    case 'needs-you': return { kind: row.waitingFor === 'approval' ? 'wants' : 'asks', text };
+    case 'needs-you': return row.waitingFor === 'approval' ? { kind: 'wants', text } : { kind: 'asks', row };
     case 'failed': return { kind: 'failed', text };
     case 'paused': return { kind: 'paused', until: row.resumesAt };
     case 'working': return row.activity === undefined ? undefined : { kind: 'step', step: row.activity };
@@ -61,7 +63,10 @@ const clock = { hour: 'numeric', minute: '2-digit' } as const;
 
 function sayFact(fact: RowFact, today: number, { t, formatDate }: I18n): string {
   switch (fact.kind) {
-    case 'asks': return fact.text ? t('chat.list.asks', { text: fact.text }) : t('chat.list.asksYou');
+    case 'asks': {
+      const text = waitingWords(fact.row, t);
+      return text ? t('chat.list.asks', { text }) : t('chat.list.asksYou');
+    }
     case 'wants': return fact.text
       ? t('chat.list.wants', { tool: fact.text.replaceAll('_', ' ') })
       : t('chat.list.asksYou');

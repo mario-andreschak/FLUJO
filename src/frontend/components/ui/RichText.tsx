@@ -5,7 +5,7 @@ import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { MARKDOWN_LINK_COMPONENTS } from '@/frontend/components/shared/MarkdownLink';
 import { blocksOf, type TextBlock } from './textBlocks';
-import styles from './TalkText.module.css';
+import styles from './RichText.module.css';
 
 const plugins = [remarkGfm];
 const components: Components = {
@@ -60,7 +60,7 @@ function Block({ block }: { block: TextBlock }) {
 }
 
 /** Markdown, finished or still being written. Blocks that are finished stay as they are. */
-export const TalkText = memo(function TalkText({ text }: { text: string }) {
+export const RichText = memo(function RichText({ text }: { text: string }) {
   const blocks = useMemo(() => blocksOf(text), [text]);
   return (
     <div className={styles.text}>
