@@ -1995,9 +1995,10 @@ async function installModel(
     ApiKey: apiKey,
   };
 
-  const existing = (await modelService.loadModels()).find(
+  const alike = (await modelService.loadModels()).filter(
     (m) => (m.displayName ?? '').toLowerCase() === displayName.toLowerCase(),
   );
+  const existing = alike.length > 1 ? alike.find((m) => m.folder === packageFolder) : alike[0];
 
   if (existing) {
     const res = await modelService.updateModel({ ...existing, ...fields, id: existing.id } as Model);

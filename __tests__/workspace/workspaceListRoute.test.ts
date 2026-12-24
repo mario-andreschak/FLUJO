@@ -43,7 +43,7 @@ jest.mock('@/utils/workspace', () => ({
   ...jest.requireActual('@/utils/workspace'),
   DEFAULT_WORKSPACE: 'default-workspace',
   listWorkspaces: () => mockListWorkspaces(),
-  createWorkspace: (name: string) => mockCreateWorkspace(name),
+  createNamedWorkspace: (name: string) => mockCreateWorkspace(name),
   renameWorkspace: (name: string, newName: string) => mockRenameWorkspace(name, newName),
   updateWorkspaceRoots: (name: string, roots: unknown) => mockUpdateWorkspaceRoots(name, roots),
 }));
@@ -195,6 +195,21 @@ describe('installation-wide workspace discovery route', () => {
       ['/projects/one', '/projects/two'],
     );
     expect(mockNotifyAllRootsChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([{}, { newName: 'research' }])('changes only the roots and leaves the name people see (%j)', async (sent) => {
+    mockRenameWorkspace.mockClear();
+    const change = (body: object) => PATCH(new Request('http://localhost/api/workspaces', {
+      method: 'PATCH',
+      body: JSON.stringify({ name: 'research', roots: ['/projects/one'], ...body }),
+    }));
+
+    expect((await change(sent)).status).toBe(200);
+    expect(mockRenameWorkspace).not.toHaveBeenCalled();
+    expect(mockUpdateWorkspaceRoots).toHaveBeenLastCalledWith('research', ['/projects/one']);
+
+    await change({ title: 'research' });
+    expect(mockRenameWorkspace).toHaveBeenCalledWith('research', 'research');
   });
 
   it('reports the protected default workspace as forbidden', async () => {
