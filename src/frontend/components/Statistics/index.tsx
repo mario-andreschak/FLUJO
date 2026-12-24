@@ -304,12 +304,12 @@ function TimeSeries({
         aria-label={t('statistics.byDayAria', { title })}
         sx={{
           display: 'grid',
-          gridTemplateColumns: `repeat(${Math.max(buckets.length, 1)}, minmax(40px, 1fr))`,
+          overflowX: 'auto',
+          gridTemplateColumns: `repeat(${Math.max(buckets.length, 1)}, minmax(48px, 1fr))`,
           gap: 1,
           listStyle: 'none',
           m: 0,
           p: 0,
-          minWidth: Math.max(buckets.length * 48, 280),
         }}
       >
         {buckets.map((bucket, index) => {
@@ -345,7 +345,7 @@ function TimeSeries({
                       borderRadius: '4px 4px 0 0',
                     }}
                   />
-                  <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, whiteSpace: 'nowrap' }}>
                     {formatDate(`${bucket.date}T00:00:00Z`, { month: 'short', day: 'numeric', timeZone: 'UTC' })}
                   </Typography>
                 </ButtonBase>
