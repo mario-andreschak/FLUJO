@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Box, Button, ButtonBase, Chip, CircularProgress, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import { AutoFixHighRounded } from '@mui/icons-material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -39,20 +39,22 @@ export default function ImproveAgents() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
   const [deleting, setDeleting] = useState(false);
+  const older = useRef(false);
   const option = targets.find(item => item.id === selected);
 
-  const loadProfiles = useCallback(async (signal?: AbortSignal) => {
-    const data = await harnessRequest<{ targets: TargetOption[]; profiles: ProfileView[] }>(workspace, '/profiles', { signal });
-    setTargets(data.targets); setProfiles(data.profiles);
-    return data;
-  }, [workspace]);
-  const loadRuns = useCallback(async (signal?: AbortSignal) => {
-    const data = await harnessRequest<HarnessRunPage & { models: ModelOption[] }>(workspace, '', { signal });
-    setModels(data.models);
-    setRuns(shown => [...data.runs, ...shown.filter(row => data.runs.length > 0 && row.createdAt < data.runs.at(-1)!.createdAt)]);
-    setNext(current => current ?? data.next);
-    return data;
-  }, [workspace]);
+  const loadProfiles = useCallback((signal?: AbortSignal) =>
+    harnessRequest<{ targets: TargetOption[]; profiles: ProfileView[] }>(workspace, '/profiles', { signal }).then(data => {
+      setTargets(data.targets); setProfiles(data.profiles);
+      return data;
+    }), [workspace]);
+  const loadRuns = useCallback((signal?: AbortSignal) =>
+    harnessRequest<HarnessRunPage & { models: ModelOption[] }>(workspace, '', { signal }).then(data => {
+      setModels(data.models);
+      // The newest page comes first again; pages that were asked for stay below it.
+      setRuns(shown => [...data.runs, ...shown.filter(row => data.runs.length > 0 && row.createdAt < data.runs.at(-1)!.createdAt)]);
+      setNext(current => older.current ? current : data.next);
+      return data;
+    }), [workspace]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -151,6 +153,7 @@ export default function ImproveAgents() {
           </Stack>
           {next && <Button disabled={busy} onClick={() => void perform(async () => {
             const page = await harnessRequest<HarnessRunPage>(workspace, `?${new URLSearchParams({ cursor: next })}`);
+            older.current = true;
             setRuns(shown => [...shown, ...page.runs]); setNext(page.next);
           })}>{t('harness.showOlder')}</Button>}
         </Paper>}

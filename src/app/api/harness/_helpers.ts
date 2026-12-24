@@ -1,12 +1,14 @@
 import { z } from 'zod';
 import { HarnessError } from '@/backend/services/harness/errors';
 import { createLogger } from '@/utils/logger';
+import { INVALID_JSON_OBJECT_BODY_MESSAGE, readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/harness');
 
 export async function harnessBody(request: Request): Promise<unknown> {
-  try { return await request.json(); }
-  catch { throw new HarnessError('Send the request as JSON.'); }
+  const body = await readJsonBody(request);
+  if (!body.ok) throw new HarnessError(INVALID_JSON_OBJECT_BODY_MESSAGE);
+  return body.value;
 }
 
 export function harnessErrorResponse(error: unknown) {
