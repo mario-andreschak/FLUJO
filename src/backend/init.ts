@@ -8,6 +8,7 @@ import { tidyUpWhenDiskIsShort } from '@/backend/services/storageCare';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
 import { packStatistics } from '@/backend/services/statistics';
 import { sweepAbandonedUploads } from '@/backend/services/uploads';
+import { sweepSnapshotFolders } from '@/backend/services/workspace/snapshotInput';
 import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { closeConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
@@ -321,6 +322,7 @@ function armRetentionSweep(): void {
       // Usage records make room only when removing leftovers was not enough.
       void sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort())
         .then(() => sweepEveryWorkspace('finished day of usage numbers', () => packStatistics()));
+      void sweepSnapshotFolders();
       void sweepEveryWorkspace('unsaved-run tool result', () => sweepUnsavedRunStores());
       void sweepEveryWorkspace('abandoned upload', () => sweepAbandonedUploads());
     });

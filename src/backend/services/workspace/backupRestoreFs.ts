@@ -44,7 +44,7 @@ function assertPlainDirectory(stats: BigIntStats | null, label: string): asserts
   }
 }
 
-function sameFileIdentity(first: BigIntStats, second: BigIntStats): boolean {
+export function sameFileIdentity(first: BigIntStats, second: BigIntStats): boolean {
   return first.dev === second.dev
     && first.ino === second.ino
     && first.size === second.size
