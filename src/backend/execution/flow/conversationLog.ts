@@ -570,7 +570,7 @@ async function startsAtLine(handle: Awaited<ReturnType<typeof fs.open>>, offset:
  * log ends now, or to undefined without a log. `consume` still runs within the memory this read
  * was granted.
  */
-async function foldConversationLog<T = LogPosition | undefined>(
+export async function foldConversationLog<T = LogPosition | undefined>(
   conversationId: string,
   covered: LogPosition | undefined,
   accept: (event: ExecutionEvent) => void,
