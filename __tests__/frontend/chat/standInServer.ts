@@ -464,8 +464,8 @@ export class StandInServer {
       setup: chat.setup,
       ...(chat.open ? { open: { message: chat.open } } : {}),
       ...(chat.run ? { run: chat.run } : {}),
-      ...(chat.todos ? { todos: chat.todos } : {}),
       ...(seen ? { seen } : {}),
+      ...(chat.todos ? { todos: chat.todos } : {}),
       outbox: chat.outbox,
       matters: [...this.matters.values()].filter(matter => matter.chat === chatId || matter.helper === chatId),
     };

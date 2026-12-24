@@ -1,7 +1,9 @@
 import { EventEmitter } from 'events';
 import { randomUUID } from 'node:crypto';
 import { ExecutionEvent, RawExecutionEvent, EmitFn } from '@/shared/types/execution/events';
-import { appendFromBus, allocateSeq, allocateSeqWithoutLine, releaseConversationSequence, warmConversationSequence } from '@/backend/execution/flow/conversationLog';
+import {
+  appendFromBus, allocateSeq, allocateSeqWithoutLine, releaseConversationSequence, warmConversationSequence,
+} from '@/backend/execution/flow/conversationLog';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
@@ -315,27 +317,6 @@ export class ExecutionEventBus {
     return event;
   }
 
-  /**
-   * Tells the windows that have this chat open that something beside its run changed. A window that lost its
-   * connection finds it in the replay. A chat nobody has open and that does not run has no channel, and gets none.
-   */
-  async announce(conversationId: string, raw: RawExecutionEvent): Promise<void> {
-    const key = workspaceCacheKey(conversationId);
-    if (!this.channels.has(key)) return;
-    try {
-      await warmConversationSequence(conversationId);
-      const channel = this.channels.get(key);
-      if (!channel) return;
-      const isOver = this.canGo(channel);
-      const { seq } = this.emit(conversationId, raw);
-      if (!isOver || channel.seq !== seq + 1) return;
-      channel.terminalSeq = channel.seq;
-      this.scheduleCleanup(key, channel, channel.seq);
-    } catch (err) {
-      log.warn(`Could not tell the chat ${conversationId} that something changed`, { type: raw.type, err });
-    }
-  }
-
   /** Something beside the talk changed. Only those who follow the whole chat hear of it. */
   change(conversationId: string, change: { [T in ChatChange['type']]: Omit<Extract<ChatChange, { type: T }>, 'conversationId' | 'seq'> }[ChatChange['type']]): void {
     this.tellFollowers({ ...change, conversationId, seq: allocateSeqWithoutLine(conversationId) });
@@ -368,6 +349,27 @@ export class ExecutionEventBus {
     const buffer = this.channels.get(workspaceCacheKey(conversationId))?.buffer ?? [];
     if (!buffer.length || buffer[0].seq > last + 1) return undefined;
     return buffer.filter(entry => entry.seq > last).map(entry => JSON.parse(entry.json) as FollowedEvent);
+  }
+
+  /**
+   * Tells the windows that have this chat open that something beside its run changed. A window that lost its
+   * connection finds it in the replay. A chat nobody has open and that does not run has no channel, and gets none.
+   */
+  async announce(conversationId: string, raw: RawExecutionEvent): Promise<void> {
+    const key = workspaceCacheKey(conversationId);
+    if (!this.channels.has(key)) return;
+    try {
+      await warmConversationSequence(conversationId);
+      const channel = this.channels.get(key);
+      if (!channel) return;
+      const isOver = this.canGo(channel);
+      const { seq } = this.emit(conversationId, raw);
+      if (!isOver || channel.seq !== seq + 1) return;
+      channel.terminalSeq = channel.seq;
+      this.scheduleCleanup(key, channel, channel.seq);
+    } catch (err) {
+      log.warn(`Could not tell the chat ${conversationId} that something changed`, { type: raw.type, err });
+    }
   }
 
   /** An emit function bound to a conversation, suitable to hand to the engine. */
