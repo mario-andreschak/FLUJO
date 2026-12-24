@@ -369,6 +369,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/personas/[personaId]/memories/[memoryId]/restore': 'workspace',
   '/v1/personas/[personaId]/runtime-recovery': 'workspace',
   '/v1/personas/[personaId]/storage-stats': 'workspace',
+  '/v1/personas/[personaId]/versions': 'workspace',
   '/v1/personas/[personaId]/work-items': 'workspace',
   '/v1/personas/[personaId]/work-items/[workItemId]': 'workspace',
   '/v1/personas/[personaId]/work-items/[workItemId]/assign': 'workspace',

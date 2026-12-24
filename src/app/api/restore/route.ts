@@ -8,6 +8,7 @@ import {
   loadItem,
   saveItem,
 } from '@/utils/storage/backend';
+import type { SharedState } from '@/backend/execution/flow/types';
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { loadConversationFileMetadata, restoreConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
@@ -26,6 +27,7 @@ import { restoreFolderFromZipLinkSafe } from '@/backend/services/workspace/backu
 import { mergeRestoredVariables } from '@/backend/services/workspace/backupExport';
 import { withModelCatalogEdit } from '@/backend/services/model/catalogAdmission';
 import { restoreServerConfigs } from '@/backend/services/mcp/serverConfigRestore';
+import { anonymizePersonaConversationState } from '@/backend/services/enduringAgents/personaDeletion';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 
 const log = createLogger('app/api/restore/route');
@@ -69,6 +71,17 @@ function historyEntryId(entry: unknown): string | undefined {
   return [entry.conversationId, entry.id].find((id): id is string => typeof id === 'string');
 }
 
+/** Chats with an agent with memory come back to read: what a file says about that agent has no authority here. */
+function onlyToRead<T>(conversation: T): T {
+  if (!isPersonaConversationSnapshot(conversation)) return conversation;
+  const state = conversation as T & SharedState;
+  if (state.nextSetup?.fields.personaTargetId) delete state.nextSetup;
+  state.memoryAgents = state.memoryAgents?.map(() => '');
+  anonymizePersonaConversationState(state);
+  if (!['completed', 'error', 'capped'].includes(String(state.status))) state.status = 'error';
+  return state;
+}
+
 /** A Persona's conversation stays as it is; a restored chat with the same id is added beside it. */
 async function belongsToPersona(conversationId: string): Promise<boolean> {
   return isPersonaConversationSnapshot(
@@ -89,11 +102,12 @@ async function historyBesidePersonaConversations(restored: unknown, newIds: Map<
   const existing = await loadItem<unknown>(StorageKey.CHAT_HISTORY, null);
   const kept = (Array.isArray(existing) ? existing : [existing]).filter(isPersonaConversationSnapshot);
   const keptIds = new Set(kept.map(historyEntryId));
-  const entries = await Promise.all((Array.isArray(restored) ? restored : [restored]).map(async entry => {
+  const entries = (await Promise.all((Array.isArray(restored) ? restored : [restored]).map(async entry => {
     const id = historyEntryId(entry);
-    if (!id || !(keptIds.has(id) || isSafeConversationId(id) && await belongsToPersona(id))) return entry;
-    return { ...entry, [entry.conversationId === id ? 'conversationId' : 'id']: newIds.get(id) ?? uuidv4() };
-  }));
+    if (!id || !(keptIds.has(id) || isSafeConversationId(id) && await belongsToPersona(id))) return [entry];
+    if (isPersonaConversationSnapshot(entry)) return [];
+    return [{ ...entry, [entry.conversationId === id ? 'conversationId' : 'id']: newIds.get(id) ?? uuidv4() }];
+  }))).flat();
   return Array.isArray(restored) || kept.length ? [...kept, ...entries] : entries[0];
 }
 
@@ -172,8 +186,7 @@ async function POST_handler(request: NextRequest) {
     );
     
     // Build a complete, immutable restore plan before the first write. This is
-    // the safety transaction boundary: a Persona-owned entry found late in the
-    // archive rejects the whole request instead of leaving earlier keys saved.
+    // the safety transaction boundary.
     const storageRestorePlan: StorageRestorePlan[] = [];
     const storageSelections = selections.filter((selection) => selection !== 'mcpServersFolder');
     for (const selection of storageSelections) {
@@ -188,15 +201,7 @@ async function POST_handler(request: NextRequest) {
           continue;
         }
         const data: unknown = JSON.parse(await zipFile.async('string'));
-        if (
-          storageKey === StorageKey.CHAT_HISTORY
-          && (Array.isArray(data) ? data : [data]).some(isPersonaConversationSnapshot)
-        ) {
-          return NextResponse.json(
-            { error: 'Persona-attributed conversation history cannot be restored.' },
-            { status: 400 },
-          );
-        }
+        if (storageKey === StorageKey.CHAT_HISTORY) (Array.isArray(data) ? data : [data]).forEach(onlyToRead);
         if (storageKey === StorageKey.FLOWS && !Array.isArray(data)) {
           throw new Error('Invalid flow collection');
         }
@@ -232,13 +237,11 @@ async function POST_handler(request: NextRequest) {
             continue;
           }
           assertSafeCollectionId(parsed.conversationId);
-          if (isPersonaConversationSnapshot(parsed)) {
-            return NextResponse.json(
-              { error: 'Persona-attributed conversation snapshots cannot be restored.' },
-              { status: 400 },
-            );
+          if (isPersonaConversationSnapshot(parsed) && await belongsToPersona(conversationId)) {
+            selectionResults.chatHistory.restored++;
+            continue;
           }
-          conversationRestorePlan.push({ conversationId, conversation: parsed });
+          conversationRestorePlan.push({ conversationId, conversation: onlyToRead(parsed) });
         } catch (error) {
           log.error(`Error preflighting conversation [${requestId}] from ${entryPath}:`, error);
           selectionResults.chatHistory.failed++;

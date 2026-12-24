@@ -25,7 +25,6 @@ import { linksBetween } from './memoryLifecycle';
 import { ensurePersonaNamespaces } from './namespaces';
 import { bindBehavior, effectiveFlowRef, normalizeBehaviorBinding, readPersonaComposition } from './personaComposition';
 import { personaSettings } from './personaChangeNotes';
-import { whenPersonaIsFree } from './personaFlowRelease';
 import {
   createPersona,
   createPersonaAppGrant,
@@ -95,7 +94,7 @@ export async function readPersonaApps(personaId: string): Promise<PersonaApps> {
 }
 
 export async function readPersonaCopy(personaId: string): Promise<PersonaCopy> {
-  await whenPersonaIsFree(() => readPersonaComposition(personaId));
+  await readPersonaComposition(personaId);
   const persona = await getPersona(personaId);
   if (!persona) throw new PersonaDomainNotFoundError('Persona', personaId);
   const [roleVersion, bindings, allowed] = await Promise.all([
@@ -238,9 +237,9 @@ export async function restorePersonaParts(personaId: string, { apps, memories }:
 export async function storePersonaMemories(sentId: string, value: unknown): Promise<void> {
   const batch = PersonaMemoryCopySchema.parse(value);
   const personaId = await copiedPersonaId(sentId);
-  await whenPersonaIsFree(() => withPersonaDomainMutation(personaId, {}, async ({ persona }) => {
+  await withPersonaDomainMutation(personaId, {}, async ({ persona }) => {
     await noteReplaced(persona, { memories: await storeMemories(sentId, personaId, batch) });
-  }));
+  });
 }
 
 /** Creates the Persona, or gives the one an earlier copy made its new settings. Without `memory`, its memories here stay as they are. */
@@ -262,7 +261,7 @@ export async function storePersonaCopy(sentId: string, sent: PersonaCopy, memory
     });
   }
   const newRole = existing && existing.roleVersionId !== settings.roleVersionId ? { nextRoleVersionId: settings.roleVersionId } : {};
-  return whenPersonaIsFree(() => withPersonaDomainMutation(personaId, newRole, async ({ persona, updatePersona }) => {
+  return withPersonaDomainMutation(personaId, { ...newRole, makesPersona: true }, async ({ persona, updatePersona }) => {
     for (const flow of copy.flows) {
       const saved = await flowService.saveFlow({ ...flow, personaOwnership: { ...flow.personaOwnership, personaId } });
       if (!saved.success) throw new PersonaDomainConflictError(saved.error ?? `The agent "${flow.name}" could not be saved.`);
@@ -304,5 +303,5 @@ export async function storePersonaCopy(sentId: string, sent: PersonaCopy, memory
       },
       updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
     }));
-  }));
+  });
 }

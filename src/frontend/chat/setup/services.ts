@@ -101,8 +101,6 @@ export function createSetupServices(): SetupServices {
 
     async agentsWithMemory() {
       return (await personasService.list())
-        .filter(({ provisioningState, lifecycleState }) =>
-          provisioningState !== 'pending' && lifecycleState !== 'disabled' && lifecycleState !== 'error')
         .map(({ id, name, mission }) => ({ id, name, description: mission }));
     },
 

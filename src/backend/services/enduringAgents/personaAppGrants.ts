@@ -16,6 +16,7 @@ import {
   type ReplacePersonaAppGrantInput,
 } from '@/shared/types/enduringAgent';
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import { isSame, mergeChanges } from '@/shared/utils/mergeChanges';
 import type { UseChoice } from '@/shared/types/deletePlan';
 
 import {
@@ -24,6 +25,7 @@ import {
 } from './domainMutation';
 import { personaAppGrantId } from './ids';
 import { authorizePersonaCoreAppAccess } from './personaCoreApps';
+import { appChoiceOf, keepAppVersion, type AppChoice } from './personaVersions';
 import {
   withPersonaRuntimeLock,
   type PersonaRuntimeLock,
@@ -142,11 +144,32 @@ export async function grantPersonaAppAccess(
   });
 }
 
+async function changeGrant(
+  persona: Persona,
+  grant: PersonaAppGrant,
+  { enabledTools, toolParameterPresets }: Pick<PersonaAppGrant, 'enabledTools' | 'toolParameterPresets'>,
+): Promise<PersonaAppGrant> {
+  const updated: PersonaAppGrant = PersonaAppGrantSchema.parse({
+    ...grant, enabledTools, toolParameterPresets, updatedAt: Math.max(Date.now(), grant.updatedAt + 1),
+  });
+  if (isSame(appChoiceOf(grant), appChoiceOf(updated))) return grant;
+  await keepAppVersion(persona, grant, updated);
+  return updatePersonaAppGrant(updated);
+}
+
+/** Lets an app do again exactly what it was allowed to do before, also when it was taken away meanwhile. */
+export async function restorePersonaAppAccess(personaId: string, choice: AppChoice): Promise<void> {
+  const isThere = await withPersonaRuntimeLock(personaId, async () => {
+    const persona = await requireWritablePersona(personaId);
+    const grant = await getPersonaAppGrant(personaAppGrantId(personaId, choice.mcpServerName));
+    return grant && changeGrant(persona, grant, choice);
+  });
+  if (!isThere) await grantPersonaAppAccess(personaId, appChoiceOf(choice));
+}
+
 /**
- * Replace one exact configuration under the Persona runtime lock. The target is
- * validated before persistence and a stale client cannot overwrite a newer
- * selection. Retrying the already-applied target is idempotent only while the
- * caller's expected timestamp still matches.
+ * Change what one app may do, or put another app in its place, under the Persona runtime lock. The newest choice
+ * counts. When the other app is already there, the two become one.
  */
 export async function replacePersonaAppAccess(
   personaId: string,
@@ -163,39 +186,23 @@ export async function replacePersonaAppAccess(
     if (!grant || grant.personaId !== personaId) {
       throw new PersonaDomainNotFoundError('PersonaAppGrant', grantId);
     }
-    if (grant.updatedAt !== input.expectedUpdatedAt) {
-      throw new PersonaDomainConflictError(
-        'The Persona App selection changed in another request.',
-        'PERSONA_APP_STALE_WRITE',
-        { currentUpdatedAt: grant.updatedAt },
-      );
+    if (grant.mcpServerName === input.mcpServerName) {
+      const { enabledTools = grant.enabledTools, toolParameterPresets = grant.toolParameterPresets, before } = input;
+      return changeGrant(persona, grant, {
+        enabledTools: before?.enabledTools
+          ? mergeChanges(before.enabledTools, enabledTools, grant.enabledTools) : enabledTools,
+        toolParameterPresets: before?.toolParameterPresets
+          ? mergeChanges(before.toolParameterPresets, toolParameterPresets, grant.toolParameterPresets) : toolParameterPresets,
+      });
     }
 
     // Revalidate inside the lock so a failed target never removes the working App.
     await requireSelectableMcpConfig(input.mcpServerName);
-    if (grant.mcpServerName === input.mcpServerName) {
-      if (input.enabledTools === undefined && input.toolParameterPresets === undefined) return grant;
-      const updated = PersonaAppGrantSchema.parse({
-        ...grant,
-        ...(input.enabledTools !== undefined ? { enabledTools: input.enabledTools } : {}),
-        ...(input.toolParameterPresets !== undefined
-          ? { toolParameterPresets: input.toolParameterPresets }
-          : {}),
-        updatedAt: Math.max(Date.now(), grant.updatedAt + 1),
-      });
-      return updatePersonaAppGrant(updated);
-    }
-
     const replacementId = personaAppGrantId(personaId, input.mcpServerName);
-    if (await getPersonaAppGrant(replacementId)) {
-      throw new PersonaDomainConflictError(
-        'That MCP configuration is already selected for this Persona.',
-        'PERSONA_APP_ALREADY_SELECTED',
-      );
-    }
-
+    const present = await getPersonaAppGrant(replacementId);
     const now = Math.max(Date.now(), grant.updatedAt + 1);
     const replacement = PersonaAppGrantSchema.parse({
+      ...present,
       schemaVersion: ENDURING_AGENT_SCHEMA_VERSION,
       id: replacementId,
       personaId,
@@ -204,14 +211,13 @@ export async function replacePersonaAppAccess(
       ...(input.toolParameterPresets !== undefined
         ? { toolParameterPresets: input.toolParameterPresets }
         : {}),
-      createdAt: grant.createdAt,
+      createdAt: present?.createdAt ?? grant.createdAt,
       updatedAt: now,
     });
-    let createdReplacement = false;
     let updatedSelection = false;
     try {
-      await createPersonaAppGrant(replacement);
-      createdReplacement = true;
+      if (present) await updatePersonaAppGrant(replacement);
+      else await createPersonaAppGrant(replacement);
       const currentRefs = Array.from(new Set(
         persona.composition?.appRefs ?? (
           await listPersonaAppGrants(personaId)
@@ -240,9 +246,9 @@ export async function replacePersonaAppAccess(
           updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
         }), lock).catch(() => undefined);
       }
-      if (createdReplacement) {
-        await deletePersonaAppGrantRecord(replacement.id).catch(() => undefined);
-      }
+      await (present
+        ? updatePersonaAppGrant({ ...present, updatedAt: now + 1 })
+        : deletePersonaAppGrantRecord(replacement.id)).catch(() => undefined);
       throw error;
     }
   });

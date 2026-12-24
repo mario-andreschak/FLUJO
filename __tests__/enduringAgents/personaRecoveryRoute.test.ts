@@ -4,7 +4,7 @@ import { ensureWorkspaceDirs, getCurrentWorkspace } from '@/utils/workspace';
 import { PersonaRecoveryError } from '@/backend/services/enduringAgents/personaRecoveryError';
 
 const captureMock = jest.fn();
-const planMock = jest.fn();
+const previewMock = jest.fn();
 const restoreMock = jest.fn();
 const unlockMock = jest.fn();
 const workerMock = jest.fn();
@@ -17,8 +17,7 @@ jest.mock('@/backend/services/workspace/workerMode', () => ({
   waitForWorkerRequestReady: async () => null,
 }));
 jest.mock('@/backend/services/enduringAgents/personaRecoveryCapture', () => ({ capturePersonaRecovery: (...args: unknown[]) => captureMock(...args) }));
-jest.mock('@/backend/services/enduringAgents/personaRecoveryPlan', () => ({ planPersonaRecoveryRestore: (...args: unknown[]) => planMock(...args) }));
-jest.mock('@/backend/services/enduringAgents/personaRecoveryRestore', () => ({ restorePersonaRecovery: (...args: unknown[]) => restoreMock(...args) }));
+jest.mock('@/backend/services/enduringAgents/personaRecoveryRestore', () => ({ previewPersonaRecovery: (...args: unknown[]) => previewMock(...args), restorePersonaRecovery: (...args: unknown[]) => restoreMock(...args) }));
 jest.mock('@/backend/services/enduringAgents/personaRecoveryZip', () => ({ PERSONA_RECOVERY_ZIP_LIMITS: { archiveBytes: 64 } }));
 
 import { POST } from '@/app/api/persona-recovery/route';
@@ -44,14 +43,17 @@ describe('Persona recovery HTTP boundary', () => {
   it('captures the explicitly selected workspace and returns no-store binary bytes with an inspectable summary', async () => {
     captureMock.mockImplementation(async () => ({ bytes: Buffer.from('zip'), manifest: {
       sourceWorkspace: getCurrentWorkspace(), captureId: 'capture-id', capturedAt: 1, counts: { personas: 2 },
-    } }));
+    }, leftOut: Array.from({ length: 7 }, (_, index) => `link-${index}`) }));
     const response = await POST(request('capture', { query: '?workspace=recovery-route-b' }));
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('content-type')).toBe('application/zip');
     expect(Buffer.from(await response.arrayBuffer()).toString()).toBe('zip');
     expect(JSON.parse(decodeURIComponent(response.headers.get('x-flujo-persona-recovery-summary')!)))
-      .toMatchObject({ sourceWorkspace: 'recovery-route-b', archiveBytes: 3, counts: { personas: 2 } });
+      .toMatchObject({
+        sourceWorkspace: 'recovery-route-b', archiveBytes: 3, counts: { personas: 2 },
+        leftOut: { count: 7, names: ['link-0', 'link-1', 'link-2', 'link-3', 'link-4'] },
+      });
   });
 
   it('rejects foreign origins, locked data and implicit/missing workspaces before recovery work', async () => {
@@ -83,7 +85,7 @@ describe('Persona recovery HTTP boundary', () => {
       } else expect(unlockMock).not.toHaveBeenCalled();
     }
     expect(captureMock).not.toHaveBeenCalled();
-    expect(planMock).not.toHaveBeenCalled();
+    expect(previewMock).not.toHaveBeenCalled();
     expect(restoreMock).not.toHaveBeenCalled();
   });
 
@@ -93,24 +95,24 @@ describe('Persona recovery HTTP boundary', () => {
       { body: new Uint8Array() }, { headers: { 'content-length': '3' }, body: new Uint8Array(1) },
       { query: '?workspace=recovery-route-a&destination=../bad', body: new Uint8Array(1) },
     ]) expect((await POST(request('inspect', options))).status).toBe(400);
-    expect(planMock).not.toHaveBeenCalled(); expect(restoreMock).not.toHaveBeenCalled();
+    expect(previewMock).not.toHaveBeenCalled(); expect(restoreMock).not.toHaveBeenCalled();
   });
 
-  it('keeps preview read-only and passes the reviewed archive, destination and token to publication', async () => {
-    planMock.mockReturnValue({ preview: { previewToken: 'reviewed' } });
-    expect(await (await POST(request('inspect', { body: new Uint8Array([1, 2]) }))).json()).toEqual({ previewToken: 'reviewed' });
+  it('keeps preview read-only and passes the archive and destination to publication', async () => {
+    previewMock.mockResolvedValue({ destinationExists: false });
+    expect(await (await POST(request('inspect', { body: new Uint8Array([1, 2]) }))).json()).toEqual({ destinationExists: false });
     expect(restoreMock).not.toHaveBeenCalled();
-    restoreMock.mockResolvedValue({ workspace: 'new-workspace', status: 'restored' });
-    const response = await POST(request('restore', { body: new Uint8Array([1, 2]), headers: { 'x-persona-recovery-preview': 'reviewed' } }));
+    restoreMock.mockResolvedValue({ workspace: 'new-workspace', kept: [] });
+    const response = await POST(request('restore', { body: new Uint8Array([1, 2]) }));
     expect(response.status).toBe(200);
-    expect(restoreMock).toHaveBeenCalledWith(Buffer.from([1, 2]), 'new-workspace', 'reviewed', expect.objectContaining({ signal: expect.anything() }));
+    expect(restoreMock).toHaveBeenCalledWith(Buffer.from([1, 2]), 'new-workspace', expect.objectContaining({ signal: expect.anything() }));
   });
 
   it('returns actionable validation errors without exposing unexpected storage errors', async () => {
-    planMock.mockImplementationOnce(() => { throw new PersonaRecoveryError('Recovery manifest does not match its complete contents.'); });
+    previewMock.mockRejectedValueOnce(new PersonaRecoveryError('Recovery manifest does not match its complete contents.'));
     let response = await POST(request('inspect', { body: new Uint8Array([1]) }));
     expect(response.status).toBe(400); expect((await response.json()).error).toContain('manifest');
-    planMock.mockImplementationOnce(() => { throw new ZodError([]); });
+    previewMock.mockRejectedValueOnce(new ZodError([]));
     response = await POST(request('inspect', { body: new Uint8Array([1]) }));
     expect(response.status).toBe(400); expect((await response.json()).error).toContain('unsupported records');
     captureMock.mockRejectedValueOnce(new Error('EACCES C:/private/account-name/data'));

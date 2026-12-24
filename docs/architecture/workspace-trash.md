@@ -14,6 +14,10 @@ One record per deleted thing, in the storage collection `trash`: its kind, id, n
 | `mcp-server` | the app's settings | the unpacked files of an MCP bundle |
 | `model` | the AI model and its place in the list | |
 | `package` | the install record; the agents, apps, AI models and automations of the package are records of their own that name it as `parentId` | |
+| `persona` | the Persona | its memory, tasks, history, own agents and home folder |
+| `persona-task` | the tasks or goals deleted together | |
+| `persona-draft` | the unfinished Persona | |
+| `persona-role` | the Role | the Role itself, hidden (`deletedAt`), so Personas made from it keep their version; it goes with the record only when nobody uses it |
 
 An entry comes back member by member and the entry itself last. When a member fails, the rest still comes back and the entry stays listed, so restoring it again finishes the job. A member whose entry does not exist, because a delete stopped half-way, is listed on its own.
 

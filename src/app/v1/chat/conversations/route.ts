@@ -624,13 +624,6 @@ async function POST_handler(req: NextRequest) {
       if (!persona) {
         return NextResponse.json({ error: 'Persona not found.' }, { status: 404 });
       }
-      if (
-        persona.provisioningState === 'pending'
-        || persona.lifecycleState === 'disabled'
-        || persona.lifecycleState === 'error'
-      ) {
-        return NextResponse.json({ error: 'Persona is not available for chat.' }, { status: 409 });
-      }
     }
 
     // Explicitly creating a conversation under an id clears any deleted-id
@@ -790,11 +783,8 @@ async function DELETE_handler(req: NextRequest) {
   }
 
   const valid = body.ids.filter((id): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id));
-  // Every Persona marker, including a pending target or anonymized archive, is
-  // lifecycle-owned. Exposure authorization does not grant generic deletion rights.
-  // A chat where somebody else answers by now goes like any other, on this computer.
-  const isElsewhere = assertLocalRequest(req, { strictLoopback: true }) !== null;
-  const result = await deleteConversations(valid, isElsewhere ? 'never' : 'once-left', 'only-these');
+  const personas = assertLocalRequest(req, { strictLoopback: true }) === null;
+  const result = await deleteConversations(valid, personas ? 'with-owner-rules' : 'never', 'only-these');
   const deleted = valid.filter(id => result.deleted.has(id)).length;
   const errors = body.ids.length - valid.length + result.kept.size;
 

@@ -202,9 +202,9 @@ export async function listPersonaSummaries(
         )).length,
       },
       capabilities: {
-        talk: persona.lifecycleState !== 'disabled' && persona.lifecycleState !== 'error',
+        talk: true,
         open: true,
-        assign: persona.lifecycleState !== 'disabled',
+        assign: true,
       },
       updatedAt: Math.max(
         persona.updatedAt,

@@ -55,6 +55,7 @@ import { listPersonaFlowDispatches } from './personaDispatcher';
 import { withPersonaRuntimeLock } from './runtimeLock';
 import { deletePersonaRuntimeEvents } from './runtimeEvents';
 import { deletePersonaEmbeddings, countPersonaEmbeddings } from './memoryEmbeddingStore';
+import { forgetVersions } from './personaVersions';
 import {
   getPersona,
   getPersonaDeletionTombstone,
@@ -144,13 +145,9 @@ function scrubPersonaDebugSnapshot(value: unknown, instruction: string | undefin
  * Remove identifying Persona metadata and rendered prompt copies while keeping
  * the user-visible transcript, authored Flow snapshot, evidence, and timestamps.
  * The durable archive bit preserves the original trusted-local/read-only
- * boundary without retaining an identifier. A conversation in which somebody
- * else answers by now goes on; only the identifier leaves it.
+ * boundary without retaining an identifier.
  */
-function anonymizePersonaConversationState(state: SharedState, personaId: string): void {
-  if (state.nextSetup?.fields.personaTargetId === personaId) delete state.nextSetup;
-  state.memoryAgents = state.memoryAgents?.map(id => id === personaId ? '' : id);
-  if (!stateBelongsToPersona(state, personaId) && !state.personaArchived) return;
+export function anonymizePersonaConversationState(state: SharedState): void {
   const instruction = state.personaInstructionContext?.instruction;
   if (state.frozenSystemPrompts) {
     for (const [nodeId, prompt] of Object.entries(state.frozenSystemPrompts)) {
@@ -166,6 +163,13 @@ function anonymizePersonaConversationState(state: SharedState, personaId: string
   delete state.codexSessions;
   delete state.executionAuthority;
   state.personaArchived = true;
+}
+
+/** A conversation in which somebody else answers by now goes on; only the identifier leaves it. */
+function takePersonaOut(state: SharedState, personaId: string): void {
+  if (state.nextSetup?.fields.personaTargetId === personaId) delete state.nextSetup;
+  state.memoryAgents = state.memoryAgents?.map(id => id === personaId ? '' : id);
+  if (stateBelongsToPersona(state, personaId) || state.personaArchived) anonymizePersonaConversationState(state);
 }
 
 async function anonymizePersonaConversations(personaId: string): Promise<void> {
@@ -186,7 +190,7 @@ async function anonymizePersonaConversations(personaId: string): Promise<void> {
       if (!namesPersona(current, personaId) && !current.personaArchived) return;
       durableIds.add(id);
       const archived = (await loadConversationFile<SharedState | undefined>(id, undefined))!;
-      anonymizePersonaConversationState(archived, personaId);
+      takePersonaOut(archived, personaId);
       await saveConversationFile(id, archived);
       await persistConversationSummaryStrict(id, archived);
       // Provider-wire snapshots can contain rendered identity/Core Memory even
@@ -196,7 +200,7 @@ async function anonymizePersonaConversations(personaId: string): Promise<void> {
       await deleteModelTurnArchive(id);
 
       const live = liveStates.get(id);
-      if (live) anonymizePersonaConversationState(live, personaId);
+      if (live) takePersonaOut(live, personaId);
     });
   }
 
@@ -209,7 +213,7 @@ async function anonymizePersonaConversations(personaId: string): Promise<void> {
     await withConversationExecutionLock(id, async () => {
       const state = liveStates.get(id);
       if (state && namesPersona(state, personaId)) {
-        anonymizePersonaConversationState(state, personaId);
+        takePersonaOut(state, personaId);
       }
     });
   }
@@ -471,6 +475,8 @@ async function erasePersonaOwnedState(personaId: string): Promise<void> {
     deleteCollectionItem(ENDURING_AGENT_COLLECTIONS.leases, personaId),
     deletePersonaRuntimeEvents(personaId),
     deletePersonaHome(personaId),
+    forgetVersions('persona', personaId),
+    ...workItems.map(({ id }) => forgetVersions('persona-task', id)),
     deletePersonaEmbeddings(personaId),
   ]);
   for (const task of await listTrash({ kind: 'persona-task', ownerId: personaId })) {

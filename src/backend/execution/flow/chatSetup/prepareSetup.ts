@@ -149,9 +149,6 @@ async function withMemory(chat: Chat, wanted: ChatSetup): Promise<SetupFields> {
   if (await getPersonaDeletionTombstone(id)) throw memoryAgentIsDeleted();
   const persona = await getPersona(id);
   if (!persona) throw new ChatSetupError(`The agent with memory "${wanted.answerer.name || id}" is gone.`, 404, 'answerer_missing');
-  if (persona.provisioningState === 'pending' || persona.lifecycleState === 'disabled' || persona.lifecycleState === 'error') {
-    throw new ChatSetupError(`The agent with memory "${persona.name}" cannot answer right now. Look at its page.`, 409);
-  }
   // Its dispatcher puts the agent it works with in place when it takes the next message.
   return { ...fields, flowId: '' };
 }

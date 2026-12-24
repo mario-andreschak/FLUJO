@@ -71,7 +71,7 @@ export default function RoleVersionHistory({ role, onChanged }: { role: PublicRo
             <ListItem
               key={version.id}
               divider
-              secondaryAction={!version.current && !role.archived
+              secondaryAction={!version.current
                 ? <Button disabled={loading} onClick={(event) => { rollbackTrigger.current = event.currentTarget; setError(null); setSelectedVersion(version); }}>{t('roles.rollback')}</Button>
                 : undefined}
             >

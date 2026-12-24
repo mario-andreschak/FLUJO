@@ -39,7 +39,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
     );
   }
   try {
-    return NextResponse.json(await resolveMemoryConflict(personaId, memoryId, parsed.data, { whileWorking: true }));
+    return NextResponse.json(await resolveMemoryConflict(personaId, memoryId, parsed.data));
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to resolve Persona memory conflict', error);
@@ -68,7 +68,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
     );
   }
   try {
-    return NextResponse.json(await reopenMemoryConflict(personaId, memoryId, parsed.data.resolutionId, { whileWorking: true }));
+    return NextResponse.json(await reopenMemoryConflict(personaId, memoryId, parsed.data.resolutionId));
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to take back a decision about Persona memory', error);
