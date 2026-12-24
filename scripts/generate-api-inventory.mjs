@@ -43,7 +43,6 @@ const output = [
   '# HTTP route inventory', '',
   'Generated from the App Router source by `node scripts/generate-api-inventory.mjs`. Do not edit this table by hand.', '',
   'This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.', '',
-  `Route files: ${rows.length}.`, '',
   '| Path | Explicit methods | Handler |', '| --- | --- | --- |',
   ...rows.map(row => `| \`${row.route}\` | ${row.methods} | [source](../../${row.source}) |`), '',
 ].join('\n');
