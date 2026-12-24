@@ -1,4 +1,5 @@
 import { constants, promises as fs, type BigIntStats } from 'node:fs';
+import { canonicalRealpath } from './realpath';
 
 function sameFile(left: BigIntStats, right: BigIntStats): boolean {
   return left.dev === right.dev && left.ino === right.ino && left.size === right.size
@@ -26,7 +27,7 @@ export async function readStableFile(
   if (!requested.isFile() && !(options.allowSymbolicLink && requested.isSymbolicLink())) {
     throw new Error('File read unavailable');
   }
-  const resolved = await fs.realpath(file);
+  const resolved = await canonicalRealpath(file);
   // A path replaced with a FIFO must not block before descriptor type checks.
   const handle = await fs.open(resolved, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
@@ -44,7 +45,7 @@ export async function readStableFile(
     }
     const after = await handle.stat({ bigint: true });
     const requestedAfter = await fs.lstat(file, { bigint: true });
-    const resolvedAfter = await fs.realpath(file);
+    const resolvedAfter = await canonicalRealpath(file);
     const namedAfter = await fs.lstat(resolved, { bigint: true });
     if (size > maxBytes || BigInt(size) !== opened.size || !sameFile(opened, after)
       || !sameFile(requested, requestedAfter) || resolvedAfter !== resolved

@@ -7,6 +7,7 @@ import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { assertCredentialMigrationReady } from './credentialMigrationState';
 import { readVerifiedOperatorSecret } from './operatorSecret';
 import { keyId, metadataRevision, unwrapKeyring, type EncryptionMetadata, type Keyring } from './format';
+import { canonicalRealpath } from '../realpath';
 
 interface VerifiedOperatorKeyring {
   namespace: string;
@@ -63,7 +64,7 @@ async function currentIdentity(readMetadata: ReadMetadata) {
   if (!metadata || metadata.encryption_version !== 2 || metadata.encryption_type !== 'user'
       || metadata.key_protection !== 'operator-file') throw new OperatorKeyringContextChangedError();
   const namedRoot = path.resolve(getWorkspaceDataDir());
-  const canonicalRoot = await fs.realpath(namedRoot);
+  const canonicalRoot = await canonicalRealpath(namedRoot);
   const root = await fs.stat(namedRoot, { bigint: true });
   if (!root.isDirectory()) throw new OperatorKeyringContextChangedError();
   const mount = await readVerifiedOperatorSecret();

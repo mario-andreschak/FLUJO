@@ -6,6 +6,7 @@ import { modelService } from '@/backend/services/model';
 import { getPersonaWorkItem } from '@/backend/services/enduringAgents/store';
 import { ensureWorkspaceDirs } from '@/utils/workspace';
 import { installOwnerFixture } from '../utils/ownerFixture';
+import { answerWithExpandedPaths } from '../utils/expandedPaths';
 import { createOriginalOwnerAccount, enrollOriginalOwnerTask, revokeOriginalOwnerRecord,
   listOriginalOwnerRecords } from '@/backend/services/originalOwner/administration';
 import { mutateOriginalOwnerBook, originalOwnerFilename, readOriginalOwnerBook } from '@/backend/services/originalOwner/store';
@@ -135,5 +136,42 @@ describe('Original account durable transfer and administrative recovery', () => 
     const listing = await listOriginalOwnerRecords(request());
     expect(listing.steps).toHaveLength(1);
     expect(JSON.stringify(listing)).not.toContain('credential');
+  });
+  it('reads the records below a folder that is addressed by its Windows short name', async () => {
+    const created = await account();
+    answerWithExpandedPaths();
+    expect((await readOriginalOwnerBook()).accounts[0].id).toBe(created.id);
+  });
+  it('saves the records although another program blocks the file for a moment', async () => {
+    const created = await account();
+    const rename = fs.rename.bind(fs);
+    let refused = 0;
+    jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (String(to) === originalOwnerFilename() && refused < 3) {
+        refused += 1;
+        throw Object.assign(new Error('held by a virus scanner'), { code: 'EPERM' });
+      }
+      return rename(from, to);
+    });
+    await revokeOriginalOwnerRecord(request(), created.id);
+    expect(refused).toBe(3);
+    expect((await readOriginalOwnerBook()).accounts[0].state).toBe('revoked');
+  });
+  it('reads the records again when a writer replaced them during the read', async () => {
+    const created = await account();
+    const open = fs.open.bind(fs);
+    let replaced = false;
+    jest.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      const handle = await open(...args);
+      if (String(args[0]) === originalOwnerFilename() && !replaced) {
+        replaced = true;
+        const next = `${originalOwnerFilename()}.next`;
+        await fs.writeFile(next, await fs.readFile(originalOwnerFilename()), { mode: 0o600 });
+        await fs.rename(next, originalOwnerFilename());
+      }
+      return handle;
+    });
+    expect((await readOriginalOwnerBook()).accounts[0].id).toBe(created.id);
+    expect(replaced).toBe(true);
   });
 });

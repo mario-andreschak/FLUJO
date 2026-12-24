@@ -2,6 +2,7 @@ import os from 'os';
 import path from 'path';
 import { promises as fs } from 'fs';
 import { parseCodexTokenSnapshot, readCodexTokenSnapshot } from '@/backend/services/model/adapters/codexContextUsage';
+import { answerWithExpandedPaths } from '../utils/expandedPaths';
 import { subtractCodexUsage } from '@/backend/services/model/adapters/codexUsage';
 
 const threadId = '01a0ba76-e5e0-7a12-823b-5eed320794ca';
@@ -71,6 +72,12 @@ describe('bounded native rollout reader', () => {
       JSON.stringify({ type: 'response_item', payload: 'x'.repeat(150000) }), '{"type":"event_msg"'].join('\n'));
     expect((await readCodexTokenSnapshot(home, threadId))?.contextUsage.totalTokens).toBe(12390);
     await fs.appendFile(file, '\n' + JSON.stringify(event) + '\n');
+    expect((await readCodexTokenSnapshot(home, threadId))?.contextUsage.totalTokens).toBe(166287);
+  });
+
+  it('reads the usage below a folder that is addressed by its Windows short name', async () => {
+    await fs.writeFile(file, JSON.stringify(event) + '\n');
+    answerWithExpandedPaths();
     expect((await readCodexTokenSnapshot(home, threadId))?.contextUsage.totalTokens).toBe(166287);
   });
 

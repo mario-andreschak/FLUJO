@@ -253,7 +253,7 @@ export function createOriginalOwnerNativeParent(options: Options): OriginalOwner
       const internal = internalAuthorizations.get(authorization);
       internalAuthorizations.delete(authorization);
       const claim = ClaimSchema.parse(input);
-      if (closed || active.size >= 100 || claim.workspace !== getCurrentWorkspace()
+      if (closed || claim.workspace !== getCurrentWorkspace()
         || typeof authorization !== 'string' || !/^Bearer [A-Za-z0-9_-]{43}$/.test(authorization)) {
         refuse('original_owner_native_admission_refused');
       }

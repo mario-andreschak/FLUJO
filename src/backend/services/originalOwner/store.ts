@@ -4,9 +4,11 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { getWorkspaceDbDir } from '@/utils/workspace';
 import { withWorkspaceRuntimeLock, type PersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
-import { readNativeHeldFile } from '@/backend/execution/flow/handlers/nativeHeldFile';
+import { mayReadNativeHeldFileAgain, readNativeHeldFile } from '@/backend/execution/flow/handlers/nativeHeldFile';
 import { BookSchema, type OriginalOwnerBook, refuse } from './types';
 import { grantsOthers } from '@/utils/privateFileMode';
+import { realpath } from '@/utils/realpath';
+import { REPLACE_FILE_RETRY_DELAYS_MS, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 
 const MAX_BYTES = 16 * 1024 * 1024;
 const empty = (): OriginalOwnerBook => ({ version: 1, accounts: [], enrollments: [], steps: [] });
@@ -26,7 +28,7 @@ async function directories(create: boolean) {
     });
     const stat = await fs.lstat(directory);
     if (!stat.isDirectory() || stat.isSymbolicLink()
-      || path.relative(directory, await fs.realpath(directory)) !== '') refuse('original_owner_path_changed');
+      || path.relative(directory, await realpath(directory)) !== '') refuse('original_owner_path_changed');
     if (directory !== database && process.platform !== 'win32'
       && (grantsOthers(stat) || stat.uid !== process.getuid?.())) refuse('original_owner_path_not_private');
   }
@@ -35,8 +37,13 @@ export async function readOriginalOwnerBook(): Promise<OriginalOwnerBook> {
   const current = held.getStore();
   if (current?.active && current.filename === originalOwnerFilename()) return current.book;
   let bytes: Buffer;
-  try { bytes = await readNativeHeldFile(originalOwnerFilename(), MAX_BYTES, { privateOwner: true }); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return empty(); throw error; }
+  try {
+    bytes = await retryTransientFileOperation(() => readNativeHeldFile(originalOwnerFilename(), MAX_BYTES, { privateOwner: true }),
+      { label: 'original-owner-book-read', delaysMs: REPLACE_FILE_RETRY_DELAYS_MS, jitterMs: 10, isTransient: mayReadNativeHeldFileAgain });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return empty();
+    throw error;
+  }
   await directories(false);
   try { return BookSchema.parse(JSON.parse(bytes.toString('utf8'))); }
   catch { return refuse('original_owner_journal_invalid'); }
@@ -72,8 +79,9 @@ export async function flushOriginalOwnerBook(): Promise<void> {
     | (constants.O_NOFOLLOW ?? 0), 0o600);
   try {
     await handle.writeFile(bytes); await handle.sync(); await handle.close();
-    await directories(false); await current.lock.assertOwned();
-    await fs.rename(temporary, filename); committed = true;
+    await replaceFileWithRetry(temporary, filename, { label: 'original-owner-book-replace',
+      beforeAttempt: async () => { await directories(false); await current.lock.assertOwned(); } });
+    committed = true;
     if (process.platform !== 'win32') {
       const parent = await fs.open(path.dirname(filename), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
       try { await parent.sync(); } finally { await parent.close(); }
