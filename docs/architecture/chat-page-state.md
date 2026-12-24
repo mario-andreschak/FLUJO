@@ -1,7 +1,8 @@
 # Chat page state contract
 
-The new chat page is built beside the current page in `src/frontend/chat`. It is
-not mounted at `/chat` yet. This page says how the new page, its parts and the
+The new chat page is built beside the current page in `src/frontend/chat` and
+opens at `/chat/new`, not at `/chat` yet. `usesNewFrame` in `addresses.ts` is the
+one place that says which addresses have the new left column. This page says how the new page, its parts and the
 server agree on what is shown.
 
 ## Owners
@@ -97,6 +98,27 @@ A chat holds pages of messages in the server's order. A page names the message
 from which older (`before`) or newer (`after`) ones are missing; without a name
 the next page follows directly. New messages go behind the last page only when
 the end is loaded. After a gap the page around the reading place is loaded.
+
+## The list
+
+The list is read in pages. Only the first one is read when the page opens, the
+next ones as the person scrolls near the end, and as many again as were shown
+after a gap. "All chats" (choose all, delete all, grouped by folder) reads to the
+end first (`showAll`).
+
+The first page of the last visit is kept on the device and stands there in the
+first picture, before the server answers. The server's answer replaces it whole.
+It is not kept where several people sign in, because the next visit may be of
+somebody else, and it is forgotten as soon as the server refuses the list.
+
+A working chat's row says its last step. The server sends the step as a sentence
+of the catalogs with its values (`ChatActivity`), so every window says it in its
+own language.
+
+The parts in `src/frontend/chat/list` place the rows by known heights without
+asking the browser and draw only those near the view. While the pointer is over
+the list `heldEntries` keeps every chat at its place; what changed shows inside
+the rows, and the order follows when the pointer leaves.
 
 ## Drafts
 
