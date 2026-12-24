@@ -49,13 +49,19 @@ class FakeEventSource {
 
   close() { this.closed = true; }
 
-  emit(event: FleetEvent) {
-    for (const listener of this.listeners.get(FLEET_EVENT_NAME) ?? []) listener({ data: JSON.stringify(event) });
+  emit(name: string, data: unknown) {
+    for (const listener of this.listeners.get(name) ?? []) listener({ data: JSON.stringify(data) });
   }
 
   static push(event: FleetEvent) {
     act(() => {
-      for (const source of FakeEventSource.instances.filter((entry) => !entry.closed)) source.emit(event);
+      for (const source of FakeEventSource.instances.filter((entry) => !entry.closed)) source.emit(FLEET_EVENT_NAME, event);
+    });
+  }
+
+  static fleetChanged() {
+    act(() => {
+      for (const source of FakeEventSource.instances.filter((entry) => !entry.closed)) source.emit('changed', { topics: ['fleet'] });
     });
   }
 }
@@ -644,7 +650,7 @@ describe('adding a machine', () => {
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Modal' }));
     expect(await within(dialog).findByLabelText(t('fleet.account.tokenId'), { exact: false })).toBeInTheDocument();
-    expect(within(dialog).getByText(t('fleet.account.modalWorkspace', { workspace: 'studio-lab' }))).toBeInTheDocument();
+    expect(await within(dialog).findByText(t('fleet.account.modalWorkspace', { workspace: 'studio-lab' }))).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: t('fleet.account.useModalLogin') }));
 
     const start = await within(dialog).findByRole('button', { name: t('fleet.cloud.start', { provider: 'Modal' }) });
@@ -744,7 +750,12 @@ describe('the cloud form', () => {
     fireEvent.click(await within(dialog).findByRole('button', { name: t('fleet.account.useModalLogin') }));
     fireEvent.click(await within(dialog).findByRole('button', { name: t('fleet.cloud.start', { provider: 'Modal' }) }));
     expect(await within(dialog).findByText(t('fleet.cloud.canClose'))).toBeInTheDocument();
-    expect(await within(dialog).findByText('The machine did not answer within 6 minutes.', {}, { timeout: 9_000 })).toBeInTheDocument();
+    const reads = () => mock.calls.filter((call) => call.method === 'GET' && call.path === '/api/fleet/machines').length;
+    const before = reads();
+    FakeEventSource.fleetChanged();
+    await waitFor(() => expect(reads()).toBe(before + 1), { timeout: 5_000 });
+    FakeEventSource.fleetChanged();
+    expect(await within(dialog).findByText('The machine did not answer within 6 minutes.', {}, { timeout: 5_000 })).toBeInTheDocument();
     expect(within(dialog).queryByText(t('fleet.cloud.canClose'))).toBeNull();
   }, 20_000);
 

@@ -57,7 +57,12 @@ function readMachines(t: Translate): Promise<boolean> {
 
 function keepReading(t: Translate): () => void {
   wantedBy += 1;
-  if (wantedBy === 1) stopReading = keepUpToDate(() => ['fleet'], () => readMachines(t), READS_APART_MS);
+  if (wantedBy === 1) {
+    stopReading = keepUpToDate(() => ['fleet'], async () => {
+      await reading;
+      return readMachines(t);
+    }, READS_APART_MS);
+  }
   return () => {
     wantedBy -= 1;
     if (wantedBy === 0) stopReading?.();

@@ -66,7 +66,23 @@ it('never reads a second time while the first answer is on its way, and reads on
   stream.changed('fleet');
   await passTime(20_000);
   expect(reads).toBe(1);
+  holdReads = false;
   await act(async () => { held.splice(0).forEach((resolve) => resolve()); });
   await passTime(1_000);
   expect(reads).toBe(2);
+});
+
+it('reads once more when something changed while the answer the page itself asked for was on its way', async () => {
+  const stream = installChangeStream();
+  const { result } = renderHook(() => useMachinesInfo(), { wrapper });
+  await passTime(1_000);
+  holdReads = true;
+  act(() => { result.current.reload(); });
+  stream.changed('fleet');
+  await passTime(1_000);
+  expect(reads).toBe(2);
+  holdReads = false;
+  await act(async () => { held.splice(0).forEach((resolve) => resolve()); });
+  await passTime(1_000);
+  expect(reads).toBe(3);
 });

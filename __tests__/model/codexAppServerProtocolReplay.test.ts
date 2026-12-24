@@ -16,7 +16,7 @@ jest.mock('@/backend/services/model/adapters/codexAppServerProcess', () => ({
   ...jest.requireActual('@/backend/services/model/adapters/codexAppServerProcess'),
   startOwnedCodexAppServer: jest.fn(), assertCodexOwnedProcessRegistration: jest.fn(),
 }));
-jest.mock('@/utils/workspace', () => ({ getWorkspaceDataDir: () => '/flujo-protocol-replay' }));
+jest.mock('@/utils/workspace', () => ({ getWorkspaceDataDir: () => '/flujo-protocol-replay', getCurrentWorkspace: () => 'offline' }));
 
 type Message = { id?: number | string; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: { code: number } };
 type Frame = { direction: 'in' | 'out'; message: Message };
