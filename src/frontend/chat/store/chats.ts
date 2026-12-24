@@ -1,12 +1,12 @@
 import type { ChatPageApi } from '@/frontend/chat/api';
-import type { ChatSnapshot, MessagePage } from '@/shared/types/chatPage';
+import type { ChatSnapshot, MessagePage, SeenMessage } from '@/shared/types/chatPage';
 import { detailOf, isGone, isRefusal, type Asking } from './asking';
 import { chatOfWord, contentOf, makesAnotherChat, seqOfWord, withWord, type ChatWord } from './chatWords';
 import type { Core } from './core';
 import type { ChatListCopy } from './list';
 import type { MattersCopy } from './matters';
 import type { SavedPlace, UnsentMessage } from './deviceStorage';
-import { findMessage, joinBeside, joinPages, keepOnly, leaveEndOpen, PAGE_SIZE } from './messagePages';
+import { findMessage, joinBeside, joinPages, leaveEndOpen, letGo, PAGE_SIZE } from './messagePages';
 import { createNumberedCopy, type NumberedCopy } from './numberedCopy';
 import type { ReadingPlace } from './state';
 
@@ -23,8 +23,8 @@ interface Options {
   list: ChatListCopy;
   matters: MattersCopy;
   onMoved: () => void;
-  /** The stream has to follow another chat. */
-  onFollow: () => void;
+  /** The stream has to follow another chat. Says whether it follows this one already. */
+  onFollow: () => boolean;
   /** A message that would make this chat and that the server has not taken yet. */
   firstMessage: (chatId: string) => UnsentMessage | undefined;
   /** Reading places and unsent messages from before a reload are known, or this device does not say. */
@@ -36,6 +36,7 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
   const { server } = core;
   const copies = new Map<string, NumberedCopy<ChatWord>>();
   const places = new Map<string, ReadingPlace>();
+  const lastSeen = new Map<string, SeenMessage>();
   const pageRequests = new Map<string, Promise<void>>();
   const forget = (chatId: string) => {
     copies.delete(chatId);
@@ -49,12 +50,30 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     core.setProblem('chat', chatId, { key: 'chat.page.chatDeleted', detail: detailOf(error) });
   };
 
+  /** What the server says, unless this window knows of something newer. */
+  const seenIn = (chatId: string, said = server.content(chatId)?.seen): SeenMessage | undefined => {
+    const here = lastSeen.get(chatId);
+    return here && here.at >= (said?.at ?? 0) ? here : said;
+  };
+
+  /** The page with the place the person left, else the one where something new begins, else the newest one. */
+  const readChat = async (chatId: string): Promise<ChatSnapshot> => {
+    const place = places.get(chatId)?.messageId;
+    const content = server.content(chatId);
+    const isOnScreen = content?.setup !== undefined && !content.catchingUp;
+    const snapshot = await api.openChat(chatId, { around: place, limit: PAGE_SIZE });
+    const seen = seenIn(chatId, snapshot.seen);
+    return place === undefined && !isOnScreen && seen && beginsAfter(snapshot, seen)
+      ? api.openChat(chatId, { around: seen.messageId, limit: PAGE_SIZE })
+      : snapshot;
+  };
+
   const copyOf = (chatId: string): NumberedCopy<ChatWord> => {
     const known = copies.get(chatId);
     if (known) return known;
     const copy = createNumberedCopy<ChatWord, ChatSnapshot>({
       asking,
-      request: () => api.openChat(chatId, { around: places.get(chatId)?.messageId, limit: PAGE_SIZE }),
+      request: () => readChat(chatId),
       install(snapshot) {
         if (copies.get(chatId) === copy) {
           server.setContent(chatId, contentOf(snapshot, server.content(chatId)));
@@ -76,13 +95,20 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     return copy;
   };
 
+  const caughtUp = (chatId: string, number: number) => {
+    const content = server.content(chatId);
+    if (content?.catchingUp && (copies.get(chatId)?.position() ?? -1) >= number) {
+      server.setContent(chatId, { ...content, catchingUp: undefined });
+    }
+  };
+
   const follow = async (chatId: string) => {
     await deviceIsRead();
     const first = firstMessage(chatId);
     if (core.openedChat() !== chatId || (first && !first.refused)) return;
     const copy = copyOf(chatId);
     if (copy.position() === undefined) await copy.load();
-    if (core.openedChat() === chatId) onFollow();
+    if (core.openedChat() === chatId && onFollow()) caughtUp(chatId, 0);
   };
 
   const readPage = (chatId: string, query: { before?: string; after?: string; around?: string }) => {
@@ -119,6 +145,8 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
   return {
     copy: (chatId: string) => copies.get(chatId),
     open(chatId: string | undefined) {
+      const content = chatId !== undefined && chatId !== core.openedChat() && server.content(chatId);
+      if (content && content.setup) server.setContent(chatId, { ...content, catchingUp: true });
       core.setLocal({ openedChat: chatId });
       if (chatId === undefined) {
         core.publish();
@@ -173,11 +201,21 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
       const content = server.content(chatId);
       if (content && !findMessage(content.pages, messageId)) await readPage(chatId, { around: messageId });
     },
-    keepPages(chatId: string, pages: readonly MessagePage[]) {
+    letGo(chatId: string, messageIds: ReadonlySet<string>) {
       const content = server.content(chatId);
       if (!content) return;
-      const kept = keepOnly(content.pages, pages);
-      if (kept !== content.pages) server.setContent(chatId, { ...content, pages: kept });
+      const pages = letGo(content.pages, messageIds);
+      if (pages !== content.pages) server.setContent(chatId, { ...content, pages });
+    },
+    /** Everything up to this number of the chat was said. */
+    caughtUp,
+    /** The newest message of this chat that the person saw. */
+    lastSeen: (chatId: string) => seenIn(chatId),
+    setLastSeen(chatId: string, messageId: string) {
+      const { open, pages = [], outbox = [] } = core.state.getState().chats.get(chatId) ?? {};
+      const at = [open, findMessage(pages, messageId)].find(message => message?.id === messageId)?.timestamp
+        ?? outbox.find(({ clientId }) => clientId === messageId)?.acceptedAt;
+      if (at !== undefined && at >= (lastSeen.get(chatId)?.at ?? 0)) lastSeen.set(chatId, { messageId, at });
     },
     readingPlace: (chatId: string) => places.get(chatId),
     /** Without a place the person reads at the end. */
@@ -191,6 +229,12 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
       }
     },
   };
+}
+
+/** Whether something the person has not seen is missing in front of this page. */
+function beginsAfter({ messages, before, begin }: MessagePage, seen: SeenMessage): boolean {
+  return before !== undefined && (begin?.at ?? messages[0].timestamp) > seen.at
+    && !messages.some(({ id }) => id === seen.messageId);
 }
 
 function join(pages: readonly MessagePage[], query: { before?: string; after?: string }, answer: MessagePage) {

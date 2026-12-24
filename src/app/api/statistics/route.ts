@@ -1,12 +1,9 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  aggregateStatistics,
-  compareStatistics,
-  parseStatisticsQuery,
-  statisticsDetails,
-  StatisticsRequestError,
-} from '@/backend/services/statistics/aggregation';
+import { aggregateStatistics, compareStatistics, statisticsRanking } from '@/backend/services/statistics/aggregation';
+import { statisticsDetails } from '@/backend/services/statistics/details';
+import { parseStatisticsQuery, StatisticsRequestError, type StatisticsQuery } from '@/backend/services/statistics/requests';
+import { statisticsUsage } from '@/backend/services/statistics/usage';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
@@ -17,12 +14,24 @@ export const dynamic = 'force-dynamic';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' } as const;
 
+function answer(query: StatisticsQuery): Promise<unknown> {
+  switch (query.view) {
+    case 'usage': return statisticsUsage(query.request);
+    case 'ranking': return statisticsRanking(query.request);
+    case 'detail': return statisticsDetails(query.request);
+    case 'compare': return compareStatistics(query.request);
+    case 'aggregate': return aggregateStatistics(query.request);
+  }
+}
+
 /**
- * Returns metadata-only execution statistics for an inclusive UTC date range.
+ * Returns metadata-only numbers for any range of days in the person's time
+ * zone (`timeZone`, UTC without it).
  *
- * `view=aggregate` (default) returns aggregates and rankings, `view=detail`
- * returns a bounded, cursor-paginated page of metadata-only rows, and
- * `view=compare` returns a two-cohort revision comparison. Every view keeps the
+ * `view=usage` is everything the Usage page shows in one answer,
+ * `view=aggregate` (default) the full page with all rankings, `view=ranking`
+ * further rows of one ranking, `view=detail` single runs or calls, and
+ * `view=compare` two revisions side by side. Every view keeps the
  * local-request and unlocked-state guards and never returns payload content.
  */
 async function GET_handler(request: NextRequest) {
@@ -33,12 +42,7 @@ async function GET_handler(request: NextRequest) {
 
   try {
     const query = new URL(request.url).searchParams;
-    const parsed = parseStatisticsQuery(query);
-    const body = parsed.view === 'detail'
-      ? await statisticsDetails(parsed.request)
-      : parsed.view === 'compare'
-        ? await compareStatistics(parsed.request)
-        : await aggregateStatistics(parsed.request);
+    const body = await answer(parseStatisticsQuery(query));
     return NextResponse.json(body, { headers: NO_STORE });
   } catch (error) {
     if (error instanceof StatisticsRequestError) {
