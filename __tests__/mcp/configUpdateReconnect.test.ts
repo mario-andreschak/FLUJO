@@ -92,6 +92,16 @@ describe('updateServerConfig on a connected, still-enabled server', () => {
     expect(safelyCloseClientMock).not.toHaveBeenCalled();
   });
 
+  it('saves an app the page showed as failed, without what the page knew about its state', async () => {
+    const seen = { status: 'requires_authentication', error: 'It needs a key.', tools: [], path: '/x', stderrOutput: 'no key' };
+    loadServerConfigsMock.mockResolvedValue([
+      { name: 'srv', transport: 'stdio', command: 'x', args: [], env: {}, disabled: false, error: 'An older failure' },
+    ]);
+    const saved = { name: 'srv', transport: 'stdio', command: 'x', args: ['--now'], env: {}, disabled: false };
+    await expect(new MCPService().updateServerConfig('srv', { ...saved, ...seen } as any)).resolves.toEqual(saved);
+    expect((saveConfigMock.mock.calls[0][0] as Map<string, unknown>).get('srv')).toEqual(saved);
+  });
+
   it('persists env global bindings verbatim instead of baking their current value', async () => {
     const svc = new MCPService();
     await svc.updateServerConfig('srv', {

@@ -15,7 +15,14 @@ const log = createLogger('backend/services/mcp/serverStatus');
 export const NOT_RUNNING_MESSAGE = "Not running. It starts when it is next used.";
 
 /** An app without a value it needs, such as its key, starts as soon as that value is saved. */
-export const missingValuesMessage = (names: string[]) => `It needs ${names.join(', ')} before it can start. Enter it on the Apps page.`;
+const missingValuesMessage = (names: string[]) => `It needs ${names.join(', ')} before it can start. Enter it on the Apps page.`;
+
+/** Why an app must not start now: it is turned off, or a value it needs is missing. */
+export function startObstacle(stored: MCPServerConfig, config: MCPServerConfig): string | undefined {
+  if (stored.disabled) return `Server '${config.name}' is disabled. Enable it on the MCP page to use it.`;
+  const missing = missingRequiredValues(config);
+  return missing.length > 0 ? missingValuesMessage(missing) : undefined;
+}
 
 /** What the status report reads from the MCP service. Registries are read when used. */
 export type ServerStatusHost = {

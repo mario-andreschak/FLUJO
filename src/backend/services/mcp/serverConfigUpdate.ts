@@ -45,6 +45,11 @@ export type ServerConfigUpdateHost = {
 /** `createOnly`: refuse a name already in use (409) instead of changing that server. */
 export type UpdateServerConfigOptions = { readonly createOnly?: boolean };
 
+/** What a page adds to an app while showing it. None of it belongs to the saved config. */
+const SHOWN_ONLY = ['shownName', 'status', 'error', 'stderrOutput', 'stdioOAuth', 'tools', 'path'];
+const withoutShownState = <T extends Partial<MCPServerConfig>>(config: T) =>
+  Object.fromEntries(Object.entries(config).filter(([field]) => !SHOWN_ONLY.includes(field))) as T;
+
 /**
  * Update an MCP server configuration
  */
@@ -160,8 +165,7 @@ async function saveUpdate(
   options: UpdateServerConfigOptions,
   turn: ServerConfigTurn,
 ): Promise<SavedUpdate | MCPServiceResponse> {
-  updates = { ...updates };
-  delete updates.shownName;
+  updates = withoutShownState(updates);
 
   // Load all configs from storage
   const configsResult = await host.loadServerConfigs();
@@ -268,11 +272,7 @@ async function saveUpdate(
   }
 
   // Update the config with the protected values.
-  let updatedConfig: MCPServerConfig = { ...config };
-  updatedConfig = {
-    ...config,
-    ...updates,
-  } as MCPServerConfig;
+  const updatedConfig = { ...withoutShownState(config), ...updates } as MCPServerConfig;
   const refused = await launchChangeRefused(config, updatedConfig);
   if (refused) return refused;
 

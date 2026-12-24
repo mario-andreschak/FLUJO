@@ -1,6 +1,5 @@
 import { liveClient, scopedRegistry } from './serviceRegistries';
-import { missingValuesMessage, readServerStatus } from './serverStatus';
-import { missingRequiredValues } from '@/utils/mcp/values';
+import { readServerStatus, startObstacle } from './serverStatus';
 import * as serviceSkills from './serviceSkills';
 import { isUnparsableStdioLine, transportForHostInspection } from './transportInspection';
 import { clearLegacyInferredOAuthScopesForHeaderAuth, hasConfiguredAuthorizationHeader } from './headerAuthScopes';
@@ -693,23 +692,13 @@ export class MCPService {
     if (!isMcpTransport(config.transport) || !isMcpTransport(persistedConfig.transport)) {
       return { success: false, error: MCP_TRANSPORT_INVALID, statusCode: 400 };
     }
-    if ((storedConfig ?? config).disabled) {
-      log.info(
-        `connectServer: Server ${config.name} is disabled — refusing to create a client/transport`,
-      );
-      // Disabled servers must not keep retry machinery alive either.
+    const obstacle = startObstacle(persistedConfig, config);
+    if (obstacle) {
+      log.info(`connectServer: ${obstacle} Refusing to create a client/transport for ${config.name}`);
+      // A server that may not start must not keep retry machinery alive either.
       this.clearRetryTimer(config.name);
       this.connectionRetryAttempts.delete(config.name);
-      return {
-        success: false,
-        error: `Server '${config.name}' is disabled. Enable it on the MCP page to use it.`,
-      };
-    }
-    const missing = missingRequiredValues(config);
-    if (missing.length > 0) {
-      this.clearRetryTimer(config.name);
-      this.connectionRetryAttempts.delete(config.name);
-      return { success: false, error: missingValuesMessage(missing) };
+      return { success: false, error: obstacle };
     }
 
     const requestId = uuidv4();

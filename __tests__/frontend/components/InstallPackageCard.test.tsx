@@ -295,7 +295,7 @@ describe('InstallPackageCard', () => {
     render(<InstallPackageCard />);
     fireEvent.click(await screen.findByText('Example package'));
 
-    expect(await screen.findByText(/created with models that are not installed/i)).toBeInTheDocument();
+    expect(await screen.findByText('Which AI should this package use?')).toBeInTheDocument();
     const continueButton = screen.getByRole('button', { name: /Continue to review/i });
     expect(continueButton).toBeDisabled();
 
