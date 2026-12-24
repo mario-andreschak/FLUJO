@@ -21,7 +21,7 @@ async function POST_handler(request: Request, { params }: Params) {
   return fleetRoute('Asking another machine', async () => {
     const machineId = checkMachineId((await params).machineId);
     const body = validateAsk(await readFleetBody(request, '"message" and an "agent" or "model"'));
-    return fleetAnswer(await askMachine(machineId, body));
+    return fleetAnswer(await askMachine(machineId, body, request.signal));
   });
 }
 

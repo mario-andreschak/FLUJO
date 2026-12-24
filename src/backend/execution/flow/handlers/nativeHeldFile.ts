@@ -18,9 +18,9 @@ const same = (a: BigIntStats, b: BigIntStats) => a.dev === b.dev && a.ino === b.
   && a.nlink === b.nlink && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
 const canonical = (value: string) => process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value);
 
-/** Open first. All admission and bounded reads refer to the held descriptor;
+/** Open first. All admission and reads refer to the held descriptor;
  * named-file and parent identities must remain unchanged before returning. */
-export async function readNativeHeldFile(file: string, maximum: number, options: { privateOwner?: boolean } = {}): Promise<Buffer> {
+export async function readNativeHeldFile(file: string, options: { privateOwner?: boolean } = {}): Promise<Buffer> {
   const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   let buffer: Buffer | undefined;
   let admitted = false;
@@ -28,7 +28,7 @@ export async function readNativeHeldFile(file: string, maximum: number, options:
     const opened = await handle.stat({ bigint: true });
     if (opened.nlink === BigInt(0)) throw new NativeSourceFileChangedError();
     if (!opened.isFile() || opened.nlink !== BigInt(1) || opened.size < BigInt(1)
-      || opened.size > BigInt(maximum) || (options.privateOwner && process.platform !== 'win32'
+      || (options.privateOwner && process.platform !== 'win32'
         && (grantsOthers(opened) || opened.uid !== BigInt(process.getuid!())))) {
       throw new Error('Native source file is unsafe.');
     }

@@ -13,3 +13,17 @@ export async function reconcileSubflowFold(state: object): Promise<boolean> {
   if (pending.get(state) === reconcile) pending.delete(state);
   return true;
 }
+
+const folds = (globalFences as typeof globalFences & { __flujoSubflowFolds?: WeakMap<object, Promise<void>> })
+  .__flujoSubflowFolds ??= new WeakMap<object, Promise<void>>();
+/** Serialize folds on the live parent, including same-visit stale retries. */
+export async function withSubflowFold<T>(parent: object, task: () => Promise<T>): Promise<T> {
+  const previous = folds.get(parent) ?? Promise.resolve();
+  let release!: () => void;
+  const pendingFold = new Promise<void>(resolve => { release = resolve; });
+  const tail = previous.then(() => pendingFold);
+  folds.set(parent, tail);
+  await previous;
+  try { return await task(); }
+  finally { release(); if (folds.get(parent) === tail) folds.delete(parent); }
+}

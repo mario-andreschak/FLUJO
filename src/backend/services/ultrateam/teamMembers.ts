@@ -12,6 +12,7 @@ import { checkUltrateamMember, checkUltrateamProposal, ULTRATEAM_EFFORTS, type U
 import { attachTeamToMeeting } from './meetingSink';
 import { enableUltrateamChat, loadUltrateamSettings, withOutsideFolder, withOutsideFolders } from './teamSettings';
 import { createTeamChat, resolveTeamModel } from './teamChat';
+import { sendBoardMessage } from './boardMessage';
 import { UltrateamActionError } from './teamErrors';
 import {
   ensureUltrateamRunning, giveSeatFreshAgent, occupantTurnsOf, releaseMember, startUltrateam, stopMemberLoop, stopOutsideWorker, stopUltrateam, withUltrateamBoard,
@@ -26,7 +27,6 @@ import { loadUltrateam, mutateUltrateam, ULTRATEAM_GOAL_TASK, type UltrateamMemb
  */
 
 const log = createLogger('backend/services/ultrateam/teamMembers');
-const MESSAGE_LIMIT = 20_000;
 const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** The team's job takes further parts until the lead hands it in. */
 const OPEN_FOR_PARTS = new Set(['ready', 'running', 'revision_required']);
@@ -143,7 +143,7 @@ async function onOpenBoard<T>(teamId: string, change: (team: Board) => Promise<T
 async function tellLead(record: UltrateamRecord, text: string): Promise<void> {
   const lead = record.members.find((member) => member.role === 'lead');
   if (!lead) return;
-  await onOpenBoard(record.teamId, (team) => team.supervisor().call('factory_message', { recipient: lead.name, text, kind: 'progress' }))
+  await onOpenBoard(record.teamId, (team) => sendBoardMessage(team, { recipient: lead.name, text, kind: 'progress' }))
     .catch((error) => log.warn('Could not tell the lead about a change to its team', { teamId: record.teamId, error }));
 }
 
@@ -261,7 +261,7 @@ export async function retireUltrateamMember(teamId: string, name: unknown): Prom
 }
 
 function textOf(value: unknown, what: string): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > MESSAGE_LIMIT) throw new UltrateamActionError(`text is ${what}, at most ${MESSAGE_LIMIT} characters.`);
+  if (typeof value !== 'string' || !value.trim()) throw new UltrateamActionError(`text is ${what}.`);
   return value.trim();
 }
 
@@ -305,7 +305,7 @@ export async function messageUltrateamLead(teamId: string, text: unknown, taskId
   const about = stringChange(taskId, 'taskId', 128);
   const lead = record.members.find((member) => member.role === 'lead')!;
   try {
-    return await onOpenBoard(teamId, (team) => team.supervisor().call('factory_message', {
+    return await onOpenBoard(teamId, (team) => sendBoardMessage(team, {
       recipient: lead.name, text: message, ...(about.set && about.value ? { taskId: about.value } : {}),
     }));
   } catch (error) {

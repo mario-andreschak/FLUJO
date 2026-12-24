@@ -27,7 +27,7 @@ declare global {
 
 /**
  * The workspace's idle time in milliseconds, or undefined when its tool
- * servers stay running (Settings > Tool server startup set to never).
+ * servers stay running (Settings, "Apps that stay ready").
  */
 export async function resolveIdleCloseMs(): Promise<number | undefined> {
   try {

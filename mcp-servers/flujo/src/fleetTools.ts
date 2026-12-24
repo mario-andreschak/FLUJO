@@ -56,7 +56,7 @@ export function fleetToolDefinitions(): Tool[] {
           model: { type: 'string', description: 'Name of a model on that machine (used when no agent is named).' },
           message: { type: 'string', description: 'What to ask or ask for. Include everything the other side needs: it cannot see this conversation.' },
           conversationId: { type: 'string', description: 'Continue this conversation on that machine (from an earlier fleet_ask).' },
-          timeoutSeconds: { type: 'number', description: 'How long to wait for the answer, 10 to 3600 seconds. Default 300.' },
+          timeoutSeconds: { type: 'number', description: 'Stop waiting after this many seconds. Leave it out to wait as long as the other machine works.' },
         },
         required: ['machine', 'message'],
         additionalProperties: false,
@@ -433,7 +433,7 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
       const machine = await resolveMachine(args.machine);
       const message = optionalText(args.message, 'message');
       if (!message?.trim()) throw new FleetToolError('Say what to ask (message).');
-      const timeoutSeconds = typeof args.timeoutSeconds === 'number' && Number.isFinite(args.timeoutSeconds) ? args.timeoutSeconds : 300;
+      const timeoutSeconds = typeof args.timeoutSeconds === 'number' && args.timeoutSeconds > 0 ? args.timeoutSeconds : undefined;
       const answer = await fleetRequest<{ answer: string; conversationId?: string; asked: string }>(
         `/api/fleet/machines/${machine.machineId}/ask`,
         {
@@ -443,9 +443,10 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
             ...(optionalText(args.agent, 'agent') ? { agent: args.agent } : {}),
             ...(optionalText(args.model, 'model') ? { model: args.model } : {}),
             ...(optionalText(args.conversationId, 'conversationId') ? { conversationId: args.conversationId } : {}),
-            timeoutSeconds,
+            ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
           },
-          timeoutMs: (Math.min(3600, Math.max(10, timeoutSeconds)) + 60) * 1000,
+          timeoutMs: null,
+          signal,
         },
       );
       return text({ machine: machine.name, asked: answer.asked, answer: answer.answer, conversationId: answer.conversationId });
@@ -455,7 +456,8 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
       const started = await fleetRequest<{ teamId: string; conversationId?: string }>(`/api/fleet/machines/${machine.machineId}/teams`, {
         method: 'POST',
         body: { goal: args.goal, members: args.members, ...(args.checklist === undefined ? {} : { checklist: args.checklist }) },
-        timeoutMs: 90_000,
+        timeoutMs: null,
+        signal,
       });
       return text({ machine: machine.name, teamId: started.teamId, conversationId: started.conversationId,
         next: 'Use fleet_team with this teamId and action "status" to follow it.' });
@@ -471,7 +473,7 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
       const path = `/api/fleet/machines/${machine.machineId}/teams/${encodeURIComponent(teamId)}`;
       const answer = action === 'status'
         ? await fleetRequest<{ team: unknown }>(path, { timeoutMs: 90_000 })
-        : await fleetRequest<{ team: unknown }>(path, { method: 'PATCH', body: teamChange(action as Exclude<TeamAction, 'status'>, args), timeoutMs: 90_000 });
+        : await fleetRequest<{ team: unknown }>(path, { method: 'PATCH', body: teamChange(action as Exclude<TeamAction, 'status'>, args), timeoutMs: null, signal });
       return text({ machine: machine.name, team: answer.team });
     }
     case 'fleet_copy': {
@@ -509,7 +511,7 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
   }
 }
 
-/** Runs a fleet tool. Never throws: every failure becomes a readable error result for the agent. */
+/** Runs a fleet tool until `signal` ends. Never throws: every failure becomes a readable error result for the agent. */
 export async function callFleetTool(name: FleetToolName, args: Record<string, unknown>, signal?: AbortSignal): Promise<CallToolResult> {
   try {
     return await run(name, args, signal);

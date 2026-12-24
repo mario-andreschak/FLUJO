@@ -7,11 +7,13 @@ import type { FleetLinkRecord, FleetMachineCard } from '@/shared/types/fleet';
 import { noteOutgoingCall } from '@/backend/services/fleet/activity';
 import { FleetError } from '@/backend/services/fleet/errors';
 import {
-  acceptReplyChunks, hasOpenInbox, inboxPathFor, inboxRequestEncrypted, inboxWanted, keeperBackoffMs, keeperOrder, openInboxStream,
+  acceptReplyChunks, answeringCall, answeringThrough, hasOpenInbox, inboxPathFor, inboxRequestEncrypted, inboxRequestNamesCalls, inboxWanted, keeperBackoffMs, keeperOrder, openInboxStream,
   sendThroughInbox, wasNeverDelivered,
 } from '@/backend/services/fleet/inbox';
+import { FIRST_SIGN_MS, LONGEST_CALL_MS } from '@/backend/services/fleet/patientFetch';
 import type { FleetSignatureHeaders } from '@/backend/services/fleet/signing';
 import type { FleetRpcEnvelope } from '@/backend/services/fleet/wire';
+import { waitUntil } from '../helpers/waitFor';
 import { makeMachine, readFrames, removeMachines, type TestMachine } from './fleetMachines';
 
 const PEER = 'm_' + 'b'.repeat(26);
@@ -117,6 +119,75 @@ describe('holding an inbox', () => {
   });
 });
 
+describe('a call that is still worked on, or not any more', () => {
+  const MINUTE = 60_000;
+  let asking: TestMachine;
+  let stop: AbortController;
+  beforeEach(async () => {
+    asking = await makeMachine('asking');
+    jest.useFakeTimers();
+    stop = new AbortController();
+  });
+  afterEach(() => {
+    stop.abort();
+    jest.useRealTimers();
+  });
+
+  /** The line is opened again every 45 seconds, as a machine does that is switched on. */
+  async function keepLineOpen(forMs: number, namesCalls: boolean, eachTime: () => void = () => undefined): Promise<void> {
+    for (let passed = 0; passed < forMs; passed += 45_000) {
+      asking.run(() => openInboxStream(PEER, stop.signal, { encrypted: true, namesCalls }));
+      eachTime();
+      await jest.advanceTimersByTimeAsync(45_000);
+    }
+  }
+
+  function ask(): { id: string; outcome: () => unknown } {
+    const { envelope: call, id } = envelope();
+    let outcome: unknown;
+    void asking.run(() => sendThroughInbox(PEER, call, { timeoutMs: LONGEST_CALL_MS })).then(answer => { outcome = answer.status; }, error => { outcome = error; });
+    return { id, outcome: () => outcome };
+  }
+
+  it('waits for hours while the machine names the call, and gives it up soon after the machine forgot it', async () => {
+    asking.run(() => openInboxStream(PEER, stop.signal, { encrypted: true, namesCalls: true }));
+    const { id, outcome } = ask();
+    await keepLineOpen(6 * 60 * MINUTE, true, () => asking.run(() => acceptReplyChunks(PEER, [], [id])));
+    expect(outcome()).toBeUndefined();
+    await keepLineOpen(3 * MINUTE, true);
+    expect(outcome()).toBeInstanceOf(FleetError);
+    expect((outcome() as FleetError).problem).toMatchObject({ code: 'PEER_UNREACHABLE', detail: expect.stringContaining('2 minutes') });
+  });
+
+  it('gives an older FLUJO, which names no calls, 61 minutes to start its answer', async () => {
+    asking.run(() => openInboxStream(PEER, stop.signal, { encrypted: true }));
+    const { outcome } = ask();
+    await keepLineOpen(FIRST_SIGN_MS - 2 * MINUTE, false);
+    expect(outcome()).toBeUndefined();
+    await keepLineOpen(5 * MINUTE, false);
+    expect(outcome()).toBeInstanceOf(FleetError);
+  });
+
+  it('names every call it works on in one message, and stops the ones nobody waits for', async () => {
+    const sent: unknown[] = [];
+    const target = { machineId: PEER, address: 'https://holder.example.test' };
+    const kept = new AbortController();
+    const forgotten = new AbortController();
+    const done = asking.run(() => ['kept', 'forgotten'].map((id, index) => answeringCall(id, target, [kept, forgotten][index], async (_url, init) => {
+      sent.push(JSON.parse(String(init?.body)));
+      return Response.json({ unknown: ['forgotten'] });
+    })));
+    expect(asking.run(() => answeringThrough(PEER))).toBe(2);
+    jest.advanceTimersByTime(15_000);
+    jest.useRealTimers();
+    await waitUntil(() => forgotten.signal.aborted, { waitingFor: 'the forgotten call to be stopped' });
+    expect(sent).toEqual([{ chunks: [], working: ['kept', 'forgotten'] }]);
+    expect(kept.signal.aborted).toBe(false);
+    for (const end of done) end();
+    expect(asking.run(() => answeringThrough(PEER))).toBe(0);
+  });
+});
+
 describe('keys and logins on an open line', () => {
   const SECRET_PEER = 'm_' + 'f'.repeat(26);
 
@@ -156,9 +227,9 @@ describe('keys and logins on an open line', () => {
   });
 
   it('the keeper says in its signed path whether it reached the holder over an encrypted route', () => {
-    expect(inboxPathFor('https://cloud.example.test')).toBe('/api/fleet/protocol/inbox?encrypted=1');
-    expect(inboxPathFor('http://127.0.0.1:4200')).toBe('/api/fleet/protocol/inbox?encrypted=1');
-    expect(inboxPathFor('http://192.168.1.20:4210')).toBe('/api/fleet/protocol/inbox');
+    expect(inboxPathFor('https://cloud.example.test')).toBe('/api/fleet/protocol/inbox?encrypted=1&working=1');
+    expect(inboxPathFor('http://127.0.0.1:4200')).toBe('/api/fleet/protocol/inbox?encrypted=1&working=1');
+    expect(inboxPathFor('http://192.168.1.20:4210')).toBe('/api/fleet/protocol/inbox?working=1');
     expect(inboxRequestEncrypted(new URL('https://h.test/api/fleet/protocol/inbox?encrypted=1'))).toBe(true);
     expect(inboxRequestEncrypted(new URL('https://h.test/api/fleet/protocol/inbox'))).toBe(false);
   });

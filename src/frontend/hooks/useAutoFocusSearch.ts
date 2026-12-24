@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef } from 'react';
-import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { useLater } from './timing';
 
 /**
@@ -51,14 +50,11 @@ export function useAutoFocusSearch(
     skipOnCoarsePointer = true,
   } = options ?? {};
 
-  // User-facing escape hatch (#372 §3.4): default on, persisted per-browser.
-  const [preferenceEnabled] = useUiPreference<boolean>('flujo-ui:search:autoFocus', true);
-
   const ref = useRef<HTMLInputElement | null>(null);
   const focusLater = useLater();
 
   useEffect(() => {
-    if (!enabled || !preferenceEnabled) return;
+    if (!enabled) return;
     if (typeof window === 'undefined') return;
 
     const runFocus = () => {
@@ -88,7 +84,7 @@ export function useAutoFocusSearch(
     focusLater(runFocus, delayMs > 0 ? delayMs : 'frame');
     return focusLater.cancel;
     // Re-run (and thus re-focus) whenever `enabled` flips, e.g. a dialog re-opening.
-  }, [enabled, preferenceEnabled, delayMs, selectOnFocus, skipOnCoarsePointer, focusLater]);
+  }, [enabled, delayMs, selectOnFocus, skipOnCoarsePointer, focusLater]);
 
   return ref;
 }

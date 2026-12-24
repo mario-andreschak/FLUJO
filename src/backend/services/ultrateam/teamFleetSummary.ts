@@ -10,7 +10,6 @@ const COLUMN: Record<string, UltrateamViewTask['column']> = {
   review: 'review', verification: 'review',
   accepted: 'done', delivered: 'done',
 };
-const NOTE_CHARACTERS = 2_000;
 
 interface BoardTask extends Pick<GatedTask, 'gates' | 'verifications'> {
   taskId: string;
@@ -82,7 +81,7 @@ export async function readUltrateamSummaryView(
     ...(task.problem ? { problem: task.problem } : {}), ...(task.acceptance ? { acceptance: task.acceptance } : {}),
     ...(task.changedAt ? { changedAt: task.changedAt } : {}), ...(task.context?.madeFrom ? { madeFrom: task.context.madeFrom.taskId } : {}),
     ...(task.checklist?.items?.length ? { checklistItems: task.checklist.items.map((item) => ({ content: item.content, status: item.status })) } : {}),
-    ...(task.review ? { reviewAccepted: task.review.accepted, ...(task.review.rationale ? { reviewNote: task.review.rationale.slice(0, NOTE_CHARACTERS) } : {}) } : {}),
+    ...(task.review ? { reviewAccepted: task.review.accepted, ...(task.review.rationale ? { reviewNote: task.review.rationale } : {}) } : {}),
   }));
   const goal = viewTasks.find((task) => task.taskId === ULTRATEAM_GOAL_TASK);
   const takenBack = viewTasks.filter((task) => task.status === 'cancelled');
