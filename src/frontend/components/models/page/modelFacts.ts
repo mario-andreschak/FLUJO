@@ -68,7 +68,7 @@ export function connectionLine(connection: Connection, { t }: Words): string {
     case 'machine': return connection.name ? t('aiModels.line.machine', { name: connection.name }) : t('aiModels.line.otherMachine');
     case 'agent': return t('models.outside.provider');
     case 'here': return t('aiModels.line.here');
-    case 'ownServer': return t('aiModels.line.ownServer', { name: connection.name });
+    case 'ownServer': return t('aiModels.line.machine', { name: connection.name });
     case 'plan': return t(`aiModels.line.plan.${connection.plan}`);
     case 'key': return t('aiModels.line.key', { service: connection.service });
   }

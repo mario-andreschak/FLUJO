@@ -13,6 +13,7 @@ const BELOW_THE_BAR = '(var(--app-bar-height) + var(--active-subnav-height) + 12
 
 export interface ListAndDetailsProps {
   list: React.ReactNode;
+  /** With a `key` for each item, so another one starts at its top. */
   details: React.ReactNode;
   detailsOpen: boolean;
   /** The details show an item nobody chose, such as the first one: only beside the list, never instead of it. */
@@ -28,6 +29,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
   const detailsPane = useRef<HTMLDivElement>(null);
   const lastRow = useRef<HTMLElement | null>(null);
   const wasOpen = useRef(detailsOpen);
+  const shown = React.isValidElement(details) ? details.key : null;
 
   useLayoutEffect(() => {
     if (wasOpen.current === detailsOpen) return;
@@ -36,13 +38,18 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
       const pane = detailsPane.current;
       if (!pane || !listPane.current || !isHidden(listPane.current)) return;
       if (!pane.contains(document.activeElement)) pane.focus({ preventScroll: true });
-      if (pane.getBoundingClientRect().top < 0) pane.scrollIntoView({ block: 'start' });
       return;
     }
     const focused = document.activeElement;
     if (focused !== document.body && !detailsPane.current?.contains(focused)) return;
     (lastRow.current?.isConnected ? lastRow.current : listPane.current)?.focus();
   }, [detailsOpen]);
+
+  useLayoutEffect(() => {
+    const pane = detailsPane.current;
+    if (!detailsOpen || !pane || !listPane.current || !isHidden(listPane.current)) return;
+    if (pane.getBoundingClientRect().top < 0) pane.scrollIntoView({ block: 'start' });
+  }, [detailsOpen, shown]);
 
   return (
     <Box sx={{ containerType: 'inline-size', minWidth: 0 }}>
@@ -87,7 +94,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
           <Box sx={{ mb: 1, [SIDE_BY_SIDE]: { display: 'none' } }}>
             <QuietButton startIcon={<ArrowBackRounded />} onClick={onBack}>{t('ui.back')}</QuietButton>
           </Box>
-          <Box sx={{ [SIDE_BY_SIDE]: { position: 'sticky', top: `calc${BELOW_THE_BAR}`, maxHeight: `calc(100dvh - ${BELOW_THE_BAR})`, overflowY: 'auto', pr: 0.5 } }}>
+          <Box key={shown} sx={{ [SIDE_BY_SIDE]: { position: 'sticky', top: `calc${BELOW_THE_BAR}`, maxHeight: `calc(100dvh - ${BELOW_THE_BAR})`, overflowY: 'auto', ml: -1, pl: 1, pr: 0.5 } }}>
             {details}
           </Box>
         </Box>
