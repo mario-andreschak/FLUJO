@@ -12,6 +12,7 @@ const mockListConversations = jest.fn();
 const mockGetConversation = jest.fn();
 const mockSubscribeToEvents = jest.fn();
 const mockStartCompletion = jest.fn();
+const mockRespond = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
@@ -68,7 +69,7 @@ jest.mock('@/frontend/services/chat', () => {
       deleteConversations: jest.fn(),
       cancel: jest.fn(),
       injectMessage: jest.fn(async () => ({ delivered: false })),
-      respondToToolCall: jest.fn(),
+      respondToToolCall: (...args: unknown[]) => mockRespond(...args),
       debugContinue: jest.fn(),
       debugStep: jest.fn(),
       getDebugState: jest.fn(async () => null),
@@ -101,7 +102,12 @@ jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
   jsonUtf8ByteLength: () => 0,
 }));
 jest.mock('@/frontend/components/Chat/ChatHistory', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/frontend/components/Chat/ChatMessages', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/ChatMessages', () => ({
+  __esModule: true,
+  default: ({ pendingToolCalls, onApproveToolCall }: { pendingToolCalls?: Array<{ id: string }> | null; onApproveToolCall: (id: string) => void }) => (
+    <>{pendingToolCalls?.map(({ id }) => <button type="button" key={id} onClick={() => onApproveToolCall(id)}>Approve {id}</button>)}</>
+  ),
+}));
 jest.mock('@/frontend/components/Chat/ChatInput', () => ({
   __esModule: true,
   default: ({ onSendMessage }: { onSendMessage: (content: string) => void }) => (
@@ -223,6 +229,24 @@ describe('a run whose end this page never heard about', () => {
 
       expect(mockSubscribeToEvents).toHaveBeenLastCalledWith(CONVERSATION_ID, expect.anything(), 8, { activityOnly: true });
       expect(chatStatus()).toBe('running');
+    } finally { view.unmount(); }
+  });
+
+  it('goes back to finished after the person answered what a team asked in a finished chat (#1965)', async () => {
+    const asking = (...ids: string[]) => ({ ...finished, pendingInputs: { questions: [], elicitations: [], nextSeq: 9, ...(ids.length ? { toolCalls: ids.map((id) => ({ id })) } : {}) } });
+    serverReports(asking('tests-1'));
+    mockRespond.mockImplementation(async () => {
+      serverReports(asking());
+      return { status: 'running', conversation_id: CONVERSATION_ID, chat_status: 'completed' };
+    });
+    const view = render(<Chat />);
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: 'Approve tests-1' }));
+      await waitFor(() => expect(mockRespond).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(chatStatus()).toBe('completed'));
+      await waitSeconds(5);
+      expect(chatStatus()).toBe('completed');
+      expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
     } finally { view.unmount(); }
   });
 

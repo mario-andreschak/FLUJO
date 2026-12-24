@@ -633,7 +633,9 @@ describe('the Ultrateam runner (#1706)', () => {
         board.tasks = [inVerification()];
         accepted();
         await until(() => cards().length === 1);
-        resolvePendingApproval('chat-1', cards()[0].id, false);
+        const refused = cards()[0].id;
+        expect((await viewUltrateam(records.get('team-t10')!)).waitingCalls).toEqual([refused]);
+        resolvePendingApproval('chat-1', refused, false);
         await until(() => messages().length === 1);
         expect(messages()[0]).toMatchObject({ recipient: 'boss', text: expect.stringMatching(/did not allow the test "unit"[\s\S]*asks again when the team is paused and resumed/) });
         await ensureUltrateamRunning(records.get('team-t10')!);
@@ -642,6 +644,8 @@ describe('the Ultrateam runner (#1706)', () => {
         expect(runs('start')).toEqual([]);
         for (const listener of board.listeners) listener({ events: [{ topic: 'team', type: 'resumed', at: '' }] });
         await until(() => cards().length === 1);
+        // An open page hides a call it answered, so the new question needs a name of its own.
+        expect(cards()[0].id).not.toBe(refused);
       });
 
       it('are asked about again when nobody answered in time', async () => {

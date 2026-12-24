@@ -62,9 +62,9 @@ const TeamHeader: React.FC<{ team: UltrateamView; onChanged: () => void }> = ({ 
   );
 };
 
-/** What changes when the team brings something into the chat: its status, its messages and its answer. */
+/** What changes when the team brings something into the chat: its status, its messages, its answer and what it asks the person. */
 function progressMark(teams: UltrateamView[]): string {
-  return teams.map((team) => `${team.teamId}:${team.status}:${team.messages.length}:${team.result ? 1 : 0}`).join('|');
+  return teams.map((team) => `${team.teamId}:${team.status}:${team.messages.length}:${team.result ? 1 : 0}:${team.waitingCalls?.join(',') ?? ''}`).join('|');
 }
 
 /** For a while after a team finished, the chat keeps looking for the turn that writes the final answer. */

@@ -108,12 +108,15 @@ export const STAGES = [
         await save(page, 'shot', path.join(notes.evidence, `team-tests-round-${round}.png`), log);
         await visible(teamView(page).getByRole('button', { name: 'Close' })).click({ timeout: WAIT });
         await teamView(page).waitFor({ state: 'hidden', timeout: WAIT });
-        // The question outlives a reload, although the chat's own run is over.
-        await gotoWithRetry(page, page.url(), log);
-        await settle(page, log);
+        // The question comes into the open chat by itself, and outlives a reload although the chat's own run is over.
+        if (round === 2) {
+          await gotoWithRetry(page, page.url(), log);
+          await settle(page, log);
+        }
         await seeText(page, /run_tests/);
         await save(page, 'shot', path.join(notes.evidence, `team-tests-question-${round}.png`), log);
         await visible(page.getByRole('button', { name: 'Approve', exact: true })).click({ timeout: WAIT });
+        await visible(page.getByRole('button', { name: 'Stop', exact: true })).waitFor({ state: 'hidden', timeout: 10_000 });
         await visible(card(page).getByRole('button', { name: 'Open', exact: true })).click({ timeout: WAIT });
         await showTab(page, 'Board');
       }

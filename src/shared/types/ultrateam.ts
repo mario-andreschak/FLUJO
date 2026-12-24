@@ -91,6 +91,8 @@ export interface UltrateamView {
   members: UltrateamViewMember[];
   tasks: UltrateamViewTask[];
   messages: UltrateamViewMessage[];
+  /** The tool calls and tests the team's chat asks the person about right now, by id. */
+  waitingCalls?: string[];
 }
 
 export interface UltrateamSettings {

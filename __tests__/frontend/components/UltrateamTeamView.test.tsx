@@ -312,6 +312,21 @@ describe('the chat\'s team header and the Waves panel', () => {
     expect(await screen.findByText(/The team list is busy\./)).toBeTruthy();
   });
 
+  it('has the chat read itself again when the team asks the person something or takes it back (#1965)', async () => {
+    const onProgress = jest.fn();
+    const asks = (...waitingCalls: string[]) => { routes['/api/ultrateam'] = () => ({ body: { teams: [teamView({ waitingCalls })] } }); };
+    asks();
+    const { rerender } = render(<UltrateamCard conversationId="chat-1" refreshKey="1" onProgress={onProgress} />);
+    await screen.findByRole('region', { name: 'Ultrateam' });
+    expect(onProgress).not.toHaveBeenCalled();
+    asks('tests-1');
+    rerender(<UltrateamCard conversationId="chat-1" refreshKey="2" onProgress={onProgress} />);
+    await waitFor(() => expect(onProgress).toHaveBeenCalledTimes(1));
+    asks();
+    rerender(<UltrateamCard conversationId="chat-1" refreshKey="3" onProgress={onProgress} />);
+    await waitFor(() => expect(onProgress).toHaveBeenCalledTimes(2));
+  });
+
   it('the Waves panel opens a team and names a failed read', async () => {
     const { unmount } = render(<ChatTeamsPanel />);
     fireEvent.click(await screen.findByRole('button', { name: 'Open team' }));

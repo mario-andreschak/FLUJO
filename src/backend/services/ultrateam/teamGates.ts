@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { FactoryTeam, FactoryTeamMember } from 'flujo-factory/team';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
@@ -203,7 +203,7 @@ export class TeamGates {
     const approve = createLiveToolApproval({ conversationId, requireApproval: true, onApprovalRequired: chat.onApprovalRequired, signal: this.ended.signal })!;
     let allowed: boolean;
     try {
-      allowed = await approve({ id: key, name: 'run_tests', args: { task: task.taskId, command: commandLine(gate) } });
+      allowed = await approve({ id: `${key}-${randomUUID()}`, name: 'run_tests', args: { task: task.taskId, command: commandLine(gate) } });
     } catch (error) {
       if (error instanceof ToolApprovalWaitExpiredError || this.ended.signal.aborted) return;
       if (!(error instanceof ToolApprovalUnavailableError)) throw error;

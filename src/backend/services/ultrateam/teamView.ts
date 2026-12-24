@@ -1,6 +1,7 @@
 import type { TeamEvent } from 'flujo-factory/team';
 import type { UltrateamView, UltrateamViewMember, UltrateamViewTask } from '@/shared/types/ultrateam';
 import { busyUltrateamMembers, recentUltrateamEvents, runningTestsState, withUltrateamBoard } from './teamRunner';
+import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { GatedTask } from './teamGates';
 import { ULTRATEAM_GOAL_TASK, type UltrateamRecord } from './teamStore';
 
@@ -93,7 +94,7 @@ export async function viewUltrateam(record: UltrateamRecord): Promise<UltrateamV
       ...(record.pausedBy ? { pausedBy: record.pausedBy } : {}), createdAt: record.createdAt,
       ...(record.finishedAt ? { finishedAt: record.finishedAt } : {}), ...(record.result ? { result: record.result } : {}),
       ...(goal?.checklist ? { checklist: goal.checklist } : {}),
-      members, tasks: viewTasks, messages,
+      members, tasks: viewTasks, messages, waitingCalls: listPendingToolCalls(record.conversationId).map((call) => call.id),
     };
   });
 }
