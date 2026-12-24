@@ -11,7 +11,9 @@ never carry the content: a page then reads its part again. A sign of life every 
 
 - The parts are listed in `src/shared/types/changes.ts`. `utils/workspaceChanges.ts` knows which stored things belong to
   which part, so an ordinary save needs no extra call. What is not saved, such as the state of a run, says `tellChange`.
-- A page uses `useUpToDate(['personas'], refresh)`. A hidden window has no stream. When it is seen again, the first word
+- A page uses `useUpToDate(['personas'], refresh)`. When `refresh` fails or answers `false` it runs again after longer
+  and longer pauses, and at once when FLUJO is back or its password was typed. `useUpToDate([], read)` reads once, but
+  does not give up. A hidden window has no stream. When it is seen again, the first word
   says for how long each part has been the same, and only parts that changed meanwhile are read.
 - All windows of a browser share one such connection, because a browser allows only six to one address. The window that
   holds a lock has it and passes the words on (`src/frontend/services/changeConnection.ts`); when it closes, the next one
