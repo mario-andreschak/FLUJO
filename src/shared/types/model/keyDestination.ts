@@ -19,6 +19,7 @@ const DEFAULT_ADDRESS: Record<ModelAdapter, string> = {
   'codex-cli': 'https://api.openai.com',
   'antigravity-cli': 'Antigravity',
   fleet: '',
+  a2a: '',
 };
 
 /** These send the key to their own service even when the model has an address. */

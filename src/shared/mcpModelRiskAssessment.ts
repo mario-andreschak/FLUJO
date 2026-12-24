@@ -1,14 +1,18 @@
 import type { Model } from '@/shared/types/model';
 import { resolveModelAdapter } from '@/shared/types/model/provider';
 
+/** Whether a model writes text and nothing else, as far as its provider says what it makes. */
+export function writesOnlyText(model: Pick<Model, 'outputModalities'>): boolean {
+  return (model.outputModalities ?? []).every(value => typeof value !== 'string' || value.trim().toLowerCase() === 'text');
+}
+
 /** A repository prompt must never reach an agent or a dedicated media route. */
 export function supportsMcpModelRiskAssessment(
   model: Pick<Model, 'provider' | 'adapter' | 'outputModalities'> & { fallbackPolicy?: unknown },
 ): boolean {
   const adapter = resolveModelAdapter(model.provider, model.adapter);
-  const outputs = (model.outputModalities ?? []).filter(value => typeof value === 'string').map(value => value.trim().toLowerCase());
   return !model.fallbackPolicy && ['openai', 'openai-responses', 'azure', 'anthropic', 'gemini'].includes(adapter)
-    && (!outputs.length || outputs.every(value => value === 'text'));
+    && writesOnlyText(model);
 }
 
 export interface McpModelRiskEvidence {
