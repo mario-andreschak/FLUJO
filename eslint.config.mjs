@@ -329,6 +329,7 @@ export default defineConfig([
     plugins: { flujo },
     rules: {
       'flujo/no-fixed-sleep-in-tests': 'error',
+      'flujo/page-tests-share-environment': 'error',
     },
   },
 ]);

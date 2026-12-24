@@ -30,6 +30,7 @@ import noSyncFs from './rules/no-sync-fs.mjs';
 import noUnboundedChildWait from './rules/no-unbounded-child-wait.mjs';
 import noWorkaroundComment from './rules/no-workaround-comment.mjs';
 import ownerOnlyModeThroughHelper from './rules/owner-only-mode-through-helper.mjs';
+import pageTestsShareEnvironment from './rules/page-tests-share-environment.mjs';
 import platformSkipNeedsBaseline from './rules/platform-skip-needs-baseline.mjs';
 import realpathThroughHelper from './rules/realpath-through-helper.mjs';
 import routeOriginThroughHelper from './rules/route-origin-through-helper.mjs';
@@ -71,6 +72,7 @@ const flujoPlugin = {
     'no-unbounded-child-wait': noUnboundedChildWait,
     'no-workaround-comment': noWorkaroundComment,
     'owner-only-mode-through-helper': ownerOnlyModeThroughHelper,
+    'page-tests-share-environment': pageTestsShareEnvironment,
     'platform-skip-needs-baseline': platformSkipNeedsBaseline,
     'realpath-through-helper': realpathThroughHelper,
     'route-origin-through-helper': routeOriginThroughHelper,
