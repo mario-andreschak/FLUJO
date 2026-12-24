@@ -19,7 +19,10 @@ import { personasService } from '@/frontend/services/personas';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { PersonaCreationDraft } from '@/shared/types/enduringAgent';
+import type { TrashEntry } from '@/shared/types/trash';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { TrashUndoToast } from '@/frontend/components/trash/TrashActions';
+import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import PersonaCreationWizard from './PersonaCreationWizard';
 import PersonasGallery from './PersonasGallery';
 import { invalidatePersonaSummaryCache } from './personaQueries';
@@ -36,6 +39,7 @@ export default function PersonasDesk() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const { notices: deleted, showDeleted, hideDeleted } = useDeletedNotices();
 
   const fetchDrafts = useCallback(() => personasService.listDrafts()
     .then(setDrafts)
@@ -54,19 +58,23 @@ export default function PersonasDesk() {
 
   useEffect(() => { void fetchDrafts(); }, [fetchDrafts]);
 
+  const forgetDraft = useCallback((draft: PersonaCreationDraft, trashed: TrashEntry | undefined) => {
+    setDrafts((current) => current.filter((candidate) => candidate.id !== draft.id));
+    if (trashed) showDeleted(draft.payload.name.trim() || t('personas.create.untitledDraft'), { trashId: trashed.id });
+  }, [showDeleted, t]);
+
   const discardDraft = useCallback(async (draft: PersonaCreationDraft) => {
     setBusy(true);
     setActionError(null);
     try {
-      await personasService.deleteDraft(draft.id);
-      setDrafts((current) => current.filter((candidate) => candidate.id !== draft.id));
+      forgetDraft(draft, await personasService.deleteDraft(draft.id));
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : t('personas.create.draftDiscardFailed'));
       await loadDrafts();
     } finally {
       setBusy(false);
     }
-  }, [loadDrafts, t]);
+  }, [forgetDraft, loadDrafts, t]);
 
   const startConversation = useCallback(async (persona: { id: string; name: string }) => {
     setBusy(true);
@@ -157,8 +165,10 @@ export default function PersonasDesk() {
             setCreateOpen(true);
           }}
           onTalk={startConversation}
+          onRestored={() => void fetchDrafts()}
         />
       </Stack>
+      <TrashUndoToast notices={deleted} onClose={hideDeleted} onRestored={fetchDrafts} />
       <PersonaCreationWizard
         open={createOpen}
         draft={resumeDraft}
@@ -175,8 +185,8 @@ export default function PersonasDesk() {
           setCreateOpen(false);
           setResumeDraft(null);
         }}
-        onDraftDiscarded={(draftId) => {
-          setDrafts((current) => current.filter((candidate) => candidate.id !== draftId));
+        onDraftDiscarded={(draft, trashed) => {
+          forgetDraft(draft, trashed);
           setResumeDraft(null);
         }}
         onCreated={(detail) => {

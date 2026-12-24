@@ -20,12 +20,12 @@ import {
 import { personaSettings, type PersonaSettings } from './personaChangeNotes';
 import { effectiveFlowRef } from './personaComposition';
 import { restorePersonaParts } from './personaCopy';
-import { replacedBy } from './personaVersions';
+import { restorePersonaAppAccess } from './personaAppGrants';
+import { replacedBy, type AppChoice } from './personaVersions';
 import {
   BehaviorBindingActivationConflictError,
   BehaviorBindingActivationNotFoundError,
   activateBehaviorBindingRevision,
-  getBehaviorBinding,
   getBehaviorRevision,
   getPersona,
   getRoleVersion,
@@ -132,6 +132,10 @@ const COMPOSITION_FIELDS: ReadonlySet<string> = new Set(['coreBinding', 'behavio
 export async function restorePersonaVersion(personaId: string, versionId: string): Promise<Persona> {
   const replaced = await replacedBy('persona', personaId, versionId);
   if (!replaced) throw new PersonaDomainNotFoundError('PersonaVersion', versionId);
+  if (replaced.apps) {
+    for (const choice of replaced.apps as AppChoice[]) await restorePersonaAppAccess(personaId, choice);
+    return (await getPersona(personaId))!;
+  }
   const pick = (inComposition: boolean) => Object.fromEntries(
     Object.entries(replaced).filter(([field]) => COMPOSITION_FIELDS.has(field) === inComposition),
   );
@@ -163,21 +167,7 @@ export async function activatePersonaBehaviorRevision(
     const revision = await getBehaviorRevision(input.revisionId);
     if (!revision) throw new PersonaDomainNotFoundError('BehaviorRevision', input.revisionId);
     try {
-      for (;;) {
-        const active = await getBehaviorBinding(behaviorId);
-        try {
-          const binding = await activateBehaviorBindingRevision({
-            personaId,
-            behaviorId,
-            revisionId: revision.id,
-            expectedActiveRevisionId: active?.activeRevisionId ?? revision.id,
-          });
-          return { binding, revision };
-        } catch (error) {
-          const now = await getBehaviorBinding(behaviorId);
-          if (!(error instanceof BehaviorBindingActivationConflictError) || now?.activeRevisionId === active?.activeRevisionId) throw error;
-        }
-      }
+      return { binding: await activateBehaviorBindingRevision({ personaId, behaviorId, revisionId: revision.id }), revision };
     } catch (error) {
       if (error instanceof BehaviorBindingActivationNotFoundError) {
         throw new PersonaDomainNotFoundError(error.recordKind, error.recordId);

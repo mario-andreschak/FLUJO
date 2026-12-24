@@ -55,7 +55,7 @@ describe('Persona draft routes', () => {
     assertUnlockedMock.mockResolvedValue(undefined);
     listDraftsMock.mockResolvedValue([]);
     getDraftMock.mockResolvedValue({ id: 'draft_route', revision: 2 });
-    deleteDraftMock.mockResolvedValue(undefined);
+    deleteDraftMock.mockResolvedValue({ id: 'trash_draft' });
   });
 
   it('lists and creates drafts through a separate resource', async () => {
@@ -77,8 +77,13 @@ describe('Persona draft routes', () => {
 
   it('deletes a draft without asking which version was seen', async () => {
     const response = await DELETE(request('/v1/persona-drafts/draft_route', 'DELETE'), context);
-    expect(response.status).toBe(204);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ id: 'trash_draft' });
     expect(deleteDraftMock).toHaveBeenCalledWith('draft_route');
+
+    deleteDraftMock.mockResolvedValue(undefined);
+    const again = await DELETE(request('/v1/persona-drafts/draft_route', 'DELETE'), context);
+    expect(again.status).toBe(204);
   });
 
   it('gates every draft operation behind the encryption lock', async () => {

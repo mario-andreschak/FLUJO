@@ -6,6 +6,7 @@ import { encodeFrame, frameAt, type Frame, type FrameContent } from '@/backend/e
 import { PERSONA_RECOVERY_MANIFEST } from '@/backend/services/enduringAgents/personaRecoveryArchive';
 import { flowService } from '@/backend/services/flow';
 import { sleep } from '@/backend/utils/sleep';
+import { areWorkspaceWritesHeld } from '@/backend/services/workspace/workspaceMutationGate';
 import { snapshotBehaviorFlowDependencies } from '@/backend/services/enduringAgents/behaviorRevisions';
 import { ENDURING_AGENT_COLLECTIONS as c } from '@/backend/services/enduringAgents/collections';
 import { movePersonaToTrash } from '@/backend/services/enduringAgents/personaTrash';
@@ -13,6 +14,7 @@ import { claimNextPersonaActivity, completePersonaActivity, enqueuePersonaMailbo
 import { createRoleVersion, getPersonaActivity, listMemoryItems, savePersonaActivity } from '@/backend/services/enduringAgents/store';
 import { conversationMessageFiles, loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { appendRawForState, projectMessages } from '@/backend/execution/flow/conversationLog';
+import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { persistConversationSummaryStrict } from '@/backend/execution/flow/conversationSummaryStore';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { ModelTurnIndexEntry } from '@/shared/types/modelTurn';
@@ -342,6 +344,32 @@ describe('Persona recovery capture and complete manifest preflight', () => {
       [`${persona.id}/cafe\u0301.txt`, 'name'], [`${persona.id}/linked`, 'link'],
     ]);
     expect(files.find(({ path: name }) => name.endsWith('/state.db'))?.bytes.toString()).toBe('SQLite format 3\0unfinished database');
+  }));
+
+  it('opens no chat while writes are held back, and never one that is not of an agent', async () => fresh(async () => {
+    const { root } = await fixture();
+    const chats = path.join(root, 'db', 'conversations');
+    const opened: Array<[string, boolean]> = [];
+    const open = fs.open.bind(fs);
+    const opening = jest.spyOn(fs, 'open').mockImplementation(async (...args: Parameters<typeof fs.open>) => {
+      if (String(args[0]).startsWith(chats)) opened.push([path.basename(String(args[0])), areWorkspaceWritesHeld()]);
+      return open(...args);
+    });
+    await capturePersonaRecovery().finally(() => opening.mockRestore());
+    expect(opened).toContainEqual(['conversation_recovery.json', false]);
+    expect(opened.filter(([name, isHeld]) => isHeld || name.startsWith('conversation_unrelated'))).toEqual([]);
+  }));
+
+  it('is possible after a chat of a Persona was deleted', async () => fresh(async () => {
+    const { persona } = await fixture();
+    await enqueuePersonaMailboxItem({ personaId: persona.id, idempotencyKey: 'chat', kind: 'assignment', source: { kind: 'assignment', sourceId: 'chat' } });
+    const claim = (await claimNextPersonaActivity({ personaId: persona.id, ttlMs: 120_000 }))!;
+    await savePersonaActivity({ ...claim.activity, conversationId: 'conversation_recovery', updatedAt: claim.activity.updatedAt + 1 });
+    const { deleted } = await deleteConversations(['conversation_recovery'], 'with-owner-rules', 'only-these');
+    expect([...deleted]).toEqual(['conversation_recovery']);
+    const recovered = await validatePersonaRecoveryArchive(await decodePersonaRecoveryZip((await capturePersonaRecovery()).bytes));
+    expect(recovered.manifest.counts).toMatchObject({ [c.activities]: 1 });
+    expect(recovered.conversations.size).toBe(0);
   }));
 
   it('tries again while something is being written, and leaves out Personas in the trash', async () => fresh(async () => {

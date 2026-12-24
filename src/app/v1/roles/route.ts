@@ -28,7 +28,7 @@ async function GET_handler(request: NextRequest) {
     ]);
     const visibleRoleIds = new Set(
       roleDefinitions
-        .filter((definition) => definition.deletedAt === undefined && (includeArchived || definition.archivedAt === undefined))
+        .filter((definition) => includeArchived || definition.archivedAt === undefined)
         .map((definition) => definition.id),
     );
     return NextResponse.json({

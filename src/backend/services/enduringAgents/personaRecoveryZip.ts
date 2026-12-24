@@ -52,12 +52,15 @@ export async function personaRecoveryDigest({ chunks }: PersonaRecoveryFile): Pr
   return { bytes, sha256: hash.digest('hex') };
 }
 
+/** A file or folder name that every system can store. */
+export function isPortableName(name: string): boolean {
+  return Boolean(name) && name === name.normalize('NFC') && !/[\u0000-\u001f\u007f:<>"|?*\\]/.test(name)
+    && !/[. ]$/.test(name) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name);
+}
+
 export function validatePersonaRecoveryZipPath(name: string): string {
   const parts = name.split('/');
-  if (name !== name.normalize('NFC') || name.includes('\\')
-    || /[\u0000-\u001f\u007f]/.test(name)
-    || parts.some((part) => !part || part === '.' || part === '..' || /[:<>"|?*]/.test(part)
-      || /[. ]$/.test(part) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))
+  if (!parts.every(isPortableName)
     || (name !== 'persona-recovery-manifest.json' && (!ROOTS.has(parts[0]) || parts.length < 2))) {
     throw new PersonaRecoveryError('Persona recovery contains an unsafe or unsupported path.');
   }

@@ -50,6 +50,7 @@ import type {
   PersonaCreationReadiness,
   PersonaFlowReadiness,
 } from '@/shared/types/enduringAgent';
+import type { TrashEntry } from '@/shared/types/trash';
 
 import RoleVersionCard from './RoleVersionCard';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
@@ -60,7 +61,7 @@ interface PersonaCreationWizardProps {
   onClose: () => void;
   onCreated: (detail: PersonaBundle) => void;
   onDraftSaved: (draft: PersonaCreationDraft) => void;
-  onDraftDiscarded: (draftId: string) => void;
+  onDraftDiscarded: (draft: PersonaCreationDraft, trashed: TrashEntry | undefined) => void;
 }
 
 const EMPTY_READINESS: PersonaFlowReadiness = { state: 'missing', issues: [] };
@@ -491,7 +492,7 @@ export default function PersonaCreationWizard({
     try {
       const payload = draftPayload();
       const saved = draftRecord
-        ? await personasService.updateDraft(draftRecord.id, { payload })
+        ? await personasService.updateDraft(draftRecord.id, { payload, before: draftRecord.payload })
         : await personasService.createDraft({
             // The final-create key is stable for this wizard session, so a
             // transient POST retry addresses the same draft record.
@@ -515,8 +516,7 @@ export default function PersonaCreationWizard({
     setError(null);
     try {
       if (draftRecord) {
-        await personasService.deleteDraft(draftRecord.id);
-        onDraftDiscarded(draftRecord.id);
+        onDraftDiscarded(draftRecord, await personasService.deleteDraft(draftRecord.id));
       }
       setConfirmCancel(false);
       reset();
@@ -556,14 +556,6 @@ export default function PersonaCreationWizard({
           ? { initialMemories: initialMemories.map((content) => ({ content })) }
           : {}),
       });
-      if (draftRecord) {
-        try {
-          await personasService.deleteDraft(draftRecord.id);
-          onDraftDiscarded(draftRecord.id);
-        } catch {
-          // Persona creation succeeded; draft cleanup must never trigger a duplicate publish retry.
-        }
-      }
       reset();
       onCreated(detail);
     } catch (cause) {

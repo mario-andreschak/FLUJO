@@ -9,6 +9,7 @@ import {
 import { listTrash } from '@/backend/services/trash';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { runWithWorkspace } from '@/utils/workspace';
+import { createPersonaFromRole } from './fixtures/personaFactory';
 
 let workspaceSequence = 0;
 
@@ -76,6 +77,34 @@ describe('Persona creation drafts', () => {
         expectedRevision: created.revision,
         payload: { ...nextPayload, mission: 'Newest text' },
       })).resolves.toMatchObject({ revision: 3, payload: { mission: 'Newest text' } });
+    });
+  });
+
+  it('keeps what two windows wrote, and what had to give way as a draft of its own', async () => {
+    await runWithWorkspace(workspaceId('two-windows'), async () => {
+      const { id } = await createPersonaCreationDraft({ id: 'draft_two_windows', payload });
+      await updatePersonaCreationDraft(id, { payload: { ...payload, name: 'Mina', step: 3 }, before: payload });
+      const both = await updatePersonaCreationDraft(id, {
+        payload: { ...payload, mission: 'Answer mail', memories: [...payload.memories, 'Likes tea'] }, before: payload,
+      });
+      expect(both.payload).toMatchObject({ name: 'Mina', mission: 'Answer mail', memories: [...payload.memories, 'Likes tea'] });
+      expect(await listTrash({ kind: 'persona-draft' })).toEqual([]);
+
+      const newest = await updatePersonaCreationDraft(id, { payload: { ...payload, mission: 'Answer calls' }, before: payload });
+      expect(newest.payload).toMatchObject({ name: 'Mina', mission: 'Answer calls' });
+      const [replaced] = await listTrash({ kind: 'persona-draft' });
+      await restoreDeletedEntity(replaced.id);
+      expect((await listPersonaCreationDrafts()).map((draft) => draft.payload.mission).sort()).toEqual(['Answer calls', 'Answer mail']);
+    });
+  });
+
+  it('is gone without a trace in the trash once it is an agent', async () => {
+    await runWithWorkspace(workspaceId('finished'), async () => {
+      await createPersonaCreationDraft({ id: 'draft_finished', payload: { ...payload, name: 'Mina' } });
+      await createPersonaCreationDraft({ id: 'draft_other', payload: { ...payload, idempotencyKey: 'another' } });
+      await createPersonaFromRole({ name: 'Mina', idempotencyKey: payload.idempotencyKey });
+      expect((await listPersonaCreationDrafts()).map(({ id }) => id)).toEqual(['draft_other']);
+      expect(await listTrash({ kind: 'persona-draft' })).toEqual([]);
     });
   });
 

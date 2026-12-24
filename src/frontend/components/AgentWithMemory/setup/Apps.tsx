@@ -5,7 +5,7 @@ import { Stack, Typography } from '@mui/material';
 import { useMcpAppsDiscovery, type McpServerDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { Field, ItemRow, LongList, MoreMenu, QuietButton, Section, Sheet, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { personasService, type PersonaAppChoice } from '@/frontend/services/personas';
+import { personasService, type PersonaAppChange, type PersonaAppChoice } from '@/frontend/services/personas';
 import { emitLaunchGlobalMcpApp } from '@/frontend/utils/quickActions';
 import { wordSearch } from '@/frontend/utils/wordSearch';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
@@ -61,7 +61,7 @@ export default function Apps({ opened }: { opened?: string }) {
   const free = servers.filter(({ name }) => !grants.some(({ mcpServerName }) => mcpServerName === name));
   const configured = grants.find((grant) => grant.id === opened);
 
-  const setApp = (grantId: string, app: PersonaAppChoice) => personasService.changeApp(id, grantId, app);
+  const setApp = (grantId: string, app: PersonaAppChange) => personasService.changeApp(id, grantId, app);
   const choose = (server: McpServerDiscovery) => {
     const replaced = grants.find((grant) => grant.id === choosing);
     setChoosing(null);

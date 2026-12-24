@@ -78,8 +78,6 @@ export interface RoleDefinition {
   currentVersionId?: string;
   /** Archived Roles remain readable by pinned Personas but are hidden by default. */
   archivedAt?: number;
-  /** It lies in the trash. Agents made from it keep the versions they use. */
-  deletedAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -334,6 +332,8 @@ export interface UpdatePersonaCreationDraftInput {
   /** What the caller last saw. The newest save counts, so it no longer decides anything. */
   expectedRevision?: number;
   payload: PersonaCreationDraftPayload;
+  /** What the caller started from. With it, only what the caller changed is changed. */
+  before?: PersonaCreationDraftPayload;
 }
 
 /** User-editable Persona settings. Runtime-owned identity and timestamps stay immutable. */
@@ -615,6 +615,8 @@ export interface ReplacePersonaAppGrantInput {
   mcpServerName: string;
   enabledTools?: string[];
   toolParameterPresets?: MCPToolParameterPresets;
+  /** What the caller started from. With it, only what the caller changed is changed. */
+  before?: { enabledTools?: string[]; toolParameterPresets?: MCPToolParameterPresets };
   /** What the caller last saw. The newest choice counts, so it no longer decides anything. */
   expectedUpdatedAt?: number;
 }

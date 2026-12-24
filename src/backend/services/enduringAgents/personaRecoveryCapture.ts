@@ -10,11 +10,11 @@ import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { sleep } from '@/backend/utils/sleep';
 import {
   CONVERSATION_FILE_FOLDERS,
-  conversationIdFromPortableStateFile,
   portableConversation,
   portableConversationMessageFiles,
-  portableConversationStateFiles,
+  portableConversationStateFile,
 } from '@/backend/execution/flow/conversationFiles';
+import { listConversationSummaries, openConversationIndex, type ConversationIndexView } from '@/backend/execution/flow/conversationIndex';
 import { isArchived } from '@/backend/execution/flow/modelTurnOldFiles';
 import { AGENTS_SELECTION, type LeftOut } from '@/shared/types/backup';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
@@ -26,7 +26,7 @@ import { ENDURING_AGENT_COLLECTIONS as c } from './collections';
 import { homeFiles, openHomeFile, type HomeFile } from './personaHomeFiles';
 import {
   createPersonaRecoveryManifest, inspectPersonaRecoveryFiles, parsePersonaRecoveryJson,
-  PERSONA_RECOVERY_MANIFEST, readPersonaRecoveryChat, type PersonaRecoveryManifest,
+  PERSONA_RECOVERY_MANIFEST, type PersonaRecoveryManifest,
 } from './personaRecoveryArchive';
 import { PersonaRecoveryChangedError, PersonaRecoveryError } from './personaRecoveryError';
 import { PersonaRecoveryFileReader, type PersonaRecoverySource } from './personaRecoveryFiles';
@@ -52,8 +52,6 @@ export interface PersonaRecoveryCaptureOptions {
   onFile?: (keep: () => Promise<void>) => Promise<void>;
 }
 
-/** What says that chats belong together, and to an agent. */
-interface ChatFamily { stamp: string; relatives: string[]; ofAgent: boolean }
 type Inspected = Pick<Awaited<ReturnType<typeof inspectPersonaRecoveryFiles>>, 'counts' | 'requiredModelIds' | 'requiredAppNames'>;
 /** One moment of the workspace with everything but the homes. It stays valid while the homes are added. */
 interface Moment extends Inspected { generation: number; capturedAt: number; personaIds: string[]; weight: number }
@@ -63,35 +61,15 @@ function recordSource(path: string, bytes: Buffer): PersonaRecoverySource {
   return { ...personaRecoveryFile(path, bytes), weight: bytes.length, stamp: createHash('sha256').update(bytes).digest('hex') };
 }
 
-async function lookAtChats(reader: PersonaRecoveryFileReader, families: Map<string, ChatFamily>): Promise<Map<string, PersonaRecoverySource>> {
-  const chats = new Map<string, PersonaRecoverySource>();
-  for (const relative of await reader.scan(portableConversationStateFiles())) {
-    const storedConversationId = conversationIdFromPortableStateFile(relative);
-    if (!storedConversationId) throw new PersonaRecoveryError('Unsupported conversation storage layout.');
-    const conversationId = id(storedConversationId);
-    const state = await reader.required(relative, `conversations/${conversationId}.json`);
-    chats.set(conversationId, state);
-    if (families.get(conversationId)?.stamp === state.stamp) continue;
-    const value = await readPersonaRecoveryChat(state);
-    families.set(conversationId, {
-      stamp: state.stamp,
-      relatives: [value.parentConversationId, value.rootConversationId].filter(parent => parent !== undefined && parent !== null).map(id),
-      ofAgent: Boolean(value.personaAttribution || value.personaTargetId || value.personaInstructionContext) || value.personaArchived === true,
-    });
+/** The chats of agents, each with the whole family it belongs to. Other chats are not even looked at. */
+function chatsOfAgents(conversationRefs: readonly string[], chats: ConversationIndexView): string[] {
+  const selected = new Set(conversationRefs);
+  for (const chat of chats.ids()) if (chats.get(chat)?.personaOwned) selected.add(chat);
+  for (const chat of selected) {
+    const { parentConversationId, rootConversationId } = chats.get(chat) ?? {};
+    for (const relative of [parentConversationId, rootConversationId, ...chats.helpersOf(chat)]) if (relative) selected.add(relative);
   }
-  return chats;
-}
-
-/** The chats of agents with all chats they are connected to, without unrelated standalone chats. */
-function connectedChats(families: ReadonlyMap<string, ChatFamily>, conversationRefs: readonly string[]): string[] {
-  const adjacent = new Map<string, Set<string>>();
-  const connect = (from: string, to: string) => { adjacent.set(from, (adjacent.get(from) ?? new Set()).add(to)); };
-  for (const [conversationId, { relatives }] of families) {
-    for (const relative of relatives) { connect(conversationId, relative); connect(relative, conversationId); }
-  }
-  const selected = new Set([...conversationRefs, ...[...families].filter(([, { ofAgent }]) => ofAgent).map(([conversationId]) => conversationId)]);
-  for (const conversationId of selected) for (const relative of adjacent.get(conversationId) ?? []) selected.add(relative);
-  return [...selected].sort();
+  return [...selected].map(id).sort();
 }
 
 /** A chat that is saved in message files is put together into one file, one message after the other. */
@@ -115,7 +93,7 @@ async function chatSource(reader: PersonaRecoveryFileReader, conversationId: str
 }
 
 /** Finds all that belongs to the backup without calling stores that migrate on read. Its content is read later. */
-async function collect(families: Map<string, ChatFamily>, generation: number, signal?: AbortSignal): Promise<Collected> {
+async function collect(chats: ConversationIndexView, generation: number, signal?: AbortSignal): Promise<Collected> {
   const reader = new PersonaRecoveryFileReader(getWorkspaceDataDir(), { signal });
   const files = new Map<string, PersonaRecoverySource>();
   const add = (file: PersonaRecoverySource) => { files.set(file.path, file); };
@@ -184,11 +162,9 @@ async function collect(families: Map<string, ChatFamily>, generation: number, si
     for (const relative of await reader.scan(`db/flow-versions/${flowId}`)) add(await reader.required(relative, relative.slice(3)));
   }
 
-  const chats = await lookAtChats(reader, families);
-  for (const known of families.keys()) if (!chats.has(known)) families.delete(known);
-  for (const conversationId of connectedChats(families, graph.conversationRefs)) {
-    const state = chats.get(conversationId);
-    if (!state) throw new PersonaRecoveryError(`Persona recovery is missing conversation ${conversationId}.`);
+  for (const conversationId of chatsOfAgents(graph.conversationRefs, chats)) {
+    const state = await reader.file(portableConversationStateFile(conversationId), `conversations/${conversationId}.json`);
+    if (!state) continue;
     add(await chatSource(reader, conversationId, state));
     for (const [kind, extension] of [[CONVERSATION_FILE_FOLDERS.logs, 'jsonl'], [CONVERSATION_FILE_FOLDERS.summaries, 'json']] as const) {
       addIfThere(await reader.file(`db/${kind}/${conversationId}.${extension}`, `${kind}/${conversationId}.${extension}`));
@@ -304,11 +280,9 @@ export async function capturePersonaRecovery(archive: string, options: PersonaRe
   if (isWorkerMode()) throw new PersonaRecoveryError('Persona recovery is unavailable on execution workers.');
   const { signal } = options;
   const journal = options.journal ?? `${archive}.journal`;
-  const families = new Map<string, ChatFamily>();
-  await lookAtChats(new PersonaRecoveryFileReader(getWorkspaceDataDir(), { signal }), families).catch(error => {
-    if (!(error instanceof PersonaRecoveryError) && !isNotThere(error)) throw error;
-  });
-  const look = (generation: number) => collect(families, generation, signal);
+  await listConversationSummaries();
+  const chats = await openConversationIndex();
+  const look = (generation: number) => collect(chats, generation, signal);
   let refused: string | undefined;
   for (let changes = 0; ;) {
     const target = await openResumableZip(archive, journal);

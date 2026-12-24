@@ -7,6 +7,7 @@ import type {
 const loadServerConfigsMock = jest.fn();
 const definitions = new Map<string, RoleDefinition>();
 const versions = new Map<string, RoleVersion>();
+const deletedRoles = new Set<string>();
 let personas: Persona[] = [];
 let generatedIds: string[] = [];
 
@@ -48,6 +49,10 @@ jest.mock('@/backend/services/enduringAgents/store', () => ({
   deleteRoleDefinitionRecord: async (id: string) => {
     definitions.delete(id);
   },
+  listDeletedRoleIds: async () => deletedRoles,
+  isRoleDeleted: async (id: string) => deletedRoles.has(id),
+  markRoleDeleted: async (id: string) => { deletedRoles.add(id); },
+  unmarkRoleDeleted: async (id: string) => { deletedRoles.delete(id); },
   listPersonasStrict: async () => personas,
   listRoleVersionReferences: async (ids: Set<string>) => ({
     personaIds: personas.filter((persona) => ids.has(persona.roleVersionId)).map((persona) => persona.id).sort(),
@@ -56,7 +61,10 @@ jest.mock('@/backend/services/enduringAgents/store', () => ({
 }));
 
 const putInTrashMock = jest.fn(async (entry: object) => ({ id: 'trash_role', ...entry }));
-jest.mock('@/backend/services/trash', () => ({ putInTrash: (entry: object) => putInTrashMock(entry) }));
+jest.mock('@/backend/services/trash', () => ({
+  putInTrash: (entry: object) => putInTrashMock(entry),
+  listTrash: async () => Promise.all(putInTrashMock.mock.results.map(({ value }) => value)),
+}));
 
 import {
   archivePublicRole,
@@ -74,6 +82,8 @@ import {
 beforeEach(() => {
   definitions.clear();
   versions.clear();
+  deletedRoles.clear();
+  putInTrashMock.mockClear();
   personas = [];
   generatedIds = [];
   loadServerConfigsMock.mockReset();
@@ -243,9 +253,23 @@ describe('Role administration', () => {
     expect(versions.has(role.currentVersionId)).toBe(true);
     await expect(getPublicRole('role_support')).rejects.toMatchObject({ code: 'ROLE_ADMIN_NOT_FOUND' });
     await expect(listPublicRoles({ includeArchived: true })).resolves.toEqual([]);
+    await expect(deletePublicRole('role_support')).resolves.toMatchObject({ id: 'trash_role', itemId: 'role_support' });
+    expect(putInTrashMock).toHaveBeenCalledTimes(1);
 
-    await restoreRoleFromTrash(definitions.get('role_support')!);
-    await expect(getPublicRole('role_support')).resolves.toMatchObject({ currentVersionId: role.currentVersionId });
+    await restoreRoleFromTrash(await putInTrashMock.mock.results[0].value.then(({ payload }: { payload: RoleDefinition }) => payload));
+    await expect(getPublicRole('role_support')).resolves.toMatchObject({ currentVersionId: role.currentVersionId, archived: true });
+  });
+
+  it('keeps a deleted Role that another window still writes, and stores nothing an earlier FLUJO cannot read', async () => {
+    generatedIds = ['rolever_draft_v1', 'rolever_draft_v2'];
+    await createPublicRole({ id: 'role_draft', name: 'Draft', prompt: 'Write.' });
+    await deletePublicRole('role_draft');
+    const fieldsBeforeTheTrash = ['schemaVersion', 'id', 'name', 'description', 'currentVersionId', 'archivedAt', 'createdAt', 'updatedAt'];
+    expect(fieldsBeforeTheTrash).toEqual(expect.arrayContaining(Object.keys(definitions.get('role_draft')!)));
+    expect(definitions.get('role_draft')!.archivedAt).toEqual(expect.any(Number));
+
+    await updatePublicRole('role_draft', { name: 'Letters' });
+    await expect(getPublicRole('role_draft')).resolves.toMatchObject({ name: 'Letters', prompt: 'Write.', archived: false });
   });
 
   it('clears away a deleted Role for good only when nobody uses it any more', async () => {

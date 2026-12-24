@@ -17,8 +17,9 @@ export async function discardExpiredTrashPayload(item: StoredTrashItem): Promise
     await getSchedulerService().forgetDeleted(item.payload as PlannedExecution);
   }
   if (item.kind === 'persona') {
-    const { erasePersonaFromTrash } = await import('@/backend/services/enduringAgents');
+    const { erasePersonaFromTrash, forgetUnusedDeletedRoles } = await import('@/backend/services/enduringAgents');
     await erasePersonaFromTrash(item.payload as Persona);
+    await forgetUnusedDeletedRoles();
   }
   if (item.kind === 'persona-task') {
     const { forgetDeletedTasks } = await import('@/backend/services/enduringAgents');

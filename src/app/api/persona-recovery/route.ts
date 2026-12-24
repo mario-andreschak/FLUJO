@@ -20,6 +20,7 @@ import { contentDisposition } from '@/shared/contentDisposition';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'no-store' };
+const NAMES_IN_A_HEADER = 5;
 
 async function receiveArchive(request: NextRequest, upload: string): Promise<string> {
   if (!request.body) throw new PersonaRecoveryError('Select a Persona recovery archive.');
@@ -60,7 +61,8 @@ async function POST_handler(request: NextRequest) {
       const result = await capturePersonaRecovery(archive, { signal: request.signal });
       const summary: PersonaRecoveryBackupSummary = {
         sourceWorkspace: result.manifest.sourceWorkspace, captureId: result.manifest.captureId,
-        capturedAt: result.manifest.capturedAt, counts: result.manifest.counts, archiveBytes: result.size, leftOut: result.leftOut.length,
+        capturedAt: result.manifest.capturedAt, counts: result.manifest.counts, archiveBytes: result.size,
+        leftOut: { count: result.leftOut.length, names: result.leftOut.slice(0, NAMES_IN_A_HEADER).map(({ name }) => name) },
       };
       isSent = true;
       return new NextResponse(Readable.toWeb(Readable.from(readOnce(archive, discard), { objectMode: false })) as ReadableStream<Uint8Array>, { headers: {

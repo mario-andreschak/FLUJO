@@ -170,7 +170,6 @@ export async function inspectPersonaRecoveryFiles(files: readonly PersonaRecover
     return file;
   };
   for (const flowId of graph.flowRefs) if (!flows.has(flowId)) throw new PersonaRecoveryError(`Recovery archive is missing Flow ${flowId}.`);
-  for (const conversationId of graph.conversationRefs) requirePath(`conversations/${conversationId}.json`);
   const modelIds = new Set<string>();
   const appNames = new Set<string>();
   const conversationFamily = new Map<string, Set<string>>();
@@ -218,8 +217,6 @@ export async function inspectPersonaRecoveryFiles(files: readonly PersonaRecover
     const owner = attribution?.personaId ?? value.personaTargetId;
     const attributedActivity = attribution?.activityId ? activities.get(`${owner}\0${attribution.activityId}`) : undefined;
     if (owner !== undefined || value.personaArchived === true) attributedConversations.add(conversationId);
-    if (value.parentConversationId) requirePath(`conversations/${id(value.parentConversationId)}.json`);
-    if (value.rootConversationId) requirePath(`conversations/${id(value.rootConversationId)}.json`);
     for (const parent of [value.parentConversationId, value.rootConversationId]) {
       if (parent === undefined || parent === null) continue;
       const parentId = id(parent);
