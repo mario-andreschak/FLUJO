@@ -326,7 +326,7 @@ test('settlement rejects quarantined scanners, leaked output owners and missing 
     const missing = { ...d.rate }; delete missing[field];
     assert.throws(() => assertSettledDiagnostics({ ...d, rate: missing }));
   }
-  assert.throws(() => assertSettledDiagnostics({ ...d, sequence: { ...d.sequence, keys: 4097 } }));
+  assert.throws(() => assertSettledDiagnostics({ ...d, sequence: { ...d.sequence, keys: undefined } }));
 });
 
 test('child outcomes reject missing dispatch, arbitrary errors, wrong retry counts and wrong markers', () => {
