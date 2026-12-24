@@ -9,8 +9,9 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
 
 /**
  * db/statistics holds one file of records per UTC day while it is written, a
- * packed one afterwards, and two small files made from it that stay for good:
- * runs/<day>.json.gz (every run, added up) and totals/<day>.jsonl.
+ * packed one afterwards, and three small files made from it that stay for good:
+ * runs/<day>.json.gz (every run, added up), columns/<day>.gz (the same, laid
+ * out for filters) and totals/<day>.jsonl.
  */
 const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.(jsonl|jsonl\.gz|json\.gz)$/;
 const DAY_MS = 86_400_000;
@@ -35,6 +36,7 @@ export function overrideStatisticsDir(directory: string | undefined): string {
 export const recordsFile = (directory: string, day: string) => path.join(directory, `${day}.jsonl`);
 export const packedFile = (directory: string, day: string) => path.join(directory, `${day}.jsonl.gz`);
 export const runsFile = (directory: string, day: string) => path.join(directory, 'runs', `${day}.json.gz`);
+export const columnsFile = (directory: string, day: string) => path.join(directory, 'columns', `${day}.gz`);
 export const totalsFile = (directory: string, day: string) => path.join(directory, 'totals', `${day}.jsonl`);
 
 export const dayNumber = (day: string): number => Date.parse(`${day}T00:00:00.000Z`) / DAY_MS;

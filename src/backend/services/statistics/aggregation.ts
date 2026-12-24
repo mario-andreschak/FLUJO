@@ -89,10 +89,8 @@ export async function openRange(
   return { directory, local, days, known: all, firstDay: all[0]?.day ?? null };
 }
 
-const isUnfiltered = (filters: StatisticsFilters) => Object.keys(filters).length === 0;
-
 async function readDay(directory: string, day: RangeDay, filters: StatisticsFilters): Promise<(totals: RangeTotals) => void> {
-  if (day.whole && isUnfiltered(filters)) return readWholeDay(directory, day.files);
+  if (day.whole) return readWholeDay(directory, day.files, filters);
   const records = cutToRange(await dayRecords(directory, day.files, { filters }), day);
   return totals => totals.addRuns(day.files.day, records);
 }

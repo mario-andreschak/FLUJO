@@ -226,7 +226,7 @@ describe('usage numbers for any range of days', () => {
       await write(...run('a', '2026-07-10'), ...run('b', '2026-07-11'));
       const before = await numbers();
       await packStatistics();
-      expect(await files(folder)).toEqual(['2026-07-10.jsonl.gz', '2026-07-11.jsonl.gz', 'runs', 'totals']);
+      expect(await files(folder)).toEqual(['2026-07-10.jsonl.gz', '2026-07-11.jsonl.gz', 'columns', 'runs', 'totals']);
       expect(await numbers()).toEqual(before);
       expect(await readStatisticsEvents('2026-07-10')).toHaveLength(3);
 
@@ -239,13 +239,13 @@ describe('usage numbers for any range of days', () => {
       await write(...run('a', '2026-07-10'));
       const before = await numbers();
       await packStatistics();
-      for (const kind of ['runs', 'totals']) {
+      for (const kind of ['columns', 'runs', 'totals']) {
         for (const file of await files(path.join(folder, kind))) {
           const target = path.join(folder, kind, file);
           if (what === 'are missing') await fs.rm(target);
           else if (what === 'are damaged') await fs.writeFile(target, 'not what it was');
-          else if (kind === 'totals') {
-            await fs.writeFile(target, (await fs.readFile(target, 'utf8')).replace('"format":1', '"format":0'));
+          else if (kind !== 'runs') {
+            await fs.writeFile(target, (await fs.readFile(target, 'latin1')).replace('"format":1', '"format":0'), 'latin1');
           }
         }
       }
@@ -264,7 +264,7 @@ describe('usage numbers for any range of days', () => {
       await packStatistics();
       expect((await numbers()).summary.runs).toBe(3);
       expect(await readStatisticsEvents('2026-07-10')).toHaveLength(9);
-      expect(await files(folder)).toEqual(['2026-07-10.jsonl.gz', 'runs', 'totals']);
+      expect(await files(folder)).toEqual(['2026-07-10.jsonl.gz', 'columns', 'runs', 'totals']);
     });
 
     it('are answered from their totals alone, which do not grow with the number of calls', async () => {
@@ -310,16 +310,16 @@ describe('usage numbers for any range of days', () => {
       await packStatistics();
       diskMissing(1);
       await packStatistics();
-      expect(await files(folder)).toEqual(['runs', 'totals']);
+      expect(await files(folder)).toEqual(['columns', 'runs', 'totals']);
       await write(...run('c', '2026-07-10'));
       expect((await numbers()).summary).toMatchObject({ runs: 3, providerAttempts: 3 });
       await write(call('c', '2026-07-10T11:00:00.000Z', { attempt: 2 }));
       expect((await numbers()).summary).toMatchObject({ runs: 3, providerAttempts: 4 });
       await packStatistics();
-      expect(await files(folder)).toEqual(['runs', 'totals']);
+      expect(await files(folder)).toEqual(['columns', 'runs', 'totals']);
       await write(...run('d', '2026-07-10'));
       await packStatistics();
-      expect(await files(folder)).toEqual(['runs', 'totals']);
+      expect(await files(folder)).toEqual(['columns', 'runs', 'totals']);
       expect((await numbers()).summary).toMatchObject({ runs: 4, providerAttempts: 5 });
     });
 
@@ -328,13 +328,13 @@ describe('usage numbers for any range of days', () => {
       const before = await numbers();
       diskMissing(100_000);
       await packStatistics();
-      expect(await files(folder)).toEqual(['2026-07-10.jsonl.gz', '2026-07-11.jsonl.gz', 'runs', 'totals']);
+      expect(await files(folder)).toEqual(['2026-07-10.jsonl.gz', '2026-07-11.jsonl.gz', 'columns', 'runs', 'totals']);
 
       await fs.writeFile(path.join(folder, 'runs', '2026-07-10.json.gz'), 'not what it was');
       await fs.mkdir(path.join(folder, 'runs', '2026-07-10.json.gz.tmp'));
       diskMissing(1);
       await packStatistics();
-      expect(await files(folder)).toEqual(['2026-07-10.jsonl.gz', 'runs', 'totals']);
+      expect(await files(folder)).toEqual(['2026-07-10.jsonl.gz', 'columns', 'runs', 'totals']);
       await fs.rmdir(path.join(folder, 'runs', '2026-07-10.json.gz.tmp'));
       expect(await numbers()).toEqual(before);
     });
