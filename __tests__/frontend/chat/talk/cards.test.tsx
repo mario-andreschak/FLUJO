@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
