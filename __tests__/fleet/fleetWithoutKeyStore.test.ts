@@ -25,9 +25,11 @@ import { createDecipheriv, hkdfSync, randomUUID } from 'node:crypto';
 import { DEFAULT_PASSWORD } from '@/utils/encryption/format';
 import { setSystemKeyStoreForTests, SystemKeyStoreUnavailableError, type SystemKeyStore } from '@/utils/encryption/systemKeyStore';
 import { forgetLoadedIdentity, getThisMachine } from '@/backend/services/fleet/identity';
+import { flushFleetEvents, recordFleetEvent } from '@/backend/services/fleet/events';
 import { createInvite } from '@/backend/services/fleet/invites';
 import { getFleetOverview } from '@/backend/services/fleet/overview';
 import { FleetKeysWaitingError, fleetSecretsView, openFleetSecret, protectFleetKey, sealFleetSecret } from '@/backend/services/fleet/sealing';
+import { waitUntil } from '../helpers/waitFor';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
 jest.setTimeout(60_000);
@@ -69,6 +71,7 @@ function opensWith(secret: string, sealed: string): boolean {
 function restart(): void {
   forgetLoadedIdentity();
   (globalThis as { __flujoFleetStore?: { installs: Map<string, unknown> } }).__flujoFleetStore?.installs.clear();
+  delete (globalThis as { __flujoFleetEvents?: unknown }).__flujoFleetEvents;
   global.__flujo_system_key = undefined;
   global.__flujo_system_key_store_detected = undefined;
 }
@@ -101,6 +104,55 @@ afterAll(async () => {
 });
 
 describe('a computer without a key store', () => {
+  it('waits for saved activity before returning the first Fleet overview after a restart', async () => {
+    const machine = await makeMachine('activity-startup');
+    const file = path.join(machine.dir, 'fleet', 'events.json');
+    const saved = {
+      id: 'saved-before-startup', at: '2026-12-23T12:00:00.000Z', kind: 'machine.linked',
+      machineId: 'machine-a', text: 'Machine A was linked.',
+    };
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, JSON.stringify({ version: 1, events: [saved] }), 'utf8');
+    const readFile = fs.readFile.bind(fs);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const reads = jest.spyOn(fs, 'readFile').mockImplementation(async (...args) => {
+      if (String(args[0]) === file) await held;
+      return readFile(...args);
+    });
+    let settled = false;
+    try {
+      const pending = machine.run(() => getFleetOverview()).then(overview => { settled = true; return overview; });
+      await waitUntil(() => reads.mock.calls.some(([read]) => String(read) === file), {
+        timeoutMs: 1_000, waitingFor: 'the Fleet overview to start loading saved activity',
+      });
+      expect(settled).toBe(false);
+      release();
+      expect((await pending).events.map(event => event.id)).toContain(saved.id);
+    } finally {
+      release();
+      reads.mockRestore();
+    }
+  });
+
+  it('opens Fleet while the saved activity cannot be read, and brings the saved lines back once it can', async () => {
+    restart();
+    const machine = await makeMachine('activity-unreadable');
+    const file = path.join(machine.dir, 'fleet', 'events.json');
+    await fs.mkdir(file, { recursive: true });
+    const now = machine.run(() => recordFleetEvent({ kind: 'machine.named', machineId: 'machine-a', text: 'Machine A was named.' }));
+    const shown = async () => (await machine.run(() => getFleetOverview())).events.map(event => event.id);
+    expect(await shown()).toEqual([now.id]);
+
+    await fs.rmdir(file);
+    const saved = { id: 'saved-earlier', at: '2026-12-23T12:00:00.000Z', kind: 'machine.linked', machineId: 'machine-a', text: 'Machine A was linked.' };
+    await fs.writeFile(file, JSON.stringify({ version: 1, events: [saved] }), 'utf8');
+    await waitUntil(async () => (await shown()).includes(saved.id), { waitingFor: 'the saved activity to come back' });
+    expect(await shown()).toEqual([saved.id, now.id]);
+    await machine.run(() => flushFleetEvents());
+    expect(JSON.parse(await fs.readFile(file, 'utf8')).events.map((event: { id: string }) => event.id)).toEqual([saved.id, now.id]);
+  });
+
   it('gets a fleet identity and invites, with basic protection that the Fleet page names', async () => {
     const machine = await makeMachine('no-key-store');
     const signed = await machine.run(getThisMachine);

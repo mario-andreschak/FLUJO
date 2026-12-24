@@ -12,7 +12,9 @@ const log = createLogger('app/api/model/test/route');
  * Run a direct (no flow engine) connectivity test for a model.
  *
  * Body accepts either an existing model `modelId`, or the fields of an unsaved
- * draft (`name`, `baseUrl`, `apiKey`, `provider`). The API key is resolved and
+ * draft (`name`, `baseUrl`, `apiKey`, `provider`). A stored key is tested only
+ * at the address it was saved for (`keyChosenHere` says the person chose a
+ * workspace variable for this one). The API key is resolved and
  * used entirely on the backend; only the verbose, secret-free result is
  * returned to the caller.
  */
@@ -23,7 +25,7 @@ async function POST_handler(request: NextRequest) {
   try {
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
-    const { modelId, name, baseUrl, apiKey, provider } = jsonBody.value;
+    const { modelId, name, baseUrl, apiKey, provider, keyChosenHere } = jsonBody.value;
 
     if (!modelId && !name) {
       return new Response(
@@ -34,7 +36,9 @@ async function POST_handler(request: NextRequest) {
 
     log.info('Processing model test request', { modelId, name, baseUrl, hasApiKey: Boolean(apiKey) });
 
-    const result = await modelService.testModel({ modelId, name, baseUrl, apiKey, provider });
+    const result = await modelService.testModel({
+      modelId, name, baseUrl, apiKey, provider, keyChosenHere: keyChosenHere === true,
+    });
 
     return new Response(JSON.stringify(result), {
       status: 200,
