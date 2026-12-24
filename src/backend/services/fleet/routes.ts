@@ -2,15 +2,17 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 import type { FleetAddressKind, FleetLinkRecord, FleetProblem, FleetReachCardAnswer } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
-import { fleetAddressKind, isEncryptedRoute } from './addressKinds';
+import { encryptedHomeAddress, fleetAddressKind, isEncryptedRoute, isPlainHomeAddress } from './addressKinds';
 import { checkChallengeAnswer } from './challenge';
 import { fleetProblem } from './errors';
 import { recordFleetEvent } from './events';
-import { samePower } from './advertised';
+import { sameOffer } from './advertised';
 import { fleetAddress } from './identity';
-import { linkAddresses } from './inbox';
+import { knownAddresses, linkAddresses, peerKeyAt } from './inbox';
 import { getLink, linkName, updateLink } from './links';
 import { readAllLinks } from './linkStore';
+import { answeredWithOtherKey } from './machineCertificate';
+import { patientFetch, type FleetFetch } from './patientFetch';
 import { requiredScope } from './scopes';
 import { installState } from './store';
 import { urlOn } from './targetUrl';
@@ -111,34 +113,64 @@ function mismatchProblem(link: FleetLinkRecord, detail: string): FleetProblem {
 
 async function learnNewerCard(link: FleetLinkRecord, card: FleetLinkRecord['card']): Promise<void> {
   if (Date.parse(card.issuedAt) <= Date.parse(link.card.issuedAt)) return;
-  const same = card.addresses.length === link.card.addresses.length && card.addresses.every((address, index) => address === link.card.addresses[index]);
-  if (same && card.name === link.card.name && samePower(card.power, link.card.power)) return;
+  if (sameOffer(card, link.card) && card.name === link.card.name) return;
   await updateLink(link.machineId, current => (current.card.publicKey === card.publicKey && Date.parse(card.issuedAt) > Date.parse(current.card.issuedAt)
     ? { ...current, card }
     : current)).catch(error => log.warn(`Could not keep the newer card of ${link.machineId}`, error));
 }
 
 async function forgetLearned(link: FleetLinkRecord, address: string): Promise<void> {
-  if (!link.learnedAddresses?.includes(address)) return;
-  await updateLink(link.machineId, current => ({ ...current, learnedAddresses: (current.learnedAddresses ?? []).filter(entry => entry !== address) }))
+  const others = (learned: readonly string[] = []) => learned.filter(entry => entry !== address && encryptedHomeAddress(entry) !== address);
+  if (others(link.learnedAddresses).length === (link.learnedAddresses?.length ?? 0)) return;
+  await updateLink(link.machineId, current => ({ ...current, learnedAddresses: others(current.learnedAddresses) }))
     .catch(error => log.warn(`Could not forget the address ${address} of ${link.machineId}`, error));
 }
 
-async function runCheck(link: FleetLinkRecord, address: string, fetcher: typeof fetch): Promise<RouteCheck> {
+/** Another machine answers at `address`: it is skipped for a while and named once on the activity list. */
+async function noteMismatch(link: FleetLinkRecord, address: string, detail: string, ms: number): Promise<RouteCheck> {
+  const state = shared();
+  const key = keyOf(link.machineId, address);
+  const mismatch: RouteCheck = { state: 'mismatch', ms, checkedAt: Date.now(), failures: 0, problem: mismatchProblem(link, detail) };
+  state.checks.set(key, mismatch);
+  const lastEvent = state.mismatchEventAt.get(key) ?? 0;
+  if (Date.now() - lastEvent > MISMATCH_EVENT_MS) {
+    state.mismatchEventAt.set(key, Date.now());
+    recordFleetEvent({ kind: 'problem', machineId: link.machineId, text: `${linkName(link)}: ${mismatch.problem!.message}`, problem: mismatch.problem });
+  }
+  await forgetLearned(link, address);
+  return mismatch;
+}
+
+/**
+ * Reads the machine's card at a home-network address without encryption, and keeps it when it is newer: the machine
+ * may run an older FLUJO again, or offer encrypted addresses since its update. Only the card is asked for that way.
+ */
+async function readCardInPlain(link: FleetLinkRecord, address: string, fetcher: FleetFetch): Promise<void> {
+  await checkAddress(link, address.replace(/^https:/i, 'http:'), fetcher)
+    .catch(error => log.warn(`Could not read the card of ${link.machineId} at its home-network address`, error));
+}
+
+async function runCheck(link: FleetLinkRecord, address: string, fetcher: FleetFetch): Promise<RouteCheck> {
   const state = shared();
   const key = keyOf(link.machineId, address);
   const previous = state.checks.get(key);
   const nonce = randomBytes(18).toString('base64url');
   const started = Date.now();
+  const peerKey = peerKeyAt(link, address);
   let answer: unknown;
   let status = 0;
   try {
     const response = await fetcher(urlOn(address, `${CARD_PATH}?challenge=${nonce}&address=${encodeURIComponent(address)}`).href, {
-      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS), cache: 'no-store', headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS), cache: 'no-store', headers: { accept: 'application/json' }, peerKey,
     });
     status = response.status;
     answer = await response.json().catch(() => null);
   } catch (error) {
+    if (peerKey && answeredWithOtherKey(error)) {
+      return noteMismatch(link, address, `${address} is answered by a machine that does not hold the key of ${link.machineId}.`, Date.now() - started);
+    }
+    const somebodyThere = !(error instanceof Error && error.name === 'TimeoutError');
+    if (peerKey && somebodyThere) await readCardInPlain(link, address, fetcher);
     const cause = (error as { cause?: { message?: string } })?.cause?.message;
     const failed: RouteCheck = {
       state: 'failed', checkedAt: Date.now(), failures: (previous?.state === 'failed' ? previous.failures : 0) + 1,
@@ -163,19 +195,11 @@ async function runCheck(link: FleetLinkRecord, address: string, fetcher: typeof 
     state.checks.set(key, failed);
     return failed;
   }
-  const mismatch: RouteCheck = { state: 'mismatch', ms, checkedAt: Date.now(), failures: 0, problem: mismatchProblem(link, verdict.detail) };
-  state.checks.set(key, mismatch);
-  const lastEvent = state.mismatchEventAt.get(key) ?? 0;
-  if (Date.now() - lastEvent > MISMATCH_EVENT_MS) {
-    state.mismatchEventAt.set(key, Date.now());
-    recordFleetEvent({ kind: 'problem', machineId: link.machineId, text: `${linkName(link)}: ${mismatch.problem!.message}`, problem: mismatch.problem });
-  }
-  await forgetLearned(link, address);
-  return mismatch;
+  return noteMismatch(link, address, verdict.detail, ms);
 }
 
 /** Checks that `address` answers as `link`'s machine (one check per address at a time). */
-export function checkAddress(link: FleetLinkRecord, address: string, fetcher: typeof fetch): Promise<RouteCheck> {
+export function checkAddress(link: FleetLinkRecord, address: string, fetcher: FleetFetch): Promise<RouteCheck> {
   const state = shared();
   const key = keyOf(link.machineId, address);
   const running = state.running.get(key);
@@ -187,7 +211,7 @@ export function checkAddress(link: FleetLinkRecord, address: string, fetcher: ty
 
 /** Whether the machine itself answers right now at one of its addresses, however long its other answers take. */
 export async function machineCardAnswers(link: FleetLinkRecord): Promise<boolean> {
-  const checks = await Promise.all(linkAddresses(link).map(address => checkAddress(link, address, fetch)));
+  const checks = await Promise.all(linkAddresses(link).map(address => checkAddress(link, address, patientFetch)));
   return checks.some(check => check.state === 'verified');
 }
 
@@ -266,7 +290,7 @@ export type RouteStage = 'first' | 'last' | 'checked';
  * The addresses to try for `call` in `stage`, best first: checked ones by speed, then the ones checked now (in the
  * order they answer). Addresses where another machine answers are skipped and named in `notes`.
  */
-async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: typeof fetch, notes: RouteNotes, tried: Set<string>, stage: RouteStage): AsyncGenerator<string> {
+async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: FleetFetch, notes: RouteNotes, tried: Set<string>, stage: RouteStage): AsyncGenerator<string> {
   const state = shared();
   const now = Date.now();
   const secret = carriesSecrets(call);
@@ -308,7 +332,7 @@ async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: type
  * leaves an address that failed a moment ago for its check in the background, `last` waits for that check.
  * Addresses in `tried` are left out and the ones returned are added to it.
  */
-export async function usableAddresses(link: FleetLinkRecord, call: RouteCall, fetcher: typeof fetch, notes: RouteNotes,
+export async function usableAddresses(link: FleetLinkRecord, call: RouteCall, fetcher: FleetFetch, notes: RouteNotes,
   options: { stage: RouteStage; tried: Set<string> }): Promise<string[]> {
   const found: string[] = [];
   const own = newRouteNotes();
@@ -317,7 +341,7 @@ export async function usableAddresses(link: FleetLinkRecord, call: RouteCall, fe
   return found;
 }
 
-async function rereadAddresses(link: FleetLinkRecord, fetcher: typeof fetch): Promise<FleetLinkRecord | null> {
+async function rereadAddresses(link: FleetLinkRecord, fetcher: FleetFetch): Promise<FleetLinkRecord | null> {
   const state = shared();
   const now = Date.now();
   if (now - (state.rereadAt.get(link.machineId) ?? 0) < REREAD_EVERY_MS) return null;
@@ -331,7 +355,7 @@ async function rereadAddresses(link: FleetLinkRecord, fetcher: typeof fetch): Pr
   const answers = await Promise.allSettled(others.map(other => rereading.run(true, () => fleetJson<FleetReachCardAnswer>(
     other.machineId, `/api/fleet/reach/card?machineId=${encodeURIComponent(link.machineId)}`, { background: true, timeoutMs: REREAD_TIMEOUT_MS },
   ))));
-  const known = new Set(linkAddresses(link));
+  const known = new Set([...knownAddresses(link), ...linkAddresses(link)]);
   const hints = new Set<string>();
   for (const answer of answers) {
     if (answer.status !== 'fulfilled' || answer.value?.known?.machineId !== link.machineId) continue;
@@ -358,13 +382,14 @@ export interface DirectDelivery {
 
 /**
  * Sends a signed call straight to one of `link`'s addresses: the fastest checked one first, then the next. In the
- * last stage, also the addresses that failed a moment ago, and when none works it asks the machine's other links
- * where it is now and tries what they know. Null when no address took the call; each failure goes into `notes`.
+ * last stage, also the addresses that failed a moment ago, then the ones on a newer card found on the way, and when
+ * none works it asks the machine's other links where it is now and tries what they know. Null when no address took
+ * the call; each failure goes into `notes`.
  */
 export async function sendDirect(link: FleetLinkRecord, call: RouteCall, options: {
-  post: (address: string) => Promise<Response>;
+  post: (address: string, target: FleetLinkRecord) => Promise<Response>;
   notDelivered: (error: unknown) => error is Error;
-  fetcher: typeof fetch;
+  fetcher: FleetFetch;
   notes: RouteNotes;
   tried: Set<string>;
   stage: RouteStage;
@@ -372,7 +397,7 @@ export async function sendDirect(link: FleetLinkRecord, call: RouteCall, options
   const attempt = async (target: FleetLinkRecord): Promise<DirectDelivery | null> => {
     for await (const address of candidates(target, call, options.fetcher, options.notes, options.tried, options.stage)) {
       try {
-        const response = await options.post(address);
+        const response = await options.post(address, target);
         answered().set(keyOf(target.machineId, address), Date.now());
         return { response, address };
       } catch (error) {
@@ -383,9 +408,15 @@ export async function sendDirect(link: FleetLinkRecord, call: RouteCall, options
     }
     return null;
   };
+  const plainOnes = options.stage === 'last' && carriesSecrets(call) ? linkAddresses(link).filter(isPlainHomeAddress) : [];
+  const cardsRead = Promise.all(plainOnes.map(address => readCardInPlain(link, address, options.fetcher)));
   const delivered = await attempt(link);
-  if (delivered || options.stage !== 'last' || rereading.getStore()) return delivered;
-  const fresh = await rereadAddresses(link, options.fetcher).catch(error => {
+  if (delivered || options.stage !== 'last') return delivered;
+  await cardsRead;
+  const current = await getLink(link.machineId) ?? link;
+  const deliveredNow = current.card.issuedAt === link.card.issuedAt ? null : await attempt(current);
+  if (deliveredNow || rereading.getStore()) return deliveredNow;
+  const fresh = await rereadAddresses(current, options.fetcher).catch(error => {
     log.warn(`Could not ask the other machines where ${link.machineId} is`, error);
     return null;
   });

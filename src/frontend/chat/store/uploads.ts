@@ -114,18 +114,24 @@ export function createUploads({ api, asking, core, device, onArrived }: Options)
     return arriving;
   };
 
+  const bytesOf = async (files: readonly DraftFile[]): Promise<Map<DraftFile, Blob>> => {
+    const found = await Promise.all(files.map(async file =>
+      [file, await read(file.id).catch(() => undefined)] as const));
+    return new Map(found.filter((item): item is [DraftFile, Blob] => item[1] !== undefined));
+  };
+
   return {
     bytes: bytes as ReadonlyMap<string, Blob>,
     read,
     bring,
+    bytesOf,
     take(file: DraftFile, blob: Blob) {
       bytes.set(file.id, blob);
       void bring(file).catch(() => undefined);
     },
-    async bytesOf(files: readonly DraftFile[]): Promise<Map<DraftFile, Blob>> {
-      const found = await Promise.all(files.map(async file =>
-        [file, await read(file.id).catch(() => undefined)] as const));
-      return new Map(found.filter((item): item is [DraftFile, Blob] => item[1] !== undefined));
+    /** The device is about to forget these files, but this window may still need them. */
+    async hold(files: readonly DraftFile[]) {
+      for (const [{ id }, blob] of await bytesOf(files)) bytes.set(id, blob);
     },
     /** Nobody needs these files any more. */
     drop(files: readonly DraftFile[]) {

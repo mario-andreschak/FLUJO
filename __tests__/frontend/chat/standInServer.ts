@@ -24,6 +24,7 @@ import {
   type OutboxEntry,
   type Positions,
   type SendMessage,
+  type StopChat,
 } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 
@@ -50,6 +51,8 @@ interface ServerChat {
   messages: FlujoChatMessage[];
   open?: FlujoChatMessage;
   run?: ChatRun;
+  /** The messages of the person the run works on. */
+  worksOn: Set<string>;
   outbox: OutboxEntry[];
   taken: Map<string, OutboxEntry>;
   takenOut: Set<string>;
@@ -71,6 +74,8 @@ export class StandInServer {
   /** Streams stay open but nothing comes any more, as behind a sleeping network card. */
   silent = false;
   readonly undeletable = new Set<string>();
+  /** Chats that were deleted before the message that would have made them arrived. */
+  private readonly deletedBefore = new Set<string>();
   private readonly gotTexts = new Set<string>();
   /** While set, the agent works on for a while after the server was told to stop it. */
   stopsSlowly = false;
@@ -103,6 +108,7 @@ export class StandInServer {
     this.chats.set(row.id, {
       setup,
       messages: [...messages],
+      worksOn: new Set(),
       outbox: [],
       taken: new Map(),
       takenOut: new Set(),
@@ -183,12 +189,26 @@ export class StandInServer {
     this.sayChat(chatId, chat.seq, { type: 'chat-reset', data: { chat: chatId, from, seq: chat.seq } });
   }
 
+  /** A message is no longer sent to the AI: its memory was shortened, or an answer broke off. It stays in the talk. */
+  leaveMemory(chatId: string, count: number): void {
+    const message = this.chat(chatId).messages.at(-1 - count);
+    if (message) this.event(chatId, { type: 'message:removed', messageId: message.id });
+  }
+
+  /** The same as going back, as it stands in the saved log. */
+  takeOutOfChat(chatId: string, count: number): void {
+    const { messages } = this.chat(chatId);
+    for (const { id } of messages.splice(Math.max(0, messages.length - count)).reverse()) {
+      this.event(chatId, { type: 'message:removed', messageId: id, fromChat: true });
+    }
+  }
+
   startRun(chatId: string): void {
     const chat = this.chat(chatId);
     if (chat.run) return;
     chat.run = { id: `run-${chat.seq + 1}`, startedAt: this.clock + 1, steps: [] };
     this.event(chatId, { type: 'run:start', flowId: 'flow-1' });
-    this.changeRow(chatId, { status: 'running' });
+    this.changeRow(chatId, { status: 'running', run: chat.run.id });
   }
 
   callTool(chatId: string, id: string, name = 'Read'): void {
@@ -242,7 +262,8 @@ export class StandInServer {
       chat.open = undefined;
       if (chat.run) {
         chat.run = undefined;
-        this.rows.set(id, { ...this.rows.get(id)!, status: 'completed' });
+        chat.worksOn.clear();
+        this.rows.set(id, copy({ ...this.rows.get(id)!, status: 'completed', run: undefined }));
       }
     }
     this.breakStreams();
@@ -263,6 +284,10 @@ export class StandInServer {
 
   wholeList(query = {}): string[] {
     return [...this.rows.values()].filter(row => isInChatList(row, query)).sort(compareChats).map(row => row.id);
+  }
+
+  has(chatId: string): boolean {
+    return this.chats.has(chatId);
   }
 
   openMatters(): string[] {
@@ -334,6 +359,7 @@ export class StandInServer {
   }
 
   send(chatId: string, message: SendMessage) {
+    if (this.deletedBefore.has(chatId)) throw new StandInApiError('This chat was deleted.', 410);
     const missing = message.files?.find(file => !this.files.has(file.id));
     if (missing) throw new StandInApiError(`${missing.name} is not here.`, 400);
     if (!this.chats.has(chatId) && message.setup) {
@@ -400,9 +426,10 @@ export class StandInServer {
     this.sayOutbox(chatId);
   }
 
-  stop(chatId: string) {
-    this.living(chatId);
-    if (!this.stopsSlowly) this.endRun(chatId);
+  stop(chatId: string, { run, messages }: StopChat) {
+    const chat = this.living(chatId);
+    const isMeant = chat.run?.id === run || messages.some(id => chat.worksOn.has(id));
+    if (isMeant && !this.stopsSlowly) this.endRun(chatId);
     return { at: this.at(chatId) };
   }
 
@@ -421,7 +448,7 @@ export class StandInServer {
       const row = this.rows.get(id);
       return row ? [change(row)] : [];
     });
-    if (!rows.length) throw new StandInApiError('There is no such chat.', 404);
+    if (!rows.length && ids.length) throw new StandInApiError('There is no such chat.', 404);
     for (const row of rows) this.rows.set(row.id, copy(row));
     this.sayList(rows, []);
     return { at: { list: this.listVersion, matters: this.mattersVersion } };
@@ -431,11 +458,18 @@ export class StandInServer {
     const kept = asked.filter(id => this.undeletable.has(id)).map(id => ({ id, reason: 'It is still at work.' }));
     if (kept.length === asked.length) throw new StandInApiError(kept[0].reason, 409);
     const ids = asked.filter(id => !this.undeletable.has(id));
+    for (const id of ids) if (!this.chats.has(id)) this.deletedBefore.add(id);
     const closed = [...this.matters.values()].filter(matter => ids.includes(matter.chat)).map(matter => matter.id);
     for (const id of closed) this.matters.delete(id);
     if (closed.length) this.sayMatters([], closed);
-    const { at } = this.changeRows(ids, row => ({ ...row, deletedAt: row.deletedAt ?? this.now() }));
-    return { deleted: ids, kept, at };
+    this.changeRows(ids.filter(id => this.rows.has(id)), row => ({ ...row, deletedAt: row.deletedAt ?? this.now() }));
+    return { deleted: ids, kept, at: { list: this.listVersion, matters: this.mattersVersion } };
+  }
+
+  restore(ids: readonly string[]) {
+    for (const id of ids) this.deletedBefore.delete(id);
+    if (!ids.some(id => this.rows.has(id))) throw new StandInApiError('These chats are not in the trash.', 404);
+    return this.changeRows(ids, row => ({ ...row, deletedAt: undefined }));
   }
 
   needsYou() {
@@ -510,9 +544,10 @@ export class StandInServer {
     const chat = this.chat(chatId);
     if (!chat.run) return false;
     chat.run = undefined;
+    chat.worksOn.clear();
     chat.open = undefined;
     this.event(chatId, { type: 'run:done', status: 'completed' });
-    this.changeRow(chatId, { status: 'completed', finishedAt: this.now() });
+    this.changeRow(chatId, { status: 'completed', run: undefined, finishedAt: this.now() });
     return true;
   }
 
@@ -573,6 +608,7 @@ export class StandInServer {
     this.sayOutbox(chatId);
     this.changeRow(chatId, { lastUserMessageAt: this.now() });
     this.startRun(chatId);
+    chat.worksOn.add(clientId);
   }
 
   private sayOutbox(chatId: string): void {
@@ -681,7 +717,7 @@ export class StandInNetwork {
           return server.upload(file, bytes.size);
         });
       },
-      stopChat: id => ask('stopChat', () => server.stop(id)),
+      stopChat: (id, work) => ask('stopChat', () => server.stop(id, work)),
       changeSetup: (id, setup) => ask('changeSetup', () => server.changeSetup(id, setup)),
       renameChat: (id, title) => ask('renameChat', () => server.changeRows([id], row => ({ ...row, title }))),
       markChats: (ids, marks) => ask('markChats', () => {
@@ -689,8 +725,7 @@ export class StandInNetwork {
         return server.changeRows(ids, row => ({ ...row, ...given }));
       }),
       deleteChats: ids => ask('deleteChats', () => server.delete(ids)),
-      restoreChats: ids => ask('restoreChats', () =>
-        server.changeRows(ids, row => ({ ...row, deletedAt: undefined }))),
+      restoreChats: ids => ask('restoreChats', () => server.restore(ids)),
       needsYou: () => ask('needsYou', () => server.needsYou()),
       answerMatter: (id, answer) => ask('answerMatter', () => server.answer(id, answer)),
       stream: (request, handlers) => this.stream(request, handlers),
@@ -802,8 +837,12 @@ export class StandInDevice {
         tell({ draft });
       }),
       readFile: id => later(() => this.files.get(id)),
-      putUnsent: (message, draftOf) => later(() => {
+      putUnsent: (message, draftOf, files) => later(() => {
         this.unsent.set(message.clientId, copy(message));
+        for (const { id } of message.files ?? []) {
+          const blob = files?.get(id);
+          if (blob && !this.files.has(id)) this.files.set(id, blob);
+        }
         if (draftOf === undefined) return;
         dropDraft(draftOf, message.createdAt);
         tell({ draft: { chat: draftOf, text: '', files: [], updatedAt: message.createdAt } });
@@ -821,7 +860,7 @@ export class StandInDevice {
           dropDraft(id, deletedAt);
           this.places.delete(id);
           for (const message of [...this.unsent.values()]) {
-            if (message.chat === id && message.createdAt <= deletedAt) dropUnsent(message.clientId);
+            if (message.chat === id && message.createdAt < deletedAt) dropUnsent(message.clientId);
           }
         }
       }),

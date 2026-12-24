@@ -88,6 +88,14 @@ describe('normalizeTicket', () => {
     expect(normalizeTicket({ id: 'a', source: 'agent' })).toMatchObject({ source: 'agent' });
   });
 
+  it('keeps what happened in a ticket of FLUJO, but only when it can be told (#2020)', () => {
+    const event = { kind: 'saved-values-damaged', file: 'x' };
+    expect(normalizeTicket({ id: 'a', event })).toMatchObject({ event });
+    for (const unusable of [null, 'x', {}, { kind: 'new' }, { kind: 'saved-values-damaged' }, { kind: 'problem-report' }]) {
+      expect(normalizeTicket({ id: 'a', event: unusable })).not.toHaveProperty('event');
+    }
+  });
+
   it('rejects records without a usable id', () => {
     for (const value of [undefined, null, 'x', 42, {}, { id: 42 }, { id: '' }]) {
       expect(normalizeTicket(value)).toBeNull();

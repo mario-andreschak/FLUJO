@@ -144,8 +144,7 @@ export function featureFixtureConfigurations(initialConnections, fixtureUrl) {
   }]));
 }
 
-/** @param {{ applicationRoot?: string; port?: number; initialConnections?: 'seeded' | 'ui' }} [options] */
-export async function createFeatureBrowserEnvironment({ applicationRoot, port = 0, initialConnections = 'seeded' } = {}) {
+export async function createFeatureBrowserEnvironment({ applicationRoot = '', port = 0, initialConnections = 'seeded' } = {}) {
   if (!applicationRoot) throw new Error('Set FEATURE_BROWSER_APP_DIR to the coordinator-selected compiled candidate.');
   if (!Number.isInteger(port) || (port !== 0 && (port < 1024 || port > 65535))) throw new Error('Invalid feature browser port.');
   if (!['seeded', 'ui'].includes(initialConnections)) throw new Error('Expected seeded or ui initial connections.');

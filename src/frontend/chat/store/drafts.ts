@@ -45,7 +45,7 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
     while (unsaved.has(chat)) {
       await asking.until(() => write(chat), {
         isFinal: () => false,
-        onTrouble: error => core.setProblem('draft', chat, error
+        onTrouble: error => core.setProblem('draft', chat, error && !isEmptyDraft(drafts.get(chat)!)
           ? { key: 'chat.draft.notSaved', detail: detailOf(error) }
           : undefined),
       });
@@ -85,7 +85,7 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
       if (!draft) return;
       change(draft.chat, { files: draft.files.map(file => file.id === fileId ? { ...file, reference } : file) });
     },
-    /** The chat was gone from this device and is back. */
+    /** This device may have something else for this box. */
     saveAgain(chat: string) {
       if (drafts.has(chat)) change(chat, {});
     },

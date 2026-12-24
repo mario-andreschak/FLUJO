@@ -1,3 +1,4 @@
+import { signedInPerson } from '@/frontend/services/sharedItems';
 import { workspaceStorageKey } from '@/frontend/utils/workspaceSelection';
 import type { SendMessage } from '@/shared/types/chatPage';
 import type { ChatDraft, ChatProblem, DraftFile, ReadingPlace } from './state';
@@ -25,7 +26,7 @@ export interface DeviceStorage {
   putDraft(draft: ChatDraft, files: ReadonlyMap<string, Blob>): Promise<void>;
   readFile(fileId: string): Promise<Blob | undefined>;
   /** In one step, so that a reload finds the text either in the box or on its way: `draftOf` names the box. */
-  putUnsent(message: UnsentMessage, draftOf?: string): Promise<void>;
+  putUnsent(message: UnsentMessage, draftOf?: string, files?: ReadonlyMap<string, Blob>): Promise<void>;
   dropUnsent(clientId: string): Promise<void>;
   /** Without a place the person reads at the end. */
   putPlace(chat: string, place: ReadingPlace | undefined): Promise<void>;
@@ -78,15 +79,23 @@ async function dropDraft(transaction: IDBTransaction, chat: string, upTo: number
   await dropFiles(transaction, saved.files);
 }
 
-export function createDeviceStorage(name = workspaceStorageKey('flujo-chat-page')): DeviceStorage {
+/** Several people may use one browser and one workspace. Nobody sees or sends what another one wrote. */
+async function nameOfThisPerson(): Promise<string> {
+  const person = await signedInPerson();
+  return workspaceStorageKey(person === undefined ? 'flujo-chat-page' : `flujo-chat-page:${person}`);
+}
+
+export function createDeviceStorage(named: string | (() => Promise<string>) = nameOfThisPerson): DeviceStorage {
+  let name: string | undefined;
   let opening: Promise<IDBDatabase> | undefined;
   const listeners = new Set<BroadcastChannel>();
 
   const close = () => { opening = undefined; };
 
-  const open = () => {
-    opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(name, 1);
+  const openNamed = async () => {
+    name ??= typeof named === 'string' ? named : await named();
+    const request = indexedDB.open(name, 1);
+    return new Promise<IDBDatabase>((resolve, reject) => {
       request.onupgradeneeded = () => {
         for (const [store, options] of Object.entries(stores)) request.result.createObjectStore(store, options);
       };
@@ -101,6 +110,10 @@ export function createDeviceStorage(name = workspaceStorageKey('flujo-chat-page'
         resolve(database);
       };
     });
+  };
+
+  const open = () => {
+    opening ??= openNamed();
     opening.catch(close);
     return opening;
   };
@@ -123,7 +136,7 @@ export function createDeviceStorage(name = workspaceStorageKey('flujo-chat-page'
   };
 
   const tell = (news: DeviceNews) => {
-    for (const channel of listeners) channel.postMessage(news);
+    for (const channel of listeners) channel.postMessage({ name, news });
   };
 
   return {
@@ -155,9 +168,14 @@ export function createDeviceStorage(name = workspaceStorageKey('flujo-chat-page'
     },
     readFile: fileId => transact(['files'], 'readonly', transaction =>
       resultOf<Blob | undefined>(transaction.objectStore('files').get(fileId))),
-    async putUnsent(message, draftOf) {
+    async putUnsent(message, draftOf, files) {
       await transact(['drafts', 'files', 'unsent'], 'readwrite', async transaction => {
         transaction.objectStore('unsent').put(message);
+        const bytes = transaction.objectStore('files');
+        for (const { id } of message.files ?? []) {
+          const blob = files?.get(id);
+          if (blob && await resultOf(bytes.getKey(id)) === undefined) bytes.put(blob, id);
+        }
         if (draftOf !== undefined) await dropDraft(transaction, draftOf, message.createdAt);
       });
       if (draftOf !== undefined) tell({ draft: { chat: draftOf, text: '', files: [], updatedAt: message.createdAt } });
@@ -180,7 +198,7 @@ export function createDeviceStorage(name = workspaceStorageKey('flujo-chat-page'
       const gone = new Set(chatIds);
       const unsent = transaction.objectStore('unsent');
       for (const message of await resultOf<UnsentMessage[]>(unsent.getAll())) {
-        if (!gone.has(message.chat) || message.createdAt > deletedAt) continue;
+        if (!gone.has(message.chat) || message.createdAt >= deletedAt) continue;
         unsent.delete(message.clientId);
         await dropFiles(transaction, message.files);
       }
@@ -191,8 +209,10 @@ export function createDeviceStorage(name = workspaceStorageKey('flujo-chat-page'
     }),
     listen(onNews) {
       if (typeof BroadcastChannel === 'undefined') return () => undefined;
-      const channel = new BroadcastChannel(name);
-      channel.onmessage = event => onNews(event.data as DeviceNews);
+      const channel = new BroadcastChannel('flujo-chat-page');
+      channel.onmessage = ({ data }: MessageEvent<{ name: string; news: DeviceNews }>) => {
+        if (data.name === name) onNews(data.news);
+      };
       listeners.add(channel);
       return () => {
         listeners.delete(channel);

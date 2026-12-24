@@ -1,7 +1,7 @@
 import type { ChatPageApi } from '@/frontend/chat/api';
 import type { ChatSnapshot, MessagePage } from '@/shared/types/chatPage';
 import { detailOf, isGone, isRefusal, type Asking } from './asking';
-import { chatOfWord, contentOf, seqOfWord, withWord, type ChatWord } from './chatWords';
+import { chatOfWord, contentOf, makesAnotherChat, seqOfWord, withWord, type ChatWord } from './chatWords';
 import type { Core } from './core';
 import type { ChatListCopy } from './list';
 import type { MattersCopy } from './matters';
@@ -27,7 +27,7 @@ interface Options {
   onFollow: () => void;
   /** A message that would make this chat and that the server has not taken yet. */
   firstMessage: (chatId: string) => UnsentMessage | undefined;
-  /** Reading places and unsent messages from before a reload are known, or this device cannot say. */
+  /** Reading places and unsent messages from before a reload are known, or this device does not say. */
   deviceIsRead: () => Promise<void>;
 }
 
@@ -89,19 +89,27 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     const name = JSON.stringify([chatId, query]);
     const underWay = pageRequests.get(name);
     if (underWay) return underWay;
-    const request = asking.until(() => api.messages(chatId, { ...query, limit: PAGE_SIZE }), {
-      isFinal: isRefusal,
-      onTrouble: error => core.setProblem('messages', chatId, error
-        ? { key: 'chat.page.messagesNotLoaded', detail: detailOf(error) }
-        : undefined),
-    }).then(answer => {
-      const content = server.content(chatId);
-      if (!content) return;
-      const joined = join(content.pages, query, answer);
-      const newerCame = query.before === undefined && answer.seq < (content.unplacedSeq ?? 0);
-      server.setContent(chatId, { ...content, pages: newerCame ? leaveEndOpen(joined) : joined });
-      core.setProblem('messages', chatId, undefined);
-    }).catch(error => {
+    const read = async () => {
+      for (let copy = copies.get(chatId); copy; copy = copies.get(chatId)) {
+        const before = copy.reads();
+        const answer = await asking.until(() => api.messages(chatId, { ...query, limit: PAGE_SIZE }), {
+          isFinal: isRefusal,
+          onTrouble: error => core.setProblem('messages', chatId, error
+            ? { key: 'chat.page.messagesNotLoadedYet', detail: detailOf(error) }
+            : undefined),
+        });
+        await copy.settled();
+        if (copies.get(chatId) !== copy || copy.reads() !== before) continue;
+        const content = server.content(chatId);
+        if (!content) return;
+        const joined = join(content.pages, query, answer);
+        const newerCame = query.before === undefined && answer.seq < (content.unplacedSeq ?? 0);
+        server.setContent(chatId, { ...content, pages: newerCame ? leaveEndOpen(joined) : joined });
+        core.setProblem('messages', chatId, undefined);
+        return;
+      }
+    };
+    const request = read().catch(error => {
       core.setProblem('messages', chatId, { key: 'chat.page.messagesNotLoaded', detail: detailOf(error) });
     }).finally(() => pageRequests.delete(name));
     pageRequests.set(name, request);
@@ -142,7 +150,7 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     take(word: ChatWord) {
       const copy = copies.get(chatOfWord(word));
       copy?.take(word.data.from, seqOfWord(word), word);
-      if (word.type === 'chat-reset') copy?.reset();
+      if (makesAnotherChat(word)) copy?.reset();
     },
     /** The server started anew: chats in the background are read when they are opened again. */
     resetAll() {

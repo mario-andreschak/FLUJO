@@ -4,12 +4,12 @@ import type {
 } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { fleetAddressKind } from './addressKinds';
-import { samePower, setAdvertisedAddresses, setAdvertisedPower } from './advertised';
+import { sameOffer, setAdvertisedAddresses, setAdvertisedPower } from './advertised';
 import { checkChallengeAnswer } from './challenge';
 import { FleetError, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
 import { fleetAddress, getThisMachine, isValidCard } from './identity';
-import { linkAddresses } from './inbox';
+import { knownAddresses, linkAddresses } from './inbox';
 import type { FleetPrincipal } from './internalAuth';
 import { getLink, linkName, listLinks, updateLink } from './links';
 import { changeReach, readReach } from './reachStore';
@@ -64,7 +64,7 @@ const powerKey = (power: FleetCardPower | undefined): string => (power ? `${powe
 
 /** What linked machines must hear about when it changes: the addresses, how the machine sleeps, and its name. */
 const noticeKey = (card: FleetMachineCard): string => [
-  card.addresses.join(' '), ...(card.power ? [`power=${powerKey(card.power)}`] : []), `name=${card.name}`,
+  card.addresses.join(' '), ...(card.encryptedAddresses?.length ? [`encrypted=${card.encryptedAddresses.join(' ')}`] : []), ...(card.power ? [`power=${powerKey(card.power)}`] : []), `name=${card.name}`,
 ].join(' ');
 
 function backoff(failures: number): number {
@@ -217,8 +217,7 @@ export async function acceptPeerCard(principal: FleetPrincipal | null, body: Rec
     throw FleetError.of('SIGNATURE_REJECTED', 'This card has another key than the linked machine.', { action: 'Link the two machines again from Fleet.' });
   }
   const sameAddresses = card.addresses.length === link.card.addresses.length && card.addresses.every((address, index) => address === link.card.addresses[index]);
-  const sameFacts = card.name === link.card.name && card.flujoVersion === link.card.flujoVersion && samePower(card.power, link.card.power);
-  if (sameAddresses && sameFacts) return { updated: false };
+  if (sameOffer(card, link.card) && card.name === link.card.name && card.flujoVersion === link.card.flujoVersion) return { updated: false };
   const updated = await updateLink(peer.peerId, current => ({
     ...current,
     card,
@@ -239,7 +238,7 @@ export async function reachCardAnswer(machineId: string | null): Promise<FleetRe
   const signed = await getThisMachine();
   if (!machineId) return signed;
   const link = await getLink(machineId);
-  return { ...signed, ...(link ? { known: { machineId, addresses: linkAddresses(link) } } : {}) };
+  return { ...signed, ...(link ? { known: { machineId, addresses: knownAddresses(link) } } : {}) };
 }
 
 async function reachesThisMachine(address: string): Promise<{ ok: true } | { ok: false; detail: string }> {

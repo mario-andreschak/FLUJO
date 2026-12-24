@@ -135,6 +135,44 @@ describe('a chat follows the server', () => {
     ]);
   });
 
+  it('shows a helper that is asked a second time as working again', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    const page = await openWindow(server, { chat: 'a' });
+    server.startRun('a');
+    const helper = { depth: 1, node: { nodeId: 'node-5', nodeName: 'Check' }, subflowId: 'check' };
+    server.event('a', { type: 'subflow:start', ...helper });
+    server.event('a', { type: 'subflow:done', ...helper, status: 'completed' });
+    await settle();
+    expect(page.content()?.run?.steps).toMatchObject([{ state: 'done' }]);
+    server.event('a', { type: 'subflow:start', ...helper });
+    await settle();
+    expect(page.content()?.run?.steps).toMatchObject([{ state: 'working', endedAt: undefined }]);
+  });
+
+  it('keeps a message in the talk that only left the memory of the AI', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    for (const id of ['one', 'two', 'three']) server.addMessage('a', { id });
+    const page = await openWindow(server, { chat: 'a' });
+    server.leaveMemory('a', 1);
+    server.addMessage('a', { id: 'four' });
+    await settle();
+    expect(page.texts()).toEqual(['one', 'two', 'three', 'four']);
+    expect(page.network.count('openChat')).toBe(1);
+  });
+
+  it('takes messages out that the person took out of the chat, also when the saved log says so', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    for (const id of ['one', 'two', 'three']) server.addMessage('a', { id });
+    const page = await openWindow(server, { chat: 'a' });
+    server.takeOutOfChat('a', 2);
+    server.addMessage('a', { id: 'other' });
+    await settle();
+    expect(page.texts()).toEqual(['one', 'other']);
+  });
+
   it('says that FLUJO waits for the AI only until the run goes on', async () => {
     const server = new StandInServer();
     server.addChat({ id: 'a' });
@@ -272,6 +310,32 @@ describe('a chat follows the server', () => {
     expect(page.network.lastRequests.at(-1)).toMatchObject({ list: 2, chat: 'chat-1', from: 0 });
     page.stop();
     expect(server.streams).toBe(0);
+  });
+});
+
+describe('a page nobody sees', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('still knows what comes, also when it was hidden while the AI wrote', async () => {
+    const visibility = jest.spyOn(document, 'visibilityState', 'get');
+    const paint = jest.spyOn(window, 'requestAnimationFrame');
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    server.startRun('a');
+    const page = await openWindow(server, { chat: 'a' });
+    paint.mockReturnValue(1);
+    server.write('a', 'answer', 'one ');
+    await settle();
+    expect(page.content()?.open).toBeUndefined();
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    server.write('a', 'answer', 'two');
+    server.finishWriting('a');
+    server.ask('a', 'question');
+    await settle();
+    expect(page.texts()).toEqual(['one two']);
+    expect([...page.state().matters.keys()]).toEqual(['question']);
+    expect(page.state().list.needsYou).toBe(1);
   });
 });
 

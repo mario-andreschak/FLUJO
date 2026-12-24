@@ -10,6 +10,7 @@ import type { DeviceStorage, UnsentMessage } from './deviceStorage';
 import { joinTexts, type Drafts } from './drafts';
 import type { Lanes } from './lanes';
 import { withNames, withWords } from './mentions';
+import { findMessage } from './messagePages';
 import { NEW_CHAT, type ChatContent, type ChatDraft, type ChatProblem, type DraftFile, type OwnMessage } from './state';
 import { FileNotUploaded, type Uploads } from './uploads';
 
@@ -32,11 +33,14 @@ interface Options {
 }
 
 interface Sending {
+  /** With `refused` it stays here until the person says what happens with it. */
   message: UnsentMessage;
   shown: OwnMessage;
   change: OwnChange;
   /** It may be with the server, although there was no answer. */
   asked: boolean;
+  /** The person deleted its chat. */
+  chatDeletedAt?: number;
 }
 
 const nothingLoaded: ChatContent = { pages: [], outbox: [] };
@@ -44,7 +48,8 @@ const nothingLoaded: ChatContent = { pages: [], outbox: [] };
 export const workLane = (chatId: string) => `work:${chatId}`;
 export const lifeLane = (chatId: string) => `life:${chatId}`;
 
-function rowOfNewChat({ chat, text, createdAt }: UnsentMessage): ConversationListItem {
+function rowOfNewChat({ message, chatDeletedAt }: Sending): ConversationListItem {
+  const { chat, text, createdAt, refused } = message;
   return {
     id: chat,
     title: withNames(text).text.trim().split('\n', 1)[0],
@@ -52,8 +57,9 @@ function rowOfNewChat({ chat, text, createdAt }: UnsentMessage): ConversationLis
     createdAt,
     updatedAt: createdAt,
     lastUserMessageAt: createdAt,
-    status: 'running',
+    status: refused ? 'error' : 'running',
     source: 'chat',
+    ...(chatDeletedAt === undefined ? {} : { deletedAt: chatDeletedAt }),
   };
 }
 
@@ -77,6 +83,8 @@ function withOwnMessage(content: ChatContent | undefined, { message, shown }: Se
  */
 export function createSending({ api, asking, core, changes, lanes, device, drafts, uploads, chats }: Options) {
   const onTheirWay = new Map<string, Sending>();
+  const messagesTo = (chatId: string) => [...onTheirWay.values()].filter(({ message }) => message.chat === chatId);
+  const isWanted = ({ message }: Sending) => onTheirWay.has(message.clientId) && !message.refused;
 
   const kept = async (work: Promise<void>) => {
     try {
@@ -88,10 +96,14 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
   };
 
   /** When this does not work, the message is sent again after a reload, and the server knows that it has it. */
+  const forgotten = (clientId: string) => device.dropUnsent(clientId).catch(() => undefined);
+
   const dropped = ({ clientId, files = [] }: UnsentMessage) => {
     uploads.drop(files);
-    return device.dropUnsent(clientId).catch(() => undefined);
+    return forgotten(clientId);
   };
+
+  const save = (message: UnsentMessage, draftOf?: string) => device.putUnsent(message, draftOf, uploads.bytes);
 
   const show = (message: UnsentMessage, asked: boolean): Sending => {
     const { chat, clientId, text, files, when, createdAt, refused } = message;
@@ -109,7 +121,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       change: {
         chats: new Set([chat]),
         content: content => withOwnMessage(content, sending),
-        ...(message.setup ? { row: row => row ?? rowOfNewChat(message) } : {}),
+        ...(message.setup ? { row: row => row ?? rowOfNewChat(sending) } : {}),
       },
     };
     onTheirWay.set(clientId, sending);
@@ -122,18 +134,14 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     core.touchChange(sending.change);
   };
 
-  /** Not any more when the person took the message out meanwhile. */
-  const isWanted = ({ message }: Sending) => onTheirWay.has(message.clientId);
-
   const letGo = (sending: Sending) => {
     onTheirWay.delete(sending.message.clientId);
     core.dropChange(sending.change);
   };
 
-  const refuse = async (sending: Sending, problem: ChatProblem) => {
+  const holdBack = (sending: Sending, problem: ChatProblem) => {
     sending.message = { ...sending.message, refused: problem };
     showAgain(sending, { state: 'failed', problem });
-    await kept(device.putUnsent(sending.message));
   };
 
   const ask = async (sending: Sending) => {
@@ -147,7 +155,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     };
     let reached = changes.mark([chat]);
     const { entry, at } = await asking.until(() => {
-      if (!isWanted(sending)) throw new Error('Taken out');
+      if (!isWanted(sending)) throw new Error('Taken back');
       sending.asked = true;
       reached = changes.mark([chat]);
       return api.sendMessage(chat, message);
@@ -157,8 +165,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
         problem: error ? { key: 'chat.page.notSentYet', detail: detailOf(error) } : undefined,
       }),
     });
-    if (!isWanted(sending)) return;
-    onTheirWay.delete(message.clientId);
+    if (!onTheirWay.delete(message.clientId)) return;
     showAgain(sending, { ...entry, problem: undefined });
     chats.isThere(chat);
     changes.settleWhen(sending.change, () => reached(at));
@@ -166,23 +173,30 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     await dropped(sending.message);
   };
 
-  const deliver = (sending: Sending, keeping: Promise<void>) => lanes.run([workLane(sending.message.chat)], async () => {
-    await kept(keeping);
-    await lanes.idle([lifeLane(sending.message.chat)]);
-    if (!isWanted(sending)) return;
-    try {
-      await ask(sending);
-    } catch (error) {
+  const deliver = (sending: Sending, keeping: Promise<void>) => {
+    const { chat } = sending.message;
+    const restored = lanes.idle([lifeLane(chat)]);
+    return lanes.run([workLane(chat)], async () => {
+      await kept(keeping);
+      await restored;
       if (!isWanted(sending)) return;
-      const key = error instanceof FileNotUploaded
-        ? 'chat.page.fileOfMessageMissing'
-        : isGone(error) ? 'chat.page.messageToDeletedChat' : 'chat.page.messageRefused';
-      await refuse(sending, { key, detail: detailOf(error) });
-    }
-  });
+      try {
+        await ask(sending);
+      } catch (error) {
+        if (!isWanted(sending)) return;
+        sending.asked = false;
+        holdBack(sending, {
+          key: error instanceof FileNotUploaded
+            ? 'chat.page.fileOfMessageMissing'
+            : isGone(error) ? 'chat.page.messageToDeletedChat' : 'chat.page.messageRefused',
+          detail: detailOf(error),
+        });
+        await kept(save(sending.message));
+      }
+    });
+  };
 
-  const firstMessage = (chatId: string) => [...onTheirWay.values()]
-    .find(({ message }) => message.chat === chatId && message.setup !== undefined)?.message;
+  const firstMessage = (chatId: string) => messagesTo(chatId).find(({ message }) => message.setup !== undefined)?.message;
 
   const send = (box: string, chat: string, given: MessageToSend & { setup?: ChatSetup }) => {
     const { text, mentions, skills, ...rest } = given;
@@ -196,7 +210,10 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     };
     const sending = show(message, false);
     core.publish();
-    void deliver(sending, device.putUnsent(message, box));
+    void deliver(sending, save(message, box).catch((error: unknown) => {
+      drafts.saveAgain(box);
+      throw error;
+    }));
   };
 
   const change = (chatId: string, clientId: string, patch: MessagePatch) => changes.make({
@@ -209,7 +226,8 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     request: () => api.patchMessage(chatId, clientId, patch),
     about: 'message',
     id: clientId,
-    refused: 'chat.page.messageAlreadyDelivered',
+    refused: 'chat.page.marksNotSaved',
+    refusedWith: { 409: 'chat.page.messageAlreadyDelivered' },
   });
 
   /** The message leaves the talk. What the server may have of it is taken out there too. */
@@ -219,7 +237,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       letGo(sending);
       core.publish();
       void dropped(sending.message);
-      if (!sending.asked || sending.message.refused) return true;
+      if (!sending.asked) return true;
     }
     const answer = await changes.make({
       chats: new Set([chatId]),
@@ -231,14 +249,49 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       request: () => api.deleteMessage(chatId, clientId),
       about: 'message',
       id: clientId,
-      refused: 'chat.page.messageAlreadyDelivered',
-      goneIsFine: sending !== undefined,
+      refused: 'chat.page.marksNotSaved',
+      refusedWith: { 409: 'chat.page.messageAlreadyDelivered' },
+      whenGone: sending && { at: {} },
     });
     return answer !== undefined || sending !== undefined;
   };
 
   return {
     firstMessage,
+    /** A message that was held back here is with the server after all: what the server has of it counts. */
+    letArrivedGo() {
+      for (const sending of [...onTheirWay.values()]) {
+        const { chat, clientId, refused } = sending.message;
+        const content = refused && core.server.content(chat);
+        if (!content) continue;
+        if (findMessage(content.pages, clientId) || content.outbox.some(entry => entry.clientId === clientId)) {
+          letGo(sending);
+          void dropped(sending.message);
+        }
+      }
+    },
+    /** As long as the server may not have a chat, what is asked about it waits for the message that makes it. */
+    behindFirstMessage: (chatId: string) => firstMessage(chatId) ? [workLane(chatId)] : [],
+    /** The person deletes the chat: what is on its way to it stays here and does not start by itself again. */
+    chatDeleted(chatId: string, chatDeletedAt: number) {
+      for (const sending of messagesTo(chatId)) {
+        sending.chatDeletedAt = chatDeletedAt;
+        holdBack(sending, sending.message.refused ?? { key: 'chat.page.messageToDeletedChat' });
+        void uploads.hold(sending.message.files ?? []);
+        void forgotten(sending.message.clientId);
+      }
+    },
+    /** The chat is there again, also one the server never had. */
+    chatIsBack(chatId: string) {
+      for (const sending of messagesTo(chatId)) {
+        sending.chatDeletedAt = undefined;
+        showAgain(sending, {});
+      }
+    },
+    /** The device forgot them with the chat. */
+    saveAgain(chatId: string) {
+      for (const { message } of messagesTo(chatId)) void kept(save(message));
+    },
     /** Makes a chat with this message, which was written in the box of the new chat. Returns the id of the chat. */
     start(message: FirstMessage): string {
       const chat = uuid();
@@ -257,7 +310,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     goOn(unsent: readonly UnsentMessage[]) {
       for (const message of [...unsent].sort((left, right) => left.createdAt - right.createdAt)) {
         if (onTheirWay.has(message.clientId)) continue;
-        const sending = show(message, true);
+        const sending = show(message, !message.refused);
         if (!message.refused) void deliver(sending, Promise.resolve());
       }
     },
@@ -282,7 +335,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       sending.message = { ...sending.message, refused: undefined };
       showAgain(sending, { state: 'sending', problem: undefined });
       core.publish();
-      await deliver(sending, device.putUnsent(sending.message));
+      await deliver(sending, save(sending.message));
     },
     change,
     takeOut,

@@ -1,4 +1,4 @@
-import type { CreateTicketInput, Ticket, TicketPage, TicketPatch, TicketQuery } from '@/shared/types/ticket';
+import { readTicketEvent, type CreateTicketInput, type Ticket, type TicketPage, type TicketPatch, type TicketQuery } from '@/shared/types/ticket';
 
 async function parse<T>(response: Response): Promise<T> { const body = await response.json().catch(() => undefined); if (!response.ok) throw new Error(body?.error ?? 'Ticket request failed.'); return body as T; }
 
@@ -19,6 +19,7 @@ export function normalizeTicket(value: unknown): Ticket | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
   if (!str(raw.id)) return null;
+  const event = readTicketEvent(raw.event);
   return {
     id: raw.id as string,
     message: typeof raw.message === 'string' ? raw.message : '',
@@ -32,6 +33,7 @@ export function normalizeTicket(value: unknown): Ticket | null {
     ...optional('flowId', raw.flowId),
     ...optional('nodeId', raw.nodeId),
     ...(raw.source === 'agent' || raw.source === 'host' ? { source: raw.source } : {}),
+    ...(event ? { event } : {}),
   };
 }
 

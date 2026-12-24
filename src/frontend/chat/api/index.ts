@@ -19,6 +19,7 @@ import type {
   MessagePageAnswer,
   SendAnswer,
   SendMessage,
+  StopChat,
 } from '@/shared/types/chatPage';
 
 export interface ListPageQuery extends ChatListQuery {
@@ -66,7 +67,7 @@ export interface ChatPageApi {
   deleteMessage(chatId: string, clientId: string): Promise<ChangeAnswer>;
   /** The page makes the id. The same file sent twice is one file. */
   uploadFile(file: FileToUpload, bytes: Blob, handlers: UploadHandlers): Promise<FileReference>;
-  stopChat(chatId: string): Promise<ChangeAnswer>;
+  stopChat(chatId: string, work: StopChat): Promise<ChangeAnswer>;
   changeSetup(chatId: string, setup: ChatSetup): Promise<ChangeAnswer>;
   renameChat(chatId: string, title: string): Promise<ChangeAnswer>;
   markChats(chatIds: readonly string[], marks: ChatMarks): Promise<ChangeAnswer>;
@@ -163,7 +164,7 @@ export function createChatPageApi(): ChatPageApi {
     patchMessage: (chatId, clientId, patch) => ask(message(chatId, clientId), 'PATCH', patch),
     deleteMessage: (chatId, clientId) => ask(message(chatId, clientId), 'DELETE'),
     uploadFile,
-    stopChat: chatId => ask(`${chat(chatId)}/stop`, 'POST'),
+    stopChat: (chatId, work) => ask(`${chat(chatId)}/stop`, 'POST', work),
     changeSetup: (chatId, setup) => ask(`${chat(chatId)}/setup`, 'PATCH', setup),
     renameChat: (chatId, title) => ask(chat(chatId), 'PATCH', { title }),
     markChats: (ids, marks) => ask(`${chats}/marks`, 'PATCH', { updates: ids.map(id => ({ id, marks })) }),

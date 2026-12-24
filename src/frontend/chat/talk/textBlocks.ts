@@ -2,7 +2,10 @@
 export type TextBlock =
   | { kind: 'markdown'; text: string }
   | { kind: 'code'; pieces: string[] }
-  /** Every piece is a list of its own. `start` is the first number of a numbered list. */
+  /**
+   * Every piece is a list of its own. An empty line between items puts the items of its piece into paragraphs,
+   * not those of all pieces; both look the same. `start` is the first number of a numbered list.
+   */
   | { kind: 'list'; start?: number; pieces: string[] }
   /** Every piece is a table of its own, with the same head. */
   | { kind: 'table'; pieces: string[] };

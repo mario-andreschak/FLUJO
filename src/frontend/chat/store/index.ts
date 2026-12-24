@@ -20,6 +20,9 @@ export type { DraftChange } from './drafts';
 export { withNames, withWords, wordsForAddress } from './mentions';
 export type { FirstMessage, MessageToSend } from './sending';
 
+/** How long a chat waits for the reading place this device has for it. What the device says later still counts. */
+const DEVICE_ANSWERS_WITHIN_MS = 1_000;
+
 /**
  * What the chat page knows, without React. The state is read-only: it changes by the actions below and by the
  * server's word. docs/architecture/chat-page-state.md says how the parts work together.
@@ -31,7 +34,10 @@ export function createChatStore(
   const core = createCore();
   const asking = createAsking();
   const lanes = createLanes();
-  const settle = () => changes.settle();
+  const settle = () => {
+    changes.settle();
+    sending.letArrivedGo();
+  };
 
   const list = createChatList({
     api, asking, core,
@@ -56,7 +62,7 @@ export function createChatStore(
       return at => (at.list === undefined || list.copy.hasReached(at.list, listBefore))
         && (at.matters === undefined || matters.copy.hasReached(at.matters, mattersBefore))
         && (at.chat === undefined || chatsBefore.every(([id, before]) =>
-          chats.copy(id)?.hasReached(at.chat!, before) ?? true));
+          chats.copy(id)?.hasReached(at.chat!, before) ?? core.openedChat() !== id));
     },
     onStale() {
       list.copy.reset();
@@ -69,7 +75,7 @@ export function createChatStore(
   });
   const drafts = createDrafts({ core, device, asking, uploads });
   const sending = createSending({ api, asking, core, changes, lanes, device, drafts, uploads, chats });
-  const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts });
+  const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts, sending });
 
   const openedCopy = () => {
     const chatId = core.openedChat();
@@ -115,21 +121,24 @@ export function createChatStore(
   let started = false;
   let triedDevice: () => void;
   const deviceIsRead = new Promise<void>(resolve => { triedDevice = resolve; });
-  const readDevice = () => asking.until(async () => {
-    try {
-      const { drafts: written, unsent, places } = await device.readAll();
-      chats.takePlaces(places);
-      drafts.takeSaved(written);
-      sending.goOn(unsent);
-    } finally {
-      triedDevice();
-    }
-  }, {
-    isFinal: () => false,
-    onTrouble: error => core.setProblem('device', undefined, error
-      ? { key: 'chat.draft.notRead', detail: detailOf(error) }
-      : undefined),
-  });
+  const readDevice = () => {
+    setTimeout(triedDevice, DEVICE_ANSWERS_WITHIN_MS);
+    return asking.until(async () => {
+      try {
+        const { drafts: written, unsent, places } = await device.readAll();
+        chats.takePlaces(places);
+        drafts.takeSaved(written);
+        sending.goOn(unsent);
+      } finally {
+        triedDevice();
+      }
+    }, {
+      isFinal: () => false,
+      onTrouble: error => core.setProblem('device', undefined, error
+        ? { key: 'chat.draft.notRead', detail: detailOf(error) }
+        : undefined),
+    });
+  };
 
   const { state } = core;
 
@@ -217,8 +226,15 @@ export function createChatStore(
       drafts.change(chat, next);
       core.publish();
     },
-    addDraftFiles: drafts.addFiles,
-    removeDraftFile: drafts.removeFile,
+    addDraftFiles(chat: string, added: readonly File[]) {
+      const files = drafts.addFiles(chat, added);
+      core.publish();
+      return files;
+    },
+    removeDraftFile(chat: string, fileId: string) {
+      drafts.removeFile(chat, fileId);
+      core.publish();
+    },
     uploadDraftFileAgain: drafts.uploadAgain,
     readDraftFile: uploads.read,
 

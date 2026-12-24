@@ -153,6 +153,38 @@ describe('a message with files', () => {
     expect(after.device.files.size).toBe(0);
   });
 
+  it('sent before this device had written the file goes out after a reload', async () => {
+    const { server, page: before } = await chatWindow();
+    before.network.offline = true;
+    const first = before.store.addDraftFiles('a', [plan()]);
+    const second = before.store.addDraftFiles('a', [plan()]);
+    before.store.send('a', { text: 'Look', files: [...first, ...second], when: 'now' });
+    await settle();
+    before.stop();
+    await openWindow(server, { chat: 'a', device: before.device });
+    await settle(aWhile);
+    expect(server.talk('a').messages[0].media).toHaveLength(2);
+  });
+
+  it('keeps its file when its chat is deleted and comes back', async () => {
+    const { server, page: before } = await chatWindow();
+    before.network.refuseNext('uploadFile', 507);
+    const files = before.store.addDraftFiles('a', [plan()]);
+    before.store.send('a', { text: 'Look', files, when: 'now' });
+    await settle();
+    before.stop();
+    const page = await openWindow(server, { chat: 'a', device: before.device });
+    await page.store.deleteChats(['a']);
+    expect(page.device.files.size).toBe(0);
+    await page.store.restoreChats(['a']);
+    await settle();
+    expect(page.device.files.size).toBe(1);
+    await page.store.tryAgain('a', page.content()!.outbox[0].clientId);
+    await settle();
+    expect(server.talk('a').messages[0].media).toHaveLength(1);
+    expect(page.device.files.size).toBe(0);
+  });
+
   it('says that a file is missing, and brings text and files back into the box', async () => {
     const { server, page } = await chatWindow();
     page.network.refuseNext('uploadFile', 507, 'The disk is full');
