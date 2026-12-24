@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from 'react';
 import {
   Avatar,
   AvatarGroup,
@@ -9,8 +10,10 @@ import {
   CardActionArea,
   Chip,
   CircularProgress,
+  FormControlLabel,
   Paper,
   Stack,
+  Switch,
   Typography,
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
@@ -24,6 +27,7 @@ import {
 import type { MeetingSummary } from '@/shared/types/meeting';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import MeetingStatusChip from './MeetingStatusChip';
+import { meetingTitle } from './meetingWords';
 
 interface MeetingListProps {
   meetings: MeetingSummary[];
@@ -34,9 +38,19 @@ interface MeetingListProps {
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
 
-export default function MeetingList({ meetings, loading, onSelect, onCreate }: MeetingListProps) {
+export default function MeetingList({ meetings: all, loading, onSelect, onCreate }: MeetingListProps) {
   const { t, formatDate } = useI18n();
   const theme = useTheme();
+  const [withSecondOpinions, setWithSecondOpinions] = useState(false);
+  const secondOpinions = all.filter(({ mode }) => mode === 'consult').length;
+  const meetings = withSecondOpinions ? all : all.filter(({ mode }) => mode !== 'consult');
+  const secondOpinionsSwitch = secondOpinions > 0 && (
+    <FormControlLabel
+      sx={{ ml: 'auto', mr: 0 }}
+      control={<Switch size="small" checked={withSecondOpinions} onChange={(event) => setWithSecondOpinions(event.target.checked)} />}
+      label={<Typography variant="body2">{t('meetings.list.secondOpinions', { count: secondOpinions })}</Typography>}
+    />
+  );
 
   if (loading) {
     return <Stack spacing={1.5} sx={{ alignItems: "center", justifyContent: "center",  minHeight: 360 }}><CircularProgress /><Typography color="text.secondary">{t('meetings.list.loading')}</Typography></Stack>;
@@ -89,6 +103,7 @@ export default function MeetingList({ meetings, loading, onSelect, onCreate }: M
             <Chip size="small" variant="outlined" label={t('meetings.empty.private')} />
             <Chip size="small" variant="outlined" label={t('meetings.empty.moderated')} />
           </Stack>
+          {secondOpinionsSwitch}
         </Stack>
       </Paper>
     );
@@ -100,6 +115,7 @@ export default function MeetingList({ meetings, loading, onSelect, onCreate }: M
         <HistoryRounded color="action" />
         <Typography variant="h6" sx={{ fontWeight: 730 }}>{t('meetings.list.recent')}</Typography>
         <Chip size="small" label={meetings.length} />
+        {secondOpinionsSwitch}
       </Stack>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))', xl: 'repeat(3, minmax(0, 1fr))' }, gap: 2 }}>
         {meetings.map((meeting) => (
@@ -115,13 +131,16 @@ export default function MeetingList({ meetings, loading, onSelect, onCreate }: M
             <CardActionArea onClick={() => onSelect(meeting.id)} sx={{ p: 2.2, height: '100%' }}>
               <Stack spacing={2} sx={{ height: '100%' }}>
                 <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "flex-start" }} spacing={1}>
-                  <MeetingStatusChip status={meeting.status} />
+                  <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                    <MeetingStatusChip status={meeting.status} />
+                    {meeting.mode === 'consult' && <Chip size="small" variant="outlined" label={t('chat.consult.cardTitle')} />}
+                  </Stack>
                   <Typography variant="caption" color="text.secondary">
                     {formatDate(meeting.updatedAt, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                   </Typography>
                 </Stack>
                 <Box sx={{ flex: 1 }}>
-                  <Typography variant="h6" sx={{ fontWeight: 760, letterSpacing: '-0.02em' }}>{meeting.title}</Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 760, letterSpacing: '-0.02em' }}>{meetingTitle(meeting, t)}</Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.6 }}>
                     {t('meetings.list.roundSummary', { current: meeting.roundNumber, total: meeting.participantCount })}
                   </Typography>

@@ -63,7 +63,7 @@ describe('POST /v1/meetings Persona targeting', () => {
     assertUnlockedMock.mockResolvedValue(null);
     readChatMock.mockResolvedValue(undefined);
     assertLocalRequestMock.mockReturnValue(null);
-    createMeetingMock.mockResolvedValue({ id: 'meeting_1', status: 'draft' });
+    createMeetingMock.mockResolvedValue({ id: 'meeting_1', status: 'draft', participants: [] });
     listMeetingsMock.mockResolvedValue([]);
   });
 

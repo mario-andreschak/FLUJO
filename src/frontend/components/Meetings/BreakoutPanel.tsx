@@ -42,7 +42,7 @@ export default function BreakoutPanel({ meeting, events }: BreakoutPanelProps) {
   const rooms = useMemo<BreakoutRoom[]>(() => {
     const completed = new Set(events.filter((event) => event.type === 'breakout:completed').map((event) => event.childMeetingId));
     const started = events
-      .filter((event): event is Extract<MeetingEvent, { type: 'breakout:started' }> => event.type === 'breakout:started')
+      .filter((event): event is Extract<MeetingEvent, { type: 'breakout:started' }> => event.type === 'breakout:started' && event.childKind !== 'ultrateam')
       .filter((event) => !completed.has(event.childMeetingId))
       .map((event) => ({
         id: event.childMeetingId,

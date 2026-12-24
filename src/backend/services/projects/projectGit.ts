@@ -16,8 +16,8 @@ import { sameFilesystemPath } from '@/utils/workspace';
 import { rememberBranches } from './projectBranches';
 
 /**
- * Inactivity limit for read-only Git queries. A query that hits it is simply
- * reported as "no Git state" for that refresh and retried on the next poll.
+ * Inactivity limit for read-only Git queries. A query that hits it is reported
+ * as "could not be read" for that refresh and retried on the next poll.
  * Mutations never get this limit: killing `switch` or `worktree add/remove`
  * half-way would leave a half-updated working tree behind.
  */
@@ -126,14 +126,21 @@ function gitFailure(error: unknown): ProjectGitError {
   return new ProjectGitError('GIT_FAILED', message.trim() || 'Git command failed.');
 }
 
-/** Top level of the repository containing `dir`, or null when it is not one. */
+async function hasRepositoryAbove(dir: string): Promise<boolean> {
+  const isHere = await fs.access(path.join(dir, '.git')).then(() => true, () => false);
+  const parent = path.dirname(dir);
+  return isHere || (parent !== dir && await hasRepositoryAbove(parent));
+}
+
+/** Top level of the repository containing `dir`, or null when it is not one. Fails when Git cannot say it. */
 export async function resolveRepoRoot(dir: string): Promise<string | null> {
+  const stat = await fs.stat(dir).catch(() => null);
+  if (!stat?.isDirectory()) return null;
   try {
-    const stat = await fs.stat(dir);
-    if (!stat.isDirectory()) return null;
     const top = (await git(dir).revparse(['--show-toplevel'])).trim();
     return top ? path.resolve(top) : null;
-  } catch {
+  } catch (error) {
+    if (await hasRepositoryAbove(path.resolve(dir))) throw gitFailure(error);
     return null;
   }
 }
