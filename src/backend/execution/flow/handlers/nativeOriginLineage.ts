@@ -11,7 +11,7 @@ import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import type { NativeInvocationReceipt } from './nativeToolJournal';
 import { nativeInvocationStatus } from './nativeToolJournal';
 import { isNotThere } from '@/utils/transientFileRetry';
-import { waitingLine } from '@/utils/waitingLine';
+import { onePerProcessor } from '@/utils/waitingLine';
 import { readNativeHeldFile } from './nativeHeldFile';
 import { assertNativeHeldLineageRead, type NativeHeldLineageRead } from './nativeHeldLineageRead';
 import { assertNativeBrokerAuthority, nativeDigest, type NativeBrokerAuthority } from './nativeToolBroker';
@@ -160,10 +160,14 @@ function noneWhenGone(error: unknown): never[] {
 
 /** Many records are looked through, several at once; only those that name the helper are read for good. */
 async function tasksNaming(childId: string, ids: readonly string[]): Promise<SubflowTaskRecord[]> {
-  const line = waitingLine('helpers: finding the saved task');
+  const atOnce = onePerProcessor();
+  const matches: SubflowTaskRecord[] = [];
   const read = async (id: string) => (await fs.readFile(taskFile(id))).includes(JSON.stringify(childId)) ? [await readTask(id)] : [];
-  const named = await Promise.all(ids.map(id => line.run(() => read(id).catch(noneWhenGone))));
-  return named.flat().filter(task => task.childConversationId === childId);
+  for (let next = 0; next < ids.length; next += atOnce) {
+    const named = await Promise.all(ids.slice(next, next + atOnce).map(id => read(id).catch(noneWhenGone)));
+    matches.push(...named.flat().filter(task => task.childConversationId === childId));
+  }
+  return matches;
 }
 
 async function savedTaskIds(): Promise<string[]> {
