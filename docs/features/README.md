@@ -23,7 +23,7 @@ This section provides detailed documentation for Flujo's features.
 
 ## Reach a model without a flow
 
-Direct model calls on the `/v1` API and Quick Chat let a person talk to a model without a saved flow, so a flow's checks do not apply to them. A workspace can switch off either one under **Settings > Model access**. Both are on by default.
+Direct model calls on the `/v1` API and Quick Chat let a person talk to a model without a saved flow, so a flow's checks do not apply to them. A workspace can switch off either one under **Settings → Privacy and access**. Both are on by default.
 
 | Switch | When it is off |
 |---|---|

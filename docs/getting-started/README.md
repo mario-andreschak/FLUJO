@@ -42,7 +42,7 @@ The [model connection guide](../features/models/connecting.md) covers credential
 5. Set **Agent name** to `My first assistant`. Choose **Try my agent** (or **Try it** in the toolbar). FLUJO saves the agent and opens a chat. To open it again later, use **Chats → New** and select the saved agent.
 6. Send `Reply with one sentence explaining what you can help me with.`
 
-Success means an actual assistant reply appears and the run completes. A saved agent, empty message, spinner, or error does not count. The longer tutorial is optional: open **Settings → Onboarding → Start Stage 1** when you are ready to add web tools. Paused tutorials can be resumed there; a saved active tutorial resumes after a reload.
+Success means an actual assistant reply appears and the run completes. A saved agent, empty message, spinner, or error does not count. The longer tutorial is optional: open **Help → Tour → Start Stage 1** when you are ready to add web tools. Paused tutorials can be resumed there; a saved active tutorial resumes after a reload.
 
 ## Recover from a failed first run
 
@@ -60,7 +60,7 @@ Success means an actual assistant reply appears and the run completes. A saved a
 
 Open **Connected Apps → Connect App**. Choose a known server, review its command or URL and credentials, connect, and test a harmless tool. Add only tools the agent needs. Enable tool approvals for actions you want to review. Local shell/filesystem tools run with the FLUJO process's permissions; they are not a security sandbox.
 
-Data is stored locally, but cloud models and remote tools receive the content needed for your requests. Configure a private encryption password and telemetry choices in **Settings**. Keep Network access on **Localhost** unless you deliberately configure authentication and network controls.
+Data is stored locally, but cloud models and remote tools receive the content needed for your requests. Configure a private encryption password and telemetry choices in **Settings**. Keep **Who can open FLUJO** on **This computer only** unless you deliberately configure authentication and network controls.
 
 ## Hand a big job to a team
 

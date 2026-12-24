@@ -285,15 +285,15 @@ The detailed instructions remain available for each setup:
 
 - **Local workspace storage:** models, agents, chats and settings live on your computer. Cloud providers and remote tools receive the data required for their requests and may charge separately.
 - **Credential protection:** set your own encryption password. The public default is obfuscation, not a private vault; historical plaintext records need explicit repair. [Encryption and migration](src/utils/encryption/README.md).
-- **Shared values:** store a credential or value once in **Settings → Global variables**, then bind it into model and app configurations.
+- **Shared values:** store a credential or value once in **Settings → Running and limits → Values apps share**, then bind it into model and app configurations.
 - **Workspaces and backups:** organize projects separately, back up and restore them. Backups and portable-worker snapshots can contain credentials. [Workspaces](docs/features/workspaces.md) · [Transfer rules](docs/features/hot-clone-workspace.md).
-- **Usage sharing:** an anonymous daily-active pulse is on by default. It contains version/platform/install metadata and a daily-changing identifier, not prompts, keys or conversation content. Control sharing and its notice in **Settings → Privacy & Usage**.
+- **Usage sharing:** an anonymous daily-active pulse is on by default. It contains version/platform/install metadata and a daily-changing identifier, not prompts, keys or conversation content. The start page says so once before the first one is sent; the switch is in **Settings → Privacy and access**.
 
 <a id="network-exposure"></a>
 
 ### Network exposure
 
-The default installation is for one trusted operator on localhost, without a sign-in screen. To require a password, also for a FLUJO only you use, turn on sign-in in **Settings → Users and sign-in**; no environment variables are needed. Saved keys (API keys, tokens) are protected by the computer's own key store (Windows data protection, the macOS Keychain or the Linux keyring) where one is available; **Settings → Encryption** shows the protection and the recovery key. **Settings → Network access** controls exposure, not authentication. Deliberate LAN or public exposure needs appropriate authenticating controls; public/shared hosting acceptance remains open. Workspace selection does not provide user isolation.
+The default installation is for one trusted operator on localhost, without a sign-in screen. To require a password, also for a FLUJO only you use, turn on sign-in in **Settings → People**; no environment variables are needed. Saved keys (API keys, tokens) are protected by the computer's own key store (Windows data protection, the macOS Keychain or the Linux keyring) where one is available; **Settings → Privacy and access** shows the protection and the recovery key. **Who can open FLUJO** there controls exposure, not authentication. Deliberate LAN or public exposure needs appropriate authenticating controls; public/shared hosting acceptance remains open. Workspace selection does not provide user isolation.
 
 ![Network access settings](docs/images/readme/settings.png)
 

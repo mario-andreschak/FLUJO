@@ -20,7 +20,7 @@ to learn whether FLUJO is useful again and again, and where it fails.
   whether it helped, and what went wrong.
 - How long your first run took, and whether you needed help.
 - Only if you choose to: a **diagnostic report** that FLUJO creates on your
-  computer (Settings → Privacy & usage → Diagnostic report). It holds the FLUJO
+  computer (Help → A report about this FLUJO, to send along). It holds the FLUJO
   and Node.js versions, your operating system, how many AI connections, apps,
   agents and automations you have, and how many runs and errors happened in
   the last seven days. You can read every line before you share it.
@@ -62,7 +62,7 @@ you from the pilot.
   provider and may cost money under your own account. A free local model
   (Ollama) keeps everything on your machine.
 - FLUJO also has an anonymous daily "I'm active" signal, which you can turn off
-  in Settings → Privacy & usage. It is separate from this pilot.
+  in Settings → Privacy and access. It is separate from this pilot.
 
 ## Stopping and deleting
 

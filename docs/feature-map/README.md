@@ -149,7 +149,7 @@ its own fresh FLUJO with an empty data folder and a local stand-in model
 (`scripts/scripted-pilot/pilot-model.mjs`) that lists the allowed folders,
 reads the practice note and quotes its receipt phrase. Every task has a fixed
 rule: its result shows on screen within its time limit and no red error
-message appears. It ends with Settings → Privacy & usage → "Create report" and
+message appears. It ends with Help → "Create report" and
 checks that the report counts the tester's work and holds nothing private. It
 writes `result.md` in plain language, `result.json`, each tester's diagnostic
 report and a screenshot and page snapshot per task, and exits with 1 when any
@@ -177,6 +177,6 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 - [Statistics](statistics.md): how agents have been behaving: runs, success, tokens and time.
 - [World](world.md): a full-screen, playful front door with an animated companion.
 - [Harness Lab](harness-lab.md): improve an agent's instructions by experiment (experimental).
-- [Help](help.md): API reference, tutorials and online guides.
-- [Settings](settings.md): access, security, look and feel, and experimental switches.
+- [Help](help.md): ask FLUJO, short guides, the tour, reporting a problem, addresses for other programs.
+- [Settings](settings.md): six groups and one search for everything that holds for the whole FLUJO.
 - [Owner login](owner-login.md): signing in when owner sign-in is set up for remote access.

@@ -108,7 +108,7 @@ meeting is stopped.
 A builder or the reviewer can also be a **Claude Code** or **Codex** worker running
 on this computer. These outside members get full access to the computer, with no
 questions asked, so they are switched off until you allow them in **Settings →
-Advanced → Ultrateam** ("Let teams use Claude Code or Codex as members"), with the
+Running and limits → Helpers from outside** ("Let teams use Claude Code or Codex as members"), with the
 folder they may work in (`PUT /api/ultrateam/settings` does the same).
 The agent then names the program and the folder for that member.
 

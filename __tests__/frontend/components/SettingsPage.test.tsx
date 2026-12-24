@@ -106,8 +106,7 @@ it('finds a setting in every group by what stands in it, unfolded, and says how 
 it('says so when nothing fits and goes back to the group', async () => {
   render(page());
   await search('zzz');
-  expect(headings()).toEqual([]);
-  expect(screen.getByText('No setting found')).toBeInTheDocument();
+  expect(headings()).toEqual(['No setting found']);
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Clear the search' })); });
   expect(headings()).toEqual(['Appearance', 'Updates']);
 });
