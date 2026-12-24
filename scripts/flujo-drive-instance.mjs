@@ -13,7 +13,7 @@ const run = promisify(execFile);
 export const MODES = ['dev', 'start'];
 /** Folders and files `npm run build` turns into the build folder and the built-in tool servers. */
 export const BUILD_INPUTS = [
-  'src', 'public', 'mcp-servers', 'packages',
+  'src', 'bin', 'public', 'mcp-servers', 'packages',
   'package.json', 'package-lock.json', 'next.config.mjs', 'tsconfig.json', 'tsconfig.build.json', 'postcss.config.mjs',
 ];
 /** A dev instance holding more than this share of the machine's memory gets a note in doctor. */
