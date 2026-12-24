@@ -11,7 +11,7 @@ export default function AppLoading({ message = 'shell.loading', urgent = false }
   const { t } = useI18n();
   return (
     <div className="app-loading" role="status" aria-live="polite">
-      <div className="app-loading__content" data-late={urgent ? undefined : true}>
+      <div className={`app-loading__content ${urgent ? '' : 'after-a-second'}`}>
         <div className="app-loading__mark" aria-hidden="true"><span>F</span></div>
         <span>{t(message)}</span>
       </div>

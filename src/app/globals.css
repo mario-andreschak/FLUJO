@@ -215,11 +215,11 @@ a {
   background: var(--page);
 }
 
-.app-loading__content[data-late] {
-  animation: app-loading-words 0s 1s both;
+.after-a-second {
+  animation: after-a-second 0s 1s both;
 }
 
-@keyframes app-loading-words {
+@keyframes after-a-second {
   from {
     visibility: hidden;
   }
