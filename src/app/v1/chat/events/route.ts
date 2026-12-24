@@ -56,7 +56,6 @@ async function GET_handler(request: NextRequest) {
 
   const release = executionStreamAdmission.reserve();
   if (!release) return executionStreamCapacityResponse();
-  if (!executionEventBus.ensureGlobalProjection()) { release(); return executionStreamCapacityResponse(); }
   const sidebarOnly = request.nextUrl.searchParams.get('scope') === 'sidebar';
   const versioned = request.nextUrl.searchParams.get('cursorVersion') === '1';
   const lastEventId = request.headers.get('last-event-id');
