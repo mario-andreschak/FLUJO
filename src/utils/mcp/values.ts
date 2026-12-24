@@ -22,12 +22,26 @@ export function plainMcpValues(values?: Record<string, EnvVarValue>): Record<str
   return Object.fromEntries(Object.entries(values ?? {}).map(([name, raw]) => [name, typeof raw === 'string' ? raw : raw.value]));
 }
 
-/** What a person still has to enter before the app can start, such as its key. */
+/** What the app asks for, such as its key, and nobody has entered yet. */
 export function missingRequiredValues(config: MCPServerConfig): string[] {
   const { headers, env, oauthTokens, oauthScopes } = config as MCPStreamableConfig;
   const given = { ...plainMcpValues(headers), ...plainMcpValues(env) };
   const signsIn = Boolean(oauthTokens || oauthScopes?.length);
   return (config.requiredValues ?? []).filter(name => !given[name]?.trim() && !(signsIn && /^authorization$/i.test(name)));
+}
+
+type McpValues = { env?: Record<string, EnvVarValue>; headers?: Record<string, EnvVarValue> };
+
+/** The app with other variables or headers. One the person took out is no longer asked for. */
+export function withMcpValues(config: MCPServerConfig, changes: McpValues): MCPServerConfig {
+  const before = config as McpValues;
+  const removed = new Set((['env', 'headers'] as const)
+    .flatMap(place => changes[place] ? Object.keys(before[place] ?? {}).filter(name => !(name in changes[place]!)) : []));
+  return {
+    ...config,
+    ...changes,
+    ...(config.requiredValues ? { requiredValues: config.requiredValues.filter(name => !removed.has(name)) } : {}),
+  } as MCPServerConfig;
 }
 
 /** Replacing a value never silently removes the registry/config's secret flag. */

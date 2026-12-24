@@ -51,7 +51,7 @@ import { useServerTools } from '@/frontend/hooks/useServerTools';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useCancelableWork } from '@/frontend/hooks/useCancelableWork';
 import { startedByFlujo } from '@/utils/mcp/registry';
-import { missingRequiredValues } from '@/utils/mcp/values';
+import { missingRequiredValues, withMcpValues } from '@/utils/mcp/values';
 
 /**
  * The single configure-and-verify sink for every transport and every
@@ -121,7 +121,9 @@ const ConfigureTab: React.FC<TabProps> = ({
     initialConfig,
     isOpen: true // Always pass true here since we're already in the component
   });
-  const askedValues = useMemo(() => initialConfig ? missingRequiredValues(initialConfig) : [], [initialConfig]);
+  const missingAtFirst = useMemo(() => initialConfig ? missingRequiredValues(initialConfig) : [], [initialConfig]);
+  const askedValues = missingAtFirst.filter(name => localConfig.requiredValues?.includes(name));
+  const asksBeforeRun = missingAtFirst.length > 0 && initialConfig?.transport === 'stdio';
   const presetServerName = initialConfig?.name || (runCompleted ? localConfig.name : '');
   const { tools: presetTools, isLoading: isLoadingPresetTools } = useServerTools(presetServerName);
   
@@ -321,6 +323,7 @@ const ConfigureTab: React.FC<TabProps> = ({
     // this also lets a later success transition collapse the section again.
     setRunCompleted(false);
     setTestRunError(null);
+    const leftOpen = missingRequiredValues(localConfig);
     await handleRun(
       localConfig,
       websocketUrl,
@@ -333,7 +336,12 @@ const ConfigureTab: React.FC<TabProps> = ({
         setMessage(nextMessage);
         setTestRunError(nextMessage?.type === 'error' ? nextMessage.text : null);
       },
-      setRunCompleted,
+      (completed) => {
+        setRunCompleted(completed);
+        if (completed && leftOpen.length > 0) {
+          setLocalConfig(prev => ({ ...prev, requiredValues: prev.requiredValues?.filter(name => !leftOpen.includes(name)) }));
+        }
+      },
       // Pass the pre-edit server name so masked secret headers hydrate from the saved
       // config on Test Connection, even after a rename (#137).
       initialConfig?.name,
@@ -410,7 +418,7 @@ const ConfigureTab: React.FC<TabProps> = ({
     // otherwise the run would see the empty default config
     if (localConfig.name !== initialConfig.name) return;
     autoRunStartedForRef.current = handoffKey;
-    if (askedValues.length > 0) {
+    if (asksBeforeRun) {
       setExpandedSections({ define: false, build: false, run: false });
       return;
     }
@@ -452,7 +460,7 @@ const ConfigureTab: React.FC<TabProps> = ({
     };
 
     void prepareAndRun();
-  }, [autoTestRun, handoffId, initialConfig, localConfig.name, installCommand, buildCommand, askedValues]);
+  }, [autoTestRun, handoffId, initialConfig, localConfig.name, installCommand, buildCommand, asksBeforeRun]);
 
   // Successful runs are already summarized by the green accordion header. Keep
   // the detailed controls out of the way after the transition, including runs
@@ -601,7 +609,7 @@ const ConfigureTab: React.FC<TabProps> = ({
               <RequiredValues
                 names={askedValues}
                 config={localConfig}
-                onChange={(changes) => setLocalConfig(prev => ({ ...prev, ...changes }) as MCPServerConfig)}
+                onChange={(changes) => setLocalConfig(prev => withMcpValues(prev, changes))}
               />
             )}
             {launchSpec && (
@@ -671,8 +679,8 @@ const ConfigureTab: React.FC<TabProps> = ({
               </AccordionSummary>
               <AccordionDetails sx={{ px: 3, py: 2 }}>
                 <LocalServerForm
-                  name={localConfig.name}
-                  setName={(name) => setLocalConfig({ ...localConfig, name })}
+                  name={localConfig.givenName ?? localConfig.name}
+                  setName={(name) => setLocalConfig({ ...localConfig, name, givenName: undefined })}
                   rootPath={localConfig.rootPath || ''}
                   setRootPath={(rootPath) => setLocalConfig({ ...localConfig, rootPath })}
                   onRootPathSelect={onRootPathSelect}
@@ -829,7 +837,7 @@ const ConfigureTab: React.FC<TabProps> = ({
                     headers={(localConfig.transport === 'sse' || localConfig.transport === 'streamable')
                       ? ((localConfig as MCPSSEConfig | MCPStreamableConfig).headers || {})
                       : {}}
-                    onHeadersChange={(headers) => setLocalConfig(prev => ({ ...prev, headers }))}
+                    onHeadersChange={(headers) => setLocalConfig(prev => withMcpValues(prev, { headers }))}
                     oauthClientId={(localConfig as MCPStreamableConfig).oauthClientId || ''}
                     oauthClientSecret={(localConfig as MCPStreamableConfig).oauthClientSecret || ''}
                     oauthIssuer={(localConfig as MCPStreamableConfig).oauthIssuer || ''}

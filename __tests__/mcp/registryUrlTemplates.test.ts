@@ -5,7 +5,7 @@
  */
 import { buildConfigFromOption, getInstallOptions, startedByFlujo, type RegistryKeyValueInput, type RegistryPackage, type RegistryRemote } from '@/utils/mcp/registry';
 import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
-import { missingRequiredValues } from '@/utils/mcp/values';
+import { missingRequiredValues, withMcpValues } from '@/utils/mcp/values';
 
 const entry = (pkg: RegistryPackage, remotes: RegistryRemote[] = []) => ({ name: 'io.github.example/weather', packages: [pkg], remotes });
 const built = (pkg: RegistryPackage) => {
@@ -65,6 +65,8 @@ describe('a registry package that answers over HTTP', () => {
     expect(config.env.RENDER_KEY).toEqual({ value: '', metadata: { isSecret: true } });
     expect(missingRequiredValues(config)).toEqual(['HIVE_ID', 'RENDER_KEY']);
     expect(missingRequiredValues({ ...config, env: { HIVE_ID: 'h', RENDER_KEY: 'k' } })).toEqual([]);
+    const { HIVE_ID: _removed, ...rest } = config.env;
+    expect(missingRequiredValues(withMcpValues(config, { env: rest }))).toEqual(['RENDER_KEY']);
   });
 
   it('treats an address on the internet as the hosted server it is, once', () => {

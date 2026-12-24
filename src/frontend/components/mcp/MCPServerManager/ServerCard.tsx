@@ -583,6 +583,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
 
   const { getThemeColor } = useThemeUtils();
   const missingValues = serverConfig ? missingRequiredValues(serverConfig) : [];
+  const offersSignIn = serverConfig?.transport === "streamable" && Boolean(serverConfig.oauthScopes?.length);
   const statusLabel = () => {
     switch (status) {
       case "connected":
@@ -1103,18 +1104,24 @@ const ServerCard: React.FC<ServerCardProps> = ({
           <Alert
             severity="warning"
             sx={{ mt: 1 }}
-            action={onEdit && (
-              <Button color="inherit" size="small" onClick={(e) => { e.stopPropagation(); onEdit(); }}>
-                {t("mcp.card.enterKey")}
-              </Button>
-            )}
+            action={<>
+              {stderrOutput && (
+                <Button color="inherit" size="small" onClick={(e) => { e.stopPropagation(); setShowErrorModal(true); }}>
+                  {t("mcp.card.viewError")}
+                </Button>
+              )}
+              {onEdit && (
+                <Button color="inherit" size="small" onClick={(e) => { e.stopPropagation(); onEdit(); }}>
+                  {t("mcp.card.enterKey")}
+                </Button>
+              )}
+            </>}
           >
             {t("mcp.card.needsKeyHelp", { names: formatList(missingValues) })}
           </Alert>
         )}
 
-        {(status === "requires_authentication" || requiredAuthorization) &&
-          missingValues.length === 0 &&
+        {((status === "requires_authentication" && (missingValues.length === 0 || offersSignIn)) || requiredAuthorization) &&
           !pickerMode && (
             <Box sx={{ mt: 1, mb: 1 }}>
               <Box

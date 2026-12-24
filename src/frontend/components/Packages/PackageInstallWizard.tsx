@@ -114,6 +114,11 @@ const STATUS_LABEL_KEY = {
   failed: 'packages.install.status.failed',
 } as const;
 
+const STEP_NOTE_KEY = {
+  'old-app-stays': 'packages.install.oldAppStays',
+  'automation-off': 'packages.install.automationOff',
+} as const;
+
 export default function PackageInstallWizard({
   open,
   packageId,
@@ -1127,9 +1132,11 @@ export default function PackageInstallWizard({
                       <Typography variant="body2" sx={{ fontWeight: 600 }}>{step.name}</Typography>
                       <Chip size="small" variant="outlined" label={t(STATUS_LABEL_KEY[step.status])} />
                     </Stack>
-                    {(step.needs || step.detail) && (
+                    {(step.needs || step.note || step.detail) && (
                       <Typography variant="caption" color="text.secondary" sx={{ wordBreak: 'break-word' }}>
-                        {step.needs ? t('packages.install.needsKeyHelp', { names: formatList(step.needs) }) : step.detail}
+                        {step.note
+                          ? t(STEP_NOTE_KEY[step.note], { reason: step.detail ?? '' })
+                          : step.needs ? t('packages.install.needsKeyHelp', { names: formatList(step.needs) }) : step.detail}
                       </Typography>
                     )}
                   </Box>
@@ -1217,6 +1224,7 @@ export default function PackageInstallWizard({
             >
               <Stack direction="row" spacing={1} sx={{ alignItems: "center",  flexWrap: 'wrap' }}>
                 <Chip size="small" variant="outlined" label={`v${preview?.package?.version ?? version ?? ''}`} />
+                {update && <Chip size="small" variant="outlined" label={packageId} />}
                 {(manifest.info?.publisher || preview?.package?.publisher) && (
                   <Chip
                     size="small"

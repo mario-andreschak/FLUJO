@@ -20,6 +20,10 @@ export interface InstallServerResult {
   installed: boolean;
   serverName?: string;
   alreadyExisted?: boolean;
+  /** An update installed the app anew. */
+  replaced?: boolean;
+  /** An update could not install the app anew, so the installed one stays; `error` says why. */
+  keptOld?: boolean;
   disabled?: boolean;
   needsEnv?: string[];
   error?: string;
@@ -177,6 +181,8 @@ export interface InstallStep {
   id?: string;
   /** The keys or settings an app waits for (`status: 'needs-key'`). */
   needs?: string[];
+  /** What an update did here: it could not install the app anew, or it turned off an automation the new version dropped. */
+  note?: 'old-app-stays' | 'automation-off';
   /** Sanitized reason — always present for skipped/disabled/failed steps. */
   detail?: string;
 }

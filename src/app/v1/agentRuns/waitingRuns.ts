@@ -1,3 +1,4 @@
+import { flowApiName } from '@/shared/types/flow/apiName';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock, isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -94,7 +95,7 @@ export async function decideRunApprovals(
   if (resumed.flow) {
     resumedFrom.set(conversationId, fromSeq);
     const forFlujo = resumed.state.modelCaller !== 'outside-app';
-    const model = `flow-${resumed.flow.name}`;
+    const model = `flow-${flowApiName(resumed.flow)}`;
     void continueLinkedWork(resumed.state, () => processChatCompletion(
       { model, messages: resumed.state.messages },
       forFlujo,

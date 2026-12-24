@@ -1,5 +1,6 @@
 "use client";
 
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -149,11 +150,7 @@ export default function SpeechRecognitionSettings() {
         helperText={t('settings.speech.transcriptionModelDescription')}
         sx={{ mb: 3 }}
       >
-        {models.map((model) => (
-          <MenuItem key={model.id} value={model.id}>
-            {model.displayName || model.name}
-          </MenuItem>
-        ))}
+        {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
       </TextField>
 
       {modelsLoading && (

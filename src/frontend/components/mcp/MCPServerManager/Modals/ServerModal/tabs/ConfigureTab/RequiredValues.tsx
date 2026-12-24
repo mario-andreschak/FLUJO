@@ -7,7 +7,7 @@ import { mergeMcpValues, plainMcpValues } from '@/utils/mcp/values';
 const isSecret = (name: string, value: EnvVarValue | undefined) => typeof value === 'object'
   ? value.metadata.isSecret : /authorization/i.test(name) || isSecretEnvVar(name);
 
-/** The keys and settings an app cannot start without, asked for before anything else in the form. */
+/** The keys and settings an app asks for, shown before anything else in the form. */
 export default function RequiredValues({ names, config, onChange }: {
   names: string[];
   config: MCPServerConfig;

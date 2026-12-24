@@ -4,6 +4,7 @@
 //   START_DELAY_MS     waits before it listens, like a program that is still being downloaded
 //   PID_FILE           its pid and the pid of the helper program it starts, one per line
 //   NEEDED_HEADER_KEY  refuses requests without `Authorization: Bearer <value>`
+//   MORE_TOOLS         names of further tools, separated by commas
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
@@ -27,9 +28,12 @@ function toolServer() {
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [
     { name: 'where', description: 'Says where this server runs', inputSchema: { type: 'object', properties: {} } },
     { name: 'quit', description: 'Ends this server', inputSchema: { type: 'object', properties: {} } },
+    { name: 'drop', description: 'Cuts every open connection to this server', inputSchema: { type: 'object', properties: {} } },
+    ...(process.env.MORE_TOOLS ?? '').split(',').filter(Boolean).map((name) => ({ name, description: name, inputSchema: { type: 'object', properties: {} } })),
   ] }));
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     if (request.params.name === 'quit') process.exit(3);
+    if (request.params.name === 'drop') http.closeAllConnections();
     await server.sendToolListChanged();
     return { content: [{ type: 'text', text: `port ${port}` }] };
   });

@@ -73,7 +73,7 @@ describe('a program FLUJO starts that answers over HTTP', () => {
     const [first, second] = await Promise.all([connect(given), connect({ ...given, name: 'http-tool-2' })]);
     const changed = new Promise(resolve => { first.client.setNotificationHandler(ToolListChangedNotificationSchema, resolve); });
 
-    expect((await first.client.listTools()).tools.map(tool => tool.name)).toEqual(['where', 'quit']);
+    expect((await first.client.listTools()).tools.map(tool => tool.name)).toEqual(['where', 'quit', 'drop']);
     const [one, two] = await Promise.all([textOf(first.client), textOf(second.client)]);
     expect(one).toMatch(/^port \d+$/);
     expect(one).not.toBe(two);
@@ -115,6 +115,16 @@ describe('a program FLUJO starts that answers over HTTP', () => {
     expect(transport).toBeDefined();
     const again = await connect(config(OWN_PORT));
     await expect(textOf(again.client)).resolves.toMatch(/^port/);
+  }, 60_000);
+
+  it('ends when the stream of the older HTTP kind breaks, so no call waits for a session that is gone', async () => {
+    const pidFile = path.join(dataRoot, 'dropped');
+    const { client } = await connect(config({ url: 'http://127.0.0.1:${env:PORT}/sse', type: 'sse' },
+      { args: [FIXTURE, '--sse'], env: { PORT: '${port}', PID_FILE: pidFile } }));
+    const closed = new Promise<void>(resolve => { client.onclose = resolve; });
+    await expect(client.callTool({ name: 'drop', arguments: {} })).rejects.toThrow();
+    await closed;
+    for (const pid of (await fs.readFile(pidFile, 'utf8')).trim().split('\n').map(Number)) await waitUntil(() => !isRunning(pid));
   }, 60_000);
 
   it('waits for a fixed address another program uses, instead of talking to that program', async () => {

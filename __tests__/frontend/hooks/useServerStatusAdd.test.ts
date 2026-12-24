@@ -33,17 +33,21 @@ describe('adding a server never replaces one with the same name (#1551)', () => 
     service.getServerStatus.mockResolvedValue({ status: 'connected' } as never);
   });
 
-  it('refuses a name already in use and leaves the existing server alone', async () => {
-    service.createServerConfig.mockResolvedValue({ success: false, nameTaken: true, error: 'Server "search" already exists' });
+  it('shows a server whose name is in use beside the other one, under the name it was saved with', async () => {
+    service.createServerConfig.mockResolvedValue({
+      success: true, data: { ...sameName, name: 'search-2', givenName: 'search' } as MCPServerConfig,
+    });
     const { result } = await renderLoaded();
 
     let added: Awaited<ReturnType<typeof result.current.addServer>> | undefined;
     await act(async () => { added = await result.current.addServer(sameName); });
 
-    expect(added).toEqual({ ok: false, nameTaken: true, error: 'Server "search" already exists' });
-    expect(service.updateServerConfig).not.toHaveBeenCalled();
-    expect(result.current.servers).toHaveLength(1);
-    expect(result.current.servers[0]).toMatchObject({ command: 'node', env: { KEY: 'kept' } });
+    expect(added).toEqual({ ok: true, savedAs: 'search-2' });
+    expect(service.getServerStatus).toHaveBeenLastCalledWith('search-2');
+    expect(result.current.servers).toMatchObject([
+      { name: 'search', command: 'node', env: { KEY: 'kept' }, status: 'connected' },
+      { name: 'search-2', shownName: 'search (search-2)', command: 'python', status: 'connected' },
+    ]);
   });
 
   it('shows a new server only after it was saved', async () => {
@@ -54,7 +58,7 @@ describe('adding a server never replaces one with the same name (#1551)', () => 
     let added: Awaited<ReturnType<typeof result.current.addServer>> | undefined;
     await act(async () => { added = await result.current.addServer(fresh); });
 
-    expect(added).toEqual({ ok: true });
+    expect(added).toEqual({ ok: true, savedAs: 'other' });
     expect(service.createServerConfig).toHaveBeenCalledWith(fresh);
     expect(result.current.servers.map((s) => s.name)).toEqual(['search', 'other']);
     expect(result.current.connectingServers.has('other')).toBe(false);
@@ -70,6 +74,7 @@ it('shows the new name at once when a person renames an app of another machine',
 
   await act(async () => { await result.current.updateServer({ ...saved, alwaysOn: true } as MCPServerConfig); });
   expect(result.current.servers[0].shownName).toBe('github · Studio PC');
+  service.updateServerConfig.mockResolvedValue({ success: true, data: { ...saved, name: 'My GitHub', shownName: undefined } as MCPServerConfig });
   await act(async () => { await result.current.updateServer({ ...saved, name: 'My GitHub' }, saved.name); });
   expect(result.current.servers[0]).toMatchObject({ name: 'My GitHub', shownName: undefined });
 });
@@ -82,7 +87,7 @@ it('keeps the saved app when a person may not change what it starts (#1970)', as
 
   let updated: Awaited<ReturnType<typeof result.current.updateServer>> | undefined;
   await act(async () => { updated = await result.current.updateServer({ ...existing, name: 'renamed', command: 'sh' } as MCPServerConfig, 'search'); });
-  expect(updated).toEqual({ ok: false, nameTaken: false, hostAccessRequired: true, error: 'Ask an admin.' });
+  expect(updated).toEqual({ ok: false, hostAccessRequired: true, error: 'Ask an admin.' });
   expect(result.current.servers[0]).toMatchObject({ name: 'search', command: 'node', status: 'connected' });
 
   await act(async () => { updated = await result.current.saveEnv('search', { KEY: 'other' }); });

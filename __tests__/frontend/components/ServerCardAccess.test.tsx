@@ -46,6 +46,14 @@ describe('Connected Apps card for keyboard and screen-reader users', () => {
     expect(onEdit).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps signing in next to the key when the app offers both', () => {
+    const config = { name: 'weather', transport: 'streamable', serverUrl: 'https://weather.example/mcp', env: {}, oauthScopes: ['read'],
+      requiredValues: ['Authorization', 'X-Region'] } as unknown as MCPServerConfig;
+    render(<ServerCard name="weather" status="requires_authentication" path="" enabled transport="streamable" serverConfig={config} onClick={jest.fn()} onEdit={jest.fn()} />);
+    expect(screen.getByText('mcp.card.needsKeyHelp X-Region')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^mcp\.card\.authenticate/ })).toBeInTheDocument();
+  });
+
   it.each([
     ['nothing saved', {}, true],
     ['turned off', { enableMcpApps: false, enableMcpSkills: false }, false],

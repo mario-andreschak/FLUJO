@@ -15,6 +15,11 @@
   { "do": "click", "role": "button", "name": "Close", "exact": true, "within": { "role": "dialog", "name": "Weather package" } },
   { "do": "expect-text", "text": "v1.1.0" },
   { "do": "expect-no-text", "text": "Update to v1.1.0" },
+  { "do": "goto", "route": "/mcp" },
+  { "do": "click", "role": "button", "name": "Open weather", "exact": true },
+  { "do": "select", "label": "Select tool", "option": "forecast" },
+  { "do": "shot", "out": "packages/updated-app.png" },
+  { "do": "goto", "route": "/packages" },
   { "do": "click", "role": "button", "name": "Uninstall", "exact": true },
   { "do": "click", "role": "button", "name": "Uninstall", "exact": true, "within": { "role": "dialog", "name": "Uninstall “Weather package”?" } },
   { "do": "expect-text", "text": "No packages installed yet." }

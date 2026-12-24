@@ -13,8 +13,9 @@ import { connect, createServer } from 'node:net';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { SSEClientTransport, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { SSEClientTransport, SseError, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import spawn from 'cross-spawn';
+import { Agent, fetch as undiciFetch } from 'undici';
 import { ProcessTree, endProcessTree, signalProgram } from './process-tree.mjs';
 
 /** Shorter than the time FLUJO gives a server to end by itself. */
@@ -22,6 +23,10 @@ const END_GRACE_MS = 1000;
 const LOOK_AGAIN_MS = 200;
 const HELD_OPEN_MS = 2000;
 const ENVIRONMENT = /\$\{env:([^}]+)\}/g;
+
+/** Node's own fetch gives up after five minutes without a byte. A tool may work for hours before it answers. */
+const patient = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
+const patientFetch = (url, init) => undiciFetch(url, { ...init, dispatcher: patient });
 
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const say = (text) => process.stderr.write(`${text}\n`);
@@ -150,9 +155,8 @@ async function main(endpointText, command, givenArgs) {
   const open = new Map();
   let initializeId;
 
-  transport = endpoint.type === 'sse'
-    ? new SSEClientTransport(url, { requestInit: { headers } })
-    : new StreamableHTTPClientTransport(url, { requestInit: { headers } });
+  const options = { requestInit: { headers }, fetch: patientFetch };
+  transport = endpoint.type === 'sse' ? new SSEClientTransport(url, options) : new StreamableHTTPClientTransport(url, options);
   transport.onmessage = (message) => {
     if ('id' in message && message.id !== undefined && !('method' in message)) {
       open.delete(message.id);
@@ -162,9 +166,21 @@ async function main(endpointText, command, givenArgs) {
     }
     answer(message);
   };
-  transport.onerror = (error) => { if (!ending) say(error.message); };
+  // The older kind keeps its session in one stream. A new stream is a new session that nobody has introduced itself
+  // to, so FLUJO starts the app again instead.
+  transport.onerror = (error) => {
+    if (ending) return;
+    say(error.message);
+    if (error instanceof SseError) void end(1);
+  };
   if (endpoint.type === 'sse') transport.onclose = () => { void end(1); };
-  await transport.start();
+  try {
+    await transport.start();
+  } catch (error) {
+    if (!ending) say(error.message);
+    await end(1);
+    return;
+  }
 
   take = (line) => {
     let message;

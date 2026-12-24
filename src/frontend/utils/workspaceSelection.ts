@@ -500,7 +500,10 @@ export function workspaceColor(workspace: string): string {
 }
 
 export interface WorkspaceInfo {
+  /** The stable folder name; links and saved choices use it. */
   name: string;
+  /** What people call it, when that differs from `name`. */
+  title?: string;
   color: string;
   isDefault: boolean;
   /** The workspace's projects (folders exposed to every MCP server). */

@@ -118,8 +118,11 @@ function weatherPackage(version, port, agentName = 'Weather helper') {
 async function weatherWorld({ baseUrl, stub, root }) {
   await connectStubModel({ baseUrl, stub });
   const port = await freePort();
-  const service = spawn(process.execPath, [path.join(root, '__tests__/mcp/fixtures/httpToolServer.mjs'), '--port', String(port)],
-    { stdio: 'inherit', env: { ...process.env, NEEDED_HEADER_KEY: 'weather' } });
+  const services = [];
+  const startService = (servicePort, tools = '') => services.push(spawn(process.execPath,
+    [path.join(root, '__tests__/mcp/fixtures/httpToolServer.mjs'), '--port', String(servicePort)],
+    { stdio: 'inherit', env: { ...process.env, NEEDED_HEADER_KEY: 'weather', MORE_TOOLS: tools } }));
+  startService(port);
   const others = Array.from({ length: 44 }, (_, index) => `Sample package ${String(index + 1).padStart(2, '0')}`);
   const registry = await startStandInRegistry(new Map([
     ...others.map((name) => [`feature-check/${name.replaceAll(' ', '-').toLowerCase()}`, { name, version: '1.0.0', description: 'One of many.' }]),
@@ -129,10 +132,10 @@ async function weatherWorld({ baseUrl, stub, root }) {
   const cleanup = async () => {
     const { packages } = await api(baseUrl, '/api/packages/installed');
     if (packages.some((pkg) => pkg.packageName === 'Weather package')) await api(baseUrl, '/api/packages/uninstall', { packageName: 'Weather package' });
-    service.kill();
+    for (const service of services) service.kill();
     await registry.close();
   };
-  return { registry, port, cleanup };
+  return { registry, startService, cleanup };
 }
 
 const appNames = async (baseUrl) => {
@@ -252,7 +255,7 @@ export const SETUPS = {
     before: weatherWorld,
   },
   'packages-update-uninstall.json': {
-    provides: 'the same stand-ins as packages-install-and-use.json, with version 1.0.0 of "Weather package" installed and 1.1.0 published since',
+    provides: 'the same stand-ins as packages-install-and-use.json, with version 1.0.0 of "Weather package" installed and 1.1.0 published since, whose app is at another address and has one tool more',
     async before(context) {
       const world = await weatherWorld(context);
       try {
@@ -261,7 +264,9 @@ export const SETUPS = {
           modelMappings: { [STUB_MODEL.id]: STUB_MODEL.id }, consentGranted: true,
         });
         expect(installed.ok, `The package did not install: ${JSON.stringify(installed.errors)}`);
-        world.registry.packages.set(WEATHER_PACKAGE, weatherPackage('1.1.0', world.port, 'Weather helper two'));
+        const newPort = await freePort();
+        world.startService(newPort, 'forecast');
+        world.registry.packages.set(WEATHER_PACKAGE, weatherPackage('1.1.0', newPort, 'Weather helper two'));
         return world;
       } catch (error) {
         await world.cleanup();

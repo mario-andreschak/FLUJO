@@ -44,6 +44,19 @@ describe('readMorePackages', () => {
     expect(ids(pages)).toEqual(['b', 'c', 'd', 'e']);
   });
 
+  it('misses nothing when a package is removed while it reads', async () => {
+    const { state, read } = registry(['a', 'b', 'c', 'd', 'e']);
+    const first = await readMorePackages(read);
+    const answer = read.getMockImplementation()!;
+    let reads = 0;
+    read.mockImplementation(async (page) => {
+      reads += 1;
+      if (reads === 2) state.names = ['b', 'c', 'd', 'e'];
+      return answer(page);
+    });
+    expect(ids(await readMorePackages(read, first))).toEqual(['b', 'c', 'd', 'e']);
+  });
+
   it('starts anew when the last page it read is gone', async () => {
     const { state, read } = registry(['a', 'b', 'c', 'd', 'e']);
     let pages = await readMorePackages(read, await readMorePackages(read));

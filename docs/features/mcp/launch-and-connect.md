@@ -14,8 +14,9 @@ them like every other local app. The person does not start anything by hand and 
   the program prints shows in the app's log.
 - Restart, turning the app off, deleting it and closing FLUJO all stop the program, everything it started, and its
   Docker container.
-- A key the package needs is asked for during the install. Without it the app is saved with the label "Needs a key" and
-  starts when the key is entered.
+- A key the package asks for is asked for during the install. FLUJO tries the app without it too, because many publishers
+  call a value required that is not. When that start fails, the app says "Needs a key" and why, and starts again when the
+  key is entered.
 
 An app saved by an older FLUJO that said "start it yourself" offers "Let FLUJO start it" on its settings page.
 
@@ -36,7 +37,8 @@ Such an app is a `stdio` config with one more field:
 - `${port}` in the address, the arguments and the environment is the free port chosen for this start.
 - `type` is `streamable` or `sse`. `headers` may name values from the environment as `${env:NAME}`; a header whose value
   is empty is not sent.
-- `requiredValues` lists the keys and settings the app cannot start without.
+- `requiredValues` lists the keys and settings the publisher calls required. A successful test without one, or removing its
+  row, takes it off the list.
 
 It stays a `stdio` config because the program is one FLUJO starts. Everything that guards those (consent for programs on
 this computer, isolation, private homes, stopping on exit) applies without a second copy of the rules.
@@ -49,6 +51,9 @@ FLUJO starts `bin/http-tool-server.mjs` in place of the program. This small brid
 2. asks the address until the program answers, for as long as the program runs,
 3. passes the messages between FLUJO and the program on,
 4. ends the program, its children and its container when FLUJO closes the connection, also after a crash of FLUJO.
+
+The bridge waits for an answer as long as the program runs, also for hours. The older HTTP kind (`sse`) keeps its session
+in one stream; when that breaks, the bridge ends and FLUJO starts the app again.
 
 If the address is fixed and something else already uses it, the bridge says so and waits until it is free.
 

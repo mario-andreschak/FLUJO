@@ -174,6 +174,31 @@ describe('ConfigureTab run, save and troubleshooting behavior', () => {
     expect(screen.getByLabelText('THE_KEY')).toHaveValue('k');
   });
 
+  describe('an online app whose publisher says it needs an Authorization header', () => {
+    const online = {
+      name: 'reddit', transport: 'streamable', serverUrl: 'https://reddit.example/mcp', headers: { Authorization: '' }, env: {},
+      requiredValues: ['Authorization'], disabled: false, rootPath: 'mcp-servers/reddit', _buildCommand: '', _installCommand: '',
+    } as MCPServerConfig;
+
+    it('is tested at once, and not asked for the header any more when it answers without one', async () => {
+      const onAdd = jest.fn().mockResolvedValue({ ok: true });
+      handleSubmitMock.mockImplementation((_event: unknown, config: MCPServerConfig) => onAdd(config));
+      render(<ConfigureTab initialConfig={online} onAdd={onAdd} onClose={jest.fn()} autoTestRun />);
+      await waitFor(() => expect(handleRunMock).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByLabelText('Authorization')).not.toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'mcp.local.addServer' }));
+      await waitFor(() => expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ requiredValues: [] })));
+    });
+
+    it('keeps asking, next to signing in, when it answers that it wants to know who asks', async () => {
+      handleRunMock.mockImplementation(async (...args: unknown[]) => { (args[10] as (capable: boolean) => void)(true); });
+      renderTab({ autoTestRun: true, onSaveAndAuthenticate: jest.fn() }, online);
+      await waitFor(() => expect(handleRunMock).toHaveBeenCalledTimes(1));
+      expect(screen.getByLabelText('Authorization')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save and authenticate' })).toBeInTheDocument();
+    });
+  });
+
   describe('save intent', () => {
     beforeEach(() => {
       const { handleSubmit } = jest.requireActual<typeof import('@/frontend/components/mcp/MCPServerManager/Modals/ServerModal/tabs/ConfigureTab/utils/formHandlers')>(
@@ -195,8 +220,8 @@ describe('ConfigureTab run, save and troubleshooting behavior', () => {
       expect(onAdd).toHaveBeenCalledWith(expect.objectContaining(initialConfig));
     });
 
-    it('stays open with the reason when the name is already taken (#1551)', async () => {
-      let refuse: (result: { ok: false; nameTaken: boolean }) => void = () => undefined;
+    it('stays open with the reason when the app could not be saved (#1551)', async () => {
+      let refuse: (result: { ok: false; error: string }) => void = () => undefined;
       const onAdd = jest.fn(() => new Promise<SaveServerResult>((resolve) => { refuse = resolve; }));
       const onClose = jest.fn();
       render(<ConfigureTab initialConfig={initialConfig} onAdd={onAdd} onClose={onClose} />);
@@ -204,16 +229,16 @@ describe('ConfigureTab run, save and troubleshooting behavior', () => {
       fireEvent.click(screen.getByRole('button', { name: 'mcp.local.addServer' }));
       await waitFor(() => expect(screen.getByRole('button', { name: 'mcp.local.addServer' })).toBeDisabled());
       fireEvent.click(screen.getByRole('button', { name: 'mcp.local.addServer' }));
-      refuse({ ok: false, nameTaken: true });
+      refuse({ ok: false, error: 'The command is empty.' });
 
-      expect(await screen.findByText('mcp.server.nameTaken')).toBeInTheDocument();
+      expect(await screen.findByText(/The command is empty\./)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'mcp.local.addServer' })).toBeEnabled();
       expect(onAdd).toHaveBeenCalledTimes(1);
       expect(onClose).not.toHaveBeenCalled();
     });
 
     it('keeps the dialog open and says why when this person may not change what the app starts (#1970)', async () => {
-      const onUpdate = jest.fn(async (): Promise<SaveServerResult> => ({ ok: false, nameTaken: false, hostAccessRequired: true }));
+      const onUpdate = jest.fn(async (): Promise<SaveServerResult> => ({ ok: false, hostAccessRequired: true }));
       const onClose = jest.fn();
       render(<ConfigureTab initialConfig={initialConfig} onAdd={jest.fn()} onUpdate={onUpdate} onClose={onClose} />);
       fireEvent.click(screen.getByRole('button', { name: 'mcp.local.updateServer' }));
@@ -223,7 +248,7 @@ describe('ConfigureTab run, save and troubleshooting behavior', () => {
 
     it('labels an existing server as Update and updates it through the real submit handler', async () => {
       const onAdd = jest.fn();
-      const onUpdate = jest.fn(async (): Promise<SaveServerResult> => ({ ok: true }));
+      const onUpdate = jest.fn(async (): Promise<SaveServerResult> => ({ ok: true, savedAs: 'local' }));
       const onClose = jest.fn();
       render(<ConfigureTab initialConfig={initialConfig} onAdd={onAdd} onUpdate={onUpdate} onClose={onClose} />);
 

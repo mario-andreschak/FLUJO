@@ -25,9 +25,15 @@ jest.mock('@/backend/services/mcp/config', () => ({
   saveConfig: (configs: unknown) => saveConfigMock(configs),
 }));
 
+const callToolMock = jest.fn();
 jest.mock('@/backend/services/mcp/tools', () => ({
   listServerTools: jest.fn(async () => ({ tools: [] })),
-  callTool: jest.fn(),
+  callTool: (...a: unknown[]) => callToolMock(...a),
+}));
+
+jest.mock('@/backend/services/mcp/isolation', () => ({
+  ...jest.requireActual('@/backend/services/mcp/isolation'),
+  assertMcpIsolationDispatch: jest.fn(async () => undefined),
 }));
 
 const createNewClientMock = jest.fn();
@@ -79,6 +85,65 @@ describe('updateServerConfig on a connected, still-enabled server', () => {
     // The connected server was re-applied: stale client closed + a fresh client built.
     expect(safelyCloseClientMock).toHaveBeenCalled();
     expect(createNewClientMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts the changed app for new calls and leaves a running call its connection until it ends', async () => {
+    const svc = new MCPService();
+    createNewClientMock.mockImplementation(makeClient);
+    const { lease: running } = await svc.acquireServerLease('srv');
+    shouldRecreateClientMock.mockReturnValue({ needsNewClient: true, reason: 'Command changed' });
+
+    await svc.updateServerConfig('srv', { command: 'y' } as any);
+
+    expect(safelyCloseClientMock).not.toHaveBeenCalled();
+    shouldRecreateClientMock.mockReturnValue({ needsNewClient: false });
+    const { lease: next } = await svc.acquireServerLease('srv');
+    expect(next!.client).not.toBe(running!.client);
+    next!.release();
+    expect(safelyCloseClientMock).not.toHaveBeenCalled();
+    running!.release();
+    expect(safelyCloseClientMock.mock.calls.map(([client]) => client)).toEqual([running!.client]);
+  });
+
+  it('closes a replaced connection at shutdown although a call still runs on it', async () => {
+    const svc = new MCPService();
+    createNewClientMock.mockImplementation(makeClient);
+    const { lease: running } = await svc.acquireServerLease('srv');
+    shouldRecreateClientMock.mockReturnValue({ needsNewClient: true, reason: 'Command changed' });
+    await svc.updateServerConfig('srv', { command: 'y' } as any);
+
+    await svc.disconnectAll('test');
+    expect(safelyCloseClientMock.mock.calls.map(([client]) => client)).toContain(running!.client);
+    safelyCloseClientMock.mockClear();
+    running!.release();
+    expect(safelyCloseClientMock).not.toHaveBeenCalled();
+  });
+
+  it('never starts an isolated app beside a connection it still has', async () => {
+    const isolated = { name: 'srv', transport: 'stdio', command: 'x', args: [], env: {}, disabled: false, isolation: { mode: 'container' } };
+    loadServerConfigsMock.mockResolvedValue([isolated]);
+    const svc = new MCPService();
+    createNewClientMock.mockImplementation(makeClient);
+    const { lease: running } = await svc.acquireServerLease('srv');
+
+    await svc.updateServerConfig('srv', { name: 'renamed' } as any);
+
+    expect(safelyCloseClientMock.mock.calls.map(([client]) => client)).toContain(running!.client);
+    running!.release();
+  });
+
+  it('a run that began before an app was renamed still reaches it by the old name', async () => {
+    const svc = new MCPService();
+    createNewClientMock.mockImplementation(makeClient);
+    await svc.connectServer('srv');
+    saveConfigMock.mockImplementation(async (configs: unknown) => {
+      loadServerConfigsMock.mockResolvedValue(configs);
+      return { success: true };
+    });
+    callToolMock.mockResolvedValue({ success: true, data: 'done' });
+
+    await svc.updateServerConfig('srv', { name: 'files' } as any);
+    expect(await svc.callTool('srv', 'read', {})).toEqual({ success: true, data: 'done' });
   });
 
   it('does NOT rebuild when nothing meaningful changed (cheap no-op)', async () => {
@@ -167,6 +232,36 @@ describe('static Authorization header OAuth-scope cleanup', () => {
 
     expect(result.success).toBe(true);
     expect(saveConfigMock).not.toHaveBeenCalled();
+  });
+
+  describe('an online app whose publisher says it needs an Authorization header nobody entered', () => {
+    const online = { name: 'online', transport: 'streamable', serverUrl: 'https://weather.example/mcp', headers: { Authorization: '' }, env: {},
+      disabled: false, requiredValues: ['Authorization'] };
+    const refuse = (error: Error) => createNewClientMock.mockReturnValue({ ...makeClient(), connect: jest.fn(async () => { throw error; }) });
+    const unauthorized = () => Object.assign(new Error('HTTP 401 Unauthorized'), { code: 401 });
+    beforeEach(() => loadServerConfigsMock.mockResolvedValue([online]));
+
+    it('connects when the app answers without it', async () => {
+      const svc = new MCPService();
+      expect(await svc.connectServer('online')).toMatchObject({ success: true });
+    });
+
+    it('offers signing in when the app does', async () => {
+      refuse(unauthorized());
+      expect(await new MCPService().connectServer('online')).toMatchObject({ requiresAuthentication: true, oauthCapable: true });
+      expect((saveConfigMock.mock.calls[0][0] as Map<string, { oauthScopes?: string[] }>).get('online')?.oauthScopes).toEqual(['read']);
+    });
+
+    it.each([['refuses to answer', unauthorized(), undefined], ['fails', new Error('Which region?'), expect.stringContaining('Which region?')]])(
+      'names it when the app %s', async (_how, error, reason) => {
+        probeOAuthSupportMock.mockResolvedValue({ oauthCapable: false });
+        refuse(error);
+        const svc = new MCPService();
+        await svc.connectServer('online');
+        expect(await svc.getServerStatus('online')).toMatchObject({
+          status: 'requires_authentication', message: expect.stringContaining('Authorization'), ...(reason ? { stderrOutput: reason } : {}),
+        });
+      });
   });
 
   it('does not infer or persist OAuth when an explicit Authorization header is rejected', async () => {
