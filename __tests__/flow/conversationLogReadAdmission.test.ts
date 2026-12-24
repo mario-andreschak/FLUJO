@@ -23,13 +23,17 @@ it('preserves all events/order and giant UTF-8 lines across buffers while skippi
   expect(await readConversationLog('canonical')).toEqual(events);
   expect(await fs.readFile(path.join(directory, 'canonical.jsonl'), 'utf8')).toBe(bytes);
 });
-it('rejects memory pressure from descriptor metadata before allocation/read and closes it', async () => {
+it('waits for the reads that run when memory is short, and reads a log that is alone', async () => {
   const heap = v8.getHeapStatistics();
   jest.spyOn(v8, 'getHeapStatistics').mockReturnValue({ ...heap, heap_size_limit: heap.used_heap_size + 64 * 1024 * 1024 });
-  const read = jest.fn(); const close = jest.fn(async () => {});
-  jest.spyOn(fs, 'open').mockResolvedValueOnce({ stat: async () => ({ isFile: () => true, size: 100 }), read, close } as never);
-  await expect(readConversationLog('pressure')).rejects.toMatchObject({ code: 'CONVERSATION_LOG_READ_MEMORY', status: 503 });
-  expect(read).not.toHaveBeenCalled(); expect(close).toHaveBeenCalledTimes(1);
+  await write('pressure', `${JSON.stringify(entry(0))}\n`);
+  let release!: () => void, read = false;
+  const other = withConversationLogReadAdmission(0, () => new Promise<void>(resolve => { release = resolve; }));
+  const waiting = readConversationLog('pressure').then(events => { read = true; return events; });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(read).toBe(false);
+  release(); await other;
+  expect(await waiting).toEqual([entry(0)]);
 });
 it('holds admission through asynchronous projection and queues a fifth history instead of refusing it', async () => {
   await Promise.all([0, 1, 2, 3, 4].map(i => write(`parallel${i}`, JSON.stringify(entry(i)) + '\n')));

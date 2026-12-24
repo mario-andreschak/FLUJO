@@ -1,13 +1,11 @@
 import type { SharedState } from './types';
-import type { FlujoChatMessage } from '@/shared/types/chat';
+import { tellsContextUsage } from './shownMessages';
 import type { ConversationContextInfo } from '@/shared/types/model/contextUsage';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
 import { contextUsageFromCompletion } from '@/backend/services/model/adapters/contextUsage';
 import { resolveOpenRouterMediaRoute } from '@/backend/services/model/adapters/openrouterMediaRouting';
 import { isSelfOrchestratingAdapter } from '@/shared/types/model/provider';
-
-export const tellsContextUsage = (message: FlujoChatMessage): boolean => message.contextUsage !== undefined || !!message.usage;
 
 /** Last reported context is a snapshot, never a sum of agent-run token usage. */
 export async function buildContextInfo(

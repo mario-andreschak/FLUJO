@@ -469,14 +469,12 @@ export async function replaceConversationTranscript(
       for (const message of captured) if (message.role !== 'system') replacementEvents++;
       // Seal the reserved high-water mark in the final durable event, so a
       // cold scan after restart cannot regress a successfully rewritten cursor.
+      const id = crypto.randomUUID();
       function* events(): Generator<ExecutionEvent> {
-        let rewriteSeq = rewriteEnd - given.size - replacementEvents;
-        for (const messageId of given) yield { type: 'message:removed', messageId, conversationId,
-          seq: rewriteSeq++, timestamp: Date.now() } as ExecutionEvent;
-        for (const message of captured) {
-          if (message.role !== 'system') yield { type: 'message', message, conversationId,
-            seq: rewriteSeq++, timestamp: Date.now() } as ExecutionEvent;
-        }
+        let left = given.size + replacementEvents;
+        const place = () => ({ conversationId: conversationId!, seq: rewriteEnd - left, timestamp: Date.now(), rewrite: { id, left: --left } });
+        for (const messageId of given) yield { type: 'message:removed', messageId, ...place() };
+        for (const message of captured) if (message.role !== 'system') yield { type: 'message', message, ...place() };
       }
       const start = writer.position();
       await commitConversationWrite(state, () => writer.append(events()));
@@ -541,6 +539,7 @@ async function startsAtLine(handle: Awaited<ReturnType<typeof fs.open>>, offset:
 
 /**
  * Reads the log after `covered`, one event at a time, or all of it when the log has no line there.
+ * A rewrite of the transcript that a crash cut short is left out: the chat is what it was before.
  * Accepting an event a second time changes nothing, so that is always safe. Resolves to where the
  * log ends now, or to undefined without a log. `consume` still runs within the memory this read
  * was granted.
@@ -570,13 +569,20 @@ async function foldConversationLog<T = LogPosition | undefined>(
       const decoder = new StringDecoder('utf8');
       let fragments: string[] = [];
       let skipped = 0, sequence = covered?.sequence ?? -1;
+      let rewrite: ExecutionEvent[] = [];
+      const take = (event: ExecutionEvent) => {
+        if (rewrite[0]?.rewrite!.id !== event.rewrite?.id) rewrite = [];
+        if (!event.rewrite) { accept(event); return; }
+        rewrite.push(event);
+        if (event.rewrite.left === 0) rewrite.forEach(accept);
+      };
       const parse = (line: string) => {
         if (!line.trim()) return;
         let event: ExecutionEvent;
         try { event = JSON.parse(line) as ExecutionEvent; } catch { skipped++; return; }
         if (!event) return;
         if (Number.isSafeInteger(event.seq)) sequence = Math.max(sequence, event.seq);
-        accept(event);
+        take(event);
       };
       const split = (text: string) => {
         let from = 0;

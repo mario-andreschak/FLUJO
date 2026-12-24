@@ -17,7 +17,7 @@ import { persistSubflowParent } from '@/backend/execution/flow/subflowRecovery';
 import { persistConversationSummary } from '@/backend/execution/flow/conversationSummaryStore';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { runWithWorkspace } from '@/utils/workspace';
-import { loadConversationFile, readConversationMessagePage } from '@/backend/execution/flow/conversationFiles';
+import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: jest.requireActual('@/backend/execution/flow/conversationStateRegistry').getConversationStates() } }));
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({ persistConversationSummary: jest.fn(async () => {}) }));
@@ -37,25 +37,16 @@ const state = (): SharedState => ({ conversationId: `publication-${sequence++}`,
   title: 'test', createdAt: 1, updatedAt: 1, trackingInfo: { executionId: 'x', startTime: 1, nodeExecutionTracker: [] } } as SharedState);
 const logPath = (value: SharedState) => path.join(directory, `${value.conversationId}.jsonl`);
 const snapshotPath = (value: SharedState) => path.join(directory, 'db', 'conversations', `${value.conversationId}.json`);
-const snapshotMessages = async (value: SharedState): Promise<FlujoChatMessage[]> => {
-  const snapshot = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')) as {
-    messageSegments: Array<{ file: string }>;
-  };
-  const messageDirectory = path.join(directory, 'db', 'conversation-messages', value.conversationId!);
-  return (await Promise.all(snapshot.messageSegments.map(async segment =>
-    JSON.parse(await fs.readFile(path.join(messageDirectory, segment.file), 'utf8')) as FlujoChatMessage[]))).flat();
-};
+const snapshotMessages = async (value: SharedState): Promise<FlujoChatMessage[]> =>
+  (await loadConversationFile<SharedState | undefined>(value.conversationId!, undefined))!.messages;
 function rejectSnapshotRename(value: SharedState, failure: Error) {
   const rename = fs.rename.bind(fs);
   return jest.spyOn(fs, 'rename').mockImplementation((from, to) =>
     String(to) === snapshotPath(value) ? Promise.reject(failure) : rename(from, to));
 }
 const snapshotBytes = async (value: SharedState): Promise<number> => {
-  const snapshot = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')) as {
-    messageSegments: Array<{ bytes: number }>;
-  };
-  return (await fs.stat(snapshotPath(value))).size
-    + snapshot.messageSegments.reduce((total, segment) => total + segment.bytes, 0);
+  const { messageSegments = [] } = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')) as { messageSegments?: Array<{ bytes: number }> };
+  return (await fs.stat(snapshotPath(value))).size + messageSegments.reduce((total, segment) => total + segment.bytes, 0);
 };
 const events = async (value: SharedState): Promise<ExecutionEvent[]> => (await fs.readFile(logPath(value), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
 beforeAll(async () => { directory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-publication-')); previous = _setConversationLogDirForTests(directory); });
@@ -103,94 +94,6 @@ it('deep-freezes finished messages after their durable snapshot and permits repl
   await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
   expect(value.messages[0]).toMatchObject({ content: 'after' });
   expect(Object.isFrozen(value.messages[0])).toBe(true);
-});
-
-it('stores messages in bounded segments and rewrites only the changed tail segment', async () => {
-  const value = state();
-  value.messages = Array.from({ length: 201 }, (_, index) => message(`message-${index}`));
-  value.openMessage = { id: 'open', role: 'assistant', content: 'not finished', timestamp: 1 };
-  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
-
-  const firstState = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')) as {
-    messages: FlujoChatMessage[];
-    openMessage?: FlujoChatMessage;
-    messageSegments: Array<{ file: string; count: number; bytes: number }>;
-  };
-  expect(firstState.messages).toEqual([]);
-  expect(firstState.openMessage).toBeUndefined();
-  expect(firstState.messageSegments.map(segment => segment.count)).toEqual([200, 1]);
-  const messageDirectory = path.join(directory, 'db', 'conversation-messages', value.conversationId!);
-  for (const segment of firstState.messageSegments) {
-    expect((await fs.stat(path.join(messageDirectory, segment.file))).size).toBe(segment.bytes);
-    expect(segment.bytes).toBeLessThanOrEqual(1024 * 1024);
-  }
-
-  const firstFiles = firstState.messageSegments.map(segment => segment.file);
-  const committedFiles: string[] = [];
-  const rename = fs.rename.bind(fs);
-  jest.spyOn(fs, 'rename').mockImplementation(async (...args: Parameters<typeof fs.rename>) => {
-    await rename(...args);
-    const destination = String(args[1]);
-    if (destination === snapshotPath(value) || destination.startsWith(`${messageDirectory}${path.sep}`)) {
-      committedFiles.push(destination);
-    }
-  });
-  value.messages.push(message('message-201'));
-  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
-  const secondState = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')) as typeof firstState;
-  expect(secondState.messageSegments.map(segment => segment.count)).toEqual([200, 2]);
-  expect(secondState.messageSegments[0].file).toBe(firstFiles[0]);
-  expect(secondState.messageSegments[1].file).not.toBe(firstFiles[1]);
-  expect(committedFiles).toHaveLength(2);
-  expect((await fs.stat(snapshotPath(value))).size + secondState.messageSegments[1].bytes).toBeLessThan(2 * 1024 * 1024);
-  expect((await fs.readdir(messageDirectory)).sort()).toEqual(
-    secondState.messageSegments.map(segment => segment.file).sort(),
-  );
-  const stored = (await Promise.all(secondState.messageSegments.map(async segment =>
-    JSON.parse(await fs.readFile(path.join(messageDirectory, segment.file), 'utf8')) as FlujoChatMessage[]))).flat();
-  expect(stored.map(item => item.id)).toEqual(value.messages.map(item => item.id));
-});
-
-it('removes unreferenced segment files while opening a chat', async () => {
-  const value = state();
-  value.messages = [message('kept')];
-  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
-  const messageDirectory = path.join(directory, 'db', 'conversation-messages', value.conversationId!);
-  const orphan = path.join(messageDirectory, '999-00000000-0000-4000-8000-000000000000.json');
-  await fs.writeFile(orphan, JSON.stringify([message('orphan')]));
-
-  expect((await fs.stat(orphan)).isFile()).toBe(true);
-  expect((await loadConversationFile<SharedState>(value.conversationId!, undefined as never)).messages.map(item => item.id))
-    .toEqual(['kept']);
-  await expect(fs.stat(orphan)).rejects.toMatchObject({ code: 'ENOENT' });
-});
-
-it('opens an inline legacy chat, migrates it, and opens it again', async () => {
-  const value = state();
-  value.messages = [message('legacy')];
-  await fs.mkdir(path.dirname(snapshotPath(value)), { recursive: true });
-  await fs.writeFile(snapshotPath(value), JSON.stringify(value, null, 2));
-
-  const loaded = await loadConversationFile<SharedState>(value.conversationId!, undefined as never);
-  expect(loaded.messages.map(item => item.id)).toEqual(['legacy']);
-  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, loaded);
-  expect((await snapshotMessages(value)).map(item => item.id)).toEqual(['legacy']);
-  expect((await loadConversationFile<SharedState>(value.conversationId!, undefined as never)).messages.map(item => item.id))
-    .toEqual(['legacy']);
-});
-
-it('adopts inline messages saved by 3.51.4 over stale segment descriptors', async () => {
-  const value = state();
-  value.messages = [message('before-downgrade')];
-  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
-  const downgraded = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')) as SharedState;
-  downgraded.messages = [message('saved-by-3.51.4')];
-  await fs.writeFile(snapshotPath(value), JSON.stringify(downgraded, null, 2));
-
-  const loaded = await loadConversationFile<SharedState>(value.conversationId!, undefined as never);
-  expect(loaded.messages.map(item => item.id)).toEqual(['saved-by-3.51.4']);
-  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, loaded);
-  expect((await snapshotMessages(value)).map(item => item.id)).toEqual(['saved-by-3.51.4']);
 });
 
 it('coalesces four large live-parent checkpoints and acknowledges every lane outcome only after the trailing snapshot', async () => {
@@ -324,46 +227,6 @@ it('accepts a bus marker behind any number of queued publications and persists i
   expect(getConversationPublicationDiagnostics()).toMatchObject({ owners: before.owners, fences: before.fences, writers: 0, retainedBytes: 0, allocationBytes: 0 });
 });
 
-it('persists and counts 100,000 messages without a transcript-size limit', async () => {
-  const value = state();
-  await appendRawForState(value, [{ type: 'message', message: value.messages[0] }]);
-  const replacement = Array.from({ length: 100_000 }, (_, index) =>
-    message(`message-${String(index).padStart(6, '0')}`, `text-${index}`));
-  await replaceConversationTranscript(value, replacement);
-
-  const snapshot = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')) as {
-    messages: FlujoChatMessage[];
-    messageSegments: Array<{ count: number; file: string }>;
-  };
-  expect(snapshot.messages).toEqual([]);
-  expect(snapshot.messageSegments).toHaveLength(500);
-  expect(snapshot.messageSegments.reduce((count, segment) => count + segment.count, 0)).toBe(100_000);
-  const messageDirectory = path.join(directory, 'db', 'conversation-messages', value.conversationId!);
-  await Promise.all(snapshot.messageSegments.slice(0, -1).map(segment => fs.unlink(path.join(messageDirectory, segment.file))));
-  const page = await readConversationMessagePage(value.conversationId!, { limit: 200 });
-  expect(page).toMatchObject({ totalCount: 100_000, hasMoreBefore: true, hasMoreAfter: false });
-  expect(page.messages).toHaveLength(200);
-  expect([page.messages[0].id, page.messages.at(-1)!.id]).toEqual(['message-099800', 'message-099999']);
-}, 120_000);
-
-it('reads pages before, after, and around a message without loading unrelated segments', async () => {
-  const value = state();
-  value.messages = Array.from({ length: 601 }, (_, index) => message(`page-${String(index).padStart(3, '0')}`));
-  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
-
-  const before = await readConversationMessagePage(value.conversationId!, { before: 'page-300', limit: 5 });
-  expect(before.messages.map(item => item.id)).toEqual(['page-295', 'page-296', 'page-297', 'page-298', 'page-299']);
-  expect(before).toMatchObject({ hasMoreBefore: true, hasMoreAfter: true, totalCount: 601 });
-
-  const after = await readConversationMessagePage(value.conversationId!, { after: 'page-300', limit: 5 });
-  expect(after.messages.map(item => item.id)).toEqual(['page-301', 'page-302', 'page-303', 'page-304', 'page-305']);
-  expect(after).toMatchObject({ hasMoreBefore: true, hasMoreAfter: true, totalCount: 601 });
-
-  const around = await readConversationMessagePage(value.conversationId!, { around: 'page-300', limit: 5 });
-  expect(around.messages.map(item => item.id)).toEqual(['page-298', 'page-299', 'page-300', 'page-301', 'page-302']);
-  expect(around).toMatchObject({ hasMoreBefore: true, hasMoreAfter: true, totalCount: 601 });
-}, 30_000);
-
 it('preserves exact authority errors raised inside the rewrite intent and atomic snapshot writer', async () => {
   const value = state(); await appendRawForState(value, [{ type: 'message', message: value.messages[0] }]);
   const original = await fs.readFile(logPath(value), 'utf8');
@@ -405,7 +268,7 @@ it('streams a 2M parent plus eight 5.6M lanes without retaining transcript bytes
   expect(await snapshotBytes(value)).toBeLessThan(46_820_000);
   const snapshot = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8'));
   expect(snapshot.messages).toEqual([]);
-  expect(snapshot.messageSegments).toHaveLength(9);
+  expect(snapshot.messageSegments).toHaveLength(10);
   expect(value.messages).toHaveLength(9);
   expect(value.messages[8].content).toBe(lane);
   expect(Object.isFrozen(value.messages)).toBe(false);

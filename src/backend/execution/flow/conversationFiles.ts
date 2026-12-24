@@ -8,6 +8,7 @@ import {
   isInModelContext,
   mergeShownMessages,
   setChatHistory,
+  tellsContextUsage,
   type ChatHistory,
   type LogPosition,
 } from './shownMessages';
@@ -216,7 +217,8 @@ async function saveGroup(conversationId: string, home: string, position: number,
   const file = `${position}-${randomUUID()}.json`;
   await saveItem(segmentStorageKey(conversationId, file), messages);
   group.saved = { home, segment: { file, count: messages.length, bytes, idMarks: idMarks(messages),
-    firstId: first.id, lastId: last.id, firstAt: first.timestamp, lastAt: last.timestamp } };
+    firstId: first.id, lastId: last.id, firstAt: first.timestamp, lastAt: last.timestamp,
+    ...(messages.some(message => isInModelContext(message) && tellsContextUsage(message)) ? { tellsContextUsage: true } : {}) } };
 }
 
 /** Settles only when no task is running any more, also after a failure. */
@@ -247,6 +249,11 @@ export function captureChat(state: object): CapturedChat {
   return { messages, logged: history.logged.list().slice(), history };
 }
 
+function holdsEvery(logged: readonly FlujoChatMessage[], messages: readonly FlujoChatMessage[]): boolean {
+  const ids = new Set(logged.map(message => message.id));
+  return messages.every(message => message.role === 'system' || ids.has(message.id));
+}
+
 /**
  * Saves a captured chat inside its publication. `metadata` is the captured rest of the state.
  * A chat whose log does not hold its messages yet is saved in one piece, so that FLUJO 3.51.4
@@ -257,8 +264,7 @@ export async function writeConversationFile(conversationId: string, metadata: ob
   await withWorkspaceMutation(() => withConversationPublicationIntent(conversationId, async () => {
     const present = await filesOf(home);
     const { covered } = chat.history;
-    const logged = new Set(chat.logged.map(message => message.id));
-    chat.history.holdsChat ||= chat.messages.every(message => message.role === 'system' || logged.has(message.id));
+    chat.history.holdsChat ||= holdsEvery(chat.logged, chat.messages);
     const groups: MessageGroup[] = [];
     let saved: SavedChat = { ...metadata, messages: chat.messages as FlujoChatMessage[] };
     if (covered && covered.offset > 0 && chat.history.holdsChat) {
@@ -447,8 +453,9 @@ export async function* savedConversationMessages(
   conversationId: string,
   saved: object,
   order: 'forwards' | 'backwards' = 'forwards',
+  among: (segment: ConversationMessageSegment) => unknown = () => true,
 ): AsyncGenerator<readonly FlujoChatMessage[]> {
-  const segments = segmentsOf(saved as SavedChat);
+  const segments = segmentsOf(saved as SavedChat)?.filter(among);
   if (!segments) { yield (saved as SavedChat).messages ?? []; return; }
   const home = conversationMessageFiles(conversationId);
   for (const segment of order === 'forwards' ? segments : segments.toReversed()) {
@@ -456,13 +463,14 @@ export async function* savedConversationMessages(
   }
 }
 
-/** The newest message the AI was given that `matches`. */
+/** The newest message the AI was given that `matches`, looked for in the files `among` lets through. */
 export async function findLastSavedMessage(
   conversationId: string,
   saved: object,
   matches: (message: FlujoChatMessage) => boolean,
+  among?: (segment: ConversationMessageSegment) => unknown,
 ): Promise<FlujoChatMessage | undefined> {
-  for await (const messages of savedConversationMessages(conversationId, saved, 'backwards')) {
+  for await (const messages of savedConversationMessages(conversationId, saved, 'backwards', among)) {
     const found = messages.findLast(message => isInModelContext(message) && matches(message));
     if (found) return found;
   }

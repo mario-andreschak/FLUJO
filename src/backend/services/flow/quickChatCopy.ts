@@ -1,6 +1,6 @@
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
+import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { isQuickChatFlowId, quickChatFlowId } from '@/utils/shared/quickChat';
 
 const SOURCE_ID = /^quickchat-([A-Za-z0-9_-]{1,64})$/;
@@ -16,7 +16,7 @@ export async function copyQuickChatSetup(
   const sourceId = SOURCE_ID.exec(sourceFlowId)?.[1];
   if (!sourceId) return null;
   const source = getConversationStates().get(sourceId)
-    ?? await loadConversationFile<SharedState | undefined>(sourceId, undefined);
+    ?? await loadConversationFileMetadata<SharedState>(sourceId);
   if (!source?.flowSnapshot || !isQuickChatFlowId(source.flowId)) return null;
   const flowId = quickChatFlowId(conversationId);
   return {

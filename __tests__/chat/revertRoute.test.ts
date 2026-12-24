@@ -124,7 +124,7 @@ describe('conversation revert route', () => {
     expect(state.codexSessions).toEqual({ process: { ...metadata, forkRequired: true } });
     expect(metadata).not.toHaveProperty('forkRequired');
     expect(appendRawForStateMock).toHaveBeenCalledWith(state, [
-      { type: 'message:removed', messageId: 'm3' }, { type: 'message:removed', messageId: 'm4' },
+      { type: 'message:removed', messageId: 'm4', fromChat: true }, { type: 'message:removed', messageId: 'm3', fromChat: true },
     ]);
   });
 
@@ -218,8 +218,8 @@ describe('conversation revert route', () => {
     expect(appendRawForStateMock).toHaveBeenCalledWith(
       expect.objectContaining({ messages: [] }),
       [
-        { type: 'message:removed', messageId: 'm1' },
-        { type: 'message:removed', messageId: 'm2' },
+        { type: 'message:removed', messageId: 'm2', fromChat: true },
+        { type: 'message:removed', messageId: 'm1', fromChat: true },
       ],
     );
   });

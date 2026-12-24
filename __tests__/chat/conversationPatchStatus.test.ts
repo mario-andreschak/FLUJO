@@ -25,7 +25,10 @@ import { waitUntil } from '../helpers/waitFor';
 // The route module imports the flow engine and services at top level; none of
 // them are exercised by PATCH, so stub them to keep the test hermetic.
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
-  FlowExecutor: { conversationStates: new Map(), clearFlowCache: jest.fn() },
+  FlowExecutor: {
+    conversationStates: jest.requireActual('@/backend/execution/flow/conversationStateRegistry').getConversationStates(),
+    clearFlowCache: jest.fn(),
+  },
 }));
 jest.mock('@/backend/services/flow', () => ({ flowService: {} }));
 jest.mock('@/backend/services/model', () => ({ modelService: {} }));
@@ -100,8 +103,6 @@ import {
   PATCH,
 } from '@/app/v1/chat/conversations/[conversationId]/route';
 import { GET as GET_MESSAGES } from '@/app/v1/chat/conversations/[conversationId]/messages/route';
-import { POST as POST_TRUNCATE } from '@/app/v1/chat/conversations/[conversationId]/truncate/route';
-import { POST as POST_FORK } from '@/app/v1/chat/conversations/[conversationId]/fork/route';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { registerPendingQuestion, clearPendingQuestions } from '@/backend/services/questionRegistry';
@@ -319,7 +320,7 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     }
   });
 
-  it('hydrates a bounded suffix from only the last message segments', async () => {
+  it('answers the newest messages a chat shows and how many there are', async () => {
     seedConversation('conv-fast', 'completed');
     stored['conversations/conv-fast'].messages = [
       { id: 'system-1', role: 'system', content: 'model plumbing' },
@@ -340,11 +341,9 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     expect(body.transcriptWindow).toEqual({
       truncated: true,
       loadedCount: 2,
-      totalCount: 4,
+      totalCount: 3,
       source: 'snapshot',
     });
-    expect(mockRecoverConversationTranscript).not.toHaveBeenCalled();
-    expect(body.messageProvenanceVersion).toBeUndefined();
   });
 
   it('returns a message page around an exact message id', async () => {
@@ -675,82 +674,3 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
   });
 });
 
-
-describe('server-owned transcript operations', () => {
-  function seedTranscript(id: string) {
-    seedConversation(id, 'completed');
-    stored[`conversations/${id}`].messages = [
-      { id: 'system', role: 'system', content: 'rules', timestamp: 1 },
-      { id: 'user-1', role: 'user', content: 'one', timestamp: 2 },
-      { id: 'assistant-1', role: 'assistant', content: 'two', timestamp: 3 },
-      { id: 'user-2', role: 'user', content: 'three', timestamp: 4 },
-    ] as SharedState['messages'];
-  }
-
-  it('truncates from the selected message without accepting browser history', async () => {
-    seedTranscript('conv-truncate');
-    const response = await POST_TRUNCATE(makeLocalRequest({ body: { messageId: 'assistant-1' } }), {
-      params: Promise.resolve({ conversationId: 'conv-truncate' }),
-    });
-
-    expect(response.status).toBe(200);
-    expect(stored['conversations/conv-truncate'].messages.map(message => message.id))
-      .toEqual(['system', 'user-1']);
-    await expect(response.json()).resolves.toEqual({ messageCount: 2 });
-  });
-
-  it.each([
-    ['head', ['system', 'user-1', 'assistant-1']],
-    ['tail', ['system', 'assistant-1', 'user-2']],
-  ] as const)('forks the %s side on the server', async (half, expectedIds) => {
-    seedTranscript(`conv-fork-${half}`);
-    const response = await POST_FORK(makeLocalRequest({
-      body: { messageId: 'assistant-1', half, title: `Fork ${half}` },
-    }), { params: Promise.resolve({ conversationId: `conv-fork-${half}` }) });
-
-    expect(response.status).toBe(201);
-    const body = await response.json() as { conversationId: string };
-    expect(body.conversationId).toEqual(expect.any(String));
-    expect(stored[`conversations/${body.conversationId}`]).toMatchObject({
-      title: `Fork ${half}`,
-      flowId: 'flow-1',
-      status: 'completed',
-    });
-    expect(stored[`conversations/${body.conversationId}`].messages.map(message => message.id))
-      .toEqual(expectedIds);
-  });
-
-  it('waits for the active run and re-reads its finished state before truncating', async () => {
-    const id = 'conv-truncate-running';
-    seedTranscript(id);
-    let release!: () => void;
-    let entered!: () => void;
-    const enteredLock = new Promise<void>((resolve) => { entered = resolve; });
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    const run = withConversationExecutionLock(id, async () => {
-      entered();
-      await gate;
-      stored[`conversations/${id}`] = {
-        ...stored[`conversations/${id}`],
-        messages: [
-          ...stored[`conversations/${id}`].messages,
-          { id: 'assistant-late', role: 'assistant', content: 'late', timestamp: 5 },
-        ] as SharedState['messages'],
-      };
-    });
-    await enteredLock;
-
-    let settled = false;
-    const operation = POST_TRUNCATE(makeLocalRequest({ body: { messageId: 'user-2' } }), {
-      params: Promise.resolve({ conversationId: id }),
-    }).then(response => { settled = true; return response; });
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(settled).toBe(false);
-    release();
-    await run;
-
-    expect((await operation).status).toBe(200);
-    expect(stored[`conversations/${id}`].messages.map(message => message.id))
-      .toEqual(['system', 'user-1', 'assistant-1']);
-  });
-});

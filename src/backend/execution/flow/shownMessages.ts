@@ -12,6 +12,7 @@ type ChatEvent = ExecutionEvent | RawExecutionEvent;
 
 export const isNestedStep = (message: FlujoChatMessage): boolean => (message.depth ?? 0) > 0;
 export const isInModelContext = (message: FlujoChatMessage): boolean => !message.outOfContext && !isNestedStep(message);
+export const tellsContextUsage = (message: FlujoChatMessage): boolean => message.contextUsage !== undefined || !!message.usage;
 
 /** The messages that logged events describe, one event at a time. */
 export class LoggedMessages {

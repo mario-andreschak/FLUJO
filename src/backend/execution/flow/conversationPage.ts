@@ -1,6 +1,5 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { StorageKey } from '@/shared/types/storage';
-import { tellsContextUsage } from './conversationContextInfo';
 import {
   findLastSavedMessage,
   loadConversationFile,
@@ -14,7 +13,7 @@ import { flushConversationLogForRead, hasMessagesAfter, recoverConversationTrans
 import { getConversationStates } from './conversationStateRegistry';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { isInterruptedRun, reconcileInterruptedRecovery } from './recoveryCheckpoint';
-import { displayedMessage, isInModelContext } from './shownMessages';
+import { displayedMessage, isInModelContext, tellsContextUsage } from './shownMessages';
 import type { SharedState } from './types';
 
 /** A chat, or one page of it, as a person sees it. */
@@ -52,7 +51,7 @@ export async function readConversationPage(
         source: 'durable-log',
         contextUsage: page.hasMoreAfter ? undefined
           : page.messages.findLast(message => isInModelContext(message) && tellsContextUsage(message))
-            ?? await findLastSavedMessage(conversationId, saved, tellsContextUsage),
+            ?? await findLastSavedMessage(conversationId, saved, tellsContextUsage, segment => segment.tellsContextUsage),
       };
     }
   }

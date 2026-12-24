@@ -7,7 +7,7 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
   FlowExecutor: { conversationStates: new Map(), clearFlowCache: jest.fn() },
 }));
 jest.mock('@/utils/storage/backend', () => ({
-  loadItem: jest.fn(), loadCollectionItem: jest.fn(), deleteCollectionItem: jest.fn(),
+  loadItem: jest.fn(), deleteCollectionItem: jest.fn(),
   saveCollectionItem: jest.fn(), assertSafeCollectionId: jest.fn(),
 }));
 jest.mock('@/backend/execution/flow/persistConversationState', () => ({ persistConversationState: jest.fn() }));
@@ -25,7 +25,7 @@ jest.mock('@/frontend/components/Chat', () => ({}));
 import { POST as cancel } from '@/app/v1/chat/conversations/[conversationId]/cancel/route';
 import { POST as inject } from '@/app/v1/chat/conversations/[conversationId]/inject/route';
 import { DELETE as bulkDelete } from '@/app/v1/chat/conversations/route';
-import { loadItem, loadCollectionItem, deleteCollectionItem } from '@/utils/storage/backend';
+import { loadItem, deleteCollectionItem } from '@/utils/storage/backend';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -43,7 +43,6 @@ beforeEach(() => {
   FlowExecutor.conversationStates.clear();
   ids.forEach(unmarkConversationDeleted);
   (loadItem as jest.Mock).mockReset();
-  (loadCollectionItem as jest.Mock).mockReset();
 });
 afterEach(() => ids.forEach(unmarkConversationDeleted));
 
@@ -69,7 +68,7 @@ it.each([
 
 it('bulk deletion drains more than four cold records with at most four concurrent loads', async () => {
   let active = 0, maximum = 0, started = 0;
-  (loadCollectionItem as jest.Mock).mockImplementation(async () => {
+  (loadItem as jest.Mock).mockImplementation(async () => {
     maximum = Math.max(maximum, ++active);
     started++;
     // Each load stays busy until four run at once (or no more are left to start),
@@ -85,7 +84,7 @@ it('bulk deletion drains more than four cold records with at most four concurren
   expect(await response.json()).toEqual({ deleted: ids.length, errors: 0 });
   expect(maximum).toBe(4);
   expect(active).toBe(0);
-  expect(loadCollectionItem).toHaveBeenCalledTimes(ids.length);
+  expect(loadItem).toHaveBeenCalledTimes(ids.length);
   for (const id of ids) {
     expect(deleteCollectionItem).toHaveBeenCalledWith('conversations', id);
     expect(deleteConversationLog).toHaveBeenCalledWith(id);
@@ -98,8 +97,8 @@ it('bulk deletion drains more than four cold records with at most four concurren
 
 it('bulk pressure preserves successful deletions and reports only pressure ids as retryable', async () => {
   const retryable = ids.slice(2, 4);
-  (loadCollectionItem as jest.Mock).mockImplementation(async (_collection, id) => {
-    if (retryable.includes(id)) throw new ConversationLogReadPressureError('CONVERSATION_LOG_READ_BUSY', 429);
+  (loadItem as jest.Mock).mockImplementation(async key => {
+    if (retryable.some(id => key === `conversations/${id}`)) throw new ConversationLogReadPressureError('CONVERSATION_LOG_READ_BUSY', 429);
     return undefined;
   });
   const response = await bulkDelete(makeLocalRequest({ body: { ids: [...ids, '../unsafe'] } }));

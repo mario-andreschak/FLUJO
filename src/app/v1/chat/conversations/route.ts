@@ -15,6 +15,7 @@ import {
   conversationStateFiles,
   deleteConversationFile,
   loadConversationFile,
+  loadConversationFileMetadata,
   saveConversationFile,
   savedConversationMessages,
 } from '@/backend/execution/flow/conversationFiles';
@@ -740,10 +741,7 @@ async function POST_handler(req: NextRequest) {
     // overwrite an archive nor race a Persona draft into existence after its
     // target was deleted.
     const existingState = FlowExecutor.conversationStates.get(conversationId)
-      ?? await loadConversationFile<SharedState | undefined>(
-        conversationId,
-        undefined,
-      );
+      ?? await loadConversationFile<SharedState | undefined>(conversationId, undefined);
     if (isPersonaOwnedConversationState(existingState)) {
       const personaNotLocal = assertLocalRequest(req);
       if (personaNotLocal) return personaNotLocal;
@@ -954,7 +952,7 @@ async function DELETE_handler(req: NextRequest) {
     try {
       await withConversationExecutionLock(id, async () => {
         const existingState = FlowExecutor.conversationStates.get(id)
-          ?? await loadConversationFile<SharedState | undefined>(id, undefined);
+          ?? await loadConversationFileMetadata<SharedState>(id);
         if (isPersonaOwnedConversationState(existingState)) {
           if (tombstonedBeforeLock) unmarkConversationDeleted(id);
           // Every Persona marker, including a pending target or anonymized

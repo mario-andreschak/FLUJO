@@ -1,0 +1,90 @@
+import { makeLocalRequest } from '../utils/localRequest';
+import { POST as TRUNCATE } from '@/app/v1/chat/conversations/[conversationId]/truncate/route';
+import { POST as FORK } from '@/app/v1/chat/conversations/[conversationId]/fork/route';
+import { appendRawForState, readConversationLog } from '@/backend/execution/flow/conversationLog';
+import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { readConversationPage } from '@/backend/execution/flow/conversationPage';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import { addAndSave, newChat, restartFlujo, saveChat, says, useLogsNextToChats } from '../helpers/chatOnDisk';
+
+const ids = (messages: readonly FlujoChatMessage[]) => messages.map(message => message.id);
+const call = (route: typeof TRUNCATE, conversationId: string, body: object) =>
+  route(makeLocalRequest({ body }), { params: Promise.resolve({ conversationId }) });
+const shown = async (conversationId: string) => {
+  await restartFlujo(conversationId);
+  return ids((await readConversationPage(conversationId))!.messages);
+};
+
+async function savedChat(conversationId: string) {
+  const state = newChat(conversationId, [{ id: 'rules', role: 'system', content: 'rules', timestamp: 1 } as FlujoChatMessage]);
+  await addAndSave(state, [says('question-1')]);
+  await appendRawForState(state, [{ type: 'message', message: says('step', 'nested', 'assistant'), depth: 1 }]);
+  await addAndSave(state, [says('answer-1', 'one', 'assistant'), says('question-2'), says('answer-2', 'two', 'assistant')]);
+  return state;
+}
+
+beforeAll(useLogsNextToChats);
+
+describe('going back in a chat', () => {
+  it('takes the message and everything after it out, for the person and for the AI, and stays that way', async () => {
+    await savedChat('back');
+    const response = await call(TRUNCATE, 'back', { messageId: 'question-2' });
+    expect([response.status, await response.json()]).toEqual([200, { messageCount: 3 }]);
+    expect(await shown('back')).toEqual(['question-1', 'step', 'answer-1']);
+    const state = (await loadConversationState('back'))!;
+    expect(ids(state.messages)).toEqual(['rules', 'question-1', 'answer-1']);
+    await saveChat(state);
+    expect(await shown('back')).toEqual(['question-1', 'step', 'answer-1']);
+  });
+
+  it('waits for the run that is going on, and works on what it left', async () => {
+    const state = await savedChat('back-while-running');
+    let finish!: () => void;
+    const started = new Promise<void>(entered => {
+      void withConversationExecutionLock('back-while-running', async () => {
+        entered();
+        await new Promise<void>(resolve => { finish = resolve; });
+        await addAndSave(state, [says('late', 'late', 'assistant')]);
+      });
+    });
+    await started;
+    let answered = false;
+    const going = call(TRUNCATE, 'back-while-running', { messageId: 'late' }).then(response => { answered = true; return response; });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(answered).toBe(false);
+    finish();
+    expect((await going).status).toBe(200);
+    expect(await shown('back-while-running')).toEqual(['question-1', 'step', 'answer-1', 'question-2', 'answer-2']);
+  });
+});
+
+describe('forking a chat', () => {
+  it.each([
+    ['head', ['question-1', 'step', 'answer-1'], ['rules', 'question-1', 'answer-1']],
+    ['tail', ['answer-1', 'question-2', 'answer-2'], ['rules', 'answer-1', 'question-2', 'answer-2']],
+  ] as const)('copies the %s into a chat of its own', async (half, copied, given) => {
+    await savedChat(`fork-${half}`);
+    const response = await call(FORK, `fork-${half}`, { messageId: 'answer-1', half, title: `Fork ${half}` });
+    expect(response.status).toBe(201);
+    const { conversationId } = await response.json() as { conversationId: string };
+    expect(await shown(conversationId)).toEqual(copied);
+    const copy = (await loadConversationState(conversationId))!;
+    expect(copy).toMatchObject({ title: `Fork ${half}`, flowId: 'flow', status: 'completed' });
+    expect(ids(copy.messages)).toEqual(given);
+    expect((await readConversationLog(conversationId))!.filter(event => event.type === 'message')).toHaveLength(copied.length);
+    expect(await shown(`fork-${half}`)).toHaveLength(5);
+  });
+});
+
+it.each([['truncate', TRUNCATE], ['fork', FORK]] as const)('says what is missing when it cannot %s', async (_name, route) => {
+  await savedChat(`missing-${_name}`);
+  expect((await call(route, `missing-${_name}`, {})).status).toBe(400);
+  expect((await call(route, `missing-${_name}`, { messageId: 'nobody' })).status).toBe(404);
+  expect((await call(route, 'no-such-chat', { messageId: 'answer-1' })).status).toBe(404);
+  expect((await call(route, '../secrets', { messageId: 'answer-1' })).status).toBe(404);
+  const persona = newChat(`persona-${_name}`);
+  persona.personaTargetId = 'persona-1';
+  await addAndSave(persona, [says('question-1')]);
+  expect((await call(route, `persona-${_name}`, { messageId: 'question-1' })).status).toBe(409);
+});

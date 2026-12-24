@@ -384,4 +384,6 @@ export interface ConversationMessageSegment {
   bytes: number;
   /** Two bytes for each message id, in order: finds the file that holds a message without reading them all. */
   idMarks: string;
+  /** One of the messages says how full the memory of the AI was. */
+  tellsContextUsage?: true;
 }

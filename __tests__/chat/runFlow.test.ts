@@ -14,6 +14,7 @@
  * start->process->finish state machine, so there is no network/model call.
  */
 import type { FlowExecutionAuthority, SharedState, SubflowInvocation, SubflowNodeParams } from '@/backend/execution/flow/types';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import { IMPLICIT_SUBFLOW_RETURN_ACTION } from '@/backend/execution/flow/types';
 import type { PersonaInstructionContext } from '@/shared/types/enduringAgent';
 import type { Flow } from '@/shared/types/flow';
@@ -60,6 +61,7 @@ function personaInstructionContext(
 // Records every state handed to persistConversationState, so we can assert that
 // an ephemeral run persists nothing while a conversation run does.
 const persistedStates: SharedState[] = [];
+const mockMessageFiles = new Map<string, FlujoChatMessage[]>();
 const boundaryTrace: string[] = [];
 const mockLoadItem = jest.fn(async (..._args: unknown[]) => (
   undefined as SharedState | undefined
@@ -110,9 +112,11 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => {
 jest.mock('@/utils/storage/backend', () => ({
   loadItem: (...args: unknown[]) => mockLoadItem(...args),
   withConversationSnapshot: async (id: string, consume: (state: SharedState | undefined, token: unknown) => Promise<unknown>) => jest.requireActual('@/backend/execution/flow/conversationLogReadAdmission').withConversationLogReadAdmission(100, async (token: unknown) => consume(await mockLoadItem(`conversations/${id}`, undefined), token)),
-  saveItem: jest.fn(async (_key: string, value: any) => {
+  saveItem: jest.fn(async (key: string, value: any) => {
+    const saved = JSON.parse(JSON.stringify(value));
+    if (key.startsWith('conversation-messages/')) { mockMessageFiles.set(key, saved); return; }
     boundaryTrace.push('persist');
-    persistedStates.push(JSON.parse(JSON.stringify(value)));
+    persistedStates.push(jest.requireActual('../helpers/savedChat').chatInOnePiece(key, saved, mockMessageFiles));
   }),
   // issue #126: persist/load choke points now validate the conversation id.
   assertSafeCollectionId: (id: string) => {
@@ -1644,7 +1648,7 @@ describe('Persona execution authority', () => {
       personaAttribution: { personaId: 'persona-1', activityId: 'activity-1' },
     } as SharedState;
     if (cache === 'hot') conversationStates.set(conversationId, state);
-    else mockLoadItem.mockResolvedValueOnce(state);
+    else mockLoadItem.mockResolvedValue(state);
     await expect(runFlow({ flowId: FLOW_ID, prompt: 'ordinary request', mode: 'conversation', conversationId }))
       .rejects.toThrow('Persona-owned and must be resumed through the Persona dispatcher');
     expect(persistedStates).toEqual([]);

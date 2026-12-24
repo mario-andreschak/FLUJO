@@ -173,6 +173,8 @@ export interface ExecutionEventBase {
                      // log allocates it (issue #261), the bus stamps it at emit
   timestamp: number; // ms since epoch, assigned by the bus
   type: ExecutionEventType;
+  /** One of the log events that replace a transcript together: they count only when the last one, `left` 0, is there. */
+  rewrite?: { id: string; left: number };
   /**
    * Subflow nesting depth of the run that produced this event. Absent/0 for the
    * top-level conversation; a subflow child's events are forwarded onto the
