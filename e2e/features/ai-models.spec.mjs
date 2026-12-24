@@ -56,9 +56,11 @@ test('a person finds, renames, deletes and brings back an AI with the keyboard a
   await page.getByRole('menuitem', { name: 'Delete' }).focus();
   await page.keyboard.press('Enter');
   await expect(names(page).filter({ hasText: 'Claude at home' })).toHaveCount(0);
+  await expect(names(page).first()).toBeFocused();
   await page.getByRole('button', { name: 'Undo' }).focus();
   await page.keyboard.press('Enter');
   await expect(names(page).first()).toContainText('Claude at home');
+  await expect(names(page).first()).toBeFocused();
 
   await open(page);
   await expect(names(page).first()).toContainText('Claude at home');
@@ -86,6 +88,31 @@ test('an AI far down the list opens where the person is', async ({ page }) => {
   await open(page);
   await names(page).last().click();
   await expect(page.locator('section h2')).toBeInViewport({ ratio: 1 });
+});
+
+test('"Enter the key" leads to the key at every click, wherever it stands', async ({ page }) => {
+  await closeNotice(page);
+  await open(page);
+  const key = page.getByLabel('Key', { exact: true });
+  await list(page).getByRole('button', { name: 'Enter the key' }).first().click();
+  await expect(key).toBeFocused();
+  await expect(key).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: 'Enter the key' }).last().click();
+  await expect(key).toBeFocused();
+  await expect(key).toBeInViewport({ ratio: 1 });
+});
+
+test('a number is read the way the language writes it', async ({ browser }, { project }) => {
+  const context = await browser.newContext({ viewport: project.use.viewport, locale: 'de-DE' });
+  const page = await context.newPage();
+  await closeNotice(page);
+  await open(page, '/models?edit=claude');
+  await page.getByRole('button', { name: /^Anmeldung und technische/ }).click();
+  const memory = page.locator('[name="contextWindow"]');
+  await memory.fill(await memory.getAttribute('placeholder'));
+  await expect.poll(async () => (await (await page.request.get(`${environment.baseURL}/api/model`)).json()).find(({ id }) => id === 'claude').contextWindow).toBe(200_000);
+  await memory.fill('');
+  await context.close();
 });
 
 for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }, { locale: 'fr-FR', colorScheme: 'dark' }]) {
