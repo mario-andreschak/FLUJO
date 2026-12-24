@@ -75,3 +75,14 @@ it('says when the list could not be loaded instead of calling it empty', async (
   expect(await screen.findByText('trash.loadFailed')).toBeInTheDocument();
   expect(screen.queryByText('trash.none')).not.toBeInTheDocument();
 });
+
+it('names a deleted ticket of FLUJO in the language of the page, and by its saved name when it cannot (#2020)', async () => {
+  mockFetch.mockResolvedValue(answer([
+    { ...item('Problem in Inbox', 1), ticketEvent: { kind: 'problem-report', agent: 'Inbox', reports: [] } },
+    { ...item('Kept name'), ticketEvent: { kind: 'something-new' } },
+  ]));
+  render(<RecentlyDeletedMenu kind="ticket" onRestored={jest.fn()} />);
+  await openList();
+  expect(await screen.findByText(/tickets\.problem\.title/)).toHaveTextContent('Inbox');
+  expect(screen.getByText('Kept name')).toBeInTheDocument();
+});
