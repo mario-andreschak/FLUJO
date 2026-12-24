@@ -76,6 +76,7 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
 
 import { POST as backupPost } from '@/app/api/backup/route';
 import { POST as restorePost } from '@/app/api/restore/route';
+import { invalidSyntheticStateArchives } from '../../scripts/maintainer-synthetic-state.mjs';
 const mayStartHostProgramMock = jest.fn();
 jest.mock('@/backend/services/accounts/hostAccess', () => ({
   ...jest.requireActual('@/backend/services/accounts/hostAccess'),
@@ -655,6 +656,19 @@ describe('backup → restore round-trip', () => {
 
     expect(saveItemMock).toHaveBeenCalledTimes(1);
     expect(saveItemMock).toHaveBeenCalledWith(StorageKey.MODELS, modelsData);
+  });
+
+  it('refuses the damaged backups the checks of the installed app send, and changes nothing', async () => {
+    const zip = new JSZip();
+    zip.file('backup-info.json', JSON.stringify({ version: '1.0', selections: ['models'] }));
+    zip.file('storage/models.json', JSON.stringify([{ id: 'imported-model' }]));
+    const damaged = await invalidSyntheticStateArchives(await zip.generateAsync({ type: 'nodebuffer' }), JSZip);
+
+    for (const { bytes } of damaged) {
+      expect((await callRestore(Uint8Array.from(bytes).buffer, ['models'])).status).toBe(400);
+    }
+    expect(damaged).toHaveLength(2);
+    expect(saveItemMock).not.toHaveBeenCalled();
   });
 
   it('restores the whole backup, and a chat with an agent that is gone only to read', async () => {

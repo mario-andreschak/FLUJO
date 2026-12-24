@@ -654,8 +654,7 @@ export async function gotoWithRetry(page, url, log) {
   const deadline = Date.now() + 120_000;
   for (;;) {
     try {
-      await page.goto(url, { timeout: 300_000 });
-      return;
+      return await page.goto(url, { timeout: 300_000 });
     } catch (error) {
       if (!/ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET/.test(error.message) || Date.now() > deadline) throw error;
       log('! FLUJO did not answer (dev server restarting?); trying again in 5s');
@@ -740,10 +739,12 @@ async function selectOption(page, step, log) {
 export async function runStep(page, step, baseUrl, log) {
   const timeout = Number(step.timeout ?? 60_000);
   switch (step.do) {
-    case 'goto':
-      await gotoWithRetry(page, routeUrl(baseUrl, step.route), log);
+    case 'goto': {
+      const answer = await gotoWithRetry(page, routeUrl(baseUrl, step.route), log);
+      if (answer?.status() === 404 && step.deadEnd !== true) throw new Error(`FLUJO has no page at ${step.route} (404).`);
       await settle(page, log, { deadEnd: step.deadEnd === true });
       break;
+    }
     case 'click':
       await byRole(scopeOf(page, step), step).click({ timeout });
       if (step.settle !== false) await settle(page, log);
