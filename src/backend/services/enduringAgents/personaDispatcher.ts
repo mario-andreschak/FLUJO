@@ -2468,7 +2468,7 @@ export class PersonaFlowDispatcher {
         mode: 'conversation',
         title: 'Post-Activity memory maintenance',
         requireApproval: false,
-        onApprovalRequired: 'fail',
+        onApprovalRequired: 'pause',
         messages: [{
           id: stableEnduringAgentId('message', {
             dispatchId: source.id,

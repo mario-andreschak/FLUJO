@@ -104,12 +104,10 @@ export interface FlowRunInput extends FlowReplayInputs {
    *  depth onto what it emits, and passed by SubflowNode so a child inherits the
    *  parent's depth. Organic runs (chat/API/manual) are depth 0. */
   chainDepth?: number;
-  /** Headless approval policy (issue #115): what to do when a tool needs
-   *  approval and this run has no interactive approver. 'auto' keeps today's
-   *  behavior (run the tool); 'fail' ends the run with a structured
-   *  approval-required error WITHOUT executing the tool; 'pause' persists the
-   *  run as awaiting_tool_approval so it can be resumed via /api/approvals.
-   *  Only consulted when `requireApproval` is true. Default 'auto'. */
+  /** What a call that needs a person does in this run (issue #115): 'auto' and
+   *  'pause' wait for the answer, also over a restart; 'fail' ends the run with
+   *  an approval-required error WITHOUT executing the tool. A run on 'pause'
+   *  keeps the level it started with. Default 'auto'. */
   onApprovalRequired?: 'auto' | 'fail' | 'pause';
   /** Sub-flows: ask for approval live in this conversation instead of pausing
    *  (a child run cannot pause on its own). See toolApprovalGate.ts. */

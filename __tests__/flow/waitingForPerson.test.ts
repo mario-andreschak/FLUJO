@@ -165,6 +165,7 @@ function loadFlujo() {
     ...require('@/backend/execution/flow/handlers/mcpSkillTools') as typeof import('@/backend/execution/flow/handlers/mcpSkillTools'),
     ...require('@/backend/services/accounts/outsideCaller') as typeof import('@/backend/services/accounts/outsideCaller'),
     ...require('@/backend/services/approvals/permissions') as typeof import('@/backend/services/approvals/permissions'),
+    ...require('@/backend/execution/meeting') as typeof import('@/backend/execution/meeting'),
     ...require('@/backend/services/agentPermissions') as typeof import('@/backend/services/agentPermissions'),
     ...require('@/backend/services/mcp/elicitation') as typeof import('@/backend/services/mcp/elicitation'),
     ...require('@/backend/services/mcp/toolCallsInFlight') as typeof import('@/backend/services/mcp/toolCallsInFlight'),
@@ -867,6 +868,22 @@ it('a helper asks at the level of its chat, in its chat', async () => {
   await answer(open.id, { action: 'approve' });
   expect(resultOf(await finished('helper-level'), 'Askmain_0_0')).toEqual([expect.stringContaining('The helper is done.')]);
   expect(toolCalls('send_it')).toHaveLength(1);
+});
+
+describe('an agent asked for a second opinion', () => {
+  it('waits for the approval of its tool, and its answer then comes into the chat', async () => {
+    script = { 'Ask main.': ['Which way?'], 'You are the guest.': [[{ name: flujo.encodeToolName('srv', 'send_it') }], 'Take the short way.'] };
+    await start('opinion', chatFlow('opinion', 'Ask main.'));
+    chatFlow('opinion-guest', 'You are the guest.', { step: { requireApprovalForWrites: true } });
+    const consult = await flujo.meetingEngine.createConsult({ conversationId: 'opinion', participants: [{ name: 'Guest', flowId: 'opinion-guest' }], autoStart: true });
+    chats.add(consult.participants[0].conversationId);
+    const [open] = await matters();
+    expect(open).toMatchObject({ kind: 'approval', chat: consult.participants[0].conversationId, options: { asks: { reason: 'step' } } });
+    expect(toolCalls('send_it')).toHaveLength(0);
+    await answer(open.id, { action: 'approve' });
+    await waitUntil(async () => JSON.stringify((await savedChat('opinion'))?.messages).includes('Take the short way.'), { waitingFor: 'the second opinion' });
+    expect(toolCalls('send_it')).toHaveLength(1);
+  });
 });
 
 describe('an automation', () => {
