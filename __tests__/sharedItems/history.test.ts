@@ -74,13 +74,16 @@ describe('history files', () => {
 
   it('keeps every version, packs the older ones and never refuses a write', async () => {
     await inWorkspace(async () => {
-      for (let index = 0; index <= HISTORY_PACK_AT_ENTRIES; index++) {
-        const written = await recordHistory({
-          kind: 'flow', itemId: 'busy', action: 'saved', actor: anna,
-          revision: `f${index + 1}`, previousRevision: `f${index}`, snapshot: { padding: 'x'.repeat(40) },
-        });
-        expect(written).not.toBeNull();
-      }
+      const save = (index: number) => recordHistory({
+        kind: 'flow', itemId: 'busy', action: 'saved', actor: anna,
+        revision: `f${index + 1}`, previousRevision: `f${index}`, snapshot: { padding: 'x'.repeat(40) },
+      });
+      const first = (await save(0))!;
+      const earlier = Array.from({ length: HISTORY_PACK_AT_ENTRIES - 2 }, (_, index) => ({
+        ...first, entryId: `${first.entryId}-${index}`, revision: `f${index + 2}`, previousRevision: `f${index + 1}`,
+      }));
+      await fs.appendFile(historyFilePath('flow', 'busy', 'sales-ws'), earlier.map(item => `${JSON.stringify(item)}\n`).join(''));
+      for (let index = HISTORY_PACK_AT_ENTRIES - 1; index <= HISTORY_PACK_AT_ENTRIES; index++) expect(await save(index)).not.toBeNull();
     });
     const entries = await inWorkspace(() => listHistory('flow', 'busy'));
     expect(entries).toHaveLength(HISTORY_RECENT_ENTRIES);

@@ -1,10 +1,11 @@
 'use strict';
 const { test } = require('node:test');
+const { testFolder } = require('./test-folder.cjs');
 const assert = require('node:assert/strict');
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const fs = require('node:fs'), path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { declaredImportBridge } = require('./source-loader.cjs');
-const directory = () => fs.mkdtempSync(path.join(process.env.FLUJO_QUALIFICATION_TEST_EVIDENCE ?? os.tmpdir(), 'flujo-import-bridge-'));
+const directory = () => testFolder('flujo-import-bridge-');
 
 test('declared import bridge loads real installed ESM exports through the TypeScript adapter without service calls', () => {
   const dependencies = path.resolve(__dirname, '../../..'), root = directory();

@@ -66,6 +66,7 @@ import {
 import { ModelCatalogBusyError } from '@/backend/services/enduringAgents/runtimeLock';
 import { loadStoredModels } from './storedModels';
 import { v4 as uuidv4 } from 'uuid';
+import { noteItemSave, sameContent } from '@/backend/services/fleet/machineChanges';
 import { newRecordId } from '@/shared/recordId';
 import type { Flow } from '@/shared/types/flow';
 import type { DeletedSummary } from '@/shared/types/trash';
@@ -76,6 +77,18 @@ import { standInModel } from '@/utils/shared/flowModelReplacement';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isRecord } from '@/shared/utils/records';
 import { HOSTED_CUSTOMER_REFUSED, assertHostedCustomerMayRun, hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
+
+/** A Fleet model without the name FLUJO gives it after its machine's. */
+function withoutFollowedName(model: Model | null): Model | null {
+  return model?.fleet && model.displayName === model.fleet.shownAs
+    ? { ...model, displayName: undefined, fleet: { ...model.fleet, shownAs: undefined } } : model;
+}
+
+async function noteModelSave(before: Model | null, after: Model | null): Promise<void> {
+  if (sameContent(withoutFollowedName(before), withoutFollowedName(after))) return;
+  const { id, displayName, name } = (after ?? before)!;
+  return noteItemSave('model', { itemId: id, name: displayName || name, before, after });
+}
 
 /** What a save may carry beside the model itself; neither is stored. */
 type ModelToSave = Model & {
@@ -314,6 +327,7 @@ class ModelService {
       if (!modelToSave.reasoningEffortWire) delete modelToSave.reasoningEffortWire;
 
       await saveItem(StorageKey.MODELS, [...models, modelToSave]);
+      await noteModelSave(null, modelToSave);
 
       return { success: true, model: modelToSave, ...(keyNeeded ? { keyNeeded } : {}) };
     } catch (error) {
@@ -555,6 +569,7 @@ class ModelService {
 
       // Save the changes
       await saveItem(StorageKey.MODELS, updatedModels);
+      await noteModelSave(existingModel, updatedModel);
       
       // Log success
       log.debug('updateModel: Model updated successfully', {
@@ -599,6 +614,7 @@ class ModelService {
           await discardTrashItem(trash.id);
           throw error;
         }
+        await noteModelSave(model, null);
         return { success: true, deleted: { ...deleted, trashId: trash.id, standIn } };
       });
     } catch (error) {
@@ -627,6 +643,7 @@ class ModelService {
       const { models } = await loadStoredModels();
       const restored = models.some(other => other.id === model.id) ? { ...model, id: uuidv4() } : model;
       await saveItem(StorageKey.MODELS, [...models.slice(0, position), restored, ...models.slice(position)]);
+      await noteModelSave(null, restored);
     });
   }
 

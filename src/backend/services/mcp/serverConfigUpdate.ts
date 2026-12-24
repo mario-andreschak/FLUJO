@@ -8,6 +8,7 @@ import { createLogger } from "@/utils/logger";
 import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
 import { MCPServerConfig, MCPStreamableConfig, MCPSSEConfig, MCPServiceResponse } from "@/shared/types/mcp";
 import { saveConfig } from "./config";
+import { noteItemSave } from "@/backend/services/fleet/machineChanges";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
 import { pinServer, retireServer, unpinServer } from "./mcpLeasePool";
 import { forgetRetiringServer } from "./retiringServers";
@@ -175,6 +176,7 @@ async function saveUpdate(
 
   const configs = configsResult;
   let config = configs.find((c) => c.name === serverName);
+  const isNew = !config;
   if (options.createOnly && config) {
     return { success: false, error: `Server "${serverName}" already exists`, statusCode: 409 };
   }
@@ -306,6 +308,10 @@ async function saveUpdate(
     );
     return saveResult;
   }
+  await noteItemSave('app', {
+    itemId: updatedConfig.name, name: updatedConfig.name, before: isNew ? null : config, after: updatedConfig,
+    ...(isRename ? { renamedFrom: serverName } : {}),
+  });
 
   return { config, updatedConfig, isRename, effectiveRootsChanged };
 }
@@ -407,6 +413,7 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
     await assertBundledFlujoWorkloadEffectCurrent();
     const close = retireServer(host, removed);
     const saveResult = await saveConfig(new Map(configs.map((c) => [c.name, c])), turn);
+    if (saveResult.success) await noteItemSave('app', { itemId: serverName, name: serverName, before: removed, after: null });
     return { saveResult, close };
   });
   const { saveResult, close } = removal;
@@ -433,10 +440,11 @@ export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted:
     const configs = await host.loadServerConfigs();
     if (!Array.isArray(configs)) throw new Error(configs.error);
     let name = deleted.name;
-    for (let copy = 2; configs.some((config) => config.name === name); copy += 1) name = `${deleted.name} (${copy})`;
+    for (let copy = 2; configs.some((config) => config.name === name); copy += 1) name = `${deleted.name}-${copy}`;
     const config = { ...deleted, name };
     const saved = await saveConfig(new Map([...configs, config].map((c) => [c.name, c])), turn);
     if (!saved.success) throw new Error(saved.error);
+    await noteItemSave('app', { itemId: name, name, before: null, after: config });
     return config;
   });
   forgetRetiringServer(restored.name);

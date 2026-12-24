@@ -62,7 +62,6 @@ export async function startInstance(name, { mode, proofDir, sealSecret, extraEnv
   const env = {
     ...instanceEnv(process.env, { dataDir, port }, () => undefined),
     FLUJO_FLEET_SEAL_SECRET: sealSecret,
-    NEXT_TELEMETRY_DISABLED: '1',
     ...(distDir ? { FLUJO_NEXT_DIST_DIR: distDir } : {}),
     ...extraEnv(port),
   };

@@ -25,6 +25,7 @@ if ($install.ExitCode -ne 0) { throw "The setup ended with $($install.ExitCode).
 Assert-Installed
 
 # A running FLUJO keeps a record of itself and takes it away when it ends by itself, not when it is killed.
+$env:FLUJO_TELEMETRY_URL = 'http://127.0.0.1:9/disabled-telemetry'
 Start-Process -FilePath $program -ArgumentList '--hidden'
 $until = (Get-Date).AddMinutes(3)
 while (-not (Get-ChildItem $records -Filter *.json -ErrorAction Ignore)) {
