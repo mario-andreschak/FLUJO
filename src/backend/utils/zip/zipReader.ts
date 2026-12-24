@@ -23,6 +23,7 @@ export class ZipFormatError extends Error {
 const TAIL = 22 + FULL16;
 const DIRECTORY_WINDOW = 256 * 1024;
 const HEADER_WINDOW = 4 * 1024;
+const BLOB_BLOCK = 256 * 1024;
 
 /** Reads small pieces that lie close together with few reads of the file. */
 function windowed(input: ZipInput, limit: number, window: number) {
@@ -56,6 +57,21 @@ function largeValues(extra: Buffer, wanted: number): number[] | undefined {
     at += 4 + length;
   }
   return undefined;
+}
+
+export function blobZipInput(blob: Blob): ZipInput {
+  const read = async (position: number, length: number) => {
+    const bytes = Buffer.from(await blob.slice(position, position + length).arrayBuffer());
+    if (bytes.length !== length) throw new ZipFormatError();
+    return bytes;
+  };
+  return {
+    size: blob.size,
+    read,
+    async *range(position, length) {
+      for (let offset = 0; offset < length; offset += BLOB_BLOCK) yield await read(position + offset, Math.min(BLOB_BLOCK, length - offset));
+    },
+  };
 }
 
 async function findDirectory(input: ZipInput) {

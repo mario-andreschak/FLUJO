@@ -73,6 +73,7 @@ declare global {
   var __flujo_human_task_cron: Cron | undefined;
   // Every-minute chat goal sweep (#1225): goals to pick up after a restart or a wait.
   var __flujo_chat_goal_cron: Cron | undefined;
+  var __flujo_backup_cron: Cron | undefined;
   var __flujo_workflow_cron: Cron | undefined;
   var __flujo_ultrateam_cron: Cron | undefined;
   var __flujo_meeting_cron: Cron | undefined;
@@ -275,6 +276,15 @@ function armRetentionSweep(): void {
     global.__flujo_chat_goal_cron = new Cron('* * * * *', { unref: true }, () => { void sweepGoals(); });
     void sweepGoals();
     log.info('Armed chat goal sweep (every minute)');
+  }
+  if (!global.__flujo_backup_cron) {
+    const sweepBackups = () => sweepEveryWorkspace('backup', async () => {
+      const { resumeInterruptedBackups } = await import('@/backend/services/backups');
+      return resumeInterruptedBackups();
+    });
+    global.__flujo_backup_cron = new Cron('* * * * *', { unref: true }, () => { void sweepBackups(); });
+    void sweepBackups();
+    log.info('Armed backup sweep (every minute)');
   }
   // Ultracode workflows (#1706): a run FLUJO was running when it stopped goes on by
   // itself, replaying its finished helpers from the run log. Once now, then every minute.

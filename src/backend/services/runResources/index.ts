@@ -265,6 +265,15 @@ export type CopyRunResourceInput = {
   producedBy: RunResourceProducer;
 };
 
+async function moveIntoStore(source: string, filename: string): Promise<void> {
+  await fs.rename(source, filename).catch(async (error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return fs.access(filename);
+    if (error.code !== 'EXDEV') throw error;
+    await copyChangingFile(source, filename);
+    await fs.rm(source, { force: true });
+  });
+}
+
 export async function writeRunResource(input: WriteRunResourceInput): Promise<WriteRunResourceResult> {
   assertSafeId(input.conversationId, 'conversationId');
   if (input.data && 'json' in input.data) {
@@ -282,12 +291,7 @@ export async function writeRunResource(input: WriteRunResourceInput): Promise<Wr
     return storePreparedRunResource(input, {
       id, size, encoding: input.kind === 'text' ? 'utf8' : 'base64',
       persist: async filename => {
-        await fs.rename(source, filename).catch(async (error: NodeJS.ErrnoException) => {
-          if (error.code === 'ENOENT') return fs.access(filename);
-          if (error.code !== 'EXDEV') throw error;
-          await copyChangingFile(source, filename);
-          await fs.rm(source, { force: true });
-        });
+        await moveIntoStore(source, filename);
         return undefined;
       },
     });
@@ -824,6 +828,27 @@ export async function listRunResourceStoreIds(prefix: string): Promise<string[]>
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
   }
+}
+
+/** What a conversation keeps, and where each of it lies. A link has no file. */
+export async function runResourceFiles(conversationId: string): Promise<Array<{ entry: RunResourceEntry; file?: string }>> {
+  assertSafeId(conversationId, 'conversationId');
+  return (await loadIndex(conversationId)).map(entry => entry.kind === 'link' || entry.size <= 0
+    ? { entry } : { entry, file: payloadPath(conversationId, entry.id) });
+}
+
+/** Brings something back from a copy under the id by which its conversation knows it. `file` moves into the store. */
+export async function restoreRunResource(conversationId: string, entry: RunResourceEntry, file?: string): Promise<void> {
+  assertSafeId(conversationId, 'conversationId');
+  assertSafeId(entry.id, 'id');
+  await mutateIndex(conversationId, async entries => {
+    if (entries.some(({ id }) => id === entry.id)) return { next: entries, result: undefined };
+    if (file) {
+      await fs.mkdir(conversationDir(conversationId), { recursive: true });
+      await moveIntoStore(file, payloadPath(conversationId, entry.id));
+    }
+    return { next: [...entries, { ...entry, conversationId, uri: buildRunResourceUri(conversationId, entry.id) }], result: undefined };
+  });
 }
 
 /** Runs a change of the whole folder of a conversation behind every write of its resources. */

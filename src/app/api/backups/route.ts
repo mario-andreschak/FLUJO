@@ -1,0 +1,53 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
+import { listBackups, startBackup, type BackupSource } from '@/backend/services/backups';
+import { isDiskFull, RESTORE_SELECTIONS } from '@/backend/services/backups/layout';
+import { isUploadId, uploadedFile } from '@/backend/services/uploads';
+import { ORDINARY_BACKUP_SELECTIONS } from '@/backend/services/workspace/backupExport';
+import { assertUnlocked } from '@/utils/encryption/lockGate';
+import { readJsonBody } from '@/utils/http/jsonBody';
+import { assertLocalRequest } from '@/utils/http/localRequest';
+
+const NO_STORE = { 'Cache-Control': 'private, no-store' };
+
+/** GET /api/backups: the backups and restores of this workspace, the newest first, with how far each of them is. */
+async function GET_handler(request: NextRequest) {
+  const refused = await assertUnlocked() ?? assertLocalRequest(request) ?? await workspaceAdminStepRefused();
+  if (refused) return refused;
+  return NextResponse.json({ backups: await listBackups() }, { headers: NO_STORE });
+}
+
+async function sourceOf(from: unknown): Promise<BackupSource | undefined> {
+  const { uploadId, fileName, backupId } = (from ?? {}) as Record<string, unknown>;
+  if (isUploadId(uploadId) && await uploadedFile(uploadId)) return { uploadId, fileName: typeof fileName === 'string' ? fileName : '' };
+  const backup = (await listBackups()).find(({ id, kind, state }) => id === backupId && kind === 'backup' && state === 'finished');
+  return backup && { backupId: backup.id };
+}
+
+/**
+ * POST /api/backups
+ * Body: { selections } makes a backup. { selections, from: { uploadId, fileName } | { backupId } } restores one.
+ * Answers at once with 202; the work goes on by itself, also after a restart.
+ */
+async function POST_handler(request: NextRequest) {
+  const refused = await assertUnlocked() ?? assertLocalRequest(request);
+  if (refused) return refused;
+  const body = await readJsonBody(request);
+  if (!body.ok) return body.response;
+  const { selections: wanted, from } = body.value;
+  const known: readonly string[] = from ? RESTORE_SELECTIONS : ORDINARY_BACKUP_SELECTIONS;
+  const selections = Array.isArray(wanted) ? known.filter(selection => wanted.includes(selection)) : [];
+  if (selections.length === 0) return NextResponse.json({ error: 'Choose at least one thing.' }, { status: 400, headers: NO_STORE });
+  const source = from ? await sourceOf(from) : undefined;
+  if (from && !source) return NextResponse.json({ error: 'This backup is not there any more.' }, { status: 404, headers: NO_STORE });
+  try {
+    return NextResponse.json({ backup: await startBackup(selections, source) }, { status: 202, headers: NO_STORE });
+  } catch (error) {
+    if (!isDiskFull(error)) throw error;
+    return NextResponse.json({ error: 'There is not enough free space on the disk.' }, { status: 507, headers: NO_STORE });
+  }
+}
+
+export const GET = withWorkspaceRoute(GET_handler);
+export const POST = withWorkspaceRoute(POST_handler);

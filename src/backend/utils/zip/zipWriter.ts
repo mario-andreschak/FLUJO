@@ -120,6 +120,7 @@ async function* once(bytes: Buffer) { yield bytes; }
  */
 export class ZipWriter {
   private readonly members: Map<string, ZipMember>;
+  private fresh: ZipMember[] = [];
 
   constructor(private readonly output: ZipOutput, written: Iterable<ZipMember> = []) {
     this.members = new Map([...written].map(member => [member.name, member]));
@@ -128,8 +129,12 @@ export class ZipWriter {
   get size(): number { return this.members.size; }
   has(name: string): boolean { return this.members.has(name); }
 
-  /** Leaves an entry out of the table of contents. Its bytes stay where they are. */
-  forget(name: string): void { this.members.delete(name); }
+  /** The entries finished since the last call. */
+  takeFinished(): ZipMember[] {
+    const finished = this.fresh;
+    this.fresh = [];
+    return finished;
+  }
 
   async folder(name: string, { mode = DIRECTORY_TYPE | 0o700, modified = new Date() }: ZipEntryOptions = {}): Promise<ZipMember> {
     return this.whole({ name: name.endsWith('/') ? name : `${name}/`, directory: true, method: STORED, mode, modified }, Buffer.alloc(0), Buffer.alloc(0));
@@ -228,6 +233,7 @@ export class ZipWriter {
   private keep(member: ZipMember): ZipMember {
     member.end = this.output.position;
     this.members.set(member.name, member);
+    this.fresh.push(member);
     return member;
   }
 }
