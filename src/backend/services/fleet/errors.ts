@@ -82,7 +82,7 @@ export function isFleetError(value: unknown): value is FleetError {
 export function problemFrom(error: unknown, fallback: FleetErrorCode = 'INTERNAL'): FleetProblem {
   if (isFleetError(error)) return error.problem;
   const detail = error instanceof Error ? error.message : String(error);
-  return fleetProblem(fallback, 'Something went wrong in Fleet.', { detail });
+  return fleetProblem(fallback, 'Something went wrong.', { detail });
 }
 
 export function fleetStatus(error: unknown): number {

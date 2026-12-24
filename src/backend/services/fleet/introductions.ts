@@ -133,7 +133,7 @@ function directions(first: FleetLinkRecord, second: FleetLinkRecord): Array<[Fle
 
 function declined(link: FleetLinkRecord, reason: FleetIntroductionAnswer['reason']): FleetProblem {
   if (reason === 'off') {
-    return fleetProblem('PEER_REFUSED', `${linkName(link)} takes no introductions: they are switched off there.`, { action: `Switch introductions on in Fleet on ${linkName(link)}.` });
+    return fleetProblem('PEER_REFUSED', `${linkName(link)} takes no introductions: they are switched off there.`, { action: `On ${linkName(link)}, open Machines and switch on "Introduce my machines to each other".` });
   }
   if (reason === 'busy') return fleetProblem('MACHINE_BUSY', `${linkName(link)} still has open introduction invites; FLUJO tries again in a minute.`);
   return fleetProblem('PEER_REFUSED', 'The link between these two machines was removed by hand, so they are not linked again.', { action: 'Link them by hand if you want them linked.' });
@@ -170,7 +170,7 @@ async function introducePair(key: string, first: FleetLinkRecord, second: FleetL
   const ways = directions(first, second);
   if (ways.length === 0) {
     await wait(key, seen, fleetProblem('PEER_UNREACHABLE', `Neither ${linkName(first)} nor ${linkName(second)} has an address the other could call.`, {
-      action: 'Turn on Tailscale or a Cloudflare tunnel in Fleet on one of them.',
+      action: 'On one of them, open Machines and turn on Tailscale or a Cloudflare tunnel.',
     }), true, now);
     return;
   }
@@ -471,10 +471,10 @@ export async function changeIntroductionSettings(value: Record<string, unknown>)
 
 function needManage(principal: FleetPrincipal | null): FleetPrincipal {
   if (!principal) {
-    throw FleetError.of('SCOPE_DENIED', 'Only a linked machine can introduce this one.', { action: 'Link the machines from Fleet first.' });
+    throw FleetError.of('SCOPE_DENIED', 'Only a linked machine can introduce this one.', { action: 'Link the machines on the page Machines first.' });
   }
   if (!principal.scopes.includes('manage') && !principal.scopes.includes('impersonate')) {
-    throw FleetError.of('SCOPE_DENIED', 'This link does not allow "manage" on this machine.', { action: 'Allow "Change settings" for that machine in Fleet.' });
+    throw FleetError.of('SCOPE_DENIED', 'That machine may not change settings here.', { action: 'Allow "Change settings" for that machine on the page Machines.' });
   }
   return principal;
 }

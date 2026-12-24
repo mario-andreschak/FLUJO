@@ -422,7 +422,7 @@ test('a machine that answers without Fleet gets advice by which side is older', 
   expect(same.action).toContain('FLUJO_FLEET_IMAGE');
   expect((await withoutFleetProblem('ghcr.io/mario-andreschak/flujo:3.51.0', true, '')).problem.action).toContain('Update FLUJO here to 3.51.0');
   expect((await withoutFleetProblem('flujo-fleet-test:local', true, '')).problem).toMatchObject({
-    message: expect.stringContaining('flujo-fleet-test:local'), action: expect.stringContaining('then delete the machine in Fleet and make it again'),
+    message: expect.stringContaining('flujo-fleet-test:local'), action: expect.stringContaining('then delete the machine on the page Machines and make it again'),
   });
 });
 

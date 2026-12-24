@@ -15,6 +15,7 @@ import type {
   FleetScope,
   FleetSwarmMemberState,
 } from '@/shared/types/fleet';
+import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { TranslationValues } from '@/frontend/i18n/core';
 import { BUILDING_PREFIX } from './creations';
@@ -230,9 +231,9 @@ export function relativeTime(iso: string | undefined, languageTag: string, t: T,
   return format.format(Math.round(days / 30), 'month');
 }
 
-export function formatSize(size: FleetMachineSize, t: T): string {
+export function formatSize(size: FleetMachineSize, { t, tp }: Pick<ReturnType<typeof useI18n>, 't' | 'tp'>): string {
   const parts = [
-    t('fleet.size.cpus', { count: size.cpus }),
+    tp('fleet.size.cpus', size.cpus),
     t('fleet.size.memory', { gb: size.memoryGb }),
     t('fleet.size.disk', { gb: size.diskGb }),
   ];

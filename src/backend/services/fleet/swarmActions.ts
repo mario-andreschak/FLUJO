@@ -23,15 +23,15 @@ const ACTIONS: readonly FleetSwarmAction[] = ['pause', 'resume', 'stop'];
 const TEAM_ID = /^team-[a-z0-9]+-[a-f0-9]{8}$/;
 const FACTORY_FLEET = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const REMOTE_TIMEOUT_MS = 30_000;
-const PAUSED_WHY = 'Paused from Fleet in FLUJO.';
+const PAUSED_WHY = 'Paused in FLUJO.';
 
 export function validateSwarmAction(swarmId: unknown, value: unknown): { swarmId: string; request: FleetSwarmActionRequest } {
   const body = (value && typeof value === 'object' && !Array.isArray(value) ? value : {}) as Partial<Record<keyof FleetSwarmActionRequest, unknown>>;
   if (typeof swarmId !== 'string' || !(TEAM_ID.test(swarmId) || FACTORY_FLEET.test(swarmId))) {
-    throw FleetError.of('INVALID_REQUEST', 'That is not a team or fleet of the Fleet map.', { detail: String(swarmId).slice(0, 80) });
+    throw FleetError.of('INVALID_REQUEST', 'That team is not on the page Machines.', { detail: String(swarmId).slice(0, 80) });
   }
   if (!isMachineId(body.machineId)) {
-    throw FleetError.of('INVALID_REQUEST', 'Say which machine runs the swarm (machineId).', { detail: String(body.machineId).slice(0, 80) });
+    throw FleetError.of('INVALID_REQUEST', 'Say which machine runs the team (machineId).', { detail: String(body.machineId).slice(0, 80) });
   }
   if (typeof body.action !== 'string' || !(ACTIONS as readonly string[]).includes(body.action)) {
     throw FleetError.of('INVALID_REQUEST', `The action is one of: ${ACTIONS.join(', ')}.`, { detail: String(body.action).slice(0, 40) });
@@ -62,7 +62,7 @@ async function actOnLocalTeam(teamId: string, request: FleetSwarmActionRequest):
   if (!workspace) {
     throw FleetError.of('SWARM_NOT_FOUND', 'This machine has no such team.', {
       detail: request.workspace ? `${teamId} in workspace ${request.workspace}` : teamId,
-      action: 'Reload Fleet; the team may have been removed.',
+      action: 'Load the page Machines again; the team may have been removed.',
     });
   }
   try {
@@ -88,22 +88,22 @@ function factoryProblem(error: FleetRequestError): FleetError {
   switch (error.code) {
     case 'FACTORY_NOT_CONFIGURED':
     case 'FACTORY_CONFIG_INVALID':
-      return FleetError.of('SWARM_NOT_FOUND', 'This FLUJO is not connected to a FACTORY fleet server.', { detail, action: 'Set up the fleet connection in the FACTORY view first.' });
+      return FleetError.of('SWARM_NOT_FOUND', 'This FLUJO is not connected to a FACTORY server.', { detail, action: 'Connect FACTORY teams on the page Machines first.' });
     case 'CONTROL_TOKEN_MISSING':
-      return FleetError.of('SCOPE_DENIED', 'This FLUJO can only show the FACTORY fleets; it cannot change them.', { detail, action: 'Add the control token in the FACTORY view\'s fleet settings.' });
+      return FleetError.of('SCOPE_DENIED', 'This FLUJO can only show the FACTORY teams; it cannot change them.', { detail, action: 'Add the control token on the page Machines, in the details of a FACTORY team, under "FACTORY connection".' });
     case 'FACTORY_UNAVAILABLE':
-      return FleetError.of('PEER_UNREACHABLE', 'The FACTORY fleet server does not answer.', { detail, action: 'Try again in a minute.' });
+      return FleetError.of('PEER_UNREACHABLE', 'The FACTORY server does not answer.', { detail, action: 'Try again in a minute.' });
     default:
       return error.status >= 500
-        ? FleetError.of('PEER_REFUSED', 'The FACTORY fleet server refused the change.', { detail })
-        : FleetError.of('INVALID_REQUEST', 'The FACTORY fleet server refused the change.', { detail });
+        ? FleetError.of('PEER_REFUSED', 'The FACTORY server refused the change.', { detail })
+        : FleetError.of('INVALID_REQUEST', 'The FACTORY server refused the change.', { detail });
   }
 }
 
 async function actOnFactoryFleet(fleet: string, request: FleetSwarmActionRequest): Promise<FleetSwarmActionResult> {
   if (request.action === 'stop') {
-    throw FleetError.of('INVALID_REQUEST', 'A FACTORY fleet cannot be stopped from Fleet.', {
-      action: 'Pause it here, or retire it in the FACTORY view.',
+    throw FleetError.of('INVALID_REQUEST', 'A FACTORY team cannot be stopped here.', {
+      action: 'Pause it here, or retire it in FACTORY.',
     });
   }
   try {
@@ -118,7 +118,7 @@ async function actOnFactoryFleet(fleet: string, request: FleetSwarmActionRequest
 
 async function actOnOtherMachine(swarmId: string, request: FleetSwarmActionRequest): Promise<FleetSwarmActionResult> {
   const link = await getLink(request.machineId);
-  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'That machine is not linked.', { detail: request.machineId, action: 'Link it on the Fleet page first.' });
+  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'That machine is not linked.', { detail: request.machineId, action: 'Link it on the page Machines first.' });
   const json = { method: 'POST', headers: { 'content-type': 'application/json' }, timeoutMs: REMOTE_TIMEOUT_MS };
   if (TEAM_ID.test(swarmId)) {
     const query = request.workspace ? `?workspace=${encodeURIComponent(request.workspace)}` : '';
@@ -146,9 +146,9 @@ export async function actOnSwarm(swarmId: string, request: FleetSwarmActionReque
   const here = request.machineId === await thisMachineId();
   const caller = linkedMachineCaller();
   if (!here && caller) {
-    throw FleetError.of('SCOPE_DENIED', 'A linked machine can only change the swarms of the machine it calls.', {
+    throw FleetError.of('SCOPE_DENIED', 'A linked machine can only change the teams of the machine it calls.', {
       detail: `${caller} asked to change ${swarmId} on ${request.machineId}.`,
-      action: 'Ask the machine that runs the swarm directly, or do it on the Fleet page of this machine.',
+      action: 'Ask the machine that runs the team directly, or do it on the page Machines here.',
     });
   }
   const result = !here

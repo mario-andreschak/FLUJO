@@ -276,8 +276,8 @@ export function fleetFixture(now = Date.now()): FleetFixture {
   const events: FleetEvent[] = [
     { id: 'e1', at: ago(180), machineId: IDS.runpod, kind: 'machine.state', text: 'RunPod GPU stopped.' },
     { id: 'e2', at: ago(95), machineId: IDS.modal, kind: 'machine.state', text: 'Modal worker went to sleep after 15 quiet minutes.' },
-    { id: 'e3', at: ago(52), machineId: IDS.flyEdge, kind: 'machine.linked', text: 'Fly edge joined the fleet.' },
-    { id: 'e4', at: ago(31), machineId: IDS.laptop, kind: 'copy', text: 'Copied 3 AI models and 2 tool servers.' },
+    { id: 'e3', at: ago(52), machineId: IDS.flyEdge, kind: 'machine.linked', text: '"Fly edge" was made on Fly.io and is connected.' },
+    { id: 'e4', at: ago(31), machineId: IDS.laptop, kind: 'copy', text: 'Copied 3 AI models and 2 apps.' },
     { id: 'e5', at: ago(18), machineId: IDS.home, kind: 'swarm', swarmId: 'fleet-nightly', text: 'Nightly checks started 4 tasks.' },
     { id: 'e6', at: ago(7), machineId: IDS.runpod, kind: 'problem', text: 'RunPod GPU couldn’t start: the balance is too low.', problem: runpodBalance },
     { id: 'e7', at: ago(2), machineId: IDS.laptop, kind: 'swarm', swarmId: 'team-docs', text: 'Docs translation was paused.' },

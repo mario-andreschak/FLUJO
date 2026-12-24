@@ -44,7 +44,7 @@ const memberSchema = {
     role: { type: 'string', enum: ['lead', 'builder', 'reviewer'], description: 'lead: splits the job and puts the result together (exactly one). builder: does one piece. reviewer: checks every piece and the whole (exactly one).' },
     model: { type: 'string', description: 'Optional AI for this member (name or id); default: yours.' },
     effort: { type: 'string', enum: ULTRATEAM_EFFORTS, description: 'Optional reasoning effort for this member\'s AI, if the AI offers it; default: the AI\'s own setting.' },
-    machineId: { type: 'string', description: 'Optional linked machine (its id from the Fleet page) that runs this member with its own AIs; default: this computer. Its model must be one of that machine\'s AIs.' },
+    machineId: { type: 'string', description: 'Optional linked machine (its id from the page Machines) that runs this member with its own AIs; default: this computer. Its model must be one of that machine\'s AIs.' },
     apps: { type: 'array', description: 'Optional apps for this member, only from your own apps; default: all of yours.', items: { type: 'object', properties: { server: { type: 'string' }, tools: { type: 'array', items: { type: 'string' } } }, required: ['server'] } },
     instructions: { type: 'string', description: 'What this member should focus on.' },
     outside: { type: 'object', description: 'Only when the person allowed outside workers: run this builder or reviewer as Claude Code or Codex in a folder, with full access to the computer.', properties: { program: { type: 'string', enum: ['claude', 'codex'] }, folder: { type: 'string' } }, required: ['program', 'folder'] },

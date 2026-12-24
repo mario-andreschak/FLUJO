@@ -14,6 +14,7 @@ import type { FleetPrincipal } from './internalAuth';
 import { getLink, linkName, listLinks, updateLink } from './links';
 import { changeReach, readReach } from './reachStore';
 import { forgetRoutes } from './routes';
+import { SCOPE_NAMES } from './scopes';
 import { installState } from './store';
 import { CARD_PATH, REACH_CARD_PATH } from './wire';
 
@@ -192,10 +193,10 @@ export async function noticeBacklog(): Promise<{ pending: number; problem?: Flee
 
 function needPeer(principal: FleetPrincipal | null, scope: FleetScope): FleetPrincipal {
   if (!principal) {
-    throw FleetError.of('SCOPE_DENIED', 'Only a linked machine can send this.', { action: 'Link the machines from Fleet first.' });
+    throw FleetError.of('SCOPE_DENIED', 'Only a linked machine can send this.', { action: 'Link the machines on the page Machines first.' });
   }
   if (!principal.scopes.includes(scope) && !principal.scopes.includes('impersonate')) {
-    throw FleetError.of('SCOPE_DENIED', `This link does not allow "${scope}" on this machine.`, { action: `Allow "${scope}" for that machine in Fleet.` });
+    throw FleetError.of('SCOPE_DENIED', `This link does not allow "${SCOPE_NAMES[scope]}" on this machine.`, { action: `Allow "${SCOPE_NAMES[scope]}" for that machine on the page Machines.` });
   }
   return principal;
 }
@@ -213,7 +214,7 @@ export async function acceptPeerCard(principal: FleetPrincipal | null, body: Rec
   const link = await getLink(peer.peerId);
   if (!link) throw FleetError.of('NOT_LINKED', 'This machine is not linked with the machine that called.', { detail: peer.peerId });
   if (card.publicKey !== link.card.publicKey) {
-    throw FleetError.of('SIGNATURE_REJECTED', 'This card has another key than the linked machine.', { action: 'Link the two machines again from Fleet.' });
+    throw FleetError.of('SIGNATURE_REJECTED', 'This card has another key than the linked machine.', { action: 'Link the two machines again on the page Machines.' });
   }
   const sameAddresses = card.addresses.length === link.card.addresses.length && card.addresses.every((address, index) => address === link.card.addresses[index]);
   if (sameOffer(card, link.card) && card.name === link.card.name && card.flujoVersion === link.card.flujoVersion) return { updated: false };

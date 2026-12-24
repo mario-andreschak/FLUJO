@@ -215,10 +215,10 @@ function relayOrder(attempt: Attempt, relays: FleetLinkRecord[]): FleetLinkRecor
 async function activeLink(machineId: string): Promise<FleetLinkRecord> {
   const link = (await readAllLinks()).find(entry => entry.machineId === machineId);
   if (!link) {
-    throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId, action: 'Link it from Fleet first.' });
+    throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId, action: 'Link it on the page Machines first.' });
   }
   if (link.revokedAt) {
-    throw FleetError.of('LINK_REVOKED', `The link to ${linkName(link)} was removed.`, { action: 'Link the machine again from Fleet.' });
+    throw FleetError.of('LINK_REVOKED', `The link to ${linkName(link)} was removed.`, { action: 'Link the machine again on the page Machines.' });
   }
   return link;
 }
@@ -271,7 +271,7 @@ function brokenChange(detail: string, message = 'The connection to the other mac
  */
 async function answerFromOutside(address: string, response: Response, idempotent: boolean): Promise<Error> {
   const text = (await response.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300);
-  const older = response.status === 404 ? ' (an older FLUJO without Fleet answers like this)' : '';
+  const older = response.status === 404 ? ' (an older FLUJO that cannot work with other machines answers like this)' : '';
   const what = `${address} answered ${response.status} without FLUJO's fleet route${older}: ${text}`;
   if (GAVE_UP_WAITING.has(response.status)) {
     return FleetError.of('PEER_TIMEOUT', 'Something between the two machines stopped waiting before the answer started; the other machine may still be working on it.', {
@@ -661,7 +661,7 @@ export async function machineAnswers(link: FleetLinkRecord): Promise<boolean> {
 
 const ENCRYPTED_ROUTE_ACTION = 'When both machines are on the same home network, update the one that runs an older FLUJO: from then on their calls there are encrypted. '
   + 'Or turn on Tailscale on both of them (in the same tailnet), '
-  + 'or a Cloudflare tunnel in Fleet on either one, then try again. Otherwise check that the machine is switched on and FLUJO is running there.';
+  + 'or a Cloudflare tunnel on the page Machines on either one, then try again. Otherwise check that the machine is switched on and FLUJO is running there.';
 
 function unreachable(link: FleetLinkRecord, notes: RouteNotes): FleetError {
   const name = linkName(link);
@@ -677,21 +677,21 @@ function unreachable(link: FleetLinkRecord, notes: RouteNotes): FleetError {
   const sleepsWhenIdle = advertisedPower()?.mode === 'sleep-when-idle';
   const lineNote = sleepsWhenIdle && !hasOpenInbox(link.machineId)
     ? `${name} keeps an open line to this machine only while it uses this one, because this machine sleeps when idle. `
-      + `Use this machine from ${name} once (for example open it from Fleet there), or set this machine to always on. `
+      + `Use this machine from ${name} once (for example open it on the page Machines there), or set this machine to always on. `
     : '';
   const away = FleetError.of('PEER_UNREACHABLE', `${name} cannot be reached right now.`, {
     detail,
     action: lineNote + (linkAddresses(link).length > 0
       ? 'Check that the machine is switched on and FLUJO is running there.'
-      : 'That machine has no address this one can call. Open FLUJO there so it reconnects, or on that machine turn on "Let FLUJOs on my network reach this one", Tailscale or a Cloudflare tunnel in Fleet.'),
+      : 'That machine has no address this one can call. Open FLUJO there so it reconnects, or on that machine turn on "In the home network", Tailscale or a Cloudflare tunnel on the page Machines.'),
   });
   noRouteAtAll.add(away);
   return away;
 }
 
 const REFUSAL_ACTIONS: Record<number, string> = {
-  401: 'Sign in on that machine, or link it again from Fleet.',
-  403: 'On that machine, allow this in Fleet or in its settings.',
+  401: 'Sign in on that machine, or link it again on the page Machines.',
+  403: 'On that machine, allow this on the page Machines or in its settings.',
   423: 'Unlock FLUJO on that machine.',
   503: 'That machine is busy starting up. Try again in a moment.',
 };

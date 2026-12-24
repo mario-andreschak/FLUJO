@@ -54,7 +54,7 @@ export function linkName(link: Pick<FleetLinkRecord, 'localName' | 'card' | 'mac
 function noAddressProblem(): FleetError {
   return FleetError.of('PEER_UNREACHABLE', 'The invite carries no address this machine can call.', {
     detail: 'The machine that made the invite had no way to be reached turned on when it made it.',
-    action: 'On the machine that made the invite, open Fleet and turn on "Let FLUJOs on my network reach this one" '
+    action: 'On the machine that made the invite, open Machines and turn on "In the home network" '
       + '(or Tailscale on both machines, in the same tailnet, or a Cloudflare tunnel there), then make a new invite and paste that one here. '
       + 'Or make an invite here and paste it there.',
   });
@@ -164,7 +164,7 @@ export async function previewInvite(text: string): Promise<FleetLinkPreview> {
   const invite = parseInviteLink(text);
   const me = await getThisMachine();
   if (invite.machineId === me.card.machineId) {
-    throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'Paste it into Fleet on the other machine instead.' });
+    throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'On the other machine, open Machines, choose "Add a machine", then "Paste an invitation".' });
   }
   if (!invite.address) throw noAddressProblem();
   const card = await readInvitingCard(invite.machineId, invite.address);
@@ -207,7 +207,7 @@ export async function linkWithInvite(request: FleetLinkRequest & { managed?: Fle
   const invite = parseInviteLink(request.invite);
   const me = await getThisMachine();
   if (invite.machineId === me.card.machineId) {
-    throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'Paste it into Fleet on the other machine instead.' });
+    throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'On the other machine, open Machines, choose "Add a machine", then "Paste an invitation".' });
   }
   const address = invite.address ?? request.managed?.url;
   if (!address) throw noAddressProblem();
@@ -302,7 +302,7 @@ export async function acceptPairRequest(value: unknown): Promise<FleetPairRespon
   }
   const card = request.card;
   if (card.machineId === me.card.machineId) {
-    throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'Paste it into Fleet on the other machine instead.' });
+    throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'On the other machine, open Machines, choose "Add a machine", then "Paste an invitation".' });
   }
   const held = checkScopes(request.scopesGranted ?? [], 'Scopes');
   const cardJson = canonicalJson(card);

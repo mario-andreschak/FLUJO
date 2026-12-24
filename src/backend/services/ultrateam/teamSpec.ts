@@ -117,7 +117,7 @@ export function checkUltrateamMember(input: unknown, context: MemberContext): { 
   const effort = text(entry.effort).toLowerCase();
   if (effort && !ULTRATEAM_EFFORTS.includes(effort as ModelReasoningEffort)) return fail(`${name}: effort is one of ${ULTRATEAM_EFFORTS.join(', ')}.`);
   const machineId = text(entry.machineId);
-  if (machineId && !MACHINE_ID.test(machineId)) return fail(`${name}: machineId is the id of a linked machine (Fleet shows it).`);
+  if (machineId && !MACHINE_ID.test(machineId)) return fail(`${name}: machineId is the id of a linked machine (the page Machines shows it).`);
   if (machineId && apps) return fail(`${name}: apps are this computer's own; a member on another machine works with the team's board only. Leave out apps or machineId.`);
   let outside: UltrateamOutside | undefined;
   if (entry.outside !== undefined && entry.outside !== null && entry.outside !== false) {

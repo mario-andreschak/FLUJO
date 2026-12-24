@@ -129,7 +129,7 @@ export function fleetToolRefusal(toolName: string, config: MCPServerConfig | nul
   if (!peer || !isBuiltInFlujoServer(config)) return null;
   if ((FLEET_TOOL_NAMES as readonly string[]).includes(toolName)) {
     return `${toolName} is off here: the linked machine ${peer} started this work, and only the person on this machine `
-      + 'can reach its other machines. Ask the person to do it on this machine\'s Fleet page.';
+      + 'can reach its other machines. Ask the person to do it on the page Machines there.';
   }
   if ((A2A_TOOL_NAMES as readonly string[]).includes(toolName)) {
     return `${toolName} is off here: the linked machine ${peer} started this work, and only the person on this machine `
@@ -146,7 +146,7 @@ export function fleetToolRefusal(toolName: string, config: MCPServerConfig | nul
 export function linkedWorkRouteRefusal(): string | null {
   const peer = linkedMachineCaller();
   return peer
-    ? `The linked machine ${peer} started this work, and only the person on this machine can use its Fleet. `
-      + 'Ask the person to do it on this machine\'s Fleet page.'
+    ? `The linked machine ${peer} started this work, and only the person on this machine can use its other machines. `
+      + 'Ask the person to do it on the page Machines there.'
     : null;
 }

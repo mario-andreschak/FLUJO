@@ -88,7 +88,7 @@ export function flyProblem(response: ProviderHttpResponse, doing: string): Fleet
   }
   if (response.status === 403) {
     return FleetError.of('PROVIDER_PERMISSION', `This Fly.io token may not ${doing}.`, {
-      detail: words, action: 'Fleet makes a new app per machine, so it needs an organization token: run `fly tokens create org` (not a deploy token for one app).', href: TOKENS_PAGE,
+      detail: words, action: 'FLUJO makes a new app per machine, so it needs an organization token: run `fly tokens create org` (not a deploy token for one app).', href: TOKENS_PAGE,
     });
   }
   if (/capacity/.test(code) || /insufficient (resources|capacity)|no capacity|could not reserve/.test(lower)) {
@@ -194,7 +194,7 @@ export const flyAdapter: FleetProviderAdapter = {
       });
     }
     if (token.apps && token.apps.length > 0) {
-      throw FleetError.of('PROVIDER_PERMISSION', 'This is a Fly.io deploy token for one app; Fleet needs to make new apps.', {
+      throw FleetError.of('PROVIDER_PERMISSION', 'This is a Fly.io deploy token for one app; FLUJO needs to make new apps.', {
         detail: `The token is limited to: ${token.apps.join(', ')}`,
         action: 'Create an organization token with `fly tokens create org` and paste that instead.', href: TOKENS_PAGE,
       });

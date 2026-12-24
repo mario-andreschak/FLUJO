@@ -24,7 +24,7 @@ export function useFactoryTree(): FactoryTreeState {
     return true;
   }, []);
   useUpToDate(['teams'], load);
-  useInterval(() => { void load(); }, state.snapshot ? REFRESH_MS : null);
+  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, state.snapshot ? REFRESH_MS : null);
   return state;
 }
 

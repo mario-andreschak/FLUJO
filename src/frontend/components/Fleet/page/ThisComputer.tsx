@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Box, Button, Stack } from '@mui/material';
 import { DetailsHead, Fold, MoreMenu } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -41,8 +41,6 @@ export default function ThisComputer({ page, showsReach, onInvite, onShowOnMap }
   const inGb = (bytes: number) => formatNumber(bytes / GB, { maximumFractionDigits: 0 });
   const problem = actions.problem ?? thisMachine.problem;
 
-  useEffect(() => { if (showsReach) reach.current?.scrollIntoView({ block: 'start' }); }, [showsReach]);
-
   return (
     <Stack component="section" aria-labelledby={id} data-machine={thisMachine.machineId} spacing={2.5}>
       {isNaming ? (
@@ -75,7 +73,9 @@ export default function ThisComputer({ page, showsReach, onInvite, onShowOnMap }
       <MachineChangesList onNotice={page.say} />
       <WhatHappened page={page} />
       <Box key={String(showsReach)} ref={reach}>
-        <Fold title={t('fleet.reach.title')} defaultOpen={showsReach}><ReachSettings /></Fold>
+        <Fold title={t('fleet.reach.title')} defaultOpen={showsReach}>
+          <ReachSettings onShown={showsReach ? () => reach.current?.scrollIntoView({ block: 'start' }) : undefined} />
+        </Fold>
         <IntroductionSetting />
       </Box>
     </Stack>

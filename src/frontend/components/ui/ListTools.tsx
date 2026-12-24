@@ -32,7 +32,7 @@ export default function ListTools<View extends string>({ search, onSearch, view,
           htmlInput: { 'aria-label': t('ui.list.search') },
           input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
         }}
-        sx={{ flex: '1 1 180px', minWidth: 0 }}
+        sx={{ flex: '1 1 140px', minWidth: 0 }}
       />
       <TextField
         select

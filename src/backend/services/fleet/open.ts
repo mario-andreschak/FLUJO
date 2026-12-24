@@ -67,7 +67,7 @@ export function setOpenTransportForTests(fetcher: OpenGlobals['fetcher']): void 
 // ---------- The 401 page, in every language FLUJO speaks (catalog order: en, es, de, fr, it, pt, zh) ----------
 
 const EXPIRED_PAGE: ReadonlyArray<readonly [string, string, string]> = [
-  ['en', 'This window needs a fresh link', 'Open the machine again from Fleet in your FLUJO. Each link works once.'],
+  ['en', 'This window needs a fresh link', 'Open the machine again on the page Machines in your FLUJO. Each link works once.'],
   ['es', 'Esta ventana necesita un enlace nuevo', 'Vuelve a abrir la máquina desde Flota en tu FLUJO. Cada enlace funciona una sola vez.'],
   ['de', 'Dieses Fenster braucht einen neuen Link', 'Öffne die Maschine erneut über Flotte in deinem FLUJO. Jeder Link funktioniert nur einmal.'],
   ['fr', 'Cette fenêtre a besoin d’un nouveau lien', 'Rouvrez la machine depuis Flotte dans votre FLUJO. Chaque lien ne fonctionne qu’une fois.'],
@@ -348,10 +348,10 @@ function startPath(path: string | undefined): URL {
 export async function openMachine(machineId: string, request: FleetOpenRequest = {}): Promise<FleetOpenResult> {
   const start = startPath(request.path);
   const link = await getLink(machineId);
-  if (!link) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId, action: 'Link it from Fleet first.' });
+  if (!link) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId, action: 'Link it on the page Machines first.' });
   if (!link.scopesHeld.includes('impersonate')) {
     throw FleetError.of('SCOPE_DENIED', 'That machine does not let this one open it.', {
-      action: 'On that machine, open Fleet and allow "impersonate" for this machine.',
+      action: 'On that machine, open Machines and allow "Open it in a browser" for this machine.',
     });
   }
   const state = await serverFor(machineId);
