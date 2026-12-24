@@ -31,7 +31,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A real answer t
 
 - **Walk the page**: `node scripts/flujo-drive.mjs steps /docs --file docs/feature-map/steps/help-page.json` → opens a guide, creates the report and goes to the list of addresses.
 - **Ask a question**: `steps /docs`: fill "Ask FLUJO", click button "Ask" → a chat opens with the question in it. Without an AI model the chat says that one is needed.
-- **Start the tour**: `steps /docs`: click button "A walk through FLUJO" → the guided tour appears.
+- **Start the tour**: `steps /docs`: click button "Start the tour" → the guided tour appears.
 - **Read the reference**: `node scripts/flujo-drive.mjs text /docs/api` → the base address and every address with its group.
 - **Proof**: an ARIA snapshot and a screenshot of the page.
 

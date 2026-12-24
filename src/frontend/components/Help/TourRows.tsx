@@ -21,16 +21,15 @@ export default function TourRows() {
   return (
     <>
       <SettingRow label={t('help.tour.short')} description={t('settings.onboarding.description')}>
-        {({ id, descriptionId }) => (
-          <QuietButton id={id} aria-describedby={descriptionId} disabled={!canStartTour} onClick={startTour}>{t('help.tour.start')}</QuietButton>
+        {({ labelId, descriptionId }) => (
+          <QuietButton aria-describedby={`${labelId} ${descriptionId}`} disabled={!canStartTour} onClick={startTour}>{t('help.tour.start')}</QuietButton>
         )}
       </SettingRow>
       <SettingRow label={t('tour.big.stage')} description={t('tour.big.settings.description')}>
-        {({ id, descriptionId }) => (
+        {({ labelId, descriptionId }) => (
           <Box sx={{ display: 'flex', flexWrap: 'wrap' }}>
             <QuietButton
-              id={id}
-              aria-describedby={descriptionId}
+              aria-describedby={`${labelId} ${descriptionId}`}
               disabled={isBigTutorialActive}
               onClick={status === 'paused' ? resumeBigTutorial : startBigTutorial}
             >

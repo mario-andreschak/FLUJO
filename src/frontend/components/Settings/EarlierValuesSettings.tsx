@@ -79,9 +79,8 @@ function Row({ text, forget }: EarlierValue) {
   const [hasFailed, setHasFailed] = useState(false);
   return (
     <SettingRow label={text} description={t(hasFailed ? 'settings.save.failed' : 'settings.earlier.help')}>
-      {({ id, labelId, descriptionId }) => (
+      {({ labelId, descriptionId }) => (
         <QuietButton
-          id={id}
           aria-describedby={`${labelId} ${descriptionId}`}
           onClick={() => void forget().then(() => setHasFailed(false), () => setHasFailed(true))}
         >

@@ -26,7 +26,7 @@ export const helpMessageRows = {
   'help.guide.automationAction': ['Open the automations', 'Abrir las automatizaciones', 'Automationen öffnen', 'Ouvrir les automatisations', 'Apri le automazioni', 'Abrir as automações', '打开自动化'],
   'help.tour': ['Tour', 'Visita guiada', 'Rundgang', 'Visite guidée', 'Giro guidato', 'Visita guiada', '导览'],
   'help.tour.short': ['A walk through FLUJO', 'Un paseo por FLUJO', 'Einmal durch FLUJO', 'Un tour de FLUJO', 'Un giro in FLUJO', 'Um passeio pelo FLUJO', '快速了解 FLUJO'],
-  'help.tour.start': ['Start', 'Empezar', 'Starten', 'Commencer', 'Inizia', 'Começar', '开始'],
+  'help.tour.start': ['Start the tour', 'Empezar el recorrido', 'Rundgang starten', 'Lancer la visite', 'Inizia il giro', 'Começar o passeio', '开始导览'],
   'help.problem': ['Report a problem', 'Informar de un problema', 'Ein Problem melden', 'Signaler un problème', 'Segnala un problema', 'Relatar um problema', '报告问题'],
   'help.problemText': ['Say what went wrong. You see everything before it is sent.', 'Di qué ha ido mal. Lo ves todo antes de enviarlo.', 'Sag, was schiefging. Du siehst alles, bevor es abgeschickt wird.', 'Dis ce qui n’a pas marché. Tu vois tout avant l’envoi.', 'Di’ cosa è andato storto. Vedi tutto prima dell’invio.', 'Diga o que deu errado. Você vê tudo antes de enviar.', '说明出了什么问题。发送前你可以看到全部内容。'],
   'help.news': ['What is new', 'Novedades', 'Was neu ist', 'Nouveautés', 'Novità', 'Novidades', '新内容'],

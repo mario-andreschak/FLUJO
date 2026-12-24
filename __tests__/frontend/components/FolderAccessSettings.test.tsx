@@ -2,7 +2,7 @@
  * Settings → Folders apps may use (#1492): a three-way choice, the folder of the chat by default,
  * that carries over a choice saved by the old on/off switch.
  */
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { chooseOption } from '../../helpers/chooseOption';
 
 const mockUpdateSettings = jest.fn();
@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 
 const NAME = 'Folders apps may use';
-const choose = (option: string) => act(async () => chooseOption(NAME, option));
+const choose = (option: string) => chooseOption(NAME, option);
 
 it('starts with the folder of the chat and says what that means', () => {
   render(<FolderAccessSettings />);

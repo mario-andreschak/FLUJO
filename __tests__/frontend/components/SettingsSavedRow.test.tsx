@@ -22,7 +22,7 @@ it('saves a switch at once, says so where it stands, and stops saying it after a
 it('goes back to what counts and says why when a choice was refused', async () => {
   const save = jest.fn().mockRejectedValue(refusal(403, 'WORKSPACE_ADMIN_REQUIRED'));
   render(<ChoiceRow name="b" label="Colours" stored="light" save={save} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />);
-  await act(async () => chooseOption('Colours', 'Dark'));
+  await chooseOption('Colours', 'Dark');
   expect(screen.getByRole('alert')).toHaveTextContent(/Only the owner or an admin/);
   expect(screen.getByRole('combobox', { name: 'Colours' })).toHaveTextContent('Light');
 });

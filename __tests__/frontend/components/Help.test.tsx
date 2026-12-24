@@ -56,7 +56,7 @@ it('has five guides for the first week that lead to the page they are about', ()
 
 it('starts the tour', () => {
   render(<Help />);
-  fireEvent.click(screen.getByRole('button', { name: 'A walk through FLUJO' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start the tour' }));
   expect(mockTour.startTour).toHaveBeenCalledTimes(1);
 });
 

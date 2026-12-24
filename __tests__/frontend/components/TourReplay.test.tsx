@@ -121,7 +121,7 @@ describe('guided tour replay from Settings and Home', () => {
   });
 
   it.each([
-    { path: '/docs', replayButton: 'A walk through FLUJO' },
+    { path: '/docs', replayButton: 'Start the tour' },
     { path: '/', replayButton: 'Open setup guide' },
   ])('waits for real settings before replay from $path, including after an unsuccessful load', async ({ path, replayButton }) => {
     const saved = initialSettings();
@@ -162,7 +162,7 @@ describe('guided tour replay from Settings and Home', () => {
     const original = initialSettings();
     render(<Workspace initialSettings={original} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'A walk through FLUJO' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start the tour' }));
     await waitFor(expectSetupTargets);
     expect(mockRouter.push).toHaveBeenCalledWith('/');
     expect(screen.queryByRole('button', { name: labels.connectedApps })).not.toBeInTheDocument();
@@ -183,7 +183,7 @@ describe('guided tour replay from Settings and Home', () => {
     const settings = initialSettings();
     settings.onboarding = { completed: true, dashboardCardsHidden: true };
     render(<Workspace initialSettings={settings} />);
-    fireEvent.click(screen.getByRole('button', { name: 'A walk through FLUJO' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start the tour' }));
 
     await waitFor(expectSetupTargets);
     expect(screen.getByRole('button', { name: labels.connectedApps })).toBeInTheDocument();
@@ -222,7 +222,7 @@ describe('guided tour replay from Settings and Home', () => {
     mockPersist.mockImplementationOnce(() => new Promise<void>((resolve) => { finishSave = resolve; }));
     const original = initialSettings();
     render(<Workspace initialSettings={original} />);
-    fireEvent.click(screen.getByRole('button', { name: 'A walk through FLUJO' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start the tour' }));
     await waitFor(expectSetupTargets);
     fireEvent.click(screen.getByRole('button', { name: 'End guide' }));
     expect(mockPersist).toHaveBeenCalledTimes(1);

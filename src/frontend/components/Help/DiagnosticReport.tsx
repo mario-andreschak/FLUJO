@@ -44,7 +44,7 @@ export default function DiagnosticReport() {
             fullWidth
             minRows={8}
             maxRows={24}
-            slotProps={{ input: { readOnly: true, sx: { fontFamily: 'var(--font-geist-mono)', fontSize: 12 } } }}
+            slotProps={{ input: { readOnly: true, sx: { typography: 'body2', fontFamily: 'var(--font-geist-mono)' } } }}
           />
           <Box sx={{ display: 'flex', flexWrap: 'wrap', ml: -1.5, mt: 1 }}>
             <QuietButton onClick={() => void navigator.clipboard.writeText(report).then(() => setCopy('copied'), () => setCopy('failed'))}>

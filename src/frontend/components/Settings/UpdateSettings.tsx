@@ -107,9 +107,9 @@ export default function UpdateSettings() {
         save={(checkOnStartup) => updateSettings({ ...settings, update: { ...settings.update, checkOnStartup } })}
       />
       <SettingRow label={t('settings.update.version')} description={t('settings.update.versionHelp')}>
-        {({ id }) => (
+        {({ labelId, descriptionId }) => (
           <QuietButton
-            id={id}
+            aria-describedby={`${labelId} ${descriptionId}`}
             onClick={() => void check()}
             disabled={isBusy}
             startIcon={work === 'checking' ? <CircularProgress size={16} aria-hidden /> : undefined}

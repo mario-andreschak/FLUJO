@@ -41,10 +41,10 @@ it('shows what was decided for each app and changes or forgets it', async () => 
   render(<AppViewSettings />);
   expect(await screen.findByRole('combobox', { name: 'acme' })).toHaveTextContent('Stays closed');
   expect(calls[0][0]).toBe('/api/mcp/app-consent?manage=true');
-  await act(async () => chooseOption('acme', 'Opens by itself'));
+  await chooseOption('acme', 'Opens by itself');
   expect(calls).toContainEqual(['/api/mcp/app-consent', 'POST', { serverName: 'acme', uri: 'ui://acme/dashboard', decision: 'allow-always' }]);
   expect(screen.getByRole('combobox', { name: 'acme' })).toHaveTextContent('Opens by itself');
-  await act(async () => chooseOption('acme', 'Ask again'));
+  await chooseOption('acme', 'Ask again');
   expect(calls.some(([url, method]) => method === 'DELETE' && url.endsWith('?serverName=acme&uri=ui%3A%2F%2Facme%2Fdashboard'))).toBe(true);
   expect(await screen.findByText('Nothing yet.')).toBeInTheDocument();
 });

@@ -31,9 +31,10 @@ beforeEach(() => {
 });
 afterAll(() => { global.fetch = originalFetch; });
 
-const giveBack = (text: RegExp) => act(async () => {
-  fireEvent.click(await screen.findByRole('button', { name: 'Let FLUJO decide', description: text }));
-});
+async function giveBack(text: RegExp) {
+  const button = await screen.findByRole('button', { name: 'Let FLUJO decide', description: text });
+  await act(async () => { fireEvent.click(button); });
+}
 
 it('offers one choice and no numbers when nothing was set by hand', async () => {
   render(<LimitSettings />);
@@ -45,7 +46,7 @@ it('offers one choice and no numbers when nothing was set by hand', async () => 
 it('saves the size from which on results are shortened', async () => {
   render(<LimitSettings />);
   await screen.findByRole('combobox');
-  await act(async () => chooseOption('Shorten long results of tools', '256 KB'));
+  await chooseOption('Shorten long results of tools', '256 KB');
   expect(patches).toEqual([['/api/tool-result-limit', {
     toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 256 * 1024,
   }]]);

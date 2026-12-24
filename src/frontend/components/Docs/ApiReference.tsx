@@ -76,7 +76,7 @@ function EndpointCard({ endpoint, workspace }: { endpoint: ApiEndpoint; workspac
         {endpoint.alsoMethods?.map((m) => <MethodChip key={m} method={m} />)}
         <Typography
           component="code"
-          sx={{ fontFamily: 'var(--font-geist-mono), monospace', fontSize: '0.9rem', wordBreak: 'break-all' }}
+          sx={{ fontFamily: 'var(--font-geist-mono), monospace', wordBreak: 'break-all' }}
         >
           {displayedPath}
         </Typography>
@@ -143,7 +143,7 @@ function EndpointCard({ endpoint, workspace }: { endpoint: ApiEndpoint; workspac
             p: 1.5,
             bgcolor: 'action.hover',
             borderRadius: 1,
-            fontSize: '0.75rem',
+            typography: 'caption',
             fontFamily: 'monospace',
             whiteSpace: 'pre-wrap',
             overflowX: 'auto',
@@ -199,14 +199,9 @@ export default function ApiReference() {
         <Typography variant="subtitle2" gutterBottom>
           {t('docs.baseUrl')}
         </Typography>
-        <Box
-          component="code"
-          sx={{ fontFamily: 'var(--font-geist-mono), monospace', fontSize: '0.9rem' }}
-        >
-          {origin || 'http://localhost:4200'}
-        </Box>
+        <Typography component="code" sx={{ fontFamily: 'var(--font-geist-mono), monospace' }}>{origin}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          {t('docs.baseHelp', { url: (origin || 'http://localhost:4200') + '/v1' })}
+          {t('docs.baseHelp', { url: `${origin}/v1` })}
         </Typography>
         {/* The industry-standard export of this same reference (#1278). */}
         <Box sx={{ mt: 1.5, display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
@@ -228,8 +223,8 @@ export default function ApiReference() {
                 py: 0.5,
                 borderRadius: 1,
                 bgcolor: 'action.hover',
+                typography: 'body2',
                 fontFamily: 'var(--font-geist-mono), monospace',
-                fontSize: '0.8rem',
               }}
             >
               {workspaceHeader}

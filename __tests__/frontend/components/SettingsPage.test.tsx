@@ -12,7 +12,9 @@ import { chooseOption } from '../../helpers/chooseOption';
 let mockAddress = '';
 jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(mockAddress) }));
 
-const mockPart = (name: string) => ({ __esModule: true, default: ({ open }: { open: boolean }) => <p>{name}{open ? ' unfolded' : ''}</p> });
+function mockPart(name: string) {
+  return { __esModule: true, default: ({ open }: { open: boolean }) => <p>{name}{open ? ' unfolded' : ''}</p> };
+}
 jest.mock('@/frontend/components/Settings/AccessSettings', () => mockPart('access'));
 jest.mock('@/frontend/components/Settings/AgentCapacitySettings', () => mockPart('agentCapacity'));
 jest.mock('@/frontend/components/Settings/AppearanceSettings', () => mockPart('appearance'));
@@ -78,7 +80,7 @@ it.each([
 it('offers the groups as one choice where a list has no room', async () => {
   const push = jest.spyOn(window.history, 'pushState').mockImplementation(() => undefined);
   render(page());
-  await act(async () => chooseOption('Groups of settings', 'Storage and backup'));
+  await chooseOption('Groups of settings', 'Storage and backup');
   expect(push).toHaveBeenCalledWith(null, '', '/settings?section=storage');
   push.mockRestore();
 });

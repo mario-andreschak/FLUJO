@@ -44,7 +44,7 @@ describe('NetworkExposureSettings', () => {
   it('saves the choice at once and says that it counts after the next start', async () => {
     const { rerender } = render(<NetworkExposureSettings />);
     await act(async () => undefined);
-    await act(async () => chooseOption(NAME, 'Devices in this network'));
+    await chooseOption(NAME, 'Devices in this network');
     expect(updateSettings).toHaveBeenCalledWith({
       speech: { enabled: true },
       network: { exposure: 'network' },
