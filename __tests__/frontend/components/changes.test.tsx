@@ -98,7 +98,7 @@ it('opens a broken or silent connection again with longer pauses, and reads for 
   const read = jest.fn();
   render(<Piece topics={['chats']} read={read} />);
   await act(async () => { stream.open()[0].hello(); });
-  await passTime(45_000);
+  await passTime(30_000);
   expect(stream.open()).toHaveLength(0);
   await passTime(1_000);
   expect(stream.open()).toHaveLength(1);

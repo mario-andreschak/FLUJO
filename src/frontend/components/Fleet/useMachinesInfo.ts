@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { FLEET_PROVIDERS, type FleetMachineCreationView, type FleetMachinesInfo, type FleetProblem, type FleetSizePreset } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useUpToDate } from '@/frontend/hooks/useUpToDate';
+import { keepUpToDate } from '@/frontend/services/changes';
 import { FLEET_API, fleetRequest } from './api';
 
 interface MachinesShown {
@@ -16,12 +16,17 @@ export interface MachinesInfoState extends MachinesShown {
   reload: () => void;
 }
 
+type Translate = ReturnType<typeof useI18n>['t'];
+
+const READS_APART_MS = 1_000;
 const NOTHING_READ: MachinesShown = { info: null, loading: true, problem: null };
 
 /** One answer for every part of the page that shows machines, so they never ask separately. */
 let shown = NOTHING_READ;
 let reading: Promise<boolean> | null = null;
 const readers = new Set<() => void>();
+let wantedBy = 0;
+let stopReading: (() => void) | undefined;
 
 function follow(reader: () => void): () => void {
   readers.add(reader);
@@ -40,7 +45,7 @@ function readInfo(value: unknown): FleetMachinesInfo {
   };
 }
 
-function readMachines(t: ReturnType<typeof useI18n>['t']): Promise<boolean> {
+function readMachines(t: Translate): Promise<boolean> {
   return (reading ??= fleetRequest<FleetMachinesInfo>(FLEET_API.machines, {}, t).then((result) => {
     shown = result.ok
       ? { info: readInfo(result.data), loading: false, problem: null }
@@ -50,6 +55,15 @@ function readMachines(t: ReturnType<typeof useI18n>['t']): Promise<boolean> {
   }).finally(() => { reading = null; }));
 }
 
+function keepReading(t: Translate): () => void {
+  wantedBy += 1;
+  if (wantedBy === 1) stopReading = keepUpToDate(() => ['fleet'], () => readMachines(t), READS_APART_MS);
+  return () => {
+    wantedBy -= 1;
+    if (wantedBy === 0) stopReading?.();
+  };
+}
+
 /**
  * `GET /api/fleet/machines`: the sizes each provider offers (with the provider's cost hints) and the cloud machines
  * being made. It is read again when FLUJO says that something about them changed.
@@ -57,8 +71,7 @@ function readMachines(t: ReturnType<typeof useI18n>['t']): Promise<boolean> {
 export function useMachinesInfo(enabled = true): MachinesInfoState {
   const { t } = useI18n();
   const state = useSyncExternalStore(follow, () => shown, () => NOTHING_READ);
-  const read = useCallback(() => readMachines(t), [t]);
-  useUpToDate(['fleet'], read, { enabled, apartMs: 1_000 });
-  const reload = useCallback(() => { void read(); }, [read]);
+  useEffect(() => (enabled ? keepReading(t) : undefined), [enabled, t]);
+  const reload = useCallback(() => { void readMachines(t); }, [t]);
   return { ...state, reload };
 }

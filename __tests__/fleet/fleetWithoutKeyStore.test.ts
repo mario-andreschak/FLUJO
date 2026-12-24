@@ -16,7 +16,7 @@ jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: as
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: async () => [] } }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [] } }));
 jest.mock('@/backend/services/enduringAgents/store', () => ({ listPersonas: async () => [] }));
-jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({ listConversationSummaries: async () => [] }));
+jest.mock('@/backend/execution/flow/conversationIndex', () => ({ knownConversationSummaries: async () => [] }));
 jest.mock('@/backend/services/meetings/store', () => ({ listMeetingSummaries: async () => [] }));
 
 import fs from 'node:fs/promises';
