@@ -109,7 +109,7 @@ describe('compaction preparation allocations (#569/#1091)', () => {
           }).outputText;
           new Function('require', 'module', 'exports', emitted)(name => {
             if (name === '@/utils/logger') return { createLogger: () => ({ debug() {}, info() {}, warn() {} }) };
-            if (name === '@/shared/types/runResources') return { RUN_RESOURCE_SCHEME: 'flujo://run/' };
+            if (name.startsWith('@/shared/')) return load(path.resolve('src', name.slice(2) + '.ts'));
             if (name.startsWith('.')) return load(path.resolve(path.dirname(file), name + '.ts'));
             return require(name);
           }, mod, mod.exports);

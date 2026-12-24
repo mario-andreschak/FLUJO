@@ -3,7 +3,10 @@
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { machineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
-import { model, renderPage, rowNames, rows } from './aiModelsPage';
+import type { Flow } from '@/shared/types/flow';
+import { getModelService } from '@/frontend/services/model';
+import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
+import { model, renderPage, rowNames, rows, startAfresh } from './aiModelsPage';
 
 jest.mock('next/navigation', () => {
   let navigation: ReturnType<typeof import('../navigationOfTheWindow').navigationOfTheWindow> | undefined;
@@ -30,7 +33,7 @@ beforeAll(() => {
   global.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
   Element.prototype.scrollIntoView = () => {};
 });
-beforeEach(() => window.localStorage.clear());
+beforeEach(startAfresh);
 afterEach(() => jest.restoreAllMocks());
 
 it('shows one sentence and one button while there is no AI', async () => {
@@ -68,7 +71,8 @@ it('saves a new name by itself, also one that another AI has', async () => {
   await waitFor(() => expect(flujo.models[0].displayName).toBe('Mine'));
   fireEvent.change(name, { target: { value: 'GPT' } });
   await waitFor(() => expect(flujo.models[0].displayName).toBe('GPT'));
-  expect(rowNames().slice(0, 2)).toEqual(['GPT', 'GPT']);
+  expect(new Set(rowNames()).size).toBe(3);
+  expect(rowNames().slice(0, 2).every(shown => shown?.includes('GPT'))).toBe(true);
   expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
 });
 
@@ -101,6 +105,116 @@ it('makes another AI answer new chats from the menu and with the keyboard', asyn
   rows()[1].focus();
   fireEvent.keyDown(rows()[1], { key: 'ArrowUp', altKey: true });
   await waitFor(() => expect(flujo.models[0].id).toBe('Claude'));
+});
+
+const flujoAgent = (boundModel: string) => ({ id: DEFAULT_FLUJO_AGENT_ID, name: 'FLUJO', edges: [], nodes: [{ id: 'step', type: 'process', position: { x: 0, y: 0 }, data: { type: 'process', label: '', properties: { boundModel } } }] }) as unknown as Flow;
+const answering = () => screen.getAllByText('Answers new chats').map(mark => mark.closest('[data-model-id]')?.getAttribute('data-model-id'));
+
+it('marks the AI that really answers new chats, and lets the one at the top take over', async () => {
+  const page = renderPage(three(), { address: '/models?edit=Claude', agents: [flujoAgent('GPT')] });
+  await waitFor(() => expect(answering()).toEqual(['GPT']));
+  menuOf('Claude');
+  page.flujo.agents = [flujoAgent('Claude')];
+  choose('Use for new chats');
+  await waitFor(() => expect(page.changeModel).toHaveBeenCalledWith('Claude', { before: 'Claude' }));
+  await waitFor(() => expect(answering()).toEqual(['Claude']));
+});
+
+it('says that an AI without apps does not answer new chats, and does not offer it', async () => {
+  renderPage([model('Pictures', { supportsTools: false }), model('GPT')], { address: '/models?edit=Pictures' });
+  await waitFor(() => expect(answering()).toEqual(['GPT']));
+  menuOf('Pictures');
+  expect(screen.queryByRole('menuitem', { name: 'Use for new chats' })).not.toBeInTheDocument();
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  click(screen.getByRole('button', { name: 'Sign-in and technical details' }));
+  expect(screen.getByText(/does not answer new chats/)).toBeInTheDocument();
+});
+
+it('keeps the details beside the list open while a new name or place moves the row', async () => {
+  const first = renderPage(three());
+  openChoices(await screen.findByRole('combobox', { name: 'Show' }));
+  click(screen.getByRole('option', { name: 'By name' }));
+  type(screen.getByRole('textbox', { name: 'Name' }), 'Zoe');
+  expect(rowNames()).toEqual(['GPT', 'Qwen', 'Zoe']);
+  expect(screen.getByRole('heading', { level: 2, name: 'Zoe' })).toBeInTheDocument();
+  first.unmount();
+
+  startAfresh();
+  const { flujo } = renderPage(three());
+  await screen.findByRole('heading', { level: 2, name: 'Claude' });
+  for (const order of ['GPT,Claude,Qwen', 'GPT,Qwen,Claude']) {
+    menuOf('Claude');
+    choose('Move down');
+    await waitFor(() => expect(flujo.models.map(({ id }) => id).join()).toBe(order));
+  }
+});
+
+it('leads to the key again at every click, also when the details are open already', async () => {
+  renderPage([model('GPT', { ApiKey: '' })], { address: '/models?edit=GPT' });
+  const repair = () => click(within(details()).getByRole('button', { name: 'Enter the key' }));
+  await screen.findByRole('heading', { level: 2, name: 'GPT' });
+  for (let time = 0; time < 2; time += 1) {
+    repair();
+    expect(await screen.findByLabelText('Key')).toHaveFocus();
+    act(() => (document.activeElement as HTMLElement).blur());
+  }
+});
+
+it('signs the same AI in again instead of adding others', async () => {
+  const mine = model('My Opus', { name: 'claude-opus-4-8', provider: 'claude-subscription', adapter: 'claude-cli', ApiKey: '' });
+  const { flujo, addModel } = renderPage([model('GPT'), mine], {
+    address: '/models?edit=GPT', setup: { subscriptions: async () => [{ provider: 'claude-subscription', found: true, ready: false, next: 'sign-in' }] },
+  });
+  click(await screen.findByRole('button', { name: 'Sign in again' }));
+  const sheet = await screen.findByRole('dialog', { name: 'Sign in again' });
+  type(within(sheet).getByLabelText('Token from claude setup-token'), 'typed');
+  click(within(sheet).getByRole('button', { name: 'Connect' }));
+  await waitFor(() => expect(flujo.models.map(({ id, ApiKey }) => [id, ApiKey])).toEqual([['GPT', 'saved'], ['My Opus', 'typed']]));
+  expect(addModel).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(screen.getByRole('heading', { level: 2, name: 'My Opus' })).toBeInTheDocument();
+});
+
+it('closes only "Add an AI" above an open one', async () => {
+  renderPage(three(), { address: '/models?edit=GPT' });
+  await screen.findByRole('heading', { level: 2, name: 'GPT' });
+  click(screen.getByRole('button', { name: 'Add an AI' }));
+  fireEvent.keyDown(await screen.findByRole('dialog', { name: 'Add an AI' }), { key: 'Escape' });
+  await waitFor(() => expect(window.location.search).toBe('?edit=GPT'));
+});
+
+it('says that a changed AI was deleted somewhere else, and where to find it', async () => {
+  const { flujo } = renderPage(three(), { address: '/models?edit=GPT' });
+  const name = await screen.findByRole('textbox', { name: 'Name' });
+  flujo.models = flujo.models.filter(({ id }) => id !== 'GPT');
+  jest.spyOn(getModelService(), 'changeModel').mockResolvedValue({ success: false, isGone: true, error: 'Model not found' });
+  type(name, 'Mine');
+  expect(await screen.findByText(/^“GPT” was deleted somewhere else/)).toBeInTheDocument();
+  expect(rowNames()).toEqual(['Claude', 'Qwen']);
+  expect(screen.queryByText(/Model not found/)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Recently deleted' })).toBeInTheDocument();
+});
+
+it('puts the focus on the next row after deleting, and on the row that Undo brings back', async () => {
+  renderPage(three(), { address: '/models?edit=GPT' });
+  await screen.findByRole('heading', { level: 2, name: 'GPT' });
+  menuOf('GPT');
+  choose('Delete');
+  expect(rowNames()).toEqual(['Claude', 'Qwen']);
+  await waitFor(() => expect(rows()[1]).toHaveFocus());
+  click(await screen.findByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(rowNames()).toEqual(['Claude', 'GPT', 'Qwen']));
+  await waitFor(() => expect(rows()[1]).toHaveFocus());
+});
+
+it('keeps a typed address while the person looks at another AI', async () => {
+  renderPage(three(), { address: '/models?edit=GPT' });
+  click(await screen.findByRole('button', { name: 'Sign-in and technical details' }));
+  type(screen.getByRole('textbox', { name: 'Address' }), 'https://openrouter.ai/api/v2');
+  click(rows()[0]);
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('https://openrouter.ai/api/v1'));
+  click(rows()[1]);
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Address' })).toHaveValue('https://openrouter.ai/api/v2'));
 });
 
 it('deletes at once and brings it back to its place with Undo', async () => {
@@ -149,11 +263,17 @@ it('does one thing with several chosen ones', async () => {
   choose('Choose several');
   const boxes = screen.getAllByRole('checkbox');
   click(boxes[1]);
-  click(boxes[2]);
+  click(screen.getByText('Qwen'));
+  expect(boxes.map(box => (box as HTMLInputElement).checked)).toEqual([false, true, true]);
   const bar = screen.getByRole('toolbar', { name: 'For all chosen ones' });
   expect(within(bar).getByText('2 chosen')).toBeInTheDocument();
   click(within(bar).getByRole('button', { name: 'Add a star' }));
   await waitFor(() => expect(flujo.models.map(({ favorite }) => favorite)).toEqual([undefined, true, true]));
+  click(within(bar).getByRole('button', { name: 'Remove the star' }));
+  await waitFor(() => expect(flujo.models.map(({ favorite }) => favorite)).toEqual([undefined, undefined, undefined]));
+  click(within(bar).getByRole('button', { name: 'Choose all' }));
+  expect(within(bar).getByText('3 chosen')).toBeInTheDocument();
+  click(boxes[0]);
   click(within(bar).getByRole('button', { name: 'Delete' }));
   await waitFor(() => expect(flujo.models).toHaveLength(1));
   click(await screen.findByRole('button', { name: 'Undo' }));

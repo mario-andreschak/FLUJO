@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, Autocomplete, ListSubheader, MenuItem, Stack, Typography, createFilterOptions } from '@mui/material';
+import { Autocomplete, ListSubheader, MenuItem, Stack, Typography, createFilterOptions } from '@mui/material';
+import { Failed } from '@/frontend/chat/setup/Failed';
 import AntigravitySignInPanel, { type AntigravityAccountStatus } from '@/frontend/components/models/AntigravitySignInPanel';
 import { profileLabel } from '@/frontend/components/models/providerLabel';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
@@ -28,16 +29,16 @@ const accountStatus = (listed: ListedModels): AntigravityAccountStatus => {
 };
 
 /** Service, address, key and model: they only work together, so they are the one part with a Save button. */
-export default function ConnectionForm({ model, isNew = false, focusKey = false, onSave }: {
+export default function ConnectionForm({ model, isNew = false, draft = draftOf(model), onDraft, onSave }: {
   model: Model;
   isNew?: boolean;
-  /** The person came here to enter the key. */
-  focusKey?: boolean;
+  /** What the person typed and did not save yet. */
+  draft?: ConnectionDraft;
+  onDraft: (draft: ConnectionDraft | undefined) => void;
   /** Resolves to what went wrong, in words, or to nothing. */
   onSave: (changes: ModelChanges) => Promise<string | undefined>;
 }) {
   const { t } = useI18n();
-  const [draft, setDraft] = useState(() => draftOf(model));
   const [isAsked, setIsAsked] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [failed, setFailed] = useState<string>();
@@ -53,7 +54,7 @@ export default function ConnectionForm({ model, isNew = false, focusKey = false,
   const problem = (kind: typeof problems[number]) => isAsked && problems.includes(kind);
   const isAzure = profile.adapter === 'azure';
   const isAntigravity = profile.adapter === 'antigravity-cli';
-  const set = (next: ConnectionDraft) => { setFailed(undefined); setDraft(next); };
+  const set = (next: ConnectionDraft) => { setFailed(undefined); onDraft(next); };
 
   const offered = listed.kind === 'listed' && listed.models.length
     ? (listed.models.some(item => item.supportsTools !== false) ? listed.models.filter(item => item.supportsTools !== false) : listed.models)
@@ -76,7 +77,7 @@ export default function ConnectionForm({ model, isNew = false, focusKey = false,
     setIsSaving(false);
     if (refused !== undefined) { setFailed(refused); return; }
     setIsAsked(false);
-    setDraft(({ key: _saved, keyFor: _chosen, facts: _known, ...fields }) => fields);
+    onDraft(undefined);
   };
 
   return (
@@ -85,7 +86,6 @@ export default function ConnectionForm({ model, isNew = false, focusKey = false,
         select
         name="provider"
         label={t('aiModels.connection.service')}
-        help={t('models.modal.usesSdk', { sdk: profile.sdkLabel })}
         value={profile.id}
         onChange={event => set(withService(draft, model, event.target.value))}
       >
@@ -118,7 +118,6 @@ export default function ConnectionForm({ model, isNew = false, focusKey = false,
       )}
       <KeyField
         value={key.value}
-        autoFocus={focusKey}
         error={problem('key') ? t('aiModels.key.missing')
           : key.belongsTo && !key.isOptional ? t('models.modal.apiKeyNeededAgain', { place: keyDestinationName(key.belongsTo) }) : undefined}
         help={t(key.isNotUsed ? 'aiModels.key.notNeeded'
@@ -167,16 +166,11 @@ export default function ConnectionForm({ model, isNew = false, focusKey = false,
       {listed.kind === 'failed' || isAntigravity ? (
         <QuietButton size="small" onClick={askAgain} sx={{ alignSelf: 'flex-start' }}>{t('aiModels.connection.loadAgain')}</QuietButton>
       ) : null}
-      {failed !== undefined && (
-        <Alert severity="error">
-          {t('aiModels.notSaved')}
-          {failed && <Typography component="div" variant="body2">{failed}</Typography>}
-        </Alert>
-      )}
+      <Failed reason={failed}>{t('aiModels.notSaved')}</Failed>
       {(isNew || isChanged) && (
         <Stack direction="row" spacing={1}>
           <MainButton type="submit" loading={isSaving}>{t(isNew ? 'aiModels.add.connect' : 'aiModels.connection.save')}</MainButton>
-          {!isNew && <QuietButton onClick={() => { set(draftOf(model)); setIsAsked(false); }}>{t('common.cancel')}</QuietButton>}
+          {!isNew && <QuietButton onClick={() => { setFailed(undefined); setIsAsked(false); onDraft(undefined); }}>{t('common.cancel')}</QuietButton>}
         </Stack>
       )}
     </Stack>

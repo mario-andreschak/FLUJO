@@ -3,7 +3,7 @@ import { markAway } from '@/backend/services/model/awayModels';
 import type { Model } from '@/shared/types/model';
 import { createLogger } from '@/utils/logger';
 import type { ExecutionError, Result } from '../errors';
-import { planAutomaticRetry, type AutomaticRetryPlan } from '../retryAfter';
+import { extractRetryErrorFacts, planAutomaticRetry, usageLimitResetAt, type AutomaticRetryPlan } from '../retryAfter';
 import type { GenerateCompletionOptions } from './modelCompletionContract';
 
 const log = createLogger('backend/execution/flow/handlers/providerRecovery');
@@ -15,8 +15,9 @@ export const mayLeaveToStandIn = (opts: GenerateCompletionOptions | undefined): 
 
 /** This AI cannot answer now and another one may: the step is prepared again for that one instead of waiting. */
 export function leftToStandIn(model: Model, opts: GenerateCompletionOptions | undefined, error: ExecutionError): FailedAttempt | undefined {
-  if (!mayLeaveToStandIn(opts) || !fallbackReason(error)) return undefined;
-  markAway(model, planAutomaticRetry(error)?.retryAt);
+  const isSignedOut = extractRetryErrorFacts(error).status === 401;
+  if (!mayLeaveToStandIn(opts) || !(isSignedOut || fallbackReason(error))) return undefined;
+  markAway(model, planAutomaticRetry(error)?.retryAt ?? usageLimitResetAt(error.message));
   return { success: false, error: { ...error, details: { ...error.details, leftToStandIn: true } } };
 }
 
