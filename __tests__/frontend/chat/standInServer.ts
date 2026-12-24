@@ -12,6 +12,7 @@ import {
   compareChats,
   isInChatList,
   type ChatHelper,
+  type ChatListQuery,
   type ChatPageWord,
   type ChatRun,
   type ChatSetup,
@@ -458,8 +459,8 @@ export class StandInServer {
     return this.changeRows(ids, row => ({ ...row, deletedAt: undefined }));
   }
 
-  emptyTrash() {
-    for (const id of this.wholeList({ view: 'deleted' })) this.purge(id);
+  emptyTrash(query: ChatListQuery) {
+    for (const id of this.wholeList({ ...query, view: 'deleted' })) this.purge(id);
     return { at: { list: this.listVersion } };
   }
 
@@ -709,7 +710,7 @@ export class StandInNetwork {
       }),
       deleteChats: ids => ask('deleteChats', () => server.delete(ids)),
       restoreChats: ids => ask('restoreChats', () => server.restore(ids)),
-      emptyTrash: () => ask('emptyTrash', () => server.emptyTrash()),
+      emptyTrash: query => ask('emptyTrash', () => server.emptyTrash(query)),
       copyChat: (id, messageId, title) => ask('copyChat', () => server.copyChat(id, messageId, title)),
       needsYou: () => ask('needsYou', () => server.needsYou()),
       answerMatter: (id, answer) => ask('answerMatter', () => server.answer(id, answer)),

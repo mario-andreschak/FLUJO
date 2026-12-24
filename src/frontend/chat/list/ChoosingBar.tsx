@@ -5,35 +5,37 @@ import DoneAllRounded from '@mui/icons-material/DoneAllRounded';
 import PushPinOutlined from '@mui/icons-material/PushPinOutlined';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useChatStore } from '../store/react';
+import { actionsFor } from './rowActions';
 import type { ListActions } from './useListActions';
 import type { Choosing } from './useChoosing';
+import type { ListFocus } from './useListFocus';
 import styles from './ListHead.module.css';
 
 /** What can be done with the chosen chats. It stands below the list, so that no row moves when choosing begins. */
-export function ChoosingBar({ choosing, actions, isTrash }: {
+export function ChoosingBar({ choosing, actions, focus }: {
   choosing: Choosing;
   actions: ListActions;
-  isTrash: boolean;
+  focus: ListFocus['handlers'];
 }) {
   const { t, tp } = useI18n();
   const ids = [...choosing.chosen];
+  const can = actionsFor(useChatStore(state => ids.flatMap(id => state.rows.get(id) ?? [])));
   const button = (name: string, icon: React.ReactNode, act: () => void) => (
     <IconButton size="small" aria-label={name} title={name} onClick={act}>{icon}</IconButton>
   );
 
   return (
-    <div className={styles.choosing} role="group" aria-label={tp('chat.list.chosen', ids.length)}>
+    <div className={styles.choosing} role="group" aria-label={tp('chat.list.chosen', ids.length)} {...focus}>
       <span role="status">{tp('chat.list.chosen', ids.length)}</span>
       {button(t('chat.list.chooseAll'), <DoneAllRounded />,
         () => void actions.everyChat().then(choosing.chooseAll))}
-      {ids.length > 0 && isTrash && button(t('chat.list.restore'), <ActionIcon.Reset />, () => actions.restore(ids))}
-      {ids.length > 0 && !isTrash && (
-        <>
-          {button(t('chat.list.pin'), <PushPinOutlined />, () => actions.pin(ids, true))}
-          {button(t('chat.list.archive'), <ArchiveOutlined />, () => actions.archive(ids))}
-          {button(t('chat.list.delete'), <ActionIcon.Delete />, () => actions.delete(ids))}
-        </>
-      )}
+      {can.has('restore') && button(t('chat.list.restore'), <ActionIcon.Reset />, () => actions.restore(ids))}
+      {can.has('pin') && button(t('chat.list.pin'), <PushPinOutlined />, () => actions.pin(ids, true))}
+      {can.has('unpin') && button(t('chat.list.unpin'), <PushPinOutlined />, () => actions.pin(ids, false))}
+      {can.has('archive') && button(t('chat.list.archive'), <ArchiveOutlined />, () => void actions.archive(ids))}
+      {can.has('unarchive') && button(t('chat.list.unarchive'), <ActionIcon.Reopen />, () => actions.unarchive(ids))}
+      {can.has('delete') && button(t('chat.list.delete'), <ActionIcon.Delete />, () => actions.delete(ids))}
       {button(t('chat.list.endChoosing'), <CloseRounded />, choosing.end)}
     </div>
   );

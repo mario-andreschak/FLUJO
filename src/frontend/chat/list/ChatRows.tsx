@@ -12,6 +12,7 @@ import type { Choosing } from './useChoosing';
 import { useListWindow } from './useListWindow';
 import { useRowKeys } from './useRowKeys';
 import type { RowMenuPlace } from './RowMenu';
+import { actionsFor } from './rowActions';
 import styles from './ChatList.module.css';
 
 const forMouse = { heading: 32, oneLine: 32, twoLines: 52 };
@@ -33,6 +34,7 @@ export interface ChatRowsProps {
   onRenamed: (chatId: string, title: string | undefined) => void;
   onDelete: (chatIds: readonly string[]) => void;
   onChooseAll: () => void;
+  hasFocus: React.RefObject<boolean>;
   /** Grouped by something else than the day, only all chats together are right. */
   loadAll: boolean;
 }
@@ -50,10 +52,9 @@ export function ChatRows(props: ChatRowsProps) {
   const { helpers, toggle } = useOpenHelpers();
   const heights = useMediaQuery('(pointer: coarse)', { noSsr: true }) ? forFingers : forMouse;
   const layout = useMemo(() => layoutOf(entries, helpers, heights), [entries, helpers, heights]);
-  const { list, setList, drawn, showRow } = useListWindow(scroller, layout);
+  const { list, setList, drawn, showRow } = useListWindow(scroller, { name: shown.name, isWhole: shown.isWhole, layout });
   const [reached, setReached] = useState<Pick<PlacedRow, 'id' | 'place'>>();
-  const isLost = reached !== undefined && !layout.byId.has(reached.id);
-  const reachable = isLost
+  const reachable = reached !== undefined && !layout.byId.has(reached.id)
     ? layout.rows[Math.min(reached.place, layout.rows.length - 1)]?.id
     : reached?.id ?? (layout.byId.has(openedChat ?? '') ? openedChat : layout.rows[0]?.id);
   const rows = rowsBetween(layout, drawn.from, drawn.to, reachable);
@@ -67,8 +68,9 @@ export function ChatRows(props: ChatRowsProps) {
     if (row) setReached(row);
   };
   const onKeyDown = useRowKeys({
-    layout, list, scroller, reachable, isLost, renaming, showRow, choosing,
+    layout, list, scroller, reachable, hasFocus: props.hasFocus, showRow, choosing,
     toggleHelpers: (id, open) => { if (getState().rows.get(id)?.helpers?.total) toggle(id, open); },
+    actionsOf: ids => actionsFor(ids.flatMap(id => getState().rows.get(id) ?? [])),
     onMove: reach,
     onRename: props.onRename,
     onDelete: props.onDelete,
@@ -106,11 +108,12 @@ export function ChatRows(props: ChatRowsProps) {
     openMenu(id, { left: event.clientX, top: event.clientY });
   };
 
-  const groups = [...new Set(rows.map(row => row.group))].map(index => ({
-    index,
-    placed: layout.groups[index],
-    rows: rows.filter(row => row.group === index),
-  }));
+  const groups = [...new Set(rows.map(row => row.group))].map(index => {
+    const placed = layout.groups[index];
+    const { key } = placed.group;
+    const isFirst = layout.groups.findIndex(({ group }) => group.key === key) === index;
+    return { index, placed, key: isFirst ? key : `${key} ${index}`, rows: rows.filter(row => row.group === index) };
+  });
 
   return (
     <div
@@ -122,13 +125,13 @@ export function ChatRows(props: ChatRowsProps) {
       onKeyDown={onKeyDown}
       onFocus={event => reach(chatAt(event.target) ?? '')}
     >
-      {groups.map(({ index, placed, rows: inView }) => {
+      {groups.map(({ index, placed, key, rows: inView }) => {
         const { group } = placed;
         const headingId = `chat-group-${index}`;
         const needsYou = group.kind === 'needs-you';
         return (
           <section
-            key={group.key}
+            key={key}
             className={styles.group}
             style={{ top: placed.top, height: placed.height }}
             aria-labelledby={headingId}
@@ -154,7 +157,7 @@ export function ChatRows(props: ChatRowsProps) {
                   choosing={choosing.isChoosing}
                   menuOpen={menu?.id === row.id}
                   renaming={renaming === row.id}
-                  helpersOpen={helpers.has(row.id)}
+                  helpers={!helpers.has(row.id) ? 'closed' : helpers.get(row.id) ? 'open' : 'reading'}
                   onRename={props.onRenamed}
                 />
               ))}

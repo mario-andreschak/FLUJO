@@ -2,9 +2,11 @@
 
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { StandInServer } from '../../chat/standInServer';
+import { StandInServer, type StandInNetwork } from '../../chat/standInServer';
 import {
+  aMoment,
   choose,
+  chooseMore,
   closeBrowser,
   hoursAgo,
   linkOf,
@@ -13,8 +15,11 @@ import {
   openPage,
   pass,
   rowOf,
+  searchFor,
+  serverWith,
   shownGroups,
   shownNames,
+  threeChats,
   today,
 } from './listPage';
 
@@ -22,20 +27,6 @@ jest.mock('next/navigation', () => jest.requireActual('./navigation'));
 
 beforeEach(() => openBrowser());
 afterEach(() => closeBrowser());
-
-function serverWith(...chats: Array<Parameters<StandInServer['addChat']>[0]>) {
-  const server = new StandInServer();
-  for (const chat of chats) {
-    server.addChat({ title: chat.id, source: 'chat', updatedAt: chat.createdAt ?? hoursAgo(1), ...chat });
-  }
-  return server;
-}
-
-const threeChats = () => serverWith(
-  { id: 'First', createdAt: hoursAgo(1) },
-  { id: 'Second', createdAt: hoursAgo(2) },
-  { id: 'Third', createdAt: hoursAgo(3) },
-);
 
 describe('the chats in the left column', () => {
   it('stand in their groups, and the groups that matter now say how many they are', async () => {
@@ -107,6 +98,15 @@ describe('the chats in the left column', () => {
 });
 
 describe('under the pointer', () => {
+  const holdThree = async () => {
+    const page = await openPage(threeChats());
+    fireEvent.pointerMove(screen.getByRole('region', { name: 'Chats' }));
+    page.server.changeRow('Third', { lastUserMessageAt: today });
+    await pass(60_000);
+    expect(shownNames()).toEqual(['First', 'Second', 'Third']);
+    return page;
+  };
+
   it('no chat changes its place, but its sign does; when the pointer leaves, all stand where they belong', async () => {
     const { server } = await openPage(threeChats());
     const list = screen.getByRole('region', { name: 'Chats' });
@@ -122,14 +122,36 @@ describe('under the pointer', () => {
     expect(shownGroups()).toEqual({ 'Needs you· 1': ['Third'], Today: ['New', 'First, renamed', 'Second'] });
   });
 
-  it('a mouse that only lies there holds the list for ten seconds, not for ever', async () => {
-    const { server } = await openPage(threeChats());
-    fireEvent.pointerMove(screen.getByRole('region', { name: 'Chats' }));
-    server.changeRow('Third', { lastUserMessageAt: today });
-    await pass(9_000);
-    expect(shownNames()).toEqual(['First', 'Second', 'Third']);
-    await pass(2_000);
+  it.each([
+    ['writes somewhere', () => fireEvent.input(document.body)],
+    ['goes to another window', () => fireEvent.blur(window)],
+  ])('the chats stand still as long as the pointer rests there, until the person %s', async (_name, act) => {
+    await holdThree();
+    act();
+    await pass();
     expect(shownNames()).toEqual(['Third', 'First', 'Second']);
+  });
+
+  it('the list goes on also when the chat that gets a new name is deleted in another window', async () => {
+    const { server } = await openPage(threeChats());
+    await menuOf('Second');
+    await choose('Rename');
+    server.changeRow('Second', { deletedAt: 5 });
+    server.changeRow('Third', { lastUserMessageAt: today });
+    await pass();
+    expect(shownNames()).toEqual(['Third', 'First']);
+  });
+
+  it('a chat that comes behind the held ones gets its own heading', async () => {
+    const said = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const { server } = await openPage(serverWith({ id: 'New' }, { id: 'Old', createdAt: hoursAgo(24) }));
+    fireEvent.pointerMove(screen.getByRole('region', { name: 'Chats' }));
+    server.changeRow('Old', { deletedAt: 5 });
+    server.addChat({ id: 'Next', title: 'Next', createdAt: hoursAgo(2), updatedAt: hoursAgo(2) });
+    await pass();
+    expect([...document.querySelectorAll('section h3')].map(heading => heading.textContent)).toEqual(['Today', 'Yesterday', 'Today']);
+    expect(said).not.toHaveBeenCalled();
+    said.mockRestore();
   });
 
   it('what the person did shows at once', async () => {
@@ -250,12 +272,39 @@ describe('the trash', () => {
     expect(shownNames()).toEqual(['Gone 2']);
     more();
     await choose('Delete all for good…');
-    const question = screen.getByRole('dialog', { name: 'Delete these chats for good?' });
+    const question = screen.getByRole('dialog', { name: 'Delete 1 chat for good?' });
     expect(server.wholeList({ view: 'deleted' })).toEqual(['Gone 2']);
     fireEvent.click(within(question).getByRole('button', { name: /for good/ }));
     await pass();
     expect(server.wholeList({ view: 'deleted' })).toEqual([]);
     expect(shownNames()).toEqual([]);
+    more();
+    expect(screen.getByRole('menuitem', { name: 'Delete all for good…' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('with a search deletes only what is shown for good, and says how many', async () => {
+    const { server } = await openPage(serverWith(
+      { id: 'Invoice 1', deletedAt: 5 }, { id: 'Invoice 2', deletedAt: 5 }, { id: 'Holiday', deletedAt: 5 },
+    ));
+    await chooseMore('Deleted chats');
+    await searchFor('invoice');
+    await chooseMore('Delete all for good…');
+    const question = screen.getByRole('dialog', { name: 'Delete 2 chats for good?' });
+    fireEvent.click(within(question).getByRole('button', { name: /for good/ }));
+    await pass();
+    expect(server.wholeList({ view: 'deleted' })).toEqual(['Holiday']);
+  });
+
+  it('has no key that deletes or renames', async () => {
+    const { server, network } = await openPage(serverWith({ id: 'Gone', deletedAt: 5 }));
+    await chooseMore('Deleted chats');
+    act(() => linkOf('Gone').focus());
+    fireEvent.keyDown(linkOf('Gone'), { key: 'Delete' });
+    fireEvent.keyDown(linkOf('Gone'), { key: 'F2' });
+    await pass();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(network.count('deleteChats')).toBe(0);
+    expect(server.wholeList({ view: 'deleted' })).toEqual(['Gone']);
   });
 });
 
@@ -276,6 +325,36 @@ describe('several chats at once', () => {
     expect(server.wholeList({ view: 'deleted' }).sort()).toEqual(['Chat 2', 'Chat 4', 'Chat 5']);
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.getByText('3 chats deleted')).toBeInTheDocument();
+  });
+
+  it('the bar offers what the menu offers: archived ones are taken out of the archive', async () => {
+    const { server } = await openPage(serverWith(
+      { id: 'Old 1', archivedAt: 5, pinned: true }, { id: 'Old 2', archivedAt: 5, pinned: true },
+    ));
+    await chooseMore('Archived chats');
+    fireEvent.click(linkOf('Old 1'), { ctrlKey: true });
+    fireEvent.click(linkOf('Old 2'), { ctrlKey: true });
+    const bar = screen.getByRole('group', { name: '2 chosen' });
+    const names = within(bar).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent);
+    expect(names).toEqual(expect.arrayContaining(['Unpin', 'Take out of the archive', 'Delete']));
+    expect(names).not.toContain('Archive');
+    fireEvent.click(within(bar).getByRole('button', { name: 'Take out of the archive' }));
+    await pass();
+    expect(server.wholeList()).toHaveLength(2);
+  });
+
+  it('Undo after archiving leaves in the archive what was there before', async () => {
+    const { server } = await openPage(serverWith({ id: 'Plan', archivedAt: 5 }, { id: 'Plan 2' }));
+    await searchFor('plan');
+    fireEvent.click(linkOf('Plan'), { ctrlKey: true });
+    fireEvent.click(linkOf('Plan 2'), { ctrlKey: true });
+    await menuOf('Plan');
+    await choose('Archive');
+    expect(server.row('Plan').archivedAt).toBe(5);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await pass();
+    expect(server.row('Plan').archivedAt).toBe(5);
+    expect(server.row('Plan 2').archivedAt).toBeUndefined();
   });
 
   it('more than ten are asked about first', async () => {
@@ -299,14 +378,14 @@ describe('the search', () => {
     expect(screen.queryByRole('link', { name: 'Automations' })).not.toBeInTheDocument();
     network.held = [];
     fireEvent.change(field, { target: { value: 'invoice' } });
-    await pass();
+    await pass(aMoment);
     expect(shownNames()).toEqual(['Invoice March']);
     act(() => network.release());
     await pass();
     expect(shownNames().sort()).toEqual(['Invoice March', 'Old invoice']);
     expect(rowOf('Old invoice')).toHaveTextContent('Archived');
     fireEvent.change(field, { target: { value: 'nothing like this' } });
-    await pass();
+    await pass(aMoment);
     expect(screen.getByText('No chat fits.')).toBeInTheDocument();
     fireEvent.keyDown(field, { key: 'Escape' });
     await pass();
@@ -336,6 +415,28 @@ describe('filter and groups', () => {
   });
 });
 
+describe('the days of the filter', () => {
+  it('take a date that is typed number by number', async () => {
+    const { store } = await openPage(threeChats());
+    await chooseMore('Filter and group…');
+    const field = screen.getByLabelText('From');
+    const typeDay = async (value: string) => {
+      fireEvent.change(field, { target: { value } });
+      await pass();
+      expect(field).toHaveValue(value);
+      return store.getState().list.query.from;
+    };
+    const first = new Date(2026, 11, 20).getTime();
+    expect(await typeDay('2026-12-20')).toBe(first);
+    for (const typed of ['0002-12-20', '0020-12-20', '0202-12-20']) expect(await typeDay(typed)).toBe(first);
+    expect(await typeDay('2025-12-20')).toBe(new Date(2025, 11, 20).getTime());
+    await typeDay('0002-12-20');
+    fireEvent.blur(field);
+    expect(field).toHaveValue('2025-12-20');
+    expect(await typeDay('')).toBeUndefined();
+  });
+});
+
 describe('helpers', () => {
   it('stand under their chat when they are opened, with the ones of the ones, and follow the news', async () => {
     const { server } = await openPage(serverWith(
@@ -344,8 +445,7 @@ describe('helpers', () => {
       { id: 'Reader’s reader', parentConversationId: 'Reader' },
       { id: 'Other', createdAt: hoursAgo(2) },
     ));
-    const opener = screen.getByRole('button', { name: 'Show the helpers of Boss' });
-    expect(opener).toHaveTextContent('2 helpers');
+    const opener = screen.getByRole('button', { name: '2 helpers. Show the helpers of Boss' });
     fireEvent.click(opener);
     await pass();
     expect(shownNames()).toEqual(['Boss', 'Reader', 'Reader’s reader', 'Other']);
@@ -358,5 +458,54 @@ describe('helpers', () => {
     expect(window.location.search).toBe('?conversation=Writer');
     fireEvent.click(opener);
     expect(shownNames()).toEqual(['Boss', 'Other']);
+  });
+
+  const twoBosses = () => serverWith(
+    { id: 'Boss', helpers: { working: 1, total: 1, waiting: 0 } },
+    { id: 'Reader', parentConversationId: 'Boss' },
+    { id: 'Chief', helpers: { working: 1, total: 1, waiting: 0 }, createdAt: hoursAgo(2) },
+    { id: 'Writer', parentConversationId: 'Chief' },
+  );
+  /** Lets go what is on its way now, and holds what comes after it. */
+  const goOn = async (network: StandInNetwork) => {
+    act(() => network.release());
+    network.held = [];
+    await pass();
+  };
+  const openerOf = (name: string) => screen.getByRole('button', { name: `1 helper. Show the helpers of ${name}` });
+
+  it('of a busy chat are asked for one request at a time, and each answer is shown', async () => {
+    const { server, network } = await openPage(twoBosses());
+    network.held = [];
+    fireEvent.click(openerOf('Boss'));
+    expect(openerOf('Boss')).toHaveAttribute('aria-busy', 'true');
+    for (let step = 0; step < 5; step += 1) {
+      server.changeRow('Boss', { updatedAt: today + step });
+      await pass();
+    }
+    expect(network.count('helpers')).toBe(1);
+    await goOn(network);
+    await goOn(network);
+    expect(shownNames()).toContain('Reader');
+    act(() => network.release());
+    await pass();
+    expect(network.count('helpers')).toBe(2);
+    fireEvent.click(openerOf('Chief'));
+    await pass();
+    expect(shownNames()).toEqual(expect.arrayContaining(['Reader', 'Writer']));
+    expect(network.count('helpers')).toBe(3);
+  });
+
+  it('that cannot be loaded are talked about, and the next click asks again', async () => {
+    const { network } = await openPage(twoBosses());
+    network.refuseNext('helpers', 403);
+    fireEvent.click(openerOf('Boss'));
+    await pass();
+    expect(screen.getByRole('alert')).toHaveTextContent('BossThe helpers could not be loaded. Try again.');
+    expect(openerOf('Boss')).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(openerOf('Boss'));
+    await pass();
+    expect(shownNames()).toContain('Reader');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

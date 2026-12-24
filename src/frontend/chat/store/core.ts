@@ -12,6 +12,7 @@ import { findMessage } from './messagePages';
 import {
   problemId,
   type ChatContent,
+  type ChatDoing,
   type ChatPageState,
   type ChatProblem,
   type ProblemAbout,
@@ -23,6 +24,8 @@ export interface LoadedList {
   /** The last chat of the last page. Everything in front of it is known, what stands behind it is still to come. */
   end?: ConversationListItem;
   cursor?: string;
+  /** How many chats the server gave. */
+  read?: number;
   total: number;
   loaded: boolean;
 }
@@ -36,12 +39,14 @@ export interface OwnChange {
   row?: (row: ConversationListItem | undefined) => ConversationListItem | undefined;
   content?: (content: ChatContent | undefined) => ChatContent | undefined;
   hidesMatter?: (matter: Matter) => boolean;
+  doing?: ChatDoing;
 }
 
 const emptyState: ChatPageState = {
   rows: new Map(),
   list: { query: {}, order: [], needsYou: 0, working: 0, total: 0, more: false, loaded: false },
   chats: new Map(),
+  doing: new Map(),
   matters: new Map(),
   drafts: new Map(),
   unfolded: new Map(),
@@ -110,6 +115,7 @@ export function createCore() {
   let changedRows = new Set<string>();
   let changedContents = new Set<string>();
   let mattersChanged = false;
+  let doingChanged = false;
   let listChanged = false;
   let rangeChanged = false;
   let local: Partial<ChatPageState> = {};
@@ -173,6 +179,10 @@ export function createCore() {
     return new Map([...matters].filter(([, matter]) => !hiding.some(change => change.hidesMatter!(matter))));
   };
 
+  const shownDoing = (before: ChatPageState['doing']) => !doingChanged ? before : new Map(
+    [...ownChanges].flatMap(({ chats, doing }) => doing ? [...chats].map(id => [id, doing] as const) : []),
+  );
+
   /** Shows everything that changed since the last time, all at once. */
   const publish = () => {
     cancelFrame?.();
@@ -185,11 +195,13 @@ export function createCore() {
       rows: now,
       list: shownList(before, now),
       chats: shownChats(before.chats),
+      doing: shownDoing(before.doing),
       matters: shownMatters(before.matters),
     };
     changedRows = new Set();
     changedContents = new Set();
     mattersChanged = false;
+    doingChanged = false;
     listChanged = false;
     rangeChanged = false;
     local = {};
@@ -209,6 +221,7 @@ export function createCore() {
       if (change.content) changedContents.add(id);
     }
     mattersChanged ||= change.hidesMatter !== undefined;
+    doingChanged ||= change.doing !== undefined;
     publishSoon();
   };
 

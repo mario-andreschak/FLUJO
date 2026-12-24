@@ -2,12 +2,13 @@ import { useEffect, useMemo } from 'react';
 import { Box, Popover, Stack, Typography } from '@mui/material';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { ChatState, ConversationListItem } from '@/shared/types/chatPage';
 import { useChatActions, useChatStore } from '../store/react';
 import type { GroupBy } from './listEntries';
 import type { ListFilter, ListView } from './listView';
-import { startOfDay } from './rowFacts';
+import { sourceName, startOfDay } from './rowFacts';
 
 type Choice = readonly [value: string, name: string];
 
@@ -30,13 +31,6 @@ const states: Record<ChatState, TranslationKey> = {
   failed: 'chat.list.state.failed',
   done: 'chat.list.state.done',
 };
-export const sources: Record<NonNullable<ConversationListItem['source']>, TranslationKey> = {
-  chat: 'chat.list.source.chat',
-  schedule: 'chat.list.source.schedule',
-  meeting: 'chat.list.source.meeting',
-  api: 'chat.list.source.api',
-  subflow: 'chat.list.source.subflow',
-};
 
 function choicesOf(
   rows: Iterable<ConversationListItem>,
@@ -53,12 +47,37 @@ function choicesOf(
 function dayOf(time: number | undefined): string {
   if (time === undefined) return '';
   const day = new Date(time);
-  return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map(part => String(part).padStart(2, '0')).join('-');
+  const parts = [day.getMonth() + 1, day.getDate()].map(part => String(part).padStart(2, '0'));
+  return [day.getFullYear(), ...parts].join('-');
 }
 
-function timeOf(day: string, daysAgo = 0): number | undefined {
-  const time = new Date(`${day}T00:00`).getTime();
-  return Number.isNaN(time) ? undefined : startOfDay(time, daysAgo);
+/** While somebody types a year the field gives years like 0002 and 0020. Those are not meant. */
+const isBeingTyped = (day: string) => day.startsWith('0');
+
+/** The field keeps what is typed into it, and hands on every whole day. */
+function DayField({ label, time, onDay }: {
+  label: string;
+  time: number | undefined;
+  /** Called with the beginning of the day, or with nothing when the field is empty. */
+  onDay: (start: number | undefined) => void;
+}) {
+  const day = dayOf(time);
+  const [typed, setTyped] = useStateFromProp(day);
+  return (
+    <Field
+      type="date"
+      size="small"
+      label={label}
+      value={typed}
+      onChange={event => {
+        const next = event.target.value;
+        setTyped(next);
+        if (!isBeingTyped(next)) onDay(next ? new Date(`${next}T00:00`).getTime() : undefined);
+      }}
+      onBlur={() => setTyped(day)}
+      slotProps={{ htmlInput: { max: '9999-12-31' } }}
+    />
+  );
 }
 
 function Choices({ label, value, choices, any, onChoose }: {
@@ -95,7 +114,7 @@ function FilterFields({ view }: { view: ListView }) {
     const named = (name: string | undefined): Choice | undefined => name ? [name, name] : undefined;
     return {
       source: choicesOf(all, row => row.source && !row.parentConversationId
-        ? [row.source, t(sources[row.source])] : undefined),
+        ? [row.source, t(sourceName[row.source])] : undefined),
       agent: choicesOf(all, row => named(row.agentName)),
       ai: choicesOf(all, row => named(row.ai)),
       folder: choicesOf(all, row => row.folder && [row.folder.path, row.folder.name]),
@@ -141,22 +160,11 @@ function FilterFields({ view }: { view: ListView }) {
         />
       ))}
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
-        <Field
-          type="date"
-          size="small"
-          label={t('chat.list.filter.from')}
-          value={dayOf(filter.from)}
-          onChange={event => choose({ from: timeOf(event.target.value) })}
-        />
-        <Field
-          type="date"
-          size="small"
+        <DayField label={t('chat.list.filter.from')} time={filter.from} onDay={from => choose({ from })} />
+        <DayField
           label={t('chat.list.filter.to')}
-          value={dayOf(filter.to)}
-          onChange={event => {
-            const next = timeOf(event.target.value, -1);
-            choose({ to: next === undefined ? undefined : next - 1 });
-          }}
+          time={filter.to}
+          onDay={start => choose({ to: start === undefined ? undefined : startOfDay(start, -1) - 1 })}
         />
       </Box>
       {!view.isWhole && <QuietButton onClick={view.showEverything}>{t('chat.list.filter.clear')}</QuietButton>}

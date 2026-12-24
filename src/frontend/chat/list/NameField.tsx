@@ -26,7 +26,6 @@ export function NameField({ title, onEnd }: { title: string; onEnd: (title: stri
       className={`${styles.nameField} ${styles.touchable}`}
       defaultValue={title}
       aria-label={t('chat.list.newName')}
-      maxLength={200}
       autoComplete="off"
       onBlur={() => end(true)}
       onKeyDown={event => {

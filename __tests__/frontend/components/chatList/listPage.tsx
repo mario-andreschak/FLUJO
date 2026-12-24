@@ -7,12 +7,29 @@ import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import { MenuButton } from '@/frontend/components/ui';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import { settle } from '../../chat/chatWindow';
-import { StandInDevice, StandInNetwork, type StandInServer } from '../../chat/standInServer';
+import { StandInDevice, StandInNetwork, StandInServer } from '../../chat/standInServer';
 import { stubMatchMedia } from '../../../helpers/scrollStub';
 
 const HOUR = 60 * 60 * 1000;
 export const today = new Date(2026, 11, 23, 12).getTime();
 export const hoursAgo = (hours: number) => today - hours * HOUR;
+
+/** Longer than a person stops between two letters of a search. */
+export const aMoment = 200;
+
+export function serverWith(...chats: Array<Parameters<StandInServer['addChat']>[0]>) {
+  const server = new StandInServer();
+  for (const chat of chats) {
+    server.addChat({ title: chat.id, source: 'chat', updatedAt: chat.createdAt ?? hoursAgo(1), ...chat });
+  }
+  return server;
+}
+
+export const threeChats = () => serverWith(
+  { id: 'First', createdAt: hoursAgo(1) },
+  { id: 'Second', createdAt: hoursAgo(2) },
+  { id: 'Third', createdAt: hoursAgo(3) },
+);
 
 let restoreMedia: () => void;
 
@@ -33,8 +50,9 @@ export function closeBrowser() {
 export const pass = (milliseconds?: number) => act(() => settle(milliseconds));
 
 /** The whole left column with its page, against the stand-in server. */
-export async function openPage(server: StandInServer, { device = new StandInDevice(), prepare }: {
+export async function openPage(server: StandInServer, { device = new StandInDevice(), page = <p>The page</p>, prepare }: {
   device?: StandInDevice;
+  page?: React.ReactNode;
   prepare?: (network: StandInNetwork) => void;
 } = {}) {
   const network = new StandInNetwork(server);
@@ -44,7 +62,7 @@ export async function openPage(server: StandInServer, { device = new StandInDevi
   const view = render(
     <ThemeProvider theme={createAppTheme('light')}>
       <ChatStoreProvider create={create}>
-        <FrameWithChats><MenuButton /><p>The page</p></FrameWithChats>
+        <FrameWithChats><MenuButton />{page}</FrameWithChats>
       </ChatStoreProvider>
     </ThemeProvider>,
   );
@@ -71,6 +89,17 @@ export const linkOf = (name: string) => within(rowOf(name)).getAllByRole('link')
 export async function choose(menuItem: string | RegExp) {
   fireEvent.click(screen.getByRole('menuitem', { name: menuItem }));
   await pass();
+}
+
+export async function chooseMore(menuItem: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'More for the chat list' }));
+  await choose(menuItem);
+}
+
+export async function searchFor(text: string) {
+  if (!screen.queryByRole('searchbox')) fireEvent.click(screen.getByRole('button', { name: 'Search chats' }));
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: text } });
+  await pass(aMoment);
 }
 
 export async function menuOf(name: string) {

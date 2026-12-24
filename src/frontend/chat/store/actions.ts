@@ -6,7 +6,9 @@ import pickBy from 'lodash/pickBy';
 import type { ChatPageApi } from '@/frontend/chat/api';
 import {
   chatNewsAt,
+  isInChatList,
   isUnread,
+  type ChatListQuery,
   type ChatMarks,
   type ChatRun,
   type ChatSetup,
@@ -17,7 +19,7 @@ import {
 import { detailOf, isRefusal, type Asking } from './asking';
 import type { Changes } from './changes';
 import type { Chats } from './chats';
-import type { Core } from './core';
+import type { Core, OwnChange } from './core';
 import type { DeviceStorage } from './deviceStorage';
 import type { Drafts } from './drafts';
 import type { Lanes } from './lanes';
@@ -56,8 +58,8 @@ function messagesAtWork({ outbox, pages }: ChatContent): string[] {
 export function createActions({ api, asking, core, changes, chats, lanes, device, drafts, list, sending }: Options) {
   const nameOf = (chatIds: readonly string[]) => chatIds.length === 1 ? chatIds[0] : '';
 
-  const markChats = async (chatIds: readonly string[], marks: ChatMarks) => {
-    await changes.make({
+  const mark = async (chatIds: readonly string[], marks: ChatMarks, byItself?: true) => {
+    const answer = await changes.make({
       chats: new Set(chatIds),
       row: row => row && withMarks(row, marks),
       lanes: chatIds.flatMap(id => [`marks:${id}`, ...sending.behindFirstMessage(id)]),
@@ -65,14 +67,17 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       about: 'marks',
       id: nameOf(chatIds),
       refused: 'chat.page.marksNotSaved',
+      byItself,
     });
+    return answer ? [] : chatIds;
   };
 
   return {
-    markChats,
+    /** Returns the chats for which the server said no. */
+    markChats: (chatIds: readonly string[], marks: ChatMarks) => mark(chatIds, marks),
     async markSeen(chatId: string) {
       const row = core.state.getState().rows.get(chatId);
-      if (row && isUnread(row)) await markChats([chatId], { seenAt: chatNewsAt(row) });
+      if (row && isUnread(row)) await mark([chatId], { seenAt: chatNewsAt(row) }, true);
     },
     async renameChat(chatId: string, title: string) {
       await changes.make({
@@ -96,7 +101,8 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         refused: 'chat.page.setupNotSaved',
       });
     },
-    async deleteChats(chatIds: readonly string[]) {
+    /** Returns the chats the server keeps. */
+    async deleteChats(chatIds: readonly string[]): Promise<readonly string[]> {
       const deletedAt = Date.now();
       for (const chatId of chatIds) sending.chatDeleted(chatId, deletedAt);
       const answer = await changes.make({
@@ -113,11 +119,12 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         sending.chatIsBack(chatId);
         sending.saveAgain(chatId);
       }
-      if (!answer) return;
+      if (!answer) return kept;
       if (kept.length) {
         core.setProblem('delete', nameOf(kept), { key: 'chat.page.notDeleted', detail: answer.kept[0].reason });
       }
       await device.forgetChats(difference(chatIds, kept), deletedAt).catch(() => undefined);
+      return kept;
     },
     async restoreChats(chatIds: readonly string[]) {
       chatIds.forEach(sending.chatIsBack);
@@ -138,14 +145,15 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         sending.saveAgain(chatId);
       }
     },
-    /** Deletes all deleted chats for good, also those that are not loaded here. */
-    async emptyTrash() {
-      const deleted = [...core.state.getState().rows.values()].flatMap(row => row.deletedAt === undefined ? [] : row.id);
+    /** Deletes the deleted chats that fit for good, also those that are not loaded here. */
+    async emptyTrash(query: ChatListQuery) {
+      const fits = (row: ConversationListItem) => isInChatList(row, { ...query, view: 'deleted' });
+      const deleted = [...core.state.getState().rows.values()].filter(fits).map(row => row.id);
       const answer = await changes.make({
         chats: new Set(deleted),
         row: () => undefined,
         lanes: deleted.map(lifeLane),
-        request: () => api.emptyTrash(),
+        request: () => api.emptyTrash(query),
         about: 'delete',
         id: '',
         refused: 'chat.page.notDeleted',
@@ -157,14 +165,26 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
      * copy.
      */
     async copyChat(chatId: string, title: string): Promise<string | undefined> {
-      core.setProblem('copy', chatId, undefined);
+      const say = (key?: string, error?: unknown) =>
+        core.setProblem('copy', chatId, key ? { key, detail: detailOf(error) } : undefined);
+      const copying: OwnChange = { chats: new Set([chatId]), doing: 'copying' };
+      say();
+      core.addChange(copying);
+      core.publish();
       try {
-        const { messages } = await asking.until(() => api.messages(chatId, { limit: 1 }), { isFinal: isRefusal });
-        return (await api.copyChat(chatId, messages.at(-1)!.id, title)).conversationId;
+        const { messages } = await asking.until(() => api.messages(chatId, { limit: 1 }), {
+          isFinal: isRefusal,
+          onTrouble: error => say(error ? 'chat.page.messagesNotLoadedYet' : undefined, error),
+        });
+        const last = messages.at(-1);
+        if (last) return (await api.copyChat(chatId, last.id, title)).conversationId;
+        say('chat.page.nothingToCopy');
       } catch (error) {
-        core.setProblem('copy', chatId, { key: 'chat.page.notCopied', detail: detailOf(error) });
-        return undefined;
+        say('chat.page.notCopied', error);
+      } finally {
+        core.dropChange(copying);
       }
+      return undefined;
     },
     /**
      * Ends the work the person sees, and the work on a message that is still on its way. Stop never waits in line: with
@@ -185,12 +205,14 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       await changes.make({
         chats: new Set([chatId]),
         content: now => now && isMeant(now.run) ? { ...now, stopping: true } : now,
+        doing: 'stopping',
         lanes: [workLane(chatId)],
         request,
         about: 'stop',
         id: chatId,
         refused: 'chat.page.notStopped',
-        isIn: () => work.run === undefined || !isMeant(core.server.content(chatId)?.run),
+        isIn: () => work.run === undefined
+          || (!isMeant(core.server.content(chatId)?.run) && core.server.row(chatId)?.run !== work.run),
       });
     },
     async answerMatter(matterId: string, given: MatterAnswer) {

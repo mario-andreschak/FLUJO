@@ -38,7 +38,8 @@ export interface ListLayout {
   height: number;
 }
 
-type OpenHelpers = ReadonlyMap<string, readonly ChatHelper[]>;
+/** The opened chats with their helpers, or without while they are read for the first time. */
+export type OpenHelpers = ReadonlyMap<string, readonly ChatHelper[] | undefined>;
 
 export function layoutOf(entries: readonly ListEntry[], openHelpers: OpenHelpers, heights: ListHeights): ListLayout {
   const rows: PlacedRow[] = [];

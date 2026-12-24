@@ -3,6 +3,8 @@ import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import PauseRounded from '@mui/icons-material/PauseRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n';
+import type { ChatDoing } from '../store/state';
 import { useChatStore } from '../store/react';
 import type { PlacedRow } from './listLayout';
 import { NameField } from './NameField';
@@ -16,6 +18,11 @@ const signs: Record<RowSign, React.ReactNode> = {
   working: <span className={styles.ring} aria-hidden />,
   paused: <PauseRounded className={styles.pause} aria-hidden />,
   unread: <span className={styles.dot} aria-hidden />,
+};
+
+const doingName: Record<ChatDoing, TranslationKey> = {
+  stopping: 'chat.talk.stopping',
+  copying: 'chat.list.copying',
 };
 
 export interface ChatRowProps {
@@ -35,7 +42,7 @@ export interface ChatRowProps {
   choosing: boolean;
   menuOpen: boolean;
   renaming: boolean;
-  helpersOpen: boolean;
+  helpers: 'closed' | 'reading' | 'open';
   onRename: (id: string, title: string | undefined) => void;
 }
 
@@ -46,6 +53,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
   const i18n = useI18n();
   const { t, tp } = i18n;
   const row = useChatStore(state => state.rows.get(id)) ?? helper?.row;
+  const doing = useChatStore(state => state.doing.get(id));
   const place = {
     top,
     height: placed.height,
@@ -54,12 +62,13 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
   if (!row) return <li className={styles.row} style={place} aria-hidden />;
 
   const sign = signOf(row);
-  const second = placed.twoLines ? secondLineOf(row, props.worthSaying, startOfToday, i18n) : '';
-  const helpers = placed.twoLines ? row.helpers?.total ?? 0 : 0;
+  const signText = doing ? t(doingName[doing]) : sign && t(signName[sign]);
+  const second = doing ? signText : secondLineOf(row, props.worthSaying, startOfToday, i18n);
+  const helpers = row.helpers?.total ? tp('chat.list.helpers', row.helpers.total) : undefined;
   const nameId = `chat-${id}-name`;
   const className = [
     styles.row,
-    props.current && styles.current,
+    props.current && (props.choosing ? styles.opened : styles.current),
     props.chosen && styles.chosen,
     props.menuOpen && styles.menuOpen,
     sign === 'unread' && styles.unread,
@@ -99,17 +108,19 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
       {placed.twoLines && (
         <span className={styles.below}>
           {second && <span id={`chat-${id}-second`} className={styles.second} data-part="second">{second}</span>}
-          {helpers > 0 && (
+          {helpers && (
             <button
               type="button"
               className={`${styles.helpers} ${styles.touchable}`}
               tabIndex={reachable ? 0 : -1}
-              aria-expanded={props.helpersOpen}
-              aria-label={t('chat.list.showHelpers', { name: row.title })}
+              aria-expanded={props.helpers !== 'closed'}
+              aria-busy={props.helpers === 'reading'}
+              aria-label={`${helpers}. ${t('chat.list.showHelpers', { name: row.title })}`}
               data-part="helpers"
             >
-              {tp('chat.list.helpers', helpers)}
+              {helpers}
               <ExpandMoreRounded aria-hidden />
+              {props.helpers === 'reading' && <span className={styles.ring} aria-hidden />}
             </button>
           )}
         </span>
@@ -128,8 +139,8 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
         </button>
       )}
       <span id={`chat-${id}-sign`} className={styles.end}>
-        {sign !== undefined && signs[sign]}
-        {sign === undefined ? timeOf(row, startOfToday, i18n) : <span className="sr-only">{t(signName[sign])}</span>}
+        {doing ? <span className={`${styles.ring} ${styles.doing}`} aria-hidden /> : sign && signs[sign]}
+        {signText ? <span className="sr-only">{signText}</span> : timeOf(row, startOfToday, i18n)}
       </span>
     </li>
   );

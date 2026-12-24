@@ -6,7 +6,7 @@ const nothing: ReadonlySet<string> = new Set();
 export function useChoosing(order: readonly string[]) {
   const [marked, setMarked] = useState(nothing);
   const [asked, setAsked] = useState(false);
-  /** Where a range begins: the chat that was chosen or opened last. */
+  /** Where a range begins: the chat that was chosen, opened or reached with the arrows last. */
   const [start, setStart] = useState<string>();
 
   const chosen = useMemo(() => {
@@ -25,12 +25,11 @@ export function useChoosing(order: readonly string[]) {
   }, []);
 
   const chooseUpTo = useCallback((id: string, from?: string) => {
-    const begin = order.indexOf(start ?? from ?? id);
     const end = order.indexOf(id);
     if (end < 0) return;
-    if (start === undefined) setStart(from ?? id);
-    const range = begin < 0 ? [id] : order.slice(Math.min(begin, end), Math.max(begin, end) + 1);
-    setMarked(new Set(range));
+    const begin = [start, from, id].map(chat => chat === undefined ? -1 : order.indexOf(chat)).find(place => place >= 0)!;
+    setStart(order[begin]);
+    setMarked(new Set(order.slice(Math.min(begin, end), Math.max(begin, end) + 1)));
   }, [order, start]);
 
   const chooseAll = useCallback((ids: readonly string[]) => setMarked(new Set(ids)), []);

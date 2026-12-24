@@ -1,9 +1,12 @@
 import type { ChatPageWord } from '@/shared/types/chatPage';
 import { aWhile, openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
-import { StandInServer } from '../../chat/standInServer';
+import { StandInApiError, StandInServer } from '../../chat/standInServer';
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
+
+/** Longer than a person stops between two letters. */
+const aMoment = 200;
 
 const withoutFirst = (words: ChatPageWord[]) => words.slice(1);
 
@@ -169,6 +172,7 @@ describe('the chat list', () => {
     const far = server.wholeList()[120];
     const page = await openWindow(server, { chat: far });
     const nextLeg = () => letGoOn(page);
+    const opened = page.network.count('openChat');
     page.network.heldWords = [];
     server.changeRow(far, { title: 'Newest word' });
     server.changeRow('chat-1', { title: 'Another chat' });
@@ -178,7 +182,7 @@ describe('the chat list', () => {
     await nextLeg();
     await nextLeg();
     await nextLeg();
-    expect(page.network.count('openChat')).toBe(2);
+    expect(page.network.count('openChat')).toBe(opened + 1);
     server.changeRow('chat-1', { title: 'And once more' });
     await settle();
     page.network.release();
@@ -250,7 +254,7 @@ describe('the chat list', () => {
     const page = await openWindow(server);
     page.network.held = [];
     page.store.showList({ q: 'invoice' });
-    await settle();
+    await settle(aMoment);
     expect(page.state().list).toMatchObject({ order: ['chat-99'], loaded: false });
     page.network.release();
     await settle();
@@ -271,11 +275,69 @@ describe('the chat list', () => {
     const page = await openWindow(server);
     page.network.held = [];
     page.store.showList({ q: 'chat-1' });
+    await settle(aMoment);
     page.store.showList({ q: 'chat-2' });
-    await settle();
+    await settle(aMoment);
     page.network.release(held => held.reverse());
     await settle();
     expect(page.state().list).toMatchObject({ query: { q: 'chat-2' }, order: ['chat-2'] });
+  });
+
+  it('asks the server for a search when the person stops typing, not for every letter', async () => {
+    const server = new StandInServer();
+    server.addChats(100);
+    const page = await openWindow(server);
+    const asked = page.network.count('list');
+    for (const q of ['c', 'ch', 'cha', 'chat-1']) {
+      page.store.showList({ q });
+      await settle();
+    }
+    await settle(aMoment);
+    expect(page.network.count('list')).toBe(asked + 1);
+    expect(page.state().list.order).toEqual(server.wholeList({ q: 'chat-1' }));
+  });
+
+  it.each([{ view: 'archived' }, { q: 'chat-1' }] as const)('%j stays there while the list is read again', async query => {
+    const server = new StandInServer();
+    server.addChats(200);
+    for (let index = 0; index < 90; index += 1) server.changeRow(`chat-${index}`, { archivedAt: 5, title: `chat-1 ${index}` });
+    const page = await openWindow(server);
+    page.store.showList({ view: 'all', ...query });
+    await settle(aMoment);
+    await page.store.showMore();
+    await settle();
+    const before = page.state().list.order;
+    expect(before.length).toBeGreaterThan(60);
+    const lengths = new Set<number>();
+    page.store.subscribe(state => lengths.add(state.list.order.length));
+    const last = before[before.length - 1];
+    server.changeRow(last, { title: 'chat-1 has another name' });
+    server.restart();
+    await settle(aWhile);
+    expect(page.state().list.order).toEqual(before);
+    expect(page.state().rows.get(last)?.title).toBe('chat-1 has another name');
+    expect(page.network.count('list')).toBeGreaterThan(3);
+    expect([...lengths]).toEqual([before.length]);
+  });
+
+  it('is read again also when the server cannot answer the search that is shown', async () => {
+    const server = new StandInServer();
+    server.addChats(5);
+    const page = await openWindow(server);
+    page.store.showList({ q: 'chat-1' });
+    await settle(aMoment);
+    server.changeRow('chat-0', { title: 'Other name' });
+    const { list } = server;
+    jest.spyOn(server, 'list').mockImplementation(query => {
+      if (query.q) throw new StandInApiError('The search is broken.', 500);
+      return list.call(server, query);
+    });
+    server.restart();
+    await settle(aWhile);
+    expect(page.state().rows.get('chat-0')?.title).toBe('Other name');
+    page.store.showList({});
+    await settle();
+    expect(page.state().list.order).toEqual(server.wholeList());
   });
 
   it('shows archived and deleted chats with their own order', async () => {
@@ -314,6 +376,19 @@ describe('the chat list', () => {
     server.addChat({ id: 'helper', parentConversationId: 'a' });
     const page = await openWindow(server);
     expect(page.state().list.order).toEqual(['a']);
-    expect((await page.store.helpersOf('a')).map(helper => helper.id)).toEqual(['helper']);
+    expect((await page.store.helpersOf('a'))?.map(helper => helper.id)).toEqual(['helper']);
+  });
+
+  it('says when the server refuses the helpers of a chat, until they are there', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    const page = await openWindow(server);
+    page.network.refuseNext('helpers', 403, 'Not yours');
+    expect(await page.store.helpersOf('a')).toBeUndefined();
+    await settle();
+    expect(page.state().problems.get('helpers:a')).toEqual({ key: 'chat.page.helpersNotLoaded', detail: 'Not yours' });
+    await page.store.helpersOf('a');
+    await settle();
+    expect(page.problems()).toEqual([]);
   });
 });

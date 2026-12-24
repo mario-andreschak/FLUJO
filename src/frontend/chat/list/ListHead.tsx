@@ -6,6 +6,7 @@ import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useAnimationFrame } from '@/frontend/hooks/timing';
+import { useChatStore } from '../store/react';
 import { FilterPanel } from './FilterPanel';
 import type { ListView } from './listView';
 import type { ListActions } from './useListActions';
@@ -25,14 +26,16 @@ export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
   const [filterAt, setFilterAt] = useState<HTMLElement | null>(null);
   const search = useRef<HTMLButtonElement>(null);
   const afterPaint = useAnimationFrame();
+  const isEmpty = useChatStore(state => state.list.total === 0);
   const isTrash = view.filter.view === 'deleted';
 
   const endSearch = () => {
     view.setText(undefined);
     afterPaint(() => search.current?.focus());
   };
-  const item = (name: string, act: () => void) => (
+  const item = (name: string, act: () => void, disabled = false) => (
     <MenuItem
+      disabled={disabled}
       onClick={() => {
         setMenuAt(null);
         act();
@@ -72,7 +75,11 @@ export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
             placeholder={t('chat.list.search')}
             autoComplete="off"
             onChange={event => view.setText(event.target.value)}
-            onKeyDown={event => { if (event.key === 'Escape') endSearch(); }}
+            onKeyDown={event => {
+              if (event.key !== 'Escape') return;
+              event.stopPropagation();
+              endSearch();
+            }}
           />
           <button type="button" className={styles.icon} aria-label={t('chat.list.endSearch')} onClick={endSearch}>
             <CloseRounded aria-hidden />
@@ -98,8 +105,8 @@ export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
         {item(t('chat.list.menu.deleted'), () => view.setFilter({ view: 'deleted' }))}
         <Divider />
         {isTrash
-          ? item(t('chat.list.menu.emptyTrash'), actions.askToEmptyTrash)
-          : item(t('chat.list.menu.deleteAll'), () => void actions.everyChat().then(actions.delete))}
+          ? item(t('chat.list.menu.emptyTrash'), actions.askToEmptyTrash, isEmpty)
+          : item(t('chat.list.menu.deleteAll'), () => void actions.everyChat().then(actions.delete), isEmpty)}
       </Menu>
       <FilterPanel anchor={filterAt} view={view} onClose={() => setFilterAt(null)} />
     </div>

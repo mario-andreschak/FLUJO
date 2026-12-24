@@ -1,15 +1,19 @@
+import difference from 'lodash/difference';
 import { useMemo, useState } from 'react';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { getSelectedWorkspace, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
+import type { ChatListQuery } from '@/shared/types/chatPage';
 import { useChatActions } from '../store/react';
 import type { OfferUndo } from './useUndo';
 
 /** More chats than this are asked about before they are deleted. Fewer go at once, with Undo. */
 const WITHOUT_QUESTION = 10;
 
-export type ListQuestion = { about: 'delete'; ids: readonly string[] } | { about: 'empty-trash' };
+export type ListQuestion =
+  | { about: 'delete'; ids: readonly string[] }
+  | { about: 'empty-trash'; query: ChatListQuery; count: number };
 
 export interface ListPlace {
   openedChat?: string;
@@ -28,12 +32,29 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
 
   const actions = useMemo(() => {
     const done = (ids: readonly string[]) => latest.current.onDone(ids);
-    const deleteNow = (ids: readonly string[]) => {
+    const deleteNow = async (ids: readonly string[]) => {
       const { openedChat, onOpen, offerUndo, tp: say } = latest.current;
-      void store.deleteChats(ids);
+      const left = openedChat !== undefined && ids.includes(openedChat) ? openedChat : undefined;
+      const answer = store.deleteChats(ids);
       done(ids);
-      offerUndo(say('chat.list.deleted', ids.length), () => void store.restoreChats(ids));
-      if (openedChat !== undefined && ids.includes(openedChat)) onOpen();
+      if (left !== undefined) onOpen();
+      const address = window.location.href;
+      const goBack = () => {
+        if (left !== undefined && window.location.href === address) latest.current.onOpen(left);
+      };
+      const offer = (deleted: readonly string[]) => ({
+        message: say('chat.list.deleted', deleted.length),
+        undo() {
+          void store.restoreChats(deleted);
+          goBack();
+        },
+      });
+      const change = offerUndo(offer(ids));
+      const kept = await answer;
+      if (!kept.length) return;
+      const deleted = difference(ids, kept);
+      change(deleted.length ? offer(deleted) : undefined);
+      if (left !== undefined && kept.includes(left)) goBack();
     };
     return {
       rename(id: string, title: string) {
@@ -44,11 +65,16 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
         void store.markChats(ids, { pinned: pinned || null });
         done(ids);
       },
-      archive(ids: readonly string[]) {
-        void store.markChats(ids, { archivedAt: Date.now() });
-        done(ids);
-        latest.current.offerUndo(latest.current.tp('chat.list.archived', ids.length),
-          () => void store.markChats(ids, { archivedAt: null }));
+      async archive(chosen: readonly string[]) {
+        const { rows } = store.getState();
+        const ids = chosen.filter(id => rows.get(id)?.archivedAt === undefined);
+        const answer = store.markChats(ids, { archivedAt: Date.now() });
+        done(chosen);
+        const change = latest.current.offerUndo({
+          message: latest.current.tp('chat.list.archived', ids.length),
+          undo: () => void store.markChats(ids, { archivedAt: null }),
+        });
+        if ((await answer).length) change();
       },
       unarchive(ids: readonly string[]) {
         void store.markChats(ids, { archivedAt: null });
@@ -57,24 +83,36 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
       delete(ids: readonly string[]) {
         if (!ids.length) return;
         if (ids.length > WITHOUT_QUESTION) setQuestion({ about: 'delete', ids });
-        else deleteNow(ids);
+        else void deleteNow(ids);
       },
       restore(ids: readonly string[]) {
         void store.restoreChats(ids);
         done(ids);
       },
-      askToEmptyTrash: () => setQuestion({ about: 'empty-trash' }),
+      askToEmptyTrash() {
+        const { query, total } = store.getState().list;
+        setQuestion({ about: 'empty-trash', query, count: total });
+      },
       agree(asked: ListQuestion) {
         setQuestion(undefined);
-        if (asked.about === 'delete') deleteNow(asked.ids);
-        else void store.emptyTrash();
+        if (asked.about === 'delete') void deleteNow(asked.ids);
+        else void store.emptyTrash(asked.query);
       },
       doNothing: () => setQuestion(undefined),
-      stop: (id: string) => void store.stopChat(id),
+      stop(id: string) {
+        void store.stopChat(id);
+        done([id]);
+      },
+      /** The copy opens when the person is still where the copy was asked for. Else it only stands in the list. */
       async duplicate(id: string) {
+        const address = window.location.href;
         const name = store.getState().rows.get(id)?.title ?? '';
-        const copy = await store.copyChat(id, latest.current.t('chat.list.nameOfCopy', { name }));
-        if (copy !== undefined) latest.current.onOpen(copy);
+        const answer = store.copyChat(id, latest.current.t('chat.list.nameOfCopy', { name }));
+        done([id]);
+        const copy = await answer;
+        if (copy === undefined || window.location.href !== address) return;
+        done([copy]);
+        latest.current.onOpen(copy);
       },
       copyLink: (id: string) => copyText(workspacePageUrl(
         getSelectedWorkspace(),

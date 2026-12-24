@@ -36,7 +36,7 @@ function stateFact(row: ConversationListItem, state: ChatState): RowFact | undef
   }
 }
 
-export function factsOf(row: ConversationListItem, worthSaying: WorthSaying): RowFact[] {
+function factsOf(row: ConversationListItem, worthSaying: WorthSaying): RowFact[] {
   const state = stateFact(row, chatStateOf(row));
   return [
     ...(state ? [state] : []),
@@ -52,7 +52,8 @@ export function hasTwoLines(row: ConversationListItem, worthSaying: WorthSaying)
 /** When the day began that was so many days ago. */
 export function startOfDay(time: number, daysAgo = 0): number {
   const day = new Date(time);
-  return new Date(day.getFullYear(), day.getMonth(), day.getDate() - daysAgo).getTime();
+  day.setDate(day.getDate() - daysAgo);
+  return day.setHours(0, 0, 0, 0);
 }
 
 const clock = { hour: 'numeric', minute: '2-digit' } as const;
@@ -101,6 +102,14 @@ export const signName: Record<RowSign, TranslationKey> = {
   working: 'chat.list.state.working',
   paused: 'chat.list.state.paused',
   unread: 'chat.list.unread',
+};
+
+export const sourceName: Record<NonNullable<ConversationListItem['source']>, TranslationKey> = {
+  chat: 'chat.list.source.chat',
+  schedule: 'chat.list.source.schedule',
+  meeting: 'chat.list.source.meeting',
+  api: 'chat.list.source.api',
+  subflow: 'chat.list.source.subflow',
 };
 
 /** The clock for today and yesterday, the day of the week for the last days, then the date. */

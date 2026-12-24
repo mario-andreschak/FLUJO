@@ -16,7 +16,8 @@ import PushPinOutlined from '@mui/icons-material/PushPinOutlined';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
-import { chatStateOf, type ConversationListItem } from '@/shared/types/chatPage';
+import type { ConversationListItem } from '@/shared/types/chatPage';
+import { actionsFor, type RowAction } from './rowActions';
 import type { ListActions } from './useListActions';
 
 const COPIED_IS_SEEN_MS = 900;
@@ -52,45 +53,27 @@ export function RowMenu({ place, rows, actions, onRename, onClose }: RowMenuProp
   const [copied, setCopied] = useState(false);
   useTimeout(onClose, copied ? COPIED_IS_SEEN_MS : null);
 
-  const isHelper = place.helper !== undefined;
   const ids = rows.map(row => row.id);
   const single = rows.length === 1 ? rows[0] : undefined;
-  const isDeleted = rows.some(row => row.deletedAt !== undefined);
-  const isPinned = rows.every(row => row.pinned);
-  const isArchived = rows.every(row => row.archivedAt !== undefined);
-  const works = single && ['working', 'needs-you', 'paused'].includes(chatStateOf(single));
+  const can = actionsFor(rows);
 
-  const entries: Entry[] = isDeleted ? [
+  const all: Array<Entry & { key: RowAction }> = [
     { key: 'restore', name: t('chat.list.restore'), icon: <ActionIcon.Reset />, act: () => actions.restore(ids) },
-  ] : [
-    ...(single && !isHelper ? [
-      { key: 'rename', name: t('chat.list.rename'), icon: <ActionIcon.Edit />, act: () => onRename(single.id) },
-    ] : []),
-    ...(isHelper ? [] : [
-      {
-        key: 'pin',
-        name: t(isPinned ? 'chat.list.unpin' : 'chat.list.pin'),
-        icon: <PushPinOutlined />,
-        act: () => actions.pin(ids, !isPinned),
-      },
-      isArchived
-        ? { key: 'archive', name: t('chat.list.unarchive'), icon: <ActionIcon.Reopen />, act: () => actions.unarchive(ids) }
-        : { key: 'archive', name: t('chat.list.archive'), icon: <ArchiveOutlined />, act: () => actions.archive(ids) },
-    ]),
-    ...(single && works ? [
-      { key: 'stop', name: t('chat.list.stop'), icon: <ActionIcon.Stop />, act: () => actions.stop(single.id) },
-    ] : []),
-    ...(single && !isHelper ? [
-      { key: 'duplicate', name: t('chat.list.duplicate'), icon: <ActionIcon.Copy />, act: () => void actions.duplicate(single.id) },
-    ] : []),
-    ...(single ? [{
-      key: 'link',
-      name: t(copied ? 'chat.list.linkCopied' : 'chat.list.copyLink'),
-      icon: copied ? <CheckRounded /> : <LinkRounded />,
-      act: () => void actions.copyLink(single.id).then(setCopied),
-      staysOpen: true,
-    }] : []),
+    { key: 'rename', name: t('chat.list.rename'), icon: <ActionIcon.Edit />, act: () => onRename(ids[0]) },
+    { key: 'pin', name: t('chat.list.pin'), icon: <PushPinOutlined />, act: () => actions.pin(ids, true) },
+    { key: 'unpin', name: t('chat.list.unpin'), icon: <PushPinOutlined />, act: () => actions.pin(ids, false) },
+    { key: 'archive', name: t('chat.list.archive'), icon: <ArchiveOutlined />, act: () => void actions.archive(ids) },
+    { key: 'unarchive', name: t('chat.list.unarchive'), icon: <ActionIcon.Reopen />, act: () => actions.unarchive(ids) },
+    { key: 'stop', name: t('chat.list.stop'), icon: <ActionIcon.Stop />, act: () => actions.stop(ids[0]) },
+    { key: 'duplicate', name: t('chat.list.duplicate'), icon: <ActionIcon.Copy />, act: () => void actions.duplicate(ids[0]) },
   ];
+  const link: Entry | undefined = single && !can.has('restore') ? {
+    key: 'link',
+    name: t(copied ? 'chat.list.linkCopied' : 'chat.list.copyLink'),
+    icon: copied ? <CheckRounded /> : <LinkRounded />,
+    act: () => void actions.copyLink(single.id).then(setCopied),
+    staysOpen: true,
+  } : undefined;
 
   const position: Partial<MenuProps> = place.anchor instanceof Element
     ? { anchorEl: place.anchor }
@@ -124,9 +107,10 @@ export function RowMenu({ place, rows, actions, onRename, onClose }: RowMenuProp
           {single.title}
         </Typography>
       )}
-      {entries.map(item)}
-      {!isDeleted && !isHelper && <Divider />}
-      {!isDeleted && !isHelper && item({
+      {all.filter(({ key }) => can.has(key)).map(item)}
+      {link && item(link)}
+      {can.has('delete') && <Divider />}
+      {can.has('delete') && item({
         key: 'delete', name: t('chat.list.delete'), icon: <ActionIcon.Delete />, act: () => actions.delete(ids),
       })}
     </Menu>

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { ListLayout, PlacedRow } from './listLayout';
+import type { RowAction } from './rowActions';
 import type { Choosing } from './useChoosing';
 
 interface Options {
@@ -8,15 +9,14 @@ interface Options {
   scroller: HTMLElement | null;
   /** The row the Tab key comes to. */
   reachable?: string;
-  /** The row that had the focus is gone. */
-  isLost: boolean;
-  /** The chat whose name is changed in its row. When that ends its row has the focus again. */
-  renaming?: string;
+  /** Whether the focus is in the list or in something the list has opened. */
+  hasFocus: React.RefObject<boolean>;
   showRow: (row: PlacedRow) => void;
   choosing: Choosing;
   toggleHelpers: (chatId: string, open: boolean) => void;
   /** The new row to be reached, before it gets the focus. */
   onMove: (chatId: string) => void;
+  actionsOf: (chatIds: readonly string[]) => ReadonlySet<RowAction>;
   onRename: (chatId: string) => void;
   onDelete: (chatIds: readonly string[]) => void;
   onChooseAll: () => void;
@@ -37,29 +37,30 @@ function rowElement(list: HTMLElement | null, chatId: string): HTMLElement | nul
 
 /** The list with the keyboard: one stop for the Tab key, the arrows go through the rows. */
 export function useRowKeys(options: Options) {
-  const { layout, list, reachable, isLost, renaming, showRow, choosing } = options;
+  const { layout, list, reachable, hasFocus, showRow, choosing } = options;
+  /** A row that gets the focus as soon as it is drawn. */
   const wanted = useRef<string>(undefined);
 
   useEffect(() => {
-    const goal = wanted.current ?? (isLost && document.activeElement === document.body ? reachable : undefined);
-    const element = goal === undefined ? null : rowElement(list, goal);
-    if (!element) return;
+    const isLost = hasFocus.current && document.activeElement === document.body;
+    const goal = wanted.current ?? (isLost ? reachable : undefined);
     wanted.current = undefined;
-    element.focus({ preventScroll: true });
+    if (goal !== undefined) rowElement(list, goal)?.focus({ preventScroll: true });
   });
-
-  useEffect(() => {
-    if (renaming === undefined) return undefined;
-    return () => {
-      if (document.activeElement === document.body) rowElement(list, renaming)?.focus({ preventScroll: true });
-    };
-  }, [renaming, list]);
 
   const goTo = (row: PlacedRow | undefined) => {
     if (!row) return;
-    wanted.current = row.id;
     showRow(row);
-    options.onMove(row.id);
+    const element = rowElement(list, row.id);
+    if (element) element.focus({ preventScroll: true });
+    else {
+      wanted.current = row.id;
+      options.onMove(row.id);
+    }
+  };
+  const moveTo = (row: PlacedRow | undefined) => {
+    goTo(row);
+    choosing.setStart(row?.id);
   };
 
   return (event: React.KeyboardEvent) => {
@@ -78,23 +79,27 @@ export function useRowKeys(options: Options) {
       const page = Math.max(1, Math.floor((options.scroller?.clientHeight ?? 0) / row.height) - 1);
       const place = Math.min(rows.length - 1, Math.max(0, step(row.place, page, rows.length - 1)));
       takes(() => {
-        goTo(rows[place]);
-        if (event.shiftKey && !rows[place].helper) choosing.chooseUpTo(rows[place].id, row.id);
+        if (!event.shiftKey) moveTo(rows[place]);
+        else {
+          goTo(rows[place]);
+          if (!rows[place].helper) choosing.chooseUpTo(rows[place].id, row.id);
+        }
       });
     } else if (event.key === 'ArrowRight' && row.twoLines) {
       takes(() => options.toggleHelpers(row.id, true));
     } else if (event.key === 'ArrowLeft') {
-      takes(() => row.helper ? goTo(layout.byId.get(row.helper.parent)) : options.toggleHelpers(row.id, false));
+      takes(() => row.helper ? moveTo(layout.byId.get(row.helper.parent)) : options.toggleHelpers(row.id, false));
     } else if (event.key === ' ' && target.matches('a') && !row.helper) {
       takes(() => choosing.toggle(row.id));
     } else if (event.key.toLowerCase() === 'a' && (event.ctrlKey || event.metaKey)) {
       takes(options.onChooseAll);
     } else if (event.key === 'Escape' && choosing.isChoosing) {
       takes(choosing.end);
-    } else if (event.key === 'F2' && !row.helper) {
+    } else if (event.key === 'F2' && options.actionsOf([row.id]).has('rename')) {
       takes(() => options.onRename(row.id));
-    } else if (event.key === 'Delete' && !row.helper) {
-      takes(() => options.onDelete(choosing.chosen.has(row.id) ? [...choosing.chosen] : [row.id]));
+    } else if (event.key === 'Delete') {
+      const ids = choosing.chosen.has(row.id) ? [...choosing.chosen] : [row.id];
+      if (options.actionsOf(ids).has('delete')) takes(() => options.onDelete(ids));
     }
   };
 }

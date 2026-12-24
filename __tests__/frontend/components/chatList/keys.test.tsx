@@ -3,7 +3,7 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { StandInServer } from '../../chat/standInServer';
-import { closeBrowser, hoursAgo, linkOf, openBrowser, openPage, pass, shownNames } from './listPage';
+import { choose, closeBrowser, hoursAgo, linkOf, menuOf, openBrowser, openPage, pass, shownNames } from './listPage';
 
 jest.mock('next/navigation', () => jest.requireActual('./navigation'));
 
@@ -77,6 +77,15 @@ describe('the list with the keyboard', () => {
     expect(chosen()).toBe(0);
   });
 
+  it('chooses with Shift from the chat that has the focus', async () => {
+    await openWithFive();
+    press('ArrowDown');
+    press('ArrowDown');
+    press('ArrowDown', { shiftKey: true });
+    expect(screen.getAllByRole('checkbox').map(box => (box as HTMLInputElement).checked))
+      .toEqual([false, false, true, true, false]);
+  });
+
   it('F2 renames, Delete deletes, and the focus goes to the next chat', async () => {
     await openWithFive();
     press('F2');
@@ -87,5 +96,30 @@ describe('the list with the keyboard', () => {
     await pass();
     expect(shownNames()).toEqual(['Chat 2', 'Chat 3', 'Chat 4', 'Chat 5']);
     expect(linkOf('Chat 2')).toHaveFocus();
+  });
+
+  it('a key at the end of the list does not take the focus back later', async () => {
+    const { server } = await openWithFive();
+    press('End');
+    press('ArrowDown');
+    const search = screen.getByRole('button', { name: 'Search chats' });
+    act(() => search.focus());
+    server.changeRow('Chat 5', { title: 'Another name' });
+    await pass();
+    expect(search).toHaveFocus();
+  });
+
+  it('the focus stays with a chat that goes to another group', async () => {
+    const { server } = await openWithFive();
+    press('End');
+    server.changeRow('Chat 5', { waitingFor: 'question' });
+    await pass();
+    expect(shownNames()[0]).toBe('Chat 5');
+    expect(linkOf('Chat 5')).toHaveFocus();
+    act(() => linkOf('Chat 3').focus());
+    await menuOf('Chat 3');
+    await choose('Pin');
+    await pass(1_000);
+    expect(linkOf('Chat 3')).toHaveFocus();
   });
 });

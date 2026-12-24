@@ -3,18 +3,26 @@ import {
   compareChats,
   isInChatList,
   type ChatListAnswer,
+  type ChatHelper,
   type ChatListQuery,
   type ChatPageWord,
   type ConversationListItem,
 } from '@/shared/types/chatPage';
-import { detailOf, statusOf, type Asking } from './asking';
+import { detailOf, isRefusal, statusOf, type Asking } from './asking';
 import type { Core, LoadedList } from './core';
 import type { DeviceStorage } from './deviceStorage';
 import { createNumberedCopy } from './numberedCopy';
 
 const PAGE_SIZE = 60;
+/** The server is asked for a search when the person stops typing for a moment. */
+const TYPING_PAUSE_MS = 150;
 
 type ListWord = Extract<ChatPageWord, { type: 'list' }>['data'];
+
+interface AnswerFor {
+  of: ChatListQuery;
+  answer: ChatListAnswer;
+}
 
 interface Options {
   api: ChatPageApi;
@@ -50,11 +58,24 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
   let query = everything;
   let removed = new Set<string>();
   let readAt = 0;
+  let typing: ReturnType<typeof setTimeout> | undefined;
   const oldRows = new Set<string>();
 
   const show = () => server.setList(lists.get(keyOf(query)) ?? { query, total: 0, loaded: false });
 
-  const asManyAsShown = () => Math.max(PAGE_SIZE, core.state.getState().list.order.length);
+  const asManyAsRead = (of: ChatListQuery) => Math.max(PAGE_SIZE, lists.get(keyOf(of))?.read ?? 0);
+
+  const readAgain = async (of: ChatListQuery): Promise<AnswerFor[]> =>
+    [{ of, answer: await api.list({ ...of, limit: asManyAsRead(of) }) }];
+
+  /** The whole list, and the shown one when that is another. A no to the shown one does not hold up the whole one. */
+  const readListsAgain = async () => {
+    const shown = keyOf(query) === keyOf(everything) ? [] : readAgain(query).catch((error: unknown) => {
+      if (isRefusal(error)) return [];
+      throw error;
+    });
+    return (await Promise.all([readAgain(everything), shown])).flat();
+  };
 
   /** What the last visit showed first stands there until the server has answered. */
   const showLastVisit = () => {
@@ -83,9 +104,11 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     );
   };
 
-  const keep = (of: ChatListQuery, answer: ChatListAnswer) => {
+  const keep = ({ of, answer }: AnswerFor) => {
+    const before = lists.get(keyOf(of));
     lists.set(keyOf(of), {
-      query: lists.get(keyOf(of))?.query ?? of,
+      query: before?.query ?? of,
+      read: (before?.read ?? 0) + rowsOf(answer).length,
       total: answer.total,
       loaded: true,
       ...(answer.nextCursor === undefined ? {} : { cursor: answer.nextCursor, end: rowsOf(answer).at(-1) }),
@@ -112,7 +135,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
         for (const row of rowsOf(answer)) {
           if (!removed.has(row.id) && (isNewer || !server.row(row.id))) server.setRow(row.id, row);
         }
-        keep(of, answer);
+        keep({ of, answer });
         show();
         return;
       }
@@ -123,33 +146,39 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
 
   const readOn = async (isEnough: () => boolean) => {
     const key = keyOf(query);
-    while (keyOf(query) === key && lists.get(key)?.cursor !== undefined && !isEnough()) {
-      await readPage(asManyAsShown());
+    const isRead = () => lists.get(key)?.loaded && lists.get(key)?.cursor === undefined;
+    while (keyOf(query) === key && !isRead() && !isEnough()) {
+      await readPage(asManyAsRead(query));
       core.publish();
     }
   };
 
-  const copy = createNumberedCopy<ListWord, ChatListAnswer>({
+  const readShown = () => {
+    if (!lists.get(keyOf(query))?.loaded && copy.position() !== undefined) void readPage();
+  };
+
+  const copy = createNumberedCopy<ListWord, AnswerFor[]>({
     asking,
-    request: () => api.list({ limit: asManyAsShown() }),
-    install(answer) {
+    request: readListsAgain,
+    install(answers) {
+      const oldestFirst = [...answers].sort((left, right) => left.answer.version - right.answer.version);
+      const rows = new Map(oldestFirst.flatMap(({ answer }) => rowsOf(answer)).map(row => [row.id, row]));
       removed = new Set();
       lists.clear();
-      const rows = rowsOf(answer);
-      const known = new Set(rows.map(row => row.id));
-      readAt = answer.version;
+      readAt = oldestFirst[0].answer.version;
       oldRows.clear();
       for (const id of server.rowIds()) {
-        if (known.has(id)) continue;
+        if (rows.has(id)) continue;
         if (id === openedChat()) oldRows.add(id);
         else server.setRow(id, undefined);
       }
-      for (const row of rows) server.setRow(row.id, row);
-      keep(everything, answer);
+      for (const [id, row] of rows) server.setRow(id, row);
+      answers.forEach(keep);
       show();
-      if (keyOf(query) !== keyOf(everything)) void readPage(asManyAsShown());
-      onReadAgain(known);
-      return answer.version;
+      clearTimeout(typing);
+      if (!lists.has(keyOf(query))) void readPage();
+      onReadAgain(new Set(rows.keys()));
+      return readAt;
     },
     apply(word) {
       for (const row of word.rows) {
@@ -186,7 +215,9 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     showList(next: ChatListQuery) {
       query = next;
       show();
-      if (!lists.get(keyOf(next))?.loaded && copy.position() !== undefined) void readPage();
+      clearTimeout(typing);
+      if (next.q) typing = setTimeout(readShown, TYPING_PAUSE_MS);
+      else readShown();
     },
     showMore() {
       const before = core.state.getState().list.order.length;
@@ -194,6 +225,22 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     },
     /** Shows the whole list, however long it is. */
     showAll: () => readOn(() => false),
+    /** The helpers of a chat, or nothing when the server said no. */
+    async helpersOf(chatId: string): Promise<ChatHelper[] | undefined> {
+      const say = (key?: string, error?: unknown) =>
+        core.setProblem('helpers', chatId, key ? { key, detail: detailOf(error) } : undefined);
+      try {
+        const helpers = await asking.until(() => api.helpers(chatId), {
+          isFinal: isRefusal,
+          onTrouble: error => say(error ? 'chat.page.listNotLoaded' : undefined, error),
+        });
+        say();
+        return helpers;
+      } catch (error) {
+        say('chat.page.helpersNotLoaded', error);
+        return undefined;
+      }
+    },
     /** A row that came with something else than the list. */
     offerRow(row: ConversationListItem, version: number) {
       if (server.row(row.id) && !oldRows.has(row.id) && version < (copy.position() ?? 0)) return;

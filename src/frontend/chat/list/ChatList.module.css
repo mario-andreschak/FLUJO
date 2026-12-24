@@ -65,6 +65,11 @@
   background: var(--selected);
 }
 
+/* While several are chosen the background says which. The opened chat keeps a line. */
+.opened {
+  box-shadow: inset 3px 0 var(--accent);
+}
+
 .link {
   position: absolute;
   inset: 0;
@@ -164,6 +169,11 @@
   transition: transform 120ms ease;
 }
 
+.helpers .ring {
+  flex: none;
+  animation: turn 900ms linear infinite, appear 400ms step-end;
+}
+
 .helpers[aria-expanded="true"] svg {
   transform: rotate(180deg);
 }
@@ -251,6 +261,11 @@
   animation: turn 900ms linear infinite;
 }
 
+.doing {
+  border-color: var(--line);
+  border-top-color: var(--text-2);
+}
+
 .pause {
   width: 16px;
   height: 16px;
@@ -276,6 +291,17 @@
   padding: 10px;
   color: var(--text-2);
   font-size: var(--font-small);
+}
+
+/* A quick answer comes before these words are seen. */
+.soon {
+  animation: appear 400ms step-end;
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
 }
 
 @media (pointer: coarse) {
@@ -314,7 +340,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ring {
+  .ring,
+  .helpers .ring {
     animation: none;
   }
 }

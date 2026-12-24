@@ -103,12 +103,14 @@ export interface SidebarProps {
   isSearching: boolean;
   /** The part that scrolls. It gets the element that does. */
   children: (scroller: HTMLElement | null) => React.ReactNode;
+  /** Stands under the part that scrolls, so it is always seen and nothing in that part moves when it comes. */
+  below?: React.ReactNode;
   /** Where the name of the program leads. */
   start: { href: string; onClick: (event: React.MouseEvent) => void };
 }
 
 /** What stands in the column at the left: where one is, the pages of FLUJO and the chats. */
-export default function Sidebar({ workspace, head, isSearching, children, start }: SidebarProps) {
+export default function Sidebar({ workspace, head, isSearching, children, below, start }: SidebarProps) {
   const { t } = useI18n();
   const frame = useFrame();
   const scrollsAll = useMediaQuery(LITTLE_ROOM, { noSsr: true });
@@ -162,6 +164,7 @@ export default function Sidebar({ workspace, head, isSearching, children, start 
         {scrollsAll && nav}
         {children(scroller)}
       </div>
+      {below}
       <nav aria-label={t('frame.morePlaces')}>
         <PlaceLinks of={morePlaces} className={styles.foot} iconsOnly={false} onIcons={false} />
       </nav>

@@ -19,6 +19,7 @@ function useStartOfToday(): number {
 export function useShownChats(view: ListView, held: boolean) {
   const list = useChatStore(state => state.list);
   const rows = useChatStore(state => state.rows);
+  const doing = useChatStore(state => state.doing);
   const startOfToday = useStartOfToday();
   const folder = useMemo(() => {
     const folders = new Set<string>();
@@ -40,11 +41,12 @@ export function useShownChats(view: ListView, held: boolean) {
     rows,
     by: view.by,
     startOfToday,
-    hasTwoLines: row => hasTwoLines(row, worthSaying),
-  }), [list.order, rows, view.by, startOfToday, worthSaying]);
-  const entries = useHeldEntries(newest, held, `${view.by} ${JSON.stringify(list.query)}`);
+    hasTwoLines: row => doing.has(row.id) || hasTwoLines(row, worthSaying),
+  }), [list.order, rows, doing, view.by, startOfToday, worthSaying]);
+  const name = `${view.by} ${JSON.stringify(list.query)}`;
+  const entries = useHeldEntries(newest, held, name);
   const ids = useMemo(() => entries.map(entry => entry.id), [entries]);
-  return { list, entries, ids, startOfToday, worthSaying };
+  return { list, name, isWhole: !Object.keys(list.query).length, entries, ids, startOfToday, worthSaying };
 }
 
 export type ShownChats = ReturnType<typeof useShownChats>;

@@ -1,4 +1,4 @@
-import { factsOf, hasTwoLines, secondLineOf, signOf, timeOf } from '@/frontend/chat/list/rowFacts';
+import { hasTwoLines, secondLineOf, signOf, startOfDay, timeOf } from '@/frontend/chat/list/rowFacts';
 import { groupNameOf } from '@/frontend/chat/list/groupName';
 import { formatDate, formatNumber, translate, translatePlural } from '@/frontend/i18n';
 import type { ConversationListItem } from '@/shared/types/chatPage';
@@ -21,7 +21,8 @@ const say = (more: Partial<ConversationListItem>, worth = nothing, locale: 'en' 
 describe('what a row says', () => {
   it('is only its name when there is nothing else to say', () => {
     expect(hasTwoLines(chat({ folder: { name: 'work', path: '/work' } }), nothing)).toBe(false);
-    expect(factsOf(chat({ status: 'running' }), nothing)).toEqual([]);
+    expect(hasTwoLines(chat({ status: 'running' }), nothing)).toBe(false);
+    expect(say({ status: 'running' })).toBe('');
   });
 
   it.each([
@@ -58,6 +59,14 @@ describe('what a row says', () => {
     expect(at(2026, 11, 22)).toMatch(/^0?9:05/);
     expect(at(2026, 11, 18)).toBe('Fri');
     expect(at(2026, 10, 3)).toBe('Nov 3');
+  });
+});
+
+describe('the beginning of a day', () => {
+  it('is right over the end of a month, and in a year of two digits', () => {
+    expect(startOfDay(new Date(2026, 2, 1, 9).getTime(), 1)).toBe(new Date(2026, 1, 28).getTime());
+    const longAgo = new Date('0020-12-20T09:00');
+    expect(new Date(startOfDay(longAgo.getTime())).getFullYear()).toBe(20);
   });
 });
 

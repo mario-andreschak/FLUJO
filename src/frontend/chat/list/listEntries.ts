@@ -87,6 +87,14 @@ function together(entries: ListEntry[]): ListEntry[] {
   return partition(groups, ([{ group }]) => group.name !== undefined || group.kind in standing).flat(2);
 }
 
+/** Whether every chat stands where it stood, under the same heading and as high. */
+export function isSameList(before: readonly ListEntry[], after: readonly ListEntry[]): boolean {
+  return before === after || (before.length === after.length && before.every((entry, place) => {
+    const other = after[place];
+    return entry.id === other.id && entry.group.key === other.group.key && entry.twoLines === other.twoLines;
+  }));
+}
+
 /**
  * The list while the pointer is over it: every chat keeps its place, its group and its height. Only chats that stand
  * behind all of these come behind them, so that scrolling goes on.

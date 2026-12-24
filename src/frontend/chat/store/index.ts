@@ -1,7 +1,7 @@
 import { createChatPageApi, type ChatPageApi } from '@/frontend/chat/api';
 import type { ChatPageWord, Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
-import { createAsking, detailOf, isRefusal } from './asking';
+import { createAsking, detailOf } from './asking';
 import { createChanges } from './changes';
 import { createChats } from './chats';
 import { createConnection } from './connection';
@@ -178,7 +178,7 @@ export function createChatStore(
     showList: list.showList,
     showAll: list.showAll,
     showMore: list.showMore,
-    helpersOf: (chatId: string) => asking.until(() => api.helpers(chatId), { isFinal: isRefusal }),
+    helpersOf: list.helpersOf,
 
     openChat: chats.open,
     readBefore: chats.readBefore,

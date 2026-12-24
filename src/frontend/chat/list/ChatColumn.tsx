@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { isPlainClick, Sidebar, useFrame } from '@/frontend/components/ui';
 import WorkspaceTabs from '@/frontend/components/Navigation/WorkspaceTabs';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -6,13 +6,14 @@ import { useChatStore } from '../store/react';
 import { ChatRows } from './ChatRows';
 import { ChoosingBar } from './ChoosingBar';
 import { ListHead, ListRail } from './ListHead';
-import { ListNotes } from './ListNotes';
+import { FoundNote, ListProblems } from './ListNotes';
 import { ListQuestions } from './ListQuestions';
 import type { ListView } from './listView';
 import { RowMenu, type RowMenuPlace } from './RowMenu';
 import { useChoosing } from './useChoosing';
 import { usePointerIsHere } from './useHeldEntries';
 import { useListActions, type ListPlace } from './useListActions';
+import { useListFocus } from './useListFocus';
 import { useShownChats } from './useShownChats';
 import styles from './ChatList.module.css';
 
@@ -29,7 +30,10 @@ export function ChatColumn({ view, newChat, ...place }: ChatColumnProps) {
   const pointer = usePointerIsHere();
   const [menu, setMenu] = useState<RowMenuPlace>();
   const [renaming, setRenaming] = useState<string>();
-  const shown = useShownChats(view, pointer.isHere || menu !== undefined || renaming !== undefined);
+  const focus = useListFocus();
+  const isAtWork = useChatStore(({ list: { order } }) => menu?.helper !== undefined
+    || [menu?.id, renaming].some(id => id !== undefined && order.includes(id)));
+  const shown = useShownChats(view, pointer.isHere || isAtWork);
   const choosing = useChoosing(shown.ids);
   const { actions, question } = useListActions(place, ids => {
     pointer.letGo();
@@ -50,8 +54,11 @@ export function ChatColumn({ view, newChat, ...place }: ChatColumnProps) {
       place.onOpen();
     },
   };
+  const onRenamed = useCallback((id: string, title: string | undefined) => {
+    setRenaming(undefined);
+    if (title !== undefined) actions.rename(id, title);
+  }, [actions]);
   const { list } = shown;
-  const isEmpty = list.loaded && !list.order.length;
 
   return (
     <>
@@ -68,11 +75,24 @@ export function ChatColumn({ view, newChat, ...place }: ChatColumnProps) {
             }}
           />
         ) : <ListHead view={view} actions={actions} onChoose={choosing.begin} newChat={start} />}
+        below={(
+          <>
+            <ListProblems />
+            {choosing.isChoosing && <ChoosingBar choosing={choosing} actions={actions} focus={focus.handlers} />}
+          </>
+        )}
       >
         {scroller => (
-          <section className={styles.region} aria-label={t('chat.list.name')} {...pointer.handlers}>
-            <ListNotes view={view} />
-            {isEmpty && <p className={styles.note}>{t(view.isWhole ? 'chat.list.empty' : 'chat.list.nothingFound')}</p>}
+          <section
+            className={styles.region}
+            aria-label={t('chat.list.name')}
+            {...pointer.handlers}
+            {...focus.handlers}
+          >
+            <FoundNote view={view} />
+            {!list.order.length && (list.loaded
+              ? <p className={styles.note}>{t(view.isWhole ? 'chat.list.empty' : 'chat.list.nothingFound')}</p>
+              : view.isWhole && <p className={`${styles.note} ${styles.soon}`} role="status">{t('chat.list.reading')}</p>)}
             <ChatRows
               shown={shown}
               scroller={scroller}
@@ -87,30 +107,27 @@ export function ChatColumn({ view, newChat, ...place }: ChatColumnProps) {
               onMenu={setMenu}
               renaming={renaming}
               onRename={setRenaming}
-              onRenamed={(id, title) => {
-                setRenaming(undefined);
-                if (title !== undefined) actions.rename(id, title);
-              }}
+              onRenamed={onRenamed}
               onDelete={actions.delete}
               onChooseAll={() => void actions.everyChat().then(choosing.chooseAll)}
               loadAll={view.by !== 'day'}
+              hasFocus={focus.isHere}
             />
-            {choosing.isChoosing && (
-              <ChoosingBar choosing={choosing} actions={actions} isTrash={view.filter.view === 'deleted'} />
-            )}
           </section>
         )}
       </Sidebar>
-      {menu && menuRows.length > 0 && (
-        <RowMenu
-          place={menu}
-          rows={menuRows}
-          actions={actions}
-          onRename={setRenaming}
-          onClose={() => setMenu(undefined)}
-        />
-      )}
-      <ListQuestions question={question} actions={actions} />
+      <div {...focus.handlers}>
+        {menu && menuRows.length > 0 && (
+          <RowMenu
+            place={menu}
+            rows={menuRows}
+            actions={actions}
+            onRename={setRenaming}
+            onClose={() => setMenu(undefined)}
+          />
+        )}
+        <ListQuestions question={question} actions={actions} />
+      </div>
     </>
   );
 }

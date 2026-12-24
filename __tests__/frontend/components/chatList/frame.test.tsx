@@ -101,6 +101,17 @@ describe('the column on a phone', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('Escape in the search ends the search, not the column', async () => {
+    await openPage(server());
+    fireEvent.click(menu());
+    fireEvent.click(screen.getByRole('button', { name: 'Search chats' }));
+    await pass();
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
+    await pass(1_000);
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
   it('the search and Undo are still there when it closes and opens again', async () => {
     const { server: stand } = await openPage(server());
     fireEvent.click(menu());
