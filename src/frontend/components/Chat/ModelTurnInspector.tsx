@@ -288,7 +288,7 @@ function ModelTurnBubbles({
         </ToggleButtonGroup>
       )}
       {provenance.length > 0 && display === 'annotated' ? (
-        <AnnotatedHistory provenance={provenance} />
+        <AnnotatedHistory provenance={provenance} conversationId={conversationId} />
       ) : chat.messages.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ p: 1 }}>
           {t('chat.debug.noConversation')}

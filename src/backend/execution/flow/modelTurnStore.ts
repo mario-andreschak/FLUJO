@@ -12,6 +12,7 @@ import {
   FRAME_MARK_LENGTH,
   frameAt,
   nameOfPiece,
+  ONE_TEXT,
   pieceNames,
   readPieces,
   startsFrame,
@@ -99,7 +100,7 @@ async function readAt(handle: FileHandle, at: number, length: number): Promise<B
 async function textsOf(handle: FileHandle, { content, at, length }: Omit<StoredFrame, 'file'>): Promise<Map<string, string> | undefined> {
   const texts = await readAt(handle, at, length);
   try {
-    return readPieces(content, length ? (await decompress(texts)).toString('utf8') : '');
+    return readPieces(content, length ? (await decompress(texts, ONE_TEXT)).toString('utf8') : '');
   } catch {
     return undefined;
   }
@@ -220,6 +221,7 @@ export class ModelTurnStore {
 
   get turns(): ReadonlyMap<string, SavedTurn> { return this.known.turns; }
   get outcomes(): ReadonlyMap<string, FinalOutcome> { return this.known.outcomes; }
+  get savedPieces(): Iterable<string> { return this.known.pieces.keys(); }
   has(name: string): boolean { return this.known.pieces.has(name) || this.fresh.has(name); }
 
   /** Keeps a text once. It is on the disk after `save`, which has to follow whenever `isFull`. */
