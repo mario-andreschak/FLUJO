@@ -9,7 +9,8 @@ import { resolveCompletionAdapterRoute } from '@/backend/services/model/adapters
 import { getPersonaWorkItem } from '@/backend/services/enduringAgents/store';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { originalNativeAccountAttestation } from './nativeAccount';
-import { mutateOriginalOwnerBook, flushOriginalOwnerBook, readOriginalOwnerBook } from './store';
+import { mutateOriginalOwnerBook, flushOriginalOwnerBook, readOriginalOwnerBooks, readOriginalOwnerBook } from './store';
+import { usedBudget } from './record';
 import { ownerId, BudgetSchema, bytesDigest, ownerDigest, accountModelPlan, refuse,
   type OriginalOwnerAccount, type OriginalOwnerEnrollment } from './types';
 
@@ -54,7 +55,7 @@ export async function assertOriginalApproval(approval: OriginalOwnerAccount['app
 export async function createOriginalOwnerAccount(request: Request, input: unknown) {
   const auth = await administration(request), parsed = AccountInput.parse(input);
   // Catalog edits take the catalog lock before the owner journal.
-  return modelService.withOwnerCatalogUpdate(updateModel => mutateOriginalOwnerBook(async book => {
+  return modelService.withOwnerCatalogUpdate(updateModel => mutateOriginalOwnerBook(null, async book => {
     await assertAdministrator(auth);
     const model = await modelService.getModel(parsed.modelId);
     if (!model || model.fallbackPolicy) refuse('original_owner_model_unavailable');
@@ -133,7 +134,7 @@ export async function createOriginalOwnerAccount(request: Request, input: unknow
 }
 export async function enrollOriginalOwnerTask(request: Request, input: unknown) {
   const auth = await administration(request), parsed = EnrollmentInput.parse(input);
-  return mutateOriginalOwnerBook(async book => {
+  return mutateOriginalOwnerBook(parsed, async book => {
     await assertAdministrator(auth);
     const task = await getPersonaWorkItem(parsed.personaId, parsed.taskId);
     const account = book.accounts.find(value => value.id === parsed.accountId && value.state === 'active');
@@ -148,12 +149,8 @@ export async function enrollOriginalOwnerTask(request: Request, input: unknown) 
       && (parsed.budget.maxModelSteps !== null || parsed.budget.maxOutputTokens !== null)) {
       refuse('original_owner_native_budget_unsupported');
     }
-    if (book.enrollments.some(value => value.state === 'active' && value.personaId === parsed.personaId
-      && value.taskId === parsed.taskId)) refuse('original_owner_task_already_enrolled');
-    const previousEnrollments = new Set(book.enrollments.filter(value => value.personaId === parsed.personaId
-      && value.taskId === parsed.taskId).map(value => value.id));
-    if (book.steps.some(step => previousEnrollments.has(step.enrollmentId)
-      && ['sending', 'unknown'].includes(step.state))) refuse('original_owner_outcome_unresolved');
+    if (book.enrollments.some(value => value.state === 'active')) refuse('original_owner_task_already_enrolled');
+    if (book.steps.some(step => ['sending', 'unknown'].includes(step.state))) refuse('original_owner_outcome_unresolved');
     if (parsed.allowedTools.length && !parsed.directory) refuse('original_owner_tool_directory_required');
     if (parsed.commands.length && !parsed.allowedTools.includes('worker_command')) refuse('original_owner_command_not_granted');
     const secret = randomBytes(32).toString('base64url'), now = Date.now();
@@ -168,7 +165,8 @@ export async function enrollOriginalOwnerTask(request: Request, input: unknown) 
 }
 export async function revokeOriginalOwnerRecord(request: Request, id: string) {
   ownerId.parse(id); const auth = await administration(request);
-  return mutateOriginalOwnerBook(async book => {
+  const enrolled = (await readOriginalOwnerBooks()).flatMap(book => book.enrollments).find(item => item.id === id);
+  return mutateOriginalOwnerBook(enrolled ?? null, async book => {
     await assertAdministrator(auth);
     const value = book.enrollments.find(item => item.id === id) ?? book.accounts.find(item => item.id === id);
     if (!value || value.ownerId !== auth.principal.ownerId) refuse('original_owner_record_not_found');
@@ -176,12 +174,12 @@ export async function revokeOriginalOwnerRecord(request: Request, id: string) {
   });
 }
 export async function listOriginalOwnerRecords(request: Request) {
-  const auth = await administration(request), book = await readOriginalOwnerBook(); await assertAdministrator(auth);
-  return { accounts: book.accounts.filter(value => value.ownerId === auth.principal.ownerId)
-    .map(({id, modelId, kind, state}) => ({id, modelId, kind, state})),
-  enrollments: book.enrollments.filter(value => value.ownerId === auth.principal.ownerId)
-    .map(({id, personaId, taskId, modelId, state, budget}) => ({id, personaId, taskId, modelId, state, budget})),
-  steps: book.steps.filter(value => book.enrollments.some(enrollment => enrollment.id === value.enrollmentId
-    && enrollment.ownerId === auth.principal.ownerId))
-    .map(({id, enrollmentId, kind, state, status, usage}) => ({id, enrollmentId, kind, state, status, usage})) };
+  const auth = await administration(request), { accounts } = await readOriginalOwnerBook(null), books = await readOriginalOwnerBooks();
+  await assertAdministrator(auth);
+  const owned = (item: { ownerId: string }) => item.ownerId === auth.principal.ownerId;
+  return { accounts: accounts.filter(owned).map(({id, modelId, kind, state}) => ({id, modelId, kind, state})),
+    enrollments: books.flatMap(book => book.enrollments.filter(owned)
+      .map(({id, personaId, taskId, modelId, state, budget}) => ({id, personaId, taskId, modelId, state, budget, used: usedBudget(book, id)}))),
+    steps: books.flatMap(book => book.steps.filter(step => book.enrollments.some(item => item.id === step.enrollmentId && owned(item)))
+      .map(({id, enrollmentId, kind, state, status, usage}) => ({id, enrollmentId, kind, state, status, usage}))) };
 }
