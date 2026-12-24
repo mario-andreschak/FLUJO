@@ -88,9 +88,14 @@ function withoutPlacedMessages(content: ChatContent): ChatContent {
   return outbox.length === content.outbox.length ? content : { ...content, outbox };
 }
 
-function nextFrame(callback: () => void): void {
-  if (globalThis.document?.visibilityState === 'visible') requestAnimationFrame(callback);
-  else setTimeout(callback);
+/** A page nobody sees gets no frames. Returns what takes the request back. */
+function nextFrame(callback: () => void): () => void {
+  if (globalThis.document?.visibilityState === 'visible') {
+    const frame = requestAnimationFrame(callback);
+    return () => cancelAnimationFrame(frame);
+  }
+  const timer = setTimeout(callback);
+  return () => clearTimeout(timer);
 }
 
 /** Holds the server's copies and the person's own changes, and publishes what the two give together. */
@@ -108,11 +113,12 @@ export function createCore() {
   let listChanged = false;
   let rangeChanged = false;
   let local: Partial<ChatPageState> = {};
-  let scheduled = false;
+  let cancelFrame: (() => void) | undefined;
 
   const changesOf = (chatId: string) => [...ownChanges].filter(change => change.chats.has(chatId));
 
   const shownRows = (before: Rows): Rows => {
+    if (!changedRows.size) return before;
     const shown = new Map(before);
     let same = true;
     for (const id of changedRows) {
@@ -169,6 +175,8 @@ export function createCore() {
 
   /** Shows everything that changed since the last time, all at once. */
   const publish = () => {
+    cancelFrame?.();
+    cancelFrame = undefined;
     const before = state.getState();
     const now = shownRows(before.rows);
     const next: ChatPageState = {
@@ -192,12 +200,7 @@ export function createCore() {
 
   /** What the server says is shown with the next frame: many words, one repaint. */
   const publishSoon = () => {
-    if (scheduled) return;
-    scheduled = true;
-    nextFrame(() => {
-      scheduled = false;
-      publish();
-    });
+    cancelFrame ??= nextFrame(publish);
   };
 
   const touch = (change: OwnChange) => {

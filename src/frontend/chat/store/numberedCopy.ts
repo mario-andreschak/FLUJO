@@ -26,6 +26,7 @@ export function createNumberedCopy<Word, Answer>(options: NumberedCopyOptions<Wo
   let resets = 0;
   let askedAfterResets = 0;
   let installedResets = 0;
+  let reads = 0;
   let gapsInARow = 0;
   let loading: Promise<void> | undefined;
   let held: Array<() => void> = [];
@@ -42,6 +43,7 @@ export function createNumberedCopy<Word, Answer>(options: NumberedCopyOptions<Wo
       try {
         const answer = await options.asking.until(request, options);
         if (askedAfterResets !== resets) continue;
+        reads += 1;
         position = options.install(answer);
         installedResets = resets;
         break;
@@ -105,6 +107,8 @@ export function createNumberedCopy<Word, Answer>(options: NumberedCopyOptions<Wo
     /** The number of the copy, once it is read. */
     position: () => position,
     resets: () => resets,
+    /** How often it was read. Something asked for beside it is as old as the copy it was asked for. */
+    reads: () => reads,
     /** Whether the copy has what the server did at this number. `resetsBefore` is from when the server was asked. */
     hasReached: (number: number, resetsBefore: number) =>
       position !== undefined && (position >= number || installedResets > resetsBefore),

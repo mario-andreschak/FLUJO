@@ -8,6 +8,8 @@ afterEach(() => jest.useRealTimers());
 
 const chatIds = ['chat-0', 'chat-1', 'chat-2'];
 const chat = fc.constantFrom(...chatIds);
+/** Also the chats that the person started in this test. */
+const anyChat = fc.constantFrom(...chatIds, 'new-0', 'new-1');
 const which = fc.nat({ max: 1 });
 const number = fc.nat({ max: 5 });
 const route = fc.constantFrom(
@@ -29,23 +31,25 @@ const onServer = fc.oneof(
   fc.record({ do: fc.constant('changeRow' as const), chat, number }),
   fc.record({ do: fc.constant('failWaiting' as const), chat }),
   fc.record({ do: fc.constant('goBack' as const), chat, number }),
+  fc.record({ do: fc.constant('takeOutOfChat' as const), chat, number }),
+  fc.record({ do: fc.constant('leaveMemory' as const), chat, number }),
   fc.record({ do: fc.constant('restart' as const) }),
   fc.record({ do: fc.constant('forgetWords' as const) }),
 );
 
 /** Something the person does in one of the two windows. */
 const byPerson = fc.oneof(
-  fc.record({ do: fc.constant('open' as const), which, chat }),
-  fc.record({ do: fc.constant('send' as const), which, chat, when: fc.constantFrom('now' as const, 'after' as const) }),
+  fc.record({ do: fc.constant('open' as const), which, chat: anyChat }),
+  fc.record({ do: fc.constant('send' as const), which, chat: anyChat, when: fc.constantFrom('now' as const, 'after' as const) }),
   fc.record({ do: fc.constant('startChat' as const), which }),
-  fc.record({ do: fc.constant('changeWaiting' as const), which, chat, sendNow: fc.boolean() }),
-  fc.record({ do: fc.constant('takeOut' as const), which, chat }),
-  fc.record({ do: fc.constant('rename' as const), which, chat, number }),
-  fc.record({ do: fc.constant('mark' as const), which, chat, pinned: fc.constantFrom(true, null) }),
+  fc.record({ do: fc.constant('changeWaiting' as const), which, chat: anyChat, sendNow: fc.boolean() }),
+  fc.record({ do: fc.constant('takeOut' as const), which, chat: anyChat }),
+  fc.record({ do: fc.constant('rename' as const), which, chat: anyChat, number }),
+  fc.record({ do: fc.constant('mark' as const), which, chat: anyChat, pinned: fc.constantFrom(true, null) }),
   fc.record({ do: fc.constant('setup' as const), which, chat, number }),
-  fc.record({ do: fc.constant('delete' as const), which, chat }),
-  fc.record({ do: fc.constant('restore' as const), which, chat }),
-  fc.record({ do: fc.constant('stop' as const), which, chat }),
+  fc.record({ do: fc.constant('delete' as const), which, chat: anyChat }),
+  fc.record({ do: fc.constant('restore' as const), which, chat: anyChat }),
+  fc.record({ do: fc.constant('stop' as const), which, chat: anyChat }),
   fc.record({ do: fc.constant('answer' as const), which, number }),
   fc.record({ do: fc.constant('readBack' as const), which }),
   fc.record({ do: fc.constant('jump' as const), which, number }),
@@ -80,6 +84,9 @@ async function play(steps: Step[]) {
   const device = new StandInDevice();
   const windows = [await openWindow(server, { chat: chatIds[0], device }), await openWindow(server, { chat: chatIds[0], device })];
   const sent = new Map<string, string>();
+  const started: string[] = [];
+  /** Chats started in this test that a window deleted, and which window. */
+  const deleted = new Map<string, number>();
   let count = 0;
   const waiting = (page: ChatWindow, id: string) => page.content(id)?.outbox[0]?.clientId;
 
@@ -107,6 +114,8 @@ async function play(steps: Step[]) {
       case 'changeRow': return server.changeRow(step.chat, { activity: `${count}`, lastUserMessageAt: server.now() - step.number });
       case 'failWaiting': return server.failWaiting(step.chat, 'No');
       case 'goBack': return server.goBack(step.chat, step.number);
+      case 'takeOutOfChat': return server.takeOutOfChat(step.chat, step.number);
+      case 'leaveMemory': return server.leaveMemory(step.chat, step.number);
       case 'restart': return server.restart();
       case 'forgetWords': return server.forgetWords();
       case 'breakStreams': return server.breakStreams();
@@ -120,8 +129,9 @@ async function play(steps: Step[]) {
         sent.set(`Mine ${count}`, step.chat);
         return store.send(step.chat, { text: `Mine ${count}`, when: step.when });
       case 'startChat':
-        sent.set(`New ${count}`, '');
-        return void store.startChat({ text: `New ${count}`, setup: standInSetup });
+        started.push(store.startChat({ text: `New ${count}`, setup: standInSetup }));
+        sent.set(`New ${count}`, started.at(-1)!);
+        return;
       case 'changeWaiting': {
         const id = waiting(page, step.chat);
         if (id) void store.changeMessage(step.chat, id, step.sendNow ? { when: 'now' } : { text: `Changed ${count}` });
@@ -139,8 +149,11 @@ async function play(steps: Step[]) {
       case 'setup': return void store.changeSetup(step.chat, { ...standInSetup, instructions: `${count}` });
       case 'delete':
         for (const [text, chat] of [...sent]) if (chat === step.chat) sent.delete(text);
+        if (started.includes(step.chat)) deleted.set(step.chat, step.which);
         return void store.deleteChats([step.chat]);
-      case 'restore': return void store.restoreChats([step.chat]);
+      case 'restore':
+        deleted.delete(step.chat);
+        return void store.restoreChats([step.chat]);
       case 'stop': return void store.stopChat(step.chat);
       case 'answer': {
         const id = [...page.state().matters.keys()][step.number];
@@ -158,6 +171,7 @@ async function play(steps: Step[]) {
       case 'reload': {
         page.stop();
         network.offline = true;
+        for (const [id, window] of [...deleted]) if (window === step.which) deleted.delete(id);
         windows[step.which] = await openWindow(server, { chat: page.state().openedChat, device });
         return;
       }
@@ -176,7 +190,11 @@ async function play(steps: Step[]) {
     }
   };
 
-  for (const step of steps) await take(step);
+  for (const step of steps) {
+    const fresh = 'chat' in step && step.chat.startsWith('new-') ? Number(step.chat.slice(4)) : undefined;
+    if (fresh === undefined) await take(step);
+    else if (started[fresh]) await take({ ...step, chat: started[fresh] } as Step);
+  }
 
   for (const { network } of windows) {
     network.offline = false;
@@ -184,12 +202,16 @@ async function play(steps: Step[]) {
     network.deliver();
   }
   await settle(200_000);
-  return { server, windows, device, sent };
+  return { server, windows, device, sent, deleted };
 }
 
-function compare({ server, windows, device, sent }: Awaited<ReturnType<typeof play>>) {
+function compare({ server, windows, device, sent, deleted }: Awaited<ReturnType<typeof play>>) {
   const stillHere = new Set([...device.unsent.values()].filter(message => message.refused).map(message => message.text));
   expect([...sent.keys()].filter(text => !server.gotText(text) && !stillHere.has(text))).toEqual([]);
+
+  for (const [id, window] of deleted) {
+    if (!windows[window].state().problems.has(`delete:${id}`)) expect(server.wholeList()).not.toContain(id);
+  }
 
   for (const page of windows) {
     const state = page.state();
@@ -199,7 +221,7 @@ function compare({ server, windows, device, sent }: Awaited<ReturnType<typeof pl
       'chat.page.onlyInThisWindow', 'chat.draft.notSaved', 'chat.draft.notRead',
     ].includes(key))).toEqual([]);
 
-    const refusedNewChats = [...state.rows.keys()].filter(id => !server.wholeList({ view: 'all' }).includes(id) && !chatIds.includes(id));
+    const refusedNewChats = [...state.rows.keys()].filter(id => !server.has(id));
     const order = state.list.order.filter(id => !refusedNewChats.includes(id));
     expect(order).toEqual(server.wholeList().slice(0, order.length));
     if (!state.list.more) expect(order).toEqual(server.wholeList());
@@ -208,6 +230,10 @@ function compare({ server, windows, device, sent }: Awaited<ReturnType<typeof pl
 
     const opened = state.openedChat!;
     const shown = page.content(opened)!;
+    if (!server.has(opened)) {
+      for (const message of shown?.outbox ?? []) expect(message.state).toBe('failed');
+      continue;
+    }
     const real = server.talk(opened);
     expect(shown.setup).toEqual(real.setup);
     expect(shown.run).toEqual(real.run);
