@@ -280,12 +280,14 @@ describe('a run whose end this page never heard about', () => {
   });
 
   it('shows the name the AI gave the chat meanwhile, and leaving the open name field unchanged does not undo it', async () => {
+    const changes = installChangeStream();
     serverReports(finished);
     const view = render(<Chat />);
     try {
       fireEvent.click(await screen.findByRole('button', { name: 'Rename conversation' }));
       mockListConversations.mockResolvedValue([{ ...finished, title: 'Pull request texts' }]);
-      await waitSeconds(35);
+      changes.changed('chats');
+      await waitSeconds(5);
       fireEvent.blur(screen.getByRole('textbox', { name: 'Conversation title' }));
 
       expect(screen.getByText('Pull request texts')).toBeInTheDocument();
