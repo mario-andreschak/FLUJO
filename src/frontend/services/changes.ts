@@ -1,10 +1,11 @@
 "use client";
 
 import { onWorkspaceChanged, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import { CHANGE_TOPICS, type ChangedWord, type ChangeHello, type ChangeTopic } from '@/shared/types/changes';
+import { CHANGE_TOPICS, type ChangeTopic, type ChangeWord } from '@/shared/types/changes';
+import type { ChatPageWord } from '@/shared/types/chatPage';
 
 /**
- * One connection of this window on which FLUJO says what changed (`GET /api/changes`), shared by
+ * One connection of this window on which FLUJO says what changed (`GET /v1/chat/stream`), shared by
  * everything on the page. It is open while something watches and the window can be seen. When it
  * breaks or falls silent it is opened again with longer and longer pauses; until FLUJO answers
  * again, each try also lets the page read for itself, so it stays right without the connection.
@@ -47,22 +48,36 @@ function heard(): void {
   waitForAWord();
 }
 
+type Word = ChangeWord | Extract<ChatPageWord, { type: 'hello' | 'ping' }>;
+
+function hear(word: Word): void {
+  switch (word.type) {
+    case 'hello':
+      patience = word.data.pingEvery * 2;
+      failures = 0;
+      waitForAWord();
+      return;
+    case 'unchanged': {
+      const missed = Date.now() - upToDateAt + ON_ITS_WAY_MS;
+      heard();
+      tell(CHANGE_TOPICS.filter((topic) => word.data[topic] < missed));
+      return;
+    }
+    case 'changed':
+      heard();
+      tell(word.data.topics);
+      return;
+    case 'ping':
+      heard();
+  }
+}
+
 function open(): void {
-  source = new EventSource(withWorkspaceUrl('/api/changes'));
+  source = new EventSource(withWorkspaceUrl('/v1/chat/stream?changes=only'));
   waitForAWord();
-  source.addEventListener('hello', (event) => {
-    const { pingEvery, sameFor } = JSON.parse((event as MessageEvent<string>).data) as ChangeHello;
-    const missed = Date.now() - upToDateAt + ON_ITS_WAY_MS;
-    patience = pingEvery * 3;
-    failures = 0;
-    heard();
-    tell(CHANGE_TOPICS.filter((topic) => sameFor[topic] < missed));
-  });
-  source.addEventListener('changed', (event) => {
-    heard();
-    tell((JSON.parse((event as MessageEvent<string>).data) as ChangedWord).topics);
-  });
-  source.addEventListener('ping', heard);
+  for (const type of ['hello', 'unchanged', 'changed', 'ping'] satisfies Array<Word['type']>) {
+    source.addEventListener(type, (event) => hear({ type, data: JSON.parse((event as MessageEvent<string>).data) } as Word));
+  }
   source.onerror = broke;
 }
 

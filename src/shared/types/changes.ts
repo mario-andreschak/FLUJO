@@ -1,6 +1,6 @@
 /**
- * What `GET /api/changes` says to an open window: which part of the workspace is different now.
- * The window then reads that part again; the words never carry the content itself.
+ * What the stream of a window (`GET /v1/chat/stream?changes=`) says about everything but the chats themselves: which
+ * part of the workspace is different now. The window then reads that part again; the words never carry the content.
  */
 export const CHANGE_TOPICS = [
   'agents', 'allowance', 'automations', 'chats',
@@ -13,13 +13,10 @@ export const CHANGE_TOPICS = [
 ] as const;
 export type ChangeTopic = (typeof CHANGE_TOPICS)[number];
 
-export interface ChangeHello {
-  /** A `ping` comes this often (ms), so a connection that broke without a sign is noticed. */
-  pingEvery: number;
-  /** For how long (ms) each part has certainly been the same. */
-  sameFor: Record<ChangeTopic, number>;
-}
+export type ChangeWord =
+  /** The first word: for how long (ms) each part has certainly been the same. */
+  | { type: 'unchanged'; data: Record<ChangeTopic, number> }
+  | { type: 'changed'; data: { topics: ChangeTopic[] } };
 
-export interface ChangedWord {
-  topics: ChangeTopic[];
-}
+/** `only`: nothing about chats, for a page without a chat list. `too`: also changes, on the one stream of the chat page. */
+export type FollowedChanges = 'only' | 'too';

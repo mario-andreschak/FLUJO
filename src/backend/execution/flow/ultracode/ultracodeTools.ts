@@ -83,7 +83,7 @@ export function buildWorkflowControlTool(): ToolDefinition {
   return {
     name: WORKFLOW_CONTROL_TOOL_NAME,
     description: 'See or steer this chat\'s workflows: "list" shows them, "status" shows one run\'s phases and helpers, '
-      + '"pause" lets no new helper start, "continue" goes on (also after it waits for a go-ahead, was stopped, or after a FLUJO restart), '
+      + '"pause" lets no new helper start, "continue" goes on (also after it was stopped, or after a FLUJO restart), '
       + 'and "stop" stops every helper. Continue or stop only when the person asks for it.',
     inputSchema: {
       type: 'object',

@@ -1,8 +1,8 @@
-import { CHANGE_TOPICS, type ChangeHello, type ChangeTopic } from '@/shared/types/changes';
+import { CHANGE_TOPICS, type ChangeTopic } from '@/shared/types/changes';
 
 const PING_EVERY_MS = 15_000;
 
-/** The window's side of `GET /api/changes` in a test: every connection it opened, and FLUJO's words on it. */
+/** The window's side of `GET /v1/chat/stream?changes=only` in a test: every connection it opened, and FLUJO's words on it. */
 export class ChangeStream extends EventTarget {
   static opened: ChangeStream[] = [];
   onerror: (() => void) | null = null;
@@ -22,11 +22,8 @@ export class ChangeStream extends EventTarget {
   }
 
   hello(sameFor: Partial<Record<ChangeTopic, number>> = {}): void {
-    const word: ChangeHello = {
-      pingEvery: PING_EVERY_MS,
-      sameFor: { ...Object.fromEntries(CHANGE_TOPICS.map((topic) => [topic, Infinity])) as Record<ChangeTopic, number>, ...sameFor },
-    };
-    this.dispatchEvent(new MessageEvent('hello', { data: JSON.stringify(word, (_key, value) => value === Infinity ? Number.MAX_SAFE_INTEGER : value) }));
+    this.say('hello', { life: 'one', pingEvery: PING_EVERY_MS, from: {} });
+    this.say('unchanged', { ...Object.fromEntries(CHANGE_TOPICS.map((topic) => [topic, Number.MAX_SAFE_INTEGER])), ...sameFor });
   }
 
   changed(...topics: ChangeTopic[]): void {
@@ -41,7 +38,7 @@ export class ChangeStream extends EventTarget {
 export function installChangeStream() {
   ChangeStream.opened = [];
   globalThis.EventSource = ChangeStream as unknown as typeof EventSource;
-  const open = () => ChangeStream.opened.filter((stream) => !stream.closed && stream.url.startsWith('/api/changes'));
+  const open = () => ChangeStream.opened.filter((stream) => !stream.closed && stream.url.startsWith('/v1/chat/stream'));
   return {
     open,
     changed(...topics: ChangeTopic[]) { for (const stream of open()) stream.changed(...topics); },

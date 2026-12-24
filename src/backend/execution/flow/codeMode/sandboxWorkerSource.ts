@@ -14,6 +14,7 @@
  * Messages:
  *   worker -> parent  { type: 'call', id, name, args }   args is JSON text
  *   parent -> worker  { type: 'result', id, ok, value?, error? }   value is JSON text
+ *   worker -> parent  { type: 'waiting', answered }   nothing left to compute until a call is answered
  *   worker -> parent  { type: 'done', ok, result?, error?, logs, logsTrimmed }
  */
 export const SANDBOX_WORKER_SOURCE = String.raw`'use strict';
@@ -69,6 +70,7 @@ function textOf(value) {
   const vm = runtime.newContext();
   const pending = new Map();
   let nextId = 0;
+  let answered = 0;
 
   const failWith = (handle) => {
     const error = vm.dump(handle);
@@ -78,7 +80,12 @@ function textOf(value) {
   const pump = () => {
     sliceStart = Date.now();
     const jobs = runtime.executePendingJobs();
-    if (jobs.error) failWith(jobs.error);
+    if (jobs.error) { failWith(jobs.error); return; }
+    setImmediate(() => {
+      if (finished) return;
+      if (pending.size > 0) parentPort.postMessage({ type: 'waiting', answered });
+      else finish({ ok: false, error: 'The program waits for a promise that nothing will ever settle, so it cannot finish. Await only tool calls and values made from them.' });
+    });
   };
 
   const consoleObject = vm.newObject();
@@ -105,6 +112,7 @@ function textOf(value) {
     const deferred = pending.get(message.id);
     if (!deferred) return;
     pending.delete(message.id);
+    answered++;
     const reply = vm.newString(JSON.stringify({ ok: message.ok === true, value: message.value, error: message.error }));
     deferred.resolve(reply);
     reply.dispose();

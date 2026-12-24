@@ -32,6 +32,8 @@ export interface PlannedExecutionListEntry {
   execution: PlannedExecution;
   status: PlannedExecutionStatus;
   lastRun: RunRecord | null;
+  /** Nobody is recorded for this automation of a team, so it acts for the team's owners until somebody takes it over. */
+  needsStarter?: boolean;
 }
 
 export interface PlannedExecutionListResponse {

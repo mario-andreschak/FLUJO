@@ -1,10 +1,11 @@
-/** `GET /api/changes` tells a window which part of its workspace changed, and is silent otherwise. */
+/** `GET /v1/chat/stream?changes=` tells a window which part of its workspace changed, and is silent otherwise. */
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => undefined) }));
 
-import { GET } from '@/app/api/changes/route';
+import { GET } from '@/app/v1/chat/stream/route';
+import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { executionStreamAdmission } from '@/backend/execution/flow/engine/executionStream';
-import type { ChangeHello } from '@/shared/types/changes';
+import type { ChangeTopic } from '@/shared/types/changes';
 import { deleteCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
@@ -28,9 +29,9 @@ afterAll(async () => {
 
 interface Word { name: string; data: unknown }
 
-async function follow() {
+async function follow(changes = 'only') {
   const abort = new AbortController();
-  const response = await GET(new NextRequest('http://localhost:4200/api/changes', { headers: { host: 'localhost:4200' }, signal: abort.signal }));
+  const response = await GET(new NextRequest(`http://localhost:4200/v1/chat/stream?changes=${changes}`, { headers: { host: 'localhost:4200' }, signal: abort.signal }));
   expect(response.status).toBe(200);
   const words: Word[] = [];
   const reading = (async () => {
@@ -46,10 +47,10 @@ async function follow() {
       }
     }
   })();
-  await waitUntil(() => words.length > 0);
+  await waitUntil(() => words.some((word) => word.name === 'unchanged'));
   return {
     words,
-    changed: () => words.filter((word) => word.name === 'changed').flatMap((word) => (word.data as { topics: string[] }).topics),
+    changed: () => words.filter((word) => word.name === 'changed').flatMap((word) => (word.data as { topics: ChangeTopic[] }).topics),
     async end() { abort.abort(); await reading; },
   };
 }
@@ -70,7 +71,7 @@ it('says in one word what several saves close together changed', async () => {
 it('says at the start for how long each part has been the same', async () => {
   tellChange('teams');
   const window = await follow();
-  const { sameFor } = window.words[0].data as ChangeHello;
+  const sameFor = window.words[1].data as Record<ChangeTopic, number>;
   expect(sameFor.teams).toBeLessThan(5_000);
   expect(sameFor.projects).toBeGreaterThanOrEqual(sameFor.teams);
   await window.end();
@@ -101,5 +102,18 @@ it('tells the start and the end of a run, and its steps only as work', async () 
   await waitUntil(() => chats() === 3);
   await save({ status: 'completed', title: 'Two' });
   await waitUntil(() => chats() === 4);
+  touchConversationsInIndex(['chat']);
+  await waitUntil(() => chats() === 5);
   await window.end();
+});
+
+it('says changes too on the stream of a chat list, and refuses what it does not know', async () => {
+  const window = await follow('too');
+  expect(window.words.map((word) => word.name)).toEqual(['hello', 'unchanged']);
+  tellChange('projects');
+  await waitUntil(() => window.changed().length > 0);
+  expect(window.changed()).toEqual(['projects']);
+  await window.end();
+  const refused = await GET(new NextRequest('http://localhost:4200/v1/chat/stream?changes=all', { headers: { host: 'localhost:4200' } }));
+  expect(refused.status).toBe(400);
 });

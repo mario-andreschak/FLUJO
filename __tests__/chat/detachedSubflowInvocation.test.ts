@@ -77,6 +77,8 @@ import {
   executeTaskGet,
 } from '@/backend/execution/flow/handlers/subflowDetachedInvocation';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { runFlow } from '@/backend/execution/flow/runFlow';
+import type { ExecutionEvent } from '@/shared/types/execution/events';
 import {
   _clearSubflowTaskSettingsCache,
   createTask,
@@ -259,6 +261,37 @@ describe('executeDetachedSubflowStart', () => {
     expect(failed!.status).toBe('failed');
     expect(failed!.error).toBe('child blew up');
     expect(failed!.failureReason).toBe('child-error');
+  });
+
+  it('keeps watching a child it continued: a wait the AI announced is not taken for silence', async () => {
+    setAgentCapacitySettings({ maxHelpers: 4, stallMinutes: 1 });
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+    try {
+      runSubflowLanesMock.mockImplementation((prep: SubflowNodePrepResult) => new Promise((resolve) => {
+        prep.abortSignal!.addEventListener('abort', () => resolve({ success: false, error: 'stopped' }));
+      }));
+      const answered = deferred<unknown>();
+      const runFlowMock = jest.mocked(runFlow);
+      runFlowMock.mockReset().mockReturnValue(answered.promise as ReturnType<typeof runFlow>);
+      seedParent();
+      const started = await executeDetachedSubflowStart(TOOL, { task: 'go' }, { conversationId: 'conv-parent' });
+      const { taskId } = started.data as { taskId: string };
+      const job = detachedJobRegistry.get(taskId)?.promise;
+      await until(() => runSubflowLanesMock.mock.calls.length === 1);
+      while (!runFlowMock.mock.calls.length) {
+        await jest.advanceTimersByTimeAsync(10_000);
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      runFlowMock.mock.calls[0][0].emit!({ type: 'recovery:retry', retryAt: Date.now() + 30 * 60_000 } as ExecutionEvent);
+      await jest.advanceTimersByTimeAsync(29 * 60_000);
+      expect(runFlowMock).toHaveBeenCalledTimes(1);
+      expect(runFlowMock.mock.calls[0][0].abortSignal!.aborted).toBe(false);
+      answered.resolve({ status: 'completed', outputText: 'after the wait' });
+      await job;
+      expect(await getTask(taskId)).toMatchObject({ status: 'completed', outputText: 'after the wait' });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('records a thrown worker error as failed/child-error', async () => {

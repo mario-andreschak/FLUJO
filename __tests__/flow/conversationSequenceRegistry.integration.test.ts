@@ -1,51 +1,40 @@
-jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: new Map() } }));
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { _setConversationLogDirForTests, allocateSeq, getConversationSequenceDiagnostics, prepareConversationSequence } from '@/backend/execution/flow/conversationLog';
+import { _setConversationLogDirForTests, flushConversationLog, getConversationSequenceDiagnostics } from '@/backend/execution/flow/conversationLog';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { runWithWorkspace } from '@/utils/workspace';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 
-it('bounds real ephemeral/unknown bus owners across workspaces without forgetting any existing high-water mark', async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-sequence-owners-'));
+it('keeps only active sequence owners and reloads a completed chat from its own log', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-sequence-reload-'));
   const previous = _setConversationLogDirForTests(directory);
-  const existing = { conversationId: 'active-original', status: 'running', ephemeral: true, messages: [], logicalRunId: 'stable-run' } as unknown as SharedState;
-  FlowExecutor.conversationStates.set(existing.conversationId!, existing);
+  const states = getConversationStates();
+  const durableId = 'durable-completed-chat';
+  const durable = { conversationId: durableId, status: 'running', messages: [], logicalRunId: 'durable-run' } as unknown as SharedState;
+  states.set(durableId, durable);
   try {
-    const max = getConversationSequenceDiagnostics().maxKeys;
-    expect(executionEventBus.emit(existing.conversationId!, { type: 'run:start', flowId: 'flow' }).seq).toBe(0);
-    for (let index = 1; index < max; index++) {
-      runWithWorkspace(index % 2 ? 'alpha' : 'beta', () => {
-        expect(allocateSeq(`unknown-${index}`)).toBe(0);
-        expect(allocateSeq(`unknown-${index}`)).toBe(1);
-      });
+    expect(executionEventBus.emit(durableId, { type: 'run:start', flowId: 'flow' }).seq).toBe(0);
+    expect(executionEventBus.emit(durableId, { type: 'run:done', status: 'completed' }).seq).toBe(1);
+    await flushConversationLog(durableId);
+    states.delete(durableId);
+
+    const formerLimit = 4096;
+    for (let index = 0; index <= formerLimit; index++) {
+      const conversationId = `completed-${index}`;
+      const state = { conversationId, status: 'running', ephemeral: true, messages: [], logicalRunId: `run-${index}` } as unknown as SharedState;
+      states.set(conversationId, state);
+      expect(executionEventBus.emit(conversationId, { type: 'run:start', flowId: 'flow' }).seq).toBe(0);
+      expect(executionEventBus.emit(conversationId, { type: 'run:done', status: 'completed' }).seq).toBe(1);
+      states.delete(conversationId);
     }
-    expect(() => executionEventBus.emitterFor('refused-new')({ type: 'run:start', flowId: 'flow' }))
-      .toThrow(expect.objectContaining({ code: 'CONVERSATION_SEQUENCE_REGISTRY_FULL', status: 429 }));
-    expect(() => prepareConversationSequence('refused-new')).toThrow(expect.objectContaining({ code: 'CONVERSATION_SEQUENCE_REGISTRY_FULL' }));
-    expect(FlowExecutor.conversationStates.get(existing.conversationId!)).toBe(existing);
-    expect(existing).toMatchObject({ status: 'running', logicalRunId: 'stable-run' });
-    expect(executionEventBus.emit(existing.conversationId!, { type: 'run:done', status: 'completed' }).seq).toBe(1);
-    expect(runWithWorkspace('alpha', () => allocateSeq('unknown-1'))).toBe(2);
-    expect(runWithWorkspace('beta', () => allocateSeq('unknown-2'))).toBe(2);
-    expect(getConversationSequenceDiagnostics().keys).toBe(max);
-    expect(await fs.readdir(directory)).toEqual([]); // Admission never makes transient/ephemeral work durable.
+
+    expect(getConversationSequenceDiagnostics().keys).toBeLessThan(formerLimit);
+    states.set(durableId, durable);
+    expect(executionEventBus.emit(durableId, { type: 'run:start', flowId: 'flow' }).seq).toBe(2);
   } finally {
-    FlowExecutor.conversationStates.clear();
+    states.clear();
     _setConversationLogDirForTests(previous);
     await fs.rm(directory, { recursive: true, force: true });
   }
-});
-
-it('refuses oversized identities before creating or evicting any replay channel', () => {
-  const before = executionEventBus.getConversationReplayPressure();
-  const keys = getConversationSequenceDiagnostics().keys;
-  for (let index = 0; index < 3; index++) {
-    expect(() => executionEventBus.emit(`${index}:${'x'.repeat(100_000)}`, { type: 'run:start', flowId: 'flow' }))
-      .toThrow(expect.objectContaining({ code: 'CONVERSATION_SEQUENCE_REGISTRY_FULL' }));
-  }
-  expect(executionEventBus.getConversationReplayPressure()).toEqual(before);
-  expect(getConversationSequenceDiagnostics().keys).toBe(keys);
 });

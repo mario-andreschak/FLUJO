@@ -160,12 +160,12 @@ async function readTools(): Promise<{ tools: FleetRemoteResources['tools']; prob
 }
 
 async function readChats(): Promise<{ chats: FleetRemoteResources['chats']; total: number; running: number }> {
-  const [{ listConversationSummaries }, { getConversationStates }] = await Promise.all([
-    import('@/backend/execution/flow/conversationSummaryStore'),
+  const [{ knownConversationSummaries }, { getConversationStates }] = await Promise.all([
+    import('@/backend/execution/flow/conversationIndex'),
     import('@/backend/execution/flow/conversationStateRegistry'),
   ]);
   const live = getConversationStates();
-  const summaries = (await listConversationSummaries()).filter(summary => !summary.personaOwned && !summary.executionExtensionOwned);
+  const summaries = (await knownConversationSummaries()).filter(summary => !summary.personaOwned && !summary.executionExtensionOwned);
   const isRunning = (id: string, status?: string) => Boolean(status && ACTIVE_CHAT.has(status) && ACTIVE_CHAT.has(live.get(id)?.status ?? ''));
   const sorted = [...summaries].sort((a, b) => b.updatedAt - a.updatedAt);
   return {

@@ -5,6 +5,8 @@ import { settleMcpRuntimeRetirements } from '@/backend/services/mcp/connection';
 import { armIdleToolServerSweep } from '@/backend/services/mcp/idleToolServerSweep';
 import { sweepOldRunResources } from '@/backend/services/runResources';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
+import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
 import { reconcileOrphanedTasks, sweepOldSubflowTasks } from '@/backend/services/subflowTasks';
 import { loadAgentCapacitySettings } from '@/backend/services/agentCapacity';
@@ -132,7 +134,10 @@ export function shutdownBackendServices(reason: string): Promise<void> {
     for (const workspace of workspaces) {
       try {
         runWithWorkspace(workspace, () => stopPersonaGoalRuntime());
-        await runWithWorkspace(workspace, () => mcpService.disconnectAll(reason));
+        await Promise.all([
+          runWithWorkspace(workspace, () => saveConversationIndexNow()),
+          runWithWorkspace(workspace, () => mcpService.disconnectAll(reason)),
+        ]);
       } catch (error) {
         log.warn(`MCP teardown failed for workspace ${workspace}:`, error);
       }
@@ -442,6 +447,8 @@ export function ensureBackendInitialized(): Promise<void> {
 export function ensureWorkspaceInitialized(workspace: string): Promise<void> {
   return runWithWorkspace(workspace, async () => {
     await ensureWorkspaceDirs(workspace);
+    startConversationIndex();
+    startConversationTrash();
     await ensureBackendInitialized();
   });
 }
