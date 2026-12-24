@@ -35,7 +35,6 @@ import {
 import { isConversationSequenceSafetyError, type ConversationSequenceSafetyError } from './conversationLogSequence';
 import { isConversationPublicationError, type ConversationPublicationError } from './conversationPublication';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
 import { recordWaitingHumanTask } from '@/backend/services/humanTasks/humanTaskIndex';
 import { EmitFn } from '@/shared/types/execution/events';
 import OpenAI from 'openai';
@@ -96,7 +95,7 @@ import {
 } from './runDebugPause';
 import { accumulateUsage } from './runUsage';
 import { drainSteering } from './runSteeringDrain';
-import { decideHeldCallsLive, heldForApproval, questionsLast, withoutWaitingCalls } from './runToolApproval';
+import { decideHeldCallsLive, heldForApproval, questionsLast, whyNobodyCanAllow, withoutWaitingCalls } from './runToolApproval';
 import { nodeBreakpoints } from '@/utils/shared/debugBreakpoints';
 import {
   applyToolRepeatGuard,
@@ -517,27 +516,12 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   const holdForApproval = async (
     heldCalls: HeldToolCall[],
     batch: OpenAI.ChatCompletionMessageFunctionToolCall[],
-    authoredByFlow = heldCalls.every(({ asks }) => asks?.reason === 'step'),
   ): Promise<void> => {
-    // A saved run can wait for a person. A transient one has nothing to come
-    // back to, so what a flow requires fails there rather than being skipped.
-    const noApprover = sharedState.onApprovalRequired === 'fail' || (authoredByFlow && sharedState.ephemeral);
-    if (noApprover) {
-      // Headless fail-fast (#115): approval is required, but this run has
-      // no interactive approver. Execute nothing.
-      const toolName = heldCalls[0]?.function.name ?? 'unknown';
-      const reason = sharedState.onApprovalRequired === 'fail' ? 'approvalPolicy: fail' : 'this run is not saved';
-      const message = toolName === HUMAN_STEP_TOOL_NAME
-        ? `This flow has a Human step, but nobody can answer it in this run (${reason}). Start the flow from the chat, an automation or a saved API run.`
-        : `Headless run requires approval for tool "${toolName}" but no approver is available (${reason}).`;
-      log.info(`[approval] Failing fast for tool "${toolName}" (conv ${effectiveConvId}): ${reason}`);
+    const nobodyToAsk = whyNobodyCanAllow(sharedState, heldCalls);
+    if (nobodyToAsk) {
       sharedState.status = 'error';
       sharedState.pendingToolCalls = heldCalls;
-      sharedState.lastResponse = {
-        success: false,
-        error: message,
-        errorDetails: { message, type: 'approval_required', name: toolName },
-      };
+      sharedState.lastResponse = nobodyToAsk;
       currentAction = ERROR_ACTION;
       return;
     }
@@ -856,7 +840,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         emitNewMessages();
         if (currentAction === HUMAN_APPROVAL_ACTION) {
           const asked = sharedState.pendingToolCalls ?? [];
-          await holdForApproval(asked, asked, true);
+          await holdForApproval(asked, asked);
           break;
         }
         if (currentAction !== ERROR_ACTION) {

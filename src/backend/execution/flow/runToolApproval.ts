@@ -5,6 +5,8 @@ import { refusalText } from '@/backend/services/approvals/refusalText';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { createLogger } from '@/utils/logger';
+import { HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
 import { waitForLiveToolDecision } from './toolApprovalGate';
 import { isToolOfferedInStep } from '@/backend/execution/flow/handlers/toolNamespace';
 import { levelForBatch } from './approvalSetting';
@@ -13,6 +15,8 @@ import { isParkAbortSignal } from './cancellation';
 import { isQuestionToolName } from './handlers/runQuestionTool';
 import { parkedToolCallIds } from './toolCallIds';
 import { CALL_TOOL_TOOL_NAME } from './toolLoading/deferredTools';
+
+const log = createLogger('backend/execution/flow/runToolApproval');
 
 function argumentsOf(call: OpenAI.ChatCompletionMessageFunctionToolCall): Record<string, unknown> | undefined {
   try {
@@ -38,6 +42,23 @@ export async function heldForApproval(sharedState: SharedState, calls: OpenAI.Ch
     return asks ? [{ ...call, asks }] : [];
   }));
   return held.flat();
+}
+
+/**
+ * A saved run can wait for a person. One that is not saved has nothing to come
+ * back to, so what a step requires ends it there instead of being skipped (#115).
+ */
+export function whyNobodyCanAllow(sharedState: SharedState, heldCalls: HeldToolCall[]): SharedState['lastResponse'] {
+  const refuses = sharedState.onApprovalRequired === 'fail';
+  const isRequiredByFlow = heldCalls.every(({ asks, function: { name } }) => name === HUMAN_STEP_TOOL_NAME || asks?.reason === 'step');
+  if (!refuses && !(sharedState.ephemeral && isRequiredByFlow)) return undefined;
+  const name = heldCalls[0]?.function.name ?? 'unknown';
+  const reason = refuses ? 'approvalPolicy: fail' : 'this run is not saved';
+  const error = name === HUMAN_STEP_TOOL_NAME
+    ? `This flow has a Human step, but nobody can answer it in this run (${reason}). Start the flow from the chat, an automation or a saved API run.`
+    : `Headless run requires approval for tool "${name}" but no approver is available (${reason}).`;
+  log.info(`[approval] Nobody can allow "${name}" (conv ${sharedState.conversationId}): ${reason}`);
+  return { success: false, error, errorDetails: { message: error, type: 'approval_required', name } };
 }
 
 /** Runs a batch so that the other calls have their results before one of its questions waits for a person. */
