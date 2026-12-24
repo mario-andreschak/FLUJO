@@ -146,10 +146,10 @@ export const STAGES = [
   },
   {
     id: 'team-board',
-    title: 'The Board tab shows every task accepted, part two after a second round',
+    title: 'The Board tab shows every task accepted, both parts after a second round',
     async run({ page, log }) {
       await showTab(page, 'Board');
-      await visible(teamView(page).getByRole('group', { name: 'Accepted' })).getByText('round 2').waitFor({ timeout: WAIT });
+      await visible(teamView(page).getByRole('group', { name: 'Accepted' })).getByText('round 2').nth(1).waitFor({ timeout: WAIT });
       await settle(page, log);
     },
   },
