@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @jest-environment jsdom */
 import { createSetupServices } from '@/frontend/chat/setup/services';
 
 type Answers = Record<string, () => unknown>;
@@ -8,12 +8,12 @@ const answerWith = (answers: Answers) => {
   global.fetch = jest.fn(async (url: string) => {
     const answer = answers[url]?.();
     if (answer === undefined) throw new TypeError('Failed to fetch');
-    return new Response(JSON.stringify(answer), { headers: { 'Content-Type': 'application/json' } });
+    return { ok: true, status: 200, headers: new Map([['content-type', 'application/json']]), json: async () => answer };
   }) as unknown as typeof fetch;
 };
 
 const step = (id: string, type: string) => ({ id, type, data: { type, label: `Step ${id}` }, position: { x: 0, y: 0 } });
-const mail = { id: 'mail', name: 'Mail helper', nodes: [step('a', 'start'), step('b', 'process')], edges: [] };
+const mail = { id: 'mail', name: 'Mail helper', nodes: [step('a', 'finish'), step('b', 'process')], edges: [] };
 const chatgpt = { id: 'chatgpt', name: 'gpt', displayName: 'ChatGPT', provider: 'codex', adapter: 'codex-cli', ApiKey: '' };
 
 test('agents that cannot be read are not taken for none, also when they were read before', async () => {
@@ -48,13 +48,13 @@ test('AIs, apps and folders that cannot be read are not taken for none', async (
 test('what the program of an AI lists is asked for apart from what is saved', async () => {
   const services = createSetupServices();
   answerWith({ '/api/model': () => [chatgpt] });
-  expect(await services.optionsOf('chatgpt')).toBeTruthy();
+  expect((await services.optionsOf('chatgpt')).effortLevels).toEqual(expect.arrayContaining(['low', 'medium', 'high']));
   await expect(services.listedOptionsOf('chatgpt')).rejects.toThrow();
   answerWith({
     '/api/model': () => [chatgpt],
-    '/api/model/provider': () => ({ models: [{ id: 'gpt', name: 'gpt', supportsPriority: true, supportedReasoningEfforts: ['low', 'high'] }] }),
+    '/api/model/provider': () => ({ models: [{ id: 'gpt', name: 'gpt', reasoningEfforts: ['low', 'high'], serviceTiers: ['priority'] }] }),
   });
-  await expect(services.listedOptionsOf('chatgpt')).resolves.toBeTruthy();
+  expect(await services.listedOptionsOf('chatgpt')).toMatchObject({ effortLevels: ['low', 'high'], priority: true });
 });
 
 test('apps have the names people see', async () => {
