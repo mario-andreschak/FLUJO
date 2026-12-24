@@ -1,5 +1,6 @@
 import { createLogger } from '@/utils/logger';
 import { Model } from '@/shared/types/model';
+import type { ModelChanges } from '@/shared/types/model/changes';
 import {
   ModelServiceResponse,
   ModelOperationResponse,
@@ -103,11 +104,17 @@ export async function updateModel(model: Model): Promise<ModelOperationResponse>
   return result;
 }
 
+/** Change some fields of a model, or its place in the list. */
+export async function changeModel(id: string, changes: ModelChanges): Promise<ModelOperationResponse> {
+  const result = await modelService.changeModel(id, changes);
+  return result.model ? { ...result, model: sanitizeModelForFrontend(result.model) } : result;
+}
+
 /**
  * Delete a model by ID
  * This adapter delegates to the backend service
  */
-export async function deleteModel(id: string): Promise<ModelServiceResponse> {
+export async function deleteModel(id: string): ReturnType<typeof modelService.deleteModel> {
   log.debug('deleteModel: Delegating to backend service');
   return modelService.deleteModel(id);
 }

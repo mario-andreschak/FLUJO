@@ -27,12 +27,14 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
 
 ## Decision Records
 
-- [New chat page state contract](./chat-page-state.md): shared page and server
-  types, the single-window stream, pending changes, draft recovery and feature
-  folder ownership.
+- [Workspace trash](./workspace-trash.md): how deleting works at once, what stays
+  usable, and how everything but chats comes back for 30 days.
 - [Conversation list, live updates and trash](./conversation-list-index.md): how
   the chat list shows at once, how windows learn what changed, and how deleted
   chats can come back.
+- [New chat page state contract](./chat-page-state.md): shared page and server
+  types, the single-window stream, pending changes, draft recovery and feature
+  folder ownership.
 - [Multi-user and teams plan](./multi-user-plan.md): opt-in accounts, the
   workspace as the unit of ownership, team workspaces, data layout, migration
   and the step order for #573, #574 and #575 (epic #212).

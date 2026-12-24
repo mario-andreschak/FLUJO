@@ -10,7 +10,8 @@ import type { Ticket } from '@/shared/types/ticket';
 
 import { AllTicketsDialog } from './AllTicketsDialog';
 import { TicketCard } from './TicketCard';
-import { RecentlyDeletedMenu, TrashUndoToast, type DeletedNotice } from '@/frontend/components/trash/TrashActions';
+import { RecentlyDeletedMenu, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
+import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import { trashService } from '@/frontend/services/trash';
 
 const log = createLogger('frontend/components/Tickets/TicketsSection');
@@ -25,7 +26,7 @@ export function TicketsSection() {
   const [total, setTotal] = useState(0);
   const [allOpen, setAllOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [deleted, setDeleted] = useState<DeletedNotice | null>(null);
+  const { notices, showDeleted, hideDeleted } = useDeletedNotices();
   const [hasDeleted, setHasDeleted] = useState(false);
   // `/?tickets=<label>` opens the full list filtered to that label (#1701: links from run history).
   const [linkedLabel, setLinkedLabel] = useState<string | undefined>();
@@ -73,7 +74,7 @@ export function TicketsSection() {
   const removeTicket = async (id: string) => {
     try {
       const result = await ticketService.deleteTicket(id);
-      if (result.undoId) setDeleted({ trashId: result.undoId, message: t('trash.deleted') });
+      if (result.undoId) showDeleted({ trashId: result.undoId });
       await load();
     } catch (deleteError) {
       log.warn('Failed to delete ticket', deleteError);
@@ -127,7 +128,7 @@ export function TicketsSection() {
       </Stack>
 
       <AllTicketsDialog open={allOpen} initialLabel={linkedLabel} onClose={() => setAllOpen(false)} onChanged={() => void load()} />
-      <TrashUndoToast notice={deleted} onClose={() => setDeleted(null)} onRestored={load} />
+      <TrashUndoToast notices={notices} onClose={hideDeleted} onRestored={load} />
     </Box>
   );
 }

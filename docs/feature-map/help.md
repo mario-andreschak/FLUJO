@@ -2,7 +2,7 @@
 
 Routes: `/docs`
 
-Help gathers FLUJO's built-in help. The "Help" entry opens a small menu: "API reference" goes to the API documentation page, "Tutorials" starts the guided tour, and "FLUJO help" links to online guides for AI Setup, Connected Apps, Agents, Talk, Automations and Harness Lab. The API documentation page is a searchable reference for developers who connect other tools to FLUJO: it shows the base address of this installation, groups of endpoints with their method, path, parameters and an example answer, and offers the whole reference as a downloadable OpenAPI file.
+Help gathers FLUJO's built-in help. The "Help" entry opens a small menu: "API reference" goes to the API documentation page, "Tutorials" starts the guided tour, and "FLUJO help" links to online guides for AI models, Connected Apps, Agents, Talk, Automations and Harness Lab. The API documentation page is a searchable reference for developers who connect other tools to FLUJO: it shows the base address of this installation, groups of endpoints with their method, path, parameters and an example answer, and offers the whole reference as a downloadable OpenAPI file.
 
 ## Sub-features
 

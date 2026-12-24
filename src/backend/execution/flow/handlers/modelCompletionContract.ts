@@ -108,6 +108,8 @@ export type GenerateCompletionOptions = {
   beforeModelDispatch?: () => Promise<void>;
   /** Called with each fallback policy member as it is tried. */
   onModelRouted?: (modelId: string) => void;
+  /** The caller prepares the step again for the stand-in instead of waiting for this AI. */
+  leaveToStandIn?: boolean;
   /** Authority context for resource/lineage writes performed in this call. */
   durableContext?: FlowDurableMutationContext;
   /** Drain authority-gated self-orchestrating transcript callbacks. */

@@ -1,4 +1,6 @@
+import { readDeletedHeader, type DeletedSummary } from '@/shared/types/trash';
 import { Model } from '@/shared/types';
+import type { ModelChanges } from '@/shared/types/model/changes';
 import { ModelTestResult, NormalizedModel } from '@/shared/types/model/response';
 import {
   antigravityProblemReply,
@@ -21,6 +23,8 @@ export interface ModelResult {
   error?: string;
   /** Multi-user mode (#575): someone else saved this model first; nothing was saved. */
   conflict?: EditConflict;
+  /** FLUJO answered that this cannot be saved as it is. Otherwise trying again can help. */
+  refused?: boolean;
 }
 
 /** A failed request, with the answer the server gave. */
@@ -41,7 +45,7 @@ interface ModelsResult {
   error?: string;
 }
 
-class ModelService {
+export class ModelService {
   private notifyCatalogChanged(): void {
     if (typeof window !== 'undefined') window.dispatchEvent(new Event(MODEL_CATALOG_CHANGED_EVENT));
   }
@@ -309,76 +313,35 @@ class ModelService {
     }
   }
 
-  async deleteModel(id: string): Promise<ModelResult> {
+  /** Change some fields of a saved model, or its place in the list. Everything else stays as it is. */
+  async changeModel(id: string, changes: ModelChanges): Promise<ModelResult> {
     try {
-      // Validate required fields
-      if (!id) {
-        return {
-          success: false,
-          error: 'Model ID is required'
-        };
-      }
-
-      // Get model details for logging
-      const model = await this.getModel(id);
-      if (!model) {
-        return {
-          success: false,
-          error: 'Model not found'
-        };
-      }
-
-      // Log the delete attempt
-      log.debug('Attempting to delete model', { 
-        modelId: id,
-        displayName: model.displayName 
+      const model = await this.fetchWithErrorHandling<Model>(`/api/model/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(changes),
       });
-
-      await this.fetchWithErrorHandling(`/api/model/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-      });
-      
-      // Log successful deletion
-      log.debug('Model deleted successfully', { 
-        modelId: id,
-        displayName: model.displayName 
-      });
-
       this.notifyCatalogChanged();
-
-      return { success: true };
+      return { success: true, model };
     } catch (error) {
-      // Get model details for error logging if possible
-      let displayName: string | undefined;
-      try {
-        const model = await this.getModel(id);
-        displayName = model?.displayName;
-      } catch {
-        // Ignore error from getModel
+      const refused = error instanceof ModelRequestError && [400, 404].includes(error.status);
+      return { success: false, error: error instanceof Error ? error.message : undefined, refused };
+    }
+  }
+
+  /** Move an AI model to the trash. `deleted` says what that did. */
+  async deleteModel(id: string): Promise<{ success: boolean; error?: string; deleted?: DeletedSummary }> {
+    try {
+      const response = await fetch(`/api/model/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { error?: string } | null;
+        return { success: false, error: body?.error || `Failed to delete model (${response.status})` };
       }
-
-      // Log the detailed error
-      log.error('Failed to delete model', { 
-        modelId: id,
-        displayName,
-        error: error instanceof Error ? error.message : error 
-      });
-
-      // Return a user-friendly error message
-      const errorMessage = error instanceof Error ? error.message : 'Failed to delete model';
-
-      // Handle specific error cases
-      if (errorMessage.includes('not found')) {
-        return {
-          success: false,
-          error: 'The model no longer exists or has already been deleted'
-        };
-      }
-
-      return {
-        success: false,
-        error: errorMessage,
-      };
+      this.notifyCatalogChanged();
+      return { success: true, deleted: readDeletedHeader(response.headers) };
+    } catch (error) {
+      log.warn('Failed to delete model', { modelId: id, error });
+      return { success: false, error: 'Failed to delete model' };
     }
   }
 

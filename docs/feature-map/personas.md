@@ -25,7 +25,7 @@ Personas are long-lived AI teammates. Each one is built from a Role, remembers c
 
 ## Driving it with flujo-drive
 
-Preconditions: a throwaway instance from the verify-flujo skill with a working model under AI Setup, at least one Role (see roles.md).
+Preconditions: a throwaway instance from the verify-flujo skill with a working model under AI models, at least one Role (see roles.md).
 
 - **Open the gallery**: `node scripts/flujo-drive.mjs open /personas` → heading "Persona desks"; on a fresh instance "No Personas yet".
 - **Start the wizard**: `node scripts/flujo-drive.mjs click /personas --role button --name "Create Persona" --then-shot personas-wizard.png` → the "Create a Persona" dialog on step "About".

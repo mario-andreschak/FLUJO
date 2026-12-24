@@ -23,7 +23,7 @@ Harness Lab improves an agent's instructions by experiment. The user starts from
 
 ## Driving it with flujo-drive
 
-Preconditions: a throwaway instance from the verify-flujo skill. Running an experiment also needs a suitable model under AI Setup (a keyless Codex connection or an approved OpenRouter text model).
+Preconditions: a throwaway instance from the verify-flujo skill. Running an experiment also needs a suitable model under AI models (a keyless Codex connection or an approved OpenRouter text model).
 
 - **Open the page**: `node scripts/flujo-drive.mjs open /harness` → heading "Harness Lab" with the "Experimental" badge and the "New experiment" form, filled with a sample support-summary experiment.
 - **Read the form**: `node scripts/flujo-drive.mjs aria /harness --out harness-form.aria.txt` → the fields above and the "Create and run" button.
@@ -32,5 +32,5 @@ Preconditions: a throwaway instance from the verify-flujo skill. Running an expe
 
 ## Gotchas
 
-- With no suitable model, a warning names what to add in AI Setup, and "Create and run" stays disabled. Ordinary API-key models may not be offered.
+- With no suitable model, a warning names what to add in AI models, and "Create and run" stays disabled. Ordinary API-key models may not be offered.
 - A run makes real model calls (the page shows "Maximum experiment steps") and can use paid allowance. A manual run may pause when the page closes, so a one-shot driver command will not finish one.

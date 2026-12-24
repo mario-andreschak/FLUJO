@@ -6,18 +6,23 @@ import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import QuietButton from './QuietButton';
 
-const SIDE_BY_SIDE = '@container (min-width: 640px)';
+/** For what only makes sense beside the details, such as the look of the open row. */
+export const SIDE_BY_SIDE = '@container (min-width: 640px)';
+const ONE_AT_A_TIME = '@container not (min-width: 640px)';
+const BELOW_THE_BAR = '(var(--app-bar-height) + var(--active-subnav-height) + 12px)';
 
 export interface ListAndDetailsProps {
   list: React.ReactNode;
   details: React.ReactNode;
   detailsOpen: boolean;
+  /** The details show an item nobody chose, such as the first one: only beside the list, never instead of it. */
+  suggested?: boolean;
   onBack: () => void;
 }
 
 const isHidden = (element: HTMLElement) => getComputedStyle(element).display === 'none';
 
-export default function ListAndDetails({ list, details, detailsOpen, onBack }: ListAndDetailsProps) {
+export default function ListAndDetails({ list, details, detailsOpen, suggested = false, onBack }: ListAndDetailsProps) {
   const { t } = useI18n();
   const listPane = useRef<HTMLDivElement>(null);
   const detailsPane = useRef<HTMLDivElement>(null);
@@ -28,7 +33,10 @@ export default function ListAndDetails({ list, details, detailsOpen, onBack }: L
     if (wasOpen.current === detailsOpen) return;
     wasOpen.current = detailsOpen;
     if (detailsOpen) {
-      if (listPane.current && isHidden(listPane.current)) detailsPane.current?.focus();
+      const pane = detailsPane.current;
+      if (!pane || !listPane.current || !isHidden(listPane.current)) return;
+      if (!pane.contains(document.activeElement)) pane.focus({ preventScroll: true });
+      if (pane.getBoundingClientRect().top < 0) pane.scrollIntoView({ block: 'start' });
       return;
     }
     const focused = document.activeElement;
@@ -42,7 +50,7 @@ export default function ListAndDetails({ list, details, detailsOpen, onBack }: L
         sx={{
           display: 'grid',
           minWidth: 0,
-          [SIDE_BY_SIDE]: detailsOpen ? { gridTemplateColumns: 'minmax(240px, 1fr) minmax(0, 420px)' } : {},
+          [SIDE_BY_SIDE]: detailsOpen || suggested ? { gridTemplateColumns: 'minmax(240px, 1fr) minmax(0, 420px)' } : {},
         }}
       >
         <Box
@@ -51,7 +59,12 @@ export default function ListAndDetails({ list, details, detailsOpen, onBack }: L
           onFocus={(event) => {
             if (event.target !== listPane.current) lastRow.current = event.target;
           }}
-          sx={{ minWidth: 0, display: detailsOpen ? 'none' : 'block', [SIDE_BY_SIDE]: { display: 'block' } }}
+          sx={{
+            minWidth: 0,
+            display: detailsOpen ? 'none' : 'block',
+            [SIDE_BY_SIDE]: { display: 'block' },
+            ...(suggested && !detailsOpen ? { [ONE_AT_A_TIME]: { '& :has(> [aria-current="true"])': { bgcolor: 'transparent' } } } : {}),
+          }}
         >
           {list}
         </Box>
@@ -60,14 +73,23 @@ export default function ListAndDetails({ list, details, detailsOpen, onBack }: L
           tabIndex={-1}
           sx={{
             minWidth: 0,
+            scrollMarginTop: `calc${BELOW_THE_BAR}`,
             display: detailsOpen ? 'block' : 'none',
-            [SIDE_BY_SIDE]: { ml: 2, pl: 3, borderLeft: 1, borderColor: 'divider' },
+            [SIDE_BY_SIDE]: {
+              display: detailsOpen || suggested ? 'block' : 'none',
+              ml: 2,
+              pl: 3,
+              borderLeft: 1,
+              borderColor: 'divider',
+            },
           }}
         >
           <Box sx={{ mb: 1, [SIDE_BY_SIDE]: { display: 'none' } }}>
             <QuietButton startIcon={<ArrowBackRounded />} onClick={onBack}>{t('ui.back')}</QuietButton>
           </Box>
-          {details}
+          <Box sx={{ [SIDE_BY_SIDE]: { position: 'sticky', top: `calc${BELOW_THE_BAR}`, maxHeight: `calc(100dvh - ${BELOW_THE_BAR})`, overflowY: 'auto', pr: 0.5 } }}>
+            {details}
+          </Box>
         </Box>
       </Box>
     </Box>

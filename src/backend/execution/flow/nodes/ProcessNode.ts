@@ -1,6 +1,7 @@
 // Local implementation of PocketFlow for debugging
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { BaseNode } from '../pocketflow';
+import { propertyOf } from '@/shared/utils/records';
 import { createLogger } from '@/utils/logger';
 import { traceSpan } from '../turnTrace';
 import { promptRenderer } from '@/backend/utils/PromptRenderer';
@@ -84,6 +85,7 @@ import {
   learnedToolEncodedNames,
   resolveLearnedToolsForStep,
 } from '../toolLoading/learnedTools';
+import { workStartedAt } from '../conversationStateRegistry';
 import { stepToolResultsFor } from '../stepToolResults';
 import { refusedHandoffCalls } from '../handoffArgumentCheck';
 import OpenAI from 'openai';
@@ -91,6 +93,13 @@ import { v4 as uuidv4 } from 'uuid'; // Import uuid
 
 // Create a logger instance for this file
 const log = createLogger('backend/flow/execution/nodes/ProcessNode');
+
+/** The reasoning effort the step sets for its own AI. An AI that stands in for a deleted one uses its own. */
+function stepReasoningEffort(properties: ProcessNodeParams['properties'] | undefined, answeringModelId: string): string {
+  return properties?.boundModel === answeringModelId && typeof properties.reasoningEffort === 'string'
+    ? properties.reasoningEffort.trim()
+    : '';
+}
 
 /** Keep checked graph bindings stable across awaits and shared-state aliases. */
 function freezePreparedBindings<T>(value: T): T {
@@ -404,6 +413,17 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     ];
   }
 
+  /** When its AI cannot answer, the step begins again with the stand-in, prepared for that AI. */
+  async run(sharedState: SharedState): ReturnType<BaseNode<ProcessNodeParams, SharedState, ProcessNodePrepResult, ProcessNodeExecResult>['run']> {
+    for (;;) {
+      try {
+        return await super.run(sharedState);
+      } catch (error) {
+        if (!propertyOf(propertyOf(error, 'details'), 'leftToStandIn')) throw error;
+      }
+    }
+  }
+
   async prep(sharedState: SharedState, node_params?: ProcessNodeParams): Promise<ProcessNodePrepResult> {
     if (isExecutionProtectedState(sharedState) && !sharedState.executionExtensionContext) {
       throw new ExecutionExtensionError('trusted_execution_context_required');
@@ -415,7 +435,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // writer cannot turn a missing or ordinary model into an owner-bound model
     // between the preflight and any preparation effect.
     return withModelCatalogLease(async () => {
-      const admission = await admitCatalogModel(boundModel);
+      const admission = await admitCatalogModel(boundModel, sharedState.executionExtensionContext ? undefined
+        : { startedAt: workStartedAt(sharedState), allowedModels: sharedState.allowedModels });
       return this.prepAdmitted(sharedState, node_params, admission);
     }, { modelIds: [boundModel] });
   }
@@ -447,9 +468,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     };
     // A policy is recorded by the members it actually tries, which are not known yet.
     if (!admission.model.fallbackPolicy) recordModelUsed(boundModel);
-    const nodeReasoningEffort = typeof node_params?.properties?.reasoningEffort === 'string'
-      ? node_params.properties.reasoningEffort.trim()
-      : '';
+    const nodeReasoningEffort = stepReasoningEffort(node_params?.properties, boundModel);
     if (nodeReasoningEffort && !admission.model.fallbackPolicy) {
       const caps = getModelConfigurationCapabilities(
         admission.model.provider,
@@ -1540,9 +1559,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             maxTokens: node_params?.properties?.maxTokens,
             temperatureOverride: prepResult.temperatureOverride,
             modelOverrides: (() => {
-              const nodeEffort = typeof node_params?.properties?.reasoningEffort === 'string'
-                ? node_params.properties.reasoningEffort.trim()
-                : '';
+              const nodeEffort = stepReasoningEffort(node_params?.properties, prepResult.boundModel);
               if (!nodeEffort) return prepResult.modelOverrides;
               return { reasoningEffort: nodeEffort, ...(prepResult.modelOverrides ?? {}) };
             })(),
@@ -1601,6 +1618,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             },
             beforeModelDispatch: () => assertFlowExecutionCurrent(prepResult),
             onModelRouted: prepResult.recordModelUsed,
+            leaveToStandIn: true,
             nativeOriginalHost: await createProcessNativeOriginalHost({
               context: prepResult.executionExtensionContext,
               authority: prepResult.executionAuthority, conversationId: prepResult.conversationId,

@@ -1,6 +1,6 @@
 /**
  * Where-used lookups for the Models and Agents pages (#1278): which agents
- * (flows) bind a model, which fallback policies include it, and which agents
+ * (flows) bind a model, which other AIs it stands in for, and which agents
  * call a flow as a subflow. Pure functions over already-loaded data.
  */
 export interface WhereUsedRef {
@@ -12,13 +12,14 @@ export interface WhereUsedRef {
 interface FlowLike {
   id: string;
   name?: string;
-  nodes?: Array<{ type?: string; data?: { type?: string; properties?: Record<string, unknown> } }>;
+  nodes?: Array<{ type?: string; data?: { type?: string; properties?: Record<string, unknown> | null } | null }>;
 }
 interface ModelLike {
   id: string;
   name?: string;
   displayName?: string;
   fallbackPolicy?: { modelIds?: string[] };
+  standInId?: string;
 }
 
 const byName = (left: WhereUsedRef, right: WhereUsedRef) => left.name.localeCompare(right.name);
@@ -38,12 +39,19 @@ export function modelUsage(flows: readonly FlowLike[], models: readonly ModelLik
     }
   }
   for (const model of models) {
-    for (const member of model.fallbackPolicy?.modelIds ?? []) {
+    for (const member of [...(model.fallbackPolicy?.modelIds ?? []), ...(model.standInId ? [model.standInId] : [])]) {
       add(usage, member, { kind: 'policy', id: model.id, name: model.displayName || model.name || model.id });
     }
   }
   for (const list of Object.values(usage)) list.sort(byName);
   return usage;
+}
+
+/** Whether a step uses an app: the one it names, or one it was given for a run, such as a Persona's own apps. */
+export function stepUsesApp(node: NonNullable<FlowLike['nodes']>[number], serverName: string): boolean {
+  const { boundServer, mcpNodes } = node.data?.properties ?? {};
+  return boundServer === serverName
+    || (Array.isArray(mcpNodes) && mcpNodes.some((given) => given?.properties?.boundServer === serverName));
 }
 
 /** The flows one subflow step calls: its single flow and every flow it runs side by side. */

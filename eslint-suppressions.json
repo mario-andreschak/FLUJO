@@ -499,11 +499,6 @@
       "count": 1
     }
   },
-  "src/frontend/components/Flow/FlowDashboard/FlowDeleteDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Flow/FlowDashboard/QuickChangeModelsDialog.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -903,11 +898,6 @@
       "count": 1
     }
   },
-  "src/frontend/components/Packages/InstalledPackagesList.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Packages/PackageInstallWizard.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -916,11 +906,6 @@
       "count": 3
     },
     "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Packages/PackageUninstallDialog.tsx": {
-    "flujo/dialog-through-shell": {
       "count": 1
     }
   },
@@ -1266,11 +1251,6 @@
       "count": 2
     }
   },
-  "src/frontend/components/mcp/MCPServerManager/McpServerDeleteDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/mcp/MCPServerManager/Modals/ServerModal/components/InstallOptionPicker.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -1391,34 +1371,12 @@
       "count": 2
     }
   },
-  "src/frontend/components/models/FallbackPolicyDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/models/ModelConnectionWizard.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-blur-or-slow-motion": {
-      "count": 5
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 4
-    }
-  },
   "src/frontend/components/models/list/ModelCard.tsx": {
     "flujo/no-cut-text-without-full-text": {
       "count": 6
     },
     "flujo/no-raw-colour-in-ui": {
       "count": 2
-    },
-    "flujo/ui-text-from-catalogs": {
-      "count": 1
     }
   },
   "src/frontend/components/models/list/ModelTestDialog.tsx": {
@@ -1430,14 +1388,6 @@
     },
     "flujo/ui-text-from-catalogs": {
       "count": 5
-    }
-  },
-  "src/frontend/components/models/modal/index.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 3
     }
   },
   "src/frontend/components/shared/AllowanceBar.tsx": {
@@ -1455,11 +1405,6 @@
   },
   "src/frontend/components/shared/CollapsibleCardSection.tsx": {
     "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/shared/ConfirmDeleteDialog.tsx": {
-    "flujo/dialog-through-shell": {
       "count": 1
     }
   },
@@ -1522,11 +1467,6 @@
       "count": 1
     },
     "flujo/ui-text-from-catalogs": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/shared/UseChoiceRow.tsx": {
-    "flujo/no-cut-text-without-full-text": {
       "count": 1
     }
   },

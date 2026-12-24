@@ -107,6 +107,54 @@ and reading places belong to one workspace and, with sign-in for several people,
 to one person. A slow device does not hold up the page: after a second the chat
 opens at its end.
 
+## Setup
+
+`src/frontend/chat/setup` holds everything a chat is set to and every way to
+connect an AI. Its parts never save by themselves: they get a `SetupInHand`,
+which is the setup, `change` and what the person must know. `useSetupOfChat`
+makes one from a chat of the store, `useSetupOfNewChat` one from the draft of
+the new chat. That is the only difference between the two.
+
+A change of a chat goes to the server whole and at once (`changeSetup`), waits
+in the same lane as the messages of this chat, and counts from the next message.
+A setup without `answerer.version` is answered by the newest version of the
+agent, so "Use it" takes the version away.
+
+A new chat starts with who answered last, the last folder and the last level, as
+this device remembers them. They stand there at once and are checked behind it,
+also in a draft: the name is refreshed, and an answerer that is gone is replaced
+by the best connected AI. A check counts only for exactly what it was asked for, so
+a branch chosen meanwhile is checked anew. A folder is gone only when Git could be
+read and does not name it. The folder is the project itself and never the separate
+copy an earlier chat worked in. A device that remembers no level takes that of the
+newest own chat, else "Ask when it matters".
+
+What the setup reads (`useLoaded`) is asked for until there is an answer, with the
+pauses of the store. "Could not be read" and "there is none" are never the same:
+"Who should answer?" opens only when it is known that no AI is connected. A
+message sent before that waits and goes out with its words as they were. When the
+server says that this person may not see something, it is not asked for again.
+
+While nobody can answer, the AIs are read again when one was connected in this
+window, however late, and when the person comes back to the window. The AI found
+then answers, but nothing is sent for it. A connection can bring several AIs that
+are saved one after the other; `ais` waits until it is whole.
+
+What takes long or can fail runs in `useDoing`. Its result changes the chat only
+while the part that asked is still open and the `Situation` around it is the same:
+the page of the sheet, who answers, and the folder. An AI that was connected, or a
+branch that was made, stays; it just does not undo what was chosen since.
+
+`StartPage` does not know the message box, only what it hands over
+(`BoxOfNewChat`): the setup, what to call when a chat was started, when nobody
+can answer, and when the person wants to see the setup. The box gives back how
+to focus it and how to send. So "Use and send" is the box sending, with the
+words that stand in it then. The box keeps its place: what comes and goes on this
+page stands below it.
+
+`SetupServices` is all the setup asks the installation for. Tests and the test
+pages `/chat/new?demo=start|first|setup|agent` put a made-up one in its place.
+
 ## Why zustand
 
 The first version had its own store and hook and declined zustand because it

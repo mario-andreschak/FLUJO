@@ -132,6 +132,7 @@ async function gatherModel(item: FleetCopyItem, withSecrets: boolean, catalog: C
   const model = findModel(item.id, catalog);
   const shaped = await shapeModel(model, withSecrets);
   for (const member of model.fallbackPolicy?.modelIds ?? []) need({ kind: 'model', id: member }, item);
+  if (model.standInId && catalog.models.some(({ id }) => id === model.standInId)) need({ kind: 'model', id: model.standInId }, item);
   let notice: string | undefined;
   if (model.adapter === 'claude-cli' && shaped.carriesSecrets) notice = CLAUDE_LOGIN_NOTICE;
   if (model.adapter === 'codex-cli' && !model.ApiKey) {

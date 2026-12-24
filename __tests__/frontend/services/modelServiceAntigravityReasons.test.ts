@@ -1,8 +1,8 @@
 /** @jest-environment jsdom */
 /**
  * FLUJO's own Antigravity reasons ("not signed in", an outdated agy) are
- * answers AI Setup shows, not faults: the browser logs them as information, so
- * a first visit to AI Setup does not raise the development error overlay
+ * answers AI models shows, not faults: the browser logs them as information, so
+ * a first visit to AI models does not raise the development error overlay
  * (#1478). Real failures are still errors.
  */
 jest.mock('@/utils/logger', () => {

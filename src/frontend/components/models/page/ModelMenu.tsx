@@ -1,0 +1,76 @@
+'use client';
+
+import { useState, type MouseEvent } from 'react';
+import { Divider, IconButton, Menu, MenuItem, Stack } from '@mui/material';
+import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
+import CopyToTeamButton from '@/frontend/components/shared/CopyToTeamButton';
+import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { magicLinkUrl } from '@/frontend/utils/magicLink';
+import type { Model } from '@/shared/types/model';
+import { folderOf, nameOfModel } from './modelOrder';
+
+export interface ModelActions {
+  /** Missing for the one that answers new chats already. */
+  useForNewChats?: () => void;
+  moveUp?: () => void;
+  moveDown?: () => void;
+  test?: () => void;
+  /** Missing where a chat without an agent is switched off. */
+  startChat?: () => void;
+  makeAgent: () => void;
+  duplicate?: () => void;
+  star: () => void;
+  setFolder: (folder: string | undefined) => void;
+  remove: () => void;
+}
+
+/** Everything a person can do with one AI. */
+export default function ModelMenu({ model, folders, actions }: { model: Model; folders: string[]; actions: ModelActions }) {
+  const { t } = useI18n();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [folderAnchor, setFolderAnchor] = useState<HTMLElement | null>(null);
+  const [copied, setCopied] = useState<boolean>();
+  const name = nameOfModel(model);
+  const doing = (act: () => void) => () => { setAnchor(null); act(); };
+  const item = (label: string, act: (() => void) | undefined) => act && <MenuItem key={label} onClick={doing(act)}>{label}</MenuItem>;
+
+  return (
+    <Stack direction="row" sx={{ flexShrink: 0 }}>
+      <CopyToTeamButton kind="model" itemId={model.id} itemName={name} />
+      <IconButton
+        aria-label={t('aiModels.do.more', { name })}
+        aria-haspopup="menu"
+        onClick={(event: MouseEvent<HTMLElement>) => { setCopied(undefined); setAnchor(event.currentTarget); }}
+      >
+        <MoreHorizRounded fontSize="small" />
+      </IconButton>
+      <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
+        {item(t('aiModels.do.newChats'), actions.useForNewChats)}
+        {item(t('aiModels.do.up'), actions.moveUp)}
+        {item(t('aiModels.do.down'), actions.moveDown)}
+        {item(t('aiModels.do.test'), actions.test)}
+        {item(t('aiModels.do.chat'), actions.startChat)}
+        {item(t('aiModels.do.agent'), actions.makeAgent)}
+        <Divider />
+        {item(t(model.favorite ? 'aiModels.do.unstar' : 'aiModels.do.star'), actions.star)}
+        <MenuItem onClick={() => { setFolderAnchor(anchor); setAnchor(null); }}>{t('aiModels.do.folder')}</MenuItem>
+        {item(t('aiModels.do.duplicate'), actions.duplicate)}
+        <MenuItem onClick={() => void copyText(magicLinkUrl({ kind: 'model', id: model.id })).then(setCopied)}>
+          <span aria-live="polite">{t(copied === undefined ? 'magicLink.copy' : copied ? 'magicLink.copied' : 'magicLink.copyFailed')}</span>
+        </MenuItem>
+        <Divider />
+        {item(t('aiModels.do.delete'), actions.remove)}
+      </Menu>
+      <FolderAssignMenu
+        anchorEl={folderAnchor}
+        open={folderAnchor !== null}
+        currentFolder={folderOf(model) || undefined}
+        folders={folders}
+        onClose={() => setFolderAnchor(null)}
+        onAssign={actions.setFolder}
+      />
+    </Stack>
+  );
+}

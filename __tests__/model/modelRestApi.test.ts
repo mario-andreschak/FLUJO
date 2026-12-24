@@ -1,3 +1,4 @@
+import { readDeletedHeader } from '@/shared/types/trash';
 import { installPrivateProfileFixture } from '../utils/privateProfileFixture';
 let privateFixture: Awaited<ReturnType<typeof installPrivateProfileFixture>>;
 afterEach(async () => { await privateFixture?.restore(); });
@@ -22,7 +23,9 @@ import type { Model } from '@/shared/types/model';
 
 // In-memory storage so the backend service never touches disk.
 const store: Record<string, unknown> = {};
+const collections = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => collections),
   saveItem: jest.fn(async (key: string, val: unknown) => { store[key] = val; }),
   loadItem: jest.fn(async (key: string, fallback: unknown) => (key in store ? store[key] : fallback)),
 }));
@@ -41,6 +44,9 @@ jest.mock('@/backend/services/model/encryption', () => ({
 const mockAdoptFirstModel = jest.fn(async (_model: unknown) => true);
 jest.mock('@/backend/services/flow/defaultAgent', () => ({
   adoptFirstModelForDefaultAgent: (model: unknown) => mockAdoptFirstModel(model),
+}));
+jest.mock('@/backend/services/flow', () => ({
+  flowService: { loadFlows: async () => [] },
 }));
 
 const mockTestModelConnection = jest.fn(async (_params: unknown) => ({ ok: true }));
@@ -269,6 +275,7 @@ describe('Model REST API', () => {
 
     const del = await deleteModel(req(), ctx('m1'));
     expect(del.status).toBe(204);
+    expect(readDeletedHeader(del.headers)).toMatchObject({ trashId: expect.any(String), needsReplacement: 0 });
 
     const afterList = await listModels();
     await expect(afterList.json()).resolves.toEqual([]);
@@ -294,21 +301,21 @@ describe('Model REST API', () => {
     await expect(res.json()).resolves.toMatchObject({ id: 'm1' });
   });
 
-  it('returns a retryable 409 for a busy catalog on update, delete and a create that could change what the call uses', async () => {
+  it('still blocks conflicting saves while a catalog is busy, but deletion succeeds at once', async () => {
     expect((await createModel(req(modelFixture()))).status).toBe(201);
     await withModelCatalogLease(async () => {
       expect((await createModel(req(modelFixture({ id: 'm3', name: 'gpt-new', displayName: 'New' })))).status).toBe(201);
       const requests = [
         createModel(req(modelFixture({ id: 'm2', displayName: 'gpt-test' }))),
         updateModel(req(modelFixture({ displayName: 'Renamed' })), ctx('m1')),
-        deleteModel(req(), ctx('m1')),
       ];
       for (const response of await Promise.all(requests)) {
         expect(response.status).toBe(409);
         await expect(response.json()).resolves.toMatchObject({ code: 'MODEL_CATALOG_BUSY' });
       }
+
+      expect((await deleteModel(req(), ctx('m1'))).status).toBe(204);
     });
-    const current = await getModel(req(), ctx('m1'));
-    await expect(current.json()).resolves.toMatchObject({ displayName: 'GPT Test' });
+    expect((await getModel(req(), ctx('m1'))).status).toBe(404);
   });
 });

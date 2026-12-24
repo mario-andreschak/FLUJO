@@ -59,6 +59,7 @@ import {
   type McpbLaunchPlan,
   type McpbManifest,
 } from './manifest';
+import { rootsOfDeletedServers } from '../retiringServers';
 import { signatureProblemText } from './signature';
 import { assertUserConfigPaths } from './userConfigPaths';
 
@@ -414,6 +415,16 @@ async function register(prepared: PreparedInstall, rollback: () => Promise<void>
   }
 }
 
+/** The folder of the installed version, or the next one that no other app needs, saved, deleted or still at work. */
+async function freeInstallDir(serverName: string, configs: readonly MCPServerConfig[], existing: MCPServerConfig | undefined): Promise<string> {
+  const others = configs.filter((config) => config !== existing).flatMap(({ rootPath }) => rootPath ?? []);
+  const needed = new Set([...others, ...await rootsOfDeletedServers()].map((root) => path.resolve(root).toLowerCase()));
+  for (let suffix = 1; ; suffix++) {
+    const candidate = mcpbInstallDir(suffix === 1 ? serverName : `${serverName}-${suffix}`);
+    if (!needed.has(path.resolve(candidate).toLowerCase())) return candidate;
+  }
+}
+
 async function prepareInstall(input: InstallMcpbInput, serverName: string, limits: McpbLimits): Promise<PreparedInstall> {
   const { archive, manifest } = await inspect(input.bytes, limits);
   if (archive.digest !== input.reviewedDigest) {
@@ -434,7 +445,7 @@ async function prepareInstall(input: InstallMcpbInput, serverName: string, limit
   await assertUserConfigPaths(fields, checked.values);
   const keptSecrets = new Set(checked.keptSecrets);
   const sensitiveKeys = new Set(fields.filter((field) => field.sensitive).map((field) => field.key));
-  const installDir = mcpbInstallDir(serverName);
+  const installDir = await freeInstallDir(serverName, configs, existing);
   const plan = buildLaunchPlan(manifest, { dirname: installDir, values: checked.values, sensitiveKeys, keptSecrets });
   const { command, bundledFile } = resolveCommand(plan, installDir, archive, process.platform);
   assertEntryPoint(manifest, plan, installDir, archive, bundledFile);
@@ -472,7 +483,7 @@ export async function installMcpbBundle(input: InstallMcpbInput, limits: McpbLim
     throw new McpbError('Use a name of 1–64 letters, numbers, hyphens or underscores that starts with a letter or number.', 'invalid-name');
   }
   await assertMayInstall();
-  return oneAtATime(mcpbInstallDir(serverName).toLowerCase(), async () => {
+  return oneAtATime(mcpbRoot().toLowerCase(), async () => {
     const prepared = await prepareInstall(input, serverName, limits);
     await fs.mkdir(mcpbRoot(), { recursive: true });
     await sweepMcpbLeftovers();

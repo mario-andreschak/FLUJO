@@ -31,6 +31,8 @@ const mockUpdateServerConfig = jest.fn(async (name: string, updates: Partial<MCP
 });
 const mockDisconnectServer = jest.fn(async () => ({ success: true }));
 const mockConnectServer = jest.fn(async () => ({ success: true }));
+const mockRootsOfDeletedServers = jest.fn(async (): Promise<string[]> => []);
+jest.mock('@/backend/services/mcp/retiringServers', () => ({ rootsOfDeletedServers: () => mockRootsOfDeletedServers() }));
 jest.mock('@/backend/services/mcp', () => ({
   mcpService: {
     loadServerConfigs: async () => [...mockServers.values()],
@@ -467,6 +469,24 @@ describe('installing', () => {
     expect(saved.source).not.toHaveProperty('signer');
     expect(JSON.stringify(saved.source)).not.toContain('secret-value-1');
     expect((await listRoot()).sort()).toEqual(['hello-bundle']);
+  });
+
+  it('leaves the files of a deleted app alone and takes the next folder, also for the next update', async () => {
+    const kept = mcpbInstallDir('hello-bundle');
+    await fs.mkdir(kept, { recursive: true });
+    await fs.writeFile(path.join(kept, 'mine.txt'), 'old');
+    mockRootsOfDeletedServers.mockResolvedValue([kept]);
+    try {
+      for (const upgraded of [false, true]) {
+        const result = await install(await validBundle(), { api_key: 'secret-value-1', roots: dataFolder });
+        expect(result).toMatchObject({ serverName: 'hello-bundle', upgraded });
+        expect(mockServers.get('hello-bundle')!.rootPath).toBe(mcpbInstallDir('hello-bundle-2'));
+      }
+      await expect(fs.readFile(path.join(kept, 'mine.txt'), 'utf8')).resolves.toBe('old');
+      expect((await listRoot()).sort()).toEqual(['hello-bundle', 'hello-bundle-2']);
+    } finally {
+      mockRootsOfDeletedServers.mockResolvedValue([]);
+    }
   });
 
   it('asks for a required setting before writing anything', async () => {

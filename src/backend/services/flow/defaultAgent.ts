@@ -196,13 +196,20 @@ function upgradeToollessDefaultAgent(flow: Flow): Flow | null {
 /**
  * The shipped Agent has no AI until the user connects one, so "Start talking"
  * would fail. When the first AI is connected, the Agent adopts it, unless the
- * user already chose one or the AI cannot use tools. Returns whether it changed.
+ * user already chose one or the AI cannot use tools. When another AI moves to the
+ * top of the list, an Agent that used the one that stood there (`topBefore`)
+ * follows. Returns whether it changed.
  */
-export async function adoptFirstModelForDefaultAgent(model: Pick<Model, 'id' | 'supportsTools'>): Promise<boolean> {
+export async function adoptFirstModelForDefaultAgent(
+  model: Pick<Model, 'id' | 'supportsTools'>,
+  topBefore?: string,
+): Promise<boolean> {
   if (!model.id || model.supportsTools === false) return false;
   const flow = await flowService.getFlow(DEFAULT_FLUJO_AGENT_ID);
   const processNodes = flow?.nodes.filter((node) => node.type === 'process') ?? [];
-  if (!flow || processNodes.length !== 1 || processNodes[0].data.properties?.boundModel) return false;
+  if (!flow || processNodes.length !== 1) return false;
+  const current = processNodes[0].data.properties?.boundModel;
+  if (current && current !== topBefore) return false;
   const saved = await flowService.saveFlow({
     ...flow,
     nodes: flow.nodes.map((node) => node.id === processNodes[0].id

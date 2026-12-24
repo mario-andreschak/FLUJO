@@ -10,11 +10,11 @@ FLUJO needs **agy 1.5.22 or newer** in the 1.x series. It finds agy on its own
 (on Windows it checks `%LOCALAPPDATA%\agy\bin\agy.exe` before PATH, so a
 terminal restart is not needed). When agy is missing, FLUJO runs Google's
 official installer. When agy is an older 1.x, FLUJO runs Google's installer
-once to update it; if it is still too old, Test model says to run `agy update`.
+once to update it; if it is still too old, Test it says to run `agy update`.
 This is the same agy you use in a terminal, so it is updated there too; the
 Antigravity setup says so. To keep your version, set agy's own switch
 `AGY_CLI_DISABLE_AUTO_UPDATE=true`, or `FLUJO_ANTIGRAVITY_AUTO_UPDATE=0`, for
-FLUJO: it then never updates agy, and Test model says to run `agy update` when
+FLUJO: it then never updates agy, and Test it says to run `agy update` when
 it is too old. An agy with a newer major version (2.x) is refused with "update
 FLUJO".
 
@@ -28,7 +28,7 @@ An Antigravity model works in one of two ways:
   same operating-system user could read it there, as with any key in an
   environment variable.
 - **With your Google account.** Leave the key empty and sign in to Google in
-  AI Setup (see [Signing in](#signing-in-to-google)). agy keeps the sign-in
+  AI models (see [Signing in](#signing-in-to-google)). agy keeps the sign-in
   itself.
 
 ## How FLUJO runs agy
@@ -69,8 +69,8 @@ Stop ends a turn at once; agy keeps running for the next one.
 
 ## Signing in to Google
 
-The box **Google sign-in for Antigravity** sits in the setup wizard's
-**Antigravity CLI** step and in the form of an Antigravity model without an API
+The box **Google sign-in for Antigravity** sits under **Add an AI →
+Google Antigravity** and in the connection of an Antigravity model without an API
 key.
 
 1. It first says "Checking the Google sign-in of Antigravity on this
@@ -93,7 +93,7 @@ key.
    says so, links Google's plans page where that helps, and offers both **Sign
    in with Google** (to try again once that is done) and **Sign out** (to
    switch to another Google account). After a suspension it shows Google's
-   appeal form, says to choose **Test model** once Google restored access, and
+   appeal form, says to choose **Test it** once Google restored access, and
    offers only **Sign out**.
 
 What FLUJO does and never does with the Google sign-in:
@@ -115,14 +115,14 @@ What FLUJO does and never does with the Google sign-in:
   stopped. The box says so, and its spinner can last that long. Runs that start
   meanwhile wait until the sign-in or sign-out is done.
 - agy has no setting that stops it from opening a browser. On a desktop that
-  is not signed in, a check of the sign-in (the model list, Test model, a turn
+  is not signed in, a check of the sign-in (the model list, Test it, a turn
   or a sign-out) can make agy open Google's sign-in page in a browser on the
   computer running FLUJO by itself. FLUJO waits at most 30 seconds for agy's
   answer, then says Antigravity is not signed in, and that a sign-in page that
   opened by itself can be closed. Use **Sign in with Google** in the box instead.
 - When a run finds that nobody is signed in, FLUJO stops trying until you act:
   runs without a key say to sign in, and agy is not started again in the
-  background. Opening the model list, Test model, a sign-in or a FLUJO restart
+  background. Opening the model list, Test it, a sign-in or a FLUJO restart
   tries again.
 
 Sign-in must happen for the operating-system user running FLUJO on that
@@ -206,14 +206,14 @@ protect the sign-in:
    affected account. Before you use the sign-in again, check what led to the
    suspension (other apps, other people, many runs at once): the appeal form
    says a second violation is permanent. When Google has restored access,
-   **Test model** on the model runs despite the stop and lifts it when it
+   **Test it** on the model runs despite the stop and lifts it when it
    works. Restarting FLUJO also lifts it. Signing in or out is not blocked by
    the stop.
 
 No timer in FLUJO starts agy. It runs for a model turn (also in scheduled
-flows), for **Test model**, for a sign-in or sign-out you start, and for the
+flows), for **Test it**, for a sign-in or sign-out you start, and for the
 model list, which the editor loads only when it opens, after a sign-in or
-sign-out, and when you choose **Reload models**.
+sign-out, and when you choose **Load the list again**.
 
 For shared, automated or outside-app use, give the model a Gemini API key from
 [Google AI Studio](https://aistudio.google.com/apikey): Google's FAQ names an
@@ -301,7 +301,7 @@ details). Google's suspension sentence and appeal link are the one exception.
 
 | What happened | What FLUJO says |
 |---|---|
-| Not signed in | "Antigravity is not signed in to Google on this computer. Sign in under AI Setup → the model → Sign in with Google, or add a Gemini API key." |
+| Not signed in | "Antigravity is not signed in to Google on this computer. Sign in under AI models → the model → Sign in with Google, or add a Gemini API key." |
 | agy too old or too new, or missing a required option | Which version is needed, `agy update`, or "update FLUJO" |
 | Google wants a plan, a verification or rejected the sign-in | What to do with Google |
 | Key rejected, model or effort not available, quota used up, too many requests | The matching short text; FLUJO adds no retry of its own |
@@ -359,4 +359,4 @@ key models (see [the feature map](../../feature-map/ai-setup.md)).
 The Google sign-in itself cannot be checked by machines: nobody may sign in to
 a real person's account in a test. Unit tests check the sign-in steps against a
 stand-in for `agy acp --login`. Runtime and catalog checks do not prove that an
-account may use a model or has quota left; use **Test model** for that.
+account may use a model or has quota left; use **Test it** for that.

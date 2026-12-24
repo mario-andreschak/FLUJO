@@ -151,26 +151,19 @@ describe('adding, editing, and deleting models while a model call runs (#1766, #
     await expect(call.finish()).resolves.toBeUndefined();
   });
 
-  it('waits for and refuses editing or deleting the in-use model with a message naming what it waited for', async () => {
+  it('deletes an in-use model at once while the running call keeps its admitted copy', async () => {
     await saveItem(StorageKey.MODELS, [inUse]);
     const call = startLongCall(inUse.id);
-    await call.admission;
+    const admission = await call.admission;
 
-    const refused = [
-      await putModel(request({ ...inUse, displayName: 'Renamed' }), ctx(inUse.id)),
-      await deleteModel(request(), ctx(inUse.id)),
-    ];
-    for (const response of refused) {
-      expect(response.status).toBe(409);
-      const body = await response.json();
-      expect(body).toMatchObject({ code: 'MODEL_CATALOG_BUSY' });
-      expect(body.error).toContain('Lead');
-      expect(body.error).toMatch(/Waited .+ for an active model call/);
-    }
-    expect(await stored()).toEqual([inUse]);
+    const edit = await putModel(request({ ...inUse, displayName: 'Renamed' }), ctx(inUse.id));
+    expect(edit.status).toBe(409);
 
-    await call.finish();
-    expect((await putModel(request({ ...inUse, displayName: 'Renamed' }), ctx(inUse.id))).status).toBe(200);
+    const deleted = await deleteModel(request(), ctx(inUse.id));
+    expect(deleted.status).toBe(204);
+    expect(await stored()).toEqual([]);
+    await expect(changed(admission)).resolves.toBeUndefined();
+    await expect(call.finish()).resolves.toBeUndefined();
   });
 
   it('waits for an active call on the target model and succeeds once it finishes within the bounded wait', async () => {

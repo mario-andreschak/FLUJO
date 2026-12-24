@@ -85,7 +85,6 @@ const InspectorModelBinding: React.FC<InspectorModelBindingProps> = ({
     ) : (
       <ModelCard
         model={model}
-        selectable
         selected={selectedModelId === model.id}
         onSelect={pickModel}
       />

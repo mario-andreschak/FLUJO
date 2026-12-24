@@ -122,6 +122,8 @@ export interface ModelCallInput {
   beforeModelDispatch?: () => Promise<void>;
   /** Called with each fallback policy member as it is tried. */
   onModelRouted?: (modelId: string) => void;
+  /** The caller prepares the step again for the stand-in instead of waiting for this AI. */
+  leaveToStandIn?: boolean;
   beforeToolDispatch?: () => Promise<void>;
 }
 

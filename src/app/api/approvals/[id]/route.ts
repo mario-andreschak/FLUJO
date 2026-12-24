@@ -521,7 +521,7 @@ async function POST_handler(
     }
 
     // Batch drained → resume the run (identical mechanism to chat /respond).
-    const flow = await flowService.getFlow(state.flowId);
+    const flow = state.flowSnapshot ?? await flowService.getFlow(state.flowId);
     if (!flow) {
       log.error(`Flow not found for resume`, { requestId, flowId: state.flowId });
       return json({ error: `Flow definition not found for ID ${state.flowId}` }, 500);
