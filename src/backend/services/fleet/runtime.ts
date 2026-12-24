@@ -19,7 +19,7 @@ import { patientFetch, type FleetFetch } from './patientFetch';
 import { pullingFetch } from './pull';
 import { startReach, stopReach } from './reach';
 import { lookRegularly } from './regularLook';
-import { protectFleetKey } from './sealing';
+import { lookAfterFleetKey } from './sealing';
 import { verifyFleetRequest } from './signing';
 import { parseRpcRequest, RPC_PATH, type FleetRpcEnvelope } from './wire';
 
@@ -154,7 +154,7 @@ export async function startFleetRuntime(): Promise<void> {
     state.activityChecked.set(machineId, now);
     reconsiderSoon();
   }));
-  const protectKey = () => protectFleetKey().catch(error => {
+  const protectKey = () => lookAfterFleetKey().catch(error => {
     log.warn('Could not check how Fleet\'s keys are protected', error);
     throw error;
   });
@@ -163,7 +163,7 @@ export async function startFleetRuntime(): Promise<void> {
       reconsiderSoon();
       return (await readAllLinks()).some(link => !link.revokedAt) ? 'something' : 'nothing';
     }),
-    lookRegularly(RECHECK_MS, async () => (await protectKey()) === 'basic' ? 'some-day' : 'nothing'),
+    lookRegularly(RECHECK_MS, protectKey),
   );
   reconsiderSoon();
   void protectKey().catch(() => undefined);

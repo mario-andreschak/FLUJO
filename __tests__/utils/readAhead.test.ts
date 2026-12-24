@@ -1,4 +1,5 @@
 import { readAhead } from '@/utils/readAhead';
+import { nextTurn } from '../helpers/waitFor';
 
 const all = async <R,>(source: AsyncIterable<R>): Promise<R[]> => {
   const items: R[] = [];
@@ -12,7 +13,7 @@ it('gives everything in order and reads a few at a time, never all', async () =>
   const numbers = Array.from({ length: 500 }, (_, index) => index);
   const read = await all(readAhead(numbers, async (number) => {
     most = Math.max(most, ++reading);
-    await new Promise((resolve) => setTimeout(resolve, number % 3));
+    for (let turn = 0; turn < number % 3; turn += 1) await nextTurn();
     reading -= 1;
     return number;
   }));

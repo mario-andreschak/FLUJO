@@ -3,16 +3,16 @@
  * longer and longer pauses, it asks sealing to move keys with basic protection to a key store that appeared.
  */
 
-jest.mock('@/backend/services/fleet/sealing', () => ({ protectFleetKey: jest.fn(async () => 'basic') }));
+jest.mock('@/backend/services/fleet/sealing', () => ({ lookAfterFleetKey: jest.fn(async () => 'some-day') }));
 jest.mock('@/backend/services/fleet/invites', () => ({ registerJoinInvite: jest.fn(async () => 'none') }));
 jest.mock('@/backend/services/fleet/reach', () => ({ startReach: jest.fn(async () => undefined), stopReach: jest.fn(async () => undefined) }));
 jest.mock('@/backend/services/fleet/introductions', () => ({ startIntroductions: jest.fn(), stopIntroductions: jest.fn() }));
 jest.mock('@/backend/services/fleet/linkStore', () => ({ readActiveLink: jest.fn(async () => null), readAllLinks: jest.fn(async () => []) }));
 
-import { protectFleetKey } from '@/backend/services/fleet/sealing';
+import { lookAfterFleetKey } from '@/backend/services/fleet/sealing';
 import { startFleetRuntime, stopFleetRuntime } from '@/backend/services/fleet/runtime';
 
-const protect = protectFleetKey as jest.MockedFunction<typeof protectFleetKey>;
+const protect = lookAfterFleetKey as jest.MockedFunction<typeof lookAfterFleetKey>;
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -43,11 +43,11 @@ it('moves Fleet\'s keys at start and checks again with longer and longer pauses 
 });
 
 it('does not check again once the keys are protected', async () => {
-  protect.mockResolvedValue('system-key');
+  protect.mockResolvedValue('nothing');
   await startFleetRuntime();
   await jest.advanceTimersByTimeAsync(60 * 60_000);
   expect(protect).toHaveBeenCalledTimes(2);
-  protect.mockResolvedValue('basic');
+  protect.mockResolvedValue('some-day');
 });
 
 it('keeps checking when a move attempt fails', async () => {

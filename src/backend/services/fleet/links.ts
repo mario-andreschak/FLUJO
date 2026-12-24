@@ -4,6 +4,7 @@ import {
   type FleetPairRequest, type FleetPairResponse, type FleetProblem, type FleetScope,
 } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
+import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { encryptedHomeAddress, isPlainHomeAddress } from './addressKinds';
 import { FleetError, problemFrom } from './errors';
 import { canonicalJson, sameText, sha256Hex } from './encoding';
@@ -95,8 +96,14 @@ function keptIntroducer(previous: FleetLinkRecord | undefined, offered: FleetInt
   return previous.introducedBy.machineId <= offered.machineId ? previous.introducedBy : offered;
 }
 
+const changeLinks: typeof mutateLinks = async change => {
+  const result = await mutateLinks(change);
+  tellChangeEverywhere('fleet');
+  return result;
+};
+
 async function storeLink(next: Omit<FleetLinkRecord, 'pairedAt'>): Promise<FleetLinkRecord> {
-  const link = await mutateLinks(links => {
+  const link = await changeLinks(links => {
     const previous = links.find(link => link.machineId === next.machineId);
     const { introducedBy: offered, ...fields } = next;
     const introducedBy = keptIntroducer(previous, offered);
@@ -323,7 +330,7 @@ export async function acceptPairRequest(value: unknown): Promise<FleetPairRespon
 }
 
 export async function updateLink(machineId: string, change: (link: FleetLinkRecord) => FleetLinkRecord): Promise<FleetLinkRecord> {
-  return mutateLinks(links => {
+  return changeLinks(links => {
     const index = links.findIndex(link => link.machineId === machineId && !link.revokedAt);
     if (index === -1) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId });
     const next = change(structuredClone(links[index]));
@@ -342,7 +349,7 @@ export async function updateLink(machineId: string, change: (link: FleetLinkReco
  * introduction mark (made by hand, or one the person removed) is noted for good, so no introduction makes it again.
  */
 async function revoke(machineId: string, options: { byPerson?: boolean; gone?: boolean } = {}): Promise<FleetLinkRecord | null> {
-  const removed = await mutateLinks<FleetLinkRecord | null>(links => {
+  const removed = await changeLinks<FleetLinkRecord | null>(links => {
     const now = new Date().toISOString();
     let revoked: FleetLinkRecord | null = null;
     const next = links.map(link => {

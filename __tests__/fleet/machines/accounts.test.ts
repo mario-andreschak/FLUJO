@@ -20,6 +20,7 @@ import {
   readAccountAfterChange, saveAccount,
 } from '@/backend/services/fleet/accounts';
 import { FleetError, isFleetError } from '@/backend/services/fleet/errors';
+import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 import { waitUntil } from '../../helpers/waitFor';
 
 const KEY = 'rpa_SECRETKEY_never_in_files_0123456789';
@@ -106,6 +107,27 @@ test('the same account saved twice is updated, not doubled', async () => {
   expect(second.accountId).toBe(first.accountId);
   expect(await listAccountViews()).toHaveLength(1);
   expect((await openAccount(first.accountId)).secret).toEqual({ tokenId: 'ak-2', tokenSecret: 'as-2' });
+});
+
+test('open Fleet pages hear of an account that is added, says something new, or is removed', async () => {
+  const told = jest.fn();
+  const stop = followWorkspaceChanges(told);
+  const tellsAfter = async (change: () => Promise<unknown>) => {
+    told.mockClear();
+    await change();
+    return told.mock.calls;
+  };
+  mockCheck.mockResolvedValue({ identity: 'owner@example.com', balanceUsd: 4.5 });
+  let accountId = '';
+  expect(await tellsAfter(async () => { ({ accountId } = await saveAccount({ provider: 'runpod', secret: { apiKey: KEY } })); })).toEqual([['fleet']]);
+  expect(await tellsAfter(() => checkAccount(accountId))).toEqual([]);
+  mockCheck.mockResolvedValue({ identity: 'owner@example.com', balanceUsd: 0.5 });
+  expect(await tellsAfter(() => checkAccount(accountId))).toEqual([['fleet']]);
+  mockCheck.mockImplementation(async () => { throw FleetError.of('PROVIDER_UNAVAILABLE', 'RunPod did not answer.'); });
+  expect(await tellsAfter(() => checkAccount(accountId))).toEqual([['fleet']]);
+  expect(await tellsAfter(() => checkAccount(accountId))).toEqual([]);
+  expect(await tellsAfter(() => deleteAccount(accountId))).toEqual([['fleet']]);
+  stop();
 });
 
 test('missing fields are refused before the provider is asked', async () => {

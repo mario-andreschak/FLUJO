@@ -1,6 +1,6 @@
 /**
  * The jobs that look for open work every minute (Human steps, chat goals, workflows, teams, meetings, Persona goals)
- * read no file while there is none, however much finished work is saved.
+ * read no file while there is none, however much finished work is saved. The hourly jobs rest until something is saved.
  */
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -16,15 +16,19 @@ import { saveWorkflowRun, type WorkflowRunRecord } from '@/backend/execution/flo
 import { sweepChatGoals } from '@/backend/services/chatGoals/chatGoalRuntime';
 import { mutateChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { reconcilePersonaGoals, stopPersonaGoalRuntime } from '@/backend/services/enduringAgents/goalRuntime';
+import { runPersonaRuntimeRetentionSweep } from '@/backend/services/enduringAgents/personaRuntimeRetentionRollout';
 import { createPersonaWorkItem } from '@/backend/services/enduringAgents/workItems';
 import { meetingEngine } from '@/backend/execution/meeting';
 import { createMeeting, saveMeeting } from '@/backend/services/meetings/store';
 import { putHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { sweepHumanTasks } from '@/backend/services/humanTasks/humanTaskSweep';
+import { tidyUpWhenDiskIsShort } from '@/backend/services/storageCare';
+import { expireMcpRemoteTasks } from '@/backend/services/mcp/remoteTaskStore';
 import { sweepUltrateamRuntime } from '@/backend/services/ultrateam';
 import { createUltrateamRecord, type UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
 import { createPersonaFromRole } from '../../enduringAgents/fixtures/personaFactory';
 import type { ChatGoal } from '@/shared/types/chatGoal';
+import { lookWhenSaved } from '@/utils/storage/lookWhenSaved';
 import { listKnownWorkspaceNames } from '@/utils/workspace';
 
 let root: string;
@@ -60,6 +64,9 @@ async function sweepAll(): Promise<void> {
   await sweepUltrateamRuntime();
   await meetingEngine.healMeetings();
   await reconcilePersonaGoals();
+  await expireMcpRemoteTasks();
+  await tidyUpWhenDiskIsShort();
+  await lookWhenSaved('Persona runtime retention', () => runPersonaRuntimeRetentionSweep());
 }
 
 it('reads nothing once it knows that all saved work is finished', async () => {
