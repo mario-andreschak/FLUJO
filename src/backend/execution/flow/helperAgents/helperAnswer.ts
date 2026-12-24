@@ -5,8 +5,6 @@ import { jsonSchemaNodeToZod } from '@/backend/services/model/adapters/jsonSchem
  * (#1706), and words the follow-up that asks again in the same conversation.
  */
 
-export const MAX_SCHEMA_ATTEMPTS = 5;
-
 export type SchemaCheck = { ok: true; json: unknown } | { ok: false; reasons: string[] };
 
 /** The JSON inside an answer: the whole text, a fenced block, or the outermost object or list. */

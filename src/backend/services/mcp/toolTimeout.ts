@@ -7,3 +7,9 @@ export function toolTimeoutMessage(seconds: number): string {
   return `Tool execution timed out after ${seconds} seconds. FLUJO asked the server to stop, but the tool may `
     + 'already have done its work, so the outcome is unknown. Check the result before calling it again.';
 }
+
+/** What a model reads when the server of a running tool call is gone or stayed silent for very long. */
+export function serverGoneMessage(serverName: string): string {
+  return `"${serverName}" no longer answers, so FLUJO stopped waiting for this tool call. The tool may `
+    + 'already have done its work, so the outcome is unknown. Check the result before calling it again.';
+}

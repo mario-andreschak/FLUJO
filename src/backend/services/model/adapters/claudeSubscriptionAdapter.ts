@@ -579,9 +579,6 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     // the run when the model produces a turn WITHOUT another handoff call (or
     // the SDK loop ends), so a model can keep queueing spawn lanes.
     const handoffCalls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
-    // Local mirror of MAX_DYNAMIC_FANOUT_LANES (SubflowNode) — prep re-caps the
-    // briefs anyway; this only stops a runaway spawn loop from burning turns.
-    const MAX_SPAWN_CALLS = 32;
     // Set when a PLAIN (non-spawnable) handoff tool fires: the run ends right
     // after the turn that called it, with no extra model turn. Spawnable
     // targets instead end when the model stops calling.
@@ -918,7 +915,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           }
           const toolStartedAt = Date.now();
           // Same timeout policy as the OpenAI-path tool loop: the MCP node's
-          // toolTimeout (seconds, -1 = none), defaulting to 5 minutes.
+          // toolTimeout (seconds, -1 = none, the default).
           const effectiveArgs = await applyPresetArguments(args ?? {}, presetArgs, context);
           abortController.signal.throwIfAborted();
           await beforeToolDispatch?.();
@@ -1732,18 +1729,10 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           closeInput();
           break;
         }
-        // Handoff end conditions (issue #156). A PLAIN handoff (endSpawning)
-        // ends the run once Claude Code has stopped by itself after the
-        // handoff's turn (PostToolBatch hook, see awaitingHandoffStop, #1414);
-        // nothing after that turn is recorded or streamed. SPAWN handoffs
-        // instead let the model keep calling the spawn tool (one call per
-        // turn, or several tool_uses in one turn) and end the run when the
-        // model produces a turn WITHOUT another handoff call — or at the
-        // runaway cap. A plain handoff whose own turn is still unread reads
-        // that turn first (#1412, see handoffTurnUnread); nothing is streamed
-        // live meanwhile.
+        // Plain handoffs end after their own turn. Spawn handoffs continue
+        // until the model produces a turn without another spawn call.
         let readingHandoffTurn = false;
-        if (handoffCalls.length > 0 && (endSpawning || handoffCalls.length >= MAX_SPAWN_CALLS)) {
+        if (handoffCalls.length > 0 && endSpawning) {
           readingHandoffTurn = handoffTurnUnread(message);
           if (!readingHandoffTurn) {
             if (awaitingHandoffStop(message)) continue;

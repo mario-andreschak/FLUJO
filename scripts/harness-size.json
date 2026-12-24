@@ -4,8 +4,8 @@
     "systemPromptAllSections": 2769,
     "systemPromptLight": 2452,
     "ownToolDefinitions": 9369,
-    "chatGoalTurns": 878,
-    "chatGoalTurnsLight": 848,
+    "chatGoalTurns": 844,
+    "chatGoalTurnsLight": 814,
     "turnBudgetLanding": 621,
     "askFlujoSystemPrompt": 1580
   }
