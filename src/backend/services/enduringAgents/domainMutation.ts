@@ -10,6 +10,7 @@ import {
   updatePersonaRoleVersionWithinRuntimeLock,
   updatePersonaWithinRuntimeLock,
 } from './store';
+import { notePersonaSave } from './personaChangeNotes';
 import { withPersonaRuntimeLock } from './runtimeLock';
 
 export class PersonaDomainNotFoundError extends Error {
@@ -88,12 +89,16 @@ export async function withPersonaDomainMutation<T>(
     }
     return task({
       persona,
-      updatePersona: (next) => options.nextRoleVersionId === undefined
-        ? updatePersonaWithinRuntimeLock(next, lock)
-        : updatePersonaRoleVersionWithinRuntimeLock(next, {
-            expectedCurrentRoleVersionId: persona.roleVersionId,
-            nextRoleVersionId: options.nextRoleVersionId,
-          }, lock),
+      updatePersona: async (next) => {
+        const saved = await (options.nextRoleVersionId === undefined
+          ? updatePersonaWithinRuntimeLock(next, lock)
+          : updatePersonaRoleVersionWithinRuntimeLock(next, {
+              expectedCurrentRoleVersionId: persona.roleVersionId,
+              nextRoleVersionId: options.nextRoleVersionId,
+            }, lock));
+        await notePersonaSave(persona, saved);
+        return saved;
+      },
     });
   });
 }

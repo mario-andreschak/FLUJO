@@ -13,7 +13,7 @@ import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
 import { runRemoteTurn, type RemoteTurnResult } from './remoteMembers';
 import { TEST_COMMANDS, TeamGates, unusableHandIn, unusableTests, type GatedTask } from './teamGates';
-import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { fleetSummaryOf, readUltrateamSummaryView } from './teamFleetSummary';
 import {
   ULTRATEAM_GOAL_TASK, createUltrateamRecord, hasUltrateamEnded, listUltrateams, loadUltrateam, mutateUltrateam, ultrateamBoardPath, ultrateamDirectory,
@@ -670,7 +670,7 @@ export async function startUltrateam(conversationId: string, team: UltrateamProp
     status: 'working',
     members: team.members.map((member) => ({ ...member, childConversationId: randomUUID(), turns: 0, occupantTurns: 0 })),
     createdAt: now, updatedAt: now,
-    ...(linkedMachineCaller() ? { startedByMachine: linkedMachineCaller() } : {}),
+    ...(linkedMachineMark() ? { startedByMachine: linkedMachineMark() } : {}),
   };
   await createUltrateamRecord(record);
   await ensureUltrateamRunning(record);
