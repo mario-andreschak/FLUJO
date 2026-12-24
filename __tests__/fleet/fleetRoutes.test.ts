@@ -359,6 +359,8 @@ describe('route choice', () => {
     await addresses(a, ids.b, ADDRESS.bLan);
     expect(receivePath(false)).toBe('/api/fleet/receive?keys=none');
     expect(carriesSecrets({ method: 'POST', path: receivePath(false) })).toBe(false);
+    expect(carriesSecrets({ method: 'POST', path: receivePath(true, true) })).toBe(true);
+    expect(carriesSecrets({ method: 'POST', path: receivePath(false, true) })).toBe(false);
     expect(await a.run(() => fleetJson(ids.b, receivePath(false), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
     expect(rpcs).toEqual([ADDRESS.bLan]);
   });

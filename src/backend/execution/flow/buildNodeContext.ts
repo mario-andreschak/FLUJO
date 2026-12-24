@@ -527,7 +527,7 @@ export function toApiMessages(
   for (let index = 0; index < stripped.length; index++) {
     const message = stripped[index];
     const sourceIndex = strippedIndexes?.[index];
-    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, toolsLeftOut, fleetRun, fleetText, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, afterCutOff, workingFolder, refusedHandoff, changedFiles, executionOrigin, outOfContext, written, ...wire } = message;
+    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, toolsLeftOut, fleetRun, fleetText, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, afterCutOff, workingFolder, refusedHandoff, toolFailed, changedFiles, executionOrigin, outOfContext, written, ...wire } = message;
     const rest = preserveProviderMetadata && providerMetadata ? { ...wire, providerMetadata } : wire;
     if (rest.role === 'user') rest.content = withFlujoLines(rest.content, message);
 

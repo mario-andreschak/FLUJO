@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { FleetLinkRecord, FleetProblem, FleetRoute, FleetRpcRequest } from '@/shared/types/fleet';
+import type { FleetLinkRecord, FleetProblem, FleetReachCardAnswer, FleetRoute, FleetRpcRequest } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { noteOutgoingCall } from './activity';
 import { isEncryptedRoute } from './addressKinds';
@@ -7,6 +7,7 @@ import { advertisedPower } from './advertised';
 import { AnswerLost, EARLY_HEADER, EarlyRefusal, openEarlyAnswer } from './earlyAnswer';
 import { FleetError, fleetProblem } from './errors';
 import { recordFleetEvent } from './events';
+import { isValidCard } from './identity';
 import {
   hasOpenInbox, idleWindowMs, inboxLastHeardAt, inboxPeers, linkAddresses, neverDelivered, peerKeyAt, powerOf, sendThroughInbox, wasNeverDelivered,
 } from './inbox';
@@ -19,12 +20,12 @@ import { pullingFetch } from './pull';
 import { reportLinkProblem, reportLinkReached } from './reachReports';
 import { forgetRelayPauses, pauseRelay, relayPaused, startRelayCall } from './relayPauses';
 import {
-  carriesSecrets, newRouteNotes, noteAddressFailed, sendDirect, usableAddresses, type RouteCall, type RouteNotes, type RouteStage,
+  carriesSecrets, CHECK_TIMEOUT_MS, machineCardAnswers, newRouteNotes, noteAddressFailed, sendDirect, usableAddresses, type RouteCall, type RouteNotes, type RouteStage,
 } from './routes';
 import { normalizeFleetPath } from './scopes';
 import { signFleetRequest } from './signing';
 import { installState } from './store';
-import { callerResponse, PROBLEM_MARK, problemInBody, RPC_MARK, RPC_PATH, UNDELIVERED_MARK, type FleetRpcEnvelope } from './wire';
+import { callerResponse, PROBLEM_MARK, problemInBody, REACH_CARD_PATH, RPC_MARK, RPC_PATH, UNDELIVERED_MARK, type FleetRpcEnvelope } from './wire';
 
 const log = createLogger('backend/services/fleet/client');
 
@@ -637,6 +638,24 @@ export async function fleetFetch(machineId: string, path: string, init: FleetFet
   } catch (error) {
     if (error instanceof FleetError && !init.signal?.aborted) noteLinkProblem(link, error.problem, noRouteAtAll.has(error));
     throw error;
+  }
+}
+
+/**
+ * Whether the machine itself answers right now, at one of its addresses or on any other way calls reach it (its open
+ * line here, another machine that passes calls on), however long its other answers take.
+ */
+export async function machineAnswers(link: FleetLinkRecord): Promise<boolean> {
+  if (await machineCardAnswers(link)) return true;
+  const signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
+  const ask = { method: 'GET', path: REACH_CARD_PATH, headers: {}, background: true, timeoutMs: CHECK_TIMEOUT_MS };
+  try {
+    const delivered = await sendOnce(link, ask, CHECK_TIMEOUT_MS, signal, true, newRouteNotes(),
+      { call: startRelayCall(), background: true, notLinked: new Set() });
+    const { card, signature } = await callerResponse(delivered.response).json() as FleetReachCardAnswer;
+    return isValidCard(card, signature) && card.machineId === link.machineId && card.publicKey === link.card.publicKey;
+  } catch {
+    return false;
   }
 }
 

@@ -244,6 +244,7 @@ export async function continueWaitingParent(
         mode: 'conversation',
         flujo: true,
         requireApproval: requireApprovalOf(parent.requireApproval),
+        superExclusive: parent.superExclusive,
         userTurn: false,
         source: options.source ?? 'chat',
       });
@@ -371,6 +372,7 @@ export async function continueHumanTask(
         mode: 'conversation',
         flujo: true,
         requireApproval: requireApprovalOf(state.requireApproval),
+        superExclusive: state.superExclusive,
         userTurn: false,
         source,
       });

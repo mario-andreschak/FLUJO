@@ -14,7 +14,7 @@ import { resolveRunVars, isValidRunVarName } from '@/utils/shared/resolveRunVars
 import { resolveRunResourceRefs } from '../resolveRunResourceRefs';
 import { resolvePromptDynamicReferences } from '@/backend/utils/resolveDynamicReferences';
 import { defaultConditionTarget, messageText, recordVariableSource, selectConditionedEdge } from '@/utils/shared/edgeConditions';
-import { getHarnessExecution } from '@/backend/services/harness/executionScope';
+import { getHarnessExecution, noteHarnessStandIn } from '@/backend/services/harness/executionScope';
 import {
   DEFAULT_HUMAN_OUTPUT_VARIABLE,
   DEFAULT_HUMAN_REJECTED_TEXT,
@@ -97,6 +97,7 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
         decidedAt: new Date().toISOString(),
         channel: 'evaluation',
       };
+      noteHarnessStandIn(`person:${properties.name || nodeId}`, { outcome: task.decision.outcome });
       sharedState.messages.push(this.callMessage(task));
       sharedState.humanTask = task;
       return this.applyDecision(task, sharedState, node_params);

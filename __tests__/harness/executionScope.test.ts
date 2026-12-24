@@ -23,7 +23,7 @@ it('replays exact tool arguments at the adapter boundary without running a live 
   await withHarnessExecution(scope, () => guardHarnessAdapter(adapter).createCompletion({ ...input, localToolExecutors: { write_document: live } }));
   expect(live).not.toHaveBeenCalled();
   expect(scope.prompts[0].text).toBe('Actual FLUJO system prompt');
-  expect(scope.trace).toEqual([{ name: 'write_document', arguments: { text: 'x' }, matched: true }]);
+  expect(scope.trace).toEqual([{ name: 'write_document', arguments: { text: 'x' }, matched: true, answeredBy: 'recorded' }]);
   expect(scope.afterCall).toHaveBeenCalledWith(7, 1);
   expect(getHarnessExecution()).toBeUndefined();
 });
@@ -32,7 +32,7 @@ it('refuses unrecorded arguments and does not consume a different fixture', asyn
   const scope = context();
   scope.tools.push({ name: 'write_document', arguments: { text: 'x' }, output: 'recorded result' });
   await withHarnessExecution(scope, async () => {
-    expect(() => replayHarnessTool('write_document', { text: 'changed' })).toThrow('refused');
+    expect(() => replayHarnessTool('write_document', { text: 'changed' })).toThrow('No recorded or given answer');
   });
   expect(scope.failureKind).toBe('tool-evidence');
   expect(scope.tools).toHaveLength(1);
@@ -44,7 +44,7 @@ it('never retries a provider after an uncertain failure even when the engine inv
   await withHarnessExecution(scope, async () => {
     const adapter = guardHarnessAdapter({ createCompletion: dispatch });
     await expect(adapter.createCompletion(input)).rejects.toThrow('transport closed');
-    await expect(adapter.createCompletion(input)).rejects.toThrow('evaluation dispatch failed');
+    await expect(adapter.createCompletion(input)).rejects.toThrow('The request to the AI failed');
   });
   expect(dispatch).toHaveBeenCalledTimes(1);
   expect(scope.beforeCall).toHaveBeenCalledTimes(1);
@@ -57,7 +57,7 @@ it('consumes all aliases of one recorded tool call together', async () => {
   scope.tools = ['encoded_tool', 'server::tool'].map(name => ({ name, arguments: {}, output: 'one call', recordingId: 'same' }));
   await withHarnessExecution(scope, async () => {
     expect(replayHarnessTool('encoded_tool', {})).toBe('one call');
-    expect(() => replayHarnessTool('server::tool', {})).toThrow('refused');
+    expect(() => replayHarnessTool('server::tool', {})).toThrow('No recorded or given answer');
   });
 });
 
@@ -94,8 +94,8 @@ it('freezes resource responses across probes and does not share scope with ordin
 it('lets a comparison run FLUJO tools and pass MCP calls to the MCP service, answering only sub-agent tools from the case', async () => {
   const scope = context();
   const calls: unknown[] = [];
-  scope.comparison = { toolResult: name => `case answer for ${name}`, reportedModels: new Set(), runsForReal: name => name === 'todo',
-    recordCall: call => calls.push(call) };
+  scope.comparison = { toolResult: name => `case answer for ${name}`, reportedModels: new Set(), recordCall: call => calls.push(call) };
+  scope.runsForReal = name => name === 'todo';
   const todo = jest.fn(async () => ({ updated: true }));
   const subflow = jest.fn();
   const adapter = { createCompletion: jest.fn(async (actual: CompletionInput) => {

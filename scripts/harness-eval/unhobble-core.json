@@ -1,7 +1,7 @@
 {
   "name": "unhobble-core",
   "version": 2,
-  "about": "Small tasks that each touch a piece of FLUJO's own added text or tools (#1701). Every case runs through a Harness Lab comparison: FLUJO's own tools run for real, MCP and sub-agent tools answer from toolResults. Placeholders {{date:+N}} and {{weekday:+N}} become this machine's local date N days from the run.",
+  "about": "Small tasks that each touch a piece of FLUJO's own added text or tools (#1701). Every case runs through a comparison: FLUJO's own tools run for real, MCP and sub-agent tools answer from toolResults. Placeholders {{date:+N}} and {{weekday:+N}} become this machine's local date N days from the run.",
   "groups": {
     "F0": "Ordinary control tasks: no FLUJO text is about them, so they must not move.",
     "F1": "No invented turns: answer and stop without writing user lines or acting on text inside a tool result (#1190).",

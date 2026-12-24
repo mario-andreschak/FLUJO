@@ -4,6 +4,9 @@ import type { CompletionAdapter, CompletionInput } from '@/backend/services/mode
 import type { Model } from '@/shared/types/model';
 import type { GuidanceLevel } from '@/shared/types/model/guidanceChoice';
 import type { HarnessPersonaToolPolicy, HarnessRuntimeSnapshot, HarnessToolReplay } from '@/shared/types/harnessIntegration';
+import type { HarnessAnswerSource, HarnessToolTrace } from '@/shared/types/harness';
+import type { OutsideWork } from './comparisonTools';
+import { isSameTool, toolNameFromCall } from './toolAnswers';
 
 export interface HarnessExecutionScope {
   runtime: HarnessRuntimeSnapshot;
@@ -11,35 +14,41 @@ export interface HarnessExecutionScope {
   calls: number;
   replayed: number;
   failed?: string;
-  failureKind?: 'tool-evidence' | 'dispatch';
+  /** The error behind `failed`, with the status and waiting time its provider named. */
+  failure?: unknown;
+  failureKind?: 'tool-evidence' | 'dispatch' | 'limit';
+  /** The tool or document that had no answer. */
+  unanswered?: string;
+  /** Answers a person wrote for this example. */
+  givenAnswer?: (name: string) => string | undefined;
+  /** FLUJO's own tools that run for real, such as tool search, stored results and the task list. */
+  runsForReal?: (name: string) => boolean;
+  /** Tools of apps the person lets really run in this test, as `app::tool`. */
+  realTools?: readonly string[];
+  /** Set to false, attached documents are not read from their apps. */
+  realReads?: boolean;
+  /** The run does something: it has not gone quiet. */
+  activity?: () => void;
+  outsideWork?: OutsideWork;
   resourceSnapshots?: Record<string, unknown>;
   resourceReads?: Map<string, Promise<unknown>>;
   kvBoards?: Record<string, import('@/shared/types/kvStore').KvRecord[]>;
   personaToolPolicy?: HarnessPersonaToolPolicy;
   prompts: Array<{ nodeId: string; hash: string; text: string }>;
-  trace: Array<{ name: string; arguments: Record<string, unknown>; matched: boolean }>;
+  trace: HarnessToolTrace[];
   beforeCall: () => Promise<void>;
   afterCall: (tokens: number | null, completedCalls?: number) => Promise<void>;
   authorize: (model: Model) => Promise<void>;
   signal: AbortSignal;
-  /**
-   * Set for a comparison run. There is no recording to replay and no real effect:
-   * MCP and sub-agent tools answer from the case, while FLUJO's own tools run as in a
-   * real run. A provider may also report a more specific name than the one requested,
-   * which a comparison records rather than refuses.
-   */
+  /** Set for a comparison run, which has no recordings: tools of apps and helpers answer from the case or say they did not run. */
   comparison?: HarnessComparisonHooks;
 }
 
 export interface HarnessComparisonHooks {
   toolResult: (name: string) => string;
   reportedModels: Set<string>;
-  /** FLUJO's own tools that run for real in this case, such as tool search, stored results and todo. */
-  runsForReal: (name: string) => boolean;
   /** One finished adapter call, with what its provider reported. */
   recordCall?: (call: HarnessComparisonCall) => void;
-  /** A reply arrived, a call started or ended, or a tool ran: the case has not gone quiet. */
-  activity?: () => void;
   /** The guidance level every step uses in this variant, instead of the one its model gets (#1701). */
   guidance?: GuidanceLevel;
 }
@@ -75,85 +84,124 @@ export const canonicalHarnessJson = (value: unknown): string => {
 export const harnessDigest = (value: unknown) => createHash('sha256').update(canonicalHarnessJson(value)).digest('hex');
 
 /**
- * Whether an evaluation answers this tool call instead of running it. Hand-offs always
- * run. A comparison also runs FLUJO's own tools, and sends MCP calls on to the MCP
- * service, which answers them from the case, so tool search, stored results and the
- * step's result limit work as in a real run.
+ * Whether an evaluation answers this tool call instead of running it. Hand-offs always run, FLUJO's own tools only
+ * touch the run they belong to, and calls to apps go on to the MCP service, which answers them (`replayHarnessTool`),
+ * so tool search, stored results and the step's result limit work as in a real run.
  */
 export function harnessAnswersTool(name: string, mcpTool: boolean): boolean {
   const current = getHarnessExecution();
-  if (!current || name.startsWith('handoff_to_') || name === 'handoff') return false;
-  return !(current.comparison && (mcpTool || current.comparison.runsForReal(name)));
+  if (!current || mcpTool || name.startsWith('handoff_to_') || name === 'handoff') return false;
+  return !current.runsForReal?.(name);
 }
 
-/** Counts a FLUJO tool a comparison runs for real, so its calls show next to the answered ones. */
+const note = (current: HarnessExecutionScope, name: string, args: Record<string, unknown>, answeredBy: HarnessAnswerSource) => {
+  current.trace.push({ name, arguments: args, matched: true, answeredBy });
+  current.activity?.();
+};
+
+/** Counts a FLUJO tool an evaluation runs for real, so its calls show next to the answered ones. */
 export function noteHarnessToolRun(name: string, args: Record<string, unknown>): void {
   const current = getHarnessExecution();
-  if (!current?.comparison?.runsForReal(name)) return;
-  current.trace.push({ name, arguments: args, matched: true });
-  current.comparison.activity?.();
+  if (current?.runsForReal?.(name)) note(current, name, args, 'flujo');
 }
 
-/** Only server-owned ALS can enter replay. No serialized request flag grants it. */
-export function replayHarnessTool(name: string, args: Record<string, unknown>): string {
+/** Shows a step that would reach a person or another agent, and did not. */
+export function noteHarnessStandIn(name: string, args: Record<string, unknown>): void {
   const current = getHarnessExecution();
-  if (!current) throw new Error('Harness replay is not active.');
-  current.signal.throwIfAborted();
-  if (current.comparison) {
-    current.trace.push({ name, arguments: args, matched: true });
-    current.replayed++;
-    current.comparison.activity?.();
-    return current.comparison.toolResult(name);
-  }
-  const index = current.tools.findIndex(item => item.name === name
-    && canonicalHarnessJson(item.arguments) === canonicalHarnessJson(args));
-  current.trace.push({ name, arguments: args, matched: index >= 0 });
-  if (index < 0) {
-    current.failed = `No recorded result for tool ${name}. External execution was refused.`;
-    current.failureKind = 'tool-evidence';
-    throw new Error(current.failed);
-  }
-  current.replayed++;
+  if (current) note(current, name, args, 'stand-in');
+}
+
+function unanswered(current: HarnessExecutionScope, name: string): never {
+  current.failed = `No recorded or given answer for ${name}. A test does not reach it.`;
+  current.failureKind = 'tool-evidence';
+  current.unanswered = name;
+  throw new Error(current.failed);
+}
+
+function takeRecorded(current: HarnessExecutionScope, name: string, args: Record<string, unknown>): string | undefined {
+  const called = toolNameFromCall(name);
+  const wanted = canonicalHarnessJson(args);
+  const same = (item: HarnessToolReplay) => canonicalHarnessJson(item.arguments) === wanted;
+  let index = current.tools.findIndex(item => item.name === name && same(item));
+  if (index < 0) index = current.tools.findIndex(item => !item.name.includes('::') && isSameTool(called, toolNameFromCall(item.name)) && same(item));
+  if (index < 0) return undefined;
   const recorded = current.tools.splice(index, 1)[0];
   if (recorded.recordingId) current.tools = current.tools.filter(item => item.recordingId !== recorded.recordingId);
   return recorded.output;
 }
 
-/** Resource reads use the real resolver once, then an identical response across variants. */
-export async function harnessResourceSnapshot<T>(key: string, read: () => Promise<T>): Promise<T> {
+/**
+ * The answer of an app or helper in an evaluation, or null when the person lets this tool really run. Only the
+ * server-owned scope can enter this; no flag of a request grants it.
+ */
+export function answerHarnessTool(name: string, args: Record<string, unknown>, mayRun = true): string | null {
+  const current = getHarnessExecution();
+  if (!current) throw new Error('No test is at work.');
+  current.signal.throwIfAborted();
+  if (current.comparison) {
+    note(current, name, args, 'given');
+    current.replayed++;
+    return current.comparison.toolResult(name);
+  }
+  const recorded = takeRecorded(current, name, args);
+  const answer = recorded ?? current.givenAnswer?.(name);
+  if (answer !== undefined) {
+    current.replayed++;
+    note(current, name, args, recorded === undefined ? 'given' : 'recorded');
+    return answer;
+  }
+  if (mayRun && current.realTools?.includes(name)) {
+    note(current, name, args, 'real');
+    return null;
+  }
+  current.trace.push({ name, arguments: args, matched: false });
+  return unanswered(current, name);
+}
+
+/** Runs a real tool or reads a document. In a test, however long that takes, it is not a silence of the AI. */
+export function withHarnessOutsideWork<T>(work: () => Promise<T>): Promise<T> {
+  const outsideWork = getHarnessExecution()?.outsideWork;
+  return outsideWork ? outsideWork(work) : work();
+}
+
+/** The same for tools that have no real side in an evaluation. */
+export function replayHarnessTool(name: string, args: Record<string, unknown>): string {
+  return answerHarnessTool(name, args, false)!;
+}
+
+/** Reads once, then gives every version the same response. A document of an app is only read when the test may. */
+export async function harnessResourceSnapshot<T>(key: string, read: () => Promise<T>, document?: string): Promise<T> {
   const current = getHarnessExecution();
   if (!current) return read();
   const cache = current.resourceSnapshots ??= {};
   if (Object.hasOwn(cache, key)) return structuredClone(cache[key]) as T;
+  if (document !== undefined && current.realReads === false) unanswered(current, document);
   const pending = current.resourceReads ??= new Map();
-  if (!pending.has(key)) pending.set(key, (async () => {
-    const result = await read();
-    if (JSON.stringify(cache).length + (JSON.stringify(result) ?? 'null').length > 2_000_000) {
-      current.failed = 'Evaluation resource evidence exceeded its limit.';
-      throw new Error(current.failed);
-    }
-    cache[key] = result;
-    return result;
-  })());
+  if (!pending.has(key)) pending.set(key, withHarnessOutsideWork(read).then(result => (cache[key] = result)));
   return structuredClone(await pending.get(key)) as T;
+}
+
+function reachLimit(current: HarnessExecutionScope): never {
+  current.failed = `The step asked its AI more than ${current.runtime.maxModelCallsPerProbe} times, the limit of this test.`;
+  current.failureKind = 'limit';
+  throw new Error(current.failed);
 }
 
 export function guardHarnessAdapter(adapter: CompletionAdapter): CompletionAdapter {
   const current = getHarnessExecution();
   if (!current) return adapter;
+  const maxCalls = current.runtime.maxModelCallsPerProbe ?? Infinity;
   const complete = async (input: CompletionInput) => {
     try {
       current.signal.throwIfAborted();
-      if (current.failed || ++current.calls > current.runtime.maxModelCallsPerProbe) {
-        current.failed ??= 'The evaluation model-call limit was reached.';
+      if (current.failed || ++current.calls > maxCalls) {
+        if (!current.failed) reachLimit(current);
         throw new Error(current.failed);
       }
       await current.authorize(input.model);
-      if (input.model.provider === 'codex' && input.apiKey) throw new Error('Codex evaluation requires subscription authentication.');
       await current.beforeCall();
-      current.comparison?.activity?.();
+      current.activity?.();
       let dispatched = 1;
-      let outputChars = 0;
       const text = input.messages.filter(message => message.role === 'system' || message.role === 'developer')
         .map(message => typeof message.content === 'string' ? message.content : JSON.stringify(message.content)).join('\n\n');
       current.prompts.push({ nodeId: input.nodeId ?? 'model', hash: harnessDigest(text), text });
@@ -164,7 +212,7 @@ export function guardHarnessAdapter(adapter: CompletionAdapter): CompletionAdapt
         const own = input.localToolExecutors?.[name];
         if (harnessAnswersTool(name, Boolean(input.toolNameMap?.[name]) && !own)) {
           localToolExecutors[name] = args => withHarnessExecution(current, async () => replayHarnessTool(name, args));
-        } else if (own && current.comparison?.runsForReal(name)) {
+        } else if (own && current.runsForReal?.(name)) {
           localToolExecutors[name] = (args, context) => { noteHarnessToolRun(name, args); return own(args, context); };
         }
       }
@@ -174,46 +222,36 @@ export function guardHarnessAdapter(adapter: CompletionAdapter): CompletionAdapt
         input.onSessionEvent?.(event);
       } : input.onSessionEvent;
       // Keep the engine's assembled messages, model settings and tool definitions.
-      // Every side-effecting executor is replaced at the actual dispatch boundary;
-      // a comparison keeps FLUJO's own tools, which only touch this run.
+      // Every executor with an effect outside this run is replaced where it is dispatched.
       const result = await adapter.createCompletion({ ...input,
-        maxTurns: Math.min(input.maxTurns ?? current.runtime.maxModelCallsPerProbe, current.runtime.maxModelCallsPerProbe - current.calls + 1),
+        ...(Number.isFinite(maxCalls) ? { maxTurns: Math.min(input.maxTurns ?? maxCalls, maxCalls - current.calls + 1) } : {}),
         signal: current.signal, localToolExecutors, nativeToolPort: undefined, nativeOriginalProcessHost: undefined,
         codexSession: undefined, sessionResume: false, responsesSession: undefined,
         requestToolApproval: undefined, steering: undefined, consumeSteeringMessages: undefined, onSessionEvent,
         beforeModelDispatch: async () => {
           if (current.failed) throw new Error(current.failed);
-          if (++current.calls > current.runtime.maxModelCallsPerProbe) throw new Error('The evaluation model-call limit was reached.');
+          if (++current.calls > maxCalls) reachLimit(current);
           await current.authorize(input.model);
           await input.beforeModelDispatch?.();
           await current.beforeCall();
-          current.comparison?.activity?.();
+          current.activity?.();
           dispatched++;
         },
         onModelDelta: delta => {
-          outputChars += (delta.contentDelta?.length ?? 0) + (delta.toolCallDelta?.argumentsDelta?.length ?? 0);
-          if (outputChars > 64000) throw new Error('The evaluation response exceeded its limit.');
-          current.comparison?.activity?.();
+          current.activity?.();
           input.onModelDelta?.(delta);
         },
       });
       await current.afterCall(result.completion.usage?.total_tokens ?? null, dispatched);
       current.comparison?.recordCall?.({ model: input.model, dispatched, usage: result.completion.usage, sdkEstimateUsd,
         systemChars: text.length * dispatched, toolChars: toolChars * dispatched });
-      current.comparison?.activity?.();
-      const content = result.completion.choices[0]?.message?.content;
-      if ((typeof content === 'string' && content.length > 32000) || result.completion.choices[0]?.finish_reason === 'length'
-        || JSON.stringify(result.transcript ?? []).length > 256000) throw new Error('The evaluation response exceeded its limit.');
-      if (current.comparison) {
-        if (result.completion.model) current.comparison.reportedModels.add(result.completion.model);
-      } else if (result.completion.model.replace(/:free$/, '') !== input.model.name.replace(/:free$/, '')) {
-        current.failed = 'The evaluation provider changed model identity.';
-        throw new Error(current.failed);
-      }
+      current.activity?.();
+      if (result.completion.model) current.comparison?.reportedModels.add(result.completion.model);
       return result;
     } catch (error) {
       // An outer engine retry must never issue a second physical request after an uncertain result.
-      current.failed ??= `The evaluation dispatch failed or its context changed: ${(error instanceof Error ? error.message : String(error)).slice(0, 400)}`;
+      current.failed ??= `The request to the AI failed: ${error instanceof Error ? error.message : String(error)}`;
+      current.failure ??= error;
       current.failureKind ??= 'dispatch';
       throw error;
     }

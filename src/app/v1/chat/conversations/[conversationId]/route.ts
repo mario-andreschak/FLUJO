@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { shownStatus } from '@/backend/execution/flow/pendingInputs';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';

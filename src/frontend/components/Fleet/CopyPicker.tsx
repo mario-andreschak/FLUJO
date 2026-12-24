@@ -10,6 +10,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { FLEET_API } from './api';
+import { SETTING_LABELS } from './settingNames';
 
 export interface LocalItem {
   item: FleetCopyItem;
@@ -30,22 +31,6 @@ export interface LocalItems {
   /** Lists that could not be read (shown, never silently empty). */
   failed: Array<'models' | 'agents' | 'tools' | 'settings'>;
 }
-
-/** The settings `copyRules.ts` allows to copy, in plain words. */
-const SETTING_LABELS: Record<string, TranslationKey> = {
-  theme: 'fleet.copy.setting.theme',
-  theme_style: 'fleet.copy.setting.theme_style',
-  living_world_enabled: 'fleet.copy.setting.living_world_enabled',
-  speech_settings: 'fleet.copy.setting.speech_settings',
-  mcp_auto_install_settings: 'fleet.copy.setting.mcp_auto_install_settings',
-  mcp_quality_settings: 'fleet.copy.setting.mcp_quality_settings',
-  run_resource_settings: 'fleet.copy.setting.run_resource_settings',
-  memory_settings: 'fleet.copy.setting.memory_settings',
-  subflow_task_settings: 'fleet.copy.setting.subflow_task_settings',
-  agent_capacity_settings: 'fleet.copy.setting.agent_capacity_settings',
-  mcp_remote_task_settings: 'fleet.copy.setting.mcp_remote_task_settings',
-  kv_store_settings: 'fleet.copy.setting.kv_store_settings',
-};
 
 /** An item's name in the person's language. */
 export const itemLabel = (entry: LocalItem, t: Translator) => (entry.labelKey ? t(entry.labelKey) : entry.label);

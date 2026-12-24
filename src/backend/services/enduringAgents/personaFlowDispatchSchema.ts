@@ -116,6 +116,7 @@ export const SerializableFlowRunInputSchema = z.object({
   source: z.enum(FLOW_INVOCATION_SOURCES),
   plannedExecutionId: EnduringAgentIdSchema.optional(),
   plannedExecutionName: z.string().optional(),
+  superExclusive: z.boolean().optional(),
   chainDepth: z.number().int().nonnegative().optional(),
   onApprovalRequired: z.enum(['auto', 'fail', 'pause']).optional(),
   meetingParticipant: JsonValueSchema.optional(),

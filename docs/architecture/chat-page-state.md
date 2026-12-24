@@ -1,9 +1,10 @@
 # Chat page state contract
 
-The new chat page is built beside the current page in `src/frontend/chat`. It is
-not mounted at `/chat` yet. This page says how the new page, its parts and the
-server agree on what is shown. How the server keeps its side is in
-[Sending a message](./chat-sending.md).
+The new chat page is built beside the current page in `src/frontend/chat` and
+opens at `/chat/new`, not at `/chat` yet. `usesNewFrame` in `addresses.ts` is the
+one place that says which addresses have the new left column. This page says how the new page, its parts and the
+server agree on what is shown. How the server keeps its
+side is in [Sending a message](./chat-sending.md).
 
 ## Owners
 
@@ -135,6 +136,41 @@ place where it was left, else at the first message after the last seen one, also
 when that is more than a page back. While a chat that was opened before is being
 brought up to date it is `catchingUp`; this ends with the first `ping` that
 covers the numbers from `hello`.
+
+## The list
+
+The list is read in pages. Only the first one is read when the page opens, the
+next ones as the person scrolls near the end, and as many again as were shown
+after a gap. The whole list and the search or filter that is shown are then read
+together and replaced in one step, so nothing is empty in between. "All chats"
+(choose all, delete all, grouped by folder) reads to the end first (`showAll`).
+A search asks the server when the typing pauses; until then it shows what is
+known.
+
+The first page of the last visit is kept on the device and stands there in the
+first picture, before the server answers. The server's answer replaces it whole.
+It is not kept where several people sign in, because the next visit may be of
+somebody else, and it is forgotten as soon as the server refuses the list.
+
+A working chat's row says its last step. The server sends the step as a sentence
+of the catalogs with its values (`ChatActivity`), so every window says it in its
+own language.
+
+The parts in `src/frontend/chat/list` place the rows by known heights without
+asking the browser and draw only those near the view. While the pointer rests over
+the list every chat and every opened helper keeps its place (`heldEntries`,
+`heldHelpers`); what changed shows inside the rows. The order follows when the
+pointer leaves, when the person writes somewhere or goes to another window, and
+when an action was done with a chat.
+
+The rows of helpers are not in the list. They come when a person opens the helpers
+of a chat (`helpersOf`) and stand among the other rows of the state, so that a
+row, its menu and "Stop" know a helper the same way as a chat.
+
+A chat that is being stopped or duplicated says so in its row (`state.doing`,
+taken from the own changes on top of the server's copy). What can be done with
+chats is decided in one place, `actionsFor`: the menu, the bar for several chats
+and the keys ask it.
 
 ## Drafts
 

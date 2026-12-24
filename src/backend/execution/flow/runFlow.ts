@@ -120,7 +120,7 @@ export async function runFlow(input: FlowRunInput): Promise<FlowRunResult> {
   if (getHarnessExecution()) input = { ...input, mode: 'ephemeral', conversationId: undefined, runId: undefined,
     abortSignal: getHarnessExecution()!.signal };
   const signal = combineAbortSignals(input.abortSignal, input.executionAuthority?.signal);
-  return withWorkspaceRunAdmission({ runId: input.runId, signal }, () => withClaimedFlowRunAdmission(input,
+  return withWorkspaceRunAdmission({ runId: input.runId, superExclusive: input.superExclusive, signal }, () => withClaimedFlowRunAdmission(input,
     (admission) => withFlowRunCaller(() => runFlowAdmitted(input, admission))));
 }
 
@@ -1402,7 +1402,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                 if (callsToAnswer.includes(call)) continue;
                 sharedState.messages.push({
                   id: crypto.randomUUID(),
-                  role: 'tool',
+                  role: 'tool', toolFailed: true,
                   tool_call_id: call.id,
                   content: JSON.stringify({ status: 'Not executed', reason: 'A different handoff was chosen this turn.' }),
                   timestamp: Date.now(),

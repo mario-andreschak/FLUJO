@@ -123,6 +123,10 @@ export function createAppTheme(mode: PaletteMode) {
     components: {
       MuiCssBaseline: {
         styleOverrides: {
+          /** MUI says `inherit`. With that the browser can not reuse the style of one element for the next like it. */
+          '*, *::before, *::after': {
+            boxSizing: 'border-box',
+          },
           html: {
             colorScheme: mode,
             backgroundColor: colors.page,

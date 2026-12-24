@@ -411,13 +411,13 @@ it('streams the rest of a self-orchestrated step after the app\'s result without
 
 describe('a picture in the app\'s result', () => {
   const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
-  const withPicture = (receipt: string) => [{ type: 'tool_result', content: [
+  const withPicture = (receipt: string, failed: boolean) => [{ type: 'tool_result', is_error: failed, content: [
     { type: 'text', text: receipt }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] }];
 
-  async function answerWithPicture(flow: string, receipt: string) {
+  async function answerWithPicture(flow: string, receipt: string, failed = false) {
     const first = await (await postMessages({ model: `flow-${flow}`, messages: [question] })).json();
     const call = first.content.find((block: { type: string }) => block.type === 'tool_use');
-    const [result] = withPicture(receipt);
+    const [result] = withPicture(receipt, failed);
     return (await postMessages({ model: `flow-${flow}`, messages: [question, { role: 'assistant', content: first.content },
       { role: 'user', content: [{ ...result, tool_use_id: call.id }] }] })).json();
   }
@@ -437,5 +437,22 @@ describe('a picture in the app\'s result', () => {
     const second = await answerWithPicture('self-loop-flow', 'RECEIPT-18');
     expect(second.content.map((block: { text?: string }) => block.text ?? '').join('')).toContain('The marker says RECEIPT-18.');
     expect(self.results).toEqual([{ content: [{ type: 'text', text: 'RECEIPT-18' }, { type: 'image', data: PNG, mimeType: 'image/png' }] }]);
+  });
+
+  it('reaches the step\'s model also when the app\'s tool failed, and the result is marked as failed', async () => {
+    await answerWithPicture('marker-flow', 'Button not found, see screenshot', true);
+    const turns = model.calls[1].messages.filter(message => message.role !== 'system');
+    expect(turns.at(-2)).toMatchObject({ role: 'tool', content: 'Error: Button not found, see screenshot' });
+    expect(turns.at(-1)).toMatchObject({ role: 'user', content: expect.arrayContaining([{ type: 'image_url', image_url: { url: `data:image/png;base64,${PNG}` } }]) });
+    const saved = [...FlowExecutor.conversationStates.values()].flatMap(state => state.messages)
+      .find(message => message.role === 'tool' && message.content === 'Error: Button not found, see screenshot');
+    expect(saved).toMatchObject({ toolFailed: true, media: [expect.objectContaining({ type: 'image' })] });
+  });
+
+  it('reaches a model with its own tool loop also when the app\'s tool failed', async () => {
+    const self = selfLoopModel();
+    mockAdapter.current = self.adapter;
+    await answerWithPicture('self-loop-flow', 'Button not found, see screenshot', true);
+    expect(self.results).toEqual([{ content: [{ type: 'text', text: 'Button not found, see screenshot' }, { type: 'image', data: PNG, mimeType: 'image/png' }], isError: true }]);
   });
 });

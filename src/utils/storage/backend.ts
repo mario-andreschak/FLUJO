@@ -19,6 +19,7 @@ import { publishConversation, conversationJsonChunks, recordConversationSnapshot
   fenceConversationPublication, retryConversationPublication } from '@/backend/execution/flow/conversationPublication';
 import { withConversationPublicationIntent, conversationPublicationIO } from '@/backend/execution/flow/conversationPublicationIO';
 import { canonicalRealpath } from '../realpath';
+import { noteSaved } from './saveNotices';
 
 const log = createLogger('utils/storage/backend');
 
@@ -346,6 +347,7 @@ export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () 
 
     try {
       await run;
+      noteSaved(key);
       log.verbose(`Successfully saved item to: ${filePath}`); // Changed to verbose
     } catch (error) {
       log.error(`Error saving item with key "${key}" to ${filePath}:`, error);
@@ -497,6 +499,7 @@ export async function clearItem(key: StorageKey): Promise<void> {
       }
     }
   });
+  noteSaved(key);
 }
 
 // --- Per-item collections --------------------------------------------------
@@ -991,6 +994,7 @@ export async function saveCollectionItem<T>(collection: string, id: string, valu
   try {
     await runInWriteChain(`${collection}/${id}`, () =>
       writeFileAtomic(filePath, JSON.stringify(value, null, 2)));
+    noteSaved(collection);
     log.verbose(`Successfully saved collection item: ${filePath}`);
   } catch (error) {
     log.error(`Error saving collection item "${collection}/${id}" to ${filePath}:`, error);
@@ -1057,6 +1061,26 @@ export async function deleteCollectionItem(collection: string, id: string): Prom
       log.verbose(`Collection item "${collection}/${id}" not found at ${filePath}, nothing to delete.`);
     }
   });
+}
+
+/** The ids of a collection in alphabetical order, without reading the items. */
+export async function listCollectionItemIds(collection: string): Promise<string[]> {
+  let entries: string[];
+  try {
+    entries = await fs.readdir(getCollectionDir(collection));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  return entries
+    .filter((entry) => entry.endsWith('.json') && !entry.includes('.tmp.') && !entry.includes('.corrupted.'))
+    .map((entry) => entry.slice(0, -'.json'.length))
+    .sort();
+}
+
+/** Removes a collection with everything in it. */
+export async function deleteCollection(collection: string): Promise<void> {
+  await withWorkspaceMutation(() => fs.rm(getCollectionDir(collection), { recursive: true, force: true }));
 }
 
 export async function listCollectionItems<T>(collection: string): Promise<T[]> {

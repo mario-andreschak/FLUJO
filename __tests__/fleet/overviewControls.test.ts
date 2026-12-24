@@ -17,10 +17,7 @@ jest.mock('@/backend/services/fleet/machines', () => ({
 jest.mock('@/backend/services/fleet/client', () => ({
   ...jest.requireActual('@/backend/services/fleet/client'),
   fleetJson: (...args: unknown[]) => mockFleetJson(...args),
-}));
-jest.mock('@/backend/services/fleet/routes', () => ({
-  ...jest.requireActual('@/backend/services/fleet/routes'),
-  machineCardAnswers: () => mockCardAnswers(),
+  machineAnswers: () => mockCardAnswers(),
 }));
 jest.mock('@/backend/services/fleet/swarms', () => ({ listFleetSwarms: async () => [], isAnyUltrateamWorking: async () => false }));
 jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: async () => ({ models: [] }) }));
@@ -131,6 +128,13 @@ describe('a machine whose description runs out of time', () => {
   it('stays online and quiet with what it said before while the machine itself answers', async () => {
     const view = await viewAfterTimeout(laptopLink());
     expect(view).toMatchObject({ state: 'online', slowDescriptionAt: new Date(started).toISOString(), resources: { models: 1 } });
+    expect(view.problem).toBeUndefined();
+  });
+
+  it('is online and slow, not offline, also when it never got to describe itself since FLUJO started', async () => {
+    mockFleetJson.mockRejectedValueOnce(FleetError.of('PEER_TIMEOUT', 'The other machine did not answer in time.'));
+    const view = await machine.run(() => machineView(laptopLink(), 'my-key', { force: true }));
+    expect(view).toMatchObject({ state: 'online', slowDescriptionAt: expect.any(String) });
     expect(view.problem).toBeUndefined();
   });
 

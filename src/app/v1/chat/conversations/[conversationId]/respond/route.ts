@@ -5,7 +5,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { withDecidedRun } from '@/backend/execution/flow/decidedRun';
 import { SharedState } from '@/backend/execution/flow/types';
 import { StorageKey } from '@/shared/types/storage';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
@@ -211,14 +211,13 @@ async function POST_handler(
   const humanContext = { answer: human, channel: 'chat' as const };
   log.info(`Processing response action`, { requestId, conversationId, action, toolCallId });
 
-  return withConversationExecutionLock(conversationId, async () => {
+  return withDecidedRun(conversationId, async (sharedState) => {
     try {
     const storageKey = `conversations/${conversationId}` as StorageKey;
 
-    // 1. Re-load the authoritative state only after acquiring the same lease as
-    // Persona anonymization. The earlier read guarded process-local registries;
-    // it must not authorize this durable, side-effecting resume path.
-    const sharedState: SharedState | undefined = await loadConversationState(conversationId);
+    // 1. `sharedState` was read after acquiring the same lease as Persona
+    // anonymization. The earlier read guarded process-local registries; it must
+    // not authorize this durable, side-effecting resume path.
 
     // 2. Validate state
     if (!sharedState) {

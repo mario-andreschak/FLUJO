@@ -138,6 +138,7 @@ function loadFlujo() {
     ...require('@/backend/execution/flow/runFlow') as typeof import('@/backend/execution/flow/runFlow'),
     ...require('@/backend/execution/flow/runAdmission') as typeof import('@/backend/execution/flow/runAdmission'),
     ...require('@/backend/execution/flow/toolApprovalGate') as typeof import('@/backend/execution/flow/toolApprovalGate'),
+    ...require('@/backend/execution/flow/cancellationCoordinator') as typeof import('@/backend/execution/flow/cancellationCoordinator'),
     ...require('@/backend/execution/flow/conversationExecutionLock') as typeof import('@/backend/execution/flow/conversationExecutionLock'),
     ...require('@/backend/execution/flow/loadConversationState') as typeof import('@/backend/execution/flow/loadConversationState'),
     ...require('@/backend/execution/flow/conversationFiles') as typeof import('@/backend/execution/flow/conversationFiles'),
@@ -299,6 +300,16 @@ function requestFor(conversationId: string, method: string, path = '', body?: un
 async function send(route: 'inject' | 'respond' | 'truncate', conversationId: string, body: unknown) {
   const response = await flujo[route].POST(requestFor(conversationId, 'POST', `/${route}`, body), { params: Promise.resolve({ conversationId }) });
   return { status: response.status, body: await response.json() };
+}
+/** The tools of the app work from now on until the returned function is called. */
+function slowTool(): () => void {
+  let finish!: () => void;
+  const finished = new Promise<void>((resolve) => { finish = resolve; });
+  mockCallTool.mockImplementation(async (server: string) => {
+    if (server === 'srv') await finished;
+    return { success: true, data: { content: [{ type: 'text', text: 'sent' }] } };
+  });
+  return finish;
 }
 /** Nothing of this chat can be written from now on, until the returned function is called. */
 function fillDisk(conversationId: string): () => void {
@@ -523,11 +534,7 @@ it('takes an approval at once, however long its tool runs, and shows that the ch
   void start('slow-tool', chatFlow('slow-tool', 'Ask main.'), { requireApproval: true });
   const [open] = await matters();
   await restart();
-  let finish: () => void = () => undefined;
-  mockCallTool.mockImplementation(async (server: string) => {
-    if (server === 'srv') await new Promise<void>((resolve) => { finish = resolve; });
-    return { success: true, data: { content: [{ type: 'text', text: 'sent' }] } };
-  });
+  const finish = slowTool();
   expect(await answer(open.id, { action: 'approve' })).toMatchObject({ input: { outcome: 'answered', answer: { action: 'approve' } } });
   await waitUntil(() => toolCalls('send_it').length === 1);
   expect(await openMatters()).toEqual([]);
@@ -535,6 +542,19 @@ it('takes an approval at once, however long its tool runs, and shows that the ch
   expect(status).toBe('running');
   finish();
   expect(resultOf(await finished('slow-tool'), 'Askmain_0_0')).toEqual([expect.stringContaining('sent')]);
+});
+
+it('holds other work back from the approved tool to the end of a Super-Exclusive run', async () => {
+  script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'send_it') }]] };
+  void start('alone', chatFlow('alone', 'Ask main.'), { requireApproval: true, superExclusive: true });
+  const [open] = await matters();
+  await restart();
+  const finish = slowTool();
+  await answer(open.id, { action: 'approve' });
+  const other = flujo.withWorkspaceRunAdmission({}, async () => flujo.getConversationStates().get('alone')!.status);
+  finish();
+  expect(await other).toBe('completed');
+  expect(resultOf(await finished('alone'), 'Askmain_0_0')).toEqual([expect.stringContaining('sent')]);
 });
 
 it('shows why an answered chat cannot go on, instead of waiting for nothing', async () => {

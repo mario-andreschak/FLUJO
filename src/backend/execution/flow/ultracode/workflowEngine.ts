@@ -18,7 +18,7 @@ import { invokeStepTool } from '../toolLoading/stepToolInvoker';
 import { liveSessionToolIdentities } from '../handlers/liveToolIdentities';
 import type { SessionToolIdentities } from '../handlers/toolNamespace';
 import { combineAbortSignals } from '../combineAbortSignals';
-import { MAX_TIMER_MS } from '../retryAfter';
+import { MAX_TIMER_MS, usageLimitResetAt } from '../retryAfter';
 import type { StepToolsSnapshot } from '../toolSets';
 import { startHelper, type HelperRequest } from '../helperAgents/startHelper';
 import { deliverWorkflowResult } from './workflowDelivery';
@@ -201,21 +201,6 @@ function addUsage(total: WorkflowUsage, usage: WorkflowUsage | undefined): void 
 
 const USAGE_LIMIT = /(usage|session|message|token)[\s_-]{0,3}limit|limit reached|reached your limit|resets? (at|in|on)\b/i;
 const USED_UP = /insufficient[\s_-]?(quota|credits?|balance)|out of credits|credit balance|exceeded your [a-z ]{0,24}quota/i;
-
-/** When a usage limit says it resets, e.g. "resets in 3 hours" or "try again in 20 minutes". */
-export function usageLimitResetAt(message: string, now: number = Date.now()): number | undefined {
-  const relative = /\b(?:in|after)\s+(\d+(?:\.\d+)?)\s*(second|minute|hour|day)s?\b/i.exec(message);
-  if (relative) {
-    const unit = { second: 1_000, minute: 60_000, hour: 3_600_000, day: 86_400_000 }[relative[2].toLowerCase() as 'second'];
-    return now + Math.round(Number(relative[1]) * unit);
-  }
-  const iso = /\b(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)\b/.exec(message);
-  if (iso) {
-    const at = Date.parse(iso[1]);
-    if (Number.isFinite(at) && at > now) return at;
-  }
-  return undefined;
-}
 
 export type HelperFailureKind = 'usage-limit' | 'used-up' | 'other';
 
