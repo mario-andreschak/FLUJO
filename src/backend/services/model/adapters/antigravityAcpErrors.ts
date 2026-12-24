@@ -13,7 +13,7 @@ import { antigravitySuspension, type AntigravitySignInError } from './antigravit
  */
 
 export interface AntigravityProblemDetail {
-  /** The installed CLI version, for the outdated and newer-major texts. */
+  /** The installed CLI version, for the texts about it. */
   version?: string;
   /** The effort levels the model offers, for `effort_unavailable`. */
   levels?: readonly string[];
@@ -73,7 +73,7 @@ function problemText(code: AntigravityProblemCode, detail: AntigravityProblemDet
     case 'google_refused': return 'Google\'s Antigravity service refused this request, for example because it is not offered in this country or for this account. Trying again may not help; check the account or key with Google.';
     case 'network': return 'Antigravity could not reach Google. Check the internet connection.';
     case 'protocol': return 'The Antigravity CLI sent something FLUJO could not read; it was restarted.';
-    case 'agent_not_applied': return 'The Antigravity CLI did not apply FLUJO\'s private agent, so FLUJO stopped before sending anything. Update FLUJO.';
+    case 'agent_not_applied': return `Antigravity ${detail.version ?? 'on this computer'} does not keep to the limits FLUJO sets for it, so FLUJO sent it nothing. Update FLUJO. Until then, choose another AI model.`;
     case 'unbound_tool': return 'Antigravity CLI attempted an unbound native tool.';
     case 'memory_wait_expired': return 'This computer is short on memory for another Antigravity conversation; FLUJO waited and will try again on the next run.';
     case 'sign_in_in_progress': return 'Antigravity is signing in or out on this computer; FLUJO continues when it is done.';
