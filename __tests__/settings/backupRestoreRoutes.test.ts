@@ -47,9 +47,11 @@ const flowFiles = new Map<string, unknown>();
 const conversationFiles = new Map<string, unknown>();
 
 jest.mock('@/utils/storage/backend', () => ({
-  loadItem: (...args: unknown[]) => loadItemMock(...args),
+  loadItem: (key: string, ...args: unknown[]) => key.startsWith('conversations/')
+    ? loadCollectionItemMock('conversations', key.slice('conversations/'.length), ...args) : loadItemMock(key, ...args),
   loadItemForBackup: (...args: unknown[]) => loadItemMock(...args),
-  saveItem: (...args: unknown[]) => saveItemMock(...args),
+  saveItem: (key: string, ...args: unknown[]) => key.startsWith('conversations/')
+    ? saveCollectionItemMock('conversations', key.slice('conversations/'.length), ...args) : saveItemMock(key, ...args),
   saveCollectionItem: (...args: unknown[]) => saveCollectionItemMock(...args),
   loadCollectionItem: (...args: unknown[]) => loadCollectionItemMock(...args),
   listCollectionItemEntriesStrict: jest.fn(async (collection: string) =>
@@ -143,7 +145,7 @@ beforeEach(() => {
   flowFiles.clear();
   for (const f of flowsData) flowFiles.set((f as { id: string }).id, f);
   conversationFiles.clear();
-  conversationFiles.set('conversation-1', { conversationId: 'conversation-1', messages: [{ role: 'user', content: 'hello' }] });
+  conversationFiles.set('conversation-1', { conversationId: 'conversation-1', messages: [{ id: 'u-1', role: 'user', content: 'hello', timestamp: 1 }] });
   conversationFiles.set('conversation-2', { conversationId: 'conversation-2', messages: [] });
   (global as unknown as { __flujo_flowsCache: unknown }).__flujo_flowsCache = null;
   (global as unknown as { __flujo_flowsMigration: unknown }).__flujo_flowsMigration = undefined;

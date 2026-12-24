@@ -1,0 +1,551 @@
+import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
+import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
+import { freezeFinishedMessage, freezeFinishedMessages } from './conversationMessages';
+import {
+  chatHistory,
+  isInModelContext,
+  mergeShownMessages,
+  setChatHistory,
+  tellsContextUsage,
+  tellsMachine,
+  type ChatHistory,
+  type LogPosition,
+} from './shownMessages';
+import type { ConversationMessageSegment, FlujoChatMessage } from '@/shared/types/chat';
+import {
+  assertSafeCollectionId,
+  getCollectionItemStats,
+  listCollectionItemEntriesStrict,
+  loadItem,
+  loadItemForBackup,
+  saveItem,
+  withConversationSnapshot,
+} from '@/utils/storage/backend';
+import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import type { StorageKey } from '@/shared/types/storage';
+import { publishConversation } from './conversationPublication';
+import { withConversationPublicationIntent } from './conversationPublicationIO';
+import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
+import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { createLogger } from '@/utils/logger';
+
+/**
+ * The saved form of a chat. `<id>.json` holds everything but the messages; it names the
+ * message files, each with up to 200 messages or 1 MB. A message file never changes: a save
+ * writes the groups that are new under new names, then replaces `<id>.json`, and only then
+ * removes the files it no longer names. So a crash at any point leaves a whole chat.
+ */
+const log = createLogger('backend/execution/flow/conversationFiles');
+
+export const CONVERSATION_FILE_FOLDERS = Object.freeze({
+  states: 'conversations',
+  logs: 'conversation-logs',
+  messages: 'conversation-messages',
+  summaries: 'conversation-summaries',
+});
+
+const COLLECTION = CONVERSATION_FILE_FOLDERS.states;
+const LOG_FOLDER = CONVERSATION_FILE_FOLDERS.logs;
+const MESSAGE_FOLDER = CONVERSATION_FILE_FOLDERS.messages;
+const SUMMARY_FOLDER = CONVERSATION_FILE_FOLDERS.summaries;
+const SEGMENT_MESSAGES = 200;
+const SEGMENT_BYTES = 1024 * 1024;
+const FILES_AT_ONCE = 8;
+const SEPARATELY_SAVED = new Set(['messages', 'openMessage']);
+
+/** What `<id>.json` holds: the state, and where its messages are. */
+type SavedChat = Record<string, unknown> & {
+  messages?: FlujoChatMessage[];
+  messageSegments?: ConversationMessageSegment[];
+  /** Messages for the AI that the chat never shows, with their place among the ones it is given. */
+  systemMessages?: Array<{ index: number; message: FlujoChatMessage }>;
+  /** Everything in the log up to here is part of the messages. Without it the whole log has to be read. */
+  coveredLogPosition?: LogPosition;
+};
+
+/** A saved chat without its messages. The type keeps it from being saved as if it had none. */
+export type ConversationMetadata<T> = Omit<T, 'messages' | 'openMessage'> & Pick<SavedChat, 'messageSegments' | 'coveredLogPosition'>;
+
+export interface ConversationMessagePageQuery {
+  limit: number;
+  before?: string;
+  after?: string;
+  around?: string;
+}
+
+export interface ConversationMessagePage {
+  messages: FlujoChatMessage[];
+  totalCount: number;
+  startIndex: number;
+  endIndex: number;
+  hasMoreBefore: boolean;
+  hasMoreAfter: boolean;
+}
+
+export class ConversationMessageNotFoundError extends Error {
+  constructor(readonly messageId: string) {
+    super(`Conversation message not found: ${messageId}`);
+    this.name = 'ConversationMessageNotFoundError';
+  }
+}
+
+const databaseDirectory = () => path.join(getWorkspaceDataDir(), 'db');
+
+export const conversationStateFiles = () => path.join(databaseDirectory(), COLLECTION);
+export const conversationLogFiles = () => path.join(databaseDirectory(), LOG_FOLDER);
+export const conversationSummaryFiles = () => path.join(databaseDirectory(), SUMMARY_FOLDER);
+export const portableConversationStateFiles = () => path.posix.join('db', COLLECTION);
+
+export function portableConversationStateFile(conversationId: string): string {
+  assertSafeCollectionId(conversationId);
+  return path.posix.join(portableConversationStateFiles(), `${conversationId}.json`);
+}
+
+export function conversationIdFromPortableStateFile(relative: string): string | undefined {
+  const prefix = `${portableConversationStateFiles()}/`;
+  if (!relative.startsWith(prefix) || !relative.endsWith('.json')) return undefined;
+  const conversationId = relative.slice(prefix.length, -'.json'.length);
+  if (!conversationId || conversationId.includes('/')) return undefined;
+  assertSafeCollectionId(conversationId);
+  return conversationId;
+}
+
+export function conversationMessageFiles(conversationId: string): string {
+  assertSafeCollectionId(conversationId);
+  return path.join(databaseDirectory(), MESSAGE_FOLDER, conversationId);
+}
+
+export function conversationStateFile(conversationId: string): string {
+  assertSafeCollectionId(conversationId);
+  return path.join(conversationStateFiles(), `${conversationId}.json`);
+}
+
+export function conversationLogFile(conversationId: string): string {
+  assertSafeCollectionId(conversationId);
+  return path.join(conversationLogFiles(), `${conversationId}.jsonl`);
+}
+
+function conversationSummaryFile(conversationId: string): string {
+  assertSafeCollectionId(conversationId);
+  return path.join(conversationSummaryFiles(), `${conversationId}.json`);
+}
+
+function conversationStorageKey(conversationId: string): StorageKey {
+  assertSafeCollectionId(conversationId);
+  return `${COLLECTION}/${conversationId}` as StorageKey;
+}
+
+function segmentStorageKey(conversationId: string, file: string): StorageKey {
+  assertSafeCollectionId(conversationId);
+  assertSafeCollectionId(file.slice(0, -'.json'.length));
+  return `${MESSAGE_FOLDER}/${conversationId}/${file.slice(0, -'.json'.length)}` as StorageKey;
+}
+
+const publicationKey = (conversationId: string) => workspaceCacheKey('conversation-publication', conversationId);
+
+type MessageGroup = { messages: readonly FlujoChatMessage[]; bytes: number; saved?: { home: string; segment: ConversationMessageSegment } };
+const host = globalThis as typeof globalThis & {
+  /** The saved group that begins with a message, for as long as that message is in memory. */
+  __flujoSavedMessageGroupsV1?: WeakMap<object, MessageGroup>;
+};
+const savedGroups = host.__flujoSavedMessageGroupsV1 ??= new WeakMap();
+
+function jsonBytes(value: unknown): number {
+  if (typeof value === 'string') return Buffer.byteLength(value) + 2;
+  if (value === null || typeof value !== 'object') return 8;
+  let bytes = 2;
+  for (const [key, child] of Object.entries(value)) bytes += key.length + 4 + jsonBytes(child);
+  return bytes;
+}
+
+function idMark(id: string): number {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < id.length; index++) hash = Math.imul(hash ^ id.charCodeAt(index), 0x01000193);
+  return (hash ^ (hash >>> 16)) & 0xffff;
+}
+
+function idMarks(messages: readonly FlujoChatMessage[]): string {
+  const marks = Buffer.alloc(messages.length * 2);
+  messages.forEach((message, index) => marks.writeUInt16LE(idMark(message.id), index * 2));
+  return marks.toString('base64');
+}
+
+function mayHoldMessage(segment: ConversationMessageSegment, id: string): boolean {
+  const mark = idMark(id), marks = Buffer.from(segment.idMarks, 'base64');
+  for (let offset = 0; offset + 1 < marks.length; offset += 2) if (marks.readUInt16LE(offset) === mark) return true;
+  return false;
+}
+
+/**
+ * Keeps every group that is saved unchanged. New messages can no longer change in place, and join
+ * the group before them while it has room. Other work runs after each new group.
+ */
+async function groupMessages(home: string, messages: readonly FlujoChatMessage[], present: ReadonlySet<string>): Promise<MessageGroup[]> {
+  const groups: MessageGroup[] = [];
+  let open: { messages: FlujoChatMessage[]; bytes: number } | undefined;
+  for (let at = 0; at < messages.length;) {
+    const saved = savedGroups.get(messages[at]);
+    if (saved?.saved?.home === home && present.has(saved.saved.segment.file)
+      && saved.messages.every((message, index) => message === messages[at + index])) {
+      groups.push(saved);
+      open = undefined;
+      at += saved.messages.length;
+      continue;
+    }
+    const message = freezeFinishedMessage(messages[at++]), bytes = jsonBytes(message);
+    const last = groups.at(-1);
+    if (last && last.messages.length < SEGMENT_MESSAGES && last.bytes + bytes <= SEGMENT_BYTES) {
+      if (!open) groups[groups.length - 1] = open = { messages: [...last.messages], bytes: last.bytes };
+      open.messages.push(message);
+      open.bytes += bytes;
+    } else {
+      if (open) await nextTurn();
+      groups.push(open = { messages: [message], bytes });
+    }
+  }
+  return groups;
+}
+
+async function filesOf(home: string): Promise<string[]> {
+  try { return await fs.readdir(home); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+async function saveGroup(conversationId: string, home: string, position: number, group: MessageGroup): Promise<void> {
+  if (group.saved) return;
+  const { messages, bytes } = group, first = messages[0], last = messages[messages.length - 1];
+  const file = `${position}-${randomUUID()}.json`;
+  await saveItem(segmentStorageKey(conversationId, file), messages);
+  group.saved = { home, segment: { file, count: messages.length, bytes, idMarks: idMarks(messages),
+    firstId: first.id, lastId: last.id, firstAt: first.timestamp, lastAt: last.timestamp,
+    ...(messages.some(message => isInModelContext(message) && tellsContextUsage(message)) ? { tellsContextUsage: true } : {}),
+    ...(messages.some(message => isInModelContext(message) && tellsMachine(message)) ? { tellsMachine: true } : {}) } };
+}
+
+/** Settles only when no task is running any more, also after a failure. */
+async function eachAtOnce<T>(items: readonly T[], task: (item: T, index: number) => Promise<void>): Promise<void> {
+  let next = 0;
+  const workers = await Promise.allSettled(Array.from({ length: Math.min(FILES_AT_ONCE, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      try { await task(items[index], index); }
+      catch (error) { next = items.length; throw error; }
+    }
+  }));
+  const failed = workers.find(worker => worker.status === 'rejected');
+  if (failed) throw failed.reason;
+}
+
+interface CapturedChat {
+  messages: readonly FlujoChatMessage[];
+  logged: readonly FlujoChatMessage[];
+  history: ChatHistory;
+}
+
+/** The chat's messages at this moment. */
+export function captureChat(state: object): CapturedChat {
+  const history = chatHistory(state);
+  return { messages: ((state as SavedChat).messages ?? []).slice(), logged: history.logged.list().slice(), history };
+}
+
+function holdsEvery(logged: readonly FlujoChatMessage[], messages: readonly FlujoChatMessage[]): boolean {
+  const ids = new Set(logged.map(message => message.id));
+  return messages.every(message => message.role === 'system' || ids.has(message.id));
+}
+
+/**
+ * Saves a captured chat inside its publication. `metadata` is the captured rest of the state.
+ * A chat whose log does not hold its messages yet is saved in one piece, so that FLUJO 3.51.4
+ * and older, which know only the log and the one piece, can always open what they find.
+ */
+export async function writeConversationFile(conversationId: string, metadata: object, chat: CapturedChat): Promise<void> {
+  const home = conversationMessageFiles(conversationId), state = withoutSavedForm(metadata as SavedChat);
+  await withWorkspaceMutation(() => withConversationPublicationIntent(conversationId, async () => {
+    const present = await filesOf(home);
+    const { covered } = chat.history;
+    chat.history.holdsChat ||= holdsEvery(chat.logged, chat.messages);
+    const groups: MessageGroup[] = [];
+    let saved: SavedChat = { ...state, messages: chat.messages as FlujoChatMessage[] };
+    try {
+      if (covered && covered.offset > 0 && chat.history.holdsChat) {
+        groups.push(...await groupMessages(home, mergeShownMessages(chat.logged, chat.messages), new Set(present)));
+        await eachAtOnce(groups, (group, index) => saveGroup(conversationId, home, index, group));
+        const systemMessages = chat.messages.flatMap((message, index) => message.role === 'system' ? [{ index, message }] : []);
+        saved = {
+          ...state,
+          messages: [],
+          messageSegments: groups.map(group => group.saved!.segment),
+          ...(systemMessages.length > 0 ? { systemMessages } : {}),
+          coveredLogPosition: covered,
+        };
+      }
+      await saveItem(conversationStorageKey(conversationId), saved);
+    } catch (error) {
+      await removeUnnamedFiles(conversationId, home);
+      throw error;
+    }
+    for (const group of groups) savedGroups.set(group.messages[0], group);
+    const named = new Set(groups.map(group => group.saved!.segment.file));
+    await removeFiles(home, present.filter(file => !named.has(file)));
+  }));
+}
+
+/** Files a save no longer names. One that cannot be removed now is found again by the next save. */
+async function removeFiles(home: string, files: readonly string[]): Promise<void> {
+  await eachAtOnce(files, async file => {
+    try { await retryTransientFileOperation(() => fs.unlink(path.join(home, file)), { label: 'chat-messages-cleanup' }); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log.warn('An unused chat message file stays until the next save', { file, error });
+    }
+  });
+}
+
+/**
+ * A save that failed leaves nothing behind, so a full disk does not get fuller with every attempt.
+ * The chat on the disk decides what stays: it may have been replaced before the failure.
+ */
+async function removeUnnamedFiles(conversationId: string, home: string): Promise<void> {
+  try {
+    const saved = await loadItemForBackup<SavedChat | undefined>(conversationStorageKey(conversationId), undefined);
+    const named = new Set(saved?.messageSegments?.map(segment => segment.file));
+    await removeFiles(home, (await filesOf(home)).filter(file => !named.has(file)));
+  } catch (error) { log.warn('Message files of a failed save stay until the next save', { conversationId, error }); }
+}
+
+export function saveConversationFile<T>(conversationId: string, value: T): Promise<void> {
+  if (value === null || typeof value !== 'object') return saveItem(conversationStorageKey(conversationId), value);
+  const chat = captureChat(value);
+  return publishConversation(publicationKey(conversationId), value,
+    metadata => writeConversationFile(conversationId, metadata as object, chat), SEPARATELY_SAVED);
+}
+
+/** The message files a saved chat uses, unless it carries its messages itself (3.51.4 and older). */
+function segmentsOf(saved: SavedChat): ConversationMessageSegment[] | undefined {
+  return Array.isArray(saved.messageSegments) && !saved.messages?.length ? saved.messageSegments : undefined;
+}
+
+async function readSegment(home: string, conversationId: string, segment: ConversationMessageSegment): Promise<FlujoChatMessage[] | undefined> {
+  let messages: FlujoChatMessage[] | undefined;
+  try { messages = await loadItemForBackup<FlujoChatMessage[] | undefined>(segmentStorageKey(conversationId, segment.file), undefined); }
+  catch (error) { log.warn('A chat message file could not be read', { conversationId, file: segment.file, error }); }
+  if (!Array.isArray(messages) || messages.length === 0 || messages.length !== segment.count) return undefined;
+  freezeFinishedMessages(messages);
+  savedGroups.set(messages[0], { messages, bytes: segment.bytes, saved: { home, segment } });
+  return messages;
+}
+
+async function readSegments(conversationId: string, segments: readonly ConversationMessageSegment[]) {
+  const home = conversationMessageFiles(conversationId);
+  const groups: Array<FlujoChatMessage[] | undefined> = [];
+  await eachAtOnce(segments, async (segment, index) => { groups[index] = await readSegment(home, conversationId, segment); });
+  return { messages: groups.flatMap(group => group ?? []), missing: segments.filter((_, index) => !groups[index]) };
+}
+
+/** Whether every message of these files is in the chat. */
+export function holdsMessagesOf(segments: readonly ConversationMessageSegment[], shown: readonly FlujoChatMessage[]): boolean {
+  const places = new Map(shown.map((message, index) => [message.id, index]));
+  return segments.every(({ firstId, lastId, count }) => (places.get(lastId) ?? -1) - (places.get(firstId) ?? Infinity) + 1 >= count);
+}
+
+function withMessages(saved: SavedChat, shown: FlujoChatMessage[]): SavedChat {
+  const { messageSegments: _segments, systemMessages, coveredLogPosition: _position, ...state } = saved;
+  const messages = shown.filter(isInModelContext);
+  for (const { index, message } of systemMessages ?? []) messages.splice(index, 0, message);
+  return { ...state, messages };
+}
+
+function withoutSavedForm(saved: SavedChat): SavedChat {
+  const { messageSegments: _segments, systemMessages: _system, coveredLogPosition: _position, ...state } = saved;
+  return state;
+}
+
+/** An older FLUJO saved some messages without an id. Their place names them, so every read gives them the same one. */
+function withMessageIds(chat: SavedChat): SavedChat {
+  if (!Array.isArray(chat.messages) || chat.messages.every(message => message.id)) return chat;
+  return { ...chat, messages: chat.messages.map((message, index) => message.id ? message : { ...message, id: `message-${index + 1}` }) };
+}
+
+/**
+ * Reads the messages a saved chat names. A save that finished meanwhile has removed files this
+ * read still looked for: then the newer chat is read. When files are really gone, the rest is
+ * kept and nothing counts as covered, so the log fills the gap.
+ */
+export async function withSavedMessages<T>(conversationId: string, value: T): Promise<T> {
+  if (value === null || typeof value !== 'object') return value;
+  let saved = value as SavedChat;
+  for (;;) {
+    const segments = segmentsOf(saved);
+    if (!segments) return withMessageIds(saved.messageSegments ? withoutSavedForm(saved) : saved) as T;
+    const { messages, missing } = await readSegments(conversationId, segments);
+    if (missing.length > 0) {
+      const newer = await loadItem<SavedChat | undefined>(conversationStorageKey(conversationId), undefined);
+      const names = (chat: SavedChat) => chat.messageSegments?.map(segment => segment.file).join();
+      if (newer && names(newer) !== names(saved)) { saved = newer; continue; }
+      log.error('Message files of a chat are missing; its log fills the gap', { conversationId });
+    }
+    const state = withMessages(saved, messages);
+    setChatHistory(state, messages, missing.length > 0 ? undefined : saved.coveredLogPosition);
+    Object.assign(chatHistory(state), { holdsChat: missing.length === 0, missing });
+    return state as T;
+  }
+}
+
+function pageRange(totalCount: number, query: ConversationMessagePageQuery, anchorIndex?: number): readonly [number, number] {
+  if (!Number.isSafeInteger(query.limit) || query.limit <= 0) throw new TypeError('Conversation message page limit must be a positive safe integer');
+  const anchors = [query.before, query.after, query.around].filter(value => value !== undefined);
+  if (anchors.length > 1) throw new TypeError('Conversation message page accepts one anchor');
+  if (anchors.length === 1 && anchorIndex === undefined) throw new ConversationMessageNotFoundError(anchors[0]!);
+  if (query.before !== undefined) {
+    const end = anchorIndex!;
+    return [Math.max(0, end - query.limit), end];
+  }
+  if (query.after !== undefined) {
+    const start = anchorIndex! + 1;
+    return [start, Math.min(totalCount, start + query.limit)];
+  }
+  if (query.around !== undefined) {
+    const count = Math.min(query.limit, totalCount);
+    let start = anchorIndex! - Math.floor((count - 1) / 2);
+    start = Math.max(0, Math.min(start, totalCount - count));
+    return [start, start + count];
+  }
+  return [Math.max(0, totalCount - query.limit), totalCount];
+}
+
+export function pageConversationMessages(messages: readonly FlujoChatMessage[], query: ConversationMessagePageQuery): ConversationMessagePage {
+  const anchor = query.before ?? query.after ?? query.around;
+  const anchorIndex = anchor === undefined ? undefined : messages.findIndex(message => message.id === anchor);
+  const [startIndex, endIndex] = pageRange(messages.length, query, anchorIndex === -1 ? undefined : anchorIndex);
+  return {
+    messages: messages.slice(startIndex, endIndex),
+    totalCount: messages.length,
+    startIndex,
+    endIndex,
+    hasMoreBefore: startIndex > 0,
+    hasMoreAfter: endIndex < messages.length,
+  };
+}
+
+/** A page of a saved chat, from the files it lies in. Undefined when the chat has to be read as a whole. */
+export async function readConversationMessagePage(
+  conversationId: string,
+  saved: Pick<SavedChat, 'messageSegments'>,
+  query: ConversationMessagePageQuery,
+): Promise<ConversationMessagePage | undefined> {
+  const segments = segmentsOf(saved as SavedChat);
+  if (!segments) return undefined;
+  const home = conversationMessageFiles(conversationId);
+  const groups = new Map<ConversationMessageSegment, FlujoChatMessage[]>();
+  const read = async (segment: ConversationMessageSegment) => {
+    const messages = groups.get(segment) ?? await readSegment(home, conversationId, segment);
+    if (messages) groups.set(segment, messages);
+    return messages;
+  };
+
+  const anchor = query.before ?? query.after ?? query.around;
+  const totalCount = segments.reduce((count, segment) => count + segment.count, 0);
+  let anchorIndex: number | undefined;
+  for (let index = 0, start = 0; anchor !== undefined && anchorIndex === undefined && index < segments.length; start += segments[index++].count) {
+    if (!mayHoldMessage(segments[index], anchor)) continue;
+    const messages = await read(segments[index]);
+    if (!messages) return undefined;
+    const found = messages.findIndex(message => message.id === anchor);
+    if (found >= 0) anchorIndex = start + found;
+  }
+
+  const [startIndex, endIndex] = pageRange(totalCount, query, anchorIndex);
+  const page: FlujoChatMessage[] = [];
+  let start = 0;
+  for (const segment of segments) {
+    if (start < endIndex && start + segment.count > startIndex) {
+      const messages = await read(segment);
+      if (!messages) return undefined;
+      page.push(...messages.slice(Math.max(0, startIndex - start), endIndex - start));
+    }
+    start += segment.count;
+  }
+  return { messages: page, totalCount, startIndex, endIndex, hasMoreBefore: startIndex > 0, hasMoreAfter: endIndex < totalCount };
+}
+
+export function loadConversationFileMetadata<T>(conversationId: string): Promise<ConversationMetadata<T> | undefined> {
+  return loadItem<ConversationMetadata<T> | undefined>(conversationStorageKey(conversationId), undefined);
+}
+
+export async function loadConversationFile<T>(conversationId: string, defaultValue: T): Promise<T> {
+  return withSavedMessages(conversationId, await loadItem(conversationStorageKey(conversationId), defaultValue));
+}
+
+/** The messages of a chat whose `<id>.json` was read already, some at a time, the newest first or last. */
+export async function* savedConversationMessages(
+  conversationId: string,
+  saved: object,
+  order: 'forwards' | 'backwards' = 'forwards',
+  among: (segment: ConversationMessageSegment) => unknown = () => true,
+): AsyncGenerator<readonly FlujoChatMessage[]> {
+  const segments = segmentsOf(saved as SavedChat)?.filter(among);
+  if (!segments) { yield (saved as SavedChat).messages ?? []; return; }
+  const home = conversationMessageFiles(conversationId);
+  for (const segment of order === 'forwards' ? segments : segments.toReversed()) {
+    yield await readSegment(home, conversationId, segment) ?? [];
+  }
+}
+
+/** The newest message the AI was given that `matches`, looked for in the files `among` lets through. */
+export async function findLastSavedMessage(
+  conversationId: string,
+  saved: object,
+  matches: (message: FlujoChatMessage) => boolean,
+  among?: (segment: ConversationMessageSegment) => unknown,
+): Promise<FlujoChatMessage | undefined> {
+  for await (const messages of savedConversationMessages(conversationId, saved, 'backwards', among)) {
+    const found = messages.findLast(message => isInModelContext(message) && matches(message));
+    if (found) return found;
+  }
+  return undefined;
+}
+
+export function conversationFileStats(conversationId: string) {
+  return getCollectionItemStats(COLLECTION, conversationId);
+}
+
+export function listConversationFileMetadata<T>(): Promise<Array<{ id: string; item: ConversationMetadata<T> }>> {
+  return listCollectionItemEntriesStrict<ConversationMetadata<T>>(COLLECTION);
+}
+
+/** A saved chat in one piece, as every FLUJO can read it together with its log, which also holds what a lost message file held. */
+export async function portableConversation(
+  conversationId: string,
+  saved: Record<string, unknown>,
+  readFile: (relativePath: string) => Promise<Buffer | undefined>,
+): Promise<Record<string, unknown>> {
+  const segments = segmentsOf(saved as SavedChat);
+  if (!segments) return withoutSavedForm(saved as SavedChat);
+  const shown: FlujoChatMessage[] = [];
+  for (const { file } of segments) {
+    const bytes = await readFile(path.posix.join('db', MESSAGE_FOLDER, conversationId, file));
+    if (bytes) shown.push(...JSON.parse(bytes.toString('utf8')) as FlujoChatMessage[]);
+  }
+  return withoutSavedForm(withMessages(saved as SavedChat, shown));
+}
+
+/** Saves a chat that came from elsewhere. What it says about files and logs is about another place. */
+export function restoreConversationFile(conversationId: string, conversation: Record<string, unknown>): Promise<void> {
+  return saveConversationFile(conversationId, withoutSavedForm(conversation));
+}
+
+export function withConversationFile<T, R>(
+  conversationId: string,
+  consume: (state: T | undefined) => Promise<R>,
+): Promise<R> {
+  return withConversationSnapshot<T, R>(conversationId, saved => {
+    const segments = segmentsOf((saved ?? {}) as SavedChat) ?? [];
+    return withConversationLogReadAdmission(segments.reduce((bytes, segment) => bytes + segment.bytes, 0),
+      async () => consume(await withSavedMessages(conversationId, saved)));
+  });
+}

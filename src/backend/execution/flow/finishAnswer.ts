@@ -1,5 +1,7 @@
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { SharedState } from './types';
+import { isHandoffToolCall } from './stagedHandoff';
 
 /**
  * A model can hand off to Finish without writing any answer: its last turn
@@ -70,14 +72,54 @@ export function lacksFinishAnswer(
   return true;
 }
 
+/** Where a hand-off call led, from the result the run loop gave it; undefined when it was refused or not taken. */
+function handoffTarget(callId: string, messages: readonly FlujoChatMessage[]): string | undefined {
+  const result = messages.find(message => message.role === 'tool' && message.tool_call_id === callId);
+  if (typeof result?.content !== 'string') return undefined;
+  try {
+    const { status, targetNodeId } = JSON.parse(result.content) as { status?: unknown; targetNodeId?: unknown };
+    return status === 'Handoff processed' && typeof targetNodeId === 'string' ? targetNodeId : undefined;
+  } catch { return undefined; }
+}
+
+/**
+ * The message that answers the person, from all messages of one finished turn; undefined when there is none. A message
+ * with text or media answers when it calls no tool, or when it is the last thing any step wrote and its hand-off was
+ * taken, whatever else it called: models often write the answer and call the hand-off to Finish in one message, as the
+ * run loop knows (`lacksFinishAnswer`). Text beside other tool calls, or beside a hand-off to a step that wrote after
+ * it, is no answer, and neither is a turn marked `noAnswer`.
+ *
+ * With `targetTypes`, an answer that is only in the arguments of the hand-off to Finish counts too. Only a meeting turn
+ * needs that: for every other run the run loop has already written it down as a message.
+ */
+export function finalAnswerOfTurn(
+  messages: readonly FlujoChatMessage[],
+  targetTypes?: SharedState['handoffTargetTypes'],
+): FlujoChatMessage | undefined {
+  const written = messages.filter(message => message.role === 'assistant' && !message.depth);
+  const last = written.at(-1);
+  if (!last || written.some(message => message.noAnswer)) return undefined;
+  // Only what came after it: some models use the same call ids again in every message.
+  const results = messages.slice(messages.lastIndexOf(last) + 1);
+  const taken = (last.tool_calls ?? []).flatMap(call => {
+    const target = call.type === 'function' && isHandoffToolCall(call) ? handoffTarget(call.id, results) : undefined;
+    return call.type === 'function' && target ? [{ call, target }] : [];
+  });
+  const answer = written.findLast(message => (!message.tool_calls?.length || (message === last && taken.length > 0))
+    && (hasText(message.content) || Boolean(message.media?.length)));
+  if (answer) return answer;
+  const content = answerFromHandoffArguments(taken.filter(({ target }) => targetTypes?.[target] === 'finish').map(({ call }) => call));
+  return content ? { ...last, content, tool_calls: undefined } as FlujoChatMessage : undefined;
+}
+
 /** Marks the step's latest empty model message, so the chat explains why there is no answer. */
-export function markNoAnswer(messages: readonly FlujoChatMessage[], nodeId: string | undefined): void {
+export function markNoAnswer(messages: FlujoChatMessage[], nodeId: string | undefined): void {
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];
     if (message.depth) continue;
     if (message.role === 'user') return;
     if (message.role !== 'assistant' || message.processNodeId !== nodeId) continue;
-    if (!hasText(message.content) && !message.tool_calls?.length) message.noAnswer = true;
+    if (!hasText(message.content) && !message.tool_calls?.length) messages[index] = { ...message, noAnswer: true };
     return;
   }
 }

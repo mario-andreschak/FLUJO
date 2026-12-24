@@ -2,7 +2,7 @@ import { promises as fs, constants } from 'node:fs';
 import path from 'node:path';
 import { createHash, createHmac, pbkdf2, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { StorageKey } from '@/shared/types/storage';
+import { CREDENTIAL_STORES, StorageKey } from '@/shared/types/storage';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { getDataDir } from '@/utils/paths';
 import { readPlainFile } from '@/utils/readPlainFile';
@@ -13,7 +13,7 @@ import { encodeOAuthValue, OAUTH_CREDENTIAL_FORMAT, readSourceOAuthValue } from 
 import { readOperatorSecret } from '@/utils/encryption/operatorSecret';
 import { getSystemSecret, normalizeRecoveryKey } from '@/utils/encryption/systemKey';
 import { lockServer } from '@/utils/encryption/session';
-import { CREDENTIAL_TRANSFER_STORES, transformCredentialValues, validateCredentialRecord } from './credentialTransfer';
+import { transformCredentialValues, validateCredentialRecord } from './credentialTransfer';
 import { assertLinkFreeFileParent, atomicWriteWithoutLinks } from './backupRestoreFs';
 import { withWorkspaceRecoveryCapture, withWorkspaceRecoveryMutation, type WorkspaceRecoveryOperation } from './workspaceMutationGate';
 import { isWorkerMode } from './workerMode';
@@ -27,10 +27,11 @@ type Entry = { before: string; after: string; beforeHash: string; afterHash: str
 type JournalBase = { workspace: string; id: string; createdAt: number; protection: Protection; entries: Record<string, Entry> };
 type InventoryEntry = { store: string; present: boolean };
 type Journal = JournalBase & ({ version: 1 } | { version: 2; inventory: InventoryEntry[] });
-const JOURNAL_STORES = [...CREDENTIAL_TRANSFER_STORES, StorageKey.ENCRYPTION_KEY];
+const JOURNAL_STORES: readonly string[] = [...CREDENTIAL_STORES, StorageKey.ENCRYPTION_KEY];
 // Version 1's producer attempted every one of these stores and skipped only
 // ENOENT. Its omissions witness absence only for this original inventory.
-const LEGACY_JOURNAL_STORES = ['models', 'mcp_servers', 'global_env_vars', 'registry_account', 'encryption_key'] as const;
+// A FLUJO from before outside agents wrote version 2 for these stores too.
+const LEGACY_JOURNAL_STORES: readonly string[] = ['models', 'mcp_servers', 'global_env_vars', 'registry_account', 'encryption_key'];
 export type CredentialMigrationCode = 'SOURCE_INVALID' | 'SOURCE_CHANGED' | 'RECOVERY_INVALID' | 'MIGRATION_PENDING' | 'PROFILE_UNAVAILABLE' | 'LIMIT_EXCEEDED';
 export class CredentialMigrationError extends Error {
   constructor(readonly code: CredentialMigrationCode, readonly store?: string) {
@@ -108,7 +109,7 @@ async function prepare(options: CredentialMigrationOptions, planSalt = randomByt
     const targetMetadata = await wrapKeyring(targetRing, 'user', targetPassword, protection);
     after.set(StorageKey.ENCRYPTION_KEY, Buffer.from(JSON.stringify(targetMetadata)));
     const stores: CredentialMigrationInventory['stores'] = [];
-    for (const store of CREDENTIAL_TRANSFER_STORES) {
+    for (const store of CREDENTIAL_STORES) {
       options.signal?.throwIfAborted();
       let bytes: Buffer;
       try { bytes = await readFile(fileFor(store)); }
@@ -240,11 +241,12 @@ async function readJournal(passphrase: string): Promise<Journal> {
         || Object.keys(value).sort().join(',') !== (value.version === 2 ? 'createdAt,entries,id,inventory,protection,version,workspace' : 'createdAt,entries,id,protection,version,workspace')
         || !value.entries || typeof value.entries !== 'object' || Array.isArray(value.entries)
         || !Object.hasOwn(value.entries, StorageKey.ENCRYPTION_KEY)
-        || Object.keys(value.entries).some(store => !(value.version === 2 ? JOURNAL_STORES : LEGACY_JOURNAL_STORES as readonly string[]).includes(store))) throw new Error();
+        || Object.keys(value.entries).some(store => !(value.version === 2 ? JOURNAL_STORES : LEGACY_JOURNAL_STORES).includes(store))) throw new Error();
     if (value.version === 2) {
-      if (!Array.isArray(value.inventory) || value.inventory.length !== JOURNAL_STORES.length
+      const stores = value.inventory?.length === LEGACY_JOURNAL_STORES.length ? LEGACY_JOURNAL_STORES : JOURNAL_STORES;
+      if (!Array.isArray(value.inventory) || value.inventory.length !== stores.length
           || value.inventory.some((item, index) => !item || Object.keys(item).sort().join(',') !== 'present,store'
-            || item.store !== JOURNAL_STORES[index] || typeof item.present !== 'boolean'
+            || item.store !== stores[index] || typeof item.present !== 'boolean'
             || item.present !== Object.hasOwn(value.entries, item.store))
           || !value.inventory.find(item => item.store === StorageKey.ENCRYPTION_KEY)?.present) throw new Error();
     }

@@ -131,7 +131,6 @@ const DebuggerConversation: React.FC<DebuggerConversationProps> = ({
             <ChatMessages
               messages={wireBody}
               conversationId={conversationId ? `debug-${conversationId}` : undefined}
-              onToggleDisabled={noop}
               onSplitConversation={noop}
             />
           )

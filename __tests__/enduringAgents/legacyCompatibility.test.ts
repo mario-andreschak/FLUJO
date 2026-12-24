@@ -42,13 +42,13 @@ jest.mock('@/utils/storage/backend', () => {
     )),
     withConversationSnapshot: jest.fn(async (
       id: string,
-      consume: (state: unknown, token: unknown) => Promise<unknown>,
+      consume: (state: unknown) => Promise<unknown>,
     ) => {
       requireSafeId(id);
       const state = mockPersistenceStore.get(collectionKey('conversations', id));
       return jest.requireActual('@/backend/execution/flow/conversationLogReadAdmission')
-        .withConversationLogReadAdmission(100, (token: unknown) => consume(
-          state === undefined ? undefined : jsonRoundTrip(state), token,
+        .withConversationLogReadAdmission(100, () => consume(
+          state === undefined ? undefined : jsonRoundTrip(state),
         ));
     }),
     saveItem: jest.fn(async (key: string, value: unknown) => {

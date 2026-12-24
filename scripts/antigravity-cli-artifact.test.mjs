@@ -63,15 +63,13 @@ test('FLUJO starts the official CLI itself: no wrapper package, extra command or
   assert.equal(application.dependencies['@agentclientprotocol/sdk'], '2.12.0');
 });
 
-const { agyTestMode, AGY_TEST_SKIP_REASON } = require('./agy-test-mode.cjs');
-const PREFLIGHT_MODE = agyTestMode();
+const { agyTestMode, checkedAgy, AGY_TEST_SKIP_REASON } = require('./agy-test-mode.cjs');
 /** Set only for the pre-flight: agy never offers a browser sign-in and has no way out but loopback. */
 const OFFLINE_AGY = { SSH_CONNECTION: '127.0.0.1 0 127.0.0.1 0', HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9',
   NO_PROXY: '127.0.0.1,localhost', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
 
 /** Copy the checked agy where FLUJO's lookup finds it first, inside a folder of this run. */
 async function useCheckedAgy(source, folder) {
-  assert.ok(path.isAbsolute(source), 'FLUJO_TEST_AGY must be the absolute path of a checked agy binary.');
   const home = { HOME: folder, USERPROFILE: folder, ...(process.platform === 'win32' ? { LOCALAPPDATA: folder } : {}) };
   const target = process.platform === 'win32' ? path.join(folder, 'agy', 'bin', 'agy.exe') : path.join(folder, '.local', 'bin', 'agy');
   await mkdir(path.dirname(target), { recursive: true });
@@ -81,24 +79,19 @@ async function useCheckedAgy(source, folder) {
 }
 
 test('release pre-flight launches the installed official CLI with the required ACP flags',
-  { timeout: 300000, skip: PREFLIGHT_MODE === 'skip' && AGY_TEST_SKIP_REASON }, async (t) => {
+  { timeout: 300000, skip: agyTestMode() === 'skip' && AGY_TEST_SKIP_REASON }, async (t) => {
     const native = require('../bin/antigravity-runtime.cjs');
-    let expected;
-    if (PREFLIGHT_MODE === 'local') {
-      const folder = await mkdtemp(path.join(tmpdir(), 'flujo-agy-preflight-'));
-      const saved = Object.fromEntries(['LOCALAPPDATA', 'HOME', 'USERPROFILE', ...Object.keys(OFFLINE_AGY)].map(key => [key, process.env[key]]));
-      t.after(async () => {
-        for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
-        await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-      });
-      const checked = await useCheckedAgy(process.env.FLUJO_TEST_AGY, folder);
-      Object.assign(process.env, checked.env, OFFLINE_AGY);
-      expected = checked.target;
-      assert.equal(native.findBinary(), expected, 'only the checked copy may run here');
-    }
-    // A local run never installs or updates agy; a GitHub-hosted runner installs Google's newest release.
-    const { binary: executable, version } = await native.resolveRuntime({ install: PREFLIGHT_MODE === 'ci' });
-    if (expected) assert.equal(executable, expected);
+    const folder = await mkdtemp(path.join(tmpdir(), 'flujo-agy-preflight-'));
+    const saved = Object.fromEntries(['LOCALAPPDATA', 'HOME', 'USERPROFILE', ...Object.keys(OFFLINE_AGY)].map(key => [key, process.env[key]]));
+    t.after(async () => {
+      for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+      await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    });
+    const { target: expected, env } = await useCheckedAgy(checkedAgy(folder), folder);
+    Object.assign(process.env, env, OFFLINE_AGY);
+    assert.equal(native.findBinary(), expected, 'only the checked copy may run here');
+    const { binary: executable, version } = await native.resolveRuntime({ install: false });
+    assert.equal(executable, expected);
     assert.ok(path.isAbsolute(executable));
     assert.match(path.basename(executable), /^agy(?:\.exe)?$/);
     assert.ok(native.supportedVersion(version));
@@ -106,13 +99,17 @@ test('release pre-flight launches the installed official CLI with the required A
     assert.ok(inside.startsWith('..') || path.isAbsolute(inside), 'FLUJO must start the installed official CLI, never a copy inside FLUJO');
   });
 
-test('the real agy runs only from a checked copy or on a GitHub-hosted runner, never because CI is set', () => {
+test('the real agy runs only when somebody names a checked one or on a GitHub-hosted runner, never because CI is set', () => {
   assert.equal(agyTestMode({}), 'skip');
   assert.equal(agyTestMode({ CI: '1' }), 'skip');
   assert.equal(agyTestMode({ CI: 'true', GITHUB_ACTIONS: 'true' }), 'skip');
   assert.equal(agyTestMode({ GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'self-hosted' }), 'skip');
-  assert.equal(agyTestMode({ GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }), 'ci');
-  assert.equal(agyTestMode({ FLUJO_TEST_AGY: '/checked/agy', GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }), 'local');
+  assert.equal(agyTestMode({ GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }), 'checked');
+  assert.equal(agyTestMode({ FLUJO_TEST_AGY: '/checked/agy' }), 'checked');
+  assert.equal(agyTestMode({ FLUJO_TEST_AGY: 'checked' }), 'checked');
+  const copy = path.resolve('checked', 'agy');
+  assert.equal(checkedAgy('unused', { FLUJO_TEST_AGY: copy }), copy);
+  assert.throws(() => checkedAgy('unused', { FLUJO_TEST_AGY: 'agy' }), /absolute path of a checked agy/);
 });
 
 test('detects a newly installed Windows CLI without PATH refresh and checks its ACP flags', async () => {

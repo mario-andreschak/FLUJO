@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Alert,
   Box,
@@ -24,6 +25,7 @@ import PageHeader from '@/frontend/components/shared/PageHeader';
 import MeetingList from './MeetingList';
 import MeetingView from './MeetingView';
 import MeetingWizard from './MeetingWizard';
+import { meetingTitle } from './meetingWords';
 import {
   meetingFollowupSummary,
   meetingLogAttachment,
@@ -39,11 +41,6 @@ import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/Meetings');
 
-function initialMeetingId(): string | null {
-  if (typeof window === 'undefined') return null;
-  return new URL(window.location.href).searchParams.get('meeting');
-}
-
 function mergeEvents(current: MeetingEvent[], incoming: MeetingEvent[]): MeetingEvent[] {
   const byId = new Map(current.map((event) => [event.eventId, event]));
   for (const event of incoming) byId.set(event.eventId, event);
@@ -51,17 +48,24 @@ function mergeEvents(current: MeetingEvent[], incoming: MeetingEvent[]): Meeting
 }
 
 export default function MeetingsManager() {
+  return (
+    <Suspense fallback={null}>
+      <MeetingsPage />
+    </Suspense>
+  );
+}
+
+/** Reads its address from Next: after a click in the app, `window.location` still names the last page while this first renders. */
+function MeetingsPage() {
   const { t } = useI18n();
-  const [launchIntent] = useState<CreateMeetingInput | null>(() => (
-    typeof window === 'undefined'
-      ? null
-      : parseMeetingLaunchIntent(new URL(window.location.href).search)
-  ));
+  const searchParams = useSearchParams();
+  const linkedMeetingId = searchParams.get('meeting');
+  const [launchIntent] = useState<CreateMeetingInput | null>(() => parseMeetingLaunchIntent(searchParams.toString()));
   const [meetings, setMeetings] = useState<MeetingSummary[]>([]);
   const [listLoading, setListLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(initialMeetingId);
+  const [selectedId, setSelectedId] = useState<string | null>(linkedMeetingId);
   const [detail, setDetail] = useState<MeetingDetailResponse | null>(null);
-  const [detailLoading, setDetailLoading] = useState(Boolean(initialMeetingId()));
+  const [detailLoading, setDetailLoading] = useState(Boolean(linkedMeetingId));
   const [wizardOpen, setWizardOpen] = useState(Boolean(launchIntent));
   const [wizardSeed, setWizardSeed] = useState<CreateMeetingInput | null>(launchIntent);
   const [submitting, setSubmitting] = useState(false);
@@ -145,6 +149,10 @@ export default function MeetingsManager() {
   });
   useEffect(() => {
     if (selectedId) void loadDetail(selectedId, true);
+  }, [loadDetail, selectedId]);
+
+  const refreshSelected = useCallback(() => {
+    if (selectedId) void loadDetail(selectedId);
   }, [loadDetail, selectedId]);
 
   const activeStatus = detail?.meeting.id === selectedId
@@ -253,10 +261,13 @@ export default function MeetingsManager() {
         name,
         flowId,
         personaId,
+        modelId,
+        fleet,
+        a2a,
         behaviorSlotKey,
         behaviorName,
         role,
-      }) => ({ id, name, flowId, personaId, behaviorSlotKey, behaviorName, role })),
+      }) => ({ id, name, flowId, personaId, modelId, fleet, a2a, behaviorSlotKey, behaviorName, role })),
       moderatorParticipantId: selectedMeeting.moderatorParticipantId,
       policy: { ...selectedMeeting.policy },
     });
@@ -317,7 +328,7 @@ export default function MeetingsManager() {
       <PageHeader
         maxWidth={1440}
         icon={GroupsRounded}
-        title={selectedMeeting?.title ?? t('meetings.title')}
+        title={selectedMeeting ? meetingTitle(selectedMeeting, t) : t('meetings.title')}
         description={selectedMeeting ? t('meetings.detailDescription') : t('meetings.description')}
         badge={<Chip size="small" color="warning" variant="outlined" label={t('meetings.experimental')} />}
         actions={(
@@ -356,6 +367,7 @@ export default function MeetingsManager() {
               onPrivateNote={addPrivateNote}
               onSteer={steerMeeting}
               onCreateLog={createMeetingLog}
+              onRefresh={refreshSelected}
             />
           ) : (
             <Alert

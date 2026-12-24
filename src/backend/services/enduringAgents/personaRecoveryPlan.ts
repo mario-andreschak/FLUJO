@@ -5,6 +5,10 @@ import {
   PersonaDeletionTombstoneSchema,
 } from '@/shared/types/enduringAgent';
 import { assertValidWorkspaceName } from '@/utils/workspace';
+import {
+  CONVERSATION_FILE_FOLDERS,
+  portableConversationStateFile,
+} from '@/backend/execution/flow/conversationFiles';
 import { PERSONA_SHARDED_COLLECTIONS } from '@/utils/storage/backend';
 import { canonicalJson } from './behaviorRevisions';
 import { ENDURING_AGENT_COLLECTIONS as c } from './collections';
@@ -91,7 +95,7 @@ export function planPersonaRecoveryRestore(archive: Buffer, destinationWorkspace
   }
   for (const file of recovery.files) {
     const kind = file.path.split('/')[0];
-    if (kind === 'flows' || kind === 'flow-versions' || kind === 'model-turns' || kind === 'conversation-logs') {
+    if (kind === 'flows' || kind === 'flow-versions' || kind === 'model-turns' || kind === CONVERSATION_FILE_FOLDERS.logs) {
       files.push({ path: `db/${file.path}`, bytes: Buffer.from(file.bytes) });
     } else if (kind === 'home') {
       files.push({ path: file.path.replace('home/', 'userdata/personas/'), bytes: Buffer.from(file.bytes) });
@@ -105,7 +109,7 @@ export function planPersonaRecoveryRestore(archive: Buffer, destinationWorkspace
     for (const key of ['executionAuthority', 'personaCoreAppRefs', 'codexSessions', 'recovery',
       'activeSubflowInvocationByNode', 'subflowSessions', 'meetingTurn', 'mcpSkillSelections']) delete state[key];
     if (!['completed', 'error', 'capped'].includes(String(state.status))) state.status = 'error';
-    files.push({ path: `db/conversations/${conversationId}.json`, bytes: json(state) });
+    files.push({ path: portableConversationStateFile(conversationId), bytes: json(state) });
     changed('conversations_made_read_only');
   }
   const origins = mergePersonaRecoveryOrigins([

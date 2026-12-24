@@ -1,4 +1,5 @@
 import type { SharedState } from './types';
+import { tellsContextUsage } from './shownMessages';
 import type { ConversationContextInfo } from '@/shared/types/model/contextUsage';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
@@ -7,8 +8,10 @@ import { resolveOpenRouterMediaRoute } from '@/backend/services/model/adapters/o
 import { isSelfOrchestratingAdapter } from '@/shared/types/model/provider';
 
 /** Last reported context is a snapshot, never a sum of agent-run token usage. */
-export async function buildContextInfo(state: SharedState): Promise<ConversationContextInfo | undefined> {
-  const message = state.messages?.findLast(msg => msg.contextUsage !== undefined || msg.usage);
+export async function buildContextInfo(
+  state: Pick<SharedState, 'flowId' | 'flowSnapshot' | 'messages'>,
+): Promise<ConversationContextInfo | undefined> {
+  const message = state.messages?.findLast(tellsContextUsage);
   if (!message) return undefined;
   const info: ConversationContextInfo = { nodeId: message.processNodeId };
   let model;

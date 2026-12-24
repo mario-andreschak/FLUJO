@@ -4,6 +4,7 @@ import { gunzipSync } from 'node:zlib';
 import { z } from 'zod';
 import type { Flow } from '@/shared/types/flow';
 import { CONVERSATION_SUMMARY_VERSION } from '@/shared/types/conversationSummary';
+import { CONVERSATION_FILE_FOLDERS } from '@/backend/execution/flow/conversationFiles';
 import { parseModelTurnOutcomeRecord } from '@/shared/types/modelTurn';
 import {
   EnduringAgentIdSchema, FlowSnapshotSchema, PersonaAttributionSchema, PersonaInstructionContextSchema,
@@ -275,10 +276,10 @@ export function inspectPersonaRecoveryFiles(files: readonly PersonaRecoveryZipFi
       const value = parsePersonaRecoveryJson(bytes, name);
       if (value.versionId !== jsonId(second) || value.flowId !== first || !Number.isFinite(value.savedAt)
         || checkFlow(value.flow, false).id !== first) throw new PersonaRecoveryError('Recovery Flow version identity mismatch.');
-    } else if (kind === 'conversation-logs' || kind === 'conversation-summaries') {
-      const conversationId = kind === 'conversation-logs' && first.endsWith('.jsonl') ? id(first.slice(0, -6)) : jsonId(first);
+    } else if (kind === CONVERSATION_FILE_FOLDERS.logs || kind === CONVERSATION_FILE_FOLDERS.summaries) {
+      const conversationId = kind === CONVERSATION_FILE_FOLDERS.logs && first.endsWith('.jsonl') ? id(first.slice(0, -6)) : jsonId(first);
       if (second || !conversations.has(conversationId)) throw new PersonaRecoveryError('Orphan recovery conversation artifact.');
-      if (kind === 'conversation-summaries') {
+      if (kind === CONVERSATION_FILE_FOLDERS.summaries) {
         const summary = parsePersonaRecoveryJson(bytes, name);
         const conversation = conversations.get(conversationId)!;
         const attribution = conversation.personaAttribution as ObjectValue | undefined;

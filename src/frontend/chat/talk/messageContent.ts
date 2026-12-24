@@ -1,0 +1,38 @@
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { ModelMediaPart } from '@/shared/types/model/media';
+
+function partsOf({ content }: FlujoChatMessage) {
+  return Array.isArray(content) ? content : [];
+}
+
+export function textOf(message: FlujoChatMessage): string {
+  if (typeof message.content === 'string') return message.content;
+  return partsOf(message).flatMap(part => part.type === 'text' ? [part.text] : []).join('\n\n');
+}
+
+/** Pictures, sound, videos and files of a message, attached or made by the AI. */
+export function mediaOf(message: FlujoChatMessage): ModelMediaPart[] {
+  const attached = partsOf(message).flatMap((part): ModelMediaPart[] => {
+    if (part.type === 'image_url') {
+      return part.image_url?.url ? [{ type: 'image', url: part.image_url.url }] : [];
+    }
+    if (part.type === 'input_audio') {
+      const { data, format } = part.input_audio ?? {};
+      return data ? [{ type: 'audio', data, mimeType: `audio/${format ?? 'wav'}` }] : [];
+    }
+    return [];
+  });
+  return [...attached, ...(message.media ?? [])];
+}
+
+/** What stopped an answer early or left it empty. */
+export function remarkOf(message: FlujoChatMessage) {
+  if (message.cutOff) return 'chat.messages.cutOffLength';
+  if (message.noAnswer) return 'chat.messages.noAnswer';
+  if (message.toolsLeftOut) return 'chat.messages.toolsLeftOutMediaModel';
+  return undefined;
+}
+
+export function saysSomething(message: FlujoChatMessage): boolean {
+  return textOf(message).trim() !== '' || mediaOf(message).length > 0 || remarkOf(message) !== undefined;
+}

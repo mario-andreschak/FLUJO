@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { CONVERSATION_FILE_FOLDERS } from '@/backend/execution/flow/conversationFiles';
 
 /**
  * Issue #1352: each chat keeps records beside it (its line in the chat list, its project folder, its log ...).
@@ -8,7 +9,10 @@ import path from 'node:path';
  */
 const SOURCE_ROOT = path.join(process.cwd(), 'src');
 const TRASH = path.join(SOURCE_ROOT, 'backend', 'execution', 'flow', 'conversationTrash.ts');
-const KEPT_BESIDE_A_CHAT = ['conversation-summaries', 'conversation-logs', 'chat-projects', 'model-turns', 'run-resources'];
+const KEPT_BY_CHAT_ID = [
+  ...Object.keys(CONVERSATION_FILE_FOLDERS).map(folder => `CONVERSATION_FILE_FOLDERS.${folder}`),
+  ...['chat-projects', 'a2a_chats', 'model-turns', 'run-resources'].map(folder => `'${folder}'`),
+];
 
 function sourceFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -31,6 +35,6 @@ describe('deleting a chat', () => {
 
   it('also takes the records kept beside it', () => {
     const source = fs.readFileSync(TRASH, 'utf8');
-    expect(KEPT_BESIDE_A_CHAT.filter(folder => !source.includes(`'${folder}'`))).toEqual([]);
+    expect(KEPT_BY_CHAT_ID.filter(folder => !source.includes(folder))).toEqual([]);
   });
 });

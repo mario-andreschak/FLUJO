@@ -32,7 +32,8 @@ jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, ver
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { _setConversationLogDirForTests, flushConversationLog, readConversationLog } from '@/backend/execution/flow/conversationLog';
-import { loadItem, saveItem, saveCollectionItem } from '@/utils/storage/backend';
+import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
+import { saveItem, saveCollectionItem } from '@/utils/storage/backend';
 import { getArchiveWritePressure } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 import { ensureWorkspaceDirs, getCurrentWorkspace, getWorkspaceDataDir, normalizeWorkspaceName, runWithWorkspace } from '@/utils/workspace';
 import { withWorkspaceMutation, withWorkspaceRecoveryCapture } from '@/backend/services/workspace/workspaceMutationGate';
@@ -177,7 +178,7 @@ it.each([[false, 1], [false, 16], [false, 64], ...(process.env.FLUJO_FIRST_DISPA
         expect(submission.reason).toMatchObject({ code: 'FLOW_RUN_BUSY', status: 429 });
         expect(requests.get(id) ?? []).toHaveLength(0);
         expect(FlowExecutor.conversationStates.has(id)).toBe(false);
-        await expect(loadItem(`conversations/${id}` as StorageKey, undefined)).resolves.toBeUndefined();
+        await expect(loadConversationFile(id, undefined)).resolves.toBeUndefined();
         expect(await readConversationLog(id) ?? []).toHaveLength(0);
         await expect(fs.stat(path.join(getWorkspaceDataDir(), 'db', 'conversation-summaries', `${id}.json`)))
           .rejects.toMatchObject({ code: 'ENOENT' });
@@ -188,7 +189,7 @@ it.each([[false, 1], [false, 16], [false, 64], ...(process.env.FLUJO_FIRST_DISPA
       expect(result.outputText).toBe(`answer ${id}`);
       expect(requests.get(id)).toHaveLength(1);
       await flushConversationLog(id);
-      const state = await loadItem<SharedState | undefined>(`conversations/${id}` as StorageKey, undefined);
+      const state = await loadConversationFile<SharedState | undefined>(id, undefined);
       expect(state).toMatchObject({ status: result.status });
       if (result.status === 'completed') {
         expect(state?.recovery?.classification).toBe('completed');
@@ -267,7 +268,7 @@ it.each([false, true])('finishes durable terminal history after an already-start
     const result = await pending.finally(unsubscribe);
     await flushConversationLog(id);
     const events = await readConversationLog(id) ?? [];
-    const snapshot = await loadItem<SharedState | undefined>(`conversations/${id}` as StorageKey, undefined);
+    const snapshot = await loadConversationFile<SharedState | undefined>(id, undefined);
     const summary = JSON.parse(await fs.readFile(path.join(getWorkspaceDataDir(), 'db', 'conversation-summaries', `${id}.json`), 'utf8'));
     console.info('TERMINAL_PUBLICATION_PRESSURE', JSON.stringify({ status: result.status, code: result.error?.details?.code,
       events: events.map(event => event.type), snapshotStatus: snapshot?.status, summaryStatus: summary.status,
@@ -298,7 +299,7 @@ it('does not replay an opaque emitter that throws a publication refusal after fo
     await ensureWorkspaceDirs();
     const id = 'opaque-terminal', flow: Flow = { id: 'opaque-invalid-flow', name: 'opaque emitter', nodes: [], edges: [] };
     await saveCollectionItem('flows', flow.id, flow);
-    const refusal = new ConversationPublicationError('CONVERSATION_PUBLICATION_MEMORY', 'publication allocation capacity is occupied');
+    const refusal = new ConversationPublicationError('CONVERSATION_PUBLICATION_IO', 'publication allocation capacity is occupied');
     const emit = executionEventBus.emitterFor(id);
     let terminalCalls = 0;
     const result = await runFlow({ conversationId: id, flowId: flow.id, prompt: 'opaque input', source: 'api', mode: 'conversation',
@@ -310,7 +311,7 @@ it('does not replay an opaque emitter that throws a publication refusal after fo
     expect(result).toMatchObject({ status: 'error', error: { details: { code: 'flow_invalid' } } });
     expect(terminalCalls).toBe(1);
     expect((await readConversationLog(id) ?? []).filter(event => event.type === 'run:done')).toHaveLength(1);
-    expect(await loadItem(`conversations/${id}` as StorageKey, undefined)).toMatchObject({ status: 'error' });
+    expect(await loadConversationFile(id, undefined)).toMatchObject({ status: 'error' });
     expect(getConversationPublicationDiagnostics()).toMatchObject({ owners: 0, openBatches: 0, chains: 0, fences: 0, receipts: 0 });
   });
 });

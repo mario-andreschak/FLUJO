@@ -22,6 +22,10 @@ import { workspaceActionForMethod } from './access';
  * they are started from (#574, step 574-4).
  */
 export const ROUTE_CAPABILITIES = Object.freeze({
+  '/.well-known/agent-card.json': 'workspace', // standard A2A Agent Card discovery
+  '/api/a2a/peers': 'workspace', // registered external A2A agents
+  '/api/a2a/peers/[peerId]': 'workspace',
+  '/api/a2a/peers/[peerId]/invoke': 'workspace',
   '/api/accounts/mode': 'admin', // turns multi-user mode on (allowed to anyone while it is off) or off
   '/api/accounts/session': 'account', // sign in and sign out with a name and password
   '/api/accounts/teams': 'account', // teams the signed-in person is in; each change checks the team (#575)
@@ -130,6 +134,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/local-models/capability': 'workspace',
   '/api/local-models/pull': 'host', // downloads a model onto the server
   '/api/local-models/suggest': 'workspace',
+  '/api/local-models/whole-context': 'host', // adds a second name for a model on the server
   '/api/mcp-registry': 'workspace',
   '/api/mcp-registry/spotlight': 'workspace',
   '/api/mcp/app-consent': 'workspace',
@@ -257,6 +262,8 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/workspaces': 'account', // the own workspace list; rename and delete check the named workspace
   '/mcp-flows': 'workspace',
   '/mcp-proxy/[server]': 'workspace',
+  '/v1/a2a': 'workspace', // A2A JSON-RPC 2.0 endpoint
+  '/v1/a2a/card': 'workspace', // A2A Agent Card endpoint
   '/v1/chat/completions': 'workspace',
   '/v1/chat/conversation-chains': 'workspace',
   '/v1/chat/conversations': 'workspace',
@@ -272,15 +279,18 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/debug/continue': 'workspace',
   '/v1/chat/conversations/[conversationId]/debug/state': 'workspace',
   '/v1/chat/conversations/[conversationId]/debug/step': 'workspace',
+  '/v1/chat/conversations/[conversationId]/disabled-messages': 'workspace',
   '/v1/chat/conversations/[conversationId]/edit-state': 'workspace',
   '/v1/chat/conversations/[conversationId]/events': 'workspace',
   '/v1/chat/conversations/[conversationId]/flow': 'workspace',
+  '/v1/chat/conversations/[conversationId]/fork': 'workspace',
   '/v1/chat/conversations/[conversationId]/goal': 'workspace',
   '/v1/chat/conversations/[conversationId]/helpers': 'workspace',
   '/v1/chat/conversations/[conversationId]/ultracode': 'workspace', // keeps workflows on for one chat (#1706)
   '/v1/chat/conversations/[conversationId]/workflows': 'workspace', // the chat's workflow runs; runs a saved workflow command (#1706)
   '/v1/chat/conversations/[conversationId]/workflows/[runId]': 'workspace', // a run's card: pause, continue, stop, helpers, save (#1706)
   '/v1/chat/conversations/[conversationId]/inject': 'workspace',
+  '/v1/chat/conversations/[conversationId]/messages': 'workspace',
   '/v1/chat/conversations/[conversationId]/model-turns': 'workspace',
   '/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]': 'workspace',
   '/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/media/[mediaId]': 'workspace',
@@ -289,18 +299,23 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/resources/[resourceId]/content': 'workspace',
   '/v1/chat/conversations/[conversationId]/respond': 'workspace',
   '/v1/chat/conversations/[conversationId]/revert': 'workspace',
+  '/v1/chat/conversations/[conversationId]/truncate': 'workspace',
   '/v1/chat/conversations/[conversationId]/wire-preview': 'workspace',
   '/v1/chat/events': 'workspace',
   '/v1/chat/stream': 'workspace',
   '/v1/flows/[flowRef]/readiness': 'workspace',
   '/v1/meetings': 'workspace',
+  '/v1/meetings/consult': 'workspace',
   '/v1/meetings/[meetingId]': 'workspace',
   '/v1/meetings/[meetingId]/cancel': 'workspace',
   '/v1/meetings/[meetingId]/events': 'workspace',
   '/v1/meetings/[meetingId]/interventions': 'workspace',
+  '/v1/meetings/[meetingId]/participants': 'workspace',
   '/v1/meetings/[meetingId]/private-notes': 'workspace',
+  '/v1/meetings/[meetingId]/promote': 'workspace',
   '/v1/meetings/[meetingId]/resume': 'workspace',
   '/v1/meetings/[meetingId]/start': 'workspace',
+  '/v1/meetings/[meetingId]/teams': 'workspace',
   '/v1/messages': 'workspace',
   '/v1/messages/count_tokens': 'workspace',
   '/v1/models': 'workspace',
