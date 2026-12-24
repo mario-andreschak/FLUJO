@@ -64,7 +64,7 @@
 }
 
 .examples button:hover {
-  border-color: var(--line-strong);
+  border-color: var(--strong);
   color: var(--text);
 }
 

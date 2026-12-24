@@ -9,10 +9,10 @@
   max-width: 720px;
   margin: 0 auto;
   padding: 12px 10px 8px 16px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--strong);
   border-radius: 18px;
   background: var(--raised);
-  box-shadow: var(--shadow);
+  box-shadow: var(--overlay-shadow);
 }
 
 .box textarea {

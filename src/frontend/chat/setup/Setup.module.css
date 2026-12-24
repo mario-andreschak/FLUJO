@@ -34,8 +34,8 @@
   overflow-wrap: anywhere;
 }
 
-.note {
-  padding: 8px 0;
+.note.note {
+  padding: 8px;
 }
 
 .openRow {
@@ -109,7 +109,7 @@
 }
 
 .groupTitle.groupTitle {
-  padding: 6px 16px 4px;
+  padding: 6px 8px 4px;
 }
 
 .order {
@@ -269,7 +269,7 @@
 }
 
 .wayButton:global(.MuiButton-text) {
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--strong);
 }
 
 .goesOn {

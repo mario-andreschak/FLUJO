@@ -39,8 +39,7 @@ export function WhatGoesOn({ renderMatter, onOpenChat }: {
         <ItemRow
           key={matter.id}
           primary={matter.title}
-          secondary={matter.text}
-          leading={<StatusLabel state="needs-you" label={t('chat.start.needsYou')} />}
+          secondary={<StatusLabel state="needs-you" label={t('chat.start.needsYou')} detail={matter.text} />}
           onSelect={() => onOpenChat(matter.chat)}
         />
       ))}
@@ -48,8 +47,7 @@ export function WhatGoesOn({ renderMatter, onOpenChat }: {
         <ItemRow
           key={row.id}
           primary={row.title}
-          secondary={row.activity}
-          leading={<StatusLabel state="working" label={t('chat.start.working')} />}
+          secondary={<StatusLabel state="working" label={t('chat.start.working')} detail={row.activity} />}
           onSelect={() => onOpenChat(row.id)}
         />
       ))}
