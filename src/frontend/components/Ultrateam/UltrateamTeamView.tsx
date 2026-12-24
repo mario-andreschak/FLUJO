@@ -11,6 +11,7 @@ import type { UltrateamAction, UltrateamEvent, UltrateamView } from '@/shared/ty
 import { actOnTeam, readAllEvents, readLinkedMachines, readTeam, type TeamMachine, type TeamPlace } from './api';
 import { BoardTab } from './BoardTab';
 import { GraphTab } from './GraphTab';
+import { LeadMessage } from './LeadMessage';
 import { MembersTab, type TeamMachines } from './MembersTab';
 import { MessagesTab } from './MessagesTab';
 import { messagesOf } from './replay';
@@ -87,22 +88,6 @@ function useTeamHistory(teamId: string, place: TeamPlace, live: boolean, host: T
   useInterval(() => { if (document.visibilityState === 'visible') void load(); }, refreshAfter(host, state.problem !== null, live));
   return state.teamId === teamId ? state : { teamId, events: [], problem: null };
 }
-
-const LeadMessage: React.FC<{ act: (action: UltrateamAction) => Promise<boolean>; busy: boolean }> = ({ act, busy }) => {
-  const { t } = useI18n();
-  const [text, setText] = useState('');
-  const [sent, setSent] = useState(false);
-  const send = async () => {
-    if (await act({ action: 'message', text: text.trim() })) { setText(''); setSent(true); }
-  };
-  return (
-    <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', mt: 1 }}>
-      <TextField size="small" fullWidth multiline maxRows={4} label={t('ultrateam.view.messageLead')} value={text}
-        onChange={(event) => { setText(event.target.value); setSent(false); }} helperText={sent ? t('ultrateam.view.sent') : ' '} />
-      <Button variant="outlined" disabled={busy || !text.trim()} onClick={() => { void send(); }} sx={{ mt: 0.25, flexShrink: 0 }}>{t('ultrateam.view.send')}</Button>
-    </Stack>
-  );
-};
 
 /** A panel that shows the view under its own title and knows when the team changed, so the view asks only then. */
 export interface TeamViewHost {
@@ -224,7 +209,7 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
           </Tabs>
           <Box role="tabpanel" id={`ultrateam-panel-${tab}`} aria-labelledby={`ultrateam-tab-${tab}`}>
             {tab === 'members' && <MembersTab team={view} act={act} busy={busy} machines={machines} machinesProblem={machinesProblem} />}
-            {tab === 'board' && <BoardTab team={view} />}
+            {tab === 'board' && <BoardTab team={view} act={act} busy={busy} />}
             {tab === 'messages' && <MessagesTab team={view} messages={messages} />}
             {tab === 'graph' && <GraphTab team={view} messages={messages} machines={machines.list} teamMachineName={machines.teamMachineName} />}
           </Box>

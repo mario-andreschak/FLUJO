@@ -1,7 +1,6 @@
 import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import OpenAI from 'openai';
-import { ModelTurnArchiveMemoryError } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { Model } from '@/shared/types/model';
 import { supportsMcpModelRiskAssessment } from '@/shared/mcpModelRiskAssessment';
@@ -496,8 +495,8 @@ function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
 
 /**
  * Wrap one concrete SDK/CLI invocation with durable request observation. Archive
- * failures remain best-effort except bounded admission, required conversation
- * durability, and execution authority failures. None may acknowledge a missing
+ * failures remain best-effort except required conversation durability and
+ * execution authority failures. None may acknowledge a missing
  * dispatch marker or allow an obsolete worker to start a provider request.
  */
 export async function observeSdkRequest<T>(
@@ -510,7 +509,7 @@ export async function observeSdkRequest<T>(
   try {
     dispatchId = await input.onSdkRequest?.(snapshot);
   } catch (error) {
-    if (error instanceof ModelTurnArchiveMemoryError || isConversationDurabilityError(error)) throw error;
+    if (isConversationDurabilityError(error)) throw error;
     rethrowFlowExecutionAuthorityError(error);
     dispatchId = undefined;
   }
