@@ -313,6 +313,8 @@ export async function captureWorkspaceSnapshot(
       'db/native-session-origins',
       // A copy of what the chats hold. It is made again where the snapshot goes.
       'db/search',
+      // Deleted and earlier versions of AI models and apps, with their keys.
+      'db/trash', 'db/machine-changes',
     ];
     const skipRuntimePath = (entryPath: string): boolean =>
       excludedRuntimePaths.some(prefix => entryPath === prefix || entryPath.startsWith(`${prefix}/`))

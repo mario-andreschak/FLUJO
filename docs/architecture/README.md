@@ -27,6 +27,8 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
 
 ## Decision Records
 
+- [Workspace trash](./workspace-trash.md): how deleting works at once, what stays
+  usable, and how everything but chats comes back for 30 days.
 - [New chat page state contract](./chat-page-state.md): shared page and server
   types, the single-window stream, pending changes, draft recovery and feature
   folder ownership.
@@ -59,10 +61,10 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
 - [Single-gate tool approval proposal](./tool-approval-single-gate-proposal.md):
   Proposed conversation-scoped approval contract, workflow evidence, state and API
   requirements, verification matrix, and required stakeholder sign-off for issue #469.
-- [Memory ranking and near-duplicate defaults](./memory-ranking-dedup-decision.md):
-  The accepted reinforce-in-place strategy, 90-day recency half-life, 0.82
-  trigram-Jaccard threshold, rollback switch, and privacy-gated tuning rules
-  for issue #467.
+- [Memory ranking and notes that say the same](./memory-ranking-dedup-decision.md):
+  When a new note is added to a stored one (same words only), what was measured
+  in seven languages, the 90-day recency half-life, the rollback switch, and
+  privacy-gated tuning rules for issues #467 and #2032.
 - [Enduring-agent foundation contracts](./enduring-agent-foundation-contracts.md):
   Phase 0 domain ownership, immutable revision, Persona lease/fencing, memory
   trust, Flow tool-authority, compatibility, workspace, privacy, and threat-model

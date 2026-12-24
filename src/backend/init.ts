@@ -11,6 +11,7 @@ import { sweepAbandonedUploads } from '@/backend/services/uploads';
 import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { closeConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
+import { clearExpiredTrash } from '@/backend/services/trash';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
 import { packFinishedTasks, reconcileOrphanedTasks } from '@/backend/services/subflowTasks';
 import { loadAgentCapacitySettings } from '@/backend/services/agentCapacity';
@@ -448,6 +449,7 @@ export function ensureWorkspaceInitialized(workspace: string): Promise<void> {
     startConversationIndex();
     startConversationTrash();
     if (!isWorkerMode()) startConversationSearch();
+    void clearExpiredTrash().catch(error => log.warn('Could not clear the trash yet', error));
     await ensureBackendInitialized();
   });
 }

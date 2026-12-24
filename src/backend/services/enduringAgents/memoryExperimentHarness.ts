@@ -1,3 +1,7 @@
+import {
+  NOTE_PAIR_RELATIONS,
+  type MemoryNotePairs,
+} from './memoryExperimentTypes';
 import type {
   DuplicateMergeCounts,
   FractionMetric,
@@ -10,12 +14,12 @@ import type {
   MemoryExperimentVariantInput,
   MemoryRankingWeights,
 } from './memoryExperimentTypes';
+import { findConfirmedSameNote } from './memoryDeduplication';
 import {
   CURRENT_MEMORY_VARIANT,
   MEMORY_SEMANTIC_FLOOR,
   scoreMemoryCandidate,
   semanticCandidateEligible,
-  selectNearDuplicateCandidate,
 } from './memoryRanking';
 
 const RANKING_KEYS = [
@@ -36,9 +40,6 @@ const RANKING_KEYS = [
 ] as const;
 const DEDUP_KEYS = [
   'enabled',
-  'shingleSize',
-  'nearDuplicateThreshold',
-  'comparisonWindow',
   'confidenceReinforcementStep',
   'importanceReinforcementStep',
   'maxSourceRefsPerItem',
@@ -161,12 +162,6 @@ function cloneDedup(overrides: Record<string, unknown> = {}): MemoryDedupSetting
 
   return Object.freeze({
     enabled: requireBoolean(pick('enabled'), 'dedup.enabled'),
-    shingleSize: positiveInteger(pick('shingleSize'), 'dedup.shingleSize'),
-    nearDuplicateThreshold: unitInterval(
-      pick('nearDuplicateThreshold'),
-      'dedup.nearDuplicateThreshold',
-    ),
-    comparisonWindow: positiveInteger(pick('comparisonWindow'), 'dedup.comparisonWindow'),
     confidenceReinforcementStep: nonnegative(
       pick('confidenceReinforcementStep'),
       'dedup.confidenceReinforcementStep',
@@ -261,6 +256,41 @@ function validateDataset(dataset: MemoryExperimentDataset): void {
   }
 }
 
+/** Every labelled pair becomes one case: the confirmed note is stored, the new one comes in. */
+export function memoryNotePairsDataset(pairs: MemoryNotePairs): MemoryExperimentDataset {
+  const note = { kind: 'semantic', scope: 'persona' } as const;
+  const cases = Object.entries(pairs.languages).flatMap(([language, relations]) => (
+    NOTE_PAIR_RELATIONS.flatMap((relation) => relations[relation].map(([confirmed, incoming], index) => ({
+      id: `${relation}/${language}/${index + 1}`,
+      relation,
+      confirmed,
+      incoming,
+    })))
+  ));
+  return {
+    version: pairs.version,
+    description: pairs.description,
+    items: cases.map(({ id, confirmed }) => ({
+      ...note,
+      id,
+      content: confirmed,
+      status: 'active',
+      confidence: 0.5,
+      importance: 0.5,
+      trust: 'model_inference',
+      updatedAt: 0,
+    })),
+    queries: [],
+    duplicates: cases.map(({ id, relation, incoming }) => ({
+      id,
+      incoming: { ...note, content: incoming },
+      candidateIds: [id],
+      expectedDuplicate: relation === 'same' || relation === 'reworded',
+      mayWait: relation === 'reworded',
+    })),
+  };
+}
+
 function queryTerms(query: string): readonly string[] {
   return [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}_-]{2,}/gu) ?? [])];
 }
@@ -344,23 +374,24 @@ function runDuplicateCases(
     const candidates = (duplicate.candidateIds ?? dataset.items.map((item) => item.id))
       .map((id) => itemById.get(id))
       .filter((item): item is NonNullable<typeof item> => Boolean(item));
-    const match = selectNearDuplicateCandidate(candidates, duplicate.incoming, variant.dedup);
-    const actualSurvivorId = match?.candidate.id ?? null;
+    const actualSurvivorId = variant.dedup.enabled
+      ? findConfirmedSameNote(candidates, duplicate.incoming)?.id ?? null
+      : null;
     const survivorCorrect = (
       duplicate.expectedSurvivorId === undefined
       || actualSurvivorId === duplicate.expectedSurvivorId
     );
     const correct = duplicate.expectedDuplicate
-      ? match !== null && survivorCorrect
-      : match === null;
+      ? actualSurvivorId !== null && survivorCorrect
+      : actualSurvivorId === null;
     return {
       caseId: duplicate.id,
       expectedDuplicate: duplicate.expectedDuplicate,
       expectedSurvivorId: duplicate.expectedSurvivorId ?? null,
-      predictedDuplicate: match !== null,
+      predictedDuplicate: actualSurvivorId !== null,
       actualSurvivorId,
-      similarity: match?.similarity ?? null,
       correct,
+      mayWait: duplicate.mayWait ?? false,
     };
   });
 }

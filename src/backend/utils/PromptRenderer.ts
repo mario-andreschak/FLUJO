@@ -338,9 +338,6 @@ export class PromptRenderer {
     }
 
     // Get the model
-    if (admittedModel && modelId !== admittedModel.id) {
-      throw new ExecutionExtensionError('execution_model_binding_changed');
-    }
     const model = admittedModel ?? await modelService.getModel(modelId);
     if (!model) {
       log.warn(`Model not found: ${modelId}`);

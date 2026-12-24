@@ -1,10 +1,12 @@
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { ExecutionExtensionError } from '@/backend/execution/extensions';
 import { hasOwnerBoundFallbackMember, materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
-import type { Model } from '@/shared/types/model';
+import { isOwnerCredentialBoundModel, type Model } from '@/shared/types/model';
 import { resolveModelGuidance, type ResolvedGuidance } from '@/shared/types/model/guidance';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { StorageKey } from '@/shared/types/storage';
+import { readTrashItems } from '@/backend/services/trash';
+import { canAnswer, standInModel } from '@/utils/shared/flowModelReplacement';
 import { loadItem } from '@/utils/storage/backend';
 import { withCurrentFleetModels, withStoredModelIds } from './storedModels';
 
@@ -41,12 +43,41 @@ export function withModelCatalogEdit<T>(task: () => Promise<T>): Promise<T> {
   return withWorkspaceRuntimeLock('model-catalog', () => task());
 }
 
-/** Read the model before any prompt, resource or app work of the step. */
-export async function admitCatalogModel(modelId: string): Promise<ModelCatalogAdmission> {
+/** A model in the trash, and its place in the catalog. */
+export interface DeletedModel {
+  model: Model;
+  position: number;
+}
+
+/** Work that may go on after its model was deleted. */
+export interface ModelRun {
+  /** When the work began: with a model deleted later it goes on, with one deleted before it uses another. */
+  startedAt?: number;
+  allowedModels?: readonly string[];
+}
+
+async function deletedModel(id: string, since = 0): Promise<Model | undefined> {
+  const [latest] = await readTrashItems<DeletedModel>({ kind: 'model', itemId: id });
+  const model = latest && latest.deletedAt >= since ? latest.payload.model : undefined;
+  return model && !isOwnerCredentialBoundModel(model) ? model : undefined;
+}
+
+/** The model that answers for `modelId`: itself, its deleted copy for work begun before, or a stand-in. */
+export async function answeringModel(modelId: string, models: readonly Model[], run: ModelRun): Promise<Model | undefined> {
+  const stored = models.find(model => model.id === modelId);
+  if (stored && canAnswer(stored, models)) return stored;
+  return await deletedModel(modelId, run.startedAt) ?? standInModel(models, run.allowedModels);
+}
+
+/**
+ * Read the model before any prompt, resource or app work of the step. With `run`, work whose model was deleted goes on,
+ * see `answeringModel`.
+ */
+export async function admitCatalogModel(modelId: string, run?: ModelRun): Promise<ModelCatalogAdmission> {
   const saved = await loadItem<Model[]>(StorageKey.MODELS, []);
   if (!Array.isArray(saved)) throw new ExecutionExtensionError('execution_model_catalog_invalid');
   const { models } = withCurrentFleetModels(withStoredModelIds(saved).models);
-  const stored = models.find(model => model.id === modelId);
+  const stored = run ? await answeringModel(modelId, models, run) : models.find(model => model.id === modelId);
   if (!stored || hasOwnerBoundFallbackMember(stored, models)) {
     throw new ExecutionExtensionError('execution_model_not_found');
   }

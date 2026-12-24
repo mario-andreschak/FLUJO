@@ -134,7 +134,7 @@ describe('TicketsSection', () => {
 
     fireEvent.click(screen.getByLabelText('tickets.action.delete'));
     await waitFor(() => expect(deleteTicket).toHaveBeenCalledWith('ticket-1'));
-    fireEvent.click(await screen.findByText('trash.undo'));
+    fireEvent.click(await screen.findByText('ui.undo'));
     await waitFor(() => expect(restoreTrash).toHaveBeenCalledWith('undo-1'));
   });
 

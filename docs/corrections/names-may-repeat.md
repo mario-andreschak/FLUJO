@@ -15,7 +15,6 @@ Enforced by:
 - `__tests__/mcp/mcpRestApi.test.ts`
 - `__tests__/workspace/pathSafety.test.ts`
 - `__tests__/workspace/workspaceListRoute.test.ts`
-- `__tests__/frontend/components/FlowDeleteDialog.test.tsx`
 - `freeName` in `src/shared/apiNames.ts`
 - `meantBy` in `src/shared/apiNames.ts`
 - `distinctNames` in `src/utils/shared/distinctNames.ts`
