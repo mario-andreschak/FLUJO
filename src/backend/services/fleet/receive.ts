@@ -9,6 +9,7 @@ import { saveItem } from '@/utils/storage/backend';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
+import { keyNeededMessage } from '@/backend/services/model/storedKey';
 import { mcpService } from '@/backend/services/mcp';
 import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, fleetProblem, problemFrom } from './errors';
@@ -149,7 +150,7 @@ async function storeModel(transfer: FleetTransferItem, from: string): Promise<Ou
   if (!result.success) {
     throw FleetError.of('INVALID_REQUEST', 'This model could not be saved here.', { detail: result.error, action: 'Fix the model on the sending machine, then copy again.' });
   }
-  return { name: model.displayName || model.name, ...(result.keyNeeded ? { notice: result.keyNeeded } : {}) };
+  return { name: model.displayName || model.name, ...(result.keyNeeded ? { notice: keyNeededMessage(result.keyNeeded) } : {}) };
 }
 
 /** Secret values left out on the sender keep the value this machine already has. */

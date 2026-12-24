@@ -69,6 +69,12 @@ describe('keyForDestination', () => {
     expect(keyForDestination({ given, source: encrypted, wanted: elsewhere, models: [encrypted] })).toEqual({ key: '', savedFor: encrypted });
   });
 
+  it('keeps the key of a model at home when the list no longer holds it', () => {
+    for (const source of [encrypted, variable]) {
+      expect(keyForDestination({ source, wanted: elsewhere, models: [] })).toEqual({ key: '', savedFor: source });
+    }
+  });
+
   it('lets a typed key go where the person says', () => {
     expect(keyForDestination({ given: 'sk-typed', source: encrypted, wanted: elsewhere, models: [encrypted] })).toEqual({ key: 'sk-typed' });
   });

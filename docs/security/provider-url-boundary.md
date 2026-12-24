@@ -51,7 +51,8 @@ comparison in `src/shared/types/model/keyDestination.ts`, which the form uses to
   and the form asks for it. The model list is read without a key. The connection
   test sends nothing and says which key is missing. Ollama takes any key, so
   nobody is asked for one. This also covers a restored older version, a model
-  copied from another machine and a model from an installed package.
+  copied from another machine or into a team workspace, and a model from an
+  installed package; each of these says that a key is needed.
 - **Redirects:** the model list follows none. OpenAI-compatible, Azure, media,
   embedding and connection-test requests leave the key behind when a server
   sends them to another origin. The Anthropic SDK did not, so those requests
@@ -73,6 +74,10 @@ Tests:
 - `__tests__/fleet/fleetReceive.test.ts` and
   `__tests__/packages/installPackage.test.ts`: a copied or installed model says
   that it needs a key
+- `__tests__/sharedItems/keyStaysHome.test.ts`: a copy into a team workspace, a
+  restored version and a copy from another machine, with the real model service
+- `__tests__/frontend/components/ChangeHistoryDialog.test.tsx`: the notice after
+  a restore
 - `docs/feature-map/steps/ai-setup-key-stays-home.json`: the running app
 
 Not covered: the command-line tools (Codex, Claude Code, Antigravity) and

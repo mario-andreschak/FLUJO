@@ -46,8 +46,8 @@ type Listing =
  * Who changed this, when, and what it looked like (#575). Only reachable
  * while multi-user mode is on. Restoring an older version saves it as the
  * newest one; the version it replaces stays in the list, so a restore can be
- * undone the same way. Stored keys never appear here and a restore never
- * changes them.
+ * undone the same way. Stored keys never appear here. A restore keeps them,
+ * unless the older version uses another address: then the key is entered again.
  */
 export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRestored, baseRevision }: ChangeHistoryDialogProps) {
   const { t, formatDate } = useI18n();
@@ -60,7 +60,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
   }, [formatDate]);
   const [listing, setListing] = useState<Listing>({ state: 'loading' });
   const [viewing, setViewing] = useState<HistoryEntry | null>(null);
-  const [notice, setNotice] = useState<{ severity: 'error' | 'success'; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ severity: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const mounted = useRef(true);
@@ -114,7 +114,10 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
       return;
     }
     setViewing(null);
-    setNotice({ severity: 'success', text: t('changeHistory.restored', { when: when(entry.at) }) });
+    const restored = t('changeHistory.restored', { when: when(entry.at) });
+    setNotice(result.keyNeeded
+      ? { severity: 'warning', text: `${restored} ${t('models.modal.apiKeyNeededAgain', { place: result.keyNeeded })}` }
+      : { severity: 'success', text: restored });
     setReloadKey(value => value + 1);
     onRestored?.(result.item);
   }, [baseRevision, itemId, kind, onRestored, t, when]);

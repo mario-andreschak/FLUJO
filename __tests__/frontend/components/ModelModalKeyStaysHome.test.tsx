@@ -64,6 +64,17 @@ it('sends a key typed for the new address', async () => {
   expect((await save(onSave)).ApiKey).toBe('sk-other');
 });
 
+it.each([MASKED_API_KEY, '${global:OPENAI}'])('asks again when a typed key is cleared, and still knows the saved key %s', async saved => {
+  const onSave = open(saved);
+  setAddress('https://other.example/v1');
+  fireEvent.change(keyField(), { target: { value: 'sk-other' } });
+  fireEvent.change(keyField(), { target: { value: '' } });
+  expect(screen.getByText(ask)).toBeInTheDocument();
+  expect(keyField()).toHaveValue('');
+  setAddress('https://api.openai.com/v1');
+  expect((await save(onSave)).ApiKey).toBe(saved);
+});
+
 it('asks again for a workspace variable, lists models without it, and says when the person chose it', async () => {
   const variable = '${global:OPENAI}';
   const onSave = open(variable);

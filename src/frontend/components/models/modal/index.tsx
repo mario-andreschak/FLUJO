@@ -449,9 +449,10 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
   };
 
   const handleKeyTyped = (value: string) => {
-    setIsApiKeyBound(false);
+    const backToSavedKey = !value && !sameKeyDestination(model, formState);
+    setIsApiKeyBound(backToSavedKey && saved.usesGlobalVar);
     setChosenKeyFor(null);
-    handleChange('ApiKey', value);
+    handleChange('ApiKey', backToSavedKey ? saved.form.ApiKey ?? '' : value);
   };
 
   const handleBindApiKey = () => {

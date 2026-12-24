@@ -39,6 +39,7 @@ import {
 import { modelCache, filterModels } from './cache';
 import { keyForDestination, keyNeededMessage, type KeyRequest } from './storedKey';
 import { testModelConnection } from './testConnection';
+import { keyDestinationName } from '@/shared/types/model/keyDestination';
 import { ModelTestResult } from '@/shared/types/model/response';
 import { getCompletionAdapter, type ModelCaller } from './adapters';
 import { resolveCompletionAdapterRoute } from './adapters/completionRoute';
@@ -322,7 +323,7 @@ class ModelService {
    *
    * The frontend never holds the real key (the API adapter masks it), so it cannot send it
    * back. A stored key asked to go to another origin or provider stays home: the rest is
-   * saved, the key is empty and `keyNeeded` says so (see storedKey.ts). Otherwise this
+   * saved, the key is empty and `keyNeeded` names its place (see storedKey.ts). Otherwise this
    * resolves the incoming value against the existing stored key:
    *   - masked placeholder  -> keep the existing stored key unchanged (the key was not edited)
    *   - "${global:VAR}"      -> store the reference verbatim; it is not a secret and is
@@ -340,7 +341,7 @@ class ModelService {
     // Ollama takes any key, so nobody has to enter one.
     return request.wanted.provider === 'ollama'
       ? { ApiKey: await this.keyToStore('ollama') }
-      : { ApiKey: '', keyNeeded: keyNeededMessage(savedFor) };
+      : { ApiKey: '', keyNeeded: keyDestinationName(savedFor) };
   }
 
   private async keyToStore(incoming: string): Promise<string> {
@@ -902,7 +903,7 @@ class ModelService {
     });
     if (savedFor) {
       const skipped = { ok: false, skipped: true, durationMs: 0, content: 'Not sent: the key for this address is missing.' };
-      return { ok: false, model: modelName, baseUrl, provider, sdk: skipped, axios: skipped, diagnosis: keyNeededMessage(savedFor) };
+      return { ok: false, model: modelName, baseUrl, provider, sdk: skipped, axios: skipped, diagnosis: keyNeededMessage(keyDestinationName(savedFor)) };
     }
     let resolvedApiKey = configuredKey ? await resolveAndDecryptApiKey(configuredKey) : null;
     if (adapter === 'antigravity-cli' && resolvedApiKey?.includes('${global:')) {

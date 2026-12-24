@@ -1,6 +1,6 @@
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import type { Model } from '@/shared/types/model';
-import { keyDestinationName, sameKeyDestination, type KeyDestination } from '@/shared/types/model/keyDestination';
+import { sameKeyDestination, type KeyDestination } from '@/shared/types/model/keyDestination';
 
 export interface KeyRequest {
   /** The key as the request carries it; missing or masked means the key of `source`. */
@@ -32,14 +32,15 @@ export function keyForDestination({ given, chosenHere, source, wanted, models }:
   const key = held ? source?.ApiKey ?? '' : given;
   const variables = variablesIn(key);
   if (!key || (!held && (variables.length > 0 ? chosenHere : !/^encrypted(_failed)?:/.test(key)))) return { key };
+  const saved = source ? [...models, source] : models;
   const holders = variables.length > 0
-    ? variables.map(name => models.filter(model => variablesIn(model.ApiKey ?? '').includes(name)))
-    : [models.filter(model => model.ApiKey === key)];
+    ? variables.map(name => saved.filter(model => variablesIn(model.ApiKey ?? '').includes(name)))
+    : [saved.filter(model => model.ApiKey === key)];
   const elsewhere = holders.find(group => group.length > 0 && !group.some(model => sameKeyDestination(model, wanted)));
   if (!elsewhere) return { key };
   return { key: '', savedFor: elsewhere.find(model => model.id === source?.id) ?? elsewhere[0] };
 }
 
-export function keyNeededMessage(savedFor: Model): string {
-  return `The saved key belongs to ${keyDestinationName(savedFor)}. Enter the key to use here.`;
+export function keyNeededMessage(place: string): string {
+  return `The saved key belongs to ${place}. Enter the key to use here.`;
 }

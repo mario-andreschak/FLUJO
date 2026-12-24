@@ -87,6 +87,7 @@ import { fetchPackageManifest } from './packageRegistry';
 import { installRegistryServer } from '@/backend/services/mcp/registryInstall';
 import { installGithubServer } from '@/backend/services/mcp/githubInstall';
 import { modelService } from '@/backend/services/model';
+import { keyNeededMessage } from '@/backend/services/model/storedKey';
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
 import { getSchedulerService } from '@/backend/services/scheduler';
@@ -2001,7 +2002,7 @@ async function installModel(
   if (existing) {
     const res = await modelService.updateModel({ ...existing, ...fields, id: existing.id } as Model);
     if (res.success) {
-      disabledNote ??= res.keyNeeded;
+      if (res.keyNeeded) disabledNote ??= keyNeededMessage(res.keyNeeded);
       ledgerEntities.models[displayName] = existing.id;
       const ref: InstallEntityRef = { type: 'model', name: displayName, id: existing.id };
       if (disabledNote) summary.disabled.push({ ...ref, note: disabledNote });
@@ -2015,7 +2016,7 @@ async function installModel(
   const id = uuidv4();
   const res = await modelService.addModel({ id, ...fields } as Model);
   if (res.success) {
-    disabledNote ??= res.keyNeeded;
+    if (res.keyNeeded) disabledNote ??= keyNeededMessage(res.keyNeeded);
     ledgerEntities.models[displayName] = id;
     ledgerCreated.models.push(id);
     const ref: InstallEntityRef = { type: 'model', name: displayName, id };
