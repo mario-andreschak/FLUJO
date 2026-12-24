@@ -6,7 +6,9 @@ does not know and fills in defaults, so the arguments no longer matched and the
 whole run failed. It also answers a call with wrong arguments itself, without
 asking FLUJO, and that answer was never written down. The handler now gets the
 call's own id from Claude Code (`claudecode/toolUseId`), and an answer that only
-Claude Code's messages hold is taken from there.
+Claude Code's messages hold is taken from there. A call nobody answered is
+written down as not known when the turn ends (see
+[a finished answer always counts](a-finished-answer-always-counts.md)).
 
 Enforced by:
 - `__tests__/model/claudeSubscriptionSdkBoundary.test.ts`
