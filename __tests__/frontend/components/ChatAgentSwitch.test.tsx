@@ -32,7 +32,6 @@ async function inspectionFixture(value: unknown) {
   } as unknown as Response);
 }
 const mockSubscribeToEvents = jest.fn();
-const mockSubscribeToSidebarEvents = jest.fn();
 const mockStartCompletion = jest.fn();
 let mockInitialConversationId: string | null = 'conversation-current';
 let mockPhoneLayout = false;
@@ -89,7 +88,6 @@ jest.mock('@/frontend/services/chat', () => {
       getConversation: (...args: unknown[]) => mockGetConversation(...args),
       getModelTurns: (...args: unknown[]) => mockGetModelTurns(...args),
       getModelTurnInspection: (...args: unknown[]) => mockGetModelTurnInspection(...args),
-      subscribeToSidebarEvents: (...args: unknown[]) => mockSubscribeToSidebarEvents(...args),
       subscribeToEvents: (...args: unknown[]) => mockSubscribeToEvents(...args),
       updateConversationFlow: jest.fn(),
       updateConversationQuickChatConfig: (...args: unknown[]) => mockUpdateConversationQuickChatConfig(...args),
@@ -356,7 +354,6 @@ describe('Talk conversation Agent switch terminology', () => {
     mockGetModelTurns.mockReset().mockResolvedValue({ turns: [] });
     mockGetModelTurnInspection.mockReset();
     mockSubscribeToEvents.mockReset().mockImplementation(() => ({ close: jest.fn() }));
-    mockSubscribeToSidebarEvents.mockReset().mockImplementation(() => ({ close: jest.fn() }));
     mockStartCompletion.mockReset();
     mockUpdateConversationApproval.mockReset().mockResolvedValue(conversationSummary);
   });

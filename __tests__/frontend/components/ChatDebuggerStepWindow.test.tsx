@@ -52,7 +52,6 @@ jest.mock('@/frontend/services/chat', () => {
       getConversation: (...args: unknown[]) => mockGetConversation(...args),
       getModelTurns: jest.fn(async () => ({ turns: [] })),
       getModelTurnInspection: jest.fn(),
-      subscribeToSidebarEvents: jest.fn(() => ({ close: jest.fn() })),
       subscribeToEvents: (...args: unknown[]) => mockSubscribeToEvents(...args),
       updateConversationFlow: jest.fn(),
       updateConversationApproval: jest.fn(),

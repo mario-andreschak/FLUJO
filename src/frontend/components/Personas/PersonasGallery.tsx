@@ -16,7 +16,7 @@ import {
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useInterval } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PersonaSummary } from '@/frontend/services/personas/summary';
@@ -98,6 +98,7 @@ export default function PersonasGallery({
     return loadSummaryItems({ cursor, force, retainCount, signal: controller.signal })
       .then(({ page, items: refreshedItems }) => {
         if (!isCurrent()) return;
+        setError(null);
         setItems((current) => {
           if (!append) return refreshedItems;
           const merged = new Map(current.map((item) => [item.id, item]));
@@ -108,8 +109,9 @@ export default function PersonasGallery({
         setHasMore(page.hasMore);
       })
       .catch((cause) => {
-        if (!isCurrent()) return;
+        if (!isCurrent()) return undefined;
         setError(cause instanceof Error ? cause.message : t('personas.loadFailed'));
+        return false;
       })
       .finally(() => {
         if (sequence === requestSequence.current) {
@@ -127,7 +129,6 @@ export default function PersonasGallery({
   }, [fetchPage]);
 
   useEffect(() => {
-    void fetchPage();
     const unsubscribe = onWorkspaceChanged(() => {
       requestSequence.current += 1;
       activeRequest.current?.abort();
@@ -140,22 +141,12 @@ export default function PersonasGallery({
       requestSequence.current += 1;
       activeRequest.current?.abort();
     };
-  }, [fetchPage]);
+  }, []);
 
-  const refreshVisible = useCallback(() => {
-    if (document.visibilityState !== 'hidden' && !busy && !loading && !loadingMore && !activeRequest.current) {
-      void load({ force: true, quiet: true, retainCount: items.length });
-    }
-  }, [busy, items.length, load, loading, loadingMore]);
-  useInterval(refreshVisible, 10_000);
-  useEffect(() => {
-    window.addEventListener('focus', refreshVisible);
-    document.addEventListener('visibilitychange', refreshVisible);
-    return () => {
-      window.removeEventListener('focus', refreshVisible);
-      document.removeEventListener('visibilitychange', refreshVisible);
-    };
-  }, [refreshVisible]);
+  useUpToDate(['personas'], () => {
+    if (busy || activeRequest.current) return false;
+    return fetchPage({ force: items.length > 0, retainCount: items.length });
+  }, { apartMs: 5_000 });
 
   const refresh = () => {
     invalidatePersonaSummaryCache(getSelectedWorkspace());

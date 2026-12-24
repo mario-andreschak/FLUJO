@@ -10,54 +10,60 @@ import { CHANGE_TOPICS, type ChangedWord, type ChangeHello, type ChangeTopic } f
  * again, each try also lets the page read for itself, so it stays right without the connection.
  */
 interface Watcher {
-  topics: readonly ChangeTopic[];
+  topics: () => readonly ChangeTopic[];
   changed: () => void;
+  seen: () => void;
 }
 
 const FIRST_PAUSE_MS = 1_000;
 const LONGEST_PAUSE_MS = 60_000;
 /** Until FLUJO has said how often it sends a sign of life. */
 const PATIENCE_MS = 30_000;
+/** A word about something this recent may still have been on its way when the last connection ended. */
+const ON_ITS_WAY_MS = 2_000;
 
 const watchers = new Set<Watcher>();
 let source: EventSource | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
-let life: string | undefined;
 let upToDateAt = 0;
 let patience = PATIENCE_MS;
 let failures = 0;
 let stopWatchingWindow: (() => void) | undefined;
 
+const isHidden = () => document.visibilityState === 'hidden';
+const pauseAfter = (failed: number, first: number) => Math.min(Math.max(first, LONGEST_PAUSE_MS), first * 2 ** failed);
+
 function tell(topics: readonly ChangeTopic[]): void {
-  for (const watcher of [...watchers]) if (watcher.topics.some((topic) => topics.includes(topic))) watcher.changed();
+  for (const watcher of [...watchers]) if (watcher.topics().some((topic) => topics.includes(topic))) watcher.changed();
+}
+
+function waitForAWord(): void {
+  clearTimeout(timer);
+  timer = setTimeout(broke, patience);
 }
 
 function heard(): void {
   upToDateAt = Date.now();
-  clearTimeout(timer);
-  timer = setTimeout(broke, patience);
+  waitForAWord();
 }
 
 function open(): void {
-  const query = new URLSearchParams({ ago: String(Math.max(0, Date.now() - upToDateAt)), ...(life ? { life } : {}) });
-  const opened = new EventSource(withWorkspaceUrl(`/api/changes?${query}`));
-  source = opened;
-  clearTimeout(timer);
-  timer = setTimeout(broke, patience);
-  opened.addEventListener('hello', (event) => {
-    const hello = JSON.parse((event as MessageEvent<string>).data) as ChangeHello;
-    life = hello.life;
-    patience = hello.pingEvery * 3;
+  source = new EventSource(withWorkspaceUrl('/api/changes'));
+  waitForAWord();
+  source.addEventListener('hello', (event) => {
+    const { pingEvery, sameFor } = JSON.parse((event as MessageEvent<string>).data) as ChangeHello;
+    const missed = Date.now() - upToDateAt + ON_ITS_WAY_MS;
+    patience = pingEvery * 3;
     failures = 0;
     heard();
-    tell(hello.topics);
+    tell(CHANGE_TOPICS.filter((topic) => sameFor[topic] < missed));
   });
-  opened.addEventListener('changed', (event) => {
+  source.addEventListener('changed', (event) => {
     heard();
     tell((JSON.parse((event as MessageEvent<string>).data) as ChangedWord).topics);
   });
-  opened.addEventListener('ping', heard);
-  opened.onerror = broke;
+  source.addEventListener('ping', heard);
+  source.onerror = broke;
 }
 
 function close(): void {
@@ -69,75 +75,93 @@ function close(): void {
 
 function broke(): void {
   close();
-  const pause = Math.min(LONGEST_PAUSE_MS, FIRST_PAUSE_MS * 2 ** failures);
-  failures += 1;
   timer = setTimeout(() => {
     if (failures > 1) tell(CHANGE_TOPICS);
     open();
-  }, pause);
+  }, pauseAfter(failures, FIRST_PAUSE_MS));
+  failures += 1;
 }
 
 function look(): void {
-  const wanted = watchers.size > 0 && document.visibilityState !== 'hidden';
-  if (!wanted) close();
+  if (watchers.size === 0 || isHidden()) close();
   else if (!source && timer === undefined) open();
 }
 
 function watchWindow(): () => void {
-  const offline = onWorkspaceChanged(() => {
+  const onVisibility = () => {
+    look();
+    if (!isHidden()) for (const watcher of [...watchers]) watcher.seen();
+  };
+  const stopWorkspace = onWorkspaceChanged(() => {
     close();
-    life = undefined;
     upToDateAt = Date.now();
     look();
     tell(CHANGE_TOPICS);
   });
-  document.addEventListener('visibilitychange', look);
+  document.addEventListener('visibilitychange', onVisibility);
   return () => {
-    offline();
-    document.removeEventListener('visibilitychange', look);
+    stopWorkspace();
+    document.removeEventListener('visibilitychange', onVisibility);
   };
 }
 
 /**
- * Calls `refresh` after one of `topics` changed. It is never called while its last call still runs,
- * and starts at most once in `apartMs`; changes in between lead to one more call.
- * The caller reads for itself when it starts. Returns the function that ends it.
+ * Calls `read` now and after each change of one of the `topics` it is about then: never while its last call still runs,
+ * and at most once in `apartMs`; changes in between lead to one more call. When `read` fails or
+ * answers `false` it is called again after longer and longer pauses. Returns the function that ends it.
  */
-export function watchChanges(topics: readonly ChangeTopic[], refresh: () => unknown, apartMs: number): () => void {
-  let startedAt = Date.now();
+export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => unknown, apartMs: number): () => void {
+  let startedAt = 0;
   let running = false;
   let again = false;
-  let next: ReturnType<typeof setTimeout> | undefined;
+  let waitsToBeSeen = false;
   let ended = false;
+  let failed = 0;
+  let next: ReturnType<typeof setTimeout> | undefined;
   const run = async () => {
-    next = undefined;
     running = true;
+    again = false;
     startedAt = Date.now();
+    let answer: unknown;
     try {
-      await refresh();
+      answer = await read();
     } catch {
-      // The page shows its own error; the next change tries again.
+      answer = false;
     }
     running = false;
-    if (again) soon();
+    failed = answer === false ? failed + 1 : 0;
+    if (again || failed > 0) changed();
   };
-  const soon = () => {
-    again = running;
-    if (running || ended) return;
-    next ??= setTimeout(() => { void run(); }, Math.max(0, startedAt + apartMs - Date.now()));
+  const changed = () => {
+    if (ended) return;
+    if (running) {
+      again = true;
+      return;
+    }
+    next ??= setTimeout(() => {
+      next = undefined;
+      if (isHidden()) waitsToBeSeen = true;
+      else void run();
+    }, Math.max(0, startedAt + pauseAfter(Math.max(0, failed - 1), apartMs) - Date.now()));
   };
-  const watcher: Watcher = { topics, changed: soon };
+  const seen = () => {
+    if (!waitsToBeSeen) return;
+    waitsToBeSeen = false;
+    changed();
+  };
+  const watcher: Watcher = { topics, changed, seen };
   if (watchers.size === 0) {
-    if (!source) upToDateAt = Date.now();
+    upToDateAt = Date.now();
+    failures = 0;
     stopWatchingWindow = watchWindow();
   }
   watchers.add(watcher);
   look();
+  void run();
   return () => {
     ended = true;
     clearTimeout(next);
-    watchers.delete(watcher);
-    if (watchers.size > 0) return;
+    if (!watchers.delete(watcher) || watchers.size > 0) return;
     stopWatchingWindow?.();
     close();
   };

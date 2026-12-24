@@ -46,7 +46,7 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useInterval } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { v4 as uuidv4 } from 'uuid';
 
 import ServerCard from '@/frontend/components/mcp/MCPServerManager/ServerCard';
@@ -151,13 +151,15 @@ export default function PersonasDesk({ initialPersonaId }: PersonasDeskProps) {
 
   const fetchSelected = useCallback(() => {
     const sequence = ++detailRequestSequence.current;
-    if (!initialPersonaId) return Promise.resolve();
+    if (!initialPersonaId) return Promise.resolve(true);
     return personasService.get(initialPersonaId)
       .then((detail) => {
         if (sequence === detailRequestSequence.current) setSelected(detail);
+        return true;
       })
       .catch((cause) => {
         setError(cause instanceof Error ? cause.message : t('personas.loadFailed'));
+        return false;
       })
       .finally(() => {
         setLoading(false);
@@ -200,7 +202,6 @@ export default function PersonasDesk({ initialPersonaId }: PersonasDeskProps) {
     setDraftsError(null);
   }
 
-  useEffect(() => { void fetchSelected(); }, [fetchSelected]);
   useEffect(() => { void fetchDrafts(); }, [fetchDrafts]);
 
   const discardDraft = useCallback(async (draft: PersonaCreationDraft) => {
@@ -225,26 +226,11 @@ export default function PersonasDesk({ initialPersonaId }: PersonasDeskProps) {
     invalidatePersonaSummaryCache();
   }, [initialPersonaId]);
 
-  const watchingSelected = Boolean(initialPersonaId && selected);
-  const selectedWorking = !!selected && (
-    selected.persona.lifecycleState === 'busy'
-    || selected.persona.lifecycleState === 'waiting'
-    || selected.runtime.projection.mailbox.ready > 0
-    || selected.runtime.projection.mailbox.queued > 0
+  useUpToDate(
+    ['personas'],
+    () => selected?.persona.id === initialPersonaId ? refreshSelected() : fetchSelected(),
+    { of: initialPersonaId, apartMs: 3_000, enabled: Boolean(initialPersonaId) },
   );
-  const refreshVisibleSelected = useCallback(() => {
-    if (document.visibilityState !== 'hidden') void refreshSelected().catch(() => undefined);
-  }, [refreshSelected]);
-  useInterval(refreshVisibleSelected, !watchingSelected ? null : selectedWorking ? 3_000 : 10_000);
-  useEffect(() => {
-    if (!watchingSelected) return;
-    window.addEventListener('focus', refreshVisibleSelected);
-    document.addEventListener('visibilitychange', refreshVisibleSelected);
-    return () => {
-      window.removeEventListener('focus', refreshVisibleSelected);
-      document.removeEventListener('visibilitychange', refreshVisibleSelected);
-    };
-  }, [refreshVisibleSelected, watchingSelected]);
 
   const mutate = useCallback(async (action: () => Promise<unknown>, success?: string) => {
     setBusy(true);

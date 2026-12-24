@@ -26,7 +26,6 @@ import WavesRoundedIcon from '@mui/icons-material/WavesRounded';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { automationMapService, isAutomationMapLocalOnlyError } from '@/frontend/services/automationMap';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
-import { useTimeout } from '@/frontend/hooks/timing';
 import PageHeader from '@/frontend/components/shared/PageHeader';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -37,7 +36,6 @@ import { useFactoryConfigured } from './useFactoryConfigured';
 import type { PlaygroundMode } from './playgroundGraph';
 
 const log = createLogger('frontend/components/Waves');
-const POLL_INTERVAL_MS = 30_000;
 const LOAD_TIMEOUT_MS = 60_000;
 const VIEW_PREF_KEY = 'flujo-ui:waves:view';
 const MODE_PREF_KEY = 'flujo-ui:waves:playground-mode';
@@ -80,7 +78,6 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
   const [loadError, setLoadError] = useState<'failed' | 'localOnly' | null>(null);
   const loadRequest = useRef(0);
   const activeLoad = useRef<AbortController | null>(null);
-  const [finishedLoads, setFinishedLoads] = useState(0);
   const [savedView, setView] = useWorkspaceUiPreference<WavesView>(VIEW_PREF_KEY, 'day');
   const factoryConfigured = useFactoryConfigured();
   const view: WavesView = savedView === 'factory' && !factoryConfigured ? 'day' : savedView;
@@ -92,27 +89,28 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
   const [selectedDate, setSelectedDate] = useState(() => new Date());
 
   // Starts a load unless one is running; the caller shows it as loading.
-  const loadMap = useCallback(() => {
-    // Slow requests get time to finish instead of being superseded every poll.
-    if (activeLoad.current) return;
+  const loadMap = useCallback((): Promise<boolean> => {
+    // Slow requests get time to finish instead of being superseded by the next change.
+    if (activeLoad.current) return Promise.resolve(false);
     const request = ++loadRequest.current;
     const controller = new AbortController();
     activeLoad.current = controller;
-    void automationMapService.load(AbortSignal.any([controller.signal, AbortSignal.timeout(LOAD_TIMEOUT_MS)]))
+    return automationMapService.load(AbortSignal.any([controller.signal, AbortSignal.timeout(LOAD_TIMEOUT_MS)]))
       .then((response) => {
-        if (request !== loadRequest.current) return;
+        if (request !== loadRequest.current) return true;
         setData(response);
         setLoadError(null);
+        return true;
       }, (error) => {
-        if (request !== loadRequest.current) return;
+        if (request !== loadRequest.current) return true;
         log.warn('Automation map load failed', error);
         setLoadError(isAutomationMapLocalOnlyError(error) ? 'localOnly' : 'failed');
+        return false;
       })
       .finally(() => {
         if (request === loadRequest.current) {
           activeLoad.current = null;
           setLoading(false);
-          setFinishedLoads((count) => count + 1);
         }
       });
   }, []);
@@ -120,29 +118,27 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
   const refresh = useCallback(() => {
     if (activeLoad.current) return;
     setLoading(true);
-    loadMap();
+    void loadMap();
   }, [loadMap]);
-
 
   // Entering a view with a map loads it at once.
   const [loadingView, setLoadingView] = useState(view);
   if (view !== loadingView) {
     setLoadingView(view);
     if (view !== 'factory') setLoading(true);
+    if (loadError === 'localOnly') setLoadError(null);
   }
-  useEffect(() => {
-    if (view === 'factory') return;
-    loadMap();
-    return () => {
-      // A previous poll or departed view cannot replace this view's details.
-      loadRequest.current++;
-      activeLoad.current?.abort();
-      activeLoad.current = null;
-    };
-  }, [loadMap, view]);
-  // Poll again only once the last load has finished, including timeouts, so recovery stays usable.
-  // Skip background retries when the server explicitly requires a local connection (403).
-  useTimeout(refresh, view !== 'factory' && !loading && loadError !== 'localOnly' ? POLL_INTERVAL_MS : null, finishedLoads);
+  // A departed view cannot replace this view's details.
+  useEffect(() => () => {
+    loadRequest.current++;
+    activeLoad.current?.abort();
+    activeLoad.current = null;
+  }, [view]);
+  useUpToDate(['agents', 'automations', 'personas'], () => {
+    if (activeLoad.current) return false;
+    setLoading(true);
+    return loadMap();
+  }, { of: view, apartMs: 10_000, enabled: view !== 'factory' && loadError !== 'localOnly' });
 
   useEffect(() => {
     if (!data || !activeWaveId) return;

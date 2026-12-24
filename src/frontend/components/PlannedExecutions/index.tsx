@@ -62,7 +62,7 @@ import {
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
 import { useListScrollNav } from '@/frontend/hooks/useListScrollNav';
-import { useInterval } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import CollapsibleCardSection from '@/frontend/components/shared/CollapsibleCardSection';
 import PageHeader from '@/frontend/components/shared/PageHeader';
 import StickySearchBar from '@/frontend/components/shared/StickySearchBar';
@@ -134,7 +134,7 @@ const PlannedExecutionsManager = () => {
     const currentRequest = ++requestId.current;
     refreshingRef.current = true;
     return plannedExecutionsService.list({ throwOnError: true }).then((response) => {
-      if (currentRequest !== requestId.current) return;
+      if (currentRequest !== requestId.current) return true;
       setEntries(response.executions);
       setPaused(response.paused);
       setLoaded(true);
@@ -144,10 +144,12 @@ const PlannedExecutionsManager = () => {
         failedPauseTarget.current = null;
         setPauseRetry(null);
       }
+      return true;
     }).catch((error) => {
-      if (currentRequest !== requestId.current) return;
+      if (currentRequest !== requestId.current) return true;
       log.warn('Failed to refresh schedules', error);
       setLoadError(true);
+      return false;
     }).finally(() => {
       if (currentRequest === requestId.current) {
         refreshingRef.current = false;
@@ -157,27 +159,14 @@ const PlannedExecutionsManager = () => {
   }, []);
 
   const refresh = useCallback(() => {
-    if (pausePendingRef.current) return Promise.resolve();
+    if (pausePendingRef.current) return Promise.resolve(false);
     setRefreshing(true);
     return fetchEntries();
   }, [fetchEntries]);
 
-  useEffect(() => {
-    void fetchEntries();
-    return () => { requestId.current += 1; };
-  }, [fetchEntries]);
+  useEffect(() => () => { requestId.current += 1; }, []);
 
-  // Triggers fire in the background (schedules, external webhooks, watchers),
-  // so poll for fresh statuses while the page is actually being looked at.
-  // While any execution is mid-run, tighten the cadence so the live
-  // "Running… → completed/error" transition surfaces within a few seconds
-  // instead of up to 10s (issue #50); relax back to 10s when nothing runs.
-  const anyRunning = entries.some(entry => entry.status.running);
-  useInterval(() => {
-    if (!document.hidden && !refreshingRef.current) {
-      void refresh();
-    }
-  }, anyRunning ? 3_000 : 10_000);
+  useUpToDate(['automations'], () => refreshingRef.current ? false : refresh());
 
   const handleTogglePaused = async (nextPaused: boolean) => {
     if (!loaded || pausePendingRef.current) return;

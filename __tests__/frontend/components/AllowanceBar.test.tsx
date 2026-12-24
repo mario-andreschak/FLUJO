@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AllowanceBar, { ALLOWANCE_OVERVIEW_COLLAPSED_KEY, expandAllowanceIds, groupAllowances } from '@/frontend/components/shared/AllowanceBar';
-import { AllowanceProvider, ALLOWANCE_REREAD_INTERVAL_MS } from '@/frontend/contexts/AllowanceContext';
+import { AllowanceProvider } from '@/frontend/contexts/AllowanceContext';
+import { installChangeStream } from '../../helpers/changeStream';
 import ModelCard from '@/frontend/components/models/list/ModelCard';
 import { modelAllowancePercent, type ModelAllowance, type WorkspaceAllowance } from '@/shared/types/model/allowance';
 import { translate } from '@/frontend/i18n/core';
@@ -136,16 +137,17 @@ test('a throttled reading shows its retry time and disables refresh without fabr
 });
 
 test('one cached observer catches new run observations while the display is open', async () => {
+  const stream = installChangeStream();
   jest.useFakeTimers(); jest.setSystemTime(now);
   fetchMock.mockResolvedValueOnce(respond(snapshot([row('claude', { provider: 'claude', reason: 'usage-permission', retryAt: permissionRecheck(), status: 'unknown', observedAt: null, windows: [] })])))
     .mockResolvedValueOnce(respond(snapshot([row('claude', { provider: 'claude', windows: [{ id: 'weekly', label: 'Weekly', remainingPercent: 55, resetAt: null }] })])));
   render(<AllowanceProvider><AllowanceBar modelIds={['claude']} /></AllowanceProvider>);
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-  // A focus right after loading does not re-read (#1278); the slow interval does.
+  // A focus does not re-read (#1278); a new reading does.
   await act(async () => { window.dispatchEvent(new Event('focus')); await Promise.resolve(); });
   expect(fetchMock).toHaveBeenCalledTimes(1);
-  await act(async () => { jest.advanceTimersByTime(ALLOWANCE_REREAD_INTERVAL_MS); await Promise.resolve(); await Promise.resolve(); });
+  await act(async () => { stream.open()[0].hello(); stream.open()[0].changed('allowance'); await jest.advanceTimersByTimeAsync(60_000); });
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '55');
   expect(fetchMock.mock.calls.map(call => call[1].method)).toEqual(['GET', 'GET']);
   // The silent background re-read never replaced the bar with "Checking…".

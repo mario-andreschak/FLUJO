@@ -35,7 +35,8 @@ import type { ConversationChainsResponse } from '@/shared/types/conversationChai
 import { createLogger } from '@/utils/logger';
 import ChainFlowTree from './ChainFlowTree';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
-import { useDebouncedCallback, useLater, useTimeout } from '@/frontend/hooks/timing';
+import { useTimeout } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
@@ -78,55 +79,31 @@ export function ConversationChainGraph() {
   const [selectedRootId, setSelectedRootId] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
-  const refreshSoon = useDebouncedCallback(() => setReloadToken((token) => token + 1), 450);
-  const reconnectLater = useLater();
 
-  // Every reload shows the loading state until its answer arrives.
+  // A reload the person asks for shows the loading state until its answer arrives.
   useResetOnChange(reloadToken, () => setState('loading'));
-  useEffect(() => {
+  // Keep the map honest while work starts, pauses, branches, or completes.
+  useUpToDate(['chats'], () => {
     const controller = new AbortController();
     abortRef.current?.abort();
     abortRef.current = controller;
 
-    chatService
+    return chatService
       .getConversationChains({ signal: controller.signal })
       .then((response) => {
         if (controller.signal.aborted) return;
         setData(response);
         setState('ready');
+        return true;
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || (error as { name?: string })?.name === 'AbortError') return;
         log.warn('Failed to load conversation chains', error);
         setState('error');
+        return false;
       });
-
-    return () => controller.abort();
-  }, [reloadToken]);
-
-  // Keep the map honest while work starts, pauses, branches, or completes.
-  // The global sidebar stream is intentionally low-volume; debounce bursts so
-  // a fan-out produces one refreshed projection rather than one per lane.
-  useEffect(() => {
-    if (typeof chatService.subscribeToSidebarEvents !== 'function') return;
-    let stream: EventSource | undefined;
-    let disposed = false;
-    const connect = () => { if (!disposed) stream = chatService.subscribeToSidebarEvents({
-      onEvent: refreshSoon,
-      onReset: () => {
-        if (disposed) return;
-        setReloadToken(token => token + 1);
-        reconnectLater(connect, 3000);
-      },
-    }); };
-    connect();
-    return () => {
-      disposed = true;
-      reconnectLater.cancel();
-      refreshSoon.cancel();
-      stream?.close();
-    };
-  }, [reconnectLater, refreshSoon]);
+  }, { of: reloadToken });
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   const chains = useMemo(() => data?.chains ?? [], [data]);
 
@@ -141,7 +118,7 @@ export function ConversationChainGraph() {
     [chains, selectedRootId],
   );
 
-  // Sidebar lifecycle events intentionally omit message/tool payload events.
+  // A change of the chats does not say what a running chat writes.
   // While the selected family is live, refresh just that bounded family so its
   // latest-message bubbles actually move with the run without re-reading every
   // recent chain or opening a high-volume event stream in the browser. Each

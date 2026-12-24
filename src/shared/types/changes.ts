@@ -3,7 +3,10 @@
  * The window then reads that part again; the words never carry the content itself.
  */
 export const CHANGE_TOPICS = [
-  'agents', 'automations', 'chats', 'goals', 'personas', 'projects', 'teams', 'workflows',
+  'agents', 'allowance', 'automations', 'chats', 'goals', 'meetings', 'models', 'personas', 'projects', 'saving', 'servers', 'teams',
+  // A chat made a step, so files of its project may be different.
+  'work',
+  'workflows',
 ] as const;
 export type ChangeTopic = (typeof CHANGE_TOPICS)[number];
 
