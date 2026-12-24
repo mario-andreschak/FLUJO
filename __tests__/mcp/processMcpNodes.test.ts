@@ -33,8 +33,6 @@ jest.mock('@/shared/types/runResources', () => ({
   DEFAULT_RUN_RESOURCE_SETTINGS: {
     textThresholdChars: 8192,
     autoCaptureEnabled: true,
-    maxResourceBytes: 50 * 1024 * 1024,
-    maxConversationBytes: 256 * 1024 * 1024,
     replaceLargeTextWithStub: false,
   },
 }));

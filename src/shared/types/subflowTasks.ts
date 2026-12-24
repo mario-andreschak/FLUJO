@@ -99,11 +99,9 @@ export interface SubflowTaskRecord extends SubflowTaskHandle {
  * grow with the machine, and extra children wait instead of being refused.
  */
 export interface SubflowTaskSettings {
-  retentionAgeDays: number;
   defaultPollIntervalMs: number;
 }
 
 export const DEFAULT_SUBFLOW_TASK_SETTINGS: SubflowTaskSettings = {
-  retentionAgeDays: 7,
   defaultPollIntervalMs: 2_000,
 };

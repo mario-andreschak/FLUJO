@@ -20,7 +20,7 @@ import type { RunResourceEntry } from '@/shared/types/runResources';
 jest.mock('@/utils/storage/backend', () => ({
   ...jest.requireActual('@/utils/storage/backend'),
   loadItem: jest.fn(async (_key: unknown, defaults: unknown) => ({
-    ...(defaults as Record<string, unknown>), maxResourceBytes: 4096, maxConversationBytes: 1024 * 1024,
+    ...(defaults as Record<string, unknown>),
   })),
 }));
 

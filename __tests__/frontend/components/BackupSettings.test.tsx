@@ -2,6 +2,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import BackupSettings from '@/frontend/components/Settings/BackupSettings';
 jest.mock('@/frontend/components/Settings/PersonaRecoverySettings', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Settings/StorageUsageSettings', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Settings/CredentialTransferSettings', () => ({ __esModule: true, default: () => null }));
 const originalFetch = global.fetch;
 beforeEach(() => {
