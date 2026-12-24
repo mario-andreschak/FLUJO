@@ -7,15 +7,18 @@ it('tells the chat of a team when the team is another one, and stays quiet when 
   const forget = executionEventBus.subscribe('chat-with-team', event => {
     if (event.type === 'team:update') heard.push(event.teamId);
   });
+  const announce = jest.spyOn(executionEventBus, 'announce');
+  const heardAfter = async (change: Promise<unknown>) => {
+    await change;
+    await Promise.all(announce.mock.results.map(({ value }) => value));
+    return heard;
+  };
   const record = {
     teamId: 'team-that-tells', conversationId: 'chat-with-team', goal: 'Write a guide', status: 'working',
     createdAt: 1, updatedAt: 1, members: [],
   } as UltrateamRecord;
-  await createUltrateamRecord(record);
-  expect(heard).toEqual(['team-that-tells']);
-  await mutateUltrateam(record.teamId, current => ({ ...current, status: 'paused' }));
-  expect(heard).toHaveLength(2);
-  await mutateUltrateam(record.teamId, () => undefined);
-  expect(heard).toHaveLength(2);
+  expect(await heardAfter(createUltrateamRecord(record))).toEqual(['team-that-tells']);
+  expect(await heardAfter(mutateUltrateam(record.teamId, current => ({ ...current, status: 'paused' })))).toHaveLength(2);
+  expect(await heardAfter(mutateUltrateam(record.teamId, () => undefined))).toHaveLength(2);
   forget();
 });

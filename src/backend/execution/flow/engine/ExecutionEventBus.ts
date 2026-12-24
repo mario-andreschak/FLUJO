@@ -1,7 +1,7 @@
 import { EventEmitter } from 'events';
 import { randomUUID } from 'node:crypto';
 import { ExecutionEvent, RawExecutionEvent, EmitFn } from '@/shared/types/execution/events';
-import { appendFromBus, allocateSeq, releaseConversationSequence } from '@/backend/execution/flow/conversationLog';
+import { appendFromBus, allocateSeq, releaseConversationSequence, warmConversationSequence } from '@/backend/execution/flow/conversationLog';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
@@ -229,6 +229,11 @@ export class ExecutionEventBus {
     }
   }
 
+  /** No run is known to need this channel: the last one is over, or none has said anything yet. */
+  private canGo(channel: ConversationChannel): boolean {
+    return channel.terminalSeq === channel.seq || (channel.seq === 0 && channel.buffer.length === 0);
+  }
+
   private cancelCleanup(key: string): void {
     const timer = this.cleanupTimers.get(key);
     if (timer) {
@@ -249,8 +254,7 @@ export class ExecutionEventBus {
       this.cleanupTimers.delete(key);
       const channel = this.channels.get(key);
       if (channel !== expectedChannel || channel.seq !== expectedSeq) return;
-      const empty = channel.seq === 0 && channel.buffer.length === 0;
-      if (!empty && channel.terminalSeq !== expectedSeq) return;
+      if (!this.canGo(channel)) return;
       if (channel.emitter.listenerCount('event') > 0) return; // active SSE subscriber
       this.removeChannel(key, channel);
     }, CHANNEL_TTL_AFTER_DONE_MS);
@@ -306,10 +310,22 @@ export class ExecutionEventBus {
     return event;
   }
 
-  /** Tells whoever looks at the chat right now that something changed. Without a listener nothing is lost. */
-  announce(conversationId: string, raw: RawExecutionEvent): void {
+  /**
+   * Tells the windows that have this chat open that something beside its run changed. A window that lost its
+   * connection finds it in the replay. A chat nobody has open and that does not run has no channel, and gets none.
+   */
+  async announce(conversationId: string, raw: RawExecutionEvent): Promise<void> {
+    const key = workspaceCacheKey(conversationId);
+    if (!this.channels.has(key)) return;
     try {
-      this.emit(conversationId, raw);
+      await warmConversationSequence(conversationId);
+      const channel = this.channels.get(key);
+      if (!channel) return;
+      const isOver = this.canGo(channel);
+      const { seq } = this.emit(conversationId, raw);
+      if (!isOver || channel.seq !== seq + 1) return;
+      channel.terminalSeq = channel.seq;
+      this.scheduleCleanup(key, channel, channel.seq);
     } catch (err) {
       log.warn(`Could not tell the chat ${conversationId} that something changed`, { type: raw.type, err });
     }
@@ -359,9 +375,7 @@ export class ExecutionEventBus {
       // A subscriber may outlive the original terminal cleanup timer. Re-arm
       // when the final listener leaves; retain running, paused and unknown
       // channels. The captured key also keeps deferred cleanup workspace-bound.
-      if (channel.terminalSeq === channel.seq || (channel.seq === 0 && channel.buffer.length === 0)) {
-        this.scheduleCleanup(key, channel, channel.seq);
-      }
+      if (this.canGo(channel)) this.scheduleCleanup(key, channel, channel.seq);
     };
   }
 

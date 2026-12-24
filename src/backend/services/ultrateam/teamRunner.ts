@@ -512,7 +512,7 @@ async function finish(live: LiveTeam): Promise<void> {
 function onBatch(live: LiveTeam, batch: TeamBatch): void {
   live.recent.push(...batch.events);
   if (live.recent.length > RECENT_EVENTS) live.recent.splice(0, live.recent.length - RECENT_EVENTS);
-  executionEventBus.announce(live.conversationId, { type: 'team:update', teamId: live.teamId });
+  void executionEventBus.announce(live.conversationId, { type: 'team:update', teamId: live.teamId });
   for (const event of batch.events) {
     if (event.topic === 'review' && event.type === 'review_recorded') live.gates.look();
     if (event.topic === 'team' && event.type === 'resumed') live.gates.lookAgain();

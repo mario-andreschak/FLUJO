@@ -169,7 +169,7 @@ export async function deleteUltrateamRecord(teamId: string): Promise<void> {
 
 /** The chat of the team shows it anew. */
 function announceTeamChange({ teamId, conversationId }: Pick<UltrateamRecord, 'teamId' | 'conversationId'>): void {
-  executionEventBus.announce(conversationId, { type: 'team:update', teamId });
+  void executionEventBus.announce(conversationId, { type: 'team:update', teamId });
 }
 
 export function proposalOf(record: UltrateamRecord): UltrateamProposal {

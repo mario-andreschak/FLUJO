@@ -121,7 +121,9 @@ describe('the Ultrateam runner (#1706)', () => {
     await ensureUltrateamRunning(records.get('team-tells')!);
     const heard: ExecutionEvent[] = [];
     const forget = executionEventBus.subscribe('chat-1', event => heard.push(event));
+    const announce = jest.spyOn(executionEventBus, 'announce');
     board.listeners.at(-1)!({ events: [{ topic: 'task', type: 'claimed', taskId: 'part-1' }] });
+    await Promise.all(announce.mock.results.map(({ value }) => value));
     forget();
     expect(heard).toEqual([expect.objectContaining({ type: 'team:update', teamId: 'team-tells', conversationId: 'chat-1' })]);
     await stopUltrateam('team-tells');

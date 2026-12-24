@@ -43,7 +43,7 @@ export async function mutateChatGoal<T>(
     } else if (goal) {
       await goals.save(conversationId, goal);
     }
-    if (goal || (goal === null && current)) executionEventBus.announce(conversationId, { type: 'goal:update' });
+    if (goal || (goal === null && current)) void executionEventBus.announce(conversationId, { type: 'goal:update' });
     return result;
   });
   chains().set(key, run);

@@ -242,9 +242,11 @@ describe('goals in a chat with an agent', () => {
     const id = 'goal-tells';
     let heard = 0;
     const forget = executionEventBus.subscribe(id, ({ type }) => { if (type === 'goal:update') heard += 1; });
+    const announce = jest.spyOn(executionEventBus, 'announce');
     const heardAfter = async (change: () => Promise<unknown>) => {
       const before = heard;
       await change();
+      await Promise.all(announce.mock.results.map(({ value }) => value));
       return heard - before;
     };
     const goal = { id: 'g', conversationId: id, text: 'Tidy up', state: 'paused', createdAt: 1, updatedAt: 1, rounds: 0, quietRounds: 0, failedRounds: 0 } as ChatGoal;
