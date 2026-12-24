@@ -28,14 +28,29 @@ function request(method: string, key: string): NextRequest {
   });
 }
 
-describe('generic storage reserved state-machine keys', () => {
+describe('generic storage reserved keys', () => {
   beforeEach(() => {
     loadItemMock.mockReset();
     saveItemMock.mockReset();
     clearItemMock.mockReset();
   });
 
+  it('answers 400 for a body or default value it cannot read', async () => {
+    const post = (body: string) => POST(new NextRequest('http://localhost:4200/api/storage', { method: 'POST', body }));
+    for (const body of ['null', '[]', '"text"', '{']) expect((await post(body)).status).toBe(400);
+    const get = await GET(new NextRequest('http://localhost:4200/api/storage?key=theme&defaultValue=%7B'));
+    expect(get.status).toBe(400);
+    expect(loadItemMock).not.toHaveBeenCalled();
+  });
+
   it.each([
+    'encryption_key',
+    'global_env_vars',
+    'models',
+    'mcp_servers',
+    'mcp_internal_overrides',
+    'flows',
+    'registry_account',
     'planned_executions',
     'pending_approvals',
     'human_tasks',

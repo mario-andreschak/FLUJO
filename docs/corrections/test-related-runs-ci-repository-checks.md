@@ -9,6 +9,11 @@ few it names as slow with a reason; ESLint runs on the changed files and
 `check:routes` runs when an API route changed. A check added to those jobs
 later runs before merging without anyone listing it twice.
 
+On Dec 21 and 22, 2026 a type error in a test turned main red twice (#1984),
+because the type check runs in a CI job of its own. It takes about 15 seconds,
+so `npm run typecheck` now runs here too as soon as any code, package or type
+setting changed.
+
 Enforced by:
 - `scripts/repository-checks.test.mjs`
 - `plannedChecks` in `scripts/repository-checks.mjs`

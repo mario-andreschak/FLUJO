@@ -112,6 +112,32 @@ export async function resumeRelease({ run, runId, wait = setTimeout, now = () =>
 const PR_MERGE_TIMEOUT_MS = 3 * 60 * 60_000;
 export const releaseBranch = (version) => `release/${version}`;
 
+/** GitHub makes a pull request's check a few seconds after it opens, so a check that is not there yet is looked for this long. */
+const PR_CHECK_APPEARS_MS = 60_000;
+
+/**
+ * Stops the check of a merged release pull request. The version is on main by then and main's own check decides, so this
+ * one only takes about twenty machines away from it. It never stops a release: whatever goes wrong here is only said.
+ */
+export async function cancelLandedPullRequestCheck({ gh, version, localSha, wait = setTimeout, now = () => Date.now(), log = console.log }) {
+  const branch = releaseBranch(version);
+  const deadline = now() + PR_CHECK_APPEARS_MS;
+  try {
+    for (;;) {
+      const runs = JSON.parse(gh(['api', `repos/${RELEASE_REPOSITORY}/actions/workflows/verify.yml/runs?event=pull_request&head_sha=${localSha}&per_page=20`])).workflow_runs ?? [];
+      const own = runs.filter((entry) => entry.event === 'pull_request' && entry.head_sha === localSha && entry.head_branch === branch);
+      const going = own.filter((entry) => entry.status !== 'completed');
+      for (const { id } of going) gh(['api', '--method', 'POST', `repos/${RELEASE_REPOSITORY}/actions/runs/${id}/cancel`]);
+      if (going.length > 0) log(`Stopped the check of the merged release pull request (${going.map(({ id }) => id).join(', ')}); main's own check decides.`);
+      if (own.length > 0 || now() >= deadline) return going.map(({ id }) => id);
+      await wait(10_000);
+    }
+  } catch (error) {
+    log(`The check of the merged release pull request keeps running: ${String(error?.message ?? error).split('\n')[0]}`);
+    return [];
+  }
+}
+
 // Raw diff of exact before/after blob IDs, modes and paths. Two commits with the
 // same output introduce exactly the same change, whatever their parents contain.
 const exactChange = (git, from, to) => git(['diff', '--raw', '--no-abbrev', '--no-renames', '-z', from, to]);

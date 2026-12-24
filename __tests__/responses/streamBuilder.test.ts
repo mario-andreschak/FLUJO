@@ -1,7 +1,7 @@
 import { completionToResponse } from '@/shared/openaiResponses/completionToResponse';
 import { toResponsesSse } from '@/shared/openaiResponses/sseStream';
 import { ResponsesStreamBuilder, type ChatStreamChunk, type ResponsesEvent } from '@/shared/openaiResponses/streamBuilder';
-import { ToolBindings } from '@/shared/openaiResponses/toolBindings';
+import { ToolBindings, type BoundToolKind } from '@/shared/openaiResponses/toolBindings';
 import { createResponseContext } from '@/shared/openaiResponses/wire';
 
 const echo = {
@@ -363,5 +363,68 @@ describe('a Fleet run for a linked machine (#1954)', () => {
     expect(response.flujo_fleet_agent).toBeUndefined();
     expect(response.conversation).toBeUndefined();
     expect(response.previous_response_id).toBeNull();
+  });
+});
+
+describe('calls of tools OpenAI defines (#1980)', () => {
+  const call = (kind: BoundToolKind, args: string) => {
+    const { bindings, context } = setup();
+    const name = bindings.register({ kind, name: 'provided' });
+    const builder = new ResponsesStreamBuilder(context, bindings, true);
+    const cut = Math.floor(args.length / 2);
+    const events = [
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name, arguments: args.slice(0, cut) } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: args.slice(cut) } }] } }] },
+      finish('tool_calls'),
+    ].flatMap(chunk => builder.accept(chunk)).concat(builder.finish());
+    const whole = completionToResponse({ choices: [{ message: { tool_calls: [{ id: 'c1', function: { name, arguments: args } }] }, finish_reason: 'tool_calls' }] }, context, bindings, true);
+    return { events, streamed: (events.at(-1)?.data.response as { output: unknown[] }).output, whole: whole.output };
+  };
+
+  it.each<[BoundToolKind, unknown, Record<string, unknown>]>([
+    ['shell', { commands: ['ls'], timeout_ms: 5000 },
+      { type: 'shell_call', action: { commands: ['ls'], timeout_ms: 5000, max_output_length: null }, environment: { type: 'local' } }],
+    ['local_shell', { command: ['ls', '-l'], working_directory: '/tmp' },
+      { type: 'local_shell_call', action: { type: 'exec', command: ['ls', '-l'], env: {}, timeout_ms: null, working_directory: '/tmp', user: null } }],
+    ['apply_patch', { type: 'create_file', path: 'a.txt', diff: '+a' }, { type: 'apply_patch_call', operation: { type: 'create_file', path: 'a.txt', diff: '+a' } }],
+    ['apply_patch', { type: 'delete_file', path: 'a.txt' }, { type: 'apply_patch_call', operation: { type: 'delete_file', path: 'a.txt' } }],
+    ['computer', { actions: [{ type: 'click', x: 1, y: 2 }, { type: 'scroll', x: 1, y: 2, scroll_y: 50 }] },
+      { type: 'computer_call', pending_safety_checks: [], actions: [{ type: 'click', button: 'left', x: 1, y: 2 }, { type: 'scroll', x: 1, y: 2, scroll_x: 0, scroll_y: 50 }] }],
+    ['computer_use_preview', { type: 'type', text: 'hi' }, { type: 'computer_call', pending_safety_checks: [], action: { type: 'type', text: 'hi' } }],
+  ])('gives a %s call back in the item OpenAI documents, streamed and not', (kind, args, item) => {
+    const { events, streamed, whole } = call(kind, JSON.stringify(args));
+    const expected = { id: 'c1', call_id: 'c1', status: 'completed', ...item };
+    expect(streamed).toEqual([expected]);
+    expect(whole).toEqual([expected]);
+    expect(types(events)).toEqual(['response.output_item.added', 'response.output_item.done', 'response.completed']);
+    expect(events[0].data.item).toMatchObject({ type: item.type, call_id: 'c1', status: 'in_progress' });
+  });
+
+  it('never makes a command out of arguments that were cut off', () => {
+    expect(call('shell', '{"commands":["rm -rf /tmp/fo').streamed).toMatchObject([{ action: { commands: [] } }]);
+    expect(call('local_shell', '{"command":["rm"').streamed).toMatchObject([{ action: { command: [] } }]);
+    expect(call('computer', '{"actions":[{"type":"cl').streamed).toMatchObject([{ actions: [] }]);
+  });
+
+  it('understands a model that gives a list as text or a single entry', () => {
+    expect(call('shell', '{"commands":"ls -l"}').streamed).toMatchObject([{ action: { commands: ['ls -l'] } }]);
+    expect(call('shell', '{"commands":"[\\"ls\\",\\"pwd\\"]"}').streamed).toMatchObject([{ action: { commands: ['ls', 'pwd'] } }]);
+    expect(call('local_shell', '{"command":"ls | wc -l"}').streamed).toMatchObject([{ action: { command: ['bash', '-lc', 'ls | wc -l'] } }]);
+    expect(call('computer', '{"actions":{"type":"wait"}}').streamed).toMatchObject([{ actions: [{ type: 'wait' }] }]);
+    expect(call('shell', '{"command":"ls"}').streamed).toMatchObject([{ action: { commands: ['ls'] } }]);
+    expect(call('shell', '{"command":["bash","-lc","ls"]}').streamed).toMatchObject([{ action: { commands: [] } }]);
+    expect(call('computer', '{"type":"move","x":1,"y":2}').streamed).toMatchObject([{ actions: [{ type: 'move', x: 1, y: 2 }] }]);
+  });
+
+  it('gives the app numbers and lists of keys when a model wrote them as text', () => {
+    const actions = [
+      { type: 'keypress', keys: 'ctrl+c' }, { type: 'keypress', keys: ['ctrl++'] }, { type: 'keypress', keys: ['+'] },
+      { type: 'click', x: '5', y: ' 6 ' }, { type: 'drag', path: [{ x: '1', y: 2 }] }, { type: 'type', text: '5' }, { type: 'click', x: '', y: 'top' },
+    ];
+    expect(call('computer', JSON.stringify({ actions })).streamed).toMatchObject([{ actions: [
+      { keys: ['ctrl', 'c'] }, { keys: ['ctrl', '+'] }, { keys: ['+'] },
+      { x: 5, y: 6 }, { path: [{ x: 1, y: 2 }] }, { text: '5' }, { x: '', y: 'top' },
+    ] }]);
+    expect(call('shell', '{"commands":["ls"],"timeout_ms":"5000"}').streamed).toMatchObject([{ action: { timeout_ms: 5000 } }]);
   });
 });

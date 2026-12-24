@@ -3,12 +3,43 @@
  * pure literal without running anything, and import is refused.
  */
 import { parseWorkflowScript } from '@/backend/execution/flow/ultracode/workflowScript';
+import { MAX_WORKFLOW_SCRIPT_CHARS } from '@/shared/workflowScript';
 
 const ok = (script: string) => {
   const parsed = parseWorkflowScript(script);
   if (!parsed.ok) throw new Error(parsed.error);
   return parsed;
 };
+
+describe('reading a script', () => {
+  const meta = "export const meta = { name: 'x', description: 'y' };\n";
+
+  it('looks for import only in code, not in texts and comments', () => {
+    for (const text of ["// import('a')", "/* import('a') */", '"import(1)"', "'it\\'s import(1)'", '`\n import(1) \\` `']) {
+      expect(parseWorkflowScript(`${meta}${text}\nreturn 1;`)).toMatchObject({ ok: true });
+      expect(parseWorkflowScript(`${meta}${text}\nimport('a');`)).toMatchObject({ ok: false, error: expect.stringContaining('import()') });
+    }
+  });
+
+  it('sees an import behind a quote that belongs to no text', () => {
+    expect(parseWorkflowScript(`${meta}const quote = /"/; import('a');`)).toMatchObject({ ok: false, error: expect.stringContaining('import()') });
+  });
+
+  it('allows blanks and comments before meta, nothing else', () => {
+    for (const before of ['', '\r\n\t ', '// note\r\n', '/* a */ /* b\n */\n// c\n']) expect(parseWorkflowScript(before + meta)).toMatchObject({ ok: true });
+    for (const before of ['word ', '/* open ', '/* */ text */', '// note ']) expect(parseWorkflowScript(before + meta)).toMatchObject({ ok: false, error: expect.stringContaining('starts with') });
+  });
+
+  it.each([
+    ['open comments', '/*a'], ['comment ends', '*//*'], ['quotes', '"'], ['escaped quotes', '\\"'], ['backticks', '\\`'],
+    ['mixed quotes', '"\'`\\'], ['blank lines', ' \n'], ['line comments', '//\n'],
+  ])('answers at once for a longest script full of %s', (_, piece) => {
+    const fill = (start: string) => (start + piece.repeat(MAX_WORKFLOW_SCRIPT_CHARS)).slice(0, MAX_WORKFLOW_SCRIPT_CHARS);
+    const started = performance.now();
+    for (const start of ['', '/*', '"', '`', meta]) parseWorkflowScript(fill(start));
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+});
 
 describe('meta', () => {
   it('reads name, description and phases from a pure literal', () => {

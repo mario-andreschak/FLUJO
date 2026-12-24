@@ -214,6 +214,10 @@ async function execute(command) {
           },
         });
       }
+      case 'removeAbandonedRecoveries': {
+        const { removeAbandonedPersonaRecoveries } = require(path.join(repositoryRoot, 'src/backend/services/enduringAgents/personaRecoveryRestore.ts'));
+        return removeAbandonedPersonaRecoveries();
+      }
       case 'recoveryCheckpoint':
         return { checkpoint: recoveryCheckpoint };
       case 'captureGateEnter': {

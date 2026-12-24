@@ -2,8 +2,9 @@
 // Real proof of the Fleet page (#1888, #1894): starts two throwaway FLUJOs from this checkout, gives the second one a
 // few AI models and a tool server, links them through the page in a real browser (an invite made on B, pasted on A)
 // and photographs what a person sees on a desktop (1440×900) and a phone (390×844): the empty start, the invite and
-// link dialogs, the map with B, B's panel with what it has, the FLUJO B opened from A, "Use here", a copy, the
-// accounts dialog with the Modal login found on this computer (never used) and the activity list. A has no address
+// link dialogs, the map with B, B's panel with what it has, the FLUJO B opened from A, "Use here", an app whose
+// shown name follows B without being cut off, a copy, the accounts dialog with the Modal login found on this computer
+// (never used) and the activity list. A has no address
 // of its own (no FLUJO_FLEET_PUBLIC_URL, home network off), so its invite shows how to give it one; B's panel also
 // shows what B may do on A (changed and saved for real), B's addresses, and a team started on B from the "Start a team"
 // form with B's AIs (a free local stand-in AI this script starts), shown on the map and stopped again. Both FLUJOs
@@ -37,6 +38,8 @@ const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 const LIST = 'Machines, swarms and agents';
 const B_NAME = 'Machine B';
+const LONG_B_NAME = 'Rechner im Arbeitszimmer mit sehr langem Namen';
+const CUSTOM_TOOL_NAME = 'notes-for-me';
 const STAND_IN = 'Stand-in AI (local)';
 const TEAM_GOAL = 'Tidy the notes folder and write a short index';
 const log = (line) => console.log(line);
@@ -204,17 +207,110 @@ async function desktopProof(browser, a, b) {
     const use = page.getByTestId('fleet-use-dialog');
     await use.waitFor({ timeout: WAIT });
     const useButton = use.getByRole('button', { name: 'Use Qwen 3.5 Coder (local) here' });
+    const useToolButton = use.getByRole('button', { name: 'Use notes here' });
     const offered = await useButton.waitFor({ timeout: WAIT }).then(() => true, () => false);
-    check('A sees what B shares', offered);
+    const toolOffered = await useToolButton.waitFor({ timeout: WAIT }).then(() => true, () => false);
+    check('A sees what B shares', offered && toolOffered);
     await page.waitForTimeout(600);
     await shot(page, '09-use-here-desktop');
     if (offered) {
       await useButton.click();
       const added = await use.getByText(/Added here as|Brought up to date/).waitFor({ timeout: WAIT }).then(() => true, () => false);
       check('A uses B\'s model here', added);
-      await shot(page, '09b-use-here-added-desktop');
     }
+    if (toolOffered) {
+      await useToolButton.click();
+      const added = await use.getByText(/Added here as|Brought up to date/).last().waitFor({ timeout: WAIT }).then(() => true, () => false);
+      check('A uses B\'s app here', added);
+    }
+    await shot(page, '09b-use-here-added-desktop');
     await closeDialog(page);
+
+    const configs = await call(a.port, '/api/mcp/servers');
+    const usedTool = Array.isArray(configs.json)
+      ? configs.json.find(config => config?.shownName === `notes · ${B_NAME}`)
+      : undefined;
+    const savedToolName = usedTool?.name;
+    const machineOfB = /\/machines\/([^/]+)\//.exec(usedTool?.serverUrl ?? '')?.[1] ?? '';
+    check('the app has a distinct saved key without an English “on”',
+      typeof savedToolName === 'string' && !savedToolName.includes('-on-'), savedToolName);
+
+    const rename = await call(a.port, `/api/fleet/links/${machineOfB}`, {
+      method: 'PATCH', headers: OWNER_WRITE, body: JSON.stringify({ name: LONG_B_NAME }),
+    });
+    check('A gives B a long German name', rename.status === 200, `${rename.status} ${rename.text.slice(0, 160)}`);
+    const renamedConfigs = await call(a.port, '/api/mcp/servers');
+    const renamedTool = Array.isArray(renamedConfigs.json)
+      ? renamedConfigs.json.find(config => config?.name === savedToolName)
+      : undefined;
+    const shownToolName = `notes · ${LONG_B_NAME}`;
+    check('the app name follows the current machine name', renamedTool?.shownName === shownToolName,
+      renamedTool?.shownName);
+
+    const appsPage = await context.newPage();
+    try {
+      await closeSharingNoticeWhenShown(appsPage);
+      await gotoWithRetry(appsPage, `${a.baseUrl}/mcp`, log);
+      await settle(appsPage, log);
+      const appHeading = appsPage.getByText(shownToolName, { exact: true }).first();
+      const appShown = await appHeading.waitFor({ timeout: WAIT }).then(() => true, () => false);
+      const appWraps = appShown && await appHeading.evaluate(element => {
+        const style = getComputedStyle(element);
+        return style.whiteSpace !== 'nowrap' && style.textOverflow !== 'ellipsis';
+      });
+      check('Apps shows the full current machine name without cutting it off', appShown && appWraps);
+      await shot(appsPage, '09c-app-current-machine-name');
+
+      const shownIn = async (dialog, name) => {
+        const shown = await dialog.getByText(shownToolName, { exact: false }).first().waitFor({ timeout: WAIT }).then(() => true, () => false);
+        await appsPage.waitForTimeout(600);
+        await shot(appsPage, name);
+        return shown;
+      };
+      const card = appsPage.getByRole('article', { name: shownToolName });
+      await appsPage.getByPlaceholder('Search', { exact: false }).first().fill('arbeitszimmer');
+      check('searching for the machine finds its app', await card.waitFor({ timeout: WAIT }).then(() => true, () => false)
+        && await appsPage.getByRole('article').count() === 1);
+      await card.getByRole('button', { name: `Open ${shownToolName}` }).click();
+      check('the app window has the name of the card', await shownIn(appsPage.getByRole('dialog'), '09c2-app-window'));
+      await closeDialog(appsPage);
+      await card.getByRole('button', { name: 'Delete', exact: false }).first().click();
+      check('the delete question has the name of the card', await shownIn(appsPage.getByRole('dialog'), '09c3-app-delete-question'));
+      await appsPage.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
+      await gotoWithRetry(appsPage, `${a.baseUrl}/chat`, log);
+      await settle(appsPage, log);
+      await appsPage.getByRole('button', { name: 'Quick chat', exact: true }).first().click();
+      await appsPage.getByRole('button', { name: 'Add app', exact: true }).click();
+      const quickName = appsPage.getByText(shownToolName, { exact: true }).first();
+      const quickShown = await quickName.waitFor({ timeout: WAIT }).then(() => true, () => false);
+      const quickWraps = quickShown && await quickName.evaluate(element => {
+        const style = getComputedStyle(element);
+        return style.whiteSpace !== 'nowrap' && style.textOverflow !== 'ellipsis';
+      });
+      check('Quick Chat shows the full current machine name without cutting it off', quickShown && quickWraps);
+      await shot(appsPage, '09d-quick-chat-current-machine-name');
+
+      const custom = await call(a.port, `/api/mcp/servers/${encodeURIComponent(savedToolName ?? '')}`, {
+        method: 'PUT', headers: OWNER_WRITE, body: JSON.stringify({ name: CUSTOM_TOOL_NAME }),
+      });
+      check('A gives the app its own name', custom.status === 200, `${custom.status} ${custom.text.slice(0, 160)}`);
+      const renameAgain = await call(a.port, `/api/fleet/links/${machineOfB}`, {
+        method: 'PATCH', headers: OWNER_WRITE, body: JSON.stringify({ name: 'Anderer Rechner im Arbeitszimmer' }),
+      });
+      check('A renames B again', renameAgain.status === 200, `${renameAgain.status} ${renameAgain.text.slice(0, 160)}`);
+      const customConfigs = await call(a.port, '/api/mcp/servers');
+      const customTool = Array.isArray(customConfigs.json)
+        ? customConfigs.json.find(config => config?.name === CUSTOM_TOOL_NAME)
+        : undefined;
+      check('the name A gave the app stays', customTool?.name === CUSTOM_TOOL_NAME && !customTool.shownName,
+        customTool?.shownName ?? customTool?.name);
+    } finally {
+      await appsPage.close();
+      await call(a.port, `/api/fleet/links/${machineOfB}`, {
+        method: 'PATCH', headers: OWNER_WRITE, body: JSON.stringify({ name: B_NAME }),
+      }).catch(() => undefined);
+    }
 
     const modelCount = async () => Number.parseInt((await panel.getByText('AI models', { exact: true }).first().locator('xpath=..').innerText()).trim(), 10);
     const modelsBefore = await modelCount().catch(() => Number.NaN);

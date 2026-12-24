@@ -27,6 +27,10 @@ const {
     baseline: string;
     update: boolean;
     allowLower: boolean;
+    part?: { part: number; parts: number };
+    parts?: number;
+    resultsDir?: string;
+    output?: string;
   };
   summarizeJestResults(results: unknown, root?: string): Summary;
   updatedBaseline(
@@ -105,6 +109,15 @@ describe('verify-test-baseline argument parsing', () => {
     expect(() => parseArgs([])).toThrow(/--stage/);
     expect(() => parseArgs(['--stage=ci'])).toThrow(/--results/);
     expect(() => parseArgs(['--stage=ci', '--nope'])).toThrow(/Unsupported argument/);
+  });
+
+  it('reads one part of a stage, or joins all of them, and refuses a mix', () => {
+    expect(parseArgs(['--stage=ci', '--results=out.json', '--part=2/4']).part).toEqual({ part: 2, parts: 4 });
+    expect(parseArgs(['--stage=ci', '--parts=4', '--results-dir=parts', '--output=out.json'])).toMatchObject({ parts: 4, resultsDir: 'parts', output: 'out.json' });
+    expect(() => parseArgs(['--stage=ci', '--results=out.json', '--part=5/4'])).toThrow(/written like 2\/4/);
+    expect(() => parseArgs(['--stage=ci', '--parts=4'])).toThrow(/--results-dir/);
+    expect(() => parseArgs(['--stage=ci', '--parts=4', '--results-dir=parts', '--results=out.json'])).toThrow(/leave out --results/);
+    expect(() => parseArgs(['--stage=ci', '--results=out.json', '--part=1/4', '--update'])).toThrow(/cannot record the baseline/);
   });
 
   it('reads the optional flags', () => {
@@ -310,7 +323,7 @@ describe('checked-in test-baseline.json', () => {
     expect(Object.keys(parsed.stages).sort()).toEqual(['ci', 'conversation-recovery-live', 'enduring-agents', 'isolated', 'live-codex']);
     expect(parsed.stages['live-codex']).toMatchObject({minSuites:3,minTests:3,intentionalSkips:[]});
     expect(parsed.stages['conversation-recovery-live']).toMatchObject({minSuites:1,minTests:2,intentionalSkips:[]});
-    expect(parsed.stages.isolated).toMatchObject({minSuites:16,minTests:186,intentionalSkips:[]});
+    expect(parsed.stages.isolated).toMatchObject({minSuites: 28, minTests: 430,intentionalSkips:[]});
     expect(parsed.stages.ci.minSuites).toBeGreaterThan(0);
     expect(parsed.stages.isolated.minSuites).toBeGreaterThan(0);
     expect(parsed.stages['enduring-agents'].minSuites).toBeGreaterThan(0);

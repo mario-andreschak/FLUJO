@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { makeAcceptanceFolder } from './acceptance-folder.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -96,7 +96,7 @@ async function runNpm(phase, args, cwd, phaseTimeoutMs, deadlineAt) {
 test('a packed production consumer includes official CLI discovery and the ACP library without a bundled runtime', { timeout: TEST_TIMEOUT_MS }, async () => {
   await access(path.join(root, '.next', 'BUILD_ID'));
   const deadlineAt = Date.now() + TEST_TIMEOUT_MS - CLEANUP_RESERVE_MS;
-  const sandbox = await mkdtemp(path.join(os.tmpdir(), 'flujo-antigravity-consumer-'));
+  const sandbox = await makeAcceptanceFolder('flujo-antigravity-consumer-');
   const tarballs = path.join(sandbox, 'tarballs');
   const consumer = path.join(sandbox, 'consumer');
   await mkdir(tarballs);
@@ -133,7 +133,6 @@ test('a packed production consumer includes official CLI discovery and the ACP l
     assert.match(createRequire(manifest).resolve('@agentclientprotocol/sdk/unstable'), /[\\/]dist[\\/]v1[\\/]unstable[\\/]acp\.js$/);
     await assert.rejects(access(path.join(consumer, 'node_modules', 'typescript')), 'Production consumer installed root dev dependencies');
   } finally {
-    assert.equal(path.dirname(sandbox), path.resolve(os.tmpdir()));
     assert.ok(path.basename(sandbox).startsWith('flujo-antigravity-consumer-'));
     await rm(sandbox, { recursive: true, force: true });
   }

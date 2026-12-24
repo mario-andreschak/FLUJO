@@ -54,6 +54,14 @@ export async function withConversationExecutionLock<T>(
   }
 }
 
+/**
+ * Starts work that may outlive the run it begins in. It holds none of that
+ * run's conversations, so it waits its turn like anyone else.
+ */
+export function outsideConversationExecutionLock<T>(task: () => T): T {
+  return context.run({ heldKeys: new Set() }, task);
+}
+
 export function isConversationExecutionLocked(conversationId: string): boolean {
   return locks.has(lockKey(conversationId));
 }

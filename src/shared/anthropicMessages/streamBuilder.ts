@@ -1,7 +1,7 @@
 import type { ChatStreamChunk, ResponsesEvent } from '../openaiResponses/streamBuilder';
 import type { SseBuilder } from '../openaiResponses/sseStream';
 import type { ToolBindings } from '../openaiResponses/toolBindings';
-import { newMessageId, stopReason, toolInput, usageFromChat, type ChatUsage } from './wire';
+import { newMessageId, stopReason, toolInput, toolUseName, usageFromChat, type ChatUsage } from './wire';
 
 export const MESSAGES_PING_FRAME = 'event: ping\ndata: {"type":"ping"}\n\n';
 
@@ -126,7 +126,7 @@ export class MessagesStreamBuilder implements SseBuilder {
       events.push(
         this.emit('content_block_start', {
           index,
-          content_block: { type: 'tool_use', id: slot.callId || newMessageId('toolu'), name: this.bindings.resolve(slot.name).name, input: {} },
+          content_block: { type: 'tool_use', id: slot.callId || newMessageId('toolu'), ...toolUseName(this.bindings.resolve(slot.name)), input: {} },
         }),
         this.emit('content_block_delta', {
           index,

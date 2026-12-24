@@ -120,6 +120,25 @@ it('lets ordinary Quick Chat pick another model and lazily add MCP servers via t
   }));
 });
 
+it('shows the current machine name but starts with the saved app key', async () => {
+  mockLoadServers.mockResolvedValue([{
+    ...app,
+    name: 'calendar-studio-pc',
+    shownName: 'Calendar · Rechner im Arbeitszimmer',
+  }]);
+  const view = dialog('en', undefined, false);
+
+  await addAppViaPicker('en', 'Calendar · Rechner im Arbeitszimmer');
+  expect(screen.getByText('Calendar · Rechner im Arbeitszimmer')).not.toHaveClass('MuiTypography-noWrap');
+  expect(screen.queryByText('calendar-studio-pc')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Start conversation' }));
+  await waitFor(() => expect(view.onStart).toHaveBeenCalledWith({
+    modelId: 'model-1',
+    servers: [{ name: 'calendar-studio-pc' }],
+    systemPrompt: undefined,
+  }));
+});
+
 afterEach(() => window.localStorage.removeItem(LOCALE_STORAGE_KEY));
 
 it('chooses an app-capable model when the preferred model cannot use tools', async () => {

@@ -50,8 +50,8 @@ sign-in → Teams**; the admin and the team's owners then add people.
 
 | Role in the team | Can do in the team's workspaces |
 |---|---|
-| Owner | Everything, also manage the team, show stored keys, back up and restore |
-| Member | Look at, change and run flows, models, MCP servers, chats and runs; keys stay hidden (`********`) but work in runs |
+| Owner | Everything, also manage the team, show stored keys, back up and restore, and change Folder access, Model access and Network access in Settings |
+| Member | Look at, change and run flows, models, MCP servers, chats and runs, and change the other settings; keys stay hidden (`********`) but work in runs |
 | Viewer | Only look; cannot change or run anything |
 
 - **Add or invite.** "Add now" puts the person in at once; "Invite" lets them
