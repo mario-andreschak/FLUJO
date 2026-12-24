@@ -79,7 +79,7 @@ describe('GET /api/tickets', () => {
   it('returns the page shape the dashboard consumes', async () => {
     const response = await GET_LIST(request('http://localhost:4200/api/tickets?status=open&limit=4'));
 
-    expect(listTickets).toHaveBeenCalledWith(expect.objectContaining({ status: 'open', limit: 4, offset: 0 }));
+    expect(listTickets).toHaveBeenCalledWith(expect.objectContaining({ status: 'open', limit: 4, offset: 0 }), undefined);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ items: [ticket], total: 1, hasMore: false });
   });
@@ -104,7 +104,27 @@ describe('GET /api/tickets', () => {
 
   it('passes search and label filters through', async () => {
     await GET_LIST(request('http://localhost:4200/api/tickets?search=deploy&label=ops'));
-    expect(listTickets).toHaveBeenCalledWith(expect.objectContaining({ search: 'deploy', label: 'ops' }));
+    expect(listTickets).toHaveBeenCalledWith(expect.objectContaining({ search: 'deploy', label: 'ops' }), undefined);
+  });
+
+  it('searches the words the reader sees in the chosen language (#2020)', async () => {
+    const own = {
+      ...ticket, title: 'Problem in Inbox', message: 'A run nobody was watching …', labels: ['problem-report', 'credential'],
+      event: { kind: 'problem-report', agent: 'Inbox', reports: [{ kind: 'credential', detail: 'Refused.', canContinue: false, reportedAt: '', count: 2 }] },
+    };
+    const textsIn = async (query: string) => {
+      await GET_LIST(request(`http://localhost:4200/api/tickets?search=x${query}`));
+      return listTickets.mock.calls.at(-1)[1];
+    };
+    const german = (await textsIn('&locale=de'))(own).join('\n');
+    expect(german).toContain('Problem in Inbox');
+    expect(german).toContain('Ein Lauf, bei dem niemand zusah');
+    expect(german).toContain('Anmeldung oder Schlüssel · konnte nicht weitergehen · 2-mal: Refused.');
+    expect(german).toContain('Gemeldetes Problem');
+    expect(german).not.toContain('nobody was watching');
+    expect((await textsIn('&locale=de'))(ticket)).toEqual([undefined, 'Please review', 'ops']);
+    expect(await textsIn('')).toBeUndefined();
+    expect(await textsIn('&locale=xx')).toBeUndefined();
   });
 
   it('runs the local and lock guards before the service', async () => {
@@ -135,6 +155,12 @@ describe('POST /api/tickets', () => {
     expect(createTicket).toHaveBeenCalledWith(expect.objectContaining({ message: 'Please review', labels: 'ops' }));
     expect(response.status).toBe(201);
     await expect(response.json()).resolves.toEqual(ticket);
+  });
+
+  it('never takes an event from a request: only FLUJO says what happened', async () => {
+    createTicket.mockResolvedValue({ success: true, ticket });
+    await POST(request('http://localhost:4200/api/tickets', { message: 'hi', event: { kind: 'saved-values-damaged', file: '/etc' } }));
+    expect(createTicket.mock.calls).toEqual([[{ message: 'hi' }]]);
   });
 
   it('rejects an empty message with 400 and never calls the service', async () => {

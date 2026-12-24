@@ -9,6 +9,7 @@ import {
   deriveLastErrorFromLastResponse,
   emitErrorOnce,
 } from '@/backend/execution/flow/normalizeError';
+import { describeRunError } from '@/backend/execution/flow/runFlowResult';
 import type { SharedState } from '@/backend/execution/flow/types';
 
 function makeSharedState(): SharedState {
@@ -21,6 +22,13 @@ function makeSharedState(): SharedState {
 }
 
 describe('normalizeChatError', () => {
+  it('keeps why a model of another machine could not answer when a helper\'s run hands its failure to the agent that called it', () => {
+    const fleet = { code: 'run-failed', machineName: 'Fly.io 1', said: 'Out of credits.' };
+    const helper = { ...makeSharedState(), lastResponse: { success: false, error: 'Model execution failed: Out of credits.', errorDetails: { message: 'x', code: 'quota', fleet } } };
+    const { errorMessage, errorDetails } = describeRunError(helper as unknown as SharedState);
+    expect(normalizeChatError(Object.assign(new Error(errorMessage), { details: errorDetails }))).toMatchObject({ code: 'quota', fleet });
+  });
+
   it('maps provider details (status/code/type/retryAfter) and classifies rate_limit', () => {
     const err = Object.assign(new Error('429 Provider returned error'), {
       details: {

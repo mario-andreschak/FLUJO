@@ -10,6 +10,7 @@ import { isSelfOrchestratingAdapter, resolveModelAdapter } from '@/shared/types/
 import type { ModelTestAttempt } from '@/shared/types/model/response';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { getCompletionAdapter } from './adapters';
+import { FleetModelError } from './adapters/fleetModelError';
 import { forgetReasoning } from './adapters/openaiResponsesAdapter';
 import type { CompletionAdapter, CompletionInput } from './adapters/types';
 import { runCallerToolCompletion } from './clientTools/directTurn';
@@ -38,7 +39,7 @@ const definition: ToolDefinition = {
 /** The tool round trip of apps that call FLUJO failed, after the one in a chat passed. */
 class AppToolPathError extends Error {
   constructor(readonly stage: string, cause: unknown) {
-    super(`Tools an app sends to FLUJO (/v1/responses, /v1/messages) did not work: ${cause instanceof Error ? cause.message : String(cause)}`);
+    super(`Tools an app sends to FLUJO (/v1/responses, /v1/messages) did not work: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
     this.name = cause instanceof Error ? cause.name : 'Error';
   }
 }
@@ -196,6 +197,7 @@ export async function testModelToolConnection(model: Model, apiKey: string): Pro
       usage: completion.usage ? { ...completion.usage } : undefined,
     };
   } catch (error) {
+    const reason = error instanceof AppToolPathError ? error.cause : error;
     return {
       ok: false,
       durationMs: Date.now() - started,
@@ -203,6 +205,7 @@ export async function testModelToolConnection(model: Model, apiKey: string): Pro
         name: error instanceof Error ? error.name : undefined,
         message: error instanceof Error ? error.message : String(error),
         code: error instanceof AppToolPathError ? `tool_test_app_${error.stage}_failed` : `tool_test_${stage}_failed`,
+        ...(reason instanceof FleetModelError ? { fleet: reason.text } : {}),
       },
     };
   } finally {
