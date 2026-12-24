@@ -27,6 +27,7 @@ const fullCheck = (fields = {}) => item('verify-full.yml', { jobs: green(), ...f
 const failure = (jobs) => ({ conclusion: 'failure', jobs });
 const going = { status: 'in_progress', conclusion: null, jobs: running() };
 
+const withoutJobs = (value) => JSON.stringify(value, (key, entry) => (key === 'jobs' ? undefined : entry));
 /** GitHub holding these runs. `tick(github)` runs after every pause, so runs can end and main can move. */
 function github({ verify = [], full = [], cadence = [], head = HEAD, notInMain = [], tick = () => {} }) {
   const state = { verify, full, cadence, head, time: NOW, writes: [], paused: 0 };
@@ -51,7 +52,7 @@ function github({ verify = [], full = [], cadence = [], head = HEAD, notInMain =
     const compare = /^compare\/(\w+)\.\.\.(\w+)$/.exec(endpoint);
     if (compare) return notInMain.includes(compare[1]) ? 'diverged' : 'ahead';
     const workflow = /^actions\/workflows\/([\w.-]+)\/runs/.exec(endpoint)?.[1];
-    if (workflow) return JSON.stringify(state[lists[workflow]].map(({ jobs: _jobs, ...rest }) => rest));
+    if (workflow) return withoutJobs(state[lists[workflow]]);
     const job = /^(?:check-runs|actions\/jobs)\/(\d+)\/(annotations|logs)/.exec(endpoint);
     if (job) {
       const found = every().flatMap(jobsOf).find(({ id }) => id === Number(job[1]));
@@ -61,8 +62,7 @@ function github({ verify = [], full = [], cadence = [], head = HEAD, notInMain =
     assert.ok(byId, `unexpected read ${endpoint}`);
     if (endpoint.includes('jobs?filter=all')) return (byId.earlier ?? []).map((entry) => JSON.stringify({ id: 1, run_attempt: 1, ...entry })).join('\n');
     if (endpoint.includes('/jobs?')) return JSON.stringify({ jobs: jobsOf(byId) });
-    const { jobs: _jobs, ...rest } = byId;
-    return JSON.stringify(rest);
+    return withoutJobs(byId);
   };
   const clock = { now: () => state.time, wait: async (ms) => { state.time += ms; state.paused += ms; tick(state); } };
   return { ...state, state, run, clock, prove: (options = {}) => proveMain({ run, repository: REPOSITORY, log: () => {}, ...clock, ...options }) };
