@@ -72,7 +72,6 @@ import ConversationTree from './ConversationTree';
 import { buildChainIndex } from '@/utils/shared/conversationChains';
 import { CONVERSATION_PINS_PREFERENCE, collectPinnedConversationIds } from '@/utils/shared/conversationPins';
 import { alpha, useTheme as useMuiTheme } from '@mui/material/styles';
-import { useTheme as useAppTheme } from '@/frontend/contexts/ThemeContext';
 import { getConversationOrigin } from './conversationOrigin';
 import type { ConversationOriginKey } from './conversationOrigin';
 import {
@@ -234,8 +233,6 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
 }) => {
   const { t, tp, formatDate: formatLocalizedDate } = useI18n();
   const muiTheme = useMuiTheme();
-  const { visualStyle } = useAppTheme();
-  const modern = visualStyle === 'modern';
   // Search text is intentionally ephemeral (not persisted): a stale filter
   // silently hiding conversations after a reload would be surprising.
   const [search, setSearch] = React.useState('');
@@ -890,7 +887,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
           mb: 0.25,
           borderRadius: 1,
           overflow: 'hidden',
-          bgcolor: selected ? alpha(muiTheme.palette.primary.main, modern ? 0.12 : 0.08) : 'transparent',
+          bgcolor: selected ? alpha(muiTheme.palette.primary.main, 0.12) : 'transparent',
           transition: 'background-color 140ms ease',
           '&::before': {
             content: '""',

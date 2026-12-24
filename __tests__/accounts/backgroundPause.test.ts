@@ -4,10 +4,14 @@
  */
 import { SchedulerService } from '@/backend/services/scheduler';
 import { backgroundWorkPause } from '@/backend/services/accounts/background';
+import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
+import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
+import { unattributedAutomationsNeedSomeone } from '@/backend/services/accounts/automationStarter';
 import { mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
 import type { AccountsFile, AccountUser } from '@/shared/types/accounts';
 import { passwordHash } from './fixtures';
 import { useTemporaryDataDir } from './helpers';
+import { waitUntil } from '../helpers/waitFor';
 
 const store = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
@@ -46,6 +50,8 @@ function accounts(change: Partial<AccountsFile> = {}): AccountsFile {
     ...change,
   };
 }
+
+const session = (userId: string) => ({ kind: 'session' as const, userId, sessionId: `s_${userId}`, generation: 1 });
 
 const setAnnaDisabled = (disabled: boolean) => mutateAccounts(current => ({
   ...current!, users: current!.users.map(user => user.id === ids.anna ? { ...user, disabled } : user),
@@ -116,17 +122,11 @@ describe('a turned-off owner\'s automatic runs', () => {
       teams: [team],
       workspaces: { 'default-workspace': { ownerType: 'team', ownerId: team.id, assignedAt: now } },
     }));
-    const { withAutomationStarter } = await import('@/backend/services/accounts/automationStarter');
-    const { runWithAccountPrincipal } = await import('@/backend/services/accounts/context');
-    const ben = { kind: 'session' as const, userId: ids.ben, sessionId: 's_ben_session_xxxxx', generation: 1 };
-    // A body cannot name someone else; the signed-in person is recorded.
-    const body = runWithAccountPrincipal(ben, () => withAutomationStarter({ ...schedule, startedBy: ids.anna }));
-    expect(body.startedBy).toBe(ids.ben);
-    expect(withAutomationStarter({ ...schedule, startedBy: ids.anna })).not.toHaveProperty('startedBy');
-
     const scheduler = new SchedulerService();
-    const { execution } = await scheduler.create(body);
+    // A body cannot name someone else; the signed-in person is recorded.
+    const { execution } = await runWithAccountPrincipal(session(ids.ben), () => scheduler.create({ ...schedule, startedBy: ids.anna }));
     expect(execution?.startedBy).toBe(ids.ben);
+    expect((await scheduler.create({ ...schedule, startedBy: ids.anna })).execution).not.toHaveProperty('startedBy');
     expect((await scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' })).status).not.toBe('skipped');
 
     const setBenRole = (role: 'member' | 'viewer') => mutateAccounts(current => ({
@@ -146,5 +146,126 @@ describe('a turned-off owner\'s automatic runs', () => {
     await mutateAccounts(() => accounts());
     expect(await backgroundWorkPause('loose-ws')).toMatchObject({ paused: true });
     expect(await backgroundWorkPause('ben-ws')).toEqual({ paused: false });
+  });
+});
+
+describe('whose rights an automatic run has on the server computer (#1970)', () => {
+  let restore: () => Promise<void>;
+  const allowed: boolean[] = [];
+  const completed = {
+    status: 'completed', outputText: 'done', messages: [], conversationId: 'c', sharedState: {},
+    usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2, costUsd: 0, byNode: {} },
+  };
+  const schedule = { name: 'Daily digest', enabled: true, flowId: 'flow-1', prompt: 'Summarise', trigger: { type: 'schedule' as const, cron: '0 9 * * *' } };
+  const webhook = { ...schedule, name: 'On push', trigger: { type: 'webhook' as const, token: 'token-for-this-test' } };
+
+  const team = (owner: string, member: string) => accounts({
+    teams: [{ id: 't_sales0000000000000', name: 'Sales', generation: 1, createdAt: now, members: [
+      { userId: owner, role: 'owner' as const, state: 'member' as const },
+      { userId: member, role: 'member' as const, state: 'member' as const },
+    ] }],
+    workspaces: { 'default-workspace': { ownerType: 'team', ownerId: 't_sales0000000000000', assignedAt: now } },
+  });
+
+  beforeEach(async () => {
+    ({ restore } = await useTemporaryDataDir());
+    store.clear();
+    allowed.length = 0;
+    runFlowMock.mockReset().mockImplementation(async () => {
+      allowed.push(await mayStartHostProgram());
+      return completed;
+    });
+  });
+  afterEach(async () => restore());
+
+  it.each([
+    ['schedule', schedule, { kind: 'schedule' as const, summary: 'Schedule' }],
+    ['webhook', webhook, { kind: 'webhook' as const, summary: 'Webhook' }],
+  ])('a %s runs with the rights of the person who set it up, not of the team owner', async (_kind, body, payload) => {
+    // Ben owns the team and has host access; Anna has not. Then the other way round.
+    await mutateAccounts(() => team(ids.ben, ids.anna));
+    const scheduler = new SchedulerService();
+    const { execution } = await runWithAccountPrincipal(session(ids.anna), () => scheduler.create(body));
+    await scheduler.fire(execution!, payload);
+    expect(allowed).toEqual([false]);
+
+    // Whoever's request happens to start it does not lend it their rights.
+    await runWithAccountPrincipal(session(ids.ben), () => scheduler.fire(execution!, payload));
+    expect(allowed).toEqual([false, false]);
+
+    await mutateAccounts(current => ({ ...current!, users: current!.users.map(user => (
+      { ...user, hostAccess: user.id === ids.anna })) }));
+    await scheduler.fire(execution!, payload);
+    expect(allowed).toEqual([false, false, true]);
+  });
+
+  it('one set up before FLUJO recorded who did it goes on with the rights of the owners, until somebody takes it over', async () => {
+    await mutateAccounts(() => team(ids.ben, ids.anna));
+    const scheduler = new SchedulerService();
+    const { execution } = await scheduler.create(schedule);
+    expect(execution).not.toHaveProperty('startedBy');
+    await scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' });
+    expect(allowed).toEqual([true]);
+
+    const taken = await runWithAccountPrincipal(session(ids.anna), () => scheduler.update(execution!.id, { enabled: execution!.enabled }));
+    expect(taken.execution).toMatchObject({ enabled: true, startedBy: ids.anna });
+    await scheduler.fire(taken.execution!, { kind: 'schedule', summary: 'Schedule' });
+    expect(allowed).toEqual([true, false]);
+  });
+
+  it('only somebody who may change a team\'s automations is asked to take one over', async () => {
+    await mutateAccounts(() => team(ids.ben, ids.anna));
+    const asked = (userId: string) => runWithAccountPrincipal(session(userId), () => unattributedAutomationsNeedSomeone());
+    expect([await asked(ids.anna), await asked(ids.ben)]).toEqual([true, true]);
+    await mutateAccounts(current => ({ ...current!, teams: current!.teams.map(item => ({ ...item, members: item.members.map(member =>
+      member.userId === ids.anna ? { ...member, role: 'viewer' as const } : member) })) }));
+    expect([await asked(ids.anna), await asked(ids.ben)]).toEqual([false, true]);
+  });
+
+  it('"Run now" uses the rights of the person who presses it', async () => {
+    await mutateAccounts(() => team(ids.ben, ids.anna));
+    const scheduler = new SchedulerService();
+    const { execution } = await runWithAccountPrincipal(session(ids.anna), () => scheduler.create(schedule));
+    await runWithAccountPrincipal(session(ids.ben), () => scheduler.runNow(execution!.id));
+    expect(allowed).toEqual([true]);
+  });
+
+  it('"Run now" that waited through a restart still uses the rights of the person who pressed it', async () => {
+    await mutateAccounts(() => team(ids.ben, ids.anna));
+    let scheduler = new SchedulerService();
+    const { execution } = await runWithAccountPrincipal(session(ids.ben), () => scheduler.create(schedule));
+    runFlowMock.mockImplementationOnce(() => new Promise(() => undefined));
+    const press = () => runWithAccountPrincipal(session(ids.anna), () => scheduler.queueRunNow(execution!.id));
+    await press();
+    await waitUntil(() => runFlowMock.mock.calls.length === 1);
+    await (await press()).waits;
+
+    scheduler = new SchedulerService();
+    await scheduler.start();
+    await waitUntil(() => allowed.length === 1);
+    expect(allowed).toEqual([false]);
+  });
+
+  it('moving one to another folder does not take it over, any other change does', async () => {
+    await mutateAccounts(() => team(ids.ben, ids.anna));
+    const scheduler = new SchedulerService();
+    const { execution } = await runWithAccountPrincipal(session(ids.anna), () => scheduler.create(schedule));
+    const moved = await runWithAccountPrincipal(session(ids.ben), () => scheduler.update(execution!.id, { folder: 'Reports' }));
+    expect(moved.execution).toMatchObject({ folder: 'Reports', startedBy: ids.anna });
+    const changed = await runWithAccountPrincipal(session(ids.ben), () => scheduler.update(execution!.id, { prompt: 'Shorter' }));
+    expect(changed.execution?.startedBy).toBe(ids.ben);
+  });
+
+  it('one that an automation sets up belongs to the same person', async () => {
+    await mutateAccounts(() => team(ids.ben, ids.anna));
+    const scheduler = new SchedulerService();
+    const { execution } = await runWithAccountPrincipal(session(ids.anna), () => scheduler.create(schedule));
+    let made: Awaited<ReturnType<SchedulerService['create']>> | undefined;
+    runFlowMock.mockImplementation(async () => {
+      made = await scheduler.create({ ...schedule, name: 'Follow-up' });
+      return completed;
+    });
+    await scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' });
+    expect(made?.execution?.startedBy).toBe(ids.anna);
   });
 });

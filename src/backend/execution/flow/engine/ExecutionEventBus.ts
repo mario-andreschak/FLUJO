@@ -1,10 +1,11 @@
 import { EventEmitter } from 'events';
 import { randomUUID } from 'node:crypto';
 import { ExecutionEvent, RawExecutionEvent, EmitFn } from '@/shared/types/execution/events';
-import { appendFromBus, allocateSeq } from '@/backend/execution/flow/conversationLog';
+import { appendFromBus, allocateSeq, releaseConversationSequence } from '@/backend/execution/flow/conversationLog';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { tellConversationIndex } from '../conversationNews';
 import { boundedEventSnapshot, type EventSnapshot } from './boundedEventSnapshot';
 
 const log = createLogger('backend/execution/flow/engine/ExecutionEventBus');
@@ -45,6 +46,7 @@ interface ConversationChannel {
   utf8Bytes: number;
   /** The terminal event still owns this high-water mark; any later emit revokes it. */
   terminalSeq?: number;
+  releaseSequence: () => void;
 }
 
 /**
@@ -184,7 +186,8 @@ export class ExecutionEventBus {
       // seq:0 is a placeholder; the first emit overwrites it with the durable
       // high-water mark (allocateSeq()+1), so a recreated channel never resets
       // the sequence a subscriber sees.
-      channel = { emitter, seq: 0, buffer: [], utf8Bytes: 0 };
+      channel = { emitter, seq: 0, buffer: [], utf8Bytes: 0,
+        releaseSequence: bindToCurrentWorkspace(() => releaseConversationSequence(conversationId)) };
       this.channels.set(key, channel);
     }
     return channel;
@@ -204,6 +207,7 @@ export class ExecutionEventBus {
     this.cancelCleanup(key);
     while (channel.buffer.length) this.evictConversationReplayPrefix(channel);
     this.channels.delete(key);
+    channel.releaseSequence();
   }
 
   private retainConversationReplay(channel: ConversationChannel, event: ExecutionEvent): void {
@@ -296,6 +300,7 @@ export class ExecutionEventBus {
     // above already delivered it (chat is unaffected); this is an extra tap for
     // all-conversations subscribers.
     this.publishGlobal(event);
+    tellConversationIndex(event);
 
     // Terminal event → the channel becomes garbage once nobody replays it.
     // Any other event (e.g. run:start of a resumed conversation) revives it.

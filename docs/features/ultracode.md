@@ -36,17 +36,17 @@ shape of Claude Code's dynamic workflows, so AI models already know how to write
   place") and starts by itself. How many work at once grows with the computer (up to 16) and follows each AI: an agent
   program such as Claude Code or Codex, or a model on this computer, gets a smaller share. Settings → "Running many
   agents" shows and changes the numbers.
-- A helper that shows no progress for 20 minutes is restarted; after five stalls its answer is empty and the workflow
-  goes on.
+- A helper that waits for an answer of its AI, for an app or for its own helpers is never cut off, however long that
+  takes; the AI that started it sees "no news since …" and can ask it or stop it. A helper that went quiet with nothing
+  under way is continued where it stopped, and may stay quiet for longer each time. It is not declared dead after a
+  number of tries. Repeating the same calls with the same results is an actual circle and ends with a clear message.
 - When an AI reaches its usage limit, the workflow pauses and goes on after the reset. When an AI has no credits left,
   it pauses until you continue it.
-- When an AI is busy and says when to come back (a 429 or 503 answer with a `Retry-After` of at most 15 minutes), the
-  helper waits that long and asks again, as often as the AI asks, until its waits add up to 30 minutes. Only then does
-  its answer stay empty. The waiting counts as progress, so the helper is not restarted meanwhile. A normal agent step
-  waits the same way. Between tries it waits at least 1 second, doubling up to a minute, so an AI that keeps saying
-  "now" is asked about 35 times in the half hour, not every second. A busy answer without `Retry-After` still gets
-  the shorter, growing pauses.
-- After every 1,000 helpers the workflow waits for one go-ahead: "Continue" on the card, or ask the AI to continue it.
+- When an AI is busy and says when to come back, the helper waits exactly that long, however long it is. If the AI then refuses again at once, the pauses grow. A busy or
+  unreachable AI that names no time is tried again after growing pauses up to five minutes until the person stops it.
+  The chat shows when the wait began and when the next try will happen. The waiting counts as progress, so the helper
+  is not restarted meanwhile. A normal agent step waits the same way.
+- A workflow keeps starting helpers while it has work. It never waits for a go-ahead because it reached a helper count.
 - Every helper's answer is kept in the workflow's run log. "Continue" on a stopped or failed workflow, or FLUJO itself
   after a restart, runs the script again: answers that did not change are taken from the log ("from the run log"),
   and only the first changed, failed or unfinished helper and those after it run again.
@@ -82,4 +82,5 @@ return verdict;
   `tools.<app>.<tool>(args)` and `callTool(name, args)` for the step's apps.
 - The script runs in FLUJO's locked sandbox: no network, no files, no `import`. `Date.now()`, `Math.random()` and
   `new Date()` without arguments are switched off so a continued run replays exactly; pass times in `args`. There is
-  no time limit, only a limit on busy computing without a pause.
+  no time, call or output limit. Busy computing without a pause is interrupted as an actual endless loop, and parallel
+  calls wait for places that scale with the machine.

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   Dialog,
   DialogTitle,
   DialogContent,
@@ -21,6 +22,8 @@ import { EnvVarValue } from '@/shared/types/mcp';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import type { SaveServerResult } from '@/frontend/hooks/useServerStatus';
+import { updateServerMessage } from './saveServerMessage';
 
 const log = createLogger('frontend/components/mcp/MCPServerManager/ServerDetailsModal');
 
@@ -37,7 +40,7 @@ export interface DetailsServer {
 interface ServerDetailsModalProps {
   server: DetailsServer | null;
   onClose: () => void;
-  onSaveEnv: (serverName: string, env: EnvRecord) => Promise<boolean> | Promise<void> | void;
+  onSaveEnv: (serverName: string, env: EnvRecord) => Promise<SaveServerResult>;
   onServerRestart: (serverName: string) => Promise<void> | void;
   toolPrefill?: ToolTesterPrefill;
 }
@@ -67,11 +70,13 @@ const ServerDetailsModal: React.FC<ServerDetailsModalProps> = ({
 }) => {
   const { t } = useI18n();
   const [tab, setTab] = useState<DetailsTab>('tools');
+  const [envError, setEnvError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
 
   // Reset to the Tools tab whenever a different server is opened.
   useResetOnChange(server?.name, (name) => {
     if (name) setTab('tools');
+    setEnvError(null);
   });
 
   const open = server !== null;
@@ -106,7 +111,13 @@ const ServerDetailsModal: React.FC<ServerDetailsModalProps> = ({
   const handleSaveEnv = async (env: EnvRecord) => {
     if (server) {
       log.debug(`Saving env for ${server.name}`);
-      await onSaveEnv(server.name, env);
+      setEnvError(null);
+      const saved = await onSaveEnv(server.name, env);
+      if (!saved.ok) {
+        const message = updateServerMessage(saved, visibleName, t);
+        setEnvError(message);
+        throw new Error(message);
+      }
     }
   };
 
@@ -167,6 +178,7 @@ const ServerDetailsModal: React.FC<ServerDetailsModalProps> = ({
         {open && tab === 'skills' && <MCPSkillsManager serverName={serverName} shownName={visibleName} />}
         {open && tab === 'env' && (
           <Box sx={{ mt: 1 }}>
+            {envError && <Alert severity="error" sx={{ mb: 2 }}>{envError}</Alert>}
             <EnvEditor
               serverName={serverName}
               shownName={visibleName}

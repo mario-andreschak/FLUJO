@@ -6,14 +6,17 @@ import { flowService } from '@/backend/services/flow/index';
 import type { Flow } from '@/shared/types/flow';
 import { pushStepNotice } from './flujoControlMessage';
 import { addProblemReport, offersReportProblem } from './handlers/reportProblemTool';
+import { waitForRetryWindow } from './retryAfter';
 
 const log = createLogger('backend/execution/flow/unattendedDriveForward');
 
-/** Unattended mode (issue #218): how many times to re-prompt a Process node
- *  that ended on plain text but has MORE THAN ONE forward successor (so the
- *  engine can't pick deterministically) before giving up and completing the
- *  run. The single-forward-successor case never nudges — it auto-advances. */
-const UNATTENDED_MAX_NUDGES = 1;
+const FIRST_NUDGE_PAUSE_MS = 1_000;
+const MAX_NUDGE_PAUSE_MS = 5 * 60_000;
+
+export interface UnattendedProgress {
+  answer: string;
+  pauseMs: number;
+}
 
 export type UnattendedOutcome = 'advanced' | 'nudged' | 'complete';
 
@@ -39,12 +42,13 @@ export function unattendedNudgeText(state: SharedState, forwardTargets: readonly
  * A step that still did not hand off after its reminder: the run ends there,
  * marked stalled and with a problem report, instead of passing as a success.
  */
-function markStalled(state: SharedState, nodeId: string, label: unknown): void {
+function markCircle(state: SharedState, nodeId: string, label: unknown): void {
   state.stalled = { nodeId };
-  const step = typeof label === 'string' && label.trim() ? `"${label.trim().slice(0, 80)}"` : 'A step';
+  const step = typeof label === 'string' && label.trim() ? label.trim() : 'A step';
   addProblemReport(state, {
     kind: 'other',
-    detail: `${step} ended without handing off, even after a reminder, so the run stopped there.`,
+    detail: `“${step}” gave the same answer again without choosing a route. The run stopped because the step is in a real circle.`,
+    systemDetail: { kind: 'step_circle', step },
     canContinue: false,
     nodeId,
   });
@@ -60,7 +64,7 @@ function markStalled(state: SharedState, nodeId: string, label: unknown): void {
  *   - exactly ONE forward (non-returning) control successor  -> auto-advance to
  *     it (the author's unambiguous continuation);
  *   - MORE THAN ONE                                          -> re-prompt the
- *     model to hand off, bounded by UNATTENDED_MAX_NUDGES, then complete;
+ *     model with growing pauses until it chooses or repeats the same answer;
  *   - ZERO (a genuine leaf, e.g. a simple answer flow)       -> complete as
  *     today.
  * "Forward" excludes explicit bidirectional back-edges AND one-way terminal
@@ -71,7 +75,7 @@ function markStalled(state: SharedState, nodeId: string, label: unknown): void {
 export async function unattendedDriveForward(
   state: SharedState,
   emit: EmitFn,
-  nudges: Map<string, number>,
+  nudges: Map<string, UnattendedProgress>,
 ): Promise<UnattendedOutcome> {
   if (!state.unattended) return 'complete';
 
@@ -153,20 +157,27 @@ export async function unattendedDriveForward(
   }
 
   if (forwardTargets.length > 1) {
-    const count = nudges.get(nodeId) ?? 0;
-    if (count < UNATTENDED_MAX_NUDGES) {
-      nudges.set(nodeId, count + 1);
-      log.info(
-        `[Unattended] Process node ${nodeId} ended on plain text with ${forwardTargets.length} forward successors; nudging to hand off (attempt ${count + 1}/${UNATTENDED_MAX_NUDGES}).`,
-      );
-      pushStepNotice(state, 'unattended_nudge', unattendedNudgeText(state, forwardTargets), nodeId);
-      return 'nudged';
+    const answer = typeof state.lastResponse === 'string' ? state.lastResponse.trim() : '';
+    const previous = nudges.get(nodeId);
+    if (previous?.answer === answer) {
+      log.warn(`[Unattended] Process node ${nodeId} repeated the same answer without choosing a route.`);
+      markCircle(state, nodeId, node.data?.label);
+      return 'complete';
     }
-    log.warn(
-      `[Unattended] Process node ${nodeId} still did not hand off after ${UNATTENDED_MAX_NUDGES} nudge(s); ending the run as stalled.`,
-    );
-    markStalled(state, nodeId, node.data?.label);
-    return 'complete';
+    if (previous) {
+      const waited = await waitForRetryWindow(previous.pauseMs, {
+        signal: state.abortSignal,
+        shouldAbort: () => Boolean(state.isCancelled),
+      });
+      if (waited === 'aborted') return 'complete';
+    }
+    nudges.set(nodeId, {
+      answer,
+      pauseMs: Math.min(MAX_NUDGE_PAUSE_MS, (previous?.pauseMs ?? FIRST_NUDGE_PAUSE_MS) * 2),
+    });
+    log.info(`[Unattended] Process node ${nodeId} ended on plain text with ${forwardTargets.length} forward successors; asking it to choose a route.`);
+    pushStepNotice(state, 'unattended_nudge', unattendedNudgeText(state, forwardTargets), nodeId);
+    return 'nudged';
   }
 
   // Zero forward successors: a genuine leaf. Nothing to drive to — complete.

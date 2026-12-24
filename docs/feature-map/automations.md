@@ -2,7 +2,7 @@
 
 Routes: `/automation/triggers`, `/executions` (older address, same screen)
 
-On the Automations page a user makes an agent run by itself, without opening Talk: on a schedule, when a webhook URL is called, when files in a folder change, when an MCP tool server reports an event, when a watched tool's result changes, when a website changes, or when another agent finishes. Each trigger is a card the user can switch on or off, run now, edit, move to a folder, delete, and expand to see its run history. One page-wide switch pauses or resumes every trigger at once.
+On the Automations page a user makes an agent run by itself, without opening Chats: on a schedule, when a webhook URL is called, when files in a folder change, when an MCP tool server reports an event, when a watched tool's result changes, when a website changes, or when another agent finishes. Each trigger is a card the user can switch on or off, run now, edit, move to a folder, delete, and expand to see its run history. One page-wide switch pauses or resumes every trigger at once.
 
 ## Sub-features
 
@@ -18,6 +18,7 @@ On the Automations page a user makes an agent run by itself, without opening Tal
 - `automations-card-actions`: per card "Run now", "Edit", "Move to folder", "Delete", "Turn on" / "Turn off", "Show run history". Every "Run now" click starts immediately or joins the durable line, also while another run is active or the automation is off. Delete works at once, without interrupting a run already underway, and offers "Undo".
 - `automations-recently-deleted`: "More options" → "Recently deleted" in the page header lists deleted automations for 30 days, each with "Restore" and "Delete for good". A restored automation has its run history and its waiting starts again.
 - `automations-interrupted-run`: when FLUJO ended during a run, its row in the run history says so and offers "Run again", which gives the agent the same data. It is never repeated by itself.
+- `automations-take-over`: with sign-in for several people on, in a team workspace, a card of an automation from before FLUJO remembered who set it up shows "FLUJO does not know who set this automation up, so it runs with the rights of the team’s owners. Take it over to let it run with yours." and "Take over"; pressing it saves the automation unchanged for the person who pressed it and the note goes away. It keeps running either way.
 - `automations-problem-reports`: a run whose steps reported problems shows "Problems reported: N" on its row in the run history, and "Stalled" when a step stopped without handing on. The run's details (the "Full output" button) list each problem as kind, whether the run went on, how often, and what was wrong; for an automation that saves its conversations, "See the ticket on Home" opens the problem tickets.
 - `automations-run-limit`: a run that stopped at a limit shows "Stopped at a limit" in its run history with a line saying which one: "A step used all its rounds, so FLUJO asked it to sum up what it did and what is left." or "The run kept passing between steps without using a tool, so FLUJO asked for a summary and stopped it." Its output is that summary.
 - `automations-filter`: "Search automations…", "Status" and "Trigger" filters, "Group cards" (no grouping, folder, trigger, status) and "Sort automations".

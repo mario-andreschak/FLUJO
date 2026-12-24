@@ -11,6 +11,7 @@ jest.mock('@/frontend/contexts/AskFlujoContext', () => ({
 import McpAppsDashboard from '@/frontend/components/mcp/McpAppsDashboard';
 import { useMcpAppsDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { mcpService } from '@/frontend/services/mcp';
+import { subscribeLaunchGlobalMcpApp } from '@/frontend/utils/quickActions';
 
 jest.mock('@/frontend/services/mcp', () => ({
   mcpService: {
@@ -81,6 +82,22 @@ describe('McpAppsDashboard', () => {
     const frame = await screen.findByTestId('mcp-app-frame');
     expect(frame).toHaveAttribute('data-server', 'enabled-apps');
     expect(frame).toHaveAttribute('data-uri', 'ui://valid');
+  });
+
+  it('opens the chosen app so that it stays while the person moves to other pages', async () => {
+    service.loadServerConfigs.mockResolvedValue([{ name: 'calendar', disabled: false, enableMcpApps: true }] as any);
+    service.listServerResources.mockResolvedValue({
+      resources: [{ uri: 'ui://calendar/week', name: 'Week', mimeType: APP_MIME }],
+      resourceTemplates: [],
+    });
+    const launched = jest.fn();
+    const stopListening = subscribeLaunchGlobalMcpApp(launched);
+    const { onClose } = renderDashboard();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Open app' }));
+    expect(launched).toHaveBeenCalledWith({ serverName: 'calendar', uri: 'ui://calendar/week' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    stopListening();
   });
 
   it('can retain ordinary enabled MCP servers without probing them for App resources', async () => {

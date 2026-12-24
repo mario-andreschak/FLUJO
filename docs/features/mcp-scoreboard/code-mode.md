@@ -98,15 +98,15 @@ How it runs (`src/backend/execution/flow/codeMode/sandbox.ts`):
 
 | Limit | Value | When it is reached |
 |---|---|---|
-| Wall time | 10 minutes, tool calls and approvals included | The program is stopped and the model gets "The program ran longer than … seconds". |
 | Busy CPU | 10 seconds of program code without a pause | The interpreter stops it (`interrupted`). |
 | Memory | 1/128 of the computer's RAM, between 32 MB and 256 MB | The program fails with "out of memory". |
-| Tool calls | 1,000 per program | Further calls throw "Split the work into several programs". |
-| Parallel tool calls | 8 per program | More calls wait their turn, nothing is refused. |
-| Programs at once | half the CPU cores, at least 2 | A new program waits up to 2 minutes for a free slot, then reports that FLUJO is busy. Every slot is given back when its program ends, however it ends. |
-| Console output | 20,000 characters | The rest is dropped and `logsTrimmed` is set. |
+| Parallel tool calls | the CPU cores, at least 8 | More calls wait their turn, nothing is refused. |
+| Programs computing at once | half the CPU cores, at least 1 | A program waits for a free slot. It holds one only while its own code runs, not while it waits for a tool call, so a call that starts another program never blocks it. |
+| Console output | 1/16 of the program's memory | The rest is dropped and `logsTrimmed` is set. |
 
-All limits are per program and end with that program, so nothing stays blocked.
+There is no time limit and no limit on the number of tool calls. A program that
+waits for something no tool call can ever answer ends with a message that says
+so. All limits are per program and end with that program, so nothing stays blocked.
 Stop in the chat ends a running program at once.
 
 ### Approval

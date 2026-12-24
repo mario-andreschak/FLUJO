@@ -23,6 +23,8 @@ export interface SchedulerStart {
   payload: TriggerFirePayload;
   /** Set for an event a running chat could not take yet; it goes to that chat first. */
   steer?: EventSteeringRequest;
+  /** Multi-user mode: who pressed "Run now". Every other start acts for the person who set the automation up. */
+  startedBy?: string;
   queuedAt: string;
   /** Written right before the agent starts. Such a start never runs again by itself. */
   startedAt?: string;

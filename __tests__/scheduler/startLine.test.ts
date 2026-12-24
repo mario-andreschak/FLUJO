@@ -2,6 +2,7 @@
  * What happens to a start of an automation that cannot run right away, or that
  * was cut off: it waits, it is not lost, and it is not run twice.
  */
+import { currentAutomationStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { SchedulerService } from '@/backend/services/scheduler';
 import { deleteTrashItemForGood, listTrash, restoreTrashItem } from '@/backend/services/trash';
 import { listCollectionItems, saveCollectionItem, saveItem } from '@/utils/storage/backend';
@@ -283,10 +284,15 @@ it('an event a busy chat could not take goes to that chat later and starts no se
   await waitUntil(() => waiting(execution) === 1);
   expect(store.get('scheduler-starts/event-run')).toMatchObject({ steer });
 
-  mockSteer.mockResolvedValueOnce({ kind: 'delivered', via: 'run' });
+  const anna = 'u_anna000000000000000';
+  await runWithAccountPrincipal({ kind: 'session', userId: anna, sessionId: 's_anna', generation: 1 },
+    () => scheduler.update(execution.id, { prompt: 'Sort it by date' }));
+  const actsFor: Array<string | undefined> = [];
+  mockSteer.mockImplementationOnce(async () => { actsFor.push(currentAutomationStarter()); return { kind: 'delivered', via: 'run' }; });
   await scheduler.reconcile();
   expect(await completion).toMatchObject({ conversationId: 'chat-1', status: 'completed' });
   expect(mockSteer).toHaveBeenCalledTimes(2);
+  expect(actsFor).toEqual([anna]);
   expect(mockRuns).toHaveLength(0);
   expect(startFiles()).toEqual([]);
 });

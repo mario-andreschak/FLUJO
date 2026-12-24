@@ -120,6 +120,15 @@ describe('restoring an older version', () => {
     expect(recordChange).not.toHaveBeenCalled();
   });
 
+  it('says that host access is needed when this person may not choose what a local app starts', async () => {
+    getHistoryEntry.mockResolvedValue(entry('mcp-server', 'github', { name: 'github', transport: 'stdio', command: 'old-command' }));
+    loadSharedItem.mockResolvedValue({ name: 'github', transport: 'stdio', command: 'new-command' });
+    updateServerConfig.mockResolvedValue({ success: false, error: 'No host access.', errorCode: 'HOST_ACCESS_REQUIRED', statusCode: 403 });
+    await expect(restoreHistoryEntry(editor, 'mcp-server', 'github', '1800000000000-abcdef'))
+      .rejects.toMatchObject({ status: 403, code: 'HOST_ACCESS_REQUIRED' });
+    expect(recordChange).not.toHaveBeenCalled();
+  });
+
   it('says plainly when the version is gone', async () => {
     getHistoryEntry.mockResolvedValue(null);
     await expect(restoreHistoryEntry(editor, 'model', 'm1', 'missing')).rejects.toBeInstanceOf(RestoreError);
