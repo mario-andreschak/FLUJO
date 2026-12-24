@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { identityDigest } from '@/backend/utils/identityDigest';
 import type { MachineChangeKind, MachineChangeView } from '@/shared/types/fleet';
 import { MCP_SIGN_IN_FIELDS } from '@/backend/services/sharedItems/secrets';
 import { shadowRepoService, type FileVersions } from '@/backend/services/snapshot/ShadowRepoService';
@@ -44,7 +44,7 @@ interface ItemSave {
 }
 
 function recordId(kind: MachineChangeKind, itemId: string): string {
-  return `${kind}-${createHash('sha256').update(itemId).digest('hex').slice(0, 40)}`;
+  return `${kind}-${identityDigest(itemId).slice(0, 40)}`;
 }
 
 /** The parts of an item a person set, without dates and live sign-ins. */
