@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
+import Link from 'next/link';
 import { Divider, ListItemText, Menu, MenuItem } from '@mui/material';
 import AddRounded from '@mui/icons-material/AddRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
+import { useGoing } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useAnimationFrame } from '@/frontend/hooks/timing';
 import { useChatStore } from '../store/react';
@@ -19,6 +21,17 @@ export interface ListHeadProps {
   newChat: { href: string; onClick: (event: React.MouseEvent) => void };
 }
 
+function NewChat({ newChat, onlyIcon = false }: Pick<ListHeadProps, 'newChat'> & { onlyIcon?: boolean }) {
+  const { t } = useI18n();
+  const name = t('chat.list.new');
+  return (
+    <a className={styles.newChat} {...newChat} data-tour="nav-chat" {...(onlyIcon ? { 'aria-label': name, title: name } : {})}>
+      <AddRounded aria-hidden />
+      {!onlyIcon && <span>{name}</span>}
+    </a>
+  );
+}
+
 /** New chat, the search and the menu of the list. */
 export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
   const { t } = useI18n();
@@ -26,6 +39,7 @@ export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
   const [filterAt, setFilterAt] = useState<HTMLElement | null>(null);
   const search = useRef<HTMLButtonElement>(null);
   const afterPaint = useAnimationFrame();
+  const going = useGoing();
   const isEmpty = useChatStore(state => state.list.total === 0);
   const isTrash = view.filter.view === 'deleted';
 
@@ -45,14 +59,24 @@ export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
     </MenuItem>
   );
 
+  const page = (name: string, path: string) => (
+    <MenuItem
+      component={Link}
+      href={path}
+      onClick={(event: React.MouseEvent) => {
+        setMenuAt(null);
+        going(event, path);
+      }}
+    >
+      <ListItemText>{name}</ListItemText>
+    </MenuItem>
+  );
+
   return (
     <div className={styles.head}>
       {view.text === undefined ? (
         <>
-          <a className={styles.newChat} {...newChat}>
-            <AddRounded aria-hidden />
-            <span>{t('chat.list.new')}</span>
-          </a>
+          <NewChat newChat={newChat} />
           <button
             ref={search}
             type="button"
@@ -103,6 +127,8 @@ export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
         <Divider />
         {item(t('chat.list.menu.archived'), () => view.setFilter({ view: 'archived' }))}
         {item(t('chat.list.menu.deleted'), () => view.setFilter({ view: 'deleted' }))}
+        {page(t('chat.list.menu.meetings'), '/meetings')}
+        {page(t('chat.list.menu.connected'), '/chain-chat')}
         <Divider />
         {isTrash
           ? item(t('chat.list.menu.emptyTrash'), actions.askToEmptyTrash, isEmpty)
@@ -114,22 +140,22 @@ export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
 }
 
 /** The same two things in the narrow column. */
-export function ListRail({ newChat, onSearch }: Pick<ListHeadProps, 'newChat'> & { onSearch: () => void }) {
+export function ListRail({ newChat, onSearch }: Pick<ListHeadProps, 'newChat'> & { onSearch?: () => void }) {
   const { t } = useI18n();
   return (
     <div className={styles.rail}>
-      <a className={styles.newChat} {...newChat} aria-label={t('chat.list.new')} title={t('chat.list.new')}>
-        <AddRounded aria-hidden />
-      </a>
-      <button
-        type="button"
-        className={`${styles.icon} ${styles.quiet}`}
-        aria-label={t('chat.list.search')}
-        title={t('chat.list.search')}
-        onClick={onSearch}
-      >
-        <SearchRounded aria-hidden />
-      </button>
+      <NewChat newChat={newChat} onlyIcon />
+      {onSearch && (
+        <button
+          type="button"
+          className={`${styles.icon} ${styles.quiet}`}
+          aria-label={t('chat.list.search')}
+          title={t('chat.list.search')}
+          onClick={onSearch}
+        >
+          <SearchRounded aria-hidden />
+        </button>
+      )}
     </div>
   );
 }

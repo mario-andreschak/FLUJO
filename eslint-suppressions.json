@@ -14,17 +14,6 @@
       "count": 3
     }
   },
-  "src/frontend/components/AskFlujo/AskFlujoDock.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 4
-    }
-  },
   "src/frontend/components/BugReport/BugReportButton.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -302,14 +291,6 @@
     },
     "flujo/no-raw-colour-in-ui": {
       "count": 2
-    }
-  },
-  "src/frontend/components/Docs/index.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 6
-    },
-    "flujo/ui-text-from-catalogs": {
-      "count": 1
     }
   },
   "src/frontend/components/EncryptionAuthDialog.tsx": {
@@ -866,22 +847,6 @@
       "count": 3
     }
   },
-  "src/frontend/components/Navigation/WorkspaceTabs.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 7
-    }
-  },
-  "src/frontend/components/Navigation/index.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Packages/InstallPackageCard.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -981,32 +946,9 @@
       "count": 1
     }
   },
-  "src/frontend/components/Settings/BackupSettings.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Settings/DiagnosticReportPanel.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Settings/LanguageSettings.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 2
-    }
-  },
   "src/frontend/components/Settings/PersonaRecoverySettings.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
-    }
-  },
-  "src/frontend/components/Settings/index.tsx": {
-    "flujo/no-blur-or-slow-motion": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 12
     }
   },
   "src/frontend/components/Tickets/AllTicketsDialog.tsx": {
@@ -1134,9 +1076,6 @@
   },
   "src/frontend/components/mcp/GlobalMcpAppsHost.tsx": {
     "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
-    "flujo/no-floating-over-content": {
       "count": 1
     }
   },

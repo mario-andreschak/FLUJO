@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from 'react';
+import { RequestError } from '@/frontend/utils/request';
 import {
   DEFAULT_WORKSPACE,
   WorkspaceInfo,
@@ -32,7 +33,7 @@ export function useWorkspaces(): {
   selected: string;
   select: (workspace: string) => void;
   create: (workspace: string) => Promise<void>;
-  edit: (workspace: string, title: string, roots: string[]) => Promise<void>;
+  edit: (workspace: string, change: { title?: string; roots?: string[] }) => Promise<void>;
   remove: (workspace: string) => Promise<void>;
   loading: boolean;
 } {
@@ -117,7 +118,7 @@ export function useWorkspaces(): {
       workspaces?: WorkspaceInfo[];
     };
     if (!response.ok) {
-      throw new Error(data.error || 'The workspace could not be updated.');
+      throw new RequestError(data.error || 'The workspace could not be updated.', response.status);
     }
     const valid = Array.isArray(data.workspaces)
       ? data.workspaces.filter(item => isValidWorkspaceName(item?.name))
@@ -134,8 +135,8 @@ export function useWorkspaces(): {
     select(result.workspace?.name ?? workspace);
   }, [mutate, select]);
 
-  const edit = useCallback(async (workspace: string, title: string, roots: string[]) => {
-    await mutate('PATCH', { name: workspace, title, roots });
+  const edit = useCallback(async (workspace: string, change: { title?: string; roots?: string[] }) => {
+    await mutate('PATCH', { name: workspace, ...change });
   }, [mutate]);
 
   const remove = useCallback(async (workspace: string) => {

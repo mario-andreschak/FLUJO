@@ -9,7 +9,7 @@ Design and rules: [multi-user plan](../architecture/multi-user-plan.md) and
 
 ## Turn it on
 
-In FLUJO: **Settings → Users and sign-in**. Keep the suggested sign-in name
+In FLUJO: **Settings → People**. Keep the suggested sign-in name
 "owner" or pick your own, choose a password of at least 15 characters (a few
 ordinary words in a row work well), then choose "Turn on sign-in". You become
 the first admin, every existing workspace becomes yours, and this browser stays
@@ -45,12 +45,12 @@ are copied to the first admin, so scripts and MCP clients keep working.
 
 ## Teams
 
-A team shares whole workspaces. Admins make teams in **Settings → Users and
-sign-in → Teams**; the admin and the team's owners then add people.
+A team shares whole workspaces. Admins make teams in **Settings →
+People → Teams**; the admin and the team's owners then add people.
 
 | Role in the team | Can do in the team's workspaces |
 |---|---|
-| Owner | Everything, also manage the team, show stored keys, back up and restore, and change Folder access, Model access and Network access in Settings |
+| Owner | Everything, also manage the team, show stored keys, back up and restore, and change what stands under "Privacy and access" in Settings |
 | Member | Look at, change and run flows, models, MCP servers, chats and runs, and change the other settings; keys stay hidden (`********`) but work in runs |
 | Viewer | Only look; cannot change or run anything |
 
@@ -147,7 +147,7 @@ server notices every change at the next request; no restart is needed.
 
 ## Turn it off
 
-**Settings → Users and sign-in → Turn off sign-in for several people**, or
+**Settings → People → Turn off sign-in for several people**, or
 `users off` on the server. Nothing is moved or deleted and everyone is signed
 out. FLUJO is a single-user installation again; the people and owners stay in
 `<data>/accounts/accounts.json` for the next time.

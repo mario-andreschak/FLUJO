@@ -13,7 +13,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { compileFlowSpec } from '@/utils/shared/flowSpecCompiler';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
-import { newChatAiOfAgent } from '@/shared/types/model/newChats';
+import { answersNewChats, newChatAiOfAgent } from '@/shared/types/model/newChats';
 import { flowService } from './index';
 
 export { DEFAULT_FLUJO_AGENT_ID };
@@ -237,6 +237,13 @@ export async function adoptFirstModelForDefaultAgent(
   });
   if (!saved.success) throw new Error(saved.error ?? 'The FLUJO Agent could not use the new AI');
   return true;
+}
+
+/** For whoever connected an AI before FLUJO came with an agent: it answers with the one new chats use. */
+export async function adoptSavedModelForDefaultAgent(): Promise<void> {
+  const { modelService } = await import('@/backend/services/model');
+  const model = answersNewChats(await modelService.loadModels());
+  if (model) await adoptFirstModelForDefaultAgent(model);
 }
 
 function withProcessVersion(flow: Flow, processId: string, version: number, changeNode: (node: Flow['nodes'][number]) => Flow['nodes'][number]): Flow {

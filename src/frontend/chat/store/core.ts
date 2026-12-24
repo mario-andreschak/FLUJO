@@ -55,6 +55,7 @@ const emptyState: ChatPageState = {
   undos: new Map(),
   work: new Map(),
   connected: false,
+  keepsWatch: false,
 };
 
 type Rows = ReadonlyMap<string, ConversationListItem>;

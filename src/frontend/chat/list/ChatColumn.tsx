@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { isPlainClick, Sidebar, useFrame } from '@/frontend/components/ui';
-import WorkspaceTabs from '@/frontend/components/Navigation/WorkspaceTabs';
+import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useChatStore } from '../store/react';
 import { ChatRows } from './ChatRows';
@@ -19,12 +19,10 @@ import styles from './ChatList.module.css';
 
 export interface ChatColumnProps extends ListPlace {
   view: ListView;
-  /** The address of the page for a new chat. */
-  newChat: string;
 }
 
 /** The left column of the app: the chats with everything that is done with them, among the other pages of FLUJO. */
-export function ChatColumn({ view, newChat, ...place }: ChatColumnProps) {
+export function ChatColumn({ view, ...place }: ChatColumnProps) {
   const { t } = useI18n();
   const frame = useFrame();
   const pointer = usePointerIsHere();
@@ -46,8 +44,8 @@ export function ChatColumn({ view, newChat, ...place }: ChatColumnProps) {
     return ids.flatMap(id => state.rows.get(id) ?? []);
   });
   if (menu && !menuRows.length) setMenu(undefined);
-  const start = {
-    href: newChat,
+  const newChat = {
+    href: place.addressOf(),
     onClick(event: React.MouseEvent) {
       if (!isPlainClick(event)) return;
       event.preventDefault();
@@ -64,18 +62,17 @@ export function ChatColumn({ view, newChat, ...place }: ChatColumnProps) {
   return (
     <>
       <Sidebar
-        workspace={<WorkspaceTabs variant="name" onSwitch={frame?.done} />}
+        workspace={<WorkspaceMenu onSwitch={frame?.done} />}
         isSearching={view.text !== undefined}
-        start={start}
         head={narrow => narrow ? (
           <ListRail
-            newChat={start}
+            newChat={newChat}
             onSearch={() => {
               frame?.setNarrow(false);
               view.setText('');
             }}
           />
-        ) : <ListHead view={view} actions={actions} onChoose={choosing.begin} newChat={start} />}
+        ) : <ListHead view={view} actions={actions} onChoose={choosing.begin} newChat={newChat} />}
         below={(
           <>
             <ListProblems />

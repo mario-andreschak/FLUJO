@@ -20,7 +20,6 @@ jest.mock('@/utils/logger', () => ({
 
 import ExecutionsPage from '@/app/executions/page';
 import WavesPage from '@/app/waves/page';
-import { WAVES_VIEWPORT_HEIGHT } from '@/app/waves/constants';
 import AutomationTriggersPage from '@/app/automation/triggers/page';
 import AutomationWavesPage from '@/app/automation/waves/page';
 
@@ -37,19 +36,12 @@ describe('Automation route composition (#325)', () => {
     expect(screen.getByTestId('triggers-manager')).toBeInTheDocument();
   });
 
-  it('passes the responsive viewport height from the Waves route to its manager', () => {
+  it('gives the manager of the Waves route the height of the page', () => {
     render(<AutomationWavesPage />);
 
     expect(screen.getByTestId('waves-manager')).toHaveAttribute(
       'data-height',
-      JSON.stringify(WAVES_VIEWPORT_HEIGHT),
+      JSON.stringify('var(--page-height)'),
     );
-    const lastManagerCall = mockWavesManager.mock.calls[mockWavesManager.mock.calls.length - 1];
-    expect(lastManagerCall?.[0]).toEqual({
-      height: {
-        xs: 'calc(100dvh - var(--app-bar-height))',
-        md: 'calc(100dvh - var(--app-bar-height) - var(--active-subnav-height))',
-      },
-    });
   });
 });

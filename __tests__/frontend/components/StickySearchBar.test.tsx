@@ -24,7 +24,7 @@ describe('StickySearchBar', () => {
     expect(wrapper).toHaveStyle({ position: 'sticky', top: '0px' });
   });
 
-  it('offsets by the app-bar/subnav height tokens in "page" mode', () => {
+  it('stays below the lines above the page in "page" mode', () => {
     render(
       <StickySearchBar mode="page">
         <div data-testid="child" />
@@ -33,7 +33,7 @@ describe('StickySearchBar', () => {
     const wrapper = screen.getByTestId('child').parentElement as HTMLElement;
     expect(wrapper).toHaveStyle({
       position: 'sticky',
-      top: 'calc(var(--app-bar-height) + var(--active-subnav-height))',
+      top: 'var(--page-top)',
     });
   });
 
@@ -45,7 +45,7 @@ describe('StickySearchBar', () => {
     );
     const wrapper = screen.getByTestId('child').parentElement as HTMLElement;
     expect(wrapper).toHaveStyle({
-      top: 'calc(calc(var(--app-bar-height) + var(--active-subnav-height)) + 16px)',
+      top: 'calc(var(--page-top) + 16px)',
     });
   });
 

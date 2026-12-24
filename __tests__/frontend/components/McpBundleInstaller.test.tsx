@@ -9,7 +9,6 @@ import { sharedMessageRows } from '@/frontend/i18n/catalogs/shared';
 import { useMcpBundleInstaller } from '@/frontend/components/mcp/MCPServerManager/McpBundleInstaller';
 import type { McpbInstallResult, McpbReview } from '@/shared/types/mcp/mcpb';
 
-jest.mock('@/frontend/components/AskFlujo/AskFlujoButton', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/contexts/I18nContext', () => {
   const i18n = {
     t: (key: string, values: Record<string, string | number> = {}) => {

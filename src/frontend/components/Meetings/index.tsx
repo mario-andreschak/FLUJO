@@ -324,7 +324,7 @@ function MeetingsPage() {
   const meetingError = meetingErrors.change ?? meetingErrors.load ?? null;
 
   return (
-    <Box sx={{ minHeight: 'calc(100vh - var(--app-bar-height))' }}>
+    <Box sx={{ minHeight: 'var(--page-height)' }}>
       <PageHeader
         maxWidth={1440}
         icon={GroupsRounded}

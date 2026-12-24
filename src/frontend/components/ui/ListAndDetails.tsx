@@ -9,7 +9,7 @@ import QuietButton from './QuietButton';
 /** For what only makes sense beside the details, such as the look of the open row. */
 export const SIDE_BY_SIDE = '@container (min-width: 640px)';
 const ONE_AT_A_TIME = '@container not (min-width: 640px)';
-const BELOW_THE_BAR = '(var(--app-bar-height) + var(--active-subnav-height) + 12px)';
+const BELOW_THE_TOP = '(var(--page-top) + 12px)';
 
 export interface ListAndDetailsProps {
   list: React.ReactNode;
@@ -80,7 +80,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
           tabIndex={-1}
           sx={{
             minWidth: 0,
-            scrollMarginTop: `calc${BELOW_THE_BAR}`,
+            scrollMarginTop: `calc${BELOW_THE_TOP}`,
             display: detailsOpen ? 'block' : 'none',
             [SIDE_BY_SIDE]: {
               display: detailsOpen || suggested ? 'block' : 'none',
@@ -94,7 +94,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
           <Box sx={{ mb: 1, [SIDE_BY_SIDE]: { display: 'none' } }}>
             <QuietButton startIcon={<ArrowBackRounded />} onClick={onBack}>{t('ui.back')}</QuietButton>
           </Box>
-          <Box key={shown} sx={{ [SIDE_BY_SIDE]: { position: 'sticky', top: `calc${BELOW_THE_BAR}`, maxHeight: `calc(100dvh - ${BELOW_THE_BAR})`, overflowY: 'auto', ml: -1, pl: 1, pr: 0.5 } }}>
+          <Box key={shown} sx={{ [SIDE_BY_SIDE]: { position: 'sticky', top: `calc${BELOW_THE_TOP}`, maxHeight: `calc(100dvh - ${BELOW_THE_TOP})`, overflowY: 'auto', ml: -1, pl: 1, pr: 0.5 } }}>
             {details}
           </Box>
         </Box>

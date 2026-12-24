@@ -21,7 +21,7 @@ import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import os from 'node:os';
 import path from 'node:path';
 import { OWNER_WRITE, call, newSealSecret, startInstance, stopInstance, waitReady } from './fleet-instances.mjs';
-import { closeSharingNoticeWhenShown, gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
+import { gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
 import { seedCredentials } from './harness-eval/run.mjs';
 
 function option(name, fallback) {
@@ -233,7 +233,6 @@ async function cardScreenshots(instance) {
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US', colorScheme: 'dark' });
     const page = await context.newPage();
-    await closeSharingNoticeWhenShown(page);
     for (const label of [CLAUDE_DISPLAY, CODEX_DISPLAY]) {
       await gotoWithRetry(page, `${instance.baseUrl}/models`, console.log);
       await settle(page, console.log);

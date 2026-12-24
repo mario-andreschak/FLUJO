@@ -322,7 +322,7 @@ describe('MCP App canvas docking', () => {
     fireEvent.pointerUp(window, { pointerId: 2 });
   });
 
-  it('supports a standalone viewport dock below navigation with scoped persistence', async () => {
+  it('supports a standalone viewport dock with scoped persistence', async () => {
     window.localStorage.setItem('flujo-mcp-canvas-placement:shell-surface', 'top');
     window.localStorage.setItem('flujo-mcp-canvas-height:shell-surface', '360');
     const layouts: CanvasDockLayout[] = [];
@@ -350,8 +350,9 @@ describe('MCP App canvas docking', () => {
     const stableFrame = screen.getByTestId('mcp-app-frame');
     expect(stableDock).toHaveStyle({
       position: 'fixed',
-      top: 'calc(var(--app-bar-height) + var(--active-subnav-height))',
-      height: 'min(360px, calc(100dvh - var(--app-bar-height) - var(--active-subnav-height)))',
+      top: '0px',
+      left: 'var(--page-left)',
+      height: '360px',
     });
     expect(window.localStorage.getItem('flujo-mcp-canvas-placement')).toBe('left');
     expect(window.localStorage.getItem('flujo-mcp-canvas-placement:shell-surface')).toBe('top');

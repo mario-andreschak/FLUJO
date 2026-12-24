@@ -23,7 +23,7 @@ task of the [tester guide](tester-guide.md), the way the guide tells a person to
 4. turn on **Require tool approvals**, approve once and reject once;
 5. turn on the **Debugger**, step through the run and continue to the end;
 6. expose the app to external apps and read the note from another MCP program;
-7. create the diagnostic report under **Settings → Privacy & usage**.
+7. create the diagnostic report under **Help → Report a problem**.
 
 The AI is a free local stand-in (`scripts/scripted-pilot/pilot-model.mjs`): it
 lists the allowed folders, reads the note and quotes what the tool returned, so
@@ -148,7 +148,7 @@ replace drop-outs with new people to reach ten.
   screenshots of private work. If someone sends them anyway, delete them and tell
   them you did.
 - Testers share a **diagnostic report** only if they want to. FLUJO creates it on
-  their computer (Settings → Privacy & usage → Diagnostic report) and never sends
+  their computer (Help → A report about this FLUJO, to send along) and never sends
   it. It holds versions, counts and error counts, not names or content. Read it
   before you file anything based on it.
 - People you pay, people who work with you, and accounts run by AI agents can
@@ -177,7 +177,7 @@ numbers can be added up later.
 | `help_given` | How many times you had to step in (answer a question, fix a setting) |
 | `problem_codes` | Codes from the list below, separated by `;` |
 | `issue_numbers` | GitHub issue numbers, separated by `;` |
-| `flujo_version` | The version shown in Settings → Updates |
+| `flujo_version` | The version shown in Settings → General → Updates |
 | `install_method` | `windows-installer`, `npm`, `docker`, `script` or `source` |
 | `stopped` | `yes` if the tester left the pilot this week |
 | `stop_reason` | `no-time`, `setup-failed`, `not-useful`, `other-tool`, `privacy`, `cost` or `other` |

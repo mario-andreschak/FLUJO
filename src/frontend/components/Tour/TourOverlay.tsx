@@ -11,6 +11,7 @@ import { TOUR_STEPS, TourStep } from '@/frontend/components/Tour/tourSteps';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { followLayout, SPOTLIGHT_PADDING, useCardPlacement, visibleTargets, type Rect } from './cardPlacement';
+import { useColumnInView } from './useColumnInView';
 
 const CARD_WIDTH = 360;
 
@@ -90,6 +91,7 @@ export default function TourOverlay() {
     };
   }, [step, pathname, stepIndex]);
 
+  useColumnInView(step && pathname === step.path ? step.target : undefined);
   const showSpotlight = pathname === step?.path && rect !== null;
   const { cardRef, cardStyle } = useCardPlacement(step?.target, showSpotlight ? rect : null, step?.placement);
 

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Alert } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
+import UsageSignalNotice from '@/frontend/components/UsageSignalNotice';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useReloadWhenServerReturns } from '@/frontend/hooks/useReloadWhenServerReturns';
@@ -23,8 +24,9 @@ export function Notices() {
 
   return (
     <>
+      <UsageSignalNotice />
       {hasNoPassword && (
-        <Alert severity="warning" action={<QuietButton href="/settings">{t('chat.start.setPassword')}</QuietButton>}>
+        <Alert severity="warning" action={<QuietButton href="/settings?section=encryption">{t('chat.start.setPassword')}</QuietButton>}>
           {t('chat.start.noPassword')}
         </Alert>
       )}

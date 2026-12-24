@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { Box, Typography } from '@mui/material';
+import { MenuButton } from './AppFrame';
 
 export interface PageHeadProps {
   title: React.ReactNode;
@@ -23,6 +24,7 @@ export default function PageHead({ title, description, action, leading, badge, c
     >
       <Box sx={{ minWidth: 0, flex: compact ? '1 1 160px' : '1 1 260px' }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minHeight: 36 }}>
+          <MenuButton />
           {leading}
           <Typography component="h1" variant={compact ? 'h3' : 'h1'} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
             {title}

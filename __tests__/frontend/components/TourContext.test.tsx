@@ -81,7 +81,7 @@ describe('TourProvider tutorial progress', () => {
   });
 
   it.each(['skip', 'complete'])('does not start the long tutorial when users %s the introductory tour', async action => {
-    const updateSettings = jest.fn(async () => {});
+    const updateSettings = jest.fn(async (_change: (now: object) => object) => {});
     const storage = {
       settings: { onboarding: { completed: false } }, updateSettings, isLoading: false, settingsHydrated: true,
     };
@@ -89,7 +89,7 @@ describe('TourProvider tutorial progress', () => {
     const view = render(<TourProvider><Harness /></TourProvider>);
     if (action === 'skip') fireEvent.click(screen.getByRole('button', { name: 'Skip intro' }));
     else for (const _step of TOUR_STEPS) fireEvent.click(screen.getByRole('button', { name: 'Next intro step' }));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ onboarding: { completed: true } })));
+    await waitFor(() => expect(updateSettings.mock.lastCall?.[0]({ mcp: { lazyStart: true } })).toEqual({ mcp: { lazyStart: true }, onboarding: { completed: true } }));
     mockUseStorage.mockReturnValue({ ...storage, settings: { onboarding: { completed: true } } });
     view.rerender(<TourProvider><Harness /></TourProvider>);
     expect(screen.getByLabelText('tutorial active')).toHaveTextContent('false');

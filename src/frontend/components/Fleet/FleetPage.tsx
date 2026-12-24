@@ -32,10 +32,6 @@ import { useFleetAction } from './useFleetAction';
 import { useFleetOverview } from './useFleetOverview';
 import { useMachinesInfo } from './useMachinesInfo';
 
-const PAGE_HEIGHT = {
-  xs: 'calc(100dvh - var(--app-bar-height))',
-  md: 'calc(100dvh - var(--app-bar-height) - var(--active-subnav-height))',
-} as const;
 const PANEL_WIDTH = 408;
 /** How often the page asks how cloud machines being built are getting on, in case the live stream misses a step. */
 const BUILDING_POLL_MS = 8_000;
@@ -271,7 +267,7 @@ export default function FleetPage() {
   );
 
   return (
-    <Box sx={{ height: PAGE_HEIGHT, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: { xs: 'auto', md: 'hidden' }, '& > [data-page-header]': { flexShrink: 0 } }} data-testid="fleet-page">
+    <Box sx={{ height: 'var(--page-height)', minHeight: 0, display: 'flex', flexDirection: 'column', overflow: { xs: 'auto', md: 'hidden' }, '& > [data-page-header]': { flexShrink: 0 } }} data-testid="fleet-page">
       <PageHeader compact icon={SatelliteAltRounded} titleKey="fleet.page.title" descriptionKey="fleet.page.description" actions={headerActions} />
       {staleBanner}
       {buildingBanner}
@@ -384,7 +380,7 @@ export default function FleetPage() {
         autoHideDuration={4_000}
         onClose={() => setNotice(null)}
         anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
-        sx={{ top: { xs: 'calc(var(--app-bar-height, 56px) + 72px)', sm: 'calc(var(--app-bar-height, 64px) + 76px)' } }}
+        sx={{ top: { xs: 'calc(var(--page-top) + 72px)', sm: 'calc(var(--page-top) + 72px)' } }}
       />
     </Box>
   );

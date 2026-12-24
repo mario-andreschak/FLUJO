@@ -27,7 +27,7 @@ export function panelRoute(path: unknown, origin: string, workspace: string): st
 export default function AvatarPanelBridge() {
   const router = useRouter();
   const tRef = useLatest(useI18n().t);
-  const { getPageContext, applyPageAction, open, closeDock } = useAskFlujo();
+  const { getPageContext, applyPageAction } = useAskFlujo();
   useEffect(() => {
     const reply = (id: string, value: unknown) => window.parent.postMessage({ protocol: AVATAR_PANEL_PROTOCOL, workspace: getSelectedWorkspace(), id, value }, window.location.origin);
     const receive = async (event: MessageEvent) => {
@@ -53,11 +53,5 @@ export default function AvatarPanelBridge() {
     window.parent.postMessage({ protocol: AVATAR_PANEL_PROTOCOL, workspace: getSelectedWorkspace(), ready: true }, window.location.origin);
     return () => window.removeEventListener('message', receive);
   }, [getPageContext, applyPageAction, router, tRef]);
-  useEffect(() => {
-    if (open) {
-      window.parent.postMessage({ protocol: AVATAR_PANEL_PROTOCOL, workspace: getSelectedWorkspace(), ask: true }, window.location.origin);
-      closeDock();
-    }
-  }, [open, closeDock]);
   return null;
 }

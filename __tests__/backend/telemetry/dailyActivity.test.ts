@@ -27,7 +27,9 @@ import {
   _resetTelemetrySingleFlight,
   checkDailyActivity,
   fetchDailyActivityCount,
+  noticeWasShown,
   resolveTelemetryUrl,
+  wasNoticeShown,
 } from '@/backend/services/telemetry';
 import { DEFAULT_REGISTRY_URL } from '@/shared/types/registry';
 
@@ -37,6 +39,7 @@ describe('anonymous daily activity telemetry', () => {
 
   beforeEach(() => {
     store.clear();
+    store.set(StorageKey.TELEMETRY_STATE, { lastNotificationDate: '2026-07-01' });
     jest.clearAllMocks();
     _resetTelemetrySingleFlight();
     delete process.env.FLUJO_TELEMETRY_URL;
@@ -66,13 +69,11 @@ describe('anonymous daily activity telemetry', () => {
       enabled: true,
       attempted: true,
       sent: true,
-      shouldNotify: true,
     });
     expect(second).toEqual({
       enabled: true,
       attempted: false,
       sent: true,
-      shouldNotify: false,
     });
     expect(global.fetch).toHaveBeenCalledTimes(1);
 
@@ -108,7 +109,7 @@ describe('anonymous daily activity telemetry', () => {
   it('performs no network request after the user opts out', async () => {
     store.set(StorageKey.SPEECH_SETTINGS, {
       speech: { enabled: true },
-      telemetry: { enabled: false, dailyNotice: true },
+      telemetry: { enabled: false },
     });
 
     await expect(
@@ -117,55 +118,21 @@ describe('anonymous daily activity telemetry', () => {
       enabled: false,
       attempted: false,
       sent: false,
-      shouldNotify: false,
     });
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  it('shows the notice on the first day only, unless daily notices are turned on (#1569)', async () => {
-    const days = ['2026-07-29T12:00:00.000Z', '2026-07-30T12:00:00.000Z', '2026-07-31T12:00:00.000Z'];
-    const once: boolean[] = [];
-    for (const day of days) once.push((await checkDailyActivity(new Date(day))).shouldNotify);
-    expect(once).toEqual([true, false, false]);
+  it('sends nothing before the person has been told, and begins once they were', async () => {
+    store.delete(StorageKey.TELEMETRY_STATE);
+    expect(await wasNoticeShown()).toBe(false);
+    await expect(checkDailyActivity(new Date('2026-07-29T12:00:00.000Z')))
+      .resolves.toEqual({ enabled: true, attempted: false, sent: false });
+    expect(global.fetch).not.toHaveBeenCalled();
 
-    store.set(StorageKey.SPEECH_SETTINGS, {
-      speech: { enabled: true },
-      telemetry: { enabled: true, dailyNotice: true },
-    });
-    const daily: boolean[] = [];
-    for (const day of ['2026-08-01T12:00:00.000Z', '2026-08-02T12:00:00.000Z']) {
-      daily.push((await checkDailyActivity(new Date(day))).shouldNotify);
-    }
-    expect(daily).toEqual([true, true]);
-  });
-
-  it('ignores the daily-notice value older versions saved without asking (#1569)', async () => {
-    store.set(StorageKey.SPEECH_SETTINGS, {
-      speech: { enabled: true },
-      telemetry: { enabled: true, notifyDaily: true },
-    });
-    const shown: boolean[] = [];
-    for (const day of ['2026-07-29T12:00:00.000Z', '2026-07-30T12:00:00.000Z']) {
-      shown.push((await checkDailyActivity(new Date(day))).shouldNotify);
-    }
-    expect(shown).toEqual([true, false]);
-  });
-
-  it('keeps sharing while honoring "don’t notify again"', async () => {
-    store.set(StorageKey.SPEECH_SETTINGS, {
-      speech: { enabled: true },
-      telemetry: { enabled: true, dailyNotice: false },
-    });
-
-    const result = await checkDailyActivity(
-      new Date('2026-07-29T12:00:00.000Z'),
-    );
-    expect(result).toMatchObject({
-      attempted: true,
-      sent: true,
-      shouldNotify: false,
-    });
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    await noticeWasShown(new Date('2026-07-29T12:01:00.000Z'));
+    expect(await wasNoticeShown()).toBe(true);
+    await expect(checkDailyActivity(new Date('2026-07-29T12:02:00.000Z')))
+      .resolves.toEqual({ enabled: true, attempted: true, sent: true });
   });
 
   it('supports a self-hosted collector URL', () => {

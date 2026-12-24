@@ -180,7 +180,7 @@ no workspace is unlocked.
     store does not hand it over (a locked keyring), also when
     `keys/system-key.json` is damaged, which still means a key existed. The
     advice: unlock the keyring, or unlock FLUJO with the recovery key
-    (Settings → Encryption).
+    (Settings → Privacy and access → Password and keys).
   - `KEY_SECRET_MISSING` (503): `FLUJO_ENCRYPTION_SECRET_FILE` is set and
     cannot be read, or the fleet key was moved to the operator secret file or
     to `FLUJO_FLEET_SEAL_SECRET` and FLUJO was started without it. The advice:
@@ -399,8 +399,8 @@ sees who made it and can take it back:
   so.
 - One saved state per folder holds only the noted files. It stays until the
   note is settled, however many other states are made in between, and counts
-  towards nothing but the storage space set in Settings, where it is the last
-  to go. If it does go, the change can be seen but no longer undone.
+  towards nothing but the space kept for earlier states of files, where it is
+  the last to go. If it does go, the change can be seen but no longer undone.
 - A run that waited for the person's answer goes on as the work of the
   machine that set it going (`continueLinkedWork`).
 - A message joins an agent with memory's running work only when both come

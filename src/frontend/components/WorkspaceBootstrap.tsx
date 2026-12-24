@@ -17,6 +17,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { migrateLegacyBrowserWorkspaceContent } from '@/frontend/utils/workspaceContentKeys';
 import { discoverWorkspaces, fallbackWorkspace } from '@/frontend/utils/workspaceDiscovery';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import AppLoading from './AppLoading';
 
 type BootstrapError = { key: TranslationKey } | { text: string };
 
@@ -127,24 +128,10 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
 
   if (status === 'ready') return <>{children}</>;
   if (status === 'slow') {
-    return (
-      <div className="app-loading" role="status" aria-live="polite">
-        <div className="app-loading__content">
-          <div className="app-loading__mark" aria-hidden="true"><span>F</span></div>
-          <span>{t('shell.bootstrap.slow')}</span>
-        </div>
-      </div>
-    );
+    return <AppLoading message="shell.bootstrap.slow" urgent />;
   }
   if (status === 'migrating') {
-    return (
-      <div className="app-loading" role="status" aria-live="polite">
-        <div className="app-loading__content">
-          <div className="app-loading__mark" aria-hidden="true"><span>F</span></div>
-          <span>{t('shell.bootstrap.migrating')}</span>
-        </div>
-      </div>
-    );
+    return <AppLoading message="shell.bootstrap.migrating" urgent />;
   }
   if (status === 'owner-auth' || status === 'account-sign-in') {
     const returnTo = window.location.pathname + window.location.search + window.location.hash;

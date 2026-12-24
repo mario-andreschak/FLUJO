@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useSyncExternalStore, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
 import { useKeyedState } from '@/frontend/components/Chat/hooks/useKeyedState';
 import { MenuButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useIsVisible } from '@/frontend/hooks/useIsVisible';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatNewsAt } from '@/shared/types/chatPage';
 import { MessageBox, type MessageBoxHandle } from './box/MessageBox';
@@ -27,11 +28,6 @@ const partOf = (name: string | undefined): DetailsPart | undefined => parts.find
 
 const sectionOf = { goal: 'goal', team: 'team', workflow: 'workflows' } as const;
 
-function onVisibility(callback: () => void) {
-  document.addEventListener('visibilitychange', callback);
-  return () => document.removeEventListener('visibilitychange', callback);
-}
-
 /** Tells the server that the news of the opened chat were seen. */
 function useSeen(chatId: string | undefined) {
   const store = useChatActions();
@@ -39,7 +35,7 @@ function useSeen(chatId: string | undefined) {
     const row = chatId === undefined ? undefined : rows.get(chatId);
     return row && chatNewsAt(row);
   });
-  const isSeen = useSyncExternalStore(onVisibility, () => document.visibilityState === 'visible', () => false);
+  const isSeen = useIsVisible();
   useEffect(() => { if (chatId !== undefined && newsAt && isSeen) void store.markSeen(chatId); }, [store, chatId, newsAt, isSeen]);
 }
 

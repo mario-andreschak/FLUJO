@@ -471,9 +471,6 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
     onCloseAll?.();
   };
 
-  const navigationOffset = 'calc(var(--app-bar-height) + var(--active-subnav-height))';
-  const viewportAvailableHeight = 'calc(100dvh - var(--app-bar-height) - var(--active-subnav-height))';
-  const viewportDockHeight = `min(${dockHeight}px, ${viewportAvailableHeight})`;
 
   return (
     <>
@@ -507,10 +504,10 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
             ? effectivePlacement === 'left' || effectivePlacement === 'right'
               ? {
                   position: 'fixed',
-                  top: navigationOffset,
+                  top: 0,
                   bottom: 0,
-                  [effectivePlacement]: 0,
-                  width: isRail ? 40 : `min(${dockWidth}px, calc(100vw - 320px))`,
+                  [effectivePlacement]: effectivePlacement === 'left' ? 'var(--page-left)' : 0,
+                  width: isRail ? 40 : `min(${dockWidth}px, calc(100vw - var(--page-left) - 320px))`,
                   height: 'auto',
                   zIndex: theme.zIndex.appBar - 1,
                   borderRadius: 0,
@@ -519,12 +516,12 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
                 }
               : {
                   position: 'fixed',
-                  left: 0,
+                  left: 'var(--page-left)',
                   right: 0,
-                  [effectivePlacement]: effectivePlacement === 'top' ? navigationOffset : 0,
-                  width: '100%',
-                  height: collapsed ? 'auto' : viewportDockHeight,
-                  maxHeight: viewportAvailableHeight,
+                  [effectivePlacement]: 0,
+                  width: 'auto',
+                  height: collapsed ? 'auto' : dockHeight,
+                  maxHeight: '100dvh',
                   zIndex: theme.zIndex.appBar - 1,
                   borderRadius: 0,
                   boxShadow: 'none',

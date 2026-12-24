@@ -17,7 +17,7 @@ import {
   OWNER_WRITE, call, newSealSecret, pause, startInstance, stopInstance, stopOnSignal, waitReady,
 } from './fleet-instances.mjs';
 import { oneLine, proofFolder, settleProofFolder } from './fleet-proof.mjs';
-import { closeSharingNoticeWhenShown, gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
+import { gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
 import { STUB_MODEL_ID, STUB_TEST_REPLY, planCompletion, startStubModel } from './first-journey/stub-model.mjs';
 
 function option(name, fallback) {
@@ -79,7 +79,6 @@ async function addPersona(instance, name) {
 async function openPage(browser, url, { viewport = DESKTOP, locale = 'en-US', colorScheme = 'dark' } = {}) {
   const context = await browser.newContext({ viewport, locale, colorScheme, isMobile: viewport === PHONE, hasTouch: viewport === PHONE });
   const page = await context.newPage();
-  await closeSharingNoticeWhenShown(page);
   await gotoWithRetry(page, url, log);
   await settle(page, log);
   return page;
@@ -136,7 +135,6 @@ const popupOf = async (page, press) => {
   const opening = page.context().waitForEvent('page', { timeout: WAIT });
   await press();
   const popup = await opening;
-  await closeSharingNoticeWhenShown(popup);
   await popup.waitForURL((url) => url.pathname.startsWith('/meetings'), { timeout: WAIT });
   return popup;
 };

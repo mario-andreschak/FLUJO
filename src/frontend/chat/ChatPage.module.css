@@ -1,6 +1,6 @@
 /* The page of the chats: Start, or one chat. */
 .page {
-  height: calc(100% - var(--keyboard-height, 0px));
+  height: calc(var(--page-height) - var(--keyboard-height, 0px));
 }
 
 .chat {

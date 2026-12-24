@@ -16,11 +16,4 @@ export function chatAddress(chatId?: string, details?: string): string {
 }
 
 /** Start and the chats are one page, so nothing is loaded anew between them. */
-export function isChatPage(pathname: string | null): boolean {
-  return pathname === START || pathname === CHATS;
-}
-
-/** The only place that decides which pages stand in the new frame and which still have the old navigation. */
-export function usesNewFrame(pathname: string): boolean {
-  return isChatPage(pathname);
-}
+export const isChatPage = (pathname: string): boolean => pathname === START || pathname === CHATS;

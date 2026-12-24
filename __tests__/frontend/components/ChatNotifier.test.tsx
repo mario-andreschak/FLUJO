@@ -1,0 +1,74 @@
+import { act, render } from '@testing-library/react';
+import { createChatStore } from '@/frontend/chat/store';
+import { ChatStoreProvider } from '@/frontend/chat/store/react';
+import ChatNotifier from '@/frontend/notifications/ChatNotifier';
+import { WORKSPACE_STORAGE_KEY } from '@/frontend/utils/workspaceSelection';
+import { settle } from '../chat/chatWindow';
+import { StandInDevice, StandInNetwork, StandInServer } from '../chat/standInServer';
+import { standInLocks } from '../../helpers/windowLocks';
+
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock('@/frontend/notifications/preferences', () => ({
+  useNotificationPreferences: () => ({ permission: 'granted', wanted: true, sound: true }),
+}));
+
+const said: string[] = [];
+beforeEach(() => {
+  jest.useFakeTimers();
+  standInLocks();
+  said.length = 0;
+  Object.defineProperty(window, 'Notification', {
+    configurable: true,
+    value: class { constructor(title: string) { said.push(title); } },
+  });
+  jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+});
+afterEach(() => {
+  window.localStorage.clear();
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+});
+
+async function openWindow(server: StandInServer) {
+  const store = createChatStore(new StandInNetwork(server).api(), new StandInDevice().storage());
+  const view = render(<ChatStoreProvider create={() => store}><ChatNotifier /></ChatStoreProvider>);
+  await act(() => settle());
+  return view;
+}
+
+async function ask(server: StandInServer, chat: string) {
+  await act(async () => {
+    await settle(1_000);
+    server.ask(chat, `question-in-${chat}`);
+    await settle();
+  });
+}
+
+it('tells once about a chat that needs the person, however many windows are open, also after one was closed', async () => {
+  const server = new StandInServer();
+  server.addChat({ id: 'a', title: 'Trip' });
+  server.addChat({ id: 'b', title: 'Taxes' });
+  const first = await openWindow(server);
+  await openWindow(server);
+  await openWindow(server);
+  await ask(server, 'a');
+  expect(said).toEqual(['Trip']);
+  first.unmount();
+  await act(() => settle());
+  await ask(server, 'b');
+  expect(said).toEqual(['Trip', 'Taxes']);
+});
+
+it('tells about the chats of each workspace, whatever another workspace does', async () => {
+  const homes = new StandInServer();
+  homes.addChat({ id: 'a', title: 'Garden' });
+  const work = new StandInServer();
+  work.addChat({ id: 'a', title: 'Report' });
+  window.localStorage.setItem(WORKSPACE_STORAGE_KEY, 'home');
+  await openWindow(homes);
+  window.localStorage.setItem(WORKSPACE_STORAGE_KEY, 'work');
+  await openWindow(work);
+  await ask(homes, 'a');
+  await ask(work, 'a');
+  expect(said).toEqual(['Garden', 'Report']);
+});
