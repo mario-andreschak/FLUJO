@@ -7,6 +7,7 @@ import { checkBaseRevision, currentSharedEditor, recordChange } from '@/backend/
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import * as modelAdapter from '../frontend-model-adapter';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { deletedHeaders } from '@/shared/types/trash';
 
 const log = createLogger('app/api/model/[id]/route');
 
@@ -77,8 +78,8 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
 
     const result = await modelAdapter.updateModel(model);
     if (!result.success) {
-      const status = result.code === 'MODEL_CATALOG_BUSY' ? 409 : result.error === 'Model not found' ? 404 : 400;
-      return new Response(JSON.stringify({ error: result.error, ...(result.code ? { code: result.code } : {}) }), {
+      const status = result.error === 'Model not found' ? 404 : 400;
+      return new Response(JSON.stringify({ error: result.error }), {
         status,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -102,7 +103,8 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
 
 /**
  * DELETE /api/model/{id}
- * Delete a model by ID.
+ * Move a model to the trash. What it did is in the `X-FLUJO-Deleted` header:
+ * a URI-encoded JSON `DeletedSummary` with the `trashId` to restore.
  */
 async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   const _lock = await assertUnlocked();
@@ -114,16 +116,16 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
     const editor = await currentSharedEditor();
     const before = editor ? await loadSharedItem('model', id) : null;
     const result = await modelAdapter.deleteModel(id);
-    if (!result.success) {
-      const status = result.code === 'MODEL_CATALOG_BUSY' ? 409 : result.error === 'Model not found' ? 404 : 400;
-      return new Response(JSON.stringify({ error: result.error, ...(result.code ? { code: result.code } : {}) }), {
+    if (!result.success || !result.deleted) {
+      const status = result.error === 'Model not found' ? 404 : 400;
+      return new Response(JSON.stringify({ error: result.error }), {
         status,
         headers: { 'Content-Type': 'application/json' },
       });
     }
     await recordChange(editor, { kind: 'model', itemId: id, action: 'deleted', before, after: null });
 
-    return new Response(null, { status: 204 });
+    return new Response(null, { status: 204, headers: deletedHeaders(result.deleted) });
   } catch (error) {
     log.error('Error handling DELETE request', error);
     return new Response(JSON.stringify({ error: 'Internal server error' }), {

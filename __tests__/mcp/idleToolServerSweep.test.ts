@@ -18,6 +18,11 @@ jest.mock('@/backend/services/mcp/config', () => {
     saveConfig: jest.fn(async () => ({ success: true })),
   };
 });
+const mockReleaseServerFiles = jest.fn(async () => undefined);
+jest.mock('@/backend/services/mcp/serverDeletion', () => ({
+  ...jest.requireActual('@/backend/services/mcp/serverDeletion'),
+  releaseServerFiles: () => mockReleaseServerFiles(),
+}));
 jest.mock('@/backend/services/mcp/runtimeHomeIsolation', () => ({
   resolveRuntimeHomeIsolation: jest.fn(async () => false),
 }));
@@ -48,7 +53,10 @@ import {
   peekRuntime,
 } from '@/backend/services/mcp/lifecycleCoordinator';
 import { acquireLease, holdServers, sweepIdleServers, withServersHeld } from '@/backend/services/mcp/mcpLeasePool';
+import { retiringServerConfig } from '@/backend/services/mcp/retiringServers';
 import { NOT_RUNNING_MESSAGE } from '@/backend/services/mcp/serverStatus';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import type { SharedState } from '@/backend/execution/flow/types';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StorageKey } from '@/shared/types/storage/storage';
 import { loadItem } from '@/utils/storage/backend';
@@ -107,6 +115,7 @@ describe('closing tool servers nobody uses', () => {
   });
 
   afterEach(async () => {
+    getConversationStates().clear();
     for (const workspace of [DEFAULT_WORKSPACE, OTHER_WORKSPACE]) {
       await runWithWorkspace(workspace, () => service.disconnectAll('test cleanup'));
     }
@@ -114,6 +123,46 @@ describe('closing tool servers nobody uses', () => {
     fs.rmSync(dir, { recursive: true, force: true });
     jest.restoreAllMocks();
   });
+
+  it('keeps a deleted server for the chats that began with it, starts it again for them, and closes it after the last', async () => {
+    const chat = (startedAt: number) => ({
+      status: 'running', statisticsRunStartedAt: startedAt,
+      flowSnapshot: { id: 'a', nodes: [{ id: 'app', type: 'mcp', data: { properties: { boundServer: 'tools' } } }], edges: [] },
+    }) as unknown as SharedState;
+    const chats = getConversationStates();
+    chats.set('before', chat(Date.now() - 1000));
+    jest.spyOn(configModule, 'saveConfig').mockImplementation(async (saved) => {
+      (configModule as unknown as { __configState: { configs: unknown[] } }).__configState.configs = [...saved.values()];
+      return { success: true };
+    });
+    expect(await call('tools')).toMatchObject({ success: true });
+    mockReleaseServerFiles.mockClear();
+
+    expect(await service.deleteServerConfig('tools')).toMatchObject({ success: true });
+    expect((await service.loadServerConfigs() as MCPServerConfig[]).map(config => config.name)).toEqual(['other']);
+    expect(await call('tools')).toMatchObject({ success: true });
+    await service.disconnectServer('tools');
+    expect(await call('tools')).toMatchObject({ success: true });
+    expect(runningPids()).toHaveLength(1);
+    expect(mockReleaseServerFiles).not.toHaveBeenCalled();
+
+    chats.set('after', chat(Date.now() + 60_000));
+    chats.delete('before');
+    await waitUntil(() => runningPids().length === 0);
+    chats.delete('after');
+    await waitUntil(() => retiringServerConfig('tools') === undefined);
+    await waitUntil(() => mockReleaseServerFiles.mock.calls.length === 1);
+    expect(await call('tools')).toMatchObject({ success: false });
+  }, 30_000);
+
+  it('lets a running call finish after its server was deleted', async () => {
+    jest.spyOn(configModule, 'saveConfig').mockResolvedValue({ success: true });
+    const lease = await service.acquireServerLease('tools');
+    await service.deleteServerConfig('tools');
+    expect(runningPids()).toHaveLength(1);
+    lease.lease!.release();
+    await waitUntil(() => runningPids().length === 0);
+  }, 30_000);
 
   it('closes a server started by first use once it sat idle, and starts it again on the next call', async () => {
     expect(await call('tools')).toMatchObject({ success: true });

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import Link from 'next/link';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { AvatarWorldObject, AvatarWorldSnapshot } from '@/shared/types/avatar';
+import type { AvatarVoiceChoice, AvatarWorldObject, AvatarWorldSnapshot } from '@/shared/types/avatar';
 import type { AskFlujoPageContext } from '@/frontend/types/askFlujo';
 import { getSelectedWorkspace, workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -17,6 +17,7 @@ import { useWorldPanel } from './useWorldPanel';
 import { useNativeRouterVoice, usePocketSpeech, voiceHeaders, type NativeVoiceTransport } from '@flujo-ai/avatar-sdk/native-voice';
 import ResourcePreview from './ResourcePreview';
 import QuickActionsMenu from '@/frontend/components/Navigation/QuickActionsMenu';
+import VoiceChoice from './VoiceChoice';
 import WorldLink from './WorldLink';
 import WorldScene from './WorldScene';
 import '@flujo-ai/avatar-sdk/styles.css';
@@ -58,6 +59,7 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
   const [actionResults, setActionResults] = useState<Record<string, string>>({});
   const [voiceMessages, setVoiceMessages] = useState<Array<{ id: string; role: 'user' | 'assistant'; text: string; done: boolean }>>([]);
   const [voiceAvailable, setVoiceAvailable] = useState(false);
+  const [voiceChoice, setVoiceChoice] = useState<AvatarVoiceChoice | null>(null);
   const [pocketAvailable, setPocketAvailable] = useState(false);
   const pocketRequest = useCallback((result: {conversationId:string;messageId:string;locale:string}, signal:AbortSignal) =>
     fetch('/api/avatar/local-speech', {method:'POST',headers:voiceHeaders(),body:JSON.stringify(result),signal,credentials:'same-origin',cache:'no-store',redirect:'error'}), []);
@@ -111,11 +113,15 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
   useResetOnChange(requestVoice, () => { setVoiceAvailable(false); setVoiceMessages([]); });
   useEffect(() => {
     const controller = new AbortController();
-    offered.current.clear(); voiceRequest.current++;
     void requestVoice('voice', { method: 'GET', signal: controller.signal })
       .then(response => response.ok ? response.json() : null)
-      .then(status => { if (!controller.signal.aborted) setVoiceAvailable(Boolean(status?.available)); })
+      .then(status => { if (!controller.signal.aborted) { setVoiceAvailable(Boolean(status?.available)); setVoiceChoice(status?.choice ?? null); } })
       .catch(() => {});
+    return () => controller.abort();
+  }, [requestVoice, controls, panel.open]);
+  useEffect(() => {
+    const controller = new AbortController();
+    offered.current.clear(); voiceRequest.current++;
     if(!voiceTransport)void fetch('/api/avatar/local-speech',{signal:controller.signal,credentials:'same-origin',cache:'no-store',redirect:'error'})
       .then(response=>response.ok?response.json():null).then(status=>{if(!controller.signal.aborted)setPocketAvailable(status?.available===true);}).catch(()=>{});
     return () => controller.abort();
@@ -183,6 +189,7 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
       <label>{t('world.language')}<select value={locale} onChange={event => { if (isSupportedLocale(event.target.value)) setLocale(event.target.value); }}>{SUPPORTED_LOCALES.map(option => <option key={option.code} value={option.code} lang={option.languageTag}>{option.nativeName}</option>)}</select></label>
       <div className={styles.stylePicker} role="group" aria-label={t('world.style')}>{(['moss', 'orbit', 'spark'] as AvatarStyle[]).map(style => <button key={style} aria-pressed={avatar === style} onClick={() => { setAvatar(style); window.localStorage.setItem(workspaceLocalStorageKey('flujo-avatar:style'), style); }} title={t(STYLE_LABELS[style])}>{style === 'moss' ? '··' : style === 'orbit' ? '◉' : '✧'}<span>{style[0].toUpperCase() + style.slice(1)}</span></button>)}</div>
       {voiceAvailable && !voice.connected && <button onClick={() => { setControls(false); void voice.connect(false); }} disabled={voice.connecting}>{t('world.voiceOutput')}</button>}
+      {voiceChoice && <VoiceChoice choice={voiceChoice} onChosen={setVoiceChoice} onAdd={() => { setControls(false); panel.navigate('/models?add=1'); }} />}
       {pocketAvailable&&<button aria-pressed={pocket.enabled} onClick={()=>{voice.disconnect();if(pocket.enabled)pocket.disable();else pocket.enable();setControls(false);}}>{t('world.localSpeech')}</button>}
       {work.conversation && <><button onClick={() => { setControls(false); panel.navigate(`/chat?conversation=${encodeURIComponent(work.conversation!.id)}`); }}>{t('world.inspect')} ↗</button><button onClick={() => { voice.disconnect(); pocket.disable(); offered.current.clear(); setVoiceMessages([]); work.newChat(); setControls(false); }} disabled={work.busy}>{t('world.newChat')}</button></>}
     </aside>}

@@ -174,6 +174,7 @@ import {
 import {
   listPersonaFlowDispatchRecordsForReconciliation,
 } from './personaFlowDispatchRetention';
+import { describeProposedMemory } from './memoryDeduplication';
 import { getCoreMemory } from './memoryKernel';
 import {
   MemoryMaintenancePlanSchema,
@@ -2786,6 +2787,7 @@ export class PersonaFlowDispatcher {
                 plan: record.maintenancePlan!,
                 proposal,
                 executionAuthority: authority,
+                createdIds: maintenanceCreatedIds,
               }));
             } catch (error) {
               persisted = MemoryMaintenanceResultSchema.parse({
@@ -2802,8 +2804,9 @@ export class PersonaFlowDispatcher {
               }) as MemoryMaintenanceResult;
             }
             maintenanceProposalResults.push(persisted);
-            for (const created of persisted.created) maintenanceCreatedIds.add(created.id);
-            if (persisted.status !== 'saved') {
+            const [created] = persisted.created;
+            const candidate = created ?? persisted.known[0];
+            if (persisted.status !== 'saved' || !candidate) {
               return {
                 success: false,
                 error: renderMemoryMaintenanceConversationMessage(persisted),
@@ -2811,10 +2814,7 @@ export class PersonaFlowDispatcher {
             }
             return {
               success: true,
-              data: {
-                stored: true,
-                candidate: persisted.created[0],
-              },
+              data: { ...describeProposedMemory(candidate, Boolean(created)), candidate },
             };
           });
           maintenanceProposalChain = submission.then(() => undefined, () => undefined);

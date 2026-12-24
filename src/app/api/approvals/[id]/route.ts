@@ -1,3 +1,4 @@
+import { flowApiName } from '@/shared/types/flow/apiName';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
@@ -521,13 +522,13 @@ async function POST_handler(
     }
 
     // Batch drained → resume the run (identical mechanism to chat /respond).
-    const flow = await flowService.getFlow(state.flowId);
+    const flow = state.flowSnapshot ?? await flowService.getFlow(state.flowId);
     if (!flow) {
       log.error(`Flow not found for resume`, { requestId, flowId: state.flowId });
       return json({ error: `Flow definition not found for ID ${state.flowId}` }, 500);
     }
     const simulatedRequestData: ChatCompletionRequest = {
-      model: `flow-${flow.name}`,
+      model: `flow-${flowApiName(flow)}`,
       messages: state.messages,
     };
     log.info('Resuming paused headless run after approval', { requestId, conversationId: entry.conversationId });

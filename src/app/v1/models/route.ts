@@ -4,6 +4,8 @@ import { NextResponse } from 'next/server';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
 import { isDirectModelCallsEnabled } from '@/backend/services/workspace/modelAccess';
+import { modelApiName } from '@/shared/types/model/apiName';
+import { flowApiName } from '@/shared/types/flow/apiName';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('app/v1/models/route');
@@ -21,7 +23,7 @@ async function GET_handler(_request: Request) {
 
     // Transform flows into the required format
     const flowEntries = flows.map(flow => ({
-      id: `flow-${flow.name}`,
+      id: `flow-${flowApiName(flow)}`,
       object: 'model'
     }));
     log.debug('Transformed flows into models', { modelCount: flowEntries.length });
@@ -33,10 +35,8 @@ async function GET_handler(_request: Request) {
     // `baseUrl`, `promptTemplate` and other provider/adapter internals that
     // must never leave the backend.
     //
-    // The display name is the identifier of choice because FLUJO enforces
-    // uniqueness on displayName only; the technical `name` (the provider's
-    // model id, e.g. "openrouter/auto") may legitimately repeat across
-    // configured models. See ModelService.generateChatCompletion for the
+    // Several models may have the same name for people; `modelApiName`
+    // means exactly one of them. See ModelService.generateChatCompletion for the
     // matching resolution logic on /v1/chat/completions.
     let modelEntries: { id: string; object: string }[] = [];
     try {
@@ -45,16 +45,10 @@ async function GET_handler(_request: Request) {
       // outside apps may not use (Antigravity on the computer's Google sign-in)
       // are not advertised either.
       const models = await isDirectModelCallsEnabled() ? await modelService.loadModelsFor('outside-app') : [];
-      const seen = new Set<string>();
-      for (const m of models) {
-        const identifier = (m.fallbackPolicy ? m.name : m.displayName?.trim() || m.name || '').trim();
-        if (!identifier) continue;
-        const id = m.fallbackPolicy ? identifier : `model-${identifier}`;
-        // Dedupe (possible when displayName-less models share a technical name).
-        if (seen.has(id)) continue;
-        seen.add(id);
-        modelEntries.push({ id, object: 'model' });
-      }
+      modelEntries = models.filter(modelApiName).map(model => ({
+        id: model.fallbackPolicy ? model.name : `model-${modelApiName(model)}`,
+        object: 'model',
+      }));
       log.debug('Transformed configured models into model entries', { modelCount: modelEntries.length });
     } catch (modelError) {
       // Model storage failure must not break flow listing — degrade gracefully.

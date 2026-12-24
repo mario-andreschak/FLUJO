@@ -49,6 +49,7 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
 
   const [baseUrl, setBaseUrl] = useState('');
   const [defaultUrl, setDefaultUrl] = useState('');
+  const [setByAdministrator, setSetByAdministrator] = useState(false);
 
   const refresh = useCallback(() => Promise.all([
     registryService.getStatus(),
@@ -56,6 +57,7 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
   ]).then(([s, settings]) => {
     setStatus(s);
     setDefaultUrl(settings.defaultUrl);
+    setSetByAdministrator(settings.setByAdministrator === true);
     setBaseUrl(settings.usingDefault ? '' : settings.baseUrl);
   }).catch((err) => {
     log.warn('Failed to load registry account status', err);
@@ -330,11 +332,16 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
           placeholder={defaultUrl}
           value={baseUrl}
           onChange={(e) => setBaseUrl(e.target.value)}
-          sx={{ minWidth: 320 }}
+          disabled={setByAdministrator}
+          helperText={setByAdministrator ? t('settings.setByAdministrator') : undefined}
+          slotProps={{ htmlInput: { 'aria-label': t('packages.account.registryUrl') } }}
+          sx={{ minWidth: { sm: 320 }, width: { xs: '100%', sm: 'auto' } }}
         />
-        <Button variant="outlined" onClick={handleSaveSettings} disabled={busy}>
-          {t('packages.account.save')}
-        </Button>
+        {!setByAdministrator && (
+          <Button variant="outlined" onClick={handleSaveSettings} disabled={busy}>
+            {t('packages.account.save')}
+          </Button>
+        )}
       </Stack>
     </Box>
   );

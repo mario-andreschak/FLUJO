@@ -11,6 +11,7 @@ import {
 import { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { resumeSubflowOrchestrator } from './subflowCommunication';
+import { tellWorkingFolder } from './workingFolder';
 
 const log = createLogger('backend/execution/flow/runSteeringDrain');
 
@@ -72,7 +73,8 @@ export const drainSteering = async (sharedState: SharedState, effectiveConvId: s
   const existingIds = new Set(sharedState.messages
     .map((message) => message.id)
     .filter((id): id is string => typeof id === 'string' && id.length > 0));
-  const newlyFolded = prepared.filter((message) => !existingIds.has(message.id));
+  const newlyFolded = await tellWorkingFolder(
+    prepared.filter((message) => !existingIds.has(message.id)), effectiveConvId, { previous: sharedState.messages });
   let foldedDurably = newlyFolded.length === 0;
   try {
     if (newlyFolded.length > 0) {

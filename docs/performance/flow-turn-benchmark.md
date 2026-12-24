@@ -87,17 +87,8 @@ are not the shipped server's (no owner sign-in, Jest instead of the Next.js
 build, stubs in the same process): compare its results only with each other.
 On a busy machine, run each side a few times, taking turns.
 
-### Switches that change the numbers
-
-This one is read when a turn runs, so set it before Jest starts or pass it to
-the server under test:
-
-| variable | effect |
-|---|---|
-| `FLUJO_MODEL_CATALOG_READER_IDLE_MS=0` | Release the model catalog reader registration after every model call, as before #1408. By default it stays published for 30 seconds. |
-
 With `FLUJO_TURN_TRACE_FILE` set, `persist.snapshot` counts the full
-conversation saves and `lock.catalogAdmit` the catalog registrations of a turn.
+conversation saves of a turn.
 
 ## In the container, on every CI run
 

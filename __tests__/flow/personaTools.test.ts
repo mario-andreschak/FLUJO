@@ -170,7 +170,7 @@ describe('authored Persona tools', () => {
 
   it('forces remember into a provenance-bearing model candidate under the live fence', async () => {
     const executionAuthority = authority();
-    rememberMemoryMock.mockResolvedValue({ id: 'memory_candidate', status: 'candidate' });
+    rememberMemoryMock.mockImplementation(async ({ id }) => ({ id, status: 'candidate' }));
     const result = await executePersonaTool('remember', {
       content: 'Candidate fact',
       kind: 'semantic',
@@ -187,7 +187,10 @@ describe('authored Persona tools', () => {
       },
     });
 
-    expect(result).toMatchObject({ success: true, data: { proposed: true } });
+    expect(result).toMatchObject({
+      success: true,
+      data: { proposed: true, outcome: 'waits_for_review', message: expect.stringContaining('Saved as a new note') },
+    });
     expect(rememberMemoryMock).toHaveBeenCalledWith(expect.objectContaining({
       personaId: 'persona_test',
       status: 'candidate',
@@ -198,6 +201,33 @@ describe('authored Persona tools', () => {
         uri: 'flujo://conversation/conversation_persona',
       }],
     }), { executionAuthority });
+  });
+
+  it.each([
+    ['active', 'already_confirmed', 'a confirmed note already says exactly this'],
+    ['candidate', 'already_waiting', 'already waits for review'],
+  ])('tells the agent that nothing new was saved when an %s note says the same', async (status, outcome, words) => {
+    const stored = { id: 'memory_stored_before', status };
+    rememberMemoryMock.mockResolvedValue(stored);
+    const result = await executePersonaTool('remember', {
+      content: 'Known fact',
+      kind: 'semantic',
+      scope: 'persona',
+      confidence: 0.75,
+      importance: 0.6,
+    }, {
+      executionAuthority: authority(),
+      personaAttribution: {
+        personaId: 'persona_test',
+        activityId: 'activity_test',
+        behaviorRevisionId: 'revision_test',
+      },
+    });
+
+    expect(result).toEqual({
+      success: true,
+      data: { proposed: false, outcome, message: expect.stringContaining(words), memory: stored },
+    });
   });
 
   it('routes maintenance remember calls through the dispatcher validator without direct storage', async () => {

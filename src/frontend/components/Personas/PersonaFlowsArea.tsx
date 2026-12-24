@@ -31,6 +31,7 @@ import { useCallback, useEffect, useState } from 'react';
 import FlowCard, {
   FlowCardSkeleton,
 } from '@/frontend/components/Flow/FlowDashboard/FlowCard';
+import { distinctFlowNames } from '@/utils/shared/distinctNames';
 import CardPickerDialog from '@/frontend/components/shared/CardPickerDialog';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useCardPicker } from '@/frontend/hooks/useCardPicker';
@@ -142,6 +143,8 @@ export default function PersonaFlowsArea({
     });
     return () => { current = false; };
   }, [fetchArea]);
+
+  const isSaved = (flowId?: string) => flows.some((flow) => flow.id === flowId);
 
   const pickerModel = useCardPicker<Flow>(
     'flows',
@@ -313,12 +316,13 @@ export default function PersonaFlowsArea({
   const visibleCards = composition?.behaviorCards.filter((card) => (
     card.slotKey !== 'primary' || !composition.core
   )) ?? [];
+  const pickerNames = distinctFlowNames(pickerModel.items);
   const pickerItems = pickerModel.items.map((flow) => ({
     key: flow.id,
-    label: flow.name,
+    label: pickerNames.get(flow.id)!,
     searchText: `${flow.name} ${flow.description ?? ''}`,
     content: (
-      <Stack role="group" aria-label={flow.name} spacing={1.25} sx={{ height: '100%' }}>
+      <Stack role="group" aria-label={pickerNames.get(flow.id)} spacing={1.25} sx={{ height: '100%' }}>
         <FlowCard flow={flow} selected={false} pickerMode selectionManaged onSelect={() => {}} />
         {flow.personaOwnership && <Typography variant="body2">{t('personas.behaviors.ownedCopyHelp')}</Typography>}
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
@@ -364,7 +368,7 @@ export default function PersonaFlowsArea({
         busy={busy}
         onChange={() => setPicker({ kind: 'core' })}
         onReset={composition.core?.binding.mode === 'persona_copy'
-          && composition.core.binding.sharedFlowRef
+          && isSaved(composition.core.binding.sharedFlowRef)
           ? resetCore
           : undefined}
         personaId={detail.persona.id}
@@ -446,7 +450,7 @@ export default function PersonaFlowsArea({
                     <Button disabled={busy} startIcon={<ActionIcon.Edit />} onClick={() => { setRename(card); setRenameValue(card.name); }}>{t('personas.behaviors.rename')}</Button>
                     <Button disabled={busy || index === 0} aria-label={t('personas.behaviors.moveUp')} onClick={() => move(card.ref, -1)}><ArrowUpwardRounded /></Button>
                     <Button disabled={busy || index === visibleCards.length - 1} aria-label={t('personas.behaviors.moveDown')} onClick={() => move(card.ref, 1)}><ArrowDownwardRounded /></Button>
-                    {card.binding.mode === 'persona_copy' && card.binding.sharedFlowRef && (
+                    {card.binding.mode === 'persona_copy' && isSaved(card.binding.sharedFlowRef) && (
                       <Button disabled={busy} startIcon={<ActionIcon.Reset />} onClick={() => reset(card)}>{t('personas.behaviors.resetShared')}</Button>
                     )}
                     <Button color="error" disabled={busy} onClick={() => remove(card.ref)}>{t('personas.behaviors.remove')}</Button>

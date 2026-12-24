@@ -1,3 +1,4 @@
+import { freeName } from '@/shared/apiNames';
 import path from 'path';
 import fs from 'fs/promises';
 import { AsyncLocalStorage } from 'async_hooks';
@@ -350,7 +351,10 @@ export function workspaceColor(workspace: string): string {
 }
 
 export interface WorkspaceInfo {
+  /** The workspace's folder: the stable name that links, programs and access records use. */
   name: string;
+  /** The person's name for it, when that differs from `name`. */
+  title?: string;
   color: string;
   isDefault: boolean;
   /**
@@ -369,6 +373,7 @@ export type WorkspaceMutationErrorCode =
   | 'WORKSPACE_ALREADY_EXISTS'
   | 'WORKSPACE_NOT_FOUND'
   | 'DEFAULT_WORKSPACE_PROTECTED'
+  | 'WORKSPACE_NAME_REQUIRED'
   | 'WORKSPACE_INVALID_ROOTS';
 
 /** A user-actionable conflict raised by workspace management operations. */
@@ -528,8 +533,10 @@ export function sameFilesystemPath(a: string, b: string): boolean {
 async function workspaceInfo(name: string): Promise<WorkspaceInfo> {
   const metadata = await readWorkspaceMetadata(name);
   const roots = assertWorkspaceRoots(metadata.roots ?? []);
+  const { title } = metadata;
   return {
     name,
+    ...(typeof title === 'string' && title ? { title } : {}),
     color: workspaceColor(name),
     isDefault: name === DEFAULT_WORKSPACE,
     roots,
@@ -729,6 +736,40 @@ export async function createWorkspace(workspace: string): Promise<WorkspaceInfo>
   return withWorkspaceNamespaceMutation(() => createWorkspaceWithinNamespaceLock(workspace));
 }
 
+/** The folder name closest to what a person called it: `Kunden Süd` → `Kunden-Sud`. */
+function workspaceFolderName(title: string): string {
+  const slug = title.normalize('NFKD').replace(/\p{M}+/gu, '').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^[^A-Za-z0-9]+|-+$/g, '');
+  const name = slug.slice(0, WORKSPACE_FOLDER_NAME_LENGTH);
+  return isValidWorkspaceName(name) ? name : 'workspace';
+}
+/** Leaves room for `-2`, `-3`, … within the 64 characters a folder name may have. */
+const WORKSPACE_FOLDER_NAME_LENGTH = 56;
+
+/** Create a workspace a person named. Any name works, also one that another workspace has. */
+export async function createNamedWorkspace(title: unknown): Promise<WorkspaceInfo> {
+  const wanted = assertWorkspaceTitle(title);
+  return withWorkspaceNamespaceMutation(async () => {
+    const root = await ensureWorkspacesRoot();
+    const taken = new Set([DEFAULT_WORKSPACE, ...await fs.readdir(root)].map(name => name.toLowerCase()));
+    const base = isValidWorkspaceName(wanted) ? wanted : workspaceFolderName(wanted);
+    const free = (candidate: string) => !taken.has(candidate.toLowerCase());
+    const name = free(base) ? base : freeName(workspaceFolderName(base), candidate => !free(candidate));
+    const created = await createWorkspaceWithinNamespaceLock(name);
+    return name === wanted ? created : writeWorkspaceTitle(name, wanted);
+  });
+}
+
+function assertWorkspaceTitle(value: unknown): string {
+  const title = typeof value === 'string' ? value.replace(/\p{Cc}+/gu, ' ').trim() : '';
+  if (!title) throw new WorkspaceMutationError('WORKSPACE_NAME_REQUIRED', 'A workspace needs a name.');
+  return title;
+}
+
+async function writeWorkspaceTitle(name: string, title: string): Promise<WorkspaceInfo> {
+  await updateWorkspaceMetadata(name, ({ title: _before, ...current }) => title === name ? current : { ...current, title });
+  return workspaceInfo(name);
+}
+
 /** One installation-wide namespace lock also used by atomic recovery publication. */
 export async function withWorkspaceNamespaceMutation<T>(task: () => Promise<T>): Promise<T> {
   const selectedWorkspace = getCurrentWorkspace();
@@ -786,56 +827,9 @@ async function createWorkspaceWithinNamespaceLock(workspace: string): Promise<Wo
   return workspaceInfo(name);
 }
 
-/** Rename a non-default workspace without moving it outside the namespace root. */
-export async function renameWorkspace(
-  workspace: string,
-  newName: string,
-): Promise<WorkspaceInfo> {
-  return withWorkspaceNamespaceMutation(() => renameWorkspaceWithinNamespaceLock(workspace, newName));
-}
-
-async function renameWorkspaceWithinNamespaceLock(workspace: string, newName: string): Promise<WorkspaceInfo> {
-  const current = assertValidWorkspaceName(workspace);
-  const next = assertValidWorkspaceName(newName);
-  if (current === DEFAULT_WORKSPACE || next === DEFAULT_WORKSPACE) {
-    throw new WorkspaceMutationError(
-      'DEFAULT_WORKSPACE_PROTECTED',
-      'default-workspace cannot be renamed or replaced.',
-    );
-  }
-  if (current === next) return workspaceInfo(current);
-  if (current.toLowerCase() === next.toLowerCase()) {
-    throw new WorkspaceMutationError(
-      'WORKSPACE_ALREADY_EXISTS',
-      'Case-only workspace renames are not supported.',
-    );
-  }
-
-  const source = await resolveManagedWorkspace(current);
-  const root = getWorkspacesDir();
-  const aliases = (await fs.readdir(root)).filter(sibling =>
-    isValidWorkspaceName(sibling) && sibling.toLowerCase() === next.toLowerCase(),
-  );
-  if (aliases.length > 0) {
-    throw new WorkspaceMutationError(
-      'WORKSPACE_ALREADY_EXISTS',
-      `A workspace named ${JSON.stringify(next)} already exists.`,
-    );
-  }
-
-  try {
-    await fs.rename(source, getWorkspaceDir(next));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-      throw new WorkspaceMutationError(
-        'WORKSPACE_ALREADY_EXISTS',
-        `A workspace named ${JSON.stringify(next)} already exists.`,
-      );
-    }
-    throw error;
-  }
-  forgetCachedWorkspace(current);
-  return workspaceInfo(next);
+/** Change what people call a workspace. Its folder stays, so everything that runs in it or links to it goes on. */
+export async function renameWorkspace(workspace: string, title: unknown): Promise<WorkspaceInfo> {
+  return writeWorkspaceTitle(assertValidWorkspaceName(workspace), assertWorkspaceTitle(title));
 }
 
 /** Persist folders inherited by all MCP connections in this workspace. */

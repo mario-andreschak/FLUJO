@@ -11,17 +11,10 @@ import {
 import { TestConnectionEvent } from '@/shared/types/streaming';
 import { readNdjsonStream } from '@/frontend/utils/ndjsonReader';
 import { createLogger } from '@/utils/logger';
-import type { DeletePlan } from '@/shared/types/deletePlan';
-import {
-  MCP_SERVER_IN_USE_CODE,
-  type McpServerDeleteSummary,
-  type McpServerInUseResponse,
-  type McpServerUsage,
-} from '@/shared/types/mcp/serverUsage';
+import type { DeletedSummary } from '@/shared/types/trash';
 
 export type McpServerDeleteResult =
-  | { status: 'deleted'; summary?: McpServerDeleteSummary }
-  | { status: 'in-use'; usage: McpServerUsage; changed: boolean; error: string }
+  | { status: 'deleted'; deleted?: DeletedSummary }
   | { status: 'failed'; error: string };
 import { announceEditConflict, baseRevisionHeaders, editConflictFrom } from '@/frontend/services/sharedItems';
 import {
@@ -539,7 +532,7 @@ class MCPService {
         if (updates.enableMcpSkills !== undefined) this.skillsCache.delete(serverName);
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('flujo:mcp-server-config-changed', {
-            detail: { serverName, config: { ...data, ...updates } },
+            detail: { serverName, config: { ...data, ...updates, name: data.name } },
           }));
         }
         return { success: true, data };
@@ -571,12 +564,12 @@ class MCPService {
   }
 
   /**
-   * Save a NEW server. Never touches an existing one: a name already in use
-   * answers `nameTaken` (409), where saving through `updateServerConfig`
-   * would merge into that server.
+   * Save a NEW server. Never touches an existing one, where saving through
+   * `updateServerConfig` would merge into the server that has the name. The
+   * answer holds the name it is saved under, which differs when that was in use.
    */
   async createServerConfig(config: MCPServerConfig): Promise<
-    { success: true; data: MCPServerConfig } | { success: false; nameTaken?: boolean; hostAccessRequired?: boolean; error?: string }
+    { success: true; data: MCPServerConfig } | { success: false; hostAccessRequired?: boolean; error?: string }
   > {
     try {
       const response = await fetch('/api/mcp/servers', {
@@ -585,14 +578,13 @@ class MCPService {
         body: JSON.stringify(config),
       });
       const data = await response.json().catch(() => ({}));
-      if (response.status === 409) return { success: false, nameTaken: true, error: data.error };
       if (!response.ok) {
         log.warn(`Failed to create server config for ${config.name}:`, data.error);
         return { success: false, hostAccessRequired: data.code === 'HOST_ACCESS_REQUIRED', error: data.error };
       }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('flujo:mcp-server-config-changed', {
-          detail: { serverName: config.name, config: { ...data, ...config } },
+          detail: { serverName: data.name, config: { ...data, ...config, name: data.name } },
         }));
       }
       return { success: true, data };
@@ -765,24 +757,15 @@ class MCPService {
   }
 
   /**
-   * Delete an MCP server configuration. While flows, Personas or automations
-   * still use it, nothing is deleted and the answer lists every place (#1389);
-   * send the person's choices as `plan` to switch or release them first.
+   * Move an MCP server configuration to the trash. `deleted` says what that did.
    */
-  async deleteServerConfig(serverName: string, plan?: DeletePlan): Promise<McpServerDeleteResult> {
+  async deleteServerConfig(serverName: string): Promise<McpServerDeleteResult> {
     try {
       const response = await fetch(`/api/mcp/servers/${encodeURIComponent(serverName)}`, {
         method: 'DELETE',
-        ...(plan ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan }) } : {}),
       });
-      const body = await response.json().catch(() => ({})) as Partial<McpServerInUseResponse> & {
-        error?: string;
-        summary?: McpServerDeleteSummary;
-      };
-      if (response.ok) return { status: 'deleted', ...(body.summary ? { summary: body.summary } : {}) };
-      if (response.status === 409 && body.code === MCP_SERVER_IN_USE_CODE && body.usage) {
-        return { status: 'in-use', usage: body.usage, changed: body.changed === true, error: body.error ?? '' };
-      }
+      const body = await response.json().catch(() => ({})) as { error?: string; deleted?: DeletedSummary };
+      if (response.ok) return { status: 'deleted', deleted: body.deleted };
       return { status: 'failed', error: body.error || `Failed to delete server config (${response.status})` };
     } catch (error) {
       log.warn(`Failed to delete server config for ${serverName}:`, error);

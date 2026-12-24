@@ -1,3 +1,5 @@
+import { distinctWorkspaceNames } from '@/utils/shared/distinctNames';
+import { listWorkspaces } from '@/utils/workspace';
 import { accountRequestUser, type AccountRequestUser } from '@/backend/services/accounts/requestAccess';
 import {
   answerInvite, changeMember, createTeam, deleteTeam, renameTeam, teamCandidates, teamsFor,
@@ -24,9 +26,12 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const current = await signedIn(request);
     if (current instanceof Response) return current;
+    const workspaceNames = distinctWorkspaceNames(await listWorkspaces());
     return json({
       revision: current.accounts.revision,
-      teams: teamsFor(current.accounts, current.user),
+      teams: teamsFor(current.accounts, current.user).map(team => ({
+        ...team, shownWorkspaces: team.workspaces.map(name => workspaceNames.get(name) ?? name),
+      })),
       people: teamCandidates(current.accounts, current.user),
     });
   } catch (error) {
