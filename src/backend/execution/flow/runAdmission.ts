@@ -358,6 +358,19 @@ export function claimFlowRunAdmission<T extends FlowRunAdmissionInput>(input: T)
   return inherited;
 }
 
+/** Claim the place of one run for as long as `task` works. */
+export async function withClaimedFlowRunAdmission<T>(
+  input: FlowRunAdmissionInput,
+  task: (permit: FlowRunAdmissionPermit) => Promise<T>,
+): Promise<T> {
+  const permit = claimFlowRunAdmission(input);
+  try {
+    return await task(permit);
+  } finally {
+    permit.release();
+  }
+}
+
 /** Recheck owner-transformed payload before any execution mutation or dispatch. */
 export function recheckFlowRunAdmission<T extends FlowRunAdmissionInput>(permit: FlowRunAdmissionPermit, input: T): void {
   const reservation = permit && runtime.reservations.get(permit);

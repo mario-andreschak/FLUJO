@@ -46,7 +46,7 @@ it('shows a newly returned model and its reasoning options without a static sugg
   mockDiscover.mockResolvedValue([{ id: 'future-7.9', name: 'Future', reasoningEfforts: ['ultra'] }]);
   const save = jest.fn(async (_model: Model) => ({ success: true }));
   render(<ThemeProvider theme={createTheme()}><ModelModal open model={model} onSave={save} onClose={jest.fn()} /></ThemeProvider>);
-  await waitFor(() => expect(mockDiscover).toHaveBeenCalledWith('', 'subscription', undefined, undefined, 'codex'));
+  await waitFor(() => expect(mockDiscover).toHaveBeenCalledWith('', 'subscription', undefined, undefined, 'codex', false, false));
   const name = screen.getByRole('combobox', { name: 'Technical name' });
   fireEvent.change(name, { target: { value: 'future-7.9' } });
   fireEvent.keyDown(name, { key: 'ArrowDown' });
@@ -85,7 +85,7 @@ it('discovers Antigravity account models without a key, retains a custom slug an
   mockDiscover.mockResolvedValue([{ id: 'future/custom-model', name: 'Custom model' }]);
   const save = jest.fn(async (_model: Model) => ({ success: true }));
   render(<ThemeProvider theme={createTheme()}><ModelModal open model={{ ...model, provider: 'antigravity-cli', adapter: 'antigravity-cli', name: 'saved/custom' }} onSave={save} onClose={jest.fn()} /></ThemeProvider>);
-  await waitFor(() => expect(mockDiscover).toHaveBeenCalledWith('', 'subscription', undefined, '', 'antigravity-cli'));
+  await waitFor(() => expect(mockDiscover).toHaveBeenCalledWith('', 'subscription', undefined, '', 'antigravity-cli', false, false));
   const name = screen.getByRole('combobox', { name: 'Technical name' });
   fireEvent.change(name, { target: { value: 'future/custom-model' } });
   fireEvent.keyDown(name, { key: 'ArrowDown' });
@@ -134,7 +134,7 @@ describe('reloading CLI model lists while the editor is open', () => {
     expect(repeatingTimers()).toBe(0);
     fireEvent.click(reload);
     await waitFor(() => expect(mockDiscover).toHaveBeenCalledTimes(2));
-    expect(mockDiscover).toHaveBeenLastCalledWith('', 'subscription', undefined, '', 'antigravity-cli');
+    expect(mockDiscover).toHaveBeenLastCalledWith('', 'subscription', undefined, '', 'antigravity-cli', false, false);
     expect(repeatingTimers()).toBe(0);
   });
 

@@ -20,6 +20,7 @@ export async function fetchProviderModels(
   searchTerm?: string,
   apiKey?: string,
   profileId?: string,
+  keyChosenHere?: boolean,
 ): Promise<NormalizedModel[]> {
   log.debug('fetchProviderModels: Delegating to backend service', {
     hasModelId: Boolean(modelId),
@@ -34,6 +35,7 @@ export async function fetchProviderModels(
       searchTerm,
       apiKey,
       profileId,
+      keyChosenHere,
     );
   } catch (error) {
     if (isAntigravitySignInError(error) || isAntigravityProblem(error)) throw error;

@@ -68,6 +68,7 @@ import {
   type MeetingPersonaHeartbeat,
   type MeetingPersonaReservation,
 } from './personaReservations';
+import { startReservationHeartbeat, type ReservationHeartbeat } from './reservationHeartbeat';
 import {
   getBehaviorRevision,
   getPersona,
@@ -94,16 +95,11 @@ interface RuntimeHandle {
   personaReservationAttemptId?: string;
   personaReservationGeneration?: number;
   startIntentOwnerId: string;
-  startIntentHeartbeat?: MeetingStartIntentHeartbeat;
+  startIntentHeartbeat?: ReservationHeartbeat;
   /** The linked machine whose work this run is; undefined for this machine's own. */
   workOfMachine?: string;
   /** The round FLUJO was restarted in, which this run brings to its end before anything else. */
   unfinishedRound?: MeetingRound;
-}
-
-interface MeetingStartIntentHeartbeat {
-  lost(): boolean;
-  stop(): Promise<void>;
 }
 
 export interface MeetingEngineOptions {
@@ -225,6 +221,13 @@ class SimulatedMeetingProcessCrashError extends Error {
   }
 }
 
+class MeetingStartIntentLostError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MeetingStartIntentLostError';
+  }
+}
+
 function ownsStartIntent(meeting: MeetingRecord, handle: RuntimeHandle): boolean {
   const intent = meeting.personaReservationIntent;
   return Boolean(
@@ -237,7 +240,7 @@ function ownsStartIntent(meeting: MeetingRecord, handle: RuntimeHandle): boolean
 
 function assertOwnedStartIntent(meeting: MeetingRecord, handle: RuntimeHandle): void {
   if (!ownsStartIntent(meeting, handle) || meeting.personaReservationIntent!.expiresAt <= Date.now()) {
-    throw new Error('Meeting Persona start intent was lost to a newer runtime generation.');
+    throw new MeetingStartIntentLostError('Meeting Persona start intent was lost to a newer runtime generation.');
   }
 }
 
@@ -345,51 +348,29 @@ function startMeetingIntentHeartbeat(
   meetingId: string,
   handle: RuntimeHandle,
   intervalMs = MEETING_START_INTENT_HEARTBEAT_MS,
-): MeetingStartIntentHeartbeat {
-  let stopped = false;
-  let leaseLost = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let inFlight: Promise<void> | undefined;
-
-  const schedule = () => {
-    if (stopped || leaseLost) return;
-    timer = setTimeout(() => {
-      if (stopped || leaseLost) return;
-      inFlight = withControlLock(meetingId, async () => {
-        const meeting = await getMeeting(meetingId);
-        if (!meeting) {
-          throw new Error('Meeting Persona start intent was superseded.');
-        }
-        assertOwnedStartIntent(meeting, handle);
-        const now = Math.max(Date.now(), meeting.personaReservationIntent!.updatedAt);
-        meeting.personaReservationIntent = {
-          ...meeting.personaReservationIntent!,
-          updatedAt: now,
-          expiresAt: now + MEETING_START_INTENT_TTL_MS,
-        };
-        await saveMeeting(meeting);
-      })
-        .catch((error) => {
-          leaseLost = true;
-          handle.abortController.abort(error);
-        })
-        .finally(() => {
-          inFlight = undefined;
-          schedule();
-        });
-    }, intervalMs);
-    timer.unref?.();
-  };
-  schedule();
-
-  return {
-    lost: () => leaseLost,
-    stop: async () => {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-      if (inFlight) await inFlight;
-    },
-  };
+): ReservationHeartbeat {
+  return startReservationHeartbeat({
+    holds: `the start of meeting ${meetingId}`,
+    intervalMs,
+    ttlMs: MEETING_START_INTENT_TTL_MS,
+    renew: () => withControlLock(meetingId, async () => {
+      const meeting = await getMeeting(meetingId);
+      if (!meeting) {
+        throw new MeetingStartIntentLostError('Meeting Persona start intent was superseded.');
+      }
+      assertOwnedStartIntent(meeting, handle);
+      const now = Math.max(Date.now(), meeting.personaReservationIntent!.updatedAt);
+      meeting.personaReservationIntent = {
+        ...meeting.personaReservationIntent!,
+        updatedAt: now,
+        expiresAt: now + MEETING_START_INTENT_TTL_MS,
+      };
+      await saveMeeting(meeting);
+      return meeting.personaReservationIntent;
+    }),
+    isLost: (error) => error instanceof MeetingStartIntentLostError,
+    onLost: (error) => handle.abortController.abort(error),
+  });
 }
 
 function errorMessage(error: unknown): string {

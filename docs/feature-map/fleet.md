@@ -20,7 +20,7 @@ Fleet shows every FLUJO this one can reach: this computer in the middle of a spa
 - `fleet-accounts`: "Cloud accounts": linked provider accounts with who they belong to, balance and last check; "Check again", "Remove", "Link an account"; the Modal login found on this computer can be used with one click. A refused key shows the provider's own words.
 - `fleet-copy`: "Copy to it": pick models, agents, tool servers and logins (with or without keys). With keys, "Send keys and passwords to …?" names what would travel, with "Yes, send them" and "Copy without them". Each item answers on its own; an Antigravity sign-in offers "Open … to sign in".
 - `fleet-outside-agents`: "Outside agents", under the list of machines: agents of other programs that can answer in chats. "Connect an outside agent" asks for the address and, if the agent wants one, an "Access key"; an agent that answers at another address shows it and goes on only with "Use this address". Each agent has "Check … now" and "Remove …".
-- `fleet-activity`: "Recent activity": the newest fleet events, with a live dot while the page is connected.
+- `fleet-activity`: "Recent activity": the newest fleet events, with a live dot while the page is connected. The lines are still there after FLUJO restarts. A machine that takes too long is listed once, and once more ("... answers again") when it answers.
 - `fleet-introductions`: This FLUJO's panel has "Introduce my machines to each other" (on by default): machines this FLUJO may change settings on get linked with each other by themselves, so every machine lists the whole fleet, and a name given here becomes the machine's own name.
 - `fleet-from-factory`: Waves → FACTORY shows "Open Fleet".
 

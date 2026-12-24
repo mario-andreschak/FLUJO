@@ -152,6 +152,8 @@ interface ChatMessagesProps {
   availableNodes?: { id: string; label: string }[]; // Add available nodes for dropdown
   /** Resets the render window when the user switches conversations. */
   conversationId?: string;
+  /** The reader is not at the newest message: new ones must not push the first drawn message out. */
+  keepFirstVisible?: boolean;
   /** The server intentionally hydrated only a recent suffix. */
   hasEarlierMessages?: boolean;
   /** Explicitly request the durable transcript once the local window is open. */
@@ -1899,6 +1901,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
   pendingElicitation,
   availableNodes = [], // Destructure with default empty array
   conversationId,
+  keepFirstVisible = false,
   hasEarlierMessages = false,
   onLoadEarlierMessages,
   isLoadingEarlierMessages = false,
@@ -1956,7 +1959,14 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
     : -1;
   const anchorNeededVisible = anchorIndex === -1 ? 0 : totalCount - anchorIndex;
   if (anchorNeededVisible > visibleCount) setVisibleCount(anchorNeededVisible);
-  const hiddenCount = Math.max(0, totalCount - visibleCount);
+  const [firstShownId, setFirstShownId] = useKeyedState<string | undefined>(conversationId, undefined);
+  const firstShownIndex = keepFirstVisible && totalCount > 0
+    ? messages.findIndex((message) => message.id === firstShownId)
+    : -1;
+  const windowStart = Math.max(0, totalCount - visibleCount);
+  const hiddenCount = firstShownIndex === -1 ? windowStart : Math.min(firstShownIndex, windowStart);
+  const firstVisibleId = totalCount > 0 ? messages[hiddenCount].id : undefined;
+  if (firstShownId !== firstVisibleId) setFirstShownId(firstVisibleId);
   const visibleMessages = useMemo(
     () => (Array.isArray(messages) ? (hiddenCount > 0 ? messages.slice(hiddenCount) : messages) : []),
     [messages, hiddenCount]
@@ -2156,7 +2166,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
             startIcon={isLoadingEarlierMessages ? <CircularProgress size={14} /> : undefined}
             onClick={() => {
               if (hiddenCount > 0) {
-                setVisibleCount(count => count + MESSAGES_WINDOW_STEP);
+                setVisibleCount(totalCount - hiddenCount + MESSAGES_WINDOW_STEP);
               } else {
                 onLoadEarlierMessages?.();
               }

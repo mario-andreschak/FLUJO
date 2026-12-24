@@ -40,6 +40,11 @@ jest.mock('@/backend/services/flow', () => ({
   flowService: { getFlow: (...args: unknown[]) => getFlowMock(...args) },
 }));
 
+jest.mock('@/backend/services/meetings/store', () => {
+  const actual = jest.requireActual('@/backend/services/meetings/store');
+  return { ...actual, saveMeeting: jest.fn(actual.saveMeeting) };
+});
+
 jest.mock('@/backend/services/runResources', () => ({
   copyRunResourceToConversation: jest.fn(),
   getRunResourceLocalPath: (...args: unknown[]) => getRunResourceLocalPathMock(...args),
@@ -457,6 +462,30 @@ describe('MeetingEngine', () => {
       await startPromise.catch(() => undefined);
     }
     expect(runFlowMock).not.toHaveBeenCalled();
+  });
+
+  it('goes on starting when one renewal of the start intent cannot be saved', async () => {
+    const meeting = await createMeeting(1);
+    const expiry = async () => (await getMeeting(meeting.id))!.personaReservationIntent!.expiresAt;
+    const engine = new MeetingEngine({
+      isolateProcessRuntime: true,
+      startIntentHeartbeatMs: 5,
+      failpoints: {
+        afterAdmissionBeforeRunningPersist: async () => {
+          let failed = false;
+          (saveMeeting as jest.Mock).mockImplementationOnce(async () => {
+            failed = true;
+            throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+          });
+          await waitUntil(() => failed, { waitingFor: 'a renewal that cannot be saved' });
+          const heldUntil = await expiry();
+          await waitUntil(async () => await expiry() > heldUntil, { waitingFor: 'the next renewal' });
+        },
+      },
+    });
+
+    await engine.start(meeting.id);
+    expect((await engine.runToCompletion(meeting.id)).status).toBe('completed');
   });
 
   it('keeps cancellation terminal while in-flight participant calls unwind', async () => {

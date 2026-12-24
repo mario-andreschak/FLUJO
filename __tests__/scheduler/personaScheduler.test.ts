@@ -4,6 +4,11 @@ import {
   _setRunHistoryExecutionIdsForTests,
   updateRunRecord,
 } from '@/backend/services/scheduler/runHistory';
+import {
+  acquireWorkspaceRunBarrier,
+  registerCancellableRun,
+  withWorkspaceRunAdmission,
+} from '@/backend/execution/flow/cancellationCoordinator';
 import { createHash } from 'crypto';
 import type {
   PlannedExecution,
@@ -260,6 +265,35 @@ describe('SchedulerService Persona dispatch adapter', () => {
     expect(cleared.execution).not.toHaveProperty('behaviorSlotKey');
     expect(await scheduler.get('clear_persona_target')).not.toHaveProperty('personaId');
   });
+
+  it.each([{ superExclusive: true }, { superExclusive: true, emergency: true }])(
+    'lets the work ahead in the mailbox finish before a Persona run with %p holds back other runs',
+    async (restrictions) => {
+      const { execution } = await scheduler.create(scheduleInput({ personaId: PERSONA_ID, ...restrictions }));
+      const order: string[] = [];
+      let startOther!: () => void;
+      const other = new Promise<void>((resolve) => { startOther = resolve; })
+        .then(() => withWorkspaceRunAdmission({}, async () => { order.push('other run'); }));
+      mockSubmitPersonaFlowDispatch.mockImplementationOnce(async (input: Record<string, any>) => {
+        (await registerCancellableRun({ conversationId: 'earlier-mailbox-work' })).release();
+        order.push('earlier mailbox work');
+        await withWorkspaceRunAdmission({ runId: input.flowInput.runId }, async () => {
+          startOther();
+          await new Promise((resolve) => setImmediate(resolve));
+          order.push('Super-Exclusive run');
+        });
+        return { dispatch: completedDispatch(input), decision: 'queued' };
+      });
+      try {
+        const record = await scheduler.fire(execution!, { kind: 'schedule', summary: 'Tick' });
+        expect(record.status).toBe('completed');
+        await other;
+        expect(order).toEqual(['earlier mailbox work', 'Super-Exclusive run', 'other run']);
+      } finally {
+        acquireWorkspaceRunBarrier('test-cleanup', { force: true })();
+      }
+    },
+  );
 
   it('finishes a rejected condition before durable mailbox admission and deduplicates a replay', async () => {
     const { execution } = await scheduler.create(scheduleInput({
