@@ -39,8 +39,6 @@ interface Sending {
   change: OwnChange;
   /** It may be with the server, although there was no answer. */
   asked: boolean;
-  /** The person deleted its chat. */
-  chatDeletedAt?: number;
 }
 
 const nothingLoaded: ChatContent = { pages: [], outbox: [] };
@@ -48,8 +46,7 @@ const nothingLoaded: ChatContent = { pages: [], outbox: [] };
 export const workLane = (chatId: string) => `work:${chatId}`;
 export const lifeLane = (chatId: string) => `life:${chatId}`;
 
-function rowOfNewChat({ message, chatDeletedAt }: Sending): ConversationListItem {
-  const { chat, text, createdAt, refused } = message;
+function rowOfNewChat({ chat, text, createdAt, refused, chatDeletedAt }: UnsentMessage): ConversationListItem {
   return {
     id: chat,
     title: withNames(text).text.trim().split('\n', 1)[0],
@@ -121,7 +118,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       change: {
         chats: new Set([chat]),
         content: content => withOwnMessage(content, sending),
-        ...(message.setup ? { row: row => row ?? rowOfNewChat(sending) } : {}),
+        ...(message.setup ? { row: row => row ?? rowOfNewChat(sending.message) } : {}),
       },
     };
     onTheirWay.set(clientId, sending);
@@ -139,8 +136,8 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     core.dropChange(sending.change);
   };
 
-  const holdBack = (sending: Sending, problem: ChatProblem) => {
-    sending.message = { ...sending.message, refused: problem };
+  const holdBack = (sending: Sending, problem: ChatProblem, chatDeletedAt?: number) => {
+    sending.message = { ...sending.message, refused: problem, chatDeletedAt };
     showAgain(sending, { state: 'failed', problem });
   };
 
@@ -150,7 +147,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       .map(async file => ({ ...file, reference: await uploads.bring(file) })));
     sending.message = { ...sending.message, files };
     const message: SendMessage = {
-      ...omit(sending.message, 'chat', 'createdAt', 'refused', 'files'),
+      ...omit(sending.message, 'chat', 'createdAt', 'refused', 'chatDeletedAt', 'files'),
       ...(files.length ? { files: files.map(({ reference }) => reference) } : {}),
     };
     let reached = changes.mark([chat]);
@@ -187,12 +184,10 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
         if (!isWanted(sending)) return;
         if (files.length) sending.message = { ...sending.message, files };
         sending.asked = false;
-        holdBack(sending, {
-          key: error instanceof FileNotUploaded
-            ? 'chat.page.fileOfMessageMissing'
-            : isGone(error) ? 'chat.page.messageToDeletedChat' : 'chat.page.messageRefused',
-          detail: detailOf(error),
-        });
+        const detail = detailOf(error);
+        if (error instanceof FileNotUploaded) holdBack(sending, { key: 'chat.page.fileOfMessageMissing', detail });
+        else if (isGone(error)) holdBack(sending, { key: 'chat.page.messageToDeletedChat', detail }, Date.now());
+        else holdBack(sending, { key: 'chat.page.messageRefused', detail });
         await kept(save(sending.message));
       }
     });
@@ -277,8 +272,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     /** The person deletes the chat: what is on its way to it stays here and does not start by itself again. */
     chatDeleted(chatId: string, chatDeletedAt: number) {
       for (const sending of messagesTo(chatId)) {
-        sending.chatDeletedAt = chatDeletedAt;
-        holdBack(sending, sending.message.refused ?? { key: 'chat.page.messageToDeletedChat' });
+        holdBack(sending, sending.message.refused ?? { key: 'chat.page.messageToDeletedChat' }, chatDeletedAt);
         void uploads.hold(sending.message.files ?? []);
         void forgotten(sending.message.clientId);
       }
@@ -286,7 +280,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     /** The chat is there again, also one the server never had. */
     chatIsBack(chatId: string) {
       for (const sending of messagesTo(chatId)) {
-        sending.chatDeletedAt = undefined;
+        sending.message = { ...sending.message, chatDeletedAt: undefined };
         showAgain(sending, {});
       }
     },

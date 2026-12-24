@@ -283,6 +283,14 @@ const foundBefore: Step[][] = [
     { do: 'setup', which: 0, chat: 'chat-0', number: 0 },
     { do: 'delete', which: 0, chat: 'chat-0' },
   ],
+  [
+    { do: 'restart' },
+    { do: 'startChat', which: 0 },
+    { do: 'write', chat: 'chat-0', number: 0 },
+    { do: 'startChat', which: 0 },
+    { do: 'delete', which: 1, chat: 'new-0' },
+    { do: 'rename', which: 0, chat: 'chat-0', number: 0 },
+  ],
 ];
 
 describe('whatever order things happen and arrive in', () => {
@@ -298,6 +306,7 @@ describe('whatever order things happen and arrive in', () => {
           compare(end);
         } finally {
           for (const page of end.windows) page.stop();
+          jest.clearAllTimers();
         }
       },
     ), { numRuns: runs, examples: foundBefore.map(steps => [steps]) });

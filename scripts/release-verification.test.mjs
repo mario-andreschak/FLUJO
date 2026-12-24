@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import YAML from 'yaml';
 import { assertOfficialReleaseOrigin, assertVerifiedRevision, verifyReleaseRevision } from './release-verification.mjs';
 import { assertVerificationJobs, REQUIRED_CHECK_NAMES } from './verification-contract.mjs';
 
@@ -19,35 +21,44 @@ function fixture({ fail = '', dirtyAfter = false, moveAfter = false } = {}) {
     if (command === 'npm run smoke:mcp-artifacts') verificationEnded = true;
   };
   return {
-    commands, run, show, removeResults: (file) => commands.push(`remove ${file}`),
+    commands, run, show,
     finishVerification: () => { verificationEnded = true; },
   };
 }
 
-test('verifies the exact version revision, build and packed artifacts without repeating the CI Jest suites', () => {
+test('verifies the exact version revision, build and packed artifacts without repeating what main\'s check ran', () => {
   const f = fixture();
   assert.equal(verifyReleaseRevision(f), sha);
-  assert.equal(f.commands.some((command) => /test:ci|test:isolated|verify:test-baseline|^remove /.test(command)), false,
-    'Jest evidence comes from the required exact-commit verify.yml run');
-  assert.equal(f.commands.filter(command => command === 'npm run build').length, 1);
-  assert.ok(f.commands.indexOf('npm run build') < f.commands.indexOf('npm run validate:mcp-release'));
-  assert.equal(f.commands.at(-1), 'npm run smoke:mcp-artifacts');
+  assert.deepEqual(f.commands, ['npm run build', 'npm run validate:mcp-release', 'npm run smoke:mcp-artifacts']);
 });
 
-for (const fail of [
-  'npm run typecheck', 'npm run typecheck:mcp',
-  'node scripts/generate-api-inventory.mjs --check',
-  'node --test tests/installer-repository.test.mjs',
-  'node --test scripts/run-local-jest.test.mjs',
-  'node --test scripts/release-evidence.test.mjs',
-  'node --test scripts/local-instance.test.mjs',
-  'npm run test:dependency-glob', 'npm run lint:all', 'npm run build',
-  'npm run validate:mcp-release', 'npm run smoke:mcp-artifacts',
-]) {
+for (const fail of ['npm run build', 'npm run validate:mcp-release', 'npm run smoke:mcp-artifacts']) {
   test(`does not authorize publishing when ${fail} fails`, () => {
     assert.throws(() => verifyReleaseRevision(fixture({ fail })), /simulated failed gate/);
   });
 }
+
+const workflow = (name) => YAML.parse(readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8')).jobs;
+
+test('what release preparation no longer repeats runs in a required job of main\'s check, on every push', () => {
+  const jobs = workflow('verify.yml');
+  const runs = Object.entries(jobs).filter(([id]) => jobs.verification.needs.includes(id))
+    .flatMap(([, job]) => job.steps.filter((step) => step.if === undefined && !step['continue-on-error']).map((step) => step.run ?? ''));
+  for (const command of [
+    'npm run typecheck', 'npm run typecheck:mcp', 'node scripts/generate-api-inventory.mjs --check', 'npm run test:dependency-glob', 'npm run lint:all',
+    ...['verification-contract', 'workflow-contract', 'verify-repository-rules', 'release-arguments', 'release-verification', 'require-release-verification', 'npm-release', 'release-github',
+      'qualify-conversation-recovery', 'run-local-jest', 'release-evidence', 'local-instance', 'image-release'].map((name) => `scripts/${name}.test.mjs`),
+    'tests/installer-repository.test.mjs',
+  ]) {
+    assert.ok(runs.some((run) => `${run} `.replaceAll('\n', ' ').includes(`${command} `)), `verify.yml must run ${command} in a required job: a release relies on it`);
+  }
+});
+
+test('nothing of a release is signed or published before main\'s check of its exact commit passed', () => {
+  const jobs = workflow('publish-npm.yml');
+  assert.ok(jobs['verify-main'].steps.some((step) => step.run === 'node scripts/require-release-verification.mjs npm' && step.if === undefined && !step['continue-on-error']));
+  for (const id of ['attest', 'publish']) assert.ok([jobs[id].needs].flat().includes('verify-main'), id);
+});
 
 test('the Jest suites skipped by release preparation remain mandatory exact-commit release checks', () => {
   for (const name of ['test', 'test-isolated']) assert.ok(REQUIRED_CHECK_NAMES.includes(name));
@@ -56,10 +67,6 @@ test('the Jest suites skipped by release preparation remain mandatory exact-comm
   for (const name of ['test', 'test-isolated']) {
     assert.throws(() => assertVerificationJobs(passing(REQUIRED_CHECK_NAMES.filter((check) => check !== name))), new RegExp(`check ${name} is missing`));
   }
-});
-
-test('a failed image publication safety gate cannot return release authority', () => {
-  assert.throws(() => verifyReleaseRevision(fixture({ fail: 'node --test scripts/image-release.test.mjs' })), /simulated failed gate/);
 });
 
 for (const change of ['dirtyAfter', 'moveAfter']) {

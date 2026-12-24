@@ -852,7 +852,7 @@ test('GitHub tags, installer and image runs begin only after all registry artifa
   assert.ok(tagCreation >= 0);
   assert.equal(github.commands.slice(0, tagCreation).filter(({ command }) => command === 'npm').length, PUBLIC_PACKAGES.length);
   const dispatches = github.commands.filter(({ command, args }) => command === 'gh' && args[0] === 'workflow');
-  assert.equal(dispatches.length, 2);
+  assert.deepEqual(dispatches.map(({ args }) => args[2]), ['installer.yml', 'publish-image.yml', 'desktop-app.yml']);
   const installer = dispatches.find(({ args }) => args[2] === 'installer.yml').args;
   assert.equal(installer[installer.indexOf('--ref') + 1], `v${VERSION}`);
   const image = dispatches.find(({ args }) => args[2] === 'publish-image.yml').args;
@@ -860,8 +860,8 @@ test('GitHub tags, installer and image runs begin only after all registry artifa
   assert.ok(image.includes(`expected_sha=${SHA}`) && image.includes(`expected_version=${VERSION}`));
   assert.deepEqual(followedRuns(github).sort(), ['123', '124']);
   const firstRead = github.commands.findIndex(({ args }) => /\/actions\/runs\/\d+$/.test(args[1] ?? ''));
-  assert.equal(github.commands.slice(0, firstRead).filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2,
-    'both builds are dispatched before either is followed');
+  const before = github.commands.slice(0, firstRead).filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').map(({ args }) => args[2]);
+  assert.deepEqual(before.slice(0, 2), ['installer.yml', 'publish-image.yml'], 'both builds are dispatched before either is followed');
 });
 
 test('a merge into main between npm publishing and the tag still tags the release commit (#1619)', async (t) => {
@@ -870,7 +870,7 @@ test('a merge into main between npm publishing and the tag still tags the releas
   await finalizeCandidate({ run: github.run, directory: candidate.directory, sha: SHA, version: VERSION });
   const tag = github.commands.find(({ args }) => args.includes('POST'))?.args;
   assert.ok(tag?.includes(`ref=refs/tags/v${VERSION}`) && tag.includes(`sha=${SHA}`), 'the tag names the published commit, not main\'s newer head');
-  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2);
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 3);
 });
 
 for (const compare of ['diverged', 'behind']) {
@@ -945,7 +945,24 @@ test('a brief GitHub 502 while finding the dispatched runs is retried', async (t
     return github.run(command, args, options);
   } }, candidate);
   assert.deepEqual(followedRuns(github).sort(), ['123', '124']);
-  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2);
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 3);
+});
+
+test('the desktop apps start on the tag, and a release never waits for them or fails because of them', async (t) => {
+  const candidate = fixture(t);
+  const finalizeWith = async (answer) => {
+    const github = finalizationRunner(candidate.manifest);
+    const said = [];
+    await finalize({ run: (command, args, options) => (args.includes('desktop-app.yml') && args[1] === 'run' ? answer(github, command, args, options) : github.run(command, args, options)) }, candidate, { log: (line) => said.push(line) });
+    assert.equal(github.commands.filter(({ args }) => args[0] === 'release' && args[1] === 'upload').length, 1);
+    return { github, said };
+  };
+  const { github } = await finalizeWith((hub, ...call) => hub.run(...call));
+  const start = github.commands.find(({ args }) => args[1] === 'run' && args[2] === 'desktop-app.yml').args;
+  assert.equal(start[start.indexOf('--ref') + 1], `v${VERSION}`);
+  assert.deepEqual(followedRuns(github).sort(), ['123', '124'], 'only the installer and the image are followed');
+  const { said } = await finalizeWith(() => { throw Object.assign(new Error('refused'), { stderr: 'HTTP 403: no' }); });
+  assert.match(said.join('\n'), /::warning::The desktop apps were not started; the release supervisor starts them once/);
 });
 
 test('a missing npm package stops finalization before any GitHub mutation', async (t) => {
@@ -975,7 +992,7 @@ test('finalization retry reuses the existing exact tag and still waits for both 
   const github = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA } });
   await finalize(github, candidate);
   assert.equal(github.commands.some(({ args }) => args.includes('POST')), false);
-  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2);
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 3);
   assert.deepEqual(followedRuns(github).sort(), ['123', '124']);
 });
 
@@ -984,6 +1001,7 @@ test('resumed finalization watches the original exact-source child runs without 
   const existingRuns = {
     'installer.yml': [{ databaseId: 101, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
     'publish-image.yml': [{ databaseId: 102, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
+    'desktop-app.yml': [{ databaseId: 103, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
   };
   const github = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, existingRuns });
   await finalize(github, candidate);
@@ -993,7 +1011,7 @@ test('resumed finalization watches the original exact-source child runs without 
 
 test('child reuse rejects another source, ref or event', async (t) => {
   const candidate = fixture(t);
-  const existingRuns = Object.fromEntries(['installer.yml', 'publish-image.yml'].map((workflow) => {
+  const existingRuns = Object.fromEntries(['installer.yml', 'publish-image.yml', 'desktop-app.yml'].map((workflow) => {
     const ref = `v${VERSION}`;
     return [workflow, [
       { databaseId: 201, headSha: 'b'.repeat(40), headBranch: ref, event: 'workflow_dispatch' },
@@ -1003,13 +1021,14 @@ test('child reuse rejects another source, ref or event', async (t) => {
   }));
   const github = finalizationRunner(candidate.manifest, { existingRuns });
   await finalize(github, candidate);
-  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2);
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 3);
   assert.deepEqual(followedRuns(github), ['123', '124']);
 });
 
 const resumedChildren = {
   'installer.yml': [{ databaseId: 101, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
   'publish-image.yml': [{ databaseId: 102, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
+  'desktop-app.yml': [{ databaseId: 103, headSha: SHA, headBranch: `v${VERSION}`, event: 'workflow_dispatch' }],
 };
 const resumed = (manifest, options) => finalizationRunner(manifest, { tag: { type: 'commit', sha: SHA }, existingRuns: resumedChildren, ...options });
 
@@ -1231,7 +1250,7 @@ test('a resumed finalization with the tag in place finishes after main moved on;
   const tagged = finalizationRunner(candidate.manifest, { tag: { type: 'commit', sha: SHA }, main: moved });
   await finalizeCandidate({ run: tagged.run, directory: candidate.directory, sha: SHA, version: VERSION });
   assert.equal(tagged.commands.some(({ args }) => args[1]?.endsWith?.('/git/ref/heads/main')), false);
-  assert.equal(tagged.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 2);
+  assert.equal(tagged.commands.filter(({ args }) => args[0] === 'workflow' && args[1] === 'run').length, 3);
   assert.equal(tagged.commands.filter(({ args }) => args[0] === 'release' && args[1] === 'upload').length, 1);
 
   const untagged = finalizationRunner(candidate.manifest, { main: moved, compare: 'diverged' });
@@ -1286,7 +1305,7 @@ test('a rate-limited tag, dispatch or upload waits and tries again instead of fa
     return github.run(command, args, options);
   } }, candidate);
   assert.equal(github.commands.filter(({ args }) => args.includes('POST')).length, 1);
-  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow').length, 2);
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'workflow').length, 3);
   assert.equal(github.commands.filter(({ args }) => args[0] === 'release').length, 1);
 });
 

@@ -10,6 +10,8 @@ export interface UnsentMessage extends Omit<SendMessage, 'files'> {
   createdAt: number;
   /** Set when the server said no: then the person decides what happens with it. */
   refused?: ChatProblem;
+  /** Set when that was because its chat was deleted, here or in another window. */
+  chatDeletedAt?: number;
 }
 
 export interface SavedPlace extends ReadingPlace {

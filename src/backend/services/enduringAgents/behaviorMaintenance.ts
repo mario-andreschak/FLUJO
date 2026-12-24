@@ -31,9 +31,7 @@ const log = createLogger('backend/services/enduringAgents/behaviorMaintenance');
 export const BEHAVIOR_MAINTENANCE_DETECTOR_VERSION = 'activity-outcome-v2';
 export const BEHAVIOR_MAINTENANCE_POLICY_VERSION = 'shadow-manual-v2';
 export const BEHAVIOR_MAINTENANCE_EVALUATION_SUITE_VERSION = 'instruction-only-v1';
-export const BEHAVIOR_MAINTENANCE_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
 export const BEHAVIOR_MAINTENANCE_DIAGNOSIS_LEASE_MS = 60 * 1_000;
-export const BEHAVIOR_MAINTENANCE_DETAILED_RUN_LIMIT = 100;
 const ELIGIBLE_WINDOW_MS = 7 * 24 * 60 * 60 * 1_000;
 const MAX_SOURCE_ACTIVITIES = 20;
 export const DEFAULT_BEHAVIOR_AUTO_ROLLBACK_COOLDOWN_MS = 60 * 60 * 1_000;
@@ -55,13 +53,6 @@ const ACTIVE_EXECUTION_STATES = new Set<BehaviorMaintenanceRun['state']>([
   'diagnosing',
   'drafting',
   'evaluating',
-]);
-
-const COMPACTION_ELIGIBLE_STATES = new Set<BehaviorMaintenanceRun['state']>([
-  'completed',
-  'failed',
-  'cancelled',
-  'awaiting_review',
 ]);
 
 function digest(value: unknown): string {
@@ -532,7 +523,7 @@ export async function executeBehaviorMaintenanceRun(
 
     const finishedAt = Math.max(options.now ?? Date.now(), claimed.updatedAt);
     const durationMs = Math.max(claimed.durationMs, finishedAt - startedAt);
-    const completed = await recordBehaviorMaintenanceDiagnosis({
+    return await recordBehaviorMaintenanceDiagnosis({
       runId: claimed.id,
       diagnosisLeaseId: claimed.diagnosisLeaseId,
       action: diagnosis.action,
@@ -541,8 +532,6 @@ export async function executeBehaviorMaintenanceRun(
       durationMs,
       now: finishedAt,
     });
-    await compactBehaviorMaintenanceRuns(claimed.personaId, finishedAt);
-    return completed;
   } catch {
     return failBehaviorMaintenanceRun(claimed, options.now ?? Date.now());
   }
@@ -566,47 +555,6 @@ async function completeShadowOnlyRun(run: BehaviorMaintenanceRun, now: number): 
   });
 }
 
-function compactionTimestamp(run: BehaviorMaintenanceRun): number {
-  return run.completedAt ?? run.updatedAt;
-}
-
-/**
- * Compact private evidence pointers after 30 days and enforce a bounded number
- * of detailed compactable runs. Audit identity, hashes, decisions, proposals,
- * and counters remain durable.
- */
-export async function compactBehaviorMaintenanceRuns(
-  personaId: string,
-  now = Date.now(),
-): Promise<number> {
-  return withPersonaRuntimeLock(personaId, async (lock) => {
-    await lock.assertOwned();
-    const compactable = (await listBehaviorMaintenanceRuns(personaId))
-      .filter((run) => COMPACTION_ELIGIBLE_STATES.has(run.state))
-      .sort((left, right) => (
-        compactionTimestamp(right) - compactionTimestamp(left)
-        || right.id.localeCompare(left.id)
-      ));
-    const detailed = compactable.filter((run) => run.compactedAt === undefined);
-    const cutoff = now - BEHAVIOR_MAINTENANCE_RETENTION_MS;
-    let compacted = 0;
-
-    for (const [rank, run] of detailed.entries()) {
-      const expired = compactionTimestamp(run) < cutoff;
-      if (!expired && rank < BEHAVIOR_MAINTENANCE_DETAILED_RUN_LIMIT) continue;
-      const compactedAt = Math.max(now, run.updatedAt);
-      await saveBehaviorMaintenanceRun(BehaviorMaintenanceRunSchema.parse({
-        ...run,
-        sourceActivityIds: [],
-        compactedAt,
-        updatedAt: compactedAt,
-      }) as BehaviorMaintenanceRun);
-      compacted += 1;
-    }
-    return compacted;
-  });
-}
-
 /**
  * Restart-safe worker entrypoint. Queued and expired diagnosing runs converge on
  * one fenced attempt; shadow-only records are terminalized and never block
@@ -617,7 +565,6 @@ export async function reconcileBehaviorMaintenanceRuns(
   now = Date.now(),
 ): Promise<void> {
   const runs = await listBehaviorMaintenanceRuns(personaId);
-  const personas = new Set(runs.map((run) => run.personaId));
 
   for (const run of runs) {
     if (!ACTIVE_EXECUTION_STATES.has(run.state)) continue;
@@ -626,9 +573,5 @@ export async function reconcileBehaviorMaintenanceRuns(
       continue;
     }
     await executeBehaviorMaintenanceRun(run.id, { now });
-  }
-
-  for (const id of personas) {
-    await compactBehaviorMaintenanceRuns(id, now);
   }
 }

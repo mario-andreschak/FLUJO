@@ -1,19 +1,22 @@
 #!/usr/bin/env node
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { appendFileSync } from 'node:fs';
 import { readGitHub } from './github-run-watch.mjs';
 import { describeFailure, readAttemptFailure } from './release-failure.mjs';
 import { RELEASE_REPOSITORY } from './release-github.mjs';
 import { runReleaseCommand } from './npm-release.mjs';
+import { failedText, provenText, readFullCheck, VERSION_COMMIT } from './release-readiness.mjs';
 
 /**
- * The first two jobs of a release run (publish-npm.yml), so a release that cannot pass ends in minutes (#1823):
+ * The first jobs of a release run (publish-npm.yml), so a release that cannot pass ends in minutes (#1823):
  * - claim: a second run for a version whose run is still going steps aside by cancelling itself, before any work;
- * - main-green: the release refuses at once when main's check is already red, and names what is red.
+ * - main-green: the release refuses at once when main's check is already red, and names what is red;
+ * - full-check: the release refuses a commit no full check proved. The version may have been raised from a proven main and
+ *   still be released from a later commit, so only the run itself knows which commit people will get.
  */
 const ACTIVE = ['queued', 'in_progress', 'waiting', 'pending', 'requested'];
 const FAILED = ['failure', 'timed_out'];
-const VERSION_COMMIT = /^Bump version to \d+\.\d+\.\d+/;
 const runUrl = (id) => `https://github.com/${RELEASE_REPOSITORY}/actions/runs/${id}`;
 
 /** An older run for the same version that was still going when this one was created: this run is its duplicate. */
@@ -75,10 +78,28 @@ export async function requireGreenMain({ run, sha, wait, log = console.log }) {
   log(`Main is not red${exact ? `; the release commit's check ${runUrl(exact.id)} is ${exact.status}, and the main check gate waits for it` : ''}.`);
 }
 
+const NOBODY_TRIED = 'no check has walked the journeys through the app or installed the packages on Windows and Mac machines as they are now';
+
+/** Refuses a commit no full check proved. `unproven` is a person's decision to go on anyway, and the run says so where everybody sees it. */
+export async function requireFullCheck({ run, sha, unproven = false, wait, now, log = console.log, summary = () => {} }) {
+  const verdict = await readFullCheck({ run, sha, wait, now });
+  if (verdict.state === 'green') return log(`The release commit ${sha.slice(0, 8)} is proven by ${provenText(verdict)}.`);
+  const why = verdict.state === 'red' ? failedText('The full check', verdict) : `No full check in the last day proved the release commit ${sha.slice(0, 8)}, so ${NOBODY_TRIED}.`;
+  if (!unproven) throw new Error(`${why} Nothing was built or published. The release supervisor goes on once a full check on main has passed, and starts that check if none is going.`);
+  const text = `A person started this release with --unproven. ${why} Main's own check of this commit is still required.`;
+  log(`::warning title=Released without a full check::${text}`);
+  summary(`### Released without a full check\n\n${text}\n`);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { GITHUB_RUN_ID: runId, GITHUB_RUN_ATTEMPT: attempt, GITHUB_STEP_SUMMARY: page, RELEASE_SHA: sha, RELEASE_VERSION: version, RELEASE_UNPROVEN: unproven } = process.env;
   const run = (command, args, options) => runReleaseCommand(command, args, options);
-  const step = process.argv[2] === 'claim'
-    ? claim({ run, runId: process.env.GITHUB_RUN_ID, attempt: Number(process.env.GITHUB_RUN_ATTEMPT || 1), version: process.env.RELEASE_VERSION })
-    : requireGreenMain({ run, sha: process.env.RELEASE_SHA });
-  step.catch((error) => { console.log(`::error::${error.message}`); process.exitCode = 1; });
+  const steps = {
+    claim: () => claim({ run, runId, attempt: Number(attempt || 1), version }),
+    'main-green': () => requireGreenMain({ run, sha }),
+    'full-check': () => requireFullCheck({ run, sha, unproven: unproven === 'true', summary: (text) => { if (page) appendFileSync(page, text); } }),
+  };
+  const step = steps[process.argv[2]];
+  if (!step) throw new Error(`Unknown step ${process.argv[2]}; use ${Object.keys(steps).join(', ')}.`);
+  step().catch((error) => { console.log(`::error::${error.message}`); process.exitCode = 1; });
 }
