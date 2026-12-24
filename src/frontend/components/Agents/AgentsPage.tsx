@@ -105,6 +105,8 @@ export default function AgentsPage() {
     if (changed.length) offerUndo(tp('agents.changeAi.done', changed.length), async () => { for (const { before, after } of changed) await flowService.saveChanges(after, { ...after, nodes: before.nodes }); });
   };
 
+  const connected = () => void ais.readAgain().then(() => { found.readAgain(); setConnecting(false); });
+
   const ownerId = list.agents?.find(({ id }) => id === navigation.agent)?.personaId;
   const owner = memory.found?.agents.find(({ id }) => id === ownerId);
   const rows = list.agents?.filter(({ id }) => changing?.includes(id)) ?? [];
@@ -168,7 +170,8 @@ export default function AgentsPage() {
         found={found}
         models={ais.models ?? []}
         onClose={() => setConnecting(false)}
-        onAdded={() => void ais.readAgain().then(() => { found.readAgain(); setConnecting(false); })}
+        onAdded={connected}
+        onSignedIn={connected}
       />
       {changing && rows.length > 0 && <ChangeAiSheet agents={rows} models={ais.models ?? []} onClose={() => setChanging(undefined)} onChanged={aiChanged} />}
       {sharing && <PackageWizard flowIds={sharing} onClose={() => setSharing(undefined)} />}
