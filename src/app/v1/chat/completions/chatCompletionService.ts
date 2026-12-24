@@ -726,7 +726,7 @@ async function processAdmittedChatCompletion(
         },
       }, { status: 403 });
     }
-    return processDirectModelCompletion(data, fleet ? fleetAgentMark(fleet) : undefined);
+    return processDirectModelCompletion(data, callerSignal, fleet ? fleetAgentMark(fleet) : undefined);
   }
 
   // A burst of requests waits for a free run and stream instead of being
@@ -902,7 +902,7 @@ async function processAdmittedChatCompletion(
 // no MCP tool loop: one request → one provider call → one OpenAI-shaped
 // response. Tools supplied by the client are forwarded per standard OpenAI
 // semantics (the client executes its own tools).
-async function processDirectModelCompletion(data: ChatCompletionRequest, mark?: Record<string, unknown>) {
+async function processDirectModelCompletion(data: ChatCompletionRequest, callerSignal?: AbortSignal, mark?: Record<string, unknown>) {
   const identifier = data.model.startsWith('policy/') ? data.model : data.model.slice('model-'.length);
   log.info('Processing direct model completion', {
     modelCharacters: data.model.length,
@@ -911,7 +911,7 @@ async function processDirectModelCompletion(data: ChatCompletionRequest, mark?: 
     hasTools: Boolean(data.tools && data.tools.length > 0),
   });
 
-  const generate = (hooks?: DirectModelStreamHooks) => modelService.generateChatCompletion({
+  const generate = (hooks: Partial<DirectModelStreamHooks>) => modelService.generateChatCompletion({
     caller: 'outside-app',
     modelIdentifier: identifier,
     messages: data.messages,
@@ -922,9 +922,9 @@ async function processDirectModelCompletion(data: ChatCompletionRequest, mark?: 
   });
 
   if (data.stream === true) {
-    return streamDirectModelCompletion(data.model, generate, result => directModelResultResponse(data, result, mark), mark);
+    return streamDirectModelCompletion(data.model, generate, result => directModelResultResponse(data, result, mark), callerSignal, mark);
   }
-  return directModelResultResponse(data, await generate(), mark);
+  return directModelResultResponse(data, await generate({ signal: callerSignal }), mark);
 }
 
 function directModelResultResponse(data: ChatCompletionRequest, result: DirectCompletionResult, mark?: Record<string, unknown>): Response {
