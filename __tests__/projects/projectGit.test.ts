@@ -61,6 +61,21 @@ describe('project Git integration', () => {
     await expect(readProjectGit(path.join(parent, 'deleted'))).resolves.toBeNull();
   });
 
+  it('finds the repository behind a link to a folder inside it', async () => {
+    const inside = path.join(repo, 'inside');
+    await fs.mkdir(inside);
+    await fs.symlink(inside, path.join(parent, 'link'), 'junction');
+    await expect(readProjectGit(path.join(parent, 'link'))).resolves.toMatchObject({ branch: 'main' });
+  });
+
+  it('tells branches of this computer from those of others', async () => {
+    const git = simpleGit(repo);
+    await git.raw(['branch', 'origin/like-a-remote']);
+    await git.raw(['update-ref', 'refs/remotes/origin/feat/login', 'HEAD']);
+    await git.raw(['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/feat/login']);
+    expect(await readProjectGit(repo)).toMatchObject({ branches: ['main', 'origin/like-a-remote'], remoteBranches: ['origin/feat/login'] });
+  });
+
   it('creates and switches branches, refusing a dirty tree', async () => {
     await createProjectBranch(repo, 'feature/login');
     expect((await readProjectGit(repo))?.branch).toBe('feature/login');

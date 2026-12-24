@@ -1,3 +1,4 @@
+import childProcess from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -45,6 +46,23 @@ test('Git that cannot be read is told apart from a folder without Git', async ()
   const [app, folder] = (await read()).projects;
   expect(app).toMatchObject({ path: repo, git: null, gitFailed: true });
   expect(folder).toEqual({ path: plain, name: 'plain', git: null });
+});
+
+test('starts Git only for folders that have it, for one after the other', async () => {
+  const other = path.join(parent, 'other');
+  await fs.cp(repo, other, { recursive: true });
+  const plain = Array.from({ length: 40 }, (_, at) => path.join(parent, `plain-${at}`));
+  await Promise.all(plain.map(folder => fs.mkdir(folder)));
+  projects.splice(0, projects.length, repo, ...plain, other);
+  const starts = jest.spyOn(childProcess, 'spawn');
+  const { projects: answered } = await read();
+  const folders = starts.mock.calls.map(([, , options]) => String(options?.cwd));
+  starts.mockRestore();
+  expect(answered).toHaveLength(42);
+  expect(answered[0].git.branch).toBe('main');
+  expect(answered[41].git.branch).toBe('main');
+  expect(folders).toEqual([...Array(folders.length / 2).fill(repo), ...Array(folders.length / 2).fill(other)]);
+  expect(folders.length).toBeLessThanOrEqual(8);
 });
 
 test('a new separate copy is named by its folder', async () => {

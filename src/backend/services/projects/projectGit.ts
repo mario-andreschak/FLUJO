@@ -13,6 +13,7 @@ import fs from 'fs/promises';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import { isSafeBranchName } from '@/utils/git/validation';
 import { sameFilesystemPath } from '@/utils/workspace';
+import { realpath } from '@/utils/realpath';
 import { rememberBranches } from './projectBranches';
 
 /**
@@ -134,14 +135,13 @@ async function hasRepositoryAbove(dir: string): Promise<boolean> {
 
 /** Top level of the repository containing `dir`, or null when it is not one. Fails when Git cannot say it. */
 export async function resolveRepoRoot(dir: string): Promise<string | null> {
-  const stat = await fs.stat(dir).catch(() => null);
-  if (!stat?.isDirectory()) return null;
+  const folder = await realpath(dir).catch(() => null);
+  if (!folder || !(await fs.stat(folder)).isDirectory() || !(await hasRepositoryAbove(folder))) return null;
   try {
     const top = (await git(dir).revparse(['--show-toplevel'])).trim();
     return top ? path.resolve(top) : null;
   } catch (error) {
-    if (await hasRepositoryAbove(path.resolve(dir))) throw gitFailure(error);
-    return null;
+    throw gitFailure(error);
   }
 }
 
@@ -178,9 +178,13 @@ export function parseWorktreeList(output: string): ProjectWorktree[] {
   return worktrees;
 }
 
-async function listRefs(repo: SimpleGit, namespace: string): Promise<string[]> {
-  const output = await repo.raw(['for-each-ref', '--format=%(refname:short)', `--count=${MAX_LISTED_BRANCHES}`, namespace]);
-  return output.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+async function listBranches(repo: SimpleGit): Promise<{ branches: string[]; remoteBranches: string[] }> {
+  const refs = (await repo.raw(['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes'])).split(/\r?\n/);
+  const below = (namespace: string) => refs.filter(ref => ref.startsWith(namespace)).map(ref => ref.slice(namespace.length));
+  return {
+    branches: below('refs/heads/').slice(0, MAX_LISTED_BRANCHES),
+    remoteBranches: below('refs/remotes/').filter(ref => !ref.endsWith('/HEAD')).slice(0, MAX_LISTED_BRANCHES),
+  };
 }
 
 /** Git state of a project folder, or null when the folder is not a repository. */
@@ -189,10 +193,9 @@ export async function readProjectGit(dir: string): Promise<ProjectGitStatus | nu
   if (!repoRoot) return null;
   const repo = git(repoRoot);
   try {
-    const [status, branches, remotes, worktreeOutput] = await Promise.all([
+    const [status, branches, worktreeOutput] = await Promise.all([
       readWorkingTreeStatus(repo),
-      listRefs(repo, 'refs/heads'),
-      listRefs(repo, 'refs/remotes'),
+      listBranches(repo),
       repo.raw(['worktree', 'list', '--porcelain']),
     ]);
     const result = {
@@ -203,8 +206,7 @@ export async function readProjectGit(dir: string): Promise<ProjectGitStatus | nu
       upstream: status.upstream,
       ahead: status.ahead,
       behind: status.behind,
-      branches,
-      remoteBranches: remotes.filter(ref => !ref.endsWith('/HEAD') && ref.includes('/')),
+      ...branches,
       worktrees: parseWorktreeList(worktreeOutput),
     };
     rememberBranches([...result.worktrees, { path: repoRoot, branch: status.branch }, { path: dir, branch: status.branch }]);
