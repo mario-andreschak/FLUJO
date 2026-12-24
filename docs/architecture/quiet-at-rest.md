@@ -1,0 +1,59 @@
+# A FLUJO at rest does nothing
+
+A FLUJO in which nothing happens reads no file and answers no request that asks "anything new?". It stays that way with
+thousands of finished chats, teams and workflows and with several open windows. Four rules make it so.
+
+## Pages are told what changed
+
+`GET /v1/chat/stream` is the stream on which pages hear what is new. `changes=only` says which parts of the workspace
+changed, for example `personas` or `automations`; `changes=too` says it next to the words of the chat list. The words
+never carry the content: a page then reads its part again. A sign of life every 15 seconds is all that is sent at rest.
+
+- The parts are listed in `src/shared/types/changes.ts`. `utils/workspaceChanges.ts` knows which stored things belong to
+  which part, so an ordinary save needs no extra call. What is not saved, such as the state of a run, says `tellChange`.
+- A page uses `useUpToDate(['personas'], refresh)`. When `refresh` fails or answers `false` it runs again after longer
+  and longer pauses, and at once when FLUJO is back or its password was typed. `useUpToDate([], read)` reads once, but
+  does not give up. A hidden window has no stream. When it is seen again, the first word
+  says for how long each part has been the same, and only parts that changed meanwhile are read.
+- All windows of a browser share one such connection, because a browser allows only six to one address. The window that
+  holds a lock has it and passes the words on (`src/frontend/services/changeConnection.ts`); when it closes, the next one
+  takes over. Without HTTPS a browser has no locks away from `localhost`; then each window has its own.
+- When the stream breaks or is silent for two signs of life, the window tries again with longer and longer pauses and
+  lets its pages read with every try, so they stay right without it.
+
+A page may still ask on a timer while something it shows is running and has no event of its own, and stops when that ends.
+
+## Lists come from small indexes
+
+`utils/storage/collectionIndex.ts` keeps, for a collection of files, the few facts a list or a regular check needs. A save
+or a deletion changes the entry with the thing itself. The index is made from the files when it is first needed, and
+again when it is missing. The chats have their own: [Conversation list](./conversation-list-index.md).
+
+## Regular checks look at open work only
+
+Goals, workflows, teams and questions to people are checked every minute from these indexes, so finished ones cost
+nothing. The improvement worker sets one timer for the time the next work is due. Fleet's checks use `lookRegularly`:
+after a look that found nothing to look after they rest until a Fleet file is written.
+
+The hourly jobs that pack and clean up use `lookWhenSaved`: a job rests in a workspace in which nothing was saved since
+it ran last, and looks there once a day for what became too old meanwhile. The cleanup of the history of Personas also
+rests for each Persona by itself, until one of its records is saved or the next one is old enough.
+
+All of this follows what FLUJO itself saves. When a second FLUJO works in the same folder, or somebody changes a file by
+hand, the regular checks of the first one see it after its next start.
+
+A start follows the same rule: it repairs only the Personas whose last work may not have ended, and their indexes tell
+which these are. Automations and the page of Waves wait for this step, so it must not grow with finished work.
+
+## One asks for all
+
+Cloud machines and linked FLUJOs cannot tell us what changed. `services/fleet/watching.ts` asks them once for all open
+Fleet windows, only while one is open, and with pauses that grow from 30 seconds to 5 minutes while the answers stay the
+same. It keeps what they said last, so a window that is opened later hears of what changed while nobody looked. What a
+person changes here, such as an account or a name, says `fleet` where it is saved.
+
+## Checking it
+
+`npm run journey:at-rest` fills a throwaway FLUJO with 10,000 chats, 200 personas with 1,000 records each, 500 finished
+teams and workflows and 50 meetings, opens four windows and counts for an hour what is read and asked. It prints where
+each read came from. New data costs FLUJO some work once, so the count begins when each hourly job has looked at it.

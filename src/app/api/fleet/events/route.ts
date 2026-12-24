@@ -1,6 +1,7 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { fleetReadDenied } from '@/app/api/fleet/_access';
 import { recentFleetEvents, startFleetEvents, subscribeFleetEvents } from '@/backend/services/fleet/events';
+import { watchMachines } from '@/backend/services/fleet/watching';
 import type { FleetEvent } from '@/shared/types/fleet';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 
@@ -16,7 +17,8 @@ const frame = (event: FleetEvent) => `event: fleet\ndata: ${JSON.stringify(event
 
 /**
  * GET /api/fleet/events: live fleet events (`FleetEvent`) as server-sent events (`event: fleet`). `?after=<id>` first
- * sends the kept events that came after that one, so a page that reconnects misses nothing still kept.
+ * sends the kept events that came after that one, or everything kept but the calls between machines when that one is
+ * not kept any more. While a page listens, FLUJO also asks the linked machines how they are (`watching.ts`).
  */
 async function GET_handler(request: Request): Promise<Response> {
   const denied = await fleetReadDenied(request);
@@ -39,12 +41,14 @@ async function GET_handler(request: Request): Promise<Response> {
         }
       };
       const unsubscribe = subscribeFleetEvents(event => send(frame(event)));
+      const unwatch = watchMachines();
       const keepalive = setInterval(() => send(': ping\n\n'), KEEPALIVE_MS);
       const window = setTimeout(() => stop(), STREAM_MS);
       stop = () => {
         if (!open) return;
         open = false;
         unsubscribe();
+        unwatch();
         clearInterval(keepalive);
         clearTimeout(window);
         request.signal.removeEventListener('abort', stop);
@@ -59,7 +63,7 @@ async function GET_handler(request: Request): Promise<Response> {
       if (after) {
         const recent = recentFleetEvents(500);
         const index = recent.findIndex(event => event.id === after);
-        if (index !== -1) for (const event of recent.slice(index + 1)) send(frame(event));
+        for (const event of recent.slice(index + 1)) if (index !== -1 || event.kind !== 'rpc') send(frame(event));
       }
     },
     cancel() {

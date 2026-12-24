@@ -24,7 +24,7 @@ jest.mock('@/backend/services/factory/fleetsConfig', () => ({
 }));
 const storedModels = jest.fn(async () => ({ models: [] as unknown[], healed: 0 }));
 jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: () => storedModels() }));
-jest.mock('@/backend/services/ultrateam/teamStore', () => ({ listUltrateams: () => chatTeams() }));
+jest.mock('@/backend/services/ultrateam/teamStore', () => ({ ultrateamIndex: async () => ({ size: (await chatTeams()).length }) }));
 
 import { GET } from '@/app/api/factory-observatory/route';
 

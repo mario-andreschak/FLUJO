@@ -30,6 +30,7 @@ import {
   runInWriteChain,
   saveCollectionItem,
 } from '@/utils/storage/backend';
+import { collectionIndex } from '@/utils/storage/collectionIndex';
 import { StorageKey } from '@/shared/types/storage';
 import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import type { RemoveChatRecord } from '@/shared/types/storageUsage';
@@ -379,24 +380,24 @@ export async function listResumableRemoteTaskRecords(
   return records.filter(r => r.expiresAt === undefined || r.expiresAt > now);
 }
 
+/** Until when the servers keep the tasks that have not ended. */
+const openTasksExpireAt = collectionIndex<McpRemoteTaskRecord, number>(
+  MCP_REMOTE_TASK_COLLECTION,
+  record => (record && !isTerminalRemoteTaskRecord(record) ? record.expiresAt : undefined),
+);
+
 /** A task whose server no longer keeps it can never be polled again: write down that it expired. */
 export async function expireMcpRemoteTasks(now = Date.now()): Promise<{ expired: number }> {
   let expired = 0;
-  const records = await listRemoteTaskRecords();
 
-  for (const record of records) {
-    if (
-      !isTerminalRemoteTaskRecord(record) &&
-      record.expiresAt !== undefined &&
-      record.expiresAt <= now
-    ) {
-      const patched = await patchRemoteTaskRecord(record.recordId, {
-        status: 'failed',
-        diagnostic: 'expired',
-        errorMessage: 'Remote MCP task expired before reaching a terminal state.',
-      });
-      if (patched) expired++;
-    }
+  for (const [recordId, expiresAt] of [...await openTasksExpireAt()]) {
+    if (expiresAt > now) continue;
+    const patched = await patchRemoteTaskRecord(recordId, {
+      status: 'failed',
+      diagnostic: 'expired',
+      errorMessage: 'Remote MCP task expired before reaching a terminal state.',
+    });
+    if (patched) expired++;
   }
 
   return { expired };
