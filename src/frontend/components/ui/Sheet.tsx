@@ -29,6 +29,7 @@ export default function Sheet({ open, title, side = 'right', onClose, children }
   const phone = useMediaQuery(theme.breakpoints.down('sm'));
   const { t } = useI18n();
   const titleId = useId();
+  const toastPlace = open && <div ref={offerToastPlace} />;
 
   if (side === 'left') {
     return (
@@ -41,6 +42,7 @@ export default function Sheet({ open, title, side = 'right', onClose, children }
       >
         <Box component="h2" id={titleId} sx={visuallyHidden}>{title}</Box>
         {children}
+        {toastPlace}
       </Drawer>
     );
   }
@@ -75,7 +77,7 @@ export default function Sheet({ open, title, side = 'right', onClose, children }
       <Box sx={{ minHeight: 0, flex: 1, overflow: 'auto', p: 2 }}>
         {children}
       </Box>
-      {open ? <div ref={offerToastPlace} /> : null}
+      {toastPlace}
     </Drawer>
   );
 }
