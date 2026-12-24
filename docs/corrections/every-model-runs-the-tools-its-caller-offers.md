@@ -12,7 +12,14 @@ that does not work yet is listed in `KNOWN_FAILING` with the issue that fixes it
 runs as a test that must fail: it never passes without a real round trip, and the
 test reports when the fix lands so the row leaves the list.
 
+Tools whose shape the provider defines count too (`bash`, `shell`, `computer` and so
+on, #1980): what the app runs is offered to every model, and what only the provider can
+run is named to the app, and to a model it asks directly, never dropped in silence.
+
 Enforced by:
+- `__tests__/messages/requestToChat.test.ts`
+- `__tests__/responses/requestToChat.test.ts`
+- `withLeftOutToolsNote` in `src/shared/leftOutTools.ts`
 - `__tests__/model/clientToolsEveryAdapter.test.ts`
 - `__tests__/flow/callerToolsInRuns.test.ts`
 - `__tests__/messages/clientToolsSubscription.test.ts`

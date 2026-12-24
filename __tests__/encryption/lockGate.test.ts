@@ -14,6 +14,7 @@ import { promises as fs } from 'fs';
 import fsSync from 'fs';
 import os from 'os';
 import path from 'path';
+import ts from 'typescript';
 import { seedLegacyDefault } from './fixtures/legacyDefault';
 import { makeLocalRequest } from '../utils/localRequest';
 
@@ -116,6 +117,15 @@ describe('a representative gated /api route (env)', () => {
     const res = await GET(req());
     expect(res.status).toBe(200);
   });
+});
+
+it('does not tell what is installed on this computer while locked', async () => {
+  const { secure } = await load();
+  await secure.initializeEncryption('pw');
+  const { GET } = await import('@/app/api/setup/ai-cli/route');
+  const res = await GET(makeLocalRequest({ url: 'http://localhost/api/setup/ai-cli' }));
+  expect(res.status).toBe(423);
+  await expect(res.json()).resolves.toEqual({ error: 'encryption_locked' });
 });
 
 describe('OpenAI-compatible /v1 route (models)', () => {
@@ -221,7 +231,45 @@ describe('deny-by-default coverage guard', () => {
     return acc;
   }
 
-  it('every /api and /v1 route calls assertUnlocked or is allowlisted', () => {
+  const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'];
+
+  /** The exported methods of a route file that never reach `assertUnlocked`, also through its own helpers. */
+  function ungatedMethods(file: string, source: string): string[] {
+    const definitions = new Map<string, ts.Node[]>();
+    const define = (name: string, node: ts.Node) => definitions.set(name, [...definitions.get(name) ?? [], node]);
+    for (const statement of ts.createSourceFile(file, source, ts.ScriptTarget.Latest).statements) {
+      if (ts.isFunctionDeclaration(statement) && statement.name) define(statement.name.text, statement);
+      if (ts.isVariableStatement(statement)) {
+        for (const declaration of statement.declarationList.declarations) {
+          if (ts.isIdentifier(declaration.name)) define(declaration.name.text, declaration);
+        }
+      }
+      if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+        for (const element of statement.exportClause.elements) define(element.name.text, element);
+      }
+    }
+    const reachesGate = (name: string, seen: Set<string>): boolean => {
+      if (name === 'assertUnlocked') return true;
+      if (seen.has(name)) return false;
+      seen.add(name);
+      const mentionsGate = (node: ts.Node): boolean => (ts.isIdentifier(node) && reachesGate(node.text, seen))
+        || ts.forEachChild(node, child => mentionsGate(child) || undefined) === true;
+      return (definitions.get(name) ?? []).some(mentionsGate);
+    };
+    const exported = METHODS.filter(method => definitions.has(method));
+    return exported.length > 0 ? exported.filter(method => !reachesGate(method, new Set())) : ['no handler found'];
+  }
+
+  it('looks at each method of a route by itself', () => {
+    const source = (deleteBody: string) => `
+      async function shared() { return await assertUnlocked(); }
+      export const GET = withWorkspaceRoute(async () => shared());
+      export async function DELETE() { ${deleteBody} }`;
+    expect(ungatedMethods('route.ts', source('return remove();'))).toEqual(['DELETE']);
+    expect(ungatedMethods('route.ts', source('const locked = await assertUnlocked(); if (locked) return locked;'))).toEqual([]);
+  });
+
+  it('every method of every /api and /v1 route calls assertUnlocked or is allowlisted', () => {
     const root = process.cwd();
     const roots = ['src/app/api', 'src/app/v1'].map((d) => path.join(root, d));
     const files = roots.flatMap((d) => findRouteFiles(d));
@@ -234,13 +282,11 @@ describe('deny-by-default coverage guard', () => {
       const rel = path.relative(root, file).replace(/\\/g, '/');
       if (ALLOWLIST.has(rel)) continue;
       const src = fsSync.readFileSync(file, 'utf8');
-      if (!src.includes('assertUnlocked')) {
-        offenders.push(rel);
-      }
+      offenders.push(...ungatedMethods(file, src).map(method => `${method} ${rel}`));
     }
 
     if (offenders.length > 0) {
-      throw new Error('These routes never call assertUnlocked, so they serve data while the workspace is locked:\n'
+      throw new Error('These route methods never call assertUnlocked, so they answer while the workspace is locked:\n'
         + `${offenders.join('\n')}\n`
         + 'Start each handler with `const locked = await assertUnlocked(); if (locked) return locked;` '
         + "(import { assertUnlocked } from '@/utils/encryption/lockGate'; pass { openai: true } under /v1). "

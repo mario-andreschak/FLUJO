@@ -70,6 +70,8 @@ export interface HelperRequest {
   continueConversation?: boolean;
   /** The child conversation's own model settings (for example an Ultrateam member's reasoning effort); null clears them. */
   modelOverrides?: ConversationModelOverrides | null;
+  /** Gives a promise while the helper may not start (a paused workflow); it settles when to ask again. */
+  heldBack?(signal: AbortSignal): Promise<void> | undefined;
 }
 
 export interface HelperUsage {
@@ -267,6 +269,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
   const controller = new AbortController();
   const stopWithCaller = () => controller.abort();
   request.signal?.addEventListener('abort', stopWithCaller, { once: true });
+  if (request.signal?.aborted) stopWithCaller();
   const { approvalConversationId, owner } = chatOf(parent);
   const childEmit = executionEventBus.emitterFor(childConversationId);
   const progress = (state: BackgroundJobState) => {
@@ -354,6 +357,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
     stallMs: agentCapacityNow().stallMinutes * 60_000,
     approvalConversationId,
     deliverToParent,
+    heldBack: request.heldBack,
     canRestart: async () => !getConversationStates().get(childConversationId)?.recovery?.manualActionRequired,
     onState: (state) => progress(state),
     run: async ({ signal, touch, restart }) => {

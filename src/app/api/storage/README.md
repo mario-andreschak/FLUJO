@@ -94,25 +94,17 @@ Deletes data from storage.
 
 ## Storage Keys
 
-The API only accepts valid storage keys defined in the `StorageKey` enum:
+The API accepts the preference keys of the `StorageKey` enum, for example `theme`, `speech_settings` (the settings of the workspace) and `selected_flow_id`.
 
-```typescript
-enum StorageKey {
-  MODELS = 'models',
-  MCP_SERVERS = 'mcp_servers',
-  FLOWS = 'flows',
-  CHAT_HISTORY = 'chat_history',
-  THEME = 'theme',
-  GLOBAL_ENV_VARS = 'global_env_vars',
-  ENCRYPTION_KEY = 'encryption_key'
-}
-```
+Keys that hold secrets or belong to a dedicated route (`models`, `mcp_servers`, `flows`, `global_env_vars`, `encryption_key`, `registry_account` and others in `RESERVED_INTERNAL_KEYS`) are refused with `400`. Use `/api/model`, `/api/mcp/servers`, `/api/flow`, `/api/env` and `/api/encryption/secure` instead; they hide stored secrets and check what is saved.
 
 ## Error Handling
 
 The API returns appropriate HTTP status codes and error messages:
 
-- `400 Bad Request`: Invalid or missing storage key
+- `400 Bad Request`: Invalid, reserved or missing storage key
+- `403 Forbidden` (`WORKSPACE_ADMIN_REQUIRED`): a team member tried to change folder access, model access or network access in the settings
+- `423 Locked`: The workspace password has not been entered yet
 - `500 Internal Server Error`: Server-side errors
 
 Error responses include a descriptive message:
@@ -129,21 +121,21 @@ Error responses include a descriptive message:
 
 ```typescript
 // Get data with a specific key
-const response = await fetch('/api/storage?key=models');
+const response = await fetch('/api/storage?key=theme');
 const data = await response.json();
 
 if (data.value) {
-  console.log('Retrieved models:', data.value);
+  console.log('Retrieved theme:', data.value);
 } else {
   console.error('Error:', data.error);
 }
 
 // Get data with a default value
-const defaultValue = JSON.stringify([]);
-const response = await fetch(`/api/storage?key=models&defaultValue=${encodeURIComponent(defaultValue)}`);
+const defaultValue = JSON.stringify('light');
+const response = await fetch(`/api/storage?key=theme&defaultValue=${encodeURIComponent(defaultValue)}`);
 const data = await response.json();
 
-console.log('Retrieved models (with default):', data.value);
+console.log('Retrieved theme (with default):', data.value);
 ```
 
 ### Save Data
@@ -154,11 +146,8 @@ const response = await fetch('/api/storage', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
-    key: 'models',
-    value: [
-      { id: '1', name: 'Model 1' },
-      { id: '2', name: 'Model 2' }
-    ]
+    key: 'theme',
+    value: 'dark'
   })
 });
 
@@ -174,7 +163,7 @@ if (data.success) {
 
 ```typescript
 // Delete data
-const response = await fetch('/api/storage?key=models', {
+const response = await fetch('/api/storage?key=theme', {
   method: 'DELETE'
 });
 
@@ -192,7 +181,7 @@ if (data.success) {
 
 The API implements several measures to ensure data integrity:
 
-1. **Key Validation**: Only accepts predefined storage keys from the `StorageKey` enum
+1. **Key Validation**: Only accepts keys of the `StorageKey` enum that are not reserved
 2. **Error Handling**: Properly handles and reports errors without exposing sensitive information
 3. **Logging**: Logs all operations with request IDs for traceability
 
@@ -200,5 +189,5 @@ The API implements several measures to ensure data integrity:
 
 When working with sensitive data:
 
-1. **Encryption**: The API does not handle encryption directly; sensitive data should be encrypted before storage
-2. **Access Control**: The API does not implement access control; it's assumed to be used in a trusted environment
+1. **Encryption**: The API does not encrypt; never use it for secrets
+2. **Access Control**: In multi-user mode, people who may edit the workspace may save here. Only its owner or an admin may change which folders tool servers may use, who may use models directly, and who may open FLUJO over the network (`settingsReach.ts`)

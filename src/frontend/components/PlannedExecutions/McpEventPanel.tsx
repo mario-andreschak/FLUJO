@@ -53,7 +53,7 @@ interface McpEventPanelProps {
  */
 const McpEventPanel = ({ config, onChange }: McpEventPanelProps) => {
   const { t } = useI18n();
-  const [servers, setServers] = useState<string[]>([]);
+  const [servers, setServers] = useState<Array<{ name: string; shownName?: string; disabled?: boolean }>>([]);
   const [events, setEvents] = useState<McpEventEntry[]>([]);
   const [supported, setSupported] = useState(true);
   const [channel, setChannel] = useState(true);
@@ -65,7 +65,7 @@ const McpEventPanel = ({ config, onChange }: McpEventPanelProps) => {
     let cancelled = false;
     mcpService.loadServerConfigs().then((configs: unknown) => {
       if (cancelled || !Array.isArray(configs)) return;
-      setServers((configs as Array<{ name: string; disabled?: boolean }>).filter(c => !c.disabled).map(c => c.name));
+      setServers((configs as typeof servers).filter(c => !c.disabled));
     });
     return () => { cancelled = true; };
   }, []);
@@ -123,10 +123,10 @@ const McpEventPanel = ({ config, onChange }: McpEventPanelProps) => {
           <Select
             labelId="mcp-event-server-label"
             label={t('automations.tool.server')}
-            value={servers.includes(config.serverName) ? config.serverName : ''}
+            value={servers.some(server => server.name === config.serverName) ? config.serverName : ''}
             onChange={(e) => onChange({ ...config, serverName: e.target.value, eventName: '', arguments: {}, delivery: undefined })}
           >
-            {servers.map(name => <MenuItem key={name} value={name}>{name}</MenuItem>)}
+            {servers.map(server => <MenuItem key={server.name} value={server.name}>{server.shownName || server.name}</MenuItem>)}
           </Select>
         </FormControl>
         {!isChannel && (

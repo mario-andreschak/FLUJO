@@ -151,6 +151,9 @@ async function saveUpdate(
   options: UpdateServerConfigOptions,
   turn: ServerConfigTurn,
 ): Promise<SavedUpdate | MCPServiceResponse> {
+  updates = { ...updates };
+  delete updates.shownName;
+
   // Load all configs from storage
   const configsResult = await host.loadServerConfigs();
   if (!Array.isArray(configsResult)) {

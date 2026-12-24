@@ -41,12 +41,11 @@ import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import type { Browser, BrowserContext, CDPSession, Disposable, Page } from 'patchright';
 import {
-  getDataDir,
-  isInside,
   navigateCaptureSource,
   normalizeResolution,
   resolutionFallbacks,
   resolveCaptureSource,
+  writeOutputFile,
   type Resolution,
 } from './capture.js';
 import {
@@ -422,17 +421,6 @@ function runFfmpegTranscode(ffmpeg: string, source: string, dest: string, timeou
     ? ['-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart']
     : ['-c:v', 'copy', '-c:a', 'libopus'];
   return runFfmpeg(ffmpeg, ['-y', '-i', source, ...codecArgs, dest], timeout);
-}
-
-async function confineOutputPath(outputPath: string): Promise<string> {
-  const resolved = path.resolve(outputPath);
-  const root = recordingRoot();
-  const dataDir = getDataDir();
-  if (!isInside(root, resolved) && !isInside(dataDir, resolved)) {
-    throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath must be inside the FLUJO data directory or the browser recording root.');
-  }
-  await fs.mkdir(path.dirname(resolved), { recursive: true });
-  return resolved;
 }
 
 function requestedId(args: { recordingId?: unknown; sessionId?: unknown }): { recordingId?: string; sessionId?: string } {
@@ -908,17 +896,16 @@ async function finalizeSegment(
         requested += '.webm';
         warnings.push(`outputPath had no extension; wrote ${requested} instead.`);
       }
-      const dest = await confineOutputPath(requested);
-      const destinationExtension = path.extname(dest).toLowerCase();
-      const sourceExtension = path.extname(outputPath).toLowerCase();
+      const source = outputPath;
+      const destinationExtension = path.extname(requested).toLowerCase();
+      const sourceExtension = path.extname(source).toLowerCase();
       if (destinationExtension === sourceExtension) {
-        await fs.copyFile(outputPath, dest);
-        outputPath = dest;
+        outputPath = await writeOutputFile(requested, recordingRoot(), (temporary) => fs.copyFile(source, temporary));
       } else if (['.mp4', '.mov', '.webm'].includes(destinationExtension)) {
         const ffmpeg = await resolveFfmpeg();
         if (ffmpeg) {
-          await runFfmpegTranscode(ffmpeg, outputPath, dest, ffmpegTimeoutMs(durationMs));
-          outputPath = dest;
+          outputPath = await writeOutputFile(requested, recordingRoot(),
+            (temporary) => runFfmpegTranscode(ffmpeg, source, temporary, ffmpegTimeoutMs(durationMs)));
           warnings.push(`ffmpeg converted the recording to ${destinationExtension}.`);
         } else {
           warnings.push(`Could not create ${destinationExtension} because ffmpeg is unavailable; keeping ${sourceExtension || '.webm'}.`);

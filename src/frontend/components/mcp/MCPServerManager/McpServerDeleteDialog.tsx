@@ -21,6 +21,7 @@ import UseChoiceRow, {
 } from '@/frontend/components/shared/UseChoiceRow';
 import type { DeletePlan, UseChoice } from '@/shared/types/deletePlan';
 import type { McpServerUsage, McpServerUse } from '@/shared/types/mcp/serverUsage';
+import { shownServerName } from '@/frontend/utils/shownServerName';
 
 /**
  * Asks what happens to each place that still uses a Connected App before it
@@ -30,6 +31,7 @@ import type { McpServerUsage, McpServerUse } from '@/shared/types/mcp/serverUsag
 
 export interface McpServerChoice {
   name: string;
+  shownName?: string;
   disabled?: boolean;
 }
 
@@ -49,7 +51,7 @@ const APP = 'app';
 export function serverCandidates(servers: readonly McpServerChoice[], leaving: readonly string[]): McpServerChoice[] {
   return servers
     .filter((server) => !leaving.includes(server.name))
-    .sort((left, right) => left.name.localeCompare(right.name));
+    .sort((left, right) => (left.shownName || left.name).localeCompare(right.shownName || right.name));
 }
 
 /** The plan for these answers, or `null` while a place still needs one. */
@@ -102,7 +104,7 @@ function PlaceChoice({ use, servers, value, disabled, onChange }: {
   // A Persona can only be given an app that is switched on.
   const options = servers
     .filter((server) => place.kind !== 'persona-app' || !server.disabled)
-    .map((server) => ({ value: itemChoiceValue(APP, server.name), label: server.name }));
+    .map((server) => ({ value: itemChoiceValue(APP, server.name), label: server.shownName || server.name }));
 
   return (
     <UseChoiceRow
@@ -153,7 +155,7 @@ function DeleteChoices({ usage, servers, busy, error, notice, onCancel, onConfir
 
   return (
     <>
-      <DialogTitle>{t('flows.delete.title', { name: usage.serverName })}</DialogTitle>
+      <DialogTitle>{t('flows.delete.title', { name: shownServerName(servers, usage.serverName) })}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
           {notice && <Alert severity="info" role="status">{notice}</Alert>}

@@ -38,8 +38,8 @@ console.log(JSON.stringify({ appPid: child.pid, dataDir, baseURL, evidenceDir })
 let browser;
 const receipt = { startedAt: new Date().toISOString(), root, dataDir, appPid: child.pid,
   buildId, checks: [], pageErrors: [], mapRequests: 0 };
-async function request(route, body) {
-  const response = await fetch(baseURL + route, { method: body === undefined ? 'GET' : 'POST',
+async function request(route, body, method = body === undefined ? 'GET' : 'POST') {
+  const response = await fetch(baseURL + route, { method,
     headers: { 'Content-Type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(10000) });
   if (!response.ok) throw new Error(`${route}: ${response.status}`);
@@ -63,9 +63,7 @@ try {
       await new Promise(resolve => setTimeout(resolve, 250));
     }
   }
-  const configs = await request('/api/storage?key=mcp_servers');
-  await request('/api/storage', { key: 'mcp_servers', value: Object.fromEntries(
-    Object.entries(configs.value ?? {}).map(([key, value]) => [key, { ...value, disabled: true }])) });
+  for (const { name } of await request('/api/mcp/servers')) await request(`/api/mcp/servers/${encodeURIComponent(name)}`, { disabled: true }, 'PUT');
   const settings = await request('/api/storage?key=speech_settings');
   await request('/api/storage', { key: 'speech_settings', value: { ...settings.value,
     telemetry: { enabled: false, notifyDaily: false }, onboarding: { completed: true } } });

@@ -86,7 +86,7 @@ beforeEach(() => {
       status: state.status,
       debugMode: state.debugMode,
       debugPauseRequested: state.debugPauseRequested,
-      debugResumeAfterDetach: state.debugResumeAfterDetach,
+      resumesPausedRun: state.resumesPausedRun,
       breakpoints: state.breakpoints,
       lastBreakNodeId: state.lastBreakNodeId,
       debugPendingAction: state.debugPendingAction,
@@ -107,7 +107,7 @@ describe('debug continue route', () => {
       status: 'running',
       debugMode: false,
       debugPauseRequested: false,
-      debugResumeAfterDetach: true,
+      resumesPausedRun: true,
       breakpoints: [],
       lastBreakNodeId: undefined,
       debugPendingAction: {

@@ -317,7 +317,7 @@ jobs:
       - name: Install, rerun and launch the original executable
         shell: pwsh
         run: ./scripts/verify-windows-install.ps1 -BootstrapNode:('${{ matrix.os }}' -eq 'windows-2025') -ExistingOutdatedNode:('${{ matrix.os }}' -eq 'windows-2022')
-      # The previous npm release writes the data, the installed copy takes it over.
+      # The npm release before this one writes the data, the installed copy takes it over.
       - name: Back up, restart, upgrade and restore with the installed application
         shell: pwsh
         run: |
@@ -325,7 +325,7 @@ jobs:
           $runtimeArguments = if (Test-Path -LiteralPath $runtime) { @('--node', $runtime) } else { @() }
           $appRoot = Join-Path (Join-Path $env:RUNNER_TEMP 'FLUJO fresh install') 'app\node_modules\flujo-ai'
           $report = Join-Path $env:RUNNER_TEMP 'flujo-install-evidence\packaged-acceptance.json'
-          node scripts/packaged-acceptance.mjs --form npm --app-root $appRoot --from npm:latest --report $report @runtimeArguments
+          node scripts/packaged-acceptance.mjs --form npm --app-root $appRoot --from npm:previous --report $report @runtimeArguments
           if ($LASTEXITCODE -ne 0) { throw "Installed backup, restart, upgrade and restore checks failed (exit $LASTEXITCODE)." }
       # The installed copy's own Codex against the local model stand-in: no login or account.
       - name: Run a Codex conversation, restart and cancel with the installed application's Codex

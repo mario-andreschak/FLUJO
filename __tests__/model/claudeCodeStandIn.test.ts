@@ -230,6 +230,30 @@ describe('#1092: answers, calls a tool once and continues, through the bundled C
     expect(done.answer).toContain('ships today');
   });
 
+  it('answers each call once when the schema drops an extra argument or refuses the arguments', async () => {
+    const inputs = [
+      [{ order_id: 'A-1', note: 'first' }, { order_id: 'A-1', note: 'second' }],
+      [{ order_id: 123 }],
+      [{ order_id: 'A-2' }],
+    ];
+    standIn.reply = ({ body: raw }) => {
+      const body = raw as Body;
+      const tool = (body.tools ?? []).find(entry => entry.name.includes('lookup_order'))!;
+      const next = inputs.shift();
+      if (next) return { blocks: next.map(input => ({ type: 'tool_use', name: tool.name, input })) };
+      return { blocks: [{ type: 'text', text: 'All orders checked.' }] };
+    };
+    const done = await turn([{ role: 'user', content: 'Check the orders.' }], withOrderTool);
+    expect(done.answer).toBe('All orders checked.');
+    expect(callToolMock.mock.calls.map(call => call[2])).toEqual([{ order_id: 'A-1' }, { order_id: 'A-1' }, { order_id: 'A-2' }]);
+    const transcript = (done.result.transcript ?? []) as FlujoChatMessage[];
+    const calls = transcript.flatMap(message => message.role === 'assistant' ? message.tool_calls ?? [] : []);
+    const answers = transcript.flatMap(message => message.role === 'tool' ? [message] : []);
+    expect(calls).toHaveLength(4);
+    expect(answers.map(answer => answer.tool_call_id).sort()).toEqual(calls.map(call => call.id).sort());
+    expect(String(answers.find(answer => answer.tool_call_id === calls[2].id)?.content)).toMatch(/Input validation error/);
+  });
+
   it('continues one Claude session over three turns: later answers remember, only the new message is sent, each turn is counted once', async () => {
     const step = conversation('benchmark');
     const first = await step(ENGLISH, 'Remember ticket 4821.');

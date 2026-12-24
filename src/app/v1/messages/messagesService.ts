@@ -8,6 +8,7 @@ import { completionToMessage, type ChatCompletionBody } from '@/shared/anthropic
 import { translateMessagesRequest, type TranslatedMessagesRequest } from '@/shared/anthropicMessages/requestToChat';
 import { MESSAGES_PING_FRAME, MessagesStreamBuilder } from '@/shared/anthropicMessages/streamBuilder';
 import { errorBody, MessagesRequestError } from '@/shared/anthropicMessages/wire';
+import { leftOutToolsHeaders } from '@/shared/leftOutTools';
 import { toSse } from '@/shared/openaiResponses/sseStream';
 import { processChatCompletion } from '../chat/completions/chatCompletionService';
 import { beginExternalChatTurn, isExternalChatRequest, type ExternalChatTurn } from '../chat/completions/externalChatContinuity';
@@ -83,17 +84,18 @@ async function toMessagesReply(chat: Response, translated: TranslatedMessagesReq
     return messagesErrorResponse(chat.status, await chatErrorMessage(chat), retryAfter ? { 'Retry-After': retryAfter } : {});
   }
   const { model } = translated.chat;
+  const headers = { ...messagesCorsHeaders, ...leftOutToolsHeaders(translated.ignoredTools) };
   if (translated.chat.stream) {
     if (!chat.body) return messagesErrorResponse(502, 'The model produced no stream.');
     const builder = new MessagesStreamBuilder(model, translated.bindings);
     return new NextResponse(toSse(chat.body, builder, { keepaliveFrame: MESSAGES_PING_FRAME }), {
-      status: 200, headers: { ...STREAM_HEADERS, ...messagesCorsHeaders },
+      status: 200, headers: { ...STREAM_HEADERS, ...headers },
     });
   }
   const completion = (await chat.json()) as ChatCompletionBody;
   const finish = completion.choices?.[0]?.finish_reason;
   if (finish === 'error') return messagesErrorResponse(500, 'The model reported an error before it finished.');
-  return NextResponse.json(completionToMessage(completion, model, translated.bindings), { headers: messagesCorsHeaders });
+  return NextResponse.json(completionToMessage(completion, model, translated.bindings), { headers });
 }
 
 export async function handleMessagesRequest(request: NextRequest, ingress: ChatIngressPermit): Promise<Response> {

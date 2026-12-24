@@ -10,6 +10,7 @@ jest.mock('@/backend/services/model', () => ({
   modelService: { generateChatCompletion: jest.fn() },
 }));
 
+import Anthropic from '@anthropic-ai/sdk';
 import { NextRequest } from 'next/server';
 import { handleCountTokensRequest, handleMessagesRequest } from '@/app/v1/messages/messagesService';
 import { modelService } from '@/backend/services/model';
@@ -147,5 +148,58 @@ describe('POST /v1/messages/count_tokens', () => {
     expect(body.input_tokens).toBeGreaterThan(0);
     expect(generateChatCompletion).not.toHaveBeenCalled();
     expect(getChatIngressDiagnostics().active).toBe(0);
+  });
+});
+
+describe('the Anthropic SDK with tools Anthropic defines (#1980)', () => {
+  const client = new Anthropic({
+    apiKey: 'placeholder', baseURL: 'http://localhost', maxRetries: 0,
+    fetch: async (_url, init) => post(JSON.parse(String(init?.body))),
+  });
+  const tools: Anthropic.ToolUnion[] = [
+    { type: 'bash_20250124', name: 'bash' }, { type: 'computer_toolset_20260801' }, { type: 'web_search_20250305', name: 'web_search' },
+  ];
+  const toolCalls = [
+    { id: 'toolu_1', type: 'function', function: { name: 'bash', arguments: '{"command":"ls"}' } },
+    { id: 'toolu_2', type: 'function', function: { name: 'computer__key', arguments: '{"text":"Return"}' } },
+  ];
+  const calls = completion({ content: null, tool_calls: toolCalls }, 'tool_calls');
+
+  it.each([false, true])('runs them in the app and goes on with their results (stream: %s)', async stream => {
+    const ask = async (messages: Anthropic.MessageParam[]) => {
+      const params = { model: 'model-Test', max_tokens: 100, tools, messages };
+      if (stream) return { message: await client.messages.stream(params).finalMessage(), ignored: undefined };
+      const { data, response } = await client.messages.create(params).withResponse();
+      return { message: data, ignored: response.headers.get('x-flujo-ignored-tools') };
+    };
+    generateChatCompletion.mockResolvedValueOnce(calls).mockResolvedValueOnce(completion({ content: 'Done.' }));
+    const question: Anthropic.MessageParam = { role: 'user', content: 'Go' };
+    const { message, ignored } = await ask([question]);
+    if (!stream) expect(ignored).toBe('web_search_20250305');
+    expect(message.stop_reason).toBe('tool_use');
+    expect(message.content).toMatchObject([
+      { type: 'tool_use', name: 'bash', input: { command: 'ls' } },
+      { type: 'tool_use', name: 'key', toolset_name: 'computer', input: { text: 'Return' } },
+    ]);
+
+    const done = await ask([question, { role: 'assistant', content: message.content }, { role: 'user', content: [
+      { type: 'tool_result', tool_use_id: 'toolu_1', content: 'a.txt' },
+      { type: 'tool_result', tool_use_id: 'toolu_2', toolset_name: 'computer', content: 'Pressed.' },
+    ] }]);
+    expect(done.message.content).toMatchObject([{ type: 'text', text: 'Done.' }]);
+    const sent = generateChatCompletion.mock.calls[1][0].messages;
+    expect(sent[0]).toMatchObject({ role: 'system', content: expect.stringContaining('web_search') });
+    expect(sent.slice(2)).toEqual([
+      { role: 'assistant', content: null, tool_calls: toolCalls },
+      { role: 'tool', tool_call_id: 'toolu_1', content: 'a.txt' },
+      { role: 'tool', tool_call_id: 'toolu_2', content: 'Pressed.' },
+    ]);
+  });
+
+  it('answers a demand for a tool only Anthropic runs with an error that names it', async () => {
+    await expect(client.messages.create({
+      model: 'model-Test', max_tokens: 100, messages: [{ role: 'user', content: 'Go' }], tools, tool_choice: { type: 'tool', name: 'web_search' },
+    })).rejects.toMatchObject({ status: 400, message: expect.stringContaining('web_search_20250305') });
+    expect(generateChatCompletion).not.toHaveBeenCalled();
   });
 });

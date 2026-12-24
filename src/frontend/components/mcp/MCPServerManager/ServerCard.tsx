@@ -63,6 +63,7 @@ import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface ServerCardProps {
   name: string;
+  shownName?: string;
   /** Hide the visible name when an embedding surface already provides the identity heading. */
   showName?: boolean;
   status:
@@ -132,6 +133,7 @@ interface AuthorizationPromptState {
 
 const ServerCard: React.FC<ServerCardProps> = ({
   name,
+  shownName,
   showName = true,
   status,
   path,
@@ -169,6 +171,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
   serverConfig,
 }) => {
   const { t } = useI18n();
+  const visibleName = shownName || serverConfig?.shownName || name;
   const [showErrorModal, setShowErrorModal] = useState(false);
   const [folderAnchorEl, setFolderAnchorEl] = useState<null | HTMLElement>(
     null,
@@ -687,10 +690,10 @@ const ServerCard: React.FC<ServerCardProps> = ({
 
   // Outside picker mode the card opens the app's tools on click; this real button
   // gives keyboard and screen-reader users the same way in. Its click bubbles to the card.
-  const nameContent = pickerMode ? name : (
+  const nameContent = pickerMode ? visibleName : (
     <ButtonBase
       disableRipple
-      aria-label={t("mcp.card.open", { name })}
+      aria-label={t("mcp.card.open", { name: visibleName })}
       aria-disabled={disabled || undefined}
       sx={{
         font: "inherit",
@@ -702,7 +705,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
         "&.Mui-focusVisible": { outline: `2px solid ${muiTheme.palette.primary.main}`, outlineOffset: 2 },
       }}
     >
-      <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</Box>
+      <Box component="span" sx={{ overflowWrap: "anywhere" }}>{visibleName}</Box>
     </ButtonBase>
   );
 
@@ -710,7 +713,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
     <Card
       data-tutorial-server-name={name}
       role={pickerMode && !selectionManaged ? "button" : "article"}
-      aria-label={pickerMode && !selectionManaged ? undefined : name}
+      aria-label={pickerMode && !selectionManaged ? undefined : visibleName}
       aria-pressed={pickerMode && !selectionManaged ? selected : undefined}
       aria-disabled={disabled || undefined}
       tabIndex={pickerMode && !selectionManaged && !disabled ? 0 : undefined}
@@ -854,18 +857,17 @@ const ServerCard: React.FC<ServerCardProps> = ({
                 <Typography
                   variant="h6"
                   component="h3"
-                  noWrap
-                  title={name}
-                  sx={
-                    pickerMode
+                  sx={{
+                    overflowWrap: "anywhere",
+                    ...(pickerMode
                       ? {
                           color: "text.primary",
                           fontWeight: 700,
                           fontSize: "1.02rem",
                           lineHeight: 1.35,
                         }
-                      : undefined
-                  }
+                      : {}),
+                  }}
                 >
                   {nameContent}
                 </Typography>
@@ -941,11 +943,10 @@ const ServerCard: React.FC<ServerCardProps> = ({
                   <Typography
                     variant="h6"
                     component="h3"
-                    noWrap={pickerMode}
-                    title={pickerMode ? name : undefined}
                     sx={{
                       flex: 1,
                       minWidth: 0,
+                      overflowWrap: "anywhere",
                       ...(pickerMode
                         ? {
                             color: "text.primary",
@@ -1436,7 +1437,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
                 {isPreparingAuthorization
                   ? t("mcp.card.externalAuthPreparing")
                   : t("mcp.card.authenticate", {
-                      server: requiredAuthorization?.label ?? name,
+                      server: requiredAuthorization?.label ?? visibleName,
                     })}
               </Button>
             </Box>
@@ -1458,7 +1459,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
           <Box sx={{ display: "flex", alignItems: "center" }}>
             <Switch
               data-tutorial-server-toggle={name}
-              slotProps={{ input: { "aria-label": t("mcp.card.toggle", { name }) } }}
+              slotProps={{ input: { "aria-label": t("mcp.card.toggle", { name: visibleName }) } }}
               checked={enabled}
               onClick={(e) => e.stopPropagation()}
               onChange={(e) => {
@@ -1688,7 +1689,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         <DialogTitle component="div">
-          {t("mcp.card.errorTitle", { server: name })}
+          {t("mcp.card.errorTitle", { server: visibleName })}
         </DialogTitle>
         <DialogContent>
           <Box

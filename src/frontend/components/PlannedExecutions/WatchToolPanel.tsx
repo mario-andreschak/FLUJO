@@ -29,6 +29,7 @@ import ServerCard from '@/frontend/components/mcp/MCPServerManager/ServerCard';
 import { useCardPicker } from '@/frontend/hooks/useCardPicker';
 import { CardGroup } from '@/utils/shared/cardGrouping';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { shownServerName } from '@/frontend/utils/shownServerName';
 
 const log = createLogger('frontend/components/PlannedExecutions/WatchToolPanel');
 
@@ -47,6 +48,7 @@ interface ToolEntry {
 // transport and path, and reuse the MCP page's saved sort/folder settings (#92).
 interface ServerConfigLike {
   name: string;
+  shownName?: string;
   status?: string;
   transport?: string;
   rootPath?: string;
@@ -161,6 +163,7 @@ const WatchToolPanel = ({ config, onChange }: WatchToolPanelProps) => {
   const renderServerCard = (server: ServerConfigLike) => (
     <ServerCard
       name={server.name}
+      shownName={server.shownName}
       status={server.status === 'connected' || server.status === 'error'
         || server.status === 'connecting' || server.status === 'initialization'
         || server.status === 'requires_authentication'
@@ -196,7 +199,7 @@ const WatchToolPanel = ({ config, onChange }: WatchToolPanelProps) => {
             onClick={() => setServerPickerOpen(true)}
             sx={{ justifyContent: 'flex-start', textTransform: 'none' }}
           >
-            {config.serverName ? t('automations.tool.changeServer', { server: config.serverName }) : t('automations.tool.chooseServer')}
+            {config.serverName ? t('automations.tool.changeServer', { server: shownServerName(servers, config.serverName) }) : t('automations.tool.chooseServer')}
           </Button>
           <CardPickerDialog
             open={serverPickerOpen}

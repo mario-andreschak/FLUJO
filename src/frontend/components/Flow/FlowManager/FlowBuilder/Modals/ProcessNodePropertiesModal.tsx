@@ -771,6 +771,7 @@ export const ProcessNodePropertiesModal = ({
             />
             <ServerResources
               connectedMcpNodes={connectedMcpNodes}
+              servers={allServers}
               handleInsertResourceBinding={handleInsertResourceBinding}
               promptBuilderRef={promptBuilderRef}
             />

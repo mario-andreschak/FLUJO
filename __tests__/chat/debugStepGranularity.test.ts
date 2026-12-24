@@ -129,7 +129,7 @@ function continueRun() {
   state.breakpoints = [];
   state.lastBreakNodeId = undefined;
   state.status = 'running';
-  state.debugResumeAfterDetach = true;
+  state.resumesPausedRun = true;
   // The route resumes with the run's own history as the request.
   return processChatCompletion({ ...request, messages: state.messages }, true, false, false, CONV_ID, true);
 }

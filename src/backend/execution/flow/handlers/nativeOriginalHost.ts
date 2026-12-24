@@ -125,7 +125,7 @@ async function assertDirectories(binding: Binding): Promise<void> {
   for (const directory of [base, path.join(base, 'db'), path.dirname(path.dirname(ledgerFile(binding))), path.dirname(ledgerFile(binding))]) {
     const stat = await fs.lstat(directory);
     if (!stat.isDirectory() || stat.isSymbolicLink()) return held();
-    const canonical = await fs.realpath(directory);
+    const canonical = await realpath(directory);
     const normalize = (value: string) => process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value);
     if (normalize(canonical) !== normalize(directory)) return held();
   }

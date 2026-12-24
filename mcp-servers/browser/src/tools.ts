@@ -220,13 +220,13 @@ export function browserToolDefinitions(): Tool[] {
     },
     {
       name: 'browser_screenshot',
-      description: 'Capture an immutable PNG screenshot with artifact ID, SHA-256, geometry, and an optional safe no-overwrite outputPath.',
+      description: 'Capture an immutable PNG screenshot with artifact ID, SHA-256, geometry, and an optional outputPath. An existing file there is replaced.',
       inputSchema: {
         type: 'object',
         properties: {
           sessionId: SESSION_PROPERTY,
           fullPage: { type: 'boolean', default: false },
-          outputPath: { type: 'string', description: 'Optional immutable .png destination confined to the FLUJO data directory or browser screenshot root.' },
+          outputPath: { type: 'string', description: 'Optional .png destination confined to the FLUJO data directory or browser screenshot root.' },
           timeoutMs: TIMEOUT_PROPERTY,
         },
         additionalProperties: false,
