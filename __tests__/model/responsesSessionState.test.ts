@@ -10,7 +10,7 @@ const snapshot = (): ResponsesSessionState => {
     items: [], nativeOutput, nativeInputDigest: 'b'.repeat(64), retainedChars: inspectJson(nativeOutput),
     inputLength: 1, inputDigest: 'c'.repeat(64), outputLength: 1, outputDigest: 'd'.repeat(64),
   }]];
-  return { version: 1, ...scope, owner: 'a'.repeat(64), recordsDigest: digestCanonicalJson(records), records };
+  return { version: 2, ...scope, owner: 'a'.repeat(64), recordsDigest: digestCanonicalJson(records), records };
 };
 
 it('restores compaction and hosted-tool output without dropping their complete window', () => {
@@ -24,6 +24,11 @@ it('restores compaction and hosted-tool output without dropping their complete w
   record.retainedChars = inspectJson(record.nativeOutput);
   saved.recordsDigest = digestCanonicalJson(saved.records);
   expect(validateResponsesSession(JSON.parse(JSON.stringify(saved)), scope)).toEqual(saved);
+});
+
+it('drops a state saved before its owner was named with the key of this installation', () => {
+  expect(validateResponsesSessions({ process: { ...snapshot(), version: 1 } }, scope)).toBeUndefined();
+  expect(validateResponsesSessions({ process: snapshot() }, scope)).toEqual({ process: snapshot() });
 });
 
 it('rejects an intact checkpoint with an unknown or input-only output discriminator', () => {

@@ -29,6 +29,7 @@ import {
   MAX_RUN_LOG_LINES,
   saveWorkflowRun,
   summarizeWorkflowResult,
+  workflowRunStored,
   workflowRunView,
   type WorkflowCallEntry,
   type WorkflowRunRecord,
@@ -82,6 +83,8 @@ interface LiveRun {
   approve?: ApproveFn;
   stopRequested: boolean;
   persist: { dirty: boolean; writing?: Promise<void> };
+  /** The script ended and its result waits for the storage. */
+  unsavedEnd: boolean;
   done: Promise<void>;
 }
 
@@ -102,6 +105,8 @@ function emit(run: LiveRun, event: Omit<Extract<RawExecutionEvent, { type: 'work
     log.warn('Could not send a workflow update to the chat', { runId: run.record.runId, error });
   }
 }
+
+const view = (run: LiveRun): WorkflowRunView => workflowRunView(run.record, run.unsavedEnd);
 
 /** Save the record; saves are coalesced, and the latest state always lands. */
 function persist(run: LiveRun): Promise<void> {
@@ -420,6 +425,21 @@ async function handleCall(run: LiveRun, name: string, args: Record<string, unkno
   }
 }
 
+/** Says that the run ended once its result is stored. A person's Stop does not wait for a storage that refuses it. */
+async function sayFinished(run: LiveRun): Promise<void> {
+  const { record } = run;
+  run.unsavedEnd = !run.stopRequested;
+  await persist(run);
+  if (!run.controller.signal.aborted) {
+    await new Promise<void>((resolve) => {
+      run.controller.signal.addEventListener('abort', () => resolve(), { once: true });
+      void workflowRunStored(record.runId).then(resolve);
+    });
+  }
+  run.unsavedEnd = false;
+  emit(run, { change: 'finished', status: record.status, usage: { ...record.usage }, helperCount: record.helpersStarted, ...(record.error ? { error: record.error } : {}) });
+}
+
 async function execute(run: LiveRun): Promise<void> {
   const { record } = run;
   record.executions += 1;
@@ -465,8 +485,7 @@ async function execute(run: LiveRun): Promise<void> {
     for (const line of outcome.logs.split('\n').filter(Boolean)) record.logs.push({ at: Date.now(), message: line.slice(0, 2_000) });
     if (record.logs.length > MAX_RUN_LOG_LINES) record.logs.splice(0, record.logs.length - MAX_RUN_LOG_LINES);
   }
-  await persist(run);
-  emit(run, { change: 'finished', status: record.status, usage: { ...record.usage }, helperCount: record.helpersStarted, ...(record.error ? { error: record.error } : {}) });
+  await sayFinished(run);
   if (record.taskId) {
     await patchTask(record.taskId, record.status === 'completed'
       ? { status: 'completed', outputText: summarizeWorkflowResult(record) }
@@ -478,7 +497,7 @@ async function execute(run: LiveRun): Promise<void> {
     try {
       if (await deliverWorkflowResult(record)) {
         record.deliveredExecution = record.executions;
-        await saveWorkflowRun(record).catch(() => undefined);
+        await persist(run);
       }
     } catch (error) {
       log.warn('Could not hand the workflow result to the chat', { runId: record.runId, error });
@@ -500,6 +519,7 @@ function launch(record: WorkflowRunRecord, extras: { stepTools?: StepToolsSnapsh
     ...(extras.approve ? { approve: extras.approve } : {}),
     stopRequested: false,
     persist: { dirty: false },
+    unsavedEnd: false,
     done: Promise.resolve(),
   };
   const key = runKey(record.runId);
@@ -511,7 +531,8 @@ function launch(record: WorkflowRunRecord, extras: { stepTools?: StepToolsSnapsh
       log.error('A workflow run ended with an unexpected error', { runId: record.runId, error });
       record.status = 'failed';
       record.error = error instanceof Error ? error.message : String(error);
-      await persist(run);
+      record.finishedAt = Date.now();
+      await sayFinished(run);
     } finally {
       if (runs.get(key) === run) runs.delete(key);
     }
@@ -593,14 +614,17 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
 
 export async function getWorkflowRun(runId: string): Promise<WorkflowRunView | null> {
   const live = runs.get(runKey(runId));
-  if (live) return workflowRunView(live.record);
+  if (live) return view(live);
   const stored = await loadWorkflowRun(runId);
   return stored ? workflowRunView(stored) : null;
 }
 
 export async function listConversationWorkflowRuns(conversationId: string): Promise<WorkflowRunView[]> {
   const stored = await listWorkflowRuns((run) => run.conversationId === conversationId);
-  return stored.map((record) => workflowRunView(runs.get(runKey(record.runId))?.record ?? record));
+  return stored.map((record) => {
+    const live = runs.get(runKey(record.runId));
+    return live ? view(live) : workflowRunView(record);
+  });
 }
 
 export type WorkflowControlResult = { ok: true; run: WorkflowRunView } | { ok: false; error: string };
@@ -613,7 +637,7 @@ export async function pauseWorkflowRun(runId: string, conversationId?: string): 
   const run = runs.get(runKey(runId));
   if (!run || !belongs(run.record, conversationId)) return { ok: false, error: 'That workflow is not running.' };
   pauseRun(run, { pauseReason: 'Paused by a person.' });
-  return { ok: true, run: workflowRunView(run.record) };
+  return { ok: true, run: view(run) };
 }
 
 /**
@@ -631,13 +655,13 @@ export async function continueWorkflowRun(
     if (live.record.status === 'waiting_for_go_ahead') live.record.goAheadAt = live.record.helpersStarted + GO_AHEAD_EVERY;
     if (live.record.status === 'paused' || live.record.status === 'waiting_for_go_ahead') setStatus(live, 'running');
     if (options.stepTools && !live.stepTools) live.stepTools = options.stepTools;
-    return { ok: true, run: workflowRunView(live.record) };
+    return { ok: true, run: view(live) };
   }
   const stored = await loadWorkflowRun(runId);
   if (!belongs(stored, options.conversationId)) return { ok: false, error: 'There is no such workflow in this chat.' };
   if (stored.status === 'completed') return { ok: false, error: 'That workflow already finished.' };
   const resumed = await resumeRecord(stored, options);
-  return { ok: true, run: workflowRunView(resumed.record) };
+  return { ok: true, run: view(resumed) };
 }
 
 async function resumeRecord(stored: WorkflowRunRecord, extras: { stepTools?: StepToolsSnapshot; approve?: ApproveFn }): Promise<LiveRun> {
@@ -675,7 +699,7 @@ export async function stopWorkflowRun(runId: string, conversationId?: string): P
   run.controller.abort();
   notify(run);
   await run.done;
-  return { ok: true, run: workflowRunView(run.record) };
+  return { ok: true, run: view(run) };
 }
 
 function helperAt(runId: string, position: number, conversationId?: string): { run: LiveRun; helper: LiveHelper } | undefined {

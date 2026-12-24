@@ -1,11 +1,9 @@
 // Saves one goal per agent chat and changes it one writer at a time.
 import type { ChatGoal } from '@/shared/types/chatGoal';
-import { deleteCollectionItem, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
-import { collectionIndex } from '@/utils/storage/collectionIndex';
-import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { HeldCollection } from '@/utils/storage/heldRecords';
 import { workspaceCacheKey } from '@/utils/workspace';
 
-const COLLECTION = 'chat-goals';
+const goals = new HeldCollection<ChatGoal>('chat-goals', 'goal', (goal) => goal.conversationId);
 
 const store = globalThis as typeof globalThis & { __flujoChatGoalChains?: Map<string, Promise<unknown>> };
 
@@ -15,14 +13,11 @@ function chains(): Map<string, Promise<unknown>> {
 }
 
 export async function loadChatGoal(conversationId: string): Promise<ChatGoal | null> {
-  const goal = await retryTransientFileOperation(
-    () => loadCollectionItem<ChatGoal | null>(COLLECTION, conversationId, null),
-    { label: 'chat-goal-read' },
-  );
+  const goal = await goals.load(conversationId);
   return goal && typeof goal === 'object' && goal.conversationId === conversationId ? goal : null;
 }
 
-const activeGoals = collectionIndex<ChatGoal, Pick<ChatGoal, 'retryAt'>>(COLLECTION, (goal) => goal?.state === 'active' ? { retryAt: goal.retryAt } : undefined);
+const activeGoals = goals.index((goal) => goal?.state === 'active' ? { retryAt: goal.retryAt } : undefined);
 
 /** The chats whose active goal may go on now. Only the first look reads the saved goals. */
 export async function listDueChatGoals(now: number): Promise<string[]> {
@@ -45,9 +40,9 @@ export async function mutateChatGoal<T>(
     const current = await loadChatGoal(conversationId);
     const { goal, result } = await change(current);
     if (goal === null && current) {
-      await retryTransientFileOperation(() => deleteCollectionItem(COLLECTION, conversationId), { label: 'chat-goal-delete' });
+      await goals.delete(conversationId);
     } else if (goal) {
-      await retryTransientFileOperation(() => saveCollectionItem(COLLECTION, conversationId, goal), { label: 'chat-goal-save' });
+      await goals.save(conversationId, goal);
     }
     return result;
   });

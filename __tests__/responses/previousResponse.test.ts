@@ -3,6 +3,11 @@
  * caller can continue it with just those results. Anything else is told plainly to send the whole conversation.
  * `POST /v1/responses/{id}/cancel` gives up on such a response.
  */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { waitUntil } from '../helpers/waitFor';
+import { installPrivateProfileFixture } from '../utils/privateProfileFixture';
+
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: new Map() } }));
 jest.mock('@/backend/execution/flow/runFlow', () => ({ runFlow: jest.fn() }));
 jest.mock('@/backend/services/model', () => ({ modelService: { generateChatCompletion: jest.fn() } }));
@@ -15,6 +20,8 @@ import { cancelWaitingResponse } from '@/app/v1/responses/cancelResponse';
 import { modelService } from '@/backend/services/model';
 import { cancelClientToolTurn } from '@/backend/services/model/clientTools/clientToolTurns';
 import { acquireChatIngress } from '@/utils/http/chatIngress';
+import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
+import { waitingSaves } from '@/utils/durableSave';
 
 const generateChatCompletion = modelService.generateChatCompletion as jest.Mock;
 
@@ -39,7 +46,37 @@ async function post(body: unknown) {
 const weatherTool = { type: 'function', name: 'get_weather', parameters: { type: 'object', properties: { city: { type: 'string' } } } };
 const cancel = (id: string) => cancelWaitingResponse(new Request(`http://localhost/v1/responses/${id}/cancel`, { method: 'POST' }), id);
 
-beforeEach(() => jest.clearAllMocks());
+const answerTo = (id: string) => ({
+  model: 'model-Test', tools: [weatherTool], previous_response_id: id,
+  input: [{ type: 'function_call_output', call_id: 'call_flujo_9', output: 'sunny' }],
+});
+const folder = () => path.join(privateFixture.root, 'workspaces', 'default-workspace', 'waiting-responses');
+
+async function waiting(): Promise<{ id: string }> {
+  generateChatCompletion.mockResolvedValueOnce(callsWeather());
+  return (await post({ model: 'model-Test', input: 'Weather in Oslo?', tools: [weatherTool] })).json();
+}
+
+async function keptFiles(count: number): Promise<string[]> {
+  let files: string[] = [];
+  await waitUntil(async () => {
+    files = await fs.readdir(folder()).catch(() => []);
+    return files.length === count && files.every(name => name.endsWith('.gz'));
+  });
+  return files;
+}
+
+let privateFixture: Awaited<ReturnType<typeof installPrivateProfileFixture>>;
+
+beforeEach(async () => {
+  privateFixture = await installPrivateProfileFixture();
+  jest.clearAllMocks();
+});
+
+afterEach(async () => {
+  jest.restoreAllMocks();
+  await privateFixture.restore();
+});
 
 describe('previous_response_id', () => {
   it('continues a response that waits for the caller\'s tool results with just those results', async () => {
@@ -58,6 +95,66 @@ describe('previous_response_id', () => {
       { role: 'tool', tool_call_id: 'call_flujo_9', content: 'sunny' },
     ]);
     expect(second).toMatchObject({ status: 'completed', output_text: 'It is sunny.', previous_response_id: first.id });
+  });
+
+  it('keeps it packed on disk, not in memory, until its caller comes back', async () => {
+    const first = await waiting();
+    const [file] = await keptFiles(1);
+    expect(file).toMatch(/\.jsonl\.gz$/);
+    expect([...await fs.readFile(path.join(folder(), file))].slice(0, 2)).toEqual([0x1f, 0x8b]);
+
+    generateChatCompletion.mockResolvedValueOnce(completion({ content: 'It is sunny.' }));
+    expect((await post(answerTo(first.id))).status).toBe(200);
+    await keptFiles(0);
+  });
+
+  it('answers at once while the disk is full, says so, and stores the response as soon as there is space', async () => {
+    const mkdir = jest.spyOn(fs, 'mkdir');
+    const makeFolder = mkdir.getMockImplementation() ?? jest.requireActual<typeof import('node:fs/promises')>('node:fs/promises').mkdir;
+    let full = true;
+    mkdir.mockImplementation((async (...args: Parameters<typeof fs.mkdir>) => {
+      if (full && String(args[0]) === folder()) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+      return makeFolder(...args);
+    }) as typeof fs.mkdir);
+    const first = await waiting();
+    const second = await waiting();
+    await waitUntil(() => waitingSaves().length === 2);
+    expect(waitingSaves()).toContainEqual({ kind: 'answer', id: first.id, problem: 'full' });
+
+    generateChatCompletion.mockResolvedValueOnce(completion({ content: 'It is sunny.' }));
+    expect((await post(answerTo(first.id))).status).toBe(200);
+    full = false;
+    expect((await keptFiles(1))[0]).toBeDefined();
+    await waitUntil(() => waitingSaves().length === 0);
+    generateChatCompletion.mockResolvedValueOnce(completion({ content: 'It is sunny.' }));
+    expect((await post(answerTo(second.id))).status).toBe(200);
+  });
+
+  it('keeps the response until the continuation started to answer, so a failed one can be sent again', async () => {
+    const first = await waiting();
+    await keptFiles(1);
+    const refused = await post({ ...answerTo(first.id), tools: [{ type: 'no_such_tool' }], tool_choice: 'required' });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    await keptFiles(1);
+    generateChatCompletion.mockResolvedValueOnce(completion({ content: 'It is sunny.' }));
+    expect((await post(answerTo(first.id))).status).toBe(200);
+  });
+
+  it('removes responses whose time is over with the next one, without opening them', async () => {
+    await fs.mkdir(folder(), { recursive: true });
+    await fs.writeFile(path.join(folder(), `${Date.now() - 1}-${'a'.repeat(32)}-${'b'.repeat(32)}.jsonl.gz`), 'not packed');
+    await waiting();
+    await waitUntil(async () => (await fs.readdir(folder())).every(name => !name.includes('a'.repeat(32))));
+    await keptFiles(1);
+  });
+
+  it('treats a damaged file as gone and never stops the deletion of a chat', async () => {
+    const first = await waiting();
+    const [file] = await keptFiles(1);
+    await fs.writeFile(path.join(folder(), file), 'damaged');
+    const response = await post(answerTo(first.id));
+    expect((await response.json()).error.code).toBe('previous_response_not_found');
+    await expect(forgetWaitingResponsesOf('some-chat')).resolves.toBeUndefined();
   });
 
   it('keeps a streamed response that waits too, and each kept response serves one continuation', async () => {

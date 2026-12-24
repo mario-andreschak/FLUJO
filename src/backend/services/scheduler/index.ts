@@ -25,6 +25,7 @@ import {
   type WorkerRecoveryStatus,
 } from '@/shared/types/plannedExecution';
 import { createLogger } from '@/utils/logger';
+import { isStorageError, saveUntilStored } from '@/utils/durableSave';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import {
   acquireWorkspaceRunBarrier,
@@ -1024,7 +1025,7 @@ export class SchedulerService {
               const at = new Date().toISOString();
               const runId = uuidv4();
               this.recordSchedulerSkip(execution, runId, reason);
-              void appendRunRecord(execution.id, {
+              void this.recordUnstartedFire(execution, { kind: 'flow-event', summary: 'Flow event' }, {
                 runId,
                 conversationId: '',
                 firedAt: at,
@@ -2301,6 +2302,39 @@ export class SchedulerService {
     };
   }
 
+  /**
+   * Records a fire that started no run. While the storage refuses it, it is tried again in the background, so the
+   * fire is answered at once and its condition is not checked a second time.
+   */
+  private async recordUnstartedFire(
+    execution: PlannedExecution,
+    payload: TriggerFirePayload,
+    record: RunRecord,
+  ): Promise<StableRunRecordUpsertResult> {
+    try {
+      return await this.persistFireRecord(execution, payload, record);
+    } catch (error) {
+      if (!isStorageError(error)) throw error;
+      void saveUntilStored(() => this.persistWhileItExists(execution, payload, record), {
+        kind: 'automation', id: record.runId, afterFailure: error,
+      }).catch(failure => log.error(`Could not record a fire of ${execution.id}:`, failure));
+      return { record, inserted: true, firstTerminalTransition: record.status === 'error' };
+    }
+  }
+
+  /** Orders the existence check with create, update and delete, so a deleted automation gets no history back. */
+  private persistWhileItExists(
+    execution: PlannedExecution,
+    payload: TriggerFirePayload,
+    record: RunRecord,
+    receipt?: StableTerminalPublicationReceipt,
+  ): Promise<StableRunRecordUpsertResult | null> {
+    return withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async () => {
+      if ((await this.get(execution.id)) === null && !await this.isInTrash(execution.id)) return null;
+      return this.persistFireRecord(execution, payload, record, receipt);
+    });
+  }
+
   /** A poll or URL watch moves on only after a successful run, so it finds a change that did not run by itself. */
   private isFoundAgain(kind: TriggerFirePayload['kind']): boolean {
     return kind === 'mcp-poll' || kind === 'url-watch';
@@ -2998,7 +3032,7 @@ export class SchedulerService {
         error: 'encryption locked',
       };
       this.recordSchedulerSkip(execution, runId, record.error!);
-      const persisted = await this.persistFireRecord(execution, payload, record);
+      const persisted = await this.recordUnstartedFire(execution, payload, record);
       log.info(`Skipped fire for "${execution.name}" — encryption locked`);
       return persisted.record;
     }
@@ -3039,7 +3073,7 @@ export class SchedulerService {
         };
         if (gateError) this.lastTriggerErrors.set(execution.id, gateError);
         else this.lastTriggerErrors.delete(execution.id);
-        const persisted = await this.persistFireRecord(execution, payload, record);
+        const persisted = await this.recordUnstartedFire(execution, payload, record);
         if (gateError) admissionObserver?.reject(new Error(gateError));
         else admissionObserver?.resolve({ runId, record: persisted.record });
         return persisted.record;
@@ -3139,7 +3173,7 @@ export class SchedulerService {
             error: 'Skipped — an exclusive execution holds the scheduler lock',
           };
           this.recordSchedulerSkip(execution, runId, record.error!);
-          const persisted = await this.persistFireRecord(execution, payload, record);
+          const persisted = await this.recordUnstartedFire(execution, payload, record);
           log.info(`Skipped non-exclusive fire for "${execution.name}" — exclusive lock held`);
           return persisted.record;
         }
@@ -3153,7 +3187,7 @@ export class SchedulerService {
             triggerSummary: payload.summary,
             error: 'Rejected — an exclusive execution holds the scheduler lock',
           };
-          const persisted = await this.persistFireRecord(execution, payload, record);
+          const persisted = await this.recordUnstartedFire(execution, payload, record);
           log.info(`Rejected non-exclusive fire for "${execution.name}" — exclusive lock held`);
           return persisted.record;
         }
@@ -3190,7 +3224,7 @@ export class SchedulerService {
           error: 'Previous run still in progress',
         };
         this.recordSchedulerSkip(execution, runId, record.error!);
-        const persisted = await this.persistFireRecord(execution, payload, record);
+        const persisted = await this.recordUnstartedFire(execution, payload, record);
         log.info(`Skipped overlapping fire for "${execution.name}"`);
         return persisted.record;
       }
@@ -3204,7 +3238,7 @@ export class SchedulerService {
           triggerSummary: payload.summary,
           error: 'Overlapping run rejected (overlapStrategy=error)',
         };
-        const persisted = await this.persistFireRecord(execution, payload, record);
+        const persisted = await this.recordUnstartedFire(execution, payload, record);
         log.info(`Rejected overlapping fire for "${execution.name}" (overlapStrategy=error)`);
         return persisted.record;
       }
@@ -3717,20 +3751,15 @@ export class SchedulerService {
     // Only the history/outbox mutation belongs inside the deletion fence. Bus
     // publication happens after releasing it because an acknowledged event may
     // durably admit another Persona projection using the same lock.
-    const persisted = admittedProjectionId
-      ? await withPersonaSchedulerProjectionGuard(
+    // A failed save lets both locks go before the next try, so deleting and changing automations goes on meanwhile.
+    const persisted = await saveUntilStored(() => admittedProjectionId
+      ? withPersonaSchedulerProjectionGuard(
           execution.id,
           execution.generationId,
           admittedProjectionId,
           () => this.persistFireRecord(execution, payload, candidate, receipt),
         )
-      : await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async () => {
-          // Linearize the legacy existence check with create/update/delete.
-          // If delete won, no later history-lock acquisition may resurrect the
-          // cleared per-execution file.
-          if ((await this.get(execution.id)) === null && !await this.isInTrash(execution.id)) return null;
-          return this.persistFireRecord(execution, payload, candidate, receipt);
-        });
+      : this.persistWhileItExists(execution, payload, candidate, receipt), { kind: 'automation', id: candidate.runId });
     if (!persisted) {
       // delete() won the tombstone race. Its lock-scoped projection removal is
       // authoritative, so this pinned continuation cannot resurrect history.

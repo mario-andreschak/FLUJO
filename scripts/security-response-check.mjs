@@ -3,16 +3,19 @@
 // and accepts an alert as handled only when docs/security/alert-triage.json
 // gives a written reason that has not expired. A code scanning reason that
 // names the flagged expression (`flagged`) holds only while the scan still
-// flags exactly that text. Nothing here dismisses alerts.
+// flags exactly that text. Nothing here dismisses alerts. The nightly full check
+// runs it on main (security-alerts in verify-full.yml). Anyone can read that log,
+// so there it names alerts only by number and link, never by rule and file.
 //
 //   node scripts/security-response-check.mjs           # live GitHub data
 //   node scripts/security-response-check.mjs --json    # machine-readable result
 //
-// Exit code 1 means: private reporting is off, a critical or high alert is past
-// its fix target without a current reason, or the triage file is invalid.
+// Exit code 1 means: private reporting is off, an open alert has no current
+// reason, or the triage file is invalid.
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { readGitHub, reasonOf } from './github-run-watch.mjs';
 
 export const REPOSITORY = 'mario-andreschak/FLUJO';
 export const TRIAGE_FILE = new URL('../docs/security/alert-triage.json', import.meta.url);
@@ -45,6 +48,7 @@ const SOURCES = ['dependabot', 'code-scanning'];
 const DAY_MS = 86_400_000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+const days = (count) => `${count} day${count === 1 ? '' : 's'}`;
 const sameCode = (text) => String(text).replace(/\s+/g, ' ').trim();
 
 /**
@@ -162,10 +166,9 @@ export function evaluateSecurityResponse({ now = Date.now(), privateReporting, d
     failures.push('Private vulnerability reporting is off. Turn it on in the repository settings under Code security.');
   }
   for (const row of rows) {
-    if (row.status === 'overdue' && (row.severity === 'critical' || row.severity === 'high')) {
-      failures.push(`${row.key} (${row.severity}, ${row.rule}, ${row.location}) is ${row.ageDays} days old, past the `
-        + `${RESPONSE_TARGETS[row.severity].fix}-day fix target. Fix it, or add a written reason to alert-triage.json.`);
-    }
+    if (row.status === 'triaged') continue;
+    failures.push(`${row.key} (${row.severity}, ${days(row.ageDays)} old) ${row.expiredOrMoved ? 'is open and its written reason ran out or no longer fits' : 'has no written reason'}: `
+      + `https://github.com/${REPOSITORY}/security/${row.source}/${row.number}`);
   }
   const counts = Object.fromEntries(['critical', 'high', 'medium', 'low'].map((severity) => [severity, rows.filter((row) => row.severity === severity).length]));
   const byStatus = Object.fromEntries(['triaged', 'new', 'needs-triage', 'overdue'].map((status) => [status, rows.filter((row) => row.status === status).length]));
@@ -178,7 +181,7 @@ export function evaluateSecurityResponse({ now = Date.now(), privateReporting, d
  * reason names one: read at the commit the scan looked at, once per file. A file
  * that cannot be read leaves its alerts unchecked instead of failing the check.
  */
-export function collectFlaggedText({ api, codeScanning, triage }) {
+export async function collectFlaggedText({ api, codeScanning, triage }) {
   const named = new Set(parseTriage(triage)
     .filter((entry) => entry.source === 'code-scanning' && entry.flagged !== undefined).map((entry) => entry.number));
   const files = new Map();
@@ -191,7 +194,7 @@ export function collectFlaggedText({ api, codeScanning, triage }) {
       let text;
       try {
         const path = instance.location.path.split('/').map(encodeURIComponent).join('/');
-        const answer = JSON.parse(api(`repos/${REPOSITORY}/contents/${path}?ref=${encodeURIComponent(instance.commit_sha)}`));
+        const answer = JSON.parse(await api(`repos/${REPOSITORY}/contents/${path}?ref=${encodeURIComponent(instance.commit_sha)}`));
         if (answer?.encoding === 'base64' && typeof answer.content === 'string') text = Buffer.from(answer.content, 'base64').toString('utf8');
       } catch { /* left unchecked, and the report says so */ }
       files.set(file, text);
@@ -207,16 +210,24 @@ function jsonLines(text) {
 }
 
 /** Read live state through the GitHub CLI; `api` is replaceable for tests. */
-export function collectSecurityState({ api }) {
-  const reporting = JSON.parse(api(`repos/${REPOSITORY}/private-vulnerability-reporting`));
+export async function collectSecurityState({ api }) {
+  const reporting = JSON.parse(await api(`repos/${REPOSITORY}/private-vulnerability-reporting`));
   return {
     privateReporting: reporting?.enabled === true,
-    dependabot: jsonLines(api(`repos/${REPOSITORY}/dependabot/alerts?state=open&per_page=100`, true)),
-    codeScanning: jsonLines(api(`repos/${REPOSITORY}/code-scanning/alerts?state=open&per_page=100`, true)),
+    dependabot: jsonLines(await api(`repos/${REPOSITORY}/dependabot/alerts?state=open&per_page=100`, true)),
+    codeScanning: jsonLines(await api(`repos/${REPOSITORY}/code-scanning/alerts?state=open&per_page=100`, true)),
   };
 }
 
-export function formatReport(result, now = Date.now()) {
+const WHAT_TO_DO = `What to do:
+  Open each link; it needs a login that can see the security alerts of this repository.
+  Fix it: raise the package to its fixed version ("overrides" in package.json reaches a package that another one brings in), or
+  repair the flagged code. The alert closes by itself after the fix is on main.
+  Or, when nothing is to be fixed, write down why in docs/security/alert-triage.json.
+  "npm run check:security-response" on your computer names the rule and the place of every alert.
+  More: docs/security/vulnerability-response.md`;
+
+export function formatReport(result, now = Date.now(), { publicLog = false } = {}) {
   const lines = [
     `Security response check for ${REPOSITORY} (${new Date(now).toISOString().slice(0, 10)})`,
     `Private vulnerability reporting: ${result.privateReporting ? 'on' : 'OFF'}`,
@@ -227,10 +238,10 @@ export function formatReport(result, now = Date.now()) {
     `  past the fix target: ${result.byStatus.overdue}`,
   ];
   const open = result.rows.filter((row) => row.status !== 'triaged');
-  if (open.length) {
+  if (open.length && !publicLog) {
     lines.push('', 'Needs attention:');
     for (const row of open) {
-      lines.push(`  ${row.key} ${row.severity} ${row.rule} ${row.location} - ${row.ageDays} days, ${row.status}${row.expiredOrMoved ? ' (reason expired or alert moved)' : ''}`);
+      lines.push(`  ${row.key} ${row.severity} ${row.rule} ${row.location} - ${days(row.ageDays)}, ${row.status}${row.expiredOrMoved ? ' (reason expired or alert moved)' : ''}`);
       if (row.flaggedMoved) lines.push(`    the written reason explains "${row.flaggedMoved.named}", but the scan flags "${row.flaggedMoved.flagged}"`);
     }
   }
@@ -240,25 +251,35 @@ export function formatReport(result, now = Date.now()) {
     lines.push('', `Closed alerts still listed in alert-triage.json (remove them): ${result.stale.join(', ')}`);
   }
   if (result.failures.length) lines.push('', 'FAILED:', ...result.failures.map((failure) => `  ${failure}`));
+  if (open.length) lines.push('', WHAT_TO_DO);
   return lines.join('\n');
 }
 
-async function main() {
-  const api = (endpoint, paginate = false) => execFileSync('gh', ['api', ...(paginate ? ['--paginate', '--jq', '.[] | @json'] : []), endpoint], {
-    encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024,
-  });
-  const now = Date.now();
-  const triage = JSON.parse(await readFile(TRIAGE_FILE, 'utf8'));
-  const state = collectSecurityState({ api });
-  const flaggedText = collectFlaggedText({ api, codeScanning: state.codeScanning, triage });
-  const result = evaluateSecurityResponse({ now, triage, ...state, flaggedText });
-  console.log(process.argv.includes('--json') ? JSON.stringify(result, null, 2) : formatReport(result, now));
-  if (result.failures.length) process.exitCode = 1;
+const runCommand = (command, args) => execFileSync(command, args,
+  { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 });
+
+/** Prints the state of the alerts and says whether each open one is taken care of. */
+export async function main({ run = runCommand, env = process.env, json = false, triage, now = Date.now, wait, log = console.log } = {}) {
+  const api = async (endpoint, paginate = false) => {
+    try {
+      return await readGitHub(() => run('gh', ['api', ...(paginate ? ['--paginate', '--jq', '.[] | @json'] : []), endpoint]), { what: `reading ${endpoint}`, wait });
+    } catch (error) {
+      throw new Error(`GitHub did not give ${endpoint}: ${reasonOf(error)}`, { cause: error });
+    }
+  };
+  const reasons = triage ?? JSON.parse(await readFile(TRIAGE_FILE, 'utf8'));
+  const state = await collectSecurityState({ api });
+  const flaggedText = await collectFlaggedText({ api, codeScanning: state.codeScanning, triage: reasons });
+  const result = evaluateSecurityResponse({ now: now(), triage: reasons, ...state, flaggedText });
+  log(json ? JSON.stringify(result, null, 2) : formatReport(result, now(), { publicLog: env.GITHUB_ACTIONS === 'true' }));
+  return result.failures.length === 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((error) => {
+  try {
+    if (!await main({ json: process.argv.includes('--json') })) process.exitCode = 1;
+  } catch (error) {
     console.error(`Security response check could not run: ${error.message}`);
     process.exitCode = 1;
-  });
+  }
 }
