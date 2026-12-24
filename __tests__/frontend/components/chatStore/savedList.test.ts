@@ -19,6 +19,21 @@ describe('the list this device keeps for the next visit', () => {
     expect(createDeviceStorage('one').readList()).toBeUndefined();
   });
 
+  it('is not kept where several people sign in, because the next visit may be of somebody else', async () => {
+    const answerAs = (session: object) => { global.fetch = jest.fn(async () => Response.json(session)); };
+    const visit = async () => {
+      const device = createDeviceStorage();
+      await device.readAll().catch(() => undefined);
+      device.putList(list);
+    };
+    answerAs({ mode: 'off', user: null });
+    await visit();
+    expect(createDeviceStorage().readList()).toEqual(list);
+    answerAs({ mode: 'on', user: { id: 'ada' } });
+    await visit();
+    expect(createDeviceStorage().readList()).toBeUndefined();
+  });
+
   it('is only missing when the browser cannot keep it or has something else there', () => {
     const device = createDeviceStorage('one');
     device.putList(list);

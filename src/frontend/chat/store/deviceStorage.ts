@@ -1,3 +1,4 @@
+import { signedInPerson } from '@/frontend/services/sharedItems';
 import { workspaceStorageKey } from '@/frontend/utils/workspaceSelection';
 import type { ConversationListItem, SendMessage } from '@/shared/types/chatPage';
 import type { ChatDraft, ChatProblem, ReadingPlace } from './state';
@@ -77,15 +78,25 @@ async function dropDraft(transaction: IDBTransaction, chat: string, upTo: number
   for (const file of saved.files) transaction.objectStore('files').delete(file.id);
 }
 
-export function createDeviceStorage(name = workspaceStorageKey('flujo-chat-page')): DeviceStorage {
+/** Several people may use one browser and one workspace. Nobody sees or sends what another one wrote. */
+async function nameOfThisPerson(): Promise<string> {
+  const person = await signedInPerson();
+  return workspaceStorageKey(person === undefined ? 'flujo-chat-page' : `flujo-chat-page:${person}`);
+}
+
+export function createDeviceStorage(named: string | (() => Promise<string>) = nameOfThisPerson): DeviceStorage {
+  const shared = typeof named === 'string' ? named : workspaceStorageKey('flujo-chat-page');
+  const listKey = `${shared}:list`;
+  let name = typeof named === 'string' ? named : undefined;
   let opening: Promise<IDBDatabase> | undefined;
   const listeners = new Set<BroadcastChannel>();
 
   const close = () => { opening = undefined; };
 
-  const open = () => {
-    opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(name, 1);
+  const openNamed = async () => {
+    name ??= typeof named === 'string' ? named : await named();
+    const request = indexedDB.open(name, 1);
+    return new Promise<IDBDatabase>((resolve, reject) => {
       request.onupgradeneeded = () => {
         for (const [store, options] of Object.entries(stores)) request.result.createObjectStore(store, options);
       };
@@ -100,6 +111,10 @@ export function createDeviceStorage(name = workspaceStorageKey('flujo-chat-page'
         resolve(database);
       };
     });
+  };
+
+  const open = () => {
+    opening ??= openNamed();
     opening.catch(close);
     return opening;
   };
@@ -122,10 +137,8 @@ export function createDeviceStorage(name = workspaceStorageKey('flujo-chat-page'
   };
 
   const tell = (news: DeviceNews) => {
-    for (const channel of listeners) channel.postMessage(news);
+    for (const channel of listeners) channel.postMessage({ name, news });
   };
-
-  const listKey = `${name}:list`;
 
   return {
     readList() {
@@ -137,8 +150,8 @@ export function createDeviceStorage(name = workspaceStorageKey('flujo-chat-page'
     },
     putList(list) {
       try {
-        if (list) window.localStorage.setItem(listKey, JSON.stringify(list));
-        else window.localStorage.removeItem(listKey);
+        if (!list || (name !== undefined && name !== shared)) window.localStorage.removeItem(listKey);
+        else if (name === shared) window.localStorage.setItem(listKey, JSON.stringify(list));
       } catch {
         return;
       }
@@ -193,7 +206,7 @@ export function createDeviceStorage(name = workspaceStorageKey('flujo-chat-page'
       const gone = new Set(chatIds);
       const unsent = transaction.objectStore('unsent');
       for (const message of await resultOf<UnsentMessage[]>(unsent.getAll())) {
-        if (gone.has(message.chat) && message.createdAt <= deletedAt) unsent.delete(message.clientId);
+        if (gone.has(message.chat) && message.createdAt < deletedAt) unsent.delete(message.clientId);
       }
       for (const chat of gone) {
         transaction.objectStore('places').delete(chat);
@@ -202,8 +215,10 @@ export function createDeviceStorage(name = workspaceStorageKey('flujo-chat-page'
     }),
     listen(onNews) {
       if (typeof BroadcastChannel === 'undefined') return () => undefined;
-      const channel = new BroadcastChannel(name);
-      channel.onmessage = event => onNews(event.data as DeviceNews);
+      const channel = new BroadcastChannel('flujo-chat-page');
+      channel.onmessage = ({ data }: MessageEvent<{ name: string; news: DeviceNews }>) => {
+        if (data.name === name) onNews(data.news);
+      };
       listeners.add(channel);
       return () => {
         listeners.delete(channel);

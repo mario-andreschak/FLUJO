@@ -12,11 +12,13 @@ import type {
   ChatPageWord,
   ChatSetup,
   ChatSnapshot,
+  DeleteAnswer,
   MatterAnswer,
   MattersAnswer,
   MessagePageAnswer,
   SendAnswer,
   SendMessage,
+  StopChat,
 } from '@/shared/types/chatPage';
 
 export interface ListPageQuery extends ChatListQuery {
@@ -50,11 +52,11 @@ export interface ChatPageApi {
   sendMessage(chatId: string, message: SendMessage): Promise<SendAnswer>;
   patchMessage(chatId: string, clientId: string, patch: MessagePatch): Promise<ChangeAnswer>;
   deleteMessage(chatId: string, clientId: string): Promise<ChangeAnswer>;
-  stopChat(chatId: string): Promise<ChangeAnswer>;
+  stopChat(chatId: string, work: StopChat): Promise<ChangeAnswer>;
   changeSetup(chatId: string, setup: ChatSetup): Promise<ChangeAnswer>;
   renameChat(chatId: string, title: string): Promise<ChangeAnswer>;
   markChats(chatIds: readonly string[], marks: ChatMarks): Promise<ChangeAnswer>;
-  deleteChats(chatIds: readonly string[]): Promise<ChangeAnswer>;
+  deleteChats(chatIds: readonly string[]): Promise<DeleteAnswer>;
   restoreChats(chatIds: readonly string[]): Promise<ChangeAnswer>;
   emptyTrash(): Promise<ChangeAnswer>;
   /** Makes a chat with everything up to this message. */
@@ -131,7 +133,7 @@ export function createChatPageApi(): ChatPageApi {
     sendMessage: (chatId, sent) => ask(`${chat(chatId)}/messages`, 'POST', sent),
     patchMessage: (chatId, clientId, patch) => ask(message(chatId, clientId), 'PATCH', patch),
     deleteMessage: (chatId, clientId) => ask(message(chatId, clientId), 'DELETE'),
-    stopChat: chatId => ask(`${chat(chatId)}/stop`, 'POST'),
+    stopChat: (chatId, work) => ask(`${chat(chatId)}/stop`, 'POST', work),
     changeSetup: (chatId, setup) => ask(`${chat(chatId)}/setup`, 'PATCH', setup),
     renameChat: (chatId, title) => ask(chat(chatId), 'PATCH', { title }),
     markChats: (ids, marks) => ask(`${chats}/marks`, 'PATCH', { updates: ids.map(id => ({ id, marks })) }),
