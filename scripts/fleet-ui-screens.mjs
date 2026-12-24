@@ -116,11 +116,19 @@ const IN_STEP = {
   failed: [{
     item: { kind: 'mcp-server', id: 'search' }, name: 'search',
     problem: {
-      code: 'APP_PROGRAM_MISSING', message: 'Kept the tool server "search" that is already here: this machine does not have the program "uvx".',
-      action: 'Install the program "uvx" on this machine, then copy again from Studio.', at: new Date().toISOString(),
+      code: 'APP_PROGRAM_MISSING', message: 'The app "search" stayed as it was there. Missing on that machine: the program "uvx".',
+      action: 'Install the program "uvx" there, then copy the app again.', at: new Date().toISOString(),
     },
   }],
 };
+
+async function notBroughtThere(page) {
+  await keepInStep(page);
+  await page.getByTestId('fleet-in-step').evaluate((element) => element.scrollIntoView({ block: 'end' }));
+  const details = page.getByTestId('fleet-in-step').locator('[data-problem-code] button');
+  if (await details.count()) await details.click();
+  await shortly(page, 800);
+}
 
 async function keepInStep(page) {
   await page.getByRole('navigation').getByRole('button', { name: 'Travel laptop', exact: true }).click();
@@ -207,6 +215,8 @@ const SCENES = [
   },
   { name: '06f-in-step', options: { inStep: IN_STEP }, run: keepInStep },
   { name: '06g-in-step-phone', viewport: PHONE, options: { inStep: IN_STEP }, run: keepInStep },
+  { name: '06h-in-step-failed', options: { inStep: IN_STEP }, run: notBroughtThere },
+  { name: '06i-in-step-failed-phone', viewport: PHONE, options: { inStep: IN_STEP }, run: notBroughtThere },
   {
     name: '07b-team-elsewhere',
     run: async (page) => {

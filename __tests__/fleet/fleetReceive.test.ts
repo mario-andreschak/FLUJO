@@ -158,7 +158,10 @@ describe('receiveItems', () => {
     const result = await receiveItems(principal('manage'), {
       items: [transfer('mcp-server', 'fetch', { name: 'fetch', transport: 'stdio', command: 'uvx' })],
     });
-    expect(result.results[0].problem?.message).toMatch(/Kept the tool server "fetch"/);
+    expect(result.results[0].problem).toMatchObject({
+      message: 'The app "fetch" stayed as it was there. Missing on that machine: the program "uvx".',
+      action: 'Install the program "uvx" there, then copy the app again.',
+    });
     expect(mcpService.updateServerConfig).not.toHaveBeenCalled();
   });
 
