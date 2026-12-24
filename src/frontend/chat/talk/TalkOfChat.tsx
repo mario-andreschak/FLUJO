@@ -11,7 +11,10 @@ import styles from './ReadingColumn.module.css';
 const nothing: ReadonlySet<string> = new Set();
 
 type TalkOfChatProps =
-  & Pick<ReadingColumnProps, 'ref' | 'helpers' | 'renderSlot' | 'renderStep' | 'onReadHelper' | 'onAction'>
+  & Pick<
+    ReadingColumnProps,
+    | 'ref' | 'helpers' | 'editor' | 'readAloud' | 'copied' | 'end' | 'renderSlot' | 'renderStep' | 'onReadHelper' | 'onAction'
+  >
   & { chatId: string };
 
 /** The reading column of an opened chat, with what the store knows about it. */
@@ -56,6 +59,7 @@ export function TalkOfChat({ chatId, onAction, ...rest }: TalkOfChatProps) {
       place={store.readingPlace(chatId)}
       unfolded={unfolded}
       folder={chat.setup?.folder?.path}
+      onlyForward={chat.setup?.answerer.kind === 'memory'}
     />
   );
 }

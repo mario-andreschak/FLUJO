@@ -1,15 +1,20 @@
 import type { ChatCompletionContentPart } from 'openai/resources/chat/completions';
 import type { ChatPageApi, ChatPageStreamHandlers } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { ConversationListItem, MessagePageAnswer, StepLine } from '@/shared/types/chatPage';
+import type { ConversationListItem, Matter, MatterAnswer, MessagePageAnswer, StepLine } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
+import type { UltrateamView } from '@/shared/types/ultrateam';
+import type { WorkflowRunView } from '@/shared/types/workflow';
 import { turnsCutBy } from '@/shared/utils/talkTurns';
+import { createDemoTalk } from './demoTalk';
 
 /** How long the server takes for a page of messages. */
 const ANSWER_AFTER = 80;
 
-export type DemoMessage = Pick<FlujoChatMessage, 'timestamp' | 'tool_calls' | 'changedFiles'> & {
-  role: 'user' | 'assistant' | 'tool';
+export type DemoMessage = Pick<
+  FlujoChatMessage, 'timestamp' | 'tool_calls' | 'changedFiles' | 'agentMessage' | 'setupChange'
+> & {
+  role: 'user' | 'assistant' | 'tool' | 'system';
   content: string | ChatCompletionContentPart[];
   tool_call_id?: string;
 };
@@ -24,6 +29,12 @@ export interface DemoChat {
   workingHelper?: StepLine;
   folder?: string;
   helpers?: Record<string, FlujoChatMessage[]>;
+  matters?: Matter[];
+  resumesAt?: number;
+  /** The names of other AIs that read the chat now. */
+  askedAis?: string[];
+  workflows?: WorkflowRunView[];
+  teams?: UltrateamView[];
   /** What happens when somebody presses "Go on". */
   goOn?: (tell: DemoTeller) => Promise<void>;
 }
@@ -45,13 +56,20 @@ export const pause = (milliseconds: number) => new Promise<void>(resolve => { se
 export function createDemoServer(chatId: string, chat: DemoChat) {
   const added: DemoMessage[] = [];
   let seq = 0;
+  let hidden = 0;
+  const leftOut = new Set<string>();
+  let matters = chat.matters ?? [];
+  let mattersVersion = 0;
   let stream: ChatPageStreamHandlers | undefined;
 
-  const total = () => chat.total + added.length;
+  const total = () => chat.total + added.length - hidden;
   const idOf = (index: number) => `${chatId}-${index}`;
   const indexOf = (id: string) => Number(id.slice(chatId.length + 1));
-  const messageAt = (index: number) =>
-    ({ ...(index < chat.total ? chat.messageAt(index) : added[index - chat.total]), id: idOf(index) }) as FlujoChatMessage;
+  const messageAt = (index: number) => ({
+    ...(index < chat.total ? chat.messageAt(index) : added[index - chat.total]),
+    id: idOf(index),
+    ...(leftOut.has(idOf(index)) ? { disabled: true } : {}),
+  }) as FlujoChatMessage;
 
   const page = (from: number, to: number): MessagePageAnswer => {
     const first = Math.max(from, 0);
@@ -68,8 +86,10 @@ export function createDemoServer(chatId: string, chat: DemoChat) {
     ? page(total() - limit, total())
     : page(indexOf(id) - Math.floor(limit / 2), indexOf(id) + Math.ceil(limit / 2));
 
-  const row: ConversationListItem = { id: chatId, title: chatId, flowId: null, createdAt: 0, updatedAt: 0, status: 'completed' };
-  const at = () => ({ list: 0, matters: 0, chat: seq });
+  const row: ConversationListItem = {
+    id: chatId, title: chatId, flowId: null, createdAt: 0, updatedAt: 0, status: 'completed', resumesAt: chat.resumesAt,
+  };
+  const at = () => ({ list: 0, matters: mattersVersion, chat: seq });
 
   const tell: DemoTeller = {
     event(facts) {
@@ -88,7 +108,30 @@ export function createDemoServer(chatId: string, chat: DemoChat) {
 
   const api: Partial<ChatPageApi> = {
     list: async () => ({ groups: { needsYou: [], working: [] }, rows: [row], total: 1, version: 0 }),
-    needsYou: async () => ({ version: 0, matters: [] }),
+    ...createDemoTalk(chat, {
+      total,
+      messageAt,
+      setLeftOut(id, disabled) {
+        if (disabled) leftOut.add(id);
+        else leftOut.delete(id);
+        tell.event({ type: 'message', message: messageAt(indexOf(id)) });
+      },
+      setHidden(count) {
+        hidden = count;
+        seq += 1;
+        stream?.onWord({ type: 'chat-reset', data: { chat: chatId, from: seq - 1, seq } });
+      },
+    }),
+    needsYou: async () => ({ version: mattersVersion, matters }),
+    async answerMatter(id: string, answer: MatterAnswer) {
+      await pause(ANSWER_AFTER);
+      matters = matters.filter(matter => matter.id !== id);
+      mattersVersion += 1;
+      stream?.onWord({
+        type: 'matters', data: { from: mattersVersion - 1, version: mattersVersion, opened: [], closed: [id] },
+      });
+      return { at: at(), answer };
+    },
     async openChat(_, query) {
       return {
         ...around(query.around, query.limit ?? 60),
@@ -99,7 +142,7 @@ export function createDemoServer(chatId: string, chat: DemoChat) {
           ...(chat.folder ? { folder: { path: chat.folder, name: chat.folder } } : {}),
         },
         outbox: [],
-        matters: [],
+        matters,
         ...(chat.worksOn === undefined ? {} : {
           run: {
             id: 'run-0', startedAt: messageAt(chat.worksOn).timestamp, steps: chat.workingHelper ? [chat.workingHelper] : [],
