@@ -17,8 +17,8 @@ export type FlowEditOutcome =
   | { status: 'not-found' }
   | { status: 'refused'; error: string };
 
-/** When the last edit of an agent was saved. After a restart every state counts as finished. */
-const lastEdits = new Map<string, number | undefined>();
+/** When the last edit of an agent was saved, and by whom. After a restart every state counts as finished. */
+const lastEdits = new Map<string, { at?: number; by?: string }>();
 
 async function wasUsedSince(flowId: string, time: number): Promise<boolean> {
   const chats = await openConversationIndex();
@@ -31,15 +31,18 @@ async function wasUsedSince(flowId: string, time: number): Promise<boolean> {
 
 /**
  * Saves what a person changed on the page of an agent. It is joined with what others saved meanwhile. What it
- * replaces becomes a version when somebody tried or used it, or when it holds a text the edit took the place of;
- * the states between two pauses while typing do not.
+ * replaces becomes a version when somebody tried or used it, when another person left it like that, or when it
+ * holds a text the edit took the place of; the states between two pauses while typing do not.
  */
 export async function saveFlowEdit(flowId: string, edit: FlowEdit, editor: SharedEditor | null): Promise<FlowEditOutcome> {
   const key = JSON.stringify([getCurrentWorkspace(), flowId]);
+  const by = editor?.user.id;
   let goesOn = false;
   const result = await flowService.updateStoredFlow(flowId, stored => {
     const merged = mergeFlows({ ...edit.base, id: flowId }, { ...edit.mine, id: flowId }, stored);
-    goesOn = !merged.replacedTheirs && lastEdits.get(key) === stored.updatedAt;
+    const last = lastEdits.get(key);
+    const areBothTyping = edit.base.updatedAt !== stored.updatedAt;
+    goesOn = !merged.replacedTheirs && last !== undefined && last.at === stored.updatedAt && (last.by === by || areBothTyping);
     const { id, apiName, favorite, folder, createdAt, updatedAt, personaOwnership, executionDependencies } = stored;
     return { ...merged.flow, id, apiName, favorite, folder, createdAt, updatedAt, personaOwnership, executionDependencies };
   }, {
@@ -50,7 +53,7 @@ export async function saveFlowEdit(flowId: string, edit: FlowEdit, editor: Share
   });
   if (!result.found) return { status: 'not-found' };
   if (!result.success || !result.flow) return { status: 'refused', error: result.error ?? 'Failed to update flow' };
-  lastEdits.set(key, result.flow.updatedAt);
+  lastEdits.set(key, { at: result.flow.updatedAt, by });
   await recordChange(editor, {
     kind: 'flow', itemId: flowId, action: 'saved', before: result.before, after: result.flow, goesOn,
   });

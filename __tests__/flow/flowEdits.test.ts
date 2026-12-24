@@ -9,9 +9,11 @@ const chats = new Map<string, Partial<ConversationSummary>>();
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({
   openConversationIndex: async () => ({ ids: () => chats.keys(), get: (id: string) => chats.get(id) }),
 }));
+jest.mock('@/backend/services/sharedItems/guard', () => ({ recordChange: async () => undefined }));
 
 import { flowService } from '@/backend/services/flow';
 import { saveFlowEdit } from '@/backend/services/flow/flowEdits';
+import type { SharedEditor } from '@/backend/services/sharedItems/guard';
 
 let folder: string;
 const earlier = process.env.FLUJO_DATA_DIR;
@@ -40,8 +42,10 @@ async function savedAgent(id: string): Promise<Flow> {
   return structuredClone(flow);
 }
 
-async function edit(base: Flow, text: string): Promise<Flow> {
-  const outcome = await saveFlowEdit(base.id, { base, mine: withText(base, text) }, null);
+const person = (id: string) => ({ user: { id } }) as SharedEditor;
+
+async function edit(base: Flow, text: string, editor: SharedEditor | null = null): Promise<Flow> {
+  const outcome = await saveFlowEdit(base.id, { base, mine: withText(base, text) }, editor);
   if (outcome.status !== 'saved') throw new Error(outcome.status);
   return structuredClone(outcome.flow);
 }
@@ -77,6 +81,26 @@ it('keeps the text somebody else wrote into the same field', async () => {
   const mine = await edit(base, 'mine');
   expect(mine.nodes[0].data.properties?.promptTemplate).toBe('mine');
   expect(await versionTexts('both')).toEqual(['theirs', 'first']);
+});
+
+it('keeps what one person wrote when another goes on from there', async () => {
+  let flow = await savedAgent('two-people');
+  for (const text of ['A', 'Anna']) flow = await edit(flow, text, person('anna'));
+  for (const text of ['Anna B', 'Anna Ben']) flow = await edit(flow, text, person('ben'));
+  await edit(flow, 'Anna again', person('anna'));
+  expect(await versionTexts('two-people')).toEqual(['Anna Ben', 'Anna', 'first']);
+});
+
+it('makes no version of every pause while two people write in different places', async () => {
+  let anna = await savedAgent('at-once');
+  let ben = anna;
+  for (const text of ['one', 'one two']) {
+    anna = await edit(anna, text, person('anna'));
+    const outcome = await saveFlowEdit('at-once', { base: ben, mine: { ...ben, description: text } }, person('ben'));
+    if (outcome.status !== 'saved') throw new Error(outcome.status);
+    ben = structuredClone(outcome.flow);
+  }
+  expect(await versionTexts('at-once')).toEqual(['first']);
 });
 
 it('leaves the star, the folder and the owner as they are saved', async () => {

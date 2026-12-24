@@ -115,13 +115,12 @@ const openChat = (page, baseUrl, log) => doSteps(page, chatSteps(NAMES.agent), b
 
 const LIMIT = 'Large results of tools';
 
-/** Opens the agent's only step with everything about how it uses tools. */
+/** Opens the agent's only step with all its options. */
 const openStepSettings = (page, baseUrl, log) => doSteps(page, [
   { do: 'goto', route: '/flows' },
   { do: 'click', role: 'link', name: NAMES.agent },
   { do: 'click', role: 'button', name: 'Edit', exact: true },
   { do: 'click', role: 'button', name: 'More options for this step' },
-  { do: 'click', role: 'button', name: 'How it uses tools' },
   { do: 'wait-for', role: 'combobox', name: LIMIT },
 ], baseUrl, log);
 

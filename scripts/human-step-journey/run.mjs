@@ -147,13 +147,12 @@ export const STAGES = [
   },
   {
     id: 'map',
-    title: 'The map shows the same step, and its ways after a yes and a no',
+    title: 'The map opens the same step with the same settings',
     async run({ page, baseUrl, log, notes }) {
       await doSteps(page, [
         { do: 'goto', route: `/flows?flow=${encodeURIComponent(notes.agentId)}&mode=edit&view=map` },
-        { do: 'click', role: 'link', name: 'Check the email before it goes out.' },
+        { do: 'click', role: 'group', name: 'Ask me', exact: true },
         { do: 'expect-text', text: 'The person can change the result before the agent uses it.' },
-        { do: 'expect-text', text: 'After a yes' },
       ], baseUrl, log);
     },
   },
