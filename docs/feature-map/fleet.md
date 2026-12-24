@@ -25,6 +25,7 @@ Fleet shows every FLUJO this one can reach: this computer in the middle of a spa
 - `fleet-activity`: "Recent activity": the newest fleet events, with a live dot while the page is connected. The lines are still there after FLUJO restarts. A machine that takes too long is listed once, and once more ("... answers again") when it answers.
 - `fleet-changes`: "Changed by other machines (n)" above the activity: every agent, AI model, app, agent with memory and project folder another machine's work changed, added or deleted here. A click shows the difference ("Before" and "Now", or the changed lines of files) with "Undo" and "Keep it". The same mark ("Changed by Studio PC, 10:42") is on the item's card on its own page. Nothing shows when nothing was changed.
 - `fleet-introductions`: This FLUJO's panel has "Introduce my machines to each other" (on by default): machines this FLUJO may change settings on get linked with each other by themselves, so every machine lists the whole fleet, and a name given here becomes the machine's own name.
+- `fleet-needs-you`: the row of a machine says "Needs you · 2" when something waits for the person there, and its details list it under "Needs you"; each entry opens the chat here, where it is answered.
 - `fleet-from-factory`: Waves → FACTORY shows "Open Fleet".
 
 ## How to get to it (user POV)

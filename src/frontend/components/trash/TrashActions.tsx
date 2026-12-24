@@ -100,7 +100,7 @@ interface DeletedOfOneKind {
   kind: string;
   /** Only what belonged to this one thing, like the tasks of one agent. */
   ownerId?: string;
-  onRestored: () => void | Promise<void>;
+  onRestored: () => unknown;
 }
 
 /** What was deleted of one kind of thing: bring it back, or delete it for good. */

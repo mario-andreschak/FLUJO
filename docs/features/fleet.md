@@ -300,7 +300,7 @@ A link grants scopes in each direction separately (`FleetScope`):
 | Scope | Allows the other machine to |
 |---|---|
 | `read` | see this machine's card, state, resources (names only) and swarms |
-| `chat` | start, read and continue chats and agent runs (`/v1/chat/**`) |
+| `chat` | start, read and continue chats and agent runs (`/v1/chat/**`), and see and answer what needs the person here (`/api/needs-you/**`) |
 | `models` | call models and agents through `/v1/models`, `/v1/chat/completions`, `/v1/responses` (and `/v1/responses/{id}/cancel`), `/v1/messages` |
 | `tools` | use tool servers through `/mcp-proxy/**` and `/mcp-flows` |
 | `manage` | create, change and delete models, tool servers, agents, personas, meetings and settings |
@@ -1041,6 +1041,39 @@ repeated in one direction, not a merge:
 - The activity list gets one line per pass for what went over and one for what
   was not replaced (`in-step`).
 
+### What needs you on your other machines
+(#1914)
+
+Questions, forms, approvals and Human steps of the linked machines stand in the
+one list of open matters (`GET /api/needs-you`,
+[human-input-waiting.md](../architecture/human-input-waiting.md)), next to those
+of this machine. The chat list, Start and the page Machines read that list; there
+is no second one.
+
+- **Ids.** The machine's id and `~` stand in front of the ids of its matters,
+  chats and helpers (`machineInId` in `src/shared/types/chatPage.ts`). Such a
+  matter has `source: "machine"` and `machine`: its id and name.
+- **Asking** (`askForMatters.ts`). While a window shows open matters, every linked
+  machine is asked by itself for `GET /api/needs-you?machines=none`, so a slow one
+  holds up no other: every 30 seconds, and up to 5 minutes apart while it is
+  silent. A cloud machine that sleeps is sent nothing. A machine on an older
+  FLUJO, or one that does not let this FLUJO use its chats, is asked again when
+  that changes.
+- **Away** (`machineMatters.ts`). The last list of each machine is kept, also over
+  a restart. While the machine does not answer, its matters carry `knownAt`, and
+  the page says from when they are. The list itself never waits for a machine.
+- **Answering.** `POST /api/needs-you/{id}` passes the answer to the machine that
+  asked, which wakes up for it when it is a cloud machine. The first answer
+  counts. Who answers later is told `by`: the machine on which it was answered.
+  When the machine cannot be reached, the page keeps the answer and sends it again
+  while FLUJO is open.
+- **In the chats.** A chat of another machine is in the list only while something
+  waits there. Its page shows the open cards and "Open it there"; it is not
+  renamed, moved or written to from here.
+- **What is not in it.** The list has the workspace the other machine answers
+  linked machines with. What an agent with memory asks there is included only when
+  that machine lets linked machines act for the person.
+
 ### Swarms across machines
 
 - Ultrateam members get `machineId` (default: this machine), `model` and
@@ -1193,6 +1226,7 @@ means the machine a copied app went to has no program the app starts with.
 | `challenge.ts`, `addressKinds.ts`, `routes.ts`, `machineCertificate.ts`, `listener.ts`, `pull.ts`, `tailscale.ts`, `cloudflared.ts`, `programRun.ts`, `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | routes between machines: the address check, the home-network listener, Tailscale, Cloudflare tunnels, telling linked machines about new addresses | #1894 |
 | `keepInStep.ts`, `inStepPass.ts`, `inStepItems.ts`, `inStepStore.ts`, `inStepChoices.ts`, `receiveInStep.ts` | keeping a machine in step: when a pass runs, what it sends, the items and their fingerprints, what is stored about them, what the page shows and changes, and the receiving side | #1892 |
 | `machineChanges.ts`, `machineChangeActions.ts` | what another machine's work changed here, comparing it and taking it back | #1926 |
+| `machineMatters.ts`, `askForMatters.ts` | what needs the person on the linked machines: the last known list of each, asking for it and answering there | #1914 |
 | `introductions.ts`, `introductionStore.ts` | introducing linked machines to each other, telling them to forget a removed one, giving machines their names | #1945, #1946 |
 | `mcp-servers/flujo/src/fleet*.ts` | agent tools | #1890 |
 | `src/frontend/components/Fleet/*`, `src/app/fleet/*`, `src/frontend/i18n/catalogs/fleet.ts` | the Fleet page | #1888 |
@@ -1210,7 +1244,8 @@ and no cost). It links them, opens B through the view server, copies a model
 to B without and with its key, uses B's model on A for a streamed chat, lists
 B's tool servers and runs one from A, starts a team on B, finds it on A's map
 and pauses, resumes and stops it from there, runs a team on A with one member
-on B until it finishes, and unlinks. Every step prints PASS or FAIL;
+on B until it finishes, answers a step on A that waits on B (and reads on B who
+answered), and unlinks. Every step prints PASS or FAIL;
 `--proof-dir` keeps the results and both FLUJOs' logs. The cloud side is
 covered by `__tests__/fleet/fleetCreation.test.ts` (a whole creation against
 a stand-in provider) and the opt-in RunPod check above.
