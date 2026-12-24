@@ -44,7 +44,8 @@ that all historic logs are redacted.
 
 For an unknown outcome, retain the receipt and require a separate process census
 or operator investigation before claiming shutdown. An observed child exit does
-not certify that every descendant exited, remote cleanup completed, a business
+not certify that every descendant exited (a server that ends by itself may leave
+a program it put in a process group of its own), remote cleanup completed, a business
 drain finished, or a provider settled billing. Network connection closure provides
 no evidence that a remotely owned process stopped.
 

@@ -43,6 +43,7 @@ import { McpIsolationError } from '../security/isolatedMcp';
 import { attachMcpIsolation } from './isolation';
 import { attachTrustedHost, trustedHostBrokerEnvironment } from './trustedHost';
 import { attachLocalHostLaunch } from './localHost';
+import { attachWholeServerEnd } from './stdioProcess';
 import { createRootsListHandler } from "./roots";
 import { samplingEnabled, createSamplingHandler } from "./sampling";
 import { elicitationCapability, createElicitationHandler, createElicitationCompleteHandler } from "./elicitation";
@@ -386,6 +387,7 @@ export async function createNegotiatingTransport(
       Object.freeze(parameters);
     }
     transport = new InPlaceProbeStdioClientTransport(parameters);
+    attachWholeServerEnd(transport);
     if (!isolation) attachHostAccessCheck(transport);
     if (isolation) attachMcpIsolation(transport, config, isolation, retireRuntimeAuthority);
     else if (config.trustedHost) await attachTrustedHost(transport, config, retireRuntimeAuthority, workload);
