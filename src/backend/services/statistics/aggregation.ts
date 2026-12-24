@@ -21,6 +21,7 @@ import {
 import { clipRun, SLOT_MS, type DayRecords } from './dayRecords';
 import { dayRecords, readWholeDay } from './days';
 import { dayName, dayNumber, listDays, statisticsDir, utcToday, type DayFiles } from './files';
+import { describedRows } from './names';
 import { emptyTotals, numbersOf, round, sortValue, summaryOf } from './numbers';
 import { RangeTotals } from './rangeTotals';
 import {
@@ -182,7 +183,8 @@ export function rankingPage(
 export async function statisticsRanking(request: StatisticsRankingRequest): Promise<StatisticsRankingResponse> {
   assertRequest(request);
   const { totals } = await totalsOf(request, [request.dimension]);
-  return rankingPage(totals, request.dimension, request);
+  const page = rankingPage(totals, request.dimension, request);
+  return { ...page, rows: await describedRows(request.dimension, page.rows) };
 }
 
 const FIRST_ROWS = STATISTICS_DIMENSIONS.filter(
@@ -200,7 +202,10 @@ const FIRST_ROWS = STATISTICS_DIMENSIONS.filter(
 export async function aggregateStatistics(request: StatisticsAggregateRequest): Promise<StatisticsAggregateResponse> {
   assertRequest(request);
   const range = await totalsOf(request, FIRST_ROWS);
-  const pages = FIRST_ROWS.map(dimension => [dimension, rankingPage(range.totals, dimension, request)] as const);
+  const pages = await Promise.all(FIRST_ROWS.map(async (dimension) => {
+    const { rows, nextCursor } = rankingPage(range.totals, dimension, request);
+    return [dimension, { rows: await describedRows(dimension, rows), nextCursor }] as const;
+  }));
   const cursors = pages.flatMap(([dimension, { nextCursor }]) => (nextCursor ? [[dimension, nextCursor]] : []));
   return {
     range: { ...request.range },

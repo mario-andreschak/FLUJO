@@ -12,10 +12,10 @@ jest.mock('@/backend/services/fleet/links', () => ({
 }));
 
 import { _setStatisticsDirForTests, createStatisticsEvent } from '@/backend/services/statistics';
-import { _clearStatisticsAggregateCacheForTests } from '@/backend/services/statistics/aggregation';
+import { _clearStatisticsAggregateCacheForTests, aggregateStatistics, statisticsRanking } from '@/backend/services/statistics/aggregation';
 import { parseStatisticsQuery } from '@/backend/services/statistics/requests';
 import { statisticsUsage } from '@/backend/services/statistics/usage';
-import type { StatisticsUsageRequest } from '@/shared/types/statistics';
+import type { StatisticsAggregateRequest, StatisticsRankingRequest, StatisticsUsageRequest } from '@/shared/types/statistics';
 
 const MACHINE = `m_${'a'.repeat(26)}`;
 /** A Wednesday, late in the evening in Berlin. */
@@ -102,5 +102,20 @@ describe('the numbers of the Usage page', () => {
     const answer = await ask('by=machines');
     expect(answer.plans).toBeNull();
     expect(answer.rows.map(row => row.id)).toEqual([MACHINE, 'this']);
+  });
+
+  it('says how an AI is paid and what a machine is called on later pages and among all numbers too', async () => {
+    workspaceAllowance.mockResolvedValue({ models: ['ai-1', 'ai-2'].map(modelId => ({ modelId, billing: 'subscription' })) });
+    await calls(
+      { at: '2026-07-15T10:00:00.000Z', tokens: 3 }, { at: '2026-07-15T10:00:00.000Z', tokens: 2, ai: 'ai-2' },
+      { at: '2026-07-15T10:00:00.000Z', tokens: 1, ai: `fleet:${MACHINE}:0123456789ab` },
+    );
+    const parsed = (query: string) => parseStatisticsQuery(new URLSearchParams(query), NOW).request;
+    const { nextCursor } = await ask('by=models&limit=1');
+    const later = await statisticsRanking(parsed(`view=ranking&dimension=models&sort=tokens&direction=desc&limit=1&cursor=${nextCursor}`) as StatisticsRankingRequest);
+    expect(later.rows.map(({ id, billing }) => [id, billing])).toEqual([['ai-2', 'subscription']]);
+    const { rankings } = await aggregateStatistics(parsed('') as StatisticsAggregateRequest);
+    expect(rankings.models.map(({ billing }) => billing)).toEqual(expect.arrayContaining(['subscription', 'subscription', undefined]));
+    expect(rankings.machines.map(({ name }) => name)).toContain('Office PC');
   });
 });

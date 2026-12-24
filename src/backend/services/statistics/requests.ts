@@ -2,6 +2,9 @@ import {
   STATISTICS_CACHE_OUTCOMES,
   STATISTICS_CONTENT_CATEGORIES,
   STATISTICS_DIMENSIONS,
+  STATISTICS_RUN_SOURCES,
+  STATISTICS_SORT_FIELDS,
+  STATISTICS_STATUSES,
   STATISTICS_SUBFLOW_MODES,
   type StatisticsAggregateRequest,
   type StatisticsCacheOutcome,
@@ -31,21 +34,13 @@ export const STATISTICS_RANKING_PAGE_ROWS = 100;
 export const STATISTICS_DEFAULT_DETAIL_LIMIT = 50;
 const LARGEST_PAGE = 200;
 
-const RUN_SOURCES = new Set<StatisticsRunSource>([
-  'chat', 'api', 'schedule', 'trigger', 'subflow', 'mcp', 'internal', 'meeting', 'internal-tool',
-]);
-const STATUSES = new Set<StatisticsStatusFilter>([
-  'completed', 'error', 'capped', 'cancelled', 'paused', 'skipped',
-]);
+const RUN_SOURCES = new Set<StatisticsRunSource>(STATISTICS_RUN_SOURCES);
+const STATUSES = new Set<StatisticsStatusFilter>(STATISTICS_STATUSES);
 const CACHE_OUTCOMES = new Set<StatisticsCacheOutcome>(STATISTICS_CACHE_OUTCOMES);
 const CONTENT_CATEGORIES = new Set<StatisticsContentCategory>(STATISTICS_CONTENT_CATEGORIES);
 const SUBFLOW_MODES = new Set<StatisticsSubflowMode>(STATISTICS_SUBFLOW_MODES);
 const DETAIL_KINDS = new Set<StatisticsDetailKind>(['runs', 'tools', 'subflows']);
-const SORT_FIELDS = new Set<StatisticsSortField>([
-  'activity', 'id', 'runs', 'errors', 'failureRate', 'providerAttempts', 'providerErrors',
-  'nodeVisits', 'toolCalls', 'toolFailures', 'subflowCalls', 'tokens', 'duration',
-  'cost', 'cacheHitRate', 'requestBytes', 'responseBytes',
-]);
+const SORT_FIELDS = new Set<StatisticsSortField>(STATISTICS_SORT_FIELDS);
 
 export class StatisticsRequestError extends Error {
   readonly status = 400;
