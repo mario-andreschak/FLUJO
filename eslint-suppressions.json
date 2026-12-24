@@ -898,11 +898,6 @@
       "count": 1
     }
   },
-  "src/frontend/components/Packages/InstalledPackagesList.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Packages/PackageInstallWizard.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
