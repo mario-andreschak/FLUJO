@@ -587,6 +587,8 @@ export function deriveSandboxPublicUrl(
   const configured = configuredSandboxUrlFor(originKey);
   if (configured) return configured;
 
+  // A wrong address in Settings or from the administrator is reported, never replaced by a shared one behind https.
+  if (hostUrl.protocol !== 'http:' && process.env[SANDBOX_PUBLIC_URL_ENV]?.trim()) return undefined;
   // The same name on the sandbox port, with the page's own protocol because a
   // browser blocks an HTTP frame inside an HTTPS page. When a proxy serves only
   // the main port, the frame stays silent and the app view points to Settings.

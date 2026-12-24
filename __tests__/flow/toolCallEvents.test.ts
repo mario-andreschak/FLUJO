@@ -82,7 +82,7 @@ describe('ModelHandler.processToolCalls events', () => {
       toolCalls: [toolCall('refused', 'mcp_srv_abc123', {}), toolCall('failed', 'mcp_srv_abc123', {})],
       toolNameMap: { mcp_srv_abc123: { server: 'srv', tool: 'long_op', uiResourceUri: 'ui://srv/view' } },
     });
-    const views = result.success ? result.value.toolCallMessages.map(message => [message.tool_call_id, Boolean(message.ui)]) : [];
+    const views = result.success ? result.value.toolCallMessages.map(message => [(message as { tool_call_id?: string }).tool_call_id, Boolean(message.ui)]) : [];
     expect(Object.fromEntries(views)).toEqual({ refused: false, failed: true });
   });
 

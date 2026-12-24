@@ -38,6 +38,7 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'src/backend/services/enduringAgents/runtimeLock.ts': 'reads process identities of FLUJO\'s own children',
   'src/backend/services/security/isolatedMcp.ts': 'starts MCP servers inside the isolated container, which needs no host access',
   'src/backend/services/mcp/securityReview/runner.ts': 'runs the security review inside a container',
+  'src/backend/services/mcp/securityReview/preparation.ts': 'builds the one pinned checking program inside Docker, on a route that already needs host access',
   'src/backend/services/security/windowsPrivateAuthority.ts': 'sets private file permissions on FLUJO\'s own files',
   'src/backend/services/ollama/capability.ts': 'fixed `nvidia-smi` probe for model suggestions',
   'src/backend/services/snapshot/openSnapshotFolder.ts': 'only reachable from /api/snapshots/open-folder, a host route',

@@ -169,7 +169,7 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
         <Typography id={headingId} variant="subtitle2">{t('mcp.securityReview.title')}</Typography>
         <Typography variant="body2" color="text.secondary">{t('mcp.securityReview.description')}</Typography>
         {!target && <Typography variant="body2">{t('mcp.securityReview.unsupported')}</Typography>}
-        {scanner && scanner.state !== 'ready' ? <SourceScannerSetup scanner={scanner} onAsk={askScanner} /> : (
+        {scanner && scanner.state !== 'ready' && SCANNER_TEXT[scanner.state] ? <SourceScannerSetup scanner={scanner} onAsk={askScanner} /> : (
           <Box sx={{ display: 'flex', gap: 1 }}>
             <Button size="small" variant="outlined" disabled={!active || !target || pending} onClick={startReview}>
               {t(pending ? 'mcp.securityReview.reviewing' : 'mcp.securityReview.button')}
