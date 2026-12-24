@@ -11,7 +11,6 @@ import {
   applyGenerationDefaults,
   compileFlowSpec,
   type FlowSpec,
-  MAX_GENERATED_FLOWS,
 } from '@/utils/shared/flowSpecCompiler';
 import { repairFlowSpec, type RepairChange } from '@/utils/shared/flowAutoRepair';
 import { validateFlow, type FlowValidationResult } from '@/utils/shared/flowValidation';
@@ -66,22 +65,20 @@ export type CompileGeneratedDraftResult =
 
 /**
  * Apply the production generator's post-model pipeline to one complete FlowSpec:
- * scratchpad guard → forgiving structural repair → bounded bundle compile →
+ * scratchpad guard → forgiving structural repair → bundle compile →
  * generated defaults → whole-bundle validation.
  */
 export function compileGeneratedDraft(
   inputSpec: FlowSpec,
   context: GenerationContext,
-  options?: { maxDepth?: number; maxFlows?: number },
+  options?: { maxDepth?: number },
 ): CompileGeneratedDraftResult {
   const spec = JSON.parse(JSON.stringify(inputSpec)) as FlowSpec;
   const guarded = guardGeneratedFlowSpec(spec);
   const repaired = repairFlowSpec(guarded.spec);
   const maxDepth = options?.maxDepth ?? DEFAULT_GENERATED_SUBFLOW_DEPTH;
-  const maxFlows = options?.maxFlows ?? MAX_GENERATED_FLOWS;
   const compiled = compileFlowSpec(repaired.spec, context.compile, {
     maxDepth,
-    maxFlows,
     newSubflowDefaults: true,
   });
 

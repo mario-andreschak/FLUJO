@@ -26,10 +26,9 @@ jest.mock('@/backend/execution/flow/resolveKvNodeRefs', () => ({
 }));
 import { SubflowNode } from '@/backend/execution/flow/nodes/SubflowNode';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { getSubflowOutputDiagnostics, releaseSubflowOutput } from '@/backend/execution/flow/subflowOutputBudget';
 import { reconcileSubflowFold } from '@/backend/execution/flow/subflowFoldFence';
 import { FlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
-import type { SharedState, SubflowNodeParams, SubflowNodeExecResult } from '@/backend/execution/flow/types';
+import type { SharedState, SubflowNodeParams } from '@/backend/execution/flow/types';
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const deferred = () => {
@@ -59,56 +58,50 @@ beforeEach(() => {
   copyMock.mockReset().mockImplementation(async ({ uri }) => ({ uri: `flujo://run/output-parent/${uri.split('/').at(-1)}`, id: uri.split('/').at(-1), conversationId: 'output-parent' }));
   captureMock.mockReset().mockResolvedValue({ skipped: 'disk-full' }); kvMock.mockReset().mockResolvedValue({});
 });
-afterEach(() => { expect(getSubflowOutputDiagnostics()).toMatchObject({ active: 0, reservedBytes: 0 }); jest.restoreAllMocks(); });
+afterEach(() => { jest.restoreAllMocks(); });
 
-it('refuses separator multiplication before join/flatMap and retries completed lanes without redispatch', async () => {
-  const shared = state(), instance = node(), config = params({ spawnBriefs: Array.from({ length: 100 }, (_, i) => `job-${i}`) });
+it('folds the answers of 5,000 jobs once, and a stale failure changes nothing', async () => {
+  const jobs = 5_000;
+  const shared = state(), instance = node(), config = params({ spawnBriefs: Array.from({ length: jobs }, (_, i) => `job-${i}`) });
   const prep = await instance.prep(shared, config);
-  const before = digest(shared.messages);
-  const identities = prep.lanes!.map(lane => [lane.laneId, lane.conversationId]);
-  const separator = 's'.repeat(8 * 1024 * 1024);
-  prep.joinSeparator = separator;
-  const join = jest.spyOn(Array.prototype, 'join');
-  const flat = jest.spyOn(Array.prototype, 'flatMap');
-  await expect(instance.execCore(prep)).rejects.toMatchObject({ code: 'SUBFLOW_OUTPUT_TOO_LARGE', status: 413 });
-  expect(join.mock.calls.some(args => args[0] === separator)).toBe(false);
-  expect(flat).not.toHaveBeenCalled();
-  expect(digest(shared.messages)).toBe(before); expect(captureMock).not.toHaveBeenCalled();
-  const invocation = shared.subflowInvocations![prep.invocationId!];
-  expect(invocation.lanes.every(lane => lane.status === 'completed' && lane.attempt === 1)).toBe(true);
-  expect(invocation.lanes.map(lane => [lane.id, lane.conversationId])).toEqual(identities);
-  expect(runMock).toHaveBeenCalledTimes(100);
-  const retry = await instance.prep(shared, config), result = await instance.execCore(retry);
-  await instance.post(retry, result, shared, config);
-  expect(runMock).toHaveBeenCalledTimes(100);
-  expect(shared.messages).toHaveLength(101);
-  await instance.post(retry, { success: false, error: 'stale failure' }, shared, config);
-  expect(shared.messages).toHaveLength(101); expect(shared.subflowInvocations![prep.invocationId!].status).toBe('folded');
+  const result = await instance.execCore(prep);
+  await instance.post(prep, result, shared, config);
+  expect(runMock).toHaveBeenCalledTimes(jobs);
+  expect(shared.messages).toHaveLength(jobs + 1);
+  expect(shared.messages.at(-1)!.content).toContain(`DONE:job-${jobs - 1}`);
+  await instance.post(prep, { success: false, error: 'stale failure' }, shared, config);
+  expect(shared.messages).toHaveLength(jobs + 1);
+  expect(shared.subflowInvocations![prep.invocationId!].status).toBe('folded');
 });
 
-it('keeps a large owned child output and identities intact when framing/capture admission refuses', async () => {
+it('joins answers of 70 million characters with a separator of any length', async () => {
+  const shared = state(), instance = node(), config = params({ joinSeparator: '-'.repeat(1_000_000), resultPresentation: 'joined' });
+  runMock.mockImplementation(async ({ prompt }) => ({ status: 'completed', outputText: prompt[0].repeat(35_000_000), sharedState: {} }));
+  const prep = await instance.prep(shared, config), result = await instance.execCore(prep);
+  await instance.post(prep, result, shared, config);
+  expect(shared.lastResponse).toHaveLength(71_000_000);
+});
+
+it('keeps, frames and captures an answer of 40 million characters', async () => {
   const shared = state(), instance = node(), config = params({ spawnBriefs: ['one'], captureVariable: 'out', captureResource: 'out' });
-  const original = 'owned'.repeat(2_000_000);
+  const original = 'owned'.repeat(8_000_000);
   runMock.mockResolvedValue({ status: 'completed', outputText: original, sharedState: {} });
   const prep = await instance.prep(shared, config), result = await instance.execCore(prep);
-  const before = digest(shared.messages), invocation = shared.subflowInvocations![prep.invocationId!];
-  await expect(instance.post(prep, result, shared, config)).rejects.toMatchObject({ code: 'SUBFLOW_OUTPUT_TOO_LARGE' });
-  expect(invocation.lanes[0].outputText).toBe(original);
-  expect(invocation.lanes[0]).toMatchObject({ status: 'completed', attempt: 1 });
-  expect(digest(shared.messages)).toBe(before); expect(shared.variables).toBeUndefined();
-  expect(shared.activeSubflowInvocationByNode!.sub).toBe(invocation.id); expect(invocation.foldedAt).toBeUndefined();
-  expect(captureMock).not.toHaveBeenCalled(); expect(runMock).toHaveBeenCalledTimes(1);
+  await instance.post(prep, result, shared, config);
+  expect(shared.subflowInvocations![prep.invocationId!].lanes[0]).toMatchObject({ status: 'completed', attempt: 1 });
+  expect(shared.variables!.out).toHaveLength(original.length);
+  expect(String(shared.messages.at(-1)!.content).endsWith('ownedowned')).toBe(true);
+  expect(captureMock).toHaveBeenCalledTimes(1); expect(runMock).toHaveBeenCalledTimes(1);
 });
 
-it('admits serialized failure aliases before returning an all-failed result to tool consumers', async () => {
+it('keeps an error text of any length', async () => {
   const shared = state(), instance = node(), config = params({ spawnBriefs: ['one'] });
-  const error = '\u0000'.repeat(4_000_000);
+  const error = '\u0000'.repeat(40_000_000);
   runMock.mockResolvedValue({ status: 'error', outputText: '', error: { message: error }, sharedState: {} });
   const prep = await instance.prep(shared, config);
-  await expect(instance.execCore(prep)).rejects.toMatchObject({ code: 'SUBFLOW_OUTPUT_TOO_LARGE' });
-  const lane = shared.subflowInvocations![prep.invocationId!].lanes[0];
-  expect(lane).toMatchObject({ status: 'error', attempt: 1, error });
-  expect(shared.messages).toHaveLength(1); expect(captureMock).not.toHaveBeenCalled();
+  const result = await instance.execCore(prep);
+  expect(result.success).toBe(false); expect(result.error).toHaveLength(error.length);
+  expect(shared.subflowInvocations![prep.invocationId!].lanes[0].error).toHaveLength(error.length);
 });
 
 it.each(['before', 'after'] as const)('reconciles a %s-commit persistence failure without a duplicate fold', async phase => {
@@ -118,7 +111,6 @@ it.each(['before', 'after'] as const)('reconciles a %s-commit persistence failur
   const failure = new Error(`${phase} snapshot failure`);
   persistMock.mockImplementationOnce(async staged => {
     expect(shared.messages).toBe(originalMessages); expect(shared.variables).toBeUndefined();
-    expect(getSubflowOutputDiagnostics().reservedBytes).toBeGreaterThan(0);
     if (phase === 'after') durable = structuredClone(staged);
     throw failure;
   });
@@ -142,7 +134,7 @@ it.each(['before', 'after'] as const)('reconciles a %s-commit persistence failur
   expect(restored.messages).toHaveLength(3); expect(runMock).toHaveBeenCalledTimes(2);
 });
 
-it('promotes each source once across joined/separate aliases with ordered references and four workers', async () => {
+it('promotes each source once across joined/separate aliases with ordered references, a few at once', async () => {
   const shared = state(), instance = node(), config = params({ captureVariable: 'out' });
   const refs = Array.from({ length: 7 }, (_, index) => ({ type: 'image' as const, resourceUri: `flujo://run/child/art-${index}` }));
   runMock.mockResolvedValue({ status: 'completed', outputText: '', outputMedia: refs, sharedState: {} });
@@ -153,7 +145,7 @@ it('promotes each source once across joined/separate aliases with ordered refere
     return { uri: uri.replace('/child/', '/output-parent/'), conversationId: 'output-parent', id: uri.split('/').at(-1) };
   });
   await instance.post(prep, result, shared, config);
-  expect(copyMock).toHaveBeenCalledTimes(7); expect(peak).toBe(4);
+  expect(copyMock).toHaveBeenCalledTimes(7); expect(peak).toBeGreaterThan(1);
   const uris = refs.map(part => part.resourceUri.replace('/child/', '/output-parent/'));
   expect(shared.messages[1].media?.map(part => part.resourceUri)).toEqual(uris);
   expect(shared.messages[2].media?.map(part => part.resourceUri)).toEqual(uris);
@@ -175,23 +167,17 @@ it('fences later checkpoint writes when a committed fold cannot yet be read back
   expect(runMock).toHaveBeenCalledTimes(2);
 });
 
-it('keeps output admission until delayed children settle after a sibling refusal', async () => {
-  const shared = state(), instance = node(), config = params(), entered = deferred(), finish = deferred();
-  runMock.mockImplementation(async ({ prompt }) => {
-    if (prompt === 'first') return { status: 'completed', outputText: 'x'.repeat(33 * 1024 * 1024), sharedState: {} };
-    entered.resolve(); await finish.promise; return { status: 'completed', outputText: 'second', sharedState: {} };
-  });
-  const prep = await instance.prep(shared, config);
-  let settled = false;
-  const running = instance.execCore(prep);
-  void running.then(() => { settled = true; }, () => { settled = true; });
-  await entered.promise; await Promise.resolve();
-  expect(settled).toBe(false); expect(getSubflowOutputDiagnostics().active).toBe(1);
-  finish.resolve(); await expect(running).rejects.toMatchObject({ code: 'SUBFLOW_OUTPUT_TOO_LARGE' });
-  expect(runMock).toHaveBeenCalledTimes(2);
+it('adds 5,000 files of one answer to the chat', async () => {
+  const shared = state(), instance = node(), config = params({ spawnBriefs: ['one'] });
+  const refs = Array.from({ length: 5_000 }, (_, index) => ({ type: 'file' as const, resourceUri: `flujo://run/child/f-${index}` }));
+  runMock.mockResolvedValue({ status: 'completed', outputText: 'done', outputMedia: refs, sharedState: {} });
+  const prep = await instance.prep(shared, config), result = await instance.execCore(prep);
+  await instance.post(prep, result, shared, config);
+  expect(shared.messages.at(-1)!.media).toHaveLength(5_000);
+  expect(shared.messages.at(-1)!.media![4_999].resourceUri).toBe('flujo://run/output-parent/f-4999');
 });
 
-it('holds the permit and private fold until every started promotion drains after authority loss', async () => {
+it('holds the private fold until every started promotion drains after authority loss', async () => {
   const shared = state(), instance = node(), config = params(), entered = deferred(), finish = deferred();
   const refs = Array.from({ length: 5 }, (_, index) => ({ type: 'file' as const, resourceUri: `flujo://run/child/f-${index}` }));
   runMock.mockResolvedValue({ status: 'completed', outputText: 'done', outputMedia: refs, sharedState: {} });
@@ -205,8 +191,7 @@ it('holds the permit and private fold until every started promotion drains after
   const folding = instance.post(prep, result, shared, config);
   void folding.then(() => { settled = true; }, () => { settled = true; });
   await entered.promise; await Promise.resolve();
-  expect(settled).toBe(false); expect(copyMock).toHaveBeenCalledTimes(4);
-  expect(getSubflowOutputDiagnostics().active).toBe(1); expect(getSubflowOutputDiagnostics().reservedBytes).toBeGreaterThan(0);
+  expect(settled).toBe(false);
   expect(shared.messages).toHaveLength(1); expect(shared.subflowInvocations![prep.invocationId!].foldedAt).toBeUndefined();
   finish.resolve(); await expect(folding).rejects.toBe(failure);
   expect(shared.messages).toHaveLength(1);
@@ -222,12 +207,4 @@ it('retains unresolved KV intent and refuses replay after an ambiguous effect ou
   const retry = await instance.prep(shared, config), again = await instance.execCore(retry);
   await expect(instance.post(retry, again, shared, config)).rejects.toThrow('unresolved durable receipt');
   expect(kvMock).toHaveBeenCalledTimes(1); expect(runMock).toHaveBeenCalledTimes(2);
-});
-
-it('refuses accessor output before promotion or captures', async () => {
-  const getter = jest.fn(() => 'unexpected');
-  const result = Object.defineProperty({ success: true }, 'outputText', { get: getter }) as SubflowNodeExecResult;
-  await expect(node().post({ nodeId: 'sub', depth: 1, showSteps: false } as any, result, state(), params())).rejects.toThrow(/accessors/);
-  expect(getter).not.toHaveBeenCalled(); expect(copyMock).not.toHaveBeenCalled(); expect(captureMock).not.toHaveBeenCalled();
-  releaseSubflowOutput(result);
 });

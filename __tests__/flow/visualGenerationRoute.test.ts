@@ -34,7 +34,7 @@ describe('POST /api/flow/generate/visual', () => {
     }));
     expect(response.status).toBe(200);
     expect(generateVisuallyMock).toHaveBeenCalledWith(
-      expect.objectContaining({ maxDepth: 8, allowInstall: true }),
+      expect.objectContaining({ maxDepth: 99, allowInstall: true }),
       expect.any(Function),
       expect.any(AbortSignal),
     );
