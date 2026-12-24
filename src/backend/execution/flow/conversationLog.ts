@@ -18,8 +18,6 @@ import { createLogger } from '@/utils/logger';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { scanConversationLogSequence, scanConversationLogSequenceAsync, requireAllocatableSequence, getConversationSequenceScanDiagnostics } from './conversationLogSequence';
-import { CONVERSATION_SEQUENCE_REGISTRY_LIMITS, admitSequenceRegistryKey, insertSequenceRegistryKey, newSequenceRegistryAccounting, refuseNewSequenceRegistryKey, sequenceRegistryDiagnostics,
-  type SequenceRegistryAccounting } from './conversationSequenceRegistry';
 import { publishConversation, publishConversationBatch, flushConversationPublication, conversationPublicationSnapshotCommits, retryConversationPublication,
   fenceConversationPublication, conversationPublicationIsFenced, ConversationPublicationError } from './conversationPublication';
 import { withConversationLogWriter, withConversationPublicationIntent } from './conversationPublicationIO';
@@ -115,8 +113,7 @@ export function _setConversationLogDirForTests(dir: string): string {
   // Counters are seeded from the store on cold start; switching stores must
   // re-seed from the new directory rather than reuse a stale counter.
   nextSeq.clear();
-  sequenceAccounting.keyBytes = 0;
-  sequenceAccounting.accountedCount = 0;
+  sequenceReleaseRequests.clear();
   return previous ?? dir;
 }
 
@@ -132,7 +129,7 @@ declare global {
     appendChains: Map<string, Promise<unknown>>;
     nextSeq: Map<string, number>;
     pendingCommits: Map<string, Set<Promise<unknown>>>;
-    sequenceAccounting?: SequenceRegistryAccounting;
+    sequenceReleaseRequests?: Set<string>;
   } | undefined;
 }
 // Next's request and execution bundles can evaluate this module independently.
@@ -140,9 +137,10 @@ declare global {
 // separate chains also fail to serialize their writes. Share both for the whole
 // process, retaining the existing workspace-qualified keys and disk cold start.
 const processLogState = globalThis.__flujo_conversation_log_state_v1
-  ??= { appendChains: new Map(), nextSeq: new Map(), pendingCommits: new Map(), sequenceAccounting: newSequenceRegistryAccounting() };
+  ??= { appendChains: new Map(), nextSeq: new Map(), pendingCommits: new Map(), sequenceReleaseRequests: new Set() };
 const appendChains = processLogState.appendChains;
 const pendingCommits = processLogState.pendingCommits;
+const sequenceReleaseRequests = processLogState.sequenceReleaseRequests ??= new Set();
 
 function trackCommit(conversationId: string, pending: Promise<void>): Promise<void> {
   const key = ck(conversationId);
@@ -152,6 +150,7 @@ function trackCommit(conversationId: string, pending: Promise<void>): Promise<vo
   return pending.finally(() => {
     commits.delete(pending);
     if (!commits.size && pendingCommits.get(key) === commits) pendingCommits.delete(key);
+    forgetReleasedSequence(key);
   });
 }
 
@@ -163,19 +162,30 @@ function trackCommit(conversationId: string, pending: Promise<void>): Promise<vo
 // used as an SSE resume cursor — is authoritative and strictly increasing
 // across runs, channel garbage-collection, and process restarts.
 //
-// In-memory: Map<conversationId, nextSeq>. Cold-start (first allocation for a
-// conversation this process has not seen, e.g. after restart) seeds the counter
-// by scanning the existing .jsonl and resuming at max(seq)+1, ignoring
-// legacy sentinel/non-numeric values — so pre-#261 logs are tolerated, never
-// rewritten. The counter then stays in memory for the process lifetime.
+// In-memory: Map<conversationId, nextSeq>. Cold-start (first allocation for an
+// active conversation) seeds the counter by scanning the existing .jsonl and
+// resuming at max(seq)+1, ignoring legacy sentinel/non-numeric values. Once its
+// live replay channel and pending writes are gone, the entry is released and a
+// later run reads the chat's own log again.
 const nextSeq = processLogState.nextSeq;
-const sequenceAccounting = processLogState.sequenceAccounting ??= newSequenceRegistryAccounting();
+
+function forgetReleasedSequence(key: string): void {
+  if (!sequenceReleaseRequests.has(key) || appendChains.has(key) || pendingCommits.get(key)?.size) return;
+  sequenceReleaseRequests.delete(key);
+  nextSeq.delete(key);
+}
+
+export function releaseConversationSequence(conversationId: string): void {
+  const key = ck(conversationId);
+  sequenceReleaseRequests.add(key);
+  forgetReleasedSequence(key);
+}
 
 /** Numeric process diagnostics only; no conversation/workspace identities. */
 export function getConversationSequenceDiagnostics() {
   let pendingCommitCount = 0;
   for (const commits of pendingCommits.values()) pendingCommitCount += commits.size;
-  return { ...sequenceRegistryDiagnostics(nextSeq, sequenceAccounting), ...getConversationSequenceScanDiagnostics(),
+  return { keys: nextSeq.size, ...getConversationSequenceScanDiagnostics(),
     pendingAppendChains: appendChains.size, pendingCommitConversations: pendingCommits.size, pendingCommits: pendingCommitCount };
 }
 
@@ -183,23 +193,14 @@ export function getConversationSequenceDiagnostics() {
  *  most once per conversation per process; a one-time synchronous read keeps
  *  allocateSeq usable from the bus's synchronous emit path. */
 function initSeqIfNeeded(conversationId: string): string {
-  if (conversationId.length * 2 > CONVERSATION_SEQUENCE_REGISTRY_LIMITS.maxKeyBytes) {
-    // A legacy/HMR owner must survive, but do not concatenate a new giant key
-    // just to refuse it. This exceptional lookup retains no additional string.
-    const prefix = ck('');
-    for (const key of nextSeq.keys()) {
-      if (key.length === prefix.length + conversationId.length && key.startsWith(prefix) && key.endsWith(conversationId)) return key;
-    }
-    refuseNewSequenceRegistryKey(sequenceAccounting);
-  }
   const key = ck(conversationId);
+  sequenceReleaseRequests.delete(key);
   if (nextSeq.has(key)) return key;
-  admitSequenceRegistryKey(nextSeq, sequenceAccounting, key);
   // The bus also has virtual/nonpersistent channel IDs. They never qualify
   // for a durable log path; keep their process HWM without touching storage.
   const max = SAFE_ID.test(conversationId) ? scanConversationLogSequence(logFilePath(conversationId)) : -1;
   requireAllocatableSequence(max + 1);
-  insertSequenceRegistryKey(nextSeq, sequenceAccounting, key, max + 1);
+  nextSeq.set(key, max + 1);
   return key;
 }
 
@@ -207,7 +208,7 @@ function initSeqIfNeeded(conversationId: string): string {
  * allocation for a large history does not stall every other chat and stream.
  * Best effort: any failure leaves the synchronous path to decide. */
 export async function warmConversationSequence(conversationId: string): Promise<void> {
-  if (!SAFE_ID.test(conversationId) || conversationId.length * 2 > CONVERSATION_SEQUENCE_REGISTRY_LIMITS.maxKeyBytes) return;
+  if (!SAFE_ID.test(conversationId)) return;
   const key = ck(conversationId);
   if (nextSeq.has(key)) return;
   let max: number;
@@ -217,9 +218,8 @@ export async function warmConversationSequence(conversationId: string): Promise<
   if (nextSeq.has(key) || ck(conversationId) !== key) return;
   try {
     requireAllocatableSequence(max + 1);
-    admitSequenceRegistryKey(nextSeq, sequenceAccounting, key);
-    insertSequenceRegistryKey(nextSeq, sequenceAccounting, key, max + 1);
-  } catch { /* the synchronous path reports registry or arithmetic refusals */ }
+    nextSeq.set(key, max + 1);
+  } catch { /* the synchronous path reports storage or arithmetic failures */ }
 }
 
 /** Validate cold-start storage and arithmetic before a run may mutate/dispatch.
@@ -232,8 +232,8 @@ export function prepareConversationSequence(conversationId: string): void {
 /**
  * Allocate the next authoritative monotonic seq for a conversation. Synchronous
  * (safe from the bus's emit path); the returned value is strictly greater than
- * every previously allocated/persisted seq for this conversation this process
- * lifetime, seeded from disk on cold start.
+ * every previously allocated/persisted seq for this active conversation,
+ * seeded from disk when the owner becomes active.
  */
 export function allocateSeq(conversationId: string): number {
   const key = initSeqIfNeeded(conversationId);
@@ -261,6 +261,7 @@ function chainLogMutation(conversationId: string, task: () => Promise<void>): Pr
   appendChains.set(key, run);
   return run.finally(() => {
     if (appendChains.get(key) === run) appendChains.delete(key);
+    forgetReleasedSequence(key);
   });
 }
 

@@ -4,14 +4,13 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
+import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import {
-  deleteConversationLog,
   recoverConversationTranscript,
 } from '@/backend/execution/flow/conversationLog';
-import { forgetA2AChat } from '@/backend/services/a2a/chatMemory';
 import { SharedState } from '@/backend/execution/flow/types';
 import { loadItem as loadItemBackend, saveItem } from '@/utils/storage/backend'; // Import saveItem
 import { StorageKey } from '@/shared/types/storage';
@@ -30,25 +29,17 @@ import {
   QUICK_CHAT_DISABLED_CODE,
   QUICK_CHAT_DISABLED_MESSAGE,
 } from '@/backend/services/workspace/modelAccess';
-import { deleteRunResources } from '@/backend/services/runResources';
-import { deleteChatProject } from '@/backend/services/projects/chatProjectBindings';
-import { deleteModelTurnArchive } from '@/backend/execution/flow/modelTurnArchive';
-import { markConversationDeleted, unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
-import { deleteCollectionItem } from '@/utils/storage/backend';
 import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
 import {
-  deleteConversationSummary,
   persistConversationSummary,
   persistConversationSummaryStrict,
 } from '@/backend/execution/flow/conversationSummaryStore';
 import { projectLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
-import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
 import {
   getPersona,
   getPersonaDeletionTombstone,
-  listPersonaActivities,
 } from '@/backend/services/enduringAgents';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { listPendingQuestions } from '@/backend/services/questionRegistry';
@@ -62,45 +53,6 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/route');
-
-const TERMINAL_PERSONA_ACTIVITY_STATUSES = new Set(['completed', 'cancelled', 'error']);
-
-/**
- * Persona conversations remain lifecycle-owned while work can still mutate
- * them. A strict-loopback user may remove a never-started draft or a
- * conversation whose every matching Activity is terminal; active work and
- * anonymized retention archives remain protected.
- */
-async function personaConversationDeleteConflict(
-  state: SharedState,
-  conversationId: string,
-): Promise<string | null> {
-  if (state.personaArchived) {
-    return 'An anonymized Persona archive is retained by lifecycle policy and cannot be deleted from Chat.';
-  }
-
-  const personaId = state.personaAttribution?.personaId
-    ?? state.personaInstructionContext?.personaId
-    ?? state.personaTargetId;
-  if (typeof personaId !== 'string' || !personaId) {
-    return 'Persona conversation ownership is incomplete, so deletion could not be authorized.';
-  }
-
-  const activityId = state.personaAttribution?.activityId
-    ?? state.personaInstructionContext?.activityId;
-  const activities = (await listPersonaActivities(personaId))
-    .filter((activity) => activity.conversationId === conversationId);
-  if (
-    typeof activityId === 'string'
-    && !activities.some((activity) => activity.id === activityId)
-  ) {
-    return 'The owning Persona Activity could not be verified, so nothing was deleted.';
-  }
-  if (activities.some((activity) => !TERMINAL_PERSONA_ACTIVITY_STATUSES.has(activity.status))) {
-    return 'This Persona conversation is still queued, running, or waiting. Stop it before deleting it.';
-  }
-  return null;
-}
 
 async function GET_handler(
   request: NextRequest,
@@ -671,98 +623,13 @@ async function DELETE_handler(
     return NextResponse.json({ error: 'Invalid conversationId' }, { status: 400 });
   }
 
-  // A running legacy execution already holds the conversation lease. Preserve
-  // tombstone-first cancellation so DELETE does not wait for an unbounded run
-  // before it can request shutdown; ownership is still re-read authoritatively
-  // after the lease is acquired and no destructive write happens before then.
-  const preLockLiveState = FlowExecutor.conversationStates.get(conversationId);
-  let tombstonedBeforeLock = false;
-  if (
-    preLockLiveState?.status === 'running'
-    && !isPersonaOwnedConversationState(preLockLiveState)
-  ) {
-    markConversationDeleted(conversationId);
-    tombstonedBeforeLock = true;
-    preLockLiveState.isCancelled = true;
-  }
-
-  return withConversationExecutionLock(conversationId, async () => {
-    try {
-    const existingState = FlowExecutor.conversationStates.get(conversationId)
-      ?? await loadItemBackend<SharedState | undefined>(
-        `conversations/${conversationId}` as StorageKey,
-        undefined,
-      );
-    if (existingState && isPersonaOwnedConversationState(existingState)) {
-      if (tombstonedBeforeLock) unmarkConversationDeleted(conversationId);
-      const personaNotLocal = assertLocalRequest(request, { strictLoopback: true });
-      if (personaNotLocal) return personaNotLocal;
-      const conflict = await personaConversationDeleteConflict(existingState, conversationId);
-      if (conflict) return NextResponse.json({ error: conflict }, { status: 409 });
-    }
-    // Tombstone FIRST: from here on, the persistence chokepoint and the
-    // conversation-log tap refuse this id, so an in-flight run can no longer
-    // re-write ("resurrect") the files we are about to remove. Rolled back in
-    // the catch below if the delete fails.
-    if (!tombstonedBeforeLock) markConversationDeleted(conversationId);
-
-    // Stop any in-flight run and clean up the in-memory state. The running
-    // loop holds a closure reference to this same state object, so setting the
-    // flag reaches it. While the run is 'running' the entry must STAY in the
-    // map: descendant subflows walk it for ancestor cancellation, and runFlow's
-    // final cleanup drops it (tombstoned ids are never re-registered).
-    const inMemoryState = FlowExecutor.conversationStates.get(conversationId);
-    if (inMemoryState) {
-      inMemoryState.isCancelled = true;
-      if (inMemoryState.status !== 'running') {
-        FlowExecutor.conversationStates.delete(conversationId);
-      }
-      log.debug(`Cancelled and cleaned up in-memory conversation state`, { requestId, conversationId, status: inMemoryState.status });
-    }
-
-    // Delete the state file through the storage layer: same path derivation as
-    // every writer (the old hand-built process.cwd() path missed the real file
-    // whenever FLUJO_DATA_DIR was set, so conversations "reappeared"), and the
-    // per-key write chain serializes the unlink behind any in-flight persist of
-    // the same conversation. A missing file is treated as already deleted.
-    await deleteCollectionItem('conversations', conversationId);
-    await deleteConversationSummary(conversationId);
-    await deleteChatProject(conversationId);
-    log.info(`Deleted conversation state from storage`, { requestId, conversationId });
-
-    // A Quick-Chat (issue #61) carried its flow as an in-memory snapshot compiled
-    // under the namespaced id quickchat-<conversationId>; evict that cache entry
-    // so snapshots don't accumulate. Targeted by id, so it can never evict a
-    // real (shared) flow's compiled cache.
-    FlowExecutor.clearFlowCache(quickChatFlowId(conversationId));
-
-    // Remove the append-only conversation log alongside the state (idempotent).
-    await deleteConversationLog(conversationId);
-    await forgetA2AChat(conversationId);
-    await forgetWaitingResponsesOf(conversationId);
-
-    // Remove exact historical SDK-request sidecars and their archived media.
-    await deleteModelTurnArchive(conversationId);
-
-    // Remove the conversation's run-scoped resources (Tier 3; idempotent).
-    await deleteRunResources(conversationId);
-
-    return new Response(null, { status: 204 }); // Success, No Content
-
-    } catch (error) {
-
-      if (error instanceof ConversationLogReadPressureError) throw error;
-      // The conversation still exists (delete failed) — clear the tombstone so
-      // it isn't left permanently unpersistable/unloggable.
-      unmarkConversationDeleted(conversationId);
-      log.error('Error deleting conversation', {
-        requestId,
-        conversationId,
-        error: error instanceof Error ? { name: error.name, message: error.message, stack: error.stack, code: (error as NodeJS.ErrnoException).code } : error
-      });
-      return NextResponse.json({ error: 'Failed to delete conversation' }, { status: 500 });
-    }
-  });
+  const personaNotLocal = assertLocalRequest(request, { strictLoopback: true });
+  const { kept } = await deleteConversations([conversationId], personaNotLocal ? 'never' : 'with-owner-rules', 'only-these');
+  const problem = kept.get(conversationId);
+  if (!problem) return new Response(null, { status: 204 });
+  if (problem.error instanceof ConversationLogReadPressureError) throw problem.error;
+  if (problem.error) return NextResponse.json({ error: 'Failed to delete conversation' }, { status: 500 });
+  return personaNotLocal ?? NextResponse.json({ error: problem.reason }, { status: 409 });
 }
 
 export const GET = withWorkspaceRoute(GET_handler);

@@ -7,7 +7,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Model } from '@/shared/types/model';
 import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
 import { deleteA2APeer } from '@/backend/services/a2a';
-import { chatStart, forgetA2AChat, isWaitingForA2AAnswer, loadA2AChatMemory, saveA2AChatMemory } from '@/backend/services/a2a/chatMemory';
+import { chatStart, isWaitingForA2AAnswer, loadA2AChatMemory, saveA2AChatMemory } from '@/backend/services/a2a/chatMemory';
 import { a2aModelFor } from '@/backend/services/a2a/peers';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { modelService } from '@/backend/services/model';
@@ -89,11 +89,10 @@ describe('the chat an outside agent gets', () => {
     await expect(a2aModelFor('peer_1', 'gone')).rejects.toThrow('no longer offers');
   });
 
-  it('is kept apart for each step of a chat, and forgotten with the chat', async () => {
+  it('is kept apart for each step of a chat, and for each chat', async () => {
     await ask(first);
     await ask(second, { nodeId: 'step-2' });
-    await forgetA2AChat('chat-1');
-    await ask(second);
+    await ask(second, { conversationId: 'chat-2' });
     expect(texts().slice(1).every((text) => text.includes('Is this safe?'))).toBe(true);
   });
 });

@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 333.
+Route files: 339.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -248,6 +248,10 @@ Route files: 333.
 | `/v1/chat/completions` | GET, OPTIONS, POST | [source](../../src/app/v1/chat/completions/route.ts) |
 | `/v1/chat/conversation-chains` | GET | [source](../../src/app/v1/chat/conversation-chains/route.ts) |
 | `/v1/chat/conversations` | DELETE, GET, POST | [source](../../src/app/v1/chat/conversations/route.ts) |
+| `/v1/chat/conversations/delete` | POST | [source](../../src/app/v1/chat/conversations/delete/route.ts) |
+| `/v1/chat/conversations/list` | GET | [source](../../src/app/v1/chat/conversations/list/route.ts) |
+| `/v1/chat/conversations/marks` | PATCH | [source](../../src/app/v1/chat/conversations/marks/route.ts) |
+| `/v1/chat/conversations/restore` | POST | [source](../../src/app/v1/chat/conversations/restore/route.ts) |
 | `/v1/chat/conversations/{conversationId}` | DELETE, GET, PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/route.ts) |
 | `/v1/chat/conversations/{conversationId}/breakpoints` | PUT | [source](../../src/app/v1/chat/conversations/[conversationId]/breakpoints/route.ts) |
 | `/v1/chat/conversations/{conversationId}/cancel` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/cancel/route.ts) |
@@ -261,6 +265,7 @@ Route files: 333.
 | `/v1/chat/conversations/{conversationId}/events` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/events/route.ts) |
 | `/v1/chat/conversations/{conversationId}/flow` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/flow/route.ts) |
 | `/v1/chat/conversations/{conversationId}/goal` | DELETE, GET, PATCH, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/goal/route.ts) |
+| `/v1/chat/conversations/{conversationId}/helpers` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/helpers/route.ts) |
 | `/v1/chat/conversations/{conversationId}/inject` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/inject/route.ts) |
 | `/v1/chat/conversations/{conversationId}/model-turns` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/model-turns/route.ts) |
 | `/v1/chat/conversations/{conversationId}/model-turns/{dispatchId}` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/route.ts) |
@@ -275,6 +280,7 @@ Route files: 333.
 | `/v1/chat/conversations/{conversationId}/workflows` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/workflows/route.ts) |
 | `/v1/chat/conversations/{conversationId}/workflows/{runId}` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/workflows/[runId]/route.ts) |
 | `/v1/chat/events` | GET | [source](../../src/app/v1/chat/events/route.ts) |
+| `/v1/chat/stream` | GET | [source](../../src/app/v1/chat/stream/route.ts) |
 | `/v1/flows/{flowRef}/readiness` | GET | [source](../../src/app/v1/flows/[flowRef]/readiness/route.ts) |
 | `/v1/meetings` | GET, POST | [source](../../src/app/v1/meetings/route.ts) |
 | `/v1/meetings/consult` | POST | [source](../../src/app/v1/meetings/consult/route.ts) |

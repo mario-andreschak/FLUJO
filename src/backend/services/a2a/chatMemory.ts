@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { deleteCollectionItem, loadCollectionItem, runInWriteChain, saveCollectionItem } from '@/utils/storage/backend';
+import { loadCollectionItem, runInWriteChain, saveCollectionItem } from '@/utils/storage/backend';
 import type { A2ATaskRef } from './client';
 
 const A2A_CHATS_COLLECTION = 'a2a_chats';
@@ -34,7 +34,6 @@ export interface A2AChatOwner {
 }
 
 const digestOf = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const fileOf = (conversationId: string) => digestOf(conversationId).slice(0, 40);
 const seatOf = ({ nodeId, modelId }: A2AChatOwner) => digestOf([nodeId, modelId]).slice(0, 40);
 
 export function chatStart(turns: readonly A2AChatTurn[], messages = turns.length): ChatStart {
@@ -50,23 +49,19 @@ export function startsWith(turns: readonly A2AChatTurn[], start: ChatStart): boo
 }
 
 export async function loadA2AChatMemory(owner: A2AChatOwner): Promise<StoredMemory> {
-  return (await loadCollectionItem<Record<string, StoredMemory>>(A2A_CHATS_COLLECTION, fileOf(owner.conversationId), {}))[seatOf(owner)] ?? {};
+  return (await loadCollectionItem<Record<string, StoredMemory>>(A2A_CHATS_COLLECTION, owner.conversationId, {}))[seatOf(owner)] ?? {};
 }
 
 /** Whether an outside agent may still be working on a question of this conversation. */
 export async function isWaitingForA2AAnswer(conversationId: string): Promise<boolean> {
-  const seats = await loadCollectionItem<Record<string, StoredMemory>>(A2A_CHATS_COLLECTION, fileOf(conversationId), {});
+  const seats = await loadCollectionItem<Record<string, StoredMemory>>(A2A_CHATS_COLLECTION, conversationId, {});
   return Object.values(seats).some((memory) => memory.running !== undefined);
 }
 
 export async function saveA2AChatMemory(owner: A2AChatOwner, memory: StoredMemory): Promise<void> {
-  const file = fileOf(owner.conversationId);
-  await runInWriteChain(`${A2A_CHATS_COLLECTION}:change:${file}`, async () => {
-    const seats = await loadCollectionItem<Record<string, StoredMemory>>(A2A_CHATS_COLLECTION, file, {});
-    await saveCollectionItem(A2A_CHATS_COLLECTION, file, { ...seats, [seatOf(owner)]: memory });
+  const { conversationId } = owner;
+  await runInWriteChain(`${A2A_CHATS_COLLECTION}:change:${conversationId}`, async () => {
+    const seats = await loadCollectionItem<Record<string, StoredMemory>>(A2A_CHATS_COLLECTION, conversationId, {});
+    await saveCollectionItem(A2A_CHATS_COLLECTION, conversationId, { ...seats, [seatOf(owner)]: memory });
   });
-}
-
-export async function forgetA2AChat(conversationId: string): Promise<void> {
-  await deleteCollectionItem(A2A_CHATS_COLLECTION, fileOf(conversationId));
 }

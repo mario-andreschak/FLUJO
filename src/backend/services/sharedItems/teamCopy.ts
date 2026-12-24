@@ -567,7 +567,10 @@ export async function copySharedItem(request: CopyRequest): Promise<TeamCopyResu
         attempt => attempt === 1 ? `${base}-copy` : `${base}-copy-${attempt}`);
       item.name = name;
       const result = await mcpService.updateServerConfig(name, item);
-      if ('error' in result) throw new TeamCopyError(typeof result.error === 'string' ? result.error : 'The MCP server could not be copied.');
+      if ('error' in result) {
+        throw new TeamCopyError(typeof result.error === 'string' ? result.error : 'The MCP server could not be copied.',
+          result.statusCode, result.errorCode);
+      }
       copied = { kind: 'mcp-server', id: name, name };
     } else {
       const item = prepared.item;

@@ -24,6 +24,7 @@ jest.mock('@/backend/services/mcp', () => ({
 }));
 
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
+import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp/mcp';
 import OpenAI from 'openai';
 
 const toolCall = (id: string, name: string, args: object): OpenAI.ChatCompletionMessageFunctionToolCall => ({
@@ -54,7 +55,7 @@ describe('processToolCalls staleness guard (#255)', () => {
       'srv',
       'op',
       { a: 1 },
-      300,
+      DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
       expect.any(Function),
       undefined,
       undefined,

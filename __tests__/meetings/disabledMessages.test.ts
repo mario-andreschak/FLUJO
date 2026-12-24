@@ -141,12 +141,20 @@ async function round(id: string, direction?: string) {
 const names = (turns: Array<{ name: string }>) => turns.map((turn) => turn.name);
 const hasTheRest = (text: string) => ['Kept answer', 'Kept question', 'Kept last word'].every((kept) => text.includes(kept));
 
+/** What a file says. The list of chats comes without the line of the chat itself. */
+async function textOf(file: string): Promise<string> {
+  const text = await fs.readFile(file, 'utf8');
+  if (path.basename(file) !== 'conversation-index.json') return text;
+  const { chats } = JSON.parse(text) as { chats: Record<string, unknown> };
+  return JSON.stringify({ ...chats, [chatId]: undefined });
+}
+
 /** Every saved file that has the word, other than those of the chat itself. */
 async function filesWithTheWord(): Promise<string[]> {
   const files = (await fs.readdir(dataDir, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile());
   const found = await Promise.all(files.map(async (entry) => {
     const file = path.join(entry.parentPath, entry.name);
-    return !file.includes(chatId) && WORD.test(await fs.readFile(file, 'utf8')) ? [path.relative(dataDir, file)] : [];
+    return !file.includes(chatId) && WORD.test(await textOf(file)) ? [path.relative(dataDir, file)] : [];
   }));
   return found.flat();
 }
