@@ -14,9 +14,10 @@ import { CONVERSATION_SUMMARY_VERSION, type ConversationSummary } from '@/shared
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { isConversationDeleted } from './cancellation';
+import { conversationStateFiles, conversationSummaryFiles } from './conversationFiles';
 import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { readConversationNews, type ConversationNews } from './conversationNews';
-import { chatFolderOf, lineOf, summarizeConversation } from './summarizeConversation';
+import { chatFolderOf, lineOf, summarizeConversation, withSummaryMessages } from './summarizeConversation';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/conversationIndex');
@@ -66,13 +67,12 @@ function currentIndex(): ConversationIndex {
   const key = getWorkspaceDataDir();
   let index = indexes.get(key);
   if (!index) {
-    const db = path.join(getWorkspaceDataDir(), 'db');
     // The clock keeps numbers from being given twice when the last ones were not saved before a stop.
     const version = Date.now();
     index = {
-      indexFile: path.join(db, 'conversation-index.json'),
-      chatsDir: path.join(db, 'conversations'),
-      summariesDir: path.join(db, 'conversation-summaries'),
+      indexFile: path.join(getWorkspaceDataDir(), 'db', 'conversation-index.json'),
+      chatsDir: conversationStateFiles(),
+      summariesDir: conversationSummaryFiles(),
       entries: new Map(), helpers: new Map(), activity: new Map(), changedAt: new Map(),
       firstVersion: version, version, listeners: new Set(),
       loaded: false, compareAgainAt: 0, unsaved: false,
@@ -311,7 +311,7 @@ async function readChat(index: ConversationIndex, id: string, earlier?: Conversa
       const stats = await opened.stat();
       if (!stats.isFile()) throw new Error('This is not a chat file.');
       const state = await withConversationLogReadAdmission(stats.size,
-        async () => JSON.parse(await opened.readFile('utf8')) as SharedState);
+        async () => withSummaryMessages(id, JSON.parse(await opened.readFile('utf8')) as SharedState));
       entry = { summary: await summaryOf(index, id, state, earlier), file: { mtimeMs: stats.mtimeMs, size: stats.size } };
     } finally {
       await opened.close();

@@ -7,6 +7,7 @@ import type {
   Matter,
   MessagePage,
   OutboxEntry,
+  SeenMessage,
 } from '@/shared/types/chatPage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { findMessage } from './messagePages';
@@ -34,7 +35,9 @@ export interface ChatContent {
   /** The person asked the chat to stop and it is still working. */
   stopping?: true;
   outbox: readonly OwnMessage[];
-  seen?: { messageId: string; at: number };
+  seen?: SeenMessage;
+  /** The chat was opened again, and what happened meanwhile may still be on its way. */
+  catchingUp?: true;
   /** The number of the newest message that came while the end of the talk was not loaded. */
   unplacedSeq?: number;
 }
@@ -132,7 +135,7 @@ function standsInTalk(message: OwnMessage): boolean {
 }
 
 /** Own messages at the end of the talk, until the server has placed them. */
-export function messagesAtTheEnd(chat: ChatContent): OwnMessage[] {
+export function messagesAtTheEnd(chat: Pick<ChatContent, 'outbox'>): OwnMessage[] {
   return chat.outbox.filter(standsInTalk);
 }
 

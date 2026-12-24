@@ -6,15 +6,26 @@ import { answers, asks, calls, pagesOf, results } from './talkFixtures';
 const talk = [asks('1'), answers('2'), asks('3'), answers('4', 'I look.'), calls('5', 'a'), results('6', 'a'), answers('7')];
 const turnsIn = (pages: MessagePage[], run?: ChatRun) => turnsOf(pages, run, []);
 
+const seen = (messageId: string) => ({ messageId, at: Number(messageId) * 1000 });
+
 describe('the first new message', () => {
   it('is the next one the person can see, not one inside the folded work', () => {
-    expect(firstNewMessage(turnsIn(pagesOf(talk)), '2')).toBe('3');
-    expect(firstNewMessage(turnsIn(pagesOf(talk)), '4')).toBe('7');
+    expect(firstNewMessage(turnsIn(pagesOf(talk)), seen('2'))).toBe('3');
+    expect(firstNewMessage(turnsIn(pagesOf(talk)), seen('4'))).toBe('7');
   });
 
-  it('is none when everything was seen, and unknown while the last seen one is not loaded', () => {
-    expect(firstNewMessage(turnsIn(pagesOf(talk)), '7')).toBeNull();
-    expect(firstNewMessage(turnsIn([{ messages: talk.slice(3), before: '4' }]), '2')).toBeUndefined();
+  it('is none when everything was seen, and unknown while messages are missing where it may stand', () => {
+    expect(firstNewMessage(turnsIn(pagesOf(talk)), seen('7'))).toBeNull();
+    expect(firstNewMessage(turnsIn([{ messages: talk.slice(3), before: '4' }]), seen('2'))).toBeUndefined();
+    expect(firstNewMessage(turnsIn([{ messages: talk.slice(0, 2), after: '2' }]), seen('2'))).toBeUndefined();
+    expect(firstNewMessage(turnsIn([{ messages: talk.slice(0, 1), after: '1' }, { messages: talk.slice(2), before: '3' }]), seen('1')))
+      .toBeUndefined();
+  });
+
+  it('is known by the time when the last seen one is in work that is not loaded', () => {
+    const begin = { id: '3', at: 3000, steps: 1, files: [] };
+    expect(firstNewMessage(turnsIn([{ messages: talk.slice(5), before: '6', begin }]), seen('4'))).toBe('7');
+    expect(firstNewMessage(turnsIn([{ messages: talk.slice(5), before: '6', begin }]), seen('2'))).toBeUndefined();
   });
 });
 

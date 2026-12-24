@@ -195,7 +195,7 @@ it.each(['provider', 'tool', 'authority'] as const)('keeps the primary %s failur
 });
 
 it('surfaces projection refusal after an otherwise successful provider result without retrying', async () => {
-  const failure = new ConversationPublicationError('CONVERSATION_PUBLICATION_MEMORY', 'live result refused');
+  const failure = new ConversationPublicationError('CONVERSATION_PUBLICATION_IO', 'live result refused');
   emitMock.mockImplementation(event => { if (event.type === 'message') throw failure; });
   createCompletionMock.mockImplementationOnce(async (input: CompletionInput) => {
     input.onTranscriptMessage?.({ id: 'result', role: 'assistant', content: 'Completed result', timestamp: 1 });

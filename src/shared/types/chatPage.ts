@@ -316,18 +316,38 @@ export interface AnsweredMatter extends ChangeAnswer {
   answer: MatterAnswer;
 }
 
+/** A turn of the talk, and what was done in it before a page that goes on in the middle of it. */
+export interface TurnBegin {
+  /** The message it began with. */
+  id: string;
+  at: number;
+  /** The tools that were called and the helpers that answered. */
+  steps: number;
+  files: Array<{ path: string; status: string }>;
+}
+
 /** Messages that stand directly behind one another. */
 export interface MessagePage {
   messages: FlujoChatMessage[];
   /** The first message here, when older ones are missing in front of it. Ask for them with `before`. */
   before?: string;
+  /** Goes with `before` when the first message here is in the middle of a turn. */
+  begin?: TurnBegin;
   /** The last message here, when newer ones are missing behind it. Ask for them with `after`. */
   after?: string;
+  /** Goes with `after` when the turn of the last message here goes on: the last message of that turn so far. */
+  end?: string;
 }
 
 export interface MessagePageAnswer extends MessagePage {
   /** The number of the chat when this page was read. */
   seq: number;
+}
+
+/** The newest message the person saw. `at` is its time, for when it does not stand in what is loaded. */
+export interface SeenMessage {
+  messageId: string;
+  at: number;
 }
 
 export interface ChatSnapshot extends MessagePage {
@@ -344,7 +364,7 @@ export interface ChatSnapshot extends MessagePage {
   /** What is open in this chat, also when it is the chat of a helper. */
   matters: Matter[];
   /** Where the person was last time. */
-  seen?: { messageId: string; at: number };
+  seen?: SeenMessage;
 }
 
 /**
@@ -359,7 +379,10 @@ export type ChatPageWord =
    * nothing counts on from the life before. A stream that is silent for two pings is broken.
    */
   | { type: 'hello'; data: { life: string; pingEvery: number; from: Positions } }
-  /** Everything up to the numbers in `from` was said on this stream. A copy that is behind them missed a word. */
+  /**
+   * Everything up to the numbers in `from` was said on this stream. A copy that is behind them missed a word. The first
+   * one comes right behind the words that `hello` goes on from, so that the page knows when it has caught up.
+   */
   | { type: 'ping'; data: { from: Positions } }
   | {
       type: 'list';

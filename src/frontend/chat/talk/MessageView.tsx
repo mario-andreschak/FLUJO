@@ -64,8 +64,13 @@ function useMessageTime(timestamp: number): { time: string; when: string } {
 function SendingState({ own }: { own: OwnMessage }) {
   const { t } = useI18n();
   const { onAction } = useTalk();
-  if (own.state === 'delivered' || own.state === 'waiting') return null;
-  if (own.state === 'sending' && !own.problem) return <p className={styles.sending}>{t('chat.talk.sending')}</p>;
+  if (own.state !== 'failed' && !own.problem) {
+    return (
+      <div className={styles.below}>
+        {own.state === 'sending' && <p className={`${styles.sending} ${styles.late}`}>{t('chat.talk.sending')}</p>}
+      </div>
+    );
+  }
   return (
     <div className={own.state === 'failed' ? styles.failed : styles.sending} role="status">
       <span>{t((own.problem?.key ?? 'chat.page.messageRefused') as TranslationKey)}</span>
@@ -96,6 +101,9 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
   const isMine = as === 'request' && speaker === undefined;
   const hasActions = as !== 'words' && !isOpen && !own;
 
+  const comeWithMouse = ({ pointerType }: PointerEvent<HTMLElement>) => {
+    if (pointerType === 'mouse') setActive(true);
+  };
   const leaveWithMouse = ({ pointerType, currentTarget }: PointerEvent<HTMLElement>) => {
     if (pointerType === 'mouse') setActive(currentTarget.matches(':focus-visible, :has(:focus-visible)'));
   };
@@ -116,7 +124,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
         styles.message, isMine ? styles.mine : styles[as === 'request' ? 'said' : as],
         message.disabled ? styles.leftOut : '',
       ].join(' ')}
-      onPointerEnter={() => setActive(true)}
+      onPointerEnter={comeWithMouse}
       onPointerLeave={leaveWithMouse}
       onFocus={() => setActive(true)}
       onBlur={leave}
