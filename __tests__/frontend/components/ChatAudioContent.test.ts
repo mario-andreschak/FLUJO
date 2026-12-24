@@ -2,7 +2,7 @@ import {
   buildApiContent,
   type Attachment,
   type ChatMessage,
-} from '@/frontend/components/Chat/chatApiContent';
+} from '@/shared/chatAttachments/apiContent';
 
 const audioMessage = (attachment: Attachment): ChatMessage => ({
   id: 'message',

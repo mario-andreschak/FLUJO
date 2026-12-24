@@ -39,8 +39,8 @@ import type { CapturedToolResource } from './toolCallPairing';
 import { buildSplitMessages, type SplitHalf } from './conversationSplit';
 import ChatInput from './ChatInput';
 import ChatProjectChip from '@/frontend/components/Projects/ChatProjectChip';
-import { buildApiContent, type Attachment, type ChatMessage } from './chatApiContent';
-export { buildApiContent, type Attachment, type ChatMessage } from './chatApiContent';
+import { buildApiContent, type Attachment, type ChatMessage } from '@/shared/chatAttachments/apiContent';
+export { buildApiContent, type Attachment, type ChatMessage } from '@/shared/chatAttachments/apiContent';
 import ApprovedMcpSkillsContext from './ApprovedMcpSkillsContext';
 import DevCanvasDock, { type CanvasDockLayout } from './DevCanvasDock'; // #216: docked MCP Apps canvas
 import {

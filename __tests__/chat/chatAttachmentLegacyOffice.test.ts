@@ -17,7 +17,7 @@ jest.mock('@/backend/services/chatAttachments/limits', () => ({
 import { POST } from '@/app/api/chat/attachments/route';
 import { prepareChatAttachment, type PreparedAttachment } from '@/backend/services/chatAttachments/prepare';
 import { fileToAttachment } from '@/frontend/components/Chat/attachmentIntake';
-import { buildApiContent } from '@/frontend/components/Chat/chatApiContent';
+import { buildApiContent } from '@/shared/chatAttachments/apiContent';
 
 const FIXTURES = path.join(process.cwd(), '__tests__', 'fixtures', 'chat-attachments');
 const fixture = (name: string) => readFile(path.join(FIXTURES, name));

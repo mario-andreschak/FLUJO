@@ -11,7 +11,7 @@ jest.mock('@/backend/services/chatAttachments/pdfPageImages', () => {
 import { modelHearsAudio } from '@/backend/services/chatAttachments/audioInput';
 import { cachedPdfPages } from '@/backend/services/chatAttachments/pdfPageImages';
 import { adaptMediaInputsForModel, modelReadsPdf, modelSeesImages, pagePictureCount } from '@/backend/services/chatAttachments/modelInput';
-import { buildApiContent, type Attachment } from '@/frontend/components/Chat/chatApiContent';
+import { buildApiContent, type Attachment } from '@/shared/chatAttachments/apiContent';
 import type { ChatAttachmentLimits } from '@/shared/chatAttachments/limits';
 
 const LIMITS: ChatAttachmentLimits = { maxFileBytes: 1 << 24, maxInlineBytes: 1 << 23, maxPages: 200, maxTextCharacters: 400_000 };
