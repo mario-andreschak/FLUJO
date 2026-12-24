@@ -45,6 +45,8 @@ export function loadLaunchEnvironment(directory, dev = false) {
  *  - NODE_OPTIONS gains `--use-system-ca` on Node versions that support it.
  *  - FLUJO_EXTRA_CA_CERTS is mirrored to NODE_EXTRA_CA_CERTS.
  *  - npm is configured to include devDependencies for source-built MCP servers.
+ *  - Next.js leaves SIGINT and SIGTERM to FLUJO's own shutdown (src/backend/init.ts). With its own handlers it ends
+ *    the process as soon as no request is open, while FLUJO still stops its tool servers and saves.
  * Pure apart from a one-time informational log on older Node builds.
  */
 export function buildLaunchEnv(baseEnv = process.env) {
@@ -58,6 +60,7 @@ export function buildLaunchEnv(baseEnv = process.env) {
     if (key.toLowerCase() === 'npm_config_include') delete env[key];
   }
   env.npm_config_include = 'dev';
+  env.NEXT_MANUAL_SIG_HANDLE = 'true';
 
   // Detect support empirically instead of sniffing the version number. This Set is the
   // authoritative list of flags THIS Node binary accepts inside NODE_OPTIONS, so it is

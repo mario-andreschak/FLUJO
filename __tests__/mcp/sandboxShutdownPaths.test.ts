@@ -253,8 +253,11 @@ posix('sandbox cleanup through the real shutdown paths', () => {
   }, 30_000);
 
   test('Ctrl+C: the SIGINT handler armed by startup finishes the same cleanup before it exits', async () => {
+    // Armed with `on`: Ctrl+C arrives twice, from the terminal and from the launcher, and a second one
+    // without a listener would end the process in the middle of the cleanup.
+    const on = jest.spyOn(process, 'on');
     await expect(ensureBackendInitialized()).rejects.toThrow('Startup stops after arming shutdown hooks.');
-    const armed = process.listeners('SIGINT').filter(listener => !signalListeners.get('SIGINT')!.has(listener));
+    const armed = on.mock.calls.flatMap(([signal, listener]) => String(signal) === 'SIGINT' ? [listener as (signal: string) => void] : []);
     expect(armed).toHaveLength(1);
     const sandbox = await connect(true);
     // What is left at the moment the handler exits the process.
@@ -264,6 +267,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
         return undefined as never;
       });
     });
+    armed[0]('SIGINT');
     armed[0]('SIGINT');
     expect(await atExit).toEqual({ code: 0, containers: [], controlFolder: false });
     await expectCleanedUp(sandbox);
