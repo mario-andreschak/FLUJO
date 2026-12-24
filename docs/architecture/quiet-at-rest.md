@@ -40,4 +40,4 @@ same.
 
 `npm run journey:at-rest` fills a throwaway FLUJO with 10,000 chats, 200 personas with 1,000 records each, 500 finished
 teams and workflows and 50 meetings, opens four windows and counts for ten minutes what is read and asked. It prints
-where each read came from.
+where each read came from. The ten minutes lie between two of the hourly cleanups of old records, which do read files.

@@ -27,8 +27,15 @@ export const USAGE = `Usage: node scripts/at-rest-acceptance.mjs [options]
 /** What reads the disk. Writes are listed too, but a file that is written had a reason. */
 const READS = /^(promises\.(open|readFile|readdir|opendir|stat|lstat|access|realpath)|handle\.(read|readFile|stat)|open|openSync|readFile|readFileSync|readdirSync|stat|statSync|lstat|lstatSync|existsSync|accessSync|readSync|fstatSync|realpath|realpathSync)$/;
 
+/** At these minutes of each hour FLUJO tidies up what became too old. FLUJO is watched between two of them. */
+const CLEANUP_MINUTES = [0, 31, 47, 53];
+const CLEANUP_TAKES = 2;
+
+/** Each window keeps a connection on which it hears what changed. Opening it again once is its sign of life. */
+const SIGNS_OF_LIFE = /^GET \/(v1\/chat\/stream|api\/fleet\/events)\b/;
+
 /** The windows a person leaves open, and what each shows. */
-export const WINDOWS = {
+const WINDOWS = {
   chat: `chat?conversation=${chatId(0)}`,
   personas: 'personas',
   waves: 'waves',
@@ -47,7 +54,7 @@ async function inParallel(jobs) {
 }
 
 /** The saved work of a person who has used FLUJO for years. Everything is finished. */
-export async function seedFinishedWork(dataDir, size = 1) {
+async function seedFinishedWork(dataDir, size = 1) {
   const amount = (full) => Math.max(1, Math.round(full * size));
   const db = path.join(dataDir, 'db');
   const start = Date.now() - 40 * 86_400_000;
@@ -213,7 +220,24 @@ export function requestName(method, url) {
   return `${method} ${pathname}${names.length ? `?${names.join('&')}` : ''}`;
 }
 
-export async function measure({ minutes = 10, settleMinutes = 4, size = 1 } = {}, log = console.log) {
+/** How many minutes to wait so that `minutes` fit between two cleanups; 0 when they never fit. */
+export function minutesUntilNoCleanup(minuteOfHour, minutes) {
+  for (let pause = 0; pause < 60; pause += 1) {
+    const from = minuteOfHour + pause - CLEANUP_TAKES;
+    if (CLEANUP_MINUTES.every((cleanup) => ((cleanup - from) % 60 + 60) % 60 > minutes + CLEANUP_TAKES)) return pause;
+  }
+  return 0;
+}
+
+/** What the windows asked for, without the one sign of life each may give. */
+export function askedAtRest(requestsByWindow) {
+  return Object.values(requestsByWindow).reduce((all, asked) => {
+    const alive = sum(asked, (name) => SIGNS_OF_LIFE.test(name));
+    return all + sum(asked) - Math.min(1, alive);
+  }, 0);
+}
+
+async function measure({ minutes = 10, settleMinutes = 4, size = 1 } = {}, log = console.log) {
   const work = mkdtempSync(path.join(os.tmpdir(), 'flujo-at-rest-'));
   const dataDir = path.join(work, 'data');
   const counts = path.join(work, 'counts');
@@ -249,6 +273,10 @@ export async function measure({ minutes = 10, settleMinutes = 4, size = 1 } = {}
     }
     log(`Waiting ${settleMinutes} minutes until FLUJO has started everything ...`);
     await wait(settleMinutes);
+    const now = new Date();
+    const pause = minutesUntilNoCleanup(now.getMinutes() + now.getSeconds() / 60, minutes);
+    if (pause > 0) log(`Waiting ${pause} minutes until the hourly cleanup is over ...`);
+    await wait(pause);
     const filesBefore = readCounts(counts);
     const requestsBefore = structuredClone(windows);
     log(`Watching for ${minutes} minutes ...`);
@@ -262,7 +290,7 @@ export async function measure({ minutes = 10, settleMinutes = 4, size = 1 } = {}
       secondsToOpen,
       fileReads: sum(calls, (name) => READS.test(name)),
       fileWrites: sum(calls, (name) => !READS.test(name)),
-      requests: Object.values(requests).reduce((all, asked) => all + sum(asked), 0),
+      requests: askedAtRest(requests),
       calls,
       requestsByWindow: requests,
       callSites: grown(filesBefore.sites, filesAfter.sites),
