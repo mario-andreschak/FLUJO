@@ -199,7 +199,7 @@ export async function prepareStandInHome(port, { config = [] } = {}) {
 
 /** The start-up switches FLUJO's ordinary conversation path uses. */
 export const FLUJO_APP_SERVER_ARGS = Object.freeze([
-  '-c', 'features.shell_tool=false', '-c', 'web_search="disabled"', '-c', 'tools.view_image=false',
+  '-c', 'features.shell_tool=false', '-c', 'web_search="disabled"', '-c', 'features.view_image=false',
   '-c', 'tools.experimental_request_user_input.enabled=false',
   '-c', 'features.default_mode_request_user_input=false', 'app-server',
 ]);

@@ -71,6 +71,13 @@ describe('app list saves take turns (#1577)', () => {
     expect(mockStored[0].args).toEqual(['changed.js']);
   });
 
+  it('does not store a name derived for the current screen', async () => {
+    const service = new MCPService();
+    await service.updateServerConfig('remote', app('remote', { shownName: 'github · Studio PC' }));
+
+    expect(mockStored[0].shownName).toBeUndefined();
+  });
+
   it('refuses the second of two adds with the same name instead of merging them', async () => {
     const service = new MCPService();
     const results = await Promise.all([

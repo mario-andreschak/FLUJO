@@ -376,19 +376,19 @@ describe('context-length overflow refit', () => {
     // A provider whose real window is smaller than anything FLUJO was told.
     const accepts = (messages: OpenAI.ChatCompletionMessageParam[]) => JSON.stringify(messages).length <= 250_000;
     createCompletionMock.mockImplementation((input: { messages: OpenAI.ChatCompletionMessageParam[] }) => {
-      calls.push(input.messages);
+      if (!String(input.messages[0].content).startsWith('You keep the running summary')) calls.push(input.messages);
       if (!accepts(input.messages)) return Promise.resolve({ completion: { error: { message: 'Prompt is too long' } } });
       return Promise.resolve({ completion: { id: 'cmpl-fit', object: 'chat.completion', created: 2, model: 'test-model',
         choices: [{ index: 0, finish_reason: 'stop', logprobs: null, message: { role: 'assistant', content: 'ok', refusal: null } }] } });
     });
     seedState('conv-learn-1');
     expect((await callModel('conv-learn-1')).success).toBe(true);
-    expect(createCompletionMock).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(2);
 
     // The model publishes no context window, yet the next turn is not refused again.
     seedState('conv-learn-2');
     expect((await callModel('conv-learn-2')).success).toBe(true);
-    expect(createCompletionMock).toHaveBeenCalledTimes(3);
+    expect(calls).toHaveLength(3);
     expect(accepts(calls[2])).toBe(true);
     expect(toolContentOf(calls[2])).toContain('flujo://run/conv-of/res-1');
 
@@ -397,7 +397,7 @@ describe('context-length overflow refit', () => {
     jest.spyOn(Date, 'now').mockReturnValue(later);
     seedState('conv-learn-3');
     expect((await callModel('conv-learn-3')).success).toBe(true);
-    expect(createCompletionMock).toHaveBeenCalledTimes(5);
+    expect(calls).toHaveLength(5);
     expect(toolContentOf(calls[3]).length).toBe(400_000);
   });
 

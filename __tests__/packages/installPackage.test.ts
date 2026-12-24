@@ -497,6 +497,18 @@ describe('installPackage — missing required secret is fail-soft', () => {
   });
 });
 
+describe('installPackage — a stored key that belongs to another address', () => {
+  it.each([['a new model', []], ['a model that is already here', [{ id: 'existing-model', displayName: 'My GPT' }]]])('installs %s and says that it needs a key', async (_, models) => {
+    loadModelsMock.mockResolvedValue(models);
+    addModelMock.mockResolvedValue({ success: true, keyNeeded: 'api.openai.com' });
+    updateModelMock.mockResolvedValue({ success: true, keyNeeded: 'api.openai.com' });
+    const summary = await installPackage({ source: 'registry', packageId: 'my-pkg', secrets: { API_KEY: 'sk-1' }, consentGranted: true });
+    expect(summary.ok).toBe(true);
+    expect(summary.disabled.find((d) => d.type === 'model')?.note)
+      .toBe('The saved key belongs to api.openai.com. Enter the key to use here.');
+  });
+});
+
 describe('installPackage — idempotent re-install', () => {
   it('updates existing entities in place rather than duplicating', async () => {
     seedLegacyFlowInstall();

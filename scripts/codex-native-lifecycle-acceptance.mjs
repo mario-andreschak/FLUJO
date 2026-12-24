@@ -84,7 +84,7 @@ if (process.argv[2] === '--worker') {
           if (input.compactThreadId) assert(policy, 'Use the emitted restrictive native policy');
           accountProcess = await startOwnedCodexAppServer({ executable: lease.executable,
             args: [...Object.entries(policy?.features ?? {}).flatMap(([name, value]) => ['-c', `features.${name}=${value}`]),
-              '-c', 'web_search="disabled"', '-c', 'tools.view_image=false',
+              '-c', 'web_search="disabled"', '-c', 'features.view_image=false',
               '-c', 'tools.experimental_request_user_input.enabled=false', 'app-server'],
             env: nativeEnvironment, cwd: prepared.workingDirectory, owner: {}, register: async () => {},
             onNotification: message => {

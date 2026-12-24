@@ -168,7 +168,7 @@ describe('proxyCallTool', () => {
       undefined,
       undefined,
       undefined,
-      'host',
+      'relay',
     );
   });
 
@@ -241,7 +241,7 @@ describe('proxyReadResource', () => {
     svc.readResource.mockResolvedValue({ success: true, data: resourceResult });
     const r = await proxyReadResource('srv', 'flujo://run/abc/123');
     expect(r).toEqual(resourceResult);
-    expect(svc.readResource).toHaveBeenCalledWith('srv', 'flujo://run/abc/123');
+    expect(svc.readResource).toHaveBeenCalledWith('srv', 'flujo://run/abc/123', 'relay');
   });
 
   it('throws a generic Error when the downstream connection fails (not McpError)', async () => {

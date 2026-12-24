@@ -12,6 +12,7 @@ import type { MCPToolParameterPresets } from '@/shared/types/mcp';
 interface PersonaAppToolsDialogProps {
   open: boolean;
   grant: PersonaAppGrant | null;
+  shownName?: string;
   workspaceRoots?: string[];
   busy: boolean;
   saveError?: string | null;
@@ -25,6 +26,7 @@ interface PersonaAppToolsDialogProps {
 export default function PersonaAppToolsDialog({
   open,
   grant,
+  shownName,
   workspaceRoots,
   busy,
   saveError,
@@ -84,7 +86,7 @@ export default function PersonaAppToolsDialog({
   return (
     <Dialog open={open} fullWidth maxWidth="lg" onClose={pending ? undefined : onClose} aria-describedby={helpId}>
       <DialogTitle>
-        {t('personas.apps.toolsTitle', { server: grant?.mcpServerName ?? '' })}
+        {t('personas.apps.toolsTitle', { server: shownName || (grant?.mcpServerName ?? '') })}
       </DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>

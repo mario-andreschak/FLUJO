@@ -17,6 +17,7 @@ import { bundledServerAddress } from './bundledServerAddress';
 import { ownMcpStringValue } from '@/utils/mcp/connectionData';
 import { moveRetiredRuntimeHomeDefault } from './runtimeHomeIsolation';
 import { withServerConfigTurn } from './serverConfigTurn';
+import { canonicalRealpath } from '@/utils/realpath';
 
 const log = createLogger('backend/services/mcp/shippedServerMigration');
 
@@ -400,7 +401,7 @@ async function pointsAtInstallationPackage(stored: StoredServer, descriptor: Shi
   const storedRoot = fold(path.resolve(stored.rootPath));
   if ([expected, formerCheckout].some(candidate => storedRoot === fold(path.resolve(candidate)))) return true;
   try {
-    const [actualRoot, expectedRoot] = await Promise.all([fs.realpath(stored.rootPath), fs.realpath(expected)]);
+    const [actualRoot, expectedRoot] = await Promise.all([canonicalRealpath(stored.rootPath), canonicalRealpath(expected)]);
     return fold(actualRoot) === fold(expectedRoot);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;

@@ -1431,14 +1431,28 @@ like every other owner write.
   next one.
 - Problems and activity lines name a linked machine the way this machine
   calls it (its name here, else its own name).
+- The newest 500 lines of the activity list are kept in `fleet/events.json`
+  with their ids, so the list survives a restart and an event stream goes on
+  after its last line. Calls between machines (`rpc`, the pulses on the map)
+  and the steps of making a machine are only kept in memory and never take the
+  place of a line. A burst is saved once, after two seconds, and a FLUJO that
+  shuts down saves what is left while it stops its tool servers. A line in the
+  file that cannot be used is left out; a damaged file starts an empty list.
+  While the file cannot be read, Fleet works and lists what happens now, tries
+  again with growing pauses, never writes over the file, and adds the saved
+  lines once it can read them.
 - A machine no route reaches ("cannot be reached right now", or an open line
   this machine keeps there that cannot connect) is put on the activity list
   once, and once more as a `machine.reachable` event ("can be reached again")
   when any route reaches it, however often the page, the open lines or the
   relays try it in between (#1947). `FleetLinkRecord.unreachableSince` keeps
   that it is away, so a restart neither repeats the first line nor loses the
-  second; linking the machine again starts afresh. Every other problem with a
-  linked machine is put on the list once until the machine answers again.
+  second; linking the machine again starts afresh.
+- A machine that takes too long to answer is slow, not away. Its timeout is
+  listed once and its next answer adds one "answers again" line.
+  `FleetLinkRecord.slowSince` keeps that state across a restart. Every other
+  problem with a linked machine is put on the list once until the machine
+  answers again.
 - In multi-user mode a linked machine's loopback call acts as the
   installation's first active admin; without one, or with a damaged accounts
   file, the call is refused with `PEER_REFUSED` saying so.
@@ -1754,6 +1768,15 @@ default one.
   - A tool server becomes a streamable tool server pointing at
     `/api/fleet/machines/[machineId]/mcp/[server]`, which passes MCP requests
     (with their session headers) to the other machine's `/mcp-proxy/[server]`.
+    A new app is saved under `<app>-<machine>` without an English `on`. If that
+    key already belongs to any other app, the machine id makes it distinct;
+    creating it is atomic, so another save that wins the same key is kept and
+    this save reloads the list and chooses another key. Existing `-on-` keys
+    stay unchanged. The Apps page, its windows, Quick Chat and the app pickers
+    show `<app> · <current machine name>` without changing the saved key, so a
+    machine rename follows everywhere. When two shown names would be alike, each
+    app of another machine also shows the short machine id, as models do:
+    `<app> · <machine> (abcdef)`. A name the person gave the app wins.
   - Both relays accept only the relay token that "use here" created for that
     machine (`<data>/fleet/relay.json` keeps hashes only). Each token belongs
     to the one model or tool server it was made for, in its workspace: a

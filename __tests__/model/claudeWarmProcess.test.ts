@@ -5,8 +5,12 @@
  * same start-up options, and must fall back to a normal start whenever it
  * cannot serve.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Options, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 
+jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: new Map() } }));
+
+import { acquireWorkspaceRunBarrier, withWorkspaceRunAdmission } from '@/backend/execution/flow/cancellationCoordinator';
 import {
   _claudeSpareCountForTests,
   claimClaudeSpare,
@@ -179,6 +183,60 @@ describe('claude warm process isolation', () => {
     await expect(d.canUseTool('mcp__flujo__lookup', {}, permissionContext())).resolves.toMatchObject({ behavior: 'deny' });
     await expect(d.toolHandler('lookup')({}, {})).resolves.toMatchObject({ isError: true });
     expect(bound.toolSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs every callback in the context of the request that claimed it, not of the one that parked it', async () => {
+    const requestOf = new AsyncLocalStorage<string>();
+    const spareProcess = fakeSpareProcess();
+    const seen: Array<string | undefined> = [];
+    const note = <T>(answer: T) => jest.fn(async () => { seen.push(requestOf.getStore()); return answer; });
+    const { delegates, readerOfProcess } = requestOf.run('earlier request', () => ({
+      ...prepare('key-a', spareProcess), readerOfProcess: AsyncLocalStorage.snapshot(),
+    }));
+    spareProcess.resolveClaimed({ cwd: '/w', sessionId: 's', sdkMcpSettled: true });
+    await requestOf.run('this request', () => claimClaudeSpare(takeClaudeSpare(shapeOf('key-a'))!, {
+      prompt: requestPrompt, cwd: '/w', signal: new AbortController().signal,
+      binding: {
+        canUseTool: note({ behavior: 'allow' as const }),
+        preToolUse: note({}), postToolBatch: note({}), sessionStart: note({}),
+        tools: new Map([['lookup', note({ content: [] })]]),
+      },
+    }));
+
+    const d = delegates();
+    const signal = new AbortController().signal;
+    await readerOfProcess(async () => {
+      await d.canUseTool('mcp__flujo__lookup', {}, permissionContext());
+      await d.preToolUse({ hook_event_name: 'PreToolUse' } as never, 'tool-1', { signal });
+      await d.postToolBatch({ hook_event_name: 'PostToolBatch' } as never, undefined, { signal });
+      await d.sessionStart({ hook_event_name: 'SessionStart' } as never, undefined, { signal });
+      await d.toolHandler('lookup')({}, {});
+    });
+    expect(seen).toEqual(Array(5).fill('this request'));
+  });
+
+  it('lets a Super-Exclusive run start its own sub-agent through a process an earlier run parked', async () => {
+    const spareProcess = fakeSpareProcess();
+    const { delegates, readerOfProcess } = await withWorkspaceRunAdmission({ runId: 'earlier run' }, async () => ({
+      ...prepare('key-a', spareProcess), readerOfProcess: AsyncLocalStorage.snapshot(),
+    }));
+    spareProcess.resolveClaimed({ cwd: '/w', sessionId: 's', sdkMcpSettled: true });
+
+    const release = acquireWorkspaceRunBarrier('holder');
+    const gaveUp = new AbortController();
+    try {
+      const startsSubAgent = async () => withWorkspaceRunAdmission({ runId: 'sub-agent', signal: gaveUp.signal },
+        async () => ({ content: [{ type: 'text' as const, text: 'the sub-agent ran' }] }));
+      await withWorkspaceRunAdmission({ runId: 'holder' }, () => claimClaudeSpare(takeClaudeSpare(shapeOf('key-a'))!, {
+        prompt: requestPrompt, cwd: '/w', signal: new AbortController().signal,
+        binding: { ...binding(), tools: new Map([['sub_agent', startsSubAgent]]) },
+      }));
+      const answer = readerOfProcess(() => delegates().toolHandler('sub_agent')({}, {}));
+      setImmediate(() => gaveUp.abort(new Error('The sub-agent waits for the run that started it.')));
+      await expect(answer).resolves.toMatchObject({ content: [{ text: 'the sub-agent ran' }] });
+    } finally {
+      release();
+    }
   });
 
   it('stops the parked process when the claiming request is stopped', async () => {

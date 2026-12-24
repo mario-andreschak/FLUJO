@@ -54,3 +54,16 @@ describe('a list the server read before a change was saved', () => {
     expect(await flowService.loadFlows({ refresh: true })).toEqual([after]);
   });
 });
+
+it('says that an agent is gone only when the server says so', async () => {
+  const previousFetch = global.fetch;
+  global.fetch = jest.fn()
+    .mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({ error: 'not found' }) })
+    .mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({ error: 'Internal server error' }) });
+  try {
+    expect(await flowService.getFlow('gone')).toBeNull();
+    await expect(flowService.getFlow('unreadable')).rejects.toThrow('Internal server error');
+  } finally {
+    global.fetch = previousFetch;
+  }
+});

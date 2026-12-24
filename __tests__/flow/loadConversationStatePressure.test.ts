@@ -24,3 +24,10 @@ it('propagates snapshot pressure through both cold load modes without recovery o
   await expect(loadConversationStateReadOnly('snapshot-pressure')).rejects.toMatchObject({ status: 503 });
   expect(FlowExecutor.conversationStates.has('snapshot-pressure')).toBe(false);
 });
+
+it('tells a failed read from an unknown chat when the caller asks for it', async () => {
+  const failure = Object.assign(new Error('busy'), { code: 'EBUSY' });
+  jest.mocked(loadItem).mockRejectedValue(failure);
+  await expect(loadConversationStateReadOnly('unreadable')).resolves.toBeUndefined();
+  await expect(loadConversationStateReadOnly('unreadable', undefined, { throwOnReadError: true })).rejects.toBe(failure);
+});

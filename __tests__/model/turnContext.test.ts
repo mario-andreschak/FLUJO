@@ -2,8 +2,8 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import { requestFill, type ContextBudget } from '@/backend/execution/flow/context/budget';
 import { appendToArchive, MAX_CHILDREN, MAX_LEAF_BYTES, writeArchiveTree, type ArchiveEntry, type ArchiveNode, type PersistArchiveNode } from '@/backend/execution/flow/context/archive';
-import { validateContextCheckpoints, type ContextCheckpoint } from '@/backend/execution/flow/context/checkpoint';
-import { buildTurnContext, CONTEXT_CHECKPOINT_ID, type TurnContextDeps } from '@/backend/execution/flow/context/turnContext';
+import { validateContextCheckpoints, type ContextCheckpoint, type PreparedFold } from '@/backend/execution/flow/context/checkpoint';
+import { buildTurnContext, CONTEXT_CHECKPOINT_ID, prepareFold, type TurnContextDeps } from '@/backend/execution/flow/context/turnContext';
 import { COMPACTION_SUMMARY_MARKER } from '@/backend/execution/flow/handlers/summarizingCompaction';
 
 let sequence = 0;
@@ -184,6 +184,300 @@ describe('turn-based context', () => {
     expect(second.rolled).toBe(true);
     expect(seen).toContain(first.checkpoint!.summary);
     expect(String(second.wire[2].content)).toContain(second.checkpoint!.summary);
+  });
+
+  describe('a summary that failed', () => {
+    const budget = characterBudget(60_000);
+    const asked = (messages: readonly FlujoChatMessage[]) => messages.filter(message => message.role === 'user').map(message => message.id);
+    const foldedRequests = (messages: readonly FlujoChatMessage[], checkpoint: ContextCheckpoint) =>
+      asked(messages.slice(0, messages.findIndex(message => message.id === checkpoint.boundaryId) + 1));
+    /** The turns one summary request was given, by the id each turn line quotes. */
+    const offered = (folded: string) => [...folded.matchAll(/^Turn \d+ .*?\[(user-\d+)\]/gm)].map(match => match[1]);
+
+    it('is made up for: the next fold offers its turns again, before the new ones', async () => {
+      const messages = [system()];
+      for (let index = 0; index < 40; index++) messages.push(...turn(`Task ${index}`, 4, 400));
+      const first = await buildTurnContext({ messages, budget }, { summarize: async () => undefined });
+      expect(first.checkpoint!.summary).toBe('');
+      for (let index = 40; index < 80; index++) messages.push(...turn(`Task ${index}`, 4, 400));
+
+      const requests: string[] = [];
+      const second = await buildTurnContext({ messages, budget, previous: first.checkpoint }, {
+        summarize: async ({ folded }) => { requests.push(folded); return 'Everything so far.'; },
+      });
+
+      expect(requests.flatMap(offered)).toEqual(foldedRequests(messages, second.checkpoint!));
+      expect(second.checkpoint!.summary).toBe('Everything so far.');
+    });
+
+    it('is made up for in several requests when many folds went without one', async () => {
+      const messages = [system()];
+      let checkpoint: ContextCheckpoint | undefined;
+      for (let round = 0; round < 8; round++) {
+        for (let index = 0; index < 40; index++) messages.push(...turn(`Round ${round} task ${index}: ${'detail '.repeat(60)}`, 1, 100));
+        checkpoint = (await buildTurnContext({ messages, budget, previous: checkpoint }, { summarize: async () => undefined })).checkpoint;
+      }
+      for (let index = 0; index < 40; index++) messages.push(...turn(`Last task ${index}`, 4, 400));
+
+      const requests: Array<{ folded: string; previousSummary: string }> = [];
+      const result = await buildTurnContext({ messages, budget, previous: checkpoint }, {
+        summarize: async ({ folded, previousSummary }) => {
+          requests.push({ folded, previousSummary });
+          return `Summary ${requests.length}.`;
+        },
+      });
+
+      expect(requests.length).toBeGreaterThan(2);
+      for (const request of requests) expect(request.folded.length).toBeLessThanOrEqual(0.4 * 60_000);
+      expect(requests.map(request => request.previousSummary)).toEqual(['', ...requests.slice(1).map((_, index) => `Summary ${index + 1}.`)]);
+      expect(requests.flatMap(request => offered(request.folded))).toEqual(foldedRequests(messages, result.checkpoint!));
+      expect(result.checkpoint!.summary).toBe(`Summary ${requests.length}.`);
+    });
+
+    it('is made up for inside one long turn, step by step', async () => {
+      const messages = [system(), user('Keep going until every file is migrated.')];
+      for (let index = 0; index < 150; index++) messages.push(...step(`step ${index} `.padEnd(300, '.')));
+      const first = await buildTurnContext({ messages, budget }, { summarize: async () => undefined });
+      expect(first.checkpoint!.open).toBeDefined();
+      for (let index = 150; index < 300; index++) messages.push(...step(`step ${index} `.padEnd(300, '.')));
+
+      const requests: string[] = [];
+      const second = await buildTurnContext({ messages, budget, previous: first.checkpoint }, {
+        summarize: async ({ folded }) => { requests.push(folded); return 'The first files are migrated.'; },
+      });
+
+      const boundary = messages.findIndex(message => message.id === second.checkpoint!.boundaryId);
+      const calls = messages.slice(0, boundary + 1).flatMap(message => (message.role === 'tool' ? [message.tool_call_id] : []));
+      expect([...requests.join('\n').matchAll(/"call_id":"([^"]+)"/g)].map(match => match[1])).toEqual(calls);
+    });
+
+    it.each([1, 2, 3])('and is being made up for loses no turn when request %i fails once', async failing => {
+      const messages = [system()];
+      let checkpoint: ContextCheckpoint | undefined;
+      for (let round = 0; round < 8; round++) {
+        for (let index = 0; index < 40; index++) messages.push(...turn(`Round ${round} task ${index}: ${'detail '.repeat(60)}`, 1, 100));
+        checkpoint = (await buildTurnContext({ messages, budget, previous: checkpoint }, { summarize: async () => undefined })).checkpoint;
+      }
+      for (let index = 0; index < 40; index++) messages.push(...turn(`Last task ${index}`, 4, 400));
+
+      let calls = 0;
+      const summarizedTurns: string[] = [];
+      const result = await buildTurnContext({ messages, budget, previous: checkpoint }, {
+        summarize: async ({ folded }) => {
+          if (++calls === failing) return undefined;
+          summarizedTurns.push(...offered(folded));
+          return 'Everything so far.';
+        },
+      });
+
+      expect(summarizedTurns).toEqual(foldedRequests(messages, result.checkpoint!));
+      expect(result.checkpoint!.summarizedThroughId).toBe(result.checkpoint!.boundaryId);
+    });
+
+    it('for one fold loses no turn when the next fold fails once too', async () => {
+      const messages = [system()];
+      for (let index = 0; index < 40; index++) messages.push(...turn(`Task ${index}`, 4, 400));
+      const first = await buildTurnContext({ messages, budget }, { summarize: async () => undefined });
+      for (let index = 40; index < 80; index++) messages.push(...turn(`Task ${index}`, 4, 400));
+
+      let calls = 0;
+      const summarizedTurns: string[] = [];
+      const second = await buildTurnContext({ messages, budget, previous: first.checkpoint }, {
+        summarize: async ({ folded }) => {
+          if (++calls === 1) return undefined;
+          summarizedTurns.push(...offered(folded));
+          return 'Everything so far.';
+        },
+      });
+
+      expect(summarizedTurns).toEqual(foldedRequests(messages, second.checkpoint!));
+    });
+
+    it('goes on without only the part that the model refuses again, and stays behind while nothing works', async () => {
+      const messages = [system()];
+      let checkpoint: ContextCheckpoint | undefined;
+      for (let round = 0; round < 8; round++) {
+        for (let index = 0; index < 40; index++) {
+          messages.push(...turn(`Round ${round} task ${index}: ${round === 4 && index === 0 ? 'POISON' : 'detail '.repeat(60)}`, 1, 100));
+        }
+        checkpoint = (await buildTurnContext({ messages, budget, previous: checkpoint }, { summarize: async () => undefined })).checkpoint;
+      }
+      expect(checkpoint!.foldedTurns).toBeGreaterThan(0);
+      expect(checkpoint!.summarizedThroughId).toBeUndefined();
+      for (let index = 0; index < 40; index++) messages.push(...turn(`Last task ${index}`, 4, 400));
+
+      const requests: string[] = [];
+      const summarizedTurns: string[] = [];
+      const result = await buildTurnContext({ messages, budget, previous: checkpoint }, {
+        summarize: async ({ folded }) => {
+          requests.push(folded);
+          if (folded.includes('POISON')) return undefined;
+          summarizedTurns.push(...offered(folded));
+          return 'Everything else.';
+        },
+      });
+
+      const expected = foldedRequests(messages, result.checkpoint!);
+      const refused = requests.filter(folded => folded.includes('POISON')).at(-1)!;
+      expect(summarizedTurns).toEqual(expected.filter(turnId => !offered(refused).includes(turnId)));
+      expect(refused.length).toBeLessThanOrEqual(0.2 * 60_000 + 1_000);
+      expect(result.checkpoint!.summarizedThroughId).toBe(result.checkpoint!.boundaryId);
+    });
+
+    it('does not hold up the summary for good when it is the old turns the model refuses', async () => {
+      const messages = [system(), ...turn('POISON', 1, 100)];
+      for (let index = 0; index < 40; index++) messages.push(...turn(`Task ${index}`, 4, 400));
+      const summarize = async ({ folded }: { folded: string }) => (folded.includes('POISON') ? undefined : `Up to ${offered(folded).at(-1)}.`);
+      const first = await buildTurnContext({ messages, budget }, { summarize });
+      expect(first.checkpoint!.summary).toBe('');
+      for (let index = 40; index < 80; index++) messages.push(...turn(`Task ${index}`, 4, 400));
+
+      const second = await buildTurnContext({ messages, budget, previous: first.checkpoint }, { summarize });
+
+      expect(second.checkpoint!.summary).toBe(`Up to ${foldedRequests(messages, second.checkpoint!).at(-1)}.`);
+    });
+
+    it('in a checkpoint of an older version is made up for, while a summary it does hold is never written again', async () => {
+      const messages = [system()];
+      for (let index = 0; index < 40; index++) messages.push(...turn(`Task ${index}`, 4, 400));
+      const { checkpoint } = await buildTurnContext({ messages, budget });
+      const { summarizedThroughId: _notKnownThen, ...saved } = checkpoint!;
+      for (let index = 40; index < 80; index++) messages.push(...turn(`Task ${index}`, 4, 400));
+      const firstOffered = async (previous: ContextCheckpoint) => {
+        const requests: string[] = [];
+        await buildTurnContext({ messages, budget, previous }, { summarize: async ({ folded }) => { requests.push(folded); return 'Summary.'; } });
+        return offered(requests[0])[0];
+      };
+
+      expect(await firstOffered(saved)).toBe(asked(messages)[0]);
+      expect(await firstOffered({ ...saved, summary: 'What an older version wrote.' })).toBe(asked(messages)[saved.foldedTurns]);
+    });
+  });
+
+  describe('a summary written ahead', () => {
+    const budget = characterBudget(60_000);
+    const cost = { calls: 1, latencyMs: 10 };
+    const ahead = { summarize: async () => 'Written ahead.' };
+    const refuse = jest.fn(async () => 'Written while the person waited.');
+    /** Adds turns until the request is at `fill` of the budget. */
+    const growTo = async (messages: FlujoChatMessage[], fill: number, previous?: ContextCheckpoint) => {
+      while ((await buildTurnContext({ messages, budget, previous, rollAtFill: 1 })).fillBefore < fill) {
+        messages.push(...turn(`Task ${messages.length}`, 2, 300));
+      }
+    };
+    const prepare = async (messages: FlujoChatMessage[], previous?: ContextCheckpoint, existing?: PreparedFold) => {
+      const prepared = await prepareFold({ messages, budget, previous }, existing, ahead);
+      return prepared && { ...prepared, cost };
+    };
+
+    beforeEach(() => refuse.mockClear());
+
+    it('is used by the request that folds, which then asks for none', async () => {
+      const messages = [system()];
+      let previous: ContextCheckpoint | undefined;
+      for (let round = 0; round < 3; round++) {
+        await growTo(messages, 0.55, previous);
+        expect(await prepare(messages, previous)).toBeUndefined();
+        await growTo(messages, 0.62, previous);
+        const prepared = await prepare(messages, previous);
+        expect(prepared).toBeDefined();
+        expect(await prepare(messages, previous, prepared)).toBeUndefined();
+
+        const between = await buildTurnContext({ messages, budget, previous }, { summarize: refuse, prepared: async () => prepared });
+        expect(between.rolled).toBe(false);
+        await growTo(messages, 0.76, previous);
+        const result = await buildTurnContext({ messages, budget, previous }, { summarize: refuse, prepared: async () => prepared });
+
+        expect(result.adopted).toBe(prepared);
+        expect(result.checkpoint).toMatchObject({ boundaryId: prepared!.boundaryId, summary: 'Written ahead.', summarizedThroughId: prepared!.boundaryId });
+        expect(result.fillAfter).toBeLessThan(0.62);
+        expect(wireFill(budget, result.wire)).toBeLessThanOrEqual(1);
+        expectWellFormed(result.wire);
+        previous = result.checkpoint;
+      }
+      expect(refuse).not.toHaveBeenCalled();
+    });
+
+    it('is written inside a long turn too, and folds at a finished step', async () => {
+      const messages = [system(), user('Keep going until every file is migrated.')];
+      const grow = async (fill: number) => {
+        while (wireFill(budget, messages) < fill) messages.push(...step(`step ${messages.length} `.padEnd(300, '.')));
+      };
+      await grow(0.65);
+      const prepared = await prepare([...messages, step('')[0]]);
+      await grow(0.8);
+      const result = await buildTurnContext({ messages, budget }, { summarize: refuse, prepared: async () => prepared });
+      expect(result.adopted).toBe(prepared);
+      expect(result.checkpoint!.open!.id).toBe(messages[1].id);
+      expect(result.wire.filter(message => message.role === 'user')).toEqual([messages[1]]);
+      expectWellFormed(result.wire);
+      expect(refuse).not.toHaveBeenCalled();
+    });
+
+    it('is dropped when a message it covers changed, or the checkpoint it goes on from did', async () => {
+      const messages = [system()];
+      await growTo(messages, 0.62);
+      const prepared = await prepare(messages);
+      await growTo(messages, 0.76);
+      const adopts = async (history: FlujoChatMessage[], previous?: ContextCheckpoint) =>
+        (await buildTurnContext({ messages: history, budget, previous }, { summarize: refuse, prepared: async () => prepared })).adopted;
+
+      expect(await adopts(messages)).toBe(prepared);
+      expect(refuse).not.toHaveBeenCalled();
+
+      const edited = messages.map((message, index) => (index === 1 ? { ...message, content: 'Something else' } as FlujoChatMessage : message));
+      expect(await adopts(edited)).toBeUndefined();
+      expect(refuse).toHaveBeenCalled();
+      expect(await prepare(edited, undefined, prepared)).toBeDefined();
+
+      const { checkpoint } = await buildTurnContext({ messages, budget }, ahead);
+      await growTo(messages, 0.76, checkpoint);
+      expect(await adopts(messages, checkpoint)).toBeUndefined();
+      expect(await adopts(messages.slice(0, messages.findIndex(message => message.id === prepared!.boundaryId) + 1).concat(turn('Went back', 60, 600)))).toBe(prepared);
+      expect(await adopts(messages.slice(0, 3).concat(turn('Went back further', 60, 600)))).toBeUndefined();
+    });
+
+    it('holds what it covers when only part of it could be written, and the next one goes on from there', async () => {
+      const messages = [system()];
+      let previous: ContextCheckpoint | undefined;
+      for (let round = 0; round < 8; round++) {
+        for (let index = 0; index < 40; index++) messages.push(...turn(`Round ${round} task ${index}: ${'detail '.repeat(60)}`, 1, 100));
+        previous = (await buildTurnContext({ messages, budget, previous }, { summarize: async () => undefined })).checkpoint;
+      }
+      await growTo(messages, 0.65, previous);
+      let calls = 0;
+      const partly = await prepareFold({ messages, budget, previous }, undefined, { summarize: async () => (++calls === 1 ? 'The oldest turns.' : undefined) });
+      expect(partly!.summary).toBe('The oldest turns.');
+      expect(partly!.summarizedThroughId).not.toBe(partly!.boundaryId);
+
+      await growTo(messages, 0.76, previous);
+      const result = await buildTurnContext({ messages, budget, previous }, { summarize: refuse, prepared: async () => ({ ...partly!, cost }) });
+      expect(refuse).not.toHaveBeenCalled();
+      expect(result.checkpoint!.summarizedThroughId).toBe(partly!.summarizedThroughId);
+      expect(String(result.wire[2].content)).toContain(`(It ends at [${partly!.summarizedThroughId}]`);
+    });
+
+    it('is tried once per fold when it fails, and the request that folds writes its own', async () => {
+      const messages = [system()];
+      await growTo(messages, 0.62);
+      const failed = await prepareFold({ messages, budget }, undefined, { summarize: async () => undefined });
+      expect(failed!.summary).toBe('');
+      await growTo(messages, 0.7);
+      expect(await prepare(messages, undefined, { ...failed!, cost })).toBeUndefined();
+      await growTo(messages, 0.76);
+      const result = await buildTurnContext({ messages, budget }, { summarize: refuse, prepared: async () => ({ ...failed!, cost }) });
+      expect(result.adopted).toBeUndefined();
+      expect(result.checkpoint!.summary).toBe('Written while the person waited.');
+    });
+
+    it('is not used when the person asks to fold everything now', async () => {
+      const messages = [system()];
+      await growTo(messages, 0.62);
+      const prepared = await prepare(messages);
+      const result = await buildTurnContext({ messages, budget, force: true }, { summarize: refuse, prepared: async () => prepared });
+      expect(result.adopted).toBeUndefined();
+      expect(result.checkpoint!.boundaryId).not.toBe(prepared!.boundaryId);
+    });
   });
 
   it('folds on request even when the history is small', async () => {

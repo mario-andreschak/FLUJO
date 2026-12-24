@@ -69,6 +69,8 @@ export function workspaceHeaderForReference(workspace: string): string | null {
     : `x-flujo-workspace: ${workspace}`;
 }
 
+const KEY_STAYS_HOME = 'A stored key, also a workspace variable that saved models use, stays at the address and provider it was saved for: at another one the rest is saved and ApiKey comes back empty. Send keyChosenHere: true when the person chose the variable for this address.';
+
 const CURATED_GROUPS: ApiGroup[] = [
   {
     id: 'workspaces',
@@ -235,6 +237,13 @@ const CURATED_GROUPS: ApiGroup[] = [
       },
       {
         method: 'GET',
+        path: '/v1/chat/conversations/{conversationId}/flow',
+        summary:
+          'The agent a conversation works with: its own copy when it has one (Quick Chats, helpers, runs started through the API), otherwise the saved agent. A finished conversation gets the saved agent as its last run used it.',
+        response: 'Flow · 404 unknown conversation or deleted agent',
+      },
+      {
+        method: 'GET',
         path: '/v1/chat/conversations/{conversationId}/events',
         summary:
           'Server-Sent Events stream of execution events (node:enter/exit, message, usage, run:*). Supports Last-Event-ID reconnect.',
@@ -314,13 +323,14 @@ const CURATED_GROUPS: ApiGroup[] = [
         summary: 'GET lists all models; POST creates a model (409 on duplicate name, 201 on success).',
         paramsLabel: 'Body',
         params: [{ name: 'model', type: 'Model', required: true, description: 'Model config (POST). Secrets are stored encrypted.' }],
-        notes: ['Stored API keys are masked before reaching the frontend — never expect a clear-text key in a response.'],
+        notes: ['Stored API keys are masked before reaching the frontend — never expect a clear-text key in a response.', KEY_STAYS_HOME],
       },
       {
         method: 'GET',
         alsoMethods: ['PUT', 'DELETE'],
         path: '/api/model/{id}',
         summary: 'GET / PUT / DELETE a single model. The path id is authoritative on PUT. DELETE returns 204.',
+        notes: [KEY_STAYS_HOME],
       },
       {
         method: 'POST',
@@ -678,7 +688,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         summary: 'GET loads an item by StorageKey (with optional default); POST saves; DELETE clears.',
         paramsLabel: 'Query',
         params: [
-          { name: 'key', type: 'StorageKey', required: true, description: 'Storage key.' },
+          { name: 'key', type: 'StorageKey', required: true, description: 'Storage key. Keys that hold secrets or have their own route (models, mcp_servers, flows, global_env_vars, encryption_key) are rejected.' },
           { name: 'defaultValue', type: 'JSON', description: 'Returned when the key is missing (GET).' },
         ],
       },
@@ -767,7 +777,8 @@ const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'PATCH /v1/chat/conversations/{conversationId}/edit-state': { paramsLabel: 'Body', params: [p('messageId', 'string', 'Message to edit (send with content).'), p('content', 'string', 'New message text.'), p('currentNodeId', 'string', 'Node to run next.')], response: '{ success, debugState } · 400 nothing to apply · 404 · 409 not paused' },
   'GET /api/model': { response: 'Model[] (credentials masked)' },
   'GET /api/model/{id}': { response: 'Model (credentials masked) · 404' },
-  'POST /api/model/provider': { paramsLabel: 'Body', params: [p('baseUrl', 'string', 'Provider URL (not needed for native CLI/SDK profiles).'), p('modelId', 'string', 'Saved model whose stored key should be used.'), p('searchTerm', 'string', 'Filter (max 200).'), p('apiKey', 'string', 'Key for a model that is not saved yet; never echoed back.'), p('profileId', 'string', 'Provider profile id.')], response: '{ models: [{ id, name, description?, contextWindow?, maxTokens?, reasoningEfforts?, serviceTiers? }] } · 400 · 500' },
+  'POST /api/model/provider': { paramsLabel: 'Body', params: [p('baseUrl', 'string', 'Provider URL (not needed for native CLI/SDK profiles).'), p('modelId', 'string', 'Saved model whose stored key should be used.'), p('searchTerm', 'string', 'Filter (max 200).'), p('apiKey', 'string', 'Key for a model that is not saved yet; never echoed back.'), p('profileId', 'string', 'Provider profile id.'), p('keyChosenHere', 'boolean', 'The person chose the workspace variable in apiKey for this address. Otherwise a stored key is used only at the address and provider it was saved for.')], response: '{ models: [{ id, name, description?, contextWindow?, maxTokens?, reasoningEfforts?, serviceTiers? }] } · 400 · 500' },
+  'POST /api/model/test': { paramsLabel: 'Body', params: [p('modelId', 'string', 'Saved model to test. The other fields replace its values.'), p('name', 'string', 'Technical name; needed without modelId.'), p('baseUrl', 'string', 'Address to test.'), p('provider', 'string', 'Provider to test.'), p('apiKey', 'string', 'Key for this test; never echoed back.'), p('keyChosenHere', 'boolean', 'The person chose the workspace variable in apiKey for this address. Otherwise a stored key is tested only at the address and provider it was saved for.')] },
   'GET /api/flow': { response: 'Flow[]' },
   'GET /api/flow/{id}': { response: 'Flow · 404' },
   'POST /api/flow/prompt-renderer': { paramsLabel: 'Body', params: [p('flowId', 'string', 'Agent id.', true), p('nodeId', 'string', 'Node to render.', true), p('options', 'object', '{ renderMode?, includeConversationHistory?, excludeModelPrompt?, excludeStartNodePrompt?, excludeSystemPrompt?, excludeSystemPromptSections? }')], response: '{ prompt } · 400 · 500' },
@@ -787,7 +798,7 @@ const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'POST /api/oauth/reset': { paramsLabel: 'Body', params: [p('serverName', 'string', 'Server whose stored OAuth tokens are removed.', true)], response: '{ success, message } · 400 · 404' },
   'GET /api/env': { paramsLabel: 'Query', params: [p('key', 'string', 'One variable.'), p('includeSecrets', 'boolean', 'Unmask secret values (local owner only).')], response: '{ variables: { [name]: { value, metadata } } } or { value, metadata } for one key; secrets masked by default' },
   'POST /api/encryption/secure': { paramsLabel: 'Body', params: [p('action', "'status' | 'initialize' | 'initialize_default' | 'change_password' | 'authenticate' | 'logout' | 'encrypt' | 'verify_password' | 'check_initialized' | 'check_user_encryption' | 'get_encryption_type'", 'Operation; password-bearing actions take their password fields in the body.', true)], response: 'Depends on action, e.g. { initialized, locked, protection } for status, { success, token } for authenticate · 400 · 401 · 409 · 423' },
-  'GET /api/storage': { paramsLabel: 'Query', params: [p('key', 'string', 'Storage key (reserved keys are rejected).', true), p('defaultValue', 'string', 'JSON value returned when the key is unset.')], response: '{ value } · 400 · 500' },
+  'GET /api/storage': { paramsLabel: 'Query', params: [p('key', 'string', 'Storage key (reserved keys are rejected).', true), p('defaultValue', 'string', 'JSON value returned when the key is unset.')], response: '{ value } · 400 · 423 · 500' },
   'POST /api/backup': { paramsLabel: 'Body', params: [p('selections', 'string[]', "Any of 'models', 'mcpServers', 'flows', 'chatHistory', 'settings', 'globalEnvVars'.", true)], response: 'application/zip (flujo-backup.zip), X-Flujo-Backup-Status: complete | partial; credentials omitted · 400 · 403' },
   'POST /api/restore': { paramsLabel: 'Form data', params: [p('file', 'file', 'The backup zip.', true), p('selections', 'string', 'JSON array of sections to restore.', true)], response: "{ success, status: 'complete' | 'partial' | 'failed' | 'empty', selectionResults } · 400 · 409 · 500" },
   'GET /api/init': { response: '{ success, message } · 500 { success: false, error }' },

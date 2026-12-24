@@ -383,6 +383,28 @@ tester.run('no-adhoc-startup-error-match', rules['no-adhoc-startup-error-match']
   ],
 });
 
+tester.run('realpath-through-helper', rules['realpath-through-helper'], {
+  valid: [
+    "import { realpath } from '@/utils/realpath'; if (await realpath(folder) !== folder) refuse();",
+    "import { canonicalRealpath } from '@/utils/realpath'; const same = await canonicalRealpath(a) === await canonicalRealpath(b);",
+    "import { promises as fs } from 'node:fs'; await fs.lstat(folder);",
+    "sftp.realpath('.', done);",
+  ],
+  invalid: [
+    {
+      code: "import { promises as fs } from 'node:fs'; if (path.relative(directory, await fs.realpath(directory)) !== '') refuse();",
+      errors: [{ messageId: 'direct' }],
+    },
+    { code: "import fs from 'node:fs/promises'; await fs.realpath(target);", errors: [{ messageId: 'direct' }] },
+    { code: "import fs from 'fs'; const parent = await fs.promises.realpath(folder);", errors: [{ messageId: 'direct' }] },
+    { code: "import * as fs from 'node:fs'; fs.realpath(target, done);", errors: [{ messageId: 'direct' }] },
+    { code: "import { realpath } from 'node:fs/promises';", errors: [{ messageId: 'direct' }] },
+    { code: "import fs from 'fs'; const { realpath } = fs.promises;", errors: [{ messageId: 'direct' }] },
+    { code: "const { promises: files } = require('node:fs'); files.realpath(target);", errors: [{ messageId: 'direct' }] },
+    { code: "const resolved = (await import('node:fs/promises')).realpath(target);", errors: [{ messageId: 'direct' }] },
+  ],
+});
+
 tester.run('no-hand-rolled-file-retry', rules['no-hand-rolled-file-retry'], {
   valid: [
     "await retryTransientFileOperation(() => fs.readFile(file, 'utf8'), { label: 'storage-read' });",

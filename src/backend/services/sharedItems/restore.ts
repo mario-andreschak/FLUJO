@@ -18,7 +18,8 @@ import { restoreSecrets } from './secrets';
  *
  * History snapshots hold no secrets. Every masked value takes the value stored
  * now at the same place, and the save paths read a remaining `********` as
- * "keep the stored secret", so a restore changes settings but never a key.
+ * "keep the stored secret". Only a model version at another address or provider
+ * loses its key, because a stored key never goes elsewhere; `keyNeeded` says so.
  */
 
 export class RestoreError extends Error {
@@ -35,6 +36,8 @@ export class RestoreError extends Error {
 export interface RestoreResult {
   /** The item as stored after the restore. */
   readonly item: unknown;
+  /** The restored model has no key now: the stored one belongs to this other place. */
+  readonly keyNeeded?: string;
   /** The new history entry (`null` only if history could not be written; the restore itself was saved). */
   readonly entry: HistoryEntry | null;
 }
@@ -67,11 +70,12 @@ async function saveFlowVersion(itemId: string, merged: object, current: Record<s
   return flow;
 }
 
-async function saveModelVersion(itemId: string, merged: object, current: Record<string, unknown> | null): Promise<unknown> {
+async function saveModelVersion(itemId: string, merged: object,
+  current: Record<string, unknown> | null): Promise<{ item: unknown; keyNeeded?: string }> {
   const model: Model = { ...(merged as Model), id: itemId };
   const result = current ? await modelService.updateModel(model) : await modelService.addModel(model);
   if (!result.success) throw failure('model', result.error);
-  return loadSharedItem('model', itemId);
+  return { item: await loadSharedItem('model', itemId), keyNeeded: result.keyNeeded };
 }
 
 async function saveMcpVersion(itemId: string, merged: object): Promise<unknown> {
@@ -98,12 +102,13 @@ export async function restoreHistoryEntry(editor: SharedEditor, kind: SharedItem
   }
   const merged: object = restored;
   let item: unknown;
+  let keyNeeded: string | undefined;
   switch (kind) {
     case 'flow':
       item = await saveFlowVersion(itemId, merged, current);
       break;
     case 'model':
-      item = await saveModelVersion(itemId, merged, current);
+      ({ item, keyNeeded } = await saveModelVersion(itemId, merged, current));
       break;
     case 'mcp-server':
       item = await saveMcpVersion(itemId, merged);
@@ -112,5 +117,5 @@ export async function restoreHistoryEntry(editor: SharedEditor, kind: SharedItem
   const recorded = await recordChange(editor, {
     kind, itemId, action: 'restored', before: current, after: item, restoredFrom: entry.entryId,
   });
-  return { item, entry: recorded };
+  return { item, entry: recorded, ...(keyNeeded ? { keyNeeded } : {}) };
 }
