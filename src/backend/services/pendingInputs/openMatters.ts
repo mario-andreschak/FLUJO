@@ -13,7 +13,7 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult } from '@/backend/services/humanTasks/answerHumanTask';
 import { listAllPendingElicitations, listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
 import { listAllPendingQuestions, listPendingQuestions } from '@/backend/services/questionRegistry';
-import type { Matter, MatterAnswer, MattersAnswer } from '@/shared/types/chatPage';
+import type { Matter, MatterAnswer, MatterOptions, MattersAnswer } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { answerPendingInput, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
 
@@ -75,19 +75,22 @@ function sourceOf(state: WaitingChat): Matter['source'] {
   return state.unattended || state.plannedExecutionId ? 'automation' : 'chat';
 }
 
-function detailsOf(input: PendingInput): Pick<Matter, 'actions' | 'options' | 'schema'> {
-  if (input.kind === 'question') return { options: input.questions, actions: ['answer', 'decline'] };
+function detailsOf(input: PendingInput, state: WaitingChat | undefined): Pick<Matter, 'text' | 'actions' | 'options' | 'schema'> {
+  const { text } = input;
+  if (input.kind === 'question') return { text, options: input.questions satisfies MatterOptions['question'], actions: ['answer', 'decline'] };
   if (input.kind === 'approval') {
     const { name, arguments: args } = input.toolCall.function;
-    return { options: { tool: name, arguments: args }, actions: ['approve', 'reject'] };
+    const { server: app, tool = name } = state?.toolNameMap?.[name] ?? {};
+    return { text: tool, options: { tool, app, arguments: args } satisfies MatterOptions['approval'], actions: ['approve', 'reject'] };
   }
+  const options = { app: input.serverName, url: input.url } satisfies MatterOptions['form'];
   return input.mode === 'url'
-    ? { options: { url: input.url, app: input.serverName }, actions: ['done', 'decline', 'cancel'] }
-    : { options: { app: input.serverName }, schema: input.requestedSchema ?? {}, actions: ['submit', 'decline', 'cancel'] };
+    ? { text, options, actions: ['done', 'decline', 'cancel'] }
+    : { text, options, schema: input.requestedSchema ?? {}, actions: ['submit', 'decline', 'cancel'] };
 }
 
 function matterOf(conversationId: string, state: WaitingChat | undefined, input: PendingInput): Matter {
-  return { ...placeOf(conversationId, state), id: matterId(conversationId, input.id), kind: input.kind, text: input.text, askedAt: input.askedAt, ...detailsOf(input) };
+  return { ...placeOf(conversationId, state), id: matterId(conversationId, input.id), kind: input.kind, askedAt: input.askedAt, ...detailsOf(input, state) };
 }
 
 function placeOf(conversationId: string, state: WaitingChat | undefined): Pick<Matter, 'source' | 'chat' | 'title' | 'helper'> {
@@ -101,7 +104,7 @@ function mattersOf(conversationId: string, state: WaitingChat, waitingSince?: nu
   if (!task) return matters;
   return [...matters, {
     ...placeOf(conversationId, state), id: matterId(conversationId, task.requestId), kind: 'task', title: task.title, text: task.prompt, askedAt: Date.parse(task.createdAt),
-    options: { ...humanTaskView(task), digest: task.digest }, actions: task.mode === 'approval' ? ['approve', 'reject'] : ['submit', 'decline'],
+    options: { ...humanTaskView(task), digest: task.digest } satisfies MatterOptions['task'], actions: task.mode === 'approval' ? ['approve', 'reject'] : ['submit', 'decline'],
   }];
 }
 

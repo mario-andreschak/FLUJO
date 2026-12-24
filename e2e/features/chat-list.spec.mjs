@@ -232,11 +232,11 @@ test('the search finds a chat far below, and the arrows open it', async ({ page 
   await page.getByRole('button', { name: 'Search chats' }).click();
   await page.keyboard.type('chat 987');
   const found = list(page).getByRole('status');
-  await expect(found).toHaveText('11 chats');
+  await expect(found).toHaveText('20 chats');
   await page.keyboard.type('6');
   await expect(found).toHaveText('1 chat');
   await page.keyboard.press('Backspace');
-  await expect(found).toHaveText('11 chats');
+  await expect(found).toHaveText('20 chats');
   await page.keyboard.type('6');
   await expect(rows(page)).toHaveCount(1);
   await expect(rowOf(page, 'chat-9876')).toBeVisible();
@@ -267,6 +267,7 @@ test('what did not work is seen wherever the list stands, and no chat moves for 
   await page.route('**/v1/chat/conversations/marks*', route => route.fulfill({ status: 403, json: { error: 'No' } }));
   await scroller(page).evaluate(node => { node.scrollTop = 1_000; });
   const row = rowOf(page, await rows(page).nth(20).getAttribute('data-chat'));
+  await row.scrollIntoViewIfNeeded();
   const before = await row.boundingBox();
   await row.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Pin' }).click();

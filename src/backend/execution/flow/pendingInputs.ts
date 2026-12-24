@@ -77,9 +77,6 @@ export interface PendingInputAnswer {
 
 export type PendingInputResolution = Pick<PendingInputAnswer, 'action' | 'value' | 'toolResult' | 'toolGoesOn' | 'toolFailed'>;
 
-/** What a call gets that waited for a person who wrote a new message instead. */
-export const NEW_MESSAGE_RESULT = 'The person did not answer and wrote a new message instead.';
-
 export function isWaitingForPerson(state: Pick<SharedState, 'pendingInputs'> | undefined): boolean {
   return Boolean(state?.pendingInputs?.length);
 }

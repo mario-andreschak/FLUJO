@@ -12,7 +12,8 @@ import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 import { flowMayWaitForPerson } from '@/utils/shared/flowApproval';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { delegatedHumanTasks, humanTaskCall, type DelegatedHumanTask } from './humanTask';
-import { dropPendingInputs, isWaitingForPerson, NEW_MESSAGE_RESULT } from './pendingInputs';
+import { NEW_MESSAGE_REPLY } from '@/shared/questionTool';
+import { dropPendingInputs, isWaitingForPerson } from './pendingInputs';
 import { pinnedSubflowDefinition } from './subflowDependencies';
 import type { SharedState, SubflowHumanWait, SubflowInvocationLane, SubflowNodePrepResult } from './types';
 import type { Flow } from '@/shared/types/flow';
@@ -105,7 +106,7 @@ export function waitingText(waits: SubflowHumanWait[]): string {
  */
 export function releaseWaitingSubflows(state: SharedState): Array<Pick<DelegatedHumanTask, 'conversationId'>> {
   const asked = isWaitingForPerson(state);
-  const waits = [...delegatedHumanTasks(state), ...dropPendingInputs(state, NEW_MESSAGE_RESULT)];
+  const waits = [...delegatedHumanTasks(state), ...dropPendingInputs(state, NEW_MESSAGE_REPLY)];
   if (waits.length === 0 && !asked) return waits;
   for (const invocation of Object.values(state.subflowInvocations ?? {})) {
     if (!invocation.lanes.some((lane) => lane.status === 'waiting')) continue;
