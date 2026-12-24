@@ -403,7 +403,7 @@ export function machineInId(id: string): string | undefined {
 /** An id as it is on its machine, and the workspace that machine has it in when that is not the default one. */
 export function placeThere(id: string): { id: string; workspace?: string } {
   const there = id.slice(id.indexOf('~') + 1);
-  const [, workspace, inWorkspace] = /^@([^~]+)~(.+)$/s.exec(there) ?? [];
+  const [, workspace, inWorkspace] = /^@([^~]+)~(.+)$/.exec(there) ?? [];
   return workspace ? { id: inWorkspace, workspace } : { id: there };
 }
 
