@@ -141,6 +141,8 @@ describe('ReadingColumn', () => {
     const { change, onAction } = show({ own: [own('sending')] });
     const message = screen.getByText('And now?').closest<HTMLElement>('[data-message]')!;
     expect(within(message).getByText('Sending')).toBeTruthy();
+    fireEvent.click(within(message).getByRole('button', { name: 'Take back' }));
+    expect(onAction.mock.calls.splice(0)).toEqual([['take-back', 'mine']]);
     change({ own: [own('failed', { key: 'chat.page.messageRefused' } as OwnMessage['problem'])] });
     expect(message.isConnected).toBe(true);
     fireEvent.click(within(message).getByRole('button', { name: 'Try again' }));

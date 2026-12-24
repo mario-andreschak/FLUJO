@@ -177,7 +177,7 @@ export interface FleetAgentMark {
 /** `flujo_step`: one tool step the answering machine's agent took, in order. */
 export type FleetAgentStep =
   | { type: 'tool_call'; calls: Array<{ id: string; name: string; arguments: string; server?: string; tool?: string }> }
-  | { type: 'tool_result'; toolCallId: string; name?: string; content: string; /** Characters left out of `content`. */ dropped?: number };
+  | { type: 'tool_result'; toolCallId: string; name?: string; content: string; failed?: true; /** Characters left out of `content`. */ dropped?: number };
 
 /**
  * `flujo_status` on the last chunk: how the run on the answering machine ended, or that it waits there for the tool

@@ -33,7 +33,6 @@ import {
   acquireWorkspaceRunBarrier,
   acquireWorkspaceRunBarrierWhenAvailable,
   cancelAllRunningConversations,
-  takeWorkspaceRunBarrierOnStart,
   waitForWorkspaceRunAdmission,
 } from '@/backend/execution/flow/cancellationCoordinator';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
@@ -2769,6 +2768,7 @@ export class SchedulerService {
     payload: TriggerFirePayload,
     runId: string,
     firedAt: string,
+    superExclusive: boolean,
     admissionObserver?: PersonaAdmissionObserver,
     live?: LiveStart,
   ): Promise<RunRecord | NotStarted> {
@@ -2816,6 +2816,7 @@ export class SchedulerService {
         source: 'schedule',
         plannedExecutionId: execution.id,
         plannedExecutionName: execution.name,
+        ...(superExclusive ? { superExclusive } : {}),
         parentRunId: payload.parentConversationId,
         chainDepth: payload.chainDepth ?? 0,
         requireApproval: approvalPolicy !== 'auto',
@@ -3131,8 +3132,8 @@ export class SchedulerService {
     // Persona work racing an EMERGENCY sweep without borrowing Flow overlap state.
     // The mailbox decides when this run starts, so a Super-Exclusive run takes
     // the barrier then. Held any earlier, it would stop the work ahead of the run.
+    const superExclusive = !bypassRestrictions && restrictions.superExclusive;
     if (execution.personaId) {
-      let barrierAnnouncement: (() => void) | undefined;
       if (!bypassRestrictions) {
         if (restrictions.emergency) {
           const endSweep = await prepareEmergency();
@@ -3140,20 +3141,16 @@ export class SchedulerService {
         } else {
           await waitForWorkspaceRunAdmission(runId);
         }
-        if (restrictions.superExclusive) barrierAnnouncement = takeWorkspaceRunBarrierOnStart(runId);
       }
-      try {
-        return await this.firePersonaInternal(
-          execution as PlannedExecution & { personaId: string },
-          payload,
-          runId,
-          firedAt,
-          admissionObserver,
-          live,
-        );
-      } finally {
-        barrierAnnouncement?.();
-      }
+      return await this.firePersonaInternal(
+        execution as PlannedExecution & { personaId: string },
+        payload,
+        runId,
+        firedAt,
+        superExclusive,
+        admissionObserver,
+        live,
+      );
     }
     if (!live) throw new Error('Only a Persona start may skip the line');
 
@@ -3292,7 +3289,7 @@ export class SchedulerService {
       }
     }
 
-    if (!bypassRestrictions && restrictions.superExclusive) {
+    if (superExclusive) {
       this.exclusiveHolder = execution.id;
       this.exclusiveHolderBehavior = execution.nonExclusiveBehavior ?? 'queue';
       this.exclusiveHolderPersistent = true;
@@ -3370,6 +3367,7 @@ export class SchedulerService {
         source: 'schedule',
         plannedExecutionId: execution.id,
         plannedExecutionName: execution.name,
+        ...(superExclusive ? { superExclusive } : {}),
         // Runtime lineage (#214): a flow-event/signal-fired run records the
         // upstream run's conversation as its parent (runFlow sets
         // parentConversationId + rootConversationId from this), so the chat

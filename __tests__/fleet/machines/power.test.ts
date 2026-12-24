@@ -11,12 +11,12 @@ const mockRestore = jest.fn();
 const mockCardAnswers = jest.fn();
 
 jest.mock('@/backend/services/fleet/links', () => ({ listLinks: async () => mockLinks }));
-jest.mock('@/backend/services/fleet/routes', () => ({ machineCardAnswers: (...args: unknown[]) => mockCardAnswers(...args) }));
 jest.mock('@/backend/services/fleet/accounts', () => ({ openAccount: async (accountId: string) => ({ accountId, provider: 'runpod', secret: {} }) }));
 jest.mock('@/backend/services/fleet/providers', () => ({
   adapterFor: () => ({ status: (...args: unknown[]) => mockStatus(...args), keepAlive: (...args: unknown[]) => mockKeepAlive(...args) }),
 }));
 jest.mock('@/backend/services/fleet/client', () => ({
+  machineAnswers: (...args: unknown[]) => mockCardAnswers(...args),
   fleetJson: async (machineId: string, path: string, init: { background?: boolean } = {}) => {
     if (!init.background) {
       const { noteActivity } = jest.requireActual('@/backend/services/fleet/machines');

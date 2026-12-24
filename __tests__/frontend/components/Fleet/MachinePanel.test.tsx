@@ -50,6 +50,8 @@ const pressUpdate = () => {
 it('shows a slow answer as a quiet status instead of a red error', async () => {
   showDockerMachine(jest.fn(), { slowDescriptionAt: new Date(Date.now() - 2 * 60_000).toISOString() });
   expect(screen.getByText(/Answers slowly, seen 2 minutes ago/i)).toHaveAttribute('role', 'status');
+  expect(screen.getByText('Answers slowly')).toBeInTheDocument();
+  expect(screen.queryByText('Online')).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
   await waitFor(() => expect(screen.getByText(t('fleet.resources.empty'))).toBeInTheDocument());
 });
@@ -59,6 +61,24 @@ it('says quietly that part of what it shows is still being read', async () => {
   expect(screen.getByText(t('fleet.panel.stillReading'))).toHaveAttribute('role', 'status');
   expect(screen.queryByRole('alert')).toBeNull();
   await waitFor(() => expect(screen.getByText(t('fleet.resources.empty'))).toBeInTheDocument());
+});
+
+it('lists the meetings and chats of a machine it may not open, and says how to allow opening them', async () => {
+  const { resources } = fleetFixture();
+  resources.older = { chats: 1_800, meetings: 0 };
+  global.fetch = jest.fn(async () => ({ ok: true, status: 200, text: async () => JSON.stringify(resources) }) as Response) as typeof fetch;
+  const { controls } = fleetFixture().overview.machines[0];
+  showDockerMachine(jest.fn(), { controls: { ...controls, open: { available: false, reason: 'no-impersonate', why: 'Not allowed.' } } });
+  fireEvent.click(await screen.findByRole('tab', { name: 'Meetings (1)' }));
+  expect(screen.getByText('Weekly planning')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Weekly planning/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: new RegExp(t('meetings.new')) })).not.toBeInTheDocument();
+  expect(screen.getByText(t('fleet.control.why.noImpersonate'), { selector: 'p' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: /^Chats/ }));
+  expect(screen.getByText(t('fleet.resources.older', { count: '1,800' }))).toBeInTheDocument();
+  expect(screen.getByText(t('fleet.control.why.noImpersonate'), { selector: 'p' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: /^AI models/ }));
+  expect(screen.queryByText(t('fleet.control.why.noImpersonate'), { selector: 'p' })).not.toBeInTheDocument();
 });
 
 it.each([

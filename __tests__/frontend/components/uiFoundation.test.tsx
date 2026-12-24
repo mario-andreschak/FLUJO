@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { IconButton, MenuItem, Switch } from '@mui/material';
+import { CssBaseline, IconButton, MenuItem, Switch } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import PageHeader from '@/frontend/components/shared/PageHeader';
@@ -44,6 +44,13 @@ function setTextWidth(element: HTMLElement, needed: number, available: number) {
 function renderUi(children: React.ReactNode) {
   return render(<ThemeProvider theme={createAppTheme('light')}>{children}</ThemeProvider>);
 }
+
+describe('the theme', () => {
+  it('sets the box of every element itself, because inheriting it makes the browser style each element anew', () => {
+    renderUi(<><CssBaseline /><div style={{ boxSizing: 'content-box' }}><span>Row</span></div></>);
+    expect(screen.getByText('Row')).toHaveStyle({ boxSizing: 'border-box' });
+  });
+});
 
 describe('PageHead', () => {
   it('renders one page heading, with the way back and the state beside it, and an action', () => {
@@ -276,8 +283,8 @@ describe('UndoToast', () => {
   const pass = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
 
   it('stacks messages in one announced place, offers Undo and Close, and goes after ten seconds', () => {
-    const { onUndo, onDismiss, container } = renderToasts();
-    expect(container.querySelectorAll('[aria-live], [role="status"]')).toHaveLength(1);
+    const { onUndo, onDismiss } = renderToasts();
+    expect(document.querySelectorAll('[aria-live], [role="status"]')).toHaveLength(1);
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Undo' })[1]);
     expect(onUndo).toHaveBeenCalledWith('second');
@@ -327,6 +334,20 @@ describe('Sheet', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+});
+
+it('shows a message inside the open sheet, where the page behind it cannot be reached', () => {
+  const items = [{ id: 'a', message: 'Removed', onUndo: jest.fn() }];
+  const view = (open: boolean) => (
+    <ThemeProvider theme={createAppTheme('light')}>
+      <Sheet open={open} title="App details" onClose={jest.fn()}>Details</Sheet>
+      <UndoToast items={items} onDismiss={jest.fn()} />
+    </ThemeProvider>
+  );
+  const { rerender } = render(view(true));
+  expect(screen.getByRole('dialog', { name: 'App details' })).toContainElement(screen.getByRole('button', { name: 'Undo' }));
+  rerender(view(false));
+  expect(screen.getByText('Removed').closest('[role="dialog"]')).toBeNull();
 });
 
 describe('Question', () => {

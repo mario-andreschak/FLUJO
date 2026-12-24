@@ -1,0 +1,105 @@
+import { useEffect, useRef } from 'react';
+import type { ListLayout, PlacedRow } from './listLayout';
+import type { RowAction } from './rowActions';
+import type { Choosing } from './useChoosing';
+
+interface Options {
+  layout: ListLayout;
+  list: HTMLElement | null;
+  scroller: HTMLElement | null;
+  /** The row the Tab key comes to. */
+  reachable?: string;
+  /** Whether the focus is in the list or in something the list has opened. */
+  hasFocus: React.RefObject<boolean>;
+  showRow: (row: PlacedRow) => void;
+  choosing: Choosing;
+  toggleHelpers: (chatId: string, open: boolean) => void;
+  /** The new row to be reached, before it gets the focus. */
+  onMove: (chatId: string) => void;
+  actionsOf: (chatIds: readonly string[]) => ReadonlySet<RowAction>;
+  onRename: (chatId: string) => void;
+  onDelete: (chatIds: readonly string[]) => void;
+  onChooseAll: () => void;
+}
+
+const steps: Record<string, (place: number, page: number, last: number) => number> = {
+  ArrowDown: place => place + 1,
+  ArrowUp: place => place - 1,
+  PageDown: (place, page) => place + page,
+  PageUp: (place, page) => place - page,
+  Home: () => 0,
+  End: (_place, _page, last) => last,
+};
+
+function rowElement(list: HTMLElement | null, chatId: string): HTMLElement | null {
+  return list?.querySelector<HTMLElement>(`[data-chat="${CSS.escape(chatId)}"] a`) ?? null;
+}
+
+/** The list with the keyboard: one stop for the Tab key, the arrows go through the rows. */
+export function useRowKeys(options: Options) {
+  const { layout, list, reachable, hasFocus, showRow, choosing } = options;
+  /** A row that gets the focus as soon as it is drawn. */
+  const wanted = useRef<string>(undefined);
+
+  useEffect(() => {
+    const isLost = hasFocus.current && document.activeElement === document.body;
+    const goal = wanted.current ?? (isLost ? reachable : undefined);
+    wanted.current = undefined;
+    if (goal !== undefined) rowElement(list, goal)?.focus({ preventScroll: true });
+  });
+
+  const goTo = (row: PlacedRow | undefined) => {
+    if (!row) return;
+    showRow(row);
+    const element = rowElement(list, row.id);
+    if (element) element.focus({ preventScroll: true });
+    else {
+      wanted.current = row.id;
+      options.onMove(row.id);
+    }
+  };
+  const moveTo = (row: PlacedRow | undefined) => {
+    goTo(row);
+    choosing.setStart(row?.id);
+  };
+
+  return (event: React.KeyboardEvent) => {
+    const target = event.target as HTMLElement;
+    const row = layout.byId.get(target.closest<HTMLElement>('[data-chat]')?.dataset.chat ?? '');
+    if (!row || event.defaultPrevented || event.altKey) return;
+    const { rows } = layout;
+    const step = steps[event.key];
+    const takes = (act: () => void) => {
+      event.preventDefault();
+      event.stopPropagation();
+      act();
+    };
+
+    if (step) {
+      const page = Math.max(1, Math.floor((options.scroller?.clientHeight ?? 0) / row.height) - 1);
+      const place = Math.min(rows.length - 1, Math.max(0, step(row.place, page, rows.length - 1)));
+      takes(() => {
+        if (!event.shiftKey) moveTo(rows[place]);
+        else {
+          goTo(rows[place]);
+          if (!rows[place].helper) choosing.chooseUpTo(rows[place].id, row.id);
+        }
+      });
+    } else if (event.key === 'ArrowRight' && row.twoLines) {
+      takes(() => options.toggleHelpers(row.id, true));
+    } else if (event.key === 'ArrowLeft') {
+      takes(() => row.helper ? moveTo(layout.byId.get(row.helper.parent)) : options.toggleHelpers(row.id, false));
+    } else if (event.key === ' ' && target.matches('a') && !row.helper) {
+      takes(() => choosing.toggle(row.id));
+    } else if (event.key.toLowerCase() === 'a' && (event.ctrlKey || event.metaKey)) {
+      takes(options.onChooseAll);
+    } else if (event.key === 'Escape' && choosing.isChoosing) {
+      takes(choosing.end);
+    } else if (event.key === 'F2' && options.actionsOf([row.id]).has('rename')) {
+      takes(() => options.onRename(row.id));
+    } else if (!event.repeat && (event.key === 'Delete' || (event.key === 'Backspace' && event.metaKey))) {
+      const ids = choosing.chosen.has(row.id) ? [...choosing.chosen] : [row.id];
+      if (options.actionsOf(ids).has('delete')) takes(() => options.onDelete(ids));
+    }
+  };
+}

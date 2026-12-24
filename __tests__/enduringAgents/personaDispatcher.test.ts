@@ -15,6 +15,7 @@ import type {
   PersonaLeaseFence,
   RoutePersonaMailboxResult,
 } from '@/backend/services/enduringAgents/activityRuntime';
+import { PersonaLeaseLostError } from '@/backend/services/enduringAgents/activityRuntime';
 import { currentAutomationStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { getFlowDispatchRetentionPolicy } from '@/backend/services/enduringAgents/compactRuntime';
@@ -67,7 +68,7 @@ let workspaceSequence = 0;
 
 function workspace(label: string): string {
   workspaceSequence += 1;
-  return `persona-dispatcher-${label}-${workspaceSequence}`;
+  return `dispatcher-${label}-${process.pid}-${workspaceSequence}`;
 }
 
 function deferred<T>() {
@@ -157,6 +158,7 @@ function makeHarness(
   options: {
     autoClaims?: boolean;
     heartbeatIntervalMs?: number;
+    leaseTtlMs?: number;
     enableMemoryMaintenance?: boolean;
     autonomyLevel?: Persona['autonomyLevel'];
   } = {},
@@ -598,7 +600,7 @@ function makeHarness(
   };
   const dispatcher = new PersonaFlowDispatcher({
     workspaceId,
-    leaseTtlMs: 1_000,
+    leaseTtlMs: options.leaseTtlMs ?? 1_000,
     heartbeatIntervalMs: options.heartbeatIntervalMs ?? 25,
     dependencies,
   });
@@ -1262,7 +1264,7 @@ describe('Persona Flow dispatcher', () => {
     (harness.dependencies.renewPersonaActivityLease as jest.Mock).mockImplementation(async () => {
       // Lose the lease while the Flow is running, after its abort listener is ready.
       await flowReady.promise;
-      throw new Error('opaque lease_secret should never persist');
+      throw new PersonaLeaseLostError('persona_test', 'opaque lease_secret should never persist');
     });
     (harness.dependencies.runFlow as jest.Mock).mockImplementation((input: FlowRunInput) => (
       new Promise<FlowRunResult>((resolve) => {
@@ -1294,6 +1296,52 @@ describe('Persona Flow dispatcher', () => {
     expect(observeAbort).toHaveBeenCalledTimes(1);
     expect(harness.dependencies.completePersonaActivity).not.toHaveBeenCalled();
     expect(harness.dependencies.completePersonaActivityWithinRuntimeLock).not.toHaveBeenCalled();
+  });
+
+  it('goes on with its work when renewals fail for a moment', async () => {
+    const harness = makeHarness(workspace('lease-hiccup'), { heartbeatIntervalMs: 5 });
+    const renewed = deferred<void>();
+    const renew = harness.dependencies.renewPersonaActivityLease as jest.Mock;
+    const answer = renew.getMockImplementation()!;
+    renew.mockImplementation(async (value: unknown) => {
+      if (renew.mock.calls.length <= 3) throw new Error('EBUSY: resource busy or locked');
+      renewed.resolve();
+      return answer(value);
+    });
+    let aborted = false;
+    (harness.dependencies.runFlow as jest.Mock).mockImplementation(async (input: FlowRunInput) => {
+      await Promise.race([renewed.promise, new Promise<void>((resolve) => {
+        input.abortSignal!.addEventListener('abort', () => resolve(), { once: true });
+      })]);
+      aborted = input.abortSignal!.aborted;
+      return successfulResult(input);
+    });
+
+    const { dispatch } = await harness.dispatcher.submit(
+      dispatchInput('persona_test', 'lease-hiccup'),
+      { waitForCompletion: true, timeoutMs: 20_000 },
+    );
+
+    expect(aborted).toBe(false);
+    expect(dispatch.state).toBe('completed');
+  });
+
+  it('stops its work when renewals keep failing until the lease has run out', async () => {
+    const harness = makeHarness(workspace('lease-ran-out'), { heartbeatIntervalMs: 5, leaseTtlMs: 1_000 });
+    (harness.dependencies.renewPersonaActivityLease as jest.Mock).mockRejectedValue(new Error('EIO'));
+    (harness.dependencies.runFlow as jest.Mock).mockImplementation((input: FlowRunInput) => (
+      new Promise<FlowRunResult>((resolve) => {
+        input.abortSignal!.addEventListener('abort', () => resolve({ ...successfulResult(input), status: 'error',
+          error: { message: 'aborted', statusCode: 500 } }), { once: true });
+      })
+    ));
+
+    const { dispatch } = await harness.dispatcher.submit(
+      dispatchInput('persona_test', 'lease-ran-out'),
+      { waitForCompletion: true, timeoutMs: 20_000 },
+    );
+
+    expect(dispatch.error).toMatchObject({ code: 'LEASE_LOST' });
   });
 
   it.each(['while the Flow runs', 'after the Flow finished'] as const)(

@@ -1,0 +1,55 @@
+/** @jest-environment ./jest.environment.jsdom.cjs */
+import '@testing-library/jest-dom';
+import React, { useState } from 'react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { Fold, LongList, MoreMenu, Section, TabbedContent } from '@/frontend/components/ui';
+
+it('TabbedContent names its panel after the chosen tab and changes it with a click', () => {
+  function Example() {
+    const [tab, setTab] = useState<'one' | 'two'>('one');
+    return (
+      <TabbedContent label="Parts" tabs={[{ key: 'one', label: 'One' }, { key: 'two', label: 'Two' }]} selected={tab} onSelect={setTab}>
+        Content of {tab}
+      </TabbedContent>
+    );
+  }
+  render(<Example />);
+  fireEvent.click(within(screen.getByRole('tablist', { name: 'Parts' })).getByRole('tab', { name: 'Two' }));
+  expect(screen.getByRole('tabpanel', { name: 'Two' })).toHaveTextContent('Content of two');
+});
+
+it('MoreMenu closes after a choice and is not there without one', async () => {
+  const run = jest.fn();
+  const { container, rerender } = render(<MoreMenu label="More for Ada" items={[{ key: 'a', label: 'Do it', onSelect: run }]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'More for Ada' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Do it' }));
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { hidden: true, name: 'More for Ada' })).toHaveAttribute('aria-expanded', 'false');
+  rerender(<MoreMenu label="More for Ada" items={[]} />);
+  expect(container).toBeEmptyDOMElement();
+});
+
+it('Fold shows its content only when opened', () => {
+  render(<Fold title="More options">Hidden words</Fold>);
+  expect(screen.queryByText('Hidden words')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'More options' }));
+  expect(screen.getByText('Hidden words')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'More options' })).toHaveAttribute('aria-expanded', 'true');
+});
+
+it('Section is a named part an address can lead to', () => {
+  render(<Section title="Apps" anchor="apps">Mail</Section>);
+  expect(screen.getByRole('region', { name: 'Apps' })).toHaveAttribute('id', 'apps');
+});
+
+it('LongList shows a part of many rows, and moves the focus to the next row when the one in use goes away', () => {
+  const list = (items: string[]) => (
+    <LongList items={items} itemKey={(item) => item} step={2} label="Notes">{(item) => <button type="button">{item}</button>}</LongList>
+  );
+  const { rerender } = render(list(['a', 'b', 'c']));
+  expect(screen.queryByRole('button', { name: 'c' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Show more (1)' }));
+  screen.getByRole('button', { name: 'b' }).focus();
+  rerender(list(['a', 'c']));
+  expect(screen.getByRole('button', { name: 'c' }).closest('li')).toHaveFocus();
+});

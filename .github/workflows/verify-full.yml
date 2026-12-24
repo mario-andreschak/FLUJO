@@ -1176,7 +1176,9 @@ jobs:
       # refreshes with the "earlier list" warning, and seven languages.
       # The reading column of the next chat page: nothing moves what a person reads
       # (0 px), and no pause above 50 ms while an answer is written.
-      - name: Test the tool tester and the reading column on the same build
+      # Its message box: a message goes out once, whatever happens to keys, files,
+      # windows and connection.
+      - name: Test the tool tester and the next chat page on the same build
         env:
           FEATURE_BROWSER_APP_DIR: ${{ github.workspace }}
         run: npx playwright test --config=playwright.features.config.mjs

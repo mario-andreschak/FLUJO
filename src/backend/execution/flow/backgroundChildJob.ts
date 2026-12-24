@@ -9,6 +9,7 @@ import { getConversationStates } from './conversationStateRegistry';
 import { listInFlightToolCalls } from './toolCancelRegistry';
 import { publishSubflowCompletion } from './subflowCommunication';
 import { waitForRetryWindow } from './retryAfter';
+import { workingChildren } from './runsHere';
 
 /**
  * Runs one background child to its end (#1706): `start_subflow_*` children and
@@ -91,9 +92,6 @@ function toolCycle(conversationId: string): ToolCycle | undefined {
 function continuationPauseMs(stallMs: number, attempt: number): number {
   return Math.min(stallMs, Math.max(250, Math.min(1_000, stallMs / 4)) * 2 ** attempt);
 }
-
-/** Background children still at work, by their own conversation, with the conversation that started them. */
-const workingChildren = new Map<string, string>();
 
 function hasOpenWork(conversationId: string): boolean {
   return listInFlightToolCalls(conversationId).length > 0 || [...workingChildren.values()].includes(conversationId);

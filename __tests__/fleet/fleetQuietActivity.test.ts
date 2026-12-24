@@ -8,7 +8,7 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
 }));
 
 import { FleetError } from '@/backend/services/fleet/errors';
-import { fleetFetch, fleetJson, setFleetTransportForTests } from '@/backend/services/fleet/client';
+import { fleetFetch, fleetJson, machineAnswers, setFleetTransportForTests } from '@/backend/services/fleet/client';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
 import { getThisMachine } from '@/backend/services/fleet/identity';
 import { hasOpenInbox, stopInboxKeeper } from '@/backend/services/fleet/inbox';
@@ -19,7 +19,7 @@ import { reconsiderInboxes, setRuntimeTransportForTests, stopFleetRuntime } from
 import { forgetFleetNonces } from '@/backend/services/fleet/signing';
 import { fleetDir, fleetSavesSettled } from '@/backend/services/fleet/store';
 import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin';
-import { CARD_PATH, INBOX_PATH, PAIR_PATH, REPLY_PATH, RPC_PATH } from '@/backend/services/fleet/wire';
+import { CARD_PATH, INBOX_PATH, PAIR_PATH, REACH_CARD_PATH, REPLY_PATH, RPC_PATH } from '@/backend/services/fleet/wire';
 import { waitUntil } from '../helpers/waitFor';
 import { makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
@@ -65,6 +65,7 @@ const route = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(request.url);
   if (url.origin === LOOPBACK) {
     if (url.pathname === CARD_PATH) return handleCard(request);
+    if (url.pathname === REACH_CARD_PATH) return Response.json(await getThisMachine());
     return Response.json({ object: 'list', data: [] });
   }
   if (url.origin === ADDRESS.cloud && url.pathname === RPC_PATH && request.method === 'POST') {
@@ -322,6 +323,16 @@ describe('a machine reached only through a relay', () => {
 
     await switchDesktopOn();
     expect(await readDesktop()).toBe('OK');
+  }, 30_000);
+
+  it('is asked through the relay whether it answers at all, without a word on the activity list', async () => {
+    const desktopAnswers = async () => home.run(async () => machineAnswers((await getLink(ids.desktop))!));
+    const since = recentFleetEvents(500).length;
+    expect(await desktopAnswers()).toBe(true);
+    await switchDesktopOff();
+    expect(await desktopAnswers()).toBe(false);
+    await switchDesktopOn();
+    expect(desktopEvents(since)).toHaveLength(0);
   }, 30_000);
 
   it('lets a call a person makes through a paused relay at once when the machine is back', async () => {
