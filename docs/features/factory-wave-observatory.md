@@ -1,6 +1,6 @@
-# FACTORY in the Wave Observatory
+# FACTORY teams and swarms under Automations
 
-The **FACTORY** view first lists the workspace's **chat teams**: every
+The tab **Teams at work** of the page Automations first lists the workspace's **chat teams**: every
 [Ultrateam](./ultrateam.md) started from a chat, with its members, what each is
 doing and how far its board is, live while it works and with a link to its chat.
 These need no configuration: they run on FACTORY boards inside the workspace.
@@ -57,7 +57,7 @@ factory operator present --fleet velita-a=/data/home/swarm/fleet --fleet velita-
 
 Then tell FLUJO where it is, either way:
 
-- **In the app**: Settings → Ultrateam → *Fleet connection*, or Waves → FACTORY →
+- **In the app**: Settings → Ultrateam → *Fleet connection*, or Automations → Teams at work →
   *Fleet connection* under the fleets: the address
   (`http://127.0.0.1:<port>/v1/fleets`, or an `https://` address ending in
   `/v1/fleets`), the viewer token, the control token, who changes are made in the
@@ -128,8 +128,8 @@ reverse_proxy 127.0.0.1:4200 {
 }
 ```
 
-Only owner views that opt in accept it: the read-only Waves views (Day and
-Playground via `/api/automation-map` and `/api/waves`, plus this FACTORY view),
+Only owner views that opt in accept it: the day and the map of
+Automations (`/api/automation-map`), `/api/waves` and this tab,
 and the fleets' controls with the stricter same-origin rule above. Every
 other local-only route stays loopback-only, the FACTORY tokens stay on the server,
 and in network or public exposure mode the header is ignored.

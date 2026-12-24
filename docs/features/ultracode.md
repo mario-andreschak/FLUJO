@@ -56,7 +56,7 @@ shape of Claude Code's dynamic workflows, so AI models already know how to write
 - **Save as command:** gives the workflow a name such as `review`. Then `/review the rest of the message` runs it in any
   chat of the workspace, with the rest of the message as its input (`args`).
 - **Save as agent:** creates a saved agent whose step runs the workflow with its input as `args`, so it also works in
-  automations, Waves, `/v1` and over MCP. Its helpers use the agent's AI and apps.
+  automations, `/v1` and over MCP. Its helpers use the agent's AI and apps.
 
 ## For script authors
 
