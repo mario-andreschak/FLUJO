@@ -144,6 +144,8 @@ function loadFlujo() {
     ...require('@/backend/execution/flow/loadConversationState') as typeof import('@/backend/execution/flow/loadConversationState'),
     ...require('@/backend/execution/flow/conversationLog') as typeof import('@/backend/execution/flow/conversationLog'),
     ...require('@/backend/execution/flow/handlers/handedBackToolCalls') as typeof import('@/backend/execution/flow/handlers/handedBackToolCalls'),
+    ...require('@/backend/execution/flow/chatSetup/changeSetup') as typeof import('@/backend/execution/flow/chatSetup/changeSetup'),
+    ...require('@/backend/execution/flow/chatSnapshot') as typeof import('@/backend/execution/flow/chatSnapshot'),
     ...require('@/backend/execution/flow/conversationFiles') as typeof import('@/backend/execution/flow/conversationFiles'),
     ...require('@/backend/execution/flow/conversationPublication') as typeof import('@/backend/execution/flow/conversationPublication'),
     ...require('@/backend/execution/flow/conversationStateRegistry') as typeof import('@/backend/execution/flow/conversationStateRegistry'),
@@ -213,13 +215,23 @@ const question = (prompt: string) => ({ name: 'question', args: { questions: [{ 
 interface Call { name: string; args?: unknown }
 /** What the model does turn by turn, by the prompt of the step that calls it: tool calls, or its answer in words. */
 let script: Record<string, Array<Call[] | string>>;
+/** The requests the provider refuses, counted from one: with this status, these words and this Retry-After. */
+let refusals: Record<number, { status: number; message: string; code?: string; retryAfter?: number }>;
 type WireMessage = { role: string; content?: unknown; tool_call_id?: string; tool_calls?: Array<{ id: string }> };
 let requests: Array<{ step: string; messages: WireMessage[] }>;
 
-function reply(response: ServerResponse, body: { stream?: boolean; messages: WireMessage[] }): void {
+/** `isRepeat`: the client of the provider sends a refused request again at once, before FLUJO hears of the refusal. */
+function reply(response: ServerResponse, isRepeat: boolean, body: { stream?: boolean; messages: WireMessage[] }): void {
   const text = JSON.stringify(body.messages);
   const step = Object.keys(script).find((prompt) => text.includes(prompt))!;
-  requests.push({ step, messages: body.messages });
+  if (!isRepeat) requests.push({ step, messages: body.messages });
+  const refusal = refusals[requests.length];
+  if (refusal) {
+    const { status, retryAfter, ...error } = refusal;
+    response.writeHead(status, { 'Content-Type': 'application/json', ...(retryAfter === undefined ? {} : { 'retry-after': String(retryAfter) }) });
+    response.end(JSON.stringify({ error }));
+    return;
+  }
   const turn = body.messages.filter((message) => message.role === 'assistant' && message.tool_calls?.length).length;
   const now = script[step][turn] ?? `${step} is done`;
   const calls = Array.isArray(now) ? now.map((call, index) => ({
@@ -244,7 +256,7 @@ beforeAll(async () => {
   server = createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
-    request.on('end', () => reply(response, JSON.parse(Buffer.concat(chunks).toString('utf8'))));
+    request.on('end', () => reply(response, Number(request.headers['x-stainless-retry-count']) > 0, JSON.parse(Buffer.concat(chunks).toString('utf8'))));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   mockBaseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
@@ -263,6 +275,7 @@ beforeEach(() => {
   mockFlows.clear();
   chats.clear();
   requests = [];
+  refusals = {};
   mockCallTool.mockReset().mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'sent' }] } });
 });
 afterEach(() => allSaved());
@@ -1027,6 +1040,166 @@ it('goes on from every write after which FLUJO can be killed', async () => {
   }
   expect(toolCalls('send_it')).toHaveLength(1);
   expect(requests.filter(({ messages }) => !JSON.stringify(messages).includes('Found a letter.'))).toEqual([]);
+});
+
+describe('an AI that takes no more work', () => {
+  const HOUR = 60 * 60_000;
+  const emptyPlan = { status: 429, message: 'You have reached your usage limit.', retryAfter: 3 * 60 * 60 };
+  const now = Date.now;
+  const later = (ms: number) => { Date.now = () => now() + ms; };
+  afterEach(() => { Date.now = now; });
+  const goOn = () => flujo.goOnAfterRestart({ full: false });
+  const rowOf = async (id: string) => (await flujo.readChatSnapshot(id, { limit: 50 }, true)).row;
+  const said = (state: SharedState) => state.messages.flatMap(({ role, content }) => role === 'assistant' && content ? [content] : []);
+  const helperStep = (settings: Record<string, unknown> = {}) => ({
+    nodes: [node('helper_step', 'subflow', { subflowId: 'helper', name: 'helper_step', ...settings })], edges: [edge('work', 'helper_step')],
+  });
+
+  const restartAsOther = async () => { await restart(); globals.__flujoRunOwner = goneProcess(2); };
+  beforeEach(() => { globals.__flujoRunOwner = goneProcess(1); });
+  beforeEach(() => { script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'send_it') }]], 'Ask other.': [] }; });
+
+  /** The tool of the first turn has run when the AI refuses. */
+  const paused = (id: string, input?: Record<string, unknown>) => {
+    script['Ask main.'].unshift([{ name: flujo.encodeToolName('srv', 'read_it') }]);
+    refusals = { 2: emptyPlan };
+    return start(id, chatFlow(id, 'Ask main.'), input);
+  };
+
+  it.each(['running', 'restarted'])('lets the %s chat stand still until then, and nothing is done twice', async (kind) => {
+    const id = `paused-${kind}`;
+    expect((await paused(id)).status).toBe('awaiting_tool_approval');
+    if (kind === 'restarted') await restartAsOther();
+
+    const row = await rowOf(id);
+    expect(row).toMatchObject({ status: 'running', resumesAt: expect.any(Number) });
+    expect(row).not.toHaveProperty('waitingFor');
+    expect(Math.abs(row.resumesAt! - now() - 3 * HOUR)).toBeLessThan(60_000);
+    expect(await openMatters()).toEqual([]);
+
+    later(2 * HOUR);
+    await goOn();
+    expect(await savedChat(id)).toMatchObject({ status: 'awaiting_tool_approval' });
+    expect(requests).toHaveLength(2);
+
+    later(3 * HOUR + 60_000);
+    await goOn();
+    const done = await finished(id);
+    expect(said(done)).toEqual(['Ask main. is done']);
+    expect(done.messages.filter(({ flujoNotice }) => flujoNotice)).toEqual([]);
+    expect([toolCalls('read_it').length, toolCalls('send_it').length]).toEqual([1, 1]);
+    expect(await rowOf(id)).not.toHaveProperty('resumesAt');
+  });
+
+  it('waits longer each time the AI still says no', async () => {
+    refusals = { 1: { status: 429, message: 'You have reached your usage limit. Try again in 3 hours.' }, 2: { status: 429, message: 'You have reached your usage limit.' } };
+    await start('still-empty', chatFlow('still-empty', 'Ask main.'));
+    const first = (await rowOf('still-empty')).resumesAt!;
+    expect(Math.abs(first - now() - 3 * HOUR)).toBeLessThan(60_000);
+    later(3 * HOUR + 60_000);
+    await goOn();
+    await waitUntil(async () => requests.length === 2 && ((await savedChat('still-empty'))?.pendingInputs?.length ?? 0) === 1, { waitingFor: 'the second refusal' });
+    const { resumesAt } = await rowOf('still-empty');
+    expect(resumesAt! - Date.now()).toBeGreaterThan(5_000);
+    expect(resumesAt! - Date.now()).toBeLessThan(60_000);
+    later(3 * HOUR + 10 * 60_000);
+    await waitUntil(async () => {
+      await goOn();
+      return (await savedChat('still-empty'))?.status === 'completed';
+    }, { waitingFor: 'the chat to end' });
+    expect((await finished('still-empty')).unanswered).toBeUndefined();
+  });
+
+  it.each(['stands still', 'still waits a moment'])('goes on with another agent at once when the person says so while the chat %s', async (how) => {
+    const id = `other-${how.replaceAll(' ', '-')}`;
+    chatFlow('other', 'Ask other.');
+    if (how === 'stands still') await paused(id);
+    else {
+      refusals = { 1: { status: 503, message: 'The model is overloaded.', retryAfter: 200 } };
+      void start(id, chatFlow(id, 'Ask main.'));
+      await waitUntil(() => requests.length === 1);
+    }
+    await flujo.changeSetupOfChat(id, (setup) => ({ ...setup, answerer: { kind: 'agent', id: 'other', name: 'other' } }));
+    const done = await finished(id);
+    expect(said(done).at(-1)).toBe('Ask other. is done');
+    expect(done).toMatchObject({ flowId: 'other' });
+    expect(done).not.toHaveProperty('nextSetup');
+    expect(requests.at(-1)!.step).toBe('Ask other.');
+    expect(JSON.stringify(requests.at(-1)!.messages)).toContain('Please work.');
+  });
+
+  it.each(['running', 'restarted'])('pauses the %s chat whose helper has no plan left, and goes on with that helper', async (kind) => {
+    script = { 'Ask helper.': [[{ name: flujo.encodeToolName('srv', 'send_it') }], 'The helper is done.'], 'Ask main.': [[{ name: 'call_subflow_helper_step', args: { task: 'Help.' } }], 'Main is done.'] };
+    chatFlow('helper', 'Ask helper.');
+    const id = `helper-paused-${kind}`;
+    refusals = { 3: emptyPlan };
+    expect((await start(id, chatFlow(id, 'Ask main.', helperStep()))).status).toBe('awaiting_tool_approval');
+    if (kind === 'restarted') await restartAsOther();
+    expect(await rowOf(id)).toMatchObject({ status: 'running', resumesAt: expect.any(Number), helpers: { working: 1, waiting: 0 } });
+    later(4 * HOUR);
+    await goOn();
+    expect(said(await finished(id))).toEqual(['Main is done.']);
+    expect(toolCalls('send_it')).toHaveLength(1);
+    expect(requests.map(({ step }) => step)).toEqual(['Ask main.', 'Ask helper.', 'Ask helper.', 'Ask helper.', 'Ask main.']);
+  });
+
+  it('gives the work of a paused helper to the other agent as well', async () => {
+    script = { 'Ask helper.': [], 'Ask main.': [[{ name: 'call_subflow_helper_step', args: { task: 'Help.' } }]], 'Ask other.': [] };
+    chatFlow('helper', 'Ask helper.');
+    chatFlow('other', 'Ask other.');
+    refusals = { 2: emptyPlan };
+    await start('helper-given', chatFlow('helper-given', 'Ask main.', helperStep()));
+    await flujo.changeSetupOfChat('helper-given', (setup) => ({ ...setup, answerer: { kind: 'agent', id: 'other', name: 'other' } }));
+    const done = await finished('helper-given');
+    expect(said(done).at(-1)).toBe('Ask other. is done');
+    expect(resultOf(done, 'Askmain_0_0')).toEqual([expect.stringMatching(/ended without a result/)]);
+    later(4 * HOUR);
+    await goOn();
+    expect(requests.map(({ step }) => step)).toEqual(['Ask main.', 'Ask helper.', 'Ask other.']);
+  });
+
+  it('ends with Stop, and does not go on later', async () => {
+    await paused('paused-stopped');
+    await flujo.cancel.POST(requestFor('paused-stopped', 'POST', '/cancel'), { params: Promise.resolve({ conversationId: 'paused-stopped' }) });
+    await finished('paused-stopped', 'error');
+    expect(await rowOf('paused-stopped')).not.toHaveProperty('resumesAt');
+    later(4 * HOUR);
+    await goOn();
+    expect(requests).toHaveLength(2);
+  });
+
+  it('is asked again at once when the person writes something new', async () => {
+    await paused('paused-written');
+    await start('paused-written', mockFlows.get('paused-written') as Flow, { prompt: 'Try it now.' });
+    const done = await finished('paused-written');
+    expect(said(done)).toEqual(['Ask main. is done']);
+    expect(done.pendingInputs).toBeUndefined();
+  });
+
+  it.each([
+    ['somebody has to pay first', {}, { status: 429, message: 'You exceeded your current quota, please check your plan and billing details.', code: 'insufficient_quota' }],
+    ['another program leads the work', { source: 'api', flujo: false }, { status: 429, message: 'You have reached your usage limit.' }],
+  ])('is told at once when %s', async (what, input, refusal) => {
+    const id = `told-${what.replaceAll(' ', '-')}`;
+    refusals = { 1: refusal };
+    expect((await start(id, chatFlow(id, 'Ask main.'), input)).status).toBe('error');
+    expect(requests).toHaveLength(1);
+  });
+
+  it.each(Object.keys(mockPrograms))('goes on after an answer of %s that broke off, and does not do again what is done', async (program) => {
+    const told: string[] = [];
+    mockProgram = async (turn) => {
+      told.push(turn.told);
+      if (told.length > 1) return 'All done.';
+      await turn.callTool('send_it', {});
+      throw Object.assign(new Error('The service is overloaded.'), { status: 529, headers: { 'retry-after': '0.05' } });
+    };
+    const id = `broke-off-${program}`;
+    expect((await start(id, chatFlow(id, 'Ask main.', { step: { boundModel: program } }))).status).toBe('completed');
+    expect(said(await finished(id))).toEqual(['All done.']);
+    expect(toolCalls('send_it')).toHaveLength(1);
+    expect(told).toHaveLength(2);
+  });
 });
 
 describe('memory', () => {

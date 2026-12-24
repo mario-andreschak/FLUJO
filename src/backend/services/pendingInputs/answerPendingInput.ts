@@ -45,7 +45,9 @@ export type PersonAnswer =
   | { kind: 'question'; resolution: QuestionResolution }
   | { kind: 'form'; result: ElicitResult }
   /** `happened`: FLUJO was closed while the call ran, and the person saw that it was done. */
-  | { kind: 'approval'; approved: boolean; happened?: true };
+  | { kind: 'approval'; approved: boolean; happened?: true }
+  /** Nobody said this: the time came at which the AI takes work again. */
+  | { kind: 'pause' };
 
 export type AnswerOutcome =
   /** `answer` is the one that counts: this one, or with `repeat` the one given before. It is missing for a run that saves no chat. */
@@ -91,6 +93,7 @@ function resolutionOf({ conversationId = '' }: SharedState, input: PendingInput,
     if (!input.cutOff) return approvalResult(answer.approved, input, programIsGone);
     return cutOffResult(answer.happened ? 'happened' : answer.approved ? 'approve' : 'reject');
   }
+  if (input.kind === 'pause' && answer.kind === 'pause') return { action: 'answer', toolResult: '' };
   throw new InvalidQuestionAnswerError();
 }
 
@@ -103,6 +106,7 @@ function isLive(chats: string[], inputId: string): boolean {
 function answerLive(chats: string[], inputId: string, answer: PersonAnswer): boolean {
   if (answer.kind === 'approval') return chats.some((chat) => resolvePendingApproval(chat, inputId, answer.approved));
   if (answer.kind === 'form') return chats.some((chat) => resolveConversationElicitation(chat, inputId, answer.result));
+  if (answer.kind === 'pause') return false;
   const { resolution } = answer;
   return chats.some((chat) => resolution.action === 'answer'
     ? resolvePendingQuestion(chat, inputId, resolution.answers) : declinePendingQuestion(chat, inputId, resolution.action));

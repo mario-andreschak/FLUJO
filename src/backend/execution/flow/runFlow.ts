@@ -97,6 +97,7 @@ import { accumulateUsage } from './runUsage';
 import { drainSteering } from './runSteeringDrain';
 import { decideHeldCallsLive, heldForApproval, questionsLast, stepRequiresApproval } from './runToolApproval';
 import { runToolRound } from './runToolRound';
+import { waitForAi } from './waitForAi';
 import { nodeBreakpoints } from '@/utils/shared/debugBreakpoints';
 
 const log = createLogger('backend/execution/flow/runFlow');
@@ -952,7 +953,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         }
 
         // 2b. Handle the action returned by the step
-        if (currentAction === ERROR_ACTION && await landAfterRuntimeTurnLimit(sharedState, sharedState.lastResponse)) {
+        if (await waitForAi(sharedState, currentAction, { signal: runtimeAbortSignal, emit })
+          || (currentAction === ERROR_ACTION && await landAfterRuntimeTurnLimit(sharedState, sharedState.lastResponse))) {
           emitNewMessages();
           continue;
         }
@@ -1176,7 +1178,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                 // #1783: handed to the caller, so the turn is over; 'running' would never send run:done.
                 sharedState.status = 'completed';
                 currentAction = FINAL_RESPONSE_ACTION;
-                log.info(`[flujo=false] Prepared XML for external tools. Exiting loop for conv ${effectiveConvId}.`);
                 break;
 
               } else {
@@ -1197,7 +1198,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         const handoff = await FlowExecutor.resolveHandoff(sharedState, currentAction);
 
         if (handoff.isSuccessorEdge) {
-          log.info(`[Action Handling] Step ${internalIterations}: Handling Handoff Action (Edge ID) for conv ${effectiveConvId}`);
           log.info(`Handoff action received for conv ${effectiveConvId}. Edge: ${currentAction}`);
           const nextNodeId = handoff.targetNodeId;
           if (typeof nextNodeId === 'string' && nextNodeId.length > 0) {

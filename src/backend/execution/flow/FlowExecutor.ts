@@ -11,7 +11,7 @@ import {
   recordStatisticsEvent,
 } from '@/backend/services/statistics';
 import { emitErrorOnce } from './normalizeError';
-import { landsAfterRuntimeTurnLimit } from './runtimeTurnLimit';
+import { goesOnAfterError } from './whenToAskAgain';
 import { endsWithoutError } from './cancellation';
 import { traceSpan } from './turnTrace';
 import { getConversationStates } from './conversationStateRegistry';
@@ -211,7 +211,7 @@ export class FlowExecutor {
       // `post()` already set sharedState.lastResponse before returning here.
       // Skip when the run was intentionally cancelled — a user/workflow stop
       // must not record or emit a provider error.
-      if (action === ERROR_ACTION && !endsWithoutError(sharedState) && !landsAfterRuntimeTurnLimit(sharedState, sharedState.lastResponse)) {
+      if (action === ERROR_ACTION && !endsWithoutError(sharedState) && !goesOnAfterError(sharedState)) {
         const priorResponse = sharedState.lastResponse as { error?: string; errorDetails?: Record<string, unknown> } | string | undefined;
         const priorMessage = typeof priorResponse === 'string' ? priorResponse : priorResponse?.error;
         const priorDetails = typeof priorResponse === 'object' ? priorResponse?.errorDetails : undefined;
@@ -299,7 +299,7 @@ export class FlowExecutor {
       // Keep track of where the error occurred
       sharedState.currentNodeId = attemptedNodeId;
 
-      if (!endsWithoutError(sharedState) && !landsAfterRuntimeTurnLimit(sharedState, sharedState.lastResponse)) {
+      if (!endsWithoutError(sharedState) && !goesOnAfterError(sharedState)) {
         emitErrorOnce(sharedState, emit, error, {
           nodeId: attemptedNodeId,
           nodeName: attemptedNodeName,

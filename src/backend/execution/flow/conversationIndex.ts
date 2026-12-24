@@ -489,7 +489,7 @@ function take(index: ConversationIndex, news: ConversationNews): void {
       break;
     }
     case 'run:start':
-      patch({ finishedAt: undefined, waitingFor: undefined, waitingSince: undefined, waitingText: undefined });
+      patch({ finishedAt: undefined, waitingFor: undefined, waitingSince: undefined, waitingText: undefined, resumesAt: undefined });
       changed(index, id);
       break;
     case 'run:done':

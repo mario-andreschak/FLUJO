@@ -3,7 +3,6 @@
 // (docs/architecture/goes-on-by-itself.md).
 import type OpenAI from 'openai';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
-import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import type { RecoveryClassification } from '@/shared/types/execution/events';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { StorageKey, type Settings } from '@/shared/types/storage';
@@ -14,12 +13,13 @@ import { recoverMessagesFromLog, repairDanglingToolCalls } from './conversationL
 import { loadConversationState } from './loadConversationState';
 import { pushStepNotice, tellPerson } from './flujoControlMessage';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
-import { addHelperInput, askWhetherItHappened, hasAllAnswers, isWaitingForPerson, parkWaitingChat } from './pendingInputs';
+import { addHelperInput, askWhetherItHappened, hasAllAnswers, isWaitingForPerson, parkWaitingChat, pausedUntil } from './pendingInputs';
 import { persistConversationState } from './persistConversationState';
 import { commitRecoveryTransition } from './recoveryCheckpoint';
 import { isOwnerAlive, markOwnRun, recoveryOwnerId } from './runOwner';
 import { shownMessages } from './shownMessages';
 import { FINAL_RESPONSE_ACTION, TOOL_CALL_ACTION, type SharedState, type SubflowInvocationLane } from './types';
+import { isLedElsewhere } from './whenToAskAgain';
 
 const log = createLogger('backend/execution/flow/interruptedRun');
 
@@ -30,7 +30,7 @@ const GO_ON_TEXT = 'FLUJO was closed while you worked and is open again. Go on w
 export function isInterruptedRun(
   state: Pick<SharedState, 'status' | 'recovery' | 'pendingInputs' | 'pendingToolCalls'>,
 ): boolean {
-  const isAtWork = state.status === 'running' || hasAllAnswers(state)
+  const isAtWork = state.status === 'running' || hasAllAnswers(state) || pausedUntil(state) !== undefined
     || (state.status === 'awaiting_tool_approval' && Boolean(state.recovery?.startedTools?.length));
   return isAtWork && !!state.recovery?.ownerId && state.recovery.ownerId !== recoveryOwnerId();
 }
@@ -70,13 +70,11 @@ async function goesOnAfterRestart(): Promise<boolean> {
   }
 }
 
-/** Work of a meeting, of another program or in the debugger goes on there, or not at all. A helper goes on with the chat that waits for it. */
+/** A helper goes on with the chat that waits for it. */
 async function mayGoOn(state: SharedState): Promise<boolean> {
   if (!await goesOnAfterRestart()) return false;
   if (hasAllAnswers(state)) return true;
-  if (!state.recovery?.owner || state.debugMode || state.personaArchived || state.executionExtensionOwned
-    || state.meetingParticipant || state.modelCaller === 'outside-app' || isWorkerMode()) return false;
-  return isExpected(state);
+  return Boolean(state.recovery?.owner) && !isLedElsewhere(state) && isExpected(state);
 }
 
 async function isExpected({ conversationId, parentRunId }: SharedState): Promise<boolean> {

@@ -1,6 +1,6 @@
 // What a chat asks a person and waits for: questions, forms and approvals. Each one is saved with the
 // chat the moment it is asked and ends only with an answer, a stop, a deletion or a new message
-// (docs/architecture/human-input-waiting.md).
+// (docs/architecture/human-input-waiting.md). A pause waits for an AI in the same way until its time comes.
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type OpenAI from 'openai';
@@ -58,7 +58,13 @@ export interface PendingApprovalInput extends PendingInputBase {
   cutOff?: { startedAt: number };
 }
 
-export type PendingInput = PendingQuestionInput | PendingFormInput | PendingApprovalInput;
+/** The AI takes no work before this time. Nobody has to answer: the chat goes on by itself then. */
+export interface PendingPause extends PendingInputBase {
+  kind: 'pause';
+  resumesAt: number;
+}
+
+export type PendingInput = PendingQuestionInput | PendingFormInput | PendingApprovalInput | PendingPause;
 
 type Unstamped<Input> = Input extends PendingInput ? Omit<Input, 'askedAt' | 'askedBy' | 'runId' | 'helper'> : never;
 /** What the asking code knows; the chat, the time and who asks are added here. */
@@ -83,6 +89,14 @@ export type PendingInputResolution = Pick<PendingInputAnswer, 'action' | 'value'
 
 export function isWaitingForPerson(state: Pick<SharedState, 'pendingInputs'> | undefined): boolean {
   return Boolean(state?.pendingInputs?.length);
+}
+
+/** The chat stands still until an AI takes work again, and nobody is asked anything. Returns when it goes on. */
+export function pausedUntil(state: Pick<SharedState, 'status' | 'pendingInputs' | 'pendingToolCalls'>): number | undefined {
+  const waits = state.pendingInputs ?? [];
+  const pauses = waits.filter((input) => input.kind === 'pause');
+  if (state.status !== 'awaiting_tool_approval' || waits.length === 0 || pauses.length < waits.length || state.pendingToolCalls?.length) return undefined;
+  return Math.min(...pauses.map(({ resumesAt }) => resumesAt));
 }
 
 function askerOf(state: SharedState): PendingInputAsker {
@@ -239,7 +253,7 @@ export function settlePendingInput(
     inputId, kind: input.kind, ...(input.toolCallId ? { toolCallId: input.toolCallId } : {}), ...structuredClone(resolution), answeredAt: Date.now(),
   };
   const earlier = state.pendingInputAnswers;
-  state.pendingInputAnswers = [...(earlier ?? []), answer];
+  if (input.kind !== 'pause' || resolution.action === 'cancel') state.pendingInputAnswers = [...(earlier ?? []), answer];
   const changed = [state, ...ancestorsOf(state).filter((parent) => parent.pendingInputs?.some((open) => open.id === inputId))];
   const before = changed.map((chat) => chat.pendingInputs!);
   for (const chat of changed) {
@@ -387,9 +401,9 @@ export function hasAllAnswers(state: Pick<SharedState, 'status' | 'pendingInputs
   return state.status === 'awaiting_tool_approval' && Boolean(state.pendingInputs) && !isWaitingForPerson(state) && !state.pendingToolCalls?.length;
 }
 
-/** What a person is told of a chat: an answered one goes on, also while its approved tool runs or it waits for a free place. */
+/** What a person is told of a chat: one that needs nobody goes on by itself, also while it waits for a free place or for its AI. */
 export function shownStatus(state: Omit<SharedState, 'messages'>): SharedState['status'] {
-  return hasAllAnswers(state) ? 'running' : state.status;
+  return hasAllAnswers(state) || pausedUntil(state) !== undefined ? 'running' : state.status;
 }
 
 /** The run of an answered chat goes on, first with the helpers it called and waited for. */

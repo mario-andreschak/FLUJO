@@ -6,7 +6,7 @@ import { openConversationIndex } from '@/backend/execution/flow/conversationInde
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { delegatedHumanTasks, humanTaskView } from '@/backend/execution/flow/humanTask';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import type { PendingApprovalInput, PendingInput } from '@/backend/execution/flow/pendingInputs';
+import type { PendingApprovalInput, PendingInput, PendingPause } from '@/backend/execution/flow/pendingInputs';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import { listLiveApprovals, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
@@ -21,6 +21,9 @@ import { answerPendingInput, loadWaitingParents, rootOf, type AnswerOutcome, typ
 const log = createLogger('backend/services/pendingInputs/openMatters');
 
 type WaitingChat = Readonly<Omit<SharedState, 'messages'>>;
+/** A pause asks nobody anything. */
+type AskedInput = Exclude<PendingInput, PendingPause>;
+const isAsked = (input: PendingInput): input is AskedInput => input.kind !== 'pause';
 
 /** The chat that asked and the matter in it. It stays the same until the matter ends. */
 const matterId = (conversationId: string, inputId: string) => `${conversationId}~${inputId}`;
@@ -78,7 +81,7 @@ function sourceOf(state: WaitingChat): Matter['source'] {
   return state.unattended || state.plannedExecutionId ? 'automation' : 'chat';
 }
 
-function detailsOf(input: PendingInput, state: WaitingChat | undefined): Pick<Matter, 'kind' | 'text' | 'actions' | 'options' | 'schema'> {
+function detailsOf(input: AskedInput, state: WaitingChat | undefined): Pick<Matter, 'kind' | 'text' | 'actions' | 'options' | 'schema'> {
   const { kind, text } = input;
   if (input.kind === 'question') return { kind, text, options: input.questions satisfies MatterOptions['question'], actions: ['answer', 'decline'] };
   if (input.kind === 'approval') {
@@ -96,7 +99,7 @@ function detailsOf(input: PendingInput, state: WaitingChat | undefined): Pick<Ma
     : { kind, text, options, schema: input.requestedSchema ?? {}, actions: ['submit', 'decline', 'cancel'] };
 }
 
-function matterOf(conversationId: string, state: WaitingChat | undefined, input: PendingInput): Matter {
+function matterOf(conversationId: string, state: WaitingChat | undefined, input: AskedInput): Matter {
   return { ...placeOf(conversationId, state), id: matterId(conversationId, input.id), askedAt: input.askedAt, ...detailsOf(input, state) };
 }
 
@@ -106,7 +109,7 @@ function placeOf(conversationId: string, state: WaitingChat | undefined): Pick<M
 }
 
 function mattersOf(conversationId: string, state: WaitingChat, waitingSince?: number): Matter[] {
-  const matters = [...(state.pendingInputs ?? []), ...heldApprovals(state, waitingSince)].filter((input) => !input.helper).map((input) => matterOf(conversationId, state, input));
+  const matters = [...(state.pendingInputs ?? []).filter(isAsked), ...heldApprovals(state, waitingSince)].filter((input) => !input.helper).map((input) => matterOf(conversationId, state, input));
   const task = state.status === 'awaiting_tool_approval' && !state.humanTask?.decision ? state.humanTask : undefined;
   if (!task) return matters;
   return [...matters, {
@@ -116,16 +119,16 @@ function mattersOf(conversationId: string, state: WaitingChat, waitingSince?: nu
 }
 
 /** What a run asks right now, also without a saved wait of its own: work beside a chat (an Ultracode workflow), a permission, a run that saves no chat. */
-function liveInputs(conversationId: string): PendingInput[] {
+function liveInputs(conversationId: string): AskedInput[] {
   const askedBy = { kind: 'model' } as const;
   return [
-    ...listPendingQuestions(conversationId).map(({ questionId, questions, createdAt }): PendingInput => ({
+    ...listPendingQuestions(conversationId).map(({ questionId, questions, createdAt }): AskedInput => ({
       kind: 'question', id: questionId, askedAt: createdAt, askedBy, text: questions.map(({ prompt }) => prompt).join('\n'), questions,
     })),
-    ...listPendingElicitations(conversationId).map(({ elicitationId, message, createdAt, ...form }): PendingInput => ({
+    ...listPendingElicitations(conversationId).map(({ elicitationId, message, createdAt, ...form }): AskedInput => ({
       kind: 'form', id: elicitationId, askedAt: createdAt, askedBy, text: message, ...form,
     })),
-    ...listLiveApprovals().filter((wait) => wait.conversationId === conversationId).flatMap(({ toolCall: { id, name }, createdAt }): PendingInput[] => {
+    ...listLiveApprovals().filter((wait) => wait.conversationId === conversationId).flatMap(({ toolCall: { id, name }, createdAt }): AskedInput[] => {
       const toolCall = listPendingToolCalls(conversationId).find((call) => call.id === id);
       return toolCall ? [{ kind: 'approval', id, askedAt: createdAt, askedBy, text: name, toolCall }] : [];
     }),
@@ -163,7 +166,7 @@ export async function openMattersOf(id: string): Promise<{ matters: Matter[]; on
   const saved = state && row?.waitingFor ? mattersOf(id, state, row.waitingSince) : [];
   const unsaved = live.filter((input) => !saved.some((matter) => matter.id === matterId(id, input.id)));
   return {
-    matters: [...saved, ...unsaved.map((input) => matterOf(id, state, state?.pendingInputs?.find((known) => known.id === input.id) ?? input))],
+    matters: [...saved, ...unsaved.map((input) => matterOf(id, state, state?.pendingInputs?.filter(isAsked).find((known) => known.id === input.id) ?? input))],
     onlyHere: !state || isPersonaOwnedConversationState(state),
   };
 }
@@ -196,7 +199,7 @@ async function stopInstead(state: SharedState, asked: PendingInput): Promise<Ans
 
 const ACCEPTS = new Set(['approve', 'submit', 'accept']);
 
-function personAnswerFor(input: PendingInput | undefined, { action, answers, content }: MatterAnswer): PersonAnswer | undefined {
+function personAnswerFor(input: AskedInput | undefined, { action, answers, content }: MatterAnswer): PersonAnswer | undefined {
   const kind = input?.kind ?? (action === 'answer' ? 'question' : action === 'approve' || action === 'reject' ? 'approval' : 'form');
   if (kind === 'question') {
     if (action === 'decline') return { kind, resolution: { action } };
@@ -235,7 +238,7 @@ export async function answerMatter(
     const held = heldApprovals(state);
     if (held.some((input) => input.id === inputId)) state.pendingInputs = [...(state.pendingInputs ?? []), ...held];
   }
-  const asked = state?.pendingInputs?.find((input) => input.id === inputId);
+  const asked = state?.pendingInputs?.filter(isAsked).find((input) => input.id === inputId);
   if (state && asked?.kind === 'approval' && asked.cutOff && answer.action === 'stop') return { input: await stopInstead(state, asked) };
   const given = personAnswerFor(asked, answer);
   return given && { input: await answerPendingInput(conversationId, inputId, given) };

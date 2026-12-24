@@ -37,6 +37,7 @@ export interface ConversationSummary {
   waitingFor?: ConversationListItem['waitingFor'];
   waitingSince?: number;
   waitingText?: string;
+  resumesAt?: number;
   finishedAt?: number;
   folder?: ConversationListItem['folder'];
   ai?: string;

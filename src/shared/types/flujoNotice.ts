@@ -15,6 +15,7 @@ export const FLUJO_NOTICE_KINDS = [
   'empty_reply_nudge',
   'restarted',
   'late_result',
+  'broken_off',
 ] as const;
 
 export type FlujoNoticeKind = typeof FLUJO_NOTICE_KINDS[number];

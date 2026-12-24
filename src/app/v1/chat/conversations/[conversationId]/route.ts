@@ -6,7 +6,7 @@ import { createLogger } from '@/utils/logger';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import { shownStatus } from '@/backend/execution/flow/pendingInputs';
+import { pausedUntil, shownStatus } from '@/backend/execution/flow/pendingInputs';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { SharedState } from '@/backend/execution/flow/types';
 import { StorageKey } from '@/shared/types/storage';
@@ -135,6 +135,8 @@ async function GET_handler(
         createdAt: sharedState.createdAt || 0,
         updatedAt: sharedState.updatedAt || Date.now(), // Use current time if missing
         status: shownStatus(sharedState),
+        // The chat stands still until its AI takes work again, and goes on by itself then.
+        resumesAt: pausedUntil(sharedState),
         // Additive recovery metadata: precise cancellation/interruption/failure
         // classification, latest safe checkpoint, lane identity, and warnings.
         recovery: sharedState.recovery,

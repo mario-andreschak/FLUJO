@@ -26,7 +26,7 @@ import { hasRunHere } from './runsHere';
 import { conversationSidebarTitle, lineOf, savedWaitOf } from './summarizeConversation';
 import { listLiveApprovals } from './toolApprovalRegistry';
 
-type Waiting = Pick<ConversationListItem, 'waitingFor' | 'waitingSince' | 'waitingText'>;
+type Waiting = Pick<ConversationListItem, 'waitingFor' | 'waitingSince' | 'waitingText' | 'resumesAt'>;
 
 /** Which chats somebody may see, and which chat is the helper of which. */
 export interface Chats {
@@ -49,9 +49,9 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
   // The run of a FLUJO that is gone goes on by itself soon (goOnAfterRestart).
   const runIsGone = saved === 'running' && !hasRunHere(summary.id) && !isInterruptedRun({ status: saved, recovery })
     && (!live || executionEventBus.currentSeq(summary.id) === 0);
-  const { lastError, waitingFor, waitingSince, waitingText, finishedAt, ...rest } = summary;
-  const waits = waitingFor || !live ? { waitingFor, waitingSince, waitingText } : savedWaitOf(live);
-  const status = answered ? 'running' : !runIsGone ? saved : waits.waitingFor ? 'awaiting_tool_approval' : 'error';
+  const { lastError, waitingFor, waitingSince, waitingText, resumesAt, finishedAt, ...rest } = summary;
+  const waits: Waiting = waitingFor || !live ? { waitingFor, waitingSince, waitingText, resumesAt } : savedWaitOf(live);
+  const status = answered || waits.resumesAt !== undefined ? 'running' : !runIsGone ? saved : waits.waitingFor ? 'awaiting_tool_approval' : 'error';
   const stopped = isStoppedConversation({ status, isCancelled: live?.isCancelled, recovery });
   return {
     ...rest,
@@ -70,7 +70,7 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
     ...(live?.personaArchived ? { personaArchived: true as const } : {}),
     ...(!stopped && lastError ? { lastError } : {}),
     ...(!stopped && finishedAt && (status === 'completed' || status === 'error' || status === 'capped') ? { finishedAt } : {}),
-    ...(status === 'awaiting_tool_approval' ? waits : {}),
+    ...(status === 'awaiting_tool_approval' || waits.resumesAt !== undefined ? waits : {}),
   };
 }
 
@@ -224,6 +224,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(parent && rootOf(chats, id) !== id ? { parentConversationId: parent } : {}),
       ...(chat.sessionKey ? { sessionKey: chat.sessionKey } : {}),
       ...(waiting ?? asking[0] ?? {}),
+      ...(chat.resumesAt !== undefined ? { resumesAt: chat.resumesAt } : {}),
       ...(activity ? { activity } : {}),
       ...(chat.finishedAt ? { finishedAt: chat.finishedAt } : {}),
       ...(helpers.length ? {

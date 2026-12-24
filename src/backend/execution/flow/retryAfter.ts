@@ -21,6 +21,9 @@ const UNREACHABLE_SIGNATURE = /ECONN|ENET|EHOST|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|UN
 /** The address answers, but no wait makes this connection work: a certificate, an encryption or an address problem. */
 const PERMANENT_CONNECTION_CODE = /CERT|SIGNATURE|ERR_TLS|ERR_SSL|EPROTO|ERR_INVALID/;
 const NOT_BUSY_SIGNATURE = /insufficient[\s_-]?(quota|credits?|balance)|out of credits|credit balance|quota exceeded|exceeded your [a-z ]{0,24}quota|(usage|session|weekly|message|token)[\s_-]{0,3}limit|reached your limit|resets? (at|in|on)\b/i;
+/** Nothing ends this by itself: a person has to pay first. */
+const NEEDS_MONEY = /insufficient[\s_-]?(quota|credits?|balance)|out of credits|credit balance/i;
+const PLAN_LIMIT = /(usage|session|weekly|daily|monthly|quota|\d+[\s-]?hour)[\s_-]{0,3}limit|(reached|hit) your [a-z -]{0,24}limit|quota exceeded|exceeded your [a-z ]{0,24}quota|allowance/i;
 const LIMIT_SIGNATURE = /(session|weekly|usage|rate|quota|message|token)[\s_-]{0,3}limit|limit reached|reached your limit|too many requests|rate[\s_-]?limited|quota exceeded|exceeded your [a-z ]{0,24}quota|resets? (at|in|on)\b/i;
 const MAX_RETRY_PAUSE_MS = 5 * 60 * 1000;
 const FIRST_RETRY_PAUSE_MS = 5_000;
@@ -117,8 +120,6 @@ export function extractRetryErrorFacts(error: unknown): RetryErrorFacts {
   };
 }
 
-const USED_UP_SIGNATURE = /insufficient[\s_-]?(quota|credits?|balance)|allowance|out of credits|credit balance/i;
-
 /**
  * True when a provider error says the account's usage, rate or credit limit
  * is reached, so hints about model names or keys would only mislead.
@@ -127,7 +128,7 @@ export function looksLikeUsageLimit(error: { status?: number; code?: string; typ
   if (!error) return false;
   if (error.status === 429) return true;
   const text = `${error.code ?? ''} ${error.type ?? ''} ${error.message ?? ''}`;
-  return LIMIT_SIGNATURE.test(text) || USED_UP_SIGNATURE.test(text);
+  return LIMIT_SIGNATURE.test(text) || NEEDS_MONEY.test(text) || /allowance/i.test(text);
 }
 
 /** When a usage limit says it resets, e.g. "resets in 3 hours", "try again at 3:05 PM" or, as Codex says it, "try again at Jan 1st, 2030 12:00 AM". */
@@ -141,6 +142,11 @@ export function usageLimitResetAt(message: string, now: number = Date.now()): nu
   if (iso) {
     const at = Date.parse(iso[1]);
     if (Number.isFinite(at) && at > now) return at;
+  }
+  const inUtc = /\b(\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2}) UTC\b/.exec(message);
+  if (inUtc) {
+    const at = Date.parse(`${inUtc[1]}T${inUtc[2]}Z`);
+    if (at > now) return at;
   }
   const onClock = /\bat (?:([A-Z][a-z]{2} \d{1,2})(?:st|nd|rd|th), (\d{4}) )?(\d{1,2}:\d{2} [AP]M)\b/.exec(message);
   if (onClock) {
@@ -170,6 +176,14 @@ export function isProviderBusyFailure(error: unknown): boolean {
   const text = `${facts.code ?? ''} ${facts.message}`;
   if (NOT_BUSY_SIGNATURE.test(text)) return false;
   return (facts.status !== undefined && BUSY_STATUSES.has(facts.status)) || BUSY_SIGNATURE.test(text);
+}
+
+/** The provider takes no more work of this account until its plan starts anew. Only for an error that `planAutomaticRetry` calls final. */
+export function isPlanUsedUp(error: unknown): boolean {
+  const { status, code, message } = extractRetryErrorFacts(error);
+  const text = `${code ?? ''} ${message}`;
+  if (isContextOverflowText(text) || (NEEDS_MONEY.test(text) && usageLimitResetAt(message) === undefined)) return false;
+  return status === 429 || ((status === undefined || status === 400 || status === 403) && PLAN_LIMIT.test(text));
 }
 
 /** Growing, lightly spread pauses cap at five minutes but never end retries. */

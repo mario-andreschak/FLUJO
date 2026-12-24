@@ -1450,6 +1450,8 @@ export interface SharedState extends DebuggerStateView {
     pendingInputAnswers?: import('./pendingInputs').PendingInputAnswer[];
     // The helper chat behind an open call of this chat, so that the call goes on with that chat after a restart.
     helperCalls?: Record<string, string>;
+    // How often the AI of the current step gave no answer in a row, and since when.
+    unanswered?: { tries: number; since: number };
     // FLUJO was closed in the middle of this run. The AI and the person are told when it goes on.
     wasClosed?: true;
     // Calls a person allowed that could not run because FLUJO was restarted. Each passes the approval once.

@@ -9,7 +9,7 @@ import { knownBranch } from '@/backend/services/projects/projectBranches';
 import type { ChatProjectBinding } from '@/backend/services/projects/chatProjectBindings';
 import { findLastSavedMessage } from './conversationFiles';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
-import { hasAllAnswers, shownStatus } from './pendingInputs';
+import { hasAllAnswers, pausedUntil, shownStatus } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { tellsMachine } from './shownMessages';
 import type { SharedState } from './types';
@@ -21,8 +21,10 @@ export function lineOf(value: unknown): string | undefined {
 }
 
 /** What a chat waits for, whether its run is still there or not. */
-export function savedWaitOf(state: SharedState): Pick<ConversationSummary, 'waitingFor' | 'waitingSince' | 'waitingText'> {
-  const asked = state.pendingInputs?.[0];
+export function savedWaitOf(state: SharedState): Pick<ConversationSummary, 'waitingFor' | 'waitingSince' | 'waitingText' | 'resumesAt'> {
+  const resumesAt = pausedUntil(state);
+  if (resumesAt !== undefined) return { resumesAt };
+  const asked = state.pendingInputs?.find((input) => input.kind !== 'pause');
   if (asked) {
     const text = lineOf(asked.text);
     return { waitingFor: asked.kind === 'approval' && asked.cutOff ? 'decision' : asked.kind, waitingSince: asked.askedAt, ...(text ? { waitingText: text } : {}) };

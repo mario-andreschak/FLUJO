@@ -18,8 +18,8 @@ const DETAIL_LIMIT = 500;
 export type ChatTurnOutcome =
   | { kind: 'done' }
   | { kind: 'stopped' }
-  | { kind: 'failed'; retryable: boolean; message: string; retryAfterAt?: number }
-  /** Still running, waiting for an approval or the debugger, or cut off by a restart. */
+  | { kind: 'failed'; retryable: boolean; message: string }
+  /** Still running, waiting for an approval, the debugger or its AI, or cut off by a restart. */
   | { kind: 'waiting' };
 
 export type SettledTurnOutcome = Exclude<ChatTurnOutcome, { kind: 'waiting' }>;
@@ -143,14 +143,11 @@ export function chatTurnOutcome(state: Pick<SharedState, 'status' | 'recovery' |
   if (state.status !== 'error' && classification !== 'retryable_failure' && classification !== 'permanent_failure') {
     return { kind: 'done' };
   }
-  const classified = classifyRecoveryFailure(state.lastResponse);
-  const failure = state.recovery?.failure ?? classified.failure;
+  const failure = state.recovery?.failure ?? classifyRecoveryFailure(state.lastResponse).failure;
   return {
     kind: 'failed',
     retryable: classification ? classification === 'retryable_failure' : failure.retryable,
     message: state.lastError?.message || failure.message || 'The reply failed.',
-    ...(state.recovery?.retryAfterAt ?? classified.retryAfterAt
-      ? { retryAfterAt: state.recovery?.retryAfterAt ?? classified.retryAfterAt } : {}),
   };
 }
 
@@ -163,13 +160,11 @@ function resumed(goal: ChatGoal): ChatGoal {
   return { ...goal, state: 'active', pause: undefined, quietRounds: 0, quietFingerprint: undefined, failedRounds: 0, retryAt: undefined };
 }
 
-function failed(goal: ChatGoal, failure: { retryable: boolean; message: string; retryAfterAt?: number }, now: number): ChatGoal {
+function failed(goal: ChatGoal, failure: { retryable: boolean; message: string }, now: number): ChatGoal {
   const failedRounds = goal.failedRounds + 1;
   if (!failure.retryable) return paused({ ...goal, failedRounds }, 'error', failure.message, now);
   const backoff = Math.min(GOAL_RETRY_MAX_MS, GOAL_RETRY_BASE_MS * 2 ** (failedRounds - 1));
-  // The time a provider names is followed; when it fails again right after that wait, the growing pause is the shortest one.
-  const named = failure.retryAfterAt;
-  return { ...goal, failedRounds, retryAt: named === undefined ? now + backoff : failedRounds === 1 ? named : Math.max(named, now + backoff) };
+  return { ...goal, failedRounds, retryAt: now + backoff };
 }
 
 /**

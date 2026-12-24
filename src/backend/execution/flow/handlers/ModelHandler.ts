@@ -36,6 +36,7 @@ import type { ModelCatalogAdmission } from '@/backend/services/model/catalogAdmi
 import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
 import { loadCallModel, loadCallModelFacts } from './callModel';
 import { leftToStandIn, mayLeaveToStandIn, tellAboutRetry } from './providerRecovery';
+import { runTakesOverWait } from '../whenToAskAgain';
 import { resolveEffectiveMaxTurns } from './maxTurns';
 import { internalOutputCap, resolveOutputCap } from './maxTokens';
 import {
@@ -1355,7 +1356,8 @@ export class ModelHandler {
           const left = leftToStandIn(model, opts, attemptResult.error);
           if (left) return left;
           const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryAttempts });
-          if (!plan) return attemptResult;
+          const runWaits = () => plan !== undefined && opts?.leaveToStandIn === true && runTakesOverWait(opts.conversationId, plan);
+          if (!plan || runWaits()) return attemptResult;
 
           retryWaitingSince ??= Date.now();
           automaticRetryAttempts += 1;
@@ -1372,12 +1374,10 @@ export class ModelHandler {
 
           const waited = await waitForRetryWindow(plan.delayMs, {
             signal: abortController.signal,
-            shouldAbort: opts?.shouldAbort,
+            shouldAbort: () => runWaits() || Boolean(opts?.shouldAbort?.()),
           });
           if (waited === 'aborted') {
-            // Stop during the wait: clear the timer (waitForRetryWindow already
-            // did), never call the provider again, and take the normal clean
-            // cancellation path.
+            if (!abortController.signal.aborted && runWaits()) return attemptResult;
             abortController.abort();
             log.info('Cancellation during a session-limit wait; skipping the retry.', { modelId });
             return {
