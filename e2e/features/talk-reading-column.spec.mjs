@@ -40,7 +40,7 @@ function lookAtEveryPicture() {
       return [...seen];
     };
   };
-  const firstVisible = () => [...scroller().querySelectorAll('[data-message]')]
+  const firstVisible = (what = '[data-message]') => [...scroller().querySelectorAll(what)]
     .find(element => element.getBoundingClientRect().top >= lineOf('top'));
   window.look = {
     scroller, pauses, watch, firstVisible, lineOf,
@@ -74,10 +74,10 @@ async function turnWheel(page, by) {
   }).toBe(0);
 }
 
-/** Watches the first visible message while something happens, and says where all it was painted. */
+/** Watches the first visible block while something happens, and says where all it was painted. */
 async function placesOfFirstVisible(page, happens) {
   await page.evaluate(() => {
-    window.stopLooking = window.look.watch(window.look.firstVisible());
+    window.stopLooking = window.look.watch(window.look.firstVisible('[data-message], p, li, tr'));
   });
   await happens();
   await page.evaluate(() => window.look.pictures(10));
@@ -222,6 +222,9 @@ test('200 words a second in a chat with 100,000 messages: no pause, and the end 
   expect(seen.said.length).toBeGreaterThan(2);
   seen.said.slice(1).forEach((at, index) => expect(at - seen.said[index]).toBeGreaterThan(3500));
   expect(await page.locator('[data-message]').count()).toBeLessThan(400);
+  await expect(page.locator('table')).toHaveCount(1);
+  await expect(page.locator('table tr')).toHaveCount(401);
+  await expect(page.locator('ul:has(> li:nth-child(400))')).toHaveCount(1);
 });
 
 test('the talk follows until the person looks further up, and again from the end on', async ({ page }) => {
@@ -233,7 +236,16 @@ test('the talk follows until the person looks further up, and again from the end
   const button = page.getByRole('button', { name: /new$|Go to the end/ });
   await expect(button).toBeVisible();
   expect(await placesOfFirstVisible(page, () => page.waitForTimeout(1500))).toHaveLength(1);
-  await turnWheel(page, 100_000);
+
+  await page.mouse.wheel(0, 100_000);
+  await expect(button).toHaveCount(0);
+  await isAtEnd(page);
+  await page.evaluate(() => getSelection().selectAllChildren(window.look.firstVisible('p, li, tr')));
+  expect(await placesOfFirstVisible(page, () => page.waitForTimeout(1000))).toHaveLength(1);
+  await expect(button).toBeVisible();
+  await page.evaluate(() => getSelection().empty());
+
+  await page.mouse.wheel(0, 100_000);
   await expect(button).toHaveCount(0);
   await page.waitForTimeout(500);
   await isAtEnd(page);
