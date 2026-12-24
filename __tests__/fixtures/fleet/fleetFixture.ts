@@ -159,7 +159,7 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     scopesHeld: ALL_SCOPES,
     resources: { models: 9, agents: 14, tools: 11, chats: 236, runningChats: 1, personas: 4, swarms: 1 },
     swarms: [],
-    controls: controls({ rename: { available: true }, open: { available: false, why: 'You are already using this FLUJO.' } }),
+    controls: controls({ rename: { available: true }, open: { available: false, why: 'You are already using this FLUJO.', reason: 'this-flujo' } }),
     fingerprint: 'amber orbit falcon meadow',
   };
 
@@ -167,14 +167,14 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     machineId: IDS.laptop, name: 'Travel laptop', kind: 'desktop', isThis: false, state: 'online', route: 'direct',
     flujoVersion: '3.51.0', platform: 'darwin-arm64', lastSeenAt: ago(1), scopesGranted: ALL_SCOPES, scopesHeld: ALL_SCOPES,
     resources: { models: 5, agents: 6, tools: 7, chats: 88, runningChats: 1, personas: 2, swarms: 1 }, swarms: [],
-    controls: controls({ resize: notManaged, 'set-power': notManaged, wake: { available: false, why: 'It is already awake.' }, delete: { available: false, why: 'FLUJO can only delete machines it started. Unlink it instead.' } }),
+    controls: controls({ resize: notManaged, 'set-power': notManaged, wake: { available: false, why: 'It is already awake.', reason: 'awake' }, delete: { available: false, why: 'FLUJO can only delete machines it started. Unlink it instead.', reason: 'not-managed' } }),
     fingerprint: 'cedar lantern quartz river',
   };
   const homeServer: FleetMachineView = {
     machineId: IDS.home, name: 'Home server', kind: 'server', isThis: false, state: 'online', route: 'reverse',
     flujoVersion: '3.50.3', homeNetworkNotEncrypted: 'older-version', platform: 'linux-x64', lastSeenAt: ago(2), scopesGranted: ['read', 'chat', 'models', 'tools', 'operate'], scopesHeld: ALL_SCOPES,
     resources: { models: 3, agents: 4, tools: 5, chats: 12, runningChats: 0, personas: 0, swarms: 1 }, swarms: [],
-    controls: controls({ resize: notManaged, 'set-power': notManaged, delete: { available: false, why: 'FLUJO can only delete machines it started. Unlink it instead.' } }),
+    controls: controls({ resize: notManaged, 'set-power': notManaged, delete: { available: false, why: 'FLUJO can only delete machines it started. Unlink it instead.', reason: 'not-managed' } }),
     fingerprint: 'harbor pepper willow comet',
     routes: [
       { address: 'https://home.example.test', kind: 'public', state: 'verified', ms: 84, checkedAt: ago(3), answeredAt: ago(1) },
@@ -195,7 +195,7 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     managed: { provider: 'modal', accountId: 'acc-modal', providerMachineId: 'sb-7Hq2', region: 'us-east', size: { cpus: 4, memoryGb: 8, diskGb: 40 }, power: 'sleep-when-idle', idleMinutes: 15, image: IMAGE, createdAt: ago(60 * 24 * 3) },
     cost: { perHourUsd: 0.19, sleepingPerMonthUsd: 0.4 },
     resources: { models: 4, agents: 5, tools: 6, chats: 21, runningChats: 0, personas: 1, swarms: 0 }, swarms: [],
-    controls: controls({ sleep: { available: false, why: 'It is already asleep.' }, restart: { available: false, why: 'Wake it up first.' } }),
+    controls: controls({ sleep: { available: false, why: 'It is already asleep.', reason: 'not-running' }, restart: { available: false, why: 'Wake it up first.', reason: 'not-running' } }),
     fingerprint: 'tundra saffron beacon otter',
   };
   const runpod: FleetMachineView = {
@@ -204,7 +204,7 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     managed: { provider: 'runpod', accountId: 'acc-runpod', providerMachineId: 'pod-x81', region: 'EU-RO-1', size: { cpus: 8, memoryGb: 32, diskGb: 80, gpu: 'NVIDIA RTX A5000' }, power: 'sleep-when-idle', idleMinutes: 20, image: IMAGE, createdAt: ago(60 * 24 * 3) },
     cost: { perHourUsd: 0.79, sleepingPerMonthUsd: 5.6, note: 'Storage is billed while it is stopped.' },
     swarms: [],
-    controls: controls({ open: { available: false, why: 'It isn’t running. Fix the problem above, then wake it up.' }, sleep: { available: false, why: 'It isn’t running.' }, copy: { available: false, why: 'It isn’t running.' } }),
+    controls: controls({ open: { available: false, why: 'It isn’t running. Fix the problem above, then wake it up.', reason: 'not-running' }, sleep: { available: false, why: 'It isn’t running.', reason: 'not-running' }, copy: { available: false, why: 'It isn’t running.', reason: 'not-running' } }),
     problem: runpodBalance,
     fingerprint: 'ember glacier sparrow velvet',
   };
@@ -214,7 +214,7 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     managed: { provider: 'fly', accountId: 'acc-fly', providerMachineId: 'e2865013', region: 'fra', size: { cpus: 2, memoryGb: 2, diskGb: 10 }, power: 'always-on', idleMinutes: 0, image: IMAGE, createdAt: ago(60 * 24 * 9) },
     cost: { perHourUsd: 0.016, sleepingPerMonthUsd: 1.5 },
     resources: { models: 2, agents: 2, tools: 3, chats: 9, runningChats: 0, personas: 0, swarms: 0 }, swarms: [],
-    controls: controls({ wake: { available: false, why: 'It is already awake.' } }), fingerprint: 'mosaic juniper harvest lagoon',
+    controls: controls({ wake: { available: false, why: 'It is already awake.', reason: 'awake' } }), fingerprint: 'mosaic juniper harvest lagoon',
   };
   const flyBackup: FleetMachineView = {
     machineId: IDS.flyBackup, name: 'Fly backup', kind: 'fly', isThis: false, state: 'sleeping', route: 'direct',

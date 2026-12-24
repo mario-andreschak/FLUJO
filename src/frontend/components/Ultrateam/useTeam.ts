@@ -151,5 +151,3 @@ export function useTeam({ teamId, workspace, machineId, onChanged }: { teamId: s
     isBusy,
   };
 }
-
-export type TeamNow = ReturnType<typeof useTeam>;

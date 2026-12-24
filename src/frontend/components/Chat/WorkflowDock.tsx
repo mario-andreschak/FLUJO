@@ -1,17 +1,16 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Alert, Box, Button, Chip, IconButton, Paper, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import PauseRoundedIcon from '@mui/icons-material/PauseRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { useInterval } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { workflowService, type WorkflowAction } from '@/frontend/services/workflows';
 import type { WorkflowHelperView, WorkflowRunView } from '@/shared/types/workflow';
 
-/** How often an active workflow is read again while the chat is on screen. */
-const ACTIVE_REFRESH_MS = 2_500;
 /** Above these, the card notes that the workflow is large (just a note). */
 export const LARGE_WORKFLOW_HELPERS = 25;
 export const LARGE_WORKFLOW_TOKENS = 1_500_000;
@@ -31,8 +30,9 @@ interface WorkflowDockProps {
 
 /** After a run ends, keep looking a little longer: its result starts a turn in the chat. */
 const LINGER_MS = 20_000;
+const LINGER_REFRESH_MS = 2_500;
 
-/** A running helper's time so far is measured to the run's last change, which moves on every poll. */
+/** A running helper's time so far is measured to the run's last change. */
 function seconds(helper: WorkflowHelperView, now: number): number {
   if (!helper.startedAt) return 0;
   return Math.max(0, Math.round(((helper.endedAt ?? now) - helper.startedAt) / 1000));
@@ -203,7 +203,6 @@ function RunCard({ run, conversationId, onOpenConversation, onChanged }: {
 export default function WorkflowDock({ conversationId, version, onOpenConversation, onChanged, onProgress }: WorkflowDockProps) {
   const { t } = useI18n();
   const [loaded, setLoaded] = useState<{ conversationId: string; runs: WorkflowRunView[] } | null>(null);
-  const [tick, setTick] = useState(0);
   const [lingerUntil, setLingerUntil] = useState(0);
   const request = useRef(0);
   const statuses = useRef<{ conversationId: string; byRun: Map<string, string> } | null>(null);
@@ -222,27 +221,21 @@ export default function WorkflowDock({ conversationId, version, onOpenConversati
       if (changedRuns.length === 0) return;
       if (changedRuns.some((run) => !ACTIVE.has(run.status))) setLingerUntil(Date.now() + LINGER_MS);
       onProgress?.();
-    }, () => undefined);
+    }, () => false);
   }, [conversationId, onProgress]);
 
-  useEffect(() => {
-    void load();
-  }, [load, version, tick]);
+  useUpToDate(['workflows'], load, { of: `${conversationId} ${version}` });
 
-  const lingering = lingerUntil > 0;
   useInterval(() => {
     if (document.visibilityState !== 'visible') return;
-    setTick((value) => value + 1);
-    if (lingering) {
-      onProgress?.();
-      if (Date.now() > lingerUntil) setLingerUntil(0);
-    }
-  }, runs.some((run) => ACTIVE.has(run.status) || run.saveProblem) || lingering ? ACTIVE_REFRESH_MS : null);
+    onProgress?.();
+    if (Date.now() > lingerUntil) setLingerUntil(0);
+  }, lingerUntil > 0 ? LINGER_REFRESH_MS : null);
 
   const changed = useCallback(() => {
-    setTick((value) => value + 1);
+    void load();
     onChanged?.();
-  }, [onChanged]);
+  }, [load, onChanged]);
 
   if (runs.length === 0) return null;
   return (

@@ -142,9 +142,9 @@ export async function writeFleetFile(name: string, value: unknown): Promise<void
   const file = fleetFile(name);
   const text = `${JSON.stringify(value, null, 2)}\n`;
   await writePrivateFile(file, text, `fleet-${name}`);
-  await writePrivateFile(`${file}.bak`, text, `fleet-${name}-bak`);
   shared().cache.delete(file);
   noteFleetWrite();
+  await writePrivateFile(`${file}.bak`, text, `fleet-${name}-bak`);
 }
 
 /** Keeps a file nobody can read beside the one that takes its place. */

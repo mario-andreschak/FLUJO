@@ -338,14 +338,4 @@ export const fleetProblemMessageRows = {
   'fleet.activity.copy': ['Copying with {name}', 'Copia con {name}', 'Kopieren mit {name}', 'Copie avec {name}', 'Copia con {name}', 'Cópia com {name}', '与 {name} 之间的复制'],
   'fleet.activity.swarm': ["Team work on {name}", "Trabajo en equipo en {name}", "Teamarbeit auf {name}", "Travail d’équipe sur {name}", "Lavoro di team su {name}", "Trabalho em equipe em {name}", "{name} 上的团队工作"],
   'fleet.activity.rpc': ['Talked with {name}', 'Habló con {name}', 'Mit {name} gesprochen', 'Échange avec {name}', 'Comunicazione con {name}', 'Conversou com {name}', '与 {name} 通信'],
-  'fleet.problemCode.ACCOUNT_IN_USE': ['Machines made with this account still exist.', 'Todavía existen máquinas creadas con esta cuenta.', 'Es gibt noch Rechner, die mit diesem Konto erstellt wurden.', 'Des machines créées avec ce compte existent encore.', 'Esistono ancora macchine create con questo account.', 'Ainda existem máquinas criadas com esta conta.', '用这个账户创建的机器仍然存在。'],
-  'fleet.problemCode.ACCOUNT_IN_USE.action': [
-    "Delete those machines first, then remove the account.",
-    "Elimina primero esas máquinas y después quita la cuenta.",
-    "Lösche zuerst diese Rechner und entferne danach das Konto.",
-    "Supprimez d’abord ces machines, puis retirez le compte.",
-    "Elimina prima quelle macchine, poi rimuovi l’account.",
-    "Exclua primeiro essas máquinas e depois remova a conta.",
-    "请先删除这些机器，再移除账户。",
-  ],
 } satisfies Record<string, MessageRow>;

@@ -41,6 +41,16 @@ export const wavesMessageRows = {
   'waves.staleMap': ["Couldn't refresh. These details may be out of date.", 'No se pudo actualizar. Los datos pueden estar desactualizados.', 'Keine Aktualisierung möglich. Die Angaben können veraltet sein.', 'Actualisation impossible. Ces informations peuvent être anciennes.', 'Impossibile aggiornare. Queste informazioni potrebbero essere obsolete.', 'Não foi possível atualizar. As informações podem estar desatualizadas.', '暂时无法更新。这些信息可能已过期。'],
   'waves.loadingDay': ['Loading your calendar…', 'Cargando tu calendario…', 'Dein Kalender wird geladen…', 'Chargement de votre calendrier…', 'Caricamento del calendario…', 'Carregando seu calendário…', '正在加载日历…'],
   'waves.loadDayError': ["Couldn't load your calendar. Try again.", 'No se pudo cargar tu calendario. Inténtalo de nuevo.', 'Dein Kalender konnte nicht geladen werden. Versuche es erneut.', 'Impossible de charger votre calendrier. Réessayez.', 'Impossibile caricare il calendario. Riprova.', 'Não foi possível carregar seu calendário. Tente novamente.', '无法加载日历。请重试。'],
+  'waves.teamsMoved': [
+    'The teams at work are on the page Machines now.',
+    'Los equipos de IA que trabajan están ahora en la página Máquinas.',
+    'Die Teams bei der Arbeit stehen jetzt auf der Seite Rechner.',
+    'Les équipes au travail sont maintenant sur la page Machines.',
+    'I team al lavoro sono ora nella pagina Macchine.',
+    'As equipes trabalhando agora estão na página Máquinas.',
+    '正在工作的团队现在位于“机器”页面。',
+  ],
+  'waves.openMachines': ['Open Machines', 'Abrir Máquinas', 'Rechner öffnen', 'Ouvrir Machines', 'Apri Macchine', 'Abrir Máquinas', '打开“机器”'],
   'waves.dayLocalOnly': [
     'The Day view is only available on the computer running FLUJO or through the owner’s sign-in gate.',
     'La vista Día solo está disponible en el equipo que ejecuta FLUJO o a través de la puerta de acceso del propietario.',

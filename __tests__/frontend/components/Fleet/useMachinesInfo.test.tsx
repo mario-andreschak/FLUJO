@@ -72,6 +72,20 @@ it('never reads a second time while the first answer is on its way, and reads on
   expect(reads).toBe(2);
 });
 
+it('reads once more when the page asks while an answer is on its way, so what was just saved shows', async () => {
+  installChangeStream();
+  holdReads = true;
+  const { result } = renderHook(() => useMachinesInfo(), { wrapper });
+  await passTime(0);
+  act(() => { result.current.reload(); result.current.reload(); });
+  await passTime(0);
+  expect(reads).toBe(1);
+  holdReads = false;
+  await act(async () => { held.splice(0).forEach((resolve) => resolve()); });
+  await passTime(0);
+  expect(reads).toBe(2);
+});
+
 it('reads once more when something changed while the answer the page itself asked for was on its way', async () => {
   const stream = installChangeStream();
   const { result } = renderHook(() => useMachinesInfo(), { wrapper });

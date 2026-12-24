@@ -528,7 +528,7 @@ export function assertSafeCollectionId(id: string): void {
 }
 
 const getCollectionDir = (collection: string) => path.join(storageDir(), collection);
-export const getCollectionItemPath = (collection: string, id: string) =>
+const getCollectionItemPath = (collection: string, id: string) =>
   path.join(getCollectionDir(collection), `${id}.json`);
 
 /** Lightweight freshness probe for a single collection item. */

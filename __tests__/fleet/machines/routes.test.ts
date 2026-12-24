@@ -91,11 +91,11 @@ test('making a machine answers 202 with the creation id at once', async () => {
   expect(await answer.json()).toEqual({ creationId: 'create_1' });
 });
 
-test('deleting an account that still runs machines answers 409 with their names', async () => {
-  mockDeleteAccount.mockRejectedValue(FleetError.of('ACCOUNT_IN_USE', 'This account still runs a machine: Night shift.'));
+test('deleting an account that is gone answers 409 with the words of the service', async () => {
+  mockDeleteAccount.mockRejectedValue(FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not linked here.'));
   const answer = await accountRoute.DELETE(send('/api/fleet/accounts/acct_1', 'DELETE', own), params({ accountId: 'acct_1' }));
   expect(answer.status).toBe(409);
-  expect((await answer.json()).error.message).toContain('Night shift');
+  expect((await answer.json()).error.message).toContain('not linked here');
 });
 
 test('checking an account and acting on a machine pass the ids from the path', async () => {

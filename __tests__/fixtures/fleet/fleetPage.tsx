@@ -1,16 +1,18 @@
-/** The Fleet page rendered against recorded answers of every fleet route, for the tests that click through it. */
+/** The page Machines rendered against recorded answers of every fleet route, for the tests that click through it. */
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
-import FleetPage from '@/frontend/components/Fleet';
+import MachinesPage from '@/frontend/components/Fleet';
 import { FLEET_EVENT_NAME } from '@/frontend/components/Fleet/useFleetOverview';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { translate, type Translator } from '@/frontend/i18n/core';
-import { LOCALE_STORAGE_KEY } from '@/frontend/i18n/locales';
+import { LOCALE_STORAGE_KEY, type SupportedLocale } from '@/frontend/i18n/locales';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import type { FleetEvent } from '@/shared/types/fleet';
 import { FIXTURE_INVITE_LINK, fleetFixture, type FleetFixture } from './fleetFixture';
-import { createFleetMock, type FleetMock, type FleetMockOptions } from './fleetRoutes';
+import { createFleetMock, type FleetMock, type FleetMockAnswer, type FleetMockOptions } from './fleetRoutes';
+
+jest.mock('next/navigation', () => jest.requireActual('../../frontend/navigationOfTheWindow').navigationOfTheWindow());
 
 export const t: Translator = (key, values) => translate('en', key, values);
 
@@ -62,6 +64,12 @@ const realFetch = global.fetch;
 export let fixture: FleetFixture;
 export let mock: FleetMock;
 
+const instead = new Map<string, () => FleetMockAnswer | undefined>();
+/** What a route such as `POST /api/a2a/peers` answers instead: these one after the other, then the recorded one again. */
+export function answerOnce(route: string, ...answers: FleetMockAnswer[]) { instead.set(route, () => answers.shift()); }
+export function answerAlways(route: string, answer: () => FleetMockAnswer) { instead.set(route, answer); }
+const withoutWorkspace = (url: string) => url.replace(/[?&]workspace=[^&]*/, '');
+
 export function installFetch(options: FleetMockOptions = {}) {
   fixture = fleetFixture();
   mock = createFleetMock(fixture, options);
@@ -69,27 +77,64 @@ export function installFetch(options: FleetMockOptions = {}) {
     const method = init?.method ?? 'GET';
     const headers = (init?.headers ?? {}) as Record<string, string>;
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-    const answer = mock.answer(method, String(input), body, headers['X-Flujo-Owner-Action'] === OWNER_ACTION_HEADERS['X-Flujo-Owner-Action'])
+    const answer = instead.get(`${method} ${withoutWorkspace(String(input))}`)?.()
+      ?? mock.answer(method, String(input), body, headers['X-Flujo-Owner-Action'] === OWNER_ACTION_HEADERS['X-Flujo-Owner-Action'])
       ?? { status: 404, body: { error: 'Not found' } };
     const text = JSON.stringify(answer.body);
     return { ok: answer.status >= 200 && answer.status < 300, status: answer.status, text: async () => text, json: async () => answer.body } as Response;
   }) as typeof fetch;
 }
 
-export function showPage(options: FleetMockOptions = {}) {
+/** Opens the page at an address such as `?machine=<id>`. `prepare` changes the recorded answers before it is read. */
+export function showPage({ at = '', prepare, ...options }: FleetMockOptions & { at?: string; prepare?: (fixture: FleetFixture) => void } = {}) {
   installFetch(options);
+  prepare?.(fixture);
+  window.history.replaceState(null, '', `/fleet${at}`);
   return render(
     <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
-      <I18nProvider><FleetPage /></I18nProvider>
+      <I18nProvider><MachinesPage /></I18nProvider>
     </ThemeProvider>,
   );
 }
 
+/** The page in another language; answers its words. */
+export function speak(locale: SupportedLocale): Translator {
+  window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  return (key, values) => translate(locale, key, values);
+}
+
 export const WORDS = /^Check words/;
-export const tree = () => screen.getByRole('navigation', { name: t('fleet.tree.label') });
+
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** For the name of a row, which goes on with what it is and does. */
+export const startsWith = (name: string) => new RegExp(`^${escaped(name)}`);
+
+/** The row of a machine, team or agent in the list. On a narrow page the list is away while details are open. */
+export const row = (name: string) => screen.findByRole('link', { name: startsWith(name), hidden: true });
+export const noRow = (name: string) => screen.queryByRole('link', { name: startsWith(name), hidden: true });
+export const details = (name: string) => screen.findByRole('region', { name });
+
+export async function openRow(name: string) {
+  fireEvent.click(await row(name));
+  return details(name);
+}
+
+export async function choose(part: HTMLElement, name: string, item: string) {
+  fireEvent.click(within(part).getByRole('button', { name: t('machines.more', { name }) }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+}
+
+/** The time to undo is over. */
+export async function closeToast() {
+  fireEvent.click(await screen.findByRole('button', { name: t('ui.close') }));
+}
+
+export const openedAt = () => window.location.search;
+export const settled = () => waitFor(() => expect(document.querySelector('[role="progressbar"]')).toBeNull());
 export const writes = (path: string) => mock.calls.filter((call) => call.path === path && call.method !== 'GET');
 
 beforeAll(() => {
+  Element.prototype.scrollIntoView = jest.fn();
   Object.assign(window, { EventSource: FakeEventSource, ResizeObserver: Observer, IntersectionObserver: Observer });
   window.matchMedia = ((query: string) => ({
     matches: false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
@@ -104,5 +149,6 @@ beforeEach(() => {
 afterEach(() => {
   global.fetch = realFetch;
   FakeEventSource.instances = [];
-  window.localStorage.removeItem(LOCALE_STORAGE_KEY);
+  instead.clear();
+  window.localStorage.clear();
 });

@@ -19,10 +19,10 @@ import { fleetActivity, recordFleetEvent, startFleetEvents } from './events';
 import { fingerprint, getThisMachine, isValidCard, thisMachineId } from './identity';
 import { hasOpenInbox } from './inbox';
 import { introductionsSoon, introductionsView } from './introductions';
+import { lastingWords } from './lastingWords';
 import { getLink, linkName, listLinks, updateLink } from './links';
 import { describeManaged, recentState } from './machines';
 import { routeViews, type RouteView } from './routes';
-import { isSameMachine } from './sameMachine';
 import { fleetSecretsView } from './sealing';
 import { installState } from './store';
 import { isAnyUltrateamWorking, listFleetSwarms } from './swarms';
@@ -334,7 +334,7 @@ async function knownThisMachine(): Promise<FleetLocalDescription> {
     asking.add(look);
     setTimeout(() => {
       void describeThisMachine().then((now) => {
-        if (!isSameMachine(thisMachineView(value), thisMachineView(now))) tellChange('fleet', workspace);
+        if (lastingWords(thisMachineView(value)) !== lastingWords(thisMachineView(now))) tellChange('fleet', workspace);
       }).catch(error => log.warn('Fleet: this machine could not be described', error)).finally(() => asking.delete(look));
     }, isDescriptionCurrent(tick) ? Math.max(0, at + LOCAL_CACHE_MS - Date.now()) : 0).unref?.();
   }
@@ -517,7 +517,7 @@ function knownMachineView(link: FleetLinkRecord, myPublicKey: string): FleetMach
   if (!isCurrent && !asking.has(link.machineId)) {
     asking.add(link.machineId);
     void machineView(link, myPublicKey).then((answer) => {
-      if (!last || asOf || !isSameMachine(view, answer)) tellChangeEverywhere('fleet');
+      if (!last || asOf || lastingWords(view) !== lastingWords(answer)) tellChangeEverywhere('fleet');
     }).catch(error => log.warn(`Fleet: ${linkName(link)} could not be asked`, error)).finally(() => asking.delete(link.machineId));
   }
   if (!last) return { ...view, stillReading: true };

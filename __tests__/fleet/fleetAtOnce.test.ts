@@ -34,7 +34,7 @@ import type { FleetLinkRecord } from '@/shared/types/fleet';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { describeThisMachine, forgetFleetDescriptions, getFleetOverview } from '@/backend/services/fleet/overview';
 import { followWorkspaceChanges } from '@/utils/workspaceChanges';
-import { waitUntil } from '../helpers/waitFor';
+import { nextTurn, waitUntil } from '../helpers/waitFor';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
 let machine: TestMachine;
@@ -49,7 +49,7 @@ const link = (index: number, managed = false): FleetLinkRecord => ({
 } as FleetLinkRecord);
 const says = (models: number) => ({ counts: { models, agents: 0, tools: 0, chats: 0, runningChats: 0, personas: 0, swarms: 0 }, swarms: [], card: {} });
 const overview = () => machine.run(() => getFleetOverview());
-const quiet = () => new Promise((resolve) => setTimeout(resolve, 20));
+const quiet = async () => { for (let turn = 0; turn < 50; turn += 1) await nextTurn(); };
 
 beforeAll(async () => {
   process.env.FLUJO_FLEET_SEAL_SECRET = SEAL_SECRET;
@@ -89,9 +89,8 @@ it('answers before any of 40 machines has, asks each of them once, and tells the
 
   for (const answer of answers) answer(says(3));
   await waitUntil(() => heard.includes('fleet'), { waitingFor: 'the pages to be told' });
-  await quiet();
-  const { machines } = await overview();
-  expect(machines.every(({ state, resources, stillReading }) => state === 'online' && resources?.models === 3 && !stillReading)).toBe(true);
+  await waitUntil(async () => (await overview()).machines
+    .every(({ state, resources, stillReading }) => state === 'online' && resources?.models === 3 && !stillReading), { waitingFor: 'all answers' });
   await quiet();
   expect(mockFleetJson).toHaveBeenCalledTimes(40);
 });

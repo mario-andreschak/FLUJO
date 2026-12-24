@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { StorageKey } from '@/shared/types/storage';
 import {
-  clearItem, deleteCollectionItem, getCollectionItemPath, saveCollectionItem, saveItem,
+  clearItem, deleteCollectionItem, saveCollectionItem, saveItem,
 } from '@/utils/storage/backend';
 import { collectionIndex, rememberedItem } from '@/utils/storage/collectionIndex';
 import { getWorkspaceDbDir, runWithWorkspace } from '@/utils/workspace';
@@ -68,7 +68,7 @@ it('tries an item again that could not be read, and leaves a broken one out', in
   await saveCollectionItem('test-jobs', 'a', { state: 'open' });
   await saveCollectionItem('test-jobs', 'b', { state: 'open' });
   await saveCollectionItem('test-jobs', 'broken', { state: 'open' });
-  await fs.writeFile(getCollectionItemPath('test-jobs', 'broken'), '{"state":');
+  await fs.writeFile(path.join(getWorkspaceDbDir(workspace), 'test-jobs', 'broken.json'), '{"state":');
   const read = fs.readFile.bind(fs);
   let busy = true;
   const spy = jest.spyOn(fs, 'readFile').mockImplementation(async (...args: Parameters<typeof fs.readFile>) => {

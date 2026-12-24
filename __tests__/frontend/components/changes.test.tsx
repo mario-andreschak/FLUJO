@@ -1,6 +1,7 @@
 /** A window hears on one connection what changed, and reads only that again. */
 import { act, render } from '@testing-library/react';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
+import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
 import type { ChangeTopic } from '@/shared/types/changes';
 import { ChangeStream, installChangeStream } from '../../helpers/changeStream';
 
@@ -146,5 +147,29 @@ it.each<[string, () => void]>([
   await passTime(0);
   expect(read).toHaveBeenCalledTimes(failed + 1);
   await stream.quiet(120_000, passTime);
+  expect(read).toHaveBeenCalledTimes(failed + 1);
+});
+
+it.each<[string, string]>([
+  ['the password was typed', ENCRYPTION_UNLOCKED_EVENT],
+  ['the computer is online again', 'online'],
+])('reads and listens again at once when %s', async (_what, event) => {
+  const read = jest.fn(async () => { throw new Error('locked'); });
+  render(<Piece topics={['chats']} read={read} />);
+  for (let minute = 0; minute < 10; minute += 1) {
+    await act(async () => { stream.open()[0]?.onerror?.(); });
+    await passTime(60_000);
+  }
+  await act(async () => { stream.open()[0]?.onerror?.(); });
+  await passTime(1);
+  expect(stream.open()).toHaveLength(0);
+  const failed = read.mock.calls.length;
+  read.mockResolvedValue(undefined as never);
+  await act(async () => { window.dispatchEvent(new Event(event)); });
+  await passTime(0);
+  expect(read).toHaveBeenCalledTimes(failed + 1);
+  expect(stream.open()).toHaveLength(1);
+  await act(async () => { stream.open()[0].hello(); });
+  await passTime(1_000);
   expect(read).toHaveBeenCalledTimes(failed + 1);
 });

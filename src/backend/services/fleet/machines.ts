@@ -133,8 +133,13 @@ function prune(creations: CreationRecord[]): CreationRecord[] {
 }
 
 async function changeJournal<R>(change: (file: JournalFile) => { value: JournalFile; result: R }): Promise<R> {
-  const result = await updateFleetFile(JOURNAL, checkJournal, emptyJournal, change);
-  tellChangeEverywhere('fleet');
+  let changed = false;
+  const result = await updateFleetFile(JOURNAL, checkJournal, emptyJournal, (file) => {
+    const next = change(file);
+    changed = next.value !== file;
+    return next;
+  });
+  if (changed) tellChangeEverywhere('fleet');
   return result;
 }
 

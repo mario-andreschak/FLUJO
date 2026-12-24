@@ -67,7 +67,7 @@ export function UltrateamTeamView({ teamId, workspace, machineId, about, more = 
           <div>
             <Fold title={members}><Members team={team} act={act} busy={isBusy} machines={machines} machinesProblem={now.machinesProblem} /></Fold>
             <Fold title={t('machines.has.count', { kind: t('ultrateam.tab.messages'), count: formatNumber(messages.length) })}><Messages team={team} messages={messages} /></Fold>
-            <Fold title={t('ultrateam.tab.graph')}><TalkGraph team={team} messages={messages} machines={machines.list} teamMachineName={machines.teamMachineName} /></Fold>
+            <Fold title={t('ultrateam.graph.label')}><TalkGraph team={team} messages={messages} machines={machines.list} teamMachineName={machines.teamMachineName} /></Fold>
           </div>
         </>
       )}

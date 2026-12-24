@@ -87,7 +87,7 @@ export function machineState(machine: FleetMachineView, words: Words): Shown {
     if (working > 0) return { state: 'working', text: tp('machines.state.chats', working), detail };
     if (machine.slowDescriptionAt) return { text: t('machines.state.slow'), detail };
     if (problem && !machine.isThis) return { state: 'failed', text: problemWords(problem, t, locale).title };
-    return resources ? { text: t('machines.state.ready'), detail } : { text: t('machines.state.asking') };
+    return resources && (machine.isThis || !machine.stillReading) ? { text: t('machines.state.ready'), detail } : { text: t('machines.state.asking') };
   }
   if (state === 'sleeping') return { text: asleep(machine, words) };
   if (state === 'offline' || state === 'unknown') {
