@@ -1,5 +1,6 @@
 // Everything that waits for a person right now, from every chat, helper, Persona, meeting and automation.
-import { listConversationSummaries } from '@/backend/execution/flow/conversationSummaryStore';
+import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
+import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { delegatedHumanTasks, humanTaskView } from '@/backend/execution/flow/humanTask';
 import { loadConversationState, loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import type { PendingApprovalInput, PendingInput } from '@/backend/execution/flow/pendingInputs';
@@ -8,28 +9,10 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult } from '@/backend/services/humanTasks/answerHumanTask';
 import { listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
 import { listPendingQuestions } from '@/backend/services/questionRegistry';
-import type { HumanAnswer } from '@/utils/shared/humanStep';
+import type { Matter, MatterAnswer, MattersAnswer } from '@/shared/types/chatPage';
 import { answerPendingInput, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
 
-export type MatterKind = 'question' | 'form' | 'approval' | 'task';
-
-export interface OpenMatter {
-  /** The chat that asked and the matter in it. It stays the same until the matter ends. */
-  id: string;
-  kind: MatterKind;
-  source: 'chat' | 'automation' | 'persona' | 'meeting';
-  /** The chat a person opens to see it. */
-  chat: string;
-  /** The helper that asked for that chat. */
-  helper?: string;
-  title: string;
-  text: string;
-  options?: unknown;
-  schema?: unknown;
-  actions: string[];
-  askedAt: number;
-}
-
+/** The chat that asked and the matter in it. It stays the same until the matter ends. */
 const matterId = (conversationId: string, inputId: string) => `${conversationId}~${inputId}`;
 
 /** The cards a chat shows: what it saved, and what a run asks that saves no chat of its own. */
@@ -75,13 +58,13 @@ function heldApprovals(state: Readonly<SharedState>): PendingApprovalInput[] {
   }));
 }
 
-function sourceOf(state: Readonly<SharedState>): OpenMatter['source'] {
+function sourceOf(state: Readonly<SharedState>): Matter['source'] {
   if (state.meetingParticipant) return 'meeting';
   if (state.personaAttribution) return 'persona';
   return state.unattended || state.plannedExecutionId ? 'automation' : 'chat';
 }
 
-function detailsOf(input: PendingInput): Pick<OpenMatter, 'actions' | 'options' | 'schema'> {
+function detailsOf(input: PendingInput): Pick<Matter, 'actions' | 'options' | 'schema'> {
   if (input.kind === 'question') return { options: input.questions, actions: ['answer', 'decline'] };
   if (input.kind === 'approval') {
     const { name, arguments: args } = input.toolCall.function;
@@ -92,12 +75,12 @@ function detailsOf(input: PendingInput): Pick<OpenMatter, 'actions' | 'options' 
     : { options: { app: input.serverName }, schema: input.requestedSchema ?? {}, actions: ['submit', 'decline', 'cancel'] };
 }
 
-function mattersOf(conversationId: string, state: Readonly<SharedState>): OpenMatter[] {
+function mattersOf(conversationId: string, state: Readonly<SharedState>): Matter[] {
   const chat = (state.source === 'subflow' && (state.rootConversationId ?? state.parentConversationId)) || conversationId;
   const common = {
     source: sourceOf(state), chat, title: state.title ?? '', ...(chat !== conversationId ? { helper: conversationId } : {}),
   };
-  const matters = [...(state.pendingInputs ?? []), ...heldApprovals(state)].filter((input) => !input.helper).map((input): OpenMatter => ({
+  const matters = [...(state.pendingInputs ?? []), ...heldApprovals(state)].filter((input) => !input.helper).map((input): Matter => ({
     ...common, id: matterId(conversationId, input.id), kind: input.kind, text: input.text, askedAt: input.askedAt, ...detailsOf(input),
   }));
   const task = state.status === 'awaiting_tool_approval' && !state.humanTask?.decision ? state.humanTask : undefined;
@@ -109,31 +92,24 @@ function mattersOf(conversationId: string, state: Readonly<SharedState>): OpenMa
 }
 
 /** Work beside a chat (an Ultracode workflow) asks on the chat's card without a saved wait of its own. */
-function unsavedApprovals(known: ReadonlySet<string>): OpenMatter[] {
+function unsavedApprovals(known: ReadonlySet<string>): Matter[] {
   return listLiveApprovals().filter((wait) => !known.has(wait.toolCall.id)).map((wait) => ({
     id: matterId(wait.conversationId, wait.toolCall.id), kind: 'approval', source: 'chat', chat: wait.conversationId, title: '',
     text: wait.toolCall.name, options: { tool: wait.toolCall.name }, actions: ['approve', 'reject'], askedAt: wait.createdAt,
   }));
 }
 
-export async function listOpenMatters(): Promise<OpenMatter[]> {
-  const matters: OpenMatter[] = [];
-  for (const { id, waitingFor } of await listConversationSummaries()) {
-    const state = waitingFor && await loadConversationStateReadOnly(id);
+export async function listOpenMatters(): Promise<MattersAnswer> {
+  const chats = await openConversationIndex();
+  const { version } = chats;
+  const matters: Matter[] = [];
+  for (const id of [...chats.ids()]) {
+    const state = chats.get(id)?.waitingFor && await loadConversationStateReadOnly(id);
     if (state) matters.push(...mattersOf(id, state));
   }
   const known = new Set(matters.map((matter) => matter.id.slice(matter.id.indexOf('~') + 1)));
-  return [...matters, ...unsavedApprovals(known)].sort((a, b) => a.askedAt - b.askedAt || a.id.localeCompare(b.id));
-}
-
-export interface MatterAnswer {
-  action: string;
-  /** A question's chosen options, one list per question. */
-  answers?: string[][];
-  /** A form's fields. */
-  content?: Record<string, string | number | boolean | string[]>;
-  /** A Human step's answer. */
-  human: HumanAnswer;
+  matters.push(...unsavedApprovals(known));
+  return { version, matters: matters.sort((a, b) => a.askedAt - b.askedAt || a.id.localeCompare(b.id)) };
 }
 
 const ACCEPTS = new Set(['approve', 'submit', 'accept']);
@@ -145,7 +121,7 @@ function personAnswerFor(input: PendingInput | undefined, { action, answers, con
     return action === 'answer' && answers ? { kind, resolution: { action, answers } } : undefined;
   }
   if (kind === 'approval') return action === 'approve' || action === 'reject' ? { kind, approved: action === 'approve' } : undefined;
-  if (action === 'submit') return content ? { kind, result: { action: 'accept', content } } : undefined;
+  if (action === 'submit') return content ? { kind, result: { action: 'accept', content: content as ElicitResult['content'] } } : undefined;
   if (action === 'done') return { kind, result: { action: 'accept' } };
   return action === 'decline' || action === 'cancel' ? { kind, result: { action } } : undefined;
 }
@@ -161,7 +137,7 @@ export async function answerMatter(
   const state = await loadConversationState(conversationId);
   if (state?.humanTask?.requestId === inputId || state?.humanTaskLog?.some((step) => step.requestId === inputId)) {
     const task = await answerHumanTask({
-      requestId: inputId, conversationId, accept: ACCEPTS.has(answer.action), answer: answer.human, channel: 'api', fromThisComputer,
+      requestId: inputId, conversationId, accept: ACCEPTS.has(answer.action), answer, channel: 'api', fromThisComputer,
     });
     if (task.kind === 'saved') continueAnsweredHumanTask(task);
     return { task };

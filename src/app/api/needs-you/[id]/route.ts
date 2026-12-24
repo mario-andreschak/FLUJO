@@ -1,6 +1,9 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
-import { answerMatter, type MatterAnswer } from '@/backend/services/pendingInputs/openMatters';
+import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
+import type { PendingInputAnswer } from '@/backend/execution/flow/pendingInputs';
+import { answerMatter } from '@/backend/services/pendingInputs/openMatters';
+import type { AnsweredMatter, MatterAnswer } from '@/shared/types/chatPage';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -12,20 +15,25 @@ const isObject = (value: unknown): value is Record<string, unknown> => Boolean(v
 
 function answerOf(body: unknown): MatterAnswer | undefined {
   if (!isObject(body) || typeof body.action !== 'string') return undefined;
-  const { action, answers, content, digest, value, idempotencyKey } = body;
+  const { action, answers, content, digest, value } = body;
   if (answers !== undefined && !(Array.isArray(answers) && answers.every((picked) => Array.isArray(picked) && picked.every((label) => typeof label === 'string')))) return undefined;
   if (content !== undefined && !isObject(content)) return undefined;
   return {
     action,
     answers: answers as MatterAnswer['answers'],
-    content: content as MatterAnswer['content'],
-    human: {
-      ...(typeof digest === 'string' ? { digest } : {}),
-      ...(value !== undefined ? { value } : {}),
-      ...(typeof idempotencyKey === 'string' ? { idempotencyKey } : {}),
-    },
+    content,
+    ...(typeof digest === 'string' ? { digest } : {}),
+    value,
   };
 }
+
+/** The answer given before. What a person wrote into a form is not kept with the chat. */
+function earlierAnswer({ action, value }: PendingInputAnswer, now: MatterAnswer): MatterAnswer {
+  if (action === 'accept') return { action: now.action === 'done' ? 'done' : 'submit' };
+  return { action, ...(value === undefined ? {} : { answers: value as MatterAnswer['answers'] }) };
+}
+
+const answered = (answer: MatterAnswer) => Response.json({ at: { matters: touchConversationsInIndex([]) }, answer } satisfies AnsweredMatter);
 
 /**
  * POST /api/needs-you/{id}
@@ -36,7 +44,7 @@ function answerOf(body: unknown): MatterAnswer | undefined {
  *   approval: "approve" or "reject"
  *   task:     "approve" | "submit" with { "digest", "value"? }, or "reject" | "decline"
  * The answer is saved before this replies; the chat goes on by itself. The first answer
- * counts, and answering again gives it back.
+ * counts and is the one in the reply. `at` says from which version of the list it is in.
  */
 async function POST_handler(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   const locked = await assertUnlocked({ openai: true });
@@ -55,15 +63,12 @@ async function POST_handler(request: Request, { params }: { params: Promise<{ id
       const { task } = result;
       return task.kind === 'refused'
         ? Response.json({ error: task.error, ...(task.fieldErrors ? { fieldErrors: task.fieldErrors } : {}) }, { status: task.status })
-        : Response.json({ at: Date.parse(task.receipt.decidedAt), answer: { action: task.receipt.outcome } });
+        : answered(answer);
     }
     const { input } = result;
     if (input.outcome === 'refused') return Response.json({ error: input.error }, { status: input.status });
     if (input.outcome === 'not_waiting') return Response.json({ error: 'Nothing waits for this answer any more.' }, { status: 404 });
-    return Response.json({
-      at: input.answer?.answeredAt ?? Date.now(),
-      answer: { action: input.answer?.action ?? answer.action, ...(input.answer?.value !== undefined ? { value: input.answer.value } : {}) },
-    });
+    return answered(input.repeat && input.answer ? earlierAnswer(input.answer, answer) : answer);
   } catch (error) {
     if (error instanceof ConversationLogReadPressureError) throw error;
     log.error('Could not take an answer', { id, error });

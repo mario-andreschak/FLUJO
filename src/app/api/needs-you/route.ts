@@ -20,7 +20,7 @@ async function GET_handler(request: Request): Promise<Response> {
   const notLocal = assertLocalRequest(request, { strictLoopback: true });
   if (notLocal) return notLocal;
   try {
-    return Response.json({ matters: await listOpenMatters() }, { headers: { 'Cache-Control': 'private, no-store' } });
+    return Response.json(await listOpenMatters(), { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     if (error instanceof ConversationLogReadPressureError) throw error;
     log.error('Could not list what waits for a person', error);

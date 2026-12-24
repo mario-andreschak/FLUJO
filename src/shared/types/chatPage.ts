@@ -300,6 +300,9 @@ export interface MatterAnswer {
   answers?: string[][];
   content?: Record<string, unknown>;
   reason?: string;
+  /** For a Human step: the digest of what the person saw, and what they filled in or changed. */
+  digest?: string;
+  value?: unknown;
 }
 
 export interface MattersAnswer {

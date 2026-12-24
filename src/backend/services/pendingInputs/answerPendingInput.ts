@@ -39,8 +39,8 @@ export type PersonAnswer =
   | { kind: 'approval'; approved: boolean };
 
 export type AnswerOutcome =
-  /** The first answer, or the one given before; `answer` is missing for a run that saves no chat. */
-  | { outcome: 'answered'; conversationId: string; answer?: PendingInputAnswer }
+  /** `answer` is the one that counts: this one, or with `repeat` the one given before. It is missing for a run that saves no chat. */
+  | { outcome: 'answered'; conversationId: string; answer?: PendingInputAnswer; repeat?: boolean }
   | { outcome: 'not_waiting' }
   | { outcome: 'refused'; status: 400 | 409; error: string };
 
@@ -198,7 +198,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
   const state = await askingChat(conversationId, inputId);
   const chat = state?.conversationId ?? conversationId;
   const given = state?.pendingInputAnswers?.find((earlier) => earlier.inputId === inputId);
-  if (given) return { outcome: 'answered', conversationId: chat, answer: given };
+  if (given) return { outcome: 'answered', conversationId: chat, answer: given, repeat: true };
   if (state?.personaArchived) return refused(409, 'An anonymized Persona archive is read-only.');
   const persona = isPersonaOwnedConversationState(state);
   const input = state?.pendingInputs?.find((open) => open.id === inputId);
@@ -212,7 +212,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
       const complete = async () => {
         const settled = input && settlePendingInput(state!, inputId, resolutionOf(state!, input, answer, false));
         if (settled) await saveChats(settled.changed);
-        return answerLive(chats, inputId, answer) || settled ? { answer: settled?.answer } : undefined;
+        return answerLive(chats, inputId, answer) || settled ? { answer: settled?.answer, repeat: settled?.first === false } : undefined;
       };
       const agrees = answer.kind === 'question' ? answer.resolution.action === 'answer' : answer.kind === 'form' && answer.result.action === 'accept';
       const done = persona && agrees ? await state?.executionAuthority?.commitWhileCurrent?.(complete) : await complete();
@@ -226,12 +226,13 @@ export async function answerPendingInput(conversationId: string, inputId: string
     }
     const receipt = await withConversationExecutionLock(chat, async () => {
       const earlier = state.pendingInputAnswers?.find((candidate) => candidate.inputId === inputId);
-      return earlier ?? (state.pendingInputs?.includes(input) ? answerParkedChat(state, input, answer) : undefined);
+      if (earlier) return { answer: earlier, repeat: true };
+      return state.pendingInputs?.includes(input) ? { answer: await answerParkedChat(state, input, answer) } : undefined;
     });
     if (!receipt) return { outcome: 'not_waiting' };
     void outsideConversationExecutionLock(bindToCurrentWorkspace(() => continueChat(root.conversationId!)))
       .catch((error) => log.warn('A chat could not go on with its answer', { conversationId: root.conversationId, error }));
-    return { outcome: 'answered', conversationId: chat, answer: receipt };
+    return { outcome: 'answered', conversationId: chat, ...receipt };
   } catch (error) {
     if (error instanceof InvalidQuestionAnswerError || error instanceof InvalidElicitationResponseError) return refused(400, error.message);
     if (persona) {

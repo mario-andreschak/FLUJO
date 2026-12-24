@@ -13,6 +13,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import type { SharedState } from '@/backend/execution/flow/types';
+import type { MatterAnswer } from '@/shared/types/chatPage';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { StorageKey } from '@/shared/types/storage';
 import type { OpenAntigravitySessionOptions } from '@/backend/services/model/adapters/antigravityAcpPool';
@@ -270,7 +271,7 @@ const start = async (conversationId: string, flow: Flow, input: Record<string, u
   })));
 };
 /** What waits in the chats this case started. */
-const openMatters = async () => (await flujo.listOpenMatters()).filter((matter) => chats.has(matter.chat));
+const openMatters = async () => (await flujo.listOpenMatters()).matters.filter((matter) => chats.has(matter.chat));
 function requestFor(conversationId: string, method: string, path = '') {
   const { NextRequest } = require('next/server') as typeof import('next/server');
   return new NextRequest(`http://localhost/v1/chat/conversations/${conversationId}${path}`, { method, headers: { host: 'localhost' } });
@@ -291,9 +292,8 @@ async function matters(count = 1) {
   await waitUntil(async () => (open = await openMatters()).length === count, { waitingFor: `${count} open matters` });
   return open;
 }
-const pick = (option: string) => ({ action: 'answer', answers: [[option]], human: {} });
-const answer = (id: string, given: { action: string; answers?: string[][]; content?: Record<string, string>; human?: { digest?: string } }) =>
-  flujo.answerMatter(id, { human: {}, ...given }, true);
+const pick = (option: string) => ({ action: 'answer', answers: [[option]] });
+const answer = (id: string, given: MatterAnswer) => flujo.answerMatter(id, given, true);
 async function finished(conversationId: string, status = 'completed'): Promise<SharedState> {
   await waitUntil(async () => (await savedChat(conversationId))?.status === status, { waitingFor: `${conversationId} to be ${status}` });
   return (await savedChat(conversationId))!;
@@ -342,8 +342,9 @@ describe('a question of a chat', () => {
     if (kind === 'restarted') await restart();
     const first = await answer(open.id, pick('Red'));
     const second = await answer(open.id, pick('Blue'));
-    expect(second).toEqual(first);
     expect(first).toMatchObject({ input: { outcome: 'answered', answer: { action: 'answer', value: [['Red']] } } });
+    expect(first).not.toMatchObject({ input: { repeat: true } });
+    expect(second).toEqual({ input: { ...(first as { input: object }).input, repeat: true } });
     expect(resultOf(await finished(`twice-${kind}`), 'Askmain_0_0')).toEqual([expect.stringContaining('"Red"')]);
   });
 
@@ -471,7 +472,7 @@ describe('a helper that asks', () => {
     await restart();
     const answerOf = (kind: string) => {
       const matter = open.find((candidate) => candidate.kind === kind)!;
-      return answer(matter.id, kind === 'question' ? pick('Red') : { action: 'approve', human: { digest: (matter.options as { digest: string }).digest } });
+      return answer(matter.id, kind === 'question' ? pick('Red') : { action: 'approve', digest: (matter.options as { digest: string }).digest });
     };
     await answerOf(first);
     await matters(1);
@@ -492,7 +493,7 @@ describe('an approval', () => {
     expect(open).toMatchObject({ kind: 'approval', chat: 'approval', actions: ['approve', 'reject'] });
     await restart();
     const [first, second] = await Promise.all([answer(open.id, { action: 'approve' }), answer(open.id, { action: 'approve' })]);
-    expect(second).toEqual(first);
+    expect(second).toEqual({ input: { ...(first as { input: object }).input, repeat: true } });
     expect(resultOf(await finished('approval'), 'Askmain_0_0')).toEqual([expect.stringContaining('sent')]);
     expect(toolCalls('send_it')).toHaveLength(1);
   });

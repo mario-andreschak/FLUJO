@@ -65,7 +65,11 @@ reports its question to the owner.
 
 `GET /api/needs-you` lists every open question, form, approval and Human step of
 all chats, helpers, Personas, meetings and automations. An entry keeps its `id`
-until it ends. `POST /api/needs-you/{id}` answers it with one of its `actions`.
+until it ends. `POST /api/needs-you/{id}` answers it with one of its `actions` and
+replies with the answer that counts. The shapes are `Matter`, `MattersAnswer` and
+`AnsweredMatter` in `src/shared/types/chatPage.ts`. The list and the reply carry
+the version of the chat index. What a person wrote into a form is not kept with
+the chat, so a second answer to a form only gets the first one's `action`.
 
 ## Limits that are left
 

@@ -13,9 +13,12 @@ jest.mock('@/backend/services/humanTasks/answerHumanTask', () => ({
 
 import { GET } from '@/app/api/needs-you/route';
 import { POST } from '@/app/api/needs-you/[id]/route';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import type { PendingInput } from '@/backend/execution/flow/pendingInputs';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import type { StorageKey } from '@/shared/types/storage';
 import type { SharedState } from '@/backend/execution/flow/types';
+import type { MattersAnswer } from '@/shared/types/chatPage';
 
 let dataDir: string;
 let previousDataDir: string | undefined;
@@ -38,11 +41,13 @@ const call = (id: string, name: string) => ({ id, type: 'function', function: { 
 const save = (conversationId: string, state: Record<string, unknown>) => persistConversationState(`conversations/${conversationId}` as StorageKey, {
   conversationId, flowId: 'flow', title: 'Plan launch', messages: [], trackingInfo: { executionId: 'x', startTime: 0, nodeExecutionTracker: [] }, ...state,
 } as unknown as SharedState);
-const matters = async () => {
+const read = async () => {
   const response = await GET(new Request('http://localhost/api/needs-you') as never);
   expect(response.status).toBe(200);
-  return (await response.json() as { matters: Array<Record<string, unknown>> }).matters;
+  return await response.json() as MattersAnswer;
 };
+const matters = async () => (await read()).matters;
+const reply = (answer: Record<string, unknown>) => ({ status: 200, body: { at: { matters: expect.any(Number) }, answer } });
 const post = async (id: string, body: unknown) => {
   const response = await POST(new Request(`http://localhost/api/needs-you/${encodeURIComponent(id)}`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
@@ -97,17 +102,45 @@ describe('POST /api/needs-you/{id}', () => {
     ['form-1', { action: 'decline' }, { kind: 'form', result: { action: 'decline' } }],
     ['call-approval', { action: 'approve' }, { kind: 'approval', approved: true }],
     ['call-approval', { action: 'reject' }, { kind: 'approval', approved: false }],
-  ])('gives the answer to %s %j to its chat and replies with the answer that counts', async (input, body, given) => {
-    mockAnswerInput.mockResolvedValue({ outcome: 'answered', conversationId: 'chat-1', answer: { action: 'first', value: 'kept', answeredAt: 7 } });
-    expect(await post(`chat-1~${input}`, body)).toEqual({ status: 200, body: { at: 7, answer: { action: 'first', value: 'kept' } } });
+  ])('gives the answer to %s %j to its chat and says that it counts', async (input, body, given) => {
+    mockAnswerInput.mockResolvedValue({ outcome: 'answered', conversationId: 'chat-1', answer: { action: given.kind, answeredAt: 7 } });
+    expect(await post(`chat-1~${input}`, body)).toEqual(reply(body));
     expect(mockAnswerInput).toHaveBeenCalledWith('chat-1', input, given);
+  });
+
+  it.each([
+    ['question-1', { action: 'answer', answers: [['Tuesday']] }, { action: 'answer', value: [['Monday']] }, { action: 'answer', answers: [['Monday']] }],
+    ['question-1', { action: 'answer', answers: [['Tuesday']] }, { action: 'decline' }, { action: 'decline' }],
+    ['form-1', { action: 'submit', content: { email: 'x@y.z' } }, { action: 'accept' }, { action: 'submit' }],
+    ['form-1', { action: 'decline' }, { action: 'accept' }, { action: 'submit' }],
+    ['form-1', { action: 'done' }, { action: 'accept' }, { action: 'done' }],
+    ['call-approval', { action: 'approve' }, { action: 'reject' }, { action: 'reject' }],
+  ])('gives the earlier answer back when %s gets %j after %j', async (input, body, earlier, counts) => {
+    mockAnswerInput.mockResolvedValue({ outcome: 'answered', conversationId: 'chat-1', answer: { ...earlier, answeredAt: 7 }, repeat: true });
+    expect(await post(`chat-1~${input}`, body)).toEqual(reply(counts));
+  });
+
+  it('says from which version of the list the answer is in', async () => {
+    await save('chat-2', { status: 'awaiting_tool_approval', pendingInputs: [question, form] });
+    const before = await read();
+    mockAnswerInput.mockImplementation(async () => {
+      const chat = (await loadConversationState('chat-2'))!;
+      chat.pendingInputs = [form] as PendingInput[];
+      await persistConversationState('conversations/chat-2' as StorageKey, chat);
+      return { outcome: 'answered', conversationId: 'chat-2' };
+    });
+    const { body } = await post('chat-2~question-1', { action: 'decline' });
+    const after = await read();
+    expect(body.at.matters).toBeGreaterThan(before.version);
+    expect(after.version).toBeGreaterThanOrEqual(body.at.matters);
+    expect(after.matters.filter(({ chat }) => chat === 'chat-2').map(({ id }) => id)).toEqual(['chat-2~form-1']);
   });
 
   it('answers a Human step', async () => {
     await save('step', { status: 'awaiting_tool_approval', humanTask: { requestId: 'task-1', toolCallId: 't', mode: 'form', title: '', prompt: '', digest: 'd', createdAt: '' } });
     mockAnswerTask.mockResolvedValue({ kind: 'saved', receipt: { decidedAt: '1970-01-01T00:00:00.009Z', outcome: 'accepted' } });
-    expect(await post('step~task-1', { action: 'submit', digest: 'd', value: { ok: true } })).toEqual({ status: 200, body: { at: 9, answer: { action: 'accepted' } } });
-    expect(mockAnswerTask).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'task-1', conversationId: 'step', accept: true, answer: { digest: 'd', value: { ok: true } } }));
+    expect(await post('step~task-1', { action: 'submit', digest: 'd', value: { ok: true } })).toEqual(reply({ action: 'submit', digest: 'd', value: { ok: true } }));
+    expect(mockAnswerTask).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'task-1', conversationId: 'step', accept: true, answer: expect.objectContaining({ digest: 'd', value: { ok: true } }) }));
   });
 
   it.each([
