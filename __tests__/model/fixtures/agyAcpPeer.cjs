@@ -2,7 +2,7 @@
 
 /**
  * A scripted stand-in for `agy acp` (ACP v1 over stdio), built from the
- * recorded agy 1.5.22 exchanges in ./agyAcp. Tests start it through FLUJO's
+ * recorded agy exchanges in ./agyAcp. Tests start it through FLUJO's
  * real launch path and describe its behaviour in the ACP_PEER_SCENARIO
  * environment variable (JSON). Every message it receives, and every answer it
  * gets to its own requests, is appended to the ACP_PEER_LOG file (JSON lines).
@@ -107,10 +107,16 @@ function sessionShape(session) {
     ...(scenario.models === false ? { models: undefined } : {}) };
 }
 
+/** The commands agy's own agent takes from the profile; FLUJO's agent does not. */
+function profileCommands() {
+  const skills = path.join(process.argv[process.argv.indexOf('--gemini-dir') + 1], 'config', 'skills');
+  return fs.readdirSync(skills).map(name => ({ name, description: '' }));
+}
+
 async function announce(session) {
   if (scenario.noCommands) return;
   if (scenario.holdCommands) await released('commands');
-  update(session.id, { sessionUpdate: 'available_commands_update', availableCommands: scenario.defaultAgent ? defaultCommands : flujoCommands });
+  update(session.id, { sessionUpdate: 'available_commands_update', availableCommands: scenario.defaultAgent ? [...defaultCommands, ...profileCommands()] : flujoCommands });
 }
 
 function openSession(id, params) {

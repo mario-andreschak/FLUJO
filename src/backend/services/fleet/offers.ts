@@ -2,7 +2,7 @@ import { modelApiName } from '@/shared/types/model/apiName';
 import { flowApiName } from '@/shared/types/flow/apiName';
 import type { FleetDirectoryEntry, FleetLinkRecord, FleetOffers, FleetScope } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
-import { isFleetModel } from '@/shared/fleetModels';
+import { runsElsewhere } from '@/shared/a2aModels';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
@@ -23,10 +23,10 @@ const OFFERS_TIMEOUT_MS = 10_000;
 
 /**
  * The name a model is offered under, and the id this machine's OpenAI-style API answers to for it; null when it has no name or
- * runs on another machine (offering it on would let two machines ask each other in a circle).
+ * runs somewhere else (offering it on would let two machines ask each other in a circle).
  */
 export function offeredModel(model: Model): { name: string; callAs: string } | null {
-  if (isFleetModel(model)) return null;
+  if (runsElsewhere(model)) return null;
   const name = (model.fallbackPolicy ? model.name : model.displayName?.trim() || model.name || '').trim();
   if (!name) return null;
   return { name, callAs: model.fallbackPolicy ? name : `model-${modelApiName(model)}` };

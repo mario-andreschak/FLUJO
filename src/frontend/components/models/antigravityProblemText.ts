@@ -27,6 +27,7 @@ const KEYS = new Map<string, TranslationKey>([
   ['agy_outdated', 'models.antigravitySignIn.problem.agyOutdated'],
   ['agy_unsupported_major', 'models.antigravitySignIn.problem.agyNewerMajor'],
   ['agy_incompatible', 'models.antigravitySignIn.problem.agyIncompatible'],
+  ['agent_not_applied', 'models.antigravitySignIn.problem.agentNotApplied'],
   ['agy_start_failed', 'models.antigravitySignIn.problem.agyStartFailed'],
   ['antigravity_sign_in_one_person', 'models.antigravitySignIn.problem.onePerson'],
   ['antigravity_sign_in_suspended', 'models.antigravitySignIn.problem.suspended'],

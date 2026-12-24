@@ -315,6 +315,13 @@ const rows: Record<typeof MODEL_ADAPTERS[number] | 'fallback-policy' | 'openrout
     expect(toMachine[0].body.tools).toEqual([expect.objectContaining({ type: 'function', name: TOOL })]);
     expect(JSON.stringify(toMachine[1].body.input)).toContain(RECEIPT);
   },
+  // An outside agent works with its own tools for the person at this FLUJO; other apps connect to it themselves.
+  a2a: async () => {
+    mockStore[StorageKey.MODELS] = [saved('a2a', { provider: 'a2a', baseUrl: undefined, a2a: { peerId: 'peer_1' } })];
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'Stand-in a2a', messages: [question], tools: offered });
+    expect(result.success).toBe(false);
+    expect(seen).toHaveLength(0);
+  },
   'fallback-policy': async () => {
     const member = saved('openai', { id: 'member-1', displayName: 'Member' });
     const second = saved('openai', { id: 'member-2', displayName: 'Second' });

@@ -8,9 +8,10 @@ import { getProviderProfile, resolveModelAdapter } from '@/shared/types/model/pr
 import type { NormalizedModel } from '@/shared/types/model';
 import { quickChatFlowId, synthesizeQuickChatFlow } from '@/utils/shared/quickChat';
 import { saveConversationFile } from '@/backend/execution/flow/conversationFiles';
-import { isFleetModel } from '@/shared/fleetModels';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { modelService } from '@/backend/services/model';
+import { runsElsewhere } from '@/shared/a2aModels';
 import { buildQuickChatFlow } from '@/backend/services/flow/quickChat';
 import { DEFAULT_FLUJO_AGENT_SERVERS, DEFAULT_FLUJO_AGENT_TOOLS } from '@/backend/services/flow/defaultAgent';
 import { mcpService } from '@/backend/services/mcp';
@@ -81,10 +82,14 @@ export async function listTeamModelChoices(): Promise<UltrateamModelChoice[]> {
     }));
 }
 
-/** The AI a named model resolves to (id, display name or name), or the first one that can use tools. */
+/**
+ * The AI a named model resolves to (id, display name or name), or the first one that can use tools, of this machine
+ * when there is one. Work a linked machine started never gets a model of another machine.
+ */
 export async function resolveTeamModel(ref: string | undefined): Promise<Model | null> {
-  const models = (await storedModels()).filter((model) => model.supportsTools !== false);
-  if (!ref?.trim()) return models[0] ?? null;
+  const linkedWork = linkedMachineCaller() !== undefined;
+  const models = (await storedModels()).filter((model) => model.supportsTools !== false && !(linkedWork && runsElsewhere(model)));
+  if (!ref?.trim()) return models.find((model) => !runsElsewhere(model)) ?? models[0] ?? null;
   const meant = modelsMeantBy(ref, models);
   if (meant.length > 1) throw new UltrateamActionError(whichOne(ref, meant), 409);
   return meant[0] ?? null;
@@ -96,14 +101,15 @@ export async function resolveTeamModel(ref: string | undefined): Promise<Model |
  */
 async function agentChatFlow(conversationId: string, modelId: string): Promise<Flow | undefined> {
   const [models, configs] = await Promise.all([storedModels(), mcpService.loadServerConfigs()]);
-  if (!Array.isArray(configs) || isFleetModel(models.find((model) => model.id === modelId))) return undefined;
+  if (!Array.isArray(configs) || runsElsewhere(models.find((model) => model.id === modelId))) return undefined;
   const servers = DEFAULT_FLUJO_AGENT_SERVERS
     .filter((name) => configs.some((config) => config.name === name && !config.disabled))
     .map((name) => ({ name, enabledTools: [...DEFAULT_FLUJO_AGENT_TOOLS[name]] }));
   return synthesizeQuickChatFlow({ conversationId, modelId, servers }, { models, servers }).flow ?? undefined;
 }
 
-async function chatFlow(conversationId: string, modelId: string): Promise<Flow> {
+/** A one-model chat flow, for a team's chat or a meeting participant. */
+export async function modelChatFlow(conversationId: string, modelId: string): Promise<Flow> {
   const built = await buildQuickChatFlow({ conversationId, modelId });
   if (built.success) return built.flow;
   // Without the FLUJO connection the chat still gets the team's AI, only without FLUJO's own discovery tools.
@@ -120,7 +126,7 @@ export async function createTeamChat(options: { title: string; modelId: string; 
   const conversationId = options.conversationId ?? randomUUID();
   return withConversationExecutionLock(conversationId, async () => {
     if (options.conversationId && await loadConversationState(conversationId).catch(() => undefined)) return conversationId;
-    const flow = (options.agentTools ? await agentChatFlow(conversationId, options.modelId) : undefined) ?? await chatFlow(conversationId, options.modelId);
+    const flow = (options.agentTools ? await agentChatFlow(conversationId, options.modelId) : undefined) ?? await modelChatFlow(conversationId, options.modelId);
     const now = Date.now();
     const state: SharedState = {
       conversationId,

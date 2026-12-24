@@ -1,0 +1,124 @@
+'use client';
+
+import { useState } from 'react';
+import { Typography } from '@mui/material';
+import CheckRounded from '@mui/icons-material/CheckRounded';
+import FolderOutlined from '@mui/icons-material/FolderOutlined';
+import { ItemRow, QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { folderName, type ProjectInfo } from '@/frontend/hooks/useProjects';
+import { BranchChooser } from './BranchChooser';
+import { Failed } from './Failed';
+import { FolderBrowser } from './FolderBrowser';
+import { folderOf, projectOf, type Folder } from './folders';
+import { useSetupServices } from './services';
+import { useDoing } from './useDoing';
+import { Loaded, NotLoaded, useLoaded } from './useLoaded';
+import styles from './Setup.module.css';
+
+function AddFolder({ from, onAdded, onChosen, onCancel }: {
+  from: string;
+  onAdded: (projects: ProjectInfo[]) => void;
+  onChosen: (folder: Folder) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  const { changeProjects } = useSetupServices();
+  const adding = useDoing();
+  const add = async (path: string): Promise<Folder> => {
+    const { projects } = await changeProjects('add', { path });
+    onAdded(projects);
+    const project = projectOf(projects, path);
+    return project ? folderOf(project) : { path, name: folderName(path) };
+  };
+  return (
+    <div className={styles.chooser}>
+      <FolderBrowser
+        from={from}
+        isBusy={adding.isBusy}
+        onCancel={onCancel}
+        onChoose={path => void adding.run(() => add(path), onChosen)}
+      />
+      <Failed reason={adding.failed}>{t('chat.setup.folderNotAdded')}</Failed>
+    </div>
+  );
+}
+
+export function FolderChooser({ folder, onChange }: {
+  folder: Folder | undefined;
+  onChange: (folder: Folder | undefined) => void;
+}) {
+  const { t } = useI18n();
+  const services = useSetupServices();
+  const loaded = useLoaded(services.projects, 'folders');
+  const [isBrowsing, setIsBrowsing] = useState(false);
+  const mark = <CheckRounded color="primary" fontSize="small" />;
+
+  if (isBrowsing) {
+    return (
+      <AddFolder
+        from={folder?.path ?? ''}
+        onAdded={loaded.take}
+        onChosen={chosen => {
+          onChange(chosen);
+          setIsBrowsing(false);
+        }}
+        onCancel={() => setIsBrowsing(false)}
+      />
+    );
+  }
+
+  return (
+    <div className={styles.chooser}>
+      <Loaded
+        from={loaded}
+        failed={t(loaded.isForbidden ? 'chat.setup.foldersNotAllowed' : 'chat.setup.foldersNotLoaded')}
+      >
+        {projects => {
+          const project = folder && projectOf(projects, folder.path);
+          const choices = folder && !project ? [...projects, { ...folder, git: null }] : projects;
+          return (
+            <>
+              <div role="group" aria-label={t('chat.setup.folder')}>
+                <ItemRow
+                  primary={t('chat.setup.noFolder')}
+                  secondary={t('chat.setup.noFolderHelp')}
+                  selected={!folder}
+                  trailing={folder ? undefined : mark}
+                  onSelect={() => onChange(undefined)}
+                />
+                {choices.map(choice => {
+                  const isChosen = folder !== undefined && choice.path === (project ?? folder).path;
+                  return (
+                    <ItemRow
+                      key={choice.path}
+                      leading={<FolderOutlined fontSize="small" />}
+                      primary={choice.name}
+                      secondary={choice.path}
+                      selected={isChosen}
+                      trailing={isChosen ? mark : undefined}
+                      onSelect={() => { if (!isChosen) onChange(folderOf(choice)); }}
+                    />
+                  );
+                })}
+              </div>
+              <QuietButton onClick={() => setIsBrowsing(true)}>{t('chat.setup.otherFolder')}</QuietButton>
+              {project?.gitFailed && <NotLoaded from={loaded}>{t('chat.setup.branchesNotLoaded')}</NotLoaded>}
+              {folder && project?.git && (
+                <BranchChooser
+                  key={project.path}
+                  folder={folder}
+                  git={project.git}
+                  project={project}
+                  onChange={onChange}
+                  onChanged={loaded.take}
+                />
+              )}
+            </>
+          );
+        }}
+      </Loaded>
+      {folder && <Typography variant="body2" color="textSecondary">{t('chat.setup.folderHelp')}</Typography>}
+    </div>
+  );
+}
