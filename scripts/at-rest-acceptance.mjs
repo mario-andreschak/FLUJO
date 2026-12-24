@@ -3,7 +3,7 @@
 // windows is left alone, and every file it reads and every request a window makes is counted.
 // The rule behind it: docs/corrections/flujo-at-rest-does-nothing.md.
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,9 +19,11 @@ export const USAGE = `Usage: node scripts/at-rest-acceptance.mjs [options]
 
   --minutes N      How long FLUJO is watched (default 10).
   --settle N       Minutes it gets to finish starting before that (default 11, because the first look at the notes of
-                   all personas comes within ten).
+                   all personas comes within ten). What FLUJO does only once with new data may take longer: the watch
+                   begins after a minute in which it read nothing, or an hour later.
   --size N         Part of the full amount of saved work: 1 (default) is 10,000 chats, 200 personas with 1,000 records
                    each, 500 finished teams, workflows and goals, and 50 meetings.
+  --data FOLDER    Keep the saved work in FOLDER, and use it again the next time.
   --out FILE       Save the whole count as JSON.
   --report-only    Print the count and end with 0, also when FLUJO did not rest.`;
 
@@ -31,6 +33,7 @@ const READS = /^(promises\.(open|readFile|readdir|opendir|stat|lstat|access|real
 /** At these minutes of each hour FLUJO tidies up what became too old. FLUJO is watched between two of them. */
 const CLEANUP_MINUTES = [0, 31, 47];
 const CLEANUP_TAKES = 2;
+const ONCE_TAKES_AT_MOST = 60;
 
 /** Each window keeps a connection on which it hears what changed. Opening it again once is its sign of life. */
 const SIGNS_OF_LIFE = /^GET \/(v1\/chat\/stream|api\/fleet\/events)\b/;
@@ -236,6 +239,18 @@ export function minutesUntilNoCleanup(minuteOfHour, minutes) {
   return 0;
 }
 
+/** Waits minute by minute until one passes in which nothing was read. Says how many it took, or null when none came. */
+export async function untilNothingIsRead(readsSoFar, waitAMinute, atMost = ONCE_TAKES_AT_MOST) {
+  let before = readsSoFar();
+  for (let minute = 1; minute <= atMost; minute += 1) {
+    await waitAMinute();
+    const now = readsSoFar();
+    if (now === before) return minute;
+    before = now;
+  }
+  return null;
+}
+
 /** What the windows asked for, without the one sign of life each may give. */
 export function askedAtRest(requestsByWindow) {
   return Object.values(requestsByWindow).reduce((all, asked) => {
@@ -244,16 +259,23 @@ export function askedAtRest(requestsByWindow) {
   }, 0);
 }
 
-async function measure({ minutes = 10, settleMinutes = 11, size = 1 } = {}, log = console.log) {
+async function measure({ minutes = 10, settleMinutes = 11, size = 1, keptData } = {}, log = console.log) {
   const work = mkdtempSync(path.join(os.tmpdir(), 'flujo-at-rest-'));
-  const dataDir = path.join(work, 'data');
+  const dataDir = keptData ?? path.join(work, 'data');
+  const saved = path.join(dataDir, 'saved-work.json');
   const counts = path.join(work, 'counts');
   mkdirSync(counts, { recursive: true });
   let browser;
   try {
     await ensureProductionBuild(log);
-    log(`Saving finished work (size ${size}) in ${dataDir} ...`);
-    log(`${await seedFinishedWork(dataDir, size)} files saved.`);
+    if (existsSync(saved)) {
+      ({ size } = JSON.parse(readFileSync(saved, 'utf8')));
+      log(`Using the finished work (size ${size}) in ${dataDir}.`);
+    } else {
+      log(`Saving finished work (size ${size}) in ${dataDir} ...`);
+      log(`${await seedFinishedWork(dataDir, size)} files saved.`);
+      writeFileSync(saved, JSON.stringify({ size }));
+    }
     await run([DRIVE, 'launch', '--mode', 'start', '--data-dir', dataDir], {
       ...process.env,
       FLUJO_BENCH_FS_STATS: path.join(counts, 'files'),
@@ -280,6 +302,8 @@ async function measure({ minutes = 10, settleMinutes = 11, size = 1 } = {}, log 
     }
     log(`Waiting ${settleMinutes} minutes until FLUJO has started everything ...`);
     await wait(settleMinutes);
+    const quiet = await untilNothingIsRead(() => sum(readCounts(counts).calls, (name) => READS.test(name)), () => wait(1));
+    log(quiet ? `Nothing was read in minute ${settleMinutes + quiet}.` : `! FLUJO still reads after ${settleMinutes + ONCE_TAKES_AT_MOST} minutes.`);
     const now = new Date();
     const pause = minutesUntilNoCleanup(now.getMinutes() + now.getSeconds() / 60, minutes);
     if (pause > 0) log(`Waiting ${pause} minutes until the hourly cleanup is over ...`);
@@ -317,6 +341,7 @@ async function main(argv) {
   }
   const result = await measure({
     minutes: Number(options.minutes ?? 10), settleMinutes: Number(options.settle ?? 11), size: Number(options.size ?? 1),
+    keptData: options.data && path.resolve(options.data),
   });
   if (options.out) writeFileSync(path.resolve(options.out), JSON.stringify(result, null, 2));
   console.log(`In ${result.minutes} minutes: ${result.fileReads} file reads, ${result.fileWrites} file writes, ${result.requests} requests.`);
