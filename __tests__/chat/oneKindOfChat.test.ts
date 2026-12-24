@@ -324,6 +324,17 @@ describe('an agent that was changed or deleted', () => {
     expect((await answersOf('left-behind')).at(-1)).toMatchObject({ kind: 'ai', id: 'one' });
   });
 
+  it('names the AI that answered when the chosen one cannot be reached, from the first answer on', async () => {
+    await chats.connectAi('unplugged', { baseUrl: 'http://127.0.0.1:1/v1', standInId: 'two' });
+    await chats.newChat('with-stand-in');
+    await chats.setup('with-stand-in', { answerer: ai('unplugged') });
+    await chats.ask('with-stand-in', 'Hello');
+    await chats.ask('with-stand-in', 'Still there?');
+    expect(chats.asked.at(-1)).toMatchObject({ model: 'two' });
+    expect(await answersOf('with-stand-in')).toMatchObject([1, 2].map(() => ({ kind: 'ai', id: 'unplugged', ais: [{ id: 'two' }] })));
+    await modelService.deleteModel('unplugged');
+  });
+
   it('never makes a chat unusable', async () => {
     await chats.saveAgent('gone', 'one', 'I will be gone.');
     await chats.connectAi('leaving');
@@ -344,6 +355,10 @@ describe('an agent that was changed or deleted', () => {
       await chats.settle();
       expect(await chats.setup(chat, { level: 'ask', instructions: 'Answer in rhyme.' }))
         .toMatchObject({ level: 'ask', instructions: 'Answer in rhyme.', missing: { kind, name } });
+      if (kind === 'ai') {
+        expect(await chats.setup(chat, { options: { effort: 'high' } })).toMatchObject({ options: { effort: 'high' }, missing: { name } });
+        expect(await chats.setup(chat, { level: 'never' })).toMatchObject({ level: 'never', options: { effort: 'high' } });
+      }
       expect((await chats.setup(chat, { answerer: setup.missing!.instead }))).not.toHaveProperty('missing');
       await chats.ask(chat, 'Hello again');
       expect(chats.asked.at(-1)!.said).toContain('Answer in rhyme.');

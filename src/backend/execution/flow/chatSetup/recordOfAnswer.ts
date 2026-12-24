@@ -1,27 +1,27 @@
 import { modelBilling } from '@/backend/services/model/allowance/projection';
+import { answeringModel } from '@/backend/services/model/catalogAdmission';
 import { modelService } from '@/backend/services/model';
 import { folderOfChat } from '@/backend/services/projects/chatFolder';
 import type { AnsweredBy } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { createLogger } from '@/utils/logger';
-import { standInModel } from '@/utils/shared/flowModelReplacement';
 import { isQuickChatFlowId } from '@/utils/shared/quickChat';
 import type { SharedState } from '../types';
 import { agentVersionOf, appsOfAgent, instructionsOfAgent, markOfInstructions, withoutAdditions } from './agentCopy';
 import { agentOfChat } from './agentOfChat';
 import { wordForMemoryAgent } from './memoryAgents';
-import { goneAisOf, levelOf, memoryAgentOf, nameOf, nameOfAi, setupParts } from './setupOfChat';
+import { levelOf, memoryAgentOf, nameOf, nameOfAi, setupParts } from './setupOfChat';
 
 const log = createLogger('backend/execution/flow/chatSetup/recordOfAnswer');
 
-function aisOfAgent(agent: Flow | null, models: Model[]): AnsweredBy['ais'] {
-  const ids = new Set<unknown>(agent?.nodes.map(({ data }) => data.properties?.boundModel));
-  if (agent && goneAisOf(agent, models).length > 0) ids.add(standInModel(models, agent.allowedModels)?.id);
-  const used = models.filter(({ id }) => ids.has(id));
-  const members = new Set(used.flatMap(({ fallbackPolicy }) => fallbackPolicy?.modelIds ?? []));
+async function aisOfAgent(agent: Flow | null, models: Model[]): Promise<AnsweredBy['ais']> {
+  const run = { startedAt: Date.now(), allowedModels: agent?.allowedModels };
+  const chosen = new Set((agent?.nodes ?? []).flatMap(({ data }): string[] => typeof data.properties?.boundModel === 'string' ? [data.properties.boundModel] : []));
+  const answering = await Promise.all([...chosen].map(id => answeringModel(id, models, run)));
+  const used = new Set(answering.flatMap(model => model ? [model.id, ...(model.fallbackPolicy?.modelIds ?? [])] : []));
   return models
-    .filter(model => !model.fallbackPolicy && (used.includes(model) || members.has(model.id)))
+    .filter(model => !model.fallbackPolicy && used.has(model.id))
     .map(model => ({ id: model.id, name: nameOfAi(model), billing: modelBilling(model) }));
 }
 
@@ -31,7 +31,7 @@ async function recordOfAnswer(conversationId: string, chat: SharedState): Promis
     agentOfChat(chat), modelService.loadModels(), folderOfChat(conversationId),
   ]);
   const { answerer: chosen, gone, apps, options, instructions: said } = await setupParts(chat, models);
-  const ais = aisOfAgent(agent, models);
+  const ais = await aisOfAgent(agent, models);
   const answerer = gone && isQuickChatFlowId(chat.flowId) && ais[0] ? { ...ais[0], kind: 'ai' as const } : chosen;
   const memory = memoryAgentOf(chat);
   const ofAgent = answerer.kind === 'agent' || answerer.kind === 'memory' ? agent : null;
