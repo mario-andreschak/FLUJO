@@ -24,6 +24,8 @@ export interface ProjectInfo {
   path: string;
   name: string;
   git: ProjectGitInfo | null;
+  /** The folder has Git, but it could not be read this time. */
+  gitFailed?: true;
 }
 
 export interface ChatProjectInfo {

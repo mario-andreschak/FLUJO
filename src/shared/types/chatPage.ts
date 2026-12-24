@@ -200,6 +200,7 @@ export interface ChatSetup {
     kind: 'ai' | 'agent' | 'memory' | 'choice';
     id: string;
     name: string;
+    /** The version of the agent this chat keeps. Without one the next answer comes from the newest. */
     version?: string;
   };
   instructions?: string;
@@ -216,6 +217,9 @@ export interface ChatSetup {
   options?: {
     effort?: string;
     speed?: string;
+    temperature?: number;
+    maxTokens?: number;
+    /** A step of the agent, or an ability of the agent with memory. */
     startAt?: string;
   };
   newerVersion?: boolean;
