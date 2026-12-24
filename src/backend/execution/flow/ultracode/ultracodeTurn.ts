@@ -30,6 +30,10 @@ export function typedUltracode(input: Pick<FlowRunInput, 'source' | 'flujo' | 'p
 
 export async function installUltracodeTurn(state: SharedState, input: FlowRunInput, userTurn: boolean): Promise<void> {
   if (userTurn) state.ultracodeTurn = typedUltracode(input, userTurn) || undefined;
+  if (input.meetingParticipant?.ultracode === 'on' || state.meetingParticipant?.ultracode === 'on') {
+    state.ultracodeChat = 'on';
+    return;
+  }
   if (!state.conversationId || state.ephemeral) return;
   try {
     const { loadChatUltracode } = await import('@/backend/services/ultracode/chatUltracode');

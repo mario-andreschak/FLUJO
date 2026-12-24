@@ -1,19 +1,23 @@
 import { createHash } from 'node:crypto';
 import type { FleetOffers, FleetUseKind, FleetUseRequest, FleetUseResult } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
-import { fleetModelName, hasAutomaticFleetName, isAutomaticFleetDescription, FLEET_MODEL_PROVIDER } from '@/shared/fleetModels';
+import {
+  asFleetModel, fleetMachineOf, fleetModelName, hasAutomaticFleetName, isAutomaticFleetDescription, isFleetModel, FLEET_MODEL_PROVIDER,
+} from '@/shared/fleetModels';
 import type { MCPStreamableConfig } from '@/shared/types/mcp';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
-import { getCurrentWorkspace } from '@/utils/workspace';
+import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { fleetFetch } from './client';
 import { FleetError } from './errors';
+import { linkedWorkRouteRefusal } from './fleetCaller';
 import { recordFleetEvent } from './events';
 import { getLink, linkName } from './links';
 import { localOrigin } from './localOrigin';
 import { machineOffers } from './offers';
 import { pointsAtRelay } from './relayHolders';
-import { withNewRelayToken } from './relayTokens';
+import { withNewRelayToken, type RelayToken } from './relayTokens';
+import { readFleetState } from './stateFile';
 
 /**
  * "Use here" (#1884): another machine's model, agent or tool server becomes usable on this FLUJO.
@@ -78,8 +82,8 @@ export async function makeUsableHere(machineId: string, request: FleetUseRequest
   if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the Fleet page first.' });
   const scope = request.kind === 'tool-server' ? 'tools' : 'models';
   if (!link.scopesHeld.includes(scope)) {
-    throw FleetError.of('SCOPE_DENIED', `${link.card.name} does not let this machine use its ${request.kind === 'tool-server' ? 'tool servers' : 'models and agents'}.`, {
-      action: `On ${link.card.name}, open Fleet and allow "${scope}" for this machine.`,
+    throw FleetError.of('SCOPE_DENIED', `${linkName(link)} does not let this machine use its ${request.kind === 'tool-server' ? 'tool servers' : 'models and agents'}.`, {
+      action: `On ${linkName(link)}, open Fleet and allow "${scope}" for this machine.`,
     });
   }
   const offers = await machineOffers(machineId);
@@ -147,6 +151,50 @@ export async function makeUsableHere(machineId: string, request: FleetUseRequest
   });
   recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `${displayName} is now usable here.` });
   return { kind: request.kind, machineId, localId: id, name: displayName, updated: Boolean(existing) };
+}
+
+/** Whether the saved model still has a key its relay accepts; unlinking a machine retires the keys, the models stay. */
+async function hasRelayToken(machineId: string, modelId: string): Promise<boolean> {
+  const { tokens } = await readFleetState<{ tokens: Array<Partial<RelayToken>> }>('relay', { tokens: [] });
+  const workspace = getCurrentWorkspace();
+  return tokens.some(({ machineId: machine, holder }) => machine === machineId
+    && holder?.kind === 'model' && holder.id === modelId && holder.workspace === workspace);
+}
+
+async function savedFleetModel(machineId: string, wanted: FleetUseRequest): Promise<Model | undefined> {
+  const offered = (await modelService.loadModels()).filter(isFleetModel).map(asFleetModel)
+    .filter(model => fleetMachineOf(model) === machineId && model.fleet?.kind === wanted.kind);
+  return offered.find(model => model.fleet!.callAs === wanted.id)
+    ?? offered.find(model => same(model.fleet!.callAs, wanted.id) || same(model.fleet!.offered, wanted.id));
+}
+
+const beingMade = new Map<string, Promise<Model>>();
+
+/**
+ * The model that runs `wanted` of a linked machine: the one saved here, else made usable here now. A saved model is
+ * left as it is, because making it again replaces the relay key a running turn may be using.
+ */
+export async function fleetModelFor(machineId: string, wanted: FleetUseRequest & { kind: 'model' | 'agent' }): Promise<Model> {
+  const refusal = linkedWorkRouteRefusal();
+  if (refusal) throw FleetError.of('SCOPE_DENIED', refusal);
+  if (!await getLink(machineId)) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the Fleet page first.' });
+  const key = workspaceCacheKey('fleet-model', JSON.stringify([machineId, wanted.kind, wanted.id.toLowerCase()]));
+  const running = beingMade.get(key);
+  if (running) return running;
+  const making = (async () => {
+    const saved = await savedFleetModel(machineId, wanted);
+    if (saved && await hasRelayToken(machineId, saved.id)) return saved;
+    const { localId } = await makeUsableHere(machineId, saved ? { kind: wanted.kind, id: saved.fleet!.callAs } : wanted);
+    const made = (await modelService.loadModels()).find(model => model.id === localId);
+    if (!made) throw FleetError.of('INTERNAL', 'The model was added, but the model list does not show it yet.', { action: 'Try again in a moment.' });
+    return asFleetModel(made);
+  })();
+  beingMade.set(key, making);
+  try {
+    return await making;
+  } finally {
+    beingMade.delete(key);
+  }
 }
 
 // ---------- Relays ----------

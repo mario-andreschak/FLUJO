@@ -9,7 +9,9 @@ import type { NormalizedModel } from '@/shared/types/model';
 import { quickChatFlowId, synthesizeQuickChatFlow } from '@/utils/shared/quickChat';
 import { saveCollectionItem } from '@/utils/storage/backend';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { modelService } from '@/backend/services/model';
+import { isFleetModel } from '@/shared/fleetModels';
 import { buildQuickChatFlow } from '@/backend/services/flow/quickChat';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
@@ -73,17 +75,22 @@ export async function listTeamModelChoices(): Promise<UltrateamModelChoice[]> {
     }));
 }
 
-/** The AI a named model resolves to (id, display name or name), or the first one that can use tools. */
+/**
+ * The AI a named model resolves to (id, display name or name), or the first one that can use tools, of this machine
+ * when there is one. Work a linked machine started never gets a model of another machine.
+ */
 export async function resolveTeamModel(ref: string | undefined): Promise<Model | null> {
-  const models = (await storedModels()).filter((model) => model.supportsTools !== false);
+  const linkedWork = linkedMachineCaller() !== undefined;
+  const models = (await storedModels()).filter((model) => model.supportsTools !== false && !(linkedWork && isFleetModel(model)));
   const wanted = ref?.trim().toLowerCase();
-  if (!wanted) return models[0] ?? null;
+  if (!wanted) return models.find((model) => !isFleetModel(model)) ?? models[0] ?? null;
   return models.find((model) => model.id === ref)
     ?? models.find((model) => model.displayName?.trim().toLowerCase() === wanted || model.name?.trim().toLowerCase() === wanted)
     ?? null;
 }
 
-async function chatFlow(conversationId: string, modelId: string): Promise<Flow> {
+/** A one-model chat flow, for a team's chat or a meeting participant. */
+export async function modelChatFlow(conversationId: string, modelId: string): Promise<Flow> {
   const built = await buildQuickChatFlow({ conversationId, modelId });
   if (built.success) return built.flow;
   // Without the FLUJO connection the chat still gets the team's AI, only without FLUJO's own discovery tools.
@@ -97,7 +104,7 @@ export async function createTeamChat(options: { title: string; modelId: string; 
   const conversationId = options.conversationId ?? randomUUID();
   return withConversationExecutionLock(conversationId, async () => {
     if (options.conversationId && await loadConversationState(conversationId).catch(() => undefined)) return conversationId;
-    const flow = await chatFlow(conversationId, options.modelId);
+    const flow = await modelChatFlow(conversationId, options.modelId);
     const now = Date.now();
     const state: SharedState = {
       conversationId,

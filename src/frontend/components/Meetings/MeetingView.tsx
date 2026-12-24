@@ -28,10 +28,12 @@ import {
   DescriptionRounded,
   DownloadRounded,
   FiberManualRecordRounded,
+  GroupsRounded,
   OpenInNewRounded,
   TokenRounded,
 } from '@mui/icons-material';
 import type { MeetingEvent, MeetingMotion, MeetingRecord } from '@/shared/types/meeting';
+import MeetingTeams, { CommissionTeamDialog } from './MeetingTeams';
 import type { TranslationKey } from '@/frontend/i18n';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import MeetingStatusChip from './MeetingStatusChip';
@@ -61,6 +63,8 @@ interface MeetingViewProps {
   onPrivateNote: (content: string) => Promise<void>;
   onSteer: (content: string) => Promise<void>;
   onCreateLog: () => void;
+  /** Something changed that the live stream does not report, such as an attached team. */
+  onRefresh: () => void;
 }
 
 export default function MeetingView({
@@ -77,11 +81,13 @@ export default function MeetingView({
   onPrivateNote,
   onSteer,
   onCreateLog,
+  onRefresh,
 }: MeetingViewProps) {
   const { t, formatNumber } = useI18n();
   const router = useRouter();
   const theme = useTheme();
   const [confirmStop, setConfirmStop] = useState(false);
+  const [teamDialogOpen, setTeamDialogOpen] = useState(false);
   const [briefExpanded, setBriefExpanded] = useState(false);
   const briefId = useId();
   const [selectedParticipantId, setSelectedParticipantId] = useState<string | null>(null);
@@ -111,6 +117,7 @@ export default function MeetingView({
           ) : null}
           {terminal && <Button variant="contained" startIcon={busy ? <CircularProgress color="inherit" size={17} /> : <ActionIcon.Resume />} disabled={busy} onClick={() => void onContinue()}>{t('meetings.continue')}</Button>}
           {terminal && <Button variant="outlined" startIcon={<AddRounded />} disabled={busy} onClick={onFollowup}>{t('meetings.followup')}</Button>}
+          <Button variant="outlined" color="secondary" startIcon={<GroupsRounded />} disabled={busy} onClick={() => setTeamDialogOpen(true)}>{t('meetings.team.commission')}</Button>
           {events.length > 0 && <Button color="inherit" startIcon={<DownloadRounded />} onClick={onCreateLog}>{t('meetings.createLog')}</Button>}
         </Stack>
       </Stack>
@@ -139,6 +146,7 @@ export default function MeetingView({
       </Paper>
 
       <MeetingTable participants={meeting.participants} onParticipantClick={setSelectedParticipantId} />
+      <MeetingTeams meeting={meeting} onProgress={onRefresh} />
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1fr) 320px' }, gap: 2, alignItems: 'start' }}>
         <Box sx={{ minWidth: 0 }}>
@@ -171,6 +179,14 @@ export default function MeetingView({
         <DialogContent><Typography color="text.secondary">{t('meetings.stopConfirm.description')}</Typography></DialogContent>
         <DialogActions><Button onClick={() => setConfirmStop(false)}>{t('common.cancel')}</Button><Button color="error" variant="contained" onClick={() => { setConfirmStop(false); void onStop(); }}>{t('meetings.stop')}</Button></DialogActions>
       </Dialog>
+
+      <CommissionTeamDialog
+        open={teamDialogOpen}
+        meeting={meeting}
+        suggestedGoal={meeting.title}
+        onClose={() => setTeamDialogOpen(false)}
+        onStarted={onRefresh}
+      />
 
       {(() => {
         const participant = meeting.participants.find((item) => item.id === selectedParticipantId);

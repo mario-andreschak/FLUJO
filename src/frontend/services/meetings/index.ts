@@ -2,10 +2,13 @@
 
 import type {
   CreateMeetingInput,
+  CreateMeetingParticipantInput,
   MeetingEvent,
   MeetingRecord,
   MeetingSummary,
 } from '@/shared/types/meeting';
+import type { UltrateamStartRequest, UltrateamView } from '@/shared/types/ultrateam';
+import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { createLogger } from '@/utils/logger';
 
@@ -39,10 +42,84 @@ class MeetingsService {
     return parse<MeetingSummary[]>(await fetch(withWorkspaceUrl(BASE)));
   }
 
+  async listForConversation(conversationId: string): Promise<MeetingSummary[]> {
+    return parse<MeetingSummary[]>(
+      await fetch(
+        withWorkspaceUrl(`${BASE}?originConversationId=${encodeURIComponent(conversationId)}`),
+        { cache: 'no-store' },
+      ),
+    );
+  }
+
+  async startConsult(input: {
+    conversationId: string;
+    upToMessageId?: string;
+    /** The messages shown as "Disabled": the guests do not get them. */
+    leftOutMessageIds?: string[];
+    ask?: string;
+    participants: CreateMeetingParticipantInput[];
+    ultrateam?: UltrateamStartRequest;
+    ultracode?: 'off' | 'on';
+  }): Promise<MeetingRecord> {
+    const result = await parse<{ meeting: MeetingRecord }>(
+      await fetch(withWorkspaceUrl(`${BASE}/consult`), {
+        method: 'POST',
+        headers: OWNER_ACTION_HEADERS,
+        body: JSON.stringify(input),
+      }),
+    );
+    return result.meeting;
+  }
+
+  async addParticipant(id: string, participant: CreateMeetingParticipantInput): Promise<MeetingRecord> {
+    const result = await parse<{ meeting: MeetingRecord }>(
+      await fetch(withWorkspaceUrl(`${BASE}/${encodeURIComponent(id)}/participants`), {
+        method: 'POST',
+        headers: OWNER_ACTION_HEADERS,
+        body: JSON.stringify(participant),
+      }),
+    );
+    return result.meeting;
+  }
+
+  async promoteToMeeting(
+    id: string,
+    options: { maxRounds?: number; includeHost?: boolean; direction?: string; autoResume?: boolean } = {},
+  ): Promise<MeetingRecord> {
+    const result = await parse<{ meeting: MeetingRecord }>(
+      await fetch(withWorkspaceUrl(`${BASE}/${encodeURIComponent(id)}/promote`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(options),
+      }),
+    );
+    return result.meeting;
+  }
+
+  async listTeams(id: string): Promise<UltrateamView[]> {
+    const result = await parse<{ teams: UltrateamView[] }>(
+      await fetch(withWorkspaceUrl(`${BASE}/${encodeURIComponent(id)}/teams`), { cache: 'no-store' }),
+    );
+    return Array.isArray(result.teams) ? result.teams : [];
+  }
+
+  async commissionTeam(
+    id: string,
+    team: UltrateamStartRequest,
+  ): Promise<{ teamId: string; meeting: MeetingRecord }> {
+    return parse<{ teamId: string; meeting: MeetingRecord }>(
+      await fetch(withWorkspaceUrl(`${BASE}/${encodeURIComponent(id)}/teams`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(team),
+      }),
+    );
+  }
+
   async create(input: CreateMeetingInput): Promise<MeetingRecord> {
     return parse<MeetingRecord>(await fetch(withWorkspaceUrl(BASE), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: OWNER_ACTION_HEADERS,
       body: JSON.stringify(input),
     }));
   }

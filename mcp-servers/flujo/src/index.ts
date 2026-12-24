@@ -15,6 +15,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { fleetToolsEnabled, flujoRequest } from './client.js';
 import { fleetToolDefinitions } from './fleetTools.js';
+import { a2aToolDefinitions } from './a2aTools.js';
 import { answerToolCall } from './toolCall.js';
 import {
   MCP_SKILLS_EXTENSION_ID,
@@ -27,6 +28,7 @@ import {
 export * from './client.js';
 export * from './skills.js';
 export * from './fleetTools.js';
+export * from './a2aTools.js';
 export * from './toolCall.js';
 
 const server = new Server(
@@ -44,7 +46,9 @@ const server = new Server(
 
 server.setRequestHandler(ListToolsRequestSchema, async () => {
   const listed = await flujoRequest<ListToolsResult>('listTools');
-  return fleetToolsEnabled() ? { ...listed, tools: [...listed.tools, ...fleetToolDefinitions()] } : listed;
+  return fleetToolsEnabled()
+    ? { ...listed, tools: [...listed.tools, ...fleetToolDefinitions(), ...a2aToolDefinitions()] }
+    : listed;
 });
 server.setRequestHandler(CallToolRequestSchema, async (request) => answerToolCall(request.params));
 server.setRequestHandler(ListResourcesRequestSchema, async (request) =>

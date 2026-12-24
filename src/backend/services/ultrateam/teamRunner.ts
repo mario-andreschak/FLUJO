@@ -12,10 +12,13 @@ import { factoryAgentsFor, type UltrateamProposal, type UltrateamRole } from './
 import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security/hostedCustomer';
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
 import { runRemoteTurn, type RemoteTurnResult } from './remoteMembers';
+import { isMeetingGone } from '@/backend/services/meetings/store';
+import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
+import { pauseTeamOfStoppedMeeting, unpauseTeamOfContinuedMeeting, wasMissedByStop, type MeetingBefore } from './meetingSink';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import {
   ULTRATEAM_GOAL_TASK, createUltrateamRecord, listUltrateams, loadUltrateam, mutateUltrateam, ultrateamBoardPath, ultrateamDirectory,
-  type UltrateamMemberRecord, type UltrateamRecord, type UltrateamReplaceReason,
+  type TeamChatMessage, type UltrateamMemberRecord, type UltrateamRecord, type UltrateamReplaceReason, type UltrateamSink,
 } from './teamStore';
 
 /**
@@ -461,20 +464,26 @@ async function readResult(team: FactoryTeam): Promise<string> {
   return parts.filter(Boolean).join('\n\n');
 }
 
+function completionOf(record: UltrateamRecord, result: string): TeamChatMessage {
+  const lead = record.members.find((member) => member.role === 'lead')!;
+  const answer = `The team's job was reviewed and accepted. The lead's answer:\n\n${result || '(The lead handed in no text.)'}`;
+  return {
+    id: `ultrateam-result-${record.teamId}`,
+    kind: 'completion',
+    senderConversationId: lead.childConversationId,
+    senderName: memberLabel(lead),
+    content: record.sink?.kind === 'meeting' ? answer : `${answer}\n\nWrite the final answer for the person from this.`,
+  };
+}
+
 async function finish(live: LiveTeam): Promise<void> {
   live.finishing ??= (async () => {
     const result = await readResult(live.team).catch((error) => { log.warn('Could not read the team\'s accepted work', { teamId: live.teamId, error }); return ''; });
+    // The answer is saved as undelivered together with the team's end, so a restart in between still delivers it.
     const record = await mutateUltrateam(live.teamId, (current) => current.status === 'finished' ? undefined
-      : { ...current, status: 'finished', finishedAt: Date.now(), result });
-    if (!record) return;
-    const lead = record.members.find((member) => member.role === 'lead')!;
-    await deliverTeamMessageToChat(record, {
-      id: `ultrateam-result-${record.teamId}`,
-      kind: 'completion',
-      senderConversationId: lead.childConversationId,
-      senderName: memberLabel(lead),
-      content: `The team's job was reviewed and accepted. The lead's answer:\n\n${result || '(The lead handed in no text.)'}\n\nWrite the final answer for the person from this.`,
-    });
+      : { ...current, status: 'finished', finishedAt: Date.now(), result, outbox: [...(current.outbox ?? []), completionOf(current, result)] });
+    const answer = record?.outbox?.find((message) => message.kind === 'completion');
+    if (record && answer) await deliverTeamMessageToChat(record, answer);
     void letTeamEnd(live);
   })();
   await live.finishing;
@@ -494,12 +503,14 @@ async function forwardToChat(live: LiveTeam, event: Extract<TeamEvent, { type: '
   const record = await loadUltrateam(live.teamId);
   if (!record || record.status !== 'working') return;
   const sender = record.members.find((member) => member.name === event.from);
+  // Only the participant who started the team in its own turn has the tool to answer it.
+  const canAnswer = record.sink?.kind !== 'meeting' || Boolean(record.sink.requestedByParticipantId);
   await deliverTeamMessageToChat(record, {
     id: `ultrateam-message-${record.teamId}-${event.messageId}`,
     kind: 'message',
     senderConversationId: sender?.childConversationId ?? record.conversationId,
     senderName: sender ? memberLabel(sender) : event.from,
-    content: `${event.kind ? `(${event.kind}) ` : ''}${event.text}\n\nAnswer with team_message (recipient ${event.from}${event.messageId ? `, replyTo ${event.messageId}` : ''}).`,
+    content: `${event.kind ? `(${event.kind}) ` : ''}${event.text}${canAnswer ? `\n\nAnswer with team_message (recipient ${event.from}${event.messageId ? `, replyTo ${event.messageId}` : ''}).` : ''}`,
   });
   await live.team.supervisor().call('factory_inbox', { markRead: [event.messageId] }).catch(() => undefined);
 }
@@ -610,7 +621,11 @@ export async function stopOutsideWorker(teamId: string, name: string): Promise<v
 }
 
 /** Creates the team's board, gives the lead the whole job and starts every member. */
-export async function startUltrateam(conversationId: string, team: UltrateamProposal, options: { title?: string } = {}): Promise<UltrateamRecord> {
+export async function startUltrateam(
+  conversationId: string,
+  team: UltrateamProposal,
+  options: { title?: string; sink?: UltrateamSink; meetingBefore?: MeetingBefore } = {},
+): Promise<UltrateamRecord> {
   const teamId = `team-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
   await mkdir(ultrateamDirectory(teamId), { recursive: true });
   const board = new FactoryTeam(ultrateamBoardPath(teamId), { cwd: path.join(ultrateamDirectory(teamId), 'work') });
@@ -629,40 +644,80 @@ export async function startUltrateam(conversationId: string, team: UltrateamProp
   } finally { board.close(); }
   const now = Date.now();
   const record: UltrateamRecord = {
-    teamId, conversationId, goal: team.goal, ...(team.checklist ? { checklist: team.checklist } : {}), ...(options.title ? { title: options.title } : {}),
+    teamId, conversationId, ...(options.sink ? { sink: options.sink } : {}), goal: team.goal, ...(team.checklist ? { checklist: team.checklist } : {}), ...(options.title ? { title: options.title } : {}),
     status: 'working',
     members: team.members.map((member) => ({ ...member, childConversationId: randomUUID(), turns: 0, occupantTurns: 0 })),
     createdAt: now, updatedAt: now,
     ...(linkedMachineCaller() ? { startedByMachine: linkedMachineCaller() } : {}),
   };
   await createUltrateamRecord(record);
-  await ensureUltrateamRunning(record);
-  return record;
+  const { sink } = record;
+  await ensureUltrateamRunning(sink?.kind === 'meeting' ? await pauseTeamOfStoppedMeeting(record, sink, options.meetingBefore) : record);
+  if (sink?.kind !== 'meeting') return record;
+  // Stop may also have come before the team's runner was there to be told.
+  const started = (await loadUltrateam(teamId)) ?? record;
+  if (started.status === 'paused' && started.pausedBy === 'chat-stopped') await endRunningTurns(started);
+  return started;
 }
 
 export async function pauseUltrateam(teamId: string, by: 'person' | 'chat-stopped' = 'person'): Promise<UltrateamRecord | null> {
   const record = await mutateUltrateam(teamId, (current) => current.status === 'working' ? { ...current, status: 'paused', pausedBy: by } : undefined);
-  const live = liveTeam(teamId);
-  if (live && record?.status === 'paused') await live.team.supervisor().call('factory_pause').catch(() => undefined);
+  if (record?.status === 'paused') await pauseBoard(teamId);
   return record;
 }
 
+async function pauseBoard(teamId: string): Promise<void> {
+  await liveTeam(teamId)?.team.supervisor().call('factory_pause').catch(() => undefined);
+}
+
+/** Lets no turn of a paused team go on. */
+async function endRunningTurns(record: UltrateamRecord): Promise<void> {
+  await pauseBoard(record.teamId);
+  const live = liveTeam(record.teamId);
+  if (!live) return;
+  for (const member of record.members) if (member.outside) await stopOutsideWorker(record.teamId, member.name);
+  for (const controller of live.loops.values()) controller.abort();
+  live.loops.clear();
+}
+
+/** Pauses a team at work and ends the turns running now; resuming it starts its members again. */
+export async function holdUltrateam(teamId: string): Promise<void> {
+  if ((await loadUltrateam(teamId))?.status !== 'working') return;
+  const record = await mutateUltrateam(teamId, (current) => current.status === 'working' ? { ...current, status: 'paused', pausedBy: 'chat-stopped' } : undefined);
+  if (record?.status === 'paused') await endRunningTurns(record);
+}
+
 export async function resumeUltrateam(teamId: string): Promise<UltrateamRecord | null> {
-  const record = await mutateUltrateam(teamId, (current) => current.status === 'paused' ? { ...current, status: 'working', pausedBy: undefined } : undefined);
-  if (!record) return null;
+  const record = await mutateUltrateam(teamId, (current) => current.status === 'paused' ? { ...current, status: 'working', pausedBy: undefined, resumedAt: Date.now() } : undefined);
+  if (record) await letTeamGoOn(record);
+  return record;
+}
+
+/** Continue in a meeting lets a team go on that Stop paused. A Stop that comes meanwhile wins. */
+export async function resumeTeamOfContinuedMeeting(teamId: string, meetingId: string): Promise<void> {
+  const record = await unpauseTeamOfContinuedMeeting(teamId, meetingId);
+  if (!record) return;
+  // Outside the meeting's lock: a team whose job was accepted meanwhile brings its answer into the meeting here.
+  await letTeamGoOn(record);
+  await withMeetingControlLock(meetingId, async () => {
+    const now = await loadUltrateam(teamId);
+    if (now?.status === 'paused' && now.pausedBy === 'chat-stopped') await endRunningTurns(now);
+  });
+}
+
+async function letTeamGoOn(record: UltrateamRecord): Promise<void> {
   // Stop in the chat leaves its idle state marked stopped until its next run; the person resuming the team lifts
   // that mark, or every member would be stopped again at once.
   const chat = getConversationStates().get(record.conversationId);
   if (chat?.isCancelled && !['running', 'awaiting_tool_approval', 'paused_debug'].includes(chat.status ?? '')) chat.isCancelled = false;
   await ensureUltrateamRunning(record);
-  const live = liveTeam(teamId);
+  const live = liveTeam(record.teamId);
   if (live) {
     await live.team.supervisor().call('factory_resume').catch(() => undefined);
     const gate = live.resume;
     live.resume = openGate();
     gate.open();
   }
-  return record;
 }
 
 export async function stopUltrateamMember(teamId: string, name: string): Promise<UltrateamRecord | null> {
@@ -723,12 +778,24 @@ export function isUltrateamLive(teamId: string): boolean {
   return liveTeams().has(liveKey(teamId));
 }
 
+/** Pauses a team that Stop in its meeting should have paused. The lock keeps Continue from passing in between. */
+async function pauseWhenMissedByStop(teamId: string, meetingId: string): Promise<void> {
+  if (!await wasMissedByStop(teamId, meetingId)) return;
+  await withMeetingControlLock(meetingId, async () => {
+    if (await wasMissedByStop(teamId, meetingId)) await holdUltrateam(teamId);
+  });
+}
+
 /** Picks up every working or paused team of the current workspace (after a restart, or a runner that ended). */
 export async function sweepUltrateams(): Promise<void> {
   for (const record of await listUltrateams()) {
     try {
       if (record.outbox?.length) await flushTeamOutbox(record);
-      if (['working', 'paused'].includes(record.status)) await ensureUltrateamRunning(record);
+      if (!['working', 'paused'].includes(record.status)) continue;
+      if (record.sink?.kind !== 'meeting') { await ensureUltrateamRunning(record); continue; }
+      if (await isMeetingGone(record.sink.meetingId)) { await stopUltrateam(record.teamId); continue; }
+      await pauseWhenMissedByStop(record.teamId, record.sink.meetingId);
+      await ensureUltrateamRunning((await loadUltrateam(record.teamId)) ?? record);
     } catch (error) { log.warn('Could not pick up an Ultrateam; the next sweep tries again', { teamId: record.teamId, error }); }
   }
 }

@@ -2,16 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import type { ModelReasoningEffort } from '@/shared/types/model/provider';
 import type { UltrateamMachineChoice, UltrateamStartResponse } from '@/shared/types/ultrateam';
-import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
+import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { getLink, listLinks } from '@/backend/services/fleet/links';
 import { isQuickChatEnabled } from '@/backend/services/workspace/modelAccess';
+import { getMeeting } from '@/backend/services/meetings/store';
+import { MeetingActionError, meetingWorkCaller } from '@/backend/execution/meeting/meetingAccess';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { checkUltrateamMember, checkUltrateamProposal, INSTRUCTIONS_LIMIT, ULTRATEAM_EFFORTS } from './teamSpec';
+import { checkUltrateamMember, checkUltrateamProposal, INSTRUCTIONS_LIMIT, ULTRATEAM_EFFORTS, type UltrateamProposal } from './teamSpec';
+import { attachTeamToMeeting } from './meetingSink';
 import { enableUltrateamChat, loadUltrateamSettings, withOutsideFolder, withOutsideFolders } from './teamSettings';
 import { createTeamChat, resolveTeamModel } from './teamChat';
 import { UltrateamActionError } from './teamErrors';
 import {
-  ensureUltrateamRunning, giveSeatFreshAgent, occupantTurnsOf, releaseMember, startUltrateam, stopMemberLoop, stopOutsideWorker, withUltrateamBoard,
+  ensureUltrateamRunning, giveSeatFreshAgent, occupantTurnsOf, releaseMember, startUltrateam, stopMemberLoop, stopOutsideWorker, stopUltrateam, withUltrateamBoard,
 } from './teamRunner';
 import { listChatUltrateams, loadUltrateam, mutateUltrateam, type UltrateamMemberRecord, type UltrateamRecord } from './teamStore';
 
@@ -259,16 +262,65 @@ export async function messageUltrateamLead(teamId: string, text: unknown): Promi
   }
 }
 
-/**
- * Starts a team without a chat command (POST /api/ultrateam): in a given chat, or in a new chat of its own with the
- * lead's AI (or the first AI here that can use tools).
- */
-export async function startUltrateamTeam(input: unknown): Promise<UltrateamStartResponse> {
-  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+async function checkedProposal(raw: Record<string, unknown>): Promise<UltrateamProposal> {
   const settings = await loadUltrateamSettings();
   const checked = checkUltrateamProposal(withOutsideFolders(raw, settings.outsideFolder), { outsideAllowed: settings.outsideAllowed });
   if (!checked.ok) throw new UltrateamActionError(`The team was not started:\n- ${checked.errors.join('\n- ')}`);
   for (const member of checked.team.members) if (member.machineId) await checkMemberMachine(member.machineId);
+  return checked.team;
+}
+
+/**
+ * Starts a team for a meeting, as the work of whoever started that meeting. Its members' conversations hang under one
+ * chat per meeting, which needs an AI of its own only when a member runs here.
+ */
+async function startMeetingTeam(raw: Record<string, unknown>, motionId: string | undefined): Promise<UltrateamStartResponse> {
+  if (typeof raw.meetingId !== 'string' || !CONVERSATION_ID.test(raw.meetingId)) {
+    throw new UltrateamActionError('meetingId must be a valid meeting id.');
+  }
+  const meeting = await getMeeting(raw.meetingId);
+  if (!meeting) throw new UltrateamActionError('There is no such meeting.', 404);
+  let peer: string | undefined;
+  try { peer = meetingWorkCaller(meeting); }
+  catch (error) { throw error instanceof MeetingActionError ? new UltrateamActionError(error.message, error.status) : error; }
+  return runForLinkedMachine(peer, async () => {
+    const team = await checkedProposal(raw);
+    const title = stringChange(raw.title, 'title', TITLE_LIMIT);
+    const conversationId = `meeting-${meeting.id}`;
+    const here = team.members.filter((member) => !member.outside && !member.machineId);
+    const wanted = here.find((member) => member.role === 'lead')?.model ?? here.find((member) => member.model)?.model;
+    const model = await resolveTeamModel(wanted);
+    if (model) {
+      await createTeamChat({
+        conversationId, title: (title.set && title.value) || `Meeting team · ${meeting.title.slice(0, 72)}`, modelId: model.id,
+      });
+    } else if (here.length > 0) {
+      throw noTeamModel(wanted);
+    }
+    const sink = { kind: 'meeting', meetingId: meeting.id, ...(motionId ? { motionId } : {}) } as const;
+    const record = await startUltrateam(conversationId, team, {
+      ...(title.set && title.value ? { title: title.value } : {}), sink, ...(motionId ? {} : { meetingBefore: meeting }),
+    });
+    if (!await attachTeamToMeeting(record, sink)) {
+      await stopUltrateam(record.teamId);
+      throw new UltrateamActionError('There is no such meeting.', 404);
+    }
+    return { teamId: record.teamId, conversationId, meetingId: meeting.id };
+  });
+}
+
+function noTeamModel(wanted: string | undefined): UltrateamActionError {
+  return new UltrateamActionError(wanted ? `There is no AI called "${wanted}" here.` : 'This FLUJO has no AI that can use tools yet. Add one on the Models page first.', 409);
+}
+
+/**
+ * Starts a team without a chat command (POST /api/ultrateam): in a given chat, or in a new chat of its own with the
+ * lead's AI (or the first AI here that can use tools).
+ */
+export async function startUltrateamTeam(input: unknown, options: { motionId?: string } = {}): Promise<UltrateamStartResponse> {
+  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  if (raw.meetingId !== undefined && raw.meetingId !== null) return startMeetingTeam(raw, options.motionId);
+  const team = await checkedProposal(raw);
   const title = stringChange(raw.title, 'title', TITLE_LIMIT);
   let conversationId: string;
   if (raw.conversationId !== undefined && raw.conversationId !== null) {
@@ -279,15 +331,13 @@ export async function startUltrateamTeam(input: unknown): Promise<UltrateamStart
     conversationId = raw.conversationId;
   } else {
     if (!await isQuickChatEnabled()) throw new UltrateamActionError('Quick Chat is switched off here, so the team cannot get a chat of its own. Give the conversationId of an existing chat.', 409);
-    const lead = checked.team.members.find((member) => member.role === 'lead')!;
-    const wanted = lead.model ?? checked.team.members.find((member) => member.model && !member.machineId)?.model;
+    const lead = team.members.find((member) => member.role === 'lead')!;
+    const wanted = lead.model ?? team.members.find((member) => member.model && !member.machineId)?.model;
     const model = await resolveTeamModel(wanted);
-    if (!model) {
-      throw new UltrateamActionError(wanted ? `There is no AI called "${wanted}" here.` : 'This FLUJO has no AI that can use tools yet. Add one on the Models page first.', 409);
-    }
-    conversationId = await createTeamChat({ title: (title.set && title.value) || `Team: ${checked.team.goal.split('\n')[0].slice(0, 80)}`, modelId: model.id });
+    if (!model) throw noTeamModel(wanted);
+    conversationId = await createTeamChat({ title: (title.set && title.value) || `Team: ${team.goal.split('\n')[0].slice(0, 80)}`, modelId: model.id });
   }
-  const record = await startUltrateam(conversationId, checked.team, title.set && title.value ? { title: title.value } : {});
+  const record = await startUltrateam(conversationId, team, title.set && title.value ? { title: title.value } : {});
   enableUltrateamChat(conversationId);
   return { teamId: record.teamId, conversationId };
 }

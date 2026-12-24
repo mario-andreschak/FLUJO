@@ -48,6 +48,9 @@ jest.mock('@/frontend/components/Flow/FlowDashboard/FlowCard', () => ({
   default: ({ flow }: { flow: { name: string } }) => <div>{flow.name}</div>,
 }));
 
+const mockTryLoadModels = jest.fn();
+jest.mock('@/frontend/services/model', () => ({ modelService: { tryLoadModels: () => mockTryLoadModels() } }));
+
 jest.mock('@/frontend/components/shared/DialogHeaderActions', () => ({
   __esModule: true,
   default: ({ title }: { title: React.ReactNode }) => <div>{title}</div>,
@@ -176,6 +179,32 @@ describe('MeetingWizard Persona participants', () => {
       }),
     ]));
     expect(submitted.participants.every((participant) => participant.flowId === undefined)).toBe(true);
+  });
+
+  it('invites a saved model, and keeps a machine\'s offer and an A2A agent of an earlier meeting', async () => {
+    mockTryLoadModels.mockResolvedValue([{ id: 'model_big', name: 'big', displayName: 'Big model', provider: 'openai', adapter: 'openai', ApiKey: '', supportsTools: true }]);
+    const onSubmit = renderWizard({
+      title: 'Follow-up',
+      openingPrompt: 'Decide the next step from the earlier meeting.',
+      participants: [
+        { id: 'p_fleet', name: 'Coder · Fly.io 1', modelId: 'saved_here', fleet: { machineId: 'm_fly', machineName: 'Fly.io 1', target: 'flow-Coder', targetKind: 'agent' } },
+        { id: 'p_peer', name: 'Research peer', a2a: { peerId: 'peer_1', peerName: 'Research peer', skillId: 'read', remoteContextId: 'old-context' } },
+      ],
+    });
+    await advance();
+    fireEvent.click(await screen.findByRole('radio', { name: /sourceModel/ }));
+    fireEvent.click(await screen.findByText('Big model'));
+    expect(screen.getAllByRole('button', { name: 'meetings.participants.removeNamed' })).toHaveLength(3);
+
+    await advance();
+    await advance();
+    fireEvent.click(screen.getByRole('button', { name: 'meetings.review.start' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    const [fleet, peer, model] = (onSubmit.mock.calls[0][0] as CreateMeetingInput).participants;
+    expect(fleet).toMatchObject({ id: 'p_fleet', fleet: { machineId: 'm_fly', target: 'flow-Coder', targetKind: 'agent' } });
+    expect(fleet.modelId).toBeUndefined();
+    expect(peer.a2a).toEqual({ peerId: 'peer_1', skillId: 'read' });
+    expect(model).toMatchObject({ name: 'Big model', modelId: 'model_big' });
   });
 
   it('preserves the existing Flow-only selection and payload', async () => {
