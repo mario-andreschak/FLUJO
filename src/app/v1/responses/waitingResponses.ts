@@ -1,26 +1,24 @@
-import os from 'node:os';
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { Readable, Writable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { createGunzip, createGzip } from 'node:zlib';
 import { LIVE_APPROVAL_WAIT_MS } from '@/backend/execution/flow/toolApprovalGate';
 import type { OpenFleetStep } from '@/shared/openaiResponses/fleetSteps';
 import type { ResponseObject } from '@/shared/openaiResponses/wire';
-import { getCurrentWorkspace } from '@/utils/workspace';
-import type { ExternalChatTurn } from '../chat/completions/externalChatContinuity';
-
-/**
- * The responses FLUJO keeps so a caller can continue them with `previous_response_id` (#1954): only those that end
- * waiting for the caller, because the model called a tool the caller offered, or because a Fleet run here waits for a
- * person's approval. Nothing else is kept. A kept response is forgotten once the caller's continuation got its answer
- * started, or when the caller cancels it, after the wait a run gives its caller, or, the least recently used first,
- * when more responses wait than this machine keeps. A continuation that fails before its answer starts leaves the
- * response kept, so the caller can send it again. A caller whose response is gone sends the whole conversation again,
- * which every waiting run can continue from.
- */
+import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { getCurrentWorkspace, getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import {
+  restoreExternalChatTurn,
+  type ExternalChatTurn,
+  type ExternalChatTurnState,
+} from '../chat/completions/externalChatContinuity';
 
 export interface WaitingFleetRun {
-  /** The linked machine that asked; only it may continue or cancel the response. */
   peerId: string;
-  /** The conversation here the run belongs to. */
   conversationId?: string;
-  /** Tool steps of the run here still without a result, so the next response can finish them. */
   openSteps: OpenFleetStep[];
 }
 
@@ -28,47 +26,102 @@ export interface WaitingResponse {
   id: string;
   workspace: string;
   model: string;
-  /** The whole conversation so far as Responses input items, this response's answer and tool calls included. */
   input: unknown[];
-  /** The caller tool calls the response waits for. */
   callIds: string[];
-  /** The conversation here a flow run that waits belongs to. */
   conversationId?: string;
   fleet?: WaitingFleetRun;
-  /** The chat app's turn this response is part of: when the turn ends, its whole answer is remembered with it. */
-  turn?: ExternalChatTurn;
-  /** What the turn answered so far, over every response of it. */
+  turn?: ExternalChatTurnState;
   answered: string;
-  /** Where this response's answer stopped in the run's events: the continuation's answer starts right after it. */
   resumeSeq?: number;
   expiresAt: number;
 }
 
-const BYTES_PER_KEPT_RESPONSE = 128 * 1024 * 1024;
-
-/** How many waiting responses this machine keeps: more with more memory, never fewer than eight. */
-export function waitingResponseCapacity(totalMemory = os.totalmem()): number {
-  return Math.max(8, Math.floor(totalMemory / BYTES_PER_KEPT_RESPONSE));
+interface PackedWaitingResponse {
+  metadata: Omit<WaitingResponse, 'input'>;
+  input: unknown[];
 }
 
-const kept = new Map<string, WaitingResponse>();
+const claimed = new Set<string>();
+const swept = new Set<string>();
+const directory = () => path.join(getWorkspaceDataDir(), 'waiting-responses');
+const scoped = (id: string) => workspaceCacheKey('waiting-response', id);
+const fileName = (id: string) => `${createHash('sha256').update(id).digest('hex')}.json.gz`;
+const filePath = (id: string) => path.join(directory(), fileName(id));
 
-function forgetExpired(now: number): void {
-  for (const [id, entry] of kept) if (entry.expiresAt <= now) kept.delete(id);
+async function* packed(entry: WaitingResponse): AsyncGenerator<string> {
+  const { input, ...metadata } = entry;
+  yield `{"metadata":${JSON.stringify(metadata)},"input":[`;
+  for (let index = 0; index < input.length; index += 1) {
+    if (index) yield ',';
+    yield JSON.stringify(input[index]);
+  }
+  yield ']}';
 }
 
-/** Output items a later request sends back as history: the answer and the caller's tool calls, not this machine's steps. */
+async function writeWaitingResponse(entry: WaitingResponse): Promise<void> {
+  await fs.mkdir(directory(), { recursive: true });
+  const temporary = path.join(directory(), `.${fileName(entry.id)}.${randomUUID()}.tmp`);
+  try {
+    await pipeline(Readable.from(packed(entry)), createGzip(), createWriteStream(temporary, { flags: 'wx' }));
+    await replaceFileWithRetry(temporary, filePath(entry.id), { label: 'waiting-response-replace' });
+  } catch (error) {
+    await fs.rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function readWaitingResponse(file: string): Promise<WaitingResponse | undefined> {
+  try {
+    await fs.access(file);
+    const chunks: Buffer[] = [];
+    const sink = new Writable({
+      write(chunk: Buffer, _encoding, callback) {
+        chunks.push(Buffer.from(chunk));
+        callback();
+      },
+    });
+    await pipeline(createReadStream(file), createGunzip(), sink);
+    const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as PackedWaitingResponse;
+    if (!parsed?.metadata || !Array.isArray(parsed.input)) return undefined;
+    return { ...parsed.metadata, input: parsed.input };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
+async function removeFile(file: string): Promise<void> {
+  await retryTransientFileOperation(() => fs.rm(file, { force: true }), { label: 'waiting-response-delete' });
+}
+
+async function sweepExpired(now: number): Promise<void> {
+  const key = workspaceCacheKey('waiting-response-sweep');
+  if (swept.has(key)) return;
+  swept.add(key);
+  let names: string[];
+  try {
+    names = await fs.readdir(directory());
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    swept.delete(key);
+    throw error;
+  }
+  await Promise.all(names.filter(name => name.endsWith('.json.gz')).map(async (name) => {
+    const file = path.join(directory(), name);
+    const entry = await readWaitingResponse(file);
+    if (!entry || entry.expiresAt <= now) await removeFile(file);
+  }));
+}
+
 function historyItemsOf(response: ResponseObject): unknown[] {
   return response.output.filter(item => item.type === 'message' || item.type === 'function_call' || item.type === 'custom_tool_call');
 }
 
-/** The text a response answered. */
 export function answeredText(response: ResponseObject): string {
   return response.output.flatMap(item => (item.type === 'message' ? item.content.map(part => part.text) : [])).join('');
 }
 
-/** Keeps a response that ended waiting for its caller; any other response is not kept. */
-export function rememberWaitingResponse(input: {
+export async function rememberWaitingResponse(input: {
   response: ResponseObject;
   requestInput: readonly unknown[];
   conversationId?: string;
@@ -76,14 +129,14 @@ export function rememberWaitingResponse(input: {
   turn?: ExternalChatTurn;
   answeredBefore?: string;
   resumeSeq?: number;
-}): boolean {
+}): Promise<boolean> {
   const { response } = input;
   const callIds = response.output.flatMap(item => (item.type === 'function_call' || item.type === 'custom_tool_call' ? [item.call_id] : []));
   const asksApproval = Boolean(input.fleet) && response.output.some(item => item.type === 'mcp_approval_request');
   if (response.status !== 'completed' || (!callIds.length && !asksApproval)) return false;
   const now = Date.now();
-  forgetExpired(now);
-  kept.set(response.id, {
+  await sweepExpired(now);
+  await writeWaitingResponse({
     id: response.id,
     workspace: getCurrentWorkspace(),
     model: response.model,
@@ -91,60 +144,84 @@ export function rememberWaitingResponse(input: {
     callIds,
     ...(input.conversationId ? { conversationId: input.conversationId } : {}),
     ...(input.fleet ? { fleet: input.fleet } : {}),
-    ...(input.turn ? { turn: input.turn } : {}),
+    ...(input.turn ? { turn: input.turn.state } : {}),
     answered: (input.answeredBefore ?? '') + answeredText(response),
     ...(input.resumeSeq !== undefined ? { resumeSeq: input.resumeSeq } : {}),
     expiresAt: now + LIVE_APPROVAL_WAIT_MS,
   });
-  keepWithinCapacity();
   return true;
 }
 
-function keepWithinCapacity(): void {
-  const capacity = waitingResponseCapacity();
-  for (const id of kept.keys()) {
-    if (kept.size <= capacity) break;
-    kept.delete(id);
+export async function findWaitingResponse(id: string, caller: { peerId?: string | null } = {}): Promise<WaitingResponse | undefined> {
+  const key = scoped(id);
+  if (claimed.has(key)) return undefined;
+  claimed.add(key);
+  try {
+    const entry = await readWaitingResponse(filePath(id));
+    if (!entry || entry.workspace !== getCurrentWorkspace()) {
+      claimed.delete(key);
+      return undefined;
+    }
+    if (entry.expiresAt <= Date.now()) {
+      await removeFile(filePath(id));
+      claimed.delete(key);
+      return undefined;
+    }
+    if (entry.fleet && entry.fleet.peerId !== caller.peerId) {
+      claimed.delete(key);
+      return undefined;
+    }
+    return entry;
+  } catch (error) {
+    claimed.delete(key);
+    throw error;
   }
 }
 
-/**
- * The waiting response `id`, when this caller may continue or cancel it: same workspace, and for a Fleet run the
- * same linked machine. Anyone else is told it does not exist.
- */
-export function findWaitingResponse(id: string, caller: { peerId?: string | null } = {}): WaitingResponse | undefined {
-  forgetExpired(Date.now());
-  const entry = kept.get(id);
-  if (!entry || entry.workspace !== getCurrentWorkspace()) return undefined;
-  if (entry.fleet && entry.fleet.peerId !== caller.peerId) return undefined;
-  kept.delete(id);
-  kept.set(id, entry);
-  return entry;
+export async function restoreWaitingResponse(entry: WaitingResponse): Promise<void> {
+  claimed.delete(scoped(entry.id));
+  if (entry.expiresAt <= Date.now()) {
+    await removeFile(filePath(entry.id));
+    return;
+  }
+  await writeWaitingResponse(entry);
 }
 
-/** Keeps a response again that a continuation took (forgot) and then failed before its answer started. */
-export function restoreWaitingResponse(entry: WaitingResponse): void {
-  if (entry.expiresAt <= Date.now() || kept.has(entry.id)) return;
-  kept.set(entry.id, entry);
-  keepWithinCapacity();
+export async function forgetWaitingResponse(id: string): Promise<void> {
+  claimed.delete(scoped(id));
+  await removeFile(filePath(id));
 }
 
-export function forgetWaitingResponse(id: string): void {
-  kept.delete(id);
+export async function forgetWaitingResponsesForConversation(conversationId: string): Promise<void> {
+  let names: string[];
+  try {
+    names = await fs.readdir(directory());
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  await Promise.all(names.filter(name => name.endsWith('.json.gz')).map(async (name) => {
+    const file = path.join(directory(), name);
+    const entry = await readWaitingResponse(file);
+    if (entry?.conversationId === conversationId || entry?.fleet?.conversationId === conversationId) {
+      claimed.delete(scoped(entry.id));
+      await removeFile(file);
+    }
+  }));
 }
 
-/**
- * The chat app's turn a continued response is part of, for the run that continues it: when the run ends, the whole
- * answer of the turn is remembered, so the app's next message finds the conversation.
- */
 export function continuedTurn(waiting: WaitingResponse): ExternalChatTurn | undefined {
-  const turn = waiting.turn;
-  if (!turn) return undefined;
+  if (!waiting.turn) return undefined;
+  const turn = restoreExternalChatTurn(waiting.turn);
   return { ...turn, remember: (reply, conversationId, lastMessageId) => turn.remember(waiting.answered + reply, conversationId, lastMessageId) };
 }
 
-/** The request input as Responses items: a plain string is one message of the person. */
 export function inputItemsOf(input: unknown): unknown[] {
   if (typeof input === 'string') return [{ type: 'message', role: 'user', content: input }];
   return Array.isArray(input) ? input : [];
+}
+
+export function _resetWaitingResponsesForTests(): void {
+  claimed.clear();
+  swept.clear();
 }

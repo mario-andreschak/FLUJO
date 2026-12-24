@@ -23,6 +23,7 @@ import {
   saveCollectionItem,
 } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
+import { saveUntilStored } from '@/utils/durableSave';
 import {
   anonymizeMeetingParticipantEvents,
   deleteMeetingEventLog,
@@ -540,7 +541,7 @@ export async function createMeeting(
     null,
   );
   if (existing) throw new Error(`Meeting already exists: ${record.id}`);
-  await saveCollectionItem(MEETINGS_COLLECTION, record.id, record);
+  await saveUntilStored(() => saveCollectionItem(MEETINGS_COLLECTION, record.id, record), { label: 'meeting-create' });
   return record;
 }
 
@@ -565,7 +566,7 @@ export async function getMeeting(meetingId: string): Promise<MeetingRecord | nul
 export async function saveMeeting(record: MeetingRecord): Promise<MeetingRecord> {
   assertMeetingRecord(record);
   const persisted = { ...record, updatedAt: Date.now() };
-  await saveCollectionItem(MEETINGS_COLLECTION, persisted.id, persisted);
+  await saveUntilStored(() => saveCollectionItem(MEETINGS_COLLECTION, persisted.id, persisted), { label: 'meeting-save' });
   return persisted;
 }
 

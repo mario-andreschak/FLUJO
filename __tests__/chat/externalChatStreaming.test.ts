@@ -12,6 +12,7 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 
 const turn = () => ({
+  state: { model: 'flow-Test', history: [], messages: [] },
   messages: [],
   remember: jest.fn(async () => undefined),
   release: jest.fn(async () => undefined),

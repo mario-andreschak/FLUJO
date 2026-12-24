@@ -39,7 +39,7 @@ Direct models and policies need **Allow direct model calls** (Settings > Model a
 ## What is different
 
 - **Flows run their own tools.** A `flow-` model uses the tools its flow has, and the tools a client offers go along. Only the calls of the client's tools come back to it; the flow's own steps never do.
-- **Little server-side history.** Responses are not stored. FLUJO keeps a response only while it waits for the client's tool results: `previous_response_id` continues it with just those results, and `POST /v1/responses/{id}/cancel` gives it up and stops the run waiting for them. Any other `previous_response_id` is refused with `400 previous_response_not_found`: send the whole conversation in `input`.
+- **Little server-side history.** FLUJO stores only responses that are waiting for the client's tool results. Each one is compressed in its own workspace file, is loaded only when `previous_response_id` names it, and stays available after a restart. Continuing, cancelling, expiry, or deleting its chat removes it. Any other `previous_response_id` is refused with `400 previous_response_not_found`: send the whole conversation in `input`.
 - **`tool_choice`.** `"none"` offers no tools. Other values are ignored and the model decides.
 - **Hosted tools** such as `web_search`, `file_search`, `local_shell` and `image_generation` are left out. A tool type FLUJO does not know is refused with `400 unsupported_tool_type`.
 - **Reasoning items** in the history are skipped, and no reasoning summary events are sent.

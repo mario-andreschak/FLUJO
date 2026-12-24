@@ -35,18 +35,27 @@ interface ExternalChatLink {
   lastMessageId: string;
 }
 
+export interface ExternalChatTurnState {
+  model: string;
+  user?: unknown;
+  history: ChatMessage[];
+  messages: ChatMessage[];
+  conversationId?: string;
+}
+
 export interface ExternalChatTurn {
   /** Set when this request continues a saved conversation. */
   conversationId?: string;
   /** What to run: only the new messages when continuing, otherwise the full request. */
   messages: ChatMessage[];
+  state: ExternalChatTurnState;
   /** Records a finished turn so the client's next message can find it. Never throws. */
   remember(reply: string, conversationId: string, lastMessageId: string | undefined): Promise<void>;
   /** Gives the link back when the turn was refused before it could change anything. Never throws. */
   release(): Promise<void>;
 }
 
-interface ExternalChatRequest {
+export interface ExternalChatRequest {
   model: string;
   user?: unknown;
   messages: ChatMessage[];
@@ -163,6 +172,25 @@ async function canContinue(link: ExternalChatLink): Promise<boolean> {
   );
 }
 
+export function restoreExternalChatTurn(state: ExternalChatTurnState): ExternalChatTurn {
+  const remember = bindToCurrentWorkspace(async (reply: string, conversationId: string, lastMessageId: string | undefined) => {
+    try {
+      if (!lastMessageId || !comparableText(reply)) return;
+      const key = fingerprint(state.model, state.user, [...state.history, { role: 'assistant', content: reply }]);
+      await saveLink(key, { conversationId, lastMessageId });
+    } catch (error) {
+      log.warn('Could not save an external chat link', { error });
+    }
+  });
+  return {
+    ...(state.conversationId ? { conversationId: state.conversationId } : {}),
+    messages: state.messages,
+    state,
+    remember,
+    release: async () => undefined,
+  };
+}
+
 export async function beginExternalChatTurn(request: ExternalChatRequest): Promise<ExternalChatTurn> {
   const { model, user, messages } = request;
   let claimed: { key: string; link: ExternalChatLink } | undefined;
@@ -188,7 +216,7 @@ export async function beginExternalChatTurn(request: ExternalChatRequest): Promi
       log.warn('Could not restore an external chat link', { error });
     }
   });
-  const fresh: ExternalChatTurn = { messages, remember, release };
+  const fresh: ExternalChatTurn = { messages, state: { model, ...(user !== undefined ? { user } : {}), history: messages, messages }, remember, release };
 
   let lastAssistant = messages.length - 1;
   while (lastAssistant >= 0 && messages[lastAssistant].role !== 'assistant') lastAssistant--;
@@ -213,5 +241,5 @@ export async function beginExternalChatTurn(request: ExternalChatRequest): Promi
   }
 
   claimed = { key, link };
-  return { conversationId: link.conversationId, messages: newMessages, remember, release };
+  return { conversationId: link.conversationId, messages: newMessages, state: { model, ...(user !== undefined ? { user } : {}), history: messages, messages: newMessages, conversationId: link.conversationId }, remember, release };
 }

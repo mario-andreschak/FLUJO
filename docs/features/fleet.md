@@ -1646,9 +1646,10 @@ default one.
     FLUJO runs it like any tool call of the chat (`fleetCallerTools.ts`: this
     chat's approvals, hooks, timeouts and Stop) and sends the result back as a
     `function_call_output` item with `previous_response_id`, and the run there
-    goes on. When the other machine no longer keeps that response
-    (`previous_response_not_found`, for example after a restart) the whole
-    turn is sent again. A tool the chat offers that nothing here can run is
+    goes on. Waiting responses survive a restart on that machine. When the
+    other machine no longer keeps one (`previous_response_not_found`, for
+    example after it expired or its chat was deleted) the whole turn is sent
+    again. A tool the chat offers that nothing here can run is
     refused before the turn starts, never dropped.
   - The other machine's tool steps arrive as `mcp_call` items and show in the
     chat like any agent's tool calls, named "<server> · <machine>", also in

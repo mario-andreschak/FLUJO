@@ -13,6 +13,7 @@ import type {
   WorkflowMeta,
   WorkflowRunStatus,
   WorkflowRunView,
+  WorkflowSaveProblem,
   WorkflowUsage,
 } from '@/shared/types/workflow';
 
@@ -156,7 +157,8 @@ export function helperView(entry: WorkflowCallEntry, replayed = entry.replayed =
   };
 }
 
-export function workflowRunView(record: WorkflowRunRecord): WorkflowRunView {
+export function workflowRunView(record: WorkflowRunRecord, pending?: { terminal: boolean; problem?: WorkflowSaveProblem }): WorkflowRunView {
+  const status = pending?.terminal ? 'running' : record.status;
   return {
     runId: record.runId,
     conversationId: record.conversationId,
@@ -164,7 +166,8 @@ export function workflowRunView(record: WorkflowRunRecord): WorkflowRunView {
     ...(record.meta.description ? { description: record.meta.description } : {}),
     phases: record.meta.phases ?? [],
     enteredPhases: record.enteredPhases,
-    status: record.status,
+    status,
+    ...(pending?.problem ? { saveProblem: pending.problem } : {}),
     ...(record.pauseReason ? { pauseReason: record.pauseReason } : {}),
     ...(record.pausedUntil ? { pausedUntil: record.pausedUntil } : {}),
     helpers: record.calls.filter((call) => call.kind === 'agent').map((call) => helperView(call)),
@@ -173,8 +176,8 @@ export function workflowRunView(record: WorkflowRunRecord): WorkflowRunView {
     logs: record.logs.slice(-50),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
-    ...(record.finishedAt ? { finishedAt: record.finishedAt } : {}),
-    ...(record.error ? { error: record.error } : {}),
-    ...(record.status === 'completed' ? { result: record.result } : {}),
+    ...(!pending?.terminal && record.finishedAt ? { finishedAt: record.finishedAt } : {}),
+    ...(!pending?.terminal && record.error ? { error: record.error } : {}),
+    ...(!pending?.terminal && record.status === 'completed' ? { result: record.result } : {}),
   };
 }

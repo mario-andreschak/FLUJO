@@ -25,6 +25,7 @@ import {
   type WorkerRecoveryStatus,
 } from '@/shared/types/plannedExecution';
 import { createLogger } from '@/utils/logger';
+import { saveUntilStored } from '@/utils/durableSave';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import {
   acquireWorkspaceRunBarrier,
@@ -974,7 +975,7 @@ export class SchedulerService {
               const at = new Date().toISOString();
               const runId = uuidv4();
               this.recordSchedulerSkip(execution, runId, reason);
-              void appendRunRecord(execution.id, {
+              void saveUntilStored(() => appendRunRecord(execution.id, {
                 runId,
                 conversationId: '',
                 firedAt: at,
@@ -982,7 +983,7 @@ export class SchedulerService {
                 status: 'skipped',
                 triggerSummary: 'Flow event',
                 error: reason,
-              }).catch(error =>
+              }), { label: 'automation-run-save' }).catch(error =>
                 log.warn(`Failed to record flow-event skip for ${execution.id}:`, error)
               );
             }),
@@ -1844,13 +1845,7 @@ export class SchedulerService {
     this.queued.delete(id);
     for (const fire of queue) {
       const record = this.skippedRecord(fire, reason);
-      if (appendAudit) {
-        try {
-          await this.persistFireRecord(fire.execution, fire.payload, record);
-        } catch (error) {
-          log.warn(`Failed to record cancelled queued fire for ${id}:`, error);
-        }
-      }
+      if (appendAudit) await this.persistFireRecord(fire.execution, fire.payload, record);
       fire.resolve(record);
     }
     log.info(`Cancelled ${queue.length} queued fire(s) for ${id}: ${reason}`);
@@ -2093,13 +2088,7 @@ export class SchedulerService {
     }
     for (const fire of matches) {
       const record = this.skippedRecord(fire, reason);
-      if (appendAudit) {
-        try {
-          await this.persistFireRecord(fire.execution, fire.payload, record);
-        } catch (error) {
-          log.warn(`Failed to record cancelled exclusive fire for ${id}:`, error);
-        }
-      }
+      if (appendAudit) await this.persistFireRecord(fire.execution, fire.payload, record);
       fire.resolve(record);
     }
     log.info(`Cancelled ${matches.length} exclusive-related fire(s) for ${id}: ${reason}`);
@@ -2120,13 +2109,7 @@ export class SchedulerService {
     }
     for (const fire of all) {
       const record = this.skippedRecord(fire, reason);
-      if (appendAudit) {
-        try {
-          await this.persistFireRecord(fire.execution, fire.payload, record);
-        } catch (error) {
-          log.warn(`Failed to record cancelled exclusive fire for ${fire.execution.id}:`, error);
-        }
-      }
+      if (appendAudit) await this.persistFireRecord(fire.execution, fire.payload, record);
       fire.resolve(record);
     }
     log.info(`Cancelled ${all.length} exclusive-related fire(s): ${reason}`);
@@ -2309,7 +2292,7 @@ export class SchedulerService {
         execution.id,
         execution.generationId,
         projectionId,
-        () => upsertStableRunRecord(execution.id, record, receipt),
+        () => saveUntilStored(() => upsertStableRunRecord(execution.id, record, receipt), { label: 'automation-run-save' }),
       );
       if (!result) return null;
       await this.drainTerminalPublications();
@@ -2369,9 +2352,9 @@ export class SchedulerService {
       await recordWorkerTerminalObservation(execution, record);
     }
     if (this.stablePersonaDeliveryId(execution, payload)) {
-      return upsertStableRunRecord(execution.id, record, terminalPublication);
+      return saveUntilStored(() => upsertStableRunRecord(execution.id, record, terminalPublication), { label: 'automation-run-save' });
     }
-    await appendRunRecord(execution.id, record);
+    await saveUntilStored(() => appendRunRecord(execution.id, record), { label: 'automation-run-save' });
     return {
       record,
       inserted: true,

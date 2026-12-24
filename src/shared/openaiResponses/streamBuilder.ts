@@ -46,7 +46,7 @@ export interface ResponsesStreamOptions {
     measure?: () => { usage?: ChatUsage; contextUsage?: ModelContextUsage } | undefined;
   };
   /** Called once with the final Response, and the Fleet steps still without a result, when the stream ends. */
-  onTerminal?(response: ResponseObject, openSteps: OpenFleetStep[]): void;
+  onTerminal?(response: ResponseObject, openSteps: OpenFleetStep[]): void | Promise<void>;
 }
 
 export interface ResponsesEvent {
@@ -95,6 +95,7 @@ export class ResponsesStreamBuilder {
   private fleetContext: ModelContextUsage | undefined;
   private failure: ResponseFailure | undefined;
   private pending: ResponsesEvent[] = [];
+  private terminalSettled: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly context: ResponseContext,
@@ -188,8 +189,12 @@ export class ResponsesStreamBuilder {
     if (failure) this.failure = failure;
     const response = this.response(status, { usage: usageFromChat(this.usage), failure: this.failure, incompleteReason });
     events.push(this.emit(`response.${status}`, { response }));
-    this.options.onTerminal?.(response, openSteps);
+    this.terminalSettled = Promise.resolve(this.options.onTerminal?.(response, openSteps));
     return events;
+  }
+
+  settle(): Promise<void> {
+    return this.terminalSettled;
   }
 
   private response(status: ResponseStatus, details: Parameters<typeof buildResponse>[3] = {}): ResponseObject {

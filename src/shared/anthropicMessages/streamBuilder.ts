@@ -56,6 +56,10 @@ export class MessagesStreamBuilder implements SseBuilder {
     return events;
   }
 
+  settle(): Promise<void> {
+    return Promise.resolve();
+  }
+
   finish(): ResponsesEvent[] {
     if (this.terminated) return [];
     if (this.finishReason === null) return this.fail({ code: 'api_error', message: STREAM_ENDED_EARLY });

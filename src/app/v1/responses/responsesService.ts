@@ -98,10 +98,10 @@ interface Keeping {
   end: AnswerEnd;
 }
 
-function keepIfWaiting(response: ResponseObject, openSteps: OpenFleetStep[], keeping: Keeping, conversationId: string | undefined): void {
+async function keepIfWaiting(response: ResponseObject, openSteps: OpenFleetStep[], keeping: Keeping, conversationId: string | undefined): Promise<void> {
   const fleet = keeping.fleet;
   const fleetConversation = fleet?.answer.mark.conversationId ?? response.conversation?.id;
-  const kept = rememberWaitingResponse({
+  const kept = await rememberWaitingResponse({
     response,
     requestInput: keeping.requestInput,
     ...(conversationId ?? fleetConversation ? { conversationId: conversationId ?? fleetConversation } : {}),
@@ -113,7 +113,7 @@ function keepIfWaiting(response: ResponseObject, openSteps: OpenFleetStep[], kee
   const runEnded = response.status === 'completed' && (!fleet || response.flujo_fleet_agent?.status === 'completed');
   if (!kept && runEnded && fleet && !fleet.answer.remembersTurn && keeping.turn && fleetConversation) {
     const lastMessageId = FlowExecutor.conversationStates.get(fleetConversation)?.messages.at(-1)?.id;
-    void keeping.turn.remember(keeping.answeredBefore + answeredText(response), fleetConversation, lastMessageId);
+    await keeping.turn.remember(keeping.answeredBefore + answeredText(response), fleetConversation, lastMessageId);
   }
 }
 
@@ -143,8 +143,8 @@ async function toResponsesReply(chat: Response, translated: TranslatedResponsesR
     const settled = new Promise<ResponseObject>(resolve => { settle = resolve; });
     const options: ResponsesStreamOptions = {
       ...(fleet ? { fleet: { mark: fleet.answer.mark, openSteps: fleet.openSteps, measure: () => fleetUsageOf(fleet) } } : {}),
-      onTerminal: (response, openSteps) => {
-        keepIfWaiting(response, openSteps, keeping, conversationId);
+      onTerminal: async (response, openSteps) => {
+        await keepIfWaiting(response, openSteps, keeping, conversationId);
         settle(response);
       },
     };
@@ -155,7 +155,7 @@ async function toResponsesReply(chat: Response, translated: TranslatedResponsesR
   }
   const completion = (await chat.json()) as ChatCompletionBody;
   const response = completionToResponse(completion, context, bindings, translated.exposesClientTools);
-  keepIfWaiting(response, [], keeping, conversationId);
+  await keepIfWaiting(response, [], keeping, conversationId);
   return NextResponse.json(response, { headers: responsesCorsHeaders });
 }
 
@@ -166,12 +166,12 @@ type JsonObject = Record<string, unknown>;
  * conversation so far comes first, then the new input. Instructions are not carried over, as in OpenAI's API. The
  * response is taken out while this request runs, so no other request continues it at the same time.
  */
-function continuing(body: JsonObject, peerId: string | null): { body: JsonObject; waiting?: WaitingResponse } {
+async function continuing(body: JsonObject, peerId: string | null): Promise<{ body: JsonObject; waiting?: WaitingResponse }> {
   const previous = body.previous_response_id;
   if (previous === undefined || previous === null) return { body };
-  const waiting = typeof previous === 'string' ? findWaitingResponse(previous, { peerId }) : undefined;
+  const waiting = typeof previous === 'string' ? await findWaitingResponse(previous, { peerId }) : undefined;
   if (!waiting) throw new ResponsesRequestError('previous_response_not_found', PREVIOUS_RESPONSE_GONE, 'previous_response_id');
-  forgetWaitingResponse(waiting.id);
+  await forgetWaitingResponse(waiting.id);
   const { previous_response_id: _continued, ...rest } = body;
   return { body: { ...rest, input: [...waiting.input, ...inputItemsOf(body.input)] }, waiting };
 }
@@ -199,7 +199,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
     const raw = decoded.data as JsonObject;
     const metadata = (typeof raw.metadata === 'object' && raw.metadata !== null ? raw.metadata : {}) as Record<string, unknown>;
     const fleetPeer = await fleetAgentCaller(request, metadata.fleetAgent === 'true');
-    const continued = continuing(raw, fleetPeer);
+    const continued = await continuing(raw, fleetPeer);
     const body = continued.body;
     waiting = continued.waiting;
     const translated = translateResponsesRequest(body);
@@ -245,7 +245,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
       : isExternalChatRequest(request.method, parsed) ? await beginExternalChatTurn(parsed) : undefined;
     const chat = await runChat(parsed, ingress, externalTurn, waiting, end);
     if (chat.status >= 400) await externalTurn?.release();
-    const turn = waiting ? waiting.turn : externalTurn;
+    const turn = externalTurn;
     return started(await toResponsesReply(chat, translated, { requestInput, answeredBefore, ...(turn ? { turn } : {}), end }, previousResponseId));
   } catch (error) {
     await externalTurn?.release();
@@ -262,6 +262,6 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
     log.error('Error handling responses request', { errorType: error instanceof Error ? error.name : typeof error });
     return errorResponse(500, 'internal_error', error instanceof Error ? error.message : 'Failed to process the response request.', null, 'internal_error');
   } finally {
-    if (waiting && !answerStarted) restoreWaitingResponse(waiting);
+    if (waiting && !answerStarted) await restoreWaitingResponse(waiting);
   }
 }

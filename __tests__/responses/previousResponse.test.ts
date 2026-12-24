@@ -3,6 +3,10 @@
  * caller can continue it with just those results. Anything else is told plainly to send the whole conversation.
  * `POST /v1/responses/{id}/cancel` gives up on such a response.
  */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { installPrivateProfileFixture } from '../utils/privateProfileFixture';
+
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: new Map() } }));
 jest.mock('@/backend/execution/flow/runFlow', () => ({ runFlow: jest.fn() }));
 jest.mock('@/backend/services/model', () => ({ modelService: { generateChatCompletion: jest.fn() } }));
@@ -15,6 +19,7 @@ import { cancelWaitingResponse } from '@/app/v1/responses/cancelResponse';
 import { modelService } from '@/backend/services/model';
 import { cancelClientToolTurn } from '@/backend/services/model/clientTools/clientToolTurns';
 import { acquireChatIngress } from '@/utils/http/chatIngress';
+import { _resetWaitingResponsesForTests } from '@/app/v1/responses/waitingResponses';
 
 const generateChatCompletion = modelService.generateChatCompletion as jest.Mock;
 
@@ -39,7 +44,18 @@ async function post(body: unknown) {
 const weatherTool = { type: 'function', name: 'get_weather', parameters: { type: 'object', properties: { city: { type: 'string' } } } };
 const cancel = (id: string) => cancelWaitingResponse(new Request(`http://localhost/v1/responses/${id}/cancel`, { method: 'POST' }), id);
 
-beforeEach(() => jest.clearAllMocks());
+let privateFixture: Awaited<ReturnType<typeof installPrivateProfileFixture>>;
+
+beforeEach(async () => {
+  privateFixture = await installPrivateProfileFixture();
+  _resetWaitingResponsesForTests();
+  jest.clearAllMocks();
+});
+
+afterEach(async () => {
+  _resetWaitingResponsesForTests();
+  await privateFixture.restore();
+});
 
 describe('previous_response_id', () => {
   it('continues a response that waits for the caller\'s tool results with just those results', async () => {
@@ -58,6 +74,26 @@ describe('previous_response_id', () => {
       { role: 'tool', tool_call_id: 'call_flujo_9', content: 'sunny' },
     ]);
     expect(second).toMatchObject({ status: 'completed', output_text: 'It is sunny.', previous_response_id: first.id });
+  });
+
+  it('loads a packed waiting response from disk after its process memory is gone', async () => {
+    generateChatCompletion.mockResolvedValueOnce(callsWeather());
+    const first = await (await post({ model: 'model-Test', input: 'Weather in Oslo?', tools: [weatherTool] })).json();
+
+    const waitingDirectory = path.join(privateFixture.root, 'workspaces', 'default-workspace', 'waiting-responses');
+    const files = await fs.readdir(waitingDirectory);
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatch(/\.json\.gz$/);
+    expect([...await fs.readFile(path.join(waitingDirectory, files[0]))].slice(0, 2)).toEqual([0x1f, 0x8b]);
+
+    _resetWaitingResponsesForTests();
+    generateChatCompletion.mockResolvedValueOnce(completion({ content: 'It is sunny.' }));
+    const continued = await post({
+      model: 'model-Test', tools: [weatherTool], previous_response_id: first.id,
+      input: [{ type: 'function_call_output', call_id: 'call_flujo_9', output: 'sunny' }],
+    });
+    expect(continued.status).toBe(200);
+    expect(await fs.readdir(waitingDirectory)).toEqual([]);
   });
 
   it('keeps a streamed response that waits too, and each kept response serves one continuation', async () => {

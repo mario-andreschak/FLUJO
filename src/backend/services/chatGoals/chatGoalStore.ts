@@ -2,6 +2,7 @@
 import type { ChatGoal } from '@/shared/types/chatGoal';
 import { deleteCollectionItem, listCollectionItems, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { saveUntilStored } from '@/utils/durableSave';
 import { workspaceCacheKey } from '@/utils/workspace';
 
 const COLLECTION = 'chat-goals';
@@ -45,7 +46,7 @@ export async function mutateChatGoal<T>(
     if (goal === null && current) {
       await retryTransientFileOperation(() => deleteCollectionItem(COLLECTION, conversationId), { label: 'chat-goal-delete' });
     } else if (goal) {
-      await retryTransientFileOperation(() => saveCollectionItem(COLLECTION, conversationId, goal), { label: 'chat-goal-save' });
+      await saveUntilStored(() => saveCollectionItem(COLLECTION, conversationId, goal), { label: 'chat-goal-save' });
     }
     return result;
   });

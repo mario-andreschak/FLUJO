@@ -161,7 +161,7 @@ async function answerApprovals(input: FleetRequest): Promise<FleetAnswer | Respo
     return problem(409, 'fleet_run_ended', 'The run here no longer waits for this approval: it was answered on this machine, or it stopped.');
   }
   if (chat.status >= 400) return chat;
-  return { chat, mark: { conversationId }, ...(input.waiting?.turn ? { turn: input.waiting.turn } : {}), remembersTurn: false };
+  return { chat, mark: { conversationId }, ...(input.waiting?.turn ? { turn: continuedTurn(input.waiting) } : {}), remembersTurn: false };
 }
 
 /** Runs the asking machine's turn here and streams it as chat chunks. */
@@ -179,12 +179,13 @@ export async function runFleetAgent(input: FleetRequest): Promise<FleetAnswer | 
   const waiting = input.waiting;
   const waitingIn = waiting?.fleet?.conversationId;
   if (waiting && waitingIn) {
+    const turn = continuedTurn(waiting);
     const chat = await processChatCompletion(request, false, input.requireApproval, false, waitingIn, false, true, undefined,
-      input.ingress, continuedTurn(waiting), { kind: 'agent' }, {
+      input.ingress, turn, { kind: 'agent' }, {
         callerTools: true, onAnswerEnd: input.onAnswerEnd,
         ...(waiting.resumeSeq !== undefined ? { fromSeq: waiting.resumeSeq } : {}),
       });
-    return { chat, mark: { conversationId: waitingIn }, ...(waiting.turn ? { turn: waiting.turn } : {}), remembersTurn: true };
+    return { chat, mark: { conversationId: waitingIn }, ...(waiting.turn ? { turn } : {}), remembersTurn: true };
   }
 
   const turn = await beginExternalChatTurn({ model: `fleet-agent:${request.model}`, user: `fleet:${input.peerId}`, messages: request.messages });

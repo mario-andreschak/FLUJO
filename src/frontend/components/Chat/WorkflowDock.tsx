@@ -99,6 +99,7 @@ function RunCard({ run, conversationId, onOpenConversation, onChanged }: {
           {t('chat.workflow.summary', { helpers: formatNumber(run.helperCount), tokens: formatNumber(tokens) })}
         </Typography>
       </Box>
+      {run.saveProblem && <Alert severity="warning" sx={{ mt: 1 }}>{t(`chat.workflow.notSaved.${run.saveProblem}`)}</Alert>}
       {run.pauseReason && run.status !== 'running' && (
         <Typography variant="body2" sx={{ mt: 0.5 }}>{run.pauseReason}</Typography>
       )}

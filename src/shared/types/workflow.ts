@@ -50,6 +50,8 @@ export interface WorkflowHelperView {
   error?: string;
 }
 
+export type WorkflowSaveProblem = 'busy' | 'full' | 'permission' | 'unavailable';
+
 export interface WorkflowRunView {
   runId: string;
   conversationId: string;
@@ -59,6 +61,7 @@ export interface WorkflowRunView {
   /** Phases the script entered, in order (may include ones not in meta). */
   enteredPhases: string[];
   status: WorkflowRunStatus;
+  saveProblem?: WorkflowSaveProblem;
   pauseReason?: string;
   pausedUntil?: number;
   helpers: WorkflowHelperView[];

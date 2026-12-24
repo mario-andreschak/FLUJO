@@ -1,6 +1,7 @@
 import path from 'path';
 import { deleteCollectionItem, listCollectionItems, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { saveUntilStored } from '@/utils/durableSave';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import type { UltrateamMember, UltrateamProposal } from './teamSpec';
 
@@ -139,7 +140,7 @@ export async function mutateUltrateam(teamId: string, change: (record: Ultrateam
     const next = change(current);
     if (!next) return current;
     const saved = { ...next, updatedAt: Date.now() };
-    await retryTransientFileOperation(() => saveCollectionItem(COLLECTION, teamId, saved), { label: 'ultrateam-save' });
+    await saveUntilStored(() => saveCollectionItem(COLLECTION, teamId, saved), { label: 'ultrateam-save' });
     return saved;
   });
   chains.set(key, run);
@@ -151,7 +152,7 @@ export async function mutateUltrateam(teamId: string, change: (record: Ultrateam
 }
 
 export async function createUltrateamRecord(record: UltrateamRecord): Promise<void> {
-  await retryTransientFileOperation(() => saveCollectionItem(COLLECTION, record.teamId, record), { label: 'ultrateam-save' });
+  await saveUntilStored(() => saveCollectionItem(COLLECTION, record.teamId, record), { label: 'ultrateam-save' });
 }
 
 export async function deleteUltrateamRecord(teamId: string): Promise<void> {
