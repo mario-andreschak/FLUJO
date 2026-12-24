@@ -21,6 +21,7 @@ import { EmitFn, RecoveryLaneIdentity, RecoveryRecord, UsageTotals } from '@/sha
 import { EdgeCondition } from '@/utils/shared/edgeConditions';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import type { MCPToolParameterPresets, McpSkillSelection } from '@/shared/types/mcp';
+import type { SubflowSessionScope } from '@/shared/utils/subflowSessions';
 import OpenAI from 'openai';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
@@ -511,16 +512,16 @@ export interface SubflowNodeProperties {
      *  unrelated save can never silently bake in this key. */
     saveConversation?: boolean;
     /** Issue #363: resumable child conversations. Session scope for this Subflow:
-     *    - 'per-visit' (default / absent): today's behavior; every visit spawns a new child.
+     *    - 'per-visit': every visit spawns a new child.
      *    - 'per-run': all visits within one parent run reuse the same child conversation.
      *    - 'per-key': map session keys to unique children; different keys run in parallel,
      *      same key serialised. Requires `sessionKey` template or caller-supplied key.
-     *  Canonical default is absent (per-visit). Do NOT write this into stored data
-     *  unless the user explicitly changes it (issue #138 anti-pattern). */
-    sessionScope?: 'per-visit' | 'per-run' | 'per-key';
+     *  Every saved step names its scope: a new one gets `NEW_SUBFLOW_PROPERTIES`,
+     *  one saved without a scope is read as 'per-visit' (subflowSessions.ts). */
+    sessionScope?: SubflowSessionScope;
     /** Issue #363: template for 'per-key' session identity. e.g. "{{scene_id}}".
      *  Resolved against run vars, lane item, and caller handoff args. Only meaningful
-     *  when `sessionScope: 'per-key'`. Absent in stored data unless explicitly set.
+     *  when `sessionScope: 'per-key'`.
      *  For `per-key` without an authored key, the handoff tool exposes an optional
      *  `sessionKey` string parameter so the model can name a session. */
     sessionKey?: string;
@@ -666,7 +667,7 @@ export interface SubflowInvocation {
     captureKvReceipt?: { key: string; fingerprint: string; status: 'pending' | 'done' };
     /** Session configuration frozen with this durable visit so crash recovery
      *  cannot silently fall back to per-visit behavior. */
-    sessionScope?: 'per-visit' | 'per-run' | 'per-key';
+    sessionScope?: SubflowSessionScope;
     sessionInputMode?: 'resume' | 'summary';
     sessionTurnCap?: number;
     /** Shared node input stored once for fan-out lanes. Per-lane briefs/items
@@ -1970,8 +1971,8 @@ export interface SubflowNodePrepResult extends BasePrepResult {
     /** Durable parent join record backing this execution, when recoverable. */
     invocationId?: string;
     /** Issue #363: session scope for resumable child conversations.
-     *  'per-visit' (default/absent) | 'per-run' | 'per-key'. */
-    sessionScope?: 'per-visit' | 'per-run' | 'per-key';
+     *  'per-visit' | 'per-run' | 'per-key'. */
+    sessionScope?: SubflowSessionScope;
     /** Issue #363: template for 'per-key' session identity. Resolved per-lane. */
     sessionKeyTemplate?: string;
     /** Issue #363: how resumed children are re-entered.

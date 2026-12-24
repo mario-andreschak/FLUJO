@@ -64,7 +64,7 @@ describe('resolveToolResultBound', () => {
 
   it('automatic: a fiftieth of the window, from 16 KiB to 64 KiB, scaling with the model', () => {
     expect(resolveToolResultBound(on({ toolResultLimitMode: 'auto' }), 200_000))
-      .toMatchObject({ maxBytes: 16 * 1024, maxLines: 10_000, reason: 'limit' });
+      .toMatchObject({ maxBytes: 16 * 1024, maxLines: 0, reason: 'limit' });
     expect(resolveToolResultBound(on({ toolResultLimitMode: 'auto' }), 500_000).maxBytes).toBe(40_000);
     expect(resolveToolResultBound(on({ toolResultLimitMode: 'auto' }), 1_000_000).maxBytes).toBe(64 * 1024);
     expect(resolveToolResultBound(on({ toolResultLimitMode: 'auto' })).maxBytes).toBe(16 * 1024);
@@ -163,6 +163,12 @@ describe('normalizeRunResourceSettings', () => {
     });
   });
 
+  it('has no line limit unless somebody saved one; the 10,000 every file had until 3.51 was no choice', () => {
+    expect(normalizeRunResourceSettings({}).toolResultMaxLines).toBe(0);
+    expect(normalizeRunResourceSettings({ toolResultMaxLines: 10_000 }).toolResultMaxLines).toBe(0);
+    expect(normalizeRunResourceSettings({ toolResultMaxLines: 500 }).toolResultMaxLines).toBe(500);
+  });
+
   it('keeps an explicit switch and falls back to off for a missing or broken one', () => {
     expect(normalizeRunResourceSettings({ toolResultTruncationEnabled: false }).toolResultTruncationEnabled).toBe(false);
     expect(normalizeRunResourceSettings({ toolResultTruncationEnabled: true }).toolResultTruncationEnabled).toBe(true);
@@ -208,7 +214,7 @@ describe('normalizeRunResourceSettings', () => {
 
   it('gives the Settings page exactly its four fields', () => {
     expect(toolResultLimitSettings({ toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 4096 })).toEqual({
-      toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 4096, toolResultMaxLines: 10_000,
+      toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 4096, toolResultMaxLines: 0,
     });
   });
 });
@@ -216,9 +222,9 @@ describe('normalizeRunResourceSettings', () => {
 describe('the limit an AI step sets for itself', () => {
   it('wins over the workspace setting in both directions and keeps the workspace line limit', () => {
     expect(resolveToolResultBound(DEFAULT_RUN_RESOURCE_SETTINGS, 200_000, { mode: 'custom', maxBytes: 2048 }))
-      .toMatchObject({ maxBytes: 2048, maxLines: 10_000, reason: 'limit' });
+      .toMatchObject({ maxBytes: 2048, maxLines: 0, reason: 'limit' });
     expect(resolveToolResultBound(offSettings, 1_000_000, { mode: 'auto' }))
-      .toMatchObject({ maxBytes: 64 * 1024, maxLines: 10_000, reason: 'limit' });
+      .toMatchObject({ maxBytes: 64 * 1024, maxLines: 0, reason: 'limit' });
     expect(resolveToolResultBound(on({ toolResultMaxLines: 50 }), 200_000, { mode: 'auto' }))
       .toMatchObject({ maxBytes: 16 * 1024, maxLines: 50, reason: 'limit' });
     expect(resolveToolResultBound(on({ toolResultLimitMode: 'custom', toolResultMaxBytes: 1024 }), 200_000, { mode: 'off' }))
@@ -272,7 +278,7 @@ describe('the step limit in an agent description (FlowSpec)', () => {
 describe('the Settings slider', () => {
   const values = (extra: Partial<ReturnType<typeof toolResultLimitSettings>> = {}) => ({
     toolResultTruncationEnabled: true, toolResultLimitMode: 'custom' as const,
-    toolResultMaxBytes: 256 * 1024, toolResultMaxLines: 10_000, ...extra,
+    toolResultMaxBytes: 256 * 1024, toolResultMaxLines: 0, ...extra,
   });
   const labels = (choices: ReturnType<typeof toolResultLimitChoices>) => choices
     .map((choice) => (choice.kind === 'size' ? choice.bytes / 1024 : choice.kind));

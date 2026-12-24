@@ -43,16 +43,16 @@ require.extensions['.ts']=(module,filename)=>module._compile(ts.transpileModule(
   const launch=await host.resolveTrustedHostLaunch(approved);assert.equal(launch.env.FLUJO_SNAPSHOT_CONTROL_TOKEN,process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN);assert.equal(launch.env.FLUJO_WORKER_MODE,'1');assert.equal(launch.env.FLUJO_WORKSPACE,workspace.getCurrentWorkspace());
   assert.equal(Object.keys(approved.env).some(name=>name.toUpperCase()==='FLUJO_SNAPSHOT_CONTROL_TOKEN'),false);
   const audience=process.env.FLUJO_BASE_URL;process.env.FLUJO_BASE_URL='http://127.0.0.1:2';try{await assert.rejects(host.resolveTrustedHostLaunch(approved),error=>error.code==='HOST_POLICY_INVALID');}finally{process.env.FLUJO_BASE_URL=audience;}
-  const ordinary=require(path.join(sourceRoot,'src/backend/services/mcp/connection.ts')),beta=require(path.join(sourceRoot,'src/backend/services/mcp/betaClient.ts'));
-  for(const era of['v1','beta']){
+  const ordinary=require(path.join(sourceRoot,'src/backend/services/mcp/connection.ts')),v2=require(path.join(sourceRoot,'src/backend/services/mcp/negotiatingClient.ts'));
+  for(const era of['v1','v2']){
    // A fresh real grant for each SDK keeps the original short expiry intact.
    delete process.env.FLUJO_WORKER_MODE;
    const reviewed=await consent.previewBundledHostConsent(approved.name,{runtimeHome:'host'});
    await consent.approveBundledHostConsent(request,approved.name,{runtimeHome:'host',reviewedDigest:reviewed.policyDigest,expiresAt:Date.now()+120000});
    process.env.FLUJO_WORKER_MODE='1';
    const current=(await store.loadServerConfigs()).find(item=>item.name===approved.name);
-   transport=await (era==='v1'?ordinary.createStdioTransport(current):beta.createBetaTransport(current));
-   const client=era==='v1'?ordinary.createNewClient(current):beta.createNewBetaClient(current);await client.connect(transport);
+   transport=await (era==='v1'?ordinary.createStdioTransport(current):v2.createNegotiatingTransport(current));
+   const client=era==='v1'?ordinary.createNewClient(current):v2.createNegotiatingClient(current);await client.connect(transport);
    const token=process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN;process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN='synthetic-rotated-worker-token';
    try{await assert.rejects(host.getManagedTrustedHost(transport).assertCurrent(current),error=>error.code==='HOST_CONSENT_REQUIRED');}finally{process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN=token;}
    const pid=transport.pid;await transport.close();transport=undefined;if(pid)assert.throws(()=>process.kill(pid,0),error=>error.code==='ESRCH');

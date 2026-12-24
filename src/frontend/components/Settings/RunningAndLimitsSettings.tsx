@@ -15,13 +15,13 @@ import {
   Alert,
 } from '@mui/material';
 import { createLogger } from '@/utils/logger';
-import type { ExperimentalSettings } from '@/shared/types/storage/storage';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import SnapshotStorageSettings from './SnapshotStorageSettings';
+import SavedContextValues from './SavedContextValues';
 import ToolResultLimitSettings from './ToolResultLimitSettings';
 
-const log = createLogger('frontend/components/Settings/ExperimentalFeaturesSettings');
+const log = createLogger('frontend/components/Settings/RunningAndLimitsSettings');
 
 type ConsentDecision = 'allow-once' | 'allow-always' | 'deny-always';
 
@@ -32,13 +32,13 @@ interface ConsentEntry {
   updatedAt: number;
 }
 
-interface ExperimentalSettingsGroupProps {
+interface SettingsGroupProps {
   id: string;
   title: string;
   children: React.ReactNode;
 }
 
-interface ExperimentalToggleProps {
+interface SettingsToggleProps {
   checked: boolean;
   description: string;
   label: string;
@@ -46,8 +46,8 @@ interface ExperimentalToggleProps {
   onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
 }
 
-function ExperimentalSettingsGroup({ id, title, children }: ExperimentalSettingsGroupProps) {
-  const titleId = `experimental-${id}-title`;
+function SettingsGroup({ id, title, children }: SettingsGroupProps) {
+  const titleId = `limits-${id}-title`;
   return (
     <Box
       component="section"
@@ -68,13 +68,13 @@ function ExperimentalSettingsGroup({ id, title, children }: ExperimentalSettings
   );
 }
 
-function ExperimentalToggle({
+function SettingsToggle({
   checked,
   description,
   label,
   name,
   onChange,
-}: ExperimentalToggleProps) {
+}: SettingsToggleProps) {
   return (
     <FormControl fullWidth>
       <FormControlLabel
@@ -113,7 +113,7 @@ function McpAppConsentManager() {
       setEntries(Array.isArray(data.entries) ? data.entries : []);
       setError(null);
     })
-    .catch(() => setError(t('settings.experimental.mcpAppConsentLoadFailed')))
+    .catch(() => setError(t('settings.limits.mcpAppConsentLoadFailed')))
     .finally(() => setLoading(false)), [t]);
 
   useEffect(() => { void loadEntries(); }, [loadEntries]);
@@ -144,7 +144,7 @@ function McpAppConsentManager() {
         )));
       }
     } catch {
-      setError(t('settings.experimental.mcpAppConsentUpdateFailed'));
+      setError(t('settings.limits.mcpAppConsentUpdateFailed'));
     } finally {
       setBusyKey(null);
     }
@@ -152,14 +152,14 @@ function McpAppConsentManager() {
 
   return (
     <Box sx={{ ml: 2, mb: 3, p: 2, border: 1, borderColor: 'divider', borderRadius: 1 }}>
-      <Typography variant="subtitle2">{t('settings.experimental.mcpAppConsentTitle')}</Typography>
+      <Typography variant="subtitle2">{t('settings.limits.mcpAppConsentTitle')}</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 1.5 }}>
-        {t('settings.experimental.mcpAppConsentDescription')}
+        {t('settings.limits.mcpAppConsentDescription')}
       </Typography>
-      {loading && <CircularProgress size={18} aria-label={t('settings.experimental.mcpAppConsentLoading')} />}
+      {loading && <CircularProgress size={18} aria-label={t('settings.limits.mcpAppConsentLoading')} />}
       {!loading && entries.length === 0 && (
         <Typography variant="body2" color="text.secondary">
-          {t('settings.experimental.mcpAppConsentEmpty')}
+          {t('settings.limits.mcpAppConsentEmpty')}
         </Typography>
       )}
       <Stack spacing={1}>
@@ -167,10 +167,10 @@ function McpAppConsentManager() {
           const key = `${entry.serverName}\u0000${entry.uri}`;
           const busy = busyKey === key;
           const statusKey = entry.decision === 'deny-always'
-            ? 'settings.experimental.mcpAppConsentBlocked'
+            ? 'settings.limits.mcpAppConsentBlocked'
             : entry.decision === 'allow-once'
-              ? 'settings.experimental.mcpAppConsentAllowedOnce'
-              : 'settings.experimental.mcpAppConsentAllowed';
+              ? 'settings.limits.mcpAppConsentAllowedOnce'
+              : 'settings.limits.mcpAppConsentAllowed';
           return (
             <Box key={key} sx={{ p: 1.25, border: 1, borderColor: 'divider', borderRadius: 1 }}>
               <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1, alignItems: { sm: 'center' } }}>
@@ -189,13 +189,13 @@ function McpAppConsentManager() {
                 </Box>
                 <Stack direction="row" sx={{ gap: 0.5, flexWrap: "wrap" }}>
                   <Button size="small" disabled={busy || entry.decision === 'allow-always'} onClick={() => { void updateEntry(entry, 'allow-always'); }}>
-                    {t('settings.experimental.mcpAppConsentAllow')}
+                    {t('settings.limits.mcpAppConsentAllow')}
                   </Button>
                   <Button size="small" color="inherit" disabled={busy || entry.decision === 'deny-always'} onClick={() => { void updateEntry(entry, 'deny-always'); }}>
-                    {t('settings.experimental.mcpAppConsentBlock')}
+                    {t('settings.limits.mcpAppConsentBlock')}
                   </Button>
                   <Button size="small" color="inherit" disabled={busy} onClick={() => { void updateEntry(entry); }}>
-                    {t('settings.experimental.mcpAppConsentAskAgain')}
+                    {t('settings.limits.mcpAppConsentAskAgain')}
                   </Button>
                 </Stack>
               </Stack>
@@ -208,57 +208,50 @@ function McpAppConsentManager() {
   );
 }
 
-/** Advanced settings: MCP safety choices, tool-result limits and snapshot storage. */
-export default function ExperimentalFeaturesSettings() {
+/** Running and limits: what reaches the AI, when views of apps open, and snapshot storage. */
+export default function RunningAndLimitsSettings() {
   const { settings, updateSettings } = useStorage();
   const { t } = useI18n();
-  const experimental: ExperimentalSettings = settings?.experimental ?? {};
+  const requireAppLaunchClick = settings?.mcp?.requireAppLaunchClick === true;
 
-  const setChoice = (name: 'requireMcpAppLaunchClick') => (
-    event: React.ChangeEvent<HTMLInputElement>,
-  ) => {
-    log.debug(`${name} toggled: ${event.target.checked}`);
-    updateSettings({
-      ...settings,
-      experimental: {
-        ...experimental,
-        [name]: event.target.checked,
-      },
-    });
+  const setRequireAppLaunchClick = (event: React.ChangeEvent<HTMLInputElement>) => {
+    log.debug(`requireAppLaunchClick toggled: ${event.target.checked}`);
+    updateSettings({ ...settings, mcp: { ...settings.mcp, requireAppLaunchClick: event.target.checked } });
   };
 
   return (
     <Box sx={{ p: 2 }}>
       <Stack spacing={3}>
-        <ExperimentalSettingsGroup
+        <SettingsGroup
           id="context-management"
-          title={t('settings.experimental.group.contextManagement')}
+          title={t('settings.limits.group.contextManagement')}
         >
           <ToolResultLimitSettings />
-        </ExperimentalSettingsGroup>
+          <SavedContextValues />
+        </SettingsGroup>
 
-        <ExperimentalSettingsGroup
+        <SettingsGroup
           id="mcp-and-apps"
-          title={t('settings.experimental.group.mcpAndApps')}
+          title={t('settings.limits.group.mcpAndApps')}
         >
           <Box>
-            <ExperimentalToggle
-              checked={experimental.requireMcpAppLaunchClick ?? false}
-              description={t('settings.experimental.requireMcpAppLaunchClickDescription')}
-              label={t('settings.experimental.requireMcpAppLaunchClick')}
-              name="requireMcpAppLaunchClick"
-              onChange={setChoice('requireMcpAppLaunchClick')}
+            <SettingsToggle
+              checked={requireAppLaunchClick}
+              description={t('settings.limits.requireAppLaunchClickDescription')}
+              label={t('settings.limits.requireAppLaunchClick')}
+              name="requireAppLaunchClick"
+              onChange={setRequireAppLaunchClick}
             />
-            {experimental.requireMcpAppLaunchClick === true && <McpAppConsentManager />}
+            {requireAppLaunchClick && <McpAppConsentManager />}
           </Box>
-        </ExperimentalSettingsGroup>
+        </SettingsGroup>
 
-        <ExperimentalSettingsGroup
+        <SettingsGroup
           id="snapshots-and-recovery"
-          title={t('settings.experimental.group.snapshotsAndRecovery')}
+          title={t('settings.limits.group.snapshotsAndRecovery')}
         >
           <SnapshotStorageSettings />
-        </ExperimentalSettingsGroup>
+        </SettingsGroup>
       </Stack>
     </Box>
   );
