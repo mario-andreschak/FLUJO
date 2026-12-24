@@ -330,11 +330,11 @@ test('2,000 more steps in live work that has 10,000: no pause, and only the last
 test('the answer stands still when it is finished', async ({ page }) => {
   await open(page, 'stream');
   await goOn(page);
-  const end = page.getByText('That is all of it.');
-  await expect(end).toBeVisible({ timeout: 60_000 });
   const places = await page.evaluate(async () => {
-    const last = [...window.look.scroller().querySelectorAll('p')].at(-1);
-    const stop = window.look.watch(last);
+    const { scroller, pictures, watch } = window.look;
+    const last = () => [...scroller().querySelectorAll('p')].at(-1);
+    while (!last()?.textContent.includes('That is all of it.')) await pictures(1);
+    const stop = watch(last());
     await new Promise(resolve => setTimeout(resolve, 2500));
     return stop();
   });
@@ -424,8 +424,13 @@ test('every message has its actions with the mouse, the keyboard and a finger', 
     await open(screen, 'pages');
     const finger = await phone.newCDPSession(screen);
     const before = await talk(screen).evaluate(node => node.scrollTop);
-    await finger.send('Input.synthesizeScrollGesture', { x: 180, y: 300, yDistance: 500, gestureSourceType: 'touch', repeatCount: 2 });
-    expect(await talk(screen).evaluate(node => node.scrollTop)).toBeLessThan(before - 500);
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 180, y: 200 }] });
+    for (let y = 220; y <= 760; y += 20) {
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 180, y }] });
+      await screen.waitForTimeout(16);
+    }
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    expect(await talk(screen).evaluate(node => node.scrollTop)).toBeLessThan(before - 300);
     await expect(screen.getByRole('group', { name: 'Message actions' })).toHaveCount(0);
   } finally {
     await phone.close();

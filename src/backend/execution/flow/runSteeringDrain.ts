@@ -9,6 +9,7 @@ import {
   markSteeringDelivered,
 } from '@/backend/execution/flow/steeringInbox';
 import { SharedState } from '@/backend/execution/flow/types';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import { resumeSubflowOrchestrator } from './subflowCommunication';
 
 const log = createLogger('backend/execution/flow/runSteeringDrain');
@@ -60,20 +61,20 @@ export const drainSteering = async (sharedState: SharedState, effectiveConvId: s
   await resumeSubflowOrchestrator(sharedState);
   const injected = takeSteeringMessages(effectiveConvId);
   if (injected.length === 0) return false;
+  const prepared = injected.map((message) => {
+    const { executionOrigin: _discardedOrigin, ...fields } = message;
+    return {
+      ...fields,
+      id: message.id || crypto.randomUUID(),
+      processNodeId: message.processNodeId || sharedState.currentNodeId || undefined,
+    } as FlujoChatMessage;
+  });
   const existingIds = new Set(sharedState.messages
     .map((message) => message.id)
     .filter((id): id is string => typeof id === 'string' && id.length > 0));
-  const newlyFolded = injected.filter((message) =>
-    !message.id || !existingIds.has(message.id));
+  const newlyFolded = prepared.filter((message) => !existingIds.has(message.id));
   let foldedDurably = newlyFolded.length === 0;
   try {
-    // Stamp the current node so the message is attributed to the step it is
-    // steering (live-view lane placement + subflow projection tagging).
-    for (const m of newlyFolded) {
-      if (!m.id) m.id = crypto.randomUUID();
-      delete m.executionOrigin;
-      if (!m.processNodeId && sharedState.currentNodeId) m.processNodeId = sharedState.currentNodeId;
-    }
     if (newlyFolded.length > 0) {
       sharedState.messages.push(...newlyFolded);
       sharedState.lastUserMessageAt = newlyFolded[newlyFolded.length - 1].timestamp ?? Date.now();
@@ -89,7 +90,7 @@ export const drainSteering = async (sharedState: SharedState, effectiveConvId: s
       }
       foldedDurably = true;
     }
-    const stableIds = injected
+    const stableIds = prepared
       .map((message) => message.id)
       .filter((id): id is string => typeof id === 'string' && id.length > 0);
     // Every id is now in the transcript (newly or from an earlier fold), so
@@ -115,7 +116,7 @@ export const drainSteering = async (sharedState: SharedState, effectiveConvId: s
       );
       FlowExecutor.conversationStates.set(effectiveConvId, sharedState);
     }
-    requeueSteeringMessages(effectiveConvId, injected);
+    requeueSteeringMessages(effectiveConvId, prepared);
     log.warn(`Failed to fold steering message(s) for ${effectiveConvId}; re-queued`, error);
     return false;
   }

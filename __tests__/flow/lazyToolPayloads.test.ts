@@ -137,12 +137,12 @@ describe('lazy tool payload projection and hydration', () => {
     const argsEntry = resource('args-resource', 'tool-args', 'call-1', args.length);
     const resultEntry = resource('result-resource', 'tool-result', 'call-1', result.length);
     const projected = transcript('args preview', 'result preview');
-    projected[0].toolPayloads = { 'call-1': { arguments: {
+    projected[0] = { ...projected[0], toolPayloads: { 'call-1': { arguments: {
       uri: argsEntry.uri, href: '/args', size: argsEntry.size,
-    } } };
-    projected[1].toolPayloads = { 'call-1': { result: {
+    } } } };
+    projected[1] = { ...projected[1], toolPayloads: { 'call-1': { result: {
       uri: resultEntry.uri, href: '/result', size: resultEntry.size,
-    } } };
+    } } } };
     readMock.mockImplementation(async (uri) => {
       const entry = uri === argsEntry.uri ? argsEntry : resultEntry;
       const text = uri === argsEntry.uri ? args : result;
