@@ -7,8 +7,7 @@ import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
 import { MCPServerConfig, MCPStreamableConfig, MCPSSEConfig, MCPServiceResponse } from "@/shared/types/mcp";
 import { saveConfig } from "./config";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
-import { pinServer, unpinServer } from "./mcpLeasePool";
-import { removeMcpbServerFiles } from "./mcpb/files";
+import { cancelServerRetirement, pinServer, retireServerWhenIdle, unpinServer } from "./mcpLeasePool";
 import {
   hasMaskedStoredHeaders,
   hasStoredSecretHeaders,
@@ -30,7 +29,10 @@ export type ServerConfigUpdateHost = {
   loadServerConfigs(): Promise<MCPServerConfig[] | MCPServiceResponse>;
   getClient(serverName: string): Client | undefined;
   connectServer(configOrName: MCPServerConfig | string): Promise<MCPServiceResponse>;
-  disconnectServer(serverName: string): Promise<MCPServiceResponse>;
+  disconnectServer(
+    serverName: string,
+    options?: { onlyIf?: () => boolean },
+  ): Promise<MCPServiceResponse>;
   clearRetryTimer(serverName: string): void;
   notifyRootsChanged(serverName: string): void;
   /** Service methods so a test can replace them, as before the move. */
@@ -376,14 +378,7 @@ export async function handleConnectionStateChange(
 export async function removeServerConfig(host: ServerConfigUpdateHost, serverName: string): Promise<MCPServiceResponse> {
   log.debug(`deleteServerConfig: Entering method for server ${serverName}`);
 
-  // First disconnect if connected
-  if (host.clients().has(serverName)) {
-    log.info(
-      `deleteServerConfig: Disconnecting server ${serverName} before deletion`,
-    );
-    const disconnected = await host.disconnectServer(serverName);
-    if (!disconnected.success && disconnected.errorType === 'mcp-authority-retirement') return disconnected;
-  }
+  retireServerWhenIdle(host, serverName);
 
   const removal = await withServerConfigTurn(async (turn) => {
     const configsResult = await host.loadServerConfigs();
@@ -404,12 +399,13 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
     return { saveResult, removed };
   });
   const { saveResult, removed } = removal;
+  if (!removed || !saveResult.success) {
+    cancelServerRetirement(serverName);
+  }
   if (!removed) return saveResult;
 
   if (saveResult.success) {
     log.info(`deleteServerConfig: Successfully deleted server ${serverName}`);
-    // An MCP bundle's unpacked files belong to its server (#1230).
-    await removeMcpbServerFiles(removed);
   } else {
     log.warn(
       `deleteServerConfig: Error saving configs after deleting ${serverName}:`,

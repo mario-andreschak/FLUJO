@@ -88,6 +88,10 @@ export interface FlowDeleteSummary {
   automations: string[];
   turnedOffAutomations: string[];
   flows: string[];
+  /** Personas that keep a reference and show that another agent is needed. */
+  needsReplacement: string[];
+  /** Trash entry used by Undo and Recently deleted. */
+  trashId: string;
 }
 
 export const isFlowUseChoice = isUseChoice;

@@ -103,9 +103,62 @@ interface PoolCounters {
   lruEvictions: number;
 }
 
+interface ServerRetirement {
+  backend: Pick<LeaseBackend, 'disconnectServer'>;
+  closing?: Promise<void>;
+}
+
 declare global {
   var __flujo_mcp_pool_counters: PoolCounters | undefined;
   var __flujo_mcp_pool_counters_by_workspace: Map<string, PoolCounters> | undefined;
+  var __flujo_mcp_server_retirements: Map<string, ServerRetirement> | undefined;
+}
+
+function retirementKey(serverName: string): string {
+  return `${getCurrentWorkspace()}\0${serverName}`;
+}
+
+function retirements(): Map<string, ServerRetirement> {
+  return global.__flujo_mcp_server_retirements ??= new Map();
+}
+
+function retryRetirement(serverName: string, retirement: ServerRetirement): void {
+  const timer = setTimeout(() => finishServerRetirement(serverName, retirement), 1_000);
+  timer.unref?.();
+}
+
+function finishServerRetirement(serverName: string, retirement: ServerRetirement): void {
+  const key = retirementKey(serverName);
+  if (retirements().get(key) !== retirement || retirement.closing || hasWorkToInterrupt(serverName)) return;
+  retirement.closing = retirement.backend.disconnectServer(serverName, {
+    onlyIf: () => !hasWorkToInterrupt(serverName),
+  }).then((result) => {
+    if (result.success || /not found/i.test(result.error ?? '')) retirements().delete(key);
+    else retryRetirement(serverName, retirement);
+  }).catch(() => {
+    retryRetirement(serverName, retirement);
+  }).finally(() => {
+    retirement.closing = undefined;
+  });
+}
+
+export function activeServerLeaseCount(serverName: string): number {
+  return peekRuntime(serverName)?.leases ?? 0;
+}
+
+/** Stop new leases now, then close the live app after every existing lease releases. */
+export function retireServerWhenIdle(
+  backend: Pick<LeaseBackend, 'disconnectServer'>,
+  serverName: string,
+): void {
+  const retirement: ServerRetirement = { backend };
+  retirements().set(retirementKey(serverName), retirement);
+  finishServerRetirement(serverName, retirement);
+}
+
+/** A restored app may accept leases again. */
+export function cancelServerRetirement(serverName: string): void {
+  retirements().delete(retirementKey(serverName));
 }
 
 function counters(): PoolCounters {
@@ -152,6 +205,8 @@ function makeLease(serverName: string, client: Client, generation: number): McpL
       if (released) return;
       released = true;
       removeLease(serverName);
+      const retirement = retirements().get(retirementKey(serverName));
+      if (retirement) finishServerRetirement(serverName, retirement);
     },
   };
 }
@@ -170,6 +225,10 @@ export async function acquireLease(
   connectServer: (serverName: string) => Promise<{ success: boolean; error?: string }> = (name) => backend.connectServer(name),
 ): Promise<AcquireResult> {
   counters().acquires += 1;
+
+  if (retirements().has(retirementKey(serverName))) {
+    return { success: false, error: `Server '${serverName}' was deleted.` };
+  }
 
   if (await backend.isServerDisabled(serverName)) {
     return {

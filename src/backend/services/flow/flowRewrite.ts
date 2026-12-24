@@ -2,7 +2,6 @@ import { flowService } from '@/backend/services/flow';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
 import type { Flow } from '@/shared/types/flow';
 
-const ATTEMPTS = 3;
 const CHANGED_SINCE_INSPECTION = 'Flow changed since inspection.';
 
 /**
@@ -18,7 +17,7 @@ export async function rewriteSavedFlow(
   rewrite: (flow: Flow) => Flow,
   editor: SharedEditor | null,
 ): Promise<string | null> {
-  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+  while (true) {
     const current = await flowService.getFlow(flowId);
     if (!current || !needsChange(current)) return null;
     const before = structuredClone(current);
@@ -35,5 +34,4 @@ export async function rewriteSavedFlow(
       return `Could not change flow "${current.name}": ${result.error ?? 'unknown error'}.`;
     }
   }
-  return 'Another save kept changing a flow that uses this. Try again in a moment.';
 }

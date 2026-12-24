@@ -62,11 +62,16 @@ export interface CreatedModelAgent {
 export interface FlowDeleteResult {
   success: boolean;
   error?: string;
-  /** Places that still use the flow; the page asks what happens to each (#1389). */
   usage?: FlowUsage;
-  /** The places changed since the choices were made. */
   usageChanged?: boolean;
   summary?: FlowDeleteSummary;
+  trashId?: string;
+  counts?: {
+    runningCopies: number;
+    needsReplacement: number;
+    automations: number;
+    flows: number;
+  };
 }
 
 /**
@@ -657,8 +662,19 @@ class FlowService {
         ? null
         : this.flowsCache?.filter(flow => flow.id !== flowId) ?? null;
 
+      const counts = {
+        runningCopies: Number(response.headers.get('X-FLUJO-Running-Copies') ?? 0),
+        needsReplacement: Number(response.headers.get('X-FLUJO-Needs-Replacement') ?? body?.summary?.needsReplacement.length ?? 0),
+        automations: Number(response.headers.get('X-FLUJO-Automations') ?? body?.summary?.turnedOffAutomations.length ?? 0),
+        flows: Number(response.headers.get('X-FLUJO-Flows') ?? body?.summary?.flows.length ?? 0),
+      };
       log.debug('deleteFlow: Flow deleted successfully', { flowId });
-      return { success: true, ...(body?.summary ? { summary: body.summary } : {}) };
+      return {
+        success: true,
+        ...(body?.summary ? { summary: body.summary } : {}),
+        trashId: response.headers.get('X-FLUJO-Trash-Id') ?? body?.summary?.trashId,
+        counts,
+      };
     } catch (error) {
       log.warn('deleteFlow: Failed to delete flow:', error);
       return { 

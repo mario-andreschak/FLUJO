@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const mockLoadFlows = jest.fn();
 const mockDeleteFlow = jest.fn();
@@ -74,30 +74,12 @@ import FlowsPage from '@/app/flows/page';
 
 const flow = { id: 'bound-flow', name: 'Bound flow', nodes: [], edges: [] };
 const replacement = { id: 'new-flow', name: 'New flow', nodes: [], edges: [] };
-const usage = {
-  flowId: 'bound-flow',
-  flowName: 'Bound flow',
-  uses: [{
-    key: 'persona:jim:core',
-    place: { kind: 'persona-core', personaId: 'jim', personaName: 'Jim' },
-    canRemove: true,
-    removePauses: true,
-  }],
-  copySources: [],
-};
 
-function chooseForJim(option: string) {
-  fireEvent.mouseDown(within(screen.getByRole('group', { name: 'Jim: Persona, Main agent' })).getByRole('combobox'));
-  fireEvent.click(screen.getByRole('option', { name: option }));
-}
-
-/** Card delete, then "Delete agent" in the question that always comes first (#1510). */
-async function startDelete() {
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete Bound flow' }));
-  const question = await screen.findByRole('dialog', { name: 'Delete “Bound flow”?' });
-  expect(within(question).getByText('This can’t be undone.')).toBeInTheDocument();
-  fireEvent.click(within(question).getByRole('button', { name: 'Delete agent' }));
-  await waitFor(() => expect(screen.queryByText('This can’t be undone.')).not.toBeInTheDocument());
+async function clickDelete() {
+  const button = await screen.findByRole('button', { name: 'Delete Bound flow' });
+  await act(async () => {
+    fireEvent.click(button);
+  });
 }
 
 describe('deleting a flow from the flow list', () => {
@@ -108,95 +90,67 @@ describe('deleting a flow from the flow list', () => {
     window.history.replaceState({}, '', '/flows');
   });
 
-  it('keeps the flow and shows the reason when the server refuses', async () => {
-    const reason = 'The flow could not be deleted right now.';
-    mockDeleteFlow.mockResolvedValue({ success: false, error: reason });
-    render(<FlowsPage />);
-
-    await startDelete();
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(reason);
-    expect(screen.getByRole('button', { name: 'Delete Bound flow' })).toBeInTheDocument();
-  });
-
-  it('asks what happens to the Persona that uses the flow, then switches it and deletes (#1389)', async () => {
-    mockDeleteFlow
-      .mockResolvedValueOnce({ success: false, error: 'in use', usage })
-      .mockResolvedValueOnce({ success: true, summary: { personas: ['Jim'], pausedPersonas: [], automations: [], turnedOffAutomations: [], flows: [] } });
-    render(<FlowsPage />);
-
-    await startDelete();
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Jim')).toBeInTheDocument();
-    // The open dialog hides the list from assistive tech; the flow is still in it.
-    expect(screen.getByRole('button', { name: 'Delete Bound flow', hidden: true })).toBeInTheDocument();
-
-    chooseForJim('New flow');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete agent' }));
-
-    await waitFor(() => {
-      expect(screen.queryByRole('button', { name: 'Delete Bound flow', hidden: true })).not.toBeInTheDocument();
+  it('deletes immediately without a question or replacement dialog', async () => {
+    mockDeleteFlow.mockResolvedValue({
+      success: true,
+      trashId: 'trash-flow',
+      counts: { runningCopies: 0, needsReplacement: 1, automations: 0, flows: 0 },
     });
-    expect(mockDeleteFlow).toHaveBeenLastCalledWith('bound-flow', {
-      choices: { 'persona:jim:core': { replaceWith: 'new-flow' } },
-    });
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  });
-
-  it('says which Persona was paused after taking the flow away from it', async () => {
-    mockDeleteFlow
-      .mockResolvedValueOnce({ success: false, error: 'in use', usage })
-      .mockResolvedValueOnce({ success: true, summary: { personas: ['Jim'], pausedPersonas: ['Jim'], automations: [], turnedOffAutomations: [], flows: [] } });
     render(<FlowsPage />);
 
-    await startDelete();
-    await screen.findByRole('dialog');
-    chooseForJim('Remove it and pause Jim');
-    fireEvent.click(screen.getByRole('button', { name: 'Delete agent' }));
+    await clickDelete();
 
-    expect(await screen.findByText('Agent deleted. Now paused: Jim.')).toBeInTheDocument();
-  });
-
-  it('never hides a flow that was not deleted: cancel and failed deletes keep it', async () => {
-    mockDeleteFlow
-      .mockResolvedValueOnce({ success: false, error: 'in use', usage })
-      .mockResolvedValueOnce({ success: false, error: 'Persona "Jim" is working right now. The flow was not deleted.' });
-    render(<FlowsPage />);
-
-    await startDelete();
-    const dialog = await screen.findByRole('dialog');
-    chooseForJim('New flow');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete agent' }));
-
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('is working right now');
-    expect(screen.getByRole('button', { name: 'Delete Bound flow', hidden: true })).toBeInTheDocument();
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Delete Bound flow' })).toBeInTheDocument();
-  });
-
-  it('removes the flow when the server confirms the delete', async () => {
-    mockDeleteFlow.mockResolvedValue({ success: true });
-    render(<FlowsPage />);
-
-    await startDelete();
-
+    await waitFor(() => expect(mockDeleteFlow).toHaveBeenCalledWith('bound-flow'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Delete Bound flow' })).not.toBeInTheDocument();
     });
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    expect(screen.getByText('Deleted. 1 place needs a replacement.')).toBeInTheDocument();
   });
 
-  it('asks before deleting an unused agent, and Cancel keeps it (#1510)', async () => {
+  it('keeps the flow and shows the reason when the server fails', async () => {
+    const reason = 'The flow could not be deleted.';
+    mockDeleteFlow.mockResolvedValue({ success: false, error: reason });
     render(<FlowsPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Bound flow' }));
-    const question = await screen.findByRole('dialog', { name: 'Delete “Bound flow”?' });
-    expect(within(question).getByRole('button', { name: 'Cancel' })).toHaveFocus();
-    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    await clickDelete();
 
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(mockDeleteFlow).not.toHaveBeenCalled();
+    expect(await screen.findByRole('alert')).toHaveTextContent(reason);
     expect(screen.getByRole('button', { name: 'Delete Bound flow' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('does not ask for choices if an old server answers with usage', async () => {
+    mockDeleteFlow.mockResolvedValue({
+      success: false,
+      error: 'in use',
+      usage: { flowId: flow.id, flowName: flow.name, uses: [], copySources: [] },
+    });
+    render(<FlowsPage />);
+
+    await clickDelete();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('in use');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(mockDeleteFlow).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts only one delete when the button is double-clicked', async () => {
+    let finish!: () => void;
+    mockDeleteFlow.mockImplementation(() => new Promise(resolve => {
+      finish = () => resolve({ success: true });
+    }));
+    render(<FlowsPage />);
+
+    const button = await screen.findByRole('button', { name: 'Delete Bound flow' });
+    fireEvent.click(button, { detail: 1 });
+    fireEvent.click(button, { detail: 2 });
+    await waitFor(() => expect(mockDeleteFlow).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      finish();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete Bound flow' })).not.toBeInTheDocument());
   });
 });

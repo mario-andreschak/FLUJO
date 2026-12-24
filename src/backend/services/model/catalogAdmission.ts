@@ -19,6 +19,7 @@ import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { StorageKey } from '@/shared/types/storage';
 import { loadItem } from '@/utils/storage/backend';
 import { withCurrentFleetModels, withStoredModelIds } from './storedModels';
+import { readTrashItems } from '@/backend/services/trash';
 
 export type {
   ModelCatalogLeaseOptions,
@@ -35,6 +36,8 @@ export interface ModelCatalogAdmission {
   readonly generation: string;
   /** How many models that catalog held when admitted. */
   readonly catalogSize: number;
+  /** Wall-clock time of admission, used only to match a later deletion snapshot. */
+  readonly admittedAt?: number;
   /**
    * Hash of the admitted model record and every fallback policy member slot it
    * references. Unrelated model edits or deletions leave this unchanged.
@@ -266,6 +269,28 @@ function grewOnlyByAdditions(models: readonly Model[], admission: ModelCatalogAd
     && models.slice(size).every((model, index) => isIndependentAddition(model, models.slice(0, size + index)));
 }
 
+async function admissionMatchesDeletedCatalog(admission: ModelCatalogAdmission): Promise<boolean> {
+  const deleted = await readTrashItems<{ catalog?: Model[] }>({ kind: 'model' });
+  const admittedIds = new Set(admissionModelIds(admission));
+  for (const entry of deleted) {
+    if (!admittedIds.has(entry.itemId)) continue;
+    if (admission.admittedAt !== undefined && entry.deletedAt < admission.admittedAt) continue;
+    const models = entry.payload.catalog;
+    if (!Array.isArray(models)) continue;
+    const stored = models.find((model) => model.id === admission.model.id);
+    if (!stored || hasOwnerBoundFallbackMember(stored, models)) continue;
+    const materialized = materializeFallbackPolicy(stored, models);
+    if (JSON.stringify(withoutLiveEffortSettings(materialized))
+      !== JSON.stringify(withoutLiveEffortSettings(admission.model))) continue;
+    if (admission.admissionFingerprint
+      && computeAdmissionFingerprint(stored, models) !== admission.admissionFingerprint) continue;
+    if (admission.conflictFingerprint
+      && computeConflictFingerprint(stored, models) !== admission.conflictFingerprint) continue;
+    return true;
+  }
+  return false;
+}
+
 /** Must be called under withModelCatalogLease, before any prompt/resource/MCP work. */
 export async function admitCatalogModel(modelId: string): Promise<ModelCatalogAdmission> {
   const loadTarget = async () => {
@@ -297,6 +322,7 @@ export async function admitCatalogModel(modelId: string): Promise<ModelCatalogAd
     model: structuredClone(model),
     generation: catalogGeneration(models),
     catalogSize: models.length,
+    admittedAt: Date.now(),
     admissionFingerprint: computeAdmissionFingerprint(stored, models),
     conflictFingerprint: computeConflictFingerprint(stored, models),
     guidance,
@@ -312,10 +338,12 @@ export async function assertCatalogAdmissionCurrent(admission: ModelCatalogAdmis
     ? materializeFallbackPolicy(stored, models) : null;
   if (!stored || !current
       || JSON.stringify(withoutLiveEffortSettings(current)) !== JSON.stringify(withoutLiveEffortSettings(admission.model))) {
+    if (await admissionMatchesDeletedCatalog(admission)) return;
     throw new ExecutionExtensionError('execution_model_catalog_changed');
   }
   if (admission.admissionFingerprint) {
     if (computeAdmissionFingerprint(stored, models) !== admission.admissionFingerprint) {
+      if (await admissionMatchesDeletedCatalog(admission)) return;
       throw new ExecutionExtensionError('execution_model_catalog_changed');
     }
     if (admission.conflictFingerprint

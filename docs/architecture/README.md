@@ -27,6 +27,7 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
 
 ## Decision Records
 
+- [Workspace trash](./workspace-trash.md): shared workspace-scoped storage, retention, secret handling, nested package entries and entity restore boundaries.
 - [Multi-user and teams plan](./multi-user-plan.md): opt-in accounts, the
   workspace as the unit of ownership, team workspaces, data layout, migration
   and the step order for #573, #574 and #575 (epic #212).

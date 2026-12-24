@@ -21,6 +21,7 @@ interface ModelBoundFlow {
   id?: string;
   name?: string;
   nodes?: ModelBoundNode[];
+  allowedModels?: string[];
 }
 
 export interface RemapFlowModelBindingsResult<T> {
@@ -67,9 +68,15 @@ export function remapFlowModelBindings<T extends ModelBoundFlow>(
     };
   });
 
-  if (replacedNodeCount === 0) return { flow, replacedNodeCount };
+  const allowedModels = flow.allowedModels?.map((modelId) => replacements[modelId]?.id ?? modelId);
+  const boundaryChanged = allowedModels?.some((modelId, index) => modelId !== flow.allowedModels?.[index]) ?? false;
+  if (replacedNodeCount === 0 && !boundaryChanged) return { flow, replacedNodeCount };
   return {
-    flow: { ...flow, nodes } as T,
+    flow: {
+      ...flow,
+      nodes,
+      ...(boundaryChanged ? { allowedModels: [...new Set(allowedModels)] } : {}),
+    } as T,
     replacedNodeCount,
   };
 }

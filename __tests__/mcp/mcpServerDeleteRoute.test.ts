@@ -78,7 +78,7 @@ describe('DELETE /api/mcp/servers/{name} (#1389)', () => {
   });
 
   it('carries out the choices and reports what changed', async () => {
-    const summary = { flows: ['Triage'], personas: [], automations: [], turnedOffAutomations: [] };
+    const summary = { runningCopies: 0, flows: ['Triage'], personas: [], automations: [], turnedOffAutomations: [], needsReplacement: [], trashId: 'trash-app' };
     mockFindUsage.mockResolvedValue(usedByFlow);
     mockDelete.mockResolvedValue({ status: 'deleted', summary });
     const plan = { choices: { 'flow:triage': { replaceWith: 'github-new' } } };
@@ -86,18 +86,27 @@ describe('DELETE /api/mcp/servers/{name} (#1389)', () => {
     const response = await DELETE(request({ plan }), ctx);
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ success: true, summary });
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      summary,
+      counts: { runningCopies: 0, needsReplacement: 0, automations: 0, flows: 1 },
+    });
     expect(mockDelete).toHaveBeenCalledWith('github', plan, null);
   });
 
   it('keeps the plain answer for an app nobody uses', async () => {
     mockFindUsage.mockResolvedValue({ serverName: 'github', uses: [] });
-    mockDelete.mockResolvedValue({ status: 'deleted', summary: { flows: [], personas: [], automations: [], turnedOffAutomations: [] } });
+    const summary = { runningCopies: 0, flows: [], personas: [], automations: [], turnedOffAutomations: [], needsReplacement: [], trashId: 'trash-app' };
+    mockDelete.mockResolvedValue({ status: 'deleted', summary });
 
     const response = await DELETE(request(), ctx);
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ success: true });
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      summary,
+      counts: { runningCopies: 0, needsReplacement: 0, automations: 0, flows: 0 },
+    });
   });
 
   it('answers 404 for an unknown app and 400 for choices it cannot read', async () => {

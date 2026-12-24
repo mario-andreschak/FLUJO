@@ -13,10 +13,11 @@ import { SaveAndAuthenticateResult, type ServerSetupTab } from './Modals/ServerM
 import McpConnectionWizard from './McpConnectionWizard';
 import ServerDetailsModal from './ServerDetailsModal';
 import McpAgentJourney from './McpAgentJourney';
-import McpServerDeleteDialog from './McpServerDeleteDialog';
-import ConfirmDeleteDialog from '@/frontend/components/shared/ConfirmDeleteDialog';
-import type { DeletePlan } from '@/shared/types/deletePlan';
-import type { McpServerUsage } from '@/shared/types/mcp/serverUsage';
+import {
+  RecentlyDeletedMenu,
+  TrashUndoToast,
+  type DeletedNotice,
+} from '@/frontend/components/trash/TrashActions';
 import { useMcpBundleInstaller } from './McpBundleInstaller';
 import McpAppsDashboard, { type McpAppsDashboardSelection } from '../McpAppsDashboard';
 import type { ToolTesterPrefill } from '../MCPToolManager/ToolTester';
@@ -53,7 +54,8 @@ import {
   DialogContent,
   DialogContentText,
   DialogActions,
-  Tooltip
+  Tooltip,
+  Alert
 } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
 import UploadIcon from '@mui/icons-material/Upload';
@@ -157,13 +159,8 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   const [showImportModal, setShowImportModal] = useState(false);
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
-  // #1389: a Connected App that flows, Personas or automations still use asks what each place uses instead.
-  const [pendingDelete, setPendingDelete] = useState<{
-    usage: McpServerUsage;
-    error: string | null;
-    notice: string | null;
-  } | null>(null);
-  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deletedNotice, setDeletedNotice] = useState<DeletedNotice | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const deletingServersRef = useRef(new Set<string>());
   const [isImporting, setIsImporting] = useState(false);
   const [importFormat, setImportFormat] = useState<McpFormatId>('claude');
@@ -424,32 +421,32 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     await retryServer(serverName);
   };
 
-  const runServerDelete = async (serverName: string, plan?: DeletePlan) => {
+  const runServerDelete = async (serverName: string) => {
     if (deletingServersRef.current.has(serverName)) return;
     deletingServersRef.current.add(serverName);
-    log.debug(`Deleting server: ${serverName}`);
-    setDeleteBusy(true);
+    setDeleteError(null);
     try {
-      const result = await deleteServer(serverName, plan);
+      const result = await deleteServer(serverName);
       if (result.status === 'deleted') {
-        setPendingDelete(null);
-      } else if (result.status === 'in-use') {
-        setPendingDelete({ usage: result.usage, error: null, notice: result.changed ? t('flows.delete.changed') : null });
+        if (result.summary?.trashId) {
+          const parts = [t('trash.deleted')];
+          if (result.summary.runningCopies) {
+            parts.push(tp('trash.runningCopies', result.summary.runningCopies, { count: result.summary.runningCopies }));
+          }
+          if (result.summary.needsReplacement.length) {
+            parts.push(tp('trash.needsReplacement', result.summary.needsReplacement.length, { count: result.summary.needsReplacement.length }));
+          }
+          setDeletedNotice({ trashId: result.summary.trashId, message: parts.join(' ') });
+        }
       } else {
-        setPendingDelete((current) => ({
-          usage: current?.usage ?? { serverName, uses: [] },
-          error: result.error || t('mcp.delete.failed', { name: serverName }),
-          notice: null,
-        }));
+        setDeleteError(result.error || t('mcp.delete.failed', { name: serverName }));
       }
     } finally {
       deletingServersRef.current.delete(serverName);
-      setDeleteBusy(false);
     }
   };
 
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const handleServerDelete = (serverName: string) => setConfirmDelete(serverName);
+  const handleServerDelete = (serverName: string) => { void runServerDelete(serverName); };
 
   const handleEditServer = (server: MCPServerConfig) => {
     log.debug(`Editing server: ${server.name}`);
@@ -909,6 +906,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
         icon={HubRoundedIcon}
         actions={(
           <>
+          <RecentlyDeletedMenu kind="mcp-server" onRestored={loadServers} />
           <Button
             variant="outlined"
             color="primary"
@@ -985,6 +983,12 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
           </>
         )}
       />
+
+      {deleteError && (
+        <Alert severity="error" onClose={() => setDeleteError(null)} sx={{ mx: { xs: 2, md: 3, lg: 4 }, mt: 2 }}>
+          {deleteError}
+        </Alert>
+      )}
 
       {/* A first-run guide: shown until an app is connected, unless hidden (#1278). */}
       {!journeyDismissed && !servers.some((server) => serverIsUsable(server)) && (
@@ -1343,20 +1347,10 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       />
       {/* Multi-user mode (#575): "someone else saved this server first". */}
       <EditConflictHost kind="mcp-server" onReload={loadServers} />
-      <ConfirmDeleteDialog
-        name={confirmDelete}
-        confirmLabel={t('mcp.delete.confirm')}
-        onCancel={() => setConfirmDelete(null)}
-        onConfirm={() => { if (confirmDelete) void runServerDelete(confirmDelete); setConfirmDelete(null); }}
-      />
-      <McpServerDeleteDialog
-        usage={pendingDelete?.usage ?? null}
-        servers={servers.map((server) => ({ name: server.name, disabled: server.disabled === true }))}
-        busy={deleteBusy}
-        error={pendingDelete?.error ?? null}
-        notice={pendingDelete?.notice ?? null}
-        onCancel={() => setPendingDelete(null)}
-        onConfirm={(plan) => { if (pendingDelete) void runServerDelete(pendingDelete.usage.serverName, plan); }}
+      <TrashUndoToast
+        notice={deletedNotice}
+        onClose={() => setDeletedNotice(null)}
+        onRestored={loadServers}
       />
 
       {modern ? (

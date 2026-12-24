@@ -25,6 +25,7 @@ const store: Record<string, unknown> = {};
 jest.mock('@/utils/storage/backend', () => ({
   saveItem: jest.fn(async (key: string, val: unknown) => { store[key] = val; }),
   loadItem: jest.fn(async (key: string, fallback: unknown) => (key in store ? store[key] : fallback)),
+  runInWriteChain: jest.fn(async (_key: string, task: () => Promise<unknown>) => task()),
 }));
 
 // Deterministic, crypto-free encryption so we can assert key handling without key setup.
@@ -41,6 +42,12 @@ jest.mock('@/backend/services/model/encryption', () => ({
 const mockAdoptFirstModel = jest.fn(async (_model: unknown) => true);
 jest.mock('@/backend/services/flow/defaultAgent', () => ({
   adoptFirstModelForDefaultAgent: (model: unknown) => mockAdoptFirstModel(model),
+}));
+jest.mock('@/backend/services/flow', () => ({
+  flowService: { loadFlows: async () => [] },
+}));
+jest.mock('@/backend/services/flow/flowRewrite', () => ({
+  rewriteSavedFlow: jest.fn(),
 }));
 
 import { GET as listModels, POST as createModel } from '@/app/api/model/route';
@@ -173,6 +180,25 @@ describe('Model REST API', () => {
     expect(delAgain.status).toBe(404);
   });
 
+  it('uses the first configured AI as the workspace standard when deleting another one', async () => {
+    store.models = [
+      modelFixture({ id: 'standard', name: 'standard', displayName: 'Standard' }),
+      modelFixture({ id: 'starred', name: 'starred', displayName: 'Starred', favorite: true }),
+      modelFixture({ id: 'leaving', name: 'leaving', displayName: 'Leaving' }),
+      modelFixture({
+        id: 'policy',
+        name: 'policy/team',
+        displayName: 'Team',
+        ApiKey: '',
+        fallbackPolicy: { modelIds: ['leaving'] },
+      }),
+    ];
+
+    expect((await deleteModel(req(), ctx('leaving'))).status).toBe(204);
+    const policy = (store.models as Model[]).find((model) => model.id === 'policy');
+    expect(policy?.fallbackPolicy?.modelIds).toEqual(['standard']);
+  });
+
   it('hands only the first AI to the shipped FLUJO agent', async () => {
     mockAdoptFirstModel.mockClear();
     expect((await createModel(req(modelFixture()))).status).toBe(201);
@@ -190,21 +216,21 @@ describe('Model REST API', () => {
     await expect(res.json()).resolves.toMatchObject({ id: 'm1' });
   });
 
-  it('returns a retryable 409 for a busy catalog on update, delete and a create that could change what the call uses', async () => {
+  it('still blocks conflicting saves while a catalog is busy, but deletion succeeds at once', async () => {
     expect((await createModel(req(modelFixture()))).status).toBe(201);
     await withModelCatalogLease(async () => {
       expect((await createModel(req(modelFixture({ id: 'm3', name: 'gpt-new', displayName: 'New' })))).status).toBe(201);
       const requests = [
         createModel(req(modelFixture({ id: 'm2', displayName: 'gpt-test' }))),
         updateModel(req(modelFixture({ displayName: 'Renamed' })), ctx('m1')),
-        deleteModel(req(), ctx('m1')),
       ];
       for (const response of await Promise.all(requests)) {
         expect(response.status).toBe(409);
         await expect(response.json()).resolves.toMatchObject({ code: 'MODEL_CATALOG_BUSY' });
       }
+
+      expect((await deleteModel(req(), ctx('m1'))).status).toBe(204);
     });
-    const current = await getModel(req(), ctx('m1'));
-    await expect(current.json()).resolves.toMatchObject({ displayName: 'GPT Test' });
+    expect((await getModel(req(), ctx('m1'))).status).toBe(404);
   });
 });

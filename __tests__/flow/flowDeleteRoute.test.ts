@@ -77,13 +77,17 @@ it('answers 409 with every place when the flow is in use and no choices were sen
 
 it('carries out the choices and reports what changed', async () => {
   mockFindUsage.mockResolvedValue(usedByPersona);
-  const summary = { personas: ['Jim'], pausedPersonas: [], automations: [], turnedOffAutomations: [], flows: [] };
+  const summary = { personas: ['Jim'], pausedPersonas: [], automations: [], turnedOffAutomations: [], flows: [], needsReplacement: [], trashId: 'trash-flow' };
   mockDelete.mockResolvedValue({ status: 'deleted', summary });
 
   const response = await DELETE(request(plan), ctx);
 
   expect(response.status).toBe(200);
-  await expect(response.json()).resolves.toEqual({ deleted: true, summary });
+  await expect(response.json()).resolves.toEqual({
+    deleted: true,
+    summary,
+    counts: { runningCopies: 0, needsReplacement: 0, automations: 0, flows: 0 },
+  });
   expect(mockDelete).toHaveBeenCalledWith('f1', plan.plan, null);
 });
 
@@ -107,7 +111,10 @@ it('changes Persona automations only from this computer itself', async () => {
 
 it('deletes an unused flow with the same checks as before (no extra local check)', async () => {
   mockFindUsage.mockResolvedValue({ flowId: 'f1', flowName: 'Research', uses: [], copySources: [] });
-  mockDelete.mockResolvedValue({ status: 'deleted', summary: { personas: [], pausedPersonas: [], automations: [], turnedOffAutomations: [], flows: [] } });
+  mockDelete.mockResolvedValue({
+    status: 'deleted',
+    summary: { personas: [], pausedPersonas: [], automations: [], turnedOffAutomations: [], flows: [], needsReplacement: [], trashId: 'trash-flow' },
+  });
 
   const response = await DELETE(request(undefined, fromOtherSite), ctx);
 

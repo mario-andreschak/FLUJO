@@ -9,6 +9,13 @@ export interface ModelServiceResponse {
   success: boolean;
   error?: string;
   code?: 'MODEL_CATALOG_BUSY';
+  trashId?: string;
+  deleteSummary?: {
+    runningCopies: number;
+    flows: number;
+    fallbackPolicies: number;
+    needsReplacement: number;
+  };
 }
 
 /**

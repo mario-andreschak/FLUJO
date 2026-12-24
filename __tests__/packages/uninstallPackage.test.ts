@@ -10,12 +10,16 @@
 
 const deleteFlowMock = jest.fn();
 jest.mock('@/backend/services/flow', () => ({
-  flowService: { deleteFlow: (...a: unknown[]) => deleteFlowMock(...a) },
+  flowService: { deleteFlow: (...a: unknown[]) => deleteFlowMock(...a), getFlow: async () => null },
 }));
 
 const deleteModelMock = jest.fn();
+const modelDeleteOptions = new Map<string, unknown>();
 jest.mock('@/backend/services/model', () => ({
-  modelService: { deleteModel: (...a: unknown[]) => deleteModelMock(...a) },
+  modelService: { deleteModel: (id: string, options: unknown) => {
+    modelDeleteOptions.set(id, options);
+    return deleteModelMock(id);
+  } },
 }));
 
 const deleteServerConfigMock = jest.fn();
@@ -29,13 +33,16 @@ const flowUses = new Map<string, FlowUse[]>();
 const serverUses = new Map<string, McpServerUse[]>();
 const flowPlans = new Map<string, unknown>();
 const serverPlans = new Map<string, unknown>();
-const checkedOutcome = (result: { success: boolean; error?: string }) => (result.success
-  ? { status: 'deleted' as const, summary: {} }
+const flowTrashParents = new Map<string, unknown>();
+const serverTrashParents = new Map<string, unknown>();
+const checkedOutcome = (result: { success: boolean; error?: string; summary?: Record<string, unknown> }) => (result.success
+  ? { status: 'deleted' as const, summary: result.summary ?? {} }
   : /not found/i.test(result.error ?? '') ? { status: 'not-found' as const } : { status: 'refused' as const, error: result.error ?? 'failed' });
 const inUseNext = { flow: false };
 jest.mock('@/backend/services/flow/flowDeletion', () => ({
   findFlowUsage: async (flowId: string) => ({ flowId, flowName: flowId, uses: flowUses.get(flowId) ?? [], copySources: [] }),
-  deleteFlowAndMoveUses: async (flowId: string, plan: unknown) => {
+  deleteFlowAndMoveUses: async (flowId: string, plan: unknown, _editor: unknown, trashParentId: unknown) => {
+    flowTrashParents.set(flowId, trashParentId);
     if (inUseNext.flow) {
       inUseNext.flow = false;
       return { status: 'in-use', usage: { flowId, flowName: flowId, uses: flowUses.get(flowId) ?? [], copySources: [] }, changed: true };
@@ -46,8 +53,9 @@ jest.mock('@/backend/services/flow/flowDeletion', () => ({
 }));
 jest.mock('@/backend/services/mcp/serverDeletion', () => ({
   findMcpServerUsage: async (serverName: string) => ({ serverName, uses: serverUses.get(serverName) ?? [] }),
-  deleteMcpServerAndMoveUses: async (serverName: string, plan: unknown) => {
+  deleteMcpServerAndMoveUses: async (serverName: string, plan: unknown, _editor: unknown, trashParentId: unknown) => {
     serverPlans.set(serverName, plan);
+    serverTrashParents.set(serverName, trashParentId);
     return checkedOutcome(await deleteServerConfigMock(serverName));
   },
 }));
@@ -66,6 +74,18 @@ const store = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
   loadItem: jest.fn(async (key: string, fallback: unknown) => (store.has(key) ? store.get(key) : fallback)),
   saveItem: jest.fn(async (key: string, value: unknown) => { store.set(key, value); }),
+}));
+
+const mockPutInTrash = jest.fn(async (_input: unknown) => ({
+  id: 'package-trash',
+  kind: 'package',
+  itemId: 'my-pkg',
+  label: 'my-pkg',
+  deletedAt: 1,
+  expiresAt: 2,
+}));
+jest.mock('@/backend/services/trash', () => ({
+  putInTrash: (input: unknown) => mockPutInTrash(input),
 }));
 
 import {
@@ -106,6 +126,9 @@ beforeEach(() => {
   serverUses.clear();
   flowPlans.clear();
   serverPlans.clear();
+  flowTrashParents.clear();
+  serverTrashParents.clear();
+  modelDeleteOptions.clear();
   inUseNext.flow = false;
   deleteFlowMock.mockResolvedValue({ success: true });
   deleteModelMock.mockResolvedValue({ success: true });
@@ -358,19 +381,36 @@ describe('uninstallPackage — places outside the package (#1389)', () => {
     canRemove: true,
   };
 
-  it('removes nothing and lists the place while a Persona outside the package uses one of its flows', async () => {
+  it('uninstalls at once without a plan while outside places keep their missing reference', async () => {
     store.set(LEDGER_KEY, recordWithProvenance());
     flowUses.set(ROOT, [personaCore]);
+    deleteFlowMock.mockResolvedValueOnce({
+      success: true,
+      summary: { needsReplacement: ['Jim'], automations: ['Daily'], flows: ['Caller'] },
+    });
+    deleteServerConfigMock.mockResolvedValueOnce({
+      success: true,
+      summary: { runningCopies: 2, needsReplacement: ['Ana'], automations: ['Weekly'], flows: ['Writer'] },
+    });
+    deleteModelMock.mockResolvedValueOnce({
+      success: true,
+      deleteSummary: { runningCopies: 3, needsReplacement: 1, flows: 2, fallbackPolicies: 1 },
+    });
 
     const summary = await uninstallPackage('my-pkg');
 
-    expect(summary).toMatchObject({ ok: false, changed: false, removed: [] });
-    expect(summary.usage?.flows).toEqual([expect.objectContaining({ flowId: ROOT, uses: [personaCore] })]);
-    expect(summary.usage?.leaving.flowIds).toEqual([ROOT, CHILD]);
-    expect(schedulerDeleteMock).not.toHaveBeenCalled();
-    expect(deleteFlowMock).not.toHaveBeenCalled();
-    expect(deleteServerConfigMock).not.toHaveBeenCalled();
-    expect((store.get(LEDGER_KEY) as Record<string, unknown>)['my-pkg']).toBeDefined();
+    expect(summary).toMatchObject({
+      ok: true,
+      hasErrors: false,
+      trashId: 'package-trash',
+      deleteImpact: { runningCopies: 5, needsReplacement: 3, automations: 2, flows: 4 },
+    });
+    expect(mockPutInTrash).toHaveBeenCalledWith(expect.objectContaining({ kind: 'package', itemId: 'my-pkg' }));
+    expect(flowPlans.get(ROOT)).toBeNull();
+    expect(schedulerDeleteMock).toHaveBeenCalledWith('pkg-my-pkg-nightly');
+    expect(deleteFlowMock).toHaveBeenCalledWith(ROOT);
+    expect(deleteServerConfigMock).toHaveBeenCalledWith('web-search');
+    expect((store.get(LEDGER_KEY) as Record<string, unknown>)['my-pkg']).toBeUndefined();
   });
 
   it("carries out the person's answers and removes everything once each outside place is answered", async () => {
@@ -391,7 +431,7 @@ describe('uninstallPackage — places outside the package (#1389)', () => {
     expect((store.get(LEDGER_KEY) as Record<string, unknown>)['my-pkg']).toBeUndefined();
   });
 
-  it('lets places inside the package go without asking', async () => {
+  it('lets places inside the package go automatically without a plan', async () => {
     store.set(LEDGER_KEY, recordWithProvenance());
     const rootCallsChild: FlowUse = {
       key: `flow:${ROOT}`,
@@ -411,8 +451,11 @@ describe('uninstallPackage — places outside the package (#1389)', () => {
 
     expect(summary).toMatchObject({ ok: true });
     expect(summary.usage).toBeUndefined();
-    expect(flowPlans.get(CHILD)).toEqual({ choices: { [rootCallsChild.key]: { remove: true } } });
-    expect(serverPlans.get('web-search')).toEqual({ choices: { [rootUsesApp.key]: { remove: true } } });
+    expect(flowPlans.get(CHILD)).toBeNull();
+    expect(serverPlans.get('web-search')).toBeNull();
+    expect([...flowTrashParents.values()]).toEqual(['package-trash', 'package-trash']);
+    expect(serverTrashParents.get('web-search')).toBe('package-trash');
+    expect(modelDeleteOptions.get('model-created')).toEqual({ trashParentId: 'package-trash' });
   });
 
   it('refuses a replacement that leaves with the package, before removing anything', async () => {

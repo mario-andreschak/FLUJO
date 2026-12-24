@@ -32,16 +32,14 @@ import {
 } from '@/shared/types/plannedExecution';
 import { subflowStepTargets } from '@/utils/shared/whereUsed';
 import { createLogger } from '@/utils/logger';
+import { discardTrashItem, putInTrash } from '@/backend/services/trash';
 
 const log = createLogger('backend/services/flow/flowDeletion');
 
 /**
- * Deleting a flow that other things still use (#1389). Every place that uses
- * the flow (Persona parts, automations, other flows' subflow steps) gets the
- * person's answer first: another flow, or giving the flow up. The flow itself
- * is deleted last. A crash part-way therefore leaves the flow in place with
- * some places already switched, which is a state the person asked for; the
- * next delete simply finds fewer places. Nothing ever points at a deleted flow.
+ * Deleting a flow that other things still use (#1389). A plan from an older
+ * caller is still honored before deletion. Without one, deletion happens at
+ * once and each place is repaired from the saved snapshot.
  *
  * This is the only way FLUJO deletes a flow a person picked;
  * `flowService.deleteFlow` is the raw file removal underneath.
@@ -273,52 +271,184 @@ function notDeleted(reason: string): string {
   return `${reason} The flow was not deleted. Places that were already switched stay switched.`;
 }
 
-/** One Persona record write each; stops at the first Persona that cannot change now. */
 async function releasePersonas(
   flowId: string,
   personaAnswers: Map<string, { name: string; answers: PersonaFlowAnswers }>,
   summary: FlowDeleteSummary,
 ): Promise<FlowDeleteOutcome | null> {
   for (const [personaId, { name, answers }] of personaAnswers) {
-    try {
-      const released = await releasePersonaFlow(personaId, flowId, answers);
-      if (released.changed && !summary.personas.includes(name)) summary.personas.push(name);
-      if (released.paused) summary.pausedPersonas.push(name);
-    } catch (error) {
-      if (error instanceof PersonaDomainConflictError && error.code === 'FLOW_USE_CHANGED') {
-        const fresh = await findFlowUsage(flowId);
-        return fresh ? { status: 'in-use', usage: fresh, changed: true } : { status: 'not-found' };
+    while (true) {
+      try {
+        const released = await releasePersonaFlow(personaId, flowId, answers);
+        if (released.changed && !summary.personas.includes(name)) summary.personas.push(name);
+        if (released.paused) summary.pausedPersonas.push(name);
+        break;
+      } catch (error) {
+        if (error instanceof PersonaDomainConflictError && error.code === 'FLOW_USE_CHANGED') {
+          const fresh = await findFlowUsage(flowId);
+          return fresh ? { status: 'in-use', usage: fresh, changed: true } : { status: 'not-found' };
+        }
+        if (error instanceof PersonaDomainBusyError) continue;
+        if (error instanceof PersonaDomainConflictError) return { status: 'refused', error: notDeleted(error.message) };
+        if (error instanceof PersonaDomainNotFoundError) break;
+        throw error;
       }
-      if (error instanceof PersonaDomainBusyError) {
-        return { status: 'refused', busy: true, error: notDeleted(`Persona "${name}" is working right now. Try again when it finishes.`) };
-      }
-      if (error instanceof PersonaDomainConflictError) return { status: 'refused', error: notDeleted(error.message) };
-      if (error instanceof PersonaDomainNotFoundError) continue;
-      throw error;
     }
   }
   return null;
 }
 
+async function flowTrashPayload(flow: Flow, usage: FlowUsage) {
+  const scheduler = await schedulerService();
+  const automationIds = [...new Set(usage.uses.flatMap((use) => (
+    use.place.kind === 'automation' ? [use.place.executionId] : []
+  )))];
+  const parentIds = [...new Set(usage.uses.flatMap((use) => (
+    use.place.kind === 'subflow' ? [use.place.flowId] : []
+  )))];
+  const personaIds = new Set([
+    ...usage.copySources.map((source) => source.personaId),
+    ...usage.uses.flatMap((use) => (
+      use.place.kind === 'persona-core' || use.place.kind === 'persona-behavior'
+        ? [use.place.personaId] : []
+    )),
+  ]);
+  return {
+    item: structuredClone(flow),
+    usage: structuredClone(usage),
+    references: {
+      flows: (await Promise.all(parentIds.map((id) => flowService.getFlow(id))))
+        .filter((item): item is Flow => Boolean(item)),
+      automations: (await Promise.all(automationIds.map((id) => scheduler.get(id))))
+        .filter((item): item is PlannedExecution => Boolean(item)),
+      personas: (await listPersonas()).filter((persona) => personaIds.has(persona.id)),
+    },
+  };
+}
+
+async function deleteFlowWithoutPlan(
+  flow: Flow,
+  usage: FlowUsage,
+  editor: SharedEditor | null,
+  trashParentId?: string,
+): Promise<FlowDeleteOutcome> {
+  const payload = await flowTrashPayload(flow, usage);
+  const needsReplacement = [...new Set(usage.uses.flatMap((use) => (
+    use.place.kind === 'persona-core' || use.place.kind === 'persona-behavior'
+      ? [use.place.personaName] : []
+  )))];
+  const trash = await putInTrash({
+    kind: 'flow',
+    itemId: flow.id,
+    label: flow.name || flow.id,
+    payload,
+    ...(trashParentId ? { parentId: trashParentId } : {}),
+    counts: {
+      needsReplacement: needsReplacement.length,
+      automations: new Set(usage.uses.flatMap((use) => (
+        use.place.kind === 'automation' ? [use.place.executionId] : []
+      ))).size,
+      flows: usage.uses.filter((use) => use.place.kind === 'subflow').length,
+    },
+  });
+
+  const result = await flowService.deleteFlow(flow.id);
+  if (!result.success) {
+    await discardTrashItem(trash.id);
+    return { status: 'refused', error: result.error || 'Failed to delete flow.' };
+  }
+  await recordChange(editor, { kind: 'flow', itemId: flow.id, action: 'deleted', before: flow, after: null });
+
+  const summary: FlowDeleteSummary = {
+    personas: [],
+    pausedPersonas: [],
+    automations: [],
+    turnedOffAutomations: [],
+    flows: [],
+    needsReplacement,
+    trashId: trash.id,
+  };
+  for (const source of usage.copySources) {
+    try {
+      const released = await releasePersonaFlow(source.personaId, flow.id, { behaviors: {} });
+      if (released.changed) summary.personas.push(source.personaName);
+    } catch (error) {
+      log.warn('Flow was deleted while a Persona kept its own copy and its source note', {
+        flowId: flow.id,
+        personaId: source.personaId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  const automationAnswers = new Map<string, Map<FlowAutomationRole, FlowUseChoice>>();
+  for (const use of usage.uses) {
+    if (use.place.kind !== 'automation') continue;
+    const answers = automationAnswers.get(use.place.executionId) ?? new Map();
+    answers.set(use.place.role, { remove: true });
+    automationAnswers.set(use.place.executionId, answers);
+  }
+  const scheduler = await schedulerService();
+  for (const [executionId, answers] of automationAnswers) {
+    const execution = await scheduler.get(executionId);
+    if (!execution) continue;
+    const patch = automationPatch(execution, flow.id, answers);
+    const updated = await scheduler.update(executionId, withAutomationStarter(patch));
+    if (updated.error) {
+      log.warn('Flow was deleted but an automation still needs a replacement', {
+        flowId: flow.id,
+        executionId,
+        error: updated.error,
+      });
+      continue;
+    }
+    summary.automations.push(execution.name);
+    if (patch.enabled === false && execution.enabled) summary.turnedOffAutomations.push(execution.name);
+  }
+
+  for (const use of usage.uses) {
+    if (use.place.kind !== 'subflow') continue;
+    const error = await rewriteSavedFlow(
+      use.place.flowId,
+      (parent) => parent.nodes.some((node) => subflowStepTargets(node).includes(flow.id)),
+      (parent) => rewriteSubflowSteps(parent, flow.id, { remove: true }),
+      editor,
+    );
+    if (error) {
+      log.warn('Flow was deleted but another flow still needs a replacement', {
+        flowId: flow.id,
+        parentFlowId: use.place.flowId,
+        error,
+      });
+      continue;
+    }
+    summary.flows.push(use.place.flowName);
+  }
+
+  return { status: 'deleted', summary };
+}
+
 /**
- * Carry out the person's choices, then delete the flow. Without a plan the flow
- * is deleted only when nothing needs a choice; otherwise the answer lists the
- * places so the page can ask.
+ * Carry out a legacy delete plan, or delete immediately and heal every place
+ * automatically when no plan was sent.
  */
 export async function deleteFlowAndMoveUses(
   flowId: string,
   plan: FlowDeletePlan | null,
   editor: SharedEditor | null,
+  trashParentId?: string,
 ): Promise<FlowDeleteOutcome> {
   const usage = await findFlowUsage(flowId);
   if (!usage) return { status: 'not-found' };
-  if (usage.uses.length > 0 && !plan) return { status: 'in-use', usage, changed: false };
-  const effectivePlan: FlowDeletePlan = plan ?? { choices: {} };
+  const original = await flowService.getFlow(flowId);
+  if (!original) return { status: 'not-found' };
+  if (!plan) return deleteFlowWithoutPlan(original, usage, editor, trashParentId);
+  const effectivePlan: FlowDeletePlan = plan;
   if (!planAnswersEvery(usage.uses, effectivePlan)) return { status: 'in-use', usage, changed: true };
   const replacementError = await checkReplacements(usage, effectivePlan);
   if (replacementError) return { status: 'refused', error: replacementError };
 
-  const summary: FlowDeleteSummary = { personas: [], pausedPersonas: [], automations: [], turnedOffAutomations: [], flows: [] };
+  const summary: FlowDeleteSummary = { personas: [], pausedPersonas: [], automations: [], turnedOffAutomations: [], flows: [], needsReplacement: [], trashId: '' };
+  const payload = await flowTrashPayload(original, usage);
 
   const personaAnswers = new Map<string, { name: string; answers: PersonaFlowAnswers }>();
   for (const source of usage.copySources) {
@@ -379,12 +509,20 @@ export async function deleteFlowAndMoveUses(
   ))), summary);
   if (lateCopies) return lateCopies;
 
-  const before = await flowService.getFlow(flowId);
+  const trash = await putInTrash({
+    kind: 'flow',
+    itemId: flowId,
+    label: original.name || flowId,
+    payload,
+    ...(trashParentId ? { parentId: trashParentId } : {}),
+  });
   const result = await flowService.deleteFlow(flowId);
   if (!result.success) {
+    await discardTrashItem(trash.id);
     return { status: 'refused', error: notDeleted(result.error || 'Failed to delete flow.') };
   }
-  await recordChange(editor, { kind: 'flow', itemId: flowId, action: 'deleted', before, after: null });
+  summary.trashId = trash.id;
+  await recordChange(editor, { kind: 'flow', itemId: flowId, action: 'deleted', before: original, after: null });
   log.info('Flow deleted after moving the places that used it', {
     flowId,
     personas: summary.personas.length,

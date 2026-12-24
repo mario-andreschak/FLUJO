@@ -39,6 +39,17 @@ describe('flow model replacement', () => {
     expect(source.nodes[0].data.properties.boundModel).toBe('old-a');
   });
 
+  it('keeps an agent runnable by moving its allowed AI list too', () => {
+    const source = { ...flow('one', [{ id: 'old-a', name: 'old-technical-a' }]), allowedModels: ['old-a', 'other'] };
+
+    const result = remapFlowModelBindings(source, {
+      'old-a': { id: 'standard', name: 'standard-technical' },
+    });
+
+    expect(result.flow.allowedModels).toEqual(['standard', 'other']);
+    expect(source.allowedModels).toEqual(['old-a', 'other']);
+  });
+
   it('returns the original flow when no binding changes', () => {
     const source = flow('one', [{ id: 'old-a', name: 'old-technical-a' }]);
     const result = remapFlowModelBindings(source, {});

@@ -111,6 +111,7 @@ import type { MCPServerConfig, EnvVarValue, MCPHeaderValue } from '@/shared/type
 import { remapFlowModelBindings } from '@/utils/shared/flowModelReplacement';
 import { hasConflictingFlowClaim, resolvePackageFlowIds } from './packageFlowIdentity';
 import { propertyOf } from '@/shared/utils/records';
+import { putInTrash } from '@/backend/services/trash';
 export { deterministicFlowId } from './packageFlowIdentity';
 
 const log = createLogger('backend/services/packages/installPackage');
@@ -201,6 +202,20 @@ export interface PackageEntityRef {
   reason?: string;
 }
 
+interface PackageDeleteImpact {
+  runningCopies: number;
+  needsReplacement: number;
+  automations: number;
+  flows: number;
+}
+
+type EntityDeleteImpact = {
+  runningCopies?: number;
+  needsReplacement?: number | readonly unknown[];
+  automations?: number | readonly unknown[];
+  flows?: number | readonly unknown[];
+};
+
 export interface UninstallSummary {
   packageName: string;
   /** false when at least one delete primitive returned a hard error. */
@@ -209,16 +224,15 @@ export interface UninstallSummary {
   removed: PackageEntityRef[];   // entities actually deleted
   skipped: PackageEntityRef[];   // already gone, or intentionally preserved
   errors: PackageEntityRef[];    // delete primitive returned success:false (real error)
-  /**
-   * Set when flows or apps of the package are still used outside it (#1389):
-   * nothing more was removed, and the person chooses what each place uses
-   * instead before removing the package again.
-   */
+  deleteImpact: PackageDeleteImpact;
+  /** Legacy-plan uses that appeared while its answers were applied. */
   usage?: PackageUsage;
-  /** The places changed since the plan was made. */
+  /** Whether legacy-plan uses changed while its answers were applied. */
   changed?: boolean;
   /** Why the uninstall stopped before removing anything, in plain words. */
   refusal?: string;
+  /** Trash entry used by Undo and Recently deleted. */
+  trashId?: string;
 }
 
 export interface InstalledPackageInfo {
@@ -937,6 +951,7 @@ export async function uninstallPackage(
     removed: [],
     skipped: [],
     errors: [],
+    deleteImpact: { runningCopies: 0, needsReplacement: 0, automations: 0, flows: 0 },
   };
 
   const file = await loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {});
@@ -996,18 +1011,58 @@ export async function uninstallPackage(
     return summary;
   };
 
-  // Nothing is removed while a place outside the package still needs an answer.
-  try {
-    const usage = await findPackageUsage(packageName, leaving);
-    if (!packageUsageIsEmpty(usage)) {
-      const check = plan ? checkPackagePlan(usage, plan) : 'unanswered';
-      if (check === 'unanswered') return stopInUse(usage, plan !== null);
-      if (check) return refuse(check);
+  // Legacy callers may still send a plan. Validate it exactly as before.
+  if (plan) {
+    try {
+      const usage = await findPackageUsage(packageName, leaving);
+      if (!packageUsageIsEmpty(usage)) {
+        const check = checkPackagePlan(usage, plan);
+        if (check === 'unanswered') return stopInUse(usage, true);
+        if (check) return refuse(check);
+      }
+    } catch (err) {
+      log.warn('uninstallPackage: could not check where the package is used', err);
+      return refuse("Could not check where this package's flows and apps are used. Nothing was removed.");
     }
-  } catch (err) {
-    log.warn('uninstallPackage: could not check where the package is used', err);
-    return refuse("Could not check where this package's flows and apps are used. Nothing was removed. Try again in a moment.");
   }
+
+  const scheduler = getSchedulerService();
+  const [storedModels, storedServers, flows, plannedExecutions] = await Promise.all([
+    loadItem<Model[]>(StorageKey.MODELS, []),
+    loadItem<Record<string, unknown>>(StorageKey.MCP_SERVERS, {}),
+    Promise.all(Object.values(record.entities?.flows ?? {}).map((id) => (
+      flowService.getFlow?.(id) ?? Promise.resolve(null)
+    ))),
+    Promise.all((record.entities?.plannedExecutions ?? []).map((id) => scheduler.get(id))),
+  ]);
+  const packageTrash = await putInTrash({
+    kind: 'package',
+    itemId: packageName,
+    label: packageName,
+    payload: {
+      item: structuredClone(record),
+      references: {
+        flows: flows.filter((flow): flow is Flow => Boolean(flow)),
+        models: storedModels.filter((model) => Object.values(record.entities?.models ?? {}).includes(model.id)),
+        servers: Object.fromEntries((record.entities?.servers ?? []).flatMap((name) => (
+          Object.prototype.hasOwnProperty.call(storedServers, name) ? [[name, storedServers[name]]] : []
+        ))),
+        plannedExecutions: plannedExecutions.filter((execution) => Boolean(execution)),
+      },
+    },
+  });
+  summary.trashId = packageTrash.id;
+
+  const impactCount = (value: number | readonly unknown[] | undefined) => (
+    typeof value === 'number' ? value : value?.length ?? 0
+  );
+  const addDeleteImpact = (impact: EntityDeleteImpact | undefined) => {
+    if (!impact) return;
+    summary.deleteImpact.runningCopies += impact.runningCopies ?? 0;
+    summary.deleteImpact.needsReplacement += impactCount(impact.needsReplacement);
+    summary.deleteImpact.automations += impactCount(impact.automations);
+    summary.deleteImpact.flows += impactCount(impact.flows);
+  };
 
   // Classify a delete primitive's result into the symmetric summary.
   const classify = (
@@ -1026,16 +1081,16 @@ export async function uninstallPackage(
   // Wrap a delete so a thrown exception becomes an errors[] entry, never aborts.
   const runDelete = async (
     ref: PackageEntityRef,
-    fn: () => Promise<{ success: boolean; error?: string }>,
+    fn: () => Promise<{ success: boolean; error?: string; deleteSummary?: EntityDeleteImpact }>,
   ): Promise<void> => {
     try {
-      classify(await fn(), ref);
+      const result = await fn();
+      if (result.success) addDeleteImpact(result.deleteSummary);
+      classify(result, ref);
     } catch (err) {
       summary.errors.push({ ...ref, reason: err instanceof Error ? err.message : String(err) });
     }
   };
-
-  const scheduler = getSchedulerService();
 
   // 1. Planned executions. Package-owned deterministic ids: safe to remove even
   //    for legacy ledgers without provenance.
@@ -1048,16 +1103,21 @@ export async function uninstallPackage(
     await runDelete(ref, () => scheduler.delete(id));
   }
 
-  // A checked delete moves every place first. 'in-use' means a place outside
-  // the package appeared meanwhile, so the person is asked again.
+  // Legacy plans can still report a newly discovered outside place.
   const runCheckedDelete = async (
     ref: PackageEntityRef,
-    fn: () => Promise<{ status: 'deleted' | 'not-found' | 'in-use' } | { status: 'refused'; error: string }>,
+    fn: () => Promise<
+      | { status: 'deleted'; summary?: EntityDeleteImpact }
+      | { status: 'not-found' | 'in-use' }
+      | { status: 'refused'; error: string }
+    >,
   ): Promise<boolean> => {
     try {
       const outcome = await fn();
-      if (outcome.status === 'deleted') summary.removed.push(ref);
-      else if (outcome.status === 'not-found') summary.skipped.push({ ...ref, reason: 'not found' });
+      if (outcome.status === 'deleted') {
+        summary.removed.push(ref);
+        addDeleteImpact(outcome.summary);
+      } else if (outcome.status === 'not-found') summary.skipped.push({ ...ref, reason: 'not found' });
       else if (outcome.status === 'refused') summary.errors.push({ ...ref, reason: outcome.error });
       return outcome.status === 'in-use';
     } catch (err) {
@@ -1077,7 +1137,12 @@ export async function uninstallPackage(
     const placesChanged = await runCheckedDelete(ref, async () => {
       const usage = await findFlowUsage(flowId);
       if (!usage) return { status: 'not-found' };
-      return deleteFlowAndMoveUses(flowId, packageFlowPlan(usage, leaving, plan), editor);
+      return deleteFlowAndMoveUses(
+        flowId,
+        plan ? packageFlowPlan(usage, leaving, plan) : null,
+        editor,
+        packageTrash.id,
+      );
     });
     if (placesChanged) return stopInUse(null, true);
   }
@@ -1093,7 +1158,12 @@ export async function uninstallPackage(
     const placesChanged = await runCheckedDelete(ref, async () => {
       const usage = await findMcpServerUsage(name);
       if (!usage) return { status: 'not-found' };
-      return deleteMcpServerAndMoveUses(name, packageServerPlan(usage, leaving, plan), editor);
+      return deleteMcpServerAndMoveUses(
+        name,
+        plan ? packageServerPlan(usage, leaving, plan) : null,
+        editor,
+        packageTrash.id,
+      );
     });
     if (placesChanged) return stopInUse(null, true);
   }
@@ -1111,7 +1181,7 @@ export async function uninstallPackage(
       summary.skipped.push({ ...ref, reason: 'adopted-not-created' });
       continue;
     }
-    await runDelete(ref, () => modelService.deleteModel(modelId));
+    await runDelete(ref, () => modelService.deleteModel(modelId, { trashParentId: packageTrash.id }));
   }
 
   summary.hasErrors = summary.errors.length > 0;

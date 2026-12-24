@@ -9,9 +9,19 @@ import type { Flow } from '@/shared/types/flow';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 
 const configs: MCPServerConfig[] = [];
+let configLoadFailures = 0;
 jest.mock('@/backend/services/mcp/config', () => {
   const actual = jest.requireActual('@/backend/services/mcp/config');
-  return { ...actual, loadServerConfigs: async () => configs.map((config) => ({ ...config })) };
+  return {
+    ...actual,
+    loadServerConfigs: async () => {
+      if (configLoadFailures > 0) {
+        configLoadFailures -= 1;
+        return { success: false, error: 'The app list is changing' };
+      }
+      return configs.map((config) => ({ ...config }));
+    },
+  };
 });
 
 const executions: PlannedExecution[] = [];
@@ -41,6 +51,8 @@ jest.mock('@/backend/services/enduringAgents/personaAppGrants', () => {
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
 import { deleteMcpServerAndMoveUses, findMcpServerUsage } from '@/backend/services/mcp/serverDeletion';
+import { listTrash } from '@/backend/services/trash';
+import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { grantPersonaAppAccess, releasePersonaApp } from '@/backend/services/enduringAgents/personaAppGrants';
 import { readPersonaComposition } from '@/backend/services/enduringAgents/personaComposition';
 import {
@@ -58,6 +70,13 @@ jest.spyOn(mcpService, 'deleteServerConfig').mockImplementation(async (name: str
   if (index < 0) return { success: false, error: `Server ${name} not found` };
   configs.splice(index, 1);
   return { success: true };
+});
+jest.spyOn(mcpService, 'updateServerConfig').mockImplementation(async (name, updates) => {
+  const restored = { ...updates, name } as MCPServerConfig;
+  const index = configs.findIndex((config) => config.name === name);
+  if (index < 0) configs.push(restored);
+  else configs[index] = restored;
+  return restored;
 });
 
 const server = (name: string, disabled = false): MCPServerConfig => ({
@@ -77,6 +96,7 @@ function isolated(task: () => Promise<void>) {
   return runWithWorkspace(`mcp-delete-in-use-${process.pid}-${++sequence}`, async () => {
     executions.length = 0;
     configs.length = 0;
+    configLoadFailures = 0;
     configs.push(server('github-old'), server('github-new'), server('notes'), server('sleepy', true));
     await task();
   });
@@ -133,6 +153,13 @@ async function appStep(flowId: string): Promise<{ label: string; properties: Rec
 }
 
 describe('deleting a Connected App that is still used', () => {
+  it('waits for the app list instead of asking the person to try again', () => isolated(async () => {
+    configLoadFailures = 1;
+
+    await expect(deleteMcpServerAndMoveUses('github-old', null, null)).resolves.toMatchObject({ status: 'deleted' });
+    expect(configs.some((config) => config.name === 'github-old')).toBe(false);
+  }));
+
   afterEach(() => jest.clearAllMocks());
 
   it('deletes an unused app at once, as before', () => isolated(async () => {
@@ -142,7 +169,7 @@ describe('deleting a Connected App that is still used', () => {
     expect(configs.map((config) => config.name)).not.toContain('notes');
   }));
 
-  it('lists every place and changes nothing when no choice was sent', () => isolated(async () => {
+  it('deletes at once without a plan, leaves steps without the app and marks the Persona', () => isolated(async () => {
     await saveFlowUsing('triage', 'Triage', 'github-old');
     const personaId = await personaWithApp('Jim', 'github-old');
     executions.push(
@@ -152,15 +179,27 @@ describe('deleting a Connected App that is still used', () => {
 
     const outcome = await deleteMcpServerAndMoveUses('github-old', null, null);
 
-    expect(outcome).toMatchObject({ status: 'in-use', changed: false });
-    if (outcome.status !== 'in-use') throw new Error('expected in-use');
-    expect(outcome.usage.uses.map((use) => use.place)).toEqual([
-      { kind: 'persona-app', personaId, personaName: 'Jim' },
-      { kind: 'flow', flowId: 'triage', flowName: 'Triage', steps: 1 },
-      { kind: 'automation', executionId: 'poll', automationName: 'Issue watch', role: 'polls', personaControlled: false },
-    ]);
+    expect(outcome).toMatchObject({
+      status: 'deleted',
+      summary: {
+        flows: ['Triage'],
+        turnedOffAutomations: ['Issue watch'],
+        needsReplacement: ['Jim'],
+      },
+    });
+    expect(configs.map((config) => config.name)).not.toContain('github-old');
+    expect((await appStep('triage')).properties).not.toHaveProperty('boundServer');
+    expect((await getPersona(personaId))!.composition?.appRefs).toContain('github-old');
+    expect((await readPersonaComposition(personaId))!.appIssues)
+      .toContainEqual({ name: 'github-old', problem: 'missing' });
+    expect(executions[0].enabled).toBe(false);
+    const [deleted] = await listTrash({ kind: 'mcp-server' });
+    expect(deleted).toMatchObject({ itemId: 'github-old', label: 'github-old' });
+
+    await expect(restoreDeletedEntity(deleted.id)).resolves.toMatchObject({ itemId: 'github-old' });
     expect(configs.map((config) => config.name)).toContain('github-old');
-    expect((await appStep('triage')).properties.boundServer).toBe('github-old');
+    expect((await readPersonaComposition(personaId))!.appIssues).toBeUndefined();
+    await expect(listTrash({ kind: 'mcp-server' })).resolves.toEqual([]);
   }));
 
   it('switches every place to another app, keeping tool choices, then deletes', () => isolated(async () => {

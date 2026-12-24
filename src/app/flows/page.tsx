@@ -44,9 +44,12 @@ import { Flow } from '@/frontend/types/flow/flow';
 import { flowService } from '@/frontend/services/flow';
 import { setEditBase, type EditConflict } from '@/frontend/services/sharedItems';
 import EditConflictDialog from '@/frontend/components/shared/sharedEditing/EditConflictDialog';
-import FlowDeleteDialog from '@/frontend/components/Flow/FlowDashboard/FlowDeleteDialog';
-import ConfirmDeleteDialog from '@/frontend/components/shared/ConfirmDeleteDialog';
-import type { FlowDeletePlan, FlowDeleteSummary, FlowUsage } from '@/shared/types/flow/flowUsage';
+import type { FlowDeleteSummary } from '@/shared/types/flow/flowUsage';
+import {
+  RecentlyDeletedMenu,
+  TrashUndoToast,
+  type DeletedNotice,
+} from '@/frontend/components/trash/TrashActions';
 import {
   remapFlowModelBindings,
   type FlowModelReplacementMap,
@@ -120,13 +123,6 @@ const FlowsPage = () => {
   // persisted just before the root on first save, so every subflowId resolves. Discarding
   // the draft discards these too.
   const [draftDescendants, setDraftDescendants] = useState<Flow[]>([]);
-  // A delete that needs the person's choices for the places still using the flow (#1389).
-  const [pendingDelete, setPendingDelete] = useState<{
-    usage: FlowUsage;
-    busy: boolean;
-    error: string | null;
-    notice: string | null;
-  } | null>(null);
   // Multi-user mode (#575): a save refused because someone else saved first.
   // The builder's save waits until the person chooses what to keep.
   const [flowConflict, setFlowConflict] = useState<{ conflict: EditConflict; flow: Flow } | null>(null);
@@ -169,6 +165,7 @@ const FlowsPage = () => {
     message: '',
     severity: 'info'
   });
+  const [deletedNotice, setDeletedNotice] = useState<DeletedNotice | null>(null);
 
   const showSnackbar = useCallback((message: string, severity: 'success' | 'error' | 'info' | 'warning' = 'info') => {
     log.debug('Showing snackbar', { message, severity });
@@ -489,10 +486,14 @@ const FlowsPage = () => {
     showSnackbar(t('flows.page.subflowCreated', { name: childFlow.name }), 'success');
   }, [showSnackbar, t]);
 
-  const finishDelete = (flowId: string, summary?: FlowDeleteSummary) => {
+  const finishDelete = (
+    flowId: string,
+    summary?: FlowDeleteSummary,
+    trashId?: string,
+    counts?: { runningCopies: number; needsReplacement: number; automations: number; flows: number },
+  ) => {
     log.debug('Flow deleted successfully');
     setFlows(prevFlows => prevFlows.filter(f => f.id !== flowId));
-    // Agents that called the deleted one now call the replacement.
     if (summary?.flows.length) {
       void flowService.loadFlows({ refresh: true }).then(setFlows).catch((error: unknown) => {
         log.warn('Could not reload agents after a delete', error);
@@ -500,41 +501,30 @@ const FlowsPage = () => {
     }
 
     if (selectedFlow === flowId) {
-      log.debug('Clearing selected flow as it was deleted');
       setSelectedFlow(null);
       router.replace('/flows');
     }
 
-    const paused = [...(summary?.pausedPersonas ?? []), ...(summary?.turnedOffAutomations ?? [])];
-    showSnackbar(paused.length > 0
-      ? t('flows.page.deletedPaused', { names: formatList(paused) })
-      : t('flows.page.deleted'), 'success');
+    if (trashId) {
+      const parts = [t('trash.deleted')];
+      if (counts?.runningCopies) parts.push(tp('trash.runningCopies', counts.runningCopies, { count: counts.runningCopies }));
+      if (counts?.needsReplacement) parts.push(tp('trash.needsReplacement', counts.needsReplacement, { count: counts.needsReplacement }));
+      setDeletedNotice({ trashId, message: parts.join(' ') });
+    } else {
+      showSnackbar(t('trash.deleted'), 'success');
+    }
   };
-
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const confirmDeleteFlow = flows.find(flow => flow.id === confirmDeleteId);
-  const requestDeleteFlow = (flowId: string) => setConfirmDeleteId(flowId);
 
   const handleDeleteFlow = async (flowId: string) => {
     if (deletingFlowIdsRef.current.has(flowId)) return;
     deletingFlowIdsRef.current.add(flowId);
-    log.info('Deleting flow', { flowId });
     try {
       const result = await flowService.deleteFlow(flowId);
-
-      // Personas, automations or other agents still use it: ask what happens
-      // to each place instead of refusing (#1389).
-      if (!result.success && result.usage) {
-        setPendingDelete({ usage: result.usage, busy: false, error: null, notice: null });
-        return;
-      }
-      // Any other refusal keeps the flow in the list and says why.
       if (!result.success) {
-        log.warn('Flow delete was refused', { flowId, error: result.error });
         showSnackbar(result.error || t('flows.page.deleteFailed'), 'error');
         return;
       }
-      finishDelete(flowId);
+      finishDelete(flowId, result.summary, result.trashId, result.counts);
     } catch (error) {
       log.error('Error deleting flow', error);
       showSnackbar(t('flows.page.deleteFailed'), 'error');
@@ -543,27 +533,7 @@ const FlowsPage = () => {
     }
   };
 
-  const confirmDelete = async (plan: FlowDeletePlan) => {
-    if (!pendingDelete) return;
-    const flowId = pendingDelete.usage.flowId;
-    setPendingDelete(current => current && { ...current, busy: true, error: null });
-    const result = await flowService.deleteFlow(flowId, plan);
-    if (result.success) {
-      setPendingDelete(null);
-      finishDelete(flowId, result.summary);
-      return;
-    }
-    if (result.usage) {
-      setPendingDelete({
-        usage: result.usage,
-        busy: false,
-        error: null,
-        notice: result.usageChanged ? t('flows.delete.changed') : null,
-      });
-      return;
-    }
-    setPendingDelete(current => current && { ...current, busy: false, error: result.error || t('flows.page.deleteFailed') });
-  };
+  const requestDeleteFlow = (flowId: string) => { void handleDeleteFlow(flowId); };
   
   const handleSetFlowFolder = useCallback(async (flowId: string, folder: string | undefined) => {
     log.info('Setting flow folder', { flowId, folder });
@@ -968,6 +938,10 @@ const FlowsPage = () => {
         actions={
           !isEditing ? (
             <>
+            <RecentlyDeletedMenu
+              kind="flow"
+              onRestored={async () => setFlows(await flowService.loadFlows({ refresh: true }))}
+            />
             <Tooltip title={t('flows.page.aiHelp')} describeChild>
               <Button
                 variant="contained"
@@ -1068,20 +1042,10 @@ const FlowsPage = () => {
         onGenerated={handleGenerated}
       />
 
-      <ConfirmDeleteDialog
-        name={confirmDeleteFlow ? confirmDeleteFlow.name : null}
-        confirmLabel={t('flows.card.delete')}
-        onCancel={() => setConfirmDeleteId(null)}
-        onConfirm={() => { if (confirmDeleteId) void handleDeleteFlow(confirmDeleteId); setConfirmDeleteId(null); }}
-      />
-      <FlowDeleteDialog
-        usage={pendingDelete?.usage ?? null}
-        flows={flows}
-        busy={pendingDelete?.busy ?? false}
-        error={pendingDelete?.error ?? null}
-        notice={pendingDelete?.notice ?? null}
-        onCancel={() => setPendingDelete(null)}
-        onConfirm={(plan) => void confirmDelete(plan)}
+      <TrashUndoToast
+        notice={deletedNotice}
+        onClose={() => setDeletedNotice(null)}
+        onRestored={async () => setFlows(await flowService.loadFlows({ refresh: true }))}
       />
 
     </Box>

@@ -27,6 +27,8 @@ import {
 } from '@/shared/types/plannedExecution';
 import { resolveAutoNodeLabel } from '@/shared/utils/nodeLabel';
 import { createLogger } from '@/utils/logger';
+import { discardTrashItem, putInTrash } from '@/backend/services/trash';
+import { activeServerLeaseCount } from '@/backend/services/mcp/mcpLeasePool';
 
 const log = createLogger('backend/services/mcp/serverDeletion');
 
@@ -55,9 +57,14 @@ async function schedulerService() {
   return (await import('@/backend/services/scheduler')).getSchedulerService();
 }
 
-async function readConfigs(): Promise<MCPServerConfig[] | null> {
-  const configs = await loadServerConfigs();
-  return Array.isArray(configs) ? configs : null;
+async function readConfigs(): Promise<MCPServerConfig[]> {
+  let delay = 10;
+  while (true) {
+    const configs = await loadServerConfigs();
+    if (Array.isArray(configs)) return configs;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    delay = Math.min(delay * 2, 1000);
+  }
 }
 
 function boundSteps(flow: Pick<Flow, 'nodes'>, serverName: string): number {
@@ -83,7 +90,6 @@ const automationKey = (executionId: string, role: McpServerAutomationRole) => `a
 /** Every place that uses `serverName`, or `null` when no such app is configured. */
 export async function findMcpServerUsage(serverName: string): Promise<McpServerUsage | null> {
   const configs = await readConfigs();
-  if (!configs) throw new Error('Connected Apps could not be read right now. Try again in a moment.');
   if (!configs.some((config) => config.name === serverName)) return null;
   const uses: McpServerUse[] = [];
 
@@ -231,32 +237,143 @@ async function removeServerConfig(serverName: string): Promise<{ success: boolea
   } catch (error) {
     // The config may have been removed before the follow-up cleanup failed.
     const configs = await readConfigs();
-    if (configs && !configs.some((config) => config.name === serverName)) return { success: true };
+    if (!configs.some((config) => config.name === serverName)) return { success: true };
     return { success: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
 
+async function serverTrashPayload(
+  config: MCPServerConfig,
+  usage: McpServerUsage,
+) {
+  const flowIds = [...new Set(usage.uses.flatMap((use) => (
+    use.place.kind === 'flow' ? [use.place.flowId] : []
+  )))];
+  const automationIds = [...new Set(usage.uses.flatMap((use) => (
+    use.place.kind === 'automation' ? [use.place.executionId] : []
+  )))];
+  const personaIds = new Set(usage.uses.flatMap((use) => (
+    use.place.kind === 'persona-app' ? [use.place.personaId] : []
+  )));
+  const scheduler = await schedulerService();
+  return {
+    item: structuredClone(config),
+    usage: structuredClone(usage),
+    references: {
+      flows: (await Promise.all(flowIds.map((id) => flowService.getFlow(id))))
+        .filter((item): item is Flow => Boolean(item)),
+      automations: (await Promise.all(automationIds.map((id) => scheduler.get(id))))
+        .filter((item): item is PlannedExecution => Boolean(item)),
+      personas: (await listPersonas()).filter((persona) => personaIds.has(persona.id)),
+    },
+  };
+}
+
+async function deleteServerWithoutPlan(
+  config: MCPServerConfig,
+  usage: McpServerUsage,
+  editor: SharedEditor | null,
+  trashParentId?: string,
+): Promise<McpServerDeleteOutcome> {
+  const payload = await serverTrashPayload(config, usage);
+  const needsReplacement = [...new Set(usage.uses.flatMap((use) => (
+    use.place.kind === 'persona-app' ? [use.place.personaName] : []
+  )))];
+  const runningCopies = activeServerLeaseCount(config.name);
+  const trash = await putInTrash({
+    kind: 'mcp-server',
+    itemId: config.name,
+    label: config.name,
+    payload,
+    ...(trashParentId ? { parentId: trashParentId } : {}),
+    counts: {
+      runningCopies,
+      needsReplacement: needsReplacement.length,
+      automations: new Set(usage.uses.flatMap((use) => (
+        use.place.kind === 'automation' ? [use.place.executionId] : []
+      ))).size,
+      flows: usage.uses.filter((use) => use.place.kind === 'flow').length,
+    },
+  });
+  const before = editor ? await loadSharedItem('mcp-server', config.name) : null;
+  const deleted = await removeServerConfig(config.name);
+  if (!deleted.success) {
+    await discardTrashItem(trash.id);
+    return { status: 'refused', error: deleted.error || 'Failed to delete the app.' };
+  }
+  await recordChange(editor, { kind: 'mcp-server', itemId: config.name, action: 'deleted', before, after: null });
+
+  const summary: McpServerDeleteSummary = {
+    runningCopies,
+    flows: [],
+    personas: [],
+    automations: [],
+    turnedOffAutomations: [],
+    needsReplacement,
+    trashId: trash.id,
+  };
+  for (const use of usage.uses) {
+    if (use.place.kind !== 'flow') continue;
+    const error = await rewriteSavedFlow(
+      use.place.flowId,
+      (flow) => boundSteps(flow, config.name) > 0,
+      (flow) => rewriteBoundSteps(flow, config.name, null),
+      editor,
+    );
+    if (error) {
+      log.warn('Connected App was deleted but a flow still needs its app removed', {
+        serverName: config.name,
+        flowId: use.place.flowId,
+        error,
+      });
+      continue;
+    }
+    summary.flows.push(use.place.flowName);
+  }
+
+  const scheduler = await schedulerService();
+  for (const use of usage.uses) {
+    if (use.place.kind !== 'automation') continue;
+    const execution = await scheduler.get(use.place.executionId);
+    if (!execution || !automationRole(execution, config.name)) continue;
+    const updated = await scheduler.update(execution.id, withAutomationStarter({ enabled: false }));
+    if (updated.error) {
+      log.warn('Connected App was deleted but an automation still needs to be turned off', {
+        serverName: config.name,
+        executionId: execution.id,
+        error: updated.error,
+      });
+      continue;
+    }
+    summary.automations.push(execution.name);
+    if (execution.enabled) summary.turnedOffAutomations.push(execution.name);
+  }
+  return { status: 'deleted', summary };
+}
+
 /**
- * Carry out the person's choices, then delete the app. Without a plan the app
- * is deleted only when nothing uses it; otherwise the answer lists the places
- * so the page can ask.
+ * Carry out a legacy delete plan, or delete immediately and heal every place
+ * automatically when no plan was sent.
  */
 export async function deleteMcpServerAndMoveUses(
   serverName: string,
   plan: DeletePlan | null,
   editor: SharedEditor | null,
+  trashParentId?: string,
 ): Promise<McpServerDeleteOutcome> {
   const configs = await readConfigs();
-  if (!configs) return { status: 'refused', error: 'Connected Apps could not be read right now. Nothing was deleted. Try again in a moment.' };
   const usage = await findMcpServerUsage(serverName);
   if (!usage) return { status: 'not-found' };
-  if (usage.uses.length > 0 && !plan) return { status: 'in-use', usage, changed: false };
-  const effectivePlan: DeletePlan = plan ?? { choices: {} };
+  const original = configs.find((config) => config.name === serverName);
+  if (!original) return { status: 'not-found' };
+  if (!plan) return deleteServerWithoutPlan(original, usage, editor, trashParentId);
+  const effectivePlan: DeletePlan = plan;
   if (!planAnswersEvery(usage.uses, effectivePlan)) return { status: 'in-use', usage, changed: true };
   const replacementError = checkReplacements(usage, effectivePlan, configs);
   if (replacementError) return { status: 'refused', error: replacementError };
 
-  const summary: McpServerDeleteSummary = { flows: [], personas: [], automations: [], turnedOffAutomations: [] };
+  const summary: McpServerDeleteSummary = { runningCopies: activeServerLeaseCount(serverName), flows: [], personas: [], automations: [], turnedOffAutomations: [], needsReplacement: [], trashId: '' };
+  const payload = await serverTrashPayload(original, usage);
 
   for (const use of usage.uses) {
     if (use.place.kind !== 'flow') continue;
@@ -305,11 +422,20 @@ export async function deleteMcpServerAndMoveUses(
   if (!remaining) return { status: 'not-found' };
   if (remaining.uses.length > 0) return { status: 'in-use', usage: remaining, changed: true };
 
+  const trash = await putInTrash({
+    kind: 'mcp-server',
+    itemId: serverName,
+    label: serverName,
+    payload,
+    ...(trashParentId ? { parentId: trashParentId } : {}),
+  });
   const before = editor ? await loadSharedItem('mcp-server', serverName) : null;
   const result = await removeServerConfig(serverName);
   if (!result.success) {
+    await discardTrashItem(trash.id);
     return { status: 'refused', error: notDeleted(result.error || 'Failed to delete the app.') };
   }
+  summary.trashId = trash.id;
   await recordChange(editor, { kind: 'mcp-server', itemId: serverName, action: 'deleted', before, after: null });
   log.info('Connected App deleted after moving the places that used it', {
     serverName,

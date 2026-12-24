@@ -1,8 +1,8 @@
 /**
  * Where a Connected App (MCP server) is still used, and what the person chose
- * for each place before it is deleted (#1389). Deleting a used app moves every
- * place first and deletes the app last, so nothing is left pointing at an app
- * that is gone.
+ * for each place before it is deleted (#1389). A request without a plan deletes
+ * immediately and repairs each place automatically. Old callers can still give
+ * answers first.
  */
 import type { DeletePlan } from '@/shared/types/deletePlan';
 
@@ -59,10 +59,15 @@ export interface McpServerInUseResponse {
   changed?: boolean;
 }
 
-/** What a delete with a plan changed besides removing the app. */
+/** What deletion changed besides removing the app. */
 export interface McpServerDeleteSummary {
+  runningCopies: number;
   flows: string[];
   personas: string[];
   automations: string[];
   turnedOffAutomations: string[];
+  /** Personas that keep the app reference and show that another app is needed. */
+  needsReplacement: string[];
+  /** Trash entry used by Undo and Recently deleted. */
+  trashId: string;
 }

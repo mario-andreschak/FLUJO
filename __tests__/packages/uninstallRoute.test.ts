@@ -26,7 +26,15 @@ jest.mock('@/utils/encryption/lockGate', () => ({
 import { POST } from '@/app/api/packages/uninstall/route';
 import { GET as installedGet } from '@/app/api/packages/installed/route';
 
-const summary = { packageName: 'my-pkg', ok: true, hasErrors: false, removed: [], skipped: [], errors: [] };
+const summary = {
+  packageName: 'my-pkg',
+  ok: true,
+  hasErrors: false,
+  removed: [],
+  skipped: [],
+  errors: [],
+  deleteImpact: { runningCopies: 2, needsReplacement: 1, automations: 3, flows: 4 },
+};
 const previousExposureMode = process.env.FLUJO_EXPOSURE_MODE;
 
 const post = (body: unknown, headers: Record<string, string> = { host: 'localhost:4200' }) => {
@@ -55,7 +63,22 @@ describe('POST /api/packages/uninstall', () => {
   it('uninstalls a package on a local request and returns the summary', async () => {
     const res = await post({ packageName: 'my-pkg' });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(summary);
+    expect(await res.json()).toEqual({
+      packageName: 'my-pkg',
+      ok: true,
+      hasErrors: false,
+      removed: [],
+      skipped: [],
+      errors: [],
+      counts: {
+        removed: 0,
+        skipped: 0,
+        runningCopies: 2,
+        needsReplacement: 1,
+        automations: 3,
+        flows: 4,
+      },
+    });
     expect(uninstallPackageMock).toHaveBeenCalledWith('my-pkg', {
       allowPersonaPlannedExecutions: false,
       plan: null,

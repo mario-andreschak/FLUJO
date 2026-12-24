@@ -20,6 +20,7 @@ jest.mock('@/backend/services/flow', () => ({
 }));
 const store: Record<string, unknown> = {};
 jest.mock('@/utils/storage/backend', () => ({
+  runInWriteChain: async (_key: string, task: () => Promise<unknown>) => task(),
   // No Personas: deleting a server looks for Personas that use it.
   listCollectionItems: jest.fn(async () => []),
   saveItem: jest.fn(async (key: string, value: unknown) => { store[key] = value; }),
@@ -60,7 +61,7 @@ afterEach(async () => {
   await privateFixture?.restore();
 });
 
-it('removes a deleted bundle server\'s folder, but not a hand-made server\'s folder', async () => {
+it('keeps a deleted bundle server folder available for restore', async () => {
   const bundleDir = mcpbInstallDir('hello');
   const handMadeDir = mcpbInstallDir('hand-made');
   for (const dir of [bundleDir, handMadeDir]) {
@@ -74,7 +75,7 @@ it('removes a deleted bundle server\'s folder, but not a hand-made server\'s fol
 
   const removed = await deleteServer(makeLocalRequest(), { params: Promise.resolve({ name: 'hello' }) });
   expect(removed.status).toBe(200);
-  await expect(fs.access(bundleDir)).rejects.toThrow();
+  await expect(fs.access(path.join(bundleDir, 'server', 'index.js'))).resolves.toBeUndefined();
 
   const kept = await deleteServer(makeLocalRequest(), { params: Promise.resolve({ name: 'hand-made' }) });
   expect(kept.status).toBe(200);

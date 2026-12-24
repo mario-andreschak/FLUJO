@@ -38,6 +38,9 @@ import { PersonaDomainBusyError } from '@/backend/services/enduringAgents/domain
 import { releasePersonaFlow } from '@/backend/services/enduringAgents/personaFlowRelease';
 import { flowService } from '@/backend/services/flow';
 import { deleteFlowAndMoveUses, findFlowUsage } from '@/backend/services/flow/flowDeletion';
+import { rewriteSavedFlow } from '@/backend/services/flow/flowRewrite';
+import { listTrash } from '@/backend/services/trash';
+import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
 
@@ -84,20 +87,26 @@ describe('deleting a flow that is still used', () => {
     expect(await flowService.getFlow('lonely')).toBeNull();
   }));
 
-  it('lists the Persona and keeps the flow when no choice was sent', () => isolated(async () => {
+  it('deletes at once without a plan and leaves the Persona asking for a replacement', () => isolated(async () => {
     const { personaId } = await personaOnCore('Jim', 'research', 'jim');
 
     const outcome = await deleteFlowAndMoveUses('research', null, null);
 
-    expect(outcome).toMatchObject({ status: 'in-use', changed: false });
-    if (outcome.status !== 'in-use') throw new Error('expected in-use');
-    expect(outcome.usage.uses).toEqual([expect.objectContaining({
-      key: `persona:${personaId}:core`,
-      place: { kind: 'persona-core', personaId, personaName: 'Jim' },
-      canRemove: true,
-      removePauses: true,
-    })]);
+    expect(outcome).toMatchObject({
+      status: 'deleted',
+      summary: { needsReplacement: ['Jim'] },
+    });
+    expect(await flowService.getFlow('research')).toBeNull();
+    expect((await getPersona(personaId))!.composition?.coreBinding)
+      .toEqual({ mode: 'shared', sharedFlowRef: 'research' });
+    expect((await readPersonaComposition(personaId))!.core?.readiness.state).toBe('missing');
+    const [deleted] = await listTrash({ kind: 'flow' });
+    expect(deleted).toMatchObject({ itemId: 'research', label: 'Shared research' });
+
+    await expect(restoreDeletedEntity(deleted.id)).resolves.toMatchObject({ itemId: 'research' });
     expect(await flowService.getFlow('research')).not.toBeNull();
+    expect((await readPersonaComposition(personaId))!.core?.readiness.state).not.toBe('missing');
+    await expect(listTrash({ kind: 'flow' })).resolves.toEqual([]);
   }));
 
   it('switches one Persona to another flow and deletes', () => isolated(async () => {
@@ -306,18 +315,38 @@ describe('deleting a flow that is still used', () => {
     expect((await getPersona(jim.personaId))!.composition?.coreFlowRef).toBe('research');
   }));
 
-  it('keeps the flow and says so when a Persona stays busy past the wait', () => isolated(async () => {
+  it('keeps waiting when a Persona is still working', () => isolated(async () => {
     const jim = await personaOnCore('Jim', 'research', 'jim');
     await saveShared(jim.template, 'research-v2', 'Research v2');
+    const callsBefore = jest.mocked(releasePersonaFlow).mock.calls.length;
     jest.mocked(releasePersonaFlow).mockRejectedValueOnce(new PersonaDomainBusyError(jim.personaId));
 
     const outcome = await deleteFlowAndMoveUses('research', {
       choices: { [`persona:${jim.personaId}:core`]: { replaceWith: 'research-v2' } },
     }, null);
 
-    expect(outcome).toMatchObject({ status: 'refused', busy: true });
-    if (outcome.status === 'refused') expect(outcome.error).toContain('Persona "Jim" is working right now');
-    expect(await flowService.getFlow('research')).not.toBeNull();
+    expect(outcome).toMatchObject({ status: 'deleted' });
+    expect(releasePersonaFlow).toHaveBeenCalledTimes(callsBefore + 2);
+    expect(await flowService.getFlow('research')).toBeNull();
+  }));
+
+  it('keeps merging when other saves race more than three times', () => isolated(async () => {
+    const template = (await createPersonaFromRole({ name: 'Writer', idempotencyKey: 'writer' }))
+      .behaviorRevisions[0].flowSnapshot as Flow;
+    const saved = await saveShared(template, 'changing-parent', 'Changing parent');
+    const save = jest.spyOn(flowService, 'saveFlow');
+    for (let index = 0; index < 4; index += 1) {
+      save.mockResolvedValueOnce({ success: false, error: 'Flow changed since inspection.' });
+    }
+    save.mockResolvedValueOnce({ success: true });
+
+    await expect(rewriteSavedFlow(
+      saved.id,
+      () => true,
+      (flow) => ({ ...flow, name: 'Merged parent' }),
+      null,
+    )).resolves.toBeNull();
+    expect(save).toHaveBeenCalledTimes(5);
   }));
 
   it('refuses a Persona-owned replacement before changing anything', () => isolated(async () => {

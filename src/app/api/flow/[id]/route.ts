@@ -180,8 +180,26 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
         return json(flowInUseBody(outcome.usage, outcome.changed), 409);
       case 'refused':
         return json({ error: outcome.error, code: outcome.busy ? 'PERSONA_BUSY' : 'FLOW_DELETE_REFUSED' }, 409);
-      case 'deleted':
-        return plan ? json({ deleted: true, summary: outcome.summary }, 200) : new Response(null, { status: 204 });
+      case 'deleted': {
+        const counts = {
+          runningCopies: 0,
+          needsReplacement: outcome.summary.needsReplacement.length,
+          automations: outcome.summary.automations.length,
+          flows: outcome.summary.flows.length,
+        };
+        return plan
+          ? json({ deleted: true, summary: outcome.summary, counts }, 200)
+          : new Response(null, {
+              status: 204,
+              headers: {
+                'X-FLUJO-Trash-Id': outcome.summary.trashId,
+                'X-FLUJO-Running-Copies': String(counts.runningCopies),
+                'X-FLUJO-Needs-Replacement': String(counts.needsReplacement),
+                'X-FLUJO-Automations': String(counts.automations),
+                'X-FLUJO-Flows': String(counts.flows),
+              },
+            });
+      }
     }
   } catch (error) {
     log.error('Error handling DELETE request', error);

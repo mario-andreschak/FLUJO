@@ -47,6 +47,7 @@ jest.mock('@/backend/services/flow', () => ({
 // In-memory storage so the backend service never touches disk.
 const store: Record<string, unknown> = {};
 jest.mock('@/utils/storage/backend', () => ({
+  runInWriteChain: async (_key: string, task: () => Promise<unknown>) => task(),
   // No Personas: deleting a server looks for Personas that use it.
   listCollectionItems: jest.fn(async () => []),
   saveItem: jest.fn(async (key: string, val: unknown) => { store[key] = val; }),
@@ -164,7 +165,10 @@ describe('MCP REST API', () => {
 
     const del = await deleteServer(req(), ctx('srv1'));
     expect(del.status).toBe(200);
-    await expect(del.json()).resolves.toEqual({ success: true });
+    await expect(del.json()).resolves.toMatchObject({
+      success: true,
+      counts: { runningCopies: 0, needsReplacement: 0, automations: 0, flows: 0 },
+    });
 
     const afterList = (await (await listServers()).json()) as MCPServerConfig[];
     expect(afterList).toEqual([]);

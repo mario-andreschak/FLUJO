@@ -73,6 +73,8 @@ export enum StorageKey {
   // entities each installed package created, so re-installs are idempotent and
   // the status endpoint can report the last outcome. Never stores secret values.
   PACKAGE_INSTALLS = 'package_installs',
+  /** Complete deleted records and their reference snapshots, retained for 30 days. */
+  TRASH = 'trash',
   // Experimental features toggle (issue #184): a single boolean gating
   // in-progress/unstable UI (e.g. the Waves nav entry). UI-only flag.
   EXPERIMENTAL_SETTINGS = 'experimental_settings',
@@ -138,6 +140,7 @@ export const StorageKeys = {
   MCP_SHIPPED_FLUJO_REPAIR_MIGRATION_V7: StorageKey.MCP_SHIPPED_FLUJO_REPAIR_MIGRATION_V7,
   MCP_SHIPPED_BASH_REPAIR_MIGRATION_V8: StorageKey.MCP_SHIPPED_BASH_REPAIR_MIGRATION_V8,
   PACKAGE_INSTALLS: StorageKey.PACKAGE_INSTALLS,
+  TRASH: StorageKey.TRASH,
   EXPERIMENTAL_SETTINGS: StorageKey.EXPERIMENTAL_SETTINGS,
   REGISTRY_ACCOUNT: StorageKey.REGISTRY_ACCOUNT,
   REGISTRY_SETTINGS: StorageKey.REGISTRY_SETTINGS,

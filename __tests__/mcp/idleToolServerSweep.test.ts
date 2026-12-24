@@ -47,7 +47,7 @@ import {
   markConnected,
   peekRuntime,
 } from '@/backend/services/mcp/lifecycleCoordinator';
-import { acquireLease, holdServers, sweepIdleServers, withServersHeld } from '@/backend/services/mcp/mcpLeasePool';
+import { activeServerLeaseCount, acquireLease, cancelServerRetirement, holdServers, retireServerWhenIdle, sweepIdleServers, withServersHeld } from '@/backend/services/mcp/mcpLeasePool';
 import { NOT_RUNNING_MESSAGE } from '@/backend/services/mcp/serverStatus';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
@@ -105,6 +105,23 @@ describe('closing tool servers nobody uses', () => {
     for (const pid of startedPids()) if (alive(pid)) process.kill(pid);
     fs.rmSync(dir, { recursive: true, force: true });
     jest.restoreAllMocks();
+  });
+
+  it('lets an active call finish after deletion and retires the app when its lease releases', async () => {
+    const acquired = await acquireLease(service, 'tools');
+    expect(acquired.success).toBe(true);
+    expect(activeServerLeaseCount('tools')).toBe(1);
+    const disconnect = jest.spyOn(service, 'disconnectServer');
+
+    retireServerWhenIdle(service, 'tools');
+    await nextTurn();
+    expect(disconnect).not.toHaveBeenCalled();
+    await expect(acquireLease(service, 'tools')).resolves.toMatchObject({ success: false });
+
+    acquired.lease!.release();
+    expect(activeServerLeaseCount('tools')).toBe(0);
+    await waitUntil(() => disconnect.mock.calls.length > 0);
+    cancelServerRetirement('tools');
   });
 
   it('closes a server started by first use once it sat idle, and starts it again on the next call', async () => {

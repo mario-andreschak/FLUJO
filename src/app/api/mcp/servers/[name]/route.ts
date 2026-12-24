@@ -162,9 +162,16 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
         return json({ success: false, ...mcpServerInUseBody(outcome.usage, outcome.changed) }, 409);
       case 'refused':
         return json({ success: false, error: outcome.error, code: 'MCP_SERVER_DELETE_REFUSED' }, 409);
-      case 'deleted':
+      case 'deleted': {
         log.info(`Successfully deleted config for ${name}`);
-        return json({ success: true, ...(plan ? { summary: outcome.summary } : {}) }, 200);
+        const counts = {
+          runningCopies: outcome.summary.runningCopies,
+          needsReplacement: outcome.summary.needsReplacement.length,
+          automations: outcome.summary.automations.length,
+          flows: outcome.summary.flows.length,
+        };
+        return json({ success: true, summary: outcome.summary, counts }, 200);
+      }
     }
   } catch (error) {
     log.error('Error handling DELETE request', error);
