@@ -315,7 +315,11 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
 
   // The conversation's approval setting (single source of truth, #1284 R2): a
   // request that says nothing keeps the saved value, one that says on or off saves it.
-  sharedState.requireApproval = approvalSettingForRun(requireApproval, sharedState.requireApproval);
+  // An answer that goes on after a pause brings what its chat said a moment ago; the
+  // person can have changed it since.
+  sharedState.requireApproval = approvalSettingForRun(
+    resumingPausedLogicalRun ? undefined : requireApproval, sharedState.requireApproval,
+  );
 
   // Tag the invocation origin and derive the run-local unattended flag from it
   // (issue #339).
