@@ -29,16 +29,6 @@ export interface UpdateCommitsPreview {
   commits: Array<{ sha: string; message: string }>;
 }
 
-export interface PullUpdateResult {
-  success: boolean;
-  oldSha?: string;
-  newSha?: string;
-  updated?: boolean;
-  /** The branch that holds the changes the person had made to the files. */
-  keptAs?: string;
-  error?: string;
-}
-
 // Checks hit the network (git ls-remote per repository), so results are cached
 // for a while. A manual re-check or a completed update bypasses the cache.
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -99,27 +89,6 @@ export async function checkServerUpdates(
 }
 
 /**
- * Pull the latest commit into a cloned repository (shallow fetch + hard reset,
- * handled server-side). Untracked files like a user-created .env survive.
- */
-export async function pullServerUpdate(path: string): Promise<PullUpdateResult> {
-  try {
-    const response = await fetch('/api/git', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'pullUpdates', savePath: path }),
-    });
-    const result = await response.json();
-    if (!response.ok) {
-      return { success: false, error: result.error || 'Failed to pull updates' };
-    }
-    return { success: true, oldSha: result.oldSha, newSha: result.newSha, updated: result.updated, keptAs: result.keptAs };
-  } catch (error) {
-    return { success: false, error: (error as Error).message || 'Failed to pull updates' };
-  }
-}
-
-/**
  * Best-effort preview of what an update contains, via GitHub's compare API.
  * Returns null for non-GitHub remotes, rate-limited responses, or any failure —
  * the update flow works without it.
@@ -160,9 +129,4 @@ export async function fetchUpdateCommitsPreview(
     log.debug('GitHub compare preview failed (non-fatal)', error);
     return null;
   }
-}
-
-/** Short display form of a commit SHA. */
-export function shortSha(sha?: string): string {
-  return sha ? sha.slice(0, 7) : '';
 }

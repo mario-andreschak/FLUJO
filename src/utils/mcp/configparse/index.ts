@@ -1,5 +1,3 @@
-'use client';
-
 import { ConfigParseOptions, ConfigParseResult } from './types';
 import { parseTypeScriptConfig } from './typescript';
 import { parsePythonConfig } from './python';
@@ -7,6 +5,7 @@ import { parseJavaConfig } from './java';
 import { parseKotlinConfig } from './kotlin';
 import { createLogger } from '@/utils/logger';
 import { configFromReadme } from './readme';
+import { readFile } from './utils';
 import { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { isPublishedPackageRunner } from '@/utils/mcp/explicitStdioConfig';
 
@@ -130,45 +129,15 @@ export async function parseRepositoryConfig(options: ConfigParseOptions): Promis
  */
 async function parseReadmeConfig(repoPath: string, repoName: string): Promise<ConfigParseResult> {
   try {
-    // Construct the README path
-    const readmePath = `${repoPath}/README.md`;
-    
-    // Prepare request body with savePath parameter
-    const requestBody = {
-      action: 'readFile',
-      savePath: readmePath,
-    };
-    
-    // Call the server-side API to read the README file
-    const readmeResponse = await fetch('/api/git', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(requestBody),
-    });
-    
-    if (!readmeResponse.ok) {
-      log.debug(`Failed to read README file from ${repoPath}`);
+    const readme = await readFile(repoPath, 'README.md');
+    if (!readme) {
+      log.debug(`No README file to read in ${repoPath}`);
       return {
         detected: false,
         language: 'unknown',
         message: {
           type: 'warning',
           text: 'No README file found in the repository.'
-        }
-      };
-    }
-    
-    const readmeResult = await readmeResponse.json();
-    if (!readmeResult.content) {
-      log.debug(`README file is empty in ${repoPath}`);
-      return {
-        detected: false,
-        language: 'unknown',
-        message: {
-          type: 'warning',
-          text: 'README file is empty.'
         }
       };
     }
@@ -187,7 +156,7 @@ async function parseReadmeConfig(repoPath: string, repoName: string): Promise<Co
     };
     
     // Parse README content
-    const parseResult = configFromReadme(readmeResult.content, defaultConfig, repoName);
+    const parseResult = configFromReadme(readme, defaultConfig, repoName);
     
     if (parseResult.config && 
         ((parseResult.config.transport === 'stdio' && parseResult.config.command) || 

@@ -1,6 +1,7 @@
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { mcpService } from '@/frontend/services/mcp';
+import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import { app } from './app';
 import { boxes, renderPage, rowNames, rows } from './appsPage';
 
@@ -407,4 +408,58 @@ describe('adding', () => {
     await waitFor(() => expect(window.location.search).toBe('?server=search'));
     expect(await heading('search')).toBeInTheDocument();
   });
+});
+
+describe('an app that FLUJO updates', () => {
+  const during = (installation: object) => ({ mail: { status: 'disconnected', installation: { id: '1', kind: 'update', ...installation } as AppInstallation } });
+
+  it('shows the same in the list and beside it, and can be stopped by anybody', async () => {
+    const { endInstallation, flujo, stream } = renderPage([app('mail')], { statuses: during({ state: 'running', step: 'install' }) });
+    await heading('mail');
+    expect(screen.getAllByText('Installing')).toHaveLength(2);
+    const log = jest.spyOn(mcpService, 'readInstallationLog').mockResolvedValue({ text: 'added 10 packages', next: 17 });
+    click(screen.getByRole('button', { name: 'What the program wrote' }));
+    expect(await screen.findByText('added 10 packages')).toBeInTheDocument();
+    expect(log).toHaveBeenCalledWith('mail', 0);
+    click(screen.getByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(endInstallation).toHaveBeenCalledWith('mail'));
+    flujo.statuses = {};
+    act(() => stream.changed('servers'));
+    await waitFor(() => expect(screen.queryAllByText('Installing')).toHaveLength(0), SOON);
+  });
+
+  it('offers to install a new version that is here but not installed', async () => {
+    const { install } = renderPage([app('mail')], { statuses: during({ state: 'failed', error: 'npm ERR! 404', needsInstall: true }) });
+    await heading('mail');
+    expect(screen.getAllByText('The new version is here but not installed')).toHaveLength(2);
+    click(screen.getAllByRole('button', { name: 'Install now' })[0]);
+    await waitFor(() => expect(install).toHaveBeenCalledWith('mail', 'install'));
+  });
+
+  it('says which folder of the link is not in the repository', async () => {
+    renderPage([app('mail')], { statuses: during({ kind: 'install', state: 'failed', error: 'no folder', missingFolder: 'src/mail', needsInstall: true }) });
+    expect(await screen.findByText('The repository has no folder “src/mail”. Check the link.')).toBeInTheDocument();
+  });
+
+  it('says that the version before is back, until the person has read it', async () => {
+    const { endInstallation } = renderPage([app('mail')], { statuses: during({ state: 'failed', error: 'npm ERR! 404' }) });
+    const alert = (await screen.findByText(/The version before is back/)).closest('[role="alert"]') as HTMLElement;
+    expect(alert).toHaveTextContent('npm ERR! 404');
+    click(within(alert).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(endInstallation).toHaveBeenCalledWith('mail'));
+  });
+});
+
+it('adds an app from GitHub at once and shows it, without waiting for its installation', async () => {
+  const { flujo } = renderPage([], { address: '/mcp?add=menu' });
+  jest.spyOn(mcpService, 'installFromRepository').mockImplementation(async () => {
+    flujo.apps = [app('notes')];
+    flujo.statuses = { notes: { status: 'disconnected', installation: { id: '1', kind: 'install', isNew: true, state: 'running', step: 'download' } } };
+    return { name: 'notes' };
+  });
+  type(await wantedField(), 'https://github.com/acme/notes');
+  click(await screen.findByRole('button', { name: /github\.com\/acme\/notes/ }));
+  click(await screen.findByRole('button', { name: 'Download and set up' }));
+  await waitFor(() => expect(window.location.search).toBe('?server=notes'));
+  expect(await screen.findAllByText('Downloading')).toHaveLength(2);
 });

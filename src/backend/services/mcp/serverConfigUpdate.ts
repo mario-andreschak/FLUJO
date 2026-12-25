@@ -14,7 +14,7 @@ import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn"
 import { mayRunBeside, pinServer, retireServer, unpinServer } from "./mcpLeasePool";
 import { rememberServerRename } from "./renamedServers";
 import { forgetRetiringServer } from "./retiringServers";
-import { peekRuntime } from "./lifecycleCoordinator";
+import { ALWAYS_ON_PIN, peekRuntime } from "./lifecycleCoordinator";
 import { moveToolCount } from "./toolCounts";
 import {
   hasMaskedStoredHeaders,
@@ -25,6 +25,7 @@ import {
 } from "@/utils/mcp/headerDestination";
 import { McpRuntimeAuthorityRetirementError } from "./connection";
 import { launchChangeRefused } from './launchChange';
+import { isResting } from './restingApps';
 
 const log = createLogger('backend/services/mcp/serverConfigUpdate');
 
@@ -168,9 +169,9 @@ export async function updateServerConfig(
   }
 
   if (isRename || (config.alwaysOn === true) !== (updatedConfig.alwaysOn === true)) {
-    unpinServer(serverName, "always-on");
+    unpinServer(serverName, ALWAYS_ON_PIN);
     if (updatedConfig.alwaysOn === true) {
-      pinServer(updatedConfig.name, "always-on");
+      pinServer(updatedConfig.name, ALWAYS_ON_PIN);
       if (!updatedConfig.disabled) void host.connectServer(updatedConfig.name);
     }
   }
@@ -363,6 +364,9 @@ export async function handleConnectionStateChange(
     `handleConnectionStateChange: Entering method for server ${serverName}`,
   );
 
+  // Its files change right now. Whoever changes them starts it afterwards, with the settings it has then.
+  if (!config.disabled && await isResting(config)) return;
+
   // Global-aware: the live client may exist only in the shared recovery map
   // (owned by another module instance). A local clients.has() check would
   // miss it and skip the "re-apply config to connected server" path that a PAT/
@@ -388,6 +392,7 @@ export async function handleConnectionStateChange(
       );
     }
   } else if (!isCurrentlyConnected && shouldBeConnected) {
+    if (config.transport === 'stdio' && config.command?.trim() === '' && !('launch' in config)) return;
     // If the server should be enabled but isn't connected, connect it
     log.info(
       `handleConnectionStateChange: Connecting previously disabled server ${serverName}`,
@@ -449,7 +454,7 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
 
   if (saveResult.success) {
     log.info(`deleteServerConfig: Successfully deleted server ${serverName}`);
-    unpinServer(serverName, "always-on");
+    unpinServer(serverName, ALWAYS_ON_PIN);
     await close();
   } else {
     forgetRetiringServer(serverName);
@@ -475,7 +480,7 @@ export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted:
     return config;
   });
   forgetRetiringServer(restored.name);
-  if (restored.alwaysOn) pinServer(restored.name, "always-on");
+  if (restored.alwaysOn) pinServer(restored.name, ALWAYS_ON_PIN);
   await handleConnectionStateChange(host, restored.name, restored)
     .catch((error: unknown) => log.warn(`Brought ${restored.name} back, but could not start it yet`, error));
   return restored.name;

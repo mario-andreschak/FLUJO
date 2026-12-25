@@ -7,6 +7,7 @@ import UsedByList from '@/frontend/components/shared/UsedByList';
 import { QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
+import { isInstalling, type AppInstallation as Installation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import type { WhereUsedRef } from '@/utils/shared/whereUsed';
 import AppAbilities from './AppAbilities';
@@ -21,10 +22,11 @@ import AppStateText from './AppStateText';
 import AppTechnical from './AppTechnical';
 import AppTrouble from './AppTrouble';
 import AppUpdate from './AppUpdate';
-import type { AppChanges, AppJob, AppProblem } from './appsStore';
+import type { AppChanges, AppProblem } from './appsStore';
+import InstallationNews from './InstallationNews';
 import Part from './Part';
 import type { ToolToTry } from './useAppAddress';
-import { useAppUpdate, type UpdatingStore } from './useAppUpdate';
+import { useAppUpdate } from './useAppUpdate';
 
 export interface AppDetailsProps {
   app: AppConfig;
@@ -32,9 +34,6 @@ export interface AppDetailsProps {
   state?: AppState;
   line: string;
   usedBy?: readonly WhereUsedRef[];
-  /** An update or an installation, also one that went on while something else was open. */
-  job?: AppJob;
-  store: UpdatingStore;
   /** The tool that is open to try. */
   tool?: ToolToTry;
   /** Everything that can be done with the whole app. */
@@ -46,6 +45,9 @@ export interface AppDetailsProps {
   onSave: (changes: AppChanges) => Promise<AppProblem | undefined>;
   onRename: (name: string) => void;
   onRestart: () => void;
+  /** FLUJO updates or installs the app. */
+  onInstall: (kind: Installation['kind']) => void;
+  onEndInstallation: () => void;
   onLook: () => void;
   onComputer: () => void;
   /** An older version was brought back. */
@@ -55,13 +57,16 @@ export interface AppDetailsProps {
 const USES_THE_COMPUTER = new Set(['browser', 'screen']);
 
 /** Everything about one app. Every change is saved by itself; only what makes the app start anew has a button. */
-export default function AppDetails({ app, status, state, line, usedBy, job, store, tool, menu, ...act }: AppDetailsProps) {
+export default function AppDetails({ app, status, state, line, usedBy, tool, menu, ...act }: AppDetailsProps) {
   const { t, formatList } = useI18n();
   const titleId = useId();
   const { enabled: hasManyPeople, others } = useEditLease('mcp-server', app.name, true, { registerBase: false });
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [needsClient, setNeedsClient] = useState(false);
-  const updating = useAppUpdate(app, job, store);
+  const [wantsForm, setWantsForm] = useState(false);
+  const installation = status?.installation;
+  const goesOn = installation !== undefined && isInstalling(installation);
+  const updating = useAppUpdate(app, goesOn);
   const { source } = app;
 
   return (
@@ -93,7 +98,9 @@ export default function AppDetails({ app, status, state, line, usedBy, job, stor
         onNeedsClient={() => setNeedsClient(true)}
       />
       {state?.kind === 'broken' && <AppTrouble app={app} state={state} onRestart={act.onRestart} onSave={act.onSave} />}
-      <AppUpdate updating={updating} />
+      <InstallationNews name={app.name} installation={installation} onInstall={() => act.onInstall('install')} onEnd={act.onEndInstallation} />
+      {state?.kind === 'startUnknown' && <QuietButton onClick={() => setWantsForm(true)} sx={{ alignSelf: 'flex-start' }}>{t('apps.repository.myself')}</QuietButton>}
+      {!goesOn && !installation?.needsInstall && <AppUpdate updating={updating} onUpdate={() => act.onInstall('update')} />}
       <AppAbilities app={app} state={state} status={status} tool={tool} onTool={act.onTool} />
       {usedBy && usedBy.length > 0 && <UsedByList refs={usedBy} title={t('apps.usedBy')} />}
       <Stack component="section" aria-label={t('apps.settings')} spacing={2}>
@@ -106,11 +113,11 @@ export default function AppDetails({ app, status, state, line, usedBy, job, stor
         <Part title={t('apps.may')}><AppPermissions app={app} onChange={act.onChange} /></Part>
         <Part title={t('apps.presets')}><AppPresets app={app} state={state} onChange={act.onChange} /></Part>
         <Part title={t('apps.others')}><AppForOthers app={app} onChange={act.onChange} /></Part>
-        <Part title={t('apps.technical')} wanted={needsClient} onFold={() => setNeedsClient(false)}>
+        <Part title={t('apps.technical')} wanted={needsClient || wantsForm} onFold={() => { setNeedsClient(false); setWantsForm(false); }}>
           <AppTechnical app={app} needsClient={needsClient} onChange={act.onChange} onSave={act.onSave} />
         </Part>
         {updating.folder && (
-          <Part title={t('apps.install')}><AppInstallation app={app} updating={updating} onChange={act.onChange} /></Part>
+          <Part title={t('apps.install')}><AppInstallation app={app} updating={updating} isInstalling={goesOn} onInstall={() => act.onInstall('install')} onChange={act.onChange} /></Part>
         )}
       </div>
       {hasManyPeople && (

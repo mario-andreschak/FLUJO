@@ -18,6 +18,8 @@ const ROOT = process.cwd();
 const CHECKED: Readonly<Record<string, RegExp>> = {
   'src/backend/services/mcp/connection.ts': /if \(!isolation\) attachHostAccessCheck\(transport\)/,
   'src/backend/services/mcp/githubInstall.ts': /await assertHostAccess\('github-install'\)/,
+  'src/backend/services/mcp/installerCommand.ts': /await assertHostAccess\('github-install'\)/,
+  'src/backend/services/mcp/repositoryFolder.ts': /await assertHostAccess\('github-install'\)/,
   'src/backend/services/mcp/systemScreenshot.ts': /await assertHostAccess\('system-screenshot'\)/,
   // The only agy starter. A start on the computer's Google sign-in also needs the one person it
   // belongs to (#1478); signing in or out is theirs to do even while runs are stopped.
@@ -46,6 +48,7 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'src/utils/process/killProcessTree.ts': 'stops FLUJO\'s own child processes',
   'src/utils/process/runToEnd.ts': 'runs the command its caller gives it; /api/git checks it as a host route, /api/update runs fixed npm and git commands',
   'src/utils/process/settleChildProcess.ts': 'ends FLUJO\'s own stuck child processes',
+  'src/utils/process/untilProgramEnds.ts': 'starts nothing: waits for a program its caller started, and ends it',
   'src/utils/process/windowsPrograms.ts': 'lists running programs and ends what a program FLUJO started left behind, with fixed Windows tools',
   'src/utils/encryption/systemKeyStore.ts': 'keeps FLUJO\'s own encryption key in the system key store with the system\'s fixed tools '
     + '(PowerShell data protection, macOS `security`, `secret-tool`); nobody chooses what runs, and every person needs that key to open FLUJO',

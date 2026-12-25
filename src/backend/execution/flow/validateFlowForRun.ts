@@ -2,6 +2,7 @@ import { createLogger } from '@/utils/logger';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
+import { isResting } from '@/backend/services/mcp/restingApps';
 import { validateFlow, FlowValidationResult } from '@/utils/shared/flowValidation';
 import { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -42,11 +43,7 @@ export async function validateFlowObjectForRun(flow: Flow): Promise<FlowValidati
   // Mirrors the FlowValidationButton frontend pattern (see FlowValidationButton.tsx).
   let serverTools: Record<string, string[]> | undefined;
   try {
-    const disabledByName = new Map(
-      (Array.isArray(configs) ? configs : []).map(
-        (s) => [s.name, !!s.disabled]
-      )
-    );
+    const configByName = new Map((configs ?? []).map((s) => [s.name, s]));
     const flowServers = new Set<string>();
     for (const node of flow.nodes) {
       const nodeType = node?.data?.type ?? node?.type;
@@ -58,7 +55,8 @@ export async function validateFlowObjectForRun(flow: Flow): Promise<FlowValidati
 
     const entries = await Promise.all(
       [...flowServers].map(async (name) => {
-        if (disabledByName.get(name)) return null; // disabled → leave as unknown
+        const config = configByName.get(name);
+        if (config?.disabled || (config && await isResting(config))) return null; // disabled or being updated → leave as unknown
         const res = await mcpService.listServerTools(name);
         if (res.error || !Array.isArray(res.tools)) return null; // offline → unknown
         const toolNames = (res.tools as Array<{ name?: string }>)

@@ -1,5 +1,3 @@
-'use client';
-
 import { ParsedServerConfig } from "./types";
 import { parseServerConfig } from "./parseServerConfig";
 import { createLogger } from '@/utils/logger';

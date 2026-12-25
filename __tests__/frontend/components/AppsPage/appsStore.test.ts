@@ -162,45 +162,12 @@ it('hears of a new name first from the answer to its own save, and then reads wh
   expect(names(store)).toEqual(['post', 'search', 'calendar']);
 });
 
-describe('an update', () => {
-  const started = async () => {
-    const { fake, store } = await loaded();
-    let finish!: (error?: Error) => void;
-    const steps = jest.fn(({ report, write }: Parameters<Parameters<AppsStore['run']>[2]>[0]) => new Promise<void>((resolve, reject) => {
-      report({ step: 'install' });
-      write('one ');
-      finish = error => {
-        write('two');
-        if (error) reject(error);
-        else resolve();
-      };
-    }));
-    const running = store.run('mail', 'update', steps);
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-    return { fake, store, steps, running, finish: (error?: Error) => { finish(error); return running; } };
-  };
-
-  it('stops the app meanwhile, follows it to a new name, and starts it again', async () => {
-    const { fake, store, steps, finish } = await started();
-    expect(steps).toHaveBeenCalledTimes(1);
-    expect(find(store).disabled).toBe(true);
-    void store.run('mail', 'install', steps);
-    expect(steps).toHaveBeenCalledTimes(1);
-    await store.saveTogether('mail', { name: 'post' });
-    expect(store.getView().jobs.post).toMatchObject({ kind: 'update', step: 'install', output: 'one ' });
-    await finish();
-    expect(store.getView().jobs).toEqual({ post: { kind: 'update', step: undefined, output: 'one two', isDone: true } });
-    expect(fake.flujo.apps[0]).toMatchObject({ name: 'post', disabled: false });
-  });
-
-  it('starts the app again and says why when a step fails', async () => {
-    const { fake, store, finish } = await started();
-    await finish(new Error('npm ERR!'));
-    expect(store.getView().jobs.mail).toMatchObject({ failed: 'npm ERR!', step: undefined });
-    expect(store.getView().jobs.mail.isDone).toBeUndefined();
-    expect(fake.flujo.apps[0].disabled).toBe(false);
-  });
+it('asks for an installation by the name the app has once it is saved, and looks at once how it is doing', async () => {
+  const startInstallation = jest.fn(async () => undefined);
+  const { fake, store } = await loaded({ startInstallation });
+  void store.saveTogether('mail', { name: 'post' });
+  const looked = fake.loadStatuses.mock.calls.length;
+  await store.startInstallation('mail', 'update');
+  expect(startInstallation.mock.calls).toEqual([['post', 'update']]);
+  expect(fake.loadStatuses.mock.calls.length).toBeGreaterThan(looked);
 });

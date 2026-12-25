@@ -721,6 +721,23 @@ const CURATED_GROUPS: ApiGroup[] = [
         response: '{ status, ... }',
       },
       {
+        method: 'POST',
+        path: '/api/mcp/installations',
+        summary: 'Add an app from GitHub. FLUJO downloads, installs, builds and starts it by itself, also after a restart.',
+        paramsLabel: 'Body',
+        params: [{ name: 'repositoryUrl', type: 'string', required: true, description: 'https://github.com/owner/repository, also with /tree/branch/folder.' }],
+        response: '202 { name }. GET /api/mcp/status has the progress under installation.',
+      },
+      {
+        method: 'POST',
+        alsoMethods: ['GET', 'DELETE'],
+        path: '/api/mcp/servers/{name}/installation',
+        summary: 'POST updates an app or installs it again and answers at once with 202. DELETE stops that, or puts its message away. GET ?from=<byte> gives what the programs wrote.',
+        paramsLabel: 'Body',
+        params: [{ name: 'kind', type: "'update' | 'install'", required: true, description: 'Get the newest version, or install and build the files that are there (POST).' }],
+        response: 'GET: { text, next }.',
+      },
+      {
         method: 'GET',
         path: '/api/mcp/servers/{name}/events',
         summary: 'List the events a server can report, for the automation editor.',

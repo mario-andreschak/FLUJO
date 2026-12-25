@@ -15,7 +15,7 @@ import RepositoryPage from './RepositoryPage';
 type Page =
   | { kind: 'menu' }
   | { kind: 'ai'; wish: string }
-  | { kind: 'myself'; draft?: NewApp }
+  | { kind: 'myself' }
   | { kind: 'offer'; offer: AppOffer }
   | { kind: 'repository'; repositoryUrl: string }
   | { kind: 'bundle'; file: File };
@@ -23,7 +23,7 @@ type Page =
 export interface AddingActions {
   /** Rejects with the reason when it did not work. `skipped` names what was pasted along and is no app, `note` is something to know. */
   onAdd: (apps: NewApp[], skipped?: string[], note?: string) => Promise<void>;
-  /** The app was added on the way, such as one from a bundle. */
+  /** FLUJO added the app itself, such as one from GitHub. */
   onAdded: (name: string) => Promise<void>;
   onOpen: (name: string) => void;
 }
@@ -64,9 +64,9 @@ function Ways({ at, onAdd, onAdded, onOpen }: AddingActions & { at: AddPage | Fi
             />
           );
           case 'ai': return <AiSearch wish={page.wish} onOffer={offer => open({ kind: 'offer', offer })} />;
-          case 'myself': return <MyselfPage draft={page.draft} onAdd={add} />;
+          case 'myself': return <MyselfPage onAdd={add} />;
           case 'offer': return <OfferPage offer={page.offer} onAdd={add} onDownload={download} onOpen={onOpen} />;
-          case 'repository': return <RepositoryPage repositoryUrl={page.repositoryUrl} onAdd={add} onMyself={draft => open({ kind: 'myself', draft })} />;
+          case 'repository': return <RepositoryPage repositoryUrl={page.repositoryUrl} onAdded={onAdded} />;
           case 'bundle': return <BundlePage file={page.file} onAdded={onAdded} />;
         }
       }}

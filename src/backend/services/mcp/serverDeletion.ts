@@ -1,4 +1,5 @@
 import { mcpService } from '@/backend/services/mcp';
+import { forgetInstallation } from '@/backend/services/mcp/appInstallations';
 import { removeMcpbServerFiles } from '@/backend/services/mcp/mcpb/files';
 import { rootsOfDeletedServers } from '@/backend/services/mcp/retiringServers';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
@@ -366,5 +367,7 @@ export async function releaseServerFiles(deleted: MCPServerConfig, exceptTrashId
   const configs = await mcpService.loadServerConfigs();
   if (!Array.isArray(configs)) throw new Error(configs.error);
   const needed = [...configs.map(({ rootPath }) => rootPath), ...await rootsOfDeletedServers(exceptTrashId)];
-  if (!needed.includes(deleted.rootPath)) await removeMcpbServerFiles(deleted);
+  if (needed.includes(deleted.rootPath)) return;
+  if (deleted.rootPath) await forgetInstallation(deleted.rootPath);
+  await removeMcpbServerFiles(deleted);
 }
