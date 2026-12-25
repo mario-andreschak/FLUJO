@@ -6,4 +6,7 @@ with the search and the filters, and open only the records that are shown. A lis
 are, brings the first ones and gets more when somebody scrolls to them.
 
 Enforced by:
+- `__tests__/frontend/components/AgentWithMemory/AgentMemory.test.tsx`
+
+Verified by:
 - `__tests__/enduringAgents/personaPage.test.ts`
