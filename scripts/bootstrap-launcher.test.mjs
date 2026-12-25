@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-// FLUJO refuses a data folder behind a link, which is what macOS gives as its temporary folder.
+// FLUJO names the real place of its data, and the temporary folder of macOS is a link.
 const temporaryRoot = realpathSync.native(os.tmpdir());
 const repository = fileURLToPath(new URL('../', import.meta.url));
 function fixture(t) {
@@ -20,7 +20,7 @@ function fixture(t) {
     rmSync(root, { recursive: true, force: true });
   });
   const app = path.join(root, 'package');
-  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/process-tree.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs',
+  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs',
     'bin/app-node-runtime-preflight.mjs', 'bin/node-runtime-update.mjs', 'bin/node-heap.mjs',
     'bin/node-runtime-preflight.mjs', 'scripts/bootstrap-directory.mjs', 'scripts/launch-next.mjs',
     'scripts/local-instance.mjs', 'scripts/exposure-mode.mjs', 'scripts/canonical-data-root.mjs']) {
@@ -204,10 +204,71 @@ for (const entry of ['npm', 'next']) {
   }
 }
 
+const linkTo = (target, link) => symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+
+for (const entry of ['npm', 'next']) {
+  test(`${entry} works with the real place of data behind a link, also when a folder above it is the link`, t => {
+    const f = fixture(t);
+    const disk = path.join(f.root, 'big disk'), link = path.join(f.root, 'my link');
+    mkdirSync(path.join(disk, 'flujo'), { recursive: true });
+    linkTo(disk, link);
+    f.env.FLUJO_DATA_DIR = path.join(link, 'flujo');
+    assert.equal(witness(f.run(entry)).data, path.join(disk, 'flujo'));
+    f.env.FLUJO_DATA_DIR = path.join(link, 'new');
+    assert.equal(witness(f.run(entry)).data, path.join(disk, 'new'));
+  });
+  test(`${entry} starts no empty FLUJO while the disk behind the link is not there`, t => {
+    const f = fixture(t);
+    const disk = path.join(f.root, 'big disk'), link = path.join(f.root, 'my link');
+    mkdirSync(disk);
+    linkTo(disk, link);
+    rmSync(disk, { recursive: true });
+    f.env.FLUJO_DATA_DIR = path.join(link, 'flujo');
+    const result = f.run(entry);
+    assert.equal(result.status, 1);
+    assert.ok(result.stderr.includes(`${link} is a link to ${disk}, which is not there.`), result.stderr);
+    assert.ok(!result.stdout.includes('BOOTSTRAP_CHILD'));
+    assert.equal(existsSync(disk), false);
+  });
+}
+
+test('a FLUJO started through a link finds the one that already works with the same folder', async (t) => {
+  const f = fixture(t);
+  writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
+    const proofs = import(${JSON.stringify(pathToFileURL(path.join(f.app, 'scripts/local-instance.mjs')).href)});
+    require('node:http').createServer(async (request, response) => {
+      const nonce = new URL(request.url, 'http://localhost').searchParams.get('nonce');
+      response.end(JSON.stringify(nonce && (await proofs).createLocalInstanceProof(nonce)));
+    }).listen(Number(process.argv[process.argv.indexOf('-p') + 1]), '127.0.0.1');
+    process.on('message', () => process.exit());
+    process.on('disconnect', () => process.exit());
+  `);
+  const start = (environment) => spawn(process.execPath, ['bin/flujo.mjs', '--no-open', '--port', '43554'], {
+    cwd: f.app, env: { ...f.env, FLUJO_DESKTOP: '1', ...environment }, stdio: ['ignore', 'pipe', 'inherit', 'ipc'], windowsHide: true,
+  });
+  const isRegistered = () => existsSync(f.env.FLUJO_LOCAL_INSTANCE_DIR) && readdirSync(f.env.FLUJO_LOCAL_INSTANCE_DIR).some((name) => name.endsWith('.json'));
+  const first = start({});
+  t.after(() => { first.kill('SIGKILL'); });
+  const [starting] = await once(first, 'message');
+  first.stdout.resume();
+  while (!isRegistered()) await delay(20);
+  const link = path.join(f.root, 'my link');
+  linkTo(f.env.FLUJO_DATA_DIR, link);
+  const second = start({ FLUJO_DATA_DIR: link });
+  t.after(() => { second.kill('SIGKILL'); });
+  const [message] = await once(second, 'message');
+  assert.deepEqual(message, { type: 'flujo:running', url: starting.url });
+  const ended = once(first, 'exit');
+  first.send({ type: 'flujo:stop' });
+  await ended;
+});
+
 function startForDesktop(t) {
   const f = fixture(t);
   writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
-    process.on('message', (message) => { console.log('SERVER_TOLD ' + message.type); process.exit(0); });
+    const end = () => { console.log('SERVER_TOLD to end'); process.exit(0); };
+    process.on('SIGTERM', end);
+    process.on('message', ({ type }) => { if (type === 'flujo:stop') end(); });
     console.log('SERVER_ARGS ' + process.argv.slice(2).join(' '));
   `);
   return async (port) => {
@@ -238,14 +299,14 @@ test('the desktop app gets a free port when another program holds the usual one,
   assert.ok(output().includes(`-p ${port}`), output());
   launcher.send({ type: 'flujo:stop' });
   assert.deepEqual(await closed, [0, null]);
-  assert.match(output(), /SERVER_TOLD flujo:stop/);
+  assert.match(output(), /SERVER_TOLD to end/);
 });
 
 test('FLUJO stops cleanly when the desktop app is gone', async (t) => {
   const { launcher, closed, output } = await startForDesktop(t)(43551);
   launcher.disconnect();
   assert.deepEqual(await closed, [0, null]);
-  assert.match(output(), /SERVER_TOLD flujo:stop/);
+  assert.match(output(), /SERVER_TOLD to end/);
 });
 
 const signalsReachTheLauncher = { skip: process.platform === 'win32' && 'Windows ends the launcher itself at once.' };
@@ -276,31 +337,98 @@ test('a tool that needs longer than ten seconds to close still saves its work, a
   assert.ok(existsSync(saved));
 });
 
-test('a server that does not react to the end of FLUJO is ended with the tools it started',
-  signalsReachTheLauncher, async (t) => {
+for (const entry of ['bin/flujo.mjs --no-open --port 43552', 'scripts/launch-next.mjs start -p 43552']) {
+  test(`${entry.split(' ')[0]} ends a server that does not react with the tools it started and their programs`, async (t) => {
     const f = fixture(t);
-    const entry = path.join(f.app, 'bin/flujo.mjs');
-    const source = readFileSync(entry, 'utf8');
+    const stop = path.join(f.app, 'bin/server-stop.mjs');
+    const source = readFileSync(stop, 'utf8');
     const impatient = source.replace(/(STOP_GRACE_MS = )[\d_]+/, '$1500');
     assert.notEqual(impatient, source);
-    writeFileSync(entry, impatient);
+    writeFileSync(stop, impatient);
     writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
+      const { spawn } = require('node:child_process');
       const deaf = "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);";
-      const tool = require('node:child_process').spawn(process.execPath, ['-e', deaf], { detached: true, stdio: 'ignore' });
+      const twoPrograms = "const { spawn } = require('node:child_process'); console.log([1, 2].map(() => spawn(process.execPath, ['-e', "
+        + JSON.stringify(deaf) + "], { detached: true, stdio: 'ignore', windowsHide: true }).pid).join(' '));";
+      const tool = spawn(process.execPath, ['-e', twoPrograms + deaf], { detached: true, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
       eval(deaf);
-      console.log('STARTED ' + process.pid + ' ' + tool.pid);
+      tool.stdout.once('data', (programs) => console.log('STARTED ' + process.pid + ' ' + tool.pid + ' ' + programs));
     `);
-    const launcher = spawn(process.execPath, ['bin/flujo.mjs', '--no-open', '--port', '43552'], {
-      cwd: f.app, env: f.env, stdio: ['ignore', 'pipe', 'inherit'],
+    const launcher = spawn(process.execPath, entry.split(' '), {
+      cwd: f.app, env: { ...f.env, FLUJO_KEPT: '1' }, stdio: ['ignore', 'pipe', 'inherit', 'ipc'], windowsHide: true,
     });
     let output = '';
     launcher.stdout.on('data', (data) => { output += data; });
-    while (!output.includes('STARTED')) await once(launcher.stdout, 'data');
-    const started = /STARTED (\d+) (\d+)/.exec(output).slice(1).map(Number);
+    while (!/STARTED .*\n/.test(output)) await once(launcher.stdout, 'data');
+    const started = /STARTED (.*)/.exec(output)[1].trim().split(' ').map(Number);
+    assert.equal(started.length, 4);
     const runs = (pid) => { try { return process.kill(pid, 0); } catch { return false; } };
     t.after(() => { for (const pid of started) if (runs(pid)) process.kill(pid, 'SIGKILL'); });
     const ended = once(launcher, 'exit');
-    launcher.kill('SIGTERM');
-    assert.deepEqual(await ended, [null, 'SIGTERM']);
+    if (process.platform === 'win32') launcher.send({ type: 'flujo:stop' });
+    else launcher.kill('SIGTERM');
+    const [, signal] = await ended;
+    if (process.platform !== 'win32') assert.equal(signal, 'SIGTERM');
     while (started.some(runs)) await delay(20);
   });
+}
+
+for (const entry of ['bin/flujo.mjs --no-open --port 43552', 'scripts/launch-next.mjs start -p 43552']) {
+  const name = entry.split(' ')[0];
+
+  /** A FLUJO with a chat the disk does not take. `press` is Ctrl+C the way the keeper passes it on. */
+  async function withUnsavedChat(t) {
+    const f = fixture(t);
+    writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
+      const end = (how) => { console.log('SERVER_TOLD', how); process.exit(); };
+      process.on('SIGTERM', () => end('to end'));
+      process.on('message', ({ type }) => {
+        if (type === 'flujo:stop') end('to end');
+        if (type === 'flujo:saveNow') process.send({ type: 'flujo:notSaved' });
+      });
+      process.send({ type: 'flujo:notSaved', texts: ['Waiting: a chat.', '', '', '', '', '', ''] }, () => console.log('LAUNCHER', process.env.FLUJO_LAUNCHER));
+    `);
+    const launcher = spawn(process.execPath, entry.split(' '), {
+      cwd: f.app, env: { ...f.env, FLUJO_KEPT: '1' }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
+    });
+    const said = { stdout: '', stderr: '' };
+    for (const stream of ['stdout', 'stderr']) launcher[stream].on('data', (data) => { said[stream] += data; });
+    const ended = once(launcher, 'close');
+    while (!said.stdout.includes('LAUNCHER 1')) await once(launcher.stdout, 'data');
+    return {
+      launcher, said, ended,
+      press: () => { if (launcher.connected) launcher.send({ type: 'flujo:stop', signal: 'SIGINT' }, () => {}); },
+      questions: () => said.stderr.match(/Waiting: a chat\..*Ctrl\+C/g) ?? [],
+    };
+  }
+
+  test(`${name} says once with Ctrl+C what is not saved yet, and ends FLUJO as soon as it is`, async (t) => {
+    const { launcher, said, ended, press, questions } = await withUnsavedChat(t);
+    press();
+    press();
+    while (!questions().length) await once(launcher.stderr, 'data');
+    assert.equal(launcher.exitCode, null);
+    launcher.send({ type: 'flujo:saveNow' });
+    await ended;
+    assert.match(said.stdout, /SERVER_TOLD to end/);
+    assert.equal(questions().length, 1);
+  });
+
+  test(`${name} ends FLUJO with another Ctrl+C although something is not saved`, async (t) => {
+    const { said, ended, press, questions } = await withUnsavedChat(t);
+    const pressing = setInterval(press, 100);
+    await ended;
+    clearInterval(pressing);
+    assert.match(said.stdout, /SERVER_TOLD to end/);
+    assert.equal(questions().length, 1);
+  });
+
+  test(`${name} does not wait for a full disk when the computer shuts down`, async (t) => {
+    const { launcher, said, ended, questions } = await withUnsavedChat(t);
+    if (process.platform === 'win32') launcher.send({ type: 'flujo:stop' });
+    else launcher.kill('SIGTERM');
+    await ended;
+    assert.match(said.stdout, /SERVER_TOLD to end/);
+    assert.equal(questions().length, 0);
+  });
+}

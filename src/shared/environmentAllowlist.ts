@@ -88,6 +88,7 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     FLUJO_RUNTIME_ENV_DIR: 'The launcher tells the server where .env.local lives.',
     FLUJO_CONTAINER: 'The Docker image marks the install as container-managed.',
     FLUJO_NPM: 'The npm launcher marks the install as npm-managed.',
+    FLUJO_LAUNCHER: 'The launcher decides what Ctrl+C does and tells FLUJO when to end.',
     FLUJO_DESKTOP: 'The desktop app marks the FLUJO it starts and stops.',
     FLUJO_KEPT: 'The launcher starts FLUJO again, as the version the person chose, when FLUJO asks for it.',
     FLUJO_INSTALLED_BY: 'The launcher says how it was installed (npm, npx, setup, git), so FLUJO names the right command.',

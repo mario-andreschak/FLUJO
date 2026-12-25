@@ -166,6 +166,21 @@ export async function attemptFailures({ run, repository, runId, attempt, workflo
     ...(unexplained.length > 0 ? { neverStarted: unexplained } : {}) };
 }
 
+/**
+ * The tests that turned a job red, by the notes Jest's reporter for GitHub leaves on it: file and name. GitHub's own notes
+ * have no title. Empty when the notes cannot be read or name none: which jobs failed is known without them.
+ */
+export async function failedTests({ run, repository, job, wait }) {
+  try {
+    const notes = await readGitHub(() => JSON.parse(run('gh', ['api', `repos/${repository}/check-runs/${job.id}/annotations?per_page=100`])),
+      { what: `reading which tests failed in job ${job.id}`, wait });
+    return [...new Set(notes.filter((note) => note.annotation_level === 'failure' && note.title).map(({ path: file, title }) => `${file}: ${title}`))];
+  } catch (error) {
+    if (error instanceof GitHubLoginError) throw error;
+    return [];
+  }
+}
+
 /** The failed jobs of an attempt in words, those that never started apart: no FLUJO code ran in them. */
 export function failedJobsText({ failed = [], neverStarted: unexplained = [] }) {
   const ran = failed.filter((name) => !unexplained.some((entry) => entry.name === name));

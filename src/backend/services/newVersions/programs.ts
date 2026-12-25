@@ -50,7 +50,8 @@ export const endPrograms = (why = new RenewalFailure('interrupted', '')) => prog
 /** For what comes after that. */
 export const allowPrograms = () => { programs.stop = new AbortController(); };
 
-export const throwIfEnded = () => programs.stop.signal.throwIfAborted();
+export const untilEnded = () => programs.stop.signal;
+export const throwIfEnded = () => untilEnded().throwIfAborted();
 
 export async function runProgram(program: string, args: string[], cwd: string, node?: string, extra?: Record<string, string>): Promise<string> {
   const { signal } = programs.stop;

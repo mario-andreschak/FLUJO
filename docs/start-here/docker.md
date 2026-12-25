@@ -28,6 +28,10 @@ Then open http://localhost:4200.
   when there is [a newer version](new-versions.md) and shows this command to copy; a container
   cannot renew itself. (`docker compose pull` only helps if you switched the
   service to a published `image:` — the default builds locally.)
+- **Stopping** can take up to 30 seconds, because FLUJO saves its work and closes its tools first.
+  The Compose file gives it that time. With plain Docker, add `--stop-timeout 30` to `docker run`;
+  otherwise Docker ends FLUJO after 10 seconds. With a full disk FLUJO still ends in that time, so make room before you
+  stop it: a line on every page says what is not saved yet.
 - **Private/corporate CA** for HTTPS MCP servers: mount your CA file and set
   `FLUJO_EXTRA_CA_CERTS` to its path (see the commented `environment:` block in
   `docker-compose.yml`).

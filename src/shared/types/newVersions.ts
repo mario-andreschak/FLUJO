@@ -1,3 +1,5 @@
+import type { SaveProblem } from './waitingSave';
+
 /** How this FLUJO came onto the machine. `setup` is the Windows setup, `git` a copy of the source code. */
 export type InstallationKind = 'npm' | 'npx' | 'setup' | 'git' | 'desktop' | 'container';
 
@@ -37,8 +39,11 @@ export interface VersionNews {
   /** FLUJO can renew itself; otherwise `command` does it. */
   canRenew: boolean;
   command?: string;
-  /** `isBack`: this leads to the version before, not to a newer one. */
-  renewal?: { version: string; step: 'fetching' | 'restarting'; isBack: boolean };
+  /**
+   * `isBack`: this leads to the version before, not to a newer one. `saving`: FLUJO starts again once everything is saved, and
+   * `problem` says why something is not.
+   */
+  renewal?: { version: string; isBack: boolean } & ({ step: 'fetching' | 'restarting' } | { step: 'saving'; problem: SaveProblem });
   /** Chats at work now, which go on after a restart. */
   working: number;
   /** After a start, FLUJO waits for its password before anything goes on. */

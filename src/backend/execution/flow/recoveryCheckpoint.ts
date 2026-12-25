@@ -17,6 +17,7 @@ import { PASSING_PROBLEMS } from '@/backend/services/fleet/errors';
 import type { RunRecord, SharedState, ToolAnnotations } from './types';
 import { appendRawForState, flushConversationLog, messagesNotLogged } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
+import { saveChatLater } from './saveChatLater';
 import { mayDeferConversationSave } from './lowLatencySaves';
 import { offeredToolName } from './handlers/toolNamespace';
 import { mayRunOwnToolAgain } from './ownToolEffects';
@@ -209,7 +210,12 @@ export async function persistRunSnapshot(storageKey: StorageKey, state: SharedSt
     try { await flushConversationLog(state.conversationId); }
     catch (error) { log.warn(`Saving ${state.conversationId} after an unacknowledged log append`, { error }); }
   }
-  await persistConversationState(storageKey, state);
+  try {
+    await persistConversationState(storageKey, state);
+  } catch (error) {
+    saveChatLater(state.conversationId, error);
+    throw error;
+  }
 }
 
 interface CheckpointInput {

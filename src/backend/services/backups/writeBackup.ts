@@ -10,6 +10,7 @@ import { runResourceFiles } from '@/backend/services/runResources';
 import { ordinaryBackupData, redactBackupCredentials } from '@/backend/services/workspace/backupExport';
 import { WORKSPACE_LAYOUT_VERSION } from '@/backend/services/workspace/layoutVersion';
 import type { BackupContentResult, LeftOut } from '@/shared/types/backup';
+import type { RunResourceEntry } from '@/shared/types/runResources';
 import { StorageKey } from '@/shared/types/storage';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { createLogger } from '@/utils/logger';
@@ -19,6 +20,7 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { chatFileLines } from './chatFile';
 import { BACKUP_INFO, BACKUP_VERSION, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isDiskFull } from './layout';
 import { LeftOutList } from './leftOut';
+import { isTextContent, RoomToCome } from './roomToCome';
 
 const log = createLogger('backend/services/backups');
 const FILE_BLOCK = 1024 ** 2;
@@ -30,31 +32,44 @@ export interface BackupRun {
   /** What was left out before the interruption. */
   leftOut?: readonly LeftOut[];
   signal?: AbortSignal;
-  onProgress?: (bytesDone: number, bytesTotal: number) => void;
+  /** `roomToCome` is what the rest will take on the disk. */
+  onProgress?: (bytesDone: number, bytesTotal: number, roomToCome: number) => void;
   /** Called after each entry, and once before the first. The backup goes on when it is done. */
   onEntry?: (leftOut: LeftOut[]) => Promise<void> | void;
+  /** Called again and again while a file is copied. */
+  whileCopying?: () => Promise<void> | void;
 }
+
+interface Sizes { text: number; other: number }
+const isText = ({ kind, name = '', mimeType }: RunResourceEntry) => kind === 'text' || isTextContent(name, mimeType);
 
 /** Nothing that was chosen could be read. */
 export class NothingToBackUpError extends Error {}
 
 /** Writes what a person chose, one chat and one file at a time, so the size of the workspace does not matter. */
-export async function writeBackup({ zip, selections, leftOut: before = [], signal, onProgress, onEntry }: BackupRun) {
+export async function writeBackup({ zip, selections, leftOut: before = [], signal, onProgress, onEntry, whileCopying }: BackupRun) {
   const leftOut = new LeftOutList(before);
   const written = new Set<string>();
   const unlessStopped = (error: unknown) => { if (signal?.aborted || isDiskFull(error)) throw error; };
 
   const chats = selections.includes('chatHistory') ? await listConversationIds() : [];
-  const bytesOf = new Map<string, number>();
+  const sizesOf = new Map<string, Sizes>();
+  const room = new RoomToCome();
   for (const id of chats) {
     signal?.throwIfAborted();
-    const files = await runResourceFiles(id).catch(() => []);
-    bytesOf.set(id, await conversationFileBytes(id) + files.reduce((sum, { entry }) => sum + entry.size, 0));
+    const sizes = { text: await conversationFileBytes(id), other: 0 };
+    for (const { entry } of await runResourceFiles(id).catch(() => [])) sizes[isText(entry) ? 'text' : 'other'] += entry.size;
+    sizesOf.set(id, sizes);
+    room.add(sizes.text, true);
+    room.add(sizes.other, false);
   }
-  const bytesTotal = [...bytesOf.values()].reduce((sum, bytes) => sum + bytes, 0);
+  const bytesTotal = [...sizesOf.values()].reduce((sum, { text, other }) => sum + text + other, 0);
   let bytesDone = 0;
-  const progress = (bytes: number) => onProgress?.(Math.min(bytesDone += bytes, bytesTotal), bytesTotal);
-  progress(0);
+  const progress = (bytes: number, isText: boolean) => {
+    room.done(bytes, isText);
+    onProgress?.(Math.min(bytesDone += bytes, bytesTotal), bytesTotal, room.bytes);
+  };
+  progress(0, true);
   await onEntry?.(leftOut.entries);
 
   const addStored = async (selection: string) => {
@@ -77,10 +92,10 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
     await onEntry?.(leftOut.entries);
   };
 
-  const addChat = async (id: string, bytes: number) => {
-    let left = bytes;
-    const passed = (count: number) => { left -= count; progress(count); };
+  const addChat = async (id: string, left: Sizes) => {
+    const passed = (count: number, isText: boolean) => { left[isText ? 'text' : 'other'] -= count; progress(count, isText); };
     const chatFile = `${CHATS}${id}.json`;
+    const shownFile = `${SHOWN_MESSAGES}${id}.json`;
     if (zip.has(`${CHAT_FILES}${id}/index.json`) || zip.has(chatFile) && (await runResourceFiles(id)).length === 0) written.add('chatHistory');
     else {
       const saved = await readSavedConversation<SharedState>(id);
@@ -95,28 +110,37 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
         const given = new Map(messages.map(message => [message.id, message]));
         const others = shownMessages(item).flatMap((message, index) => isDeepStrictEqual(given.get(message.id), message) ? [] : [{ index, message }]);
         if (others.length > 0) {
-          await zip.file(`${SHOWN_MESSAGES}${id}.json`, streamed(chatFileLines({ conversationId: id }, redacted(others))));
+          await zip.file(shownFile, streamed(chatFileLines({ conversationId: id }, redacted(others))));
         }
         await zip.file(chatFile, streamed(chatFileLines(redactBackupCredentials(state) as Record<string, unknown>, redacted(messages))));
+        const bytes = await conversationFileBytes(id);
+        room.learn(bytes, zip, [chatFile, shownFile]);
+        passed(Math.min(bytes, left.text), true);
         written.add('chatHistory');
         await onEntry?.(leftOut.entries);
         await addFiles(id, title, passed);
       }
     }
-    progress(left);
+    progress(left.text, true);
+    progress(left.other, false);
   };
 
-  const addFiles = async (id: string, chat: string, passed: (bytes: number) => void) => {
+  const addFiles = async (id: string, chat: string, passed: (bytes: number, isText: boolean) => void) => {
     const files = await runResourceFiles(id);
     if (files.length === 0) return;
     for (const { entry, file } of files) {
       signal?.throwIfAborted();
       const name = `${CHAT_FILES}${id}/${entry.id}.dat`;
       if (!file) continue;
-      if (zip.has(name)) { passed(entry.size); continue; }
+      const learn = () => { if (isText(entry)) room.learn(entry.size, zip, [name]); };
+      if (zip.has(name)) { learn(); passed(entry.size, isText(entry)); continue; }
       try {
         const { size } = await fs.stat(file);
-        await zip.file(name, counted(createReadStream(file, { signal, highWaterMark: FILE_BLOCK }), passed), { size });
+        await zip.file(name, counted(createReadStream(file, { signal, highWaterMark: FILE_BLOCK }), async bytes => {
+          passed(bytes, isText(entry));
+          await whileCopying?.();
+        }), { size });
+        learn();
         leftOut.forget('chatHistory', entry.name ?? entry.id, chat);
       } catch (error) {
         unlessStopped(error);
@@ -137,9 +161,9 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
       leftOut.add({ selection, name: '', reason: 'unreadable' });
     }
   }
-  for (const [id, bytes] of bytesOf) {
+  for (const [id, sizes] of sizesOf) {
     signal?.throwIfAborted();
-    try { await addChat(id, bytes); }
+    try { await addChat(id, sizes); }
     catch (error) {
       unlessStopped(error);
       log.error('Could not add a chat to the backup', { conversationId: id });
@@ -165,7 +189,7 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
     workspaceLayoutVersion: WORKSPACE_LAYOUT_VERSION,
   })));
   await zip.finish();
-  onProgress?.(bytesTotal, bytesTotal);
+  onProgress?.(bytesTotal, bytesTotal, 0);
   return { status, selectionResults, leftOut: [...leftOut.entries] };
 }
 
@@ -175,9 +199,9 @@ function* redacted(values: Iterable<unknown>): Generator<unknown> {
 
 async function* streamed(source: Iterable<Buffer>): AsyncGenerator<Buffer> { yield* source; }
 
-async function* counted(chunks: AsyncIterable<Buffer>, count: (bytes: number) => void): AsyncGenerator<Buffer> {
+async function* counted(chunks: AsyncIterable<Buffer>, count: (bytes: number) => Promise<void>): AsyncGenerator<Buffer> {
   for await (const chunk of chunks) {
     yield chunk;
-    count(chunk.length);
+    await count(chunk.length);
   }
 }

@@ -45,7 +45,7 @@ async function sweepStaleRuns(container, { now = Date.now(), alive = processAliv
       try { stale = now - (await fsp.stat(root)).mtimeMs > STALE_AFTER_MS; } catch { return; }
     }
     if (!stale) return;
-    try { await fsp.rm(root, { recursive: true, force: true, maxRetries: 3 }); removed.push(root); } catch { /* A later run sweeps it again. */ }
+    try { await fsp.rm(root, { recursive: true, force: true }); removed.push(root); } catch { /* A later run sweeps it again. */ }
   }));
   return removed;
 }
@@ -163,7 +163,11 @@ async function createPrivateTestTemp({ rootDir, env = process.env, inspectWindow
 }
 
 async function removePrivateRoot(root) {
-  await fsp.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  // With Node's own maxRetries one program still at work deep in the folder would keep this at it for hours.
+  for (let attempt = 1; ; attempt += 1) {
+    try { await fsp.rm(root, { recursive: true, force: true }); break; } catch (error) { if (attempt === TRANSIENT_ATTEMPTS) throw error; }
+    await pause(250 * attempt);
+  }
   await removeEmptyFolder(path.dirname(root));
 }
 

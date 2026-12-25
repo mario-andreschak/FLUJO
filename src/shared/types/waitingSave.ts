@@ -1,6 +1,6 @@
 export type SaveProblem = 'busy' | 'full' | 'permission' | 'unavailable';
 
-export type WaitingSaveKind = 'workflow' | 'goal' | 'team' | 'meeting' | 'automation' | 'answer';
+export type WaitingSaveKind = 'workflow' | 'goal' | 'team' | 'meeting' | 'automation' | 'answer' | 'chat';
 
 /** Something FLUJO holds in memory because the storage refuses it; it is tried again until it is stored. */
 export interface WaitingSave {

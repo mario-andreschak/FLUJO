@@ -9,6 +9,7 @@ import {
 import { atomicWriteWithoutLinks } from '@/backend/services/workspace/backupRestoreFs';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import type { PersonaRecoveryRestorePreview } from '@/shared/types/personaRecovery';
+import { removeWithRetry } from '@/utils/transientFileRetry';
 import { addPersonaRecovery, personasStillThere } from './personaRecoveryMerge';
 import {
   getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, type RuntimeProcessIdentity,
@@ -51,7 +52,7 @@ export async function removeAbandonedPersonaRecoveries(): Promise<void> {
         ? !await isRuntimeProcessIdentityAlive(owner)
         : stats.mtimeMs < Date.now() - os.uptime() * 1000;
       if (!abandoned) continue;
-      await fs.rm(staging, { recursive: true, force: true, maxRetries: 3 });
+      await removeWithRetry(staging);
       log.info('Removed the unfinished copy of a Persona recovery that was stopped.');
     } catch (error) {
       log.warn('An unfinished Persona recovery folder could not be removed; the next sweep tries again.', error);

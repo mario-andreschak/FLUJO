@@ -8,7 +8,7 @@ import { isUploadId } from '@/backend/services/uploads';
 import { atomicWriteWithoutLinks } from '@/backend/services/workspace/backupRestoreFs';
 import { isLocked } from '@/utils/encryption/lockGate';
 import { createLogger } from '@/utils/logger';
-import { isNotThere } from '@/utils/transientFileRetry';
+import { isNotThere, removeWithRetry } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 
 const log = createLogger('backend/services/lastingJobs');
@@ -128,7 +128,7 @@ export class LastingJobs<Job extends LastingJob> {
   }
 
   private forget(id: string): Promise<void> {
-    return fs.rm(this.folderOf(id), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    return removeWithRetry(this.folderOf(id));
   }
 
   /** Stops all that is at work in this workspace. Where the workspace stays, it goes on with the next check. */

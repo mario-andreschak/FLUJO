@@ -70,6 +70,11 @@ describe('isolated MCP runtime directory admission', () => {
     await admission.admit(home);
     return admission;
   }
+  /** The calls about the folders of this test. FLUJO may still save something of its own meanwhile. */
+  function callsHere(spy: jest.SpiedFunction<typeof fs.promises.mkdir> | jest.SpiedFunction<typeof fs.promises.chmod>): unknown[][] {
+    return spy.mock.calls.filter(([folder]) => [root, outside()].some(own => path.resolve(String(folder)).startsWith(own)));
+  }
+  const outside = () => path.join(root, '..', 'unowned-child');
   function clone(stat: BigIntStats, patch: Partial<BigIntStats>): BigIntStats {
     return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, patch);
   }
@@ -106,8 +111,8 @@ describe('isolated MCP runtime directory admission', () => {
     await admission.admit(home);
     await admission.admit(anchor);
     await admission.verify();
-    expect(mkdir).not.toHaveBeenCalled();
-    expect(chmod).not.toHaveBeenCalled();
+    expect(callsHere(mkdir)).toEqual([]);
+    expect(callsHere(chmod)).toEqual([]);
     expect(fs.readFileSync(marker, 'utf8')).toBe('existing-marker');
     expect(fs.lstatSync(anchor, { bigint: true }).ino).toBe(before.ino);
   });
@@ -115,9 +120,11 @@ describe('isolated MCP runtime directory admission', () => {
   it('creates direct descendants exclusively with mode0700 and admits the published directories', async () => {
     const mkdir = jest.spyOn(fs.promises, 'mkdir');
     const admission = await admitTree();
+    const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'flujo-late-save-'));
+    try { await fs.promises.mkdir(path.join(elsewhere, 'waiting-responses'), { recursive: true }); }
+    finally { fs.rmSync(elsewhere, { recursive: true, force: true }); }
     await admission.verify();
-    expect(mkdir.mock.calls.map(args => args[0])).toEqual([userdata, container, anchor, home]);
-    for (const args of mkdir.mock.calls) expect(args[1]).toEqual({ mode: 0o700 });
+    expect(callsHere(mkdir)).toEqual([userdata, container, anchor, home].map(folder => [folder, { mode: 0o700 }]));
     for (const directory of [userdata, container, anchor, home]) expect(fs.lstatSync(directory).isDirectory()).toBe(true);
   });
 
@@ -126,18 +133,18 @@ describe('isolated MCP runtime directory admission', () => {
     if (kind === 'file') fs.writeFileSync(workspace, 'occupied');
     const mkdir = jest.spyOn(fs.promises, 'mkdir');
     await expect(RuntimeDirectoryAdmission.open(workspace)).rejects.toThrow(expect.objectContaining(denied));
-    expect(mkdir).not.toHaveBeenCalled();
+    expect(callsHere(mkdir)).toEqual([]);
     if (kind === 'file') expect(fs.readFileSync(workspace, 'utf8')).toBe('occupied');
     else expect(fs.existsSync(workspace)).toBe(false);
   });
 
   it.each(['root', 'outside', 'unchecked-parent'] as const)('refuses %s as a child admission without creating anything', async kind => {
     const admission = await RuntimeDirectoryAdmission.open(root);
-    const candidate = kind === 'root' ? root : kind === 'outside' ? path.join(root, '..', 'unowned-child')
+    const candidate = kind === 'root' ? root : kind === 'outside' ? outside()
       : path.join(root, 'unchecked-parent', 'child');
     const mkdir = jest.spyOn(fs.promises, 'mkdir');
     await expect(admission.admit(candidate)).rejects.toThrow(expect.objectContaining(denied));
-    expect(mkdir).not.toHaveBeenCalled();
+    expect(callsHere(mkdir)).toEqual([]);
   });
 
   it.each(['workspace', 'anchor'] as const)('refuses an actual directory link at the %s', async kind => {
@@ -170,7 +177,7 @@ describe('isolated MCP runtime directory admission', () => {
     });
     if (winner === 'valid-directory') await expect(admission.admit(anchor, true)).resolves.toBeUndefined();
     else await expect(admission.admit(anchor, true)).rejects.toThrow(expect.objectContaining(denied));
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(callsHere(spy)).toHaveLength(1);
     if (winner === 'file') expect(fs.readFileSync(anchor, 'utf8')).toBe('winner-bytes');
   });
 
@@ -200,8 +207,8 @@ describe('isolated MCP runtime directory admission', () => {
     const mkdir = jest.spyOn(fs.promises, 'mkdir');
     const chmod = jest.spyOn(fs.promises, 'chmod');
     await expect(admitTree()).rejects.toThrow(expect.objectContaining(denied));
-    expect(mkdir).not.toHaveBeenCalled();
-    expect(chmod).not.toHaveBeenCalled();
+    expect(callsHere(mkdir)).toEqual([]);
+    expect(callsHere(chmod)).toEqual([]);
   });
 
   it('accepts modeled0755 shared containers and protected descendants behind a0700 anchor', async () => {
@@ -273,7 +280,7 @@ describe('isolated MCP runtime directory admission', () => {
     fs.mkdirSync(container);
     const mkdir = jest.spyOn(fs.promises, 'mkdir');
     await expect(admission.admit(anchor, true)).rejects.toThrow(expect.objectContaining(denied));
-    expect(mkdir).not.toHaveBeenCalled();
+    expect(callsHere(mkdir)).toEqual([]);
     expect(fs.existsSync(anchor)).toBe(false);
   });
 
@@ -306,7 +313,7 @@ describe('isolated MCP runtime directory admission', () => {
     const failure: unknown = await RuntimeDirectoryAdmission.open(root).catch((error: unknown) => error);
     expect(failure).toEqual(expect.objectContaining(denied));
     expect(String(failure)).not.toMatch(/TOKEN_CANARY|uid=|flujo-runtime-admission/);
-    expect(mkdir).not.toHaveBeenCalled();
+    expect(callsHere(mkdir)).toEqual([]);
   });
 
   const config = (): MCPStdioConfig => approved!.config;

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHmac } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { prepareLocalInstance, readPrivateJson, createLocalInstanceProof, withLocalInstanceHostname } from '../../scripts/local-instance.mjs';
+import { otherInstances, prepareLocalInstance, readPrivateJson, createLocalInstanceProof, withLocalInstanceHostname } from '../../scripts/local-instance.mjs';
 import { buildLaunchEnv, forwardNextShutdown } from '../../scripts/launch-next.mjs';
 
 jest.mock('@next/env', () => ({ __esModule: true, default: { loadEnvConfig: jest.fn() } }));
@@ -59,13 +59,24 @@ it.each([
   await expect(fs.stat(path.join(root, 'instances'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
-it('does not auto-enable capture for explicit wildcard binds and rejects linked registries', async () => {
+it('does not auto-enable capture for explicit wildcard binds', async () => {
   const skipped = await prepareLocalInstance({ env: environment(), args: ['start', '-H', '0.0.0.0'], appRoot: root });
   expect(skipped.env.FLUJO_SNAPSHOT_CONTROL_TOKEN).toBeUndefined();
+});
+
+it('keeps the records private at their real place when ~/.flujo is a link', async () => {
   const target = path.join(root, 'target');
   await fs.mkdir(target);
-  await fs.symlink(target, path.join(root, 'instances'), process.platform === 'win32' ? 'junction' : 'dir');
-  await expect(prepareLocalInstance({ env: environment(), appRoot: root })).rejects.toThrow(/unsafe/);
+  await fs.symlink(target, path.join(root, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+  const env = { ...environment(), FLUJO_LOCAL_INSTANCE_DIR: path.join(root, 'linked', 'instances') };
+  const instance = await prepareLocalInstance({ env, appRoot: root });
+  await instance.register(process.pid);
+  const folder = path.join(target, 'instances');
+  const [name] = await fs.readdir(folder);
+  await expect(readPrivateJson(path.join(folder, name))).resolves.toMatchObject({ pid: process.pid });
+  expect(await otherInstances({ dataRoot: path.join(root, 'data'), env })).toHaveLength(1);
+  instance.cleanup();
+  expect(await fs.readdir(folder)).toEqual([]);
 });
 
 it('rejects registry overrides inside a workspace before creating private credentials there', async () => {

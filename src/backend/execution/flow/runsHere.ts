@@ -1,4 +1,6 @@
 import { hasRegisteredRun } from './cancellationCoordinator';
+import { getConversationStates } from './conversationStateRegistry';
+import type { SharedState } from './types';
 
 const host = globalThis as typeof globalThis & { __flujoWorkingChildren?: Map<string, string> };
 
@@ -12,4 +14,11 @@ export const workingChildren: Map<string, string> = host.__flujoWorkingChildren 
  */
 export function hasRunHere(conversationId: string): boolean {
   return hasRegisteredRun(conversationId) || workingChildren.has(conversationId);
+}
+
+/** The state of the answer that is written now. A crash leaves one that looks the same, but no run works with it. */
+export function answerInProgress(conversationId: string): SharedState | undefined {
+  const chat = getConversationStates().get(conversationId);
+  return chat?.status === 'running' && hasRegisteredRun(conversationId) && (!chat.personaAttribution || chat.executionAuthority)
+    ? chat : undefined;
 }

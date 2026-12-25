@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { ALERTS_JOB, FINISH_WAIT_MS, GATE_JOB, LABEL, main, NO_MACHINE_ATTEMPTS, planReport, TITLE } from './report.mjs';
+import { ALERTS_JOB, besideTheGate, FINISH_WAIT_MS, GATE_JOB, LABEL, main, NO_MACHINE_ATTEMPTS, planReport, TITLE, WINDOWS_JOB } from './report.mjs';
 
 const runUrl = 'https://github.com/o/r/actions/runs/7';
 const sha = 'abcdef0123456789';
@@ -125,6 +125,29 @@ test('last night on main: three Mac jobs got no machine, so their jobs run again
   assert.ok(gh.calls.includes('run rerun 7 --repo o/r --failed'));
   assert.deepEqual(gh.wrote(), []);
   assert.equal(gh.calls.filter((call) => call.includes('annotations')).length, 3, 'only the jobs that never started are asked about');
+});
+
+test('a test that is red on Windows is named in the issue, although the check that a release needs passed', async () => {
+  const full = YAML.parse(readFileSync(new URL('../../.github/workflows/verify-full.yml', import.meta.url), 'utf8'));
+  assert.ok(full.jobs['windows-programs-and-files'].name.startsWith(WINDOWS_JOB));
+  assert.ok(!full.jobs.verification.needs.includes('windows-programs-and-files'));
+  assert.ok(besideTheGate(WINDOWS_JOB) && !besideTheGate(GATE_JOB));
+
+  const part = `${WINDOWS_JOB}, part 2 of 4`;
+  const red = { id: 21, name: part, conclusion: 'failure', runner_name: 'GitHub Actions 1', steps: [{ name: 'Run', conclusion: 'failure' }] };
+  const notes = [
+    { annotation_level: 'failure', path: '.github', title: '', message: 'Process completed with exit code 1.' },
+    { annotation_level: 'failure', path: '__tests__/process/killProcessTree.test.ts', title: 'stop › ends every program', message: 'Expected 0' },
+    { annotation_level: 'warning', path: '.github', title: 'Slow', message: 'slow' },
+  ];
+  const named = github({ jobs: [red], annotations: { 21: notes } });
+  const { body } = await main({ env, run: named.run, ...quiet });
+  assert.ok(body.includes(`- ${part}\n  - __tests__/process/killProcessTree.test.ts: stop › ends every program\n\n`), body);
+  assert.doesNotMatch(body, /before the next release/, 'a release does not run these tests');
+
+  const unreadable = github({ jobs: [red], annotations: { 21: null } });
+  const run = (command, args) => { if (String(args[1]).includes('annotations')) throw new Error('HTTP 404: Not Found'); return unreadable.run(command, args); };
+  assert.match((await main({ env, run, ...quiet })).body, new RegExp(`- ${part}\n\n`), 'the job is named even when its notes cannot be read');
 });
 
 test('a rerun that has already started is not started twice', async () => {
