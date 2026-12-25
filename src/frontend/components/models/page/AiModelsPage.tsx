@@ -18,6 +18,7 @@ import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
+import { rowAfter } from '@/frontend/utils/rowAfter';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
@@ -33,6 +34,7 @@ import ModelDetails, { type Repairing } from './ModelDetails';
 import { connectionLine, connectionOf } from './modelFacts';
 import ModelList from './ModelList';
 import ModelMenu, { type ModelActions } from './ModelMenu';
+import MoveSheet from './MoveSheet';
 import { MODEL_VIEWS, folderOf, nameOfModel, neighbourOf, placedNextTo, sectionsOf, type ModelView } from './modelOrder';
 import { useModelStates, type ModelState } from './modelState';
 import { useAskFlujoModels } from './useAskFlujoModels';
@@ -77,6 +79,7 @@ export default function AiModelsPage() {
   const [chosen, setChosen] = useState<ReadonlySet<string>>();
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   const [aiOfAgent, setAiOfAgent] = useState<Model>();
+  const [movingId, setMovingId] = useState<string>();
 
   // FLUJO adds a found sign-in by itself while it has no AI at all, so look again once the search is over.
   const hasNone = isLoaded && models.length === 0;
@@ -97,13 +100,16 @@ export default function AiModelsPage() {
   const folders = useMemo(() => collectFolders([...models], folderOf), [models]);
 
   const wanted = models.find(({ id }) => id === address.openId);
-  // What is open beside the list stays open while a new name or place moves its row.
-  const [lastOpenId, setLastOpenId] = useState<string>();
-  const open = wanted ?? models.find(({ id }) => id === lastOpenId) ?? sections[0]?.models[0];
-  if (open?.id !== lastOpenId) setLastOpenId(open?.id);
+  // What is open beside the list stays open while a new name or place moves its row. Once it is gone, the next one opens.
+  const [last, setLast] = useState<{ id?: string; nextId?: string }>({});
+  const rows = useMemo(() => sections.flatMap(({ models: items }) => items), [sections]);
+  const open = wanted ?? models.find(({ id }) => id === last.id) ?? models.find(({ id }) => id === last.nextId) ?? rows[0];
+  const nextId = rowAfter(rows, row => row === open)?.id;
+  if (open?.id !== last.id || nextId !== last.nextId) setLast({ id: open?.id, nextId });
 
   const changeForPerson = useCallback((model: Model, changes: ModelChanges) => {
-    const before = Object.fromEntries(Object.keys(changes).map(field => [field, model[field as keyof Model] ?? null]));
+    const place = models[models.findIndex(({ id }) => id === model.id) + 1]?.id ?? null;
+    const before = Object.fromEntries(Object.keys(changes).map(field => [field, field === 'before' ? place : model[field as keyof Model] ?? null]));
     const id = uuid();
     change(model.id, changes);
     setUndos(items => [...items, {
@@ -114,7 +120,7 @@ export default function AiModelsPage() {
         setUndos(rest => rest.filter(item => item.id !== id));
       },
     }]);
-  }, [change, t]);
+  }, [change, models, t]);
   useAskFlujoModels({ models, search, open: wanted, onChange: changeForPerson });
 
   const test = useModelTest(open ?? null, (id, works) => setTested(results => ({ ...results, [id]: works })));
@@ -153,10 +159,8 @@ export default function AiModelsPage() {
     address.openModel(answer.model.id);
   };
   const remove = (ids: readonly string[]) => {
-    const rows = sections.flatMap(({ models: items }) => items);
-    const last = rows.findLastIndex(({ id }) => ids.includes(id));
-    const next = rows[last + 1] ?? rows.findLast(({ id }) => !ids.includes(id));
-    setLastOpenId(next?.id);
+    const next = rowAfter(rows, ({ id }) => ids.includes(id));
+    setLast({ id: next?.id });
     setFocusId(next?.id);
     if (address.openId && ids.includes(address.openId)) address.close();
     void deletion.remove(models.filter(({ id }) => ids.includes(id))).then(flows.readAgain);
@@ -170,6 +174,7 @@ export default function AiModelsPage() {
       useForNewChats: model.id === answerer?.id || !canAnswerChats(model, models) ? undefined : () => void move(model, { before: models[0].id }),
       moveUp: step(-1),
       moveDown: step(1),
+      moveTo: view === 'order' && models.length > 1 ? () => setMovingId(model.id) : undefined,
       test: model.fallbackPolicy ? undefined : test.openTest,
       chatHref: settings?.modelAccess?.quickChat === false || !canAnswerChats(model, models)
         ? undefined : newChatWithAi(model.id),
@@ -189,9 +194,9 @@ export default function AiModelsPage() {
   };
   const changeChosen = (changes: ModelChanges) => chosen?.forEach(id => change(id, changes));
   const chosenModels = models.filter(({ id }) => chosen?.has(id));
-  const shown = sections.flatMap(({ models: items }) => items);
   const openState = open && stateOf(open);
   const missingId = wanted ? undefined : address.openId;
+  const moving = models.find(({ id }) => id === movingId);
   const forgetMissing = () => { forgetGone(); if (missingId) address.close(); };
   const isMissing = missingId !== undefined && !gone && !leaving.has(missingId);
 
@@ -254,7 +259,7 @@ export default function AiModelsPage() {
                     count={chosen.size}
                     folders={folders}
                     areStarred={chosenModels.every(({ favorite }) => favorite)}
-                    onAll={shown.every(({ id }) => chosen.has(id)) ? undefined : () => setChosen(new Set([...chosen, ...shown.map(({ id }) => id)]))}
+                    onAll={rows.every(({ id }) => chosen.has(id)) ? undefined : () => setChosen(new Set([...chosen, ...rows.map(({ id }) => id)]))}
                     onStar={() => changeChosen({ favorite: chosenModels.every(({ favorite }) => favorite) ? null : true })}
                     onFolder={folder => changeChosen({ folder: folder ?? null })}
                     onDelete={() => { remove([...chosen]); setChosen(undefined); }}
@@ -298,6 +303,18 @@ export default function AiModelsPage() {
       />
       <RecentlyDeletedDialog kind="model" open={isTrashOpen} onClose={() => { setIsTrashOpen(false); if (gone) forgetMissing(); }} onRestored={load} />
       {aiOfAgent && <MakeAgentDialog model={aiOfAgent} onClose={() => setAiOfAgent(undefined)} />}
+      {moving && (
+        <MoveSheet
+          model={moving}
+          models={models}
+          onMove={target => {
+            setMovingId(undefined);
+            changeForPerson(moving, placedNextTo(models, moving, target, 'below'));
+            void save().then(flows.readAgain);
+          }}
+          onClose={() => setMovingId(undefined)}
+        />
+      )}
       {test.dialog}
       <UndoToast
         items={[...deletion.toasts, ...undos]}

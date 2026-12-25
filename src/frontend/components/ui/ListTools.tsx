@@ -1,10 +1,10 @@
 "use client";
 
 import React from 'react';
-import SearchRounded from '@mui/icons-material/SearchRounded';
-import { InputAdornment, MenuItem, Stack, TextField } from '@mui/material';
+import { MenuItem, Stack, TextField } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import MoreMenu, { type MoreMenuItem } from './MoreMenu';
+import SearchField from './SearchField';
 
 export interface ListToolsProps<View extends string> {
   search: string;
@@ -22,18 +22,7 @@ export default function ListTools<View extends string>({ search, onSearch, view,
   const { t } = useI18n();
   return (
     <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center', mb: 1.5 }}>
-      <TextField
-        size="small"
-        type="search"
-        value={search}
-        placeholder={t('ui.list.search')}
-        onChange={(event) => onSearch(event.target.value)}
-        slotProps={{
-          htmlInput: { 'aria-label': t('ui.list.search') },
-          input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
-        }}
-        sx={{ flex: '1 1 96px', minWidth: 0 }}
-      />
+      <SearchField search={search} onSearch={onSearch} sx={{ flex: '1 1 96px', minWidth: 0 }} />
       <TextField
         select
         size="small"

@@ -255,6 +255,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
           open={live ? open : undefined}
           endedAt={loaded.at(-1)?.endedAt ?? 0}
           state={state}
+          app={run?.app}
         />
       </div>
     </TalkContext>

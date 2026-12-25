@@ -233,9 +233,11 @@ function parseDimension(searchParams: URLSearchParams, key: 'dimension' | 'by'):
 }
 
 export function parseStatisticsRankingRequest(searchParams: URLSearchParams, now = new Date()): StatisticsRankingRequest {
-  assertAllowedKeys(searchParams, ...SORT_KEYS, ...PAGE_KEYS, 'dimension');
+  assertAllowedKeys(searchParams, ...SORT_KEYS, ...PAGE_KEYS, 'dimension', 'search');
+  const search = searchParams.getAll('search').map(text => text.trim()).filter(Boolean);
   return {
     ...parseAggregateRequest(searchParams, now),
+    ...(search.length > 0 ? { search } : {}),
     dimension: parseDimension(searchParams, 'dimension'),
     ...parsePage(searchParams, STATISTICS_RANKING_PAGE_ROWS),
   };

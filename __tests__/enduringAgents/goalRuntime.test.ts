@@ -158,6 +158,20 @@ function useRealActivityAdmission(): PersonaActivityClaim[] {
 }
 
 describe('ongoing Persona goal runtime', () => {
+  it('looks again at once at a goal that changed while it was looking', async () => {
+    await inWorkspace(async () => {
+      const { persona } = await goal();
+      const waits: number[] = [];
+      _setPersonaRuntimeClockForTests({ now: () => now, monotonicNow: () => now,
+        setTimer: (_task, ms) => { waits.push(ms); return { clear() {}, unref() {} }; }, sleep: ms => getPersonaFilesystemClock().sleep(ms) });
+      const looking = reconcilePersonaGoals(persona.id);
+      notifyPersonaGoalChanged(persona.id);
+      await looking;
+      expect(waits.at(-1)).toBe(1);
+      await reconcilePersonaGoals();
+      expect(waits.at(-1)).toBe(10_000);
+    });
+  });
   it('continues a goal from a real timer after its notifying ordinary mutation retires', async () => {
     await inWorkspace(async () => {
       const { persona, task } = await goal();

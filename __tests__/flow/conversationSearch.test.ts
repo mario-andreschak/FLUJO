@@ -511,6 +511,28 @@ describe('the index', () => {
     expect((await placesIn('long', 'step'))[0]).toBe('halfway');
   });
 
+  it('misses nothing when two FLUJOs read the same chat at the same time', async () => {
+    const host = globalThis as typeof globalThis & { __flujoConversationSearches?: Map<string, unknown> };
+    const started = "live.add(number);", readToTheEnd = 'for (const { number } of before) {';
+    for (const place of [started, readToTheEnd]) expect(CONVERSATION_SEARCH_WORKER_SOURCE.split(place)).toHaveLength(2);
+    await addChat('a', ['The walrus']);
+    mockWorkers.change = source => source.replace(started, `${started} while (!sql('SELECT 1 FROM message').get()) await sleep(5);`);
+    startConversationSearch();
+    const first = host.__flujoConversationSearches!;
+    await waitUntil(async () => (await rows('SELECT count(*) AS parts FROM part').catch(() => []))[0]?.parts === 1);
+
+    host.__flujoConversationSearches = new Map();
+    mockWorkers.change = source => source.replace(readToTheEnd,
+      `for (let turn = 0; turn < 100 && live.has(sql('SELECT part FROM message').get().part); turn++) await sleep(5);\n${readToTheEnd}`);
+    expect(await found('walrus')).toEqual(['a']);
+    const second = host.__flujoConversationSearches;
+    host.__flujoConversationSearches = first;
+    expect(await found('walrus')).toEqual(['a']);
+    await closeConversationSearch();
+    host.__flujoConversationSearches = second;
+    expect(await rows('SELECT text FROM message')).toEqual([{ text: 'The walrus' }]);
+  });
+
   it('can be used by two FLUJOs that have the same folder', async () => {
     const host = globalThis as typeof globalThis & { __flujoConversationSearches?: Map<string, unknown> };
     for (let index = 0; index < 30; index++) await addChat(`chat-${index}`, [`Message about penguins ${index}`, 'x'.repeat(2_000)]);

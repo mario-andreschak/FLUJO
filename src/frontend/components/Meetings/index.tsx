@@ -19,6 +19,7 @@ import type {
 } from '@/shared/types/meeting';
 import { meetingsService, type MeetingDetailResponse } from '@/frontend/services/meetings';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { writeAddress } from '@/frontend/hooks/useSearchOf';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { createLogger } from '@/utils/logger';
 import PageHeader from '@/frontend/components/shared/PageHeader';
@@ -98,11 +99,7 @@ function MeetingsPage() {
     if (!launchIntent || typeof window === 'undefined') return;
     const url = new URL(window.location.href);
     clearMeetingLaunchIntent(url);
-    window.history.replaceState(
-      window.history.state,
-      '',
-      `${url.pathname}${url.search}${url.hash}`,
-    );
+    writeAddress('replaceState', `${url.pathname}${url.search}${url.hash}`, window.history.state);
   }, [launchIntent]);
 
   /** Fetches the meeting list; the list starts loading, and loadList shows it again. */
@@ -187,7 +184,7 @@ function MeetingsPage() {
       const url = new URL(window.location.href);
       if (id) url.searchParams.set('meeting', id);
       else url.searchParams.delete('meeting');
-      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+      writeAddress('replaceState', `${url.pathname}${url.search}${url.hash}`, window.history.state);
     }
   };
 

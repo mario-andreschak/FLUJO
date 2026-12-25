@@ -1,4 +1,5 @@
 import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
+import { APP_UPDATE_WAIT_STATUS } from '@/shared/types/mcp/appWait';
 import { chatRunAfter } from '@/shared/chatRun';
 import type { ChatRun } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
@@ -23,6 +24,12 @@ describe('what a chat works on', () => {
     [{ kind: A2A_UNREACHABLE_STATUS, state: 'waiting' }, 'agent'],
   ])('knows what keeps the AI from going on: %o', (facts, waitsFor) => {
     expect(after(begun, status(facts))).toMatchObject({ waitsFor });
+  });
+
+  it('names the app that is being updated, until it is ready', () => {
+    const wait = (state: string) => status({ kind: APP_UPDATE_WAIT_STATUS, state, app: 'Notes' });
+    expect(after(begun, wait('waiting'))).toMatchObject({ waitsFor: 'app', app: 'Notes' });
+    expect(after(begun, wait('waiting'), wait('over'))).toEqual({ id: 'run-0', startedAt: 0, steps: [] });
   });
 
   it('forgets a wait with the next thing that happens, but not when only the cost is told', () => {

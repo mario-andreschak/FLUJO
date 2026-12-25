@@ -13,4 +13,6 @@ export interface StorageStatus {
   waiting: WaitingSave[];
   /** The timing diagnostics the owner switched on cannot be written. */
   traceNotWritten: boolean;
+  /** New work has been waiting for some time because FLUJO has too little free memory. */
+  workWaitsForMemory: boolean;
 }

@@ -1,6 +1,6 @@
 import { endProcessTree } from '../../../../bin/process-tree.mjs';
 import { endProcessGroup } from '@/utils/process/killProcessTree';
-import { endWindowsTree, windowsPrograms, windowsProgramsOf, type RunningProgram } from '@/utils/process/windowsPrograms';
+import { endWindowsTree, leftOf, windowsPrograms, windowsProgramsOf, type RunningProgram } from '@/utils/process/windowsPrograms';
 
 /**
  * Ends what a test started and left behind, such as a server. FACTORY's runner ends a test with everything it started at
@@ -14,15 +14,6 @@ import { endWindowsTree, windowsPrograms, windowsProgramsOf, type RunningProgram
 export async function programsOfRunner(runner: number): Promise<RunningProgram[] | null> {
   if (process.platform !== 'win32') return null;
   return windowsProgramsOf(runner);
-}
-
-/** What still runs of `programs`: the program itself, or what it started when it is gone itself. */
-export function leftOf(programs: readonly RunningProgram[], running: readonly RunningProgram[]): RunningProgram[] {
-  return programs.flatMap((program) => {
-    const now = running.find(({ pid }) => pid === program.pid);
-    if (now?.started === program.started) return [now];
-    return running.filter(({ parent, started }) => parent === program.pid && started >= program.started && started < (now?.started ?? Infinity));
-  });
 }
 
 /** Ends everything of a run that still goes on. Elsewhere than on Windows that includes the runner itself. */

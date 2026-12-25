@@ -7,10 +7,14 @@
  * never comes still fails the test, with the test's own name. Once that test
  * has ended the wait stops, so it cannot run on into later tests.
  *
- * Under jest fake timers, setImmediate and setTimeout are faked too: advance
- * them with jest.advanceTimersByTimeAsync instead (these helpers refuse to run).
+ * Under jest fake timers that fake setImmediate too, advance them with
+ * jest.advanceTimersByTimeAsync instead (these helpers refuse to run). A test
+ * that stops only the clock may wait here for work in other processes.
  * Not for `test.concurrent`.
  */
+
+/** The pause between two checks passes also in a test that stopped the clock. */
+const { setTimeout: startPause } = jest.requireActual<typeof import('node:timers')>('node:timers');
 
 let finishedTests = 0;
 try {
@@ -42,7 +46,9 @@ export interface WaitOptions {
 /**
  * Resolve once `reached()` returns true. It checks once per event-loop turn at
  * first, then every few milliseconds, so work in other processes or threads
- * (a child process, a file watcher) can finish without this loop spinning.
+ * (a child process, a file watcher) can finish without this loop spinning. A
+ * check that works itself (a request, reading files) leaves as much time again
+ * to the work it waits for, instead of slowing it down.
  */
 export async function waitUntil(
   reached: () => boolean | Promise<boolean>,
@@ -51,16 +57,15 @@ export async function waitUntil(
   assertRealTimers();
   const test = finishedTests;
   const started = performance.now();
-  for (let turn = 0; !(await reached()); turn++) {
+  for (let turn = 0, asked = started; !(await reached()); turn++, asked = performance.now()) {
+    const checkMs = performance.now() - asked;
     if (finishedTests !== test) throw new Error(`Gave up waiting for ${waitingFor}: the test has ended`);
     if (timeoutMs !== undefined && performance.now() - started > timeoutMs) {
       throw new Error(`Gave up waiting for ${waitingFor} after ${timeoutMs} ms`);
     }
-    if (turn < QUICK_TURNS) await nextTurn();
+    if (turn < QUICK_TURNS && checkMs < POLL_MS) await nextTurn();
     else await new Promise<void>(resolve => {
-      // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the pause between checks of a condition, not a guessed duration
-      const pause = setTimeout(resolve, POLL_MS);
-      (pause as { unref?: () => void }).unref?.();
+      startPause(resolve, Math.max(POLL_MS, checkMs)).unref();
     });
   }
 }

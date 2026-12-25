@@ -19,6 +19,19 @@ describe('how an app is doing', () => {
     expect(stateOf(app('mail'), undefined, false)).toBeUndefined();
     expect(stateOf(app('mail', { disabled: true }), { status: 'error' }, true)).toEqual({ kind: 'off' });
   });
+
+  it('says what an installation does first, also for an app that is off', () => {
+    const during = (installation: object) => stateOf(app('mail', { disabled: true }), { status: 'disconnected', installation: { id: '1', kind: 'update', ...installation } as never }, false);
+    expect(during({ state: 'waiting', step: 'download' })).toEqual({ kind: 'installing', step: undefined });
+    expect(during({ state: 'running', step: 'build' })).toEqual({ kind: 'installing', step: 'build' });
+    expect(during({ state: 'failed', needsInstall: true })).toEqual({ kind: 'notInstalled', isUpdate: true });
+    expect(during({ state: 'failed' })).toEqual({ kind: 'off' });
+  });
+
+  it('says when nobody knows how a downloaded app starts', () => {
+    const downloaded = app('mail', { command: '', source: { type: 'github', repositoryUrl: 'https://github.com/acme/mail' } } as never);
+    expect(stateOf(downloaded, { status: 'error' }, false)).toEqual({ kind: 'startUnknown' });
+  });
 });
 
 it('puts starred apps first, then folders in the order of the alphabet', () => {

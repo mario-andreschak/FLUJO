@@ -11,6 +11,9 @@
  *    `uv pip install ... --system` fails with "Access is denied" (os error 5)
  *    on Windows because writing to the global site-packages needs admin rights.
  */
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { parseRepositoryConfig } from '@/utils/mcp/configparse';
 import { parseServerConfig } from '@/utils/mcp/parseServerConfig';
 import { MCPStdioConfig } from '@/shared/types/mcp/mcp';
@@ -62,28 +65,16 @@ name = "duckduckgo-mcp-server"
 version = "0.5.0"
 `;
 
-/** Serve a fake repo filesystem through the /api/git readFile endpoint. */
-function mockRepoFiles(files: Record<string, string>) {
-  global.fetch = jest.fn(async (_url: unknown, init?: RequestInit) => {
-    const body = JSON.parse((init?.body as string) ?? '{}');
-    const fileName = String(body.savePath ?? '').replace(/^repo\//, '');
-    if (body.action === 'readFile' && fileName in files) {
-      return {
-        ok: true,
-        json: async () => ({ success: true, content: files[fileName] })
-      };
-    }
-    return { ok: false, status: 404, json: async () => ({ success: false }) };
-  }) as unknown as typeof fetch;
-}
+let repoPath: string;
+beforeEach(async () => { repoPath = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-configparse-')); });
+afterEach(() => fs.rm(repoPath, { recursive: true, force: true }));
 
-afterEach(() => {
-  jest.restoreAllMocks();
-});
+const repoFiles = (files: Record<string, string>) =>
+  Promise.all(Object.entries(files).map(([name, content]) => fs.writeFile(path.join(repoPath, name), content)));
 
 describe('parseRepositoryConfig: README explicit config wins over language heuristics', () => {
   it('preserves the uvx env object and ignores dashboard npm build tools', async () => {
-    mockRepoFiles({
+    await repoFiles({
       'README.md': '```json\n' + JSON.stringify({ mcpServers: { 'virtual-computer': {
         command: 'uvx', args: ['mcp-virtual-computer'],
         env: { COMPUTER_ID: 'agent-workstation', NETWORK_ACCESS: 'true', ENDPOINT: 'https://example.com/path' },
@@ -91,7 +82,7 @@ describe('parseRepositoryConfig: README explicit config wins over language heuri
       'package.json': JSON.stringify({ private: true, scripts: { build: 'esbuild' } }),
       'pyproject.toml': '[project]\nname = "mcp-virtual-computer"',
     });
-    const result = await parseRepositoryConfig({ repoPath: 'repo', repoName: 'mcp-virtual-computer' });
+    const result = await parseRepositoryConfig({ repoPath, repoName: 'mcp-virtual-computer' });
     expect(result.runCommand).toBe('uvx');
     expect(result.args).toEqual(['mcp-virtual-computer']);
     expect(result.config?.env).toEqual({ COMPUTER_ID: 'agent-workstation', NETWORK_ACCESS: 'true', ENDPOINT: 'https://example.com/path' });
@@ -99,19 +90,16 @@ describe('parseRepositoryConfig: README explicit config wins over language heuri
     expect(result.buildCommand).toBe('');
     expect(result.config?._installCommand).toBe('');
     expect(result.config?._buildCommand).toBe('');
-    expect(fetch).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      body: expect.stringContaining('package.json'),
-    }));
   });
 
   it('uses the mcpServers block from the README even when pyproject.toml exists', async () => {
-    mockRepoFiles({
+    await repoFiles({
       'README.md': README_WITH_CONFIG,
       'pyproject.toml': PYPROJECT
     });
 
     const result = await parseRepositoryConfig({
-      repoPath: 'repo',
+      repoPath,
       repoName: 'duckduckgo-mcp-server'
     });
 
@@ -125,7 +113,7 @@ describe('parseRepositoryConfig: README explicit config wins over language heuri
   });
 
   it('supplements an explicit README config with production-safe npm build metadata', async () => {
-    mockRepoFiles({
+    await repoFiles({
       'README.md': README_WITH_NODE_CONFIG,
       'package.json': JSON.stringify({
         scripts: {
@@ -137,7 +125,7 @@ describe('parseRepositoryConfig: README explicit config wins over language heuri
     });
 
     const result = await parseRepositoryConfig({
-      repoPath: 'repo',
+      repoPath,
       repoName: 'mcp-gmail-oauth'
     });
 
@@ -151,13 +139,13 @@ describe('parseRepositoryConfig: README explicit config wins over language heuri
   });
 
   it('falls back to the Python parser when the README has no explicit config', async () => {
-    mockRepoFiles({
+    await repoFiles({
       'README.md': README_PLAIN,
       'pyproject.toml': PYPROJECT
     });
 
     const result = await parseRepositoryConfig({
-      repoPath: 'repo',
+      repoPath,
       repoName: 'duckduckgo-mcp-server'
     });
 
@@ -171,14 +159,14 @@ describe('parseRepositoryConfig: README explicit config wins over language heuri
   });
 
   it('uses uv venv + entry point for requirements.txt-only repositories', async () => {
-    mockRepoFiles({
+    await repoFiles({
       'README.md': README_PLAIN,
       'requirements.txt': 'httpx\n',
       'main.py': 'print("hi")\n'
     });
 
     const result = await parseRepositoryConfig({
-      repoPath: 'repo',
+      repoPath,
       repoName: 'some-server'
     });
 

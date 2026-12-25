@@ -35,8 +35,6 @@ jest.mock('simple-git', () => {
     revparse: jest.fn(),
     listRemote: jest.fn(),
     raw: jest.fn(),
-    clone: jest.fn(),
-    fetch: jest.fn(),
     __baseDir: '',
   };
   return {
@@ -52,12 +50,15 @@ jest.mock('simple-git', () => {
 jest.mock('uuid', () => ({ v4: () => 'test-request-id' }));
 jest.mock('@/utils/mcp', () => ({ processPathLikeArgument: (p: string) => p }));
 
+import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import fs from 'fs/promises';
 import os from 'os';
 import nodePath from 'path';
 import { POST } from '@/app/api/git/route';
 
-const { __git: mockGit } = jest.requireMock('simple-git') as any;
+const { __git: mockGit, simpleGit } = jest.requireMock('simple-git') as any;
+const mocked = simpleGit.getMockImplementation();
 
 // The route now enforces the localhost origin guard (#131), which reads
 // request.headers.get('host'|'origin'); supply a localhost Host so these
@@ -237,41 +238,47 @@ describe('POST /api/git action=checkUpdatesBatch', () => {
 });
 
 describe('POST /api/git action=pullUpdates', () => {
-  it('shallow-fetches the current branch and hard-resets onto FETCH_HEAD', async () => {
-    // revparse: repo root, then oldSha (HEAD), branch (--abbrev-ref), newSha (HEAD after reset)
-    let headCalls = 0;
-    mockGit.revparse.mockImplementation(async (args: string[]) => {
-      if (args.includes('--show-toplevel')) return `${repoDir}\n`;
-      if (args.includes('--abbrev-ref')) return 'main\n';
-      headCalls++;
-      return headCalls === 1 ? `${LOCAL_SHA}\n` : `${REMOTE_SHA}\n`;
-    });
-    mockGit.raw.mockResolvedValue('');
+  /** The mock steps aside: a repository and its clone, with real Git. */
+  let clone: string;
+  let origin: string;
+  const git = (folder: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=a', '-c', 'user.email=a@example.com', ...args], { cwd: folder, encoding: 'utf8' }).trim();
+  const publish = async (text: string) => {
+    await fs.writeFile(nodePath.join(origin, 'app.js'), text);
+    git(origin, 'add', '-A');
+    git(origin, 'commit', '-qm', text);
+    return git(origin, 'rev-parse', 'HEAD');
+  };
+  beforeEach(async () => {
+    const folder = await fs.mkdtemp(nodePath.join(os.tmpdir(), 'flujo-git-real-'));
+    origin = nodePath.join(folder, 'origin');
+    clone = nodePath.join(folder, 'clone');
+    execFileSync('git', ['init', '-q', '-b', 'main', origin]);
+    await publish('one');
+    execFileSync('git', ['clone', '-q', '--depth', '1', pathToFileURL(origin).href, clone]);
+  });
+  afterEach(() => fs.rm(nodePath.dirname(clone), { recursive: true, force: true }));
+  const withRealGit = () => simpleGit.mockImplementation(jest.requireActual('simple-git').simpleGit);
+  afterEach(() => simpleGit.mockImplementation(mocked));
 
-    const res = await POST(req({ action: 'pullUpdates', savePath: repoDir }));
+  it('fetches the current branch and hard-resets onto what came', async () => {
+    withRealGit();
+    const oldSha = git(clone, 'rev-parse', 'HEAD');
+    const newSha = await publish('two');
+
+    const res = await POST(req({ action: 'pullUpdates', savePath: clone }));
     expect(res.status).toBe(200);
-    const body = await res.json();
-
-    expect(body).toMatchObject({
-      success: true,
-      oldSha: LOCAL_SHA,
-      newSha: REMOTE_SHA,
-      updated: true,
-    });
-    expect(mockGit.raw).toHaveBeenCalledWith(['fetch', '--depth', '1', 'origin', 'main']);
-    expect(mockGit.raw).toHaveBeenCalledWith(['reset', '--hard', 'FETCH_HEAD']);
+    expect(await res.json()).toMatchObject({ success: true, oldSha, newSha, updated: true });
+    expect(await fs.readFile(nodePath.join(clone, 'app.js'), 'utf8')).toBe('two');
+    expect(git(clone, 'rev-list', '--count', 'HEAD')).toBe('1');
   });
 
   it('fetches the remote HEAD when detached', async () => {
-    mockGit.revparse.mockImplementation(async (args: string[]) => {
-      if (args.includes('--show-toplevel')) return `${repoDir}\n`;
-      return args.includes('--abbrev-ref') ? 'HEAD\n' : `${LOCAL_SHA}\n`;
-    });
-    mockGit.raw.mockResolvedValue('');
+    withRealGit();
+    git(clone, 'checkout', '-q', '--detach');
+    expect((await (await POST(req({ action: 'pullUpdates', savePath: clone }))).json()).updated).toBe(false);
 
-    const body = await (await POST(req({ action: 'pullUpdates', savePath: repoDir }))).json();
-    expect(mockGit.raw).toHaveBeenCalledWith(['fetch', '--depth', '1', 'origin', 'HEAD']);
-    expect(body.updated).toBe(false); // same sha before and after
+    const newSha = await publish('two');
+    expect(await (await POST(req({ action: 'pullUpdates', savePath: clone }))).json()).toMatchObject({ newSha, updated: true });
   });
 
   it('rejects a non-git directory with 400', async () => {
@@ -296,15 +303,11 @@ describe('POST /api/git action=pullUpdates', () => {
   });
 
   it('returns 500 with the git error message when the fetch fails', async () => {
-    mockGit.revparse.mockImplementation(async (args: string[]) => {
-      if (args.includes('--show-toplevel')) return `${repoDir}\n`;
-      return `${LOCAL_SHA}\n`;
-    });
-    mockGit.raw.mockRejectedValue(new Error('network is unreachable'));
+    withRealGit();
+    await fs.rm(origin, { recursive: true });
 
-    const res = await POST(req({ action: 'pullUpdates', savePath: repoDir }));
+    const res = await POST(req({ action: 'pullUpdates', savePath: clone }));
     expect(res.status).toBe(500);
-    const body = await res.json();
-    expect(body.error).toContain('network is unreachable');
+    expect((await res.json()).error).toContain('does not appear to be a git repository');
   });
 });

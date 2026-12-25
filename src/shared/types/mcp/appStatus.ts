@@ -1,3 +1,4 @@
+import type { AppInstallation } from './appInstallation';
 import type { MCPStdioOAuthStatus } from './mcp';
 
 /** How one app is doing, as `GET /api/mcp/status` reports it. */
@@ -14,6 +15,8 @@ export interface AppStatus {
   countingTools?: true;
   /** Grows whenever the app says that its files changed. */
   resourceListVersion?: number;
+  /** Its files are updated or installed, or that is not finished. */
+  installation?: AppInstallation;
 }
 
 export type AppStatuses = Record<string, AppStatus>;

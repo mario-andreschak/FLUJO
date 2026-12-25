@@ -26,6 +26,7 @@
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { randomUUID } from 'node:crypto';
+import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { MCPShutdownObservation, MCPShutdownReceipt } from '@/shared/types/mcp/shutdown';
 
 const log = createLogger('backend/services/mcp/lifecycleCoordinator');
@@ -178,6 +179,18 @@ export async function beginConnect<T>(
     });
   record.connectPromise = promise;
   return promise;
+}
+
+/**
+ * What decides which program or address an app is started with. It only tells that a runtime belongs to an older
+ * configuration, and never holds a resolved secret.
+ */
+export function configFingerprint(config: MCPServerConfig | string): string | undefined {
+  if (typeof config === 'string') return undefined;
+  const { transport, command, args, url, websocketUrl, rootPath, disabled } = config as MCPServerConfig & {
+    command?: string; args?: string[]; url?: string; websocketUrl?: string;
+  };
+  return [transport, command ?? '', (args ?? []).join(' '), url ?? '', websocketUrl ?? '', rootPath ?? '', disabled ? 'disabled' : 'enabled'].join('\0');
 }
 
 /** Record success without invalidating leases when the same client was revalidated. */
@@ -377,10 +390,13 @@ export function hasWorkToInterrupt(serverName: string): boolean {
   return (peekRuntime(serverName)?.leases ?? 0) > 0 || hasPinnedWork(serverName);
 }
 
+/** Keeps a server on that the person wants on all the time. It is no work, so its connection may be replaced. */
+export const ALWAYS_ON_PIN = 'always-on';
+
 /** An App session, a subscription or a task lives in the server's current connection. */
 export function hasPinnedWork(serverName: string): boolean {
   const record = peekRuntime(serverName);
-  return !!record && Array.from(record.pins).some((pin) => !record.holds.has(pin));
+  return !!record && Array.from(record.pins).some((pin) => pin !== ALWAYS_ON_PIN && !record.holds.has(pin));
 }
 
 /**
