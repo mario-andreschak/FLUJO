@@ -14,9 +14,10 @@
 // work across machines and the last step (unlinking) are skipped and both stay running, linked and with a step that
 // waits on B, until this script is stopped (Ctrl+C), so the pair can be looked at in a browser.
 //
-//   node scripts/fleet-two-machines.mjs [--mode dev|start] [--proof-dir <folder>] [--ready-minutes 15] [--team-minutes 15] [--keep]
+//   node scripts/fleet-two-machines.mjs [--mode dev|start] [--proof-dir <folder>] [--ready-minutes 15] [--team-minutes 15] [--keep] [--b-root <folder>]
 //
-// --mode start needs a production build of this checkout first (node scripts/run-next-build.mjs).
+// --mode start needs a production build of this checkout first (node scripts/run-next-build.mjs). --b-root runs B from
+// another FLUJO folder, for example of an earlier version, which then needs its own build.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
@@ -50,7 +51,8 @@ function check(name, ok, detail = '') {
   return Boolean(ok);
 }
 
-const startInstance = (name, extraEnv) => startFleetInstance(name, { mode, proofDir, sealSecret, extraEnv });
+const rootOfB = option('b-root', '');
+const startInstance = (name, extraEnv) => startFleetInstance(name, { mode, proofDir, sealSecret, extraEnv, ...(name === 'b' && rootOfB ? { root: path.resolve(rootOfB) } : {}) });
 const waitReady = (instance) => waitFleetReady(instance, readyMs);
 
 /** Fleet answers that mean the other FLUJO was still busy (in dev mode: compiling the route the call reached). */
