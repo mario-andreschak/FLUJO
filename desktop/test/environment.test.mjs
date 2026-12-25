@@ -51,6 +51,16 @@ test('uses the data of the FLUJO that flujo-setup.exe installed', async () => {
   assert.equal(await installedFlujo({ environment: { LOCALAPPDATA: local }, platform: 'linux', read: reader(files) }), null);
 });
 
+test('an install that renewed itself counts as the version it runs, until the setup brings a newer one', async () => {
+  const versions = (installed, chosen) => ({
+    [manifest]: JSON.stringify({ installDir: home }),
+    [path.join(home, 'app', 'node_modules', 'flujo-ai', 'package.json')]: JSON.stringify({ name: 'flujo-ai', version: installed }),
+    [path.join(home, 'versions', 'start.json')]: JSON.stringify({ installed, use: { version: chosen, place: `${chosen}-ab12cd` } }),
+  });
+  assert.equal((await find(versions('3.51.4', '3.52.0'))).version, '3.52.0');
+  assert.equal((await find(versions('3.53.0', '3.52.0'))).version, '3.53.0');
+});
+
 test('a removed or unreadable install counts as none', async () => {
   assert.equal(await find({}), null);
   assert.equal(await find({ [manifest]: '{ broken' }), null);

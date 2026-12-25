@@ -170,6 +170,7 @@ export const fleetMessageRows = {
   'fleet.panel.renamed': ['Renamed to {name}.', 'Ahora se llama {name}.', 'Heißt jetzt {name}.', 'Renommé en {name}.', 'Rinominato in {name}.', 'Agora se chama {name}.', '已重命名为 {name}。'],
   'fleet.panel.flyInto': ['Zoom into this machine', 'Acercarse a esta máquina', 'In diesen Rechner zoomen', 'Zoomer sur cette machine', 'Avvicinati a questa macchina', 'Aproximar desta máquina', '放大查看这台机器'],
   'fleet.panel.version': ['Version', 'Versión', 'Version', 'Version', 'Versione', 'Versão', '版本'],
+  'fleet.panel.newerVersion': ['{version} is there', 'ya está {version}', '{version} ist da', '{version} est disponible', "c'è la {version}", 'já há a {version}', '已有 {version}'],
   'fleet.panel.platform': ['System', 'Sistema', 'System', 'Système', 'Sistema', 'Sistema', '系统'],
   'fleet.panel.lastSeen': ['Last seen', 'Visto por última vez', 'Zuletzt gesehen', 'Vu pour la dernière fois', 'Visto l’ultima volta', 'Visto por último', '上次在线'],
   'fleet.panel.answersSlowly': ['Answers slowly, seen {when}.', 'Responde despacio; vista {when}.', 'Antwortet langsam, zuletzt gesehen {when}.', 'Répond lentement, vue {when}.', 'Risponde lentamente, vista {when}.', 'Responde devagar, vista {when}.', '响应较慢，上次看到是{when}。'],

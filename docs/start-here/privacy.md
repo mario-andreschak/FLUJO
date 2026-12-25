@@ -37,6 +37,10 @@ FLUJO sends one anonymous daily-active pulse by default. Its payload contains th
 
 The start page says so once, before the first one is sent, and offers to turn it off. Later the switch is in **Settings → Privacy and access → Be counted once a day**. Operators can point `FLUJO_TELEMETRY_URL` at a compatible self-hosted collector.
 
+## Looking for newer versions
+
+Once a day FLUJO asks the npm registry which version of `flujo-ai` is the newest and GitHub for the notes of its releases. It sends nothing about you or your installation. The first notice of a newer version says so and offers to turn it off; the switch is in **Settings → General → Updates → Say when there is a new version**. [Newer versions of FLUJO](new-versions.md).
+
 ## Keep the default local boundary
 
 The default local profile has no owner login. Workspaces organize one operator's data; they do not provide separate user accounts or access control. Public/shared hosting is not an accepted deployment profile. Read [network access](network.md) and the [security policy](../../SECURITY.md) before exposing an installation.

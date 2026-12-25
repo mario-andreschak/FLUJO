@@ -53,6 +53,11 @@ const pressUpdate = () => {
   fireEvent.click(screen.getByRole('button', { name: t('fleet.update.confirm') }));
 };
 
+it('says beside the version of a machine that a newer one is there', () => {
+  showDockerMachine(jest.fn(), { flujoVersion: '3.51.0', newerVersion: '3.52.0' });
+  expect(screen.getByText('3.51.0 · 3.52.0 is there')).toBeVisible();
+});
+
 it('shows a slow answer as a quiet status instead of a red error', async () => {
   showDockerMachine(jest.fn(), { slowDescriptionAt: new Date(Date.now() - 2 * 60_000).toISOString() });
   expect(screen.getByText(/Answers slowly, seen 2 minutes ago/i)).toHaveAttribute('role', 'status');

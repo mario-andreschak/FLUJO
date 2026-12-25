@@ -5,6 +5,7 @@ import {
   type SignedFleetMachineCard,
 } from '@/shared/types/fleet';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
+import { newestKnownVersion } from '@/backend/services/newVersions';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { tellChange, tellChangeEverywhere } from '@/utils/workspaceChanges';
@@ -22,6 +23,7 @@ import { lastingWords } from './lastingWords';
 import { getLink, linkName, listLinks, updateLink } from './links';
 import { describeManaged, recentState } from './machines';
 import { routeViews, type RouteView } from './routes';
+import { compareVersions } from './providers/image';
 import { fleetSecretsView } from './sealing';
 import { installState } from './store';
 import { isAnyUltrateamWorking, listFleetSwarms } from './swarms';
@@ -622,5 +624,8 @@ export async function getFleetOverview({ ask = false }: { ask?: boolean } = {}):
     }
   }
   introductionsSoon();
-  return { thisMachine: thisMachineView(local), machines, accounts, swarms, events: fleetActivity(), ...(introductions ? { introductions } : {}), secrets };
+  const newest = await newestKnownVersion();
+  const withNewer = (machine: FleetMachineView): FleetMachineView =>
+    machine.flujoVersion && compareVersions(machine.flujoVersion, newest) < 0 ? { ...machine, newerVersion: newest } : machine;
+  return { thisMachine: withNewer(thisMachineView(local)), machines: machines.map(withNewer), accounts, swarms, events: fleetActivity(), ...(introductions ? { introductions } : {}), secrets };
 }

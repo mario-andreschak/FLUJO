@@ -88,6 +88,12 @@ export async function versionNews(): Promise<VersionNews> {
   };
 }
 
+/** The newest FLUJO this one knows of: its own version, while it has not heard of a newer one. */
+export async function newestKnownVersion(): Promise<string> {
+  const { currentVersion, newest } = await versionNews();
+  return newest?.version ?? currentVersion;
+}
+
 function tellTerminal({ newest, saysNew, later }: Saved): void {
   if (!newest || saysNew === false || isLater({ later }, newest.version)) return;
   const what = newest.changes ? `FLUJO has ${newest.changes} newer changes.` : `FLUJO ${newest.version} is there, this is ${runningVersion().version}.`;

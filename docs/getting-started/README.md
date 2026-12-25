@@ -6,12 +6,14 @@ FLUJO runs on your computer and connects AI models to agents and optional tools.
 
 Use Node.js **22.23.4+ within 22.x, or 24.22.1+ within 24.x** for npm/source installations, matching the [canonical runtime guard](../operations/windows-native-runtime-profile.md). Cloud providers require credentials or a supported subscription login; local inference requires a running Ollama instance and a downloaded model.
 
-| Installation | What you receive | Update method |
+| Installation | What you receive | By hand to a newer version |
 | --- | --- | --- |
 | `npx flujo-ai@latest` | Latest published npm release | Run the updated package; retain the FLUJO data directory |
 | Windows release installer | Bootstrapper from the selected GitHub release; check its release notes and channel | Use an installer for the intended release |
 | Shell installer or source checkout | Development branch by default; may contain unreleased changes | Review changes and use a clean, fast-forward update |
 | Docker Compose from a checkout | That checkout's source, compiled locally | `git pull --ff-only` then `docker compose up --build` |
+
+FLUJO says when there is a newer version and, except in Docker, [renews itself with one click](../start-here/new-versions.md).
 
 For a published package, run:
 

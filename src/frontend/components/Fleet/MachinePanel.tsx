@@ -297,7 +297,7 @@ export default function MachinePanel({
           </Stack>
 
           <Box component="dl" sx={{ m: 0 }}>
-            {machine.flujoVersion && <Fact label={t('fleet.panel.version')}>{machine.flujoVersion}</Fact>}
+            {machine.flujoVersion && <Fact label={t('fleet.panel.version')}>{[machine.flujoVersion, machine.newerVersion && t('fleet.panel.newerVersion', { version: machine.newerVersion })].filter(Boolean).join(' · ')}</Fact>}
             {machine.platform && <Fact label={t('fleet.panel.platform')}>{machine.platform}</Fact>}
             {!machine.isThis && <Fact label={t('fleet.panel.lastSeen')}>{relativeTime(machine.lastSeenAt, localeInfo.languageTag, t)}</Fact>}
             {managed && <Fact label={t('fleet.panel.size')}>{formatSize(managed.size, t)}</Fact>}
