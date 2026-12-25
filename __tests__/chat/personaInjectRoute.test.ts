@@ -24,6 +24,12 @@ jest.mock('@/backend/services/enduringAgents/personaDispatcher', () => ({
   submitPersonaFlowDispatch: (...args: unknown[]) => mockSubmitPersonaFlowDispatch(...args),
 }));
 
+const mockSendMessage = jest.fn();
+jest.mock('@/backend/execution/flow/chatMessages', () => ({
+  sendMessage: (...args: unknown[]) => mockSendMessage(...args),
+  sentMessageOf: (body: unknown) => body,
+}));
+
 const mockLoadItem = jest.fn();
 jest.mock('@/utils/storage/backend', () => ({
   assertSafeCollectionId: (id: string) => {
@@ -74,6 +80,7 @@ beforeEach(() => {
   conversationStates.clear();
   mockAssertUnlocked.mockClear();
   mockEnqueueSteeringMessage.mockReset();
+  mockSendMessage.mockReset().mockResolvedValue({ entry: { state: 'waiting' } });
   mockSubmitPersonaFlowDispatch.mockReset().mockResolvedValue(submission());
   mockLoadItem.mockReset().mockResolvedValue(undefined);
 });
@@ -217,19 +224,19 @@ describe('Persona conversation injection route', () => {
     expect(mockLoadItem).not.toHaveBeenCalled();
   });
 
-  it('does not mistake a persisted Persona-less running snapshot for a live legacy run', async () => {
+  it('sends the message when only a saved Persona-less snapshot says that it runs', async () => {
     mockLoadItem.mockResolvedValue(state());
 
     const response = await inject();
 
-    expect(response.status).toBe(409);
-    await expect(response.json()).resolves.toMatchObject({ reason: 'not_running' });
+    expect(response.status).toBe(202);
+    expect(mockSendMessage).toHaveBeenCalledWith(CONVERSATION_ID, expect.objectContaining({ when: 'now' }), undefined);
     expect(mockEnqueueSteeringMessage).not.toHaveBeenCalled();
     expect(mockSubmitPersonaFlowDispatch).not.toHaveBeenCalled();
     expect(conversationStates.size).toBe(0);
   });
 
-  it('retains the not-running boundary for a terminal attributed conversation', async () => {
+  it('sends the message when a terminal attributed conversation rests', async () => {
     mockLoadItem.mockResolvedValue(state({
       status: 'completed',
       personaAttribution: { personaId: 'persona-persisted' },
@@ -237,11 +244,9 @@ describe('Persona conversation injection route', () => {
 
     const response = await inject();
 
-    expect(response.status).toBe(409);
-    await expect(response.json()).resolves.toMatchObject({
-      reason: 'not_running',
-      status: 'completed',
-    });
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toMatchObject({ accepted: true, conversation_id: CONVERSATION_ID });
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
     expect(mockSubmitPersonaFlowDispatch).not.toHaveBeenCalled();
     expect(mockEnqueueSteeringMessage).not.toHaveBeenCalled();
   });

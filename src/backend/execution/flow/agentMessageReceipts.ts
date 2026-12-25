@@ -43,6 +43,8 @@ async function saveOnTasks(receipt: Tracked): Promise<void> {
 export function trackAgentMessage(input: { messageId: string; from: string; to: string; toName?: string; audience?: 'direct' | 'family'; taskIds?: string[] }): AgentMessageReceipt {
   const key = workspaceCacheKey(input.from);
   const list = store().get(key) ?? [];
+  const known = list.find((receipt) => receipt.messageId === input.messageId);
+  if (known) return publicReceipt(known);
   const tracked: Tracked = { messageId: input.messageId, from: input.from, to: input.to, ...(input.toName ? { toName: input.toName } : {}),
     ...(input.audience === 'family' ? { audience: 'family' as const } : {}), status: 'queued', sentAt: Date.now(), taskIds: input.taskIds ?? [] };
   const watch = watchSteeringDelivery(input.to, input.messageId);

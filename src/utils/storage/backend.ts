@@ -4,7 +4,7 @@ import path from 'path';
 import { randomUUID, createHash } from 'node:crypto';
 import { withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { readAhead } from '@/utils/readAhead';
-import { readPlainFile } from '@/utils/readPlainFile';
+import { PlainFileReadError, readPlainFile, sameFile } from '@/utils/readPlainFile';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
 import { PersonaShardIdentityError } from './personaShardIdentity';
@@ -383,6 +383,33 @@ export async function loadItemForBackup<T>(key: StorageKey, defaultValue: T): Pr
   return JSON.parse(content) as T;
 }
 
+/** A saved file that holds no valid JSON any more. Reading it again changes nothing. */
+export class DamagedFileError extends Error {
+  constructor(filePath: string, copy: string, cause: SyntaxError) {
+    super(`Failed to parse JSON from ${filePath}. A backup has been created at ${copy}. Original error: ${cause.message}`, { cause });
+    this.name = 'DamagedFileError';
+  }
+}
+
+/** Reads what a file holds. A damaged file is copied before anybody writes it anew, once however often it is read. */
+async function parseStored<T>(filePath: string, content: string): Promise<T> {
+  try {
+    return JSON.parse(content) as T;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    log.error(`CRITICAL: Failed to parse JSON from ${filePath}:`, error);
+    const changedAt = (await statIfThere(filePath))?.mtimeMs ?? Date.now();
+    const copy = `${filePath}.corrupted.${changedAt}.bak`;
+    try {
+      const isKept = (await statIfThere(copy))?.size === BigInt(Buffer.byteLength(content));
+      if (!isKept) await fs.writeFile(copy, content);
+    } catch (copyError) {
+      log.error(`Failed to create backup of corrupted file:`, copyError);
+    }
+    throw new DamagedFileError(filePath, copy, error);
+  }
+}
+
 export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> {
   // Returned conversation values become caller-owned once this read scope ends.
   if (key.startsWith('conversations/')) {
@@ -404,27 +431,9 @@ export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> 
       return defaultValue;
     }
 
-    try {
-      const parsedContent = JSON.parse(content);
-      log.verbose(`Successfully loaded item from: ${filePath}`);
-      return key === StorageKey.SPEECH_SETTINGS ? readSavedSettings(parsedContent) : parsedContent;
-    } catch (error) {
-      // If JSON parsing fails, this is a critical error - don't return default
-      const parseError = error as Error;
-      log.error(`CRITICAL: Failed to parse JSON from ${filePath}:`, parseError);
-      
-      // Create a backup of the corrupted file before throwing
-      const backupPath = `${filePath}.corrupted.${Date.now()}.bak`;
-      try {
-        await fs.writeFile(backupPath, content);
-        log.info(`Created backup of corrupted file at: ${backupPath}`);
-      } catch (backupError) {
-        log.error(`Failed to create backup of corrupted file:`, backupError);
-      }
-      
-      // Throw a more descriptive error
-      throw new Error(`Failed to parse JSON from ${filePath}. A backup has been created at ${backupPath}. Original error: ${parseError.message}`);
-    }
+    const parsedContent = await parseStored<T>(filePath, content);
+    log.verbose(`Successfully loaded item from: ${filePath}`);
+    return key === StorageKey.SPEECH_SETTINGS ? readSavedSettings(parsedContent) as T : parsedContent;
   } catch (error) {
     // Only return default if the file doesn't exist (ENOENT)
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
@@ -438,8 +447,17 @@ export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> 
   }
 }
 
+async function statIfThere(filePath: string): Promise<BigIntStats | undefined> {
+  try { return await fs.lstat(filePath, { bigint: true }); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
 /** Opt-in conversation hydration: reserve before materialization and retain through adoption.
  * The descriptor is closed before parsing/consumer work so recovery writes can rename on Windows.
+ * A save that replaces the file meanwhile is read instead, with a reservation of its own.
  */
 export async function withConversationSnapshot<T, R>(conversationId: string,
   consume: (state: T | undefined) => Promise<R>): Promise<R> {
@@ -448,29 +466,26 @@ export async function withConversationSnapshot<T, R>(conversationId: string,
   const filePath = getFilePath(key);
   await assertCredentialStoreReady(filePath);
   await ensureStorageDir();
-  let expected: BigIntStats;
-  try { expected = await fs.lstat(filePath, { bigint: true }); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return withConversationLogReadAdmission(0, () => consume(undefined));
+  type Outcome = { value: R } | { replacedBy: BigIntStats | undefined };
+  const readOf = (expected: BigIntStats) => withConversationLogReadAdmission(Number(expected.size), async (): Promise<Outcome> => {
+    let content: string;
+    try {
+      content = (await readPlainFile(filePath, { expected })).toString('utf8');
+    } catch (error) {
+      if (!(error instanceof PlainFileReadError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      const now = await statIfThere(filePath);
+      if (now && sameFile(now, expected)) throw error;
+      return { replacedBy: now };
     }
-    throw error;
-  }
-  const size = Number(expected.size);
-  return withConversationLogReadAdmission(size, async () => {
-    const content = (await readPlainFile(filePath, { expected })).toString('utf8');
-    if (!content.trim()) return consume(undefined);
-    let state: T;
-    try { state = JSON.parse(content) as T; }
-    catch (error) {
-      if (!(error instanceof SyntaxError)) throw error;
-      const backupPath = `${filePath}.corrupted.${Date.now()}.bak`;
-      try { await fs.writeFile(backupPath, content); }
-      catch (backupError) { log.error('Failed to back up corrupted conversation snapshot:', backupError); }
-      throw new Error(`Failed to parse JSON from ${filePath}. A backup has been created at ${backupPath}. Original error: ${error.message}`);
-    }
-    return consume(state);
+    if (!content.trim()) return { value: await consume(undefined) };
+    return { value: await consume(await parseStored<T>(filePath, content)) };
   });
+  for (let file = await statIfThere(filePath); file;) {
+    const read = await readOf(file);
+    if ('value' in read) return read.value;
+    file = read.replacedBy;
+  }
+  return withConversationLogReadAdmission(0, () => consume(undefined));
 }
 
 export async function clearItem(key: StorageKey): Promise<void> {
@@ -1026,21 +1041,7 @@ export async function loadCollectionItem<T>(collection: string, id: string, defa
       return defaultValue;
     }
 
-    try {
-      return JSON.parse(content) as T;
-    } catch (error) {
-      const parseError = error as Error;
-      log.error(`CRITICAL: Failed to parse JSON from ${filePath}:`, parseError);
-      // Back up ONLY this item (the blast-radius win over one big array file).
-      const backupPath = `${filePath}.corrupted.${Date.now()}.bak`;
-      try {
-        await fs.writeFile(backupPath, content);
-        log.info(`Created backup of corrupted file at: ${backupPath}`);
-      } catch (backupError) {
-        log.error(`Failed to create backup of corrupted file:`, backupError);
-      }
-      throw new Error(`Failed to parse JSON from ${filePath}. A backup has been created at ${backupPath}. Original error: ${parseError.message}`);
-    }
+    return await parseStored<T>(filePath, content);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       log.verbose(`Collection item "${collection}/${id}" not found at ${filePath}, returning default.`);

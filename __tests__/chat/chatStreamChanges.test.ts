@@ -116,7 +116,7 @@ it('tells the start and the end of a run, and its steps only as work', async () 
 
 it('says changes too on the stream of a chat list, and refuses what it does not know', async () => {
   const window = await follow('too');
-  expect(window.words.map((word) => word.name)).toEqual(['hello', 'unchanged']);
+  expect(window.words.map((word) => word.name)).toEqual(['hello', 'ping', 'unchanged']);
   tellChange('projects');
   await waitUntil(() => window.changed().length > 0);
   expect(window.changed()).toEqual(['projects']);

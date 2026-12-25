@@ -10,7 +10,7 @@ import {
 } from '@/shared/chatAttachments/limits';
 import { UploadDiskFullError, uploadInParts } from '@/frontend/utils/uploadInParts';
 import { createLogger } from '@/utils/logger';
-import type { Attachment } from './chatApiContent';
+import type { Attachment } from '@/shared/chatAttachments/apiContent';
 
 const log = createLogger('frontend/components/Chat/attachmentIntake');
 

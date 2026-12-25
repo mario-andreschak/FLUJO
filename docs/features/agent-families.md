@@ -14,6 +14,8 @@ switch on: every agent that has children, is a child or is a helper can do this.
 - **Did it arrive?** Each message gets a receipt: "queued" until the other agent has read it, then "delivered" with the
   time. A message to an agent that ended before reading it shows "not delivered". `subflow_list` shows the latest
   receipt for each agent.
+- **A helper that is done can go on.** A message to a child, brother or sister that has ended starts it again, with
+  everything it knew, and its answer comes back. One that was stopped stays stopped.
 - **Results come back.** When a child ends, its final answer reaches its parent as "Result from …", helpers included.
 
 In the chat, a message between agents shows as "Message from _name_", a final answer as "Result from _name_".

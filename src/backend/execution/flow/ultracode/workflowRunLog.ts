@@ -69,6 +69,8 @@ export interface WorkflowRunRecord {
   /** Helpers started (not replayed) over the whole run. */
   helpersStarted: number;
   usage: WorkflowUsage;
+  /** The chat its helpers belong to, where the workflow's own chat is that of an agent with memory. */
+  helpersChat?: string;
   /** The background task record that carries the result to the chat. */
   taskId?: string;
   /** The process that runs it; another owner after a restart means it was interrupted. */
