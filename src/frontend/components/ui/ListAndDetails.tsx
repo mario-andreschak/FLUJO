@@ -82,7 +82,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
           tabIndex={-1}
           sx={{
             minWidth: 0,
-            scrollMarginTop: BELOW_THE_TOP,
+            scrollMarginTop: '12px',
             display: detailsOpen ? 'block' : 'none',
             [SIDE_BY_SIDE]: {
               display: detailsOpen || suggested ? 'block' : 'none',

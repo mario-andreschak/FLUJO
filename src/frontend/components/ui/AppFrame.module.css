@@ -47,9 +47,6 @@
 }
 
 .page {
-  --page-top: calc(var(--strip-top, 0px) + var(--global-mcp-dock-top));
-  --page-height: calc(100dvh - var(--page-top) - var(--strip-bottom, 0px) - var(--global-mcp-dock-bottom));
-
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -100,6 +97,10 @@
   color: var(--text-2);
   background: none;
   cursor: pointer;
+}
+
+.menuButton:focus-visible {
+  outline-offset: -2px;
 }
 
 .menuButton:hover {
