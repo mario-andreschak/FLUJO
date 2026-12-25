@@ -23,6 +23,7 @@ import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { addAndSave, keepLogsNextToChats, newChat, restartFlujo, saveChat, says } from '../helpers/chatOnDisk';
 import { placeForLargeFiles } from '../helpers/placeForLargeFiles';
 import { waitUntil } from '../helpers/waitFor';
+import { pausesAreOverAtOnce } from '../helpers/shortPauses';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null, isLocked: async () => false }));
 
@@ -151,6 +152,7 @@ describe('backups of any size', () => {
   }, 300_000);
 
   it('waits while the disk is full and goes on by itself', async () => {
+    pausesAreOverAtOnce();
     await chatWithFile('waiting', 5 * MB);
     const statfs = fs.statfs.bind(fs);
     let full = true;
