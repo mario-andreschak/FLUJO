@@ -160,7 +160,7 @@ async function keepingKeys<T>(here: ItemContent, arriving: T, { name, replace }:
   const { data, losesKeys } = await withKeysOf(here, arriving);
   if (losesKeys && !replace) {
     throw FleetError.of('KEY_STAYS', `"${name}" is different there, and replacing it would remove a key or password that was typed in there.`, {
-      action: 'It stays as it is there until you choose "Replace there".',
+      action: 'It stays as it is there. To replace it, copy it on the page Machines and choose "Replace there", or copy it with keys and passwords.',
     });
   }
   return data as T;

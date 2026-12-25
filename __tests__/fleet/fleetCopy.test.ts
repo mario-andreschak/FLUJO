@@ -45,6 +45,7 @@ import { readCodexLogin } from '@/backend/services/fleet/codexLogin';
 import { noteLoginCopied, readRoamingState } from '@/backend/services/fleet/loginRoaming';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
+import { modelService } from '@/backend/services/model';
 import { copyableSettings, copyToMachine, copyToMachines, gatherCopy, validateCopyRequest } from '@/backend/services/fleet/copy';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -222,11 +223,13 @@ describe('copyToMachine', () => {
       return { results: (JSON.parse(init!.body as string) as FleetReceiveRequest).items.map(({ item }) => ({ item, ok: true })) } as FleetCopyResult;
     });
     const told: FleetMachineCopied[] = [];
+    const gathered = jest.spyOn(modelService, 'loadModels');
     const copying = copyToMachines([SLOW, FAILS, QUICK, QUICK], { items: [{ kind: 'model', id: 'haiku' }], withSecrets: false }, copied => { told.push(copied); });
     await waitUntil(() => told.length === 2);
     expect(new Map(told.map(({ machineId, result, problem }) => [machineId, problem?.code ?? result?.results.length]))).toEqual(new Map<string, unknown>([[FAILS, 'NOT_LINKED'], [QUICK, 1]]));
     slow.resolve();
     await copying;
+    expect(gathered).toHaveBeenCalledTimes(1);
     expect(told[2]).toMatchObject({ machineId: SLOW, result: { results: [{ ok: true }] } });
   });
 

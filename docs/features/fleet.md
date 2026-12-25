@@ -790,7 +790,7 @@ $0.10). The key is read from the file and never printed.
   for downloading the new image (`fleetActionLimitMs`, shared); the page
   waits a minute longer than that, so a slow update is not shown as timed out
   while it still runs. Meanwhile, `told` of the machine in `GET /api/fleet`
-  names the action, and why it did not work after it failed, so every page
+  names what the person asked for, and why it did not work after it failed, so every page
   shows the same, also after a reload. Another action or
   `DELETE /api/fleet/machines/[machineId]/actions` (closing the message)
   takes that away.
@@ -1498,9 +1498,11 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   still called plain (`linkAddresses` in `inbox.ts`; `knownAddresses` is the
   full list, for what is told to others).
 - A home-network address a person set in `FLUJO_FLEET_PUBLIC_URL` is tried
-  encrypted by the machine itself (`checkSetAddresses`, when it starts and
-  every five minutes) and joins `encryptedAddresses` where it answers with its
-  own key, however it was written. Where it does not, the page Machines says
+  encrypted by the machine itself (`checkSetAddresses`, when it starts, when
+  its listener opens and every five minutes) and joins `encryptedAddresses`
+  where it answers with its own key, however it was written. No card goes out
+  before the first check, and an address that worked leaves the card only after
+  three checks in a row failed. Where it does not, the page Machines says
   on both machines that keys, logins and screens need "In the home network".
 - Machines that were linked before the update move over by themselves: the
   changed card is sent like any other change of address, and an open line is

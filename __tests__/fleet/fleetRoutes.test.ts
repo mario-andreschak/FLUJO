@@ -463,6 +463,13 @@ describe('telling linked machines about new addresses', () => {
       await b.run(() => sendAddressNotices());
       expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
       expect(rpcs.at(-1)).toBe(ADDRESS.bLanEncrypted);
+
+      const encryptedNow = async () => (await b.run(getThisMachine)).card.encryptedAddresses;
+      offline.add(ADDRESS.bLanEncrypted);
+      for (const expected of [[ADDRESS.bLanEncrypted], [ADDRESS.bLanEncrypted], []]) {
+        await b.run(() => checkSetAddresses());
+        expect(await encryptedNow()).toEqual(expected);
+      }
     } finally {
       delete process.env.FLUJO_FLEET_PUBLIC_URL;
       await b.run(() => checkSetAddresses());

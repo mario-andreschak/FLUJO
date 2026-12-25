@@ -7,6 +7,7 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
   patientFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
 }));
 
+import { randomUUID } from 'node:crypto';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { fleetFetch, fleetJson, machineAnswers, setFleetTransportForTests } from '@/backend/services/fleet/client';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
@@ -264,13 +265,14 @@ describe('what is not counted as away', () => {
     let minutes = 0;
     const realNow = performance.now.bind(performance);
     const clock = jest.spyOn(performance, 'now').mockImplementation(() => realNow() + minutes * 60_000);
-    const readSlowly = () => codeOf(() => home.run(() => fleetJson(ids.desktop, SLOW_PATH, { background: true, timeoutMs: 2000 })));
+    const readSlowly = () => codeOf(() => home.run(() => fleetJson(ids.desktop, `${SLOW_PATH}/${randomUUID()}?after=${randomUUID()}`, { background: true, timeoutMs: 2000 })));
     slow.add(SLOW_PATH);
     for (; minutes < 60; minutes += 5) {
       expect(await readSlowly()).toBe('PEER_TIMEOUT');
       expect(await readDesktop()).toBe('OK');
     }
     expect([slowLines(since), backLines(since)].map(lines => lines.length)).toEqual([1, 0]);
+    expect((await homeLinkToDesktop())?.slowKinds).toHaveLength(1);
 
     await restartHome();
     expect(await readDesktop()).toBe('OK');

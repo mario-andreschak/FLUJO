@@ -83,7 +83,7 @@ function jsonRpcAddress(card: Record<string, unknown>, cardUrl: string): Pick<A2
   const jsonRpc = addresses.filter(({ transport }) => transport === JSON_RPC);
   const spoken = jsonRpc.find(({ version }) => spokenVersion(version));
   if (!spoken) {
-    if (jsonRpc.length) throw new Error(`This agent only speaks version ${jsonRpc[0].version} of the A2A protocol. FLUJO speaks 0.3 and 1.0, which the maker of the agent can switch on beside it.`);
+    if (jsonRpc.length) throw new Error(`This agent only speaks version ${jsonRpc[0].version} of the A2A protocol. FLUJO speaks 0.3 and 1.0. The maker of the agent can add one of them.`);
     if (addresses.length) throw new Error(`This agent only speaks ${addresses[0].transport}. FLUJO needs an agent that speaks JSON-RPC.`);
     throw new Error('The agent\'s card does not say where the agent answers.');
   }

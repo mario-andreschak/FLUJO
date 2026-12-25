@@ -831,6 +831,13 @@ describe('a machine Fleet made', () => {
     stop();
   });
 
+  test('a machine that FLUJO could not put to sleep by itself does not show that something the person told it did not work', async () => {
+    await linked('m-idle', refFor('k'));
+    mockAdapter.sleep.mockRejectedValueOnce(FleetError.of('PROVIDER_UNAVAILABLE', 'Docker did not answer.'));
+    await expect(machineAction('m-idle', { action: 'sleep' }, { byItself: true })).rejects.toMatchObject({ problem: { code: 'PROVIDER_UNAVAILABLE' } });
+    expect(toldOf('m-idle')).toBeUndefined();
+  });
+
   test('update is refused before the machine is touched when this version has no published image', async () => {
     await linked('m-unpublished', refFor('k'));
     mockOfficialImage.mockRejectedValue(FleetError.of('IMAGE_NOT_PUBLISHED', 'FLUJO 3.50.4 has no published image yet, so a cloud machine cannot run this version.'));

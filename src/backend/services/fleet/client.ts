@@ -603,6 +603,9 @@ function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/** What a call asks for, without what is only in this one call: the query and the ids. */
+const kindOfPath = (path: string): string => path.split('?')[0].replace(/\/(?=[^/]*\d)[^/]{8,}/g, '/*');
+
 /** Problems that say no route reached the machine at all (not only that keys could not travel the ones that work). */
 const noRouteAtAll = new WeakSet<FleetError>();
 
@@ -630,7 +633,7 @@ export async function fleetFetch(machineId: string, path: string, init: FleetFet
   const base: Omit<FleetRpcRequest, 'id'> = {
     method, path: target, headers, ...(bytes ? { body: bytes.toString('base64') } : {}), ...(init.background ? { background: true } : {}), timeoutMs: Math.min(LONGEST_CALL_MS, timeoutMs),
   };
-  const asked = `${method} ${target}`;
+  const asked = `${method} ${kindOfPath(target)}`;
   const notes = newRouteNotes();
   const relayCall: RelayCall = newRelayCall(Boolean(init.background));
   // The pauses are for a connection that breaks for a moment. A machine known to be away is read again soon anyway.

@@ -48,6 +48,8 @@ interface ReachState {
   again: boolean;
   timers: Array<ReturnType<typeof setInterval>>;
   noticeTimer?: ReturnType<typeof setTimeout>;
+  /** Until this machine knows which of its addresses work, no card of it goes out. */
+  addressesChecked?: Promise<unknown>;
   unsubscribe: Array<() => void>;
   deps: ReachDeps;
   lastToldCheck: number;
@@ -262,10 +264,15 @@ async function applyCloudflare(state: ReachState, file: ReachFile, listener: Pro
   state.tunnel = { supervisor, key };
 }
 
+const checkTold = () => checkToldAddresses().catch(error => log.warn('Could not check the addresses this machine was told', error));
+const checkSet = () => checkSetAddresses().catch(error => log.warn('Could not check the addresses that were set for this machine', error));
+
 async function applyOnce(force: boolean): Promise<void> {
   const state = shared();
   const file = await readReach();
+  const before = state.listener;
   const listener = state.started ? await ensureListener(state, file) : undefined;
+  if (listener && listener !== before) state.addressesChecked = Promise.all([state.addressesChecked, checkSet()]);
   setAdvertisedAddresses('network', file.network && listener && listener.host === '0.0.0.0' ? networkAddresses(listener.port) : []);
   await applyTailscale(state, file, listener, force).catch(error => {
     state.tailscale = { state: 'failed', problem: problemFrom(error) };
@@ -300,7 +307,7 @@ function applyReachSoon(): void {
 
 function noticesSoon(state: ReachState): void {
   clearTimeout(state.noticeTimer);
-  state.noticeTimer = setTimeout(() => { void sendAddressNotices(); }, NOTICE_DEBOUNCE_MS);
+  state.noticeTimer = setTimeout(() => { void Promise.resolve(state.addressesChecked).then(sendAddressNotices); }, NOTICE_DEBOUNCE_MS);
   state.noticeTimer.unref?.();
 }
 
@@ -310,11 +317,6 @@ const withLinks = (task: () => Promise<unknown>) => async (): Promise<Found> => 
   await task();
   return 'something';
 };
-
-const checkAddressesSoon = () => Promise.all([
-  checkToldAddresses().catch(error => log.warn('Could not check the addresses this machine was told', error)),
-  checkSetAddresses().catch(error => log.warn('Could not check the addresses that were set for this machine', error)),
-]);
 
 /** Starts the listener, Tailscale and tunnel parts the settings ask for, and keeps them running (once per process). */
 export async function startReach(): Promise<void> {
@@ -329,10 +331,11 @@ export async function startReach(): Promise<void> {
       return wantsListener(file) || file.tailscaleServe ? 'something' : 'nothing';
     }),
     lookRegularly(NOTICE_SWEEP_MS, withLinks(() => sendAddressNotices())),
-    lookRegularly(TOLD_CHECK_MS, withLinks(checkAddressesSoon)),
+    lookRegularly(TOLD_CHECK_MS, withLinks(() => Promise.all([checkTold(), checkSet()]))),
   );
-  void checkAddressesSoon();
-  await applyReach(true);
+  const applied = applyReach(true);
+  state.addressesChecked = applied.then(() => Promise.all([checkTold(), checkSet()]));
+  await applied;
   noticesSoon(state);
 }
 

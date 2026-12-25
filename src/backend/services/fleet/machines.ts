@@ -1084,8 +1084,7 @@ export function restoreMachine(machineId: string): Promise<boolean> {
   });
 }
 
-/** Wake, sleep, restart, update, resize, change the power mode, or delete a machine Fleet made. */
-/** What the machine was told last, as long as it is on its way or after it did not work. */
+/** What a person told the machine last, as long as it is on its way or after it did not work. */
 export const toldOf = (machineId: string): FleetToldAction | undefined => powerEntries.get(machineId)?.told;
 
 function setTold(machineId: string, told?: FleetToldAction): void {
@@ -1119,13 +1118,17 @@ export async function startMachineAction(machineId: string, action: FleetMachine
   machineAction(machineId, action).catch(error => log.info(`"${action.action}" did not work on ${machineId}`, error));
 }
 
-export async function machineAction(machineId: string, action: FleetMachineAction): Promise<FleetMachineActionResult> {
+/**
+ * Wake, sleep, restart, update, resize, change the power mode, or delete a machine Fleet made. `byItself`: nobody asked
+ * for it, so no page shows it as what the person told the machine.
+ */
+export async function machineAction(machineId: string, action: FleetMachineAction, { byItself = false } = {}): Promise<FleetMachineActionResult> {
   const kind = action && typeof action === 'object' ? action.action : undefined;
   if (!['wake', 'sleep', 'restart', 'update', 'resize', 'set-power', 'delete'].includes(String(kind))) {
     throw FleetError.of('INVALID_REQUEST', 'Pick wake, sleep, restart, update, resize, set-power or delete.');
   }
   await managedLink(machineId);
-  return shownAsTold(machineId, action.action, () => lockedAction(machineId, async () => {
+  const work = () => lockedAction(machineId, async (): Promise<FleetMachineActionResult> => {
     const link = await managedLink(machineId);
     const adapter = adapterFor(link.managed.provider);
     const account = await openAccount(link.managed.accountId);
@@ -1200,5 +1203,6 @@ export async function machineAction(machineId: string, action: FleetMachineActio
         return { machineId, state: 'offline' };
       }
     }
-  }));
+  });
+  return byItself ? work() : shownAsTold(machineId, action.action, work);
 }

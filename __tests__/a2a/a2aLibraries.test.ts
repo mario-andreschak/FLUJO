@@ -172,6 +172,13 @@ describe.each(VERSIONS)('an agent made with the library of protocol %s', (versio
       expect(got).toEqual([expect.objectContaining({ text: expect.stringContaining('You did not take the attached files') })]);
       expect(message.filesLeftOut).toEqual([{ type: 'image', name: 'house.png' }]);
     });
+
+    it('that refuses a picture of an earlier question is not named as missing under the answer to a later one', async () => {
+      modes = ['image'];
+      const later = { role: 'user', content: 'And now in red.' };
+      expect(await ask(await connect(false), [question, { role: 'assistant', content: 'Nice house.' }, later])).not.toHaveProperty('filesLeftOut');
+      expect(got).toEqual([expect.objectContaining({ text: expect.stringContaining('You did not take the attached files') })]);
+    });
   }
 
   it('is still asked after it was updated to the other version', async () => {

@@ -88,9 +88,17 @@ function modelError(error: unknown): unknown {
     : new A2AModelError(error.message, 503, 'a2a_agent_unreachable');
 }
 
+/** The files that came with the question at hand. */
+function filesOfQuestion(turns: readonly A2AChatTurn[]): FileLeftOut[] {
+  return turns.slice(turns.map(({ role }) => role).lastIndexOf('assistant') + 1).flatMap(({ files = [] }) => files)
+    .map(({ name, mimeType }) => ({ type: mediaTypeFromMime(mimeType), ...(name ? { name } : {}) }));
+}
+
 /** The conversation of one step here with one outside agent. */
 class A2AChat {
   private readonly owner?: A2AChatOwner;
+  /** The files of the question at hand that the agent did not take, although its card says that it does. */
+  refused: FileLeftOut[] = [];
 
   constructor(
     input: CompletionInput,
@@ -185,7 +193,7 @@ class A2AChat {
       return await invokeA2AEndpoint(this.endpointUrl, { ...asked, files }, options);
     } catch (error) {
       if (!files || !(error instanceof A2ACallError) || error.rpcCode !== CONTENT_TYPE_NOT_SUPPORTED) throw error;
-      this.chat.leftOut.push(...files.map(({ name, mimeType }) => ({ type: mediaTypeFromMime(mimeType), ...(name ? { name } : {}) })));
+      this.refused = filesOfQuestion(this.chat.turns);
       const message = `${call.message}\n[You did not take the attached files, so they were left out.]`;
       return invokeA2AEndpoint(this.endpointUrl, { ...asked, message }, options);
     }
@@ -237,7 +245,7 @@ export class A2AAdapter implements CompletionAdapter {
         const result = await observeSdkRequest(input,
           { adapter: 'a2a', operation: 'a2a.message', request: { agent: peer.name, address: peer.endpointUrl }, wireMessages: input.messages },
           () => chat.answer());
-        return { ...result, leftOut: outside.leftOut };
+        return { ...result, leftOut: [...outside.leftOut, ...chat.refused] };
       });
       const message: FlujoChatMessage = {
         id: messageId,

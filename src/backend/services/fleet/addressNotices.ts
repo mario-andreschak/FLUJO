@@ -36,7 +36,8 @@ export const REACH_ADDRESS_PATH = '/api/fleet/reach/address';
 const NOTICE_TIMEOUT_MS = 15_000;
 const NOTICE_BACKOFF_MS = [30_000, 60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000];
 const CHECK_TIMEOUT_MS = 10_000;
-const TOLD_CHECK_FAILURES = 3;
+/** An address that worked stays on the card until it failed this often in a row: the computer may just have woken up. */
+const CHECK_FAILURES = 3;
 
 interface Pending {
   failures: number;
@@ -49,12 +50,14 @@ interface NoticeState {
   pending: Map<string, Pending>;
   running?: Promise<void>;
   again: boolean;
-  toldFailures: Map<string, number>;
-  toldVerified: Set<string>;
+  /** How often in a row an address of this machine did not answer. */
+  addressFailures: Map<string, number>;
+  /** The addresses that count as reaching this machine. */
+  verifiedAddresses: Set<string>;
   fetcher?: typeof fetch;
 }
 
-const shared = (): NoticeState => installState<NoticeState>('address-notices', () => ({ pending: new Map(), again: false, toldFailures: new Map(), toldVerified: new Set() }));
+const shared = (): NoticeState => installState<NoticeState>('address-notices', () => ({ pending: new Map(), again: false, addressFailures: new Map(), verifiedAddresses: new Set() }));
 const transport = (): FleetFetch => shared().fetcher ?? patientFetch;
 
 /** Lets tests answer the address checks without a network. */
@@ -258,9 +261,20 @@ async function reachesThisMachine(address: string, { ownKey = false } = {}): Pro
   }
 }
 
-/** Offers the told addresses that last answered as this machine. */
+/** Checks an address of this machine again and answers how often in a row it has failed now. */
+async function checkAgain(address: string, options?: { ownKey?: boolean }): Promise<number> {
+  const { addressFailures, verifiedAddresses } = shared();
+  const { ok } = await reachesThisMachine(address, options);
+  const failures = ok ? 0 : (addressFailures.get(address) ?? 0) + 1;
+  addressFailures.set(address, failures);
+  if (ok) verifiedAddresses.add(address);
+  else if (failures >= CHECK_FAILURES) verifiedAddresses.delete(address);
+  return failures;
+}
+
+/** Offers the told addresses that reach this machine. */
 function publishTold(told: Record<string, { address: string }> | undefined): void {
-  const verified = shared().toldVerified;
+  const verified = shared().verifiedAddresses;
   setAdvertisedAddresses('provider', Object.values(told ?? {}).map(entry => entry.address).filter(address => verified.has(address)));
 }
 
@@ -282,8 +296,8 @@ export async function acceptToldAddress(principal: FleetPrincipal | null, body: 
     const next = { ...file.told, [peer.peerId]: { address, at: new Date().toISOString() } };
     return { file: { ...file, told: next }, result: next };
   });
-  shared().toldFailures.delete(address);
-  shared().toldVerified.add(address);
+  shared().addressFailures.delete(address);
+  shared().verifiedAddresses.add(address);
   publishTold(told);
   return { address };
 }
@@ -331,27 +345,17 @@ async function publishPower(told: { by: string } & FleetCardPower | undefined): 
  */
 export async function checkSetAddresses(): Promise<void> {
   const addresses = [...new Set(thisMachineAddresses().filter(address => fleetAddressKind(address) === 'network').map(encryptedHomeAddress))];
-  const checked = await Promise.all(addresses.map(async address => ((await reachesThisMachine(address, { ownKey: true })).ok ? [address] : [])));
-  setEncryptedSetAddresses(checked.flat());
+  await Promise.all(addresses.map(address => checkAgain(address, { ownKey: true })));
+  setEncryptedSetAddresses(addresses.filter(address => shared().verifiedAddresses.has(address)));
 }
 
 /** Offers the told addresses that still reach this machine (also after a restart) and drops the ones that stopped. */
 export async function checkToldAddresses(): Promise<void> {
   const file = await readReach();
   await publishPower(file.toldPower);
-  const { toldFailures: failures, toldVerified: verified } = shared();
   const gone: string[] = [];
   await Promise.all(Object.entries(file.told ?? {}).map(async ([teller, entry]) => {
-    const check = await reachesThisMachine(entry.address);
-    if (check.ok) {
-      failures.delete(entry.address);
-      verified.add(entry.address);
-      return;
-    }
-    verified.delete(entry.address);
-    const count = (failures.get(entry.address) ?? 0) + 1;
-    failures.set(entry.address, count);
-    if (count >= TOLD_CHECK_FAILURES) gone.push(teller);
+    if (await checkAgain(entry.address) >= CHECK_FAILURES) gone.push(teller);
   }));
   publishTold(file.told);
   if (gone.length === 0) return;
@@ -366,8 +370,8 @@ export async function checkToldAddresses(): Promise<void> {
 export function forgetAddressNotices(): void {
   const state = shared();
   state.pending.clear();
-  state.toldFailures.clear();
-  state.toldVerified.clear();
+  state.addressFailures.clear();
+  state.verifiedAddresses.clear();
   state.again = false;
 }
 
