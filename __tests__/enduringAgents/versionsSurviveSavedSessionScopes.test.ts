@@ -118,6 +118,16 @@ it('keeps an accepted improvement', inWorkspace(async () => {
   expect(await listBehaviorRevisions(agent.personaId)).toHaveLength(before);
 }));
 
+it('gives work beside the agent, such as a workflow, the accepted improvement too', inWorkspace(async () => {
+  const agent = await agentSavedBy351();
+  const accepted = await acceptImprovement(agent);
+  const before = (await listBehaviorRevisions(agent.personaId)).length;
+
+  expect((await resolveEffectiveBehaviorRevision(agent.personaId, 'primary')).revision.id).toBe(accepted.activatedRevisionId);
+  expect((await resolvePersonaCoreRevision(agent.personaId)).id).toBe(accepted.activatedRevisionId);
+  expect(await listBehaviorRevisions(agent.personaId)).toHaveLength(before);
+}));
+
 it('keeps an earlier version a person went back to', inWorkspace(async () => {
   const agent = await agentSavedBy351();
   const accepted = await acceptImprovement(agent);
