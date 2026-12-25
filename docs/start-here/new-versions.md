@@ -47,8 +47,10 @@ where it is, and FLUJO does not offer the version you left again. If something r
 does when it starts, FLUJO fetches them again.
 
 Agents, chats and keys are read by the version before as well. What only the newer version knows can be missing there until
-you renew again; its [release notes](https://github.com/mario-andreschak/FLUJO/releases) say so. To be able to return to
-exactly what you had, make a backup first: **Settings → Storage and backup → Make a backup**.
+you renew again; its [release notes](https://github.com/mario-andreschak/FLUJO/releases) say so. To be able to go back to
+how your agents, chats, automations and settings are now, make a backup first: **Settings → Storage and backup → Make a
+backup**. Bringing it back puts them together with what you have by then; keys, passwords and the files of apps are not in
+it and stay as they are on this computer.
 
 If a version chosen in FLUJO does not start at all, install the newest FLUJO yourself, or delete the file
 `versions/start.json` in your FLUJO data (`~/.flujo`, or the install folder of the Windows setup). FLUJO then starts the

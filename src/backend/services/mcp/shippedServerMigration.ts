@@ -1,4 +1,4 @@
-import type { MCPStdioConfig } from '@/shared/types/mcp';
+import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { StorageKey } from '@/shared/types/storage';
@@ -15,6 +15,7 @@ import {
 } from './shippedServers';
 import { bundledServerAddress } from './bundledServerAddress';
 import { ownMcpStringValue } from '@/utils/mcp/connectionData';
+import { missingStart } from '@/utils/mcp/values';
 import { moveRetiredRuntimeHomeDefault } from './runtimeHomeIsolation';
 import { withServerConfigTurn } from './serverConfigTurn';
 import { canonicalRealpath } from '@/utils/realpath';
@@ -430,6 +431,38 @@ async function bindWorkspacePackageCopies(): Promise<void> {
 }
 
 /**
+ * FLUJO's own apps that came without a start command, as a backup brings them back. One that only has the name of an
+ * app of FLUJO is that app, unless the app is here under another name.
+ */
+function builtInsWithoutStart(servers: StoredServers): [string, ShippedMcpServerDescriptor][] {
+  return SHIPPED_MCP_SERVERS.flatMap(descriptor => {
+    const isUnused = !hasInstalledPackage(servers, descriptor);
+    return Object.entries(servers)
+      .filter(([name, stored]) => missingStart({ transport: 'stdio', ...stored } as MCPServerConfig) === 'start'
+        && (isInstalledPackage(stored, descriptor) || (isUnused && name === descriptor.defaultName && !stored.source)))
+      .map(([name]): [string, ShippedMcpServerDescriptor] => [name, descriptor]);
+  });
+}
+
+/** Starts FLUJO's own apps again that came without a start command. */
+export async function repairBuiltInApps(): Promise<void> {
+  const load = () => loadItem<StoredServers>(StorageKey.MCP_SERVERS, {});
+  const servers = await load();
+  const incomplete = builtInsWithoutStart(servers);
+  if (incomplete.length === 0) return;
+  const packages = new Set(incomplete.filter(([name]) => servers[name].disabled !== true).map(([, { packageDirectory }]) => packageDirectory));
+  await ensureShippedWorkspacePackages(getWorkspaceDataDir(), undefined, [...packages]);
+  await withServerConfigTurn(async () => {
+    const next = { ...await load() };
+    for (const [name, descriptor] of builtInsWithoutStart(next)) {
+      const { command, args, cwd, rootPath, env, ...rest } = persistedConfig(createShippedServerConfig(descriptor));
+      next[name] = { ...rest, ...next[name], command, args, cwd, rootPath, env: { ...(env as object), ...(next[name].env as object | undefined) } };
+    }
+    await saveItem(StorageKey.MCP_SERVERS, next);
+  });
+}
+
+/**
  * Older versions saved the address FLUJO had when the record was made. Remove
  * one the server gets at launch anyway, so its settings never show an address
  * FLUJO has left. An approval covers the exact stored environment, so records
@@ -482,6 +515,7 @@ export function migrateShippedMcpServers(): Promise<void> {
   if (existing) return existing;
   const migrationInFlight = (async () => {
     try {
+      await repairBuiltInApps();
       await prepareWorkspacePackageCopies();
       await withServerConfigTurn(async () => {
         await runLegacySeedMigration();

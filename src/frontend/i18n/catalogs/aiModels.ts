@@ -109,9 +109,11 @@ export const aiModelsMessageRows = {
   'aiModels.state.usedUpUntilTime': ['Used up until {time}', 'Agotado hasta las {time}', 'Aufgebraucht bis {time}', 'Épuisé jusqu’à {time}', 'Esaurito fino alle {time}', 'Esgotado até {time}', '已用完，{time} 恢复'],
   'aiModels.state.signedOut': ['Signed out', 'Sesión cerrada', 'Abgemeldet', 'Déconnecté', 'Disconnesso', 'Desconectado', '已退出登录'],
   'aiModels.state.noKey': ['The key is missing', 'Falta la clave', 'Der Schlüssel fehlt', 'La clé manque', 'Manca la chiave', 'Falta a chave', '缺少密钥'],
+  'aiModels.state.noAddress': ['The address is missing', 'Falta la dirección', 'Die Adresse fehlt', 'L’adresse manque', 'Manca l’indirizzo', 'Falta o endereço', '缺少地址'],
   'aiModels.state.works': ['Works', 'Funciona', 'Funktioniert', 'Fonctionne', 'Funziona', 'Funciona', '可用'],
   'aiModels.state.fails': ['Does not answer', 'No responde', 'Antwortet nicht', 'Ne répond pas', 'Non risponde', 'Não responde', '没有回应'],
   'aiModels.repair.signedOut': ['Sign in again', 'Iniciar sesión de nuevo', 'Wieder anmelden', 'Se reconnecter', 'Accedi di nuovo', 'Entrar novamente', '重新登录'],
+  'aiModels.repair.noAddress': ['Enter the address', 'Escribir la dirección', 'Adresse eingeben', 'Saisir l’adresse', 'Inserisci l’indirizzo', 'Digitar o endereço', '输入地址'],
   'aiModels.repair.noKey': ['Enter the key', 'Escribir la clave', 'Schlüssel eingeben', 'Saisir la clé', 'Inserisci la chiave', 'Digitar a chave', '输入密钥'],
   'aiModels.repair.fails': ['Check the settings', 'Revisar los ajustes', 'Einstellungen prüfen', 'Vérifier les réglages', 'Controlla le impostazioni', 'Verificar os ajustes', '检查设置'],
 

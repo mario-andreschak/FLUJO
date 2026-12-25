@@ -691,7 +691,7 @@ describe('backup → restore round-trip', () => {
 
     const response = await callRestore(await zip.generateAsync({ type: 'arraybuffer' }), ['models', 'chatHistory']);
     expect(await response.json()).toMatchObject({ success: true, selectionResults: { chatHistory: { restored: 1, failed: 0 } } });
-    expect(saveItemMock).toHaveBeenCalledWith(StorageKey.MODELS, [{ id: 'imported-model' }]);
+    expect(saveItemMock).toHaveBeenCalledWith(StorageKey.MODELS, [{ id: 'imported-model', ApiKey: '' }, ...modelsData]);
     const chat = conversationFiles.get('persona-later');
     expect(chat).toMatchObject({ status: 'error', personaArchived: true, messages: [{ role: 'user', content: 'Answer the mail' }] });
     for (const field of ['personaTargetId', 'personaAttribution', 'codexSessions']) expect(chat).not.toHaveProperty(field);

@@ -1,4 +1,4 @@
-import { connectionOf } from '@/frontend/components/models/page/modelFacts';
+import { connectionOf } from '@/shared/types/model/connection';
 import { stateOf } from '@/frontend/components/models/page/modelState';
 import type { Model } from '@/shared/types/model';
 import type { ModelAllowance } from '@/shared/types/model/allowance';

@@ -15,6 +15,17 @@ export interface AutomationsBack {
   newAddress: number;
 }
 
+/** What came back and works only after a person did something, because a backup holds no keys. */
+export type StillNeeded = {
+  /** What it is called where people see it. */
+  name: string;
+} & (
+  | { selection: 'models'; what: 'key' | 'address' | 'sign-in' }
+  /** `start`: FLUJO does not know how the app starts. */
+  | { selection: 'mcpServers'; what: 'key' | 'address' | 'start' | 'sign-in' }
+  | { selection: 'globalEnvVars'; what: 'key' }
+);
+
 export interface RestoreResponse {
   success: boolean;
   status?: 'complete' | 'partial' | 'failed' | 'empty';
@@ -24,6 +35,7 @@ export interface RestoreResponse {
   /** What stayed behind, and why. */
   leftOut?: LeftOut[];
   automations?: AutomationsBack;
+  stillNeeded?: StillNeeded[];
   error?: string;
   /** `HOST_ACCESS_REQUIRED`: apps that run on the server computer were left out, because this person may not add or change them. */
   code?: string;

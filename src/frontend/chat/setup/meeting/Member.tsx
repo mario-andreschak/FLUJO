@@ -3,7 +3,8 @@
 import { useCallback } from 'react';
 import { IconButton } from '@mui/material';
 import CloseRounded from '@mui/icons-material/CloseRounded';
-import { connectionLine, connectionOf } from '@/frontend/components/models/page/modelFacts';
+import { connectionLine } from '@/frontend/components/models/page/modelFacts';
+import { connectionOf } from '@/shared/types/model/connection';
 import { Face, Field, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Member } from '@/shared/utils/meetingPlan';

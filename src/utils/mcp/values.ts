@@ -23,6 +23,12 @@ export function plainMcpValues(values?: Record<string, EnvVarValue>): Record<str
   return Object.fromEntries(Object.entries(values ?? {}).map(([name, raw]) => [name, typeof raw === 'string' ? raw : raw.value]));
 }
 
+/** An app that came without what it starts with, or without the address it answers at. */
+export function missingStart(config: MCPServerConfig): 'start' | 'address' | undefined {
+  if (config.transport === 'stdio') return config.command?.trim() || 'launch' in config ? undefined : 'start';
+  return (config.transport === 'websocket' ? config.websocketUrl : config.serverUrl)?.trim() ? undefined : 'address';
+}
+
 /** What the app asks for, such as its key, and nobody has entered yet. */
 export function missingRequiredValues(config: MCPServerConfig): string[] {
   const { headers, env, oauthTokens, oauthScopes } = config as MCPStreamableConfig;

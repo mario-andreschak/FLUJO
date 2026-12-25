@@ -6,7 +6,7 @@ import { usePlanReadings } from '@/frontend/components/shared/planReadings';
 import { tightestLimit, type ModelAllowance } from '@/shared/types/model/allowance';
 import type { Model } from '@/shared/types/model';
 import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
-import { connectionOf } from './modelFacts';
+import { connectionOf, missingOf } from '@/shared/types/model/connection';
 
 /** What FLUJO knows about one AI right now. Nothing is said about one FLUJO knows nothing about. */
 export type ModelState =
@@ -14,8 +14,15 @@ export type ModelState =
   | { kind: 'usedUp'; until: string | null }
   | { kind: 'signedOut'; provider: SubscriptionProvider }
   | { kind: 'noKey' }
+  | { kind: 'noAddress' }
   | { kind: 'works' }
   | { kind: 'fails' };
+
+type BrokenState = Extract<ModelState, { kind: 'signedOut' | 'noKey' | 'noAddress' | 'fails' }>;
+const BROKEN: ReadonlySet<ModelState['kind']> = new Set<BrokenState['kind']>(['signedOut', 'noKey', 'noAddress', 'fails']);
+
+/** The person has something to do before this AI answers. */
+export const isBroken = (state: ModelState | undefined): state is BrokenState => state !== undefined && BROKEN.has(state.kind);
 
 const PLAN_PROVIDERS = { claude: 'claude-subscription', chatgpt: 'codex', google: 'antigravity-cli' } as const;
 
@@ -26,9 +33,11 @@ export function stateOf(model: Model, { allowance, now, signIns, tested }: {
   /** What the last test in this window said. */
   tested: boolean | undefined;
 }): ModelState | undefined {
+  const missing = missingOf(model);
+  if (missing === 'address') return { kind: 'noAddress' };
   if (tested === false) return { kind: 'fails' };
+  if (missing === 'key') return { kind: 'noKey' };
   const connection = connectionOf(model);
-  if (connection.kind === 'key' && connection.isMissing) return { kind: 'noKey' };
   if (connection.kind === 'plan') {
     const [row] = allowance ? groupAllowances([allowance], now) : [];
     const limit = row && tightestLimit(row);

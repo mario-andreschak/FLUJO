@@ -7,7 +7,8 @@ import CheckBoxOutlineBlankRounded from '@mui/icons-material/CheckBoxOutlineBlan
 import CheckBoxRounded from '@mui/icons-material/CheckBoxRounded';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
-import { connectionLine, connectionOf } from '@/frontend/components/models/page/modelFacts';
+import { connectionLine } from '@/frontend/components/models/page/modelFacts';
+import { connectionOf } from '@/shared/types/model/connection';
 import { CutText, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isTouchDevice } from '@/frontend/utils/keyboard';

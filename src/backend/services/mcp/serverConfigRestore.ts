@@ -3,47 +3,62 @@ import isEqual from 'lodash/isEqual';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import type { MCPServerConfig } from '@/shared/types/mcp';
-import { mayStartHostProgram } from '../accounts/hostAccess';
 import { mergeRestoredVariables } from '@/backend/services/workspace/backupExport';
+import { readTrashItems } from '@/backend/services/trash';
 import type { SharedValues } from '@/backend/utils/resolveGlobalVars';
+import { createLogger } from '@/utils/logger';
+import { missingStart } from '@/utils/mcp/values';
+import { currentAppNames } from './appNames';
 import { appsKeepingSharedValues, launchChangeRefused } from './launchChange';
+import { repairBuiltInApps } from './shippedServerMigration';
 import { withServerConfigTurn } from './serverConfigTurn';
 
-type StoredApps = Record<string, unknown>;
+const log = createLogger('backend/services/mcp/serverConfigRestore');
 
-const isStoredApps = (value: unknown): value is StoredApps =>
+type StoredApp = Record<string, unknown>;
+
+const isStoredApp = (value: unknown): value is StoredApp =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const asConfig = (name: string, stored: unknown) =>
-  (isStoredApps(stored) ? { transport: 'stdio', ...stored, name } : undefined) as MCPServerConfig | undefined;
+const asConfig = (name: string, stored: StoredApp) => ({ transport: 'stdio', ...stored, name }) as unknown as MCPServerConfig;
+
+/** How a person arranged an app. The rest of an app that is here, above all its keys, no backup knows better. */
+const ARRANGED = ['description', 'folder', 'favorite', 'disabled', 'alwaysOn', 'maxConcurrency'];
+
+function together(known: MCPServerConfig, archived: StoredApp): StoredApp {
+  const { name: _name, ...app } = known;
+  void _name;
+  return { ...app, ...(missingStart(known) ? archived : Object.fromEntries(Object.entries(archived).filter(([field]) => ARRANGED.includes(field)))) };
+}
 
 /**
- * Replace the app list with the one from a backup. A local app that this person
- * may not add or change stays as it is now, or stays away; the answer names
- * those apps.
+ * Puts the apps of a backup together with those that are here: added ones stay, missing ones come back. A local app
+ * that this person may not add or change stays as it is now, or stays away; the answer names those apps.
  */
-export function restoreServerConfigs(data: unknown): Promise<{ keptAsIs: string[] }> {
-  return withServerConfigTurn(async () => {
-    const keptAsIs: string[] = [];
-    if (!isStoredApps(data) || await mayStartHostProgram()) {
-      await saveItem(StorageKey.MCP_SERVERS, data);
-      return { keptAsIs };
+export async function restoreServerConfigs(data: unknown, madeAt: number): Promise<{ keptAsIs: string[] }> {
+  if (!isStoredApp(data)) throw new Error('Invalid apps');
+  const keptAsIs: string[] = [];
+  await withServerConfigTurn(async () => {
+    const saved = new Map(Object.entries(await loadItem<Record<string, StoredApp>>(StorageKey.MCP_SERVERS, {})));
+    const deleted = new Map((await readTrashItems<MCPServerConfig>({ kind: 'mcp-server' })).map(({ payload }) => [payload.name, payload] as const).reverse());
+    const now = await currentAppNames(Object.keys(data), madeAt);
+    for (const [nameThen, entry] of Object.entries(data)) {
+      if (!isStoredApp(entry)) continue;
+      const { signedIn: _signedIn, name: _name, ...archived } = entry;
+      void _signedIn;
+      void _name;
+      const name = now.get(nameThen) ?? nameThen;
+      const stored = saved.get(name);
+      const here = stored && asConfig(name, stored);
+      const known = here ?? deleted.get(name);
+      const app = known ? together(known, archived) : archived;
+      if (await launchChangeRefused(here, asConfig(name, app))) keptAsIs.push(name);
+      else saved.set(name, app);
     }
-    const saved = await loadItem<StoredApps>(StorageKey.MCP_SERVERS, {});
-    const next: [string, unknown][] = [];
-    for (const [name, restored] of Object.entries(data)) {
-      const now = Object.prototype.hasOwnProperty.call(saved, name) ? saved[name] : undefined;
-      const config = asConfig(name, restored);
-      if (!config || !await launchChangeRefused(asConfig(name, now), config)) {
-        next.push([name, restored]);
-        continue;
-      }
-      keptAsIs.push(name);
-      if (now !== undefined) next.push([name, now]);
-    }
-    await saveItem(StorageKey.MCP_SERVERS, Object.fromEntries(next));
-    return { keptAsIs };
+    await saveItem(StorageKey.MCP_SERVERS, Object.fromEntries(saved));
   });
+  await repairBuiltInApps().catch(error => log.warn('The next start repairs the built-in apps that came back', { error }));
+  return { keptAsIs };
 }
 
 /**

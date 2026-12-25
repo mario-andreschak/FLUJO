@@ -10,9 +10,10 @@ import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChang
 import { ItemRow, QuietButton, SIDE_BY_SIDE } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
-import { connectionLine, type Connection } from './modelFacts';
+import { connectionLine } from './modelFacts';
+import type { Connection } from '@/shared/types/model/connection';
 import ModelStateText from './ModelStateText';
-import type { ModelState } from './modelState';
+import { isBroken, type ModelState } from './modelState';
 
 const ICONS = { order: AltRouteRounded, agent: ComputerRounded, machine: ComputerRounded, here: ComputerRounded, ownServer: ComputerRounded, plan: AutoAwesomeOutlined, key: AutoAwesomeOutlined };
 
@@ -50,9 +51,8 @@ export default function ModelRow({ model, name, answersNewChats, connection, sta
   const { t } = useI18n();
   const [dropSide, setDropSide] = useState<Side>();
   const Icon = ICONS[connection.kind];
-  const isBroken = state?.kind === 'signedOut' || state?.kind === 'noKey' || state?.kind === 'fails';
   const isChoosing = isChosen !== undefined;
-  const canRepair = isBroken && !isChoosing;
+  const toRepair = !isChoosing && isBroken(state) ? state : undefined;
   const row = (
     <ItemRow
       roomy
@@ -77,12 +77,12 @@ export default function ModelRow({ model, name, answersNewChats, connection, sta
           {answersNewChats && <Box component="span" sx={{ display: 'block', color: 'primary.dark' }}>{t('aiModels.answersNewChats')}</Box>}
         </>
       )}
-      state={state && !canRepair && <ModelStateText state={state} />}
-      trailing={canRepair ? (
+      state={state && !toRepair && <ModelStateText state={state} />}
+      trailing={toRepair ? (
         <Stack sx={{ alignItems: 'flex-end', pl: 1 }}>
-          <ModelStateText state={state} />
+          <ModelStateText state={toRepair} />
           <QuietButton size="small" sx={{ color: 'error.main', p: 0, fontWeight: 'fontWeightRegular', textDecoration: 'underline' }} onClick={onRepair}>
-            {t(`aiModels.repair.${state.kind}`)}
+            {t(`aiModels.repair.${toRepair.kind}`)}
           </QuietButton>
         </Stack>
       ) : undefined}

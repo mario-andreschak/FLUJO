@@ -1,10 +1,7 @@
-import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
-import type {
-  EnvVarValue, MCPServerConfig, MCPSSEConfig, MCPStdioConfig, MCPStreamableConfig, MCPWebSocketConfig,
-} from '@/shared/types/mcp';
+import type { MCPServerConfig } from '@/shared/types/mcp';
 import { StorageKey } from '@/shared/types/storage';
 import { collectFlowReferences } from '@/shared/types/package/package.serialize';
 import { stepModelIds } from '@/utils/shared/flowModelBoundary';
@@ -18,7 +15,8 @@ import { appendAudit } from '@/backend/services/accounts/store';
 import { recordChange, type SharedEditor } from './guard';
 import type { SharedItemKind } from './kinds';
 import { loadSharedItem } from './load';
-import { isEncryptedValue, isGlobalReference, isSecretKey } from './secrets';
+import { isGlobalReference } from './secrets';
+import { appWithoutSecrets, Missing, pick, scrubDeep, scrubUrl, type FieldRule, type MissingValue } from './withoutSecrets';
 
 /**
  * Copy a flow, model or MCP server from the selected workspace into another
@@ -38,8 +36,6 @@ import { isEncryptedValue, isGlobalReference, isSecretKey } from './secrets';
  * `${global:NAME}` references are kept: they name a workspace variable, not a
  * secret. When the target workspace lacks that variable it is listed too.
  */
-
-export type FieldRule = 'copy' | 'scrub' | 'drop';
 
 export const MODEL_FIELDS = {
   id: 'copy',
@@ -89,75 +85,6 @@ export const MODEL_FIELDS = {
   a2a: 'copy',
 } as const satisfies Record<keyof Required<Model>, FieldRule>;
 
-type McpFieldName =
-  | keyof Required<MCPStdioConfig> | keyof Required<MCPSSEConfig>
-  | keyof Required<MCPStreamableConfig> | keyof Required<MCPWebSocketConfig>;
-
-export const MCP_FIELDS = {
-  name: 'copy',
-  shownName: 'drop',
-  givenName: 'drop',
-  formerNames: 'drop',
-  nameSince: 'drop',
-  fleet: 'copy',
-  transport: 'copy',
-  /** Always copied as `true`: nothing starts before the team enters its own values. */
-  disabled: 'copy',
-  rootPath: 'drop',
-  env: 'scrub',
-  requiredValues: 'copy',
-  _buildCommand: 'copy',
-  _installCommand: 'copy',
-  source: 'copy',
-  installedByItself: 'drop',
-  icons: 'copy',
-  hostPathAccess: 'drop',
-  exposeAsMcpServer: 'drop',
-  alwaysOn: 'copy',
-  enableMcpApps: 'copy',
-  enableMcpSkills: 'copy',
-  folder: 'copy',
-  favorite: 'copy',
-  roots: 'drop',
-  sampling: 'copy',
-  elicitation: 'copy',
-  maxConcurrency: 'copy',
-  toolParameterPresets: 'scrub',
-  runtimeHomeMode: 'drop',
-  isolation: 'drop',
-  trustedHost: 'drop',
-  command: 'scrub',
-  args: 'scrub',
-  http: 'copy',
-  cwd: 'drop',
-  stderr: 'drop',
-  maxBufferSize: 'copy',
-  redirectPolicy: 'copy',
-  serverUrl: 'scrub',
-  websocketUrl: 'scrub',
-  headers: 'scrub',
-  launch: 'scrub',
-  authProvider: 'drop',
-  eventSourceInit: 'drop',
-  requestInit: 'drop',
-  fetch: 'drop',
-  reconnectionOptions: 'copy',
-  sessionId: 'drop',
-  oauthClientId: 'copy',
-  oauthClientSecret: 'scrub',
-  oauthIssuer: 'copy',
-  oauthScopes: 'copy',
-  oauthClientMetadata: 'copy',
-  oauthClientInformation: 'drop',
-  oauthTokens: 'drop',
-  oauthCodeVerifier: 'drop',
-  oauthState: 'drop',
-  oauthStateWorkspace: 'drop',
-  oauthStateCreatedAt: 'drop',
-  oauthStateDiscovery: 'drop',
-  authorizationUrl: 'drop',
-} as const satisfies Record<McpFieldName, FieldRule>;
-
 export const FLOW_FIELDS = {
   id: 'copy',
   name: 'copy',
@@ -178,13 +105,6 @@ export const FLOW_FIELDS = {
   /** A frozen Persona closure tied to the source workspace. */
   executionDependencies: 'drop',
 } as const satisfies Record<keyof Required<Flow>, FieldRule>;
-
-export interface MissingValue {
-  /** Where the value was, in words: "Environment variable GITHUB_TOKEN". */
-  readonly field: string;
-  /** What to do about it. */
-  readonly hint: string;
-}
 
 export interface MissingDependency {
   readonly kind: SharedItemKind;
@@ -210,155 +130,6 @@ export class TeamCopyError extends Error {
     this.code = code;
     this.missingDependencies = missingDependencies;
   }
-}
-
-const ENTER_VALUE = 'Not copied, because it may be secret. Enter the team\'s own value in the team workspace.';
-
-/** Collects what was left out, once per field. */
-class Missing {
-  private readonly seen = new Set<string>();
-  readonly list: MissingValue[] = [];
-  add(field: string, hint = ENTER_VALUE): void {
-    if (this.seen.has(field)) return;
-    this.seen.add(field);
-    this.list.push({ field, hint });
-  }
-}
-
-function pick<T extends object>(item: T, rules: Readonly<Record<string, FieldRule>>,
-  scrub: (key: string, value: unknown) => unknown): Partial<T> {
-  const out: Partial<T> = {};
-  for (const [key, value] of Object.entries(item)) {
-    const rule = rules[key];
-    // A field nobody classified yet (for example from an older or newer file) is left out.
-    if (rule === undefined || rule === 'drop' || value === undefined) continue;
-    const next: unknown = rule === 'copy' ? structuredClone(value) : scrub(key, value);
-    if (next !== undefined) Object.assign(out, { [key]: next });
-  }
-  return out;
-}
-
-/** Environment variables and headers: values are secret unless marked `isSecret: false`; `${global:…}` references stay. */
-function scrubEnv(record: unknown, label: string, missing: Missing): Record<string, EnvVarValue> | undefined {
-  if (!record || typeof record !== 'object' || Array.isArray(record)) return undefined;
-  const out: Record<string, EnvVarValue> = {};
-  for (const [key, raw] of Object.entries(record as Record<string, unknown>)) {
-    const entry = raw && typeof raw === 'object' && !Array.isArray(raw)
-      ? raw as { value?: unknown; metadata?: { isSecret?: unknown } } : null;
-    const value = entry ? entry.value : raw;
-    const text = typeof value === 'string' ? value : '';
-    const plain = entry?.metadata?.isSecret === false && !isSecretKey(key) && !isEncryptedValue(text);
-    if (plain || isGlobalReference(text)) {
-      out[key] = entry ? { value: text, metadata: { isSecret: entry.metadata?.isSecret === true } } : text;
-      continue;
-    }
-    out[key] = { value: '', metadata: { isSecret: true } };
-    if (text) missing.add(`${label} ${key}`);
-  }
-  return out;
-}
-
-/** A URL without a user name, password or secret-looking query values. */
-function scrubUrl(value: unknown, label: string, missing: Missing): unknown {
-  if (typeof value !== 'string' || !value || isGlobalReference(value)) return value;
-  if (isEncryptedValue(value)) {
-    missing.add(label);
-    return '';
-  }
-  let url: URL;
-  try { url = new URL(value); } catch { return value; }
-  let changed = false;
-  if (url.username || url.password) {
-    url.username = '';
-    url.password = '';
-    changed = true;
-  }
-  for (const key of [...url.searchParams.keys()]) {
-    if (isSecretKey(key) || /^(?:key|sig|signature|code)$/i.test(key)) {
-      url.searchParams.delete(key);
-      changed = true;
-    }
-  }
-  if (!changed) return value;
-  missing.add(label, 'Part of this address looked like a password or key and was not copied. Check the address in the team workspace.');
-  return url.toString();
-}
-
-/** Any JSON: secret-looking fields and encrypted values are emptied; `env`/`headers` records are handled as above. */
-function scrubDeep(value: unknown, label: string, missing: Missing, depth = 0): unknown {
-  if (depth > 64) return undefined;
-  if (isEncryptedValue(value)) {
-    missing.add(label);
-    return '';
-  }
-  if (Array.isArray(value)) return value.map(item => scrubDeep(item, label, missing, depth + 1));
-  if (!value || typeof value !== 'object') return value;
-  const out: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    if (key === 'env' || key === 'headers') {
-      out[key] = scrubEnv(item, `${label}: ${key === 'env' ? 'environment variable' : 'header'}`, missing);
-    } else if (isSecretKey(key)) {
-      if (typeof item === 'string') {
-        if (item && !isGlobalReference(item)) missing.add(`${label}: ${key}`);
-        out[key] = isGlobalReference(item) ? item : '';
-      } else if (item && typeof item === 'object') {
-        missing.add(`${label}: ${key}`);
-      } else {
-        out[key] = item;
-      }
-    } else {
-      out[key] = scrubDeep(item, label, missing, depth + 1);
-    }
-  }
-  return out;
-}
-
-function insideFolder(candidate: string, folder: string): boolean {
-  if (!path.isAbsolute(candidate)) return false;
-  const relative = path.relative(path.resolve(folder), path.resolve(candidate));
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-}
-
-/** Program arguments: secret flags lose their value; paths inside the source workspace folder are removed. */
-function scrubArgs(args: unknown, label: string, sourceFolder: string, missing: Missing): unknown {
-  if (!Array.isArray(args)) return args;
-  const out: string[] = [];
-  for (let index = 0; index < args.length; index++) {
-    const arg = typeof args[index] === 'string' ? args[index] as string : String(args[index]);
-    const assigned = /^(-{1,2}[^=\s]+)=(.*)$/.exec(arg);
-    if (assigned && isSecretKey(assigned[1].replace(/^-+/, '')) && assigned[2] && !isGlobalReference(assigned[2])) {
-      out.push(`${assigned[1]}=`);
-      missing.add(`${label} ${assigned[1]}`);
-      continue;
-    }
-    if (isEncryptedValue(arg)) {
-      out.push('');
-      missing.add(label);
-      continue;
-    }
-    if (insideFolder(arg, sourceFolder)) {
-      out.push('');
-      missing.add(`${label} (a folder in your own workspace)`,
-        'This points into your own workspace folder, which the team cannot use. Install the server in the team workspace instead.');
-      continue;
-    }
-    out.push(arg);
-    const flag = /^-{1,2}([^=\s]+)$/.exec(arg);
-    const next = args[index + 1];
-    if (flag && isSecretKey(flag[1]) && typeof next === 'string' && next && !next.startsWith('-') && !isGlobalReference(next)) {
-      out.push('');
-      missing.add(`${label} ${arg}`);
-      index++;
-    }
-  }
-  return out;
-}
-
-function scrubCommand(command: unknown, sourceFolder: string, missing: Missing): unknown {
-  if (typeof command !== 'string' || !insideFolder(command, sourceFolder)) return command;
-  missing.add('Program to start (a folder in your own workspace)',
-    'This program lives in your own workspace folder, which the team cannot use. Install the server in the team workspace instead.');
-  return '';
 }
 
 function globalNames(value: unknown): string[] {
@@ -439,30 +210,7 @@ async function prepare(kind: SharedItemKind, id: string): Promise<Prepared> {
     if (!Array.isArray(configs)) throw new TeamCopyError('Could not read the MCP servers. Try again.', 503, 'TEAM_COPY_BUSY');
     const config = configs.find(candidate => candidate.name === id);
     if (!config) throw new TeamCopyError('This MCP server does not exist (any more).', 404, 'NOT_FOUND');
-    const item = pick(config, MCP_FIELDS, (key, value) => {
-      switch (key) {
-        case 'env': return scrubEnv(value, 'Environment variable', missing);
-        case 'headers': return scrubEnv(value, 'Header', missing);
-        case 'oauthClientSecret':
-          if (isGlobalReference(value)) return value;
-          if (typeof value === 'string' && value) missing.add('OAuth client secret');
-          return undefined;
-        case 'command': return scrubCommand(value, sourceFolder, missing);
-        case 'args': return scrubArgs(value, 'Program argument', sourceFolder, missing);
-        case 'serverUrl':
-        case 'websocketUrl': return scrubUrl(value, 'Server address', missing);
-        case 'launch': {
-          const launch = value && typeof value === 'object' ? { ...(value as Record<string, unknown>) } : null;
-          if (!launch) return undefined;
-          delete launch.cwd;
-          if (launch.env !== undefined) launch.env = scrubEnv(launch.env, 'Start-up environment variable', missing);
-          launch.command = scrubCommand(launch.command, sourceFolder, missing);
-          if (launch.args !== undefined) launch.args = scrubArgs(launch.args, 'Start-up argument', sourceFolder, missing);
-          return launch;
-        }
-        default: return scrubDeep(value, 'Tool preset', missing);
-      }
-    });
+    const item = appWithoutSecrets(config, missing, sourceFolder);
     item.disabled = true;
     item.rootPath = '';
     if (config.transport === 'streamable' && config.oauthTokens) {

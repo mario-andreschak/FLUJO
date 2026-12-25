@@ -14,16 +14,19 @@ import { flowService } from '@/backend/services/flow';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { restoreServerConfigs, restoredSharedValues } from '@/backend/services/mcp/serverConfigRestore';
-import { withModelCatalogEdit } from '@/backend/services/model/catalogAdmission';
+import { decryptApiKey } from '@/backend/services/model/encryption';
+import { restoreModels } from '@/backend/services/model/restoredModels';
 import { restoreRunResource } from '@/backend/services/runResources';
 import { restoreFolderFromZipLinkSafe } from '@/backend/services/workspace/backupRestoreFs';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import type { AutomationsBack, LeftOut, LeftOutReason, RestoreResponse, RestoreSelectionResult } from '@/shared/types/backup';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { Model } from '@/shared/types/model';
 import type { Flow } from '@/shared/types/flow';
 import { RUN_RESOURCE_SCHEME, type RunResourceEntry } from '@/shared/types/runResources';
 import { StorageKey, type Settings } from '@/shared/types/storage';
+import { findStoredCiphertext } from '@/utils/encryption/storedCiphertext';
 import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, inItemTurn, loadItem, saveItem } from '@/utils/storage/backend';
 import { fileErrorCode } from '@/utils/transientFileRetry';
@@ -31,6 +34,7 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
 import { readChatFile } from './chatFile';
 import { APPS_FOLDER, BACKUP_INFO, BACKUP_VERSION, BackupFileError, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isDiskFull, isRecord } from './layout';
 import { LeftOutList } from './leftOut';
+import { stillNeeded } from './stillNeeded';
 
 const log = createLogger('backend/services/backups');
 const RUN_RESOURCE_KINDS: ReadonlySet<unknown> = new Set<RunResourceEntry['kind']>(['text', 'image', 'audio', 'blob', 'link']);
@@ -109,6 +113,20 @@ function withSettingsOfThisComputer(here: Settings | null, archived: unknown): u
   return { ...settings, network: here?.network, mcp: { ...mcp, folderAccess: here?.mcp?.folderAccess }, telemetry: { enabled } };
 }
 
+/** What a backup leaves out on purpose, such as a key, and what was added since stay as they are here. */
+function onTopOf(here: unknown, archived: unknown): unknown {
+  if (!isRecord(here) || !isRecord(archived)) return archived;
+  return { ...here, ...Object.fromEntries(Object.entries(archived).map(([name, value]) => [name, onTopOf(here[name], value)])) };
+}
+
+/** Older backups hold keys, encrypted. One that cannot be opened here is no key. */
+async function withoutLockedKeys(value: unknown): Promise<unknown> {
+  if (typeof value === 'string') return value.startsWith('encrypted:') && await decryptApiKey(value) === null ? '' : value;
+  if (Array.isArray(value)) return Promise.all(value.map(withoutLockedKeys));
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([name, item]) => [name, await withoutLockedKeys(item)] as const)));
+}
+
 async function readJson(input: ZipInput, member: StoredZipMember): Promise<unknown> {
   const chunks: Buffer[] = [];
   for await (const chunk of zipMemberChunks(input, member)) chunks.push(chunk);
@@ -167,6 +185,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
   const leftOut = new LeftOutList();
   leftOut.entries.push(...namedInBackup(metadata.leftOut, selections));
   let hostAccessNeeded = false;
+  const madeAt = Date.parse(String(metadata.timestamp)) || Date.now();
 
   const wanted = [...members.values()].filter(({ name, directory }) => !directory && selections.some(selection =>
     selection === 'mcpServersFolder' ? name.startsWith(APPS_FOLDER)
@@ -216,36 +235,44 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       for (const name of refused) leftOut.add({ selection, name, reason: 'unreadable' });
       return count;
     }
-    if (key === StorageKey.SPEECH_SETTINGS) {
-      await inItemTurn(key, async save => save(withSettingsOfThisComputer(await loadItem(key, null), data)));
-      return 1;
-    }
-    if (key === StorageKey.MCP_SERVERS) {
-      const { keptAsIs } = await restoreServerConfigs(data);
+    if (key === StorageKey.ENCRYPTION_KEY) {
+      if (await findStoredCiphertext({ fresh: true })) return 0;
+      await saveItem(key, data);
+    } else if (key === StorageKey.MCP_SERVERS) {
+      const { keptAsIs } = await restoreServerConfigs(data, madeAt);
       leaveToHostAccess(keptAsIs, 'host-access');
     } else if (key === StorageKey.CHAT_HISTORY) {
       await saveItem(key, await historyBesideAgentMemory(data, newId));
-    } else if (key === StorageKey.MODELS) await withModelCatalogEdit(() => saveItem(key, data));
-    else if (key === StorageKey.GLOBAL_ENV_VARS) {
+    } else if (key === StorageKey.MODELS) {
+      if (!Array.isArray(data)) throw new Error('Invalid AI models');
+      await restoreModels(data as Model[]);
+    } else if (key === StorageKey.GLOBAL_ENV_VARS) {
       const keptAsIs = await inItemTurn(key, async save => {
         const back = await restoredSharedValues(await loadItem(key, {}), data);
         await save(back.values);
         return back.keptAsIs;
       });
       leaveToHostAccess(keptAsIs, 'start-value');
-    }
-    else await saveItem(key, data);
+    } else await inItemTurn(key, async save => {
+      const here = await loadItem<unknown>(key, null);
+      const together = onTopOf(here, data);
+      await save(key === StorageKey.SPEECH_SETTINGS ? withSettingsOfThisComputer(isSettings(here) ? here : null, together) : together);
+    });
     return 1;
   };
 
-  for (const selection of selections) {
-    for (const key of STORAGE_KEYS[selection] ?? []) {
+  const archived: Partial<Record<StorageKey, unknown>> = {};
+  for (const [selection, keys] of Object.entries(STORAGE_KEYS)) {
+    if (!selections.includes(selection)) continue;
+    for (const key of keys) {
       const member = members.get(`storage/${key}.json`);
       if (!member) continue;
-      if (done.has(member.name)) { progress(member.size); continue; }
       signal?.throwIfAborted();
-      try { await restored(member.name, selection, await restoreStored(selection, key, await readJson(input, member))); }
-      catch (error) { failed(selection, '', error); }
+      try {
+        const data = await withoutLockedKeys(await readJson(input, member));
+        archived[key] = data;
+        if (!done.has(member.name)) await restored(member.name, selection, await restoreStored(selection, key, data));
+      } catch (error) { failed(selection, '', error); }
       progress(member.size);
     }
   }
@@ -350,10 +377,11 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     }
   }
 
+  const needed = await stillNeeded(archived, madeAt);
   onProgress?.(bytesTotal, bytesTotal);
   const status = sum('failed') ? (sum('restored') ? 'partial' : 'failed') : (sum('restored') ? 'complete' : 'empty');
   return {
     success: status === 'complete', status, selectionResults: results, leftOut: [...leftOut.entries], ...(automations ? { automations } : {}),
-    ...(sum('failed') > failedBefore ? { retryHelps: true } : {}), ...(hostAccessNeeded ? { code: 'HOST_ACCESS_REQUIRED' } : {}),
+    ...(needed.length > 0 ? { stillNeeded: needed } : {}), ...(sum('failed') > failedBefore ? { retryHelps: true } : {}), ...(hostAccessNeeded ? { code: 'HOST_ACCESS_REQUIRED' } : {}),
   };
 }

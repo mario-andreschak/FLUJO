@@ -14,7 +14,7 @@ import { sameTrustedHostConsent, verifyTrustedHostMcp } from '@/backend/services
 import { stdioLaunchForm } from '@/backend/services/mcp/launchForm';
 import { prepareGithubServerRuntime } from '@/backend/services/mcp/githubInstall';
 import { prepareRegistryServerRuntime } from '@/backend/services/mcp/registryInstall';
-import { createShippedServerConfig, shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
+import { INSTALLATION_ENV_KEYS, createShippedServerConfig, shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
 import { ensureShippedWorkspacePackages, shippedWorkspacePackagePortableRuntimeDigest, shippedWorkspacePackageRuntimeDigest, shippedWorkspacePackageRuntimeDigests } from '@/backend/services/mcp/shippedWorkspacePackages';
 import { assertLinkFreeFileParent, atomicWriteWithoutLinks } from '@/backend/services/workspace/backupRestoreFs';
 import type { WorkerMcpReasonCode, WorkerMcpServerReport } from '@/backend/services/workspace/workerMode';
@@ -100,12 +100,6 @@ export function selectWorkspaceFlowDependencies(
 }
 
 const RUNNERS = new Set(['npx', 'uvx']);
-const runtimeEnvironmentKeys = new Set([
-  'FLUJO_PARENT_DATA_DIR', 'FLUJO_DATA_DIR', 'FLUJO_WORKSPACE',
-  'FLUJO_BASE_URL',
-  'FLUJO_BROWSER_PROFILE_DIR', 'FLUJO_BROWSER_SCREENSHOT_DIR', 'FLUJO_BROWSER_RECORD_DIR',
-  'PLAYWRIGHT_BROWSERS_PATH',
-]);
 
 function pathApi(value: string): typeof path.posix {
   return /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\') ? path.win32 : path.posix;
@@ -181,7 +175,7 @@ function validatePaths(config: MCPServerConfig, sourceWorkspaceRoot: string, bun
       }
     }
     for (const [key, raw] of Object.entries(config.env ?? {})) {
-      if (bundled && runtimeEnvironmentKeys.has(key)) continue;
+      if (bundled && INSTALLATION_ENV_KEYS.has(key)) continue;
       const value = typeof raw === 'string' ? raw : raw.value;
       if (!/path|dir|home|root|file|cert/i.test(key) || value.startsWith('encrypted:')) continue;
       check(value);
@@ -477,7 +471,7 @@ async function prepareConfig(
     }
     const runtime = createShippedServerConfig(descriptor);
     const env = mapEnvironment(config.env, mappings);
-    for (const key of runtimeEnvironmentKeys) {
+    for (const key of INSTALLATION_ENV_KEYS) {
       delete env[key];
       if (runtime.env[key] !== undefined) env[key] = runtime.env[key];
     }

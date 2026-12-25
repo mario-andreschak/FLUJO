@@ -205,13 +205,14 @@ describe('saving what a local app starts (#1970)', () => {
   it('a backup brings back everything but what a person without host access may not start', async () => {
     const remote = { transport: 'streamable', serverUrl: 'https://notes.example/mcp', disabled: true };
     const before = await loadItem<Record<string, unknown>>(StorageKey.MCP_SERVERS, {});
-    const backup = { files: { ...before.files as object, command: 'sh' }, extra: { command: 'sh', args: [] }, notes: remote };
-    const restoreAs = (userId: string) => runWithAccountPrincipal(session(userId), () => restoreServerConfigs(backup));
+    const backup = { files: { ...before.files as object, command: 'sh', folder: 'Mine' }, extra: { command: 'sh', args: [] }, notes: remote };
+    const files = { ...before.files as object, folder: 'Mine' };
+    const restoreAs = (userId: string) => runWithAccountPrincipal(session(userId), () => restoreServerConfigs(backup, Date.now()));
 
-    await expect(restoreAs(ids.anna)).resolves.toEqual({ keptAsIs: ['files', 'extra'] });
-    expect(await loadItem(StorageKey.MCP_SERVERS, {})).toEqual({ files: before.files, notes: remote });
+    await expect(restoreAs(ids.anna)).resolves.toEqual({ keptAsIs: ['extra'] });
+    expect(await loadItem(StorageKey.MCP_SERVERS, {})).toEqual({ files, notes: remote });
     await expect(restoreAs(ids.ben)).resolves.toEqual({ keptAsIs: [] });
-    expect(await loadItem(StorageKey.MCP_SERVERS, {})).toEqual(backup);
+    expect(await loadItem(StorageKey.MCP_SERVERS, {})).toEqual({ ...backup, files });
   });
 
   describe('with values that apps share', () => {
