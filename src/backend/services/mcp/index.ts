@@ -1,7 +1,11 @@
-import { liveClient, scopedRegistry } from './serviceRegistries';
-import { readServerStatus } from './serverStatus';
+import { AppStates, isStartingUp, liveClient, scopedRegistry, setStartingUp } from './serviceRegistries';
+import { readServerStatus, type ServerStatusHost } from './serverStatus';
+import { readAppStatuses } from './appStatuses';
+import { rememberToolCount } from './toolCounts';
+import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import * as serviceSkills from './serviceSkills';
-import { isUnparsableStdioLine, transportForHostInspection } from './transportInspection';
+import { mcpProtocolError } from './protocolErrors';
+import { isUnparsableStdioLine, logTransportError, transportForHostInspection } from './transportInspection';
 import { clearLegacyInferredOAuthScopesForHeaderAuth, hasConfiguredAuthorizationHeader } from './headerAuthScopes';
 import { testConnection } from './connectionTest';
 import * as serviceEvents from './serviceEvents';
@@ -20,7 +24,6 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { v4 as uuidv4 } from "uuid";
 import { createLogger } from "@/utils/logger";
 import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace } from "@/utils/workspace";
-import { tellChange } from "@/utils/workspaceChanges";
 import { isProtectedExecutionServer } from '@/backend/execution/extensions';
 import { assertExecutionExtensionCurrent, assertExecutionServerConfig, assertExecutionToolDispatch, executionExtensionProtectedServer, executionProtectedServerConfig, type ExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertMcpIsolationDispatch } from './isolation';
@@ -185,7 +188,7 @@ export class MCPService {
   // every connection attempt to capture a fresh run), this persists until the server next
   // connects successfully, so getServerStatus() can always report why a server is down -
   // even during the brief window of an in-flight reconnect.
-  private lastConnectionErrorBase: Map<string, string> = new Map();
+  private lastConnectionErrorBase: Map<string, string> = new AppStates();
   private get approvalFailures(): Map<string, MCPServiceResponse> {
     return scopedRegistry('approvalFailures', global.__mcp_approval_failures!);
   }
@@ -210,7 +213,7 @@ export class MCPService {
   // Per-server resource list version counter (incremented on notifications/resources/list_changed).
   // Exposed via getResourceListVersion() so the server-status API can include it in its
   // response, and the frontend can detect a stale resource listing and auto-refresh.
-  private resourceListVersionBase: Map<string, number> = new Map();
+  private resourceListVersionBase: Map<string, number> = new AppStates();
   private get resourceListVersion(): Map<string, number> {
     return scopedRegistry("resourceListVersion", this.resourceListVersionBase);
   }
@@ -296,7 +299,6 @@ export class MCPService {
     invalidateMcpLists(this.clients.get(serverName), 'resources');
     const prev = this.resourceListVersion.get(serverName) ?? 0;
     this.resourceListVersion.set(serverName, prev + 1);
-    tellChange('servers');
     log.debug(`onResourceListChanged: server=${serverName} version=${prev + 1}`);
   }
 
@@ -371,7 +373,7 @@ export class MCPService {
       forceReconnect: (name) => this.forceReconnect(name),
       connectServer: (config) => this.connectServer(config),
       loadServerConfigs: () => this.loadServerConfigs(),
-      setStartingUp: (value) => this.setStartingUp(value),
+      setStartingUp: (value) => setStartingUp(value),
     };
   }
 
@@ -387,27 +389,7 @@ export class MCPService {
    * Check if the backend is currently starting up
    */
   isStartingUp(): boolean {
-    const workspace = getCurrentWorkspace();
-    return workspace === DEFAULT_WORKSPACE
-      ? global.__mcp_starting_up === true
-      : global.__mcp_starting_up_by_workspace?.get(workspace) === true;
-  }
-
-  /**
-   * Set the backend startup state
-   */
-  private setStartingUp(value: boolean): void {
-    const workspace = getCurrentWorkspace();
-    if (workspace === DEFAULT_WORKSPACE) {
-      global.__mcp_starting_up = value;
-    } else {
-      const states = global.__mcp_starting_up_by_workspace ??=
-        new Map<string, boolean>();
-      states.set(workspace, value);
-    }
-    log.info(
-      `Backend startup state set to: ${value ? "starting" : "complete"}`,
-    );
+    return isStartingUp();
   }
 
   /**
@@ -440,13 +422,13 @@ export class MCPService {
   }
 
   /**
-   * Load MCP server configurations from storage
+   * Load MCP server configurations from storage: all of them, or the one called `only`.
    */
-  async loadServerConfigs(): Promise<MCPServerConfig[] | MCPServiceResponse> {
+  async loadServerConfigs(only?: string): Promise<MCPServerConfig[] | MCPServiceResponse> {
     log.debug("loadServerConfigs: Entering method");
 
     try {
-      const serverConfigs = await loadServerConfigs();
+      const serverConfigs = await loadServerConfigs(only);
 
       if (!Array.isArray(serverConfigs)) {
         log.warn(
@@ -480,7 +462,7 @@ export class MCPService {
     if (protectedConfig) return protectedConfig;
     log.debug(`getServerConfig: Looking up config for server ${serverName}`);
 
-    const configs = await this.loadServerConfigs();
+    const configs = await this.loadServerConfigs(serverName);
 
     if (!Array.isArray(configs)) {
       log.warn(
@@ -932,63 +914,12 @@ export class MCPService {
           return;
         }
 
-        // Enhanced error logging to capture more details about transport errors
-        log.error(`connectServer: Transport error for server ${config.name}:`);
-
-        // Log error details in multiple ways to capture as much information as possible
-        if (error instanceof Error) {
-          log.error(`Error name: ${error.name}`);
-          log.error(`Error message: ${error.message}`);
-          log.error(`Error stack: ${error.stack}`);
-          // The MCP SDK folds the underlying error into the message string and never sets
-          // `error.cause` (see StreamableHTTPClientTransport), so logging it is always
-          // "undefined". Log the resolved cause chain instead, plus any HTTP status code
-          // carried by StreamableHTTPError (e.g. 502 for a Bad Gateway from the proxy).
-          const httpCode = (error as { code?: unknown }).code;
-          if (httpCode !== undefined) {
-            log.error(`Error code: ${httpCode}`);
-          }
-          log.error(`Error chain: ${formatErrorChain(error)}`);
-        } else if (error && typeof error === "object") {
-          const errorRecord = error as Record<string, unknown>;
-          const prototype = Object.getPrototypeOf(error) as {
-            constructor?: { name?: unknown };
-          } | null;
-          const constructorName = typeof prototype?.constructor?.name === "string"
-            ? prototype.constructor.name
-            : "Unknown";
-          // Try to log individual properties of the error object
-          log.error(`Error type: ${typeof error}`);
-          log.error(`Error constructor: ${constructorName}`);
-
-          // Log all enumerable properties
-          const errorProps = Object.getOwnPropertyNames(error);
-          if (errorProps.length > 0) {
-            log.error(`Error properties: ${errorProps.join(", ")}`);
-            errorProps.forEach((prop) => {
-              try {
-                const value = errorRecord[prop];
-                log.error(
-                  `  ${prop}: ${typeof value === "function" ? "[Function]" : JSON.stringify(value)}`,
-                );
-              } catch (propError) {
-                log.error(`  ${prop}: [Unable to serialize: ${propError}]`);
-              }
-            });
-          } else {
-            log.error(`Error object has no enumerable properties`);
-          }
-
-          // Try JSON.stringify as fallback
-          try {
-            const jsonError = JSON.stringify(error);
-            log.error(`JSON stringified error: ${jsonError}`);
-          } catch (jsonError) {
-            log.error(`Cannot JSON stringify error: ${jsonError}`);
-          }
-        } else {
-          log.error(`Error value: ${String(error)} (type: ${typeof error})`);
+        if (mcpProtocolError(error)) {
+          log.debug(`connectServer: ${config.name} declined one request: ${error.message}`);
+          return;
         }
+
+        logTransportError(config.name, error);
 
         // Store more detailed error information. Walk the full cause chain so a generic
         // "fetch failed" becomes the real underlying error (e.g. TLS verification failure).
@@ -1670,6 +1601,9 @@ export class MCPService {
       );
     }
 
+    if (audience === 'model' && pageCursor === undefined) {
+      rememberToolCount(serverName, this.getClientGeneration(serverName), result.error ? null : result.tools.length);
+    }
     return result;
   }
 
@@ -2321,7 +2255,16 @@ export class MCPService {
    * Get the connection status of an MCP server
    */
   async getServerStatus(serverName: string): ReturnType<typeof readServerStatus> {
-    return readServerStatus({
+    return readServerStatus(this.statusHost(), serverName);
+  }
+
+  /** The status of every app by name, for the page that lists them all. It never waits for an app. */
+  getAllServerStatuses(): Promise<AppStatuses> {
+    return readAppStatuses(this, this.statusHost());
+  }
+
+  private statusHost(): ServerStatusHost {
+    return {
       getServerConfig: (name) => this.getServerConfig(name),
       getClient: (name) => this.getClient(name),
       isStartingUp: () => this.isStartingUp(),
@@ -2329,7 +2272,8 @@ export class MCPService {
       stderrLogs: () => this.stderrLogs,
       lastConnectionError: () => this.lastConnectionError,
       connectingServers: () => this.connectingServers,
-    }, serverName);
+      externalAuthorization: getExternalAuthorizationStatus,
+    };
   }
 
   /** Connects every enabled server (only always-on ones with lazy start or `onlyAlwaysOn`). See connectionScheduling.ts. */

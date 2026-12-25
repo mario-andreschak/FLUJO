@@ -153,6 +153,17 @@ export const sharedMessageRows = {
   'ui.back': ['Back', 'Atrás', 'Zurück', 'Retour', 'Indietro', 'Voltar', '返回'],
   'ui.close': ['Close', 'Cerrar', 'Schließen', 'Fermer', 'Chiudi', 'Fechar', '关闭'],
   'ui.showMore': ['Show more ({count})', 'Mostrar más ({count})', 'Mehr zeigen ({count})', 'Afficher plus ({count})', 'Mostra altro ({count})', 'Mostrar mais ({count})', '显示更多（{count}）'],
+  'ui.showAll': ['Show all {count}', 'Mostrar {count}', 'Alle {count} anzeigen', 'Afficher les {count}', 'Mostra tutti ({count})', 'Mostrar todos ({count})', '显示全部 {count} 项'],
+  'ui.wholeNumber': ['Enter a whole number.', 'Escribe un número entero.', 'Gib eine ganze Zahl ein.', 'Saisissez un nombre entier.', 'Inserisci un numero intero.', 'Digite um número inteiro.', '请输入整数。'],
+  'ui.savesLater': [
+    'FLUJO does not answer right now. Your change is saved as soon as it does.', 'FLUJO no responde ahora. Tu cambio se guardará en cuanto responda.', 'FLUJO antwortet gerade nicht. Deine Änderung wird gespeichert, sobald es wieder antwortet.',
+    'FLUJO ne répond pas pour le moment. Votre modification sera enregistrée dès qu’il répondra.', 'FLUJO non risponde in questo momento. La modifica verrà salvata appena risponde.', 'O FLUJO não responde agora. Sua alteração será salva assim que ele responder.',
+    'FLUJO 暂时没有回应。恢复后会立即保存你的更改。',
+  ],
+  'ui.alsoChanging': [
+    '{names} is looking at this too. The last change counts.', '{names} también lo tiene abierto. Cuenta el último cambio.', '{names} hat das auch offen. Die letzte Änderung zählt.', '{names} l’a aussi ouvert. La dernière modification compte.',
+    'Anche {names} lo ha aperto. Vale l’ultima modifica.', '{names} também está com isto aberto. Vale a última alteração.', '{names} 也打开了此项。以最后一次更改为准。',
+  ],
   'ui.bringBack': ['Bring back', 'Recuperar', 'Zurückholen', 'Récupérer', 'Recupera', 'Recuperar', '恢复'],
   'ui.delete': ['Delete', 'Eliminar', 'Löschen', 'Supprimer', 'Elimina', 'Excluir', '删除'],
   'ui.moreOptions': ['More options', 'Más opciones', 'Weitere Optionen', 'Plus d’options', 'Altre opzioni', 'Mais opções', '更多选项'],

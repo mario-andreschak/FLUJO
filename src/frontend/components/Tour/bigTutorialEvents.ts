@@ -5,7 +5,6 @@ export type BigTutorialEventDetail =
   | { type: 'app-connected'; serverName: string }
   | { type: 'send-example'; message: string }
   | { type: 'prepare-app-picker'; processNodeId: string; query: string }
-  | { type: 'open-app-marketplace' }
   | { type: 'filter-agent-search'; query: string }
   | { type: 'filter-app-picker'; query: string };
 

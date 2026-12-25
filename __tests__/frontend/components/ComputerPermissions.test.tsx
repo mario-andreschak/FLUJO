@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import ComputerPermissions from '@/frontend/components/mcp/MCPServerManager/ComputerPermissions';
+import ComputerPermissions from '@/frontend/components/mcp/page/ComputerPermissions';
 
 const view = {
   browser: { everyone: false, agents: [{ id: 'a', name: 'Research' }] },
@@ -22,4 +22,14 @@ it('takes a permission back and shows why the other one is not possible here', a
   fireEvent.keyUp(screen.getByText('Research').closest('.MuiChip-root')!, { key: 'Delete' });
   await waitFor(() => expect(screen.queryByText('Research')).not.toBeInTheDocument());
   expect(saved).toEqual([{ capability: 'browser', everyone: false, agents: [] }]);
+});
+
+it.each([
+  [403, 'Only the person at the computer of FLUJO can see and change this.', false],
+  [500, 'This could not be loaded.', true],
+])('says why nothing can be chosen when FLUJO answers %s', async (status, text, canTryAgain) => {
+  global.fetch = jest.fn(async () => ({ ok: false, status, json: async () => ({ error: 'No' }) })) as never;
+  render(<ComputerPermissions />);
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  expect(screen.queryAllByRole('button', { name: 'Try again' })).toHaveLength(canTryAgain ? 1 : 0);
 });

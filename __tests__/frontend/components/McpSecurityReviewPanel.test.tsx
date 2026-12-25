@@ -1,8 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import McpSecurityReviewPanel from '@/frontend/components/mcp/McpSecurityReviewPanel';
-import MarketplaceTab from '@/frontend/components/mcp/MCPServerManager/Modals/ServerModal/tabs/MarketplaceTab';
-import GitHubTab from '@/frontend/components/mcp/MCPServerManager/Modals/ServerModal/tabs/GitHubTab';
 import { __resetWorkspaceSelectionForTests, setSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { McpSecurityReview, SourceScannerState } from '@/shared/mcpSecurityReview';
 
@@ -222,61 +220,5 @@ describe('Optional MCP repository review', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review repository' }));
     await screen.findByText(UNCHECKED);
     expect(screen.queryByText('No findings reported within this review’s coverage.')).not.toBeInTheDocument();
-  });
-
-  it('keeps GitHub review explicit during mount and typing without cloning or handoff', async () => {
-    reviewFetch.mockImplementation(async (url: string) => url.includes('security-review')
-      ? response() : { ok: true, json: async () => ({ success: true, mcpServersDir: 'mcp-servers' }) });
-    const onAdd = jest.fn();
-    const onHandoff = jest.fn();
-    render(<GitHubTab onAdd={onAdd} onHandoff={onHandoff} onClose={jest.fn()} />);
-    const reviewCalls = () => reviewFetch.mock.calls.filter(([url]) => String(url).includes('security-review'));
-    expect(reviewCalls()).toHaveLength(0);
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: repositoryUrl } });
-    expect(reviewCalls()).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Review repository' }));
-    await screen.findByText('No skill manifest was found.');
-    expect(reviewCalls()).toHaveLength(1);
-    expect(onAdd).not.toHaveBeenCalled();
-    expect(onHandoff).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'https://github.com/example/other' } });
-    expect(screen.queryByText('No skill manifest was found.')).not.toBeInTheDocument();
-    expect(reviewCalls()).toHaveLength(1);
-  });
-
-  it('leaves Marketplace consent unchanged and cancels when its details dialog closes', async () => {
-    const pending = deferred();
-    reviewFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ success: true, servers: [{
-      server: { name: 'example/tools', title: 'Review fixture', repository: { url: repositoryUrl }, packages: [{ registryType: 'npm', identifier: '@example/tools' }] },
-      _meta: { 'io.modelcontextprotocol.registry/official': { status: 'active' } },
-    }], metadata: {} }) }).mockResolvedValueOnce(response()).mockReturnValueOnce(pending.promise);
-    const onAdd = jest.fn();
-    const onHandoff = jest.fn();
-    render(<MarketplaceTab onAdd={onAdd} onHandoff={onHandoff} onClose={jest.fn()} />);
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search MCP servers' }), { target: { value: 'fixture' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    fireEvent.click(await screen.findByText('Review fixture'));
-    const consent = screen.getByRole('checkbox');
-    const installOption = screen.getByRole('button', { name: /@example\/tools/ });
-    expect(consent).not.toBeChecked();
-    expect(installOption).toHaveAttribute('aria-disabled', 'true');
-    expect(reviewFetch).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Review repository' }));
-    await screen.findByText('No skill manifest was found.');
-    expect(consent).not.toBeChecked();
-    expect(installOption).toHaveAttribute('aria-disabled', 'true');
-    expect(onAdd).not.toHaveBeenCalled();
-    expect(onHandoff).not.toHaveBeenCalled();
-    fireEvent.click(consent);
-    expect(consent).toBeChecked();
-    expect(installOption).not.toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Review repository' }));
-    expect(installOption).not.toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(reviewFetch.mock.calls[2][1].signal.aborted).toBe(true));
-    await act(async () => { pending.resolve(response()); await pending.promise; });
-    expect(screen.queryByText('No skill manifest was found.')).not.toBeInTheDocument();
-    expect(onAdd).not.toHaveBeenCalled();
-    expect(onHandoff).not.toHaveBeenCalled();
   });
 });

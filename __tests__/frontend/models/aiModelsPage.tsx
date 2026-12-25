@@ -13,8 +13,6 @@ import { installChangeStream } from '../../helpers/changeStream';
 import type { Model } from '@/shared/types/model';
 import { changedModel, movedBefore } from '@/shared/types/model/changes';
 
-export { navigationOfTheWindow } from '../navigationOfTheWindow';
-
 export const model = (id: string, more: Partial<Model> = {}): Model => ({
   id, name: `${id}-technical`, displayName: id, ApiKey: 'saved', provider: 'openrouter', adapter: 'openai', baseUrl: 'https://openrouter.ai/api/v1', ...more,
 });

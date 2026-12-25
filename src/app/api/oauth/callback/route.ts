@@ -7,6 +7,7 @@ import { withServerConfigTurn, type ServerConfigTurn } from '@/backend/services/
 import { MCPStreamableConfig } from '@/shared/types/mcp';
 import { auth } from '@modelcontextprotocol/sdk/client/auth.js';
 import { createOAuthClientProvider, matchesOAuthState, oauthStateWorkspace } from '@/backend/services/mcp/oauth';
+import { leaveOutUnreadableSignIn } from '@/backend/services/mcp/oauthCredentialStorage';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { requestOrigin } from '@/utils/http/requestOrigin';
 
@@ -79,9 +80,10 @@ async function handleCallback(
   const redirectUrl = new URL('/api/oauth/callback', requestOrigin(request));
   redirectUrl.searchParams.set('workspace', workspace);
   const redirectUri = redirectUrl.toString();
-  const provider = createOAuthClientProvider(serverConfig, redirectUri, binding.discovery);
 
   try {
+    await leaveOutUnreadableSignIn(serverConfig);
+    const provider = createOAuthClientProvider(serverConfig, redirectUri, binding.discovery);
     const result = await auth(provider, { serverUrl: serverConfig.serverUrl, authorizationCode: code, fetchFn: provider.oauthFetch });
     if (result !== 'AUTHORIZED') {
       throw new Error(`Unexpected authorization result: ${result}`);

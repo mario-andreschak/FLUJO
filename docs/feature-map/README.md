@@ -207,7 +207,7 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 
 - [Start](home.md): "What should we do?", the message box, what waits for you and what works, and the first steps of a new FLUJO.
 - [AI models](ai-setup.md): connect and manage the AI models every agent uses.
-- [Connected Apps](connected-apps.md): connect apps (MCP tool servers) that give agents extra abilities.
+- [Apps](connected-apps.md): add apps (MCP tool servers) that give agents extra abilities.
 - [Agents](agents.md): the agent (flow) list and the visual builder.
 - [Chats](talk.md): chat with an AI or a saved agent: the list, the talk, the message box, the setup and the details.
 - [Fleet](fleet.md): every FLUJO you can reach on one map: link machines, start cloud FLUJOs, watch swarms.

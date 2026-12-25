@@ -29,6 +29,7 @@ import { projectOwning } from '@/backend/services/projects/chatFolder';
 import { forgetNextFolder } from '@/backend/execution/flow/chatSetup/changeSetup';
 import { tellSetup } from '@/backend/execution/flow/chatSetup/tellSetup';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { SharedFreshChecks } from '@/utils/sharedFreshCheck';
 
 const log = createLogger('app/api/projects/route');
 
@@ -63,13 +64,18 @@ interface ChatProjectEntry extends ChatFolderUse {
   git: ProjectGitStatus | null;
 }
 
-async function gitStateOf(dir: string): Promise<ProjectGitState> {
-  try {
-    return { git: await readProjectGit(dir) };
-  } catch (error) {
-    log.debug(`Could not read Git state of ${dir}`, error);
-    return { git: null, gitFailed: true };
-  }
+/** A window asks for the folders in several places at once; Git answers all of them together. */
+const gitChecks = new SharedFreshChecks<ProjectGitState>();
+
+function gitStateOf(dir: string): Promise<ProjectGitState> {
+  return gitChecks.run(dir, async () => {
+    try {
+      return { git: await readProjectGit(dir) };
+    } catch (error) {
+      log.debug(`Could not read Git state of ${dir}`, error);
+      return { git: null, gitFailed: true };
+    }
+  });
 }
 
 async function payload(conversationId?: string) {

@@ -41,7 +41,8 @@ describe('big tutorial — Stage 1', () => {
   it('can restore modal steps and keeps the same tutorial conversation', () => {
     const progress = { status: 'active' as const, stepId: 'choose-chat', conversationId: 'conversation-1' };
     expect(BIG_TUTORIAL_STEP_BY_ID.get('connect-app')?.onEnter).toBe('prepare-app-picker');
-    expect(BIG_TUTORIAL_STEP_BY_ID.get('install-app-search')?.onEnter).toBe('open-app-marketplace');
+    expect(BIG_TUTORIAL_STEP_BY_ID.get('install-app-search')?.route?.(progress)).toBe('/mcp?add=menu');
+    expect(BIG_TUTORIAL_STEP_BY_ID.get('enable-app')?.route?.({ ...progress, recommendedServerName: 'Brave Search' })).toBe('/mcp?server=Brave%20Search');
     expect(BIG_TUTORIAL_STEP_BY_ID.get('plain-chat')?.route?.(progress)).toBe('/chat?conversation=conversation-1');
     expect(BIG_TUTORIAL_STEP_BY_ID.get('agents-navigation')?.route?.(progress)).toBe('/chat?conversation=conversation-1');
   });

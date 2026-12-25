@@ -1,6 +1,6 @@
 import { createLogger } from '@/utils/logger';
 import { loadConversationFileMetadata, withConversationFile } from './conversationFiles';
-import { listConversationSummaries } from './conversationSummaryStore';
+import { knownConversationSummaries, listConversationSummaries } from './conversationSummaryStore';
 import type { StorageKey } from '@/shared/types/storage';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { FlowExecutor } from './FlowExecutor';
@@ -388,7 +388,9 @@ function repairInterruptedChat(id: string): Promise<SharedState | undefined> {
   });
 }
 
-async function familyConversationStates(conversationId: string, signal?: AbortSignal): Promise<RecoveryConversation[]> {
+async function familyConversationStates(
+  conversationId: string, signal?: AbortSignal, listChats = listConversationSummaries,
+): Promise<RecoveryConversation[]> {
   signal?.throwIfAborted();
   const byId = new Map<string, RecoveryConversation>();
   const read = async (id: string) => {
@@ -407,7 +409,7 @@ async function familyConversationStates(conversationId: string, signal?: AbortSi
   };
   const current = await read(conversationId);
   if (!current) return [];
-  const summaries = await listConversationSummaries();
+  const summaries = await listChats();
   signal?.throwIfAborted();
   const rootId = current.rootConversationId ?? conversationId;
   const wanted = new Set([conversationId, rootId]);
@@ -496,8 +498,9 @@ function belongsToMeetingFamily(
   return Boolean(rootId && byId.get(rootId)?.source === 'meeting');
 }
 
+/** What the page offers; a start looks at every chat file first. */
 export async function getSubflowRecoveryOptions(conversationId: string, signal?: AbortSignal): Promise<SubflowRecoveryOptions> {
-  const states = await familyConversationStates(conversationId, signal);
+  const states = await familyConversationStates(conversationId, signal, knownConversationSummaries);
   const byId = new Map(states.flatMap((state) =>
     state.conversationId ? [[state.conversationId, state] as const] : [],
   ));

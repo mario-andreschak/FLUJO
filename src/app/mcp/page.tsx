@@ -1,16 +1,16 @@
-'use client';
-
+import { Suspense } from 'react';
 import { Box } from '@mui/material';
-import MCPManager from '@/frontend/components/mcp';
-import { createLogger } from '@/utils/logger';
+import AppsPage from '@/frontend/components/mcp/page/AppsPage';
+import Spinner from '@/frontend/components/shared/Spinner';
 
-const log = createLogger('app/mcp/page');
+export const dynamic = 'force-dynamic';
 
-export default function MCPPage() {
-  log.debug('Rendering MCPPage');
+export default function McpPage() {
   return (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <MCPManager />
+    <Box data-tour="mcp-overview" sx={{ p: { xs: 2, md: 3, lg: 4 } }}>
+      <Suspense fallback={<Spinner />}>
+        <AppsPage />
+      </Suspense>
     </Box>
   );
 }

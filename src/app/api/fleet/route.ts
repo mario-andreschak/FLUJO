@@ -7,8 +7,9 @@ export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/fleet: everything the Fleet page shows (`FleetOverview`): this machine, every linked machine with its
- * state, route and controls, provider accounts, swarms and recent events. Linked machines are read in parallel,
- * each for at most 10 seconds, and kept 30 seconds; `?refresh=1` reads them again now.
+ * state, route and controls, provider accounts, swarms and recent events. It answers at once with what the machines
+ * said last; those asked more than 30 seconds ago are asked again meanwhile, and the change stream tells `fleet` when
+ * something is different. `?refresh=1` asks all of them now and waits, each for at most 10 seconds.
  */
 async function GET_handler(request: Request): Promise<Response> {
   const denied = await fleetReadDenied(request);
@@ -16,7 +17,7 @@ async function GET_handler(request: Request): Promise<Response> {
   const locked = await assertUnlocked();
   if (locked) return locked;
   try {
-    return fleetAnswer(await getFleetOverview({ force: new URL(request.url).searchParams.get('refresh') === '1' }));
+    return fleetAnswer(await getFleetOverview({ ask: new URL(request.url).searchParams.get('refresh') === '1' }));
   } catch (error) {
     return fleetFailure(error);
   }

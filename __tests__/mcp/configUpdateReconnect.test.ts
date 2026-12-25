@@ -87,6 +87,64 @@ describe('updateServerConfig on a connected, still-enabled server', () => {
     expect(createNewClientMock).toHaveBeenCalledTimes(2);
   });
 
+  it('lets a resting app rest when only its star or folder changes, and starts it when its command changes', async () => {
+    const svc = new MCPService();
+    await svc.updateServerConfig('srv', { favorite: true, folder: 'Work' });
+    expect(createNewClientMock).not.toHaveBeenCalled();
+    await svc.updateServerConfig('srv', { command: 'y' } as any);
+    expect(createNewClientMock).toHaveBeenCalledTimes(1);
+  });
+
+  const keepWhatIsSaved = () => saveConfigMock.mockImplementation(async (configs: unknown) => {
+    loadServerConfigsMock.mockResolvedValue([...(configs as Map<string, unknown>).values()]);
+    return { success: true };
+  });
+
+  it('lets a resting app rest when it gets a new name, also when the same name arrives twice', async () => {
+    keepWhatIsSaved();
+    const svc = new MCPService();
+    await svc.updateServerConfig('srv', { name: 'files' });
+    await svc.updateServerConfig('files', { name: 'files' });
+    expect(createNewClientMock).not.toHaveBeenCalled();
+    await svc.updateServerConfig('files', { name: 'papers', command: 'y' } as any);
+    expect(createNewClientMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts an app again under its new name when it was still starting under the old one', async () => {
+    keepWhatIsSaved();
+    let started!: () => void;
+    createNewClientMock.mockImplementationOnce(() => ({ ...makeClient(), connect: () => new Promise<void>(resolve => { started = resolve; }) }));
+    const svc = new MCPService();
+    const starting = svc.connectServer('srv');
+    while (!started) await new Promise(resolve => setImmediate(resolve));
+    const renaming = svc.updateServerConfig('srv', { name: 'files' });
+    started();
+    await Promise.all([starting, renaming]);
+    expect([...global.__mcp_clients!.keys()].map(key => key.split(/[\0/]/).pop())).toEqual(['files']);
+  });
+
+  it('still says why an app does not start after it got a new name', async () => {
+    keepWhatIsSaved();
+    global.__mcp_starting_up = false;
+    createNewClientMock.mockReturnValue({ ...makeClient(), connect: jest.fn(async () => { throw new Error('Port 80 is taken'); }) });
+    const svc = new MCPService();
+    await svc.connectServer('srv');
+    const { message } = await svc.getServerStatus('srv');
+    expect(message).toContain('Port 80 is taken');
+    await svc.updateServerConfig('srv', { name: 'files' });
+    expect(createNewClientMock).toHaveBeenCalledTimes(1);
+    expect(await svc.getServerStatus('files')).toMatchObject({ status: 'error', message });
+  });
+
+  it('keeps an app that is always on running under its new name', async () => {
+    keepWhatIsSaved();
+    loadServerConfigsMock.mockResolvedValue([{ name: 'srv', transport: 'stdio', command: 'x', args: [], env: {}, disabled: false, alwaysOn: true }]);
+    const svc = new MCPService();
+    await svc.connectServer('srv');
+    await svc.updateServerConfig('srv', { name: 'files' });
+    expect(svc.getLifecycleReport().runtimes).toEqual(expect.arrayContaining([expect.objectContaining({ server: 'files', pins: ['always-on'] })]));
+  });
+
   it('starts the changed app for new calls and leaves a running call its connection until it ends', async () => {
     const svc = new MCPService();
     createNewClientMock.mockImplementation(makeClient);

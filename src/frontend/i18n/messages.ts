@@ -20,6 +20,9 @@ import { chatListMessageRows } from './catalogs/chatList';
 import { chatPageMessageRows } from './catalogs/chatPage';
 import { chatSetupMessageRows } from './catalogs/chatSetup';
 import { aiModelsMessageRows } from './catalogs/aiModels';
+import { appsAddMessageRows } from './catalogs/appsAdd';
+import { appsMessageRows } from './catalogs/apps';
+import { valuesMessageRows } from './catalogs/values';
 import { chatSlashMessageRows } from './catalogs/chatSlash';
 import { helpMessageRows } from './catalogs/help';
 import { settingsPageMessageRows } from './catalogs/settingsPage';
@@ -152,6 +155,9 @@ const messageRows = {
   ...chatPageMessageRows,
   ...chatSetupMessageRows,
   ...aiModelsMessageRows,
+  ...appsMessageRows,
+  ...appsAddMessageRows,
+  ...valuesMessageRows,
   ...chatSlashMessageRows,
   ...helpMessageRows,
   ...settingsPageMessageRows,

@@ -6,7 +6,7 @@ import { parsePythonConfig } from './python';
 import { parseJavaConfig } from './java';
 import { parseKotlinConfig } from './kotlin';
 import { createLogger } from '@/utils/logger';
-import { parseConfigFromReadme } from '@/frontend/components/mcp/MCPServerManager/Modals/ServerModal/utils/configUtils';
+import { configFromReadme } from './readme';
 import { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { isPublishedPackageRunner } from '@/utils/mcp/explicitStdioConfig';
 
@@ -187,11 +187,7 @@ async function parseReadmeConfig(repoPath: string, repoName: string): Promise<Co
     };
     
     // Parse README content
-    const parseResult = await parseConfigFromReadme(
-      readmeResult.content,
-      defaultConfig,
-      repoName
-    );
+    const parseResult = configFromReadme(readmeResult.content, defaultConfig, repoName);
     
     if (parseResult.config && 
         ((parseResult.config.transport === 'stdio' && parseResult.config.command) || 
@@ -213,7 +209,7 @@ async function parseReadmeConfig(repoPath: string, repoName: string): Promise<Co
               ])
             )
           : {},
-        message: parseResult.message || {
+        message: {
           type: 'success',
           text: 'Configuration extracted from README.'
         },

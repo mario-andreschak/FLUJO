@@ -7,11 +7,11 @@ import type { Flow } from '@/shared/types/flow';
 import { getModelService } from '@/frontend/services/model';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { installChangeStream } from '../../helpers/changeStream';
-import { model, navigationOfTheWindow, renderPage, rowNames, rows, startAfresh } from './aiModelsPage';
+import { model, renderPage, rowNames, rows, startAfresh } from './aiModelsPage';
 
 jest.mock('next/navigation', () => {
-  let navigation: ReturnType<typeof navigationOfTheWindow> | undefined;
-  const get = () => navigation ??= jest.requireActual('./aiModelsPage').navigationOfTheWindow();
+  let navigation: ReturnType<typeof import('../navigationOfTheWindow').navigationOfTheWindow> | undefined;
+  const get = () => navigation ??= jest.requireActual<typeof import('../navigationOfTheWindow')>('../navigationOfTheWindow').navigationOfTheWindow();
   return {
     useRouter: () => get().useRouter(), usePathname: () => get().usePathname(), useSearchParams: () => get().useSearchParams(),
   };

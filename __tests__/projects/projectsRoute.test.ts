@@ -1,3 +1,4 @@
+import childProcess from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -55,6 +56,37 @@ test('a folder of the list that is gone says so, and so does the short question 
   expect((await read()).projects).toMatchObject([{ path: repo, missing: false }, { path: gone, missing: true }]);
   expect(await read(`?folder=${encodeURIComponent(gone)}`)).toEqual({ missing: true, agentsCanWork: true });
   expect(await read(`?folder=${encodeURIComponent(repo)}`)).toEqual({ missing: false, agentsCanWork: true });
+});
+
+const foldersGitStartedIn = async (work: () => Promise<unknown>) => {
+  const starts = jest.spyOn(childProcess, 'spawn');
+  await work();
+  const folders = starts.mock.calls.map(([, , options]) => String(options?.cwd));
+  starts.mockRestore();
+  return folders;
+};
+
+test('asks Git once for all places of a window that ask at the same time, and again for a later question', async () => {
+  const once = await foldersGitStartedIn(read);
+  expect(once.length).toBeGreaterThan(0);
+  expect((await foldersGitStartedIn(() => Promise.all([read(), read(), read()]))).length).toBeLessThanOrEqual(2 * once.length);
+  await simpleGit(repo).raw(['checkout', '-b', 'later']);
+  expect((await read()).projects[0].git.branch).toBe('later');
+});
+
+test('starts Git only for folders that have it, for one after the other', async () => {
+  const other = path.join(parent, 'other');
+  await fs.cp(repo, other, { recursive: true });
+  const plain = Array.from({ length: 40 }, (_, at) => path.join(parent, `plain-${at}`));
+  await Promise.all(plain.map(folder => fs.mkdir(folder)));
+  projects.splice(0, projects.length, repo, ...plain, other);
+  let answered: Array<{ git: { branch: string } }> = [];
+  const folders = await foldersGitStartedIn(async () => { answered = (await read()).projects; });
+  expect(answered).toHaveLength(42);
+  expect(answered[0].git.branch).toBe('main');
+  expect(answered[41].git.branch).toBe('main');
+  expect(folders).toEqual([...Array(folders.length / 2).fill(repo), ...Array(folders.length / 2).fill(other)]);
+  expect(folders.length).toBeLessThanOrEqual(8);
 });
 
 test('a new separate copy is named by its folder', async () => {

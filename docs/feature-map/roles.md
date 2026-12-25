@@ -22,7 +22,7 @@ Roles are reusable job descriptions for Personas: a name, instructions saying wh
 
 ## Driving it with flujo-drive
 
-Preconditions: a throwaway instance from the verify-flujo skill. No model is needed to create a Role. Suggested Apps only list tool servers that already exist under Connected Apps.
+Preconditions: a throwaway instance from the verify-flujo skill. No model is needed to create a Role. Suggested Apps only list tool servers that already exist on the page "Apps".
 
 - **Open the gallery**: `node scripts/flujo-drive.mjs open /roles` → heading "Roles" and the Role cards ("No Roles match this view." when there are none).
 - **Open the form**: `node scripts/flujo-drive.mjs click /roles --role link --name "New Role" --then-shot roles-new.png` → "Create a Role".

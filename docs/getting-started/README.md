@@ -53,12 +53,12 @@ Success means an actual assistant reply appears and the run completes. A saved a
 | Quota or rate limit error | Check provider allowance; retry when available |
 | Ollama unreachable | Start Ollama on the server running FLUJO; a container's localhost is not the host computer |
 | CLI/runtime missing | Follow the server OS installation guidance; restart the runtime if PATH changed |
-| App/tool failure | Return to an AI-only agent, then test the individual tool in Connected Apps |
+| App/tool failure | Return to an AI-only agent, then try the tool on the page **Apps** |
 | Workspace initializing | Allow migration to finish; retain data and inspect errors rather than deleting it |
 
 ## Add a tool after chat works
 
-Open **Connected Apps → Connect App**. Choose a known server, review its command or URL and credentials, connect, and test a harmless tool. Add only tools the agent needs. Enable tool approvals for actions you want to review. Local shell/filesystem tools run with the FLUJO process's permissions; they are not a security sandbox.
+Open **Apps → Add an app**. Say what you need or paste an address, a GitHub link or a command, review what it starts and which keys it needs, and try a harmless tool. Add only tools the agent needs. Enable tool approvals for actions you want to review. Local shell/filesystem tools run with the FLUJO process's permissions; they are not a security sandbox.
 
 Data is stored locally, but cloud models and remote tools receive the content needed for your requests. Configure a private encryption password and telemetry choices in **Settings**. Keep **Who can open FLUJO** on **This computer only** unless you deliberately configure authentication and network controls.
 

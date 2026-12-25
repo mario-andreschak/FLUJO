@@ -16,10 +16,12 @@ jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({
 }));
 jest.mock('@/utils/storage/backend', () => ({
   assertSafeCollectionId: () => undefined,
-  listCollectionItems: jest.fn(async () => Array.from(store.values())),
+  readCollectionItems: jest.fn(async function* (_c: string, ids: Iterable<string> = store.keys()) {
+    for (const id of ids) yield { id, item: store.get(id) };
+  }),
   loadCollectionItem: jest.fn(async (_c: string, id: string, fallback: unknown) => store.get(id) ?? fallback),
-  saveCollectionItem: jest.fn(async (_c: string, id: string, value: Ticket) => { store.set(id, value); }),
-  deleteCollectionItem: jest.fn(async (_c: string, id: string) => { store.delete(id); }),
+  saveCollectionItem: jest.fn(async (collection: string, id: string, value: Ticket) => { store.set(id, value); tellStoredChange(collection, id, value); }),
+  deleteCollectionItem: jest.fn(async (collection: string, id: string) => { store.delete(id); tellStoredChange(collection, id); }),
 }));
 
 import { fileProblemReportTicket, problemTicketMessage, PROBLEM_REPORT_TICKET_LABEL } from '@/backend/execution/flow/problemReportTickets';
@@ -27,6 +29,9 @@ import { PROBLEM_REPORT_KINDS, problemReportsForHistory } from '@/shared/types/e
 import { ticketService } from '@/backend/services/ticket';
 import { translate, type Translator } from '@/frontend/i18n';
 import { ticketText } from '@/frontend/utils/ticketText';
+import { tellStoredChange } from '@/utils/storage/storedChanges';
+import { DEFAULT_WORKSPACE } from '@/utils/workspace';
+import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
 
 const report = (overrides: Partial<ProblemReport> = {}): ProblemReport => ({
   kind: 'credential', detail: 'The mail server refused the sign-in.', canContinue: false,
@@ -38,7 +43,10 @@ const scheduledRun = (reports: ProblemReport[]): SharedState => ({
   problemReports: reports, messages: [],
 } as unknown as SharedState);
 
-beforeEach(() => store.clear());
+beforeEach(() => {
+  store.clear();
+  forgetCachedWorkspace(DEFAULT_WORKSPACE);
+});
 
 describe('problem report tickets', () => {
   it('a scheduled run with a failing sign-in files one ticket linked to its conversation', async () => {

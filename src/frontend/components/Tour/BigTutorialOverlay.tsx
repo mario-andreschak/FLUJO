@@ -93,8 +93,6 @@ export default function BigTutorialOverlay() {
           processNodeId: bigTutorialProgress.processNodeId,
           query: bigTutorialProgress.recommendedServerName,
         });
-      } else if (step.onEnter === 'open-app-marketplace') {
-        emitBigTutorialEvent({ type: 'open-app-marketplace' });
       }
   }, step?.onEnter && pathname === step.path ? 350 : null, `${step?.id}:${pathname}:${bigTutorialProgress.recommendedServerName}`);
 
