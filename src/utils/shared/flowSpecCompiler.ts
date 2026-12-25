@@ -36,11 +36,12 @@
  */
 import { v4 as uuidv4 } from 'uuid';
 import type { Edge } from '@xyflow/react';
-import { whichOne } from '@/shared/apiNames';
+import { closestNamesHint, whichOne } from '@/shared/apiNames';
 import { Flow, FlowNode } from '@/shared/types/flow';
 import { flowsMeantBy } from '@/shared/types/flow/apiName';
 import { modelsMeantBy } from '@/shared/types/model/apiName';
 import { getModelConfigurationCapabilities, type ModelAdapter, type ModelProvider } from '@/shared/types/model/provider';
+import { flowDisplayName } from './flowNamePolicy';
 import { findBindings } from './mcpBinding';
 import { decisionRuleIssues, type DecisionRule } from './decisionRules';
 import { modelDecisionIssues, type DecisionQuestion } from './modelDecision';
@@ -428,7 +429,7 @@ export interface CompileContext {
   servers?: Array<{ name: string }>;
   /** Tool names per server; used to default enabledTools and warn on unknown tools. */
   serverTools?: Record<string, string[]>;
-  /** Existing flows, for resolving subflow targets and de-duplicating the flow name. */
+  /** Existing flows, for resolving subflow targets. */
   flows?: Array<{ id: string; name: string; apiName?: string }>;
 }
 
@@ -512,18 +513,6 @@ const VALID_PROCESS_OUTPUT_MODES = new Set(['full-conversation', 'latest-message
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/** Flow names must satisfy the builder's `validateFlowName` (`^[\w-]+$`). */
-export function sanitizeFlowName(raw: string | undefined, existingNames: string[]): string {
-  let name = (raw ?? '').trim().replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '');
-  if (!name) name = 'generated_flow';
-  const taken = new Set(existingNames.map((n) => n.toLowerCase()));
-  if (!taken.has(name.toLowerCase())) return name;
-  for (let i = 2; ; i++) {
-    const candidate = `${name}_${i}`;
-    if (!taken.has(candidate.toLowerCase())) return candidate;
-  }
-}
 
 interface ProcessPillsOptions {
   keepPills?: boolean;
@@ -633,10 +622,12 @@ function resolved<T extends { id: string; name?: string; displayName?: string; a
 }
 
 const resolveModel = (ref: string, models: NonNullable<CompileContext['models']>) =>
-  resolved(ref, modelsMeantBy(ref, models), `model "${ref}" does not match any configured model (by id, display name, or name).`);
+  resolved(ref, modelsMeantBy(ref, models),
+    `model "${ref}" does not match any configured model (by id, display name, or name).${closestNamesHint(ref, models.map(model => model.displayName || model.name || model.id))}`);
 
 const resolveFlowRef = (ref: string, flows: NonNullable<CompileContext['flows']>) =>
-  resolved(ref, flowsMeantBy(ref, flows), `flow "${ref}" does not match any existing flow (by id or name).`);
+  resolved(ref, flowsMeantBy(ref, flows),
+    `flow "${ref}" does not match any existing flow (by id or name).${closestNamesHint(ref, flows.map(flow => flow.name))}`);
 
 /** A standard flow-control edge, shaped exactly like `createEdgeFromConnection`'s non-MCP branch.
  * Exported so the auto-repair module (flowAutoRepair.ts) builds injected edges through the
@@ -736,13 +727,11 @@ export function compileFlowSpec(
 
   // Bundle state, shared across recursion levels:
   //  - `bundle` collects compiled flows in dependency order (children pushed before parents).
-  //  - `takenNames` grows so sibling/child flow names never collide with each other or existing flows.
   //  - `bundleRefs` are the flows already compiled in THIS bundle, resolvable by a later
   //    subflow `flow` reference (a sibling can reference an earlier sibling). Ancestors are
   //    NOT added until their own level finishes, so a descendant can never resolve an
   //    ancestor by name — that structurally prevents reference cycles.
   const bundle: Flow[] = [];
-  const takenNames = [...(context.flows ?? []).map((f) => f.name)];
   const bundleRefs: Array<{ id: string; name: string }> = [];
 
   const rootFlow = compileLevel(spec, 0, []);
@@ -755,10 +744,8 @@ export function compileFlowSpec(
     const specNodes = Array.isArray(levelSpec?.nodes) ? levelSpec.nodes : [];
     const specEdges = Array.isArray(levelSpec?.edges) ? levelSpec.edges : [];
 
-    // Reserve the name up-front so nested children dedupe against it and cycle
-    // detection can compare a subflow `flow` reference against ancestor names.
-    const flowName = sanitizeFlowName(levelSpec?.name, takenNames);
-    takenNames.push(flowName);
+    // Known up-front, so cycle detection can compare a subflow `flow` reference against ancestor names.
+    const flowName = flowDisplayName(String(levelSpec?.name ?? '')) || 'New agent';
     const flowId = uuidv4();
     const childAncestors = [...ancestorNames, flowName];
 
@@ -1536,6 +1523,13 @@ export function compileFlowSpec(
     return flow;
   }
 
+  /** The flow a name means: one of this bundle before an existing one. Names repeat, so only a name that means nothing else is an ancestor's. */
+  function resolveChildRef(ref: string, ancestorNames: string[]): ReturnType<typeof resolveFlowRef> & { isCycle?: true } {
+    const target = resolveFlowRef(ref, flowsMeantBy(ref, bundleRefs).length ? bundleRefs : context.flows ?? []);
+    if (target.id !== null || !ancestorNames.some((name) => name.toLowerCase() === ref.trim().toLowerCase())) return target;
+    return { id: null, isCycle: true, problem: `flow "${ref}" refers to an ancestor flow, which would create a cycle.` };
+  }
+
   /**
    * Resolve a subflow node's target, honouring the precedence
    *   flow (single existing) > subflowSpec (single inline child) >
@@ -1664,16 +1658,11 @@ export function compileFlowSpec(
     }
 
     if (specNode.flow) {
-      // A reference to an ancestor by name would close a loop (A → B → A).
-      if (ancestorNames.some((n) => n.toLowerCase() === specNode.flow!.toLowerCase())) {
-        error('subflow-cycle', `Node "${key}": flow "${specNode.flow}" refers to an ancestor flow, which would create a cycle.`, key);
-        return;
-      }
-      const target = resolveFlowRef(specNode.flow, [...(context.flows ?? []), ...bundleRefs]);
+      const target = resolveChildRef(specNode.flow, ancestorNames);
       if (target.id !== null) {
         properties.subflowId = target.id;
       } else {
-        error('subflow-unresolved', `Node "${key}": ${target.problem}`, key);
+        error(target.isCycle ? 'subflow-cycle' : 'subflow-unresolved', `Node "${key}": ${target.problem}`, key);
       }
       return;
     }
@@ -1700,16 +1689,11 @@ export function compileFlowSpec(
           error('parallel-flow-invalid', `Node "${key}": a "parallelFlows" entry is missing or not a string.`, key);
           continue;
         }
-        // Per-lane cycle guard, mirroring the single-child `flow` path.
-        if (ancestorNames.some((n) => n.toLowerCase() === ref.toLowerCase())) {
-          error('subflow-cycle', `Node "${key}": parallel flow "${ref}" refers to an ancestor flow, which would create a cycle.`, key);
-          continue;
-        }
-        const target = resolveFlowRef(ref, [...(context.flows ?? []), ...bundleRefs]);
+        const target = resolveChildRef(ref, ancestorNames);
         if (target.id !== null) {
           if (!laneIds.includes(target.id)) laneIds.push(target.id);
         } else {
-          error('parallel-flow-unresolved', `Node "${key}": ${target.problem}`, key);
+          error(target.isCycle ? 'subflow-cycle' : 'parallel-flow-unresolved', `Node "${key}": ${target.problem}`, key);
         }
       }
       if (laneIds.length > 0) {

@@ -10,7 +10,6 @@ import {
   compileFlowSpec,
   flowToSpec,
   applyGenerationDefaults,
-  sanitizeFlowName,
   FlowSpec,
   CompileContext,
 } from '@/utils/shared/flowSpecCompiler';
@@ -646,28 +645,6 @@ describe('compileFlowSpec — pill stripping', () => {
     const { flow, issues } = compileFlowSpec(spec, context);
     expect(flow!.nodes.find((n) => n.type === 'start')!.data.properties!.promptTemplate).toBe('Hello ${global:USER_NAME}!');
     expect(issues.map((i) => i.code)).not.toContain('pill-stripped');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Flow name sanitizing + dedupe
-// ---------------------------------------------------------------------------
-
-describe('sanitizeFlowName', () => {
-  it('conforms to the builder rule ^[\\w-]+$', () => {
-    expect(sanitizeFlowName('My Cool Flow!', [])).toBe('My_Cool_Flow');
-    expect(sanitizeFlowName('  spaced  ', [])).toBe('spaced');
-    expect(sanitizeFlowName('ok-name_1', [])).toBe('ok-name_1');
-  });
-
-  it('falls back when empty or fully invalid', () => {
-    expect(sanitizeFlowName(undefined, [])).toBe('generated_flow');
-    expect(sanitizeFlowName('???', [])).toBe('generated_flow');
-  });
-
-  it('dedupes case-insensitively against existing flow names', () => {
-    expect(sanitizeFlowName('Research', ['research'])).toBe('Research_2');
-    expect(sanitizeFlowName('Research', ['research', 'research_2'])).toBe('Research_3');
   });
 });
 

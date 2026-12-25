@@ -145,18 +145,18 @@ describe('compileSpec service', () => {
   });
 
   describe('updateFlowId (replace an existing flow in place)', () => {
-    it('keeps the target id and lets the flow keep its own name (no dedup rename)', async () => {
+    it('keeps the target id and lets the flow keep its own name ', async () => {
       loadFlowsMock.mockResolvedValue([{ id: 'flow-1', name: 'wired_flow', nodes: [], edges: [] }]);
       const result = await compileSpec(goodSpec, { save: true, updateFlowId: 'flow-1' });
       expect(result.success).toBe(true);
       if (!result.success) return;
       expect(result.flow.id).toBe('flow-1');
-      expect(result.flow.name).toBe('wired_flow'); // not wired_flow_2
+      expect(result.flow.name).toBe('wired_flow');
       expect(result.saved).toBe(true);
       expect(saveFlowMock).toHaveBeenCalledWith(expect.objectContaining({ id: 'flow-1' }));
     });
 
-    it('still dedupes against OTHER flows\' names', async () => {
+    it('may take the name of another flow', async () => {
       loadFlowsMock.mockResolvedValue([
         { id: 'flow-1', name: 'wired_flow', nodes: [], edges: [] },
         { id: 'flow-2', name: 'taken', nodes: [], edges: [] },
@@ -164,7 +164,7 @@ describe('compileSpec service', () => {
       const result = await compileSpec({ ...goodSpec, name: 'taken' }, { updateFlowId: 'flow-1' });
       expect(result.success).toBe(true);
       if (!result.success) return;
-      expect(result.flow.name).toBe('taken_2');
+      expect(result.flow.name).toBe('taken');
     });
 
     it('404s for an unknown target id without compiling or saving', async () => {
