@@ -28,6 +28,13 @@ function Content({ message }: { message: FlujoChatMessage }) {
   );
 }
 
+/** What a line of FLUJO says in the words of the person. What it says to the AI only is shown as it is. */
+function useNotice({ flujoNotice, missingApps }: FlujoChatMessage): string | undefined {
+  const { t, formatList } = useI18n();
+  if (flujoNotice === 'restarted') return t('chat.messages.restarted');
+  return missingApps && t('chat.messages.missingApps', { names: formatList(missingApps) });
+}
+
 function useMessageTime(timestamp: number): { time: string; when: string } {
   const { formatDate } = useI18n();
   return {
@@ -83,6 +90,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
   const { editor, meeting } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
   const speaker = speakerOf(message, t) ?? name;
+  const notice = useNotice(message);
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && speaker === undefined;
@@ -127,7 +135,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own,
         </p>
       )}
       <div className={styles.body}>
-        {message.flujoNotice === 'restarted' ? <p>{t('chat.messages.restarted')}</p> : <Content message={message} />}
+        {notice ? <p>{notice}</p> : <Content message={message} />}
       </div>
       {message.meetingTo && <p className={styles.remark}>{t('chat.meeting.saidTo', { name: message.meetingTo.name })}</p>}
       {message.disabled && <p className={styles.remark}>{t('chat.talk.leftOut')}</p>}

@@ -133,9 +133,9 @@ jest.mock('@/utils/storage/backend', () => ({
 jest.mock('@/backend/services/flow/index', () => ({
   flowService: {
     loadFlows: jest.fn(async () => [{ id: 'flow-1', name: 'TestFlow' }]),
-    getFlow: jest.fn(async () => ({ id: 'flow-1', name: 'TestFlow' })),
+    getFlow: jest.fn(async () => ({ id: 'flow-1', name: 'TestFlow', nodes: [], edges: [] })),
     getFlowByName: jest.fn(async (name: string) => (
-      name === 'TestFlow' ? { id: 'flow-1', name: 'TestFlow' } : null
+      name === 'TestFlow' ? { id: 'flow-1', name: 'TestFlow', nodes: [], edges: [] } : null
     )),
   },
 }));
