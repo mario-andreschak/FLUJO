@@ -170,6 +170,7 @@ export function publishConversation<T, R>(key: string, value: T, task: (owned: T
       }
     }
   };
+  // eslint-disable-next-line flujo/queue-through-helper -- a save inside a save goes after the one around it, not after the queue
   const previous = nested ? inherited.tail : ledger.chains.get(key) ?? Promise.resolve();
   const run = previous.catch(() => undefined).then(() => nested
     ? ledger.context.run(frame, invoke) : writer(() => ledger.context.run(frame, invoke)));

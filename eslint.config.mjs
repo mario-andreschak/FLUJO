@@ -267,6 +267,13 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/utils/oneAfterTheOther.ts'],
+    rules: {
+      'flujo/queue-through-helper': 'error',
+    },
+  },
+  {
     files: ['src/frontend/**/*.{ts,tsx}', 'src/app/**/*.{ts,tsx}'],
     ignores: ['src/frontend/hooks/useOnReturn.ts'],
     rules: {
