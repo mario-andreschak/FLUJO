@@ -25,7 +25,7 @@ An agent with memory stays: it remembers what matters, keeps a list of tasks and
 
 ## How to get to it (user POV)
 
-- Choose `Agents` in the top navigation, then "With memory" beside "Search".
+- Choose "Agents" in the left column, then "With memory" beside "Search".
 - Open `http://127.0.0.1:<port>/flows?show=memory` (`/personas` leads there), or `/personas/<id>?area=tasks` to land on one part (`area` is one of `overview`, `setup`, `memory`, `tasks`, `history`). `section` leads further: `abilities`, `apps` or `suggestions` in the setup, `chats` in the history, a note id in the memory, a task id in the tasks. The old areas `behaviors`, `apps`, `conversations`, `improvements` and `settings` lead to their new places.
 
 ## Driving it with flujo-drive

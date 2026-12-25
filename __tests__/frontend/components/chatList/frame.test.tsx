@@ -2,7 +2,6 @@
 
 import { fireEvent, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { usesNewFrame } from '@/frontend/chat/addresses';
 import { StandInServer } from '../../chat/standInServer';
 import { closeBrowser, linkOf, menuOf, choose, openBrowser, openPage, pass, shownNames } from './listPage';
 
@@ -14,13 +13,6 @@ function server() {
   stand.addChat({ id: 'Two', title: 'Two', waitingFor: 'question' });
   return stand;
 }
-
-describe('the frame', () => {
-  it('stands only around the pages one place names', () => {
-    expect(['/chat/new', '/chat', '/', '/settings', '/chat/new/more'].map(usesNewFrame))
-      .toEqual([true, false, false, false, false]);
-  });
-});
 
 describe('the column beside the page', () => {
   beforeEach(() => openBrowser());
@@ -48,10 +40,10 @@ describe('the column beside the page', () => {
     fireEvent.keyDown(edge(), { key: 'ArrowLeft' });
     expect(edge()).toHaveAttribute('aria-valuenow', '208');
     fireEvent.keyDown(edge(), { key: 'End' });
-    expect(edge()).toHaveAttribute('aria-valuenow', '512');
+    expect(edge()).toHaveAttribute('aria-valuenow', String(window.innerWidth - 736));
     first.view.unmount();
     await openPage(server());
-    expect(edge()).toHaveAttribute('aria-valuenow', '512');
+    expect(edge()).toHaveAttribute('aria-valuenow', String(window.innerWidth - 736));
     fireEvent.doubleClick(edge());
     expect(edge()).toHaveAttribute('aria-valuenow', '264');
   });
@@ -63,7 +55,7 @@ describe('the column beside the page', () => {
     await openPage(server());
     expect(shownNames()).toEqual([]);
     expect(screen.getAllByRole('link').map(link => link.getAttribute('aria-label'))).toEqual([
-      'New chat', 'Agents', 'Automations', 'Apps', 'AI models', 'Machines', 'Usage', 'Settings', 'Help',
+      'FLUJO: start', 'New chat', 'Agents', 'Automations', 'Apps', 'AI models', 'Machines', 'Usage', 'Settings', 'Help',
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'Search chats' }));
     await pass();

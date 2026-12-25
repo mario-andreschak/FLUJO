@@ -4,40 +4,13 @@ import React, { useLayoutEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Tooltip, useMediaQuery } from '@mui/material';
-import AccessTimeRounded from '@mui/icons-material/AccessTimeRounded';
-import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
-import DashboardCustomizeOutlined from '@mui/icons-material/DashboardCustomizeOutlined';
-import HelpOutlineRounded from '@mui/icons-material/HelpOutlineRounded';
-import InsertChartOutlinedRounded from '@mui/icons-material/InsertChartOutlinedRounded';
-import MonitorRounded from '@mui/icons-material/MonitorRounded';
-import PersonOutlineRounded from '@mui/icons-material/PersonOutlineRounded';
-import SettingsOutlined from '@mui/icons-material/SettingsOutlined';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { TranslationKey } from '@/frontend/i18n';
-import { useFrame } from './AppFrame';
+import { useFrame, WaitingBadge } from './AppFrame';
+import { isAt, morePlaces, places, type Place } from './places';
 import styles from './Sidebar.module.css';
-
-interface Place {
-  name: TranslationKey;
-  path: string;
-  icon: React.ElementType;
-}
-
-const places: Place[] = [
-  { name: 'frame.agents', path: '/flows', icon: PersonOutlineRounded },
-  { name: 'frame.automations', path: '/automation/triggers', icon: AccessTimeRounded },
-  { name: 'frame.apps', path: '/mcp', icon: DashboardCustomizeOutlined },
-  { name: 'frame.models', path: '/models', icon: AutoAwesomeOutlined },
-  { name: 'frame.machines', path: '/fleet', icon: MonitorRounded },
-];
-const morePlaces: Place[] = [
-  { name: 'frame.usage', path: '/statistics', icon: InsertChartOutlinedRounded },
-  { name: 'frame.settings', path: '/settings', icon: SettingsOutlined },
-  { name: 'frame.help', path: '/docs', icon: HelpOutlineRounded },
-];
 
 /** Where the places would leave little room for the chats, they scroll away with them. */
 const LITTLE_ROOM = '(max-height: 640px), (pointer: coarse)';
@@ -56,6 +29,12 @@ function keepScrollPlace(scroller: HTMLElement, scrolled: React.RefObject<number
   return () => scroller.removeEventListener('scroll', remember);
 }
 
+/** For the click on a link in the column: a column over the page goes away. */
+export function useGoing() {
+  const frame = useFrame();
+  return (event: React.MouseEvent) => { if (isPlainClick(event)) frame?.done(); };
+}
+
 function PlaceLinks({ of, className, iconsOnly, onIcons }: {
   of: Place[];
   className: string;
@@ -64,26 +43,31 @@ function PlaceLinks({ of, className, iconsOnly, onIcons }: {
   onIcons: boolean;
 }) {
   const { t } = useI18n();
-  const frame = useFrame();
+  const going = useGoing();
   const pathname = usePathname();
   return (
     <ul className={className}>
-      {of.map(({ name, path, icon: Icon }) => (
-        <li key={path}>
-          <Tooltip title={iconsOnly ? t(name) : ''} placement="right">
-            <Link
-              href={path}
-              className={styles.place}
-              aria-current={pathname === path || pathname.startsWith(`${path}/`) ? 'page' : undefined}
-              aria-label={iconsOnly ? t(name) : undefined}
-              onClick={event => { if (isPlainClick(event)) frame?.done(); }}
-            >
-              {onIcons && <Icon aria-hidden />}
-              {!iconsOnly && <span>{t(name)}</span>}
-            </Link>
-          </Tooltip>
-        </li>
-      ))}
+      {of.map(({ icon: Icon, tour, ...place }) => {
+        const name = t(place.name);
+        return (
+          <li key={place.path}>
+            <Tooltip title={iconsOnly ? name : ''} placement="right">
+              <Link
+                href={place.path}
+                prefetch
+                className={styles.place}
+                data-tour={tour}
+                aria-current={isAt(place, pathname) ? 'page' : undefined}
+                aria-label={iconsOnly ? name : undefined}
+                onClick={going}
+              >
+                {onIcons && <Icon aria-hidden />}
+                {!iconsOnly && <span>{name}</span>}
+              </Link>
+            </Tooltip>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -95,18 +79,19 @@ export interface SidebarProps {
   head: (narrow: boolean) => React.ReactNode;
   /** What was searched for needs the room of the places. */
   isSearching: boolean;
-  /** The part that scrolls. It gets the element that does. */
-  children: (scroller: HTMLElement | null) => React.ReactNode;
+  /** The part that scrolls, if there is one. It gets the element that does. */
+  children?: (scroller: HTMLElement | null) => React.ReactNode;
   /** Stands under the part that scrolls, so it is always seen and nothing in that part moves when it comes. */
   below?: React.ReactNode;
-  /** Where the name of the program leads. */
-  start: { href: string; onClick: (event: React.MouseEvent) => void };
 }
 
+const START = '/';
+
 /** What stands in the column at the left: where one is, the pages of FLUJO and the chats. */
-export default function Sidebar({ workspace, head, isSearching, children, below, start }: SidebarProps) {
-  const { t } = useI18n();
+export default function Sidebar({ workspace, head, isSearching, children, below }: SidebarProps) {
+  const { t, tp } = useI18n();
   const frame = useFrame();
+  const going = useGoing();
   const scrollsAll = useMediaQuery(LITTLE_ROOM, { noSsr: true });
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const narrow = frame?.column === 'narrow';
@@ -118,21 +103,36 @@ export default function Sidebar({ workspace, head, isSearching, children, below,
   );
 
   const list = <PlaceLinks of={places} className={styles.places} iconsOnly={narrow} onIcons />;
+  const waiting = narrow ? frame?.waiting ?? 0 : 0;
   const [foldName, FoldIcon, onFold] = frame?.column === 'away'
     ? [t('ui.close'), CloseRounded, frame.done] as const
     : [t(narrow ? 'frame.unfold' : 'frame.fold'), narrow ? ChevronRightRounded : ChevronLeftRounded, () => frame?.setNarrow(!narrow)] as const;
+  const foldLabel = waiting ? `${foldName}, ${tp('frame.needsYou', waiting)}` : foldName;
   const fold = frame && (
-    <Tooltip key="fold" title={foldName} placement="right">
-      <button type="button" className={styles.fold} aria-label={foldName} onClick={onFold}>
+    <Tooltip key="fold" title={foldLabel} placement="right">
+      <button
+        type="button"
+        className={styles.fold}
+        aria-label={foldLabel}
+        onClick={onFold}
+      >
         <FoldIcon aria-hidden />
+        <WaitingBadge count={waiting} />
       </button>
+    </Tooltip>
+  );
+  const brand = (name: string) => (
+    <Tooltip title={narrow ? t('frame.start') : ''} placement="right">
+      <Link href={START} prefetch className={styles.brand} aria-label={t('frame.start')} onClick={going}>
+        {name}
+      </Link>
     </Tooltip>
   );
 
   if (narrow) {
     return (
       <div className={`${styles.column} ${styles.narrow}`}>
-        <div className={styles.top}>{fold}</div>
+        <div className={styles.top}>{brand('F')}{fold}</div>
         <div className={styles.head}>{head(true)}</div>
         <nav aria-label={t('frame.places')}>{list}</nav>
         <nav className={styles.foot} aria-label={t('frame.morePlaces')}>
@@ -146,9 +146,7 @@ export default function Sidebar({ workspace, head, isSearching, children, below,
   return (
     <div className={styles.column}>
       <div className={styles.top}>
-        <Link {...start} className={styles.brand} aria-label={t('frame.start')}>
-          FLUJO
-        </Link>
+        {brand('FLUJO')}
         <div className={styles.workspace}>{workspace}</div>
         {fold}
       </div>
@@ -156,7 +154,7 @@ export default function Sidebar({ workspace, head, isSearching, children, below,
       {!scrollsAll && nav}
       <div ref={setScroller} className={styles.scroller}>
         {scrollsAll && nav}
-        {children(scroller)}
+        {children?.(scroller)}
       </div>
       {below}
       <nav aria-label={t('frame.morePlaces')}>

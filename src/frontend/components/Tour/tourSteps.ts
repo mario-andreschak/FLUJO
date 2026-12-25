@@ -46,7 +46,7 @@ export const TOUR_STEPS: TourStep[] = [
     id: 'nav-models',
     path: '/',
     target: '[data-tour="nav-models"]',
-    placement: 'bottom',
+    placement: 'right',
     title: 'tour.aiNav.title',
     body: 'tour.aiNav.body',
   },

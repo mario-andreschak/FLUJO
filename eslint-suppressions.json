@@ -9,17 +9,6 @@
       "count": 3
     }
   },
-  "src/frontend/components/AskFlujo/AskFlujoDock.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 4
-    }
-  },
   "src/frontend/components/BugReport/BugReportButton.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -296,7 +285,7 @@
       "count": 2
     },
     "flujo/no-raw-colour-in-ui": {
-      "count": 2
+      "count": 1
     }
   },
   "src/frontend/components/EncryptionAuthDialog.tsx": {
@@ -414,22 +403,6 @@
       "count": 3
     }
   },
-  "src/frontend/components/Navigation/WorkspaceTabs.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 7
-    }
-  },
-  "src/frontend/components/Navigation/index.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Projects/BranchDialog.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -487,9 +460,6 @@
   },
   "src/frontend/components/mcp/GlobalMcpAppsHost.tsx": {
     "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
-    "flujo/no-floating-over-content": {
       "count": 1
     }
   },

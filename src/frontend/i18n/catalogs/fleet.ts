@@ -2,7 +2,6 @@ import type { MessageRow } from '../schema';
 
 // Columns: English, Spanish, German, French, Italian, Portuguese (Brazil), Simplified Chinese.
 export const fleetMessageRows = {
-  'nav.fleet': ["Machines", "Máquinas", "Rechner", "Machines", "Macchine", "Máquinas", "机器"],
 
   'fleet.page.loadFailed': [
     "Your machines could not be loaded.",

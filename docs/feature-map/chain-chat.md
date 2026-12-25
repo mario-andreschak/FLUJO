@@ -2,7 +2,7 @@
 
 Routes: `/chain-chat`
 
-Chain Chat is an experimental, read-only map of a conversation family. One main conversation sits at the top, and every conversation a sub-agent started branches out below it. Each card shows the latest message. The user can expand a card to read that chat in place, open it in Chats, switch between conversation chains, zoom the map, and refresh. Nothing can be sent from here.
+Chain Chat is a read-only map of a conversation family. One main conversation sits at the top, and every conversation a sub-agent started branches out below it. Each card shows the latest message. The user can expand a card to read that chat in place, open it in Chats, switch between conversation chains, zoom the map, and refresh. Nothing can be sent from here.
 
 ## Sub-features
 
@@ -17,15 +17,14 @@ Chain Chat is an experimental, read-only map of a conversation family. One main 
 
 ## How to get to it (user POV)
 
-- On a window 1200 px wide or wider, choose `More` in the top navigation, then the `Experimental` tab, then `Chain Chat` (`data-tour="nav-chain-chat"`).
-- On narrower screens, choose `Open navigation menu`, then `Chain Chat` under the "Experimental" heading.
+- Choose "More for the chat list" beside the search in the left column, then "Connected chats".
 - Open `http://127.0.0.1:<port>/chain-chat`.
 
 ## Driving it with flujo-drive
 
 Preconditions: a throwaway instance from the verify-flujo skill. A fresh instance has no conversations, so it shows only the empty state. A real chain needs at least one chat (which needs an AI model and an agent; see the Talk entry). A branching chain needs an agent that calls another agent. If that cannot be set up, report the map, read and open steps as unmet.
 
-- **Open**: `node scripts/flujo-drive.mjs open /chain-chat` → the heading "Chain Chat" and the "Experimental" chip. On a fresh instance it shows "No conversation chains yet".
+- **Open**: `node scripts/flujo-drive.mjs open /chain-chat` → the heading "Chain Chat". On a fresh instance it shows "No conversation chains yet".
 - **Read a conversation** (needs a chain): `node scripts/flujo-drive.mjs click /chain-chat --role button --name "Read conversation" --then-shot chain-read.png` → the inline conversation preview.
 - **Zoom**: `node scripts/flujo-drive.mjs click /chain-chat --role button --name "Zoom in" --then-shot chain-zoom.png`.
 - **Proof**: an ARIA snapshot and a screenshot of the map with at least one card, or of the empty state if no chain could be created.

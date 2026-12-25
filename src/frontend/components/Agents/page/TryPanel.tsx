@@ -32,7 +32,7 @@ export default function TryPanel({ agent, isBeside, onClose }: { agent: Flow; is
     <Stack
       component="aside"
       aria-label={t('agentEdit.tryIt')}
-      sx={{ width: 'min(420px, 34vw)', flexShrink: 0, position: 'sticky', top: 'calc(var(--app-bar-height) + 12px)', height: 'calc(100dvh - var(--app-bar-height) - 44px)', border: 1, borderColor: 'divider', borderRadius: 1.5, overflow: 'hidden' }}
+      sx={{ width: 'min(420px, 34vw)', flexShrink: 0, position: 'sticky', top: 'calc(var(--page-top) + 12px)', height: 'calc(var(--page-height) - 44px)', border: 1, borderColor: 'divider', borderRadius: 1.5, overflow: 'hidden' }}
     >
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', px: 2, py: 1, borderBottom: 1, borderColor: 'divider' }}>
         <Typography component="h2" variant="subtitle1" sx={{ flex: 1, minWidth: 0 }}>{t('agentEdit.tryIt')}</Typography>

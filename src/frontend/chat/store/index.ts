@@ -1,4 +1,6 @@
 import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
+import { holdLock } from '@/frontend/utils/windowLock';
+import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
 import type { ChatPageWord, ConversationListItem, Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
 import { createAsking, detailOf } from './asking';
@@ -30,6 +32,7 @@ export type { WorkTopic } from './work';
 
 /** How long a chat waits for the reading place this device has for it. What the device says later still counts. */
 const DEVICE_ANSWERS_WITHIN_MS = 1_000;
+const KEEPS_WATCH = 'flujo-keeps-watch-over-chats';
 
 /**
  * What the chat page knows, without React. The state is read-only: it changes by the actions below and by the
@@ -157,6 +160,33 @@ export function createChatStore(
     },
   });
 
+  /**
+   * A browser allows only a few connections to one address, so the windows nobody looks at let go of theirs, except for
+   * the one that keeps watch: it tells the person what happens meanwhile.
+   */
+  let keepsWatch = false;
+  const connectWhenNeeded = () => {
+    if (keepsWatch || document.visibilityState === 'visible') connection.open();
+    else connection.close();
+  };
+  const keepWatch = () => holdLock(workspaceLocalStorageKey(KEEPS_WATCH), 'exclusive', () => {
+    let isOver = false;
+    const setKeepsWatch = (keeps: boolean) => {
+      keepsWatch = keeps;
+      core.setLocal({ keepsWatch });
+    };
+    const { load, refresh } = list.copy;
+    void (document.visibilityState === 'visible' ? load() : refresh()).then(() => {
+      if (isOver) return;
+      setKeepsWatch(true);
+      connectWhenNeeded();
+    });
+    return () => {
+      isOver = true;
+      setKeepsWatch(false);
+    };
+  });
+
   let started = false;
   let triedDevice: () => void;
   const deviceIsRead = new Promise<void>(resolve => { triedDevice = resolve; });
@@ -191,15 +221,17 @@ export function createChatStore(
     start(): () => void {
       if (!started) void readDevice();
       started = true;
-      connection.open();
+      connectWhenNeeded();
       void list.copy.load();
       void matters.copy.load();
       const forgetNews = device.listen(news => {
         if ('draft' in news) drafts.takeNews(news.draft);
         else sending.takeNews(news.sent);
       });
+      const endWatch = 'locks' in navigator ? keepWatch() : undefined;
       const onVisibility = () => {
         core.publish();
+        connectWhenNeeded();
         if (document.visibilityState === 'visible') {
           asking.wake();
           work.lookAgain();
@@ -214,6 +246,7 @@ export function createChatStore(
         window.removeEventListener('pagehide', leave);
         list.keepForNextVisit();
         forgetNews();
+        endWatch?.();
         connection.close();
       };
     },

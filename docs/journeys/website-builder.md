@@ -145,7 +145,7 @@ The capture operator performed the browser checks. The narrow view used browser 
 
 ## 6. Explore what comes next
 
-Open **More** to explore other ways to use your agents. Some entries are marked experimental.
+The left column leads to other ways to use your agents, for example **Automations**.
 
 | Feature | What you can try |
 | --- | --- |

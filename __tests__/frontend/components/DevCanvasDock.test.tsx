@@ -7,10 +7,13 @@ const mockEnded: string[] = [];
 let mockStarts = 0;
 jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
   __esModule: true,
-  default: function MockFrame({ uri, toolResultContent, onRegisterTeardown }: {
+  default: function MockFrame({ uri, toolResultContent, onRegisterTeardown, onAvailableDisplayModes }: {
     uri: string; toolResultContent?: string; onRegisterTeardown: (key: string, end: (() => Promise<void>) | null) => void;
+    onAvailableDisplayModes: (modes: string[]) => void;
   }) {
     const [start] = useState(() => ++mockStarts);
+    const [tellModes] = useState(() => onAvailableDisplayModes);
+    useEffect(() => tellModes(['pip', 'fullscreen']), [tellModes]);
     useEffect(() => {
       onRegisterTeardown(uri, async () => { mockEnded.push(uri); });
       return () => onRegisterTeardown(uri, null);
@@ -52,4 +55,14 @@ it('gives every app a tab, lets the ones out of sight rest beyond what the devic
   expect(first).not.toHaveAccessibleName(/starts again/);
   await waitFor(() => expect(screen.getAllByTestId(/^ui:/)).toHaveLength(16));
   expect(screen.getByTestId('ui://app/39').dataset.start).toBe(running);
+});
+
+it('tells the frame around the pages when it fills the window', () => {
+  const { container } = render(<Dock />);
+  const filled = () => container.querySelector('[data-fullscreen="true"]');
+  expect(filled()).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Toggle canvas full screen' }));
+  expect(filled()).toContainElement(screen.getAllByRole('tab')[0]);
+  fireEvent.click(screen.getByRole('button', { name: 'Toggle canvas full screen' }));
+  expect(filled()).toBeNull();
 });

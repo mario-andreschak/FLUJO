@@ -2,14 +2,14 @@
 
 import { useEffect, useEffectEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { createChatStore } from '@/frontend/chat/store';
+import { chatAddress } from '@/frontend/chat/addresses';
+import { useChatActions, useChatStore } from '@/frontend/chat/store/react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
-import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
+import { holdLock } from '@/frontend/utils/windowLock';
 import { createChatNews, type ChatNews } from './chatNews';
 import { useNotificationPreferences } from './preferences';
 
-const TELLS = 'flujo-tells-about-chats';
 const IN_FRONT = 'flujo-in-front';
 
 const TEXTS: Readonly<Record<ChatNews['state'], TranslationKey>> = {
@@ -18,26 +18,11 @@ const TEXTS: Readonly<Record<ChatNews['state'], TranslationKey>> = {
   failed: 'notifications.failed',
 };
 
-/** Holds a lock until the returned function is called. The browser gives it back by itself when the window goes away. */
-function hold(name: string, mode: LockMode, whileHeld: () => (() => void) | void): () => void {
-  const over = new AbortController();
-  void navigator.locks.request(name, { mode, signal: over.signal }, () => {
-    const end = whileHeld();
-    return new Promise<void>((resolve) => {
-      over.signal.addEventListener('abort', () => {
-        end?.();
-        resolve();
-      });
-    });
-  }).catch(() => undefined);
-  return () => over.abort();
-}
-
 function sayWhileInFront(): () => void {
   let leave: (() => void) | undefined;
   const look = () => {
     const isInFront = document.visibilityState === 'visible' && document.hasFocus();
-    if (isInFront) leave ??= hold(IN_FRONT, 'shared', () => undefined);
+    if (isInFront) leave ??= holdLock(IN_FRONT, 'shared', () => undefined);
     else {
       leave?.();
       leave = undefined;
@@ -60,13 +45,15 @@ async function isAnyWindowInFront(): Promise<boolean> {
   return held.some(({ name }) => name === IN_FRONT);
 }
 
-/** Of all open windows of a workspace, one follows its chats and tells about them while the person is elsewhere. */
+/** Of all open windows of a workspace, the one that keeps watch tells about the chats while the person is elsewhere. */
 export default function ChatNotifier() {
   const { permission, wanted } = useNotificationPreferences();
-  return permission === 'granted' && wanted && 'locks' in navigator ? <Follow /> : null;
+  const keepsWatch = useChatStore(state => state.keepsWatch);
+  return permission === 'granted' && wanted && 'locks' in navigator ? <Tell keepsWatch={keepsWatch} /> : null;
 }
 
-function Follow() {
+function Tell({ keepsWatch }: { keepsWatch: boolean }) {
+  const store = useChatActions();
   const { t } = useI18n();
   const { sound } = useNotificationPreferences();
   const router = useRouter();
@@ -78,27 +65,26 @@ function Follow() {
       const note = new Notification(title, looks);
       note.onclick = () => {
         window.focus();
-        router.push(`/chat?conversation=${encodeURIComponent(chat)}`);
+        router.push(chatAddress(chat));
         note.close();
       };
     }
   });
 
   useEffect(() => sayWhileInFront(), []);
-  useEffect(() => hold(workspaceLocalStorageKey(TELLS), 'exclusive', () => {
-    const store = createChatStore();
+  useEffect(() => {
+    if (!keepsWatch) return undefined;
     const newsIn = createChatNews();
+    let seen: unknown;
     const look = () => {
-      const { list, rows } = store.getState();
-      if (list.loaded) void tell(newsIn(rows.values()));
+      const { rows } = store.getState();
+      if (rows === seen) return;
+      seen = rows;
+      void tell(newsIn(rows.values()));
     };
-    const forget = store.subscribe(look);
-    const stop = store.start();
-    return () => {
-      forget();
-      stop();
-    };
-  }), []);
+    look();
+    return store.subscribe(look);
+  }, [keepsWatch, store]);
 
   return null;
 }

@@ -153,7 +153,7 @@ export default function AutomationMap({ filter, openId, ...drawing }: Automation
         data-testid="automation-map"
         sx={{
           '--map-ground': ground,
-          height: 'max(420px, calc(100dvh - var(--app-bar-height) - var(--active-subnav-height) - 260px))',
+          height: 'max(420px, calc(var(--page-height) - 260px))',
           border: 1,
           borderColor: 'divider',
           borderRadius: 1.25,

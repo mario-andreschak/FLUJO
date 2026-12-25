@@ -195,7 +195,7 @@ Failed tools, provider limits and approvals can need attention. Schedule catch-u
 
 ### Meetings — experimental
 
-Bring multiple agents into a shared conversation around a topic. Choose participants and facilitation in **More → Meetings**.
+Bring multiple agents into a shared conversation around a topic. Open **All meetings** in the **…** menu at the top of the left column, then choose participants and facilitation.
 
 [![The meeting wizard shows Topic, Participants, Facilitation and Review](githubpages/film/media/walkthrough/act5-meeting-setup.png)](githubpages/film/media/walkthrough/act5-meeting-setup.png)
 

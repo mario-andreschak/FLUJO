@@ -36,7 +36,7 @@ One calm page for everything that holds for the whole FLUJO. Six groups stand on
 
 ## How to get to it (user POV)
 
-- Choose "More" in the top navigation, then the "Settings" tab in the row below it (`data-tour="nav-settings"`).
+- Choose "Settings" in the left column (`data-tour="nav-settings"`, at the bottom).
 - Choose the "Settings" link in the password notice on the home page.
 - Open `http://127.0.0.1:<port>/settings`; `?section=<group or section>` opens a group or goes straight to one section, unfolded.
 

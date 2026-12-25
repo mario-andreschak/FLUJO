@@ -500,9 +500,8 @@ export default function MeetingWizard({
     >
       <DialogHeaderActions
         onClose={handleClose}
-        showAskFlujo={false}
         showBugReport={false}
-        title={<Stack direction="row" sx={{ alignItems: "center" }} spacing={1.4}><Avatar sx={{ width: 42, height: 42, bgcolor: alpha(theme.palette.primary.main, 0.14), color: 'primary.light' }}><GroupsRounded /></Avatar><Box><Typography variant="overline" color="primary.light" sx={{ letterSpacing: '0.12em' }}>{initialInput?.parentMeetingId ? t('meetings.followup') : t('meetings.experimental')}</Typography><Typography variant="h6" component="div" sx={{ fontWeight: 750 }}>{t('meetings.wizard.title')}</Typography></Box></Stack>}
+        title={<Stack direction="row" sx={{ alignItems: "center" }} spacing={1.4}><Avatar sx={{ width: 42, height: 42, bgcolor: alpha(theme.palette.primary.main, 0.14), color: 'primary.light' }}><GroupsRounded /></Avatar><Box>{initialInput?.parentMeetingId && <Typography variant="overline" color="primary.light" sx={{ letterSpacing: '0.12em' }}>{t('meetings.followup')}</Typography>}<Typography variant="h6" component="div" sx={{ fontWeight: 750 }}>{t('meetings.wizard.title')}</Typography></Box></Stack>}
       />
 
       <Box sx={{ px: { xs: 2, sm: 3 }, pb: 2 }}>

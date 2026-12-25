@@ -107,7 +107,7 @@ test(journeyTestTitle, async ({ page, context }, testInfo) => {
       await page.reload();
       await expect.poll(async () => (await detail()).workItems.find(item => item.id === task.id).status, { timeout: 60_000 }).toBe('completed');
       await page.getByRole('button', { name: 'Done and stopped (1)', exact: true }).click();
-      await expect(page.getByText('Journey saved receipt', { exact: true })).toBeVisible();
+      await expect(page.getByRole('main').getByText('Journey saved receipt', { exact: true })).toBeVisible();
       const after = await detail();
       expect(after.mailboxItems.filter(item => item.source.sourceId === task.id)).toHaveLength(1);
       const assignments = after.activities.filter(activity => activity.kind === 'assignment');
@@ -123,7 +123,7 @@ test(journeyTestTitle, async ({ page, context }, testInfo) => {
     await step(journeySteps[7], async () => {
       await journey.filterTaskHistory(page, since);
       await expect(page.getByLabel('Since', { exact: true })).toHaveValue(since);
-      await expect(page.getByText('Journey saved receipt', { exact: true })).toBeVisible();
+      await expect(page.getByRole('main').getByText('Journey saved receipt', { exact: true })).toBeVisible();
       await expect(page.getByRole('link', { name: 'Open chat', exact: true })).toHaveCount(1);
       await journey.previewExport(page);
       await expect(page.getByRole('dialog')).toContainText('Not in the file');

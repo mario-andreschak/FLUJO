@@ -20,4 +20,5 @@ export const frameMessageRows = {
   'frame.usage': ['Usage', 'Consumo', 'Verbrauch', 'Consommation', 'Consumo', 'Consumo', '用量'],
   'frame.settings': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
   'frame.help': ['Help', 'Ayuda', 'Hilfe', 'Aide', 'Aiuto', 'Ajuda', '帮助'],
+  'frame.world': ['World', 'Mundo', 'Welt', 'Monde', 'Mondo', 'Mundo', '世界'],
 } satisfies Record<string, MessageRow>;

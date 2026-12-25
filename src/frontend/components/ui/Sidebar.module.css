@@ -34,6 +34,7 @@
 }
 
 .fold {
+  position: relative;
   display: grid;
   flex: none;
   place-items: center;
@@ -99,9 +100,12 @@
   background: var(--hover);
 }
 
-.place[aria-current],
-.place[aria-current]:hover {
+.place[aria-current] {
   color: var(--text);
+}
+
+.place[aria-current='page'],
+.place[aria-current='page']:hover {
   background: var(--selected);
 }
 

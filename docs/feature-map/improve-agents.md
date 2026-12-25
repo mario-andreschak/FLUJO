@@ -19,7 +19,7 @@ FLUJO writes better instructions for one step of an agent, tries them on example
 
 - "Agents" → "Edit" on an agent → the tab "Improve", or "Versions, tests and sharing" → "Improve" in its details.
 - On the page of an agent with memory: "More for <name>" → "Improve".
-- Under "More" → "Help" → "FLUJO help", "Improve agents" opens its online guide (not this page).
+- "Agents" → "More for this list" → "All tests".
 - Open `http://127.0.0.1:<port>/flows?flow=<id>&mode=edit&tab=improve`, or `/harness` for all tests. `/harness?flowId=<id>` has that agent chosen.
 
 ## Driving it with flujo-drive

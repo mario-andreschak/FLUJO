@@ -45,7 +45,7 @@ export default function BuildTab({ view, shown }: { view?: View; shown?: string 
         <ListAndDetails
           detailsOpen={isThere}
           onBack={() => open(undefined)}
-          list={<Box sx={{ height: 'max(440px, calc(100dvh - 260px))' }}><MapView shown={isThere ? shown : undefined} /></Box>}
+          list={<Box sx={{ height: 'max(440px, calc(var(--page-height) - 260px))' }}><MapView shown={isThere ? shown : undefined} /></Box>}
           details={isThere && <StepPanel id={shown} />}
         />
       </>

@@ -52,19 +52,15 @@ function AnotherComponent() {
 
 ## Theme Context
 
-For direct access to the theme state and toggle function, you can use the `useTheme` hook from the ThemeContext:
+For direct access to the theme, you can use the `useTheme` hook from the ThemeContext:
 
 ```tsx
 import { useTheme } from '@/frontend/contexts/ThemeContext';
 
-function ThemeToggleButton() {
-  const { isDarkMode, toggleTheme } = useTheme();
+function UseDarkTheme() {
+  const { setMode } = useTheme();
   
-  return (
-    <button onClick={toggleTheme}>
-      {isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-    </button>
-  );
+  return <button onClick={() => setMode('dark')}>Dark</button>;
 }
 ```
 
