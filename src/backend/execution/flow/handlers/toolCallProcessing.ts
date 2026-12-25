@@ -1274,11 +1274,15 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
               conversationId: handBackConversation,
               toolCallId: call.id,
               name: call.function.name,
-              run: () => executeOneToolCall(index),
+              run: async () => {
+                await executeOneToolCall(index);
+                if (handedBack.includes(index)) await input.onToolEnd?.(call.id);
+              },
               contentOf: () => String(results[index]?.content ?? ''),
               waitsForPerson: () => [handBackConversation, input.approvalConversationId ?? handBackConversation].some((chat) =>
                 [listPendingToolCalls, listPendingQuestions, listPendingElicitations].some((openIn) => openIn(chat).length > 0)),
             })).handedBack) handedBack.push(index);
+            if (!handedBack.includes(index)) await input.onToolEnd?.(call.id, results[index]!);
           }
           catch (error) {
             if (!batchFailed) { batchFailed = true; batchFailure = error; }
@@ -1342,7 +1346,8 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
       success: true,
       value: {
         toolCallMessages: results.filter((m): m is FlujoChatMessage => m !== null),
-        processedToolCalls: processed.filter((p): p is ProcessedToolCall => p !== null)
+        processedToolCalls: processed.filter((p): p is ProcessedToolCall => p !== null),
+        stillRunning: handedBack.map((index) => toolCalls[index].id),
       }
     };
 

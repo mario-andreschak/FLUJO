@@ -25,6 +25,7 @@ import { loadConversationMarks, newestMarks, type PersonMarks } from './conversa
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations, type DeletedConversation } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
+import { isInterruptedRun } from './interruptedRun';
 import { hasAllAnswers } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { hasRunHere } from './runsHere';
@@ -51,12 +52,14 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
   const beginsAgain = isBeginningAgain(chatRunOf(summary.id));
   const saved = live?.status ?? summary.status;
   const answered = live !== undefined && hasAllAnswers(live);
-  const runIsGone = saved === 'running' && !hasRunHere(summary.id)
-    && (!live || executionEventBus.currentSeq(summary.id) === 0);
-  const { lastError, waitingFor, waitingSince, waitingText, waitingAbout, finishedAt, ...rest } = summary;
-  const waits = waitingFor || !live || saved === 'error' ? { waitingFor, waitingSince, waitingText, waitingAbout } : savedWaitOf(live);
-  const status = answered || beginsAgain ? 'running' : !runIsGone ? saved : waits.waitingFor ? 'awaiting_tool_approval' : 'error';
   const recovery = beginsAgain ? undefined : live?.recovery ?? summary.recovery;
+  // The run of a FLUJO that is gone goes on by itself soon (goOnAfterRestart).
+  const runIsGone = saved === 'running' && !hasRunHere(summary.id) && !isInterruptedRun({ status: saved, recovery })
+    && (!live || executionEventBus.currentSeq(summary.id) === 0);
+  const { lastError, waitingFor, waitingSince, waitingText, waitingAbout, resumesAt, finishedAt, ...rest } = summary;
+  const waits: ChatWait = waitingFor || !live || saved === 'error' ? { waitingFor, waitingSince, waitingText, waitingAbout, resumesAt } : savedWaitOf(live);
+  const goesOn = answered || beginsAgain || waits.resumesAt !== undefined;
+  const status = goesOn ? 'running' : !runIsGone ? saved : waits.waitingFor ? 'awaiting_tool_approval' : 'error';
   const stopped = isStoppedConversation({ status, isCancelled: live?.isCancelled, recovery });
   return {
     ...rest,
@@ -75,7 +78,7 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
     ...(live?.personaArchived ? { personaArchived: true as const } : {}),
     ...(!stopped && !beginsAgain && lastError ? { lastError } : {}),
     ...(!stopped && finishedAt && (status === 'completed' || status === 'error' || status === 'capped') ? { finishedAt } : {}),
-    ...(status === 'awaiting_tool_approval' || (status === 'error' && !stopped && waits.waitingFor === 'decision') ? waits : {}),
+    ...(status === 'awaiting_tool_approval' || waits.resumesAt !== undefined || (status === 'error' && !stopped && waits.waitingFor === 'decision') ? waits : {}),
   };
 }
 
@@ -244,6 +247,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(parent && rootOf(chats, id) !== id ? { parentConversationId: parent } : {}),
       ...(chat.sessionKey ? { sessionKey: chat.sessionKey } : {}),
       ...(waiting ?? asking[0] ?? {}),
+      ...(chat.resumesAt !== undefined ? { resumesAt: chat.resumesAt } : {}),
       ...(activity ? { activity } : {}),
       ...(chat.finishedAt ? { finishedAt: chat.finishedAt } : {}),
       ...(chat.lastError ? { lastError: chat.lastError } : {}),

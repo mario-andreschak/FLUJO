@@ -197,7 +197,21 @@ export interface ToolIdentityService {
   getToolSchemaHash(serverName: string, toolName: string): string | undefined;
 }
 
+const cleanName = (name: string) => name.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+/** The name FLUJO offers a tool under. The AI programs call a tool of an app by a name of their own. */
+export function offeredToolName(tools: Record<string, { server: string; tool: string }> = {}, name: string): string | undefined {
+  if (tools[name]) return name;
+  const names = Object.keys(tools).filter((offered) => `${cleanName(tools[offered].server)}__${cleanName(tools[offered].tool)}` === name);
+  return names.length === 1 ? names[0] : undefined;
+}
+
 export type ToolIdentityResult = { ok: true } | { ok: false; reason: string };
+
+/** The tools of a call that waited for a person. Their server may have connected again since, so only a changed schema counts. */
+export function toolsAfterAWait<Tool extends { clientGeneration?: number }>(tools: Record<string, Tool> | undefined): Record<string, Tool> | undefined {
+  return tools && Object.fromEntries(Object.entries(tools).map(([name, tool]) => [name, { ...tool, clientGeneration: undefined }]));
+}
 
 /**
  * Guard (issue #255): decide whether a decoded tool call is still safe to
@@ -221,7 +235,7 @@ export function assertToolIdentityFresh(
   }
 
   // The server slot is gone entirely (renamed / removed) — the model must re-check.
-  if (!svc.getClient(decoded.server)) {
+  if (decoded.clientGeneration !== undefined && !svc.getClient(decoded.server)) {
     return {
       ok: false,
       reason: `Unknown tool: "${name}" (server "${decoded.server}") is no longer available. The tool set has changed — re-check your available tools before calling again.`,

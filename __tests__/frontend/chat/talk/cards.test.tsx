@@ -267,6 +267,20 @@ describe('what waits for the person', () => {
     expect(within(card).getByRole('link', { name: link }).getAttribute('href')).toBe(href);
   });
 
+  it('shows what is known of a call FLUJO was closed in, before the person says whether it happened', async () => {
+    const { given } = await withMatter({
+      kind: 'decision', text: 'run', actions: ['happened', 'again', 'stop'],
+      options: { tool: 'run', app: 'bash', arguments: '{"command":"npm publish"}', startedAt: 1000, output: 'sending 2 of 3', files: ['/shop/a.txt'], fileCount: 70 },
+    });
+    const card = screen.getByRole('region', { name: 'FLUJO was closed while this ran. Did it happen?' });
+    await click('What it showed last');
+    expect(within(card).getByText('sending 2 of 3')).toBeTruthy();
+    await click('70 files have changed since this step began');
+    expect(within(card).getByText(/^\/shop\/a\.txt\s…$/)).toBeTruthy();
+    await click('It happened, go on');
+    expect(given()).toEqual({ action: 'happened' });
+  });
+
   it('takes the second click of a double click for the same answer, not for the card that moves up', async () => {
     const { server } = await withMatter({ ...mayRun, options: { tool: 'run', arguments: '{"command":"ls"}' } });
     server.ask('chat', 'second', { ...mayRun, options: { tool: 'run', arguments: '{"command":"git push --force"}' } });
@@ -691,6 +705,27 @@ describe('work that ended before it was done', () => {
   });
 });
 
+describe('an AI that does not answer', () => {
+  it('can be left for another one, and the choice stays open while FLUJO asks the first one again', async () => {
+    const { server } = await openTalk(undefined, on => on.startRun('chat'));
+    server.answerers = [{ kind: 'ai', id: 'model-2', name: 'Gemini' }];
+    expect(screen.queryByRole('button', { name: 'Use another AI' })).toBeNull();
+    server.event('chat', { type: 'recovery:retry', attempt: 2, retryAt: Date.now() + 60_000, failure: { message: 'Unknown test: sequence' } });
+    await wait();
+    expect(screen.getByText(/The AI does not answer\. Next try: /)).toBeTruthy();
+    await click('Details');
+    expect(screen.getByText('Unknown test: sequence')).toBeTruthy();
+    await click('Use another AI');
+    server.event('chat', { type: 'model:start' });
+    await wait();
+    expect(screen.queryByText('Unknown test: sequence')).toBeNull();
+    choose(/Who answers from here on/, 'Gemini');
+    await click('Go on');
+    expect(server.openChat('chat', {}).setup.answerer.name).toBe('Gemini');
+    expect(screen.queryByRole('button', { name: 'Use another AI' })).toBeNull();
+  });
+});
+
 describe('a plan that is used up', () => {
   it('says when the chat goes on by itself', async () => {
     const { server } = await openTalk(undefined, on => on.changeRow('chat', { resumesAt: Date.now() + 3 * 24 * 3600_000 }));
@@ -700,5 +735,10 @@ describe('a plan that is used up', () => {
     server.changeRow('chat', { resumesAt: undefined });
     await wait();
     expect(screen.queryByRole('region', { name: /plan of Claude/ })).toBeNull();
+  });
+
+  it('names no time that is over when the chat could not go on', async () => {
+    await openTalk(undefined, on => on.changeRow('chat', { resumesAt: Date.now() - 3600_000 }));
+    expect(screen.getByText('The chat goes on by itself as soon as it can.')).toBeTruthy();
   });
 });

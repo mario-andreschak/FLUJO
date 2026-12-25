@@ -12,8 +12,8 @@ import type { SharedState } from './types';
  *
  * Never deferred: the checkpoints before and after a tool that may change
  * something, the start of a run, pauses, failures and the final save. So a
- * crash still cannot repeat a tool's side effect. What changes after a crash
- * mid-turn is only which step the interrupted turn names as its last one.
+ * crash still cannot repeat a tool's side effect. What the last save does not
+ * hold yet, the log does, and `foldRecoveryEvent` (recoveryRecord.ts) adds it.
  *
  * Debugger, Persona and execution-extension runs always save at every step.
  */

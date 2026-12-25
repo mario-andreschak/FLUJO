@@ -9,6 +9,7 @@ import { conversationStateFile } from '@/backend/execution/flow/conversationFile
 import { _setConversationLogDirForTests, flushConversationLog } from '@/backend/execution/flow/conversationLog';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { getFlowRunAdmissionDiagnostics } from '@/backend/execution/flow/runAdmission';
+import { learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -72,6 +73,7 @@ export class ChatsWithAis {
     await provisionOperatorSecret(root);
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     await ensureWorkspaceDirs();
+    await learnRunOwner();
     chats.logs = _setConversationLogDirForTests(path.join(getWorkspaceDataDir(), 'db', 'conversation-logs'));
     return chats;
   }
