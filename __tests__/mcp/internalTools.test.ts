@@ -398,7 +398,7 @@ describe('list_flows', () => {
 describe('authoring tool routing', () => {
   it('routes authoring tool names to authoringCallTool', async () => {
     const r = await internalCallTool(makeService(), 'create_flow', { spec: {} });
-    expect(authoringCallTool).toHaveBeenCalledWith('create_flow', { spec: {} });
+    expect(authoringCallTool).toHaveBeenCalledWith('create_flow', { spec: {} }, undefined);
     expect(text(r)).toBe('authored');
   });
 
