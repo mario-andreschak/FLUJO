@@ -18,7 +18,7 @@ export type {
 import { NodeType, Flow } from '@/shared/types/flow/flow';
 import { NodeExecutionTrackerEntry } from '@/shared/types/flow/response';
 import { FlujoChatMessage, type McpAppModelContextMap, type OpenFlujoChatMessage } from '@/shared/types/chat';
-import { EmitFn, RecoveryLaneIdentity, RecoveryRecord, RecoveryToolEffect, StaticHold, StepMemory, UsageTotals } from '@/shared/types/execution/events';
+import { EmitFn, HandoffInput, RecoveryLaneIdentity, RecoveryRecord, RecoveryToolEffect, StaticHold, StepMemory, SubflowReturn, UsageTotals } from '@/shared/types/execution/events';
 import { EdgeCondition } from '@/utils/shared/edgeConditions';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 export type { ToolAnnotations };
@@ -1383,40 +1383,8 @@ export interface SharedState extends DebuggerStateView {
      * share one terminal Subflow), survives debug/approval persistence, and is
      * cleared on the next graph transition. Sequential Subflows never set it.
      */
-    pendingSubflowReturn?: {
-        subflowNodeId: string;
-        callerNodeId: string;
-    };
-    /** Transient, single-shot caller-supplied prompt captured at a handoff
-     *  transition (issue #96) when the model passes a `prompt` argument to a
-     *  handoff tool targeting an isolated subflow with `allowCallerPrompt`.
-     *  Consumed and cleared by the NEXT node's prep (SubflowNode.prep), matched
-     *  by `targetNodeId` so a stale value can never apply to the wrong node.
-     *  Never persisted meaningfully across nodes. */
-    handoffInput?: {
-        targetNodeId: string;
-        prompt: string;
-        /** Process → Signal (#307): caller-supplied event payload. The
-         *  `fromHandoffTool` marker lets SignalNode defensively reject malformed
-         *  legacy/parameterless calls without affecting direct traversal. */
-        signalBody?: string;
-        fromHandoffTool?: boolean;
-        /** One entry per handoff tool call the routing model made to this target
-         *  in the same assistant turn. Each task becomes one queued execution of
-         *  the node's `subflowId`; concurrencyLimit controls only active workers.
-         *  Single-shot and node-id-scoped like `prompt`. */
-        tasks?: string[];
-        /** Per-task session handles aligned by index with `tasks`. `null` means
-         *  that call did not provide a handle. Used only by keyed Subflows. */
-        sessionKeys?: Array<string | null>;
-        /** Legacy Phase 4 (issue #130): caller-chosen fan-out target flow ids.
-         *  No handoff tool exposes this parameter anymore (superseded by the
-         *  spawn-with-brief `task` calls above — issue #156), but the capture
-         *  path still honors it so an old conversation resumed mid-handoff keeps
-         *  working. Validated in SubflowNode.prep (unknown ids dropped, capped). */
-        parallelFlows?: string[];
-        concurrencyLimit?: number;
-    };
+    pendingSubflowReturn?: SubflowReturn;
+    handoffInput?: HandoffInput;
     // Conversation ID for tracking multiple conversations
     conversationId?: string;
     // Current status of the conversation execution.

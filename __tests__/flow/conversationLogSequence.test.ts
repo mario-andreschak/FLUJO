@@ -7,7 +7,7 @@ jest.mock('node:fs', () => {
 import { openSync, fstatSync, readSync, closeSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { scanConversationLogSequence, requireAllocatableSequence, CONVERSATION_SEQUENCE_SCAN_LIMITS } from '@/backend/execution/flow/conversationLogSequence';
+import { scanConversationLogSequence, scanConversationLogSequenceAsync, requireAllocatableSequence, CONVERSATION_SEQUENCE_SCAN_LIMITS } from '@/backend/execution/flow/conversationLogSequence';
 
 const disk = jest.requireActual<typeof import('node:fs')>('node:fs');
 let directory: string;
@@ -93,7 +93,7 @@ it('only treats an absent pathname as an empty log', () => {
   expect(closeSync).not.toHaveBeenCalled();
 });
 
-it('accepts short reads but refuses early EOF or descriptor snapshot growth/shrink', () => {
+it('accepts short reads but refuses early EOF, a shrunken log and a size without content', () => {
   disk.writeFileSync(filename, '{"seq":17}\n');
   jest.mocked(readSync).mockImplementation(((fd: number, buffer: Buffer, offset: number, length: number, position: number) =>
     disk.readSync(fd, buffer, offset, Math.min(length, 2), position)) as typeof readSync);
@@ -109,6 +109,31 @@ it('accepts short reads but refuses early EOF or descriptor snapshot growth/shri
     expect(() => scanConversationLogSequence(filename)).toThrow(expect.objectContaining({ code: 'CONVERSATION_SEQUENCE_CHANGED' }));
   }
   expect(closeSync).toHaveBeenCalledTimes(4);
+});
+
+it('reads on when another FLUJO adds to the log meanwhile, also in the middle of a line', async () => {
+  const added = ['{"seq":8}\n{"se', 'q":9}\n'];
+  const open = disk.promises.open.bind(disk.promises);
+  disk.writeFileSync(filename, '{"seq":7}\n');
+  jest.mocked(fstatSync).mockImplementation(((fd: number) => {
+    const stat = disk.fstatSync(fd, { bigint: true });
+    disk.appendFileSync(filename, added.shift() ?? '');
+    return stat;
+  }) as typeof fstatSync);
+  expect(scanConversationLogSequence(filename)).toBe(9);
+
+  added.push('{"seq":10}\n{"se', 'q":11}\n');
+  jest.spyOn(disk.promises, 'open').mockImplementation(async (...where) => {
+    const handle = await open(...where);
+    const stat = handle.stat.bind(handle) as (options: { bigint: true }) => Promise<import('node:fs').BigIntStats>;
+    handle.stat = (async () => {
+      const now = await stat({ bigint: true });
+      disk.appendFileSync(filename, added.shift() ?? '');
+      return now;
+    }) as typeof handle.stat;
+    return handle;
+  });
+  expect(await scanConversationLogSequenceAsync(filename)).toBe(11);
 });
 
 it('refuses nonregular descriptors and read failures, always closes, and keeps a completed scan despite a close failure', () => {

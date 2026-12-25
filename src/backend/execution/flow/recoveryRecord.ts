@@ -40,8 +40,12 @@ export function foldRecoveryEvent(state: SharedState, event: ExecutionEvent): vo
   if (!recovery || event.depth) return;
   if (event.type === 'recovery:checkpoint' && event.checkpoint.createdAt >= recovery.updatedAt) {
     state.recovery = withCheckpoint(recovery, event.checkpoint);
-    const { phase, nodeId, remembers: { variables, variableSources, staticHold } = {} } = event.checkpoint;
-    if (phase === 'node:before') state.currentNodeId = nodeId;
+    const { phase, nodeId, remembers } = event.checkpoint;
+    const { variables, variableSources, staticHold, handoffInput, pendingSubflowReturn } = remembers ?? {};
+    if (phase === 'node:before') {
+      state.currentNodeId = nodeId;
+      if (remembers) Object.assign(state, { handoffInput, pendingSubflowReturn, handoffRequested: undefined });
+    }
     if (phase === 'node:after') state.staticHold = undefined;
     if (staticHold) state.staticHold = staticHold;
     if (variables) state.variables = { ...state.variables, ...variables };

@@ -180,7 +180,6 @@ class Round {
   }
 
   private look(flujo: Flujo): void {
-    if (flujo.failed || flujo.child.exitCode !== null) this.fail(`FLUJO ended by itself: ${flujo.failed}`, flujo);
     for (const [chat, { messages, status }] of Object.entries(flujo.seen)) {
       if (status === 'error') this.fail(`${chat} ended with an error`, flujo);
       const now = new Map(messages.map((message) => [message.id, message]));
@@ -200,6 +199,7 @@ class Round {
     await waitUntil(() => flujos.every(({ started, failed, child }) => started || failed || child.exitCode !== null), { waitingFor: 'FLUJO to start', timeoutMs: 60_000 });
     const [end, stuckAt] = [Date.now() + lifeMs, Date.now() + 60_000];
     await waitUntil(async () => {
+      for (const flujo of flujos) if (flujo.failed || flujo.child.exitCode !== null) this.fail(`FLUJO ended by itself: ${flujo.failed}`, flujo);
       if (Date.now() >= end || flujos.every((flujo) => this.isDone(flujo))) return true;
       if (Date.now() > stuckAt) this.fail('Nothing goes on any more', flujos[0]);
       if (atOnce === 1) this.look(flujos[0]);

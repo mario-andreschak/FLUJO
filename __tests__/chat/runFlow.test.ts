@@ -2383,6 +2383,14 @@ describe('resume after error — turn replay (issue #151)', () => {
     }
   });
 
+  it('ends with an error instead of working on for ever when no step comes next', async () => {
+    (FlowExecutor.executeStep as jest.Mock).mockImplementationOnce(async (sharedState: SharedState) => ({ sharedState, action: 'a way that is not there' }));
+    const result = await runFlow({ flowId: FLOW_ID, prompt: 'Hi', mode: 'conversation' });
+    expect(result.status).toBe('error');
+    expect(result.sharedState.lastError?.message).toContain('has no step that comes after');
+    expect(persistedStates.at(-1)?.status).toBe('error');
+  });
+
   it('an ephemeral error-resume is NOT redirected (persisted conversations only)', async () => {
     // Ephemeral runs never adopt a persisted conversation, so seed via memory
     // and confirm the guard's !ephemeral clause keeps it parked at PROCESS.

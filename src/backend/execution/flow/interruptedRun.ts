@@ -161,11 +161,12 @@ function keepForGoingOn(state: SharedState): void {
   state.pendingInputs ??= [];
   const action = recovery.currentCheckpoint?.phase === 'node:after' ? recovery.currentCheckpoint.action : undefined;
   const isAnswer = last?.role === 'assistant' && !last.tool_calls?.length;
-  if (action && action !== TOOL_CALL_ACTION && (action !== FINAL_RESPONSE_ACTION || isAnswer)) {
-    state.debugPendingAction = { action, nodeId: state.currentNodeId, phase: 'after-model' };
+  const next = action && action !== TOOL_CALL_ACTION && (action !== FINAL_RESPONSE_ACTION || isAnswer) ? action : undefined;
+  if (!next) recovery.currentCheckpoint = recovery.lastSafeCheckpoint;
+  state.currentNodeId = recovery.currentCheckpoint?.nodeId ?? state.currentNodeId;
+  if (next) {
+    state.debugPendingAction = { action: next, nodeId: state.currentNodeId, phase: 'after-model' };
     state.wasClosed = undefined;
-  } else {
-    recovery.currentCheckpoint = recovery.lastSafeCheckpoint;
   }
   const waits = new Set([...state.pendingInputs.map(({ toolCallId }) => toolCallId), ...Object.keys(state.helperCalls ?? {})]);
   const began = new Map(recovery.startedTools?.map((tool) => [tool.toolCallId, tool.startedAt ?? recovery.updatedAt]));

@@ -43,23 +43,33 @@ async function agentWithMemory() {
   return { kind: 'memory', id: persona.id, name: persona.name };
 }
 
+async function until(isSo) {
+  // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the pause between two looks for what the other process does first
+  while (!await isSo()) await new Promise((resolve) => setTimeout(resolve, 30));
+}
+
 async function unlock() {
   const { saveItem, loadItem } = source('utils/storage/backend');
   const { newKeyring, wrapKeyring } = source('utils/encryption/format');
   if (chats.length > 0 && !await loadItem('encryption_key', undefined)) {
     await saveItem('encryption_key', await wrapKeyring(newKeyring(), 'user', PASSPHRASE, 'passphrase'));
   }
-  // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the pause between two looks for what the other process saves first
-  while (!await loadItem('encryption_key', undefined)) await new Promise((resolve) => setTimeout(resolve, 30));
+  await until(() => loadItem('encryption_key', undefined));
   await source('utils/encryption/secure').authenticate(PASSPHRASE);
 }
 
 async function firstStart() {
   const { saveItem, loadItem } = source('utils/storage/backend');
+  if (chats.length === 0) return until(() => loadItem('models', undefined));
   const { flowService } = source('backend/services/flow');
-  for (const chat of chats) if (!await flowService.getFlow(`worker-${chat}`)) await flowService.saveFlow(worker(chat));
+  const saveOnce = async (flow) => {
+    if (await flowService.getFlow(flow.id)) return;
+    const { success, error } = await flowService.saveFlow(flow);
+    if (!success) throw new Error(error);
+  };
+  for (const chat of chats) await saveOnce(worker(chat));
+  await saveOnce(agent('helper', 'You are the helper.', 'work'));
   if (await loadItem('models', undefined)) return;
-  await flowService.saveFlow(agent('helper', 'You are the helper.', 'work'));
   await saveItem('mcp_servers', { effects: {
     name: 'effects', transport: 'stdio', command: process.execPath, args: [path.join(__dirname, 'effectServer.cjs')], rootPath: '', disabled: false,
     env: { EFFECTS: process.env.EFFECTS, TOOL_MS: process.env.TOOL_MS }, _buildCommand: '', _installCommand: '',
@@ -99,7 +109,11 @@ async function firstStart() {
   for (const chat of chats) {
     const answerer = chat === chatWithMemory ? withMemory : { kind: 'agent', id: `worker-${chat}`, name: chat };
     const setup = { answerer, apps: [], level: 'never' };
-    await sendMessage(chat, { clientId: `first-${chat}`, text: `Work on ${chat}.`, when: 'now', setup });
+    const send = () => sendMessage(chat, { clientId: `first-${chat}`, text: `Work on ${chat}.`, when: 'now', setup });
+    await until(() => send().then(() => true, (error) => {
+      if (error.name !== 'ChatWorksElsewhereError') throw error;
+      return false;
+    }));
   }
   process.send({ started: true });
 

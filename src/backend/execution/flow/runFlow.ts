@@ -295,6 +295,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   let preflightError = false;
   const runPassGuard = createRunPassGuard(() => sharedState);
   let internalIterations = 0;
+  let handedOver: Pick<Parameters<typeof commitRecoveryCheckpoint>[2], 'remembers' | 'durability'> = {};
   const unattendedNudges = new Map<string, UnattendedProgress>();
   // Graceful landing (issue #253): per-node agentic-turn counter for the
   // request/response tool loop. Incremented each time the loop re-enters with a
@@ -765,12 +766,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           }
         }
 
-        if (sharedState.messages.length > 0) {
-          const lastFewMessages = sharedState.messages.slice(-3);
-          log.verbose(`Message history before step ${internalIterations}`, lastFewMessages);
-        } else {
-          log.verbose(`No messages in history before step ${internalIterations}`);
-        }
+        log.verbose(`Message history before step ${internalIterations}`, sharedState.messages.slice(-3));
 
         // 2a. Execute one step of the flow. Recovery checkpoints deliberately
         // order journal append before snapshot persistence, so a restart can
@@ -784,7 +780,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           nodeId: checkpointNodeId,
           safe: true,
           durability: 'untilNextSave',
+          ...handedOver,
         }, recoveryEmit);
+        handedOver = {};
         const variablesBeforeStep = { ...sharedState.variables };
         const assistantMessageIdBeforeStep = [...sharedState.messages].reverse().find(
           message => message.role === 'assistant',
@@ -1429,8 +1427,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
             // and every later transition clears any previous marker.
             sharedState.pendingSubflowReturn = handoff.implicitSubflowReturn;
             sharedState.currentNodeId = nextNodeId;
-            if (advancedSubflow) await persistState(storageKey, sharedState);
             sharedState.handoffRequested = undefined;
+            const { handoffInput, pendingSubflowReturn } = sharedState;
+            handedOver = { remembers: { handoffInput, pendingSubflowReturn }, ...(advancedSubflow ? { durability: 'durable' } : {}) };
             emit({
               type: 'handoff',
               from: fromNodeId ? { nodeId: fromNodeId } : undefined,
@@ -1469,7 +1468,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
               });
               break;
             }
-            log.info(`Continuing loop for conv ${effectiveConvId} after handoff.`);
             continue;
           } else {
             log.error(`Handoff failed for conv ${effectiveConvId}: Successor node for edge ${currentAction} has invalid ID.`);
@@ -1481,12 +1479,12 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
         if (currentAction === STAY_ON_NODE_ACTION) {
           log.info(`[Action Handling] Step ${internalIterations}: Handling STAY_ON_NODE_ACTION for conv ${effectiveConvId}`);
-          log.info(`Stay on node action received for conv ${effectiveConvId} at step ${internalIterations}`);
           break;
         }
 
-        log.warn(`Unrecognized action '${currentAction}' received at step ${internalIterations} for conv ${effectiveConvId}. Treating as final response.`);
-        currentAction = FINAL_RESPONSE_ACTION;
+        log.error(`Unrecognized action '${currentAction}' received at step ${internalIterations} for conv ${effectiveConvId}.`);
+        sharedState.lastResponse = { success: false, error: `This agent has no step that comes after "${sharedState.currentNodeId}" here. Check how its steps are connected, then try again.` };
+        currentAction = ERROR_ACTION;
         break;
 
       } // --- End while loop ---

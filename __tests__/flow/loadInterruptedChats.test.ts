@@ -1,9 +1,11 @@
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { initializeRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
+import { commitRecoveryCheckpoint, initializeRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
+import type { SharedState } from '@/backend/execution/flow/types';
 import { CONVERSATION_LOG_READ_CONCURRENCY } from '@/backend/execution/flow/conversationLogReadAdmission';
-import { addAndSave, keepLogsNextToChats, newChat, restartFlujo, says } from '../helpers/chatOnDisk';
+import { addAndSave, keepLogsNextToChats, newChat, restartFlujo, saveChat, says } from '../helpers/chatOnDisk';
+import { goneProcess } from '../helpers/goneProcess';
 
 beforeAll(keepLogsNextToChats);
 
@@ -35,6 +37,47 @@ it('ends a helper as stopped when the chat it helped knows nothing of it and ask
   await restartFlujo();
   const left = await Promise.all(['expected', 'forgotten'].map((id) => loadConversationState(id, { throwOnReadError: true })));
   expect(left.map((helper) => [helper!.recovery!.classification, Boolean(helper!.isCancelled)])).toEqual([['interrupted', false], ['cancelled', true]]);
+});
+
+describe('where a chat goes on', () => {
+  const left = async (id: string, saved: Partial<SharedState>): Promise<SharedState> => {
+    const chat: SharedState = { ...newChat(id), status: 'running', ...saved };
+    Object.assign(initializeRecovery(chat, id), { ownerId: 'a FLUJO that is gone', owner: goneProcess(1) });
+    await addAndSave(chat, [says(`question-${id}`)]);
+    return chat;
+  };
+  const step = (chat: SharedState, at: Omit<Parameters<typeof commitRecoveryCheckpoint>[2], 'safe'>) =>
+    commitRecoveryCheckpoint('conversations/unused' as never, chat, { safe: true, durability: 'logged', ...at });
+  const opened = async (chat: SharedState) => {
+    Object.assign(chat.recovery!, { ownerId: 'a FLUJO that is gone', owner: goneProcess(1) });
+    await restartFlujo(chat.conversationId);
+    return (await loadConversationState(chat.conversationId!, { throwOnReadError: true }))!;
+  };
+
+  it('is behind the step its log ends with, also when the chat was saved before that step or after it', async () => {
+    const early = await left('saved-before', {});
+    await step(early, { phase: 'node:after', nodeId: 'start', action: 'start-work' });
+    const late = await left('saved-after', {});
+    await step(late, { phase: 'node:after', nodeId: 'start', action: 'start-work' });
+    late.currentNodeId = 'work';
+    Object.assign(late.recovery!, { ownerId: 'a FLUJO that is gone', owner: goneProcess(1) });
+    await saveChat(late);
+    for (const chat of [early, late]) {
+      expect(await opened(chat)).toMatchObject({ currentNodeId: 'start', debugPendingAction: { action: 'start-work', nodeId: 'start' } });
+    }
+  });
+
+  it('is the step that was handed something, with what it was handed', async () => {
+    const chat = await left('handed-over', { currentNodeId: 'work', handoffRequested: { edgeId: 'work-helper' } });
+    const remembers = {
+      handoffInput: { targetNodeId: 'helper', prompt: 'Look at this.' }, pendingSubflowReturn: { subflowNodeId: 'helper', callerNodeId: 'work' },
+    };
+    await step(chat, { phase: 'node:after', nodeId: 'work', action: 'work-helper' });
+    await step(chat, { phase: 'node:before', nodeId: 'helper', remembers });
+    const now = await opened(chat);
+    expect(now).toMatchObject({ currentNodeId: 'helper', ...remembers });
+    expect([now.debugPendingAction, now.handoffRequested]).toEqual([undefined, undefined]);
+  });
 });
 
 it('never takes the place of the run that began while the chat was read', async () => {
