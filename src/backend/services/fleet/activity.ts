@@ -15,11 +15,13 @@ interface ActivityGlobals {
   outgoing: Map<string, number>;
   incoming: Map<string, number>;
   lastIncoming: number | null;
+  tasksGoingOn: number;
+  lastTask: number | null;
   listeners: Set<ActivityListener>;
 }
 
 const shared = (): ActivityGlobals => installState<ActivityGlobals>('activity', () => ({
-  outgoing: new Map(), incoming: new Map(), lastIncoming: null, listeners: new Set(),
+  outgoing: new Map(), incoming: new Map(), lastIncoming: null, tasksGoingOn: 0, lastTask: null, listeners: new Set(),
 }));
 
 function tell(machineId: string): void {
@@ -52,6 +54,22 @@ export function lastCallWith(machineId: string): number {
 /** The last time a linked machine used this FLUJO through a fleet call (status reads excluded), or null. */
 export function lastIncomingFleetCallAt(): number | null {
   return shared().lastIncoming;
+}
+
+/** Runs a call by which a linked machine lets this one do something; one that only reads is no task. */
+export async function asTaskOfMachine<T>(run: () => Promise<T>): Promise<T> {
+  const state = shared();
+  state.tasksGoingOn += 1;
+  try { return await run(); } finally {
+    state.tasksGoingOn -= 1;
+    state.lastTask = Date.now();
+  }
+}
+
+/** When this FLUJO last did something for a linked machine: now while it does, null when it never did. */
+export function lastTaskOfMachineAt(now = Date.now()): number | null {
+  const { tasksGoingOn, lastTask } = shared();
+  return tasksGoingOn > 0 ? now : lastTask;
 }
 
 /** Called (never blocking the caller) after every call to or from a linked machine. */

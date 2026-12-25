@@ -25,6 +25,6 @@ it('stays awake when plugged in unless the person chooses something else, which 
 
 it('says on a server why there is nothing to choose', async () => {
   await show({ keepAwake: 'plugged-in', mayFallAsleep: false });
-  expect(screen.getByText(/runs on a server or in a container/)).toBeInTheDocument();
+  expect(screen.getByText(/not on a server or in a container/)).toBeInTheDocument();
   expect(screen.getByRole('combobox', { name: LABEL })).toHaveAttribute('aria-disabled', 'true');
 });

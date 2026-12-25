@@ -4,12 +4,12 @@ import type { FollowedEvent } from '@/backend/execution/flow/chatNews';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { PendingInput } from '@/backend/execution/flow/pendingInputs';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { noteIncomingCall } from '@/backend/services/fleet/activity';
+import { asTaskOfMachine } from '@/backend/services/fleet/activity';
 import { isAnythingAtWork } from '@/backend/services/stayAwake/atWork';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 
-const mockIsTeamElsewhere = jest.fn(() => false);
-jest.mock('@/backend/services/ultrateam/teamRunner', () => ({ isTeamWorkingElsewhere: () => mockIsTeamElsewhere() }));
+const mockIsTeamAtWork = jest.fn(() => false);
+jest.mock('@/backend/services/ultrateam/teamRunner', () => ({ isAnyTeamAtWork: () => mockIsTeamAtWork() }));
 
 const HOUR = 60 * 60_000;
 const releases: Array<() => void> = [];
@@ -32,37 +32,37 @@ const working = (calls: string[], asked: string[]): Partial<SharedState> => ({
 afterEach(() => {
   while (releases.length) releases.pop()!();
   getConversationStates().clear();
-  mockIsTeamElsewhere.mockReturnValue(false);
+  mockIsTeamAtWork.mockReturnValue(false);
 });
 
-it('is at rest while nothing runs, also when a chat was left behind as running', () => {
+it('is at rest while nothing runs, also when a chat was left behind as running', async () => {
   getConversationStates().set('left', working([], []) as SharedState);
-  expect(isAnythingAtWork()).toBe(false);
+  expect(await isAnythingAtWork()).toBe(false);
 });
 
 it.each([[DEFAULT_WORKSPACE], ['another-workspace']])('is at work from the start of a run to its end in the workspace %s', async (workspace) => {
   const end = await begin('chat', working(['a'], []), workspace);
-  expect(isAnythingAtWork()).toBe(true);
+  expect(await isAnythingAtWork()).toBe(true);
   end();
-  expect(isAnythingAtWork()).toBe(false);
+  expect(await isAnythingAtWork()).toBe(false);
 });
 
 it('counts a run that has no chat', async () => {
   await begin();
-  expect(isAnythingAtWork()).toBe(true);
+  expect(await isAnythingAtWork()).toBe(true);
 });
 
 it('is at rest while a chat only waits for a person, and at work again with another call beside it', async () => {
   await begin('chat', working(['a'], ['a']));
-  expect(isAnythingAtWork()).toBe(false);
+  expect(await isAnythingAtWork()).toBe(false);
   getConversationStates().set('chat', working(['a', 'b'], ['a']) as SharedState);
-  expect(isAnythingAtWork()).toBe(true);
+  expect(await isAnythingAtWork()).toBe(true);
 });
 
 it('is at work while one helper goes on although another one asks the person', async () => {
   await begin('asks', working(['a'], ['a']));
   await begin('works', working(['b'], []));
-  expect(isAnythingAtWork()).toBe(true);
+  expect(await isAnythingAtWork()).toBe(true);
 });
 
 it('waits awake for an AI that takes work again tonight, and lets the computer sleep when that takes days', async () => {
@@ -70,20 +70,20 @@ it('waits awake for an AI that takes work again tonight, and lets the computer s
   const event = (type: string, more: object = {}) => ({ type, conversationId: 'chat', seq: 1, timestamp: 1, ...more }) as FollowedEvent;
   noteChatWork(event('run:start'));
   noteChatWork(event('recovery:retry', { retryAt: Date.now() + 5 * HOUR }));
-  expect(isAnythingAtWork()).toBe(true);
+  expect(await isAnythingAtWork()).toBe(true);
   noteChatWork(event('recovery:retry', { retryAt: Date.now() + 100 * HOUR }));
-  expect(isAnythingAtWork()).toBe(false);
+  expect(await isAnythingAtWork()).toBe(false);
   noteChatWork(event('run:done'));
 });
 
-it('is at work while a team works on another machine', () => {
-  mockIsTeamElsewhere.mockReturnValue(true);
-  expect(isAnythingAtWork()).toBe(true);
+it('is at work while a team is', async () => {
+  mockIsTeamAtWork.mockReturnValue(true);
+  expect(await isAnythingAtWork()).toBe(true);
 });
 
-it('stays there for a linked machine between its calls, until it has not used this one for a while', () => {
+it('stays there for a linked machine between its calls, until it has not used this one for a while', async () => {
+  await asTaskOfMachine(async () => undefined);
   const at = Date.now();
-  noteIncomingCall('m_other', at);
-  expect(isAnythingAtWork(at + 20 * 60_000)).toBe(true);
-  expect(isAnythingAtWork(at + 40 * 60_000)).toBe(false);
+  expect(await isAnythingAtWork(at + 20 * 60_000)).toBe(true);
+  expect(await isAnythingAtWork(at + 40 * 60_000)).toBe(false);
 });

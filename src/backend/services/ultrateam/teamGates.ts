@@ -129,7 +129,7 @@ export class TeamGates {
   private readonly busy = new Map<string, TestWork>();
   /** The person's answers, by hand-in and test: a yes also covers a run that has to start again. */
   private readonly answers = new Map<string, Answer>();
-  private readonly lost = new Map<string, { times: number; notBefore: number }>();
+  private readonly lost = new Map<string, { times: number; notBefore: number; needsPerson: boolean }>();
 
   constructor(private readonly teamId: string, private readonly team: FactoryTeam, private readonly chatWasStopped: () => Promise<unknown>) {
     this.root = team.member('root', { allowedScopes: ['development', 'publication', 'release', 'live'] });
@@ -158,6 +158,12 @@ export class TeamGates {
   stateOf(task: GatedTask): NonNullable<UltrateamViewTask['tests']> {
     return this.busy.get(task.candidate!.id)?.state
       ?? (task.gates?.some((gate) => this.answers.get(runNames(task.candidate!.id, gate.id)) === 'no') ? 'declined' : 'waiting');
+  }
+
+  /** Whether a test runs, or starts again by itself without anybody's help. */
+  isAtWork(now = Date.now()): boolean {
+    return [...this.busy.values()].some(({ state }) => state === 'running')
+      || [...this.lost.values()].some(({ notBefore, needsPerson }) => !needsPerson && notBefore > now);
   }
 
   private async startDue(): Promise<void> {
@@ -231,7 +237,7 @@ export class TeamGates {
     }
     const missing = await missingProgram(gate.command);
     if (missing) {
-      await this.tryLater(due, times, 1, `The test "${gate.id}" of ${task.taskId} cannot start: there is no program "${missing}" on this computer that starts without a shell. The builder cannot change that, and neither can you: a test stays as it was given out. Tell the person (recipient root): FLUJO runs the test by itself once that program is installed. If it cannot be installed, the team has to be started again with another test. ${TEST_COMMANDS}`);
+      await this.tryLater(due, times, true, `The test "${gate.id}" of ${task.taskId} cannot start: there is no program "${missing}" on this computer that starts without a shell. The builder cannot change that, and neither can you: a test stays as it was given out. Tell the person (recipient root): FLUJO runs the test by itself once that program is installed. If it cannot be installed, the team has to be started again with another test. ${TEST_COMMANDS}`);
       return;
     }
     if (due.asks && !this.answers.has(key) && !await this.wasStarted(key)) {
@@ -255,14 +261,15 @@ export class TeamGates {
     }
     if (!await this.current(task)) return;
     log.warn('A team\'s test ended without a result; it is started again', { teamId: this.teamId, taskId: task.taskId, gate: gate.id, times, problem });
-    await this.tryLater(due, times, LOST_RUNS_BEFORE_NOTE, `The test "${gate.id}" of ${task.taskId} ended ${times} times without a result${problem ? `: ${problem}` : '. The program that runs it stopped before it was done.'} FLUJO keeps starting it again by itself, and ${task.taskId} waits for it. You need not do anything; tell the person (recipient root) if the team cannot go on without it.`);
+    await this.tryLater(due, times, false, `The test "${gate.id}" of ${task.taskId} ended ${times} times without a result${problem ? `: ${problem}` : '. The program that runs it stopped before it was done.'} FLUJO keeps starting it again by itself, and ${task.taskId} waits for it. You need not do anything; tell the person (recipient root) if the team cannot go on without it.`);
   }
 
-  /** The test waits for its next try, longer each time. The lead hears of it once, at the `tellAt`-th time. */
-  private async tryLater({ task, key }: DueGate, times: number, tellAt: number, text: string): Promise<void> {
+  /** The test waits for its next try, longer each time. The lead hears of it once: at once when a person has to help. */
+  private async tryLater({ task, key }: DueGate, times: number, needsPerson: boolean, text: string): Promise<void> {
     const team = await this.working();
     if (!team) return;
-    this.lost.set(key, { times, notBefore: times < tellAt ? 0 : Date.now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (times - tellAt)) });
+    const tellAt = needsPerson ? 1 : LOST_RUNS_BEFORE_NOTE;
+    this.lost.set(key, { times, needsPerson, notBefore: times < tellAt ? 0 : Date.now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (times - tellAt)) });
     if (times === tellAt) await this.tell(team.lead, task.taskId, text, `${key}-waits`);
   }
 

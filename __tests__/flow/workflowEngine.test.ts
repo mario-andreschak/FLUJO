@@ -68,9 +68,11 @@ import {
   startWorkflowRun,
   stopWorkflowHelper,
   stopWorkflowRun,
+  workflowsGoOnAt,
 } from '@/backend/execution/flow/ultracode/workflowEngine';
 import { usageLimitResetAt } from '@/backend/execution/flow/retryAfter';
 import { loadWorkflowRun, saveWorkflowRun } from '@/backend/execution/flow/ultracode/workflowRunLog';
+import { mcpService } from '@/backend/services/mcp';
 import { createTask } from '@/backend/services/subflowTasks';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { HelperRequest, HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
@@ -309,6 +311,42 @@ describe('limits that heal', () => {
     const view = await run(`export const meta = { name: 'Limit' };\nreturn await agent('work');`);
     expect(view.result).toBe('after the reset');
     expect(events.filter((event) => event.change === 'status').map((event) => event.status)).toEqual(expect.arrayContaining(['paused', 'running']));
+  });
+
+  it('says when it goes on: at the reset of a usage limit, and not by itself when a person paused it', async () => {
+    startHelper.mockResolvedValueOnce({ status: 'failed', error: 'Usage limit reached. Try again in 3 hours.', childConversationId: 'c1' });
+    const started = await startWorkflowRun({ conversationId: 'chat', script: `export const meta = { name: 'Limit' };\nreturn await agent('work');` });
+    if (!started.ok) throw new Error(started.error);
+    const { runId } = started.run;
+    await until(() => workflowsGoOnAt().length === 1);
+    expect(workflowsGoOnAt()).toEqual([(await getWorkflowRun(runId))!.pausedUntil]);
+    startHelper.mockReturnValue(new Promise(() => undefined));
+    await continueWorkflowRun(runId);
+    await pauseWorkflowRun(runId, 'chat');
+    expect(workflowsGoOnAt()).toEqual([]);
+    await stopWorkflowRun(runId, 'chat');
+  });
+
+  it('is at work while its script uses an app, and not while a person is asked for that', async () => {
+    const answer = deferred<boolean>();
+    const reply = deferred<unknown>();
+    const callTool = jest.fn(() => reply.promise);
+    Object.assign(mcpService, { callTool });
+    const approve = jest.fn(() => answer.promise);
+    const started = await startWorkflowRun({
+      conversationId: 'chat', script: `export const meta = { name: 'App' };\nreturn await tools.shell.run({});`,
+      stepTools: { toolNameMap: { mcp_run: { server: 'shell', tool: 'run' } } }, approve,
+    });
+    if (!started.ok) throw new Error(started.error);
+    await until(() => approve.mock.calls.length === 1);
+    expect(workflowsGoOnAt(1)).toEqual([]);
+    answer.resolve(true);
+    await until(() => callTool.mock.calls.length === 1);
+    expect(workflowsGoOnAt(1)).toEqual([1]);
+    reply.resolve({ success: true, data: { content: [{ type: 'text', text: 'tests passed' }] } });
+    await _waitForWorkflowRun(started.run.runId);
+    expect((await getWorkflowRun(started.run.runId))!.status).toBe('completed');
+    expect(workflowsGoOnAt(1)).toEqual([]);
   });
 
   it('reads when a usage limit resets', () => {

@@ -45,7 +45,8 @@ computer sleeps as usual. Work that only waits for you does not keep it awake.
 Choose when this holds under **Settings → Running and limits → While agents work**: when plugged in (the default),
 always, or never. Closing the lid or choosing sleep still puts the computer to sleep.
 
-- An AI whose plan is used up counts as work while it can go on within a day.
+- Work that waits and goes on by itself within a day counts too, for example until the plan of its AI can be used again:
+  a chat, a goal, a workflow of helpers or an AI team.
 - Automations do not wake a sleeping computer. What was planned meanwhile runs once after waking.
 - On Linux this needs a desktop with `gnome-session-inhibit`, `kde-inhibit` or `systemd-inhibit`; GNOME and KDE bring
   theirs along. A server and a container do not fall asleep by themselves, so FLUJO does nothing there.

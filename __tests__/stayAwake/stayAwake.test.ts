@@ -10,8 +10,13 @@ import { waitUntil } from '../helpers/waitFor';
 
 let mockIsAtWork = false;
 let mockIsOnBattery = false;
+const mockWarn = jest.fn();
+jest.mock('@/utils/logger', () => {
+  const actual = jest.requireActual('@/utils/logger');
+  return { ...actual, createLogger: (name: string) => ({ ...actual.createLogger(name), warn: (...told: unknown[]) => mockWarn(...told) }) };
+});
 let mockFolder: string;
-jest.mock('@/backend/services/stayAwake/atWork', () => ({ isAnythingAtWork: () => mockIsAtWork }));
+jest.mock('@/backend/services/stayAwake/atWork', () => ({ isAnythingAtWork: async () => mockIsAtWork }));
 jest.mock('@/backend/services/stayAwake/computer', () => ({
   mayFallAsleep: () => true,
   programsThatKeepAwake: async ({ onlyPluggedIn }: { onlyPluggedIn: boolean }) => (onlyPluggedIn && mockIsOnBattery ? [] : [
@@ -86,7 +91,19 @@ it('follows the choice of the person at once, and the battery', async () => {
   expect(await answer.json()).toEqual({ keepAwake: 'always', mayFallAsleep: true });
 });
 
-it('starts a program again after a while when it ended by itself', async () => {
+it('starts a program again at once when it had worked and was ended from outside', async () => {
+  await passes(60);
+  const [pid] = await alive();
+  const before = (await started()).length;
+  process.kill(pid, 'SIGKILL');
+  await maySleep();
+  await passes(10);
+  await staysAwake();
+  expect(await started()).toHaveLength(before + 1);
+});
+
+it('tries again after a while when nothing here can keep the computer awake, and says so once in the log', async () => {
+  expect(mockWarn).not.toHaveBeenCalled();
   const [pid] = await alive();
   const before = (await started()).length;
   process.kill(pid, 'SIGKILL');
@@ -96,4 +113,6 @@ it('starts a program again after a while when it ended by itself', async () => {
   await passes(400);
   await staysAwake();
   expect(await started()).toHaveLength(before + 1);
+  expect(mockWarn).toHaveBeenCalledTimes(1);
+  expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('cannot be kept awake'), { programs: [process.execPath, 'a-program-this-computer-does-not-have'] });
 });
