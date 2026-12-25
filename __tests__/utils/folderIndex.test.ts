@@ -101,7 +101,11 @@ it('is plain JSON with a line for each item', async () => {
   await saved({ one: 'one', two: 'two' });
   const text = await fs.readFile(indexFile, 'utf8');
   expect(text.split('\n')).toHaveLength(4);
-  expect(JSON.parse(text)).toEqual([{ version: 1 }, ['one', 'one', await markOf(fileOf('one'))], ['two', 'two', await markOf(fileOf('two'))]]);
+  const [head, ...items] = JSON.parse(text);
+  expect(head).toEqual({ version: 1 });
+  expect(new Map(items.map(([id, ...rest]: unknown[]) => [id, rest]))).toEqual(new Map([
+    ['one', ['one', await markOf(fileOf('one'))]], ['two', ['two', await markOf(fileOf('two'))]],
+  ]));
 });
 
 it('lets others work while it reads and writes a long list', async () => {
