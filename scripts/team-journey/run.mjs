@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 // Ultrateam (#1706 step 5) as one repeatable browser check, with free local stand-in AIs: type
 // "/ultrateam …" in an agent chat and watch a lead, two builders and a reviewer finish a two-part
-// guide on a FACTORY board. One part is sent back and fixed, and the two builders message each other.
+// guide on a FACTORY board. One part is sent back and fixed, the two builders message each other, and the lead replaces
+// a test whose program is gone.
 // It drives a throwaway FLUJO (`npm run drive -- launch`) like a user. How to run it:
 // docs/feature-map/talk.md ("Ultrateam").
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, parseViewport, readState, routeUrl, save, settle,
 } from '../flujo-drive.mjs';
 import { STUB_MODEL_ID, startStubModel } from '../first-journey/stub-model.mjs';
-import { ANSWER, FINAL_PREFIX, PARTS, QUESTION, TEAM, planTeamCompletion } from './team-brain.mjs';
+import { ANSWER, FINAL_PREFIX, NEW_TEST, NEW_TEST_REASON, PARTS, QUESTION, TEAM, TEST_FILE, planTeamCompletion } from './team-brain.mjs';
 
 export const JOB = 'Write a short guide for new bakers in two parts: why bread rises, and how to knead.';
 const WAIT = 300_000;
@@ -31,6 +33,9 @@ const visible = (locator) => locator.filter({ visible: true }).first();
 const seeText = (scope, text, timeout = WAIT) => scope.getByText(text).filter({ visible: true }).first().waitFor({ timeout });
 const card = (page) => visible(page.getByRole('region', { name: 'AI team' }));
 const teamView = (page) => visible(page.getByRole('dialog', { name: 'AI team' }));
+/** The question about one test: the smallest part of the page that has both its command and the button. */
+const approve = (page, command) => page.locator('div').filter({ hasText: command }).filter({ has: page.getByRole('button', { name: 'Approve', exact: true }) }).last()
+  .getByRole('button', { name: 'Approve', exact: true }).click({ timeout: WAIT });
 const unfold = (page, name) => visible(teamView(page).getByRole('button', { name, expanded: false })).click({ timeout: WAIT });
 
 async function postJson(baseUrl, route, body, log, attempts = 3) {
@@ -156,13 +161,35 @@ export const STAGES = [
         }
         await seeText(page, /run_tests/);
         await save(page, 'shot', path.join(notes.evidence, `team-tests-question-${round}.png`), log);
-        await visible(page.getByRole('button', { name: 'Approve', exact: true })).click({ timeout: WAIT });
-        await visible(page.getByRole('button', { name: 'Stop', exact: true })).waitFor({ state: 'hidden', timeout: 10_000 });
+        await approve(page, TEST_FILE);
         await visible(card(page).getByRole('button', { name: 'Open', exact: true })).click({ timeout: WAIT });
       }
       await reaches('passed', 2);
       await seeText(teamView(page), 'Tests passed');
       await settle(page, log);
+    },
+  },
+  {
+    id: 'team-other-test',
+    title: 'Part two\'s test cannot start any more: the lead replaces it alone, and the first hand-in and its review stay',
+    async run({ page, baseUrl, log, notes }) {
+      const conversationId = new URL(page.url()).searchParams.get('conversation');
+      const partTwo = async () => (await teamOf(baseUrl, conversationId))?.tasks.find((task) => task.taskId === PARTS[1].taskId);
+      for (const until = Date.now() + WAIT; Date.now() < until && (await partTwo())?.tests !== 'asking'; await page.waitForTimeout(500));
+      const task = await partTwo();
+      if (task?.tests !== 'asking' || !task.changedAt || task.round !== 2) throw new Error(`The lead did not replace part two's test: ${JSON.stringify(task)}`);
+      await visible(teamView(page).getByRole('button', { name: /^Write part two/ })).click({ timeout: WAIT });
+      await seeText(teamView(page), ['node', ...NEW_TEST.args].join(' '));
+      await visible(teamView(page).getByRole('button', { name: 'Changes', exact: true })).click({ timeout: WAIT });
+      await seeText(teamView(page), new RegExp(`^new tests · by ${TEAM.lead} · .*${NEW_TEST_REASON}$`));
+      await seeText(teamView(page), /^Tests: .*page-check.* part-2\.md$/);
+      await teamView(page).getByText(/^Tests: .*page-check/).scrollIntoViewIfNeeded();
+      await save(page, 'shot', path.join(notes.evidence, 'team-other-test-changes.png'), log);
+      await visible(teamView(page).getByRole('button', { name: 'Close' })).click({ timeout: WAIT });
+      await teamView(page).waitFor({ state: 'hidden', timeout: WAIT });
+      await approve(page, 'part-2.md');
+      await visible(page.getByRole('button', { name: 'Stop', exact: true })).waitFor({ state: 'hidden', timeout: 10_000 });
+      await visible(card(page).getByRole('button', { name: 'Open', exact: true })).click({ timeout: WAIT });
     },
   },
   {
@@ -233,7 +260,10 @@ export const STAGES = [
 ];
 
 export async function runTeamJourney({ baseUrl, viewport, out, log = console.log }) {
-  const stub = await startStubModel({ plan: planTeamCompletion });
+  const folder = mkdtempSync(path.join(tmpdir(), 'flujo-team-journey-'));
+  const program = path.join(folder, process.platform === 'win32' ? 'page-check.exe' : 'page-check');
+  writeFileSync(program, '', { mode: 0o755 });
+  const stub = await startStubModel({ plan: (body) => planTeamCompletion(body, { program }) });
   const evidence = path.join('team-journey', out);
   const report = { startedAt: new Date().toISOString(), baseUrl, viewport, stubModel: stub.url, stages: [], notes: { evidence }, problems: [] };
   let browser;
@@ -269,6 +299,7 @@ export async function runTeamJourney({ baseUrl, viewport, out, log = console.log
     await browser?.close();
     report.stubCalls = stub.events.map(({ kind, offeredTools, calledTools, answered }) => ({ kind, offeredTools, calledTools, answered }));
     await stub.close();
+    rmSync(folder, { recursive: true, force: true });
     const target = path.join(EVIDENCE_DIR, evidence, 'report.json');
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, `${JSON.stringify({ ...report, finishedAt: new Date().toISOString(), passed: !failed }, null, 2)}\n`);
