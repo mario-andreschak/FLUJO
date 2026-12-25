@@ -204,6 +204,7 @@ Routes FLUJO itself no longer needs stay for the programs that call them. "Use i
 | `/api/packages/build` | POST | [source](../../src/app/api/packages/build/route.ts) | |
 | `/api/packages/derive-secrets` | POST | [source](../../src/app/api/packages/derive-secrets/route.ts) | |
 | `/api/packages/install` | POST | [source](../../src/app/api/packages/install/route.ts) | |
+| `/api/packages/install/changes` | POST | [source](../../src/app/api/packages/install/changes/route.ts) | |
 | `/api/packages/install/status` | GET | [source](../../src/app/api/packages/install/status/route.ts) | The answer of `POST /api/packages/install` is that summary, and `GET /api/packages/installed` lists what is installed. |
 | `/api/packages/installed` | GET | [source](../../src/app/api/packages/installed/route.ts) | |
 | `/api/packages/resolve` | POST | [source](../../src/app/api/packages/resolve/route.ts) | |
