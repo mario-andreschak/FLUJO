@@ -19,6 +19,7 @@ it('shows only the meetings, says how many, and says of each where it began when
   await chooseMore('All meetings');
   expect(shownNames()).toEqual(['Launch', 'Weekly']);
   expect(screen.getByText('Meetings · 2 chats')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'New meeting' }).getAttribute('href')).toBe('/?meeting=');
   expect(screen.getByRole('button', { name: '3 take part. Show who takes part in Launch' })).toBeTruthy();
   expect(rowOf('Weekly').textContent).toContain('From “Every Monday”');
   expect(rowOf('Launch').textContent).not.toContain('From');

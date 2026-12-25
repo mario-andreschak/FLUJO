@@ -8,7 +8,7 @@ const PLACES = [
 ];
 const PAGES = [
   '/', ...PLACES.map(([, path]) => path), '/personas', '/harness', '/automation/triggers?view=day', '/automation/triggers?view=map',
-  '/executions', '/meetings', '/chain-chat', '/chat', '/world', '/no-such-page',
+  '/executions', '/chain-chat', '/chat', '/world', '/no-such-page',
 ];
 const WORKING = 50;
 let environment;

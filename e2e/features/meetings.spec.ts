@@ -100,6 +100,18 @@ test('forty take part: who works is named, the others wait their turn, and the p
   await expect.poll(() => server.gotText('And if the shop is very small?')).toBe(true);
 });
 
+test('the old address of the meetings opens the list with them, and a meeting in it opens', async ({ page }) => {
+  await open(page, '/meetings');
+  await expect(page.getByText('Meetings · 1 chat')).toBeInViewport();
+  await page.getByRole('link', { name: 'Tea shop' }).or(page.getByRole('button', { name: /^Tea shop/ })).first().click();
+  await expect(page).toHaveURL(/conversation=names/);
+  await expect(page.getByText('Third Pot. Reason number 60')).toBeVisible();
+
+  await page.goto(`${flujo.baseURL}/meetings`);
+  await page.getByRole('link', { name: 'New meeting' }).click();
+  await expect(panel(page).getByLabel('What it is about')).toBeFocused();
+});
+
 for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }, { locale: 'pt-BR', colorScheme: 'dark' }] as const) {
   test(`no text is cut at any width and at 200 % (${locale}, ${colorScheme})`, async ({ browser }, { project }) => {
     const { width, height } = project.use.viewport!;
