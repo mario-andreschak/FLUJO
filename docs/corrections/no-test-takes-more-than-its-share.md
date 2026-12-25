@@ -24,8 +24,8 @@ expensive work again for every case (deriving keys, compiling the sources,
 hashing Node, loading modules nobody uses), a stand-in copies everything at
 every call although the app does not, it waits for the disk thousands of
 times, or the app itself is slow. A longer
-limit, a retry or a smaller check is not a fix. A test that writes gigabytes
-works in `__tests__/helpers/placeForLargeFiles.ts`: in memory where there is
+limit, a retry or a smaller check is not a fix. A test that writes gigabytes,
+or waits for the disk a thousand times, works in `__tests__/helpers/placeForLargeFiles.ts`: in memory where there is
 room. Two helpers already share expensive work: `__tests__/helpers/runSources.cjs` compiles FLUJO's sources once
 per run for the processes tests start, and `__tests__/helpers/derivedKeys.ts`
 derives each key once per test file.

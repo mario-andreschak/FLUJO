@@ -9,7 +9,6 @@ jest.mock('node:zlib', () => {
 
 import { execFileSync } from 'child_process';
 import { promises as fs } from 'fs';
-import os from 'os';
 import path from 'path';
 import { z } from 'zod';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -17,6 +16,7 @@ import { freezeFinishedMessage } from '@/backend/execution/flow/conversationMess
 import { withWorkspaceRecoveryCapture, workspaceMutationStatus } from '@/backend/services/workspace/workspaceMutationGate';
 import { frameAt, type Frame } from '@/backend/execution/flow/modelTurnFrames';
 import { getCurrentWorkspace, normalizeWorkspaceName } from '@/utils/workspace';
+import { placeForLargeFiles } from '../helpers/placeForLargeFiles';
 import { waitUntil } from '../helpers/waitFor';
 import { formerRequest, withPlainMedia, writeFormerTurn } from './fixtures/formerModelTurnArchive';
 import {
@@ -50,22 +50,25 @@ const wireOf = (messages: readonly FlujoChatMessage[]) => messages.map(({ role, 
 describe('modelTurnArchive', () => {
   let tempDir: string;
   let previousDir: string | undefined;
+  const dataDir = process.env.FLUJO_DATA_DIR;
 
   beforeEach(async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-model-turn-'));
+    tempDir = await fs.mkdtemp(path.join(await placeForLargeFiles(500 * 1024 * 1024), 'flujo-model-turn-'));
     previousDir = _setModelTurnArchiveDirForTests(tempDir);
+    process.env.FLUJO_DATA_DIR = path.join(tempDir, 'flujo-data');
   });
 
   afterEach(async () => {
     jest.restoreAllMocks();
     _setModelTurnArchiveDirForTests(previousDir);
+    process.env.FLUJO_DATA_DIR = dataDir;
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
-  const requestOf = (messages: readonly FlujoChatMessage[], conversationId = 'chat') => ({
+  const requestOf = (messages: readonly FlujoChatMessage[], conversationId = 'chat', wire = wireOf(messages)) => ({
     conversationId, nodeId: 'model_node', modelId: 'model_test', modelName: 'Test model',
     adapter: 'openai', operation: 'create', attempt: 1,
-    canonicalMessages: messages, genericWire: wireOf(messages), sdkRequest: { model: 'test', messages: wireOf(messages) },
+    canonicalMessages: messages, genericWire: wire, sdkRequest: { model: 'test', messages: wire },
   });
   const bytesOf = async (conversationId = 'chat') => {
     let size = 0;
@@ -83,8 +86,7 @@ describe('modelTurnArchive', () => {
     let first = '', last = '';
     for (let answer = 0; answer < answers; answer++) {
       for (let count = 0; count < messagesAnAnswer; count++) messages.push(message(messages.length));
-      const wire = wireOf(messages.slice(-window));
-      const { id } = await archiveModelDispatch({ ...requestOf(messages), genericWire: wire, sdkRequest: { model: 'test', messages: wire } });
+      const { id } = await archiveModelDispatch(requestOf(messages, 'chat', wireOf(messages.slice(-window))));
       first ||= id;
       last = id;
       sizes.push(await bytesOf());
