@@ -7,7 +7,6 @@ export type BigTutorialEventDetail =
   | { type: 'send-example'; conversationId: string; message: string }
   | { type: 'open-chat-flow-picker'; query: string }
   | { type: 'prepare-app-picker'; processNodeId: string; query: string }
-  | { type: 'open-app-marketplace' }
   | { type: 'filter-agent-search'; query: string }
   | { type: 'filter-app-picker'; query: string };
 

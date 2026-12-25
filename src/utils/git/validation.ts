@@ -102,3 +102,8 @@ export function buildRepoCommand(
   }
   return finalCommand;
 }
+
+/** One spelling for the address of a repository, to compare two of them. */
+export function normalizedRemoteUrl(value: string): string {
+  return value.trim().replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase();
+}

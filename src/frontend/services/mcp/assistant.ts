@@ -1,8 +1,6 @@
 'use client';
 
 import type {
-  McpAssistantInstallInput,
-  McpAssistantInstallResult,
   McpAssistantResearchEvent,
   McpAssistantResearchResult,
   McpTroubleshootContext,
@@ -37,16 +35,6 @@ export async function researchMcpConnection(
   if (streamError) throw new Error(streamError);
   if (!result) throw new Error('Research ended without a recommendation.');
   return result;
-}
-
-export async function installMcpRecommendation(input: McpAssistantInstallInput): Promise<McpAssistantInstallResult> {
-  const response = await fetch('/api/mcp/assistant', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'install', install: input }),
-  });
-  if (!response.ok) throw await errorFrom(response, 'Could not install the MCP server.');
-  return response.json();
 }
 
 export async function troubleshootMcpConnection(context: McpTroubleshootContext): Promise<McpTroubleshootResult> {

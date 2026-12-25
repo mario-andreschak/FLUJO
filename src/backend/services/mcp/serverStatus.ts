@@ -73,7 +73,8 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
       streamableConfig.oauthScopes.length > 0
     ) {
       // This server requires OAuth authentication
-      const tokens = await readOAuthTokens(streamableConfig);
+      // A sign-in nobody can read any more, such as one from the backup of another computer, is like none.
+      const tokens = await readOAuthTokens(streamableConfig).catch(() => undefined);
       if (
         !tokens ||
         !hasOAuthIssuer(tokens) ||
@@ -148,6 +149,7 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
         return {
           status: "error",
           message: `Connected, but the mcp-stdio-oauth readiness check failed: ${detail}`,
+          errorCode: 'sign_in_check',
           stderrOutput: stderrOutput || undefined,
         };
       }
@@ -245,6 +247,7 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
     return {
       status: "error",
       message: `Server ${serverName} is configured but not connected. The server process may have crashed or been terminated.`,
+      errorCode: 'stopped',
       stderrOutput: undefined,
     };
   }

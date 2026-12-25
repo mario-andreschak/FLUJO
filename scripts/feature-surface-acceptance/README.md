@@ -233,27 +233,28 @@ kept separately in the audit record.
 
 ## Inspector, App, locale and public-form checks
 
-`playwright.features.config.mjs` runs four browser cases: inspector retention
-and seven rendered locales at desktop 1280x720 and 360x800. Each project starts
+`playwright.features.config.mjs` runs every suite in `e2e/features` at desktop
+1280x720 and 360x800, among them the tools of an app that stay as they are while
+the app is looked at again, and the same tools in seven languages. Each project starts
 an anonymous profile with the HTTP/SSE fixtures selected after joining backend
 initialization and disabling existing defaults through typed updates. Runtime
 dotenv lookup is also bound to that profile. The final enabled names must still
 match the fixtures; this does not establish native process confinement.
 
-The inspector reaches all 128 tools by keyboard, verifies exact first/last-page
-arguments and two accepted calls, observes real sandboxed App initialization,
-and retains the same draft DOM nodes, result and App mount through delayed,
-failed and cyclic refreshes. Invalid JSON blocks Test. Successful empty discovery
-clears the selector, and switching servers clears the prior draft/result. The
-locale case opens the guide and tool selector in all seven supported languages
-without another tool call; it checks rendered labels rather than translation
-quality or human acceptance.
+The page Apps shows all 128 tools by keyboard. The case checks the exact
+arguments of the first and the last tool and two accepted calls, observes real
+sandboxed App initialization, and retains the same draft DOM nodes, result and
+App mount while FLUJO looks at the app again, also when that look fails. Invalid
+JSON blocks "Try". An app without tools lists none, and another app inherits no
+draft or result. The locale case opens the tools in all seven supported
+languages without another tool call; it checks rendered labels rather than
+translation quality or human acceptance.
 
 `playwright.features-online.config.mjs` is separately opt-in. Its two cases
 discover the public keyless Firecrawl schema at `https://mcp.firecrawl.dev/v2/mcp`
 and edit the actual `firecrawl_scrape` form. Nine five-second samples cross the
-former 30-second refresh boundary, then explicit refresh checks the same DOM
-nodes, drafts, focus and selection. No credentials are supplied and Test is
+former 30-second refresh boundary, then coming back to the window checks the same DOM
+nodes, drafts, focus and selection. No credentials are supplied and "Try" is
 never pressed. Browser execution POSTs are refused before reaching FLUJO; any
 attempt fails the case. This guard is not a global upstream tool counter and
 the cases do not claim a successful scrape or UI connection/save acceptance.

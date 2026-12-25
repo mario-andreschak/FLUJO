@@ -1,15 +1,15 @@
 [
-  { "do": "click", "role": "button", "name": "Connect App" },
-  { "do": "click", "role": "button", "name": "I’m an expert" },
-  { "do": "click", "role": "tab", "name": "Configure & Test" },
-  { "do": "fill", "label": "Server name", "value": "bash" },
-  { "do": "fill", "label": "Run command", "value": "no-such-program" },
-  { "do": "click", "role": "button", "name": "Add server" },
-  { "do": "wait-for", "role": "article", "name": "bash (bash-2)", "exact": true },
-  { "do": "wait-for", "role": "article", "name": "bash", "exact": true },
+  { "do": "click", "role": "button", "name": "Add an app" },
+  { "do": "click", "role": "button", "name": "Enter everything myself" },
+  { "do": "fill", "within": { "role": "dialog", "name": "Add an app" }, "label": "Name", "exact": true, "value": "bash" },
+  { "do": "fill", "within": { "role": "dialog", "name": "Add an app" }, "label": "Command", "exact": true, "value": "no-such-program" },
+  { "do": "click", "role": "button", "name": "Add", "exact": true, "within": { "role": "dialog", "name": "Add an app" } },
+  { "do": "wait-for", "role": "heading", "name": "bash (bash-2)" },
+  { "do": "expect-text", "text": "There already is an app called bash, so this one is bash-2." },
+  { "do": "expect-text", "text": "Does not start", "within": { "role": "region", "name": "bash (bash-2)", "exact": true } },
   { "do": "shot", "out": "connected-apps/same-name.png" },
   { "do": "aria", "out": "connected-apps/same-name.yml" },
-  { "do": "click", "role": "button", "name": "Delete app", "within": { "role": "article", "name": "bash (bash-2)", "exact": true } },
-  { "do": "expect-no-text", "text": "bash (bash-2)", "within": { "role": "article", "name": "bash (bash-2)", "exact": true } },
-  { "do": "wait-for", "role": "article", "name": "bash", "exact": true }
+  { "do": "click", "role": "button", "name": "More for bash (bash-2)", "exact": true },
+  { "do": "click", "role": "menuitem", "name": "Delete", "exact": true },
+  { "do": "wait-for", "role": "link", "name": "bash" }
 ]
