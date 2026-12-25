@@ -247,6 +247,30 @@ describe('tools Anthropic defines and the app runs (#1980)', () => {
     ]);
   });
 
+  it('tells the model which tool a client made usable, and names blocks it does not know to the app', () => {
+    const { chat, ignoredBlocks } = translateMessagesRequest({
+      model: 'model-Test',
+      tools: [{ name: 'mcp__notes__read', input_schema: { type: 'object' } }],
+      messages: [
+        { role: 'user', content: [{ type: 'tool_reference', tool_name: 'mcp__notes__read' }, { type: 'hologram', data: 'x' }] },
+        { role: 'assistant', content: [
+          { type: 'thinking', thinking: 'hmm', signature: 'x' }, { type: 'server_tool_use', id: 's1', name: 'web_search', input: {} },
+          { type: 'tool_use', id: 't1', name: 'ToolSearch', input: { query: 'write' } },
+        ] },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: [
+          { type: 'tool_reference', tool_name: 'mcp__notes__write' }, { type: 'text', text: 'One found.' }, { type: 'smell' }, { type: 'hologram' }, {},
+        ] }] },
+      ],
+    });
+    expect(chat.messages).toEqual([
+      { role: 'user', content: 'You can use the tool "mcp__notes__read" now.' },
+      { role: 'assistant', content: null, tool_calls: [{ id: 't1', type: 'function', function: { name: 'ToolSearch', arguments: '{"query":"write"}' } }] },
+      { role: 'tool', tool_call_id: 't1', content: 'You can use the tool "mcp__notes__write" now.\n\nOne found.' },
+    ]);
+    expect(ignoredBlocks).toEqual(['hologram', 'server_tool_use', 'smell', 'unknown']);
+    expect(translateMessagesRequest({ model: 'model-Test', messages: [{ role: 'user', content: 'Hi' }] }).ignoredBlocks).toEqual([]);
+  });
+
   it('names the tools it leaves out to the app and to the model', () => {
     const { chat, ignoredTools } = translate([
       { type: 'bash_20250124', name: 'bash' }, { type: 'web_search_20250305', name: 'web_search' }, { type: 'mcp_toolset', mcp_server_name: 'git hub' },

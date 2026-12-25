@@ -4,7 +4,7 @@ import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { checkChatRateLimit } from '@/utils/http/chatRateLimit';
 import { finishChatInputParsing, isChatIngressError, readChatJson, type ChatIngressPermit } from '@/utils/http/chatIngress';
-import { leftOutToolsHeaders } from '@/shared/leftOutTools';
+import { leftOutHeaders } from '@/shared/leftOutTools';
 import { completionToResponse, type ChatCompletionBody } from '@/shared/openaiResponses/completionToResponse';
 import type { OpenFleetStep } from '@/shared/openaiResponses/fleetSteps';
 import { translateResponsesRequest, type TranslatedResponsesRequest } from '@/shared/openaiResponses/requestToChat';
@@ -136,7 +136,7 @@ async function toResponsesReply(chat: Response, translated: TranslatedResponsesR
   }
   const context = createResponseContext(translated.chat.model, translated.echo, previousResponseId);
   const bindings = translated.bindings;
-  const headers = { ...responsesCorsHeaders, ...leftOutToolsHeaders(translated.ignoredTools) };
+  const headers = { ...responsesCorsHeaders, ...leftOutHeaders(translated.ignoredTools) };
   const conversationId = chat.headers.get(CONVERSATION_ID_HEADER) ?? undefined;
   const fleet = keeping.fleet;
   if (translated.chat.stream || fleet) {
