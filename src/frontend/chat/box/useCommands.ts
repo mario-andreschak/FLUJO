@@ -35,6 +35,9 @@ interface Options {
   onOpenChat?: (chatId?: string) => void;
 }
 
+/** In a meeting nobody works for the person alone, so there is nothing these could be for. */
+const inMeetings: ReadonlySet<SlashCommandId> = new Set(['new', 'help']);
+
 /** What only the server knows, asked for when a command wants to say it. */
 const needsFacts: ReadonlySet<SlashCommandId> = new Set(['context', 'status', 'ultracode']);
 
@@ -100,7 +103,8 @@ export function useCommands({ box, chatId, setup, onSend, onOpenChat }: Options)
 
   const host = hostFor(chatId);
   const opensChats: readonly SlashCommandId[] = ['new', 'fork'];
-  const isOffered = ({ id }: SlashCommandSpec) => !opensChats.includes(id) || (onOpenChat && chatId !== undefined);
+  const isOffered = ({ id }: SlashCommandSpec) => (answerer?.kind !== 'meeting' || inMeetings.has(id))
+    && (!opensChats.includes(id) || (onOpenChat && chatId !== undefined));
   const commands = (host.commands ?? []).filter(isOffered);
 
   /** The goal of a new chat is also its first message. The goals of an agent with memory need no chat. */

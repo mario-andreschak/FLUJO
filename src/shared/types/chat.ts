@@ -342,7 +342,7 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   setupChange?: import('./chatPage').SetupChange;
 
   /** What happened in the meeting this chat belongs to, when nobody said it. Never sent to a model. */
-  meetingEvent?: import('./meeting').MeetingEvent;
+  meetingEvent?: import('./meeting').MeetingNews;
   /** The one participant of the meeting who is to answer this. */
   meetingTo?: { id: string; name: string };
 

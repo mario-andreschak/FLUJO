@@ -1,6 +1,8 @@
+import { getLink, linkName } from '@/backend/services/fleet/links';
 import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { getMeeting, isPersonaScopedMeeting, listMeetings } from '@/backend/services/meetings/store';
+import type { MeetingOrigin } from '@/shared/types/conversationSummary';
 import type { MeetingEvent, MeetingParticipant, MeetingRecord } from '@/shared/types/meeting';
 import type { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
@@ -53,13 +55,21 @@ const hasNoRoom = async (meeting: MeetingRecord): Promise<boolean> => meeting.mo
 
 const savedRoom = (meetingId: string) => loadConversationState(meetingId, { throwOnReadError: true });
 
-function roomFor(meeting: MeetingRecord, saved: SharedState | undefined): SharedState {
+async function beganIn({ origin, parentMeetingId, startedByMachine }: MeetingRecord): Promise<MeetingOrigin | undefined> {
+  const chat = origin?.conversationId ?? parentMeetingId;
+  if (!startedByMachine) return chat ? { chat } : undefined;
+  const link = await getLink(startedByMachine).catch(() => null);
+  return link ? { machine: linkName(link) } : undefined;
+}
+
+async function roomFor(meeting: MeetingRecord, saved: SharedState | undefined): Promise<SharedState> {
   const { plan: _begun, ...room } = saved?.meetingRoom ?? { heardUpTo: -1 };
+  const from = room.from ?? await beganIn(meeting);
   return {
     ...(saved ?? { ...emptyChat(meeting.id, meeting.title), createdAt: meeting.createdAt, updatedAt: meeting.createdAt }),
     messages: [...saved?.messages ?? []],
     source: 'meeting',
-    meetingRoom: { ...room, ...(isPersonaScopedMeeting(meeting) ? { withMemory: true } : {}) },
+    meetingRoom: { ...room, ...(isPersonaScopedMeeting(meeting) ? { withMemory: true } : {}), ...(from ? { from } : {}) },
   };
 }
 
@@ -120,7 +130,7 @@ const saveRoom = (room: SharedState) => persistConversationState(`conversations/
 async function hearAtRest(meeting: MeetingRecord): Promise<void> {
   await withConversationExecutionLock(meeting.id, async () => {
     const saved = await savedRoom(meeting.id);
-    const room = roomFor(meeting, saved);
+    const room = await roomFor(meeting, saved);
     await hear(room, meeting, async news => {
       comeToRest(room, restAfter(meeting, news));
       await saveRoom(room);
@@ -162,7 +172,7 @@ meetingEventBus.tellNews('meeting-rooms', bringToRoomSoon);
 /** Shows that the meeting works. The caller holds the room until `work` is over. */
 async function runInRoom(meeting: MeetingRecord, work: Promise<unknown>, stop: () => void, begun: () => void): Promise<void> {
   const { id } = meeting;
-  const room = roomFor(meeting, await savedRoom(id));
+  const room = await roomFor(meeting, await savedRoom(id));
   const { signal, release } = await registerCancellableRun({ conversationId: id });
   const emit = executionEventBus.emitterFor(id);
   const hearSafely = (now: MeetingRecord, save: Parameters<typeof hear>[2]) => hear(room, now, save).catch(error =>

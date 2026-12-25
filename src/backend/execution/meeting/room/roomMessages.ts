@@ -1,10 +1,27 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FileReference } from '@/shared/types/chatPage';
-import type { MeetingEvent, MeetingRecord } from '@/shared/types/meeting';
+import type { MeetingEvent, MeetingNews, MeetingRecord } from '@/shared/types/meeting';
 import { mediaOfFiles } from '../../flow/chatFiles';
 
 const nameIn = (meeting: MeetingRecord, participantId: string): string =>
   meeting.participants.find(({ id }) => id === participantId)?.name ?? '';
+
+/** Whom an event knows only by their ids. */
+function idsIn(event: MeetingEvent): string[] {
+  switch (event.type) {
+    case 'private-message': return [event.fromParticipantId, ...event.toParticipantIds];
+    case 'breakout:queued':
+    case 'breakout:started':
+    case 'breakout:completed': return event.participantIds;
+    case 'motion:opened': return event.motion.proposedByParticipantId ? [event.motion.proposedByParticipantId] : [];
+    default: return [];
+  }
+}
+
+function newsOf(meeting: MeetingRecord, event: MeetingEvent): MeetingNews {
+  const ids = idsIn(event);
+  return ids.length ? { ...event, names: Object.fromEntries(ids.map(id => [id, nameIn(meeting, id)])) } : event;
+}
 
 const namesIn = (meeting: MeetingRecord, ids: readonly string[]): string => ids.map(id => nameIn(meeting, id)).join(', ');
 
@@ -24,7 +41,7 @@ function wordsOf(meeting: MeetingRecord, event: MeetingEvent): string | undefine
     case 'participant:error':
       return `${event.participantName} could not answer: ${event.error}`;
     case 'private-message':
-      return `${nameIn(meeting, event.fromParticipantId)} wrote to ${namesIn(meeting, event.toParticipantIds)} only: ${event.content}`;
+      return `${event.fromTeamId ? 'An AI team' : nameIn(meeting, event.fromParticipantId)} wrote to ${namesIn(meeting, event.toParticipantIds)} only: ${event.content}`;
     case 'private-note':
       return event.content;
     case 'motion:opened':
@@ -82,7 +99,6 @@ function saidIn(meeting: MeetingRecord, event: MeetingEvent): Said | undefined {
       return {
         ...said('voice', event.content, event.participantName, meeting.participants.find(({ id }) => id === event.participantId)?.conversationId),
         ...(event.media?.length ? { media: event.media } : {}),
-        ...(event.fleetRun ? { fleetRun: event.fleetRun } : {}),
       };
     case 'breakout:completed':
       return event.childKind === 'ultrateam' ? said('completion', event.summary, '', event.leadConversationId) : undefined;
@@ -100,6 +116,7 @@ export function roomMessageOf(meeting: MeetingRecord, event: MeetingEvent): Fluj
     id: event.eventId,
     role: 'user',
     timestamp: event.timestamp,
-    ...(said ?? { content: words, injected: true, meetingEvent: event }),
+    ...(said ?? { content: words, injected: true, meetingEvent: newsOf(meeting, event) }),
+    ...('fleetRun' in event && event.fleetRun ? { fleetRun: event.fleetRun } : {}),
   } as FlujoChatMessage;
 }

@@ -1,18 +1,19 @@
 import { actOnTeam, readChatTeams } from '@/frontend/components/Ultrateam/api';
 import { chatService, type RestoreMode, type RevertPreview } from '@/frontend/services/chat';
 import { flowService } from '@/frontend/services/flow';
-import { meetingsService } from '@/frontend/services/meetings';
 import { modelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
 import { workflowService, type WorkflowAction } from '@/frontend/services/workflows';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import type { ChatGoal } from '@/shared/types/chatGoal';
-import type { ChangeAnswer, ChatFindAnswer, ChatSetup } from '@/shared/types/chatPage';
+import type { OneAnswerer, ChangeAnswer, ChatFindAnswer } from '@/shared/types/chatPage';
 import type { Persona } from '@/shared/types/enduringAgent';
 import type { CreateMeetingParticipantInput, MeetingSummary } from '@/shared/types/meeting';
 import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNames';
+import type { Ask } from './ask';
+import { meetingPath } from './meetings';
 
 export type { RestoreMode, RevertPreview, WorkflowAction };
 
@@ -27,20 +28,20 @@ export interface SecondOpinion extends Pick<MeetingSummary, 'id' | 'participantN
 
 export interface AskedForOpinion {
   /** Nobody: FLUJO picks the best AI beside the one that answers here. */
-  answerers?: ReadonlyArray<ChatSetup['answerer']>;
+  answerers?: readonly OneAnswerer[];
   question?: string;
 }
 
 const participantId = {
   ai: 'modelId', choice: 'modelId', agent: 'flowId', memory: 'personaId',
-} as const satisfies Record<ChatSetup['answerer']['kind'], keyof CreateMeetingParticipantInput>;
+} as const satisfies Record<OneAnswerer['kind'], keyof CreateMeetingParticipantInput>;
 
 const actionsOnOpinions = {
-  stop: id => meetingsService.cancel(id),
-  'go-on': id => meetingsService.resume(id),
-  'put-away': id => meetingsService.putAway(id),
-  'make-meeting': id => meetingsService.promoteToMeeting(id, { includeHost: true }),
-} satisfies Record<string, (id: string) => Promise<unknown>>;
+  stop: (ask, path) => ask(`${path}/cancel`, 'POST'),
+  'go-on': (ask, path) => ask(`${path}/resume`, 'POST', {}),
+  'put-away': (ask, path) => ask(path, 'PATCH', { putAway: true }),
+  'make-meeting': (ask, path) => ask(`${path}/promote`, 'POST', { includeHost: true }),
+} satisfies Record<string, (ask: Ask, path: string) => Promise<unknown>>;
 
 export type OpinionAction = keyof typeof actionsOnOpinions;
 
@@ -80,12 +81,8 @@ export interface TalkApi {
   /** Turns an agent on that was off, paused or got stuck. */
   wakeAgent(agentId: string, state: AgentState): Promise<void>;
   /** Everybody who can answer in a chat. */
-  answerers(): Promise<Array<ChatSetup['answerer']>>;
+  answerers(): Promise<OneAnswerer[]>;
 }
-
-type Ask = <Value>(
-  path: string, method?: string, body?: unknown, headers?: HeadersInit, signal?: AbortSignal,
-) => Promise<Value>;
 
 export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkApi {
   const meetings = '/v1/meetings';
@@ -111,11 +108,11 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
       ...(question ? { ask: question } : {}),
       ...(answerers?.length ? { participants: answerers.map(({ kind, id, name }) => ({ name, [participantId[kind]]: id })) } : {}),
     }, OWNER_ACTION_HEADERS),
-    secondOpinions: async chatId => (await meetingsService.listForConversation(chatId))
+    secondOpinions: async chatId => (await ask<MeetingSummary[]>(`${meetings}?${new URLSearchParams({ originConversationId: chatId })}`))
       .filter(({ origin, mode, status }) =>
         origin?.conversationId === chatId && mode === 'consult' && !origin.putAway && status !== 'cancelled')
       .map(opinionOf),
-    async actOnSecondOpinion(id, action) { await actionsOnOpinions[action](id); },
+    async actOnSecondOpinion(id, action) { await actionsOnOpinions[action](ask, meetingPath(id)); },
     goal: chatId => chatService.getChatGoal(chatId),
     workflows: chatId => workflowService.listRuns(chatId),
     actOnWorkflow: (chatId, runId, action) => workflowService.act(chatId, runId, action),

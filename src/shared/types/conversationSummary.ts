@@ -12,6 +12,9 @@ export const CONVERSATION_SUMMARY_VERSION = 12;
 
 export type ConversationStatus = ChatRunStatus;
 
+/** Where a meeting began: the id of the chat or the meeting, or the name of the machine. */
+export type MeetingOrigin = { chat: string } | { machine: string };
+
 export interface ConversationSummary {
   id: string;
   title: string;
@@ -45,6 +48,7 @@ export interface ConversationSummary {
   machine?: string;
   /** The chat of a meeting: up to which of its events it stands here. */
   meetingHeardUpTo?: number;
+  meetingFrom?: MeetingOrigin;
   lastError?: {
     message: string;
     code?: string;

@@ -5,6 +5,7 @@ import type { Model } from '@/shared/types/model';
 import { fleetMachineOf, isFleetModel } from '@/shared/fleetModels';
 import { isA2AModel } from '@/shared/a2aModels';
 import { a2aModelFor, getStoredA2APeer } from '@/backend/services/a2a/peers';
+import { getPersona } from '@/backend/services/enduringAgents/store';
 import { isFleetError } from '@/backend/services/fleet/errors';
 import { getLink, linkName } from '@/backend/services/fleet/links';
 import { fleetModelFor } from '@/backend/services/fleet/use';
@@ -70,10 +71,13 @@ export async function resolveParticipantModel(participant: CreateMeetingParticip
 export const chatAbove = ({ id, mode, origin }: Pick<MeetingRecord, 'id' | 'mode' | 'origin'>): string =>
   mode === 'consult' && origin ? origin.conversationId : id;
 
-/** The meeting as the API shows it, with the name each linked machine and outside agent has here now. */
+/** The meeting as the API shows it, with the name each linked machine and outside agent has here now, and the pictures. */
 export async function meetingForApi(meeting: MeetingRecord): Promise<MeetingRecord> {
   const visible = sanitizeMeetingForApi(meeting);
-  await Promise.all(visible.participants.map(async ({ fleet, a2a }) => {
+  await Promise.all(visible.participants.map(async (participant) => {
+    const { fleet, a2a, personaId } = participant;
+    const persona = personaId ? await getPersona(personaId).catch(() => null) : null;
+    if (persona?.presentation?.avatarUrl) participant.picture = persona.presentation.avatarUrl;
     const link = fleet && await getLink(fleet.machineId).catch(() => null);
     if (link) fleet.machineName = linkName(link);
     const peer = a2a && await getStoredA2APeer(a2a.peerId).catch(() => null);

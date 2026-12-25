@@ -26,6 +26,7 @@ const movedBy: { [Topic in WorkTopic]: ReadonlySet<ExecutionEvent['type']> } = {
   workflows: new Set(['workflow:update', 'run:start', 'run:done']),
   teams: new Set(['team:update', 'run:start', 'run:done']),
   opinions: new Set(['opinion:update']),
+  meeting: new Set(['message', 'run:start', 'run:done', 'subflow:start', 'subflow:done']),
 };
 
 /**
@@ -41,6 +42,7 @@ export function createChatWork({ api, asking, core, chats }: Options) {
     workflows: async chatId => ({ workflows: await api.workflows(chatId) }),
     teams: async chatId => ({ teams: await api.teams(chatId) }),
     opinions: async chatId => ({ opinions: await api.secondOpinions(chatId) }),
+    meeting: async chatId => ({ meeting: await api.meeting(chatId) }),
   };
 
   const show = (chatId: string, part: ChatWork) => {

@@ -33,9 +33,9 @@ function createTurnKeeper() {
   };
 }
 
-function makeTurnOfOwn({ clientId, text, files, acceptedAt }: OwnMessage): TalkTurn {
+function makeTurnOfOwn({ clientId, text, files, acceptedAt, to }: OwnMessage): TalkTurn {
   const request: FlujoChatMessage = {
-    id: clientId, role: 'user', content: text, timestamp: acceptedAt,
+    id: clientId, role: 'user', content: text, timestamp: acceptedAt, meetingTo: to,
     media: files?.map(({ name, mimeType, href, uri }) => ({
       type: mimeType?.startsWith('image/') ? 'image' as const : 'file' as const, name, mimeType, url: href ?? uri,
     })),
@@ -71,7 +71,7 @@ function DayMark({ at, today }: { at: number; today: string }) {
 export function ReadingColumn(props: ReadingColumnProps) {
   const {
     ref, pages, open, run, stopping = false, own, matters, seen, isCatchingUp = false, place, unfolded, shownWork, folder, helpers,
-    editor, readAloud, copied, onlyForward, end, renderSlot, renderStep, onReadHelper, onUnfold, onAction,
+    editor, readAloud, copied, onlyForward, meeting, end, renderSlot, renderStep, onReadHelper, onUnfold, onAction,
   } = props;
   const { t, tp } = useI18n();
   const scroller = useRef<HTMLDivElement>(null);
@@ -179,13 +179,13 @@ export function ReadingColumn(props: ReadingColumnProps) {
   }, [sentNow, sentBefore, goToEnd]);
 
   const talk = useMemo<TalkContextValue>(() => ({
-    unfolded, shownWork, folder, helpers, editor, readAloud, copied, onlyForward, renderSlot, renderStep, onReadHelper, onAction,
+    unfolded, shownWork, folder, helpers, editor, readAloud, copied, onlyForward, meeting, renderSlot, renderStep, onReadHelper, onAction,
     onUnfold(id, isOpen) {
       scroll.current?.hold();
       onUnfold(id, isOpen);
     },
   }), [
-    unfolded, shownWork, folder, helpers, editor, readAloud, copied, onlyForward, renderSlot, renderStep, onReadHelper, onAction,
+    unfolded, shownWork, folder, helpers, editor, readAloud, copied, onlyForward, meeting, renderSlot, renderStep, onReadHelper, onAction,
     onUnfold,
   ]);
 

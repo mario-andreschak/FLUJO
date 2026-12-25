@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
-import { answererOfLink, AT_MESSAGE, chatAddress, CONNECTED_CHATS, DETAILS } from '@/frontend/utils/chatAddresses';
+import { answererOfLink, AT_MESSAGE, chatAddress, CONNECTED_CHATS, DETAILS, meetingOfLink } from '@/frontend/utils/chatAddresses';
 import { NEW_CHAT } from './store';
 import { useChatActions } from './store/react';
 
@@ -13,8 +13,11 @@ export interface OpenedPlace {
   details?: string;
 }
 
-/** The chat the address names, and the ways to another one. */
-export function useOpenedChat() {
+/** Whom a link to a new meeting brings along, if anybody. */
+export type MeetingOfLink = NonNullable<ReturnType<typeof meetingOfLink>>;
+
+/** The chat the address names, and the ways to another one. `onMeeting`: a link begins a meeting. */
+export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLink) => void }) {
   const { areKept, ask, changeDraft, findConnected } = useChatActions();
   const params = useSearchParams();
   const named = useMemo((): OpenedPlace => ({
@@ -24,10 +27,14 @@ export function useOpenedChat() {
   }), [params]);
   const [place, setPlace] = useKeyedState(params.toString(), named);
 
+  const beginMeeting = useEffectEvent(onMeeting);
   useEffect(() => {
-    const answerer = named.chatId === undefined ? answererOfLink(params) : undefined;
-    if (!answerer) return;
-    changeDraft(NEW_CHAT, { setup: { answerer } });
+    const isNew = named.chatId === undefined;
+    const answerer = isNew ? answererOfLink(params) : undefined;
+    const meeting = isNew ? meetingOfLink(params) : undefined;
+    if (!answerer && !meeting) return;
+    if (answerer) changeDraft(NEW_CHAT, { setup: { answerer } });
+    if (meeting) beginMeeting(meeting);
     window.history.replaceState(null, '', chatAddress(undefined, { details: named.details }));
   }, [params, changeDraft, named]);
 

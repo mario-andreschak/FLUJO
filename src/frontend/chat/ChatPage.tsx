@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, type CSSProperties, type RefObject } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { BIG_TUTORIAL_EVENT, emitBigTutorialEvent, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
 import { MenuButton, QuietButton } from '@/frontend/components/ui';
@@ -24,7 +24,8 @@ import { NEW_CHAT, problemId, stateOfChat } from './store';
 import { useChatActions, useChatStore } from './store/react';
 import type { ChatTalkHandle } from './talk/ChatTalk';
 import { TalkHere } from './TalkHere';
-import { useOpenedChat, type OpenedPlace } from './useOpenedChat';
+import { useFollowUp } from './useFollowUp';
+import { useOpenedChat, type MeetingOfLink, type OpenedPlace } from './useOpenedChat';
 import { useStart } from './useStart';
 import styles from './ChatPage.module.css';
 
@@ -60,6 +61,7 @@ function useTutorial(chatId: string | undefined, box: RefObject<MessageBoxHandle
 
 interface Ways {
   onOpen: (chatId?: string) => void;
+  onFollowUp: (chatId: string) => Promise<void>;
   onBecome: (chatId?: string) => void;
 }
 
@@ -79,18 +81,31 @@ function Problem({ chatId, own }: { chatId: string; own: TranslationKey | undefi
   );
 }
 
-function Page({ place: { chatId, messageId, details: wish }, noneConnected, onOpen, onBecome }: Ways & {
+function Page({ place: { chatId, messageId, details: wish }, noneConnected, setupAt, onSetup: setSetupAt, meetingOfLink, onMeetingBegun, onOpen, onFollowUp,
+  onBecome,
+}: Ways & {
   place: OpenedPlace;
   noneConnected: boolean;
+  /** Where the setup of the opened chat is open. */
+  setupAt: SetupPlace | undefined;
+  onSetup: (at: SetupPlace | undefined) => void;
+  /** A link begins this meeting. */
+  meetingOfLink: MeetingOfLink | undefined;
+  onMeetingBegun: () => void;
 }) {
   const { t } = useI18n();
   const isStart = chatId === undefined;
   const box = useRef<MessageBoxHandle>(null);
   const talk = useRef<ChatTalkHandle>(null);
   const { open: openDetails } = useDetails();
-  const [setupAt, setSetupAt] = useKeyedState<SetupPlace | undefined>(chatId, undefined);
   const [notExported, setNotExported] = useKeyedState<TranslationKey | undefined>(chatId, undefined);
   const start = useStart({ isShown: isStart, box, onStarted: onBecome, onOpenChat: onOpen });
+  const beginMeeting = useEffectEvent(start.openMeeting);
+  useEffect(() => {
+    if (!meetingOfLink) return;
+    beginMeeting(meetingOfLink.withWhom);
+    onMeetingBegun();
+  }, [meetingOfLink, onMeetingBegun]);
   const inHandOfChat = useSetupOfChat(chatId);
   const inHand = isStart ? start.inHand : inHandOfChat;
   const isLoaded = inHandOfChat !== undefined;
@@ -122,7 +137,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, onOp
       {noneConnected && <p className={styles.problem} role="status">{t('chat.page.noneConnected')}</p>}
       {isStart ? start.above : (
         <div className={styles.talk}>
-          <TalkHere ref={talk} chatId={chatId} onOpen={onOpen} onMoved={onBecome} onWriteOn={writeOn} />
+          <TalkHere ref={talk} chatId={chatId} onOpen={onOpen} onFollowUp={onFollowUp} onMoved={onBecome} onWriteOn={writeOn} />
         </div>
       )}
       <div ref={offerToastPlace} className={styles.messages} />
@@ -139,7 +154,13 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, onOp
         setup={inHand?.setup}
         onChange={change => void inHand?.change(change)}
         renderChoices={(choice, onDone) => inHand && (
-          <ChoicesOfBox choice={choice} inHand={inHand} onDone={onDone} onOpenSetup={isStart ? start.openSetup : setSetupAt} />
+          <ChoicesOfBox
+            choice={choice}
+            inHand={inHand}
+            onDone={onDone}
+            onOpenSetup={isStart ? start.openSetup : setSetupAt}
+            onMeeting={isStart ? start.openMeeting : undefined}
+          />
         )}
         isLooking={isStart && start.isLooking}
         onStarted={started => {
@@ -148,6 +169,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, onOp
         }}
         onOpenChat={onOpen}
         onMoved={onBecome}
+        onMeeting={isStart ? start.openMeeting : undefined}
         onNoAnswerer={start.onNoAnswerer}
         onOpenDetails={part => openDetails({ part: 'progress', section: sectionOf[part] })}
       />
@@ -159,19 +181,39 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, onOp
 /** Start, where a new chat begins, or the chat the address names. */
 export function ChatPage() {
   const { openChat } = useChatActions();
-  const { place, noneConnected, open, becomes } = useOpenedChat();
+  const [meetingOfLink, setMeetingOfLink] = useState<MeetingOfLink>();
+  const meetingBegun = useCallback(() => setMeetingOfLink(undefined), []);
+  const { place, noneConnected, open, becomes } = useOpenedChat({ onMeeting: setMeetingOfLink });
   const { chatId, details } = place;
   const machineId = chatId && machineInId(chatId);
   const chatHere = machineId ? undefined : chatId;
   const keyboardHeight = useKeyboardHeight();
   useEffect(() => openChat(chatHere), [openChat, chatHere]);
-  const renderTalk = useCallback((other: string) => <TalkHere chatId={other} isInPanel onOpen={open} />, [open]);
+  const followUp = useFollowUp(open);
+  const [setupAt, setSetupAt] = useKeyedState<SetupPlace | undefined>(chatHere, undefined);
+  const openSetup = useCallback(() => setSetupAt('setup'), [setSetupAt]);
+  const renderTalk = useCallback(
+    (other: string) => <TalkHere chatId={other} isInPanel onOpen={open} onFollowUp={followUp} />,
+    [open, followUp],
+  );
   return (
     <div className={styles.page} style={{ '--keyboard-height': `${keyboardHeight}px` } as CSSProperties}>
-      <ChatWithDetails chatId={chatHere} startsAt={partOf(details)} renderTalk={renderTalk}>
+      <ChatWithDetails chatId={chatHere} startsAt={partOf(details)} renderTalk={renderTalk} openSetup={openSetup} followUp={followUp}>
         {chatId && machineId
           ? <ChatElsewhere key={chatId} chatId={chatId} machineId={machineId} />
-          : <Page place={place} noneConnected={noneConnected} onOpen={open} onBecome={becomes} />}
+          : (
+            <Page
+              place={place}
+              noneConnected={noneConnected}
+              setupAt={setupAt}
+              onSetup={setSetupAt}
+              meetingOfLink={meetingOfLink}
+              onMeetingBegun={meetingBegun}
+              onOpen={open}
+              onFollowUp={followUp}
+              onBecome={becomes}
+            />
+          )}
       </ChatWithDetails>
     </div>
   );

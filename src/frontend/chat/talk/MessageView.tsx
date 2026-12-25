@@ -2,7 +2,7 @@
 
 import { memo, useState, type FocusEvent, type MouseEvent, type PointerEvent } from 'react';
 import { visuallyHidden } from '@mui/utils';
-import { QuietButton } from '@/frontend/components/ui';
+import { Face, QuietButton } from '@/frontend/components/ui';
 import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
@@ -76,12 +76,13 @@ interface MessageViewProps {
 
 export const MessageView = memo(function MessageView({ message, as, isOpen, own }: MessageViewProps) {
   const { t } = useI18n();
-  const { editor } = useTalk();
+  const { editor, meeting } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
   const speaker = speakerOf(message, t);
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && speaker === undefined;
+  const isVoice = message.agentMessage?.kind === 'voice';
   const hasActions = as !== 'words' && !isOpen && !own;
 
   const comeWithMouse = ({ pointerType }: PointerEvent<HTMLElement>) => {
@@ -105,7 +106,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
       tabIndex={0}
       data-message={message.id}
       className={[
-        styles.message, isMine ? styles.mine : styles[as === 'request' ? 'said' : as],
+        styles.message, isMine ? styles.mine : styles[isVoice ? 'voice' : as === 'request' ? 'said' : as],
         message.disabled ? styles.leftOut : '',
       ].join(' ')}
       onPointerEnter={comeWithMouse}
@@ -115,8 +116,14 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
       onClick={takeFocus}
     >
       <span style={visuallyHidden}>{`${isMine ? t('chat.messages.you') : speaker ?? t('chat.messages.agent')}, ${when}`}</span>
-      {speaker && <p className={styles.speaker} aria-hidden="true">{speaker}</p>}
+      {speaker && (
+        <p className={styles.speaker} aria-hidden="true">
+          {isVoice && <Face name={speaker} picture={meeting?.pictureOf(speaker)} size={24} />}
+          {speaker}
+        </p>
+      )}
       <div className={styles.body}><Content message={message} /></div>
+      {message.meetingTo && <p className={styles.remark}>{t('chat.meeting.saidTo', { name: message.meetingTo.name })}</p>}
       {message.disabled && <p className={styles.remark}>{t('chat.talk.leftOut')}</p>}
       {own && <SendingState own={own} />}
       {hasActions && (

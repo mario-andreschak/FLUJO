@@ -145,6 +145,7 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
       : {}),
     ...savedWaitOf(state),
     ...(state.meetingRoom ? { meetingHeardUpTo: state.meetingRoom.heardUpTo } : {}),
+    ...(state.meetingRoom?.from ? { meetingFrom: state.meetingRoom.from } : {}),
     ...(agentName && !isQuickChatFlowId(state.flowId) ? { agentName } : {}),
     ...(machine ? { machine } : {}),
     ...(state.status === 'error' && !isStoppedConversation(state) ? (() => {

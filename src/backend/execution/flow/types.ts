@@ -1082,6 +1082,7 @@ export interface SharedState extends DebuggerStateView {
         plan?: import('@/shared/types/meeting').MeetingPlan;
         /** Somebody who takes part is an agent with memory, so this chat is only for the person at this machine. */
         withMemory?: true;
+        from?: import('@/shared/types/conversationSummary').MeetingOrigin;
     };
     /** Fresh, coordinator-owned action buffer for the current barrier round. */
     meetingTurn?: {

@@ -61,6 +61,8 @@ export interface ConversationListItem {
   ai?: string;
   agentName?: string;
   machine?: string;
+  /** A meeting that began in a chat, in another meeting or on another machine: the name of that. */
+  from?: string;
   /** The chat is on a linked machine. Only what waits there is known here. `isAnswered`: all of it, but the machine does not have the answers yet. */
   elsewhere?: MatterMachine & { isAnswered?: true };
   resumesAt?: number;
@@ -253,14 +255,18 @@ export interface ChatMarks {
   seenAt?: number | null;
 }
 
+/** The one who answers in a chat. */
+export interface OneAnswerer {
+  kind: 'ai' | 'agent' | 'memory' | 'choice';
+  id: string;
+  name: string;
+  /** The version of the agent this chat keeps. Without one the next answer comes from the newest. */
+  version?: string;
+}
+
 export interface ChatSetup {
-  answerer: {
-    kind: 'ai' | 'agent' | 'memory' | 'choice' | 'meeting';
-    id: string;
-    name: string;
-    /** The version of the agent this chat keeps. Without one the next answer comes from the newest. */
-    version?: string;
-  };
+  /** Several answer in a meeting. */
+  answerer: OneAnswerer | Omit<OneAnswerer, 'kind'> & { kind: 'meeting' };
   instructions?: string;
   apps: Array<{
     server: string;

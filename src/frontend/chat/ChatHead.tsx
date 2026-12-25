@@ -32,7 +32,8 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onExport }: {
   /** Called when a file of the chat is asked for, and again with whether there is one. */
   onExport: (worked?: boolean) => void;
 }) {
-  const { t, formatDate } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const { readMessages } = useChatActions();
   const row = useChatStore(({ rows }) => rows.get(chatId));
   const asker = useChatStore(({ rows }) => row?.parentConversationId && rows.get(row.parentConversationId));
@@ -47,7 +48,7 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onExport }: {
   const can = actionsFor([row]);
   const exportTalk = async () => {
     onExport();
-    const blob = await writtenTalk(chatId, row.title, readMessages, { t, formatDate }).catch(() => undefined);
+    const blob = await writtenTalk(chatId, row.title, readMessages, i18n).catch(() => undefined);
     if (blob) saveFile({ blob, filename: fileNameOf(row.title) });
     onExport(blob !== undefined);
   };

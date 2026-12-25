@@ -137,6 +137,20 @@
   margin-bottom: 4px;
 }
 
+.voice > .speaker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 620;
+}
+
+.mine > .remark {
+  margin-top: 4px;
+  text-align: end;
+}
+
 .remark {
   margin-top: 8px;
 }

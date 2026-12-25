@@ -47,6 +47,7 @@ import type { ModelMediaPart } from '@/shared/types/model/media';
 import type {
   CreateMeetingInput,
   CreateMeetingParticipantInput,
+  MeetingCompletedEvent,
   MeetingErrorCode,
   MeetingEvent,
   MeetingMotion,
@@ -65,7 +66,7 @@ import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fle
 import { buildConsultPromptFromConversation, chatCharactersFor, mirrorAnswersToOriginChat } from './chatConsult';
 import { MeetingActionError, meetingWorkCaller } from './meetingAccess';
 import { holdMeetingTeams, resumeMeetingTeams, startAcceptedTeams } from './meetingTeams';
-import { freeName } from './freeName';
+import { freeName } from '@/shared/utils/freeName';
 import { JoinedPersonas } from './joinedPersonas';
 import { bringOldRooms, bringToRoomSoon, showTurnInRoom, workInRoom } from './room/meetingRoom';
 import { chatAbove, resolveParticipantModel, type ParticipantModel } from './participantTargets';
@@ -451,6 +452,13 @@ const ERROR_CODES: Readonly<Record<string, MeetingErrorCode>> = {
   [ROUND_CUT_OFF]: 'round-cut-off',
   [WAITING_FOR_GUESTS]: 'waiting-for-guests',
 };
+
+const ENDS = { rounds: 'Maximum rounds reached.', silence: 'All participants stayed silent.' } as const;
+
+function endedBy(reason: string): Pick<MeetingCompletedEvent, 'endedBy'> {
+  const end = (['rounds', 'silence'] as const).find(name => ENDS[name] === reason);
+  return end ? { endedBy: end } : {};
+}
 
 /** An error as it is saved: the English text, and what the page needs to say it in the reader's language. */
 function savedError(error: string): { error: string; errorCode: MeetingErrorCode | undefined } {
@@ -2471,7 +2479,7 @@ export class MeetingEngine {
       meeting = (await getMeeting(meeting.id)) ?? meeting;
       if (meeting.mode !== 'consult' && !handle.cancelRequested) throw new Error(ROUND_CUT_OFF);
     }
-    let terminationReason = 'Maximum rounds reached.';
+    let terminationReason: string = ENDS.rounds;
     const previousEvents = await readMeetingEvents(meeting.id);
     const latestResume = [...previousEvents].reverse().find((event) => event.type === 'meeting:resumed');
     const segmentStartSeq = latestResume?.seq ?? -1;
@@ -2528,7 +2536,7 @@ export class MeetingEngine {
         && outcome.spokeCount === 0
         && meeting.policy.allSilentBehavior === 'finish'
       ) {
-        terminationReason = 'All participants stayed silent.';
+        terminationReason = ENDS.silence;
         return true;
       }
       if (outcome.attemptedCount === 0) {
@@ -2682,6 +2690,7 @@ export class MeetingEngine {
           ? `Follow-up requested: ${terminationReason}`
           : terminationReason,
         ...(onlyOne ? { only: onlyOne } : {}),
+        ...endedBy(terminationReason),
         eventId: `${latest.id}:completed${completionSuffix}`,
       });
       await this.emitBatch(latest, `${latest.id}:complete${completionSuffix}`, terminalEvents);

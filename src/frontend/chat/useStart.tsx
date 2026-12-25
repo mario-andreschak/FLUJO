@@ -7,7 +7,9 @@ import { TicketsSection } from '@/frontend/components/Tickets/TicketsSection';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useOptionalTheme } from '@/frontend/contexts/ThemeContext';
-import { isSomebody, type Answerer } from './setup/answerers';
+import { AboutMeeting } from './AboutMeeting';
+import { isMeeting, isSomebody, type Answerer } from './setup/answerers';
+import { EMPTY_PLAN, isEnough } from './setup/meeting/plan';
 import type { Connection } from './setup/ConnectPages';
 import { ConnectSheet } from './setup/ConnectSheet';
 import { NeedsAgent, useNeedsAgent } from './setup/NeedsAgent';
@@ -43,6 +45,8 @@ export interface Start {
   /** There is nobody who can answer. What somebody sends stays in the box. */
   onNoAnswerer(asks: 'before sending' | 'before writing'): void;
   openSetup(place: SetupPlace): void;
+  /** Several answer from now on, and the place where they are chosen opens. */
+  openMeeting(withWhom?: Answerer): void;
   above: ReactNode;
   below: ReactNode;
 }
@@ -62,7 +66,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const services = useSetupServices();
   const needsAgent = useNeedsAgent();
   const { changeDraft, getState } = useChatActions();
-  const { isLooking, rememberSetup, ...inHand } = useSetupOfNewChat(isShown);
+  const { isLooking, rememberSetup, beginMeeting, ...inHand } = useSetupOfNewChat(isShown);
   const { setup, change } = inHand;
   const isFirstVisit = useChatStore(({ list, rows }) => list.loaded && rows.size === 0);
   const isBoxEmpty = useChatStore(({ drafts }) => !drafts.get(NEW_CHAT)?.text && !drafts.get(NEW_CHAT)?.files.length);
@@ -110,6 +114,10 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     else onOpenChat(chatId);
   };
 
+  const openMeeting = useCallback((withWhom?: Answerer) => {
+    beginMeeting(withWhom);
+    setSetupAt('setup');
+  }, [beginMeeting]);
   const openSetup = useCallback(
     (place: SetupPlace) => nobodyYet ? setQuestion('before writing') : setSetupAt(place),
     [nobodyYet],
@@ -125,10 +133,12 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
       onStarted(chatId);
     },
     onNoAnswerer(asks) {
+      if (isMeeting(setup.answerer)) return openMeeting();
       if (isLooking) next.current = { act: 'send', words: getState().drafts.get(NEW_CHAT)?.text };
       setQuestion(asks);
     },
     openSetup,
+    openMeeting,
     above: <h1 className={styles.title}>{t('chat.start.title')}</h1>,
     below: (
       <div className={styles.below}>
@@ -169,7 +179,19 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
           <TicketsSection onAsk={writeAbout} />
         </div>
         {landscapeMode !== 'off' && <QuietButton href="/world">{t('settings.worldOpen')}</QuietButton>}
-        <SetupSheet inHand={inHand} at={setupAt} onClose={() => setSetupAt(undefined)} />
+        <SetupSheet
+          inHand={inHand}
+          at={setupAt}
+          onClose={() => setSetupAt(undefined)}
+          beginning={{
+            about: <AboutMeeting />,
+            isWritten: !isBoxEmpty,
+            onStart() {
+              setSetupAt(undefined);
+              box.current?.send();
+            },
+          }}
+        />
         <ConnectSheet at={connectAt} onClose={() => setConnectAt(undefined)} onConnected={who => use(who, 'focus')} />
       </div>
     ),

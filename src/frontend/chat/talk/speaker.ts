@@ -6,6 +6,7 @@ export function speakerOf(
   { agentMessage, triggerEvent, goalTurn, flujoNotice }: FlujoChatMessage,
   t: I18nContextValue['t'],
 ): string | undefined {
+  if (agentMessage?.kind === 'voice') return agentMessage.senderName;
   if (agentMessage) {
     const sender = agentMessage.senderName ?? t('chat.messages.agent');
     return t(agentMessage.kind === 'completion' ? 'chat.messages.agentCompletion' : 'chat.messages.agentMessage', { sender });

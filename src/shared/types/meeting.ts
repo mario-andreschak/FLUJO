@@ -80,6 +80,8 @@ export interface MeetingParticipant {
   fleet?: MeetingFleetParticipantTarget;
   /** The connected outside agent that answers, by its saved model (`modelId`). */
   a2a?: MeetingA2AParticipantTarget;
+  /** The picture of an agent that has one. The API adds it. */
+  picture?: string;
   /**
    * Nonidentifying tombstone for a participant whose Persona attribution was
    * erased. Archived participants are retained as meeting evidence but cannot
@@ -426,6 +428,8 @@ export interface MeetingCompletedEvent extends MeetingEventBase {
   reason?: string;
   /** Only this participant was asked, and has answered. */
   only?: string;
+  /** Set when neither a vote nor a person ended it: all rounds were held, or nobody had anything to add. */
+  endedBy?: 'rounds' | 'silence';
 }
 
 export interface MeetingCancelledEvent extends MeetingEventBase {
@@ -598,6 +602,16 @@ export type MeetingEvent =
   | MeetingBreakoutQueuedEvent
   | MeetingBreakoutStartedEvent
   | MeetingBreakoutCompletedEvent;
+
+/** An event as the chat of the meeting shows it, with the names of those it only knows by their ids. */
+export type MeetingNews = MeetingEvent & { names?: Record<string, string> };
+
+/** Something the person wrote down in a meeting. Nobody who takes part reads it. */
+export interface MeetingNote {
+  id: string;
+  content: string;
+  at: number;
+}
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 

@@ -2,6 +2,7 @@ import type { ReactNode, Ref } from 'react';
 import type { ShownWork } from '@/frontend/hooks/useShownWork';
 import type { FleetRunInfo } from '@/shared/fleetModels';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { MeetingNews } from '@/shared/types/meeting';
 import type {
   ChatRun, Matter, MessagePage, SeenMessage, SetupChange, StepLine,
 } from '@/shared/types/chatPage';
@@ -45,7 +46,9 @@ export type TalkSlot =
   /** Stands for the older messages once they were summarized for the AI. */
   | { kind: 'summary'; id: string; message: FlujoChatMessage }
   /** The person changed who answers, or with what. */
-  | { kind: 'setup'; id: string; change: SetupChange };
+  | { kind: 'setup'; id: string; change: SetupChange }
+  /** What happened in the meeting without anybody saying it. */
+  | { kind: 'meeting'; id: string; news: MeetingNews };
 
 /** A file the agent keeps with the chat. */
 export interface SavedFile {
@@ -128,6 +131,11 @@ export type TalkTarget =
   | { kind: 'workflow'; runId: string }
   | { kind: 'team'; teamId: string }
   | { kind: 'meeting'; id: string }
+  /** Who takes part in this meeting. */
+  | { kind: 'people' }
+  /** A new meeting of the same people that knows this one. */
+  | { kind: 'follow-up' }
+  | { kind: 'chat'; id: string; title: string }
   /** What the AI was sent for this message. */
   | { kind: 'request'; messageId: string };
 
@@ -169,6 +177,8 @@ export interface ReadingColumnProps {
   copied?: string;
   /** The past of this chat cannot be changed or branched: its agent remembers it. */
   onlyForward?: boolean;
+  /** This chat is a meeting: several speak in it, and what was said stays said. */
+  meeting?: { pictureOf: (name: string) => string | undefined };
   /** Cards at the end of the talk, below what waits for the person. */
   end?: ReactNode;
   renderSlot?: (slot: TalkSlot) => ReactNode;

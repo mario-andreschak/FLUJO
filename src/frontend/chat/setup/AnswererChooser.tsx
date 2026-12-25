@@ -2,6 +2,8 @@
 
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { InputAdornment, TextField, Typography } from '@mui/material';
+import CheckBoxOutlineBlankRounded from '@mui/icons-material/CheckBoxOutlineBlankRounded';
+import CheckBoxRounded from '@mui/icons-material/CheckBoxRounded';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { connectionLine, connectionOf } from '@/frontend/components/models/page/modelFacts';
@@ -25,11 +27,22 @@ interface Row {
 
 const CHOICES = 'choices';
 
-function Group({ title, rows, chosen, onChoose, more }: {
+interface Choosing {
+  /** The ids of those who are chosen. */
+  chosen: ReadonlySet<string>;
+  /** Any number can be chosen, and choosing one again lets it go. */
+  several?: boolean;
+  onChoose: (answerer: Answerer) => void;
+}
+
+function Mark({ several, isChosen }: { several: boolean; isChosen: boolean }) {
+  if (!several) return isChosen && <CheckRounded color="primary" fontSize="small" />;
+  return isChosen ? <CheckBoxRounded color="primary" fontSize="small" /> : <CheckBoxOutlineBlankRounded color="disabled" fontSize="small" />;
+}
+
+function Group({ title, rows, chosen, several = false, onChoose, more }: Choosing & {
   title: string;
   rows: readonly Row[];
-  chosen: Answerer;
-  onChoose: (answerer: Answerer) => void;
   more?: ReactNode;
 }) {
   if (!rows.length && !more) return null;
@@ -38,14 +51,15 @@ function Group({ title, rows, chosen, onChoose, more }: {
       <Typography component="h3" variant="body2" color="textSecondary" className={styles.groupTitle}>{title}</Typography>
       <div data-part={CHOICES}>
         {rows.map(({ answerer, name, about }) => {
-          const isChosen = answerer.id === chosen.id;
+          const isChosen = chosen.has(answerer.id);
           return (
             <div key={answerer.id} data-answerer={answerer.id}>
               <ItemRow
                 primary={name}
                 secondary={about && <CutText variant="inherit">{about}</CutText>}
                 selected={isChosen}
-                trailing={isChosen ? <CheckRounded color="primary" fontSize="small" /> : undefined}
+                checked={several ? isChosen : undefined}
+                trailing={<Mark several={several} isChosen={isChosen} />}
                 onSelect={() => onChoose(answerer)}
               />
             </div>
@@ -57,9 +71,9 @@ function Group({ title, rows, chosen, onChoose, more }: {
   );
 }
 
-export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
-  chosen: Answerer;
-  onChoose: (answerer: Answerer) => void;
+export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: Choosing & {
+  /** Stands above everybody as long as nobody is searched. */
+  meeting?: ReactNode;
   onConnect: () => void;
   onInOrder: () => void;
 }) {
@@ -96,7 +110,6 @@ export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
     event.preventDefault();
     event.currentTarget.parentElement?.querySelector<HTMLElement>(`[data-part=${CHOICES}] button`)?.click();
   };
-  const shared = { chosen, onChoose };
 
   return (
     <div className={styles.chooser}>
@@ -113,6 +126,7 @@ export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
           input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
         }}
       />
+      {!wanted && meeting}
       {needsAgent ? <NeedsAgent /> : (
         <Loaded from={ais} failed={t('chat.setup.aisNotLoaded')}>
           {models => (
@@ -120,23 +134,23 @@ export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
               title={t('chat.setup.ais')}
               rows={found(models.filter(model => !isFirstThisThenThat(model)).map(rowOfAi))}
               more={<QuietButton onClick={onConnect}>{t('chat.setup.connectAnother')}</QuietButton>}
-              {...shared}
+              {...choosing}
             />
           )}
         </Loaded>
       )}
       <Loaded from={agents} failed={t('chat.setup.agentsNotLoaded')}>
-        {choices => <Group title={t('chat.setup.agents')} rows={rows('agent', choices)} {...shared} />}
+        {choices => <Group title={t('chat.setup.agents')} rows={rows('agent', choices)} {...choosing} />}
       </Loaded>
       <Loaded from={agentsWithMemory} failed={t('chat.setup.memoryNotLoaded')}>
-        {choices => <Group title={t('chat.setup.agentsWithMemory')} rows={rows('memory', choices)} {...shared} />}
+        {choices => <Group title={t('chat.setup.agentsWithMemory')} rows={rows('memory', choices)} {...choosing} />}
       </Loaded>
       {ais.value && ais.value.filter(model => !isFirstThisThenThat(model)).length > 1 && (
         <Group
           title={t('chat.setup.inOrder')}
           rows={found(ais.value.filter(isFirstThisThenThat).map(rowOfOrder))}
           more={<QuietButton onClick={onInOrder}>{t('chat.setup.newOrder')}</QuietButton>}
-          {...shared}
+          {...choosing}
         />
       )}
     </div>

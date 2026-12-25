@@ -43,15 +43,15 @@ interface MessageActionsProps {
 
 export function MessageActions({ message, isMine, menuAt, onMenu }: MessageActionsProps) {
   const { t } = useI18n();
-  const { onAction, readAloud, copied, onlyForward } = useTalk();
+  const { onAction, readAloud, copied, onlyForward, meeting } = useTalk();
   const shown = (Object.keys(icons) as Array<keyof typeof icons>)
     .filter(action => action === 'copy' || (!onlyForward && (isMine || action !== 'edit')));
   const inMenu: Array<keyof typeof names> = [
-    ...(isMine ? [] : ['compare' as const]),
+    ...(isMine || meeting ? [] : ['compare' as const]),
     ...(canReadAloud() ? [readAloud === message.id ? 'stop-reading' as const : 'read-aloud' as const] : []),
-    message.disabled ? 'take-in' : 'leave-out',
+    ...(meeting ? [] : [message.disabled ? 'take-in' as const : 'leave-out' as const]),
     'copy-link',
-    ...(isMine ? [] : ['open-request' as const]),
+    ...(isMine || meeting ? [] : ['open-request' as const]),
   ];
   return (
     <div className={styles.actions} role="group" aria-label={t('chat.talk.actions')}>

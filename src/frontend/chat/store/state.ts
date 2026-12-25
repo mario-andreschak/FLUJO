@@ -16,6 +16,7 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatGoal } from '@/shared/types/chatGoal';
 import type { TodoEventItem } from '@/shared/types/execution/events';
+import type { MeetingRecord } from '@/shared/types/meeting';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import type { SecondOpinion } from '../api';
@@ -169,6 +170,8 @@ export interface ChatWork {
   teams?: readonly UltrateamView[];
   /** Other AIs that read the chat now. */
   opinions?: readonly SecondOpinion[];
+  /** How the meeting stands that this chat is. */
+  meeting?: MeetingRecord;
 }
 
 export interface ReadingPlace {
