@@ -88,6 +88,11 @@ export async function initializeNodeRuntime(): Promise<void> {
       startLoginRoaming();
     });
 
+    void untilItWorks('new versions', async () => {
+      const { startNewVersions } = await import('@/backend/services/newVersions');
+      await startNewVersions();
+    });
+
     // Enumerating all workspaces ensures inactive workspaces still arm
     // automations; slow MCP connections do not hold Next's readiness gate open.
     return untilItWorks('workspace initialization', async () => {

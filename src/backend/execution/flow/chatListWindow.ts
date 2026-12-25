@@ -3,6 +3,7 @@ import { isInChatList, type ChatPageWord, type ConversationListItem } from '@/sh
 import { conversationsChangedSince, serverLife, watchConversationIndex } from './conversationIndex';
 import { deletedRowMaker, openChats, rootOf, rowMaker } from './conversationList';
 import { loadConversationMarks } from './conversationMarks';
+import { runningBuild } from '@/backend/services/newVersions/installation';
 import { EXECUTION_STREAM_LIMITS, type ExecutionStreamSession } from './engine/executionStream';
 
 type ListWord = Extract<ChatPageWord, { type: 'list' }>;
@@ -99,7 +100,7 @@ export async function followChatList(
     first = await nextWord();
     if (Buffer.byteLength(JSON.stringify(first)) > EXECUTION_STREAM_LIMITS.maxQueueBytes / 2) first = undefined;
   }
-  say({ type: 'hello', data: { life: serverLife, pingEvery: PING_EVERY_MS, from: { list: first?.data.from ?? version } } });
+  say({ type: 'hello', data: { life: serverLife, build: runningBuild(), pingEvery: PING_EVERY_MS, from: { list: first?.data.from ?? version } } });
   if (first) say(first);
   const pings = setInterval(() => say({ type: 'ping', data: { from: { list: version } } }), PING_EVERY_MS);
   session.onCleanup(() => clearInterval(pings));

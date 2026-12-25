@@ -1,0 +1,49 @@
+/** How this FLUJO came onto the machine. `setup` is the Windows setup, `git` a copy of the source code. */
+export type InstallationKind = 'npm' | 'npx' | 'setup' | 'git' | 'desktop' | 'container';
+
+/** What changed in one version, in the words of its release notes. */
+export interface ReleaseNotes {
+  version: string;
+  changes: string[];
+}
+
+export interface NewestVersion {
+  version: string;
+  /** A Git copy: the state to renew to, and how many changes it is ahead. */
+  revision?: string;
+  changes?: number;
+  /** Newest first, with every version in between. */
+  notes: ReleaseNotes[];
+}
+
+/** Why renewing did not work, or the version before was started again. */
+export type RenewalProblem = 'offline' | 'noSpace' | 'noRights' | 'interrupted' | 'notStarted' | 'notReady';
+
+/** What the start page, Settings and the machines show about newer versions. */
+export interface VersionNews {
+  currentVersion: string;
+  kind: InstallationKind;
+  /** This installation looks for newer versions at all. */
+  looks: boolean;
+  /** "Say when there is a new version" is on. */
+  saysNew: boolean;
+  /** The person has not said anything about these notices yet. */
+  isFirst: boolean;
+  lookedAt?: string;
+  newest?: NewestVersion;
+  /** The person chose "Later" for this version. */
+  isLater: boolean;
+  /** FLUJO can renew itself; otherwise `command` does it. */
+  canRenew: boolean;
+  command?: string;
+  renewal?: { version: string; step: 'fetching' | 'restarting' };
+  /** Chats at work now, which go on after a restart. */
+  working: number;
+  problem?: { version: string; reason: RenewalProblem; detail: string };
+  /** The version that can be started again without fetching it. */
+  before?: string;
+  /** Which FLUJO answers; another one after it was renewed. */
+  build: string;
+}
+
+export type VersionAction = 'look' | 'renew' | 'later' | 'back' | 'say';

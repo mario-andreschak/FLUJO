@@ -20,6 +20,7 @@
     "snapshots/**/*",
     "storage/**/*",
     "workspaces/**/*",
+    "versions/**/*",
     "userdata/**/*",
     "**/__tests__/**",
     "**/__mocks__/**",

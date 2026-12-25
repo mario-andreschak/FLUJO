@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import type { ThreadOptions, TurnOptions } from '@openai/codex-sdk';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
+import { npmCli } from '@/utils/process/npmCli';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { bundledCodexExecutable } from './codexRestrictedProfile';
 import { startOwnedCodexAppServer, assertCodexOwnedProcessRegistration, CodexAppServerRpcError } from './codexAppServerProcess';
@@ -188,18 +189,6 @@ export async function qualifyCodexUpdate(executable: string, home: string): Prom
   await qualifyCodexConversation({ executable, home, signal, environment: codexUpdateEnvironment });
   signal.throwIfAborted();
   return compatibility;
-}
-
-async function npmCli(): Promise<string> {
-  const bin = path.dirname(process.execPath);
-  const candidates = [path.join(bin, 'node_modules/npm/bin/npm-cli.js'),
-    path.resolve(bin, '../lib/node_modules/npm/bin/npm-cli.js'), '/usr/share/nodejs/npm/bin/npm-cli.js',
-    ...(process.env.PATH ?? process.env.Path ?? '').split(path.delimiter)
-      .map(directory => path.join(directory, 'node_modules/npm/bin/npm-cli.js'))];
-  for (const candidate of candidates) {
-    if (await fs.stat(candidate).then(stat => stat.isFile(), () => false)) return candidate;
-  }
-  throw new Error('npm CLI is unavailable for Codex updates');
 }
 
 /** The downloaded release that has not passed its check yet; an unreadable note counts as none. */

@@ -206,6 +206,8 @@ memory-experiment-results.json
 /mcp-servers/browser/outputs/
 /mcp-servers/browser/*-evidence-*/
 /workspaces
+# Newer versions of FLUJO, fetched beside this copy
+/versions
 /accounts
 /antigravity
 /keys

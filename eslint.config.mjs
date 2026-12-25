@@ -19,6 +19,7 @@ export default defineConfig([
     '.next/**/*',
     'output/**/*',
     'userdata/**/*',
+    'versions/**/*',
   ]),
   {
     files: ['**/*.{js,jsx,ts,tsx}'],

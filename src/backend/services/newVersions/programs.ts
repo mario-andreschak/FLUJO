@@ -1,0 +1,59 @@
+import path from 'node:path';
+import { createMcpInstallerEnvironment } from '@/backend/services/mcp/installerEnvironment';
+import type { RenewalProblem } from '@/shared/types/newVersions';
+import { npmCli } from '@/utils/process/npmCli';
+import { runToEnd } from '@/utils/process/runToEnd';
+
+/** How this person's npm and Git reach the network. */
+const NETWORK_VARIABLES = /^(?:https?_proxy|all_proxy|no_proxy|node_extra_ca_certs|ssl_cert_(?:file|dir)|git_ssl_cainfo|npm_config_(?:registry|userconfig|globalconfig|cache|cafile|proxy|https_proxy|noproxy))$/i;
+
+/** Keeps FLUJO's keys and settings away from what npm and Git run. */
+export function programEnvironment(node = process.execPath): NodeJS.ProcessEnv {
+  const network = Object.entries(process.env).filter(([name]) => NETWORK_VARIABLES.test(name));
+  const environment = createMcpInstallerEnvironment();
+  return {
+    ...environment, ...Object.fromEntries(network),
+    PATH: [path.dirname(node), environment.PATH].join(path.delimiter),
+    GIT_TERMINAL_PROMPT: '0',
+    // The browser of the browser tool is fetched on its own: without it, the new version still works.
+    FLUJO_SKIP_PATCHRIGHT_DOWNLOAD: '1',
+  };
+}
+
+const PROBLEMS: Array<[RenewalProblem, RegExp]> = [
+  ['noSpace', /ENOSPC|EDQUOT|no space left|not enough space|disk full/i],
+  ['offline', /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ERR_SOCKET|could not resolve host|could not connect|failed to connect|unable to access/i],
+  ['noRights', /EACCES|EPERM|EROFS|permission denied|access is denied/i],
+];
+
+export class RenewalFailure extends Error {
+  constructor(readonly reason: RenewalProblem, detail: string) {
+    super(detail);
+    this.name = 'RenewalFailure';
+  }
+
+  static from(error: unknown): RenewalFailure {
+    if (error instanceof RenewalFailure) return error;
+    const detail = error instanceof Error ? error.message : String(error);
+    return new RenewalFailure(PROBLEMS.find(([, words]) => words.test(detail))?.[0] ?? 'notReady', detail);
+  }
+}
+
+const KEPT_OUTPUT = 4_000;
+
+const ending = ((globalThis as { __flujoVersionPrograms?: AbortController }).__flujoVersionPrograms ??= new AbortController());
+
+/** What npm and Git still do for a new version ends together with FLUJO. */
+export const endPrograms = () => ending.abort();
+
+export async function runProgram(program: string, args: string[], cwd: string, node?: string, extra?: Record<string, string>): Promise<string> {
+  const { code, output } = await runToEnd([program, ...args], { cwd, env: { ...programEnvironment(node), ...extra }, signal: ending.signal });
+  if (ending.signal.aborted) throw new RenewalFailure('interrupted', '');
+  if (code !== 0) throw RenewalFailure.from(output.trim().slice(-KEPT_OUTPUT) || `${path.basename(program)} ${args[0]} ended with ${code}.`);
+  return output;
+}
+
+export const runGit = (args: string[], cwd: string) => runProgram('git', args, cwd);
+
+export const runNpm = async (args: string[], cwd: string, node = process.execPath) =>
+  runProgram(node, [await npmCli(), ...args], cwd, node);
