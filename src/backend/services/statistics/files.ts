@@ -13,6 +13,7 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
  * runs/<day>.json.gz (every run, added up), columns/<day> (the same, laid
  * out for filters) and totals/<day>.jsonl. A finished month adds
  * months/<month>: its totals, without a filter and for each one often used.
+ * today.json.gz is today as far as it was added up.
  */
 const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.(jsonl|jsonl\.gz|json\.gz)$/;
 const DAY_MS = 86_400_000;
@@ -39,6 +40,7 @@ export const packedFile = (directory: string, day: string) => path.join(director
 export const runsFile = (directory: string, day: string) => path.join(directory, 'runs', `${day}.json.gz`);
 export const columnsFile = (directory: string, day: string) => path.join(directory, 'columns', day);
 export const totalsFile = (directory: string, day: string) => path.join(directory, 'totals', `${day}.jsonl`);
+export const todayFile = (directory: string) => path.join(directory, 'today.json.gz');
 export const monthFile = (directory: string, month: string) => path.join(directory, 'months', month);
 
 export const dayNumber = (day: string): number => Date.parse(`${day}T00:00:00.000Z`) / DAY_MS;
