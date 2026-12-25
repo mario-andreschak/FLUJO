@@ -418,7 +418,7 @@ describe('the chat of a helper in the panel', () => {
     server.purge('helper');
     const page = await show();
     await doing(() => page.details().open({ part: 'progress', item: helperChat }));
-    expect((await screen.findByRole('alert')).textContent).toContain('This chat was deleted');
+    expect((await screen.findByRole('alert')).textContent).toContain('This chat is not here');
     expect(screen.queryByText('Talk of helper')).toBeNull();
   });
 });

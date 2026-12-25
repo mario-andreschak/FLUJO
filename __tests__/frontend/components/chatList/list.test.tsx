@@ -459,6 +459,26 @@ describe('the search', () => {
   });
 });
 
+describe('the search with the keyboard', () => {
+  const field = () => screen.getByRole('searchbox', { name: 'Search chats' });
+
+  it('opens the first chat with Enter, but not while a word is put together', async () => {
+    await openPage(serverWith({ id: 'Invoice March' }, { id: 'Holiday' }));
+    await searchFor('invoice');
+    fireEvent.keyDown(field(), { key: 'Enter', keyCode: 229 });
+    expect(window.location.search).toBe('');
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(window.location.search).toBe('?conversation=Invoice+March');
+  });
+
+  it('goes to the chats it found with the arrow down', async () => {
+    await openPage(serverWith({ id: 'Invoice March' }, { id: 'Holiday' }));
+    await searchFor('holi');
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(linkOf('Holiday')).toHaveFocus();
+  });
+});
+
 describe('the search in what was said', () => {
   const said = (server: StandInServer, chat: string, content: string) => server.addMessage(chat, { id: `in ${chat}`, content });
 

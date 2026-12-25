@@ -98,4 +98,17 @@ describe('who answers', () => {
     await wait(100);
     expect(screen.getByRole('region', { name: says })).toBeTruthy();
   });
+
+  it('looks again by itself when it could not find out whether the agent works', async () => {
+    const { network } = await openTalk(undefined, on => {
+      on.changeSetup('chat', { ...standInSetup, answerer: { kind: 'memory', id: 'anna', name: 'Anna' } });
+      on.agents.set('anna', 'idle');
+    });
+    expect(screen.queryByRole('region', { name: /Anna/ })).toBeNull();
+    network.refuseNext('stateOfAgent', 503);
+    network.server.agents.set('anna', 'disabled');
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await wait(5_000);
+    expect(screen.getByRole('region', { name: /“Anna” is turned off/ })).toBeTruthy();
+  });
 });

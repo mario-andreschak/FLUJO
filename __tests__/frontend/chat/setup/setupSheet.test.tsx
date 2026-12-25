@@ -438,7 +438,8 @@ test('an AI that is ready after its page was left is in the list', async () => {
     ais: jest.fn(async () => [{ id: 'late', name: 'late', displayName: 'Late one', ApiKey: '' }]).mockResolvedValueOnce([]),
   });
   fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
-  fireEvent.click(await sheet.findByRole('button', { name: 'Connect another AI' }));
+  expect(sheet.queryByRole('button', { name: 'Connect another AI' })).toBeNull();
+  fireEvent.click(await sheet.findByRole('button', { name: 'Connect an AI' }));
   fireEvent.click(sheet.getByRole('button', { name: /^OpenRouter/ }));
   fireEvent.change(sheet.getByLabelText(/OpenRouter/, { selector: 'input' }), { target: { value: 'made-up' } });
   fireEvent.click(sheet.getByRole('button', { name: 'Connect' }));

@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useForkRef } from '@mui/material/utils';
 import { isPlainClick, Sidebar, useFrame } from '@/frontend/components/ui';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -57,6 +58,9 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
     setRenaming(undefined);
     if (title !== undefined) actions.rename(id, title);
   }, [actions]);
+  const region = useRef<HTMLElement>(null);
+  const regionRef = useForkRef(region, pointer.handlers.ref);
+  const firstChat = () => region.current?.querySelector<HTMLElement>('[data-chat] a');
   const { list } = shown;
   const isLooking = useChatStore(state => state.list.query.q !== undefined && (!state.said || state.said.isReading));
 
@@ -73,7 +77,7 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
               view.setText('');
             }}
           />
-        ) : <ListHead view={view} actions={actions} onChoose={choosing.begin} newChat={newChat} />}
+        ) : <ListHead view={view} actions={actions} onChoose={choosing.begin} newChat={newChat} firstChat={firstChat} />}
         below={(
           <>
             <ListProblems />
@@ -87,6 +91,7 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
             aria-label={t('chat.list.name')}
             {...pointer.handlers}
             {...focus.handlers}
+            ref={regionRef}
           >
             <FoundNote view={view} />
             {!shown.entries.length && (list.loaded && !isLooking

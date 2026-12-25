@@ -21,7 +21,7 @@ export { default as SettingRow } from './SettingRow';
 export type { SettingRowIds, SettingRowProps } from './SettingRow';
 export { default as QuietButton } from './QuietButton';
 export type { QuietButtonProps } from './QuietButton';
-export { default as MainButton } from './MainButton';
+export { default as MainButton, MainThingIsElsewhere } from './MainButton';
 export type { MainButtonProps } from './MainButton';
 export { default as CutText } from './CutText';
 export type { CutTextProps } from './CutText';

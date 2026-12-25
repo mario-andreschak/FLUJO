@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
@@ -24,16 +24,16 @@ import styles from './ChatPage.module.css';
 const nothingMore = () => undefined;
 
 /** One line above the talk: what this chat is, where it works, and what can be done with it. */
-export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onExport }: {
+export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onNotExported }: {
   chatId: string;
   onOpen: (chatId?: string) => void;
   onFind: () => void;
   onOpenSetup: (place: SetupPlace) => void;
-  /** Called when a file of the chat is asked for, and again with whether there is one. */
-  onExport: (worked?: boolean) => void;
+  /** Whether the last try to make a file of the chat did not work. */
+  onNotExported: (isSo: boolean) => void;
 }) {
   const { t, formatDate } = useI18n();
-  const { readMessages } = useChatActions();
+  const store = useChatActions();
   const row = useChatStore(({ rows }) => rows.get(chatId));
   const asker = useChatStore(({ rows }) => row?.parentConversationId && rows.get(row.parentConversationId));
   const setup = useChatStore(({ chats }) => chats.get(chatId)?.setup);
@@ -41,15 +41,19 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onExport }: {
   const { actions } = useListActions({ openedChat: chatId, addressOf: id => chatAddress(id), onOpen }, nothingMore);
   const renames = useId();
   const [isRenaming, setRenaming] = useState(false);
+  const isExporting = useRef(false);
   const [menuAt, setMenuAt] = useState<HTMLElement>();
   if (!row) return <header className={styles.head}><MenuButton /></header>;
 
   const can = actionsFor([row]);
   const exportTalk = async () => {
-    onExport();
-    const blob = await writtenTalk(chatId, row.title, readMessages, { t, formatDate }).catch(() => undefined);
+    if (isExporting.current) return;
+    isExporting.current = true;
+    onNotExported(false);
+    const blob = await writtenTalk(chatId, row.title, store, { t, formatDate }).catch(() => undefined);
     if (blob) saveFile({ blob, filename: fileNameOf(row.title) });
-    onExport(blob !== undefined);
+    onNotExported(!blob);
+    isExporting.current = false;
   };
   const more: MenuEntry[] = can.has('restore') ? [] : [
     { key: 'find', name: t('chat.find.title'), icon: <SearchRounded />, act: onFind },

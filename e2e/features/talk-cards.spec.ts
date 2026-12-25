@@ -66,6 +66,14 @@ test('everything that waits can be answered with the keyboard alone', async ({ p
   await expect(cards(page)).toHaveCount(5);
 });
 
+test('a double click answers one card, not also the next one that comes under the pointer', async ({ page }) => {
+  await open(page, 'needs-you');
+  const card = page.getByRole('region', { name: 'Delete this?' });
+  await card.getByRole('button', { name: 'Allow', exact: true }).dblclick({ delay: 60 });
+  await expect(card).toHaveCount(0);
+  await expect(cards(page)).toHaveCount(8);
+});
+
 test('words are found in a chat with 100,000 messages, and the place is loaded and marked', async ({ page }) => {
   await open(page, 'huge');
   await page.keyboard.press('Control+f');

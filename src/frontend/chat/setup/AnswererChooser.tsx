@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import partition from 'lodash/partition';
 import { InputAdornment, TextField, Typography } from '@mui/material';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
@@ -99,6 +100,14 @@ export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
     event.preventDefault();
     event.currentTarget.parentElement?.querySelector<HTMLElement>(`[data-part=${CHOICES}] button`)?.click();
   };
+  const [inOrder, single] = partition(ais.value, isFirstThisThenThat);
+  const fits = {
+    ais: found(single.map(rowOfAi)),
+    agents: rows('agent', agents.value ?? []),
+    memory: rows('memory', agentsWithMemory.value ?? []),
+    inOrder: found(inOrder.map(rowOfOrder)),
+  };
+  const areAllKnown = (needsAgent || ais.value) && agents.value && agentsWithMemory.value;
   const shared = { chosen, onChoose };
 
   return (
@@ -117,28 +126,31 @@ export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
           input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
         }}
       />
+      {areAllKnown && Object.values(fits).every(({ length }) => !length) && wanted && (
+        <Typography variant="body2" color="textSecondary" role="status">{t('chat.find.nothing')}</Typography>
+      )}
       {needsAgent ? <NeedsAgent /> : (
         <Loaded from={ais} failed={t('chat.setup.aisNotLoaded')}>
-          {models => (
+          {() => (
             <Group
               title={t('chat.setup.ais')}
-              rows={found(models.filter(model => !isFirstThisThenThat(model)).map(rowOfAi))}
-              more={<QuietButton onClick={onConnect}>{t('chat.setup.connectAnother')}</QuietButton>}
+              rows={fits.ais}
+              more={<QuietButton onClick={onConnect}>{t(single.length ? 'chat.setup.connectAnother' : 'chat.connect.title')}</QuietButton>}
               {...shared}
             />
           )}
         </Loaded>
       )}
       <Loaded from={agents} failed={t('chat.setup.agentsNotLoaded')}>
-        {choices => <Group title={t('chat.setup.agents')} rows={rows('agent', choices)} {...shared} />}
+        {() => <Group title={t('chat.setup.agents')} rows={fits.agents} {...shared} />}
       </Loaded>
       <Loaded from={agentsWithMemory} failed={t('chat.setup.memoryNotLoaded')}>
-        {choices => <Group title={t('chat.setup.agentsWithMemory')} rows={rows('memory', choices)} {...shared} />}
+        {() => <Group title={t('chat.setup.agentsWithMemory')} rows={fits.memory} {...shared} />}
       </Loaded>
-      {ais.value && ais.value.filter(model => !isFirstThisThenThat(model)).length > 1 && (
+      {single.length > 1 && (
         <Group
           title={t('chat.setup.inOrder')}
-          rows={found(ais.value.filter(isFirstThisThenThat).map(rowOfOrder))}
+          rows={fits.inOrder}
           more={<QuietButton onClick={onInOrder}>{t('chat.setup.newOrder')}</QuietButton>}
           {...shared}
         />

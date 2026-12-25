@@ -9,6 +9,7 @@ import { useGoing } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useAnimationFrame } from '@/frontend/hooks/timing';
 import { chatAddress, CONNECTED_CHATS } from '@/frontend/utils/chatAddresses';
+import { isPartOfWord } from '@/frontend/utils/keyboard';
 import { useChatStore } from '../store/react';
 import { FilterPanel } from './FilterPanel';
 import type { ListView } from './listView';
@@ -20,6 +21,8 @@ export interface ListHeadProps {
   actions: ListActions;
   onChoose: () => void;
   newChat: { href: string; onClick: (event: React.MouseEvent) => void };
+  /** The first chat the list shows now. */
+  firstChat: () => HTMLElement | null | undefined;
 }
 
 function NewChat({ newChat, onlyIcon = false }: Pick<ListHeadProps, 'newChat'> & { onlyIcon?: boolean }) {
@@ -34,7 +37,7 @@ function NewChat({ newChat, onlyIcon = false }: Pick<ListHeadProps, 'newChat'> &
 }
 
 /** New chat, the search and the menu of the list. */
-export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
+export function ListHead({ view, actions, onChoose, newChat, firstChat }: ListHeadProps) {
   const { t } = useI18n();
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const [filterAt, setFilterAt] = useState<HTMLElement | null>(null);
@@ -101,9 +104,13 @@ export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
             autoComplete="off"
             onChange={event => view.setText(event.target.value)}
             onKeyDown={event => {
-              if (event.key !== 'Escape') return;
+              if (isPartOfWord(event)) return;
+              if (event.key === 'Enter') firstChat()?.click();
+              else if (event.key === 'ArrowDown') firstChat()?.focus();
+              else if (event.key === 'Escape') endSearch();
+              else return;
+              event.preventDefault();
               event.stopPropagation();
-              endSearch();
             }}
           />
           <button type="button" className={styles.icon} aria-label={t('chat.list.endSearch')} onClick={endSearch}>

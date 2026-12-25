@@ -390,11 +390,11 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     sendBeside(chatId: string, message: MessageToSend) {
       send(chatId, { ...message, setup: firstMessage(chatId)?.setup });
     },
-    /** Waits for the messages on their way. False when the message that makes the chat was refused or taken back. */
     /** From then on a reload finds the messages on their way to this chat. */
     async areKept(chatId: string): Promise<void> {
       await Promise.all(messagesTo(chatId).map(sending => sending.kept));
     },
+    /** Waits for the messages on their way. False when the message that makes the chat was refused or taken back. */
     async isWithServer(chatId: string): Promise<boolean> {
       await lanes.idle([workLane(chatId)]);
       return firstMessage(chatId) === undefined && !takenBackChats.has(chatId);

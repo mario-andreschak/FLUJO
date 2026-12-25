@@ -15,7 +15,7 @@ export interface OpenedPlace {
 
 /** The chat the address names, and the ways to another one. */
 export function useOpenedChat() {
-  const { areKept, ask, changeDraft, findConnected } = useChatActions();
+  const { areKept, ask, changeDraft, findConnected, getState } = useChatActions();
   const params = useSearchOf(...CHAT_PAGES);
   const named = useMemo((): OpenedPlace => ({
     chatId: params.get('conversation') ?? undefined,
@@ -27,9 +27,10 @@ export function useOpenedChat() {
   useEffect(() => {
     const answerer = named.chatId === undefined ? answererOfLink(params) : undefined;
     if (!answerer) return;
-    changeDraft(NEW_CHAT, { setup: { answerer } });
+    const { options: _ofAnotherOne, ...setup } = getState().drafts.get(NEW_CHAT)?.setup ?? {};
+    changeDraft(NEW_CHAT, { setup: { ...setup, answerer } });
     writeAddress('replaceState', chatAddress(undefined, { details: named.details }));
-  }, [params, changeDraft, named]);
+  }, [params, changeDraft, getState, named]);
 
   /** Shows a chat, or without one the page for a new chat. */
   const open = useCallback((chatId?: string) => {

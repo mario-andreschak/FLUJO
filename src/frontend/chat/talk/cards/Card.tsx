@@ -16,7 +16,7 @@ import styles from './Cards.module.css';
 function useFocusStays(card: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const element = card.current;
-    const talk = element?.closest<HTMLElement>('[role="list"]');
+    const talk = element?.closest<HTMLElement>('[role="list"], [data-cards]');
     return () => {
       if (!element?.contains(document.activeElement)) return;
       const places = [...talk?.querySelectorAll<HTMLElement>('[data-asks], [data-message][tabindex]') ?? []];

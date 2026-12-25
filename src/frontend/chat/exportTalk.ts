@@ -22,13 +22,14 @@ function written(message: FlujoChatMessage, { t, formatDate }: Words): string[] 
 export async function writtenTalk(
   chatId: string,
   title: string,
-  readMessages: ChatStore['readMessages'],
+  { ask, readMessages }: Pick<ChatStore, 'ask' | 'readMessages'>,
   words: Words,
 ): Promise<Blob> {
   const newestFirst: string[] = [];
   let before: string | undefined;
   do {
-    const page = await readMessages(chatId, { limit: AT_ONCE, before });
+    const from = before;
+    const page = await ask(() => readMessages(chatId, { limit: AT_ONCE, before: from }));
     newestFirst.push(page.messages.flatMap(message => written(message, words)).map(part => `${part}\n\n`).join(''));
     before = page.before;
   } while (before !== undefined);

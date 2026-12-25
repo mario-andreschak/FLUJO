@@ -180,6 +180,16 @@ test('a way that fails says so and can be tried again', async () => {
   await waitFor(() => expect(server.gotText('Hello')).toBe(true));
 });
 
+test('a search for somebody who is not there says so', async () => {
+  await start();
+  fireEvent.click(await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' }));
+  const sheet = await sheetOf('Who answers');
+  await sheet.findByRole('button', { name: /^Shop/ });
+  expect(sheet.queryByText('Not found')).toBeNull();
+  fireEvent.change(sheet.getByRole('searchbox'), { target: { value: 'nobody is called this' } });
+  expect(sheet.getByText('Not found')).toBeTruthy();
+});
+
 test('Enter in the search takes the first one that was found, and nothing when nobody was', async () => {
   await start();
   await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { TicketsSection, useOpenTickets } from '@/frontend/components/Tickets/TicketsSection';
-import { QuietButton } from '@/frontend/components/ui';
+import { MainThingIsElsewhere, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useOptionalTheme } from '@/frontend/contexts/ThemeContext';
 import { Notices } from './setup/Notices';
@@ -33,7 +33,9 @@ export function StartNews({ onAsk, onOpenChat }: {
 
   return (
     <>
-      <WhatGoesOn renderMatter={matter => <MatterCard matter={matter} />} onOpenChat={onOpenChat} />
+      <MainThingIsElsewhere value={true}>
+        <WhatGoesOn renderMatter={matter => <MatterCard matter={matter} />} onOpenChat={onOpenChat} />
+      </MainThingIsElsewhere>
       <div className={styles.notices}><TicketsSection tickets={tickets} onAsk={onAsk} /></div>
       {landscapeMode !== 'off' && <QuietButton href="/world">{t('settings.worldOpen')}</QuietButton>}
       <div className={styles.notices}><Notices /></div>
