@@ -1,10 +1,12 @@
 /** A page shows what its address says at once, also while Next has not followed it yet. */
-import { act, renderHook } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen } from '@testing-library/react';
 import { usePageAddress } from '@/frontend/hooks/usePageAddress';
 import { useUsageAddress, USAGE_PAGE } from '@/frontend/components/usage/useUsageAddress';
+import { openAgent, serve } from '../components/AgentWithMemory/agentPageHarness';
 
 const asNextKnowsIt = new URLSearchParams();
-jest.mock('next/navigation', () => ({ useSearchParams: () => asNextKnowsIt }));
+jest.mock('next/navigation', () => ({ useRouter: () => ({}), useSearchParams: () => asNextKnowsIt }));
+jest.mock('@/frontend/components/shared/AllowanceBar', () => ({ __esModule: true, default: () => null }));
 
 it('opens, exchanges and closes with the click', async () => {
   window.history.replaceState(null, '', '/models');
@@ -26,6 +28,14 @@ it('filters the usage with the click', () => {
   const { result } = renderHook(() => useUsageAddress(USAGE_PAGE));
   act(() => result.current.change({ by: 'agents' }));
   expect(result.current.params.get('by')).toBe('agents');
+});
+
+it('shows another part of an agent with the click', async () => {
+  serve();
+  await openAgent();
+  fireEvent.click(screen.getByRole('tab', { name: 'Tasks' }));
+  expect(screen.getByRole('tab', { name: 'Tasks' })).toHaveAttribute('aria-selected', 'true');
+  expect(await screen.findByText('No tasks yet')).toBeInTheDocument();
 });
 
 it('leaves a page as it was while the person goes to another one', () => {

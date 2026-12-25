@@ -5,6 +5,7 @@ import { Stack, Typography } from '@mui/material';
 import { RecentlyDeletedMenu } from '@/frontend/components/trash/TrashActions';
 import { EmptyState, Fold, LongList, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { writeAddress } from '@/frontend/hooks/useSearchOf';
 import type { PersonaTaskSummary } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
 import { isGoalOpen } from '../agentStatus';
@@ -68,13 +69,13 @@ export default function Tasks({ section }: { section?: string }) {
         onClose={() => setAdding(null)}
         onAdded={(taskId) => {
           setAdding(null);
-          window.history.pushState(null, '', openHref(taskId));
+          writeAddress('pushState', openHref(taskId));
         }}
       />
       <GoalSheet open={adding === 'goal'} onClose={() => setAdding(null)} />
       <TaskSheet
         item={selected}
-        onClose={() => window.history.replaceState(null, '', hrefTo({ tab: 'tasks' }))}
+        onClose={() => writeAddress('replaceState', hrefTo({ tab: 'tasks' }))}
       />
     </Stack>
   );
