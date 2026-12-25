@@ -667,14 +667,14 @@ describe('MeetingEngine', () => {
       })),
     ]);
 
-    await expect(meetingEngine.start(meeting.id)).rejects.toThrow('FLUJO was restarted during this round, so not everybody could answer. Press "Continue meeting" to go on.');
+    await expect(meetingEngine.start(meeting.id)).rejects.toThrow('FLUJO was restarted during this round, so not everybody could answer.');
 
     expect(runFlowMock).not.toHaveBeenCalled();
     expect(await getMeeting(meeting.id)).toMatchObject({
       status: 'error',
       roundNumber: 1,
       activeRound: { id: roundId, status: 'error' },
-      error: translate('en', 'meetings.error.roundCutOff'),
+      error: translate('en', 'chat.meeting.why.roundCutOff'),
       errorCode: 'round-cut-off',
     });
     const events = await readMeetingEvents(meeting.id);

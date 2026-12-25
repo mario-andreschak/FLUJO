@@ -439,8 +439,8 @@ function startMeetingIntentHeartbeat(
 }
 
 const ANSWER_CUT_OFF = 'FLUJO was restarted before this answer came. Ask again.';
-const ROUND_CUT_OFF = 'FLUJO was restarted during this round, so not everybody could answer. Press "Continue meeting" to go on.';
-const WAITING_FOR_GUESTS = 'Waiting until everybody who was invited is free.';
+const ROUND_CUT_OFF = 'FLUJO was restarted during this round, so not everybody could answer.';
+const WAITING_FOR_GUESTS = 'It waits until everybody who was invited is free.';
 const AWAY = {
   gone: 'This agent is not there any more.',
   'switched-off': 'This agent is switched off.',
@@ -452,6 +452,18 @@ const ERROR_CODES: Readonly<Record<string, MeetingErrorCode>> = {
   [ROUND_CUT_OFF]: 'round-cut-off',
   [WAITING_FOR_GUESTS]: 'waiting-for-guests',
 };
+
+/** The name and the ability the person wants for somebody. A changed ability counts when the meeting goes on the next time. */
+function asWanted(
+  seat: MeetingParticipant,
+  { name, behaviorSlotKey, behaviorName }: Pick<CreateMeetingParticipantInput, 'name' | 'behaviorSlotKey' | 'behaviorName'>,
+  seats: readonly MeetingParticipant[],
+): Partial<MeetingParticipant> {
+  return {
+    name: freeName(name, seats.filter((other) => other !== seat && other.status !== 'left')),
+    ...(seat.personaId ? { behaviorSlotKey, behaviorName } : {}),
+  };
+}
 
 const ENDS = { rounds: 'Maximum rounds reached.', silence: 'All participants stayed silent.' } as const;
 
@@ -1960,6 +1972,10 @@ export class MeetingEngine {
       const leader = moderatorParticipantId ?? (participants ? undefined : meeting.moderatorParticipantId);
       meeting.moderatorParticipantId = meeting.participants.some((seat) => seat.id === leader && seat.status !== 'left') ? leader : undefined;
       for (const seat of meeting.participants) seat.role = seat.id === meeting.moderatorParticipantId ? 'moderator' : 'participant';
+      for (const wanted of participants ?? []) {
+        const seat = meeting.participants.find(({ id }) => id === wanted.id);
+        if (seat) Object.assign(seat, asWanted(seat, wanted, meeting.participants));
+      }
       meeting.policy = normalizeMeetingPolicy({ ...meeting.policy, ...policy });
       if (!meeting.moderatorParticipantId) meeting.policy.moderatorMode = 'none';
       return saveMeeting(meeting);
@@ -2153,7 +2169,10 @@ export class MeetingEngine {
         const freshPins = normalized.personaId ? await resolvePersonaBehaviorRevisionPins([participantInput]) : undefined;
         const behaviorRevisionId = normalized.personaId && (freshPins?.get(normalized.personaId) ?? pins.get(normalized.personaId));
         if (wasHere) {
-          Object.assign(wasHere, { status: 'idle', error: undefined, errorCode: undefined, ...(behaviorRevisionId ? { behaviorRevisionId } : {}) });
+          Object.assign(wasHere, {
+            ...asWanted(wasHere, normalized, meeting.participants),
+            status: 'idle', error: undefined, errorCode: undefined, ...(behaviorRevisionId ? { behaviorRevisionId } : {}),
+          });
         } else {
           normalized.name = freeName(normalized.name, meeting.participants.filter(({ status }) => status !== 'left'));
           if (behaviorRevisionId) normalized.behaviorRevisionId = behaviorRevisionId;
@@ -2410,7 +2429,7 @@ export class MeetingEngine {
         await this.emit(meeting, {
           type: 'meeting:paused',
           audience: 'public',
-          reason: 'FLUJO was restarted after this round. Press "Continue meeting" to go on.',
+          reason: 'FLUJO was restarted after this round.',
           eventId: `${meeting.id}:recovered:${meeting.activeRound!.id}`,
         });
         return saveMeeting(meeting);

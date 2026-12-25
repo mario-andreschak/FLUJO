@@ -124,6 +124,7 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
         return member && (
           <MemberPage
             member={member}
+            isWorking={isWorking}
             onChange={next => saveMembers(members.map(one => one === member ? next : one))}
             onAgain={() => {
               void saveMembers([...members, { ...member, id: uuid() }]);

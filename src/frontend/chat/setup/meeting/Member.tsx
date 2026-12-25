@@ -52,7 +52,12 @@ export function MemberRow({ member: { name }, picture, about, onOpen, onTakeOut 
   );
 }
 
-function Ability({ personaId, member, onChange }: { personaId: string; member: Member; onChange: (member: Member) => void }) {
+function Ability({ personaId, member, isWorking, onChange }: {
+  personaId: string;
+  member: Member;
+  isWorking: boolean;
+  onChange: (member: Member) => void;
+}) {
   const { t } = useI18n();
   const { startsOf } = useSetupServices();
   const read = useCallback((id: string) => startsOf({ kind: 'memory', id, name: '' }), [startsOf]);
@@ -61,6 +66,7 @@ function Ability({ personaId, member, onChange }: { personaId: string; member: M
       {abilities => abilities.length > 0 && (
         <Choice
           label={t('chat.setup.ability')}
+          help={isWorking ? t('chat.meeting.abilityNextTime') : undefined}
           standard={t('chat.setup.everything')}
           value={abilities.some(({ id }) => id === member.behaviorSlotKey) ? member.behaviorSlotKey : undefined}
           choices={abilities.map(({ id, name }) => ({ value: id, name }))}
@@ -74,8 +80,10 @@ function Ability({ personaId, member, onChange }: { personaId: string; member: M
 }
 
 /** What can be different about one of them in this meeting. */
-export function MemberPage({ member, onChange, onAgain, onTakeOut }: {
+export function MemberPage({ member, isWorking, onChange, onAgain, onTakeOut }: {
   member: Member;
+  /** Whether the meeting goes on right now. */
+  isWorking: boolean;
   /** Resolves with whether it is saved. */
   onChange: (member: Member) => Promise<boolean>;
   /** The same one takes part a second time. An agent with memory is only one. */
@@ -99,7 +107,7 @@ export function MemberPage({ member, onChange, onAgain, onTakeOut }: {
         onChange={event => typing.type(event.target.value)}
         onBlur={typing.leave}
       />
-      {personaId && <Ability personaId={personaId} member={member} onChange={next => void onChange(next)} />}
+      {personaId && <Ability personaId={personaId} member={member} isWorking={isWorking} onChange={next => void onChange(next)} />}
       <div className={styles.actions}>
         {!personaId && <QuietButton onClick={onAgain}>{t('chat.meeting.again')}</QuietButton>}
         <QuietButton onClick={onTakeOut}>{t('chat.meeting.takeOutHere')}</QuietButton>
