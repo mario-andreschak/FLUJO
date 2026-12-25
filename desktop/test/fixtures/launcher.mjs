@@ -13,6 +13,10 @@ if (play === 'shared') {
   process.exit(0);
 }
 if (play === 'broken') process.exit(3);
+if (play === 'link to nowhere') {
+  await say({ type: 'flujo:linkToNowhere', link: '/home/me/.flujo', target: '/media/disk/flujo' });
+  process.exit(1);
+}
 
 if (play === 'deaf') {
   const tool = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });

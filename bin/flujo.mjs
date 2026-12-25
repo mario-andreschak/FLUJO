@@ -35,6 +35,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import nextEnv from '@next/env';
 import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } from '../scripts/bootstrap-directory.mjs';
+import { LinkToNowhereError, prepareRealFolder } from '../scripts/canonical-data-root.mjs';
 import { isKept, keep } from './keeper.mjs';
 import { launcherPort, nextFreePort } from './launcher-port.mjs';
 import { endProcessTree } from './process-tree.mjs';
@@ -49,6 +50,20 @@ const argv = process.argv.slice(2);
 /** Before any settings file is read: a version started later reads them itself, as they are then. */
 const givenEnvironment = { ...process.env };
 
+/** Every link to the folder is followed once, here, so that the same folder is always the same FLUJO. */
+async function folderFor(purpose, directory) {
+  try { return prepareRealFolder(directory); }
+  catch (error) {
+    if (!(error instanceof LinkToNowhereError)) console.error(`[FLUJO] Could not create ${purpose} ${directory}:`, error);
+    else {
+      console.error(`[FLUJO] ${error.message}`);
+      const { link, target } = error;
+      await new Promise((resolve) => { if (process.connected) process.send({ type: 'flujo:linkToNowhere', link, target }, resolve); else resolve(); });
+    }
+    return process.exit(1);
+  }
+}
+
 // Where data lives when FLUJO_DATA_DIR is not set: ~/.flujo, or the folder an
 // installer chose (the Windows installer keeps data in its install folder).
 let defaultDataDir;
@@ -62,7 +77,7 @@ catch (error) {
 // never starts the server. See scripts/accounts-cli.mjs.
 if (argv[0] === 'users') {
   const usersBootstrapRoot = bootstrapDirectory(path.join(os.homedir(), '.flujo'));
-  fs.mkdirSync(usersBootstrapRoot, { recursive: true });
+  await folderFor('the settings folder', usersBootstrapRoot);
   loadBootstrapEnvironment(usersBootstrapRoot, false, nextEnv.loadEnvConfig);
   const { runAccountsCli } = await import(pathToFileURL(path.join(packageRoot, 'scripts', 'accounts-cli.mjs')).href);
   process.exit(await runAccountsCli(argv.slice(1), {
@@ -94,7 +109,7 @@ for (let index = 0; index < argv.length; index += 1) {
 // stack from the stable writable bootstrap directory before reading port/data
 // settings, so launcher-level variables work exactly like server-level ones.
 const bootstrapRoot = bootstrapDirectory(path.join(os.homedir(), '.flujo'));
-fs.mkdirSync(bootstrapRoot, { recursive: true });
+await folderFor('the settings folder', bootstrapRoot);
 loadBootstrapEnvironment(bootstrapRoot, false, nextEnv.loadEnvConfig);
 
 // --- args -----------------------------------------------------------------
@@ -120,13 +135,7 @@ catch { invalidPort(); }
 if (!process.env.FLUJO_DATA_DIR || process.env.FLUJO_DATA_DIR.trim().length === 0) {
   process.env.FLUJO_DATA_DIR = defaultDataDir;
 }
-try {
-  const { prepareCanonicalDataRoot } = await import(pathToFileURL(path.join(packageRoot, 'scripts', 'canonical-data-root.mjs')).href);
-  process.env.FLUJO_DATA_DIR = prepareCanonicalDataRoot(process.env.FLUJO_DATA_DIR);
-} catch (error) {
-  console.error(`[FLUJO] Could not create data directory ${process.env.FLUJO_DATA_DIR}:`, error);
-  process.exit(1);
-}
+process.env.FLUJO_DATA_DIR = await folderFor('the data folder', process.env.FLUJO_DATA_DIR);
 
 const { prepareLocalInstance, findLocalInstance, withLocalInstanceHostname, privateStorageFailureStage } = await import(pathToFileURL(path.join(packageRoot, 'scripts', 'local-instance.mjs')).href);
 

@@ -29,6 +29,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import nextEnv from '@next/env';
 import { loadBootstrapEnvironment } from './bootstrap-directory.mjs';
+import { LinkToNowhereError, prepareRealFolder } from './canonical-data-root.mjs';
 import { applyExposureRuntimeEnv, withExposureHostname } from './exposure-mode.mjs';
 import { prepareLocalInstance, withLocalInstanceHostname, privateStorageFailureStage } from './local-instance.mjs';
 import { isKept, keep } from '../bin/keeper.mjs';
@@ -194,11 +195,19 @@ function keeperOf(args, givenEnvironment) {
   };
 }
 
+/** Without a folder of its own FLUJO keeps the data beside the program, which can be reached through a link too. */
+function followLinksToData() {
+  const wanted = process.env.FLUJO_DATA_DIR?.trim() || process.cwd();
+  const real = prepareRealFolder(wanted);
+  if (real !== process.cwd()) process.env.FLUJO_DATA_DIR = real;
+}
+
 /** Spawn `next <passthroughArgs>` with the TLS-configured env and forward its exit. */
 async function launchNext(passthroughArgs) {
   const runtimeEnvDirectory = process.env.FLUJO_CONTAINER ? '/app/data' : process.cwd();
   const givenEnvironment = { ...process.env };
   loadLaunchEnvironment(runtimeEnvDirectory, passthroughArgs[0] === 'dev');
+  followLinksToData();
   const keeper = isKept() ? undefined : keeperOf(passthroughArgs, givenEnvironment);
   if (await keeper?.isAnotherChosen()) {
     endAs(await keeper.keep());
@@ -264,7 +273,8 @@ const isMain = import.meta.url === pathToFileURL(process.argv[1] ?? '').href;
 if (isMain) {
   launchNext(process.argv.slice(2)).catch((error) => {
     const stage = privateStorageFailureStage(error);
-    console.error(`[FLUJO] Could not prepare a private local instance.${stage ? ` Storage stage: ${stage}.` : ''}`);
+    if (error instanceof LinkToNowhereError) console.error(`[FLUJO] ${error.message}`);
+    else console.error(`[FLUJO] Could not prepare a private local instance.${stage ? ` Storage stage: ${stage}.` : ''}`);
     process.exitCode = 1;
   });
 }

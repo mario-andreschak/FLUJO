@@ -287,7 +287,7 @@ export async function prepareLocalInstance({ env = process.env, args = [], appRo
   if (workspaceRelative === '' || (workspaceRelative !== '..' && !workspaceRelative.startsWith(`..${path.sep}`) && !path.isAbsolute(workspaceRelative))) {
     throw new Error('Local instance discovery must remain outside workspace snapshots.');
   }
-  const directory = await ensurePrivateDirectory(requestedDirectory);
+  const directory = await ensurePrivateDirectory(resolvedDirectory);
   const instanceId = randomUUID();
   childEnv.FLUJO_LOCAL_INSTANCE_ID = instanceId;
   childEnv.FLUJO_LOCAL_INSTANCE_ORIGIN = origin;

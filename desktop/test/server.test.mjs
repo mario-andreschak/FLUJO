@@ -88,6 +88,13 @@ test('says so when FLUJO keeps ending, and tries again when asked', async (t) =>
   await reach('ready');
 });
 
+test('says which link to the data leads nowhere, after waiting for the disk behind it', async (t) => {
+  const { server, reach, starts } = await playing(t, 'link to nowhere');
+  server.start();
+  assert.deepEqual((await reach('failed')).broken, { link: '/home/me/.flujo', target: '/media/disk/flujo' });
+  assert.equal(await starts(), 'xxxx');
+});
+
 test('ends a FLUJO that does not react to the stop message, with the tools it started', async (t) => {
   const { server, reach, logFile } = await playing(t, 'deaf');
   server.start();

@@ -155,10 +155,10 @@ function showState(state) {
   setTimeout(() => { if (window && shownState === title) load(t('startingSlow')); }, SLOW_START_MS);
 }
 
-async function explainFailure() {
+async function explainFailure({ broken }) {
   show();
   const { response } = await dialog.showMessageBox(window, {
-    type: 'error', title: 'FLUJO', message: t('failedTitle'), detail: t('failedDetail'), buttons: [t('tryAgain'), t('showLog'), t('quit')], defaultId: 0, cancelId: 0, noLink: true,
+    type: 'error', title: 'FLUJO', message: t('failedTitle'), detail: broken ? t('linkToNowhere', broken) : t('failedDetail'), buttons: [t('tryAgain'), t('showLog'), t('quit')], defaultId: 0, cancelId: 0, noLink: true,
   });
   if (response === 2) { app.quit(); return; }
   if (response === 1) actions.showLog();
@@ -256,7 +256,7 @@ async function startServer() {
   server.on('state', (state) => {
     note(`FLUJO: ${JSON.stringify(state)}`);
     showState(state);
-    if (state.name === 'failed') void explainFailure();
+    if (state.name === 'failed') void explainFailure(state);
     if (state.name === 'ready' && !state.shared) void fetchToolBrowserOnce(environment);
   });
   server.start();

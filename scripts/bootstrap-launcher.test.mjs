@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-// FLUJO refuses a data folder behind a link, which is what macOS gives as its temporary folder.
+// FLUJO names the real place of its data, and the temporary folder of macOS is a link.
 const temporaryRoot = realpathSync.native(os.tmpdir());
 const repository = fileURLToPath(new URL('../', import.meta.url));
 function fixture(t) {
@@ -203,6 +203,65 @@ for (const entry of ['npm', 'next']) {
     });
   }
 }
+
+const linkTo = (target, link) => symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+
+for (const entry of ['npm', 'next']) {
+  test(`${entry} works with the real place of data behind a link, also when a folder above it is the link`, t => {
+    const f = fixture(t);
+    const disk = path.join(f.root, 'big disk'), link = path.join(f.root, 'my link');
+    mkdirSync(path.join(disk, 'flujo'), { recursive: true });
+    linkTo(disk, link);
+    f.env.FLUJO_DATA_DIR = path.join(link, 'flujo');
+    assert.equal(witness(f.run(entry)).data, path.join(disk, 'flujo'));
+    f.env.FLUJO_DATA_DIR = path.join(link, 'new');
+    assert.equal(witness(f.run(entry)).data, path.join(disk, 'new'));
+  });
+  test(`${entry} starts no empty FLUJO while the disk behind the link is not there`, t => {
+    const f = fixture(t);
+    const disk = path.join(f.root, 'big disk'), link = path.join(f.root, 'my link');
+    mkdirSync(disk);
+    linkTo(disk, link);
+    rmSync(disk, { recursive: true });
+    f.env.FLUJO_DATA_DIR = path.join(link, 'flujo');
+    const result = f.run(entry);
+    assert.equal(result.status, 1);
+    assert.ok(result.stderr.includes(`${link} is a link to ${disk}, which is not there.`), result.stderr);
+    assert.ok(!result.stdout.includes('BOOTSTRAP_CHILD'));
+    assert.equal(existsSync(disk), false);
+  });
+}
+
+test('a FLUJO started through a link finds the one that already works with the same folder', async (t) => {
+  const f = fixture(t);
+  writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
+    const proofs = import(${JSON.stringify(pathToFileURL(path.join(f.app, 'scripts/local-instance.mjs')).href)});
+    require('node:http').createServer(async (request, response) => {
+      const nonce = new URL(request.url, 'http://localhost').searchParams.get('nonce');
+      response.end(JSON.stringify(nonce && (await proofs).createLocalInstanceProof(nonce)));
+    }).listen(Number(process.argv[process.argv.indexOf('-p') + 1]), '127.0.0.1');
+    process.on('message', () => process.exit());
+    process.on('disconnect', () => process.exit());
+  `);
+  const start = (environment) => spawn(process.execPath, ['bin/flujo.mjs', '--no-open', '--port', '43554'], {
+    cwd: f.app, env: { ...f.env, FLUJO_DESKTOP: '1', ...environment }, stdio: ['ignore', 'pipe', 'inherit', 'ipc'], windowsHide: true,
+  });
+  const isRegistered = () => existsSync(f.env.FLUJO_LOCAL_INSTANCE_DIR) && readdirSync(f.env.FLUJO_LOCAL_INSTANCE_DIR).some((name) => name.endsWith('.json'));
+  const first = start({});
+  t.after(() => { first.kill('SIGKILL'); });
+  const [starting] = await once(first, 'message');
+  first.stdout.resume();
+  while (!isRegistered()) await delay(20);
+  const link = path.join(f.root, 'my link');
+  linkTo(f.env.FLUJO_DATA_DIR, link);
+  const second = start({ FLUJO_DATA_DIR: link });
+  t.after(() => { second.kill('SIGKILL'); });
+  const [message] = await once(second, 'message');
+  assert.deepEqual(message, { type: 'flujo:running', url: starting.url });
+  const ended = once(first, 'exit');
+  first.send({ type: 'flujo:stop' });
+  await ended;
+});
 
 function startForDesktop(t) {
   const f = fixture(t);

@@ -41,7 +41,7 @@ export async function endTree(child, { group = false } = {}) {
  *   { name: 'starting' }
  *   { name: 'ready', url, shared }   shared: another FLUJO that was already running with the same data
  *   { name: 'restarting', attempt }  it ended by itself and is started again after a short wait
- *   { name: 'failed', code }         it kept ending; start() tries again
+ *   { name: 'failed', code, broken }  it kept ending; start() tries again. broken: the link to its data that leads nowhere
  *   { name: 'stopped' }
  */
 export class FlujoServer extends EventEmitter {
@@ -87,9 +87,10 @@ export class FlujoServer extends EventEmitter {
     closeSync(log);
     this.#child = child;
     let shared = false;
+    let broken;
     const ended = (code) => {
       if (this.#child === child) this.#child = null;
-      if (current() && !shared) this.#endedByItself(code);
+      if (current() && !shared) this.#endedByItself(code, broken);
     };
     child.once('error', () => ended(null));
     // What it said last, such as "already running", can still be on its way when the exit is seen.
@@ -102,7 +103,8 @@ export class FlujoServer extends EventEmitter {
       if (message?.type === 'flujo:running') {
         shared = true;
         void this.#waitUntilReady(round, message.url, true);
-      } else if (message?.type === 'flujo:starting') void this.#waitUntilReady(round, message.url, false);
+      } else if (message?.type === 'flujo:linkToNowhere') broken = { link: message.link, target: message.target };
+      else if (message?.type === 'flujo:starting') void this.#waitUntilReady(round, message.url, false);
     });
   }
 
@@ -124,7 +126,7 @@ export class FlujoServer extends EventEmitter {
     if (round === this.#round) this.start();
   }
 
-  #endedByItself(code) {
+  #endedByItself(code, broken) {
     const round = ++this.#round;
     if (this.#readyAt && Date.now() - this.#readyAt >= this.#timing.stableMs) this.#failures = 0;
     this.#readyAt = 0;
@@ -132,7 +134,7 @@ export class FlujoServer extends EventEmitter {
     this.#failures += 1;
     if (wait === undefined) {
       this.#failures = 0;
-      this.#set({ name: 'failed', code });
+      this.#set({ name: 'failed', code, ...(broken && { broken }) });
       return;
     }
     this.#set({ name: 'restarting', attempt: this.#failures });
