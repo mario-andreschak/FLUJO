@@ -20,3 +20,8 @@ export function leadTo(path: string, asked: Asked, usual?: Record<string, string
 export async function toAutomations({ searchParams }: OldAddressProps, view?: 'day'): Promise<never> {
   leadTo('/automation/triggers', await searchParams, view && { view });
 }
+
+/** Leads an address from before to its place on the page Agents. */
+export async function toAgents({ searchParams }: OldAddressProps, place: Record<string, string>): Promise<never> {
+  leadTo('/flows', { ...place, ...await searchParams, ...place });
+}
