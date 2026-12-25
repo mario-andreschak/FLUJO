@@ -34,8 +34,9 @@ observes real process termination and fresh-state recovery at a completed model
 turn's durable debugger pause. It uses a source transpile loader, following the
 existing Persona fixture's import-only dependency mapping; catalogue/key lookup
 and the ordinary authority callback are controlled. It starts no MCP child.
-This does not prove worker admission, recovery during an uncertain external
-effect, an installed release, every provider adapter, or an external MCP server.
+What happens to a tool call that was cut off is proven by
+`goesOnByItselfProcess.test.ts` ([Work goes on by itself](goes-on-by-itself.md)).
+This does not prove worker admission, an installed release, every provider adapter, or an external MCP server.
 Those need separate observations at the accepted combined revision. The fixture
 watchdog is not an agreed performance budget. Human maintenance and independent
 scorecard acceptance remain separate.

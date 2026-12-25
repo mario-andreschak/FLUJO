@@ -51,6 +51,9 @@ always, or never. Closing the lid or choosing sleep still puts the computer to s
 - On Linux this needs a desktop with `gnome-session-inhibit`, `kde-inhibit` or `systemd-inhibit`; GNOME and KDE bring
   theirs along. A server and a container do not fall asleep by themselves, so FLUJO does nothing there.
 
+When you close FLUJO, or it crashes, its agents go on where they were at the next start.
+Only a step that may already have happened asks you first.
+
 ## When something goes wrong
 
 | What you see | Try this |

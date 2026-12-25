@@ -115,10 +115,10 @@ The gate never says yes on its own.
 
 - Calls that wait in a saved pause are still waiting after a restart.
 - FLUJO saves an approval before the tool starts: the call leaves the card and
-  the saved batch. If FLUJO stopped while an approved tool was running, the call
-  is not offered again; the conversation shows the interruption on its error
-  line and the AI reads that the tool was interrupted. An attempt that failed
-  half way is settled the same way at once, with the result "This approved tool
+  the saved batch. If FLUJO stopped while an approved tool was running, the approval
+  is used up and the chat asks whether the call happened: "It happened, go on",
+  "Do it again" or "Stop" ([Work goes on by itself](../architecture/goes-on-by-itself.md)).
+  An attempt that failed half way is settled at once, with the result "This approved tool
   call was interrupted … so FLUJO did not run it again".
 - This is stored in the shape every FLUJO version reads (the call is no longer
   in the waiting batch), so going back to an older version cannot run such a

@@ -1,0 +1,26 @@
+# Work that was cut off goes on by itself, and what may have happened already is never done again without the person
+
+A closed FLUJO, a used-up plan or an AI that did not answer ended a run, and the person
+had to write "go on". What a tool had done was gone with it, so the AI did it again.
+
+- A call is written down before it runs, and its result as soon as it is there. Every AI
+  program goes through `runToolRound` or `liveModelProjection` for that.
+- A tool of FLUJO that changes nothing, or gives the same result when it runs twice, is
+  listed in `ownToolEffects.ts`. What is not listed asks the person after a crash.
+- Never end a run because an AI takes no work for now, and never count the tries.
+  `nextTryOf` says when it is asked again.
+- What comes back while FLUJO closes is no result (`isClosing`).
+- Never save the chat of a run whose FLUJO may still live. `takeOverInterruptedRun` decides
+  that, and only one FLUJO gets it.
+- Whoever waits for the end of a run waits until its chat is at rest (`whenAtRest`,
+  `bringResult`), not until `runFlow` returns.
+
+How it works: `docs/architecture/goes-on-by-itself.md`.
+
+Enforced by:
+- `__tests__/flow/goesOnByItselfProcess.test.ts`
+- `__tests__/flow/waitingForPerson.test.ts`
+- `__tests__/flow/whenToAskAgain.test.ts`
+- `__tests__/chat/memoryAgentGoesOn.test.ts`
+- `takeOverInterruptedRun` in `src/backend/execution/flow/interruptedRun.ts`
+- `nextTryOf` in `src/backend/execution/flow/whenToAskAgain.ts`
