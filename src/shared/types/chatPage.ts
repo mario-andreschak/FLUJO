@@ -251,6 +251,8 @@ export interface ChatSearchAnswer {
   nextCursor?: string;
   /** Below 1 while the server still reads older chats: there may be more. */
   indexed?: number;
+  /** Chats without a hit of which not everything could be read, so the words may stand there. */
+  unread?: Array<{ id: string; title: string }>;
 }
 
 export interface DeleteAnswer extends ChangeAnswer {

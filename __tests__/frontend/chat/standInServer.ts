@@ -676,6 +676,8 @@ export class StandInServer {
 
   /** Below 1 while this server still reads older chats. */
   indexed = 1;
+  /** Chats that this server cannot read to their end. */
+  readonly unread = new Set<string>();
 
   searchChats({ q, limit = 60, cursor = '0', ...filter }: Parameters<ChatPageApi['searchChats']>[0]): ChatSearchAnswer {
     const words = searchWords(q);
@@ -694,6 +696,7 @@ export class StandInServer {
       hits: found.slice(Number(cursor), end),
       ...(end < found.length ? { nextCursor: String(end) } : {}),
       ...(this.indexed < 1 ? { indexed: this.indexed } : {}),
+      ...(this.unread.size > 0 ? { unread: [...this.unread].map(id => ({ id, title: this.row(id)!.title })) } : {}),
     });
   }
 
