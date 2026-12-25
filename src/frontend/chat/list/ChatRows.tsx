@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMediaQuery } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { machineInId } from '@/shared/types/chatPage';
 import { useChatActions } from '../store/react';
 import { ChatRow } from './ChatRow';
 import { CutNameHint } from './CutNameHint';
@@ -92,8 +93,9 @@ export function ChatRows(props: ChatRowsProps) {
     else if (part === 'check') choosing.toggle(id);
     else {
       event.preventDefault();
-      if (!isHelper && event.shiftKey) choosing.chooseUpTo(id, openedChat);
-      else if (!isHelper && (event.ctrlKey || event.metaKey || choosing.isChoosing)) choosing.toggle(id);
+      const canBeChosen = !isHelper && !machineInId(id);
+      if (canBeChosen && event.shiftKey) choosing.chooseUpTo(id, openedChat);
+      else if (canBeChosen && (event.ctrlKey || event.metaKey || choosing.isChoosing)) choosing.toggle(id);
       else {
         choosing.setStart(id);
         props.onOpen(...placeOf(id));

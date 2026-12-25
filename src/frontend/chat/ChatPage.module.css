@@ -124,6 +124,20 @@
   bottom: 8px;
 }
 
+.cards {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.cards > div {
+  display: grid;
+  gap: 16px;
+  max-width: 808px;
+  margin: 0 auto;
+  padding: 8px 24px 16px;
+}
+
 .problem {
   display: flex;
   flex: none;
@@ -141,7 +155,48 @@
   order: -1;
 }
 
+.quiet,
+.elsewhere {
+  color: var(--text-2);
+}
+
+.quiet,
+.elsewhere > p {
+  margin: 0;
+}
+
+.elsewhere {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 12px 0 16px;
+  border-top: 1px solid var(--line);
+}
+
+.elsewhere > p {
+  flex: 1 1 260px;
+  overflow-wrap: anywhere;
+}
+
+.elsewhere > button {
+  margin-inline: -12px;
+}
+
+.elsewhere > [role="alert"] {
+  flex: 1 1 100%;
+}
+
 @media (max-width: 999px) {
+  .elsewhere {
+    width: auto;
+    margin-inline: 24px;
+  }
+
   .head {
     padding: 0 8px;
   }
@@ -158,5 +213,9 @@
 @media (max-width: 599.95px) {
   .where {
     display: none;
+  }
+
+  .cards > div {
+    padding: 4px 16px 16px;
   }
 }

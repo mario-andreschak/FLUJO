@@ -24,6 +24,7 @@ type WaitingChat = Readonly<Omit<SharedState, 'messages'>>;
 /** The chat that asked and the matter in it. It stays the same until the matter ends. */
 const matterId = (conversationId: string, inputId: string) => `${conversationId}~${inputId}`;
 
+/** The chat of a matter, or the linked machine it waits on. */
 export const chatOfMatter = (id: string): string => id.slice(0, id.indexOf('~'));
 
 /** The cards a chat shows: what it saved, and what a run asks that saves no chat of its own. */
@@ -149,17 +150,27 @@ export async function chatsThatAsk(): Promise<Set<string>> {
   ]);
 }
 
-/** What is open in one chat, not in its helpers. `onlyHere`: only the person at this computer sees and answers it, as all that a Persona asks. */
-export async function openMattersOf(id: string): Promise<{ matters: Matter[]; onlyHere: boolean }> {
-  const row = (await openConversationIndex()).get(id);
+/**
+ * What is open in one chat, not in its helpers. `onlyHere`: only the person at this computer sees and answers it, as
+ * all that a Persona asks. `standsFor`: the ids at the end of the matters of linked machines it asks for.
+ */
+export async function openMattersOf(id: string): Promise<{ matters: Matter[]; onlyHere: boolean; standsFor?: string[] }> {
+  const chats = await openConversationIndex();
+  const row = chats.get(id);
   const live = liveInputs(id);
   if (!row?.waitingFor && live.length === 0) return { matters: [], onlyHere: false };
   const state = await waitingChat(id);
   const saved = state && row?.waitingFor ? mattersOf(id, state, row.waitingSince) : [];
   const unsaved = live.filter((input) => !saved.some((matter) => matter.id === matterId(id, input.id)));
+  const matters = [...saved, ...unsaved.map((input) => matterOf(id, state, state?.pendingInputs?.find((known) => known.id === input.id) ?? input))];
   return {
-    matters: [...saved, ...unsaved.map((input) => matterOf(id, state, state?.pendingInputs?.find((known) => known.id === input.id) ?? input))],
+    matters: matters.map((matter) => {
+      const chatTitle = chats.get(matter.chat)?.title;
+      return chatTitle && chatTitle !== matter.title ? { ...matter, chatTitle } : matter;
+    }),
     onlyHere: !state || isPersonaOwnedConversationState(state),
+    standsFor: state?.pendingInputs?.flatMap((input) =>
+      input.kind === 'approval' && input.standsFor && !input.helper ? [matterId(input.standsFor.machineId, input.standsFor.toolCallId)] : []),
   };
 }
 

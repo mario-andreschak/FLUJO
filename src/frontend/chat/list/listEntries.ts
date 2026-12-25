@@ -1,7 +1,7 @@
 import groupBy from 'lodash/groupBy';
 import partition from 'lodash/partition';
 import { chatGroupOf, chatTimeOf, sourceOf, type ConversationListItem } from '@/shared/types/chatPage';
-import { startOfDay } from './rowFacts';
+import { startOfDay } from '../store/timeWords';
 
 export type GroupBy = 'day' | 'folder' | 'agent' | 'source';
 

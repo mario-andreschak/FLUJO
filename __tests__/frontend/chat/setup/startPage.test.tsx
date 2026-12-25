@@ -567,3 +567,13 @@ test('a chat whose folder is gone says so until the folder is back, and offers a
   fireEvent.focus(window);
   await waitFor(() => expect(screen.queryByText(/cannot be found/)).toBeNull());
 });
+
+test('what waits on another machine stands on Start with the name of the machine', async () => {
+  const server = new StandInServer();
+  server.askElsewhere({ id: 'm_studio', name: 'Studio' }, 'Trip', 'question');
+  await start({ server });
+  const card = await screen.findByRole('group', { name: 'Trip' });
+  expect(card.textContent).toMatch(/Studio.*Which one\?/);
+  fireEvent.click(within(card).getByRole('button', { name: 'Trip' }));
+  expect(new URLSearchParams(window.location.search).get('conversation')).toBe('m_studio~Trip');
+});

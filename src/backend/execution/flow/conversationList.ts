@@ -25,7 +25,8 @@ import { executionEventBus } from './engine/ExecutionEventBus';
 import { hasAllAnswers } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { hasRunHere } from './runsHere';
-import { conversationSidebarTitle, lineOf, savedWaitOf, waitOfQuestions, type ChatWait } from './summarizeConversation';
+import { lineOf } from '@/shared/utils/lineOf';
+import { conversationSidebarTitle, savedWaitOf, waitOfQuestions, type ChatWait } from './summarizeConversation';
 import { listLiveApprovals } from './toolApprovalRegistry';
 
 /** Which chats somebody may see, and which chat is the helper of which. */

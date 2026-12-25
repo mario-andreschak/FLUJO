@@ -18,7 +18,8 @@ import { isConversationDeleted } from './cancellation';
 import { conversationStateFiles, conversationSummaryFiles } from './conversationFiles';
 import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { readConversationNews, type ConversationNews } from './conversationNews';
-import { chatFolderOf, lineOf, summarizeConversation, withSummaryMessages } from './summarizeConversation';
+import { lineOf } from '@/shared/utils/lineOf';
+import { chatFolderOf, summarizeConversation, withSummaryMessages } from './summarizeConversation';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/conversationIndex');

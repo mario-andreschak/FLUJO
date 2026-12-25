@@ -93,7 +93,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
         aria-current={props.current ? 'page' : undefined}
         aria-labelledby={`${nameId} chat-${id}-sign chat-${id}-second`}
       />
-      {props.choosing && !helper && (
+      {props.choosing && !helper && !row.elsewhere && (
         <input
           type="checkbox"
           className={`${styles.checkbox} ${styles.touchable}`}

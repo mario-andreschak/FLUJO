@@ -39,7 +39,8 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     machine?.details ?? error.message, error.code, error.httpStatus && `HTTP ${error.httpStatus}`,
     error.details && JSON.stringify(error.details, null, 2),
   ].filter(Boolean).join('\n');
-  const canSignIn = kind === 'authentication' || kind === 'authorization' || kind === 'configuration';
+  const isHere = !matter.machine;
+  const canSignIn = isHere && (kind === 'authentication' || kind === 'authorization' || kind === 'configuration');
   const [first, ...others] = matter.actions;
   const words = (action: string) => actions[action] ? t(actions[action]) : action;
   return (
@@ -60,7 +61,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
           {others.map(action => (
             <QuietButton key={action} onClick={() => answer({ action })}>{words(action)}</QuietButton>
           ))}
-          {error && offers('retry') && button}
+          {error && isHere && offers('retry') && button}
         </>
       )}
     >

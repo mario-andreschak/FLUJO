@@ -24,6 +24,7 @@ import { findMessage } from './messagePages';
 /** A sentence for the person: a key of the catalogs. `detail` is technical and belongs behind "Details". */
 export interface ChatProblem {
   key: TranslationKey;
+  values?: Readonly<Record<string, string>>;
   detail?: string;
   /** Where it is said when the thing it is about is gone. */
   chats?: readonly string[];
@@ -204,6 +205,8 @@ export interface ChatPageState {
   doing: ReadonlyMap<string, ChatDoing>;
   openedChat?: string;
   matters: ReadonlyMap<string, Matter>;
+  /** Whether the server has said once what waits. */
+  mattersLoaded: boolean;
   drafts: ReadonlyMap<string, ChatDraft>;
   /** By the id of the file. A file that is there has no entry. */
   uploads: ReadonlyMap<string, FileUpload>;

@@ -1,12 +1,22 @@
 import { watchConversationIndex } from '@/backend/execution/flow/conversationIndex';
-import type { ChatPageWord, Matter, MattersAnswer } from '@/shared/types/chatPage';
+import { isMachineId } from '@/backend/services/fleet/identity';
+import { followMachineMatters, machinesThatAsk, mattersOfMachine } from '@/backend/services/fleet/machineMatters';
+import { machineInId, type ChatPageWord, type Matter, type MattersAnswer } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
-import { bindToCurrentWorkspace, getCurrentWorkspace } from '@/utils/workspace';
+import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace, listKnownWorkspaceNames, runWithWorkspace } from '@/utils/workspace';
 import { chatOfMatter, chatsThatAsk, openMattersOf } from './openMatters';
 
 const log = createLogger('backend/services/pendingInputs/matterNews');
 
 type MatterWord = Extract<ChatPageWord, { type: 'matters' }>['data'];
+
+/** Who looks at the open matters. */
+export interface MatterViewer {
+  /** What a Persona asks is only for the person at this computer. */
+  personas: boolean;
+  /** What waits on the linked machines is for the person who may use them from here. */
+  machines: boolean;
+}
 
 /** The open matters of a workspace as they were told last. Every change of them has a number. */
 interface MatterNews {
@@ -20,8 +30,13 @@ interface MatterNews {
   /** One reading after the other, so that an older one never replaces a newer one. */
   turn: Promise<unknown>;
   loaded: boolean;
-  /** Chats that changed since they were looked at. */
+  /** Chats, and linked machines, that changed since they were looked at. */
   changed: Set<string>;
+  /**
+   * What an agent on a linked machine asks and a chat here asks for it: the machine and the end of the matter's id. It
+   * is not listed a second time. `endedAt`: the chat here does not ask any more; what the machine says later counts.
+   */
+  askedHere: Map<string, { chat: string; endedAt?: number }>;
 }
 
 declare global {
@@ -37,20 +52,22 @@ function currentNews(): MatterNews {
     const version = Date.now();
     news = {
       version, firstVersion: version, matters: new Map(), onlyHere: new Set(), changedAt: new Map(), listeners: new Set(),
-      turn: Promise.resolve(), loaded: false, changed: new Set(),
+      turn: Promise.resolve(), loaded: false, changed: new Set(), askedHere: new Map(),
     };
     everyWorkspace.set(workspace, news);
-    lookWhenChatsChange(news);
+    lookWhenItChanges(news);
   }
   return news;
 }
 
-function lookWhenChatsChange(news: MatterNews): void {
-  watchConversationIndex(bindToCurrentWorkspace((chat: string) => {
-    news.changed.add(chat);
+function lookWhenItChanges(news: MatterNews): void {
+  const lookAgain = bindToCurrentWorkspace((chatOrMachine: string) => {
+    news.changed.add(chatOrMachine);
     void inTurn(news, () => lookAtChanged(news))
       .catch(error => log.warn('Could not look at what waits for a person. The next change looks again.', error));
-  }));
+  });
+  watchConversationIndex(lookAgain);
+  followMachineMatters(lookAgain);
 }
 
 function inTurn<Value>(news: MatterNews, work: () => Promise<Value>): Promise<Value> {
@@ -77,16 +94,42 @@ function take(news: MatterNews, chat: string, { matters: read, onlyHere }: Await
 }
 
 async function readAll(news: MatterNews): Promise<void> {
-  for (const chat of [...await chatsThatAsk(), ...[...news.matters.keys()].map(chatOfMatter)]) news.changed.add(chat);
+  for (const chat of [...await chatsThatAsk(), ...await machinesThatAsk(), ...[...news.matters.keys()].map(chatOfMatter)]) news.changed.add(chat);
   await lookAtChanged(news);
   news.loaded = true;
 }
 
+function noteAskedHere({ askedHere, changed }: MatterNews, chat: string, standsFor: readonly string[] = []): void {
+  for (const id of standsFor) {
+    if (!askedHere.has(id)) changed.add(chatOfMatter(id));
+    askedHere.set(id, { chat });
+  }
+  for (const [id, asked] of askedHere) if (asked.chat === chat && !standsFor.includes(id)) asked.endedAt ??= Date.now();
+}
+
+async function lookAtMachine({ askedHere }: MatterNews, machineId: string): Promise<Matter[]> {
+  const { matters, at } = await mattersOfMachine(machineId);
+  return matters.filter(({ id, kind }) => {
+    const callId = `${machineId}~${id.slice(id.lastIndexOf('~') + 1)}`;
+    const asked = kind === 'approval' ? askedHere.get(callId) : undefined;
+    if (!asked) return true;
+    if (asked.endedAt === undefined || at <= asked.endedAt) return false;
+    askedHere.delete(callId);
+    return true;
+  });
+}
+
 async function lookAtChanged(news: MatterNews): Promise<void> {
-  for (const chat of [...news.changed]) {
+  for (const chat of news.changed) {
     news.changed.delete(chat);
     try {
-      take(news, chat, await openMattersOf(chat));
+      if (isMachineId(chat)) {
+        take(news, chat, { matters: await lookAtMachine(news, chat), onlyHere: false });
+      } else {
+        const open = await openMattersOf(chat);
+        noteAskedHere(news, chat, open.standsFor);
+        take(news, chat, open);
+      }
     } catch (error) {
       news.changed.add(chat);
       throw error;
@@ -107,17 +150,32 @@ async function openNews(): Promise<MatterNews> {
   return news;
 }
 
-const seenFrom = (news: MatterNews, fromThisComputer: boolean) => (id: string) => fromThisComputer || !news.onlyHere.has(id);
+const seenBy = (news: MatterNews, { personas, machines }: MatterViewer) => (id: string) =>
+  machineInId(id) ? machines : personas || !news.onlyHere.has(id);
 
 /** Everything that waits for a person now, read anew from every chat, and the number it was read at. */
-export async function listOpenMatters(fromThisComputer: boolean): Promise<MattersAnswer> {
+export async function listOpenMatters(viewer: MatterViewer): Promise<MattersAnswer> {
   const news = await openNews();
   await inTurn(news, () => readAll(news));
-  const isSeen = seenFrom(news, fromThisComputer);
+  const isSeen = seenBy(news, viewer);
   return {
     version: news.version,
     matters: [...news.matters.values()].filter(matter => isSeen(matter.id)).sort((a, b) => a.askedAt - b.askedAt || a.id.localeCompare(b.id)),
   };
+}
+
+/** The same of every workspace, for a linked machine. A workspace that cannot be read does not hide the others. */
+export async function listMattersOfEveryWorkspace(viewer: MatterViewer): Promise<MattersAnswer> {
+  const lists = await Promise.all((await listKnownWorkspaceNames()).map(workspace => runWithWorkspace(workspace, async () => {
+    try {
+      const { matters } = await listOpenMatters(viewer);
+      return workspace === DEFAULT_WORKSPACE ? matters : matters.map(matter => ({ ...matter, workspace }));
+    } catch (error) {
+      log.warn('Could not list what waits for a person in a workspace', { workspace, error });
+      return [];
+    }
+  })));
+  return { version: currentNews().version, matters: lists.flat() };
 }
 
 /** The number at which the last changes of these chats are in. */
@@ -140,9 +198,9 @@ export interface MatterView {
 }
 
 /** The open matters as they are told. Read what belongs together in one go. */
-export async function followMatters(fromThisComputer: boolean): Promise<MatterView> {
+export async function followMatters(viewer: MatterViewer): Promise<MatterView> {
   const news = await openNews();
-  const isSeen = seenFrom(news, fromThisComputer);
+  const isSeen = seenBy(news, viewer);
   const seenOf = (word: MatterWord): MatterWord =>
     ({ ...word, opened: word.opened.filter(matter => isSeen(matter.id)), closed: word.closed.filter(isSeen) });
   return {
