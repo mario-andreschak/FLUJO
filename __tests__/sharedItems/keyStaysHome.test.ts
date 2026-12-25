@@ -84,12 +84,15 @@ describe('a restored version', () => {
     });
 });
 
-it('a copy from another machine at another address leaves the key of this machine out and says so', async () => {
+it('a copy from another machine at another address waits for a yes, then leaves the key of this machine out and says so', async () => {
   put(DEFAULT_WORKSPACE, [model()]);
   const item: FleetTransferItem = {
     item: { kind: 'model', id: 'm1' }, name: 'm1', carriesSecrets: false, data: model({ baseUrl: gateway, ApiKey: '' }),
   };
-  const { results } = await receiveItems({ peerId: 'm_abcdefghijklmnopqrstuvwxyz', scopes: ['manage'] }, { items: [item] });
-  expect(results[0]).toMatchObject({ ok: true, notice: 'The saved key belongs to api.openai.com. Enter the key to use here.' });
+  const receive = async (replace: boolean) =>
+    (await receiveItems({ peerId: 'm_abcdefghijklmnopqrstuvwxyz', scopes: ['manage'] }, { items: [{ ...item, replace }] })).results[0];
+  expect(await receive(false)).toMatchObject({ ok: false, problem: { code: 'KEY_STAYS' } });
+  expect(modelsIn(DEFAULT_WORKSPACE)[0]).toMatchObject({ baseUrl: home, ApiKey: 'encrypted:sk' });
+  expect(await receive(true)).toMatchObject({ ok: true, notice: 'The saved key belongs to api.openai.com. Enter the key to use here.' });
   expect(modelsIn(DEFAULT_WORKSPACE)[0]).toMatchObject({ baseUrl: gateway, ApiKey: '' });
 });

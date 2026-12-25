@@ -1,10 +1,10 @@
 import type { StatusState } from '@/frontend/components/ui';
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
-import type { FleetAddressKind, FleetMachineView } from '@/shared/types/fleet';
+import type { FleetAddressKind, FleetMachineView, FleetToldAction } from '@/shared/types/fleet';
 import { STEP_LABELS } from '../cloudSteps';
 import { isBuilding } from '../creations';
-import { PROVIDER_NAMES, STATE_KEYS, dollars, isOlderVersion, lastUsedAddress } from '../fleetText';
+import { CONTROL_KEYS, PROVIDER_NAMES, STATE_KEYS, dollars, isOlderVersion, lastUsedAddress } from '../fleetText';
 import { problemWords } from '../problemWords';
 
 export type Words = Omit<ReturnType<typeof useI18n>, 'setLocale'>;
@@ -81,6 +81,11 @@ function asleep({ cost }: FleetMachineView, words: Words): string {
   if (perMonth) return t('machines.state.asleepCosts', { amount: dollars(perMonth, words) });
   const isFree = perMonth === 0 || cost?.notes?.some(({ code }) => code === 'asleep-free' || code === 'runs-here');
   return t(isFree ? 'machines.state.asleepFree' : 'machines.state.asleep');
+}
+
+/** "Update: did not work", and why. */
+export function didNotWork({ action, problem }: Required<FleetToldAction>, { t, locale }: Words): Shown {
+  return { state: 'failed', text: t('machines.didNotWork', { what: t(CONTROL_KEYS[action]) }), detail: problemWords(problem, t, locale).title };
 }
 
 /** What a machine does now, or why it does not answer. */

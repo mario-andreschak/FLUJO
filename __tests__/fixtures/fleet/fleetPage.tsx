@@ -9,6 +9,7 @@ import { translate, type Translator } from '@/frontend/i18n/core';
 import { LOCALE_STORAGE_KEY, type SupportedLocale } from '@/frontend/i18n/locales';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import type { FleetEvent } from '@/shared/types/fleet';
+import { encodeNdjsonLine } from '@/shared/utils/ndjson';
 import { FIXTURE_INVITE_LINK, fleetFixture, type FleetFixture } from './fleetFixture';
 import { createFleetMock, type FleetMock, type FleetMockAnswer, type FleetMockOptions } from './fleetRoutes';
 
@@ -67,6 +68,9 @@ export let fixture: FleetFixture;
 export let mock: FleetMock;
 
 const instead = new Map<string, () => FleetMockAnswer | undefined>();
+/** What the page sent to such a route, whoever answered it. */
+export const sentTo = (route: string) => jest.mocked(global.fetch).mock.calls
+  .flatMap(([url, init]) => (`${init?.method ?? 'GET'} ${withoutWorkspace(String(url))}` === route ? [JSON.parse(String(init?.body))] : []));
 /** What a route such as `POST /api/a2a/peers` answers instead: these one after the other, then the recorded one again. */
 export function answerOnce(route: string, ...answers: FleetMockAnswer[]) { instead.set(route, () => answers.shift()); }
 export function answerAlways(route: string, answer: () => FleetMockAnswer) { instead.set(route, answer); }
@@ -92,6 +96,7 @@ export function installFetch(options: FleetMockOptions = {}) {
       ?? mock.answer(method, String(input), body, headers['X-Flujo-Owner-Action'] === OWNER_ACTION_HEADERS['X-Flujo-Owner-Action'])
       ?? { status: 404, body: { error: 'Not found' } };
     const text = JSON.stringify(answer.body);
+    if (answer.lines) return { ok: true, status: answer.status, body: answer.lines } as Response;
     return { ok: answer.status >= 200 && answer.status < 300, status: answer.status, text: async () => text, json: async () => answer.body } as Response;
   }) as typeof fetch;
 }
@@ -106,6 +111,17 @@ export function showPage({ at = '', prepare, ...options }: FleetMockOptions & { 
       <I18nProvider><MachinesPage /></I18nProvider>
     </ThemeProvider>,
   );
+}
+
+/** The lines a route answers with: `say` sends one, and `end` was the last. */
+export function saysInLines(): { answer: FleetMockAnswer; say: (line: unknown) => Promise<void>; end: () => Promise<void> } {
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = writable.getWriter();
+  return {
+    answer: { status: 200, body: null, lines: readable },
+    say: (line) => act(() => writer.write(new TextEncoder().encode(encodeNdjsonLine(line)))),
+    end: () => act(() => writer.close()),
+  };
 }
 
 /** The page in another language; answers its words. */

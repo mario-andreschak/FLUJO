@@ -12,6 +12,12 @@ import { isDirectModelCallsEnabled } from '@/backend/services/workspace/modelAcc
 import { getStartNodeId } from '@/utils/shared/getStartNode';
 import { synthesizeQuickChatFlow } from '@/utils/shared/quickChat';
 
+/** What FLUJO's agents take: text, and the files a chat here takes. */
+export const INPUT_MODES = [
+  'text', 'text/plain', 'text/markdown', 'text/csv', 'application/json', 'application/pdf',
+  'image/png', 'image/jpeg', 'image/webp', 'image/gif', 'audio/mpeg', 'audio/wav',
+];
+
 function findByExactIdThenName<T extends { id: string }>(
   records: readonly T[],
   reference: string,
@@ -81,7 +87,8 @@ export async function buildLocalAgentCard(
     version: packageJson.version,
     provider: { organization: 'FLUJO', url: origin },
     capabilities: { streaming: true, pushNotifications: false, stateTransitionHistory: false },
-    defaultInputModes: ['text', 'text/plain', 'application/json'],
+    supportedInterfaces: ['1.0', '0.3'].map((protocolVersion) => ({ url: own.url, protocolBinding: 'JSONRPC', protocolVersion })),
+    defaultInputModes: INPUT_MODES,
     defaultOutputModes: ['text', 'text/plain', 'application/json'],
     ...own,
   });

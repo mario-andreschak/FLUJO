@@ -43,6 +43,10 @@ export interface A2AAgentCard {
   description: string;
   url: string;
   preferredTransport?: 'JSONRPC' | 'GRPC' | 'HTTP+JSON';
+  /** Where the agent answers in which version, as protocol 1.0 writes it. */
+  supportedInterfaces?: Array<{ url: string; protocolBinding: string; protocolVersion: string }>;
+  /** The customer an agent of protocol 1.0 wants named in every request. */
+  tenant?: string;
   version: string;
   provider?: A2AAgentProvider;
   capabilities: A2AAgentCapabilities;
@@ -59,11 +63,25 @@ export interface A2ATextPart {
 
 export interface A2ADataPart {
   kind: 'data';
-  data: Record<string, unknown>;
+  data: unknown;
   metadata?: Record<string, unknown>;
 }
 
-export type A2APart = A2ATextPart | A2ADataPart;
+/** A picture or another file: its content as base64 in `bytes`, or where it can be fetched. */
+export interface A2AFile {
+  name?: string;
+  mimeType?: string;
+  bytes?: string;
+  uri?: string;
+}
+
+export interface A2AFilePart {
+  kind: 'file';
+  file: A2AFile;
+  metadata?: Record<string, unknown>;
+}
+
+export type A2APart = A2ATextPart | A2ADataPart | A2AFilePart;
 
 export interface A2AMessage {
   kind: 'message';
@@ -182,6 +200,8 @@ export interface A2AInvokeRequest {
 
 export interface A2AInvokeResult {
   answer: string;
+  /** Pictures and other files of the answer. */
+  files?: A2AFile[];
   contextId?: string;
   taskId?: string;
   state: A2ATaskState;

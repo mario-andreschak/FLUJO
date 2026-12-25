@@ -87,6 +87,7 @@ export type FleetErrorCode =
   | 'ROUTE_MISMATCH'
   | 'PROGRAM_MISSING'
   | 'APP_PROGRAM_MISSING'
+  | 'KEY_STAYS'
   | 'IMAGE_NOT_PUBLISHED'
   | 'KEY_STORE_LOCKED'
   | 'KEY_SECRET_MISSING';
@@ -305,6 +306,8 @@ export interface FleetLinkRecord {
    * still be online; cleared when it answers again.
    */
   slowSince?: string;
+  /** What this machine was asked when it took too long. Everything else it answers does not count as "answers again". */
+  slowKinds?: string[];
   /** The relay that passed calls on to this machine last time, when `lastRoute` is `relay`. */
   lastRelayVia?: string;
   revokedAt?: string;
@@ -442,6 +445,8 @@ export interface FleetMachineView {
   swarms: FleetSwarmSummary[];
   controls: Record<FleetMachineControl, FleetControlState>;
   problem?: FleetProblem;
+  /** What the machine was told from here: on its way, or, with `problem`, why it did not work the last time. */
+  told?: FleetToldAction;
   /** Four words both sides show while pairing and afterwards, to compare. */
   fingerprint: string;
   /**
@@ -717,8 +722,23 @@ export interface FleetCopyRequest {
   withSecrets: boolean;
   /** `false` leaves out what copied Personas remember. */
   withMemories?: boolean;
+  /** The person chose "Replace there": also over keys and passwords that were typed in there. */
+  replace?: true;
   /** Set when an agent asks: each `id` may then be a name, and keys leave only after the person's yes in the chat. */
   agent?: FleetAgentCall;
+}
+
+/** `POST /api/fleet/machines/copy`: the same for several machines. */
+export interface FleetMachinesCopyRequest extends FleetCopyRequest {
+  machineIds: string[];
+}
+
+/** One line of the answer, sent as soon as that machine is done. */
+export interface FleetMachineCopied {
+  machineId: string;
+  result?: FleetCopyResult;
+  /** Nothing could be sent there. */
+  problem?: FleetProblem;
 }
 
 /** Which run an agent's fleet tool works for (`_meta.flujo.ownerScope`), so its chat can ask the person. */
@@ -796,6 +816,8 @@ export interface FleetTransferItem {
   neededBy?: FleetCopyItem;
   notice?: string;
   leftOut?: string[];
+  /** The person chose "Replace there". A text tells this choice from an earlier one, so a repeated send is no new choice. */
+  replace?: true | string;
 }
 
 export interface FleetReceiveRequest {
@@ -832,8 +854,6 @@ export interface FleetInStepItem extends FleetTransferItem {
   mine?: FleetItemFingerprint;
   /** The receiver's item after the last time it was sent. Absent when it never was. */
   theirs?: FleetItemFingerprint;
-  /** The person chose "Replace there". */
-  replace?: boolean;
   /** An agent needs it, but its kind is not kept in step: it is only added when it is missing. */
   onlyIfMissing?: boolean;
 }
@@ -1036,6 +1056,11 @@ export type FleetMachineAction =
   /** Restart the machine on this FLUJO's own version (the official image of the version running here). */
   | { action: 'update' };
 
+export interface FleetToldAction {
+  action: FleetMachineAction['action'];
+  problem?: FleetProblem;
+}
+
 /** The longest any provider takes to start FLUJO; every adapter's `bootTimeoutMs` stays within it. */
 export const FLEET_SLOWEST_START_MS = 8 * 60_000;
 
@@ -1056,7 +1081,10 @@ export interface FleetMachinesActionRequest {
   action: FleetMachinesAction;
 }
 
-/** One line for each machine; `problem` says why it did not work on that one. */
+/**
+ * One line for each machine; `problem` says why it was not told. All but `disconnect` go on after this answer:
+ * `FleetMachineView.told` says how far each machine is and what came of it.
+ */
 export interface FleetMachinesActionResult {
   results: Array<{ machineId: string; problem?: FleetProblem }>;
 }

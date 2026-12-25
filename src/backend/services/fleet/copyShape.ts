@@ -24,6 +24,9 @@ export interface Shaped<T> {
   leftOut: string[];
 }
 
+/** `'as-stored'`: every secret stays as this machine keeps it, which only this machine can open. */
+export type WithSecrets = boolean | 'as-stored';
+
 class Names {
   readonly list: string[] = [];
   add(what: string): void {
@@ -31,8 +34,8 @@ class Names {
   }
 }
 
-async function openSecret(value: string, what: string): Promise<string> {
-  if (!isEncryptedValue(value) && !value.startsWith('encrypted:')) return value;
+async function openSecret(value: string, what: string, withSecrets: WithSecrets): Promise<string> {
+  if (withSecrets === 'as-stored' || (!isEncryptedValue(value) && !value.startsWith('encrypted:'))) return value;
   const plain = await decryptApiKey(value);
   if (plain === null) {
     throw FleetError.of('INTERNAL', `The ${what} cannot be opened on this machine, so it cannot be copied.`, {
@@ -43,7 +46,7 @@ async function openSecret(value: string, what: string): Promise<string> {
 }
 
 /** A model, with its key in plain text only when `withSecrets`. */
-export async function shapeModel(model: Model, withSecrets: boolean): Promise<Shaped<Model>> {
+export async function shapeModel(model: Model, withSecrets: WithSecrets): Promise<Shaped<Model>> {
   const leftOut = new Names();
   const secrets = new Names();
   const { ownerCredentialBinding, ...rest } = model;
@@ -53,7 +56,7 @@ export async function shapeModel(model: Model, withSecrets: boolean): Promise<Sh
   if (!key) apiKey = '';
   else if (isGlobalReference(key)) apiKey = key;
   else if (withSecrets) {
-    apiKey = await openSecret(key, `key of the model "${model.displayName || model.name}"`);
+    apiKey = await openSecret(key, `key of the model "${model.displayName || model.name}"`, withSecrets);
     if (apiKey) secrets.add('API key');
   } else leftOut.add('API key');
   const baseUrl = model.baseUrl && shapeAddressLogin(model.baseUrl, withSecrets, leftOut, secrets);
@@ -65,7 +68,7 @@ export async function shapeModel(model: Model, withSecrets: boolean): Promise<Sh
 }
 
 /** An address with a user name or password inside: kept, and counted as a secret, only `withSecrets`. */
-function shapeAddressLogin(address: string, withSecrets: boolean, leftOut: Names, secrets: Names): string {
+function shapeAddressLogin(address: string, withSecrets: WithSecrets, leftOut: Names, secrets: Names): string {
   let url: URL;
   try { url = new URL(address); } catch { return address; }
   if (!url.username && !url.password) return address;
@@ -84,7 +87,7 @@ const MCP_LOCAL_ONLY = [
   'oauthStateDiscovery', 'authorizationUrl',
 ] as const;
 
-async function shapeValues(record: unknown, label: string, withSecrets: boolean, leftOut: Names, secrets: Names): Promise<Record<string, EnvVarValue> | undefined> {
+async function shapeValues(record: unknown, label: string, withSecrets: WithSecrets, leftOut: Names, secrets: Names): Promise<Record<string, EnvVarValue> | undefined> {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return undefined;
   const out: Record<string, EnvVarValue> = {};
   for (const [key, raw] of Object.entries(record as Record<string, unknown>)) {
@@ -105,14 +108,14 @@ async function shapeValues(record: unknown, label: string, withSecrets: boolean,
       leftOut.add(`${label} ${key}`);
       continue;
     }
-    out[key] = { value: await openSecret(value, `${label.toLowerCase()} ${key}`), metadata: { isSecret: true } };
+    out[key] = { value: await openSecret(value, `${label.toLowerCase()} ${key}`, withSecrets), metadata: { isSecret: true } };
     secrets.add(`${label} ${key}`);
   }
   return out;
 }
 
 /** A tool server config with its environment and headers; secret values in plain text only when `withSecrets`. */
-export async function shapeServer(config: MCPServerConfig, withSecrets: boolean): Promise<Shaped<Record<string, unknown>>> {
+export async function shapeServer(config: MCPServerConfig, withSecrets: WithSecrets): Promise<Shaped<Record<string, unknown>>> {
   const leftOut = new Names();
   const secrets = new Names();
   const copy: Record<string, unknown> = {};
@@ -133,7 +136,7 @@ export async function shapeServer(config: MCPServerConfig, withSecrets: boolean)
   }
   if (typeof copy.oauthClientSecret === 'string' && copy.oauthClientSecret && !isGlobalReference(copy.oauthClientSecret)) {
     if (withSecrets) {
-      copy.oauthClientSecret = await openSecret(copy.oauthClientSecret, 'OAuth client secret');
+      copy.oauthClientSecret = await openSecret(copy.oauthClientSecret, 'OAuth client secret', withSecrets);
       secrets.add('OAuth client secret');
     } else {
       delete copy.oauthClientSecret;

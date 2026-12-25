@@ -1,34 +1,43 @@
 'use client';
 
+import { useState } from 'react';
 import { Alert, Typography } from '@mui/material';
 import { ChosenBar, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { FLEET_MACHINES_ACTIONS, type FleetMachineView, type FleetMachinesAction } from '@/shared/types/fleet';
 import { problemWords } from '../problemWords';
+import CopySheet from '../sheets/CopySheet';
 import { MACHINE_CAN } from './machineCan';
+import type { PageParts } from './pageParts';
 import { SEVERAL_LABELS, type FailedOnSome, type SeveralMachines } from './useSeveralMachines';
 
 /** What can be done with the chosen machines, and with how many of them. */
-export default function SeveralBar({ several, listed, isBusy, thisVersion }: {
+export default function SeveralBar({ several, listed, page, isBusy, thisVersion }: {
   several: SeveralMachines;
   listed: readonly FleetMachineView[];
+  page: Pick<PageParts, 'actions' | 'openWindow'>;
   isBusy: (machine: FleetMachineView) => boolean;
   thisVersion?: string;
 }) {
   const { t, tp, formatNumber } = useI18n();
+  const [copyTo, setCopyTo] = useState<readonly FleetMachineView[]>([]);
   const chosen = listed.filter(({ machineId }) => several.chosen?.has(machineId));
   const thatCan = (action: FleetMachinesAction) => chosen.filter((machine) => MACHINE_CAN[action](machine, thisVersion) && (action === 'disconnect' || !isBusy(machine)));
   const chatsToStop = thatCan('update').reduce((sum, { resources }) => sum + (resources?.runningChats ?? 0), 0);
+  const withCount = (kind: string, { length }: readonly FleetMachineView[]) => t('machines.has.count', { kind, count: formatNumber(length) });
+  const canTakeCopies = chosen.filter(({ controls }) => controls.copy.available);
   return (
     <ChosenBar count={chosen.length} onAll={() => several.choose([...several.chosen ?? [], ...listed.map(({ machineId }) => machineId)])} onDone={several.end}>
       {chatsToStop > 0 && <Typography variant="body2" color="textSecondary" sx={{ order: -1, flexBasis: '100%' }}>{tp('machines.several.updateStops', chatsToStop)}</Typography>}
+      {canTakeCopies.length > 0 && <QuietButton onClick={() => setCopyTo(canTakeCopies)}>{withCount(t('machines.several.copy'), canTakeCopies)}</QuietButton>}
       {FLEET_MACHINES_ACTIONS.map((action) => {
         const machines = thatCan(action);
         const kind = action === 'update' ? t('fleet.update.button', { version: thisVersion ?? '' }) : t(SEVERAL_LABELS[action]);
         return machines.length > 0 && (
-          <QuietButton key={action} onClick={() => { void several.act(action, machines); }}>{t('machines.has.count', { kind, count: formatNumber(machines.length) })}</QuietButton>
+          <QuietButton key={action} onClick={() => { void several.act(action, machines); }}>{withCount(kind, machines)}</QuietButton>
         );
       })}
+      {copyTo.length > 0 && <CopySheet isOpen machines={copyTo} page={page} onClose={() => setCopyTo([])} />}
     </ChosenBar>
   );
 }

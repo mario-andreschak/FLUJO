@@ -66,6 +66,15 @@ describe('the chat an outside agent gets', () => {
     expect(texts()).toEqual(['Is this safe?']);
   });
 
+  it('names no file of this computer when a picture was made before', async () => {
+    const made = { ...says('assistant', ''), id: 'made', timestamp: 1, media: [{ type: 'image', name: 'house.png', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', localPath: 'C:\\me\\house.png' }] };
+    const wire = await prepareProviderWire(model.id, model, [says('user', 'Paint.'), made, says('user', 'What is it?')] as FlujoChatMessage[], undefined, undefined);
+    if (!('apiMessages' in wire)) throw new Error('No wire');
+    await ask(wire.apiMessages as FlujoChatMessage[]);
+    expect(texts()[0]).toContain('house.png');
+    expect(texts()[0]).not.toMatch(/C:|flujo:|read_resource/);
+  });
+
   it('is the whole chat again, in a new conversation, when an earlier message was changed or taken out', async () => {
     await ask(first);
     await ask([says('system', 'Be brief.'), says('user', 'Is that safe?'), ...second.slice(2)]);

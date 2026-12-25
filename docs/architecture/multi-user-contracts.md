@@ -277,7 +277,9 @@ person, but not the absence of a suspension stop.
     secrets. Audit details are short facts (`auditEventSchema`).
 12. **Shared editing (#575).** Change history lives in the workspace
     (`db/history/<kind>/<id hash>.jsonl`), so backups carry it and other
-    workspaces never see it. Entries hold who, when, the version before and
+    workspaces never see it. It goes when the trash lets the thing go
+    (`sharedItems/forgetHistory.ts`); each start removes histories whose thing
+    is neither saved nor in the trash. Entries hold who, when, the version before and
     after, and a snapshot with every secret masked as `********`; a restore puts
     today's secrets back in. The version check on save (`x-flujo-base-revision`,
     409 `EDIT_CONFLICT`) passes when the item is unchanged or every change since

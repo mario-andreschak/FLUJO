@@ -147,14 +147,14 @@ function heicImageMime(part: Record<string, unknown>): string | undefined {
 }
 
 /** The chat composer puts `[Attached file "name" …]` right before each attachment. */
-function composerFileName(previous: unknown): string | undefined {
+export function composerFileName(previous: unknown): string | undefined {
   const text = (previous as { type?: unknown; text?: unknown } | undefined)?.type === 'text'
     ? (previous as { text: unknown }).text
     : undefined;
   return typeof text === 'string' ? /^\[Attached file "([^"]+)"/.exec(text)?.[1] : undefined;
 }
 
-function isTranscriptPart(part: unknown): boolean {
+export function isTranscriptPart(part: unknown): boolean {
   const record = part as { type?: unknown; text?: unknown } | undefined;
   return record?.type === 'text' && typeof record.text === 'string' && record.text.startsWith('[Audio transcript]:');
 }

@@ -46,6 +46,14 @@ it('shows no notice under a reply that finished normally', () => {
   expect(screen.queryByText(cutOffText)).not.toBeInTheDocument();
 });
 
+it('names the files that did not go to the outside agent that answers', () => {
+  renderChat([{
+    id: 'a', timestamp: 2, role: 'assistant', content: 'Without the plan I can only guess.',
+    filesLeftOut: [{ type: 'file', name: 'plan.dwg' }, { type: 'image' }],
+  }]);
+  expect(screen.getByRole('note')).toHaveTextContent('This agent does not take files of this kind. Not sent: plan.dwg, a picture');
+});
+
 const noAnswerText = 'The model finished without writing an answer. Ask again.';
 
 it('shows a soft notice under a reply the model ended without an answer (#1419)', () => {

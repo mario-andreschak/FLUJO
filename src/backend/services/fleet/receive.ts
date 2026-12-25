@@ -3,8 +3,7 @@ import type {
 } from '@/shared/types/fleet';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
-import type { EnvVarValue, MCPServerConfig } from '@/shared/types/mcp';
-import { MASKED_API_KEY } from '@/shared/types/constants';
+import type { MCPServerConfig } from '@/shared/types/mcp';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 import { flowService } from '@/backend/services/flow';
@@ -19,6 +18,7 @@ import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, fleetProblem, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
 import { asWorkOf } from './fleetCaller';
+import { withKeysOf, type ItemContent } from './inStepItems';
 import type { FleetPrincipal } from './internalAuth';
 import { getLink } from './links';
 import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS, RETIRED_SETTINGS } from './copyRules';
@@ -155,14 +155,26 @@ function isFlowData(value: unknown): value is Flow {
     && Array.isArray(value.nodes) && Array.isArray(value.edges);
 }
 
+/** What arrived without keys, with those that are here: a key that was typed in here goes only when the person says so. */
+async function keepingKeys<T>(here: ItemContent, arriving: T, { name, replace }: FleetTransferItem): Promise<T> {
+  const { data, losesKeys } = await withKeysOf(here, arriving);
+  if (losesKeys && !replace) {
+    throw FleetError.of('KEY_STAYS', `"${name}" is different there, and replacing it would remove a key or password that was typed in there.`, {
+      action: 'It stays as it is there. To replace it, copy it on the page Machines and choose "Replace there", or copy it with keys and passwords.',
+    });
+  }
+  return data as T;
+}
+
 async function storeModel(transfer: FleetTransferItem, from: string): Promise<Outcome> {
   if (!isModelData(transfer.data)) {
     throw FleetError.of('INVALID_REQUEST', 'The model did not arrive complete.');
   }
-  const model: Model = { ...transfer.data, ApiKey: transfer.data.ApiKey ?? '' };
+  const sent: Model = { ...transfer.data, ApiKey: transfer.data.ApiKey ?? '' };
   const models = await modelService.loadModels();
-  const existing = models.find(candidate => candidate.id === model.id);
-  if (existing && !transfer.carriesSecrets && !model.ApiKey && existing.ApiKey) model.ApiKey = MASKED_API_KEY;
+  const existing = models.find(candidate => candidate.id === sent.id);
+  const model = existing && !transfer.carriesSecrets ? await keepingKeys({ kind: 'model', data: existing }, sent, transfer) : sent;
+  if (existing && !transfer.carriesSecrets) model.ApiKey ||= existing.ApiKey;
   const display = model.displayName?.trim();
   if (display && models.some(candidate => candidate.id !== model.id && candidate.displayName?.trim().toLowerCase() === display.toLowerCase())) {
     model.displayName = fromSuffix(display, from);
@@ -174,17 +186,11 @@ async function storeModel(transfer: FleetTransferItem, from: string): Promise<Ou
   return { name: model.displayName || model.name, ...(result.keyNeeded ? { notice: keyNeededMessage(result.keyNeeded) } : {}) };
 }
 
-/** Secret values left out on the sender keep the value this machine already has. */
-function keepStoredSecrets(values: Record<string, EnvVarValue>): Record<string, EnvVarValue> {
-  return Object.fromEntries(Object.entries(values).map(([key, value]) => [key,
-    typeof value === 'object' && value.metadata?.isSecret && value.value === '' ? { ...value, value: MASKED_API_KEY } : value]));
-}
-
 async function storeServer(transfer: FleetTransferItem): Promise<Outcome> {
   if (!isRecord(transfer.data) || typeof transfer.data.name !== 'string' || typeof transfer.data.transport !== 'string') {
     throw FleetError.of('INVALID_REQUEST', 'The app did not arrive complete.');
   }
-  const config = { ...(transfer.data as MCPServerConfig) } as MCPServerConfig & Record<string, unknown>;
+  let config = { ...(transfer.data as MCPServerConfig) } as MCPServerConfig & Record<string, unknown>;
   const configs = await mcpService.loadServerConfigs();
   if (!Array.isArray(configs)) {
     throw FleetError.of('INTERNAL', 'This machine could not read its apps.', { detail: configs.error, action: 'Try again in a moment.' });
@@ -198,10 +204,10 @@ async function storeServer(transfer: FleetTransferItem): Promise<Outcome> {
       }),
     };
   }
-  if (existing && !transfer.carriesSecrets) {
-    const values = config as { env?: Record<string, EnvVarValue>; headers?: Record<string, EnvVarValue> };
-    if (values.env) values.env = keepStoredSecrets(values.env);
-    if (values.headers) values.headers = keepStoredSecrets(values.headers);
+  if (existing && !transfer.carriesSecrets) config = await keepingKeys({ kind: 'mcp-server', data: existing }, config, transfer);
+  if (existing && 'serverUrl' in existing && existing.serverUrl !== config.serverUrl) {
+    if (existing.headers) config.headers ??= {};
+    if ('oauthClientSecret' in existing) config.oauthClientSecret ??= '';
   }
   if (missing.length > 0) config.disabled = true;
   const result = await mcpService.updateServerConfig(config.name, config);

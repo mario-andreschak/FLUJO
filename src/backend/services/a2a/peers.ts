@@ -8,8 +8,9 @@ import { modelService } from '@/backend/services/model';
 import { encryptApiKey, resolveAndDecryptApiKey } from '@/backend/services/model/encryption';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { agentAddress, discoverA2AAgentCard, type CardOptions } from './agentCard';
-import { invokeA2AEndpoint, type A2ACallOptions } from './client';
+import { invokeA2AEndpoint, METHOD_NOT_FOUND, type A2ACallOptions } from './client';
 import { A2ACallError, a2aRequest } from './transport';
+import { VERSION_NOT_SUPPORTED, versionOf } from './versions';
 
 /** An outside agent the person connected. */
 export interface StoredA2APeerRecord {
@@ -217,17 +218,46 @@ export async function a2aPeerIsThere(peerId: string): Promise<boolean> {
   }
 }
 
-/** Asks a connected agent once, outside a chat. */
+const speaksOtherwiseNow = (error: unknown) =>
+  error instanceof A2ACallError && (error.rpcCode === VERSION_NOT_SUPPORTED || error.rpcCode === METHOD_NOT_FOUND);
+
+/**
+ * Does `work` with a connected agent, called the way its card says. An agent that was updated since then may speak only
+ * another version of the protocol: its card is read again, once.
+ */
+export async function withA2APeer<T>(peerId: string, work: (peer: StoredA2APeerRecord, options: A2ACallOptions) => Promise<T>): Promise<T> {
+  const attempt = async () => {
+    const peer = await getStoredA2APeer(peerId);
+    if (!peer) throw new A2APeerNotFoundError();
+    const authToken = await a2aPeerAuthToken(peer);
+    const { card } = peer;
+    const version = versionOf(card);
+    const run = () => work(peer, {
+      streaming: card.capabilities.streaming,
+      version,
+      ...(card.tenant ? { tenant: card.tenant } : {}),
+      ...(authToken ? { authToken } : {}),
+    });
+    return { version, run };
+  };
+  const first = await attempt();
+  try {
+    return await first.run();
+  } catch (error) {
+    if (!speaksOtherwiseNow(error) || !await refreshA2APeer(peerId).catch(() => undefined)) throw error;
+    const second = await attempt();
+    if (second.version === first.version) throw error;
+    return second.run();
+  }
+}
+
+/** Asks a connected agent once, outside a chat. Files of the answer are only named. */
 export async function invokeA2APeer(peerId: string, request: A2AInvokeRequest, options: A2ACallOptions = {}): Promise<A2AInvokeResult> {
-  const peer = await getStoredA2APeer(peerId);
-  if (!peer) throw new A2APeerNotFoundError();
-  if (typeof request.message !== 'string' || !request.message.trim()) throw new Error('Write a message for the agent.');
-  const authToken = await a2aPeerAuthToken(peer);
-  const { message, contextId, taskId, skillId } = request;
-  const result = await invokeA2AEndpoint(peer.endpointUrl, { message, contextId, taskId, skillId }, {
-    ...options,
-    streaming: peer.card.capabilities.streaming,
-    ...(authToken ? { authToken } : {}),
+  return withA2APeer(peerId, async (peer, callOptions) => {
+    if (typeof request.message !== 'string' || !request.message.trim()) throw new Error('Write a message for the agent.');
+    const { message, contextId, taskId, skillId } = request;
+    const { files, ...result } = await invokeA2AEndpoint(peer.endpointUrl, { message, contextId, taskId, skillId }, { ...options, ...callOptions });
+    const named = files?.map(({ bytes: _bytes, ...file }) => file);
+    return { ...result, ...(named ? { files: named } : {}), peerId: peer.id, peerName: peer.name };
   });
-  return { ...result, peerId: peer.id, peerName: peer.name };
 }

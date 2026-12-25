@@ -89,6 +89,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/machines/actions': 'admin', // the same for several of the person's machines at once
   '/api/fleet/machines/[machineId]/ask': 'admin', // runs an agent on another of the person's machines (#1890)
   '/api/fleet/machines/[machineId]/copy': 'admin', // sends models, keys and logins to another machine (#1887)
+  '/api/fleet/machines/copy': 'admin', // the same to several of the person's machines at once
   '/api/fleet/machines/[machineId]/in-step': 'admin', // what is kept in step on another machine, with keys when chosen (#1892)
   '/api/fleet/machines/[machineId]/mcp/[server]': 'protocol', // tool server relay; checks its own relay token (#1884)
   '/api/fleet/machines/[machineId]/open': 'admin', // opens another FLUJO's whole screen (#1884)

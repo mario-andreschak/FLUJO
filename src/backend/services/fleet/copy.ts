@@ -1,5 +1,6 @@
 import type {
-  FleetCopyableSettings, FleetCopyItem, FleetCopyItemKind, FleetCopyRequest, FleetCopyResult, FleetCopyResultItem, FleetLinkRecord, FleetTransferItem,
+  FleetCopyableSettings, FleetCopyItem, FleetCopyItemKind, FleetCopyRequest, FleetCopyResult, FleetCopyResultItem, FleetLinkRecord,
+  FleetMachineCopied, FleetTransferItem,
 } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -61,7 +62,7 @@ export function validateCopyRequest(value: unknown): FleetCopyRequest {
   const run = body.agent && typeof body.agent.run === 'string' ? { run: body.agent.run } : {};
   return {
     items, withSecrets: body.withSecrets === true,
-    ...(body.withMemories === false ? { withMemories: false } : {}), ...(body.agent ? { agent: run } : {}),
+    ...(body.withMemories === false ? { withMemories: false } : {}), ...(body.replace === true ? { replace: true } : {}), ...(body.agent ? { agent: run } : {}),
   };
 }
 
@@ -113,7 +114,7 @@ export async function gatherCopy(request: FleetCopyRequest): Promise<Gathered> {
     seen.add(keyOf(item));
     try {
       const parts = [await gatherOne(item, request, catalog, need)].flat();
-      items.push(...parts.map(part => ({ ...part, ...(neededBy ? { neededBy } : {}) })));
+      items.push(...parts.map(part => ({ ...part, ...(neededBy ? { neededBy } : {}), ...(request.replace && !neededBy ? { replace: true as const } : {}) })));
     } catch (error) {
       failures.push(failed(item, problemFrom(error), neededBy));
     }
@@ -323,10 +324,27 @@ export async function linkForCopy(machineId: string, withSecrets: boolean): Prom
   return { link, name };
 }
 
+/** The same to several machines at the same time; `tell` hears of each as soon as it is done. */
+export async function copyToMachines(
+  machineIds: readonly string[], request: FleetCopyRequest, tell: (copied: FleetMachineCopied) => void, signal?: AbortSignal,
+): Promise<void> {
+  let gathering: Promise<Gathered> | undefined;
+  const gatherOnce = () => (gathering ??= gatherCopy(request));
+  await Promise.all([...new Set(machineIds)].map(async (machineId) => {
+    try {
+      tell({ machineId, result: await copyToMachine(machineId, request, signal, gatherOnce) });
+    } catch (error) {
+      tell({ machineId, problem: problemFrom(error) });
+    }
+  }));
+}
+
 /** `POST /api/fleet/machines/[machineId]/copy`. `signal` ends the wait for the person's yes when the caller is gone. */
-export async function copyToMachine(machineId: string, request: FleetCopyRequest, signal?: AbortSignal): Promise<FleetCopyResult> {
+export async function copyToMachine(
+  machineId: string, request: FleetCopyRequest, signal?: AbortSignal, gather = () => gatherCopy(request),
+): Promise<FleetCopyResult> {
   const { name } = await linkForCopy(machineId, request.withSecrets);
-  const { items, failures } = await gatherCopy(request);
+  const { items, failures } = await gather();
   if (request.agent) await askToSendKeys(request.agent, name, items, signal);
   const delivered: FleetCopyResultItem[] = [];
   let listedThere = false;

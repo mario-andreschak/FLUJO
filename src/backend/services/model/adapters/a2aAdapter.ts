@@ -1,23 +1,26 @@
 import type OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
-import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { FileLeftOut, FlujoChatMessage } from '@/shared/types/chat';
+import { mediaTypeFromMime, type ModelMediaPart } from '@/shared/types/model/media';
 import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
 import { linkedA2AWorkRefusal } from '@/backend/services/a2a/access';
+import { contentForAgent, inputModesOf } from '@/backend/services/a2a/chatFiles';
 import {
   chatStart, instructionsDigest, loadA2AChatMemory, saveA2AChatMemory, startsWith,
   type A2AChatMemory, type A2AChatOwner, type A2AChatTurn,
 } from '@/backend/services/a2a/chatMemory';
 import { cancelA2ATask, followA2ATask, invokeA2AEndpoint, type A2ACall, type A2ACallOptions } from '@/backend/services/a2a/client';
-import { a2aPeerAuthToken, A2APeerNotFoundError, getStoredA2APeer } from '@/backend/services/a2a/peers';
+import { A2APeerNotFoundError, withA2APeer } from '@/backend/services/a2a/peers';
 import { A2ACallError } from '@/backend/services/a2a/transport';
-import type { A2AInvokeResult } from '@/shared/types/a2a';
+import type { A2AFile, A2AInvokeResult } from '@/shared/types/a2a';
 import { modelCallerOf } from './modelCaller';
 import { createRecordedAt } from './recordedAt';
 import { observeSdkRequest, type CompletionAdapter, type CompletionInput, type CompletionResult } from './types';
 
 /**
- * An outside agent as an AI of this FLUJO. It gets the chat as text, works with the tools it has where it runs, and
- * keeps its own conversation: each turn sends only what is new, and everything when the history here changed.
+ * An outside agent as an AI of this FLUJO. It gets the chat as text with the files its card says it takes, works with
+ * the tools it has where it runs, and keeps its own conversation: each turn sends only what is new, and everything when
+ * the history here changed.
  */
 
 export class A2AModelError extends Error {
@@ -37,25 +40,37 @@ export function a2aModelRefusal(input: Pick<CompletionInput, 'caller' | 'directC
   return null;
 }
 
-const NOT_TEXT = '[This message has pictures or files. Outside agents get text only, so FLUJO did not send them.]';
+/** The agent said that it does not take a file its card promised to take. */
+const CONTENT_TYPE_NOT_SUPPORTED = -32005;
 
-function textOf(content: OpenAI.ChatCompletionMessageParam['content']): string {
-  if (typeof content === 'string') return content.trim();
-  const parts = Array.isArray(content) ? content : [];
-  const text = parts.map((part) => ('text' in part && typeof part.text === 'string' ? part.text : '')).filter(Boolean).join('\n');
-  return [text.trim(), ...(parts.some((part) => !('text' in part)) ? [NOT_TEXT] : [])].filter(Boolean).join('\n');
+interface OutsideChat {
+  instructions: string;
+  turns: A2AChatTurn[];
+  /** The files of the question at hand that do not go along. */
+  leftOut: FileLeftOut[];
 }
 
-function chatOf(input: CompletionInput): { instructions: string; turns: A2AChatTurn[] } {
+async function chatOf(input: CompletionInput, modes: readonly string[]): Promise<OutsideChat> {
   const instructions: string[] = [];
   const turns: A2AChatTurn[] = [];
+  let leftOut: FileLeftOut[] = [];
   for (const message of input.messages.slice(0, input.messages.length - (input.ephemeralTailCount ?? 0))) {
-    const text = textOf(message.content);
+    const { text, files, leftOut: missing } = await contentForAgent(message.content, modes);
+    leftOut = message.role === 'assistant' ? [] : [...leftOut, ...missing];
     if (!text) continue;
     if (message.role === 'system' || message.role === 'developer') instructions.push(text);
-    else turns.push({ role: message.role === 'assistant' || message.role === 'tool' ? message.role : 'user', text });
+    else turns.push({ role: message.role === 'assistant' || message.role === 'tool' ? message.role : 'user', text, ...(files.length ? { files } : {}) });
   }
-  return { instructions: instructions.join('\n\n'), turns };
+  return { instructions: instructions.join('\n\n'), turns, leftOut };
+}
+
+function asMedia({ name, mimeType, bytes, uri }: A2AFile): ModelMediaPart {
+  return {
+    type: mediaTypeFromMime(mimeType),
+    ...(name ? { name } : {}),
+    ...(mimeType ? { mimeType } : {}),
+    ...(bytes === undefined ? { url: uri } : { data: bytes }),
+  };
 }
 
 const SPEAKER = { user: 'User', assistant: 'Assistant', tool: 'Tool' } as const;
@@ -73,18 +88,25 @@ function modelError(error: unknown): unknown {
     : new A2AModelError(error.message, 503, 'a2a_agent_unreachable');
 }
 
+/** The files that came with the question at hand. */
+function filesOfQuestion(turns: readonly A2AChatTurn[]): FileLeftOut[] {
+  return turns.slice(turns.map(({ role }) => role).lastIndexOf('assistant') + 1).flatMap(({ files = [] }) => files)
+    .map(({ name, mimeType }) => ({ type: mediaTypeFromMime(mimeType), ...(name ? { name } : {}) }));
+}
+
 /** The conversation of one step here with one outside agent. */
 class A2AChat {
   private readonly owner?: A2AChatOwner;
-  private readonly chat: ReturnType<typeof chatOf>;
+  /** The files of the question at hand that the agent did not take, although its card says that it does. */
+  refused: FileLeftOut[] = [];
 
   constructor(
-    private readonly input: CompletionInput,
+    input: CompletionInput,
+    private readonly chat: OutsideChat,
     private readonly endpointUrl: string,
     private readonly skillId: string | undefined,
     private readonly options: A2ACallOptions,
   ) {
-    this.chat = chatOf(input);
     const { conversationId, nodeId } = input;
     if (conversationId && nodeId) this.owner = { conversationId, nodeId, modelId: input.model.id };
   }
@@ -124,7 +146,7 @@ class A2AChat {
     const { signal } = this.options;
     try {
       return await this.send({
-        message: asText(changed, turns.slice(messages)),
+        ...this.told(changed, messages),
         contextId,
         ...(waitingTaskId ? { taskId: waitingTaskId } : {}),
       }, memory, {
@@ -139,23 +161,41 @@ class A2AChat {
   }
 
   private sendEverything(): Promise<A2AInvokeResult> {
-    return this.send({ message: asText(this.chat.instructions, this.chat.turns) || 'Hello' }, {}, {});
+    return this.send(this.told(this.chat.instructions, 0), {}, {});
+  }
+
+  /** The turns the agent does not know yet, with their files. */
+  private told(instructions: string, known: number): A2ACall {
+    const turns = this.chat.turns.slice(known);
+    const files = turns.flatMap(({ files: attached = [] }) => attached);
+    return { message: asText(instructions, turns) || 'Hello', ...(files.length ? { files } : {}) };
   }
 
   private async send(call: A2ACall, memory: Partial<A2AChatMemory>, options: A2ACallOptions): Promise<A2AInvokeResult> {
     try {
-      const result = await invokeA2AEndpoint(this.endpointUrl, { ...call, ...(this.skillId ? { skillId: this.skillId } : {}) }, {
+      return await this.keep(await this.invoke(call, {
         ...this.options,
         ...options,
         onTask: async (task) => {
           await options.onTask?.(task);
           if (!options.signal?.aborted) await this.remember({ ...memory, running: { ...chatStart(this.chat.turns), ...task } });
         },
-      });
-      return await this.keep(result);
+      }));
     } catch (error) {
       await this.finished(memory);
       throw error;
+    }
+  }
+
+  private async invoke({ files, ...call }: A2ACall, options: A2ACallOptions): Promise<A2AInvokeResult> {
+    const asked = { ...call, ...(this.skillId ? { skillId: this.skillId } : {}) };
+    try {
+      return await invokeA2AEndpoint(this.endpointUrl, { ...asked, files }, options);
+    } catch (error) {
+      if (!files || !(error instanceof A2ACallError) || error.rpcCode !== CONTENT_TYPE_NOT_SUPPORTED) throw error;
+      this.refused = filesOfQuestion(this.chat.turns);
+      const message = `${call.message}\n[You did not take the attached files, so they were left out.]`;
+      return invokeA2AEndpoint(this.endpointUrl, { ...asked, message }, options);
     }
   }
 
@@ -171,7 +211,7 @@ class A2AChat {
   private async keep(result: A2AInvokeResult): Promise<A2AInvokeResult> {
     const { instructions, turns } = this.chat;
     await this.remember(result.contextId ? {
-      ...chatStart([...turns, { role: 'assistant', text: result.answer }]),
+      ...chatStart(result.answer ? [...turns, { role: 'assistant', text: result.answer }] : turns),
       contextId: result.contextId,
       instructions: instructionsDigest(instructions),
       ...(result.state === 'input-required' && result.taskId ? { waitingTaskId: result.taskId } : {}),
@@ -191,21 +231,30 @@ export class A2AAdapter implements CompletionAdapter {
     const { model, signal } = input;
     const messageId = `stream_a2a_${Date.now()}_${uuidv4()}`;
     try {
-      const peer = model.a2a ? await getStoredA2APeer(model.a2a.peerId) : null;
-      if (!peer) throw new A2APeerNotFoundError();
-      const authToken = await a2aPeerAuthToken(peer);
-      const chat = new A2AChat(input, peer.endpointUrl, model.a2a?.skillId, {
-        ...(authToken ? { authToken } : {}),
-        ...(signal ? { signal } : {}),
-        streaming: peer.card.capabilities.streaming,
-        waitUntilReachable: input.keepTrying !== false,
-        onText: (contentDelta) => input.onModelDelta?.({ messageId, contentDelta }),
-        onReachable: (reachable) => input.onSessionEvent?.({ kind: A2A_UNREACHABLE_STATUS, state: reachable ? 'back' : 'waiting' }),
+      if (!model.a2a) throw new A2APeerNotFoundError();
+      const { peerId, skillId } = model.a2a;
+      const { answer, files, leftOut } = await withA2APeer(peerId, async (peer, callOptions) => {
+        const outside = await chatOf(input, inputModesOf(peer.card, skillId));
+        const chat = new A2AChat(input, outside, peer.endpointUrl, skillId, {
+          ...callOptions,
+          ...(signal ? { signal } : {}),
+          waitUntilReachable: input.keepTrying !== false,
+          onText: (contentDelta) => input.onModelDelta?.({ messageId, contentDelta }),
+          onReachable: (reachable) => input.onSessionEvent?.({ kind: A2A_UNREACHABLE_STATUS, state: reachable ? 'back' : 'waiting' }),
+        });
+        const result = await observeSdkRequest(input,
+          { adapter: 'a2a', operation: 'a2a.message', request: { agent: peer.name, address: peer.endpointUrl }, wireMessages: input.messages },
+          () => chat.answer());
+        return { ...result, leftOut: [...outside.leftOut, ...chat.refused] };
       });
-      const { answer } = await observeSdkRequest(input,
-        { adapter: 'a2a', operation: 'a2a.message', request: { agent: peer.name, address: peer.endpointUrl }, wireMessages: input.messages },
-        () => chat.answer());
-      const message: FlujoChatMessage = { id: messageId, timestamp: createRecordedAt()(), role: 'assistant', content: answer };
+      const message: FlujoChatMessage = {
+        id: messageId,
+        timestamp: createRecordedAt()(),
+        role: 'assistant',
+        content: answer,
+        ...(files?.length ? { media: files.map(asMedia) } : {}),
+        ...(leftOut.length ? { filesLeftOut: leftOut } : {}),
+      };
       input.onTranscriptMessage?.(message);
       const completion: OpenAI.Chat.Completions.ChatCompletion = {
         id: `a2a_${uuidv4()}`,

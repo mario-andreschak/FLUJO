@@ -304,13 +304,14 @@ describe('the card of an outside agent', () => {
       .rejects.toThrow('This agent only speaks GRPC.');
   });
 
-  it('is read from a card of the newer protocol when the agent also speaks the one FLUJO knows', async () => {
+  it('is read from the first address of the card whose version FLUJO speaks', async () => {
     const newer = (...protocolVersions: string[]) => site(card(undefined, {
       supportedInterfaces: protocolVersions.map((protocolVersion) => ({ protocolBinding: 'JSONRPC', protocolVersion, url: `https://peer.example/v${protocolVersion}` })),
     }));
-    await expect(discoverA2AAgentCard('https://peer.example', { fetcher: newer('1.0', '0.3').fetcher })).resolves.toMatchObject({ endpointUrl: 'https://peer.example/v0.3' });
-    await expect(discoverA2AAgentCard('https://peer.example', { fetcher: newer('1.0').fetcher }))
-      .rejects.toThrow('This agent only speaks version 1.0 of the A2A protocol.');
+    await expect(discoverA2AAgentCard('https://peer.example', { fetcher: newer('1.0', '0.3').fetcher })).resolves.toMatchObject({ endpointUrl: 'https://peer.example/v1.0', card: { protocolVersion: '1.0' } });
+    await expect(discoverA2AAgentCard('https://peer.example', { fetcher: newer('2.0', '0.3').fetcher })).resolves.toMatchObject({ endpointUrl: 'https://peer.example/v0.3', card: { protocolVersion: '0.3' } });
+    await expect(discoverA2AAgentCard('https://peer.example', { fetcher: newer('2.0').fetcher }))
+      .rejects.toThrow('This agent only speaks version 2.0 of the A2A protocol.');
   });
 
   it('does not follow a site that sends FLUJO on to another one', async () => {

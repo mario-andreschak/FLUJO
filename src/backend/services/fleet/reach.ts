@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { FleetProblem, FleetReachPartState, FleetReachPatch, FleetReachView } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
-import { checkToldAddresses, noticeBacklog, sendAddressNotices } from './addressNotices';
+import { checkSetAddresses, checkToldAddresses, noticeBacklog, sendAddressNotices } from './addressNotices';
 import { encryptedHomeAddress } from './addressKinds';
-import { addressView, advertisedAddressViews, onAdvertisedChange, setAdvertisedAddresses } from './advertised';
+import { addressView, advertisedAddressViews, encryptedHomeAddresses, onAdvertisedChange, setAdvertisedAddresses } from './advertised';
 import { cloudflaredMissing, findCloudflared, TunnelSupervisor, type Spawner, type TunnelStatus } from './cloudflared';
 import { fleetProblem, problemFrom } from './errors';
 import { thisMachineAddresses, thisMachineCertificate } from './identity';
@@ -48,6 +48,8 @@ interface ReachState {
   again: boolean;
   timers: Array<ReturnType<typeof setInterval>>;
   noticeTimer?: ReturnType<typeof setTimeout>;
+  /** Until this machine knows which of its addresses work, no card of it goes out. */
+  addressesChecked?: Promise<unknown>;
   unsubscribe: Array<() => void>;
   deps: ReachDeps;
   lastToldCheck: number;
@@ -262,10 +264,15 @@ async function applyCloudflare(state: ReachState, file: ReachFile, listener: Pro
   state.tunnel = { supervisor, key };
 }
 
+const checkTold = () => checkToldAddresses().catch(error => log.warn('Could not check the addresses this machine was told', error));
+const checkSet = () => checkSetAddresses().catch(error => log.warn('Could not check the addresses that were set for this machine', error));
+
 async function applyOnce(force: boolean): Promise<void> {
   const state = shared();
   const file = await readReach();
+  const before = state.listener;
   const listener = state.started ? await ensureListener(state, file) : undefined;
+  if (listener && listener !== before) state.addressesChecked = Promise.all([state.addressesChecked, checkSet()]);
   setAdvertisedAddresses('network', file.network && listener && listener.host === '0.0.0.0' ? networkAddresses(listener.port) : []);
   await applyTailscale(state, file, listener, force).catch(error => {
     state.tailscale = { state: 'failed', problem: problemFrom(error) };
@@ -300,7 +307,7 @@ function applyReachSoon(): void {
 
 function noticesSoon(state: ReachState): void {
   clearTimeout(state.noticeTimer);
-  state.noticeTimer = setTimeout(() => { void sendAddressNotices(); }, NOTICE_DEBOUNCE_MS);
+  state.noticeTimer = setTimeout(() => { void Promise.resolve(state.addressesChecked).then(sendAddressNotices); }, NOTICE_DEBOUNCE_MS);
   state.noticeTimer.unref?.();
 }
 
@@ -310,8 +317,6 @@ const withLinks = (task: () => Promise<unknown>) => async (): Promise<Found> => 
   await task();
   return 'something';
 };
-
-const checkToldSoon = () => checkToldAddresses().catch(error => log.warn('Could not check the addresses this machine was told', error));
 
 /** Starts the listener, Tailscale and tunnel parts the settings ask for, and keeps them running (once per process). */
 export async function startReach(): Promise<void> {
@@ -326,10 +331,11 @@ export async function startReach(): Promise<void> {
       return wantsListener(file) || file.tailscaleServe ? 'something' : 'nothing';
     }),
     lookRegularly(NOTICE_SWEEP_MS, withLinks(() => sendAddressNotices())),
-    lookRegularly(TOLD_CHECK_MS, withLinks(checkToldSoon)),
+    lookRegularly(TOLD_CHECK_MS, withLinks(() => Promise.all([checkTold(), checkSet()]))),
   );
-  void checkToldSoon();
-  await applyReach(true);
+  const applied = applyReach(true);
+  state.addressesChecked = applied.then(() => Promise.all([checkTold(), checkSet()]));
+  await applied;
   noticesSoon(state);
 }
 
@@ -357,8 +363,10 @@ export async function reachView(): Promise<FleetReachView> {
   const state = shared();
   const file = await readReach();
   const backlog = await noticeBacklog().catch(error => ({ pending: 0, problem: problemFrom(error) }));
-  const fromSetting = thisMachineAddresses().map(address => addressView(address, 'setting'));
-  const advertised = advertisedAddressViews().map(entry => addressView(entry.source === 'network' ? encryptedHomeAddress(entry.address) : entry.address, entry.source));
+  const encrypted = encryptedHomeAddresses();
+  const bestWay = (address: string) => (encrypted.includes(encryptedHomeAddress(address)) ? encryptedHomeAddress(address) : address);
+  const fromSetting = thisMachineAddresses().map(address => addressView(bestWay(address), 'setting'));
+  const advertised = advertisedAddressViews().map(entry => addressView(bestWay(entry.address), entry.source));
   const listener = state.listener;
   return {
     settings: settingsView(file),

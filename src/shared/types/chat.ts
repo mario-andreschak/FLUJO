@@ -80,8 +80,14 @@ export interface ChatCompletionMetadata {
 
 import OpenAI from 'openai';
 import type { TurnPart } from './chatPage';
-import type { ModelMediaPart } from './model/media';
+import type { ModelMediaPart, ModelMediaType } from './model/media';
 import type { FlujoFunctionToolCall } from './openai';
+
+/** A file that did not go along with a message, by its name where it has one. */
+export interface FileLeftOut {
+  type: ModelMediaType;
+  name?: string;
+}
 
 /** One app's latest `ui/update-model-context` payload. */
 export interface McpAppModelContext {
@@ -289,6 +295,12 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
    * soft notice; never sent to a model.
    */
   toolsLeftOut?: 'media-model';
+
+  /**
+   * Display-only: files of the question that the outside agent which wrote this answer does not take. The chat names
+   * them; never sent to a model.
+   */
+  filesLeftOut?: FileLeftOut[];
 
   /**
    * Display-only: this answer came from a model of another machine of the fleet (#1954), which ran it with its own

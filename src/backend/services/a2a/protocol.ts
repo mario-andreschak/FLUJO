@@ -1,4 +1,10 @@
-import type { A2APart, A2ATaskState } from '@/shared/types/a2a';
+import type { A2AFile, A2APart, A2ATaskState } from '@/shared/types/a2a';
+
+type Json = Record<string, unknown>;
+
+function jsonObject(value: unknown): Json | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Json : undefined;
+}
 
 export function normalizeIncomingA2AParts(rawParts: unknown): A2APart[] {
   if (!Array.isArray(rawParts)) return [];
@@ -15,10 +21,19 @@ export function normalizeIncomingA2AParts(rawParts: unknown): A2APart[] {
           ? { metadata: record.metadata as Record<string, unknown> }
           : {}),
       });
-    } else if (kind === 'data' && record.data && typeof record.data === 'object' && !Array.isArray(record.data)) {
+    } else if (kind === 'file') {
+      const { name, mimeType, bytes, uri } = jsonObject(record.file) ?? {};
+      const file: A2AFile = {
+        ...(typeof name === 'string' && name ? { name } : {}),
+        ...(typeof mimeType === 'string' && mimeType ? { mimeType } : {}),
+        ...(typeof bytes === 'string' ? { bytes } : {}),
+        ...(typeof uri === 'string' && /^https?:/i.test(uri) ? { uri } : {}),
+      };
+      if (file.bytes !== undefined || file.uri !== undefined) normalized.push({ kind: 'file', file });
+    } else if (kind === 'data' && record.data !== undefined && record.data !== null) {
       normalized.push({
         kind: 'data',
-        data: record.data as Record<string, unknown>,
+        data: record.data,
         ...(record.metadata && typeof record.metadata === 'object' && !Array.isArray(record.metadata)
           ? { metadata: record.metadata as Record<string, unknown> }
           : {}),
@@ -40,12 +55,6 @@ export function extractTextFromA2AParts(parts: readonly A2APart[]): string {
   return chunks.join('\n\n').trim();
 }
 
-type Json = Record<string, unknown>;
-
-function jsonObject(value: unknown): Json | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Json : undefined;
-}
-
 function textOfParts(holder: unknown): string {
   return extractTextFromA2AParts(normalizeIncomingA2AParts(jsonObject(holder)?.parts));
 }
@@ -53,8 +62,13 @@ function textOfParts(holder: unknown): string {
 /** The text of one artifact as it was written: an agent that writes in pieces leaves one part per piece. */
 export function textOfArtifact(artifact: unknown): string {
   return normalizeIncomingA2AParts(jsonObject(artifact)?.parts)
-    .map((part) => (part.kind === 'text' ? part.text : `\n\n${JSON.stringify(part.data)}\n\n`))
+    .map((part) => (part.kind === 'text' ? part.text : part.kind === 'data' ? `\n\n${JSON.stringify(part.data)}\n\n` : ''))
     .join('');
+}
+
+/** The pictures and other files of a message or an artifact. */
+export function filesOf(holder: unknown): A2AFile[] {
+  return normalizeIncomingA2AParts(jsonObject(holder)?.parts).flatMap((part) => (part.kind === 'file' ? [part.file] : []));
 }
 
 /** The agent's last message in the history that answers the person's last one. */
@@ -71,6 +85,7 @@ export interface A2AReport {
   state: A2ATaskState;
   contextId?: string;
   taskId?: string;
+  files?: A2AFile[];
 }
 
 const HAS_A_REASON = new Set<A2ATaskState>(['auth-required', 'canceled', 'failed', 'rejected']);
@@ -82,11 +97,12 @@ export function readA2AReport(result: unknown): A2AReport {
   const contextId = text(report.contextId) ?? text(report.sessionId);
   if (report.kind === 'message' || Array.isArray(report.parts)) {
     const taskId = text(report.taskId);
-    return { answer: textOfParts(report), state: 'completed', ...(contextId ? { contextId } : {}), ...(taskId ? { taskId } : {}) };
+    return { answer: textOfParts(report), state: 'completed', files: filesOf(report), ...(contextId ? { contextId } : {}), ...(taskId ? { taskId } : {}) };
   }
   const status = jsonObject(report.status) ?? {};
   const state = (text(status.state) ?? (report.kind === 'task' ? 'unknown' : 'completed')) as A2ATaskState;
-  const written = (Array.isArray(report.artifacts) ? report.artifacts : []).map((artifact) => textOfArtifact(artifact).trim()).filter(Boolean).join('\n\n');
+  const artifacts: unknown[] = Array.isArray(report.artifacts) ? report.artifacts : [];
+  const written = artifacts.map((artifact) => textOfArtifact(artifact).trim()).filter(Boolean).join('\n\n');
   const said = textOfParts(status.message) || lastReplyIn(report.history);
   const answer = HAS_A_REASON.has(state)
     ? said || written
@@ -94,5 +110,5 @@ export function readA2AReport(result: unknown): A2AReport {
       ? `${written}\n\n${said}`
       : written || said;
   const taskId = text(report.id);
-  return { answer, state, ...(contextId ? { contextId } : {}), ...(taskId ? { taskId } : {}) };
+  return { answer, state, files: [...artifacts, status.message].flatMap(filesOf), ...(contextId ? { contextId } : {}), ...(taskId ? { taskId } : {}) };
 }

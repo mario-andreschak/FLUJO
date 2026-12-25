@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import type { A2AInvokeResult, A2AJsonRpcResponse, A2AMessage, A2ATaskState } from '@/shared/types/a2a';
-import { readA2AReport, textOfArtifact, type A2AReport } from './protocol';
+import type { A2AFile, A2AInvokeResult, A2AJsonRpcResponse, A2AMessage, A2ATaskState } from '@/shared/types/a2a';
+import { filesOf, readA2AReport, textOfArtifact, type A2AReport } from './protocol';
 import { A2ACallError, a2aRequest, readWhole, textPieces } from './transport';
+import { A2A_VERSION_HEADER, answerFromNewer, requestFor, type A2AMethod, type A2AVersion } from './versions';
 
 /** The task an agent works on, as it named it. */
 export interface A2ATaskRef {
@@ -11,6 +12,8 @@ export interface A2ATaskRef {
 
 export interface A2ACall {
   message: string;
+  /** Files that go along; the agent's card says which kinds it takes. */
+  files?: readonly A2AFile[];
   /** The conversation there to go on in; the agent opens a new one without it. */
   contextId?: string;
   /** The task there that waits for this message. */
@@ -24,6 +27,10 @@ export interface A2ACallOptions {
   signal?: AbortSignal;
   /** The agent's card offers streaming. */
   streaming?: boolean;
+  /** The version of the protocol the agent's card names; 0.3 when left out. */
+  version?: A2AVersion;
+  /** The customer the agent's card wants named. */
+  tenant?: string;
   /** True: keep trying to reach the agent until the caller stops. False: somebody else takes over when it is gone. */
   waitUntilReachable?: boolean;
   /** Called once the agent named the task it works on, so it can be found again after a restart. */
@@ -37,7 +44,7 @@ const SILENCE_BEFORE_ASKING_MS = 60_000;
 const CANCEL_ANSWER_WAIT_MS = 5_000;
 const TRIES_BEFORE_ANOTHER_TAKES_OVER = 5;
 const TASK_NOT_FOUND = -32001;
-const METHOD_NOT_FOUND = -32601;
+export const METHOD_NOT_FOUND = -32601;
 const INTERNAL_RPC_ERROR = -32603;
 
 function parseHttpUrl(raw: string): URL {
@@ -67,7 +74,7 @@ const NO_ANSWER: Partial<Record<A2ATaskState, string>> = {
 /** The answer of a task that is over, or the reason there is none. */
 function answerOf(report: A2AReport): A2AInvokeResult {
   const answer = report.answer.trim();
-  if ((report.state === 'completed' || report.state === 'input-required') && answer) return { ...report, answer };
+  if ((report.state === 'completed' || report.state === 'input-required') && (answer || report.files?.length)) return { ...report, answer };
   const noReason = NO_ANSWER[report.state];
   throw new A2ACallError(noReason ? answer || noReason : `The agent answered with a state FLUJO does not know ("${report.state}").`);
 }
@@ -142,6 +149,7 @@ class A2AConversationTurn {
   private readonly isNamed = new Promise<void>((resolve) => { this.named = resolve; });
   private sentText = '';
   private readonly artifacts = new Map<string, string>();
+  private readonly artifactFiles = new Map<string, A2AFile[]>();
   private failures = 0;
   private announced = false;
 
@@ -197,17 +205,22 @@ class A2AConversationTurn {
     return this.rpc('tasks/cancel', { id: this.task.taskId }, new AbortController().signal).then(() => true, () => false);
   }
 
-  private post(method: string, params: Record<string, unknown>, accept: string, signal: AbortSignal): Promise<Response> {
+  private post(method: A2AMethod, params: Record<string, unknown>, accept: string, signal: AbortSignal): Promise<Response> {
+    const { version = '0.3', tenant } = this.options;
     return a2aRequest(this.url.toString(), {
       method: 'POST',
-      headers: { 'content-type': 'application/json', accept },
-      body: JSON.stringify({ jsonrpc: '2.0', id: `rpc_${randomUUID()}`, method, params }),
+      headers: { 'content-type': 'application/json', accept, [A2A_VERSION_HEADER]: version },
+      body: JSON.stringify({ jsonrpc: '2.0', id: `rpc_${randomUUID()}`, ...requestFor(version, method, params, tenant) }),
       signal,
     }, this.options);
   }
 
-  private async rpc(method: string, params: Record<string, unknown>, signal = this.requests.signal): Promise<unknown> {
-    return resultOf(await readWhole(await this.post(method, params, 'application/json', signal)));
+  private read(result: unknown): unknown {
+    return this.options.version === '1.0' ? answerFromNewer(result) : result;
+  }
+
+  private async rpc(method: A2AMethod, params: Record<string, unknown>, signal = this.requests.signal): Promise<unknown> {
+    return this.read(resultOf(await readWhole(await this.post(method, params, 'application/json', signal))));
   }
 
   private pause(ms: number): Promise<void> {
@@ -253,7 +266,7 @@ class A2AConversationTurn {
       kind: 'message',
       messageId: `msg_${randomUUID()}`,
       role: 'user',
-      parts: [{ kind: 'text', text: call.message }],
+      parts: [{ kind: 'text', text: call.message }, ...(call.files ?? []).map((file) => ({ kind: 'file' as const, file }))],
       ...(call.contextId ? { contextId: call.contextId } : {}),
       ...(call.taskId ? { taskId: call.taskId } : {}),
       ...metadata,
@@ -310,7 +323,7 @@ class A2AConversationTurn {
     const response = await this.post('message/stream', params, 'text/event-stream, application/json', this.requests.signal);
     this.reached();
     if (!response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) {
-      return this.settle(resultOf(await readWhole(response)));
+      return this.settle(this.read(resultOf(await readWhole(response))));
     }
     const results = streamedResults(response);
     let canAskForState = true;
@@ -321,7 +334,7 @@ class A2AConversationTurn {
         if (heard) {
           if (heard.done) break;
           this.reached();
-          const report = await this.hear(heard.value);
+          const report = await this.hear(this.read(heard.value) as Record<string, unknown>);
           if (report) return this.finish(await this.withItsAnswer(report));
           next = results.next();
         } else if (this.task.taskId && canAskForState) {
@@ -379,6 +392,7 @@ class A2AConversationTurn {
     const before = this.artifacts.get(id);
     this.send(replaces && before !== undefined && text.startsWith(before) ? text.slice(before.length) : text);
     this.artifacts.set(id, replaces ? text : `${before ?? ''}${text}`);
+    this.artifactFiles.set(id, [...(replaces ? [] : this.artifactFiles.get(id) ?? []), ...filesOf(artifact)]);
   }
 
   private send(text: string): void {
@@ -389,23 +403,29 @@ class A2AConversationTurn {
 
   /** Some agents end the stream of a finished task without its text; the task itself has it. */
   private async withItsAnswer(report: A2AReport): Promise<A2AReport> {
-    if (report.state !== 'completed' || report.answer || this.sentText || !this.task.taskId) return report;
+    if (report.state !== 'completed' || report.answer || this.sentText || this.filesIn(report).length || !this.task.taskId) return report;
     let whole: A2AReport | undefined;
     while (!whole) whole = await this.look();
     return whole;
+  }
+
+  private filesIn(report: A2AReport): A2AFile[] {
+    return report.files?.length ? report.files : [...this.artifactFiles.values()].flat();
   }
 
   /** The whole answer: what was streamed, and what only the last report has. */
   private finish(report: A2AReport): A2AInvokeResult {
     const { taskId, contextId } = this.task;
     const streamed = this.sentText.trim();
-    const answer = answerOf({ ...report, answer: report.answer || (report.state === 'completed' ? streamed : '') });
+    const files = this.filesIn(report);
+    const answer = answerOf({ ...report, files, answer: report.answer || (report.state === 'completed' ? streamed : '') });
     const known = alreadySent(this.sentText, answer.answer);
     const rest = known === undefined ? answer.answer : answer.answer.slice(known);
     if (rest.trim()) this.send(this.sentText && known === undefined ? `\n\n${rest.trim()}` : rest);
     return {
       answer: this.sentText.trim(),
       state: answer.state,
+      ...(files.length ? { files } : {}),
       ...(contextId ? { contextId } : {}),
       ...(taskId ? { taskId } : {}),
     };
@@ -422,7 +442,7 @@ export function invokeA2AEndpoint(endpointUrl: string, call: A2ACall, options: A
 }
 
 /** Asks an agent to end a task nobody waits for any more. */
-export async function cancelA2ATask(endpointUrl: string, taskId: string, options: Pick<A2ACallOptions, 'authToken' | 'fetcher'>): Promise<void> {
+export async function cancelA2ATask(endpointUrl: string, taskId: string, options: Pick<A2ACallOptions, 'authToken' | 'fetcher' | 'version' | 'tenant'>): Promise<void> {
   await new A2AConversationTurn(parseHttpUrl(endpointUrl), options, { taskId }).cancel();
 }
 
