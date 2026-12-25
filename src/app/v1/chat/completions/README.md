@@ -14,7 +14,7 @@ This directory contains the implementation of an OpenAI-compatible Chat Completi
 - Support for streaming responses using Server-Sent Events (SSE) (Note: Streaming implementation needs review with current step-by-step logic)
 - Token usage tracking and reporting
 - Stateful conversation handling via `conversationId` in metadata
-- Optional tool call approval flow via `requireApproval` in metadata
+- Asking a person before tools run, via `requireApproval` and `approvalLevel` in metadata
 - Debugger support via `flujodebug` in metadata
 
 ## Architecture
@@ -32,8 +32,8 @@ The service interacts with the `FlowExecutor` and backend storage (`db/conversat
 ### Component Responsibilities
 
 1. **route.ts**: Handles HTTP routing, rate limiting, and high-level error handling
-2. **requestParser.ts**: Parses and validates request parameters from both GET and POST requests, extracting flags like `flujo`, `conversationId`, `requireApproval`, and `flujodebug` from the `metadata` object in POST requests.
-3. **chatCompletionService.ts**: Processes chat completion requests step-by-step using `FlowExecutor`. It handles state loading/saving, internal tool processing (if `flujo=true` and `requireApproval=false`), pausing for approval (if `flujo=true` and `requireApproval=true`), pausing for debugging (if `flujodebug=true`), and formatting the final OpenAI-compatible response or intermediate state responses.
+2. **requestParser.ts**: Parses and validates request parameters from both GET and POST requests, extracting flags like `flujo`, `conversationId`, `requireApproval`, `approvalLevel`, and `flujodebug` from the `metadata` object in POST requests.
+3. **chatCompletionService.ts**: Processes chat completion requests step-by-step using `FlowExecutor`. It handles state loading/saving, internal tool processing, pausing before a tool a person has to allow (docs/architecture/approval-levels.md), pausing for debugging (if `flujodebug=true`), and formatting the final OpenAI-compatible response or intermediate state responses.
 
 ## Usage
 
@@ -149,7 +149,8 @@ interface ChatCompletionRequest {
     metadata?: {           // Optional: For Flujo-specific features
       flujo?: "true";        // Indicates an internal call from the Flujo UI; ignored from a web page of another site
       conversationId?: string; // ID for resuming or continuing a conversation state
-      requireApproval?: "true"; // If true and flujo=true, pauses execution for tool approval
+      requireApproval?: "true" | "false"; // Ask a person before every tool, or never. Left out: as the chat is set
+      approvalLevel?: "matters"; // With requireApproval "true": ask only when it matters
       flujodebug?: "true";    // If true, enables step-by-step debugging mode
     };
 }

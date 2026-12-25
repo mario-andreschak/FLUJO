@@ -68,7 +68,7 @@ it.each(Object.keys(builders))('%s: every tool it builds runs in a model\'s own 
   expect(tools.length).toBeGreaterThan(0);
   const { localToolExecutors } = buildSelfOrchestratedToolExecutors({
     input: {} as never, tools, conversationId: 'conv-coverage', runId: 'run-coverage', nodeId: 'node-coverage',
-    toolNameMap: {}, mcpNodes: [], durableContext: {} as never, requestToolApproval: (async () => true) as never,
+    toolNameMap: {}, mcpNodes: [], durableContext: {} as never, requestToolApproval: (async () => ({ approved: true })) as never,
   });
   const withoutWay = tools.map(tool => tool.function.name).filter(name => isCallerTool(name, { tools, toolNameMap: {}, localToolExecutors }));
   expect(withoutWay).toEqual([]);
@@ -78,7 +78,7 @@ it('runs wait_tool_call through the hand-back registry, which answers for a call
   const tools = asOffered(buildHandBackTools());
   const { localToolExecutors } = buildSelfOrchestratedToolExecutors({
     input: {} as never, tools, conversationId: 'conv-hand-back', toolNameMap: {}, mcpNodes: [], durableContext: {} as never,
-    requestToolApproval: (async () => true) as never,
+    requestToolApproval: (async () => ({ approved: true })) as never,
   } as never);
   await expect(localToolExecutors!.wait_tool_call({ toolCallId: 'gone' }, { toolCallId: 'call' })).rejects.toThrow(/No running tool call .*gone/);
 });

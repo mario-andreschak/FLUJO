@@ -1,5 +1,5 @@
 // Local implementation of PocketFlow for debugging
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { BaseNode } from '../pocketflow';
 import { propertyOf } from '@/shared/utils/records';
 import { createLogger } from '@/utils/logger';
@@ -1009,7 +1009,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         sharedState.codexSessions = Object.keys(remaining).length > 0 ? remaining : undefined;
       }
     },
-    requireToolApproval: requireApprovalOf(sharedState.requireApproval),
+    approvalLevel: approvalLevelOf(sharedState),
     onApprovalRequired: sharedState.onApprovalRequired,
     approvalConversationId: sharedState.approvalConversationId,
     // Issue #258: carry the resolved unattended flag so execCore can pass it to
@@ -1606,7 +1606,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             onCodexSessionChange: prepResult.onCodexSessionChange,
             responsesSession: prepResult.responsesSession,
             onResponsesSessionChange: prepResult.onResponsesSessionChange,
-            requireToolApproval: prepResult.requireToolApproval, // Gate tool calls on user approval
+            approvalLevel: prepResult.approvalLevel,
             onApprovalRequired: prepResult.onApprovalRequired,
             approvalConversationId: prepResult.approvalConversationId,
             mcpNodes: prepResult.mcpNodesForDispatch ?? node_params?.properties?.mcpNodes,

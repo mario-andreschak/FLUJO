@@ -8,7 +8,7 @@ import isEqual from 'lodash/isEqual';
 import { v4 as uuidv4 } from 'uuid';
 import { FILE_RECORD_ID_RULE, newRecordId } from '@/shared/recordId';
 import { createHash } from 'crypto';
-import { flowMayWaitForPerson } from '@/utils/shared/flowApproval';
+import { runMayWaitForPerson } from '@/backend/services/approvals/permissions';
 import { saveItem, loadItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import {
@@ -3626,7 +3626,7 @@ export class SchedulerService {
   private async flowHasStepApproval(flowId: string): Promise<boolean> {
     try {
       const { flowService } = await import('@/backend/services/flow');
-      return flowMayWaitForPerson(await flowService.getFlow(flowId), (id) => flowService.getFlow(id));
+      return runMayWaitForPerson(await flowService.getFlow(flowId), (id) => flowService.getFlow(id));
     } catch (error) {
       log.warn(`Could not read flow ${flowId} to check its approval rules`, error);
       return true;

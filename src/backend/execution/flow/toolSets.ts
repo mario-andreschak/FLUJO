@@ -23,7 +23,7 @@ export interface ToolSetCallContext {
   emit?: EmitFn;
   node?: NodeRef;
   /** Asks the person through the conversation's approval card, as for any tool call. */
-  approve?: (call: import('./toolApprovalGate').ToolApprovalCall) => Promise<boolean>;
+  approve?: (call: import('./toolApprovalGate').ToolApprovalCall) => Promise<import('@/shared/types/approval').ToolDecision>;
   /** The step's own app tools, for a set that calls them (Ultracode's `tools.<app>.<tool>()`). */
   stepTools?: StepToolsSnapshot;
   /** FLUJO's own tool loop already held this call for the person when approvals are on. */

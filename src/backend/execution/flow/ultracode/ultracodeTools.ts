@@ -122,8 +122,8 @@ async function runWorkflowCall(args: Record<string, unknown>, context: ToolSetCa
   // FLUJO's own loop holds the call for that; agent CLIs ask here. With approvals off
   // (automations, /v1) the gate lets it run without asking.
   if (context.approve && !context.approvalHandledByRun) {
-    const approved = await context.approve({ id: context.toolCallId ?? `call_${randomUUID()}`, name: RUN_WORKFLOW_TOOL_NAME, args });
-    if (!approved) return { success: false, error: 'The person chose not to run this workflow. Do the work another way or ask what they want.' };
+    const { approved, said } = await context.approve({ id: context.toolCallId ?? `call_${randomUUID()}`, name: RUN_WORKFLOW_TOOL_NAME, args });
+    if (!approved) return { success: false, error: `The person chose not to run this workflow. ${said ? `They said: ${said}` : 'Do the work another way or ask what they want.'}` };
   }
   const started = await startWorkflowRun({
     conversationId: context.conversationId,
