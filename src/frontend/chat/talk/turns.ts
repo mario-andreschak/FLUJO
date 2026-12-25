@@ -371,9 +371,9 @@ export function answersOf(parts: readonly TalkPart[]): ReadonlySet<string> {
   return new Set((after.length ? after : texts.slice(-1)).map(part => part.id));
 }
 
-/** Pictures, sound, files, cards and what another AI said stay to be seen when the work is folded into one line. */
+/** Pictures, sound, files, cards, what another AI said and apps it worked without stay to be seen when the work is folded into one line. */
 export function canFold(part: TalkPart): boolean {
-  if (part.kind === 'note') return !part.message.agentMessage;
+  if (part.kind === 'note') return !part.message.agentMessage && !part.message.missingApps;
   return part.kind === 'steps' || (part.kind === 'text' && mediaOf(part.message).length === 0);
 }
 

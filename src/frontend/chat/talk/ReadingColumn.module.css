@@ -190,6 +190,8 @@
 }
 
 .worksWithout a {
+  min-width: 0;
+  padding-inline: 0;
   white-space: nowrap;
 }
 
