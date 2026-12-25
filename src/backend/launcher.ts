@@ -1,4 +1,4 @@
-import { globalMessageRows as rows } from '@/frontend/i18n/catalogs/global';
+import { notSavedTexts as texts } from '@/shared/notSavedTexts';
 import type { WaitingSave } from '@/shared/types/waitingSave';
 import { allWaitingSaves, onSaveTried, tryWaitingSavesNow } from '@/utils/durableSave';
 
@@ -6,10 +6,10 @@ const different = <T>(values: T[]) => [...new Set(values)];
 
 /** What is not saved yet and why, one text for each language, in the order of the catalogs. */
 function notSavedInAllLanguages(saves: WaitingSave[]): string[] {
-  return rows['storage.waiting'].map((waiting, language) => different(saves.map(({ problem }) => problem)).map(problem => {
+  return texts['storage.waiting'].map((waiting, language) => different(saves.map(({ problem }) => problem)).map(problem => {
     const kinds = different(saves.filter(save => save.problem === problem).map(({ kind }) => kind));
-    const things = kinds.map(kind => rows[`storage.kind.${kind}`][language]).join(', ');
-    return `${rows[`storage.notSaved.${problem}`][language]} ${waiting.replace('{things}', things)}`;
+    const things = kinds.map(kind => texts[`storage.kind.${kind}`][language]).join(', ');
+    return `${texts[`storage.notSaved.${problem}`][language]} ${waiting.replace('{things}', things)}`;
   }).join(' '));
 }
 
