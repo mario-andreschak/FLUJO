@@ -3,7 +3,7 @@
 The page of an agent with memory got all of its notes and opened every finished work, so it grew slower with every day the
 agent worked. It now asks for its parts: `/v1/personas/{id}/page`, `/notes` and `/history` answer from the small lists,
 with the search and the filters, and open only the records that are shown. A list that can grow says how many there
-are, brings the first ones and gets more when somebody scrolls to them.
+are, brings the first ones and gets the next ones with "Show more".
 
 Enforced by:
 - `__tests__/frontend/components/AgentWithMemory/AgentMemory.test.tsx`
