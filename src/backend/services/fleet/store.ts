@@ -11,8 +11,9 @@ const log = createLogger('backend/services/fleet/store');
 
 /**
  * Installation-wide fleet files in `<data>/fleet/` (never inside a workspace, so backups, snapshots and team copies
- * never carry fleet authority). Every write replaces the file atomically and then refreshes `<name>.bak`; a damaged
- * main file is read from the `.bak` copy and repaired by the next write. Writes to one file run one after another.
+ * never carry fleet authority). Every write replaces the file atomically and then refreshes `<name>.bak`, as far as
+ * that works; a damaged main file is read from the `.bak` copy and repaired by the next write. Writes to one file run
+ * one after another.
  */
 
 export function fleetDir(): string {
@@ -97,7 +98,7 @@ export class DamagedFleetFileError extends FleetError {
   constructor(name: string, file: string) {
     super(fleetProblem('INTERNAL', `The file ${name} about your machines is damaged.`, {
       detail: `${file} and ${file}.bak cannot be read.`,
-      action: `Restore ${name} from a backup, or move it away to start that part fresh.`,
+      action: `Restore ${name} from a backup, or move ${name} and ${name}.bak away to start that part fresh.`,
     }));
     this.name = 'DamagedFleetFileError';
   }
@@ -136,7 +137,9 @@ export async function writeFleetFile(name: string, value: unknown): Promise<void
   await writePrivateFile(file, text, `fleet-${name}`);
   shared().cache.delete(file);
   noteFleetWrite();
-  await writePrivateFile(`${file}.bak`, text, `fleet-${name}-bak`);
+  await writePrivateFile(`${file}.bak`, text, `fleet-${name}-bak`).catch(error => {
+    log.warn(`${name} is saved, but not its copy ${name}.bak. The next change writes both again.`, error);
+  });
 }
 
 /** Reads, changes and saves what one file holds, without another change in between. The same value again is not saved. */
