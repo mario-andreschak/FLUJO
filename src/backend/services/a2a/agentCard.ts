@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { A2AAgentCard, A2AAgentSkill } from '@/shared/types/a2a';
 import { A2ACallError, a2aRequest, readWhole } from './transport';
+import { spokenVersion } from './versions';
 
 const CARD_WAIT_MS = 15_000;
 
@@ -42,7 +43,6 @@ const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filt
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const records = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter(isRecord) : []);
 const JSON_RPC = 'JSONRPC';
-const SPOKEN_VERSION = '0.3';
 
 function skillsOf(raw: unknown): A2AAgentSkill[] {
   return records(raw)
@@ -53,33 +53,43 @@ function skillsOf(raw: unknown): A2AAgentSkill[] {
       description: typeof skill.description === 'string' ? skill.description : '',
       tags: strings(skill.tags),
       ...(Array.isArray(skill.examples) ? { examples: strings(skill.examples) } : {}),
+      ...(strings(skill.inputModes).length ? { inputModes: strings(skill.inputModes) } : {}),
     }));
 }
 
-/** Every address a card names: protocol 0.3 has `url` and `additionalInterfaces`, protocol 1.0 has `supportedInterfaces` with a version each. */
-function addressesOf(card: Record<string, unknown>): Array<{ url: string; transport: string; version: string }> {
+interface NamedAddress { url: string; transport: string; version: string; tenant?: string }
+
+/**
+ * Every address a card names, the one the agent prefers first: protocol 1.0 has `supportedInterfaces` with a version
+ * each, protocol 0.3 has `url` and `additionalInterfaces`.
+ */
+function addressesOf(card: Record<string, unknown>): NamedAddress[] {
+  const older = '0.3';
   return [
-    { url: card.url, transport: card.preferredTransport ?? JSON_RPC, version: SPOKEN_VERSION },
-    ...records(card.additionalInterfaces).map(({ url, transport }) => ({ url, transport, version: SPOKEN_VERSION })),
-    ...records(card.supportedInterfaces).map(({ url, protocolBinding, protocolVersion }) => ({ url, transport: protocolBinding, version: protocolVersion })),
-  ].flatMap(({ url, transport, version }) => (
-    typeof url === 'string' && url.trim() ? [{ url: url.trim(), transport: String(transport), version: String(version) }] : []
-  ));
+    ...records(card.supportedInterfaces).map(({ url, protocolBinding, protocolVersion, tenant }) => ({ url, transport: protocolBinding, version: protocolVersion, tenant })),
+    { url: card.url, transport: card.preferredTransport ?? JSON_RPC, version: spokenVersion(card.protocolVersion) ?? older },
+    ...records(card.additionalInterfaces).map(({ url, transport }) => ({ url, transport, version: older })),
+  ].flatMap(({ url, transport, version, ...more }) => (typeof url === 'string' && url.trim() ? [{
+    url: url.trim(),
+    transport: String(transport),
+    version: String(version),
+    ...('tenant' in more && typeof more.tenant === 'string' && more.tenant ? { tenant: more.tenant } : {}),
+  }] : []));
 }
 
-/** The address that speaks JSON-RPC in protocol 0.3, the one way of talking FLUJO knows. */
-function jsonRpcAddress(card: Record<string, unknown>, cardUrl: string): URL {
+/** The first address that speaks JSON-RPC in a version FLUJO knows. */
+function jsonRpcAddress(card: Record<string, unknown>, cardUrl: string): Pick<A2AAgentCard, 'url' | 'protocolVersion' | 'tenant'> {
   const addresses = addressesOf(card);
   const jsonRpc = addresses.filter(({ transport }) => transport === JSON_RPC);
-  const spoken = jsonRpc.find(({ version }) => version.startsWith(SPOKEN_VERSION));
+  const spoken = jsonRpc.find(({ version }) => spokenVersion(version));
   if (!spoken) {
-    if (jsonRpc.length) throw new Error(`This agent only speaks version ${jsonRpc[0].version} of the A2A protocol. FLUJO needs version ${SPOKEN_VERSION}, which the maker of the agent can switch on beside it.`);
+    if (jsonRpc.length) throw new Error(`This agent only speaks version ${jsonRpc[0].version} of the A2A protocol. FLUJO speaks 0.3 and 1.0. The maker of the agent can add one of them.`);
     if (addresses.length) throw new Error(`This agent only speaks ${addresses[0].transport}. FLUJO needs an agent that speaks JSON-RPC.`);
     throw new Error('The agent\'s card does not say where the agent answers.');
   }
   const parsed = new URL(spoken.url, cardUrl);
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('The agent\'s card names an address that is not a web address.');
-  return parsed;
+  return { url: parsed.toString(), protocolVersion: spoken.version, ...(spoken.tenant ? { tenant: spoken.tenant } : {}) };
 }
 
 export function readAgentCard(raw: unknown, cardUrl: string): A2AAgentCard {
@@ -87,10 +97,9 @@ export function readAgentCard(raw: unknown, cardUrl: string): A2AAgentCard {
   if (typeof raw.name !== 'string' || !raw.name.trim()) throw new Error('The agent\'s card has no name.');
   const capabilities = isRecord(raw.capabilities) ? raw.capabilities : {};
   return {
-    ...(typeof raw.protocolVersion === 'string' ? { protocolVersion: raw.protocolVersion } : {}),
+    ...jsonRpcAddress(raw, cardUrl),
     name: raw.name.trim(),
     description: typeof raw.description === 'string' ? raw.description : '',
-    url: jsonRpcAddress(raw, cardUrl).toString(),
     preferredTransport: JSON_RPC,
     version: typeof raw.version === 'string' && raw.version.trim() ? raw.version.trim() : '0.0.0',
     capabilities: {

@@ -8,6 +8,7 @@ import { compareVersions } from '../../../../bin/versions.mjs';
 import { machineFacts } from '@/backend/execution/flow/agentCapacityNow';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { newestKnownVersion } from '@/backend/services/newVersions';
+import { measuredFreeMemoryBytes } from '@/utils/freeMemory';
 import { createLogger } from '@/utils/logger';
 import { inTurn } from '@/utils/shortTurn';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -24,8 +25,8 @@ import { hasOpenInbox } from './inbox';
 import { introductionsSoon, introductionsView } from './introductions';
 import { lastingWords } from './lastingWords';
 import { getLink, linkName, listLinks, updateLink } from './links';
-import { describeManaged, recentState } from './machines';
-import { routeViews, type RouteView } from './routes';
+import { describeManaged, recentState, toldOf } from './machines';
+import { routeViews } from './routes';
 import { fleetSecretsView } from './sealing';
 import { installState } from './store';
 import { isAnyUltrateamWorking, listFleetSwarms } from './swarms';
@@ -287,7 +288,7 @@ async function buildLocalDescription(workspace: string, tick: number): Promise<F
     busy: await isWorking(teamsAtWork),
     counts,
     resources: {
-      memory: { free: process.availableMemory(), total: machineFacts().totalMemoryBytes },
+      memory: { free: await measuredFreeMemoryBytes(), total: machineFacts().totalMemoryBytes },
       models: models.value, agents: agents.value, tools, chats: chats.value.chats, personas: personas.value, meetings: meetings.value.meetings, older,
     },
     swarms: swarms.value,
@@ -466,21 +467,10 @@ const THIS_MACHINE_CONTROLS: Record<FleetMachineControl, FleetControlState> = {
   delete: thisFlujo,
 };
 
-const isoTime = (at: number | undefined) => (at === undefined ? undefined : new Date(at).toISOString());
-
-/** The addresses this FLUJO knows for the machine, with what happened on each. */
-function routesOf(link: FleetLinkRecord): FleetRouteView[] {
-  return routeViews(link).map(({ checkedAt, answeredAt, ...view }) => {
-    const checked = isoTime(checkedAt);
-    const answered = isoTime(answeredAt);
-    return { ...view, ...(checked ? { checkedAt: checked } : {}), ...(answered ? { answeredAt: answered } : {}) };
-  });
-}
-
 /** Why the machine is called, or keeps its open line here, over plain http on the home network, when that is so. */
 function homeNetworkNotEncrypted(link: FleetLinkRecord): FleetMachineView['homeNetworkNotEncrypted'] {
   const routes = routeViews(link);
-  const inUse = (route: RouteView) => link.card.addresses.includes(route.address) || (route.state !== 'failed' && route.state !== 'mismatch');
+  const inUse = (route: FleetRouteView) => link.card.addresses.includes(route.address) || (route.state !== 'failed' && route.state !== 'mismatch');
   const calledPlain = routes.some(route => isPlainHomeAddress(route.address) && inUse(route));
   const callsPlain = hasOpenInbox(link.machineId) && !hasOpenInbox(link.machineId, { encrypted: true });
   if (!calledPlain && !callsPlain) return undefined;
@@ -545,6 +535,7 @@ function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<Machine
   const problem = answer.problem ?? (slow ? undefined : peer?.problem);
   const reach = fleetReachability(link);
   const notEncrypted = homeNetworkNotEncrypted(link);
+  const told = toldOf(link.machineId);
   return {
     machineId: link.machineId,
     name: link.localName || link.card.name,
@@ -565,9 +556,10 @@ function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<Machine
     swarms: description?.swarms ?? [],
     controls: controlsFor(link, state),
     ...(problem ? { problem } : {}),
+    ...(told ? { told } : {}),
     fingerprint: fingerprint(myPublicKey, link.card.publicKey),
     ...(notEncrypted ? { homeNetworkNotEncrypted: notEncrypted } : {}),
-    routes: routesOf(link),
+    routes: routeViews(link),
     ...(link.introducedBy ? { introducedBy: { machineId: link.introducedBy.machineId, name: link.introducedBy.name } } : {}),
   };
 }

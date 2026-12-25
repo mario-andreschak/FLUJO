@@ -56,6 +56,7 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import PermissionQuestion from './PermissionQuestion';
 import { ChatMessage } from './index';
 import { magicLinkUrl } from '@/frontend/utils/magicLink';
+import { leftOutWords } from '@/frontend/chat/talk/messageContent';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import RevertPreviewDialog from './RevertPreviewDialog';
@@ -1748,6 +1749,17 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
         >
           <InfoOutlinedIcon fontSize="inherit" aria-hidden />
           {t('chat.messages.toolsLeftOutMediaModel')}
+        </Typography>
+      )}
+      {message.role === 'assistant' && message.filesLeftOut && (
+        <Typography
+          role="note"
+          variant="caption"
+          color="text.secondary"
+          sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5, maxWidth: '75vw' }}
+        >
+          <InfoOutlinedIcon fontSize="inherit" aria-hidden />
+          {leftOutWords(message, t)}
         </Typography>
       )}
       {(message.role === 'assistant' || agentMessage) && message.fleetRun && (

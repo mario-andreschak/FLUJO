@@ -9,7 +9,7 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
 
 import { randomBytes } from 'node:crypto';
 import {
-  acceptManagerNotice, acceptPeerCard, acceptToldAddress, reachCardAnswer, sendAddressNotices, setNoticeTransportForTests,
+  acceptManagerNotice, acceptPeerCard, acceptToldAddress, checkSetAddresses, reachCardAnswer, sendAddressNotices, setNoticeTransportForTests,
 } from '@/backend/services/fleet/addressNotices';
 import { setAdvertisedAddresses, setAdvertisedPower } from '@/backend/services/fleet/advertised';
 import { challengedCard, checkChallengeAnswer } from '@/backend/services/fleet/challenge';
@@ -158,6 +158,21 @@ function reset(): void {
   for (const machine of [a, b, c]) machine.run(() => forgetRouteChecks());
 }
 
+function clockAheadByAnHour(): { setRight: () => void; pass: (minutes: number) => void; restore: () => void } {
+  let aheadMs = 60 * 60_000;
+  let passedMs = 0;
+  const [realNow, realPassed] = [Date.now.bind(Date), performance.now.bind(performance)];
+  const spies = [
+    jest.spyOn(Date, 'now').mockImplementation(() => realNow() + aheadMs + passedMs),
+    jest.spyOn(performance, 'now').mockImplementation(() => realPassed() + passedMs),
+  ];
+  return {
+    setRight: () => { aheadMs = 0; },
+    pass: (minutes) => { passedMs += minutes * 60_000; },
+    restore: () => { for (const spy of spies) spy.mockRestore(); },
+  };
+}
+
 /** Points the link `on` keeps for `to` at exactly these addresses. */
 async function addresses(on: TestMachine, to: string, first: string | undefined, learned: string[] = []): Promise<void> {
   await on.run(() => updateLink(to, link => ({ ...link, address: first, learnedAddresses: learned, card: { ...link.card, addresses: [], encryptedAddresses: undefined } })));
@@ -243,7 +258,7 @@ describe('route choice', () => {
     expect(rpcs).toEqual([ADDRESS.b, ADDRESS.b, ADDRESS.b]);
     const link = await a.run(() => getLink(ids.b));
     expect(a.run(() => routeViews(link!))[0]).toMatchObject({
-      address: ADDRESS.b, state: 'verified', kind: 'public', checkedAt: expect.any(Number), answeredAt: expect.any(Number),
+      address: ADDRESS.b, state: 'verified', kind: 'public', checkedAt: expect.any(String), answeredAt: expect.any(String),
     });
   });
 
@@ -257,9 +272,28 @@ describe('route choice', () => {
     expect(checks.get(ADDRESS.wrong)).toBe(1);
     const link = await a.run(() => getLink(ids.b));
     const views = a.run(() => routeViews(link!));
-    expect(views.find(view => view.address === ADDRESS.wrong)).toMatchObject({ state: 'mismatch', checkedAt: expect.any(Number) });
+    expect(views.find(view => view.address === ADDRESS.wrong)).toMatchObject({ state: 'mismatch', checkedAt: expect.any(String) });
     expect(views.find(view => view.address === ADDRESS.wrong)).not.toHaveProperty('answeredAt');
-    expect(views.find(view => view.address === ADDRESS.b)).toMatchObject({ answeredAt: expect.any(Number) });
+    expect(views.find(view => view.address === ADDRESS.b)).toMatchObject({ answeredAt: expect.any(String) });
+  });
+
+  it('checks a skipped address again after ten minutes, also when the computer\'s clock was an hour ahead', async () => {
+    await addresses(a, ids.b, ADDRESS.wrong);
+    offline.add(ADDRESS.c);
+    const clock = clockAheadByAnHour();
+    const call = () => codeOf(a.run(() => fleetJson(ids.b, '/v1/models')));
+    try {
+      expect(await call()).toBe('PEER_UNREACHABLE');
+      clock.setRight();
+      clock.pass(9);
+      await call();
+      expect(checks.get(ADDRESS.wrong)).toBe(1);
+      clock.pass(2);
+      await call();
+      expect(checks.get(ADDRESS.wrong)).toBe(2);
+    } finally {
+      clock.restore();
+    }
   });
 
   it('uses the fastest checked address first and falls back to the next one', async () => {
@@ -413,6 +447,35 @@ describe('telling linked machines about new addresses', () => {
     }
   });
 
+  it('offers an address that was set as http:// encrypted when the machine answers that way there, and keys travel then', async () => {
+    await addresses(b, ids.a, ADDRESS.a);
+    await addresses(b, ids.c, ADDRESS.c);
+    await addresses(a, ids.b, ADDRESS.bLan);
+    process.env.FLUJO_FLEET_PUBLIC_URL = ADDRESS.bLan;
+    try {
+      offline.add(ADDRESS.bLanEncrypted);
+      await b.run(() => checkSetAddresses());
+      expect((await b.run(getThisMachine)).card).toMatchObject({ addresses: [ADDRESS.bLan], encryptedAddresses: [] });
+
+      offline.delete(ADDRESS.bLanEncrypted);
+      await b.run(() => checkSetAddresses());
+      expect((await b.run(getThisMachine)).card).toMatchObject({ addresses: [ADDRESS.bLan], encryptedAddresses: [ADDRESS.bLanEncrypted] });
+      await b.run(() => sendAddressNotices());
+      expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
+      expect(rpcs.at(-1)).toBe(ADDRESS.bLanEncrypted);
+
+      const encryptedNow = async () => (await b.run(getThisMachine)).card.encryptedAddresses;
+      offline.add(ADDRESS.bLanEncrypted);
+      for (const expected of [[ADDRESS.bLanEncrypted], [ADDRESS.bLanEncrypted], []]) {
+        await b.run(() => checkSetAddresses());
+        expect(await encryptedNow()).toEqual(expected);
+      }
+    } finally {
+      delete process.env.FLUJO_FLEET_PUBLIC_URL;
+      await b.run(() => checkSetAddresses());
+    }
+  });
+
   it('sends the first call with keys encrypted right after both machines were updated, before any notice arrived', async () => {
     await addresses(a, ids.b, ADDRESS.bLan);
     await a.run(() => updateLink(ids.b, link => ({ ...link, card: { ...link.card, issuedAt: new Date(0).toISOString() } })));
@@ -433,6 +496,28 @@ describe('telling linked machines about new addresses', () => {
     expect(await codeOf(a.run(() => acceptPeerCard(null, signedB as unknown as Record<string, unknown>)))).toBe('SCOPE_DENIED');
     expect(await codeOf(a.run(() => acceptPeerCard({ peerId: ids.b, scopes: ['read'] }, { ...signedB, signature: signedC.signature } as unknown as Record<string, unknown>)))).toBe('SIGNATURE_REJECTED');
     expect(await a.run(() => acceptPeerCard({ peerId: ids.b, scopes: ['read'] }, signedB as unknown as Record<string, unknown>))).toEqual({ updated: expect.any(Boolean) });
+  });
+
+  it('tells a machine that was away again after half a minute, also when the computer\'s clock was an hour ahead', async () => {
+    await addresses(b, ids.a, ADDRESS.a);
+    await addresses(b, ids.c, ADDRESS.c);
+    offline.add(ADDRESS.a);
+    b.run(() => setAdvertisedAddresses('cloudflare', ['https://b-third.trycloudflare.com']));
+    const clock = clockAheadByAnHour();
+    const toldA = () => notices.filter(entry => entry.to === ids.a).length;
+    try {
+      await b.run(() => sendAddressNotices());
+      clock.setRight();
+      offline.delete(ADDRESS.a);
+      await b.run(() => sendAddressNotices());
+      expect(toldA()).toBe(0);
+      clock.pass(1);
+      await b.run(() => sendAddressNotices());
+      expect(toldA()).toBe(1);
+    } finally {
+      clock.restore();
+      b.run(() => setAdvertisedAddresses('cloudflare', []));
+    }
   });
 
   it('stops telling a machine that cannot take the notice until the next change', async () => {
