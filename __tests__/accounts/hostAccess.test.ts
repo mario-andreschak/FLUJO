@@ -225,9 +225,9 @@ describe('saving what a local app starts (#1970)', () => {
     const app = (key: string, more = {}) => ({ command: 'node', args: [], env: { TOKEN: `\${global:${key}}` }, disabled: true, ...more });
 
     beforeEach(async () => {
-      await saveItem(StorageKey.GLOBAL_ENV_VARS, { USED: value('${global:BEHIND}'), BEHIND: value('one'), BOXED: value('one'), FREE: value('one') });
+      await saveItem(StorageKey.GLOBAL_ENV_VARS, { USED: value('${global:BEHIND}'), BEHIND: value('one'), BOXED: value('one'), NAMED: value('one'), FREE: value('one') });
       await saveItem(StorageKey.MCP_SERVERS, {
-        starter: app('USED', { args: ['--name=${global:FREE}'] }),
+        starter: app('USED', { args: ['--name=${global:NAMED}'] }),
         boxed: app('BOXED', { isolation: { profile: 'container' } }),
         web: { transport: 'streamable', serverUrl: 'https://notes.example/mcp', headers: { Authorization: '${global:FREE}' }, disabled: true },
       });
@@ -239,6 +239,7 @@ describe('saving what a local app starts (#1970)', () => {
       expect(await set({ USED: value('two') })).toMatchObject(refused);
       expect(await set({ USED: value('') })).toMatchObject(refused);
       expect(await set({ BEHIND: value('two'), FREE: value('two') })).toMatchObject(refused);
+      expect(await set({ NAMED: value('two') })).toMatchObject(refused);
       expect(await set({}, { remove: ['USED'] })).toMatchObject(refused);
       expect(await set({ NEW: value('one') }, { renames: { NEW: 'USED' }, remove: ['USED'] })).toMatchObject(refused);
       expect(await change({ action: 'set', key: 'BEHIND', value: 'two' })).toMatchObject(refused);
@@ -249,10 +250,10 @@ describe('saving what a local app starts (#1970)', () => {
       expect((await saved()).BEHIND.value).toBe('two');
     });
 
-    it('leaves every other value free, also what an app gets in its container and a name in an argument, which is never filled in', async () => {
+    it('leaves every other value free, also what an app gets in its container', async () => {
       expect(await set({ USED: value('${global:BEHIND}'), BEHIND: value('one'), BOXED: value('two'), FREE: value('two'), NEW: value('one') })).toMatchObject({ status: 200, success: true });
       expect(await set({ COPY: value('one') }, { renames: { COPY: 'USED' }, remove: ['FREE'] })).toMatchObject({ status: 200, success: true });
-      expect(Object.keys(await saved()).sort()).toEqual(['BEHIND', 'BOXED', 'COPY', 'NEW', 'USED']);
+      expect(Object.keys(await saved()).sort()).toEqual(['BEHIND', 'BOXED', 'COPY', 'NAMED', 'NEW', 'USED']);
     });
 
     it('takes a value out of its secret form without calling that a change', async () => {
