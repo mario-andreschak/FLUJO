@@ -21,8 +21,8 @@ export interface ItemRecord {
   there?: FleetItemFingerprint;
   /** Why the item did not go over, for the state `mine` of it here; asked again when it changes, and later. */
   open?: { mine: FleetItemFingerprint; at: number; leftAlone?: FleetLeftAloneReason; problem?: FleetProblem };
-  /** The person chose "Replace there". */
-  replace?: true;
+  /** The person chose "Replace there", and which choice that was. */
+  replace?: true | string;
 }
 
 export interface KeptMachine {
@@ -37,8 +37,12 @@ export interface KeptMachine {
 
 /** An item another machine brought here. */
 export interface Receipt {
-  /** The item here right after it came. */
+  /** The item here as the other machine left it, or as it last got it from here. */
   left?: FleetItemFingerprint;
+  /** What the other machine took the item here for when it brought `left`. While it says the same, it never heard of `left`. */
+  heard?: FleetItemFingerprint;
+  /** The choice "Replace there" that brought `left`. */
+  replaced?: string;
   /** What is being stored right now. */
   arriving?: FleetItemFingerprint;
 }

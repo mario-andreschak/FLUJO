@@ -3,9 +3,11 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ProcessTree, endProcessTree, windowsTime } from '../bin/process-tree.mjs';
+import { ProcessTree, endProcessTree, endWindowsListings, windowsPrograms, windowsTime } from '../bin/process-tree.mjs';
 
 /** A tree of process 10 that sees these programs, one list per look: [id, parent, start time]. */
 function treeOf(...lists) {
@@ -113,6 +115,21 @@ test('a new time zone or language of the computer keeps the tree', { skip: proce
   assert.ok((await tree.look()).some(({ pid, started }) => pid === process.pid && started));
   Object.assign(env, { TZ: 'Asia/Tokyo', LC_ALL: 'de_DE.UTF-8' });
   assert.ok((await tree.look()).some(({ pid }) => pid === process.pid));
+});
+
+test('on Windows a look at what runs never holds the folder of FLUJO, and can be ended before it is through', { skip: process.platform !== 'win32' }, async (t) => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-look-'));
+  t.after(() => fs.rm(folder, { recursive: true, force: true }));
+  const before = process.cwd();
+  process.chdir(folder);
+  const looks = [windowsPrograms(), windowsPrograms()];
+  process.chdir(before);
+  const refused = Promise.all(looks.map((look) => assert.rejects(look, { killed: true })));
+  await fs.rmdir(folder);
+  await endWindowsListings();
+  await refused;
+  await endWindowsListings();
+  assert.ok((await windowsPrograms({ parent: process.pid })).length > 0, 'the next look works as before');
 });
 
 const runs = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };

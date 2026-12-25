@@ -119,14 +119,14 @@ export function noteLinkSeen(link: FleetLinkRecord, route: FleetRoute): void {
   noteReached(link, route, {});
 }
 
-function noteReached(link: FleetLinkRecord, route: FleetRoute, details: { address?: string; relayVia?: string }): void {
+function noteReached(link: FleetLinkRecord, route: FleetRoute, details: { address?: string; relayVia?: string }, asked?: string): void {
   const reachMap = shared().reach;
   const now = Date.now();
   const previous = reachMap.get(link.machineId);
   const reach: Reach = { ...previous, route, lastSeenAt: now, address: details.address, relayVia: details.relayVia, problem: undefined };
   reachMap.set(link.machineId, reach);
   forgetRelayPauses(link.machineId);
-  reportLinkReached(link);
+  reportLinkReached(link, asked);
   const relayVia = route === 'relay' ? details.relayVia : undefined;
   if (previous?.persistedRoute === route && previous.persistedRelayVia === relayVia && now - (previous.persistedAt ?? 0) < PERSIST_SEEN_MS) return;
   reach.persistedAt = now;
@@ -158,13 +158,13 @@ function preferredRelay(link: FleetLinkRecord): string | undefined {
 
 /**
  * Remembers the last problem reaching `link` for the Fleet page and puts it on the activity list once (reachReports.ts).
- * `away`: no route reached the machine at all.
+ * `away`: no route reached the machine at all. `asked`: what it was asked, when that was a request.
  */
-export function noteLinkProblem(link: FleetLinkRecord, problem: FleetProblem, away = false): void {
+export function noteLinkProblem(link: FleetLinkRecord, problem: FleetProblem, away = false, asked?: string): void {
   const reachMap = shared().reach;
   const previous = reachMap.get(link.machineId);
   reachMap.set(link.machineId, { ...previous, route: previous?.route ?? 'none', problem });
-  reportLinkProblem(link, problem, away);
+  reportLinkProblem(link, problem, away, asked);
 }
 
 /**
@@ -603,6 +603,9 @@ function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/** What a call asks for, without what is only in this one call: the query and the ids. */
+const kindOfPath = (path: string): string => path.split('?')[0].replace(/\/(?=[^/]*\d)[^/]{8,}/g, '/*');
+
 /** Problems that say no route reached the machine at all (not only that keys could not travel the ones that work). */
 const noRouteAtAll = new WeakSet<FleetError>();
 
@@ -630,6 +633,7 @@ export async function fleetFetch(machineId: string, path: string, init: FleetFet
   const base: Omit<FleetRpcRequest, 'id'> = {
     method, path: target, headers, ...(bytes ? { body: bytes.toString('base64') } : {}), ...(init.background ? { background: true } : {}), timeoutMs: Math.min(LONGEST_CALL_MS, timeoutMs),
   };
+  const asked = `${method} ${kindOfPath(target)}`;
   const notes = newRouteNotes();
   const relayCall: RelayCall = newRelayCall(Boolean(init.background));
   // The pauses are for a connection that breaks for a moment. A machine known to be away is read again soon anyway.
@@ -641,7 +645,7 @@ export async function fleetFetch(machineId: string, path: string, init: FleetFet
       if (init.signal?.aborted) throw FleetError.of('PEER_TIMEOUT', 'The call was cancelled.');
       try {
         const delivered = await sendOnce(link, base, timeoutMs, init.signal, idempotent, notes, relayCall);
-        noteReached(link, delivered.route, delivered);
+        noteReached(link, delivered.route, delivered, asked);
         if (!init.background && !throttled(`rpc:${machineId}`, RPC_EVENT_MS)) {
           recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `${method} ${target.split('?')[0]} on ${linkName(link)}` });
         }
@@ -652,7 +656,7 @@ export async function fleetFetch(machineId: string, path: string, init: FleetFet
     }
     throw unreachable(link, notes);
   } catch (error) {
-    if (error instanceof FleetError && !init.signal?.aborted) noteLinkProblem(link, error.problem, noRouteAtAll.has(error));
+    if (error instanceof FleetError && !init.signal?.aborted) noteLinkProblem(link, error.problem, noRouteAtAll.has(error), asked);
     throw error;
   }
 }

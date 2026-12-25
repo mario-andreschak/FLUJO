@@ -107,6 +107,20 @@ describe('ReachSettings', () => {
     expect(screen.getByText(t('fleet.reach.network.help'))).toBeInTheDocument();
   });
 
+  it('says what to do when the only address of the home network is not encrypted, and nothing once it is', async () => {
+    const setTo = (address: string): FleetReachView => ({ ...baseView(), addresses: [{ address, kind: 'network', source: 'setting' }] });
+    view = setTo('http://192.168.1.20:4200');
+    const { unmount } = show();
+    expect(await screen.findByText(t('fleet.reach.withoutKeys'))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: t('fleet.reach.network.label') }));
+    await waitFor(() => expect(screen.queryByText(t('fleet.reach.withoutKeys'))).toBeNull());
+    unmount();
+    view = setTo('https://192.168.1.20:4200');
+    show();
+    expect(await screen.findByText('https://192.168.1.20:4200')).toBeInTheDocument();
+    expect(screen.queryByText(t('fleet.reach.withoutKeys'))).toBeNull();
+  });
+
   it('keeps a refused save on screen while the settings are read again', async () => {
     jest.useFakeTimers();
     view = { ...baseView(), settings: { ...baseView().settings, cloudflare: { enabled: true, mode: 'named', tokenSaved: true } } };

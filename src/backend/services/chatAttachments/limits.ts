@@ -1,4 +1,3 @@
-import os from 'node:os';
 import v8 from 'node:v8';
 import { getRunInputLimitBytes } from '@/backend/execution/flow/runAdmission';
 import {
@@ -8,6 +7,7 @@ import {
 } from '@/shared/chatAttachments/limits';
 import { StorageKey, type Settings } from '@/shared/types/storage';
 import { loadItem } from '@/utils/storage/backend';
+import { freeMemoryBytes } from '@/utils/freeMemory';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/services/chatAttachments/limits');
@@ -18,12 +18,12 @@ export function machineAttachmentDefaults(): { maxInlineBytes: number } {
 
 /** The most Node.js reads from a file in one piece. */
 const ONE_READ_BYTES = 2 ** 31 - 1;
-/** Opened however little is free: a Mac counts memory it can hand back at once as taken. */
+/** Opened however little is free. */
 const ALWAYS_OPENED_BYTES = 64 * 1024 * 1024;
 
 /** Largest file opened whole in memory now: a quarter of what the computer has free. */
 export function readableFileBytes(): number {
-  return Math.min(ONE_READ_BYTES, Math.max(ALWAYS_OPENED_BYTES, Math.floor(os.freemem() / 4)));
+  return Math.min(ONE_READ_BYTES, Math.max(ALWAYS_OPENED_BYTES, Math.floor(freeMemoryBytes() / 4)));
 }
 
 /** How much of a document may wait in memory before it is written down: an eighth of what the program has free, since a character can take several bytes. */
