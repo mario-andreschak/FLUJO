@@ -349,6 +349,7 @@ async function PATCH_handler(
       const save = () => saveDuringRun(conversationId, settings, (state) => persistConversationState(storageKey, state));
       const saved = await (approval === undefined ? save() : saveApprovalSetting(conversationId, save));
       if (saved) {
+        await renameMeetingOf(saved, title);
         log.info('Saved the change into the running conversation', { requestId, conversationId });
         if (approval !== undefined) {
           await (saved.nextSetup ? changeSetupOfChat(conversationId, withRequested) : tellSetup(conversationId));
@@ -387,6 +388,7 @@ async function PATCH_handler(
         await changeAtRest(conversationId, latest, () => { Object.assign(latest, { title, ...nowTheirOwnName }); });
         return latest;
       });
+      await renameMeetingOf(updated, title);
     }
     log.info(`Successfully updated and saved conversation state`, { requestId, conversationId, updatedFields: Object.keys(updateData) });
     const next = asNextAnswerFinds(updated);
@@ -410,6 +412,13 @@ async function PATCH_handler(
     });
     return NextResponse.json({ error: 'Internal server error during update' }, { status: 500 });
   }
+}
+
+/** A meeting has the name of its chat. */
+async function renameMeetingOf({ conversationId, meetingRoom }: Readonly<SharedState>, title: string | undefined): Promise<void> {
+  if (!meetingRoom || title === undefined) return;
+  const { meetingEngine } = await import('@/backend/execution/meeting');
+  await meetingEngine.rename(conversationId!, title);
 }
 
 /** The sidebar summary a PATCH answers with. */

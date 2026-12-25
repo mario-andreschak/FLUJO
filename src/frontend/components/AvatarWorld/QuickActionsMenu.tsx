@@ -39,8 +39,6 @@ import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 const log = createLogger('frontend/components/AvatarWorld/QuickActionsMenu');
 
 export interface QuickActionsMenuProps {
-  /** Current route, used to decide between a route intent and an in-page event. */
-  pathname: string;
   /** Navigation-owned, interception-aware push. */
   onNavigate: (href: string) => void;
   /** Called after an action so the compact Drawer can close itself. */
@@ -60,7 +58,6 @@ type QuickActionsView = 'root' | 'mcp';
  * tool and never enters Tool Tester.
  */
 export default function QuickActionsMenu({
-  pathname,
   onNavigate,
   onAction,
 }: QuickActionsMenuProps) {
@@ -92,12 +89,6 @@ export default function QuickActionsMenu({
     active: open && view === 'mcp',
     favoritesOnly: true,
     requireApps: true,
-  });
-
-  // A route change means the menu's context is gone; close it.
-  useResetOnChange(pathname, () => {
-    setAnchorEl(null);
-    setToolsMenu(null);
   });
 
   // Always reopen at the top of the hierarchy.

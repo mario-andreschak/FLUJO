@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, type Ref } from 'react';
-import { useRouter } from 'next/navigation';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import { useDetails, type DetailsItem, type DetailsPart } from './details/place';
@@ -13,16 +12,16 @@ import type { TalkTarget } from './talk/types';
 const nameOfFile = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 /** The talk of a chat, on the page or in the panel. What it shows in full opens in the panel. */
-export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onMoved, onWriteOn }: {
+export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onFollowUp, onMoved, onWriteOn }: {
   ref?: Ref<ChatTalkHandle>;
   chatId: string;
   isInPanel?: boolean;
   onOpen: (chatId: string) => void;
+  onFollowUp: (chatId: string) => Promise<void>;
   onMoved?: (chatId?: string) => void;
   onWriteOn?: () => void;
 }) {
   const { t } = useI18n();
-  const router = useRouter();
   const { getState } = useChatActions();
   const { open, openItem } = useDetails();
 
@@ -51,7 +50,16 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onMoved, onWr
         });
         break;
       case 'meeting':
-        router.push(`/meetings?meeting=${encodeURIComponent(target.id)}`);
+        onOpen(target.id);
+        break;
+      case 'chat':
+        show('progress', target);
+        break;
+      case 'people':
+        open({ part: 'progress', section: 'people' });
+        break;
+      case 'follow-up':
+        await onFollowUp(chatId);
         break;
       case 'request': {
         const message = messageOf(getState(), chatId, target.messageId);
@@ -62,7 +70,7 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onMoved, onWr
         else if (!isInPanel) open({ part: 'ai' });
       }
     }
-  }, [t, router, getState, open, openItem, chatId, isInPanel]);
+  }, [t, getState, open, openItem, onOpen, onFollowUp, chatId, isInPanel]);
 
   return <ChatTalk ref={ref} chatId={chatId} onOpenChat={onOpen} onMoved={onMoved} onWriteOn={onWriteOn} onShow={onShow} />;
 }

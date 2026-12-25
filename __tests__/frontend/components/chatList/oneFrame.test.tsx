@@ -71,7 +71,7 @@ describe('one frame for all pages', () => {
       await go(address);
       fireEvent.click(screen.getByRole('button', { name: 'More for the chat list' }));
       const pages = within(screen.getByRole('menu')).getAllByRole('menuitem').filter(item => item.matches('a'));
-      expect(pages.map(link => link.getAttribute('href'))).toEqual(['/meetings', '/?details=map']);
+      expect(pages.map(link => link.getAttribute('href'))).toEqual(['/?details=map']);
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
       await pass(1_000);
     }

@@ -2,7 +2,7 @@ import memoize from 'lodash/memoize';
 import once from 'lodash/once';
 import { v4 as uuid } from 'uuid';
 import type {
-  AgentState, AskedForOpinion, ChatPageApi, OpinionAction, RestoreMode, RevertPreview, WorkflowAction,
+  AgentState, AskedForOpinion, ChatPageApi, MeetingWish, OpinionAction, RestoreMode, RevertPreview, WorkflowAction,
 } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -205,6 +205,14 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
     async actOnTeam(chatId: string, teamId: string, action: UltrateamAction) {
       await api.actOnTeam(teamId, action);
       await work.look(chatId, 'teams');
+    },
+    async goOnWithMeeting(chatId: string, rounds?: number) {
+      await api.goOnWithMeeting(chatId, rounds);
+      await work.look(chatId, 'meeting');
+    },
+    async askMeeting(chatId: string, wish: MeetingWish) {
+      await api.askMeeting(chatId, wish);
+      await work.look(chatId, 'meeting');
     },
   };
 }

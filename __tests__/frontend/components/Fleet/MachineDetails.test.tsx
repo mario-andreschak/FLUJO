@@ -325,7 +325,7 @@ describe('what it has', () => {
   it('shows what the person did there when they come back, without waking a machine that went to sleep', async () => {
     await showMachine(IDS.laptop);
     const has = await openKind('machines.has.meetings', 1);
-    fireEvent.click(await within(has).findByRole('button', { name: startsWith(t('meetings.new')) }));
+    fireEvent.click(await within(has).findByRole('button', { name: startsWith(t('chat.meeting.new')) }));
     await waitFor(() => expect(opened(IDS.laptop)).toEqual([{ path: '/meetings?new=1' }]));
     fixture.resources.meetings!.unshift({ id: 'mt-2', title: 'Launch plan', running: true });
     fireEvent.focus(window);
@@ -360,7 +360,7 @@ describe('what it has', () => {
     const has = await openKind('machines.has.meetings', 1);
     expect(await within(has).findByText('Weekly planning')).toBeInTheDocument();
     expect(within(has).queryByRole('button', { name: startsWith('Weekly planning') })).toBeNull();
-    expect(within(has).queryByText(t('meetings.new'))).toBeNull();
+    expect(within(has).queryByText(t('chat.meeting.new'))).toBeNull();
     expect(within(docker).getAllByText(t('fleet.control.why.noImpersonate')).length).toBeGreaterThan(0);
   });
 

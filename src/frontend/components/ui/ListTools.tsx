@@ -23,7 +23,7 @@ export default function ListTools<View extends string>({ search, onSearch, view,
   return (
     <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', mb: 1.5 }}>
       <Stack direction="row" useFlexGap spacing={1} sx={{ flex: 1, minWidth: 0, flexWrap: 'wrap', alignItems: 'center' }}>
-        <SearchField search={search} onSearch={onSearch} sx={{ flex: '1 1 96px', minWidth: 0 }} />
+        <SearchField search={search} onSearch={onSearch} sx={{ flex: '1 1 152px', minWidth: 0 }} />
         <TextField
           select
           size="small"

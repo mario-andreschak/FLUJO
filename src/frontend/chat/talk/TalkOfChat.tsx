@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useShownWork } from '@/frontend/hooks/useShownWork';
 import { mattersOf, messagesAtTheEnd, problemId } from '../store';
-import { useChatActions, useChatStore, useWithUploads } from '../store/react';
+import { useChatActions, useChatStore, useMeeting, useWithUploads } from '../store/react';
 import { ReadingColumn } from './ReadingColumn';
 import type { ReadingColumnProps } from './types';
 import styles from './ReadingColumn.module.css';
@@ -26,6 +26,12 @@ export function TalkOfChat({ chatId, ...rest }: TalkOfChatProps) {
   const matters = useChatStore(state => mattersOf(state, chatId));
   const hasProblem = useChatStore(state => state.problems.has(problemId('chat', chatId)));
   const own = useWithUploads(useChatStore(state => messagesAtTheEnd(state.chats.get(chatId))));
+  const isMeeting = chat?.setup?.answerer.kind === 'meeting';
+  const people = useMeeting(chatId)?.participants;
+  const meeting = useMemo(
+    () => isMeeting ? { pictureOf: (name: string) => people?.find(one => one.name === name)?.picture } : undefined,
+    [isMeeting, people],
+  );
   const { t } = useI18n();
   const [shownWork] = useShownWork();
   const actions = useMemo(() => ({
@@ -48,7 +54,7 @@ export function TalkOfChat({ chatId, ...rest }: TalkOfChatProps) {
       key={`${chatId} ${chat.setup ? 'loaded' : 'new'}`}
       pages={chat.pages}
       open={chat.open}
-      run={chat.run}
+      run={isMeeting ? undefined : chat.run}
       stopping={chat.stopping}
       own={own}
       matters={matters}
@@ -58,7 +64,8 @@ export function TalkOfChat({ chatId, ...rest }: TalkOfChatProps) {
       unfolded={unfolded}
       shownWork={shownWork}
       folder={chat.setup?.folder?.path}
-      onlyForward={chat.setup?.answerer.kind === 'memory'}
+      onlyForward={isMeeting || chat.setup?.answerer.kind === 'memory'}
+      meeting={meeting}
     />
   );
 }

@@ -22,6 +22,7 @@ const mockPreparedConfigs = new Map<string, MCPServerConfig>();
 jest.mock('@/utils/storage/backend', () => ({
   loadItem: jest.fn(async (key: StorageKey, fallback: unknown) => mockConfigStorage.has(key) ? mockConfigStorage.get(key) : fallback),
   saveItem: jest.fn(async (key: StorageKey, value: unknown) => { mockConfigStorage.set(key, value); }),
+  runInWriteChain: (_key: string, task: () => Promise<unknown>) => task(),
 }));
 const loadConfigs = jest.fn();
 const updateConfig = jest.fn();

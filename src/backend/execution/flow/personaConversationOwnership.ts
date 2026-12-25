@@ -38,7 +38,9 @@ export function isAnsweredByPersona(
  * a Persona's may, whoever answers now.
  */
 export function isPersonaOwnedConversationState(
-  state: PersonaConversationOwnershipMarkers & { memoryAgents?: ReadonlyArray<string | null> } | null | undefined,
+  state: PersonaConversationOwnershipMarkers & {
+    memoryAgents?: ReadonlyArray<string | null>; meetingRoom?: { withMemory?: true };
+  } | null | undefined,
 ): boolean {
-  return isAnsweredByPersona(state) || Boolean(state?.memoryAgents?.some(persona => persona !== null));
+  return isAnsweredByPersona(state) || Boolean(state?.memoryAgents?.some(persona => persona !== null) || state?.meetingRoom?.withMemory);
 }

@@ -6,6 +6,11 @@ export type Answerer = ChatSetup['answerer'];
 /** Stands in the setup of a new chat until the person has an AI. */
 export const NOBODY: Answerer = { kind: 'ai', id: '', name: '' };
 
+/** Several answer, one after the other. Who they are stands in `ChatSetup.meeting`. */
+export const MEETING: Answerer = { kind: 'meeting', id: 'meeting', name: '' };
+
+export const isMeeting = ({ kind }: Answerer): boolean => kind === 'meeting';
+
 export const isSomebody = (answerer: Answerer): boolean => answerer.id !== '';
 
 export const isAi = ({ kind }: Answerer): boolean => kind === 'ai' || kind === 'choice';

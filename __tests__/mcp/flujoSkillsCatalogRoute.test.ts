@@ -24,6 +24,7 @@ jest.mock('@/backend/services/mcp', () => ({
   },
 }));
 
+import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/mcp/flujo/skills/route';
 import { servesStandaloneSkillCatalog } from '@/backend/services/mcp/standaloneSkills';
 
@@ -33,6 +34,26 @@ const skill = (name: string) => ({
   frontmatter: { name, description: `${name} skill` },
   resources: [{ uri: `skill://${name}/SKILL.md`, digest: `sha256:${'0'.repeat(64)}`, size: 10 }],
 });
+
+const listPage = async (cursor?: string): Promise<{ skills: { frontmatter: { name: string } }[]; nextCursor?: string }> => {
+  const response = await (GET as unknown as (request: Request) => Promise<Response>)(
+    new NextRequest(`http://localhost/api/mcp/flujo/skills${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`),
+  );
+  expect(response.status).toBe(200);
+  return response.json();
+};
+
+/** The names on every page, one array for each. */
+async function listAll(): Promise<string[][]> {
+  const pages: string[][] = [];
+  let cursor: string | undefined;
+  do {
+    const { skills, nextCursor } = await listPage(cursor);
+    pages.push(skills.map(entry => entry.frontmatter.name));
+    cursor = nextCursor;
+  } while (cursor);
+  return pages;
+}
 
 describe('standalone Skill catalog', () => {
   beforeEach(() => {
@@ -48,12 +69,8 @@ describe('standalone Skill catalog', () => {
       ? { availability: 'supported', skills: [skill('loop')] }
       : { availability: 'supported', skills: [skill('notes')] }));
 
-    const response = await (GET as unknown as (request?: Request) => Promise<Response>)();
-
-    expect(response.status).toBe(200);
+    expect(await listAll()).toEqual([['notes']]);
     expect(listServerSkills.mock.calls.map(([name]) => name)).toEqual([files.name]);
-    const body = await response.json();
-    expect(body.skills.map((entry: { frontmatter: { name: string } }) => entry.frontmatter.name)).toEqual(['notes']);
   });
 
   it('follows a long catalog to its end', async () => {
@@ -63,9 +80,23 @@ describe('standalone Skill catalog', () => {
       skills: Array.from({ length: 10 }, (_, index) => skill(`s${Number(cursor) * 10 + index}`)),
       nextCursor: Number(cursor) < 199 ? String(Number(cursor) + 1) : undefined,
     }));
-    const response = await (GET as unknown as (request?: Request) => Promise<Response>)();
-    expect(response.status).toBe(200);
-    expect((await response.json()).skills).toHaveLength(2000);
+    expect(new Set((await listAll()).flat())).toHaveProperty('size', 2000);
+  });
+
+  it('answers with what every app says next, also when one of them lists without end', async () => {
+    const endless = createShippedServerConfig(descriptor('filesystem'), {});
+    const short = createShippedServerConfig(descriptor('bash'), {});
+    loadServerConfigs.mockResolvedValue([endless, short]);
+    listServerSkills.mockImplementation(async (name: string, cursor = '0') => (name === endless.name
+      ? { availability: 'available', skills: [skill(`new-${cursor}`)], nextCursor: String(Number(cursor) + 1) }
+      : { availability: 'available', skills: [skill('shell')] }));
+
+    const first = await listPage();
+    expect(first.skills.map(entry => entry.frontmatter.name)).toEqual(['new-0', 'shell']);
+    const second = await listPage(first.nextCursor);
+    expect(second.skills.map(entry => entry.frontmatter.name)).toEqual(['new-1']);
+    expect(second.nextCursor).toBeDefined();
+    expect(listServerSkills).toHaveBeenCalledTimes(3);
   });
 
   it('ends a catalog whose pages bring nothing new', async () => {
@@ -73,8 +104,7 @@ describe('standalone Skill catalog', () => {
     listServerSkills.mockReset();
     let page = 0;
     listServerSkills.mockImplementation(async () => ({ availability: 'supported', skills: [skill('same')], nextCursor: String(++page) }));
-    const response = await (GET as unknown as (request?: Request) => Promise<Response>)();
-    expect((await response.json()).skills).toHaveLength(1);
+    expect(await listAll()).toEqual([['same'], []]);
     expect(listServerSkills).toHaveBeenCalledTimes(2);
   });
 

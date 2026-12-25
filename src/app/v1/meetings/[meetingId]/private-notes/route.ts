@@ -3,11 +3,30 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
-import { getMeeting } from '@/backend/services/meetings/store';
+import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
+import { getMeeting, isPersonaScopedMeeting } from '@/backend/services/meetings/store';
+import type { MeetingNote } from '@/shared/types/meeting';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { assertLocalRequest } from '@/utils/http/localRequest';
 
 export const dynamic = 'force-dynamic';
+
+async function GET_handler(
+  request: NextRequest,
+  { params }: { params: Promise<{ meetingId: string }> },
+) {
+  const locked = await assertUnlocked({ openai: true });
+  if (locked) return locked;
+  const { meetingId } = await params;
+  const meeting = await getMeeting(meetingId);
+  if (!meeting) return NextResponse.json({ error: 'Meeting not found.' }, { status: 404 });
+  const notLocal = isPersonaScopedMeeting(meeting) ? assertLocalRequest(request, { strictLoopback: true }) : null;
+  if (notLocal) return notLocal;
+  const notes = (await readMeetingEvents(meetingId)).flatMap((event): MeetingNote[] =>
+    event.type === 'private-note' ? [{ id: event.eventId, content: event.content, at: event.timestamp }] : []);
+  return NextResponse.json({ notes });
+}
 
 async function POST_handler(
   request: NextRequest,
@@ -39,4 +58,5 @@ async function POST_handler(
   }
 }
 
+export const GET = withWorkspaceRoute(GET_handler);
 export const POST = withWorkspaceRoute(POST_handler);

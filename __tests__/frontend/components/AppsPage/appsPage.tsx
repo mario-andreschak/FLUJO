@@ -49,6 +49,7 @@ export function renderPage(saved: MCPServerConfig[], { address = '/mcp', statuse
   } as Answer<'listServerTools'>);
   jest.spyOn(mcpService, 'listServerResources').mockResolvedValue({ resources: [], resourceTemplates: [] });
   jest.spyOn(mcpService, 'listServerPrompts').mockResolvedValue({ prompts: [] });
+  jest.spyOn(mcpService, 'listServerSkills').mockResolvedValue({ resultType: 'complete', availability: 'available', serverName: 'notes', skills: [] });
   const callTool = jest.spyOn(mcpService, 'callTool').mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'three things' }] } } as Answer<'callTool'>);
   global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ cache: null, servers: [], metadata: {} }) })) as unknown as typeof fetch;
   window.history.replaceState(null, '', address);

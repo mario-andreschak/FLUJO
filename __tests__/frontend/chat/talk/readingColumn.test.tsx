@@ -199,8 +199,10 @@ describe('ReadingColumn', () => {
     expect(within(message).getByText('Sending')).toBeTruthy();
     fireEvent.click(within(message).getByRole('button', { name: 'Take back' }));
     expect(onAction.mock.calls.splice(0)).toEqual([['take-back', 'mine']]);
-    change({ own: [own('failed', { key: 'chat.page.messageRefused' } as OwnMessage['problem'])] });
+    change({ own: [own('failed', { key: 'chat.page.messageRefused', detail: 'The disk is full.' } as OwnMessage['problem'])] });
     expect(message.isConnected).toBe(true);
+    expect(within(message).getByText('The disk is full.')).toBeTruthy();
+    expect(within(message).getByText('Details').closest('details')!.open).toBe(false);
     fireEvent.click(within(message).getByRole('button', { name: 'Try again' }));
     fireEvent.click(within(message).getByRole('button', { name: 'Edit' }));
     expect(onAction.mock.calls).toEqual([['try-again', 'mine'], ['edit', 'mine']]);

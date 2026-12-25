@@ -325,7 +325,8 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
     senderConversationId: string;
     senderName?: string;
     recipientConversationId: string;
-    kind: 'message' | 'completion';
+    /** `voice`: somebody who takes part in the meeting this chat belongs to spoke. */
+    kind: 'message' | 'completion' | 'voice';
   };
 
   /**
@@ -353,6 +354,13 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
 
   /** A line of the talk that says what the person changed in the setup of the chat. Never sent to a model. */
   setupChange?: import('./chatPage').SetupChange;
+
+  /** What happened in the meeting this chat belongs to, when nobody said it. Never sent to a model. */
+  meetingEvent?: import('./meeting').MeetingNews;
+  /** The one participant of the meeting who is to answer this. */
+  meetingTo?: { id: string; name: string };
+  /** Only some of the meeting heard this, or nobody but the person. An AI that gets the talk later does not get it. */
+  notForAll?: true;
 
   /** Token usage for the call/run that produced this message; may cover multiple model requests. */
   usage?: {

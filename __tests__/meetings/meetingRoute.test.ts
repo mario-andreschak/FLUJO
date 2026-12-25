@@ -1,5 +1,5 @@
 const createMeetingMock = jest.fn();
-const listMeetingsMock = jest.fn();
+const shownMeetingsMock = jest.fn();
 const summarizeMeetingMock = jest.fn((meeting: unknown) => meeting);
 const assertLocalRequestMock = jest.fn();
 const assertUnlockedMock = jest.fn();
@@ -20,7 +20,7 @@ jest.mock('@/backend/services/meetings/store', () => ({
     personaRetired?: boolean;
   }> }) => meeting.participants?.some((participant) =>
     Boolean(participant.personaId || participant.personaArchived || participant.personaRetired)),
-  listMeetings: (...args: unknown[]) => listMeetingsMock(...args),
+  shownMeetings: (...args: unknown[]) => shownMeetingsMock(...args),
   summarizeMeeting: (meeting: unknown) => summarizeMeetingMock(meeting),
   sanitizeMeetingForApi: (meeting: Record<string, unknown>) => {
     const {
@@ -64,7 +64,7 @@ describe('POST /v1/meetings Persona targeting', () => {
     readChatMock.mockResolvedValue(undefined);
     assertLocalRequestMock.mockReturnValue(null);
     createMeetingMock.mockResolvedValue({ id: 'meeting_1', status: 'draft', participants: [] });
-    listMeetingsMock.mockResolvedValue([]);
+    shownMeetingsMock.mockResolvedValue([]);
   });
 
   it('requires a local request before accepting a Persona participant', async () => {
@@ -124,7 +124,7 @@ describe('POST /v1/meetings Persona targeting', () => {
   });
 
   it('filters Persona meetings from remote summaries while preserving legacy meetings', async () => {
-    listMeetingsMock.mockResolvedValue([
+    shownMeetingsMock.mockResolvedValue([
       { id: 'legacy', participants: [{ flowId: 'flow_legacy' }] },
       { id: 'persona', participants: [{ personaId: 'persona_jim' }] },
       {

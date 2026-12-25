@@ -52,8 +52,8 @@ import { waitUntil } from '../helpers/waitFor';
 const CHAT = 'chat-origin';
 const QUESTION = 'How do we deploy?';
 /** The English text saved beside the code is what the page says in English. */
-const CUT_OFF = { error: translate('en', 'meetings.error.answerCutOff'), errorCode: 'answer-cut-off' };
-const WAITS = { status: 'paused', error: translate('en', 'meetings.error.waitingForGuests'), errorCode: 'waiting-for-guests' };
+const CUT_OFF = { error: translate('en', 'chat.meeting.why.answerCutOff'), errorCode: 'answer-cut-off' };
+const WAITS = { status: 'paused', error: translate('en', 'chat.meeting.why.waitingForGuests'), errorCode: 'waiting-for-guests' };
 const MODEL: CreateMeetingParticipantInput = { name: 'Model', modelId: 'model-1' };
 const AGENT: CreateMeetingParticipantInput = { name: 'Agent', flowId: 'agent' };
 

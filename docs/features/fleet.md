@@ -59,9 +59,9 @@ There the person can:
    team in the machine's details too ("Start a team": a goal and its members,
    each with a name, a role and an AI on that machine); the new team opens. A
    meeting is started there the same way ("New meeting" under "What it has" →
-   "Meetings"): the setup of a new meeting opens on that
+   "Meetings"): the panel of a new meeting opens on that
    machine, in its own window. AI models and agents of other machines take
-   part in meetings here ("Other machines" in the setup of a meeting).
+   part in meetings here ("Add somebody" → "On other machines and services").
 5. **Control swarms**: pause, resume, add or remove members, change each
    member's AI model and effort, move a member to another machine, hand a
    failed member's work to a fresh agent, read the board and messages, and
@@ -1721,8 +1721,8 @@ like every other owner write.
   `problems` instead of failing the whole answer.
 - `resources.meetings` lists the newest 200 meetings (id, title, last change,
   `running`), as `resources.chats` does for chats; `resources.older` says how
-  many more of each there are. Second opinions of chats are left out, as on
-  the Meetings page: they belong to their chat. A machine on a FLUJO from
+  many more of each there are. Second opinions of chats are left out: they
+  belong to their chat. A machine on a FLUJO from
   before meetings were listed leaves `meetings` out; the page Machines then shows
   no Meetings tab for it.
 - Unlinking tells the other machine first (at most 8 seconds), then revokes
@@ -2344,10 +2344,11 @@ on any machine); the page calls the team and FACTORY routes above directly.
   (`page/WhatItHas.tsx`) shows its AI models, agents, agents with memory, apps,
   chats and meetings. A chat, agent, agent with memory or meeting there opens
   that machine at its page (`/chat?conversation=<id>`, `/flows?flow=<id>`,
-  `/personas/<id>`, `/meetings?meeting=<id>`) through
+  `/personas/<id>`, `/meetings?meeting=<id>`, which leads to the chat of the
+  meeting and which older FLUJOs know as well) through
   `POST /api/fleet/machines/[machineId]/open`, while "Open" is allowed for
   it. "New meeting" (#1912) opens `/meetings?new=1` there the same way: that
-  machine's own setup of a meeting, with everything that is on it. Without the
+  machine's own panel of a new meeting, with everything that is on it. Without the
   right to open that machine the part says how to allow it. "n older ones" at the
   end of the chats or meetings opens the page there that has them all. When the
   person comes back after opening something, the list is read again (`?wake=0`);

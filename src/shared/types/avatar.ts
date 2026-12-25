@@ -30,12 +30,17 @@ export interface AvatarWorldObject {
   resource?: { conversationId: string; id: string; kind: 'text' | 'image' | 'audio' | 'blob' | 'link'; mimeType?: string; size: number; createdAt: number };
 }
 
+/** As many things as the scene paints in full. The others are lights far away. */
+export const NEAR_IN_WORLD = 80;
+
 export interface AvatarWorldSnapshot {
   checkedAt: number;
   workModel: { modelId: string; label: string; verifiedAt: number; ready: boolean } | null;
+  /** The things that stand near, some of each kind. */
   objects: AvatarWorldObject[];
+  /** All there are. */
+  counts: Record<AvatarWorldObject['kind'], number>;
   unavailable: string[];
-  truncated: string[];
 }
 
 /** Which saved OpenRouter connection the World voice uses. */

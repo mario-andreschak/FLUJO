@@ -33,6 +33,10 @@ export interface TalkForDetails {
   renderGoBack: (message: FlujoChatMessage, onClose: () => void) => ReactNode;
   /** Makes the work of messages, again and again for one chat. */
   createWorkReader: () => (pages: readonly MessagePage[], run: ChatRun | undefined) => readonly WorkTurn[];
+  /** Who answers in the opened chat, and how. */
+  openSetup: () => void;
+  /** Begins a new meeting of the same people that knows this one. */
+  followUp: (chatId: string) => Promise<void>;
 }
 
 /** Something opened inside a part. */

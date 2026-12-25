@@ -10,6 +10,8 @@ export { default as DetailsHead } from './DetailsHead';
 export type { DetailsHeadProps } from './DetailsHead';
 export { default as Facts } from './Facts';
 export type { Fact } from './Facts';
+export { default as Face } from './Face';
+export type { FaceProps } from './Face';
 export { default as ItemRow } from './ItemRow';
 export type { ItemRowProps } from './ItemRow';
 export { default as StatusLabel } from './StatusLabel';

@@ -49,7 +49,12 @@ export function sameKeyDestination(saved: KeyDestination, wanted: KeyDestination
   return to.every(origin => from.includes(origin)) && from.every(origin => to.includes(origin));
 }
 
+/** Every place a key goes to, as a person reads it. */
+export function keyDestinationNames(wanted: KeyDestination): string[] {
+  return [...new Set(originsFor(wanted).filter(Boolean).map(origin => origin.replace(/^https:\/\//, '')))];
+}
+
 /** The place a key was saved for, as a person reads it. */
 export function keyDestinationName(saved: KeyDestination): string {
-  return originsFor(saved)[0].replace(/^https:\/\//, '');
+  return keyDestinationNames(saved)[0] ?? '';
 }

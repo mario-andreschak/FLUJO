@@ -11,6 +11,7 @@ import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { NormalizedChatError } from './execution/errors';
 import type { ExecutionEvent, QuestionPrompt, RecoveryRecord, TodoEventItem } from './execution/events';
 import type { StepSentence } from '../utils/stepLineOf';
+import type { MeetingPlan } from './meeting';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
 export type ChatWaitingFor = 'question' | 'form' | 'approval' | 'decision';
@@ -63,6 +64,8 @@ export interface ConversationListItem {
   ai?: string;
   agentName?: string;
   machine?: string;
+  /** A meeting that began in a chat, in another meeting or on another machine: the name of that. */
+  from?: string;
   /** The chat is on a linked machine. Only what waits there is known here. `isAnswered`: all of it, but the machine does not have the answers yet. */
   elsewhere?: MatterMachine & { isAnswered?: true };
   resumesAt?: number;
@@ -267,14 +270,18 @@ export interface ChatMarks {
   seenAt?: number | null;
 }
 
+/** The one who answers in a chat. */
+export interface OneAnswerer {
+  kind: 'ai' | 'agent' | 'memory' | 'choice';
+  id: string;
+  name: string;
+  /** The version of the agent this chat keeps. Without one the next answer comes from the newest. */
+  version?: string;
+}
+
 export interface ChatSetup {
-  answerer: {
-    kind: 'ai' | 'agent' | 'memory' | 'choice';
-    id: string;
-    name: string;
-    /** The version of the agent this chat keeps. Without one the next answer comes from the newest. */
-    version?: string;
-  };
+  /** Several answer in a meeting. */
+  answerer: OneAnswerer | Omit<OneAnswerer, 'kind'> & { kind: 'meeting' };
   instructions?: string;
   apps: Array<{
     server: string;
@@ -294,6 +301,8 @@ export interface ChatSetup {
     /** A step of the agent, or an ability of the agent with memory. */
     startAt?: string;
   };
+  /** Several take part in this chat: who they are, and how they talk. */
+  meeting?: MeetingPlan;
   newerVersion?: boolean;
   /** Who should answer next is gone. Until somebody else is chosen, another AI stands in for an AI, and nobody for an agent. */
   missing?: {
@@ -337,6 +346,8 @@ export interface StepLine {
   helperName?: string;
   /** The last line it wrote while it works. */
   said?: string;
+  /** Set while its AI does not answer and FLUJO waits before it asks again. */
+  retryAt?: number;
 }
 
 export interface ChatRun {
@@ -385,14 +396,18 @@ export interface SendMessage {
   setup?: ChatSetup;
   skills?: string[];
   appContexts?: McpAppModelContextMap;
+  /** In a meeting: the one who is to answer. Without it everybody hears it and may answer. */
+  to?: { id: string; name: string };
 }
 
-export interface OutboxEntry {
+export interface OutboxEntry extends Pick<SendMessage, 'to'> {
   clientId: string;
   text: string;
   files?: FileReference[];
   when: 'now' | 'after';
   state: 'waiting' | 'delivered' | 'failed';
+  /** Why it failed, when nothing else in the chat says it. */
+  why?: string;
   acceptedAt: number;
 }
 

@@ -67,6 +67,15 @@ describe('the requests of the chat page', () => {
   const api = createChatPageApi();
   const chat = '/v1/chat/conversations/a%2Fb';
 
+  it('says that the person at this computer does it: only they bring somebody of another machine into a chat', async () => {
+    const asked: RequestInit[] = [];
+    globalThis.fetch = (async (_url: string, options: RequestInit) => { asked.push(options); return answer(); }) as typeof fetch;
+    await api.sendMessage('a/b', { clientId: 'c', text: 'Hi', when: 'now', setup: standInSetup });
+    await api.changeSetup('a/b', standInSetup);
+    const mark = { 'content-type': 'application/json', 'x-flujo-owner-action': '1' };
+    expect(asked.map(({ headers }) => Object.fromEntries(new Headers(headers)))).toEqual([mark, mark]);
+  });
+
   it.each([
     ['list', () => api.list({ q: 'one two', state: 'working', limit: 60, cursor: undefined }), 'GET', '/v1/chat/conversations/list?q=one+two&state=working&limit=60', undefined],
     ['openChat', () => api.openChat('a/b', { around: 'm', limit: 60 }), 'GET', `${chat}/open?around=m&limit=60`, undefined],

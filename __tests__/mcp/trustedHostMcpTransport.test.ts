@@ -179,7 +179,7 @@ test('tool dispatch denies shared-secret references before calling the SDK', asy
   const transport = await createStdioTransport(config);
   const sdkCall = jest.fn();
   const client = { transport, callTool: sdkCall, close: () => transport.close() } as unknown as Client;
-  expect(await callTool(client, config.name, 'probe', { secret: '${global:UNAPPROVED}' }, 5)).toMatchObject({ success: false, error: 'HOST_POLICY_INVALID', statusCode: 403 });
+  expect(await callTool(client, config.name, 'probe', { secret: '${global:UNAPPROVED}' }, 5)).toMatchObject({ success: false, errorCode: 'GLOBAL_VARIABLE_NOT_SENT', errorType: 'mcp-host-consent', statusCode: 403 });
   expect(sdkCall).not.toHaveBeenCalled();
   expect(resolveGlobalVars).not.toHaveBeenCalled();
   await transport.close();
