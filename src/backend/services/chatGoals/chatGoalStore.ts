@@ -27,7 +27,7 @@ export async function listDueChatGoals(now: number): Promise<string[]> {
 
 /** When the active goals of this workspace that wait for their next turn go on. */
 export async function chatGoalRetryTimes(): Promise<number[]> {
-  return [...(await activeGoals()).values()].flatMap(({ retryAt }) => retryAt ?? []);
+  return [...(await activeGoals.checked()).values()].flatMap(({ retryAt }) => retryAt ?? []);
 }
 
 /**
