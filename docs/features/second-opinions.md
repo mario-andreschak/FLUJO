@@ -48,6 +48,9 @@ They read the chat as text, the question it began with and its goal. A chat that
 than half of what an AI can hold keeps its beginning, FLUJO's summary of the older part and
 the newest messages, and the text says how many messages are missing in between.
 
+**Ask again** and **Go on** also give them what was written in the chat since they were asked,
+as much of it as they can still hold.
+
 They do not get:
 
 - **Messages you left out** (message menu, **Leave out for the AI**), with the names of the
