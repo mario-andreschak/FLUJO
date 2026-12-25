@@ -226,6 +226,7 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
         outcome: decision.outcome,
         decidedAt: decision.decidedAt,
         channel: decision.channel,
+        ...(decision.answeredOn ? { answeredOn: decision.answeredOn } : {}),
         candidateDigest: task.digest,
         ...(decision.valueDigest ? { valueDigest: decision.valueDigest } : {}),
       },

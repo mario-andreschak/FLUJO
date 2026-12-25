@@ -122,7 +122,8 @@ same way: the run goes on at once and the answer is
 working once the call is answered.
 
 `GET /api/needs-you` lists approvals together with every open question, form and
-Human step, and `POST /api/needs-you/{id}` answers any of them.
+Human step, also those of your other machines, and `POST /api/needs-you/{id}`
+answers any of them.
 
 ## Approval required by a flow step
 

@@ -1,3 +1,4 @@
+import type { Matter } from '@/shared/types/chatPage';
 import type { FleetEvent, FleetMachineView, FleetSwarmSummary } from '@/shared/types/fleet';
 import type { OpenWindow } from '../openMachine';
 import type { FleetActionRunner } from '../useFleetAction';
@@ -17,6 +18,8 @@ export interface PageParts {
   actions: FleetActionRunner;
   unlessUndone: UnlessUndone;
   nameOf: (machineId: string) => string | null;
+  /** What waits for the person on a machine. */
+  mattersOf: (machineId: string) => readonly Matter[];
   /** What a machine does now; while it was told to do something here, that. */
   stateOf: (machine: FleetMachineView) => Shown;
   open: (opened: Opened, part?: string) => void;

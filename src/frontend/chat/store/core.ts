@@ -8,6 +8,7 @@ import {
   type ConversationListItem,
   type Matter,
 } from '@/shared/types/chatPage';
+import { rowsElsewhere } from './elsewhere';
 import { findMessage } from './messagePages';
 import {
   problemId,
@@ -38,7 +39,7 @@ export interface OwnChange {
   chats: ReadonlySet<string>;
   row?: (row: ConversationListItem | undefined) => ConversationListItem | undefined;
   content?: (content: ChatContent | undefined) => ChatContent | undefined;
-  hidesMatter?: (matter: Matter) => boolean;
+  matter?: (matter: Matter) => Matter | undefined;
   doing?: ChatDoing;
 }
 
@@ -48,6 +49,7 @@ const emptyState: ChatPageState = {
   chats: new Map(),
   doing: new Map(),
   matters: new Map(),
+  mattersLoaded: false,
   drafts: new Map(),
   uploads: new Map(),
   unfolded: new Map(),
@@ -113,6 +115,7 @@ export function createCore() {
   const rows = new Map<string, ConversationListItem>();
   const contents = new Map<string, ChatContent>();
   let matters: ReadonlyMap<string, Matter> = new Map();
+  let elsewhere: Rows = new Map();
   let list: LoadedList = { query: {}, total: 0, loaded: false };
   const ownChanges = new Set<OwnChange>();
 
@@ -132,7 +135,7 @@ export function createCore() {
     const shown = new Map(before);
     let same = true;
     for (const id of changedRows) {
-      const row = changesOf(id).reduce((value, change) => change.row ? change.row(value) : value, rows.get(id));
+      const row = changesOf(id).reduce((value, change) => change.row ? change.row(value) : value, rows.get(id) ?? elsewhere.get(id));
       if (isEqual(row, before.get(id))) continue;
       same = false;
       if (row) shown.set(id, row);
@@ -178,20 +181,32 @@ export function createCore() {
 
   const shownMatters = (before: ChatPageState['matters']) => {
     if (!mattersChanged) return before;
-    const hiding = [...ownChanges].filter(change => change.hidesMatter);
-    if (!hiding.length) return matters;
-    return new Map([...matters].filter(([, matter]) => !hiding.some(change => change.hidesMatter!(matter))));
+    const changing = [...ownChanges].flatMap(change => change.matter ?? []);
+    if (!changing.length) return matters;
+    return new Map([...matters].flatMap(([id, matter]) => {
+      const shown = changing.reduce<Matter | undefined>((value, change) => value && change(value), matter);
+      return shown ? [[id, shown] as const] : [];
+    }));
   };
 
   const shownDoing = (before: ChatPageState['doing']) => !doingChanged ? before : new Map(
     [...ownChanges].flatMap(({ chats, doing }) => doing ? [...chats].map(id => [id, doing] as const) : []),
   );
 
+  /** The rows of chats on other machines come from what waits there. */
+  const lookElsewhere = (shown: ChatPageState['matters']) => {
+    const before = elsewhere;
+    elsewhere = rowsElsewhere(shown.values());
+    for (const id of [...before.keys(), ...elsewhere.keys()]) changedRows.add(id);
+  };
+
   /** Shows everything that changed since the last time, all at once. */
   const publish = () => {
     cancelFrame?.();
     cancelFrame = undefined;
     const before = state.getState();
+    const open = shownMatters(before.matters);
+    if (open !== before.matters) lookElsewhere(open);
     const now = shownRows(before.rows);
     const next: ChatPageState = {
       ...before,
@@ -200,7 +215,7 @@ export function createCore() {
       list: shownList(before, now),
       chats: shownChats(before.chats),
       doing: shownDoing(before.doing),
-      matters: shownMatters(before.matters),
+      matters: open,
     };
     changedRows = new Set();
     changedContents = new Set();
@@ -224,7 +239,7 @@ export function createCore() {
       if (change.row) changedRows.add(id);
       if (change.content) changedContents.add(id);
     }
-    mattersChanged ||= change.hidesMatter !== undefined;
+    mattersChanged ||= change.matter !== undefined;
     doingChanged ||= change.doing !== undefined;
     publishSoon();
   };

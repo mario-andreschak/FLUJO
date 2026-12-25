@@ -10,6 +10,7 @@ import {
   answeringCall, ensureInboxKeeper, inboxWanted, postReplyChunks, runningInboxKeepers, stopInboxKeeper, streamReply, wasNeverDelivered,
   type InboxKeeperDeps, type ReplyTarget,
 } from './inbox';
+import { sendAnswersLeft } from './askForMatters';
 import { startIntroductions, stopIntroductions } from './introductions';
 import { startKeepingInStep, stopKeepingInStep } from './keepInStep';
 import { registerJoinInvite } from './invites';
@@ -179,6 +180,7 @@ export async function startFleetRuntime(): Promise<void> {
   void startReach().catch(error => log.warn('Could not start what lets other FLUJOs reach this one', error));
   startIntroductions();
   startKeepingInStep();
+  void sendAnswersLeft().catch(error => log.warn('Could not go on with the answers for linked machines; opening the chats does', error));
 }
 
 /** Stops everything the runtime started (tests, and a FLUJO shutting down). */

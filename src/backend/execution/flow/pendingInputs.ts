@@ -48,10 +48,17 @@ export interface PendingFormInput extends PendingInputBase {
   serverName?: string;
 }
 
+export interface CallOnMachine {
+  machineId: string;
+  toolCallId: string;
+}
+
 export interface PendingApprovalInput extends PendingInputBase {
   kind: 'approval';
   /** The call a person decides on. A tool that calls other tools asks for each of them, so its id can differ from `toolCallId`. */
   toolCall: OpenAI.ChatCompletionMessageFunctionToolCall;
+  /** The call of an agent on a linked machine. That machine asks for the same approval. */
+  standsFor?: CallOnMachine;
 }
 
 export type PendingInput = PendingQuestionInput | PendingFormInput | PendingApprovalInput;
@@ -73,9 +80,11 @@ export interface PendingInputAnswer {
   /** With this answer the tool did not do its work. */
   toolFailed?: true;
   answeredAt: number;
+  /** The linked machine the answer came from. */
+  answeredOn?: string;
 }
 
-export type PendingInputResolution = Pick<PendingInputAnswer, 'action' | 'value' | 'toolResult' | 'toolGoesOn' | 'toolFailed'>;
+export type PendingInputResolution = Pick<PendingInputAnswer, 'action' | 'value' | 'toolResult' | 'toolGoesOn' | 'toolFailed' | 'answeredOn'>;
 
 export function isWaitingForPerson(state: Pick<SharedState, 'pendingInputs'> | undefined): boolean {
   return Boolean(state?.pendingInputs?.length);

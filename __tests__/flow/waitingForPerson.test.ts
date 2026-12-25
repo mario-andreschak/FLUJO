@@ -145,6 +145,7 @@ function loadFlujo() {
     ...require('@/backend/execution/flow/conversationPublication') as typeof import('@/backend/execution/flow/conversationPublication'),
     ...require('@/backend/execution/flow/conversationStateRegistry') as typeof import('@/backend/execution/flow/conversationStateRegistry'),
     ...names,
+    ...require('@/backend/services/fleet/fleetCaller') as typeof import('@/backend/services/fleet/fleetCaller'),
     ...require('@/backend/services/mcp/elicitation') as typeof import('@/backend/services/mcp/elicitation'),
     ...require('@/backend/services/mcp/toolCallsInFlight') as typeof import('@/backend/services/mcp/toolCallsInFlight'),
     ...require('@/backend/services/pendingInputs/answerPendingInput') as typeof import('@/backend/services/pendingInputs/answerPendingInput'),
@@ -290,7 +291,7 @@ const start = async (conversationId: string, flow: Flow, input: Record<string, u
   })));
 };
 /** What waits in the chats this case started. */
-const openMatters = async () => (await flujo.listOpenMatters(true)).matters.filter((matter) => chats.has(matter.chat));
+const openMatters = async () => (await flujo.listOpenMatters({ personas: true, machines: false })).matters.filter((matter) => chats.has(matter.chat));
 function requestFor(conversationId: string, method: string, path = '', body?: unknown) {
   const { NextRequest } = require('next/server') as typeof import('next/server');
   return new NextRequest(`http://localhost/v1/chat/conversations/${conversationId}${path}`, {
@@ -386,9 +387,10 @@ describe('a question of a chat', () => {
     void start(`twice-${kind}`, chatFlow(`twice-${kind}`, 'Ask main.'));
     const [open] = await matters();
     if (kind === 'restarted') await restart();
-    const first = await answer(open.id, pick('Red'));
+    const phone = `m_${'p'.repeat(26)}`;
+    const first = await flujo.runForLinkedMachine(flujo.actingAsPerson(phone), () => answer(open.id, pick('Red')));
     const second = await answer(open.id, pick('Blue'));
-    expect(first).toMatchObject({ input: { outcome: 'answered', answer: { action: 'answer', value: [['Red']] } } });
+    expect(first).toMatchObject({ input: { outcome: 'answered', answer: { action: 'answer', value: [['Red']], answeredOn: phone } } });
     expect(first).not.toMatchObject({ input: { repeat: true } });
     expect(second).toEqual({ input: { ...(first as { input: object }).input, repeat: true } });
     expect(resultOf(await finished(`twice-${kind}`), 'Askmain_0_0')).toEqual([expect.stringContaining('"Red"')]);

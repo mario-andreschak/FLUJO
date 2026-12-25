@@ -8,8 +8,9 @@ import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsVisible } from '@/frontend/hooks/useIsVisible';
 import type { TranslationKey } from '@/frontend/i18n';
-import { chatNewsAt } from '@/shared/types/chatPage';
+import { chatNewsAt, machineInId } from '@/shared/types/chatPage';
 import { chatAddress } from './addresses';
+import { ChatElsewhere } from './ChatElsewhere';
 import { MessageBox, type MessageBoxHandle } from './box/MessageBox';
 import { useKeyboardHeight } from './box/useKeyboardHeight';
 import { messageOf, problemId } from './store';
@@ -31,9 +32,14 @@ function useSeen(chatId: string | undefined) {
 
 /** The page of one chat, or the box of a new one. */
 export function ChatPage() {
+  const address = useSearchParams().get('conversation') ?? undefined;
+  const machineId = address && machineInId(address);
+  return machineId ? <ChatElsewhere key={address} chatId={address} machineId={machineId} /> : <ChatHere address={address} />;
+}
+
+function ChatHere({ address }: { address: string | undefined }) {
   const { t } = useI18n();
   const store = useChatActions();
-  const address = useSearchParams().get('conversation') ?? undefined;
   const [chatId, setChatId] = useKeyedState(address, address);
   const title = useChatStore(({ rows }) => chatId === undefined ? undefined : rows.get(chatId)?.title);
   const problem = useChatStore(({ problems }) => problems.get(problemId('chat', chatId)));

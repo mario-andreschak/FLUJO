@@ -1,6 +1,7 @@
 import path from 'node:path';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
+import { lineOf } from '@/shared/utils/lineOf';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { isQuickChatFlowId } from '@/utils/shared/quickChat';
@@ -13,12 +14,6 @@ import { hasAllAnswers, shownStatus } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { tellsMachine } from './shownMessages';
 import type { SharedState } from './types';
-
-/** One line that fits under a chat in the list. */
-export function lineOf(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  return [...value.replace(/\s+/g, ' ').trim()].slice(0, 200).join('') || undefined;
-}
 
 /** What a chat waits for, whether its run is still there or not. */
 export function savedWaitOf(state: SharedState): Pick<ConversationSummary, 'waitingFor' | 'waitingSince' | 'waitingText'> {

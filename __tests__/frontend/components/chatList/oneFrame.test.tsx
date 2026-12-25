@@ -166,6 +166,18 @@ describe('beside today’s page of the chats', () => {
     expect(new URLSearchParams(window.location.search).get('conversation')).toBeNull();
   });
 
+  it('leads to the next page for a chat of another machine, because today’s cannot show it', async () => {
+    const studio = { id: `m_${'a'.repeat(26)}`, name: 'Studio' };
+    const server = threeChats();
+    server.askElsewhere(studio, 'Trip', 'day');
+    await openPage(server);
+    await go('/models');
+    const address = `/chat/new?conversation=${encodeURIComponent(`${studio.id}~Trip`)}`;
+    expect(linkOf('Trip')).toHaveAttribute('href', address);
+    fireEvent.click(linkOf('Trip'));
+    expect(window.location.pathname + window.location.search).toBe(address);
+  });
+
   it('tells that page about a new chat while it is open', async () => {
     await openPage(threeChats());
     await go('/chat');

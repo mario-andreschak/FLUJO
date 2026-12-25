@@ -3,6 +3,7 @@ import os from 'node:os';
 import { promisify } from 'node:util';
 import { createPrivateKey, createPublicKey, generateKeyPair, randomUUID, sign, verify, type KeyObject } from 'node:crypto';
 import packageJson from '../../../../package.json';
+import { isMachineId } from '@/shared/fleetModels';
 import { createLogger } from '@/utils/logger';
 import {
   FLEET_PROTOCOL_VERSION, type FleetMachineCard, type FleetMachineKind, type SignedFleetMachineCard,
@@ -61,9 +62,7 @@ export function machineIdFor(publicKey: string): string {
   return `m_${base32(sha256(fromBase64Url(publicKey))).slice(0, 26)}`;
 }
 
-export function isMachineId(value: unknown): value is string {
-  return typeof value === 'string' && /^m_[a-z2-7]{26}$/.test(value);
-}
+export { isMachineId };
 
 function parseMachineFile(value: unknown): MachineFile | null {
   if (!value || typeof value !== 'object') return null;
