@@ -358,7 +358,7 @@ describe('meeting Persona reservation coordinator', () => {
     try {
       const reserving = reserveMeetingPersonas(meeting(), { onWaiting });
       await jest.advanceTimersByTimeAsync(10_000);
-      expect(onWaiting).toHaveBeenCalledTimes(1);
+      expect(onWaiting.mock.calls).toEqual([['participant_z']]);
       expect(routeMock).not.toHaveBeenCalled();
       turnedOff = false;
       await jest.advanceTimersByTimeAsync(3_000);
@@ -522,7 +522,7 @@ describe('meeting Persona reservation coordinator', () => {
       'attach:persona_a',
       'attach:persona_z',
     ]);
-    expect(onWaiting).toHaveBeenCalledTimes(1);
+    expect(onWaiting.mock.calls).toEqual([['participant_z']]);
   });
 
   it('renews every lease for the full heartbeat lifetime and stops cleanly', async () => {

@@ -65,7 +65,8 @@ export type MeetingMode = 'meeting' | 'consult';
 export const SECOND_OPINION_TITLE = 'Second opinion';
 
 /** What stands behind a saved English `error`, so the page can say it in the reader's language. */
-export type MeetingErrorCode = 'answer-cut-off' | 'round-cut-off' | 'waiting-for-guests' | 'gone' | 'switched-off';
+export type MeetingErrorCode =
+  | 'answer-cut-off' | 'round-cut-off' | 'waiting-for-guests' | 'gone' | 'switched-off' | 'one-failed' | 'all-failed';
 
 export interface MeetingParticipant {
   id: string;
@@ -116,6 +117,8 @@ export interface MeetingParticipant {
   triesAgainAt?: number;
   /** Its machine or program does not answer at the moment; FLUJO keeps trying. */
   unreachable?: true;
+  /** It left by itself, so a setup that still names it does not bring it back. */
+  leftByItself?: true;
 }
 
 export type MeetingModeratorMode = 'none' | 'bookends' | 'facilitated';
@@ -242,6 +245,8 @@ export interface MeetingRecord {
   policy: MeetingPolicy;
   /** Number of the latest round created; zero before execution starts. */
   roundNumber: number;
+  /** How many rounds the meeting goes on for now. Without it, as many as the policy says. */
+  roundsNow?: number;
   activeRound?: MeetingRound;
   motions: MeetingMotion[];
   usage?: UsageTotals;
@@ -257,6 +262,8 @@ export interface MeetingRecord {
   completedAt?: number;
   error?: string;
   errorCode?: MeetingErrorCode;
+  /** The participant it waits for before it begins. */
+  waitsFor?: string;
 }
 
 export interface CreateMeetingParticipantInput {
@@ -413,6 +420,8 @@ export interface MeetingResumedEvent extends MeetingEventBase {
   quiet?: true;
   /** Only this participant is asked, for one answer. */
   only?: string;
+  /** This round was stopped or cut off. Whoever did not answer in it is asked, and the rounds before it still count. */
+  finishes?: string;
 }
 
 export interface MeetingPausedEvent extends MeetingEventBase {

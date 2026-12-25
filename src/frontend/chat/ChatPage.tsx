@@ -89,7 +89,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
   /** Where the setup of the opened chat is open. */
   setupAt: SetupPlace | undefined;
   onSetup: (at: SetupPlace | undefined) => void;
-  /** A link begins this meeting. */
+  /** A link begins this meeting, or the person goes on with one in a new one. */
   meetingOfLink: MeetingOfLink | undefined;
   onMeetingBegun: () => void;
 }) {
@@ -189,7 +189,10 @@ export function ChatPage() {
   const chatHere = machineId ? undefined : chatId;
   const keyboardHeight = useKeyboardHeight();
   useEffect(() => openChat(chatHere), [openChat, chatHere]);
-  const followUp = useFollowUp(open);
+  const followUp = useFollowUp(useCallback(() => {
+    open();
+    setMeetingOfLink({});
+  }, [open]));
   const [setupAt, setSetupAt] = useKeyedState<SetupPlace | undefined>(chatHere, undefined);
   const openSetup = useCallback(() => setSetupAt('setup'), [setSetupAt]);
   const renderTalk = useCallback(

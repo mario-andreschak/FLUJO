@@ -1,9 +1,13 @@
+import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { getMeeting } from '@/backend/services/meetings/store';
+import { MIN_MEETING_PARTICIPANTS, type MeetingPlan } from '@/shared/types/meeting';
+import { withMembers } from '@/shared/utils/meetingPlan';
 import { createLogger } from '@/utils/logger';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import type { SharedState } from '../../flow/types';
 import { meetingEngine } from '../index';
-import type { PersonsMessage } from '../MeetingEngine';
+import { AWAY, type PersonsMessage } from '../MeetingEngine';
+import { isDeleted } from '../participantTargets';
 import { bringToRoom } from './meetingRoom';
 
 const log = createLogger('backend/execution/meeting/room/roomDelivery');
@@ -15,13 +19,26 @@ export async function sayWhileItWorks(meetingId: string, message: PersonsMessage
   return true;
 }
 
+/** The plan without whoever was deleted since it was made, as long as enough are left. */
+async function withoutDeleted(plan: MeetingPlan): Promise<{ plan: MeetingPlan; gone: MeetingPlan['participants'] }> {
+  const gone = (await Promise.all(plan.participants.map(async seat => (await isDeleted(seat) ? [seat] : [])))).flat();
+  const there = plan.participants.filter(seat => !gone.includes(seat));
+  return gone.length && there.length >= MIN_MEETING_PARTICIPANTS ? { plan: withMembers(plan, there), gone } : { plan, gone: [] };
+}
+
 async function beginMeeting({ conversationId, title, meetingRoom }: SharedState, { id, content, files }: PersonsMessage): Promise<void> {
-  const plan = meetingRoom?.plan;
-  if (!plan) throw new Error('The meeting of this chat is gone. Begin a new one.');
+  if (!meetingRoom?.plan) throw new Error('The meeting of this chat is gone. Begin a new one.');
+  const { plan, gone } = await withoutDeleted(meetingRoom.plan);
   const about = content.trim() || files?.map(({ name }) => name).join(', ') || '';
   await meetingEngine.create({
     ...plan, id: conversationId, title: title || buildConversationTitle(about), openingPrompt: about, openingFiles: files, openingMessageId: id,
   });
+  for (const { id: seat, name } of gone) {
+    await meetingEventBus.emit(conversationId!, {
+      type: 'participant:error', audience: 'public', participantId: seat, participantName: name,
+      error: AWAY.gone, errorCode: 'gone', eventId: `${conversationId}:gone:${seat}`,
+    });
+  }
   await meetingEngine.start(conversationId!);
 }
 

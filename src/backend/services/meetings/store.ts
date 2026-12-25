@@ -708,8 +708,9 @@ function meetingNotes(): Promise<Map<string, MeetingNote>> {
   return notes;
 }
 
-/** The chat a meeting was asked from shows it anew. */
+/** The chat of a meeting, and the one it was asked from, show it anew. */
 function noteMeeting(meeting: MeetingRecord): void {
+  if (meeting.mode !== 'consult') void executionEventBus.announce(meeting.id, { type: 'meeting:update' });
   if (meeting.origin) void executionEventBus.announce(meeting.origin.conversationId, { type: 'opinion:update' });
   void globals.__flujoMeetingNotes?.get(workspaceCacheKey('meeting-notes'))?.then((notes) => notes.set(meeting.id, noteOf(meeting)));
 }

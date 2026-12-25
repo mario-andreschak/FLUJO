@@ -167,6 +167,7 @@ export type ExecutionEventType =
   | 'goal:update'
   | 'team:update'
   | 'opinion:update'
+  | 'meeting:update'
   | 'breakpoint:hit'
   | 'error';
 
@@ -676,6 +677,10 @@ export interface TeamUpdateEvent extends ExecutionEventBase {
 export interface OpinionUpdateEvent extends ExecutionEventBase {
   type: 'opinion:update';
 }
+/** The meeting of this chat changed: who takes part, whom it waits for, how far it is. Live-view only. */
+export interface MeetingUpdateEvent extends ExecutionEventBase {
+  type: 'meeting:update';
+}
 export interface ErrorEvent extends ExecutionEventBase {
   type: 'error';
   node?: NodeRef;
@@ -725,6 +730,7 @@ export type ExecutionEvent =
   | BreakpointHitEvent
   | GoalUpdateEvent
   | OpinionUpdateEvent
+  | MeetingUpdateEvent
   | TeamUpdateEvent
   | ErrorEvent;
 

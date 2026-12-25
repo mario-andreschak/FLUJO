@@ -69,6 +69,21 @@ it('says who works on an answer with the last line of it, who comes next, and wh
   expect(onShow).toHaveBeenCalledWith({ kind: 'chat', id: 'chat-of-ana', title: 'Ana' });
 });
 
+it('says whom it waits for while it cannot begin, and lets the person take somebody else', async () => {
+  const waits = { status: 'paused', errorCode: 'waiting-for-guests', error: 'raw words', waitsFor: 'ben' } as const;
+  const { server, onShow } = await openMeeting([asks('1', 'When do we launch?')], [ANA, BEN], waits);
+  server.startRun('chat');
+  await wait();
+  expect(now().getByText('It waits for Ben, who is busy or switched off.')).toBeTruthy();
+  await click('Take somebody else');
+  expect(onShow).toHaveBeenCalledWith({ kind: 'people' });
+
+  server.meetings.set('chat', meetingNamed('chat', [ANA, BEN], roundFor([ANA, BEN])));
+  server.event('chat', { type: 'meeting:update' } as never);
+  await wait();
+  expect(now().queryByText(/^It waits for/)).toBeNull();
+});
+
 it('offers one more round and a meeting about this once it is over', async () => {
   const { server, onShow } = await openMeeting([asks('1', 'When?'), voiceOf('Ana', '2', 'In May.')], [ANA, BEN]);
   await click('One more round');

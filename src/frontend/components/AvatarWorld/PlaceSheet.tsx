@@ -53,8 +53,8 @@ export default function PlaceSheet({ place, isBusy, onClose, onNavigate, onResou
         <h2>{label}</h2>
         <button onClick={onClose} aria-label={t('world.close')}>×</button>
       </div>
-      {isUnavailable && !things && <p role="status">{t('world.unavailable')}</p>}
-      {(kind ? things?.length === 0 : true) && <p>{t('world.empty')}</p>}
+      {kind && !things && <p role="status">{t(isUnavailable ? 'world.unavailable' : 'common.loading')}</p>}
+      {things?.length === 0 && <p>{t('world.empty')}</p>}
       <GrowingList items={things ?? []}>
         {object => {
           const { id, name, state, resource, href, canTalk } = object;

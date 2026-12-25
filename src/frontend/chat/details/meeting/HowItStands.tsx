@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { NumberField, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { sayWhy } from '@/frontend/utils/meetingWords';
+import { sayWhyItRests } from '@/frontend/utils/meetingWords';
 import type { MeetingRecord } from '@/shared/types/meeting';
 import { problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
@@ -67,7 +67,7 @@ export function HowItStands({ chatId, talk, meeting }: PartProps & { meeting: Me
         </span>
         {startedAt !== undefined && <Took from={startedAt} to={isWorking ? undefined : completedAt ?? updatedAt} />}
       </p>
-      {!isWorking && meeting.error && <Quiet>{sayWhy(meeting, t)}</Quiet>}
+      {meeting.error && <Quiet>{sayWhyItRests(meeting, t)}</Quiet>}
       {isWorking && (
         <Buttons>
           <QuietButton size="small" disabled={isStopping} onClick={() => void stopChat(chatId)}>

@@ -347,6 +347,8 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   meetingEvent?: import('./meeting').MeetingNews;
   /** The one participant of the meeting who is to answer this. */
   meetingTo?: { id: string; name: string };
+  /** Only some of the meeting heard this, or nobody but the person. An AI that gets the talk later does not get it. */
+  notForAll?: true;
 
   /** Token usage for the call/run that produced this message; may cover multiple model requests. */
   usage?: {

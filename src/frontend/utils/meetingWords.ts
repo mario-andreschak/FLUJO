@@ -1,10 +1,10 @@
 import type { I18nContextValue } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
-import type { MeetingErrorCode, MeetingMotion, MeetingNews } from '@/shared/types/meeting';
+import type { MeetingErrorCode, MeetingMotion, MeetingNews, MeetingRecord } from '@/shared/types/meeting';
 
 type Words = Pick<I18nContextValue, 't' | 'formatList' | 'formatNumber'>;
 
-export interface SaidNews {
+interface SaidNews {
   says: string;
   /** What does not fit into the line. */
   more?: string;
@@ -16,11 +16,19 @@ const why: Record<MeetingErrorCode, TranslationKey> = {
   'waiting-for-guests': 'chat.meeting.why.waitingForGuests',
   gone: 'chat.meeting.why.gone',
   'switched-off': 'chat.meeting.why.switchedOff',
+  'one-failed': 'chat.meeting.why.oneFailed',
+  'all-failed': 'chat.meeting.why.allFailed',
 };
 
 /** Why something did not work, in the words of the reader where FLUJO knows what happened. */
 export const sayWhy = ({ error, errorCode }: { error?: string; errorCode?: MeetingErrorCode }, t: Words['t']): string | undefined =>
   errorCode ? t(why[errorCode]) : error;
+
+/** Why a meeting does not go on, with the name of the one it waits for. */
+export function sayWhyItRests({ waitsFor, participants, ...meeting }: MeetingRecord, t: Words['t']): string | undefined {
+  const name = participants.find(({ id }) => id === waitsFor)?.name;
+  return name && meeting.errorCode === 'waiting-for-guests' ? t('chat.meeting.why.waitsFor', { name }) : sayWhy(meeting, t);
+}
 
 const withReason = (words: string, reason: string | undefined) => reason ? `${words}: ${reason}` : words;
 

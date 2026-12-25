@@ -30,12 +30,13 @@ export async function writtenTalk(
   title: string,
   readMessages: ChatStore['readMessages'],
   words: Words,
+  isWanted: (message: FlujoChatMessage) => boolean = () => true,
 ): Promise<Blob> {
   const newestFirst: string[] = [];
   let before: string | undefined;
   do {
     const page = await readMessages(chatId, { limit: AT_ONCE, before });
-    newestFirst.push(page.messages.flatMap(message => written(message, words)).map(part => `${part}\n\n`).join(''));
+    newestFirst.push(page.messages.filter(isWanted).flatMap(message => written(message, words)).map(part => `${part}\n\n`).join(''));
     before = page.before;
   } while (before !== undefined);
   return new Blob([`# ${title}\n\n`, ...newestFirst.reverse()], { type: 'text/markdown;charset=utf-8' });

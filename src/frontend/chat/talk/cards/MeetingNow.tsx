@@ -3,6 +3,7 @@
 import { changeTime } from '@/frontend/components/MachineChanges/changeWords';
 import { CutText, Face } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { sayWhyItRests } from '@/frontend/utils/meetingWords';
 import type { ChatRun } from '@/shared/types/chatPage';
 import type { MeetingRecord } from '@/shared/types/meeting';
 import { useChatActions, useChatStore, useMeeting } from '../../store/react';
@@ -12,7 +13,7 @@ import { WorkButtons } from './WorkButtons';
 import styles from './Cards.module.css';
 
 /** Who has a turn in this round and has not begun it, in the order they come. */
-export function nextIn({ participants, activeRound }: MeetingRecord, { steps }: ChatRun): string[] {
+function nextIn({ participants, activeRound }: MeetingRecord, { steps }: ChatRun): string[] {
   const begun = new Set(steps.map(({ id }) => id));
   return Object.entries(activeRound?.status === 'running' ? activeRound.participantTurnIds : {}).flatMap(([id, turn]) => {
     const one = begun.has(`${turn}:0`) ? undefined : participants.find(participant => participant.id === id);
@@ -49,11 +50,12 @@ export function MeetingNow({ chatId, onShow }: { chatId: string; onShow: (target
   const speakers = run.steps.filter(({ state, helperChat }) => state === 'working' && helperChat);
   const waiting = meeting ? nextIn(meeting, run) : [];
   const others = waiting.length - NAMED;
+  const waitsForSomebody = !isStopping && meeting?.errorCode === 'waiting-for-guests';
   const next = others > 1 ? [...waiting.slice(0, NAMED), t('chat.meeting.nextMore', { count: formatNumber(others) })] : waiting;
   return (
     <section className={styles.now} aria-label={t('chat.meeting.now')}>
       {isStopping || !speakers.length
-        ? <p className={styles.speaker}><Working />{t(isStopping ? 'chat.talk.stopping' : 'chat.meeting.goingOn')}</p>
+        ? <p className={styles.speaker}><Working />{waitsForSomebody ? sayWhyItRests(meeting, t) : t(isStopping ? 'chat.talk.stopping' : 'chat.meeting.goingOn')}</p>
         : speakers.map(({ id, helperChat = '', helperName = '', said, retryAt }) => (
           <button
             key={id}
@@ -70,6 +72,7 @@ export function MeetingNow({ chatId, onShow }: { chatId: string; onShow: (target
           </button>
         ))}
       {!isStopping && next.length > 0 && <p className={styles.small}>{t('chat.meeting.next', { names: formatList(next) })}</p>}
+      {waitsForSomebody && <WorkButtons actions={[{ name: 'chat.meeting.somebodyElse', run: () => onShow({ kind: 'people' }) }]} />}
     </section>
   );
 }

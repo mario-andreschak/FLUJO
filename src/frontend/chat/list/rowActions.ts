@@ -20,7 +20,8 @@ export function actionsFor(rows: readonly ConversationListItem[]): ReadonlySet<R
   if (rows.some(row => row.parentConversationId)) return new Set(stop);
   return new Set([
     ...stop,
-    ...(single ? ['rename', 'duplicate'] as const : []),
+    ...(single ? ['rename'] as const : []),
+    ...(single && rows[0].source !== 'meeting' ? ['duplicate'] as const : []),
     rows.every(row => row.pinned) ? 'unpin' : 'pin',
     rows.every(row => row.archivedAt !== undefined) ? 'unarchive' : 'archive',
     'delete',

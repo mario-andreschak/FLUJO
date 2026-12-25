@@ -46,7 +46,8 @@ const MEETING_RESERVATION_COORDINATOR = 'meeting_reservation_coordinator';
 
 interface MeetingPersonaReservationOptions {
   signal?: AbortSignal;
-  onWaiting?: () => void | Promise<void>;
+  /** Told whom it waits for, and again when that is somebody else. */
+  onWaiting?: (participantId: string) => void | Promise<void>;
   attemptId?: string;
 }
 
@@ -208,10 +209,10 @@ async function releasePartialReservations(
   }
 }
 
-async function someoneIsTurnedOff({ participants }: MeetingRecord): Promise<boolean> {
-  const states = await Promise.all(participants.filter(isActivePersonaParticipant)
-    .map(async ({ personaId }) => (await getPersona(personaId))?.lifecycleState));
-  return states.some((state) => state === 'disabled' || state === 'sleeping');
+async function whoIsTurnedOff({ participants }: MeetingRecord): Promise<string | undefined> {
+  const seats = participants.filter(isActivePersonaParticipant);
+  const states = await Promise.all(seats.map(async ({ personaId }) => (await getPersona(personaId))?.lifecycleState));
+  return seats.find((_seat, index) => states[index] === 'disabled' || states[index] === 'sleeping')?.id;
 }
 
 function compareStableIds(left: string, right: string): number {
@@ -272,7 +273,7 @@ async function reserveMeetingPersonasWhileCoordinated(
       throw options.signal.reason ?? new Error('Meeting start cancelled.');
     }
     const acquired: MeetingPersonaReservation[] = [];
-    let retry = false;
+    let busy: string | undefined;
     try {
       for (const participant of participants) {
         const mailboxItemId = mailboxByParticipant.get(participant.id)!;
@@ -284,16 +285,16 @@ async function reserveMeetingPersonasWhileCoordinated(
             ttlMs: MEETING_PERSONA_LEASE_TTL_MS,
           });
         } catch (error) {
-          if (error instanceof PersonaRuntimeUnavailableError && await someoneIsTurnedOff(meeting)) {
+          if (error instanceof PersonaRuntimeUnavailableError && await whoIsTurnedOff(meeting)) {
             await releasePartialReservations(acquired);
             return null;
           }
           if (!(error instanceof PersonaBusyError)) throw error;
-          retry = true;
+          busy = participant.id;
           break;
         }
         if (!claim) {
-          retry = true;
+          busy = participant.id;
           break;
         }
         const claimFence = fenceForClaim(claim);
@@ -367,7 +368,7 @@ async function reserveMeetingPersonasWhileCoordinated(
         });
       }
 
-      if (!retry && acquired.length === participants.length) {
+      if (!busy) {
         // Attach safe meeting/conversation references only after the complete
         // reservation set exists. A failed attach rolls every lease back.
         for (const reservation of acquired) {
@@ -401,7 +402,7 @@ async function reserveMeetingPersonasWhileCoordinated(
     }
 
     await releasePartialReservations(acquired);
-    await options.onWaiting?.();
+    if (busy) await options.onWaiting?.(busy);
     await delay(MEETING_PERSONA_RETRY_MS, options.signal);
   }
 }
@@ -417,11 +418,15 @@ export async function reserveMeetingPersonas(
   meeting: MeetingRecord,
   options: MeetingPersonaReservationOptions = {},
 ): Promise<MeetingPersonaReservation[]> {
-  let reported: Promise<void> | undefined;
-  const onWaiting = () => (reported ??= Promise.resolve(options.onWaiting?.()));
+  let waitsFor: string | undefined;
+  const onWaiting = async (participantId: string) => {
+    if (waitsFor === participantId) return;
+    waitsFor = participantId;
+    await options.onWaiting?.(participantId);
+  };
   for (;;) {
-    while (await someoneIsTurnedOff(meeting)) {
-      await onWaiting();
+    for (let off = await whoIsTurnedOff(meeting); off; off = await whoIsTurnedOff(meeting)) {
+      await onWaiting(off);
       await delay(TURNED_OFF_CHECK_MS, options.signal);
     }
     const reserved = await withMeetingReservationCoordinator(options.signal, () =>

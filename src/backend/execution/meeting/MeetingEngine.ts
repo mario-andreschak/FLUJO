@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import type { FlowExecutionAuthority } from '@/backend/execution/flow/types';
@@ -12,6 +13,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { describeToolEffects } from '@/backend/execution/flow/recoveryCheckpoint';
 import { userContentWithMedia } from '@/backend/execution/flow/buildNodeContext';
 import { talkMessageOf } from '@/backend/execution/flow/chatFiles';
+import { tellSetup } from '@/backend/execution/flow/chatSetup/tellSetup';
 import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
 import { abortConversationRuns } from '@/backend/execution/flow/cancellationCoordinator';
 import { isHandoffToolCall } from '@/backend/execution/flow/stagedHandoff';
@@ -55,6 +57,7 @@ import type {
   MeetingParticipant,
   MeetingPlan,
   MeetingRecord,
+  MeetingResumedEvent,
   MeetingRound,
   MeetingRoundPhase,
   MeetingToolAction,
@@ -127,8 +130,10 @@ interface RuntimeHandle {
   workOfMachine?: string;
   /** The person changed who takes part while the meeting waited for somebody: it starts anew with the others. */
   startsAnew?: true;
-  /** The round FLUJO was restarted in, which this run brings to its end before anything else. */
+  /** The round that was stopped or cut off, which this run brings to its end before anything else. */
   unfinishedRound?: MeetingRound;
+  /** The person let that round go on, so whoever did not answer in it is asked again. */
+  asksAgain?: boolean;
 }
 
 /** What a person writes in a meeting. */
@@ -142,7 +147,7 @@ export interface PersonsMessage {
 }
 
 /** What a person can bring into a meeting at any time. */
-export interface PersonsWish {
+interface PersonsWish {
   message?: PersonsMessage;
   motion?: { kind: MeetingMotionKind; proposal?: string };
   group?: { participantIds: string[]; topic: string; maxRounds?: number };
@@ -316,13 +321,18 @@ function carryForwardDurableState(target: MeetingRecord, durable: MeetingRecord,
   target.mirroredSeq = durable.mirroredSeq;
   target.lastEventSeq = Math.max(target.lastEventSeq, durable.lastEventSeq);
   target.policy = durable.policy;
+  target.roundsNow = durable.roundsNow;
   target.title = durable.title;
   target.moderatorParticipantId = durable.moderatorParticipantId;
   for (const now of durable.participants) {
     const known = target.participants.find(({ id }) => id === now.id);
-    if (!known) target.participants.push(now);
-    else if (now.status === 'left') known.status = 'left';
-    if (known) known.role = now.role;
+    if (!known) {
+      target.participants.push(now);
+      continue;
+    }
+    const { name, role, behaviorSlotKey, behaviorName, behaviorRevisionId, leftByItself, status } = now;
+    Object.assign(known, { name, role, behaviorSlotKey, behaviorName, behaviorRevisionId, leftByItself });
+    if (status === 'left' || known.status === 'left') known.status = status;
   }
   target.motions.push(...durable.motions.filter(({ id }) => !target.motions.some((motion) => motion.id === id)));
   for (const motion of target.motions) {
@@ -442,7 +452,9 @@ function startMeetingIntentHeartbeat(
 const ANSWER_CUT_OFF = 'FLUJO was restarted before this answer came. Ask again.';
 const ROUND_CUT_OFF = 'FLUJO was restarted during this round, so not everybody could answer.';
 const WAITING_FOR_GUESTS = 'It waits until everybody who was invited is free.';
-const AWAY = {
+const ONE_FAILED = 'A participant failed and the meeting uses fail-fast mode.';
+const ALL_FAILED = 'No active discussion participants remain after participant failures. Resume the meeting to recover them.';
+export const AWAY = {
   gone: 'This agent is not there any more.',
   'switched-off': 'This agent is switched off.',
 } as const satisfies Partial<Record<MeetingErrorCode, string>>;
@@ -452,6 +464,8 @@ const ERROR_CODES: Readonly<Record<string, MeetingErrorCode>> = {
   [ANSWER_CUT_OFF]: 'answer-cut-off',
   [ROUND_CUT_OFF]: 'round-cut-off',
   [WAITING_FOR_GUESTS]: 'waiting-for-guests',
+  [ONE_FAILED]: 'one-failed',
+  [ALL_FAILED]: 'all-failed',
 };
 
 /** The name and the ability the person wants for somebody. A changed ability counts when the meeting goes on the next time. */
@@ -477,6 +491,10 @@ function endedBy(reason: string): Pick<MeetingCompletedEvent, 'endedBy'> {
 function savedError(error: string): { error: string; errorCode: MeetingErrorCode | undefined } {
   return { error, errorCode: ERROR_CODES[error] };
 }
+
+/** Whoever has not left and was not deleted. */
+const isThere = ({ status, personaArchived, personaRetired }: MeetingParticipant): boolean =>
+  status !== 'left' && !personaArchived && !personaRetired;
 
 /** Who can take a turn now. Somebody whose AI did not answer can again once it may be asked. */
 const canTakeTurn = ({ status, triesAgainAt = Infinity }: MeetingParticipant): boolean =>
@@ -506,7 +524,7 @@ function contributionLine(event: MeetingEvent, meeting: MeetingRecord): string |
       if (event.fromTeamId) return `[Message from your Ultrateam]\n${event.content}`;
       return `[Private message from ${meeting.participants.find((item) => item.id === event.fromParticipantId)?.name ?? event.fromParticipantId}]\n${event.content}`;
     case 'meeting:resumed':
-      if (event.quiet) return null;
+      if (event.quiet || event.finishes) return null;
       return event.direction
         ? `[The moderator continued this meeting]\n${event.direction}`
         : '[The moderator continued this meeting] Revisit unresolved points and converge on the next concrete decision.';
@@ -535,6 +553,10 @@ function contributionLine(event: MeetingEvent, meeting: MeetingRecord): string |
   }
 }
 
+const isModerated = ({ policy, moderatorParticipantId }: MeetingRecord): boolean => policy.moderatorMode !== 'none' && Boolean(moderatorParticipantId);
+
+const roundsOf = ({ roundsNow, policy }: MeetingRecord): number => roundsNow ?? policy.maxRounds;
+
 type PersonsMessageEvent = Extract<MeetingEvent, { type: 'moderator:intervention' }>;
 
 /** What an AI gets of words with files. A file that cannot be read any more leaves the words as they are. */
@@ -549,6 +571,8 @@ async function withFiles(meetingId: string, text: string, files: FileReference[]
   }
 }
 
+const messageIdFor = (event: PersonsMessageEvent, participantId: string): string => `${event.eventId}:participant:${participantId}`;
+
 const isFor = (event: PersonsMessageEvent, participantId: string): boolean => !event.to || event.to === participantId;
 
 async function participantMessageFromIntervention(
@@ -559,7 +583,7 @@ async function participantMessageFromIntervention(
   return {
     role: 'user',
     content: await withFiles(event.meetingId, event.fromTeam ? `[${event.fromTeam.name}]\n${event.content}` : event.content, event.files),
-    id: `${event.eventId}:participant:${participantId}`,
+    id: messageIdFor(event, participantId),
     timestamp: event.timestamp,
     injected: true,
     ...(processNodeId ? { processNodeId } : {}),
@@ -773,8 +797,7 @@ async function buildTurnMessages(
     `You are ${participant.name}${participant.role === 'moderator' ? ', the moderator' : ''}.`,
     `Meeting: ${meeting.title}`,
     `Participants: ${roster}`,
-    `Rounds: at most ${meeting.policy.maxRounds} discussion rounds`
-      + `${meeting.policy.moderatorMode !== 'none' && meeting.moderatorParticipantId ? ', plus the moderator\'s opening and closing' : ''}.`,
+    `Rounds: at most ${roundsOf(meeting)} discussion rounds${isModerated(meeting) ? ', plus the moderator\'s opening and closing' : ''}.`,
     needsBrief
       ? `Opening brief:\n${await openingBrief(meeting, participant)}`
       : undefined,
@@ -1119,7 +1142,7 @@ function projectCommittedRound(
       case 'participant:left': {
         const participant = meeting.participants.find((candidate) =>
           candidate.id === event.participantId);
-        if (participant) participant.status = 'left';
+        if (participant) Object.assign(participant, { status: 'left', leftByItself: true });
         break;
       }
       case 'motion:opened': {
@@ -1169,6 +1192,10 @@ function projectCommittedRound(
 
 type RoundStartedMeetingEvent = Extract<MeetingEvent, { type: 'round:started' }>;
 
+/** What the meeting last went on with. That a stopped round is finished belongs to the rounds before it. */
+const lastGoingOn = (events: readonly MeetingEvent[]): MeetingResumedEvent | undefined =>
+  events.findLast((event): event is MeetingResumedEvent => event.type === 'meeting:resumed' && !event.finishes);
+
 /** Find a durable round-start barrier that never reached its atomic commit. */
 function latestUncommittedRoundStart(
   events: MeetingEvent[],
@@ -1176,7 +1203,7 @@ function latestUncommittedRoundStart(
   // An explicit resume acknowledges the prior segment's interruption. Preserve
   // its orphaned round in the log, but do not mistake it for a new crash and
   // reject every future continuation (or replay that interrupted model turn).
-  const resumedAt = [...events].reverse().find(event => event.type === 'meeting:resumed')?.seq ?? -1;
+  const resumedAt = lastGoingOn(events)?.seq ?? -1;
   const completedRoundIds = new Set(
     events
     .filter((event) => event.type === 'round:completed')
@@ -1243,6 +1270,37 @@ async function canGoOnByItself(seat: MeetingParticipant, round: MeetingRound): P
   const calls = messages.flatMap((message) => (message.role === 'assistant' ? requireFunctionToolCalls(message.tool_calls) : []))
     .filter((call) => !isHandoffToolCall(call) && (seat.flowId || !answered.has(call.id)));
   return describeToolEffects(saved, calls).every(({ idempotent }) => idempotent);
+}
+
+/**
+ * Takes up the round that was stopped or cut off: whoever did not answer in it is asked, also one who came since. What
+ * was said stays.
+ */
+function takeUpRound(meeting: MeetingRecord, events: MeetingEvent[]): MeetingRound | undefined {
+  const cutOff = projectUncommittedRoundStart(meeting, events);
+  if (!cutOff) return undefined;
+  const { round } = cutOff;
+  const cameSince = round.phase !== 'discussion' || lastGoingOn(events)?.only ? [] : events.flatMap((event) => (
+    event.type === 'participant:joined' && event.seq > cutOff.seq && !round.eligibleParticipantIds.includes(event.participantId) ? [event.participantId] : []));
+  const asked = [...new Set([...round.eligibleParticipantIds, ...cameSince])];
+  const answered = answersOf(round, events);
+  for (const seat of meeting.participants) {
+    const isMissing = asked.includes(seat.id) && (answered.get(seat.id)?.error ?? !answered.has(seat.id));
+    if (isMissing && isThere(seat) && seat.status !== 'error') seat.status = 'waiting';
+  }
+  meeting.activeRound = {
+    ...round,
+    startedAt: Date.now(),
+    eligibleParticipantIds: asked,
+    participantTurnIds: Object.fromEntries(asked.map((id) => [id, `${round.id}:${id}`])),
+  };
+  return meeting.activeRound;
+}
+
+/** Whether the person let this round go on, and nobody took it up since. */
+function isLetGoOn(events: readonly MeetingEvent[], { roundId }: RoundStartedMeetingEvent): boolean {
+  const last = events.findLast(({ type }) => type === 'meeting:resumed' || type === 'meeting:started');
+  return last?.type === 'meeting:resumed' && last.finishes === roundId;
 }
 
 /**
@@ -1334,6 +1392,7 @@ function projectTerminalEvent(
   meeting.completedAt = terminal.timestamp;
   meeting.lastEventSeq = Math.max(meeting.lastEventSeq, terminal.seq);
   meeting.error = undefined;
+  meeting.errorCode = undefined;
   if (terminal.type === 'meeting:error') Object.assign(meeting, savedError(terminal.error));
   if (meeting.activeRound?.status === 'running') {
     meeting.activeRound.status = terminal.type === 'meeting:completed'
@@ -1569,8 +1628,9 @@ export class MeetingEngine {
 
         const earlier = await readMeetingEvents(candidate.id);
         const cutOff = !projectCommittedRound(candidate, earlier) && projectUncommittedRoundStart(candidate, earlier);
-        if (cutOff && await canFinishRound(candidate, earlier)) handle.unfinishedRound = candidate.activeRound;
-        const hasPersonaParticipants = !handle.unfinishedRound && candidate.participants.some(
+        handle.asksAgain = cutOff && isLetGoOn(earlier, cutOff);
+        if (cutOff && (handle.asksAgain || await canFinishRound(candidate, earlier))) handle.unfinishedRound = candidate.activeRound;
+        const hasPersonaParticipants = (!handle.unfinishedRound || handle.asksAgain) && candidate.participants.some(
           isActivePersonaParticipant,
         );
         if (hasPersonaParticipants) {
@@ -1637,13 +1697,13 @@ export class MeetingEngine {
         handle.personaReservations = await runForLinkedMachine(handle.workOfMachine, () => reserveMeetingPersonas(reservationCandidate, {
           signal: handle.abortController.signal,
           attemptId: handle.personaReservationAttemptId,
-          onWaiting: async () => {
+          onWaiting: async (participantId) => {
             await withControlLock(meetingId, async () => {
               const waiting = await getMeeting(meetingId);
               if (!waiting || waiting.status === 'cancelled') return;
               assertOwnedStartIntent(waiting, handle);
               waiting.status = 'paused';
-              Object.assign(waiting, savedError(WAITING_FOR_GUESTS));
+              Object.assign(waiting, savedError(WAITING_FOR_GUESTS), { waitsFor: participantId });
               hasWaited = true;
               initializeRun(await saveMeeting(waiting));
             });
@@ -1700,6 +1760,8 @@ export class MeetingEngine {
         current.phase = current.roundNumber === 0 ? 'opening' : 'discussion';
         current.startedAt ??= Date.now();
         current.error = undefined;
+        current.errorCode = undefined;
+        current.waitsFor = undefined;
         if (handle.personaReservationGeneration !== undefined) {
           const now = Math.max(Date.now(), current.personaReservationIntent!.updatedAt);
           current.personaReservationIntent = {
@@ -1938,7 +2000,8 @@ export class MeetingEngine {
     const before = await getMeeting(meetingId);
     if (!before) throw new Error(`Meeting ${meetingId} not found.`);
     const here = (id: string) => before.participants.some((seat) => seat.id === id && seat.status !== 'left');
-    const come = participants?.filter(({ id }) => !here(id)) ?? [];
+    const wentByItself = (id: string) => before.participants.some((seat) => seat.id === id && seat.leftByItself);
+    const come = participants?.filter(({ id }) => !here(id) && !wentByItself(id)) ?? [];
     const failed: unknown[] = [];
     for (const seat of come) await this.addParticipant(meetingId, seat).catch((error) => failed.push(error));
 
@@ -1964,7 +2027,9 @@ export class MeetingEngine {
         const seat = meeting.participants.find(({ id }) => id === wanted.id);
         if (seat) Object.assign(seat, asWanted(seat, wanted, meeting.participants));
       }
+      const { maxRounds } = meeting.policy;
       meeting.policy = normalizeMeetingPolicy({ ...meeting.policy, ...policy });
+      if (meeting.policy.maxRounds !== maxRounds) meeting.roundsNow = undefined;
       if (!meeting.moderatorParticipantId) meeting.policy.moderatorMode = 'none';
       return saveMeeting(meeting);
     });
@@ -1987,7 +2052,9 @@ export class MeetingEngine {
   /**
    * Goes on with a meeting that rests: one that has ended, that was stopped, or that never got to start or waits. It
    * keeps its id, its events, the participants' conversations and what each of them has read. Every continuation has
-   * its own number of rounds, so `addRounds` more rounds and a `maxRounds` of the same number are the same.
+   * its own number of rounds, so `addRounds` more rounds and a `maxRounds` of the same number are the same. When the
+   * person asks for nothing new, a round that was stopped or cut off is brought to its end first. A message to a meeting
+   * that is over gets one round of answers.
    */
   async resume(
     meetingId: string,
@@ -2002,16 +2069,15 @@ export class MeetingEngine {
       if (!meeting) throw new Error(`Meeting ${meetingId} not found.`);
       meetingWorkCaller(meeting);
       const { message } = options.wish ?? {};
-      const isHeard = message?.id !== undefined && (await readMeetingEvents(meetingId))
-        .some((event) => event.type === 'moderator:intervention' && event.messageId === message.id);
+      const events = await readMeetingEvents(meetingId);
+      const isHeard = message?.id !== undefined && events.some((event) => event.type === 'moderator:intervention' && event.messageId === message.id);
       if (isHeard) return 'heard';
       const run = this.runtimeRegistry.get(key);
       const isWaitingToStart = Boolean(run && !run.cancelRequested) && (meeting.status === 'paused' || meeting.status === 'draft');
       if (meeting.status === 'running') {
         throw new MeetingActionError('Somebody is still answering. Wait until this round is over, or stop it first.', 409);
       }
-      if (!meeting.participants.some((participant) =>
-        participant.status !== 'left' && !participant.personaArchived && !participant.personaRetired)) {
+      if (!meeting.participants.some(isThere)) {
         throw new Error(`Meeting ${meetingId} has no participants available to continue.`);
       }
 
@@ -2021,26 +2087,28 @@ export class MeetingEngine {
       if (run && !run.cancelRequested && !isWaitingToStart) return run;
 
       const rounds = options.maxRounds ?? options.addRounds;
-      if (rounds !== undefined && Number.isSafeInteger(rounds) && rounds >= 1) {
-        meeting.policy.maxRounds = rounds;
-      }
-
+      const isOver = meeting.status === 'completed';
       if (!isWaitingToStart) {
         meeting.status = 'paused';
         meeting.phase = 'discussion';
         meeting.completedAt = undefined;
         meeting.error = undefined;
+        meeting.errorCode = undefined;
         meeting.personaReservationIntent = undefined;
         delete meeting.origin?.putAway;
-      }
-      if (meeting.activeRound?.status === 'running') {
-        meeting.activeRound.status = 'error';
-        meeting.activeRound.completedAt ??= Date.now();
       }
       for (const participant of meeting.participants) {
         if (participant.status === 'running' || participant.status === 'waiting' || participant.status === 'error') {
           participant.status = 'idle';
           participant.error = undefined;
+        }
+      }
+      const unfinished = normalizedDirection || options.wish || rounds !== undefined ? undefined : takeUpRound(meeting, events);
+      if (!unfinished) {
+        meeting.roundsNow = rounds ?? (isOver && message ? 1 : undefined);
+        if (meeting.activeRound?.status === 'running') {
+          meeting.activeRound.status = 'error';
+          meeting.activeRound.completedAt ??= Date.now();
         }
       }
       const asked = this.stageWish(meeting, options.wish ?? {});
@@ -2052,6 +2120,7 @@ export class MeetingEngine {
         ...(normalizedDirection ? { direction: normalizedDirection } : {}),
         ...(asked.length ? { quiet: true as const } : {}),
         ...(only ? { only } : {}),
+        ...(unfinished ? { finishes: unfinished.id } : {}),
         eventId: resumeId,
       }, ...asked]);
       await saveMeeting(meeting);
@@ -2159,7 +2228,7 @@ export class MeetingEngine {
         if (wasHere) {
           Object.assign(wasHere, {
             ...asWanted(wasHere, normalized, meeting.participants),
-            status: 'idle', error: undefined, errorCode: undefined, ...(behaviorRevisionId ? { behaviorRevisionId } : {}),
+            status: 'idle', error: undefined, errorCode: undefined, leftByItself: undefined, ...(behaviorRevisionId ? { behaviorRevisionId } : {}),
           });
         } else {
           normalized.name = freeName(normalized.name, meeting.participants.filter(({ status }) => status !== 'left'));
@@ -2335,19 +2404,21 @@ export class MeetingEngine {
       if (meeting?.status !== 'running' || meeting.personaReservationIntent) return undefined;
       const deleted = meeting.participants.filter(({ personaRetired, personaArchived }) => personaRetired || personaArchived);
       if (!deleted.length || !meeting.participants.some(({ status }) => status !== 'left' && status !== 'error')) return undefined;
-      const told = new Set((await readMeetingEvents(meetingId)).map(({ eventId }) => eventId));
+      const events = await readMeetingEvents(meetingId);
+      const told = new Set(events.map(({ eventId }) => eventId));
       for (const { id, name } of deleted) {
         const eventId = `${meetingId}:deleted:${id}`;
         if (!told.has(eventId)) await this.emit(meeting, { type: 'participant:left', audience: 'public', participantId: id, participantName: name, eventId });
       }
-      if (meeting.activeRound?.status === 'running') {
-        meeting.activeRound = { ...meeting.activeRound, status: 'error', error: ROUND_CUT_OFF, completedAt: Date.now() };
-      }
       for (const participant of meeting.participants) {
         if (participant.status === 'running' || participant.status === 'waiting') participant.status = 'idle';
       }
+      const unfinished = takeUpRound(meeting, events);
       meeting.status = 'paused';
-      await this.emit(meeting, { type: 'meeting:resumed', audience: 'public', quiet: true, eventId: `${meetingId}:resumed:${randomUUID()}` });
+      await this.emit(meeting, {
+        type: 'meeting:resumed', audience: 'public', quiet: true, ...(unfinished ? { finishes: unfinished.id } : {}),
+        eventId: `${meetingId}:resumed:${randomUUID()}`,
+      });
       return saveMeeting(meeting);
     });
   }
@@ -2413,6 +2484,7 @@ export class MeetingEngine {
         canGoOn = meeting.mode === 'consult';
         meeting.status = 'paused';
         meeting.error = undefined;
+        meeting.errorCode = undefined;
         meeting.usage = await meetingUsage(meeting);
         await this.emit(meeting, {
           type: 'meeting:paused',
@@ -2482,14 +2554,16 @@ export class MeetingEngine {
     if (runtimeOwnershipLost(handle)) {
       throw new Error('A Persona reservation lease was lost before the meeting began.');
     }
-    if (handle.unfinishedRound) {
-      await this.finishRound(meeting, handle.unfinishedRound, handle);
+    const { unfinishedRound } = handle;
+    const finished = unfinishedRound && await this.finishRound(meeting, unfinishedRound, handle);
+    if (unfinishedRound) {
       meeting = (await getMeeting(meeting.id)) ?? meeting;
-      if (meeting.mode !== 'consult' && !handle.cancelRequested) throw new Error(ROUND_CUT_OFF);
+      if (meeting.mode !== 'consult' && !handle.asksAgain && !handle.cancelRequested) throw new Error(ROUND_CUT_OFF);
     }
-    let terminationReason: string = ENDS.rounds;
     const previousEvents = await readMeetingEvents(meeting.id);
-    const latestResume = [...previousEvents].reverse().find((event) => event.type === 'meeting:resumed');
+    const wasClosing = unfinishedRound?.phase === 'closing';
+    let terminationReason: string = (wasClosing && previousEvents.findLast((event) => event.type === 'meeting:closing')?.reason) || ENDS.rounds;
+    const latestResume = lastGoingOn(previousEvents);
     const segmentStartSeq = latestResume?.seq ?? -1;
     let acceptedMotion = meeting.motions.find((motion) =>
       motion.status === 'accepted'
@@ -2500,7 +2574,7 @@ export class MeetingEngine {
         ?? acceptedMotion.proposal
         ?? `${acceptedMotion.kind} motion accepted.`;
     }
-    const moderated = meeting.policy.moderatorMode !== 'none' && Boolean(meeting.moderatorParticipantId);
+    const moderated = isModerated(meeting);
     const startedRounds = previousEvents.filter((event): event is Extract<MeetingEvent, { type: 'round:started' }> =>
       event.type === 'round:started' && event.seq > segmentStartSeq);
     const onlyOne = latestResume?.only;
@@ -2528,7 +2602,7 @@ export class MeetingEngine {
     };
     const acceptOutcome = (outcome: RoundOutcome, allowSilenceFinish: boolean): boolean => {
       if (meeting.policy.errorStrategy === 'fail-fast' && outcome.errorCount > 0) {
-        throw new Error('A participant failed and the meeting uses fail-fast mode.');
+        throw new Error(ONE_FAILED);
       }
       if (outcome.acceptedMotion) {
         acceptedMotion = outcome.acceptedMotion;
@@ -2552,31 +2626,56 @@ export class MeetingEngine {
       }
       return false;
     };
+    const isStopped = () => handle.cancelRequested || meeting.status === 'cancelled';
+    const hold = async (seats: MeetingParticipant[], phase: MeetingRoundPhase): Promise<RoundOutcome> => {
+      const outcome = await this.executeRound(meeting, seats, phase, handle);
+      if (runtimeOwnershipLost(handle)) {
+        throw new Error('A Persona reservation lease was lost during the meeting.');
+      }
+      meeting = (await getMeeting(meeting.id)) ?? meeting;
+      return outcome;
+    };
+    // In facilitated mode the moderator gets an exclusive synthesis turn
+    // after every participant barrier, so the next round sees one coherent
+    // summary rather than a race with the moderator's parallel response.
+    const endsAfter = async (discussion: RoundOutcome): Promise<boolean> => {
+      if (isStopped() || acceptOutcome(discussion, true)) return true;
+      const moderator = meeting.policy.moderatorMode === 'facilitated' && !onlyOne ? activeModerator() : undefined;
+      if (!moderator) return false;
+      const synthesis = await hold([moderator], 'ballot');
+      return isStopped() || acceptOutcome(synthesis, false);
+    };
+    const answerThePerson = async () => {
+      while (!isStopped()) {
+        const seats = await this.notReachedBy(meeting, segmentStartSeq, handle);
+        if (!seats.length) return;
+        const answers = await hold(seats, 'discussion');
+        if (isStopped() || !answers.attemptedCount) return;
+        acceptOutcome(answers, false);
+      }
+    };
+
+    let isOver = wasClosing;
+    if (finished && !isStopped()) {
+      if (unfinishedRound?.phase === 'discussion') isOver = await endsAfter(finished);
+      else if (!wasClosing) acceptOutcome(finished, false);
+    }
 
     // Moderator bookends are outside the configured discussion-round budget.
     // This guarantees maxRounds=1 still gives every non-moderator a turn.
     if (moderated && !openingAlreadyStarted && !onlyOne && !handle.cancelRequested) {
       const moderator = activeModerator();
       if (moderator) {
-        const opening = await this.executeRound(meeting, [moderator], 'opening', handle);
-        meeting = (await getMeeting(meeting.id)) ?? meeting;
-        if (!handle.cancelRequested && meeting.status !== 'cancelled') acceptOutcome(opening, false);
+        const opening = await hold([moderator], 'opening');
+        if (!isStopped()) acceptOutcome(opening, false);
       }
     }
 
-    while (
-      !handle.cancelRequested
-      && meeting.status !== 'cancelled'
-      && !acceptedMotion
-      && discussionRounds < (onlyOne ? 1 : meeting.policy.maxRounds)
-    ) {
-      if (runtimeOwnershipLost(handle)) {
-        throw new Error('A Persona reservation lease was lost during the meeting.');
-      }
+    while (!isOver && !isStopped() && !acceptedMotion && discussionRounds < (onlyOne ? 1 : roundsOf(meeting))) {
       if (!onlyOne) {
         await this.askJoinedPersonas(meeting, handle);
         meeting = await this.talkInGroups(meeting, segmentStartSeq, handle);
-        if (handle.cancelRequested || meeting.status === 'cancelled') break;
+        if (isStopped()) break;
       }
       const eligible = discussionParticipants();
       if (!eligible.length) {
@@ -2584,32 +2683,12 @@ export class MeetingEngine {
         break;
       }
 
-      const outcome = await this.executeRound(meeting, eligible, 'discussion', handle);
-      if (runtimeOwnershipLost(handle)) {
-        throw new Error('A Persona reservation lease was lost during the meeting.');
-      }
+      const outcome = await hold(eligible, 'discussion');
       discussionRounds += 1;
-      meeting = (await getMeeting(meeting.id)) ?? meeting;
-      if (handle.cancelRequested || meeting.status === 'cancelled') break;
-      if (acceptOutcome(outcome, true)) break;
-
-      // In facilitated mode the moderator gets an exclusive synthesis turn
-      // after every participant barrier, so the next round sees one coherent
-      // summary rather than a race with the moderator's parallel response.
-      if (meeting.policy.moderatorMode === 'facilitated') {
-        const moderator = activeModerator();
-        if (moderator) {
-          const synthesis = await this.executeRound(meeting, [moderator], 'ballot', handle);
-          meeting = (await getMeeting(meeting.id)) ?? meeting;
-          if (handle.cancelRequested || meeting.status === 'cancelled') break;
-          if (acceptOutcome(synthesis, false)) break;
-        }
-      }
+      isOver = await endsAfter(outcome);
     }
 
-    if (handle.cancelRequested || meeting.status === 'cancelled') {
-      return this.endCancelledRun(meeting.id, handle);
-    }
+    if (isStopped()) return this.endCancelledRun(meeting.id, handle);
     if (runtimeOwnershipLost(handle)) {
       throw new Error('A Persona reservation lease was lost during the meeting.');
     }
@@ -2617,11 +2696,12 @@ export class MeetingEngine {
       return this.cancel(meeting.id, terminationReason);
     }
     if (!onlyOne && !discussionParticipants().length && meeting.participants.some(participant => participant.status === 'error')) {
-      throw new Error('No active discussion participants remain after participant failures. Resume the meeting to recover them.');
+      throw new Error(ALL_FAILED);
     }
 
-    if (!onlyOne && !acceptedMotion) meeting = await this.talkInGroups(meeting, segmentStartSeq, handle);
-    if (!onlyOne && meeting.policy.moderatorMode !== 'none' && meeting.moderatorParticipantId) {
+    if (!onlyOne && !acceptedMotion && !wasClosing) meeting = await this.talkInGroups(meeting, segmentStartSeq, handle);
+    await answerThePerson();
+    if (!onlyOne && !wasClosing && isModerated(meeting)) {
       const moderator = meeting.participants.find((participant) =>
         participant.id === meeting.moderatorParticipantId && canTakeTurn(participant));
       if (moderator) {
@@ -2650,30 +2730,40 @@ export class MeetingEngine {
           meeting = closingMeeting;
           const closingModerator = meeting.participants.find((participant) =>
             participant.id === moderator.id)!;
-          await this.executeRound(meeting, [closingModerator], 'closing', handle);
-          meeting = (await getMeeting(meeting.id)) ?? meeting;
-          if (runtimeOwnershipLost(handle)) {
-            throw new Error('A Persona reservation lease was lost during the meeting.');
-          }
+          await hold([closingModerator], 'closing');
         }
       }
     }
 
-    if (handle.cancelRequested || meeting.status === 'cancelled') {
+    let finalized: MeetingRecord | undefined;
+    while (!finalized) {
+      await answerThePerson();
+      if (isStopped()) return this.endCancelledRun(meeting.id, handle);
+      finalized = await this.finalize(meeting, handle, { segmentStartSeq, terminationReason, acceptedMotion, onlyOne });
+    }
+    if (handle.cancelRequested && finalized.status !== 'cancelled') {
       return this.endCancelledRun(meeting.id, handle);
     }
-    if (runtimeOwnershipLost(handle)) {
-      throw new Error('A Persona reservation lease was lost during the meeting.');
-    }
-    const finalized = await withControlLock(meeting.id, async () => {
+    return finalized;
+  }
+
+  /** Ends the meeting. Undefined when the person wrote something at the last moment that somebody still has to answer. */
+  private async finalize(meeting: MeetingRecord, handle: RuntimeHandle, { segmentStartSeq, terminationReason, acceptedMotion, onlyOne }: {
+    segmentStartSeq: number;
+    terminationReason: string;
+    acceptedMotion: MeetingMotion | undefined;
+    onlyOne: string | undefined;
+  }): Promise<MeetingRecord | undefined> {
+    return withControlLock(meeting.id, async () => {
       const latest = (await getMeeting(meeting.id)) ?? meeting;
-      if (latest.status === 'cancelled' || handle.cancelRequested) return latest;
+      if (latest.status === 'cancelled' || latest.status === 'completed' || handle.cancelRequested) return latest;
       if (handle.personaReservationGeneration !== undefined) {
         assertOwnedStartIntent(latest, handle);
       }
       if (runtimeOwnershipLost(handle)) {
         throw new Error('A Persona reservation lease was lost during the meeting.');
       }
+      if ((await this.notReachedBy(latest, segmentStartSeq, handle)).length) return undefined;
       latest.status = 'completed';
       latest.phase = 'completed';
       latest.completedAt = Date.now();
@@ -2701,10 +2791,20 @@ export class MeetingEngine {
       await this.emitBatch(latest, `${latest.id}:complete${completionSuffix}`, terminalEvents);
       return saveMeeting(latest);
     });
-    if (handle.cancelRequested && finalized.status !== 'cancelled') {
-      return this.endCancelledRun(meeting.id, handle);
-    }
-    return finalized;
+  }
+
+  /** Whoever can still answer something the person wrote that has not reached them: it came when their last turn was over. */
+  private async notReachedBy(meeting: MeetingRecord, sinceSeq: number, handle: RuntimeHandle): Promise<MeetingParticipant[]> {
+    const written = (await readMeetingEvents(meeting.id, { fromSeq: sinceSeq + 1 })).filter((event): event is PersonsMessageEvent =>
+      event.type === 'moderator:intervention' && !event.fromTeam);
+    const seats = await Promise.all(meeting.participants.map(async (seat) => {
+      const missed = written.filter((event) => event.seq > seat.lastDeliveredSeq && isFor(event, seat.id)
+        && (event.to === seat.id || !isModerated(meeting) || seat.id !== meeting.moderatorParticipantId));
+      if (!missed.length || !canTakeTurn(seat) || (seat.personaId && !this.hasReservation(handle, seat.id))) return [];
+      const heard = new Set((await loadConversationState(seat.conversationId))?.messages.map(({ id }) => id));
+      return missed.every((event) => heard.has(messageIdFor(event, seat.id))) ? [] : [seat];
+    }));
+    return seats.flat();
   }
 
   private hasReservation(handle: RuntimeHandle, participantId: string): boolean {
@@ -2731,7 +2831,8 @@ export class MeetingEngine {
         event.type === 'breakout:queued' && !over.has(event.eventId));
       if (!wanted || handle.cancelRequested || now.status === 'cancelled') return now;
       const group = { participantIds: wanted.participantIds, topic: wanted.topic };
-      for (let round = 0; round < wanted.maxRounds; round += 1) {
+      const held = events.filter((event) => event.type === 'round:started' && event.seq > wanted.seq && isDeepStrictEqual(event.round.group, group));
+      for (let round = held.length; round < wanted.maxRounds; round += 1) {
         const there = now.participants.filter((participant) => group.participantIds.includes(participant.id)
           && participant.status !== 'left' && participant.status !== 'error'
           && (!participant.personaId || this.hasReservation(handle, participant.id)));
@@ -2930,15 +3031,19 @@ export class MeetingEngine {
     return outcome;
   }
 
-  /** Brings the round FLUJO was restarted in to its end: whoever has not answered yet goes on, where nothing can happen twice. */
+  /**
+   * Brings a round that was stopped or cut off to its end. Whoever has not answered yet goes on where nothing can happen
+   * twice, and everywhere when the person let the round go on.
+   */
   private async finishRound(meeting: MeetingRecord, round: MeetingRound, handle: RuntimeHandle): Promise<RoundOutcome> {
     const events = await readMeetingEvents(meeting.id);
     const answered = answersOf(round, events);
-    const seats = meeting.participants.filter((participant) => round.eligibleParticipantIds.includes(participant.id));
+    const isDone = (id: string) => answered.has(id) && !(handle.asksAgain && answered.get(id)?.error);
+    const seats = meeting.participants.filter((seat) => round.eligibleParticipantIds.includes(seat.id)
+      && (!handle.asksAgain || isDone(seat.id) || (canTakeTurn(seat) && (!seat.personaId || this.hasReservation(handle, seat.id)))));
     const outcomes = await takeTurns(meeting, round, seats, async (seat, goOnWithout): Promise<ParticipantTurnOutcome> => {
-      const given = answered.get(seat.id);
-      if (given) return given;
-      const goesOn = meeting.mode === 'consult' ? await canGoOnByItself(seat, round) : await stillWorksElsewhere(seat);
+      if (isDone(seat.id)) return answered.get(seat.id)!;
+      const goesOn = handle.asksAgain || (meeting.mode === 'consult' ? await canGoOnByItself(seat, round) : await stillWorksElsewhere(seat));
       if (goesOn) return this.takeTurn(meeting, seat, round, events, handle, goOnWithout);
       return {
         participantId: seat.id,
@@ -2980,6 +3085,7 @@ export class MeetingEngine {
         return { spokeCount: 0, attemptedCount: outcomes.length, errorCount: 0 };
       }
       if (durableAtCommit) carryForwardDurableState(meeting, durableAtCommit, handle);
+      const cameBack = new Set(durableAtCommit?.participants.filter(({ status }) => status === 'idle').map(({ id }) => id));
 
       let spokeCount = 0;
       let errorCount = 0;
@@ -2989,7 +3095,7 @@ export class MeetingEngine {
         // What a failed turn did not bring to the participant comes again with its next one.
         if (!outcome.error) participant.lastDeliveredSeq = round.snapshotSeq;
         const hasLeft = participant.status === 'left';
-        if (hasLeft && (outcome.error || !outcome.content)) continue;
+        if ((hasLeft || cameBack.has(participant.id)) && (outcome.error || !outcome.content)) continue;
         if (outcome.error) {
           errorCount += 1;
           participant.status = 'error';
@@ -3031,7 +3137,7 @@ export class MeetingEngine {
             leaveIndex,
             stagedEvents,
           );
-          participant.status = 'left';
+          Object.assign(participant, { status: 'left', leftByItself: true });
         } else if (!hasLeft) {
           participant.status = 'idle';
         }
@@ -3075,6 +3181,7 @@ export class MeetingEngine {
     });
     await startAcceptedTeams(meeting.id);
     await this.bringAnswersToChat(meeting.id);
+    if (outcomes.some(({ actions }) => actions.some((action) => action.type === 'control' && action.action === 'leave'))) await tellSetup(meeting.id);
     return committed;
   }
 

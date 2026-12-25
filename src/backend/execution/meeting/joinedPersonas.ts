@@ -45,7 +45,7 @@ export class JoinedPersonas {
       reserveMeetingPersonas(onlyThis, {
         attemptId: this.attemptId,
         signal: AbortSignal.any([this.ended.signal, this.run]),
-        onWaiting: goOn,
+        onWaiting: () => goOn(),
       }).then((reserved) => {
         this.reservations.push(...reserved);
         this.heartbeats.push(startMeetingPersonaHeartbeat(reserved, this.run));
