@@ -41,8 +41,10 @@ jest.mock('@openrouter/agent', () => ({
 }));
 jest.mock('@/backend/services/a2a/peers', () => ({
   ...jest.requireActual('@/backend/services/a2a/peers'),
-  getStoredA2APeer: async () => ({ id: 'peer', name: 'Reviewer', endpointUrl: 'http://127.0.0.1:9/a2a', card: { capabilities: { streaming: true } } }),
-  a2aPeerAuthToken: async () => 'a-secret-that-is-not-archived',
+  withA2APeer: async (_id: string, work: (peer: unknown, options: unknown) => unknown) => work(
+    { id: 'peer', name: 'Reviewer', endpointUrl: 'http://127.0.0.1:9/a2a', card: { capabilities: { streaming: true }, defaultInputModes: ['text'], skills: [] } },
+    { streaming: true, version: '1.0', authToken: 'a-secret-that-is-not-archived' },
+  ),
 }));
 const mockRuntime = async () => ({ home: mockRoot, workingDirectory: mockRoot, env: {} });
 jest.mock('@/backend/services/model/adapters/claudeRuntimeHome', () => ({
