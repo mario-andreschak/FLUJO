@@ -290,7 +290,9 @@ test('a day is typed into the filter with the keys', async ({ page }) => {
   await field.pressSequentially(`${month}${date}${year}`);
   await expect(field).toHaveValue(day);
   await page.keyboard.press('Escape');
-  await expect(list(page).getByRole('status')).toHaveText(/^(4[89]|5[0-3])\d chats/);
+  // One chat every half hour since that day began, apart from the few that the checks before this one deleted.
+  const written = Math.floor((Date.now() - new Date(`${day}T00:00`)) / (30 * MINUTE));
+  await expect.poll(async () => Math.abs(written - Number.parseInt(await list(page).getByRole('status').textContent(), 10))).toBeLessThan(10);
 });
 
 test('the column is as wide as it was made, also after a reload', async ({ page }) => {

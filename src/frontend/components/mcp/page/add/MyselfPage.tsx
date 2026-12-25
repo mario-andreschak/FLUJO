@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
 import ValueRows from '@/frontend/components/shared/values/ValueRows';
-import { problemOf, rowsOf, valuesOf, type ValuePlace, type Values } from '@/frontend/components/shared/values/valueRows';
+import { problemOf, rowsOf, valuesOf, type ValuePlace, type Values } from '@/frontend/components/shared/values/valuesInRows';
 import { Field, MainButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { MCPServerConfig } from '@/shared/types/mcp';

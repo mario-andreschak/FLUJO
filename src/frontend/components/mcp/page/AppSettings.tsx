@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
 import EnvEditor from '@/frontend/components/mcp/MCPEnvManager/EnvEditor';
-import type { SavedValues, ValuePlace, Values } from '@/frontend/components/shared/values/valueRows';
+import type { SavedValues, ValuePlace, Values } from '@/frontend/components/shared/values/valuesInRows';
 import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
