@@ -64,6 +64,10 @@ async function saveShared(template: Flow, id: string, name: string): Promise<Flo
   return (await flowService.getFlow(id))!;
 }
 
+const withEvery = (replaceWith: string) => ({ uses }: FlowUsage) => ({
+  choices: Object.fromEntries(uses.map(({ key }) => [key, { replaceWith }])),
+});
+
 /** A Persona whose Core Flow is the shared flow `coreId`. */
 async function personaOnCore(name: string, coreId: string, key: string) {
   const bundle = await createPersonaFromRole({ name, idempotencyKey: key });
@@ -214,12 +218,12 @@ describe('deleting a flow that is still used', () => {
     expect(await flowService.getFlow('target')).toBeNull();
   }));
 
-  it('switches a Persona to another flow and deletes, also while it works', () => isolated(async () => {
+  it('switches a Persona to another flow and deletes, also while it works and FLUJO restarts before it is done', () => isolated(async () => {
     const { personaId, template } = await personaOnCore('Jim', 'research', 'jim');
     await enqueuePersonaMailboxItem({
       personaId, idempotencyKey: 'work', kind: 'assignment', source: { kind: 'assignment', sourceId: 'work' }, summary: 'Work',
     });
-    expect(await claimNextPersonaActivity({ personaId, ttlMs: 30_000 })).not.toBeNull();
+    const { activity } = (await claimNextPersonaActivity({ personaId, ttlMs: 30_000 }))!;
     await saveShared(template, 'research-v2', 'Research v2');
 
     const outcome = await deleteFlowAndMoveUses('research', {
@@ -232,6 +236,11 @@ describe('deleting a flow that is still used', () => {
     expect(persona.composition?.coreBinding).toEqual({ mode: 'shared', sharedFlowRef: 'research-v2' });
     expect(persona.lifecycleState).toBe('busy');
     expect((await readPersonaComposition(personaId))!.core?.readiness.state).not.toBe('missing');
+
+    global.__flujo_flowsCacheByWorkspace?.clear();
+    const working = (await getPersonaActivity(personaId, activity.id))!;
+    expect((await getBehaviorRevision(working.behaviorRevisionId!))!.flowSnapshot.name).toBe('Shared research');
+    expect((await resolvePersonaCoreRevision(personaId)).flowSnapshot.name).toBe('Research v2');
   }));
 
   it('gives several Personas their own answers: one switches, one is paused without a Core Flow', () => isolated(async () => {
@@ -368,31 +377,59 @@ describe('deleting a flow that is still used', () => {
     expect(await flowService.getFlow('target')).toBeNull();
   }));
 
-  it('keeps the flow and every switched place when the work stops part-way, and finishes on the next try', () => isolated(async () => {
+  it('finishes on the next try after a stop part-way', () => isolated(async () => {
     const jim = await personaOnCore('Jim', 'research', 'jim');
     const ana = await personaOnCore('Ana', 'research', 'ana');
     await saveShared(jim.template, 'research-v2', 'Research v2');
-    const plan = {
-      choices: {
-        [`persona:${jim.personaId}:core`]: { replaceWith: 'research-v2' },
-        [`persona:${ana.personaId}:core`]: { replaceWith: 'research-v2' },
-      },
-    };
-    const realRelease = jest.requireActual('@/backend/services/enduringAgents/personaFlowRelease').releasePersonaFlow;
-    jest.mocked(releasePersonaFlow)
-      .mockImplementationOnce(realRelease)
-      .mockImplementationOnce(async () => { throw new Error('process stopped'); });
-
-    await expect(deleteFlowAndMoveUses('research', plan, null)).rejects.toThrow('process stopped');
-
-    expect(await flowService.getFlow('research')).not.toBeNull();
+    const plan = withEvery('research-v2');
     const usage = (await findFlowUsage('research'))!;
-    expect(usage.uses).toHaveLength(1);
-    const retried = await deleteFlowAndMoveUses('research', plan, null);
-    expect(retried.status).toBe('deleted');
+    await releasePersonaFlow(jim.personaId, 'research', { core: { replaceWith: 'research-v2' }, behaviors: {} });
+
+    expect((await deleteFlowAndMoveUses('research', plan(usage), null)).status).toBe('deleted');
     for (const personaId of [jim.personaId, ana.personaId]) {
       expect((await getPersona(personaId))!.composition?.coreBinding).toEqual({ mode: 'shared', sharedFlowRef: 'research-v2' });
     }
+  }));
+
+  it('deletes although some places cannot be switched, and says which ones need another flow', () => isolated(async () => {
+    const jim = await personaOnCore('Jim', 'research', 'jim');
+    const ana = await personaOnCore('Ana', 'research', 'ana');
+    await saveShared(jim.template, 'research-v2', 'Research v2');
+    executions.push({ id: 'daily', name: 'Daily digest', prompt: '', enabled: true, trigger: { type: 'webhook' }, flowId: 'research' } as unknown as PlannedExecution);
+    const { getSchedulerService } = jest.requireMock('@/backend/services/scheduler');
+    jest.spyOn(getSchedulerService(), 'update').mockResolvedValueOnce({ error: 'The disk is full.' });
+    const release = jest.requireActual('@/backend/services/enduringAgents/personaFlowRelease').releasePersonaFlow;
+    jest.mocked(releasePersonaFlow)
+      .mockImplementationOnce(async () => { throw new Error('The file is busy.'); })
+      .mockImplementation(release);
+
+    const outcome = await deleteFlowAndMoveUses('research', withEvery('research-v2'), null);
+
+    if (outcome.status !== 'deleted') throw new Error('expected deleted');
+    const [kept] = outcome.deleted.needsReplacementNames.filter((name) => name !== 'Daily digest');
+    expect(outcome.deleted.needsReplacementNames.sort()).toEqual([kept, 'Daily digest'].sort());
+    expect(outcome.summary).toMatchObject({ personas: [kept === 'Ana' ? 'Jim' : 'Ana'], automations: [] });
+    expect(await flowService.getFlow('research')).toBeNull();
+
+    await restoreDeletedEntity(outcome.deleted.trashId);
+    const { personaId } = kept === 'Ana' ? ana : jim;
+    expect((await readPersonaComposition(personaId))!.core?.readiness.state).not.toBe('missing');
+  }));
+
+  it('deletes also when the replacement disappears meanwhile', () => isolated(async () => {
+    const { personaId, template } = await personaOnCore('Jim', 'research', 'jim');
+    await saveShared(template, 'research-v2', 'Research v2');
+    const release = jest.requireActual('@/backend/services/enduringAgents/personaFlowRelease').releasePersonaFlow;
+    jest.mocked(releasePersonaFlow).mockImplementationOnce(async (...args) => {
+      await flowService.moveToTrash('research-v2');
+      return release(...args);
+    });
+
+    const outcome = await deleteFlowAndMoveUses('research', withEvery('research-v2'), null);
+
+    expect(outcome).toMatchObject({ status: 'deleted', deleted: { needsReplacementNames: ['Jim'] }, summary: { personas: [] } });
+    expect((await getPersona(personaId))!.composition?.coreFlowRef).toBe('research');
+    expect((await readPersonaComposition(personaId))!.core?.readiness.state).toBe('missing');
   }));
 
   it('keeps the flow when the file removal fails after every place moved', () => isolated(async () => {

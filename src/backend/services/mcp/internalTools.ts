@@ -702,25 +702,21 @@ async function deleteFlow(args: Record<string, unknown>): Promise<CallToolResult
     return textResult({ error: `No flow named or with id "${replacementRef}" to use instead.` }, true);
   }
   await assertBundledFlujoWorkloadEffectCurrent();
-  const usage = await findFlowUsage(flow.id);
-  const plan = replacement && usage
-    ? { choices: Object.fromEntries(usage.uses.map((use) => [use.key, { replaceWith: replacement.id }])) }
-    : null;
-  const outcome = await deleteFlowAndMoveUses(flow.id, plan, null);
+  const places = replacement ? undefined : (await findFlowUsage(flow.id))?.uses.map((use) => use.place);
+  const outcome = await deleteFlowAndMoveUses(flow.id, replacement
+    ? ({ uses }) => ({ choices: Object.fromEntries(uses.map((use) => [use.key, { replaceWith: replacement.id }])) })
+    : null, null);
   switch (outcome.status) {
     case 'deleted':
       return textResult({
         deleted: true, flowId: flow.id, flowName: flow.name,
-        ...(plan ? { switched: outcome.summary } : {}),
-        ...(outcome.deleted.needsReplacement > 0 ? { needAnotherFlow: usage?.uses.map((use) => use.place) } : {}),
+        ...(replacement ? { switched: outcome.summary } : {}),
+        ...(outcome.deleted.needsReplacement > 0 ? { needAnotherFlow: places ?? outcome.deleted.needsReplacementNames } : {}),
       });
     case 'not-found':
       return textResult({ error: `No flow named or with id "${ref}".` }, true);
     case 'in-use':
-      return textResult({
-        error: `${flowInUseBody(outcome.usage, outcome.changed).error} Call delete_flow again with replace_with (a flow name or id) to switch every place to that flow first, or without replace_with to delete it now; the places then say that they need another flow.`,
-        usedBy: outcome.usage.uses.map((use) => use.place),
-      }, true);
+      return textResult({ error: flowInUseBody(outcome.usage, outcome.changed).error }, true);
     case 'refused':
       return textResult({ error: outcome.error }, true);
   }
