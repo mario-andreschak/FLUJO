@@ -52,6 +52,7 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     FLUJO_SKILLSPECTOR_IMAGE: 'An administrator can bring the pinned image for source checks; otherwise it is prepared in the app.',
     FLUJO_SYSTEM_SCREENSHOT_ENABLED: 'Privacy: whoever hosts FLUJO lets every agent see the whole desktop without a question. Everybody else is asked in the chat.',
     FLUJO_EXTRA_LOCAL_HOSTS: 'Old hosted installs that never saved Settings > Network exposure keep their trusted host names.',
+    FLUJO_REGISTRY_BASE_URL: 'An administrator can fix the package registry of a hosted install; otherwise it is chosen beside the package account.',
     FLUJO_AVATAR_OPENROUTER_KEY: 'An administrator can give the World voice its own key; otherwise it uses a saved OpenRouter model.',
     FLUJO_OWNER_GATE_TOKEN: 'Shared secret the owner\'s sign-in proxy adds to requests, so read-only owner views work behind it.',
     FACTORY_FLEETS_URL: 'Address of the local FACTORY fleet view server the page Machines reads.',
