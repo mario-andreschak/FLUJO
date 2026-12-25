@@ -250,6 +250,8 @@ export interface McpSettings {
 
 export interface Settings {
   speech: SpeechSettings;
+  /** Work that a closed FLUJO left behind goes on by itself after the start. Missing: it does. */
+  goOnAfterRestart?: boolean;
   onboarding?: OnboardingSettings;
   /** The line on the start page about the chats of other apps was used or clicked away. */
   otherChatsLine?: 'gone';

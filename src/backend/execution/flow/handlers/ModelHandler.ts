@@ -36,6 +36,7 @@ import type { ModelCatalogAdmission } from '@/backend/services/model/catalogAdmi
 import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
 import { loadCallModel, loadCallModelFacts } from './callModel';
 import { leftToStandIn, mayLeaveToStandIn, tellAboutRetry } from './providerRecovery';
+import { runTakesOverWait } from '../whenToAskAgain';
 import { resolveEffectiveMaxTurns } from './maxTurns';
 import { internalOutputCap, resolveOutputCap } from './maxTokens';
 import {
@@ -299,7 +300,7 @@ export class ModelHandler {
     });
 
     const live = createLiveModelProjection({
-      emit, conversationId, nodeId, durableContext, executionAuthority: input.executionAuthority, signal: input.signal,
+      ...input, emit, durableContext,
     });
     const { liveMessageIds, onTranscriptMessage, onModelDelta, onToolProgress } = live;
     const finishLiveProjection = live.finish;
@@ -397,7 +398,7 @@ export class ModelHandler {
       modelInputForArchive: effectiveModelInput,
       wireMessageIds: effectiveMessages.map(message => message.id),
       nodeName,
-      beforeToolDispatch: input.beforeToolDispatch,
+      beforeToolDispatch: live.beforeToolDispatch,
       executionExtensionContext: input.executionExtensionContext,
       authorizePersonaCoreMcp: input.executionAuthority?.authorizePersonaCoreMcp,
       onModelRouted: input.onModelRouted,
@@ -513,6 +514,7 @@ export class ModelHandler {
     // streamed delta, transcript message, or in-loop tool execution flips this
     // flag and permanently disables replay for that attempt.
     let attemptProducedOutput = false;
+    let codexSession = opts?.codexSession;
     let singlePhysicalAttempt = false;
 
     try {
@@ -791,7 +793,7 @@ export class ModelHandler {
               Object.entries(recoveryExecutors).map(([toolName, executor]) => [
                 toolName,
                 async (args: Record<string, unknown>, call: LocalToolCall): Promise<unknown> => {
-                  await opts?.beforeToolDispatch?.();
+                  await opts?.beforeToolDispatch?.(call?.toolCallId);
                   attemptProducedOutput = true;
                   const result = await executor(args, call);
                   await assertFlowExecutionCurrent(opts?.durableContext ?? {});
@@ -1043,8 +1045,11 @@ export class ModelHandler {
               conversationId: opts?.conversationId,
               runId: opts?.runId,
               nodeId: opts?.nodeId,
-              codexSession: nativeToolPort ? undefined : opts?.codexSession,
-              onCodexSessionChange: nativeToolPort ? undefined : opts?.onCodexSessionChange,
+              codexSession: nativeToolPort ? undefined : codexSession,
+              onCodexSessionChange: nativeToolPort || !opts?.onCodexSessionChange ? undefined : (session: typeof codexSession) => {
+                if (!session) codexSession = undefined;
+                opts.onCodexSessionChange!(session);
+              },
               responsesSession: nativeToolPort ? undefined : opts?.responsesSession,
               onResponsesSessionChange: nativeToolPort ? undefined : opts?.onResponsesSessionChange,
               runResourceMarkers: opts?.runResourceMarkers, toolResults: opts?.toolResults,
@@ -1317,7 +1322,8 @@ export class ModelHandler {
        *
        * Replay stays inside the safe no-output boundary. Provider-named waits
        * are exact; other transient waits grow to five minutes and continue
-       * until Stop.
+       * until Stop. A list of AIs begins again with its first one, and those
+       * that are resting are passed over.
        */
       const discardedUsage = createDiscardedUsageLedger();
       const attemptWithLimitRetry = async (
@@ -1337,15 +1343,11 @@ export class ModelHandler {
           if (abortController.signal.aborted || opts?.shouldAbort?.()) return attemptResult;
           if (opts?.nativeBrokerAuthority) return attemptResult;
           if (attemptProducedOutput) return attemptResult;
-          // The policy has already applied its trigger and replay boundaries.
-          // An outer rate-limit replay must not restart that decision (including
-          // a disabled trigger or steering/approval activity observed inside it).
-          if (model.fallbackPolicy) return attemptResult;
           const left = leftToStandIn(model, opts, attemptResult.error);
           if (left) return left;
-          if (['codex-cli', 'antigravity-cli', 'fleet', 'a2a'].includes(resolveModelAdapter(model.provider, model.adapter))) return attemptResult;
           const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryAttempts });
-          if (!plan) return attemptResult;
+          const runWaits = () => plan !== undefined && opts?.leaveToStandIn === true && runTakesOverWait(opts.conversationId, model, plan);
+          if (!plan || runWaits()) return attemptResult;
 
           retryWaitingSince ??= Date.now();
           automaticRetryAttempts += 1;
@@ -1362,12 +1364,10 @@ export class ModelHandler {
 
           const waited = await waitForRetryWindow(plan.delayMs, {
             signal: abortController.signal,
-            shouldAbort: opts?.shouldAbort,
+            shouldAbort: () => runWaits() || Boolean(opts?.shouldAbort?.()),
           });
           if (waited === 'aborted') {
-            // Stop during the wait: clear the timer (waitForRetryWindow already
-            // did), never call the provider again, and take the normal clean
-            // cancellation path.
+            if (!abortController.signal.aborted && runWaits()) return attemptResult;
             abortController.abort();
             log.info('Cancellation during a session-limit wait; skipping the retry.', { modelId });
             return {

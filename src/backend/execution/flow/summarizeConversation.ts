@@ -14,12 +14,12 @@ import type { ChatProjectBinding } from '@/backend/services/projects/chatProject
 import type { SavedChat } from './chatSetup/setupOfChat';
 import { findLastSavedMessage } from './conversationFiles';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
-import { hasAllAnswers, plainToolName, shownStatus } from './pendingInputs';
+import { hasAllAnswers, pausedUntil, plainToolName, shownStatus } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { tellsMachine } from './shownMessages';
 import type { SharedState } from './types';
 
-export type ChatWait = Pick<ConversationSummary, 'waitingFor' | 'waitingSince' | 'waitingText' | 'waitingAbout'>;
+export type ChatWait = Pick<ConversationSummary, 'waitingFor' | 'waitingSince' | 'waitingText' | 'waitingAbout' | 'resumesAt'>;
 
 /** What stands in the list for these questions. */
 export function waitOfQuestions(questions: readonly QuestionPrompt[]): Pick<ChatWait, 'waitingText' | 'waitingAbout'> {
@@ -43,11 +43,13 @@ const isLedByPerson = ({ source, parentRunId, parentConversationId, plannedExecu
 
 /** What a chat waits for, whether its run is still there or not. */
 export function savedWaitOf(state: SavedChat): ChatWait {
-  const asked = state.pendingInputs?.[0];
+  const resumesAt = pausedUntil(state);
+  if (resumesAt !== undefined) return { resumesAt };
+  const asked = state.pendingInputs?.find((input) => input.kind !== 'pause');
   if (asked) {
     const text = lineOf(asked.text);
     return {
-      waitingFor: asked.kind,
+      waitingFor: asked.kind === 'approval' && asked.cutOff ? 'decision' : asked.kind,
       waitingSince: asked.askedAt,
       ...(text ? { waitingText: text } : {}),
       ...(asked.kind === 'question' && asked.questions.length ? waitOfQuestions(asked.questions) : {}),
@@ -66,6 +68,11 @@ export function savedWaitOf(state: SavedChat): ChatWait {
     ...(text ? { waitingText: text } : {}),
   };
 }
+
+export const hasEnded = ({ status }: Pick<SharedState, 'status'>): boolean => status === 'completed' || status === 'capped' || status === 'error';
+
+/** It has ended, and an agent has not heard yet what it came to. */
+export const owesResult = (state: Pick<SharedState, 'status' | 'resultFor'>): boolean => hasEnded(state) && Boolean(state.resultFor?.length);
 
 function machineOf(state: SharedState): string | undefined {
   return state.messages?.findLast(tellsMachine)?.fleetRun?.machineName;
@@ -162,6 +169,7 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
       ? { behaviorRevisionId: state.personaAttribution.behaviorRevisionId }
       : {}),
     ...savedWaitOf(state),
+    ...(owesResult(state) ? { owesResult: true as const } : {}),
     ...(state.meetingRoom ? { meetingHeardUpTo: state.meetingRoom.heardUpTo } : {}),
     ...(state.meetingRoom?.from ? { meetingFrom: state.meetingRoom.from } : {}),
     ...(agentName && !isQuickChatFlowId(state.flowId) ? { agentName } : {}),
