@@ -92,11 +92,10 @@ it('no longer offers somebody else for one who takes part again', async () => {
 });
 
 it('asks for how a meeting stands only once it has begun', async () => {
-  const { server, network, showChat } = await openMeeting([], [ANA, BEN]);
+  const { server, showChat } = await openMeeting([], [ANA, BEN]);
   const asked = jest.spyOn(server.meetings, 'get');
   await showChat('chat');
   expect(asked).not.toHaveBeenCalled();
-  expect(network).toBeTruthy();
   server.event('chat', { type: 'message', message: asks('1', 'When do we launch?') } as never);
   await wait();
   expect(asked).toHaveBeenCalled();

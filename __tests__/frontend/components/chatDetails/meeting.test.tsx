@@ -21,6 +21,7 @@ const three = ['Ana', 'Ben', 'Cleo'].map(name => memberNamed(name));
 async function openMeeting(more: Partial<MeetingRecord> = {}) {
   const chat = chatWithDetails();
   chat.server.addChat({ id: 'a', title: 'Launch', source: 'meeting', setup: meetingSetup(['Ana', 'Ben', 'Cleo']), messages: [asks('1', 'When?')] });
+  for (const id of ['chat-of-ana', 'before']) chat.server.addChat({ id });
   chat.server.meetings.set('a', meetingNamed('a', three, more));
   const openSetup = jest.fn();
   const followUp = jest.fn(async () => undefined);
@@ -44,7 +45,7 @@ it('lets a meeting that is over go on for as many rounds as the person says, or 
 
 it('names everybody who is there, says why somebody is not, and leads to who takes part', async () => {
   const [ana, ben, cleo] = three;
-  const { openSetup, page } = await openMeeting({
+  const { openSetup } = await openMeeting({
     participants: [ana, { ...ben, status: 'error', error: 'raw words', errorCode: 'gone' }, { ...cleo, status: 'left' }], moderatorParticipantId: 'ana',
   });
   const who = part(/^Who takes part/);
@@ -53,7 +54,7 @@ it('names everybody who is there, says why somebody is not, and leads to who tak
   await click(who.getByRole('button', { name: 'Change who takes part and how it goes' }));
   expect(openSetup).toHaveBeenCalled();
   await click(who.getByRole('button', { name: /Ana/ }));
-  expect(page.details().item).toMatchObject({ kind: 'chat', id: 'chat-of-ana', title: 'Ana' });
+  expect(screen.getByText('Talk of chat-of-ana')).toBeTruthy();
 });
 
 it('puts something to the vote, and shows what came out of it with who voted how', async () => {
@@ -94,7 +95,7 @@ it('keeps what the person writes down for themselves', async () => {
 });
 
 it('leads to the meeting this one goes on from', async () => {
-  const { page } = await openMeeting({ parentMeetingId: 'before' });
+  await openMeeting({ parentMeetingId: 'before' });
   await click(screen.getByRole('button', { name: 'Open the meeting before' }));
-  expect(page.details().item).toMatchObject({ kind: 'chat', id: 'before' });
+  expect(screen.getByText('Talk of before')).toBeTruthy();
 });

@@ -18,6 +18,7 @@ export interface FaceProps {
 export default function Face({ name, picture, size = 28 }: FaceProps) {
   return (
     <Avatar
+      component="span"
       aria-hidden
       src={picture}
       alt=""

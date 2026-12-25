@@ -2,6 +2,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ChatPage } from '@/frontend/chat/ChatPage';
 import type { SetupServices } from '@/frontend/chat/setup/services';
+import { NEW_CHAT } from '@/frontend/chat/store';
 import { completeWindow } from '../../components/chatBox/boxWindow';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 import { meetingNamed, meetingSetup, memberNamed, voiceOf } from '../meetingFixtures';
@@ -54,7 +55,8 @@ test('a meeting is one of the choices of who answers', async () => {
   await openAt('/');
   fireEvent.click(screen.getByRole('button', { name: /^Who answers/ }));
   fireEvent.click(await screen.findByRole('button', { name: /^Meeting/ }));
-  expect(members(await panel()).length).toBeGreaterThanOrEqual(0);
+  const sheet = await panel();
+  await waitFor(() => expect(members(sheet)).toHaveLength(2));
 });
 
 test('whoever is pressed takes part, a second press takes them out, and quick presses do not lose anybody', async () => {
@@ -65,8 +67,9 @@ test('whoever is pressed takes part, a second press takes them out, and quick pr
   const [shop, ida] = [await row(/^Shop/), await row(/^Ida/)];
   fireEvent.click(shop);
   fireEvent.click(ida);
-  await waitFor(() => expect(sheet.getByRole('checkbox', { name: /^Ida/ })).toHaveProperty('checked', true));
-  expect(sheet.getByRole('checkbox', { name: /^Shop/ })).toHaveProperty('checked', true);
+  const isIn = (name: RegExp) => sheet.getByRole('checkbox', { name }).getAttribute('aria-checked');
+  await waitFor(() => expect(isIn(/^Ida/)).toBe('true'));
+  expect(isIn(/^Shop/)).toBe('true');
   back(sheet);
   await waitFor(() => expect(members(sheet)).toEqual([...before, 'Shop', 'Ida']));
 
@@ -137,19 +140,21 @@ test('the next meeting about something has the same people, also of other machin
   const { store } = await openAt('/chat?conversation=launch', { server });
   fireEvent.click(await screen.findByRole('button', { name: 'New meeting about this' }));
   await waitFor(() => expect(opened()).toBeNull());
-  const draft = await waitFor(() => { const found = store.getState().drafts.get('new-chat') ?? [...store.getState().drafts.values()][0]; expect(found?.files).toHaveLength(1); return found!; });
-  expect(draft.setup?.meeting).toMatchObject({ participants: elsewhere, policy: { maxRounds: 4 }, parentMeetingId: 'launch' });
+  const draft = () => store.getState().drafts.get(NEW_CHAT);
+  await waitFor(() => expect(draft()?.files).toHaveLength(1));
+  expect(draft()?.setup?.meeting).toMatchObject({ participants: elsewhere, policy: { maxRounds: 4 }, parentMeetingId: 'launch' });
 });
 
-test('an answer that comes late does not open the panel again or change what the person chose meanwhile', async () => {
+test('an answer that comes late does not open the panel again', async () => {
   let give!: () => void;
   const held = new Promise<void>(resolve => { give = resolve; });
-  const { store } = await openAt('/', { services: { agents: async () => { await held; return []; } } });
+  await openAt('/', { services: { agents: async () => { await held; return []; } } });
   fireEvent.click(screen.getByRole('button', { name: /^Who answers/ }));
   fireEvent.click(await screen.findByRole('button', { name: /^Meeting/ }));
   const sheet = await panel();
   fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
+  const isAway = () => expect(screen.queryByRole('dialog', { name: 'Meeting' })).toBeNull();
+  await waitFor(isAway);
   await act(async () => give());
-  expect(screen.queryByRole('dialog', { name: 'Meeting' })).toBeNull();
-  expect(store).toBeTruthy();
+  isAway();
 });
