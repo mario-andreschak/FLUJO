@@ -113,7 +113,7 @@ export async function senderKeys(): Promise<SenderKeys> {
     if (saved) return { value: file, result: saved };
     const made = newSenderKeys();
     const sealed = { publicKey: made.publicKey, privateKey: await sealFleetSecret(made.privateKey) };
-    return { value: { ...file, home, keys: sealed, phones: [] }, result: made };
+    return { value: { ...file, home, keys: sealed, phones: file.keys ? [] : phonesHere(file, home) }, result: made };
   });
 }
 

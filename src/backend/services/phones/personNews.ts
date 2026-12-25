@@ -75,7 +75,8 @@ export class PersonNews {
   }
 
   private async open(personas: boolean, onlyOwn: boolean): Promise<WorkspaceNews> {
-    const chats = await openChats(personas);
+    // The marks of a person begin when they are first read, and what came before counts as seen.
+    const [chats] = await Promise.all([openChats(personas), loadConversationMarks()]);
     return { chats, onlyOwn, known: new Map(), newestAt: 0, changed: new Set(chats.ids()) };
   }
 

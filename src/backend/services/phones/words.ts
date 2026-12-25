@@ -1,10 +1,10 @@
-import { resolveLocale } from '@/frontend/i18n/locales';
+import { DEFAULT_LOCALE, resolveLocale } from '@/frontend/i18n/locales';
 import type { Words } from './whatToTell';
 
 /** The words of a message in the language of the phone. The texts of the pages are only loaded when a phone needs them. */
 export async function wordsFor(language: string): Promise<Words & { trial: string }> {
   const { translate, translatePlural } = await import('@/frontend/i18n');
-  const locale = resolveLocale(language);
+  const locale = resolveLocale(language) ?? DEFAULT_LOCALE;
   return {
     state: {
       'needs-you': translate(locale, 'notifications.needsYou'),
