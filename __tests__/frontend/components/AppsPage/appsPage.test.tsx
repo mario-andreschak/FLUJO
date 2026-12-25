@@ -458,7 +458,7 @@ it('adds an app from GitHub at once and shows it, without waiting for its instal
     return { name: 'notes' };
   });
   type(await wantedField(), 'https://github.com/acme/notes');
-  click(await screen.findByRole('button', { name: /github\.com\/acme\/notes/ }));
+  click(await screen.findByText('github.com/acme/notes'));
   click(await screen.findByRole('button', { name: 'Download and set up' }));
   await waitFor(() => expect(window.location.search).toBe('?server=notes'));
   expect(await screen.findAllByText('Downloading')).toHaveLength(2);

@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { acceptanceParent, makeAcceptanceFolder } from './acceptance-folder.mjs';
+import { acceptanceParent, assertNewReport, makeAcceptanceFolder, readOwnFile } from './acceptance-folder.mjs';
 import { loadJSZip, parseOptions } from './packaged-acceptance.mjs';
 import { CHECKS, isTransient, planChecks, runAcceptance, untilRecovered } from './packaged-acceptance/checks.mjs';
 import { AnswerError, assertChangeOutcome, assertSameData, assertScheduleRuns, changeValues, semanticView } from './packaged-acceptance/flujo-probe.mjs';
@@ -334,6 +334,32 @@ test('on GitHub\'s Windows machines the checks install on the fast disk, everywh
   const made = await makeAcceptanceFolder('flujo-check-', directory);
   assert.equal(path.dirname(made), directory);
   assert.ok(path.basename(made).startsWith('flujo-check-'));
+});
+
+test('a check says before it begins that its report is there already, and reads only plain files that nobody else has a name for', async t => {
+  const directory = await sandbox(t);
+  const report = path.join(directory, 'report.json');
+  await assertNewReport(report, `${report}.log`);
+  await writeFile(`${report}.log`, 'an earlier run');
+  await assert.rejects(assertNewReport(report, `${report}.log`), /report\.json\.log is there already/);
+
+  await writeFile(report, '{}');
+  assert.equal(String(await readOwnFile(report, 2)), '{}');
+  await assert.rejects(readOwnFile(report, 1), /at most 1 bytes/);
+  await link(report, path.join(directory, 'second-name.json'));
+  await assert.rejects(readOwnFile(report, 2), /not a plain file/);
+});
+
+test('a link to a report is not read, on Windows too', async t => {
+  const directory = await sandbox(t);
+  const report = path.join(directory, 'report.json');
+  const pointer = path.join(directory, 'pointer.json');
+  await writeFile(report, '{}');
+  try { await symlink(report, pointer); } catch (error) {
+    if (process.platform === 'win32' && error.code === 'EPERM') return t.skip('this Windows account may not make links');
+    throw error;
+  }
+  await assert.rejects(readOwnFile(pointer, 2), process.platform === 'win32' ? /not a plain file/ : { code: 'ELOOP' });
 });
 
 test('containers restart in place on the small volume, reach the stand-ins and report a stop that needed SIGKILL', async () => {

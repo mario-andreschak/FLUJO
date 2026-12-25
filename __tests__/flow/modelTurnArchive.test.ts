@@ -149,7 +149,7 @@ describe('modelTurnArchive', () => {
   it('keeps what came after a write that a power cut ended, and what is said again', async () => {
     const said = [message(0), message(1, 3_000)], log = path.join(tempDir, 'chat', 'turns.log');
     await archiveModelDispatch(requestOf([message(9)]));
-    const { size } = await fs.stat(log);
+    const { length: size } = await fs.readFile(log);
     await archiveModelDispatch(requestOf(said));
     const bytes = await fs.readFile(log);
     bytes.fill(0, (frameAt(bytes, size) as Frame).textsAt);

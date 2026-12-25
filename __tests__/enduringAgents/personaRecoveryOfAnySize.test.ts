@@ -110,14 +110,13 @@ describe('a backup of the agents of any size', () => {
       onFile: async keep => { await keep(); if ((await fs.readFile(journal, 'utf8')).includes('home/')) stop.abort(new Error('FLUJO was closed')); },
     });
     await expect(first).rejects.toThrow('FLUJO was closed');
-    const { size } = await fs.stat(archive);
     const written = await fs.readFile(archive);
 
     await updatePersonaSettings(persona.id, { name: 'Renamed since' });
     await fs.writeFile(path.join(home, 'a.txt'), 'changed since');
     await fs.rm(path.join(home, 'b.txt'));
     const { manifest, leftOut } = await capturePersonaRecovery(archive, { journal });
-    expect((await fs.readFile(archive)).subarray(0, size)).toEqual(written);
+    expect((await fs.readFile(archive)).subarray(0, written.length)).toEqual(written);
     expect(leftOut).toEqual([]);
     expect(manifest.files.map(({ path: name }) => name).filter(name => name.startsWith('home/'))).toEqual(['a.txt', 'c.txt'].map(name => `home/${persona.id}/${name}`));
     await expect(previewPersonaRecovery(archive, 'somewhere-new')).resolves.toMatchObject({ captureId: manifest.captureId });

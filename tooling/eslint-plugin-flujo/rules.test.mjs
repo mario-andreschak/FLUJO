@@ -160,6 +160,18 @@ tester.run('no-node-vm', rules['no-node-vm'], {
   ],
 });
 
+tester.run('no-server-actions', rules['no-server-actions'], {
+  valid: [
+    "'use client'; export const a = 1;",
+    'export async function load(value) { return value; }',
+    "const label = 'use server';",
+  ],
+  invalid: [
+    { code: "'use server'; export async function load(value) { return value; }", errors: [{ messageId: 'serverAction' }] },
+    { code: "export default function Page() { async function save() { 'use server'; } return save; }", errors: [{ messageId: 'serverAction' }] },
+  ],
+});
+
 tester.run('fleet-target-from-fixed-origin', rules['fleet-target-from-fixed-origin'], {
   valid: [
     "import { urlOn } from '@/backend/services/fleet/targetUrl'; const target = urlOn(origin, `${path}${url.search}`);",

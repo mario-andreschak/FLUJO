@@ -6,6 +6,9 @@ export type PastedSource =
   | { kind: 'config'; text: string }
   | { kind: 'search'; text: string };
 
+/** Why something cannot be added, in words for the person who pasted it. The text of any other error is for the log. */
+export class PastedSourceError extends Error {}
+
 const PACKAGE_RUNNERS = ['npx', 'npm', 'uvx', 'pipx', 'bunx', 'dnx'];
 const PROGRAM_RUNNERS = ['node', 'python', 'python3', 'docker', 'bun', 'deno', 'cargo', 'go', 'java', 'dotnet', 'ruby'];
 const RUNNERS = new Set([...PACKAGE_RUNNERS, ...PROGRAM_RUNNERS]);

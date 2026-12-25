@@ -8,6 +8,7 @@ import {
   type ExecutionExtensionContext,
 } from '@/backend/execution/extensions';
 import { fixtureAdapter, fixtureRun, mintFixture } from './fixtureAdapter';
+import { callTool } from '@/backend/services/mcp/tools';
 import { nextTurn } from '../helpers/waitFor';
 
 describe('private execution authority provenance and overlapping turns', () => {
@@ -27,6 +28,18 @@ describe('private execution authority provenance and overlapping turns', () => {
     await expect(assertExecutionExtensionCurrent(context, { conversationId: run.conversation })).resolves.toBeUndefined();
     await expect(bindExecutionExtensionRun(context, 'conversation-B', run.runId))
       .rejects.toMatchObject({ code: 'fixture_authorization_denied' });
+  });
+
+  test('a tool is never called for a made-up run authority, such as one written into a saved chat', async () => {
+    restore = registerExecutionExtension(fixtureAdapter());
+    const client = { callTool: jest.fn(), request: jest.fn(), listTools: jest.fn() };
+    const madeUp = JSON.parse('{"trusted":true}') as ExecutionExtensionContext;
+    for (const server of ['protected-fixture', 'any-other-server']) {
+      await expect(callTool(client as unknown as Parameters<typeof callTool>[0], server, 'read', {}, 1,
+        undefined, undefined, 'host', undefined, undefined, madeUp))
+        .resolves.toMatchObject({ success: false, error: 'trusted_execution_context_required', errorType: 'execution-call' });
+    }
+    for (const send of Object.values(client)) expect(send).not.toHaveBeenCalled();
   });
 
   test('changing the registered trusted adapter invalidates old capabilities', async () => {
