@@ -151,8 +151,8 @@ describe('spoken work handoff', () => {
     await act(() => result.current.connect(false));
     await act(async () => { result.current.sendText('Hello'); });
     await waitFor(() => expect(result.current.error).toBe('Voice is unavailable. You can type.'));
-    await act(async () => { await new Promise(resolve => { setTimeout(resolve, 700); }); });
-    expect(sent('native-turn')).toHaveLength(times); expect(result.current.phase).toBe(times === 1 ? 'idle' : 'thinking');
+    await waitFor(() => expect(result.current.phase).toBe(times === 1 ? 'idle' : 'thinking'));
+    await waitFor(() => expect(sent('native-turn')).toHaveLength(times));
     unmount();
   });
   it('takes typed messages and results in any number and length', async () => {
