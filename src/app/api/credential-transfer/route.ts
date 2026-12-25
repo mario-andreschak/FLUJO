@@ -6,6 +6,10 @@ import { readBoundedBody } from '@/utils/http/boundedBody';
 import { exportCredentialTransfer } from '@/backend/services/workspace/credentialTransfer';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { contentDisposition } from '@/shared/contentDisposition';
+import { RecipientTransferError } from '@/utils/encryption/recipientTransfer';
+import { createLogger } from '@/utils/logger';
+
+const log = createLogger('app/api/credential-transfer/route');
 
 async function POST_handler(request: NextRequest) {
   const local = assertLocalRequest(request, { strictLoopback: true });
@@ -18,7 +22,7 @@ async function POST_handler(request: NextRequest) {
     let passphrase: string;
     try {
       const input = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
-      if (input.confirmCredentialTransfer !== true || typeof input.recipientPassphrase !== 'string') throw new Error();
+      if (input.confirmCredentialTransfer !== true || typeof input.recipientPassphrase !== 'string') throw new RecipientTransferError();
       passphrase = input.recipientPassphrase;
     } finally { body.fill(0); }
     const envelope = await exportCredentialTransfer(passphrase);
@@ -26,8 +30,12 @@ async function POST_handler(request: NextRequest) {
       'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store',
       'Content-Disposition': contentDisposition('attachment', 'flujo-credentials.flujo-transfer'),
     } });
-  } catch {
-    return NextResponse.json({ error: 'Credential transfer failed. Check the passphrase and source credential integrity.' }, { status: 400 });
+  } catch (error) {
+    if (!(error instanceof RecipientTransferError)) log.error('Could not save a credential transfer', error);
+    return NextResponse.json({
+      error: 'Credential transfer failed. Check the passphrase and source credential integrity.',
+      ...(error instanceof RecipientTransferError ? { code: error.problem } : {}),
+    }, { status: 400 });
   }
 }
 
