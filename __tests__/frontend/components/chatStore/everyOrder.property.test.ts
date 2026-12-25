@@ -1,4 +1,5 @@
 import * as fc from 'fast-check';
+import { problemId } from '@/frontend/chat/store';
 import { endIsLoaded } from '@/frontend/chat/store/messagePages';
 import { openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
 import { StandInDevice, standInSetup, StandInServer } from '../../chat/standInServer';
@@ -247,7 +248,9 @@ function compare({ server, windows, device, sent, deleted }: Awaited<ReturnType<
       continue;
     }
     if (server.row(opened)!.deletedAt !== undefined) {
-      expect(state.rows.get(opened)?.deletedAt).toBeDefined();
+      const isDeleted = state.rows.get(opened)?.deletedAt !== undefined;
+      const said = state.problems.get(problemId('chat', opened))?.key ?? (isDeleted ? 'chat.page.chatDeleted' : 'nothing');
+      expect(['chat.page.chatDeleted', 'chat.page.chatNotHere']).toContain(said);
       continue;
     }
     const real = server.talk(opened);
@@ -306,6 +309,12 @@ const foundBefore: Step[][] = [
     { do: 'startChat', which: 0 },
     { do: 'delete', which: 1, chat: 'new-0' },
     { do: 'rename', which: 0, chat: 'chat-0', number: 0 },
+  ],
+  [
+    { do: 'delete', which: 0, chat: 'chat-0' },
+    { do: 'breakStreams' },
+    { do: 'holdWords', which: 0 },
+    { do: 'reload', which: 0 },
   ],
 ];
 
