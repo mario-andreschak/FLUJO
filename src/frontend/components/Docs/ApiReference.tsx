@@ -213,7 +213,7 @@ export default function ApiReference() {
         {workspaceHeader && (
           <Box sx={{ mt: 1.5 }}>
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
-              {t('nav.workspaceSelected', { workspace })}
+              {t('workspace.selected', { workspace })}
             </Typography>
             <Box
               component="code"

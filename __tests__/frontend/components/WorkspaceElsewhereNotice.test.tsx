@@ -152,6 +152,24 @@ describe('another tab switching workspace (#1552)', () => {
     expect(navigationAttempts).toHaveLength(1);
   });
 
+  it('keeps a workspace that was made while an older list was still on its way', async () => {
+    const listOf = (...names: string[]) => ({
+      ok: true, status: 200, json: async () => ({ workspaces: names.map(name => ({ name, color: '#000', isDefault: false, roots: [] })) }),
+    });
+    let answer: (list: ReturnType<typeof listOf>) => void = () => undefined;
+    const fetchMock = jest.fn()
+      .mockReturnValueOnce(new Promise(resolve => { answer = resolve; }))
+      .mockResolvedValue(listOf('team-a', 'team-c'));
+    Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
+    const { result } = renderHook(() => useWorkspaces());
+
+    await act(() => result.current.create('team-c'));
+    await act(async () => { answer(listOf('team-a')); });
+
+    expect(result.current.workspaces.map(({ name }) => name)).toEqual(['team-a', 'team-c']);
+    expect(window.localStorage.getItem(WORKSPACE_STORAGE_KEY)).toBe('team-c');
+  });
+
   it('leaves the phone view alone; it follows its own admitted workspace', () => {
     bindPhoneHostRequests();
     render(<TabOnTeamA />);

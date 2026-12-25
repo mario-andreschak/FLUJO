@@ -1,6 +1,6 @@
 export { default as AppFrame, MenuButton, useFrame } from './AppFrame';
 export type { AppFrameProps, Frame } from './AppFrame';
-export { default as Sidebar, isPlainClick } from './Sidebar';
+export { default as Sidebar, isPlainClick, useGoing } from './Sidebar';
 export type { SidebarProps } from './Sidebar';
 export { default as PageHead } from './PageHead';
 export type { PageHeadProps } from './PageHead';

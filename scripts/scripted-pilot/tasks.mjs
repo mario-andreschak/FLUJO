@@ -32,21 +32,13 @@ async function isShown(locator) {
   return locator.isVisible().catch(() => false);
 }
 
-/** Opens a page from the top navigation, through the menu button on narrow screens, as a person would. */
+/** Opens a page from the left column, through the menu button on narrow screens, as a person would. */
 async function navigate(page, name, log) {
-  const direct = link(page, name, true);
-  const menu = button(page, 'Open navigation menu', true);
-  const more = visible(page.getByRole('link', { name: 'More', exact: true }).or(page.getByRole('button', { name: /^More/ })));
+  const target = visible(page.getByRole('navigation').getByRole('link', { name, exact: true }));
+  const menu = button(page, /^Open the menu/);
   // A window that is still closing hides the rest of the page for a moment.
-  await visible(direct.or(menu).or(more)).waitFor({ timeout: WAIT });
-  if (!(await isShown(direct))) {
-    if (await isShown(menu)) await menu.click();
-    else {
-      await more.click();
-      await settle(page, log);
-    }
-  }
-  const target = visible(page.getByRole('link', { name, exact: true }).or(page.getByRole('tab', { name, exact: true })));
+  await visible(target.or(menu)).waitFor({ timeout: WAIT });
+  if (!(await isShown(target))) await menu.click();
   await target.click();
   await settle(page, log);
 }

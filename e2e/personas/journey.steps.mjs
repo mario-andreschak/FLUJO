@@ -12,15 +12,13 @@ export async function createRole(page) {
   await page.getByRole('button', { name: /^(Choose Apps|Apps auswählen)$/ }).click();
   await page.getByRole('checkbox', { name: 'Journey receipt App', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Journey alternate App', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /^(Close|Schließen)$/ }).click();
+  await closeSheet(page);
   await page.getByRole('button', { name: /^(Save Role|Rolle speichern)$/ }).click();
   await page.getByRole('heading', { name: names.role, exact: true }).waitFor({ state: 'visible' });
 }
 
 export async function createPersona(page) {
-  // Personas sit in the Experimental menu of the section tabs (#1278).
-  await page.getByRole('tab', { name: /^(Experimental|Experimentell)( · .+)?$/ }).click();
-  await page.getByRole('menuitem', { name: 'Personas', exact: true }).click();
+  await page.getByRole('navigation').getByRole('link', { name: /^(With memory|Mit Gedächtnis)$/ }).click();
   await page.getByRole('button', { name: /^(Create Persona|Persona erstellen)$/ }).first().click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(names.persona);
   await page.getByRole('textbox', { name: /^(One-sentence purpose \(optional\)|Aufgabe in einem Satz \(optional\))$/ }).fill('Verify the local teammate journey.');
@@ -37,6 +35,8 @@ export async function createPersona(page) {
   await page.getByRole('heading', { name: names.persona, exact: true }).waitFor({ state: 'visible' });
 }
 
+/** The first one: a message that stands in the sheet has a button of the same name. */
+const closeSheet = page => page.getByRole('dialog').getByRole('button', { name: /^(Close|Schließen)$/ }).first().click();
 const dialogClosed = page => page.getByRole('dialog').waitFor({ state: 'hidden' });
 const openTab = (page, name) => page.getByRole('main').getByRole('tab', { name }).click();
 async function fromMore(page, item, action) {
@@ -79,7 +79,7 @@ export async function addAndCorrectMemory(page) {
   await page.getByRole('link', { name: /^The journey meeting is on Wednesday\./ }).click();
   await page.getByRole('button', { name: /^(Earlier texts \(1\)|Frühere Texte \(1\))$/ }).click();
   await page.getByRole('dialog').getByText('The journey meeting is on Tuesday.', { exact: true }).waitFor({ state: 'visible' });
-  await page.getByRole('dialog').getByRole('button', { name: /^(Close|Schließen)$/ }).click();
+  await closeSheet(page);
   await dialogClosed(page);
   await fromMore(page, /^(More for|Mehr zu) The journey meeting/, /^(No longer always in mind|Nicht mehr immer im Kopf)$/);
   await page.getByRole('region', { name: /^(Remembered|Gemerkt)/ }).waitFor({ state: 'visible' });
@@ -110,7 +110,7 @@ export async function saveTask(page) {
   await next.fill('Call the receipt App with JOURNEY_TASK.');
   await next.blur();
   await page.getByText(/^(Saved|Gespeichert)$/).waitFor({ state: 'visible' });
-  await page.getByRole('dialog').getByRole('button', { name: /^(Close|Schließen)$/ }).click();
+  await closeSheet(page);
   await dialogClosed(page);
 }
 

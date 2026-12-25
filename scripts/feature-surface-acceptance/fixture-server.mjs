@@ -50,7 +50,7 @@ export const APP_HTML = `<!doctype html><html lang="en"><meta charset="utf-8">
   });
   post({jsonrpc:'2.0',id:'fixture-init',method:'ui/initialize',params:{
     appInfo:{name:'feature-surface-fixture',version:'${FIXTURE_VERSION}'},
-    appCapabilities:{},protocolVersion:'2026-01-26'
+    appCapabilities:{availableDisplayModes:['inline','fullscreen']},protocolVersion:'2026-01-26'
   }});
 })();
 </script></html>`;

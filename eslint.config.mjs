@@ -255,6 +255,7 @@ export default defineConfig([
     rules: {
       'flujo/no-cut-text-without-full-text': 'error',
       'flujo/no-floating-over-content': 'error',
+      'flujo/one-frame-around-pages': 'error',
       'flujo/no-blur-or-slow-motion': 'error',
       'flujo/no-raw-colour-in-ui': 'error',
       'flujo/dialog-through-shell': 'error',
@@ -268,7 +269,6 @@ export default defineConfig([
     // comes from the catalogs in src/frontend/i18n; plain text written
     // straight into the JSX would be English-only again.
     files: [
-      'src/frontend/components/AskFlujo/**/*.tsx',
       'src/frontend/components/AvatarWorld/**/*.tsx',
       'src/frontend/components/HarnessLab/**/*.tsx',
       'src/frontend/components/Meetings/**/*.tsx',

@@ -2,7 +2,7 @@
 
 FLUJO writes better instructions for one step of an agent, tries them on your examples and shows you what got better. You decide whether the agent gets them, and you can go back at any time.
 
-Open **More → Improve agents** (`/harness`). The agent editor and the pages of agents with memory link to it as well.
+Open **Agents → Improve agents** (`/harness`) in the left column. The agent editor and the pages of agents with memory link to it as well.
 
 ## From your chats to a better agent
 

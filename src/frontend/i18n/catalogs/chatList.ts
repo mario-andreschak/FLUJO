@@ -75,6 +75,8 @@ export const chatListMessageRows = {
   'chat.list.menu.filter': ['Filter and group…', 'Filtrar y agrupar…', 'Filtern und gruppieren…', 'Filtrer et regrouper…', 'Filtra e raggruppa…', 'Filtrar e agrupar…', '筛选和分组…'],
   'chat.list.menu.choose': ['Choose several chats', 'Elegir varios chats', 'Mehrere Chats auswählen', 'Choisir plusieurs chats', 'Scegli più chat', 'Escolher vários chats', '选择多个聊天'],
   'chat.list.menu.archived': ['Archived chats', 'Chats archivados', 'Archivierte Chats', 'Chats archivés', 'Chat archiviate', 'Chats arquivados', '已归档的聊天'],
+  'chat.list.menu.meetings': ['All meetings', 'Todas las reuniones', 'Alle Besprechungen', 'Toutes les réunions', 'Tutte le riunioni', 'Todas as reuniões', '所有会议'],
+  'chat.list.menu.connected': ['Connected chats', 'Chats conectados', 'Verbundene Chats', 'Chats reliés', 'Chat collegate', 'Chats conectados', '相连的聊天'],
   'chat.list.menu.deleted': ['Deleted chats', 'Chats eliminados', 'Gelöschte Chats', 'Chats supprimés', 'Chat eliminate', 'Chats excluídos', '已删除的聊天'],
   'chat.list.menu.deleteAll': ['Delete all…', 'Eliminar todos…', 'Alle löschen…', 'Tout supprimer…', 'Elimina tutte…', 'Excluir todos…', '全部删除…'],
   'chat.list.menu.emptyTrash': ['Delete all for good…', 'Eliminar todos para siempre…', 'Alle endgültig löschen…', 'Tout supprimer définitivement…', 'Elimina tutte per sempre…', 'Excluir todos para sempre…', '全部彻底删除…'],

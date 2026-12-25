@@ -2,7 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 
-import QuickActionsMenu from '@/frontend/components/Navigation/QuickActionsMenu';
+import QuickActionsMenu from '@/frontend/components/AvatarWorld/QuickActionsMenu';
 import { mcpService } from '@/frontend/services/mcp';
 import {
   subscribeLaunchGlobalMcpApp,

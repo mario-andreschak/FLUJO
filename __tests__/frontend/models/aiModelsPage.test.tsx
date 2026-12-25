@@ -37,6 +37,13 @@ beforeAll(() => {
 beforeEach(startAfresh);
 afterEach(() => jest.restoreAllMocks());
 
+it('says where one is before the AIs are read', async () => {
+  renderPage(three());
+  expect(screen.queryByText('Claude')).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1, name: 'AI models' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { level: 2, name: 'Claude' })).toBeInTheDocument();
+});
+
 it('shows one sentence and one button while there is no AI', async () => {
   renderPage([]);
   expect(await screen.findByText('No AI is connected yet.')).toBeInTheDocument();
