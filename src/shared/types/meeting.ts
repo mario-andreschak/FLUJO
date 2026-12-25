@@ -304,6 +304,7 @@ export interface CreateMeetingInput {
 export interface MeetingPlan {
   participants: Array<CreateMeetingParticipantInput & { id: string }>;
   moderatorParticipantId?: string;
+  /** What is not named here goes as usual. */
   policy?: Partial<Omit<MeetingPolicy, 'roundMode' | 'entryMode'>>;
   /** The meeting this one goes on from. */
   parentMeetingId?: string;

@@ -14,17 +14,16 @@ export function useEndCards(chatId: string, onShow: (target: TalkTarget) => void
   const resumesAt = useChatStore(state => state.rows.get(chatId)?.resumesAt);
   const otherNotTaken = useOtherNotTakenCard(chatId);
   const agentRests = useAgentRests(chatId);
-  const isMeeting = useChatStore(state => state.chats.get(chatId)?.setup?.answerer.kind === 'meeting');
   const ended = useEndedCard(chatId);
-  if (!opinions.length && !resumesAt && !otherNotTaken && !agentRests && !isMeeting && !ended) return undefined;
+  const isMeeting = useChatStore(state => state.chats.get(chatId)?.setup?.answerer.kind === 'meeting');
+  if (!opinions.length && !resumesAt && !otherNotTaken && !agentRests && !ended && !isMeeting) return undefined;
   return (
     <div className={styles.end}>
       <SecondOpinions chatId={chatId} opinions={opinions} onShow={onShow} />
       {resumesAt && <PausedCard chatId={chatId} resumesAt={resumesAt} />}
       {otherNotTaken}
       {agentRests}
-      {isMeeting && <MeetingNow chatId={chatId} onShow={onShow} />}
-      {ended}
+      {isMeeting ? <MeetingNow chatId={chatId} onShow={onShow} /> : ended}
     </div>
   );
 }
