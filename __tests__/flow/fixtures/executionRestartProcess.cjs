@@ -23,9 +23,9 @@ const definition = {
   ],
   edges: [{ id: 'start-process', source: 'start', target: 'process', data: { edgeType: 'standard' } }],
 };
-const catalogue = {
-  flow: { flowService: { getFlow: async () => definition, loadFlows: async () => [definition] } },
-  model: { modelService: {
+const inTheirPlace = {
+  'backend/services/flow': { flowService: { getFlow: async () => definition, loadFlows: async () => [definition] } },
+  'backend/services/model': { modelService: {
     getModel: async id => ({ id, name: 'restart-fixture', provider: 'openai', adapter: 'openai', ApiKey: '', baseUrl }),
     loadModels: async () => [{ id: 'restart-model', name: 'restart-fixture' }],
     resolveAndDecryptApiKey: async () => 'loopback-fixture-key',
@@ -39,19 +39,16 @@ function sourcePath(request, parent) {
   return '';
 }
 Module._load = function loadWithCatalogueFixture(request, parent, isMain) {
-  const requested = sourcePath(request, parent).replaceAll('\\', '/').replace(/\.(?:ts|js)$/, '').replace(/\/index$/, '');
-  for (const name of ['flow', 'model']) {
-    if (requested === path.join(repository, 'src/backend/services', name).replaceAll('\\', '/')) return catalogue[name];
-  }
-  return originalLoad.call(this, request, parent, isMain);
+  const requested = path.relative(path.join(repository, 'src'), sourcePath(request, parent))
+    .replaceAll('\\', '/').replace(/\.(?:ts|js)$/, '').replace(/\/index$/, '');
+  return inTheirPlace[requested] ?? originalLoad.call(this, request, parent, isMain);
 };
 (async () => {
 await importTasksPackage();
 const fromSource = file => require(path.join(repository, 'src', file));
 const journal = fromSource('backend/execution/flow/conversationLog.ts');
 const persistence = fromSource('backend/execution/flow/persistConversationState.ts');
-const persist = persistence.persistConversationState;
-persistence.persistConversationState = async (...args) => {
+const persistConversationState = async (...args) => {
   const state = args[1];
   if (state.recovery?.currentCheckpoint) {
     const events = await journal.readConversationLog(conversationId);
@@ -59,21 +56,21 @@ persistence.persistConversationState = async (...args) => {
       'Snapshot would precede its durable checkpoint journal entry.');
     record(`durable-checkpoint:${state.recovery.currentCheckpoint.phase}`);
   }
-  await persist(...args);
+  await persistence.persistConversationState(...args);
   record(`snapshot:${state.recovery?.classification}`);
 };
+inTheirPlace['backend/execution/flow/persistConversationState'] = { ...persistence, persistConversationState };
 const archive = fromSource('backend/execution/flow/modelTurnArchive.ts');
-const archiveDispatch = archive.archiveModelDispatch;
-archive.archiveModelDispatch = async (...args) => {
-  const entry = await archiveDispatch(...args);
+const archiveModelDispatch = async (...args) => {
+  const entry = await archive.archiveModelDispatch(...args);
   record('archive:dispatch');
   return entry;
 };
-const archiveOutcome = archive.updateModelDispatchOutcome;
-archive.updateModelDispatchOutcome = async (...args) => {
-  await archiveOutcome(...args);
+const updateModelDispatchOutcome = async (...args) => {
+  await archive.updateModelDispatchOutcome(...args);
   record(`archive-outcome:${args[2]}`);
 };
+inTheirPlace['backend/execution/flow/modelTurnArchive'] = { ...archive, archiveModelDispatch, updateModelDispatchOutcome };
 const { executionEventBus } = fromSource('backend/execution/flow/engine/ExecutionEventBus.ts');
 const unsubscribe = executionEventBus.subscribeGlobal(({ event }) => {
   if (event.conversationId !== conversationId) return;
