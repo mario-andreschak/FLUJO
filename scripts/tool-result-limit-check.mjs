@@ -200,7 +200,6 @@ export const STAGES = [
     title: 'Run the agent again: the model now gets a flujo://run/ link instead of the 110 KB',
     async run({ page, baseUrl, log }) {
       await openChat(page, baseUrl, log);
-      await page.waitForURL(/\/chat/, { timeout: WAIT });
       await settle(page, log);
       await ask(page, NAMES.question, MOVED_REPLY);
       await seeText(page, 'flujo://run/');
@@ -224,7 +223,6 @@ export const STAGES = [
       const shown = (await limit.innerText()).trim();
       if (shown !== 'Always in full') throw new Error(`After opening the agent again, the step shows "${shown}".`);
       await openChat(page, baseUrl, log);
-      await page.waitForURL(/\/chat/, { timeout: WAIT });
       await settle(page, log);
       await ask(page, NAMES.question, FULL_REPLY);
       await seeText(page, END_MARKER);
