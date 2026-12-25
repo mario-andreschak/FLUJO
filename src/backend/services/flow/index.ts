@@ -38,6 +38,7 @@ import {
   wipeFlowVersions,
   FlowVersionRecord,
   FlowVersionSummary,
+  type ReplacedValues,
 } from './flowVersions';
 import {
   createFlowExecutionSnapshot,
@@ -128,7 +129,7 @@ function versionedContent(flow: Flow): string {
 interface SaveFlowOptions {
   expectedUpdatedAt?: number;
   /** Asked when a save changes how the agent works: whether what it replaces is kept as a version. Default: always. */
-  keepsVersion?: (previous: Flow) => boolean | Promise<boolean>;
+  keepsVersion?: (previous: Flow) => boolean | ReplacedValues | Promise<boolean | ReplacedValues>;
 }
 
 // Run the one-time migration from the legacy single-file array to per-flow
@@ -536,9 +537,9 @@ export class FlowService { // Add export keyword here
       flow.apiName = apiNameToStore(flow, await this.loadFlows(), item => item.name);
       if (!flow.apiName) delete flow.apiName;
 
-      if (previous && versionedContent(previous) !== versionedContent(flow)
-        && (await options.keepsVersion?.(previous) ?? true)) {
-        await archiveFlowVersion(previous, await itemChangedBy('agent', flow.id));
+      if (previous && versionedContent(previous) !== versionedContent(flow)) {
+        const kept = await options.keepsVersion?.(previous) ?? true;
+        if (kept) await archiveFlowVersion(previous, await itemChangedBy('agent', flow.id), kept === true ? undefined : kept);
       }
 
       // Stamp server-managed timestamps (#108) authoritatively, so a client

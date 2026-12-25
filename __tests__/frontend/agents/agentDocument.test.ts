@@ -156,4 +156,63 @@ describe('An agent while a person works on it', () => {
     expect(document.getState().isGone).toBe(false);
     expect(textOf(document.getState().agent, 'look')).toBe('mine');
   });
+
+  describe('when somebody else writes in the same place at the same time', () => {
+    const place = ['nodes', 'look', 'data', 'properties', 'promptTemplate'];
+
+    it('says what was put aside once the other one counts', async () => {
+      const all = server(first);
+      const document = new AgentDocument(first, all.save);
+      document.change(text('look', 'mine'));
+      await document.flush();
+      const { updatedAt } = all.stored;
+      document.learn(all.byOthers(text('look', 'theirs')));
+      expect(document.getState().putAside).toEqual([{ place, value: 'mine', savedWith: updatedAt }]);
+      expect(textOf(document.getState().agent, 'look')).toBe('theirs');
+    });
+
+    it('says nothing about what others change elsewhere, or add to a text', async () => {
+      const all = server(first);
+      const document = new AgentDocument(first, all.save);
+      document.change(text('look', 'Mine.'));
+      await document.flush();
+      document.learn(all.byOthers(text('write', 'theirs')));
+      expect(document.getState().putAside).toEqual([]);
+    });
+
+    it('lets the server know that it replaces theirs, also when it has seen theirs before', async () => {
+      const all = server(first);
+      const document = new AgentDocument(first, all.save);
+      document.change(text('look', 'mine'));
+      document.learn(all.byOthers(agent => text('write', 'theirs too')(text('look', 'theirs')(agent))));
+      await document.flush();
+      const [base, mine] = all.save.mock.calls[0];
+      expect([base, mine].map(flow => [textOf(flow, 'look'), textOf(flow, 'write')])).toEqual([['a', 'theirs too'], ['mine', 'theirs too']]);
+      expect(document.getState()).toMatchObject({ saving: 'saved', putAside: [] });
+      expect(textOf(all.stored, 'look')).toBe('mine');
+    });
+
+    it('goes back to theirs when the own change is undone', async () => {
+      const all = server(first);
+      const document = new AgentDocument(first, all.save);
+      document.change(text('look', 'mine'));
+      document.learn(all.byOthers(text('look', 'theirs')));
+      document.undo();
+      await document.flush();
+      expect(textOf(document.getState().agent, 'look')).toBe('theirs');
+      expect(textOf(all.stored, 'look')).toBe('theirs');
+      expect(document.getState().saving).toBe('saved');
+    });
+
+    it('keeps the sentences of both', async () => {
+      const long = text('look', 'One. Two. Three.')(first);
+      const all = server(long);
+      const document = new AgentDocument(long, all.save);
+      document.change(text('look', 'One. Two. Three. Mine.'));
+      all.byOthers(text('look', 'Theirs. Two. Three.'));
+      await document.flush();
+      expect(textOf(all.stored, 'look')).toBe('Theirs. Two. Three. Mine.');
+      expect(textOf(document.getState().agent, 'look')).toBe('Theirs. Two. Three. Mine.');
+    });
+  });
 });

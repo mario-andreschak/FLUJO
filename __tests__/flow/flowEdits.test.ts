@@ -42,7 +42,7 @@ async function savedAgent(id: string): Promise<Flow> {
   return structuredClone(flow);
 }
 
-const person = (id: string) => ({ user: { id } }) as SharedEditor;
+const person = (id: string) => ({ user: { id, displayName: `Name of ${id}` } }) as SharedEditor;
 
 async function edit(base: Flow, text: string, editor: SharedEditor | null = null): Promise<Flow> {
   const outcome = await saveFlowEdit(base.id, { base, mine: withText(base, text) }, editor);
@@ -81,6 +81,15 @@ it('keeps the text somebody else wrote into the same field', async () => {
   const mine = await edit(base, 'mine');
   expect(mine.nodes[0].data.properties?.promptTemplate).toBe('mine');
   expect(await versionTexts('both')).toEqual(['theirs', 'first']);
+});
+
+it('notes in the version who put something else in its place, and where', async () => {
+  const base = await savedAgent('replaced-by');
+  await edit(base, 'theirs', person('anna'));
+  await edit(base, 'mine', person('ben'));
+  const [newest, oldest] = await flowService.listFlowVersions('replaced-by');
+  expect(newest.replaced).toEqual({ by: 'Name of ben', places: [['nodes', 'step', 'data', 'properties', 'promptTemplate']] });
+  expect(oldest.replaced).toBeUndefined();
 });
 
 it('keeps what one person wrote when another goes on from there', async () => {

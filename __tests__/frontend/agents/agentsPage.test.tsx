@@ -361,6 +361,24 @@ describe('the page of an agent', () => {
     await waitFor(() => expect(nameOf(flujo.agents[0])).toBe('Twenty minutes of work'), { timeout: 3_000 });
   });
 
+  it('says who changed the same at the same time, and takes mine back', async () => {
+    const { flujo } = renderAgents({ agents: [report()], address: page });
+    click(await screen.findByRole('button', { name: 'Weekly report' }));
+    const field = screen.getByRole('textbox', { name: 'Name of the agent' });
+    fireEvent.change(field, { target: { value: 'Mine' } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(flujo.agents[0].name).toBe('Mine'), { timeout: 3_000 });
+    flujo.agents = [{ ...flujo.agents[0], name: 'Theirs', updatedAt: 5 }];
+    jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue([
+      { versionId: 'v', savedAt: 5, madeAt: 4, name: 'Mine', nodeCount: 3, edgeCount: 2, replaced: { places: [['name']], by: 'Mia' } },
+    ]);
+    act(() => stream.changed('agents'));
+    expect(await screen.findByText('Mia changed the same: Name. Yours is kept under Versions.', undefined, { timeout: 5_000 })).toBeInTheDocument();
+    click(button('Take mine'));
+    await waitFor(() => expect(flujo.agents[0].name).toBe('Mine'), { timeout: 3_000 });
+    expect(screen.queryByText(/changed the same/)).not.toBeInTheDocument();
+  });
+
   it('says when a version is the same as the agent is now', async () => {
     renderAgents({ agents: [report()], address: `${page}&tab=versions` });
     const savedAt = Date.parse('2026-12-21T08:00:00.000Z');

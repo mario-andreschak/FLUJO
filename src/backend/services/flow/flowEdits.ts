@@ -2,6 +2,7 @@ import { openConversationIndex } from '@/backend/execution/flow/conversationInde
 import { flowService } from '@/backend/services/flow';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
 import type { Flow } from '@/shared/types/flow';
+import { isWritten, type FlowPlace } from '@/shared/utils/flowPlaces';
 import { mergeFlows } from '@/shared/utils/mergeFlows';
 import { getCurrentWorkspace } from '@/utils/workspace';
 
@@ -40,15 +41,18 @@ export async function saveFlowEdit(flowId: string, edit: FlowEdit, editor: Share
   const key = JSON.stringify([getCurrentWorkspace(), flowId]);
   const by = editor?.user.id;
   let goesOn = false;
+  let replaced: FlowPlace[] = [];
   const result = await flowService.updateStoredFlow(flowId, stored => {
     const merged = mergeFlows({ ...edit.base, id: flowId }, { ...edit.mine, id: flowId }, stored);
     const last = lastEdits.get(key);
+    replaced = merged.replaced.filter(isWritten);
     const areBothTyping = edit.base.updatedAt !== stored.updatedAt;
-    goesOn = !edit.keepsVersion && !merged.replacedTheirs && last !== undefined && last.at === stored.updatedAt && (last.by === by || areBothTyping);
+    goesOn = !edit.keepsVersion && merged.replaced.length === 0 && last !== undefined && last.at === stored.updatedAt && (last.by === by || areBothTyping);
     const { id, apiName, favorite, folder, createdAt, updatedAt, personaOwnership, executionDependencies } = stored;
     return { ...merged.flow, id, apiName, favorite, folder, createdAt, updatedAt, personaOwnership, executionDependencies };
   }, {
     keepsVersion: async previous => {
+      if (replaced.length > 0) return { places: replaced, ...(editor ? { by: editor.user.displayName } : {}) };
       goesOn = goesOn && !await wasUsedSince(flowId, previous.updatedAt ?? 0);
       return !goesOn;
     },

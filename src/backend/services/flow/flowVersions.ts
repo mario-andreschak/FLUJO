@@ -31,8 +31,16 @@ import { createLogger } from '@/utils/logger';
 import { lastChangeTo, listHistory } from '@/backend/services/sharedItems/history';
 import { itemRevision } from '@/backend/services/sharedItems/kinds';
 import { flowDifference, type FlowDifference } from '@/shared/utils/flowDifference';
+import type { FlowPlace } from '@/shared/utils/flowPlaces';
 
 const log = createLogger('backend/services/flow/flowVersions');
+
+/** Somebody wrote in the same places at the same time, and theirs is in the agent now instead of what this version has. */
+export interface ReplacedValues {
+  places: FlowPlace[];
+  /** Their name, where several people sign in. */
+  by?: string;
+}
 
 export interface FlowVersionRecord {
   versionId: string;
@@ -45,6 +53,7 @@ export interface FlowVersionRecord {
   changedBy?: MachineChangeView['by'][number];
   /** The person who made this version, where several people sign in. */
   person?: string;
+  replaced?: ReplacedValues;
 }
 
 export interface FlowVersionSummary {
@@ -55,6 +64,7 @@ export interface FlowVersionSummary {
   edgeCount: number;
   changedBy?: FlowVersionRecord['changedBy'];
   person?: string;
+  replaced?: ReplacedValues;
   /** When this version came to be; when it was replaced is `savedAt`. */
   madeAt?: number;
   /** What it did in another way than the version before it. Missing for the first one. */
@@ -82,7 +92,9 @@ function newVersionId(savedAt: number): string {
  * Archive a superseded flow definition. Returns the new version id, or null
  * when archiving failed (best-effort — never throws).
  */
-export async function archiveFlowVersion(previous: Flow, changedBy: FlowVersionRecord['changedBy'] | null = null): Promise<string | null> {
+export async function archiveFlowVersion(
+  previous: Flow, changedBy: FlowVersionRecord['changedBy'] | null = null, replaced?: ReplacedValues,
+): Promise<string | null> {
   try {
     const collection = versionsCollection(previous.id);
     const savedAt = Date.now();
@@ -96,6 +108,7 @@ export async function archiveFlowVersion(previous: Flow, changedBy: FlowVersionR
       flow: canonicalPrevious,
       ...(changedBy ? { changedBy } : {}),
       ...(person ? { person } : {}),
+      ...(replaced ? { replaced } : {}),
     };
     await saveCollectionItem(collection, versionId, record);
     await pruneOldVersions(previous.id);
@@ -135,6 +148,7 @@ export async function listFlowVersions(flowId: string): Promise<FlowVersionSumma
       edgeCount: r.flow?.edges?.length ?? 0,
       ...(r.changedBy ? { changedBy: r.changedBy } : {}),
       ...(r.person ? { person: r.person } : {}),
+      ...(r.replaced ? { replaced: r.replaced } : {}),
       ...(r.flow?.updatedAt ? { madeAt: r.flow.updatedAt } : {}),
       ...(r.flow && versions[index + 1]?.flow ? { difference: flowDifference(versions[index + 1].flow, r.flow) } : {}),
     }));

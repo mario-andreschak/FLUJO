@@ -12,6 +12,7 @@ import { baseRevisionHeaders, editConflictFrom, flowRevision, type EditConflict 
 import type { StepToolSuggestionResult } from '@/shared/types/flow/assistance';
 import type { AgentRow, AgentUse } from '@/shared/types/agents';
 import type { FlowDifference } from '@/shared/utils/flowDifference';
+import type { FlowPlace } from '@/shared/utils/flowPlaces';
 import { withoutSameSteps } from '@/shared/utils/mergeFlows';
 import { fetchAndKeep } from '@/frontend/utils/fetchAndKeep';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
@@ -27,6 +28,8 @@ export interface FlowVersionSummary {
   /** When this state came about, and who made it. */
   madeAt?: number;
   person?: string;
+  /** Somebody wrote in the same places at the same time, and theirs is in the agent now instead. */
+  replaced?: { places: FlowPlace[]; by?: string };
   /** What was different from the version before it. */
   difference?: FlowDifference;
   name: string;
