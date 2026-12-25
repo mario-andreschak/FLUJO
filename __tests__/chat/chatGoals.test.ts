@@ -47,6 +47,8 @@ import { checkChatGoal, scheduleChatGoalCheck, type ChatGoalCheck } from '@/back
 import { getFlowRunEventBus, isFlowSignalEvent } from '@/backend/services/scheduler/flowRunEventBus';
 import { saveCollectionItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
+import { goOnAfterRestart } from '@/backend/services/pendingInputs/goOnAfterRestart';
+import { pausedUntil } from '@/backend/execution/flow/pendingInputs';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(90_000);
@@ -318,6 +320,26 @@ describe('goals in a chat with an agent', () => {
     const goal = await waitFor(() => goalOf(id), (value) => value?.state === 'paused', 'the goal to pause');
     expect(goal?.pause?.reason).toBe('error');
     expect(goal?.failedRounds).toBe(1);
+  });
+
+  it('waits in the turn itself when the plan of its AI is used up, and goes on with it', async () => {
+    const id = 'goal-plan-empty';
+    await startChat(id);
+    planner = () => ({ status: 429, message: 'You have reached your usage limit.' });
+    await setGoal(id, 'Count the files');
+    const resumesAt = await waitFor(async () => pausedUntil((await loadConversationState(id))!), (time) => time !== undefined, 'the chat to pause');
+    expect(await checkChatGoal(id)).toBe('waiting');
+    expect(await goalOf(id)).toMatchObject({ state: 'active', rounds: 1, failedRounds: 0 });
+
+    planner = () => 'There are 3 files.\nGOAL ACHIEVED';
+    const { now } = Date;
+    try {
+      Date.now = () => resumesAt! + 1;
+      await goOnAfterRestart({ full: false });
+    } finally {
+      Date.now = now;
+    }
+    expect(await waitFor(() => goalOf(id), (value) => value?.state === 'achieved', 'the goal to be reached')).toMatchObject({ rounds: 1, failedRounds: 0 });
   });
 
   it('retries a failed goal turn once its wait is over', async () => {

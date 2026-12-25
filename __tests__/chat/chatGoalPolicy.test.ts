@@ -103,6 +103,7 @@ describe('looking at the chat since the last review', () => {
       message('m1', 'user', 'From another agent', { agentMessage: { senderConversationId: 'x', recipientConversationId: 'c1', kind: 'message' } }),
       message('m2', 'user', 'An event', { triggerEvent: { executionId: 'e', serverName: 's', source: 'events' } }),
       message('m3', 'user', 'A sub-step', { depth: 1 }),
+      message('m5', 'user', 'FLUJO was closed while you worked.', { flujoNotice: 'restarted' }),
     ];
     expect(reviewChatTurn(others, goal()).personWrote).toBe(false);
     expect(reviewChatTurn([...others, message('m4', 'user', 'Use Python', { injected: true })], goal()).personWrote).toBe(true);

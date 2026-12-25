@@ -3,6 +3,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { type ChatGoal, type ChatGoalPauseReason } from '@/shared/types/chatGoal';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { classifyRecoveryFailure } from '@/backend/execution/flow/recoveryCheckpoint';
+import { isFromPerson } from '@/shared/utils/talkTurns';
 
 export const GOAL_ACHIEVED_LINE = 'GOAL ACHIEVED';
 export const GOAL_BLOCKED_LINE = 'GOAL BLOCKED';
@@ -102,10 +103,7 @@ function shorten(text: string, limit: number): string | undefined {
   return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat;
 }
 
-function isPersonMessage(message: FlujoChatMessage): boolean {
-  return message.role === 'user' && !message.goalTurn && !message.agentMessage && !message.triggerEvent
-    && !((message.depth ?? 0) > 0);
-}
+const isPersonMessage = (message: FlujoChatMessage): boolean => isFromPerson(message) && !message.depth;
 
 /** What happened in the chat since FLUJO last looked at it for this goal. */
 export function reviewChatTurn(messages: readonly FlujoChatMessage[], goal: ChatGoal): ChatTurnReview {

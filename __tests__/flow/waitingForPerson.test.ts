@@ -9,6 +9,8 @@
  * the old run is left where it was, as after a kill: what was saved is all that remains.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { promises as fs } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -1104,6 +1106,26 @@ describe('an AI that takes no more work', () => {
     expect(done.messages.filter(({ flujoNotice }) => flujoNotice)).toEqual([]);
     expect([toolCalls('read_it').length, toolCalls('send_it').length]).toEqual([1, 1]);
     expect(await rowOf(id)).not.toHaveProperty('resumesAt');
+  });
+
+  it('is left alone by a second FLUJO as long as the one that paused it runs', async () => {
+    const first = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    try {
+      globals.__flujoRunOwner = { ...goneProcess(1), pid: first.pid! };
+      await paused('two-lives');
+      await restartAsOther();
+      later(4 * HOUR);
+      await goOn();
+      expect(requests).toHaveLength(2);
+      expect((await savedChat('two-lives'))!.pendingInputs).toHaveLength(1);
+      const ended = once(first, 'exit');
+      first.kill();
+      await ended;
+      await goOn();
+      expect(said(await finished('two-lives')).at(-1)).toBe('Ask main. is done');
+    } finally {
+      first.kill();
+    }
   });
 
   it('waits longer each time the AI still says no', async () => {
