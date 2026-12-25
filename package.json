@@ -178,7 +178,6 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
-    "react-window": "^2.5.4",
     "remark-gfm": "^4.0.1",
     "simple-git": "^4.3.0",
     "slate": "^0.147.8",
