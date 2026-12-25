@@ -117,6 +117,7 @@ import {
 } from './startLine';
 import type { EventSteeringRequest } from './eventSteering';
 import { deleteTrashItemForGood, discardTrashItem, putInTrash, readTrashItems } from '@/backend/services/trash';
+import { agentsInTrash } from './agentsInTrash';
 import type { FlowRunResult } from '@/backend/execution/flow/runFlow';
 import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
 import type { AiGateVerdict } from './triggers/llmGate';
@@ -519,8 +520,10 @@ export class SchedulerService {
         if (status) this.workerRecoveryStatuses.set(execution.id, status);
       }
     }
+    const restingAgents = await agentsInTrash(file.executions);
+    const rests = ({ personaId }: PlannedExecution) => !!personaId && restingAgents.has(personaId);
     const configurations = new Map(file.executions
-      .filter(execution => !file.paused && execution.enabled
+      .filter(execution => !file.paused && execution.enabled && !rests(execution)
         && !execution.personaRetired && !execution.personaArchived
         && !isIncompletePersonaControlledExecution(execution)
         && (!isWorkerMode() || this.workerRecoveryStatuses.get(execution.id)?.eligible === true))
@@ -543,7 +546,7 @@ export class SchedulerService {
     const arming: Promise<void>[] = [];
     for (const execution of file.executions) {
       if (isWorkerMode() && !this.workerRecoveryStatuses.get(execution.id)?.eligible) continue;
-      if (!execution.enabled || execution.personaRetired || execution.personaArchived) {
+      if (!execution.enabled || execution.personaRetired || execution.personaArchived || rests(execution)) {
         continue;
       }
       if (isIncompletePersonaControlledExecution(execution)) {
@@ -602,7 +605,8 @@ export class SchedulerService {
     const recovery = current ? await inspectWorkerRecovery(current, file.paused, this.workerLocalClaims) : undefined;
     return (!isWorkerMode() || recovery?.eligible === true)
       && !file.paused && !!current?.enabled && !current.personaRetired && !current.personaArchived
-      && runtimeConfiguration(current) === runtimeConfiguration(execution);
+      && runtimeConfiguration(current) === runtimeConfiguration(execution)
+      && !(await agentsInTrash([current])).size;
   }
 
   private async initializeScheduleState(execution: PlannedExecution, armedAt: number): Promise<void> {
@@ -1177,7 +1181,9 @@ export class SchedulerService {
 
   /** Says it at once, and then what solves it: signing in, switching the app on, or asking it for something else. */
   private setAppStartProblem(id: string, app: string, message: string, reason?: AutomationReason): void {
-    if (reason || this.startProblems.get(id)?.message !== message) this.setStartProblem(id, message, reason);
+    const known = this.startProblems.get(id);
+    const stillKnown = known?.reason && 'app' in known.reason && known.reason.app === app ? known.reason : undefined;
+    if (reason || known?.message !== message) this.setStartProblem(id, message, reason ?? stillKnown);
     if (reason) return;
     void this.inWorkspace(async () => {
       const { mcpService } = await import('@/backend/services/mcp');
@@ -2482,7 +2488,8 @@ export class SchedulerService {
           return this.droppedRecord(live, 'deleted');
         }
         const off = file.paused || (current && !current.enabled && !current.personaRetired && !current.personaArchived);
-        if (!current || (off && start.payload.kind !== 'manual' && !isWorkerMode())) {
+        const rests = !!current && (await agentsInTrash([current])).size > 0;
+        if (!current || rests || (off && start.payload.kind !== 'manual' && !isWorkerMode())) {
           await this.waitIn(this.held, live);
           continue;
         }

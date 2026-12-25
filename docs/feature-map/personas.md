@@ -21,7 +21,7 @@ A Persona is an agent with memory: a long-lived AI teammate made from a Role. It
 - `personas-goal`: a goal can be paused, stopped and, with "Undo" or "Go on", continued. "When it ends and how often it works" holds its limits (900 seconds between two times and 48 times a day at first).
 - `personas-history`: "Chats" with this agent, and "What it did" with the filters "Kind", "Outcome" and "Since". "Details" on an entry opens what it was asked, its answer, what went wrong and what it was told to do, also years later; for something an earlier FLUJO removed it says so. While memory upkeep still reads a long chat, its entry says how far it is.
 - `personas-versions`: "Versions" at the end of "Setup", and inside every task and goal, shows what was there before each change, until when and, with several people, who changed it. "Bring back" makes the earlier version count again; the present one is then in the list, and "Undo" returns to it.
-- `personas-delete`: "Delete agent" deletes at once and shows "Bring back", which returns it with its memory, tasks and history for as long as "Recently deleted" keeps things.
+- `personas-delete`: "Delete agent" deletes at once and shows "Bring back", which returns it with its memory, tasks and history for as long as "Recently deleted" keeps things. Its automations are paused until then, which the page says ("2 automations are paused until it is back."), and start again with it.
 
 ## How to get to it (user POV)
 
