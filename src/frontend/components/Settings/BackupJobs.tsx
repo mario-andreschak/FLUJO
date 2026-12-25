@@ -17,6 +17,7 @@ const REASONS: Readonly<Record<LeftOutReason, TranslationKey>> = {
   incomplete: 'settings.backup.leftOut.incomplete',
   missing: 'settings.backup.leftOut.missing',
   'host-access': 'settings.backup.leftOut.hostAccess',
+  'start-value': 'settings.backup.leftOut.startValue',
   link: 'settings.backup.leftOut.link',
   name: 'settings.backup.leftOut.name',
 };

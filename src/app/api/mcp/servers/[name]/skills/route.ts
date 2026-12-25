@@ -15,7 +15,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
   try {
     const { name } = await params;
     const cursor = request.nextUrl.searchParams.get('cursor') ?? undefined;
-    return json(await mcpService.listServerSkills(name, cursor), 200);
+    return json(await mcpService.listServerSkills(name, cursor, request.signal), 200);
   } catch (error) {
     return json(
       {

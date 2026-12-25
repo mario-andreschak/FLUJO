@@ -30,7 +30,8 @@ import * as client from '@/backend/utils/packageRegistryClient';
 import type { RegistryAuthPayload } from '@/backend/utils/packageRegistryClient';
 import { buildAuthorizeUrl, exchangeAuthorizationCode } from '@/backend/services/registry/oauth-adapter';
 import { randomBytes, createHash } from 'crypto';
-import { getCurrentWorkspace } from '@/utils/workspace';
+import { moveOutOfRuntimeEnvironment } from '@/backend/services/runtimeEnvironment';
+import { getCurrentWorkspace, listWorkspaces, runWithWorkspace } from '@/utils/workspace';
 import { canonicalRegistryBaseUrl, isSameRegistryDestination } from '@/backend/utils/registryDestination';
 
 const log = createLogger('backend/services/registry');
@@ -520,6 +521,16 @@ export async function getSettings(): Promise<{
     usingDefault: configured.length === 0,
     defaultUrl: DEFAULT_REGISTRY_URL,
   };
+}
+
+/** Earlier versions kept a package address of the whole installation under Settings, Advanced. */
+export async function takeOverAdvancedRegistryAddress(): Promise<void> {
+  await moveOutOfRuntimeEnvironment('FLUJO_REGISTRY_BASE_URL', async address => {
+    for (const { name } of await listWorkspaces()) {
+      const { success, message } = await runWithWorkspace(name, () => saveSettings(address));
+      if (!success) log.warn('The address for packages from Advanced settings was not taken over', { address, workspace: name, message });
+    }
+  });
 }
 
 /** Validate + persist the registry base URL. Blank clears the override. */

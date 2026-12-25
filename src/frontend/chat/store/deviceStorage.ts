@@ -1,4 +1,4 @@
-import { signedInPerson } from '@/frontend/services/sharedItems';
+import { databaseOfThisPerson, endOf, resultOf } from '@/frontend/utils/deviceDatabase';
 import { triedAgent } from '@/frontend/utils/insideOtherPage';
 import { workspaceStorageKey } from '@/frontend/utils/workspaceSelection';
 import type { ConversationListItem, SendMessage } from '@/shared/types/chatPage';
@@ -67,20 +67,6 @@ const stores = {
 } as const;
 type StoreName = keyof typeof stores;
 
-function resultOf<Value>(request: IDBRequest<Value>): Promise<Value> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-function endOf(transaction: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onabort = () => reject(transaction.error);
-  });
-}
-
 /** The bytes of a file stay as long as a draft or a message on its way has it. */
 async function dropFiles(transaction: IDBTransaction, files: readonly DraftFile[] = []): Promise<void> {
   if (!files.length) return;
@@ -98,13 +84,7 @@ async function dropDraft(transaction: IDBTransaction, chat: string, upTo: number
   await dropFiles(transaction, saved.files);
 }
 
-/** Several people may use one browser and one workspace. Nobody sees or sends what another one wrote. */
-async function nameOfThisPerson(): Promise<string> {
-  const person = await signedInPerson();
-  return workspaceStorageKey(person === undefined ? 'flujo-chat-page' : `flujo-chat-page:${person}`);
-}
-
-export function createDeviceStorage(named: string | (() => Promise<string>) = nameOfThisPerson): DeviceStorage {
+export function createDeviceStorage(named: string | (() => Promise<string>) = () => databaseOfThisPerson('flujo-chat-page')): DeviceStorage {
   const shared = typeof named === 'string' ? named : workspaceStorageKey('flujo-chat-page');
   const listKey = `${shared}:list`;
   let name = typeof named === 'string' ? named : undefined;
