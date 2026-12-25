@@ -18,10 +18,10 @@ export default function SeveralBar({ several, listed, isBusy, thisVersion }: {
   const { t, tp, formatNumber } = useI18n();
   const chosen = listed.filter(({ machineId }) => several.chosen?.has(machineId));
   const thatCan = (action: FleetMachinesAction) => chosen.filter((machine) => MACHINE_CAN[action](machine, thisVersion) && (action === 'disconnect' || !isBusy(machine)));
-  const chatsToStop = thatCan('update').reduce((sum, { resources }) => sum + (resources?.runningChats ?? 0), 0);
+  const chatsAtWork = thatCan('update').reduce((sum, { resources }) => sum + (resources?.runningChats ?? 0), 0);
   return (
     <ChosenBar count={chosen.length} onAll={() => several.choose([...several.chosen ?? [], ...listed.map(({ machineId }) => machineId)])} onDone={several.end}>
-      {chatsToStop > 0 && <Typography variant="body2" color="textSecondary" sx={{ order: -1, flexBasis: '100%' }}>{tp('machines.several.updateStops', chatsToStop)}</Typography>}
+      {chatsAtWork > 0 && <Typography variant="body2" color="textSecondary" sx={{ order: -1, flexBasis: '100%' }}>{tp('machines.several.updateChats', chatsAtWork)}</Typography>}
       {FLEET_MACHINES_ACTIONS.map((action) => {
         const machines = thatCan(action);
         const kind = action === 'update' ? t('fleet.update.button', { version: thisVersion ?? '' }) : t(SEVERAL_LABELS[action]);

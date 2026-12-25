@@ -315,6 +315,8 @@ describe('a damaged chat', () => {
     expect(await fs.readFile(flujo.inDb('conversations', (await copies())[0]))).toEqual(whole.subarray(0, whole.length / 2));
     await fs.writeFile(chatFile(), whole);
     await send('third');
+    await flujo.goOnWithLeftWork();
+    await finish('first');
     await isWorkingOn('second');
     flujo.ai.finishAll();
     await isSaid('first', 'second', 'third');

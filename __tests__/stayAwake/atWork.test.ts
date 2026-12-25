@@ -82,9 +82,10 @@ it('waits awake for an AI that takes work again tonight, and lets the computer s
   await begin('chat', working([], []));
   const event = (type: string, more: object = {}) => ({ type, conversationId: 'chat', seq: 1, timestamp: 1, ...more }) as FollowedEvent;
   noteChatWork(event('run:start'));
-  noteChatWork(event('recovery:retry', { retryAt: Date.now() + 5 * HOUR }));
+  const failure = { message: 'Too many requests' };
+  noteChatWork(event('recovery:retry', { retryAt: Date.now() + 5 * HOUR, failure }));
   expect(await isAnythingAtWork()).toBe(true);
-  noteChatWork(event('recovery:retry', { retryAt: Date.now() + 100 * HOUR }));
+  noteChatWork(event('recovery:retry', { retryAt: Date.now() + 100 * HOUR, failure }));
   expect(await isAnythingAtWork()).toBe(false);
   noteChatWork(event('run:done'));
 });

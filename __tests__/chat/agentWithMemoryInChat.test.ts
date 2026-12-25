@@ -166,7 +166,7 @@ it('can be replaced after a crash cut its answer off, and what it wrote until th
   const cutOff = await saved('crashed');
   await flushConversationLog('crashed');
   await persistConversationAtRest('crashed', {
-    ...cutOff, status: 'running', recovery: { ...cutOff.recovery!, classification: 'running', ownerId: 'a-flujo-that-is-gone' },
+    ...cutOff, status: 'running', recovery: { ...cutOff.recovery!, classification: 'running', ownerId: 'a-flujo-that-is-gone', owner: undefined },
   });
   await appendRawForState({ ...cutOff, personaAttribution: undefined }, [{ type: 'message', message: { id: 'written-last', role: 'assistant', content: 'I was about to', timestamp: Date.now() } }]);
   await chats.restart('crashed');

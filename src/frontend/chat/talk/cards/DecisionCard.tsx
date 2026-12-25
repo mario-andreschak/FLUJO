@@ -1,11 +1,11 @@
 'use client';
 
-import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
-import { AskCard, LineCard, Mark } from './Card';
+import { AskCard } from './Card';
+import { ErrorDetails } from './ErrorDetails';
 import { useMatter } from './matterCards';
 import { useOtherAi } from './OtherAi';
 import { toolRequestOf, toolWithApp } from './request';
@@ -60,13 +60,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     >
       {call && <p className={styles.small}>{toolWithApp(call)}</p>}
       {request?.whole && <RequestView id={matter.id} request={request} />}
-      {details && (
-        <div>
-          <LineCard id={`details:${matter.id}`} mark={<Mark icon={InfoOutlined} />} words={t('chat.page.errorDetails')}>
-            <pre className={styles.code}>{details}</pre>
-          </LineCard>
-        </div>
-      )}
+      {details && <ErrorDetails id={matter.id} text={details} />}
       {choice}
     </AskCard>
   );

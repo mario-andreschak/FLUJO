@@ -527,7 +527,12 @@ export class RealChatServer {
     const agents = this.part<typeof import('@/backend/services/enduringAgents')>('backend/services/enduringAgents');
     for (const { id } of await agents.listPersonas()) await agents.inspectAndReconcilePersonaRuntime(id);
     await agents.startPersonaFlowDispatcher();
-    await this.part<typeof import('@/backend/services/pendingInputs/goOnAfterRestart')>('backend/services/pendingInputs/goOnAfterRestart')
-      .goOnAfterRestart({ full: true });
+    await this.goOnWithLeftWork({ full: true });
+  }
+
+  /** What FLUJO does after its start, and then once a minute. */
+  goOnWithLeftWork(options = { full: false }): Promise<void> {
+    return this.part<typeof import('@/backend/services/pendingInputs/goOnAfterRestart')>('backend/services/pendingInputs/goOnAfterRestart')
+      .goOnAfterRestart(options);
   }
 }

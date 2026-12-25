@@ -43,7 +43,6 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { GET, PATCH, POST, DELETE } from '@/app/v1/chat/conversations/[conversationId]/goal/route';
 import { POST as CANCEL } from '@/app/v1/chat/conversations/[conversationId]/cancel/route';
 import { loadChatGoal, mutateChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
-import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { checkChatGoal, ensureChatGoalListener, scheduleChatGoalCheck, type ChatGoalCheck } from '@/backend/services/chatGoals/chatGoalRuntime';
 import { isAnythingAtWork } from '@/backend/services/stayAwake/atWork';
 import { getFlowRunEventBus, isFlowSignalEvent } from '@/backend/services/scheduler/flowRunEventBus';
@@ -392,12 +391,10 @@ describe('goals in a chat with an agent', () => {
     const id = 'chat-tonight';
     agentFlow(id);
     planner = () => ({ status: 429, message: 'Too many requests', headers: { 'retry-after': '18000' } });
-    const turn = personTurn(id, 'Hello');
-    await waitUntil(() => chatRunOf(id)?.retryAt !== undefined, { waitingFor: 'the chat to wait for its AI' });
-    await Promise.race([turn, new Promise((resolve) => setTimeout(resolve, 500))]);
+    await personTurn(id, 'Hello');
+    expect(pausedUntil((await loadConversationState(id))!)).toBeGreaterThan(Date.now());
     expect(await isAnythingAtWork()).toBe(true);
     await CANCEL(makeLocalRequest({ body: {} }) as never, params(id));
-    await turn;
     expect(await isAnythingAtWork()).toBe(false);
   });
 

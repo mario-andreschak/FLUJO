@@ -9,7 +9,8 @@ FLUJO looks once a day whether there is a newer version. When there is one, a li
   their pages on GitHub.
 - **Later** keeps quiet for a week, or until the next version.
 - **Renew now** does the rest. You can go on working while the new version is fetched, and **Stop** ends that. FLUJO then
-  starts again by itself, and the page comes back where you were. A page in which you typed something that is not saved yet
+  starts again by itself, chats that are working [go on afterwards](../architecture/goes-on-by-itself.md), and the page
+  comes back where you were. A page in which you typed something that is not saved yet
   stays as it is and says that another version runs now, so you decide when to load it again.
 
 ## How renewing works

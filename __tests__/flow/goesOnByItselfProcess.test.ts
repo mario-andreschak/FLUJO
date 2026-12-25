@@ -191,7 +191,7 @@ class Round {
   }
 
   isDone({ seen }: Flujo): boolean {
-    return this.chats.every((chat) => seen[chat]?.status === 'completed');
+    return this.chats.every((chat) => seen[chat]?.status === 'completed' && seen[chat].listed === 'completed');
   }
 
   /** One life of FLUJO, or of several with the same folder. True when the work came to its end in it. */
@@ -200,13 +200,13 @@ class Round {
     await waitUntil(() => flujos.every(({ started, failed, child }) => started || failed || child.exitCode !== null), { waitingFor: 'FLUJO to start', timeoutMs: 60_000 });
     const [end, stuckAt] = [Date.now() + lifeMs, Date.now() + 60_000];
     await waitUntil(async () => {
-      if (Date.now() >= end || flujos.some((flujo) => this.isDone(flujo))) return true;
+      if (Date.now() >= end || flujos.every((flujo) => this.isDone(flujo))) return true;
       if (Date.now() > stuckAt) this.fail('Nothing goes on any more', flujos[0]);
       if (atOnce === 1) this.look(flujos[0]);
       await this.answer(flujos[0]);
       return false;
     }, { waitingFor: 'the end of this FLUJO' });
-    const last = flujos.find((flujo) => this.isDone(flujo));
+    const last = flujos.every((flujo) => this.isDone(flujo)) ? flujos[0] : undefined;
     await Promise.all(flujos.map(({ child }) => kill(child)));
     this.story.push(`killed after ${(await sentKeys()).at(-1)}`);
     if (last) await this.check(last);
@@ -216,10 +216,9 @@ class Round {
   private async check(flujo: Flujo): Promise<void> {
     const sent = await sentKeys();
     for (const chat of this.chats) {
-      const { messages, listed } = flujo.seen[chat];
+      const { messages } = flujo.seen[chat];
       const keys = sent.filter((key) => key.startsWith(`${chat}/`)).map((key) => key.split('/')[1]).sort();
       if (keys.join() !== '1,2,3,4,5,6,7,8,9') this.fail(`${chat} sent ${keys}`, flujo);
-      expect(listed).toBe('completed');
       expect(messages.filter(({ role, flujoNotice }) => role === 'user' && !flujoNotice)).toHaveLength(1);
       expect(messages.at(-1)).toMatchObject({ role: 'assistant', content: `Everything of ${chat} is done.` });
       expect(messages.flatMap(({ content }) => /note\.$/.test(String(content)) ? [content] : [])).toEqual(['First note.', 'Second note.']);

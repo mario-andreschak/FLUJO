@@ -318,6 +318,8 @@ export interface ChatRun {
   steps: StepLine[];
   /** Set while the AI does not answer and FLUJO waits before it asks again. */
   retryAt?: number;
+  /** What came back instead of the answer, word for word. */
+  aiSaid?: string;
 }
 
 /**
