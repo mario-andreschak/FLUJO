@@ -26,6 +26,14 @@ The **Expert** graph gives you branching, loops, handoffs and reusable subflows.
 
 [Build flows](../features/flows/README.md) · [Run and debug](../features/flows/running-flows.md)
 
+## Let several talk it over
+
+Choose **New chat**, press the name of the AI in the message box, then **Meeting**. Two AIs take part already: write what it is about and press **Start the meeting**. **Add somebody** brings in agents, agents with memory, other AIs and those of your other machines; **More** says who leads and how they decide.
+
+A meeting is a chat like any other. Everybody speaks once in a round, and you can write at any time, to **Everybody** or to one of them. Somebody who cannot answer does not hold the others up. **Details** shows who takes part, votes, small groups and your own notes, and changes them while the meeting runs. At the end, **One more round** goes on and **New meeting about this** begins the next one.
+
+Find all of them with **More for the chat list → All meetings**. What they agree on is a discussion, not checked work.
+
 ## Schedule work after a manual run succeeds
 
 Open **Automations** in the left column, then choose **New automation**. Say when it should start (at a set time, when files or a website change, when an app reports something or has something new, when another agent is done, or when another program asks for it), pick the agent and write the message it gets. **Run now** tries it, and **Last runs** shows how it went.

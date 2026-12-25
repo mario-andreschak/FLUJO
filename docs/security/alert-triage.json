@@ -226,17 +226,6 @@
     },
     {
       "source": "code-scanning",
-      "number": 397,
-      "rule": "js/http-to-file-access",
-      "location": "scripts/meeting-transcript-browser-acceptance.mjs",
-      "decision": "false-positive",
-      "flagged": "JSON.stringify(receipt, null, 2)",
-      "reason": "The flagged expression JSON.stringify(receipt, null, 2) writes the receipt of the meeting transcript browser check, receipt.json, into the evidence folder of that run. Values the local test FLUJO answered are only data in it. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
-      "reviewed": "2026-12-24",
-      "revisitBy": "2027-06-21"
-    },
-    {
-      "source": "code-scanning",
       "number": 398,
       "rule": "js/http-to-file-access",
       "location": "scripts/persona-goal-runtime-read-acceptance.mjs",
