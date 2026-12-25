@@ -18,6 +18,7 @@ export const CONVERSATION_SEARCH_WORKER_SOURCE = String.raw`'use strict';
 const { parentPort, workerData } = require('node:worker_threads');
 const fs = require('node:fs');
 const path = require('node:path');
+const { randomUUID } = require('node:crypto');
 const { setImmediate: nextTurn, setTimeout: sleep } = require('node:timers/promises');
 const { getHeapStatistics } = require('node:v8');
 
@@ -463,6 +464,39 @@ function inThisIndex() {
   };
 }
 
+/** Another FLUJO with this folder began to read the same chat. */
+class Taken extends Error {}
+const TAKEN = 'read by ';
+
+/**
+ * The chat belongs to the one that began to read it last, until its mark says what was read. Each step looks whether
+ * it is still so: two that read a chat at the same time would take messages away that the other one just added.
+ */
+function take(id, inIndex) {
+  const mine = TAKEN + randomUUID();
+  const { number } = inIndex(() => sql('INSERT INTO chat(id, mark) VALUES(?, ?) ON CONFLICT(id) DO UPDATE SET mark=excluded.mark RETURNING number').get(id, mine));
+  return {
+    number,
+    inChat: step => inIndex(() => {
+      if (sql('SELECT mark FROM chat WHERE number=?').get(number)?.mark !== mine) throw new Taken();
+      return step();
+    }),
+  };
+}
+
+/** Waits for the other FLUJO that reads this chat, for as long as it goes on to write. */
+async function untilRead(id, inIndex, between) {
+  for (let writes, last = Date.now(); Date.now() - last < TRY_AGAIN_MS; await sleep(CATCH_UP_MS / 4)) {
+    await between();
+    const { mark, now } = inIndex(() => ({
+      mark: sql('SELECT mark FROM chat WHERE id=?').get(id)?.mark, now: sql('PRAGMA data_version').get().data_version,
+    }));
+    if (!mark?.startsWith(TAKEN)) return;
+    if (now !== writes) last = Date.now();
+    writes = now;
+  }
+}
+
 function removeMessage(key) {
   sql('DELETE FROM letters WHERE rowid=?').run(key);
   sql('DELETE FROM signs WHERE rowid=?').run(key);
@@ -530,16 +564,10 @@ async function removeMessages(inIndex, where, value) {
   }
 }
 
-async function forget(id, inIndex) {
-  const chat = known.get(id);
-  if (!chat) return;
-  known.delete(id);
-  inIndex(() => {
-    sql('UPDATE chat SET mark=NULL WHERE number=?').run(chat.number);
-    sql('DELETE FROM part WHERE chat=?').run(chat.number);
-  });
-  await removeMessages(inIndex, 'chat', chat.number);
-  inIndex(() => sql('DELETE FROM chat WHERE number=?').run(chat.number));
+async function forget({ number, inChat }) {
+  inChat(() => sql('DELETE FROM part WHERE chat=?').run(number));
+  await removeMessages(inChat, 'chat', number);
+  inChat(() => sql('DELETE FROM chat WHERE number=?').run(number));
 }
 
 /** Gives some unused pages back to the disk. A tenth of the file may stay unused: the next messages need it. */
@@ -560,66 +588,86 @@ async function look(id, between) {
       known.get(id).isCurrent = true;
       return;
     }
+    const there = inIndex(() => sql('SELECT number, mark FROM chat WHERE id=?').get(id));
+    if (mark && there?.mark === mark) {
+      known.set(id, { ...there, isCurrent: true });
+      return;
+    }
     const parts = mark && files.parts();
-    if (!parts) return forget(id, inIndex);
-    const { number: chatNumber, before, same } = inIndex(() => {
-      const { number } = sql('INSERT INTO chat(id) VALUES(?) ON CONFLICT(id) DO UPDATE SET id=excluded.id RETURNING number').get(id);
-      const before = sql('SELECT number, name, start, next, read FROM part WHERE chat=?').all(number);
-      const sizes = new Map(parts.map(({ name, logSize }) => [name, logSize]));
-      const same = new Map(before.filter(({ name, read }) => sizes.has(name) && !(read > sizes.get(name))).map(part => [part.name, part]));
-      // From here on other parts may take the messages of one that goes away, so it must not count as whole any more.
-      for (const part of before) if (same.get(part.name) !== part) sql('UPDATE part SET name=NULL WHERE number=?').run(part.number);
-      return { number, before, same };
-    });
-    const chat = Object.assign(known.get(id) ?? { mark: null }, { number: chatNumber });
-    known.set(id, chat);
-    const live = new Set([...same.values()].map(({ number }) => number));
-    const told = new Set();
-    let done = 0, isWhole = true;
-    for (const part of parts.toReversed()) {
-      const there = same.get(part.name), moved = part.start - (there?.start ?? part.start);
-      if (moved !== 0) {
-        inIndex(() => {
-          sql('UPDATE message SET place=place+? WHERE part=?').run(moved, there.number);
-          sql('UPDATE part SET start=?, next=next+? WHERE number=?').run(part.start, moved, there.number);
-        });
+    if (!parts) known.delete(id);
+    if (!parts && !there) return;
+    const taken = take(id, inIndex);
+    try {
+      if (!parts) return await forget(taken);
+      if (await readInto(id, taken, { files, mark, parts }, between)) return;
+    } catch (error) {
+      if (error instanceof NoIndex) throw error;
+      if (!(error instanceof Taken)) {
+        taken.inChat(() => sql('UPDATE chat SET mark=NULL WHERE number=?').run(taken.number));
+        throw error;
       }
-      if (!there || there.read < part.logSize) {
-        const piece = await part.read(there?.read);
-        if (!piece) { files.lose(part.name); isWhole = false; break; }
-        const next = there ? there.next + moved : part.start;
-        const entries = entriesOf(piece.messages, next).filter(entry => !told.has(entry.id));
-        for (const entry of entries) told.add(entry.id);
-        for (const messageId of piece.removed) told.add(messageId);
-        const number = there?.number
-          ?? Number(inIndex(() => sql('INSERT INTO part(chat, start) VALUES(?, ?)').run(chat.number, part.start)).lastInsertRowid);
-        live.add(number);
-        for (let at = 0; at < piece.removed.length; at += ROWS_AT_ONCE) {
-          inIndex(() => removeMessagesOf(chat.number, piece.removed.slice(at, at + ROWS_AT_ONCE)));
-          await between();
-        }
-        let added = 0;
-        for (const step of stepsOf(entries)) {
-          inIndex(() => addMessages(chat.number, number, step, live));
-          added += step.length;
-          progress.set(id, (done + added / entries.length) / parts.length);
-          await between();
-        }
-        inIndex(() => sql('UPDATE part SET name=?, next=?, read=? WHERE number=?')
-          .run(part.name, next + piece.messages.length, piece.end ?? null, number));
-      }
-      progress.set(id, ++done / parts.length);
+      await untilRead(id, inIndex, between);
     }
-    if (!isWhole) continue;
-    for (const { number } of before) {
-      if (live.has(number)) continue;
-      await removeMessages(inIndex, 'part', number);
-      inIndex(() => sql('DELETE FROM part WHERE number=?').run(number));
-    }
-    inIndex(() => sql('UPDATE chat SET mark=? WHERE number=?').run(mark, chat.number));
-    Object.assign(chat, { mark, isCurrent: true });
-    return;
   }
+}
+
+/** Answers false when a file of the chat was not there any more. */
+async function readInto(id, { number: chatNumber, inChat: inIndex }, { files, mark, parts }, between) {
+  const { before, same } = inIndex(() => {
+    const before = sql('SELECT number, name, start, next, read FROM part WHERE chat=?').all(chatNumber);
+    const sizes = new Map(parts.map(({ name, logSize }) => [name, logSize]));
+    const same = new Map(before.filter(({ name, read }) => sizes.has(name) && !(read > sizes.get(name))).map(part => [part.name, part]));
+    // From here on other parts may take the messages of one that goes away, so it must not count as whole any more.
+    for (const part of before) if (same.get(part.name) !== part) sql('UPDATE part SET name=NULL WHERE number=?').run(part.number);
+    return { before, same };
+  });
+  const chat = Object.assign(known.get(id) ?? { mark: null }, { number: chatNumber });
+  known.set(id, chat);
+  const live = new Set([...same.values()].map(({ number }) => number));
+  const told = new Set();
+  let done = 0;
+  for (const part of parts.toReversed()) {
+    const there = same.get(part.name), moved = part.start - (there?.start ?? part.start);
+    if (moved !== 0) {
+      inIndex(() => {
+        sql('UPDATE message SET place=place+? WHERE part=?').run(moved, there.number);
+        sql('UPDATE part SET start=?, next=next+? WHERE number=?').run(part.start, moved, there.number);
+      });
+    }
+    if (!there || there.read < part.logSize) {
+      const piece = await part.read(there?.read);
+      if (!piece) { files.lose(part.name); return false; }
+      const next = there ? there.next + moved : part.start;
+      const entries = entriesOf(piece.messages, next).filter(entry => !told.has(entry.id));
+      for (const entry of entries) told.add(entry.id);
+      for (const messageId of piece.removed) told.add(messageId);
+      const number = there?.number
+        ?? Number(inIndex(() => sql('INSERT INTO part(chat, start) VALUES(?, ?)').run(chat.number, part.start)).lastInsertRowid);
+      live.add(number);
+      for (let at = 0; at < piece.removed.length; at += ROWS_AT_ONCE) {
+        inIndex(() => removeMessagesOf(chat.number, piece.removed.slice(at, at + ROWS_AT_ONCE)));
+        await between();
+      }
+      let added = 0;
+      for (const step of stepsOf(entries)) {
+        inIndex(() => addMessages(chat.number, number, step, live));
+        added += step.length;
+        progress.set(id, (done + added / entries.length) / parts.length);
+        await between();
+      }
+      inIndex(() => sql('UPDATE part SET name=?, next=?, read=? WHERE number=?')
+        .run(part.name, next + piece.messages.length, piece.end ?? null, number));
+    }
+    progress.set(id, ++done / parts.length);
+  }
+  for (const { number } of before) {
+    if (live.has(number)) continue;
+    await removeMessages(inIndex, 'part', number);
+    inIndex(() => sql('DELETE FROM part WHERE number=?').run(number));
+  }
+  inIndex(() => sql('UPDATE chat SET mark=? WHERE number=?').run(mark, chat.number));
+  Object.assign(chat, { mark, isCurrent: true });
+  return true;
 }
 
 /** A chat that cannot be read now, for example because somebody holds its file, keeps nobody waiting and is tried again. */
