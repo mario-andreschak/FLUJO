@@ -1,5 +1,4 @@
 import type { ChatRunStatus, ConversationListItem } from './chatPage';
-import type { NormalizedChatError } from './execution/errors';
 import type { RecoveryRecord } from './execution/events';
 import type { FlowInvocationSource } from './execution/invocation';
 
@@ -49,9 +48,5 @@ export interface ConversationSummary {
   /** The chat of a meeting: up to which of its events it stands here. */
   meetingHeardUpTo?: number;
   meetingFrom?: MeetingOrigin;
-  lastError?: {
-    message: string;
-    code?: string;
-    errorClass?: NormalizedChatError['errorClass'];
-  };
+  lastError?: ConversationListItem['lastError'];
 }

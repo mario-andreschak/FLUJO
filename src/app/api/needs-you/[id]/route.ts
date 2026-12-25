@@ -69,6 +69,7 @@ async function answerOnMachine(machineId: string, id: string, answer: MatterAnsw
  *   form:     { "action": "submit", "content": {...} }, "done" (a link), "decline" or "cancel"
  *   approval: "approve", "always" (allow it here from now on, where it is one of the `actions`),
  *             or "reject" with an optional { "reason" }: a word to the AI
+ *   decision: "retry" (the work that ended goes on) or "put-away" (it stays as it is)
  *   task:     "approve" | "submit" with { "digest", "value"? }, or "reject" | "decline"
  * The answer is saved before this replies; the chat goes on by itself. The first answer
  * counts and is the one in the reply; `by` names the machine it was given on, when that is

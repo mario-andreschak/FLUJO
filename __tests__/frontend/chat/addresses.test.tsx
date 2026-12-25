@@ -51,6 +51,27 @@ test('the address of a chat opens it, and going back and forward changes the cha
   expect(question()).toBeInTheDocument();
 });
 
+test('what waits for the person can be read and answered in full where a new chat begins', async () => {
+  const stand = server();
+  stand.ask('garden', 'garden~ended', {
+    kind: 'decision', text: '401', actions: ['retry', 'put-away'], options: { error: { message: '401 bad key', errorClass: 'authentication' } },
+  });
+  stand.ask('boss', 'many', {
+    kind: 'approval', text: 'run_workflow', actions: ['approve', 'reject'],
+    options: { tool: 'run_workflow', arguments: JSON.stringify({ script: "export const meta = { name: 'Check the shop', description: 'Reads it all' }" }) },
+  });
+  await openAt('/', stand);
+  const failed = within(await screen.findByRole('region', { name: 'The AI did not accept your sign-in' }));
+  fireEvent.click(failed.getByRole('button', { name: 'Details' }));
+  expect(failed.getByText(/401 bad key/)).toBeVisible();
+  fireEvent.click(failed.getByRole('button', { name: 'Details' }));
+  expect(failed.queryByText(/401 bad key/)).toBeNull();
+  fireEvent.click(failed.getByRole('button', { name: 'Put away' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'The AI did not accept your sign-in' })).toBeNull());
+  fireEvent.click(screen.getByRole('button', { name: /whole/i }));
+  expect(screen.getByText(/export const meta/)).toBeVisible();
+});
+
 test('a link to a message shows which one is meant', async () => {
   const coloured: Element[] = [];
   jest.spyOn(Element.prototype, 'animate').mockImplementation(function colour(this: Element) {

@@ -244,6 +244,10 @@ svg.chevron {
   border-left: 1px solid var(--line);
 }
 
+.opened > button {
+  justify-self: start;
+}
+
 .keys {
   margin: 0;
   padding-inline-start: 20px;

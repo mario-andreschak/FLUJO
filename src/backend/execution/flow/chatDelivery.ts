@@ -249,13 +249,14 @@ async function take(
   return found.state;
 }
 
-async function freePlace(chat: string, message: FlujoChatMessage, signal: AbortSignal): Promise<FlowRunAdmissionPermit> {
+/** Waits until FLUJO has room for work with these messages. */
+export async function freePlace(chat: string, messages: FlujoChatMessage[], signal?: AbortSignal): Promise<FlowRunAdmissionPermit> {
   for (;;) {
     try {
       return await acquireFlowRunAdmissionWhenAvailable(
-        { conversationId: chat, messages: [message] }, { deadline: Date.now() + chatAdmissionWaitMs(), signal });
+        { conversationId: chat, messages }, { deadline: Date.now() + chatAdmissionWaitMs(), signal });
     } catch (error) {
-      if (signal.aborted || !isFlowRunPressureError(error) || error.code === 'FLOW_RUN_INPUT_INVALID') throw error;
+      if (signal?.aborted || !isFlowRunPressureError(error) || error.code === 'FLOW_RUN_INPUT_INVALID') throw error;
     }
   }
 }
@@ -284,7 +285,7 @@ async function answerAgent(chat: string, state: SharedState, waiting: WaitingMes
 
 /** Works on a message in a run of its own. False when it was not its turn any more. */
 async function runWith(chat: string, waiting: WaitingMessage, message: FlujoChatMessage, stop: AbortSignal): Promise<boolean> {
-  const permit = await freePlace(chat, message, stop);
+  const permit = await freePlace(chat, [message], stop);
   const { runFlow } = await import('./runFlow');
   return withFlowRunAdmission(permit, () => withConversationExecutionLock(chat, async () => {
     const state = await take(chat, waiting, undefined, stop);
