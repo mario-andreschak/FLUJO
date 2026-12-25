@@ -17,6 +17,12 @@ are about 20 ms. `__tests__/ultrateam/teamRunner.test.ts` failed that way on a
 busy machine. The rule reports those loops; `waitUntil` waits as long as the test
 may run.
 
+A browser check that measures places right after it opened a menu or changed the
+size of the window sees them on their way: the menu still slides in, or the column
+beside the talk is not back yet (both seen on December 25, 2026). Measure and
+compare together in `expect(async () => { ... }).toPass()`, or wait until the
+movement has ended.
+
 The lint rule covers every file under `__tests__`, new folders included
 (#1627). The few real pauses left (a model's token pace, an endurance run, a
 retry of an OS check) each carry an `eslint-disable-next-line` with the reason.
