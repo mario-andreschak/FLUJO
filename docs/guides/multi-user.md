@@ -86,7 +86,7 @@ gets the value as a setting.
 - What the owner or an admin saves is agreed to by that. So is everything that
   was in use when FLUJO got this rule, or when the workspace became a team's.
 - When a member uses the value at a new address, it waits. The owner sees on
-  the pages Apps, AI models and Settings who wants to use which value, in which
+  the page Apps or AI models, and in Settings, who wants to use which value, in which
   app and at which address, and answers once with yes or no. Until then the app
   or model says that the value waits.
 - Another address of the same app asks again. A no can be changed in Settings.

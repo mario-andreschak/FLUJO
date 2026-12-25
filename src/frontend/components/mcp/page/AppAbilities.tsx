@@ -5,6 +5,7 @@ import { Stack, Typography } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
+import { appThatNeedsRight } from '@/shared/types/mcp/appUse';
 import { mcpAppsEnabled, mcpSkillsEnabled } from '@/shared/utils/mcpClientFeatures';
 import AbilityList, { roomFor } from './AbilityList';
 import AppFile from './AppFile';
@@ -51,7 +52,7 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
       )}
       {isOff && <Typography color="textSecondary">{t('apps.abilities.off')}</Typography>}
       {isAsked && !value && <Typography role="status" color="textSecondary" sx={{ minHeight: roomFor(status?.toolCount ?? 0) }}>{t('common.loading')}</Typography>}
-      {value?.failed && (
+      {value?.failed && appThatNeedsRight(value.failed) === undefined && (
         <div role="alert">
           <Typography color="textSecondary">{t('apps.abilities.failed')}</Typography>
           <PlainText>{value.failed}</PlainText>

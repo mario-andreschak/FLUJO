@@ -1,6 +1,7 @@
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
+import { waitingValueIn } from '@/shared/types/valuePlaces';
 import { missingRequiredValues } from '@/utils/mcp/values';
 
 export type AppConfig = MCPServerConfig;
@@ -13,6 +14,8 @@ export type AppState =
   | { kind: 'notInstalled'; isUpdate: boolean }
   | { kind: 'signIn'; isAgain: boolean }
   | { kind: 'needsValues'; names: string[] }
+  /** A shared value may not go to its address yet. It starts by itself after the yes. */
+  | { kind: 'waitsForYes'; value: string; name: string; address: string }
   | { kind: 'broken'; reason?: string; output?: string; errorCode?: string };
 
 /** Nothing is said about an app FLUJO has not asked yet. */
@@ -32,13 +35,17 @@ export function stateOf(app: AppConfig, status: AppStatus | undefined, isStartin
       const names = missingRequiredValues(app);
       return names.length ? { kind: 'needsValues', names } : { kind: 'signIn', isAgain: 'oauthTokens' in app && app.oauthTokens !== undefined };
     }
-    default: return { kind: 'broken', reason: status.message, output: status.stderrOutput, errorCode: status.errorCode };
+    default: {
+      const waiting = waitingValueIn(status.message ?? '');
+      return waiting ? { kind: 'waitsForYes', ...waiting }
+        : { kind: 'broken', reason: status.message, output: status.stderrOutput, errorCode: status.errorCode };
+    }
   }
 }
 
 /** The person has something to do before the app works. */
 export const isInTrouble = (state: AppState | undefined): boolean =>
-  state !== undefined && ['signIn', 'needsValues', 'broken', 'notInstalled', 'startUnknown'].includes(state.kind);
+  state !== undefined && ['signIn', 'needsValues', 'waitsForYes', 'broken', 'notInstalled', 'startUnknown'].includes(state.kind);
 
 export const nameOfApp = (app: Pick<AppConfig, 'name' | 'shownName'>): string => app.shownName || app.name;
 

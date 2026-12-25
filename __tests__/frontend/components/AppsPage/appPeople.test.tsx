@@ -1,7 +1,8 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { mcpService } from '@/frontend/services/mcp';
-import type { AppForPeople } from '@/shared/types/mcp/appUse';
+import { needsRightText, type AppForPeople } from '@/shared/types/mcp/appUse';
+import { valueWaitsText } from '@/shared/types/valuePlaces';
 import { app } from './app';
 import { renderPage } from './appsPage';
 
@@ -29,6 +30,23 @@ describe('who may use an app', () => {
     openPage({ use: 'nothing' });
     expect(await screen.findByText(/This app reaches every file on the computer it runs on/)).toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: 'Let everybody here use it' })).toBeNull();
+  });
+
+  it('says it once, in the words of the person, and not in those for an agent', async () => {
+    openPage({ use: 'nothing' });
+    jest.spyOn(mcpService, 'listServerPrompts').mockResolvedValue({ prompts: [], error: needsRightText('bash') });
+    expect(await screen.findByText(/This app reaches every file on the computer it runs on/)).toBeInTheDocument();
+    expect(await screen.findByText('Finds things')).toBeInTheDocument();
+    expect(screen.queryByText(/Go on without it/)).toBeNull();
+  });
+
+  it('waits for a yes, and nothing about it is broken', async () => {
+    const place = { kind: 'app', name: 'bash', address: 'https://other.example/mcp' } as const;
+    renderPage([app('bash')], { address: '/mcp?server=bash', statuses: { bash: { status: 'error', message: valueWaitsText('CRM_KEY', place) } } });
+    expect(await screen.findAllByText('Waits for a yes')).not.toHaveLength(0);
+    expect(screen.getAllByText(/It waits for a yes from somebody who may see keys/)).not.toHaveLength(0);
+    expect(screen.queryByText('Does not start')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Let an AI look at it' })).toBeNull();
   });
 
   it('says which files the file app is for', async () => {

@@ -208,7 +208,7 @@ export default function AiModelsPage() {
         action={models.length > 0 && <MainButton data-tour="add-model" onClick={() => address.add()}>{t('aiModels.add')}</MainButton>}
       />
       <Box sx={{ mt: 3 }}>
-        <WaitingValues />
+        <WaitingValues of={['ai', 'agent']} />
         {gone && (
           <Alert severity="warning" sx={{ mb: 2 }} onClose={forgetMissing}>
             {t('aiModels.goneElsewhere', { name: nameOfModel(gone) })}

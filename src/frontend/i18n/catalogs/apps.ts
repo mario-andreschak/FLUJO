@@ -60,6 +60,7 @@ export const appsMessageRows = {
   'apps.state.signIn': ['Sign in', 'Inicia sesión', 'Anmelden', 'Connectez-vous', 'Accedi', 'Entre na conta', '需要登录'],
   'apps.state.signInAgain': ['Sign in again', 'Inicia sesión de nuevo', 'Neu anmelden', 'Reconnectez-vous', 'Accedi di nuovo', 'Entre de novo', '需要重新登录'],
   'apps.state.needsValues': ['Needs {names}', 'Necesita {names}', 'Braucht {names}', 'A besoin de {names}', 'Ha bisogno di {names}', 'Precisa de {names}', '需要 {names}'],
+  'apps.state.waitsForYes': ['Waits for a yes', 'Espera un sí', 'Wartet auf ein Ja', 'Attend un accord', 'Aspetta un sì', 'Espera um sim', '等待同意'],
   'apps.state.broken': ['Does not start', 'No se inicia', 'Startet nicht', 'Ne démarre pas', 'Non si avvia', 'Não inicia', '无法启动'],
   'apps.state.waits': ['Waits for its turn', 'Espera su turno', 'Wartet, bis sie dran ist', 'Attend son tour', 'Aspetta il suo turno', 'Espera a vez', '等待中'],
   'apps.state.notInstalled': ['Not installed yet', 'Aún no instalada', 'Noch nicht installiert', 'Pas encore installée', 'Non ancora installata', 'Ainda não instalado', '尚未安装'],
@@ -211,8 +212,10 @@ export const appsMessageRows = {
     'Ils pourront alors lire tous les fichiers de l’ordinateur sur lequel elle fonctionne, y compris ceux d’autres personnes.', 'Potranno quindi leggere tutti i file del computer su cui funziona, anche quelli di altre persone.', 'Eles poderão então ler todos os arquivos do computador em que ele funciona, também os de outras pessoas.', '之后他们可以读取它所运行的计算机上的所有文件，包括其他人的文件。',
   ],
   'apps.people.asked': [
-    '{person} wanted to use “{app}” here. It reaches every file on the computer, so an admin decides that.', '{person} quiso usar «{app}» aquí. Llega a todos los archivos del equipo, así que lo decide un administrador.', '{person} wollte hier „{app}“ benutzen. Sie erreicht jede Datei auf dem Rechner, darum entscheidet das ein Admin.',
-    '{person} a voulu utiliser « {app} » ici. Elle accède à tous les fichiers de l’ordinateur : c’est donc à un administrateur de décider.', '{person} voleva usare «{app}» qui. Raggiunge tutti i file del computer, quindi lo decide un amministratore.', '{person} quis usar “{app}” aqui. Ele alcança todos os arquivos do computador, por isso um administrador decide.', '{person} 想在这里使用“{app}”。它可以访问计算机上的所有文件，因此由管理员决定。',
+    '{person} wanted to use “{app}” here. If you let everybody here use it, they can read all files on the computer it runs on, also those of other people.', '{person} quiso usar «{app}» aquí. Si permites que todos aquí la usen, podrán leer todos los archivos del equipo en el que funciona, también los de otras personas.',
+    '{person} wollte hier „{app}“ benutzen. Wenn alle hier sie benutzen dürfen, können sie alle Dateien auf dem Rechner lesen, auf dem sie läuft, auch die von anderen Personen.', '{person} a voulu utiliser « {app} » ici. Si vous laissez tout le monde ici l’utiliser, chacun pourra lire tous les fichiers de l’ordinateur sur lequel elle fonctionne, y compris ceux d’autres personnes.',
+    '{person} voleva usare «{app}» qui. Se consenti a tutti qui di usarla, potranno leggere tutti i file del computer su cui funziona, anche quelli di altre persone.', '{person} quis usar “{app}” aqui. Se você permitir que todos aqui o usem, eles poderão ler todos os arquivos do computador em que ele funciona, também os de outras pessoas.',
+    '{person} 想在这里使用“{app}”。如果允许这里的每个人使用，他们就可以读取它所运行的计算机上的所有文件，包括其他人的文件。',
   ],
   'apps.people.notNow': ['Not now', 'Ahora no', 'Jetzt nicht', 'Pas maintenant', 'Non ora', 'Agora não', '暂不'],
 

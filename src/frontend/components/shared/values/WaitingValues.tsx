@@ -6,12 +6,14 @@ import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { answerWaitingValue, loadWaitingValues } from '@/frontend/services/sharedValues';
-import type { WaitingValue } from '@/shared/types/valuePlaces';
+import type { ValuePlace, WaitingValue } from '@/shared/types/valuePlaces';
 
 const READS_APART_MS = 2_000;
 
 /** Shared values somebody wants to send to a new place. Whoever may see stored keys says yes or no, once. */
-export default function WaitingValues({ showsRefused = false }: {
+export default function WaitingValues({ of, showsRefused = false }: {
+  /** Only values on their way to these. */
+  of?: readonly ValuePlace['kind'][];
   /** Also what got a no, to change that answer. */
   showsRefused?: boolean;
 }) {
@@ -29,7 +31,7 @@ export default function WaitingValues({ showsRefused = false }: {
       setFailed(error instanceof Error ? error.message : String(error));
     }
   };
-  const shown = waiting.filter(({ isRefused }) => showsRefused || !isRefused);
+  const shown = waiting.filter(({ kind, isRefused }) => (showsRefused || !isRefused) && (!of || of.includes(kind)));
   if (shown.length === 0) return null;
   return (
     <Box sx={{ display: 'grid', gap: 1, mb: 2 }}>

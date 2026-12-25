@@ -102,6 +102,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
         onRestart={act.onRestart}
         onNeedsClient={() => setNeedsClient(true)}
       />
+      {state?.kind === 'waitsForYes' && <Typography sx={{ overflowWrap: 'anywhere' }}>{t('values.place.waits', state)}</Typography>}
       {state?.kind === 'broken' && <AppTrouble app={app} state={state} onRestart={act.onRestart} onSave={act.onSave} />}
       <InstallationNews name={app.name} installation={installation} onInstall={() => act.onInstall('install')} onEnd={act.onEndInstallation} />
       {state?.kind === 'startUnknown' && <QuietButton onClick={() => setWantsForm(true)} sx={{ alignSelf: 'flex-start' }}>{t('apps.repository.myself')}</QuietButton>}

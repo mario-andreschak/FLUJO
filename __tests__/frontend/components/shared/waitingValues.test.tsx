@@ -26,7 +26,7 @@ describe('a shared value that waits for a yes', () => {
     }) as typeof fetch;
   });
 
-  const show = (showsRefused = false) => render(<I18nProvider><WaitingValues showsRefused={showsRefused} /></I18nProvider>);
+  const show = (showsRefused = false, of?: WaitingValue['kind'][]) => render(<I18nProvider><WaitingValues of={of} showsRefused={showsRefused} /></I18nProvider>);
 
   it.each([['Yes, it may go there', true], ['No', false]])('names value, app, address and person, and "%s" answers once', async (button, mayGo) => {
     show();
@@ -63,6 +63,13 @@ describe('a shared value that waits for a yes', () => {
     show(true);
     fireEvent.click(await screen.findByRole('button', { name: 'Let it go there after all' }));
     await waitFor(() => expect(sent).toMatchObject([{ mayGo: true }]));
+  });
+
+  it('is asked on the page of the app or the AI it is about', async () => {
+    waiting = [asked, { ...asked, kind: 'ai', name: 'Writer' }];
+    show(false, ['ai']);
+    expect(await screen.findByText(/in “Writer”/)).toBeInTheDocument();
+    expect(screen.queryByText(/in “crm”/)).toBeNull();
   });
 
   it('is the reason on the page of an app that could not start', () => {

@@ -28,7 +28,7 @@ export default function AppRow({ app, line, state, isOpenToAll, href, isOpen, is
   const { t } = useI18n();
   const name = nameOfApp(app);
   const whyBroken = useWhyBroken();
-  const reason = state?.kind === 'broken' ? whyBroken(app, state).text : undefined;
+  const reason = state?.kind === 'broken' ? whyBroken(app, state).text : state?.kind === 'waitsForYes' ? t('values.place.waits', state) : undefined;
   return (
     <Box component="li" data-app-name={app.name}>
       <ItemRow
