@@ -57,13 +57,18 @@ async function everyAgentWithMemory(): Promise<PersonaSummary[]> {
   return found;
 }
 
-const NOBODY = { agents: [], unfinished: [] };
+export interface FoundWithMemory {
+  agents: PersonaSummary[];
+  unfinished: PersonaCreationDraft[];
+}
+
+const NOBODY: FoundWithMemory = { agents: [], unfinished: [] };
 /** An agent at work saves often. */
 const READS_APART_MS = 5_000;
 
 /** The agents with memory, and those somebody began to make. A person who may not see them has none. */
 export function useAgentsWithMemory() {
-  const [found, setFound] = useState<{ agents: PersonaSummary[]; unfinished: PersonaCreationDraft[] }>();
+  const [found, setFound] = useState<FoundWithMemory>();
   const [hasFailed, setFailed] = useState(false);
   const { readNow } = useFreshRead(
     () => Promise.all([everyAgentWithMemory(), personasService.listDrafts()]).then(

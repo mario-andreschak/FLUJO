@@ -88,7 +88,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
 
     expect(primaryLinks.map((link) => link.textContent?.trim())).toEqual([
       'AI models',
-      'Connected Apps',
+      'Apps',
       'Agents',
       'Chats',
       'Fleet',

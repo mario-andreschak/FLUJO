@@ -19,13 +19,13 @@ FLUJO is an open-source, local-first AI workspace. Save your model and app conne
 
 Your workspace is stored on your computer. Cloud models and connected services receive the requests you send them. [Privacy and workspace controls](#privacy-and-workspace-controls).
 
-[![FLUJO dashboard with AI models, Connected Apps, Agents and Talk](githubpages/film/media/walkthrough/act1-dashboard.png)](githubpages/film/media/walkthrough/act1-dashboard.png)
+[![FLUJO dashboard with AI models, Apps, Agents and Talk](githubpages/film/media/walkthrough/act1-dashboard.png)](githubpages/film/media/walkthrough/act1-dashboard.png)
 
 *Connect your AI, create an agent, then use it. Walkthrough screenshots show real FLUJO 3.46.2 screens; select an image to view it at full size.*
 
 > FLUJO feels complicated, you're missing a feature, or you're stuck? [Join Discord](https://discord.gg/KPyrjTSSat) or [open a GitHub issue](https://github.com/mario-andreschak/FLUJO/issues). **We can only improve if we know what's wrong.**
 
-[AI models](#ai-models) · [Connected Apps](#connected-apps-mcp) · [Agent Builder](#agent-builder) · [Talk & debugging](#talk-and-debugging) · [Automations](#automations) · [Meetings](#meetings--experimental) · [Agents with memory](#agents-with-memory) · [Integrations](#external-tool-integration) · [Project vision](#project-vision--soontm)
+[AI models](#ai-models) · [Apps](#apps-mcp) · [Agent Builder](#agent-builder) · [Talk & debugging](#talk-and-debugging) · [Automations](#automations) · [Meetings](#meetings--experimental) · [Agents with memory](#agents-with-memory) · [Integrations](#external-tool-integration) · [Project vision](#project-vision--soontm)
 
 <a id="-quick-install-recommended"></a>
 
@@ -75,32 +75,34 @@ Open [localhost:4200](http://localhost:4200) and keep the FLUJO server running. 
 
 [Model connections and supported logins](docs/features/models/connecting.md) · [Model settings](docs/features/models/settings.md) · [Fallback behavior](docs/features/model-fallback-policies.md)
 
-### Connected Apps (MCP)
+<a id="connected-apps-mcp"></a>
+
+### Apps (MCP)
 
 Give agents access to files, browsers, APIs and other services through the **Model Context Protocol**.
 
-- **Connect your way:** curated apps, the [MCP Registry](https://registry.modelcontextprotocol.io), a remote URL, a GitHub repository or a local command. AI-assisted setup can help configure the connection.
+- **One field for every way:** say what you need, or paste an address, a GitHub link, a command or a config. FLUJO sees what it is, offers ready-made apps and searches the open [MCP Registry](https://registry.modelcontextprotocol.io) while you type. An AI can also find an app and set it up.
 - **More than tools:** browse tools, resources and reusable prompts; configure roots and opt-in model sampling where supported.
-- **Inspect before attaching:** call tools and inspect resources from the connected server's detail view. A saved connection and a successful operation are separate checks.
-- **Interactive MCP Apps:** compatible tools can return an interface inside chat. Enable Apps for the connection; support depends on the server's declared capabilities.
+- **Inspect before attaching:** open an app, press **Try** beside a tool, look at its files and views. A saved connection and a successful operation are separate checks.
+- **Interactive MCP Apps:** compatible tools can return an interface inside chat. Support depends on the server's declared capabilities.
 - **Reuse outside FLUJO:** explicitly expose a configured server through FLUJO's local MCP proxy for another compatible client.
 
-[![Connected Apps lists six configured MCP servers, including the newly connected Desktop Commander](githubpages/film/media/walkthrough/act2-desktop-commander-connected.png)](githubpages/film/media/walkthrough/act2-desktop-commander-connected.png)
+[![The app list with six configured MCP servers (FLUJO 3.46.2), including the newly connected Desktop Commander](githubpages/film/media/walkthrough/act2-desktop-commander-connected.png)](githubpages/film/media/walkthrough/act2-desktop-commander-connected.png)
 
 <details>
 <summary>GitHub setup and the tool inspector</summary>
 
-Import a repository, install and build its server, configure its run command, then test and save the connection.
+Paste the address of a repository. FLUJO downloads it, finds out how it starts, installs and builds it, and adds the app. What it cannot find out, you enter yourself. The two pictures show FLUJO 3.46.2.
 
 [![The GitHub connection form recognizes DesktopCommanderMCP and shows its clone destination](githubpages/film/media/walkthrough/act2-github-parsed.png)](githubpages/film/media/walkthrough/act2-github-parsed.png)
 
-The tool inspector lets you browse and call a connected server's capabilities directly:
+In the details of an app you browse and call its tools directly:
 
 ![MCP tool inspector with a server's available tools and inputs](githubpages/img/mcp-tool-tester.png)
 
 </details>
 
-[Connected Apps guide](docs/features/mcp/overview.md) · [GitHub setup](docs/features/mcp/github-servers.md) · [Interactive Apps and limits](docs/features/mcp/apps.md)
+[Guide to apps](docs/features/mcp/overview.md) · [GitHub setup](docs/features/mcp/github-servers.md) · [Interactive Apps and limits](docs/features/mcp/apps.md)
 
 ### Agent Builder
 
@@ -243,7 +245,7 @@ Open **/docs** in the running app for searchable HTTP documentation with example
 ## Getting started and examples
 
 1. Install FLUJO and open **AI models → Add an AI**. Connect one and test it.
-2. Add any tools your task needs under **Connected Apps**; test an operation before attaching them.
+2. Add any tools your task needs under **Apps**; try an operation before attaching them.
 3. Open **Agents → New agent**. Describe what it should do, or start with an empty one and give its steps an AI and apps.
 4. Choose **Try it** to talk to the agent beside its steps.
 5. After a manual run succeeds, add an automation or connect an external client if your task needs it.

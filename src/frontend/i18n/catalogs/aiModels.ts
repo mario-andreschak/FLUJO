@@ -238,7 +238,6 @@ export const aiModelsMessageRows = {
   'aiModels.usedBy.one': ['Used in 1 place', 'Se usa en 1 lugar', 'An 1 Stelle benutzt', 'Utilisée à 1 endroit', 'Usata in 1 posto', 'Usada em 1 lugar', '在 1 处使用'],
   'aiModels.usedBy.other': ['Used in {count} places', 'Se usa en {count} lugares', 'An {count} Stellen benutzt', 'Utilisée à {count} endroits', 'Usata in {count} posti', 'Usada em {count} lugares', '在 {count} 处使用'],
   'aiModels.memory.label': ['How much it keeps in mind (tokens)', 'Cuánto recuerda (tokens)', 'Wie viel sie sich merkt (Token)', 'Ce qu’elle garde en tête (tokens)', 'Quanto tiene a mente (token)', 'O quanto lembra (tokens)', '可记住多少（token）'],
-  'aiModels.wholeNumber': ['Enter a whole number.', 'Escribe un número entero.', 'Gib eine ganze Zahl ein.', 'Saisissez un nombre entier.', 'Inserisci un numero intero.', 'Digite um número inteiro.', '请输入整数。'],
   'aiModels.alwaysTold.label': ['What it is always told', 'Lo que siempre se le dice', 'Was ihr immer gesagt wird', 'Ce qui lui est toujours dit', 'Che cosa le viene sempre detto', 'O que sempre é dito a ela', '始终告诉它的内容'],
   'aiModels.alwaysTold.help': [
     'Comes before the instructions of every agent and chat that uses this AI.', 'Va antes de las instrucciones de cada agente y chat que usa esta IA.',
@@ -299,14 +298,5 @@ export const aiModelsMessageRows = {
   'aiModels.agentName': ['{name} agent', 'Agente {name}', '{name}-Agent', 'Agent {name}', 'Agente {name}', 'Agente {name}', '{name} 智能体'],
 
   'aiModels.notSaved': ['This could not be saved.', 'No se pudo guardar.', 'Das konnte nicht gespeichert werden.', 'Cela n’a pas pu être enregistré.', 'Non è stato possibile salvare.', 'Não foi possível salvar.', '无法保存。'],
-  'aiModels.savesLater': [
-    'FLUJO does not answer right now. Your change is saved as soon as it does.', 'FLUJO no responde ahora. Tu cambio se guardará en cuanto responda.', 'FLUJO antwortet gerade nicht. Deine Änderung wird gespeichert, sobald es wieder antwortet.',
-    'FLUJO ne répond pas pour le moment. Votre modification sera enregistrée dès qu’il répondra.', 'FLUJO non risponde in questo momento. La modifica verrà salvata appena risponde.', 'O FLUJO não responde agora. Sua alteração será salva assim que ele responder.',
-    'FLUJO 暂时没有回应。恢复后会立即保存你的更改。',
-  ],
-  'aiModels.alsoChanging': [
-    '{names} is looking at this too. The last change counts.', '{names} también lo tiene abierto. Cuenta el último cambio.', '{names} hat das auch offen. Die letzte Änderung zählt.', '{names} l’a aussi ouvert. La dernière modification compte.',
-    'Anche {names} lo ha aperto. Vale l’ultima modifica.', '{names} também está com isto aberto. Vale a última alteração.', '{names} 也打开了此项。以最后一次更改为准。',
-  ],
   'aiModels.askFlujoChanged': ['{name} was changed.', '{name} se modificó.', '{name} wurde geändert.', '{name} a été modifié.', '{name} è stato modificato.', '{name} foi alterado.', '{name} 已更改。'],
 } as const satisfies Record<string, MessageRow>;

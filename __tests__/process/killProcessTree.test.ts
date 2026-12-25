@@ -202,16 +202,21 @@ describe('endProcessGroup', () => {
     expect(kill.mock.calls.filter(([, signal]) => signal !== 0)).toEqual([[-4242, 'SIGTERM'], [-4242, 'SIGKILL']]);
   });
 
-  // `setsid true` exits as the leader of its own group; `sleep`, its parent
-  // after `exec`, never collects it. That is a container without an init.
+  // The child ends as the leader of its own group; `sleep`, its parent after
+  // `exec`, never collects it. That is a container without an init. A child that
+  // ends before the `exec` would still be collected by the shell.
   (process.platform === 'linux' ? it : it.skip)('returns at once for a real exited process that its parent never collects', async () => {
-    const parent = spawn('sh', ['-c', 'setsid true & echo $!; exec sleep 60'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const parent = spawn('sh', ['-c', 'setsid sleep 60 & echo $!; exec sleep 60'], { stdio: ['ignore', 'pipe', 'ignore'] });
     try {
       let printed = '';
       parent.stdout!.on('data', (chunk) => { printed += chunk; });
-      await waitUntil(() => printed.includes('\n'), { waitingFor: 'the id of the exited process' });
+      await waitUntil(() => printed.includes('\n'), { waitingFor: 'the id of the child' });
       const pid = Number(printed);
-      await waitUntil(async () => (await fs.readFile(`/proc/${pid}/stat`, 'utf8')).includes(`) Z ${parent.pid} ${pid} `),
+      const stat = (of: number) => fs.readFile(`/proc/${of}/stat`, 'utf8');
+      await waitUntil(async () => (await stat(parent.pid!)).includes('(sleep)') && (await stat(pid)).includes(`(sleep) S ${parent.pid} ${pid} `),
+        { waitingFor: 'both programs to run' });
+      process.kill(pid, 'SIGKILL');
+      await waitUntil(async () => (await stat(pid)).includes(`) Z ${parent.pid} ${pid} `),
         { waitingFor: 'the process to exit' });
       await expect(endProcessGroup(pid, { graceMs: 60_000 })).resolves.toBe(true);
       expect(() => process.kill(-pid, 0)).not.toThrow();

@@ -5,6 +5,7 @@ import { createLogger } from '@/utils/logger';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
 import { MCPStreamableConfig } from '@/shared/types/mcp';
 import { createOAuthClientProvider, startOAuthAuthorization } from '@/backend/services/mcp/oauth';
+import { leaveOutUnreadableSignIn } from '@/backend/services/mcp/oauthCredentialStorage';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { requestOrigin } from '@/utils/http/requestOrigin';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -61,6 +62,7 @@ async function POST_handler(request: NextRequest) {
     // The provider mutates and persists `serverConfig` in place (see MCPOAuthClientProvider),
     // so client registration / discovery state / the authorization URL land in storage as
     // soon as auth() produces them - the route doesn't do any saving itself.
+    await leaveOutUnreadableSignIn(serverConfig);
     const provider = createOAuthClientProvider(serverConfig, redirectUri);
 
     try {

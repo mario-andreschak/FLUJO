@@ -10,13 +10,14 @@ import { rolesService } from '@/frontend/services/roles';
 import { trashService } from '@/frontend/services/trash';
 import type { PersonaCreationDraftPayload } from '@/shared/types/enduringAgent';
 import { installChangeStream } from '../../helpers/changeStream';
-import { startAfresh, type navigationOfTheWindow } from '../models/aiModelsPage';
+import { startAfresh } from '../models/aiModelsPage';
+import type { navigationOfTheWindow } from '../navigationOfTheWindow';
 import { ai, answered, app, notFound, renderAgents, template } from './agentsPage';
 import { agentOf, simpleAgent, step } from './testAgent';
 
 jest.mock('next/navigation', () => {
   let navigation: ReturnType<typeof navigationOfTheWindow> | undefined;
-  const get = () => navigation ??= jest.requireActual('../models/aiModelsPage').navigationOfTheWindow();
+  const get = () => navigation ??= jest.requireActual('../navigationOfTheWindow').navigationOfTheWindow();
   return {
     useRouter: () => get().useRouter(), usePathname: () => '/flows', useSearchParams: () => get().useSearchParams(),
   };

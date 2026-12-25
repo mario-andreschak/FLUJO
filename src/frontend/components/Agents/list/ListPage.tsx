@@ -33,6 +33,8 @@ export interface ListPageProps {
   list: ReturnType<typeof useAgents>;
   memory: ReturnType<typeof useAgentsWithMemory>;
   models: Model[] | undefined;
+  /** Being deleted right now. */
+  leaving: ReadonlySet<string>;
   actions: ForSeveral & { chat: (id: string) => void; duplicate: (id: string) => void };
 }
 
@@ -66,7 +68,7 @@ function ForChosen({ items, folders, actions, onDone }: { items: AgentItem[]; fo
 }
 
 /** Everything that can answer and work: agents, agents with memory, and those somebody began to make. */
-export default function ListPage({ navigation, list, memory, models, actions }: ListPageProps) {
+export default function ListPage({ navigation, list, memory, models, leaving, actions }: ListPageProps) {
   const { t } = useI18n();
   const [search, setSearch] = useState('');
   const [savedView, saveView] = useWorkspaceUiPreference<AgentView>('flujo-ui:agents:view', 'all');
@@ -84,8 +86,8 @@ export default function ListPage({ navigation, list, memory, models, actions }: 
       withMemory: memory.found?.agents ?? [],
       unfinished: memory.found?.unfinished ?? [],
       nameOfAi: id => names.get(id) ?? '…',
-    });
-  }, [agents, memory.found, memory.hasFailed, models]);
+    }).filter(({ id }) => !leaving.has(id));
+  }, [agents, memory.found, memory.hasFailed, models, leaving]);
   const sections = useMemo(() => sectionsOf(findItems(items ?? [], search), view, t('agents.noAi')), [items, search, view, t]);
   const folders = useMemo(() => collectFolders(items ?? [], folderOf), [items]);
 
@@ -181,7 +183,7 @@ export default function ListPage({ navigation, list, memory, models, actions }: 
             {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t(search ? 'ui.list.nothingFound' : 'agents.noneWithMemory')}</Typography>}
             <AgentList key={`${view}:${search}`} sections={sections} at={at} openId={open?.id} chosen={chosen} hrefOf={agent => navigation.hrefOf({ agent })} onSelect={select} onGoOn={goOn} />
             {chosen && (
-              <ChosenBar count={chosen.size} onAll={() => setChosen(new Set(inView.map(({ id }) => id)))} onDone={() => setChosen(undefined)}>
+              <ChosenBar count={chosen.size} onAll={inView.every(({ id }) => chosen.has(id)) ? undefined : () => setChosen(new Set([...chosen, ...inView.map(({ id }) => id)]))} onDone={() => setChosen(undefined)}>
                 <ForChosen items={items.filter(({ id }) => chosen.has(id))} folders={folders} actions={actions} onDone={() => setChosen(undefined)} />
               </ChosenBar>
             )}

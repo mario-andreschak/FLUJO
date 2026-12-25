@@ -7,15 +7,13 @@
  * - `New Chat` must go through `Chat`'s existing `createNewConversation`
  *   (flow-selection priority, conversation list/current/detail updates and
  *   error handling included) rather than re-implementing the POST.
- * - `MCP App` must go through the existing MCP Apps dashboard / Tool Tester on
- *   `/mcp` rather than reading or invoking anything itself.
  *
  * Two transports are needed because a page can be either *not mounted yet*
  * (the menu was used from another route) or *already on screen* (the menu was
  * used while the target page is mounted, where a `router.push` of the same
  * pathname does not remount anything):
  *
- * - a one-shot **route intent** (`/chat?new=<token>`, `/mcp?app=…`) consumed on
+ * - a one-shot **route intent** (`/chat?new=<token>`) consumed on
  *   mount, and
  * - a one-shot **window event** for the already-mounted case.
  *
@@ -25,27 +23,16 @@
  */
 
 export const NEW_CHAT_PARAM = 'new';
-export const MCP_APP_PARAM = 'app';
-export const MCP_APP_URI_PARAM = 'appUri';
-/** Param carrying the one-shot token of an `?app=` route intent. */
-export const MCP_APP_TOKEN_PARAM = 'appToken';
 
 export const NEW_CHAT_EVENT = 'flujo:quick-action-new-chat';
-export const OPEN_MCP_APP_EVENT = 'flujo:quick-action-open-mcp-app';
-
-/** Target of an `MCP App` quick action: an app to preview, or a linked tool. */
-export interface McpAppQuickAction {
-  serverName: string;
-  /** `ui://…` resource of the app to preselect in the MCP Apps dashboard. */
-  uri?: string;
-  /** Linked tool to open in the existing Tool Tester (never invoked here). */
-  toolName?: string;
-}
 
 /** A concrete app View that the persistent app-shell host can start directly. */
-export interface GlobalMcpAppLaunchRequest extends McpAppQuickAction {
-  /** Global launch always targets a discovered app resource, never Tool Tester. */
+export interface GlobalMcpAppLaunchRequest {
+  serverName: string;
+  /** The `ui://…` view to show. */
   uri: string;
+  /** The tool that belongs to the view. */
+  toolName?: string;
 }
 
 // The app-shell host is loaded asynchronously. A click made before its effect
@@ -95,20 +82,6 @@ export function newChatPath(token: string): string {
   return `/chat?${NEW_CHAT_PARAM}=${encodeURIComponent(token)}`;
 }
 
-/** Route intent that opens the MCP Apps dashboard on a specific app. */
-export function mcpAppPath(request: McpAppQuickAction, token: string): string {
-  // A linked tool reuses the pre-existing one-shot tool-tester deep link
-  // (`?server=&tool=`) that `MCPServerManager` already consumes, so quick
-  // actions add no second tool path (and no invocation path at all).
-  if (request.toolName) {
-    return `/mcp?server=${encodeURIComponent(request.serverName)}&tool=${encodeURIComponent(request.toolName)}`;
-  }
-  const params = new URLSearchParams({ [MCP_APP_PARAM]: request.serverName });
-  if (request.uri) params.set(MCP_APP_URI_PARAM, request.uri);
-  params.set(MCP_APP_TOKEN_PARAM, token);
-  return `/mcp?${params.toString()}`;
-}
-
 function emit<T>(name: string, detail: T): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent<T>(name, { detail }));
@@ -129,23 +102,6 @@ export function subscribeNewChatRequests(handler: (token: string) => void): () =
   return subscribe<{ token?: string } | undefined>(NEW_CHAT_EVENT, (detail) => {
     if (detail?.token) handler(detail.token);
   });
-}
-
-export function emitOpenMcpApp(request: McpAppQuickAction, token: string): void {
-  emit(OPEN_MCP_APP_EVENT, { ...request, token });
-}
-
-export function subscribeOpenMcpApp(
-  handler: (request: McpAppQuickAction, token: string) => void,
-): () => void {
-  return subscribe<(McpAppQuickAction & { token?: string }) | undefined>(
-    OPEN_MCP_APP_EVENT,
-    (detail) => {
-      if (!detail?.serverName || !detail.token) return;
-      const { token, ...request } = detail;
-      handler(request, token);
-    },
-  );
 }
 
 /** Start/focus an MCP App in the persistent app-shell surface. */

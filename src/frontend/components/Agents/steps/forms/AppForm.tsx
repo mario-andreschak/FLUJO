@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import ToolParameterPresetsEditor from '@/frontend/components/mcp/ToolParameterPresetsEditor';
-import RootsManager from '@/frontend/components/mcp/MCPServerManager/Modals/ServerModal/tabs/ConfigureTab/RootsManager';
+import RootsManager from '@/frontend/components/mcp/RootsManager';
 import { Field, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useServerTools } from '@/frontend/hooks/useServerTools';

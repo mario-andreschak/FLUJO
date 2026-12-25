@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { v4 as uuidv4 } from 'uuid';
 import { Alert } from '@mui/material';
+import { Failed } from '@/frontend/chat/setup/Failed';
 import { useSetupServices } from '@/frontend/chat/setup/services';
 import { useLoaded } from '@/frontend/chat/setup/useLoaded';
 import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
@@ -25,7 +26,7 @@ import ChangeAiSheet, { type ChangedAgent } from './list/ChangeAiSheet';
 import ListPage from './list/ListPage';
 import AgentPage from './page/AgentPage';
 import { useAgentsAddress } from './useAgentsAddress';
-import { useAgents, useAgentsWithMemory, useAis, useApps } from './useAgentsData';
+import { useAgents, useAgentsWithMemory, useAis, useApps, type FoundWithMemory } from './useAgentsData';
 
 interface Undo {
   id: string;
@@ -33,15 +34,19 @@ interface Undo {
   run: () => Promise<unknown>;
 }
 
-const deleteOne = async ({ id, kind }: AgentItem) => {
-  if (kind === 'memory') return { trashId: (await personasService.delete(id)).id };
-  if (kind === 'unfinished') {
-    const entry = await personasService.deleteDraft(id);
-    return entry && { trashId: entry.id };
+const messageFrom = (error: unknown) => error instanceof Error ? error.message : String(error);
+const deleteOne = async (id: string, withMemory?: FoundWithMemory) => {
+  const isAgent = withMemory?.agents.some(agent => agent.id === id);
+  if (!isAgent && !withMemory?.unfinished.some(draft => draft.id === id)) {
+    const { deleted, error } = await flowService.deleteFlow(id);
+    return { deleted, error };
   }
-  const answer = await flowService.deleteFlow(id);
-  if (!answer.success) throw new Error(answer.error);
-  return answer.deleted;
+  try {
+    const entry = await (isAgent ? personasService.delete(id) : personasService.deleteDraft(id));
+    return { deleted: entry && { trashId: entry.id } };
+  } catch (error) {
+    return { error: messageFrom(error) };
+  }
 };
 
 /** All agents, the page of one, and the ways to a new one. What is open stands in the address. */
@@ -61,19 +66,26 @@ export default function AgentsPage() {
   const [sharing, setSharing] = useState<string[]>();
   const [trash, setTrash] = useState<{ kind: string; onRestored: () => void }>();
   const [undos, setUndos] = useState<Undo[]>([]);
-  const [failed, setFailed] = useState<string>();
+  const [failed, setFailed] = useState<{ text: string; reason: string }>();
   const [ready, setReady] = useState<{ id: string; name: string }>();
 
   const readAgain = async () => { await Promise.all([list.readAgain(), memory.readAgain()]); };
-  const deletion = useDeletion({ deleteOne, nameOf: ({ name }: AgentItem) => name || t('agents.noName'), severalText: count => tp('agents.deletedSeveral', count), reload: readAgain });
+  const deletion = useDeletion({
+    idOf: ({ id }: AgentItem) => id,
+    nameOf: ({ name }: AgentItem) => name || t('agents.noName'),
+    deleteOne: id => deleteOne(id, memory.found),
+    severalText: ({ length }) => tp('agents.deletedSeveral', length),
+    failedText: t('trash.deleteFailed'),
+    reload: readAgain,
+  });
   const offerUndo = (message: ReactNode, run: Undo['run']) => setUndos(shown => [...shown, { id: uuidv4(), message, run }]);
   const dismiss = (id: string) => { setUndos(shown => shown.filter(undo => undo.id !== id)); deletion.dismiss(id); };
   const attempt = async (action: () => Promise<unknown>, sentence: string) => {
     setFailed(undefined);
     try {
       await action();
-    } catch {
-      setFailed(sentence);
+    } catch (error) {
+      setFailed({ text: sentence, reason: messageFrom(error) });
     }
     await readAgain();
   };
@@ -111,9 +123,11 @@ export default function AgentsPage() {
   const owner = memory.found?.agents.find(({ id }) => id === ownerId);
   const rows = list.agents?.filter(({ id }) => changing?.includes(id)) ?? [];
 
+  const failure = failed ?? deletion.failed;
+
   return (
     <>
-      {(failed || deletion.failed) && <Alert severity="error" onClose={() => { setFailed(undefined); deletion.forgetFailure(); }} sx={{ mb: 2 }}>{failed ?? deletion.failed}</Alert>}
+      <Failed reason={failure?.reason} onClose={() => { setFailed(undefined); deletion.forgetFailure(); }}>{failure?.text}</Failed>
       {ready && (
         <Alert severity="success" onClose={() => setReady(undefined)} sx={{ mb: 2 }}>
           {t('agents.new.ready', { name: ready.name })}{' '}
@@ -139,6 +153,7 @@ export default function AgentsPage() {
           list={list}
           memory={memory}
           models={ais.models}
+          leaving={deletion.leaving}
           actions={{
             chat: id => router.push(`/chat?flow=${encodeURIComponent(id)}`),
             duplicate: id => void duplicate(id),

@@ -1,24 +1,21 @@
-# Connected Apps and MCP
+# Apps and MCP
 
 An MCP server exposes tools, resources, prompts, or interactive Apps to FLUJO. A model can use only the capabilities that its agent and connection configuration make available. Connecting a server does not automatically make every tool appropriate for every agent.
 
-1. Open **Connected Apps → Connect App**.
-2. Choose a curated app, remote URL, GitHub repository, or local command.
-3. Review where it runs and any credentials it needs.
-4. Connect and inspect its discovered capabilities.
-5. Test one harmless operation, then explicitly add the needed tools to your agent.
+1. Open **Apps → Add an app**.
+2. Say what you need, or paste an address, a GitHub link, a command or a config. FLUJO sees what it is. Below the field are
+   the ready-made apps and, while you type, what the open market has.
+3. Look at where it runs, and enter the keys it asks for. You can also enter them later.
+4. Open the app and press **Try** beside a tool that only reads.
+5. Add the tools your agent needs in **Agents**.
 
-Open **Your first AI + app agent** on Connected Apps for the normal first-use
-path. It links to AI models, the way to connect an app and the tool inspector,
-then **Agents → New agent**. Select a saved enabled app to inspect;
-disabled apps must first be enabled from their cards.
+An app that is saved has not proven anything yet. **Works** in the list says that it started; only a tool you tried
+says that it does what you need. In Agents, give the step of an agent the tested AI and the app, and use **Try it**.
+Tool approvals, the map of steps, the debugger and the way for outside programs stay available.
 
-A saved connection is not a successful test. Even a connected MCP server still
-needs a successful test of the operation you want. Make an agent whose
-step has the tested AI and the app with the specific tool, and use **Try it**.
-Confirm an actual tool result and assistant reply. Tool approvals, the map of
-steps, debugger and proxy/API reuse remain available; the guide opens existing
-controls and does not invoke a model or tool for you.
+What an app may do, the values its tools always get, the way for outside programs and the technical details stand
+folded at the end of its details. Everything there saves itself; only what starts or reaches the app has
+**Save and restart**, because these fields depend on each other.
 
 Local servers run as processes with the host user's permissions. Installing a repository can execute its installation/build scripts. A remote server receives requests at its configured URL. Tool approvals help review actions but do not turn arbitrary local processes into a sandbox.
 

@@ -16,8 +16,8 @@ Choose either an already-provisioned local model or a provider the participant i
 
 1. Install/open the identified FLUJO candidate on localhost. Follow the [first conversation guide](../../getting-started/README.md) for the chosen installation path. Use the provided disposable workspace.
 2. Open **AI models → Add an AI**. Connect and test one AI. Continue after its test succeeds; a saved AI alone is not success.
-3. Open **Connected Apps → Connect App** and use the filesystem option specified in your task card. Limit its root to the practice folder, connect it, and inspect the discovered tools. Follow the [MCP guide](../../features/mcp/overview.md) if needed.
-4. In the tool tester, choose the card's read-only tool. Provide the practice file path, press **Test**, and check that a result appears. Opening a parameter form is not a tool invocation.
+3. Open **Apps** and use the filesystem app specified in your task card. Limit it to the practice folder and look at its tools. Follow the [MCP guide](../../features/mcp/overview.md) if needed.
+4. Press **Try** beside the card's read-only tool. Enter the path of the practice file, press **Try** below it, and check that a result appears. Opening the form alone does not use the tool.
 5. Open **Agents → New agent → Start with an empty agent**. In **What should it do?**, write: `Use the connected read-only tool to read the practice note and report its receipt phrase. Do not answer from memory.` Give the step the tested AI and the connected app. It saves by itself; choose **Try it**. The [run/debug guide](../../features/flows/running-flows.md) describes the editor and Talk page.
 6. Ask: `Read the practice note using the connected tool. What is its receipt phrase?` Observe a real completed MCP call, a model reply using that result, and a completed agent run.
 

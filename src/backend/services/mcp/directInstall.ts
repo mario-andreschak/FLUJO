@@ -15,6 +15,7 @@ import {
   parseGithubRepositoryReference,
 } from '@/backend/services/mcp/githubInstall';
 import type { EnvVarValue, MCPServerConfig } from '@/shared/types/mcp';
+import { githubRepositoryUrl, isKnownRunner, remoteUrl } from '@/utils/mcp/pastedSource';
 import { mcpValueRecord, mergeMcpValues, plainMcpValues } from '@/utils/mcp/values';
 import {
   applySpotlightEnvDefaults,
@@ -69,10 +70,6 @@ export interface DirectInstallResult {
 }
 
 const SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-const LOCAL_COMMANDS = new Set([
-  'npx', 'npm', 'node', 'uvx', 'python', 'python3', 'pipx', 'docker', 'dnx', 'bun', 'bunx', 'deno',
-  'cargo', 'go', 'java', 'dotnet', 'ruby',
-]);
 const GITHUB_API_TIMEOUT_MS = 15_000;
 
 interface GithubPackageJson {
@@ -99,6 +96,16 @@ function envValue(value: EnvVarValue | undefined): string {
   return typeof value === 'string' ? value : value?.value ?? '';
 }
 
+const SAYS_NOTHING = /^(?:\.*|index|main|__main__|server|app|cli|run|start|src|dist|build|bin|lib|out)$/i;
+
+/** What a command starts: the package or image, or the file, or its folder when the file is only called "index". */
+function nameOfCommand(command: string, args: readonly string[]): string {
+  const started = args.find(arg => !arg.startsWith('-') && !/^(?:run|exec|x|tool|dlx)$/.test(arg)) ?? command;
+  if (!/\.(?:[cm]?[jt]s|py|rb|jar|dll|exe|cmd|sh)$/i.test(started)) return started;
+  const [file, ...folders] = started.split(/[\\/]/).reverse();
+  return [file.replace(/\.\w+$/, ''), ...folders].find(part => !SAYS_NOTHING.test(part)) ?? started;
+}
+
 function normalizedName(value: string | undefined, fallback: string): string {
   const name = value?.trim() || sanitizeServerName(fallback).slice(0, 64);
   if (!SERVER_NAME.test(name)) {
@@ -118,8 +125,7 @@ function parseJsonString(value: string): unknown | undefined {
 }
 
 function assertSupportedCommand(command: string): void {
-  const basename = command.replace(/\\/g, '/').split('/').pop()?.replace(/\.exe$/i, '').toLowerCase() ?? '';
-  if (!LOCAL_COMMANDS.has(basename)) {
+  if (!isKnownRunner(command)) {
     throw new Error(
       `Unsupported direct MCP command "${command}". Use a standard package/runtime launcher such as npx, node, uvx, Python, Docker, Bun, Deno, Java, .NET, Cargo, or Go.`,
     );
@@ -195,16 +201,6 @@ export function parseMcpCommandLine(value: string): { command: string; args: str
   const [command = '', ...args] = tokens;
   assertSupportedCommand(command);
   return { command, args };
-}
-
-function githubUrl(value: string): boolean {
-  const candidate = value.startsWith('github:') ? value.slice('github:'.length) : value;
-  try {
-    const url = new URL(candidate);
-    return /(^|\.)github\.com$/i.test(url.hostname);
-  } catch {
-    return false;
-  }
 }
 
 function githubCoordinates(repositoryUrl: string): { owner: string; repo: string } {
@@ -298,15 +294,6 @@ async function previewGithubExecution(
     ? buildOverride.trim()
     : !buildScript ? '' : manager === 'yarn' ? `yarn ${buildScript}` : `${manager} run ${buildScript}`;
   return { commit, installCommand, buildCommand, entry: githubEntry(packageJson) };
-}
-
-function remoteUrl(value: string): URL | null {
-  try {
-    const url = new URL(value);
-    return ['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol) ? url : null;
-  } catch {
-    return null;
-  }
 }
 
 function commandLike(value: string): boolean {
@@ -454,7 +441,7 @@ export function looksLikeRegistryName(source: unknown): source is string {
   if (typeof source !== 'string') return false;
   const value = source.trim();
   return Boolean(value) && !/\s/.test(value)
-    && parseJsonString(value) === undefined && !githubUrl(value) && !remoteUrl(value) && !commandLike(value);
+    && parseJsonString(value) === undefined && !githubRepositoryUrl(value) && !remoteUrl(value) && !commandLike(value);
 }
 
 /** Resolve a non-Registry source without saving, cloning, downloading, or spawning. */
@@ -462,9 +449,10 @@ export async function resolveDirectMcpInstall(input: DirectInstallInput): Promis
   let source = input.source;
   if (typeof source === 'string') source = parseJsonString(source) ?? source.trim();
 
-  if (typeof source === 'string' && githubUrl(source)) {
+  const repository = typeof source === 'string' ? githubRepositoryUrl(source) : null;
+  if (repository) {
     if (input.transport && input.transport !== 'stdio') throw new Error('A GitHub repository source installs as a local stdio MCP server.');
-    const parsed = parseGithubRepositoryReference(source.replace(/^github:/, ''), input.ref);
+    const parsed = parseGithubRepositoryReference(repository, input.ref);
     const fallback = parsed.repositoryUrl.replace(/\.git$/i, '').split('/').filter(Boolean).pop() || 'github-mcp';
     const serverName = normalizedName(input.serverName, fallback);
     const execution = await previewGithubExecution(
@@ -528,7 +516,7 @@ export async function resolveDirectMcpInstall(input: DirectInstallInput): Promis
 
   if (typeof source === 'string' && commandLike(source)) {
     const parsed = parseMcpCommandLine(typeof input.source === 'string' ? input.source : source);
-    const fallback = parsed.args.find((arg) => !arg.startsWith('-')) ?? parsed.command;
+    const fallback = nameOfCommand(parsed.command, parsed.args);
     const config = normalizeConfig({ command: parsed.command, args: parsed.args, env: input.env ?? {} }, input, fallback);
     const plan = planFromConfig('command', source, config);
     assertSecretsOutsidePlan(plan, input);

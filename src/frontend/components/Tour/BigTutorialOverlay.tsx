@@ -89,8 +89,7 @@ export default function BigTutorialOverlay() {
   // A step's page action runs shortly after the page opened, once it settled.
   useTimeout(() => {
     if (!step?.onEnter) return;
-    if (step.onEnter === 'open-chat-flow-picker') emitBigTutorialEvent({ type: 'open-chat-flow-picker', query: 'Chat' });
-    else emitBigTutorialEvent({ type: 'open-app-marketplace' });
+    emitBigTutorialEvent({ type: step.onEnter, query: 'Chat' });
   }, step?.onEnter && pathname === step.path ? 350 : null, `${step?.id}:${pathname}`);
 
   // The spotlight follows its target: measured at once, on every scroll and resize, and every 200 ms.

@@ -319,13 +319,11 @@ export async function authorizePersonaAppLaunch(
 }
 
 /** Whether a Persona uses one Connected App: an app grant, or its own list of selected apps. */
-export function personaUsesApp(
+export function appsOfPersona(
   persona: Pick<Persona, 'composition'>,
   grants: readonly Pick<PersonaAppGrant, 'mcpServerName'>[],
-  mcpServerName: string,
-): boolean {
-  return grants.some((grant) => grant.mcpServerName === mcpServerName)
-    || (persona.composition?.appRefs ?? []).includes(mcpServerName);
+): ReadonlySet<string> {
+  return new Set([...grants.map((grant) => grant.mcpServerName), ...(persona.composition?.appRefs ?? [])]);
 }
 
 function swapAppRef(refs: readonly string[], mcpServerName: string, replacement: string | null): string[] {
@@ -350,7 +348,7 @@ export async function releasePersonaApp(
     const persona = await getPersona(personaId);
     if (!persona || await getPersonaDeletionTombstone(personaId)) return { changed: false };
     const grants = await listPersonaAppGrants(personaId);
-    if (!personaUsesApp(persona, grants, mcpServerName)) return { changed: false };
+    if (!appsOfPersona(persona, grants).has(mcpServerName)) return { changed: false };
     const replacement = 'replaceWith' in choice ? choice.replaceWith : null;
     const old = grants.find((grant) => grant.mcpServerName === mcpServerName);
 

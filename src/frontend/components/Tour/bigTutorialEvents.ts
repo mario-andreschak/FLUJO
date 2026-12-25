@@ -4,8 +4,7 @@ export type BigTutorialEventDetail =
   | { type: 'conversation-created'; conversationId: string }
   | { type: 'chat-run-status'; conversationId: string; status: 'running' | 'completed' | 'error' }
   | { type: 'send-example'; conversationId: string; message: string }
-  | { type: 'open-chat-flow-picker'; query: string }
-  | { type: 'open-app-marketplace' };
+  | { type: 'open-chat-flow-picker'; query: string };
 
 export function emitBigTutorialEvent(detail: BigTutorialEventDetail): void {
   if (typeof window === 'undefined') return;

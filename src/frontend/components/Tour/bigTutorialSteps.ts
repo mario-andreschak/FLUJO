@@ -26,7 +26,7 @@ export interface BigTutorialStep {
   action?: BigTutorialAction;
   actionLabel?: TranslationKey;
   advanceOnTargetClick?: boolean;
-  onEnter?: 'open-chat-flow-picker' | 'open-app-marketplace';
+  onEnter?: 'open-chat-flow-picker';
   nested?: 'install-web-app' | 'enable-web-app';
 }
 
@@ -227,29 +227,21 @@ export const BIG_TUTORIAL_STEPS: BigTutorialStep[] = [
     id: 'install-app-intro', path: '/mcp', target: '[data-tour="add-mcp-server"]', placement: 'bottom',
     title: 'tour.big.installAppIntro.title',
     body: 'tour.big.installAppIntro.body',
-    next: 'install-app-marketplace', advanceOnTargetClick: true, nested: 'install-web-app',
+    next: 'install-app-search', advanceOnTargetClick: true, nested: 'install-web-app',
   },
   {
-    id: 'install-app-marketplace', path: '/mcp', target: '[data-tour="mcp-marketplace-tab"]', placement: 'bottom',
-    title: 'tour.big.installAppMarketplace.title', body: 'tour.big.installAppMarketplace.body',
-    next: 'install-app-search', back: 'install-app-intro', advanceOnTargetClick: true,
-    onEnter: 'open-app-marketplace', nested: 'install-web-app',
-  },
-  {
-    id: 'install-app-search', path: '/mcp', target: '[data-tour="mcp-marketplace-search"]', placement: 'bottom',
+    id: 'install-app-search', path: '/mcp', route: () => '/mcp?add=menu', target: '[data-tour="add-app"]', placement: 'left',
     title: 'tour.big.installAppSearch.title',
     body: 'tour.big.installAppSearch.body',
-    back: 'install-app-marketplace', action: 'check-apps', actionLabel: 'tour.big.installAppSearch.action',
-    onEnter: 'open-app-marketplace', nested: 'install-web-app',
+    back: 'install-app-intro', action: 'check-apps', actionLabel: 'tour.big.installAppSearch.action',
+    nested: 'install-web-app',
   },
 
   // Nested prerequisite: a useful app exists but is currently switched off.
   {
     id: 'enable-app', path: '/mcp',
-    target: progress => progress.recommendedServerName
-      ? `[data-tutorial-server-toggle="${attrValue(progress.recommendedServerName)}"]`
-      : undefined,
-    placement: 'top', title: appName('tour.big.enableApp.title', 'tour.big.enableApp.titleFallback'),
+    route: progress => `/mcp?server=${encodeURIComponent(progress.recommendedServerName ?? '')}`,
+    target: '[data-tour="app-switch"]', placement: 'top', title: appName('tour.big.enableApp.title', 'tour.big.enableApp.titleFallback'),
     body: 'tour.big.enableApp.body',
     next: 'enable-app-check', advanceOnTargetClick: true, nested: 'enable-web-app',
   },

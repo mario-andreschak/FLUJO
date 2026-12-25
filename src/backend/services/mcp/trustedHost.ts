@@ -152,7 +152,7 @@ export function getManagedTrustedHost(transport: unknown): ManagedTrustedHost | 
 }
 
 async function currentConfig(serverName: string): Promise<MCPStdioConfig> {
-  const configs = await (await import('./config')).loadServerConfigs();
+  const configs = await (await import('./config')).loadServerConfigs(serverName);
   const config = Array.isArray(configs) ? serverConfigInUse(configs, serverName) : undefined;
   if (!config || config.disabled || config.transport !== 'stdio') throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
   return stdioLaunchForm(config);

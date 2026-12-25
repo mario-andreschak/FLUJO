@@ -36,7 +36,7 @@ const labels = {
   ai: 'Dismiss Connect your AI card',
   assistant: 'Dismiss Create an agent card',
   talk: 'Dismiss Talk to your agent card',
-  connectedApps: 'Dismiss connected apps notice',
+  connectedApps: 'Dismiss apps notice',
 };
 
 function TourStatus() {

@@ -18,6 +18,7 @@ import type {
   MCPStdioOAuthStatus,
 } from "@/shared/types/mcp";
 import { createLogger } from "@/utils/logger";
+import { tellChange } from "@/utils/workspaceChanges";
 import {
   bindToCurrentWorkspace,
   getCurrentWorkspace,
@@ -40,7 +41,9 @@ export const MCP_EXTERNAL_AUTHORIZATION_CLIENT_CAPABILITY = {
 } as const;
 
 type CachedStatus = {
-  value: MCPStdioOAuthStatus;
+  value?: MCPStdioOAuthStatus;
+  /** Why the app did not answer. */
+  problem?: Error;
   timestamp: number;
 };
 
@@ -172,7 +175,7 @@ export async function getExternalAuthorizationStatus(
   const cached = statusCache.get(key);
   if (
     !options.force &&
-    cached &&
+    cached?.value &&
     Date.now() - cached.timestamp < STATUS_CACHE_MS
   ) {
     return cached.value;
@@ -180,6 +183,9 @@ export async function getExternalAuthorizationStatus(
 
   const result = await externalAuthorizationClient(client!).getStatus({
     timeout: STATUS_TIMEOUT_MS,
+  }).catch((problem: Error) => {
+    remember(key, { problem });
+    throw problem;
   });
   const authorizations = result.authorizations.map((authorization) => ({
     id: authorization.id,
@@ -194,14 +200,45 @@ export async function getExternalAuthorizationStatus(
     authorizations,
     blockingAuthorization: blockingAuthorization(authorizations),
   };
-  statusCache.set(key, { value, timestamp: Date.now() });
+  remember(key, { value });
   return value;
+}
+
+function remember(key: string, answer: Omit<CachedStatus, "timestamp">): void {
+  const before = statusCache.get(key);
+  statusCache.set(key, { ...answer, timestamp: Date.now() });
+  const said = (status?: Omit<CachedStatus, "timestamp">) =>
+    JSON.stringify([status?.value, status?.problem?.message]);
+  if (said(before) !== said(answer)) tellChange("servers");
+}
+
+const asking = new Set<string>();
+
+/**
+ * What the app said last, for a page that never waits for an app. It is asked
+ * again meanwhile, and the pages hear when its answer is different.
+ */
+export async function knownExternalAuthorizationStatus(
+  client: Client | undefined,
+  serverName: string,
+): Promise<MCPStdioOAuthStatus | undefined> {
+  const key = statusKey(serverName);
+  if (!asking.has(key)) {
+    asking.add(key);
+    void getExternalAuthorizationStatus(client, serverName)
+      .catch((error) => log.debug(`${serverName} did not say whether it is signed in`, error))
+      .finally(() => asking.delete(key));
+  }
+  const known = statusCache.get(key);
+  if (known?.problem) throw known.problem;
+  return known?.value;
 }
 
 export function invalidateExternalAuthorizationStatus(
   serverName: string,
 ): void {
   statusCache.delete(statusKey(serverName));
+  tellChange("servers");
 }
 
 function publishPrompt(

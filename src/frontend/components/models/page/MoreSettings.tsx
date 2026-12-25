@@ -63,7 +63,7 @@ export default function MoreSettings({ model, capabilities, onChange }: {
   const { t, formatNumber } = useI18n();
   const { creativity } = capabilities;
   const unusedCreativity = capabilities.keepsUnusedCreativity && String(model.temperature ?? '').trim();
-  const wholeNumber = t('aiModels.wholeNumber');
+  const wholeNumber = t('ui.wholeNumber');
   return (
     <Stack spacing={2}>
       <Field

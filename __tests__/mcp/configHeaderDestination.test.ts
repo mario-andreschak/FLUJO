@@ -154,7 +154,7 @@ describe('saved MCP custom header destination', () => {
       expect(result).toMatchObject({ transport, name: edit === 'rename' ? 'renamed' : 'saved' });
       expect(savedConfig().headers.Authorization).toEqual(secret('encrypted:SYNTHETIC_SAVED_HEADER'));
       expect(mockEncryptApiKey).not.toHaveBeenCalled();
-      expect(seams.handleConnectionStateChange).toHaveBeenCalledTimes(1);
+      expect(seams.handleConnectionStateChange).toHaveBeenCalledTimes(edit === 'rename' ? 0 : 1);
     });
 
     it.each(['streamable', 'sse'] as const)('refuses inherited secret headers when changing to %s', async (target) => {

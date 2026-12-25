@@ -3,10 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RunRecord } from '@/shared/types/plannedExecution';
 import {
-  anonymizeRunHistoryPersonaAttribution, appendRunRecord, deleteRunHistory, findRunRecord, loadRunHistoryPage, loadRunRecords, updateRunRecord,
+  anonymizeRunHistoryPersonaAttribution, appendRunRecord, deleteRunHistory, findRunRecord, loadLastRunRecord, loadRunHistoryPage, loadRunRecords, updateRunRecord,
   upsertStableRunRecord,
 } from '@/backend/services/scheduler/runHistory';
-import { getWorkspaceDataDir } from '@/utils/workspace';
+import { DEFAULT_WORKSPACE, getWorkspaceDataDir } from '@/utils/workspace';
+import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
 
 const run = (index: number, extra: Partial<RunRecord> = {}): RunRecord => ({
   runId: `run-${index}`, conversationId: `chat-${index}`, firedAt: new Date(1_800_000_000_000 + index * 60_000).toISOString(),
@@ -31,6 +32,7 @@ describe('the run history of an automation', () => {
   beforeEach(async () => {
     dir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-run-history-'));
     process.env.FLUJO_DATA_DIR = dir;
+    forgetCachedWorkspace(DEFAULT_WORKSPACE);
   });
   afterEach(async () => {
     if (previous === undefined) delete process.env.FLUJO_DATA_DIR;
@@ -98,6 +100,23 @@ describe('the run history of an automation', () => {
     await appendRunRecord('plan', run(12));
     tooLong.mockRestore();
     expect((await everyRun('plan')).map((record) => record.runId)).toEqual(Array.from({ length: 13 }, (_, index) => `run-${index}`));
+  });
+
+  it('knows the last run of each automation without reading its history again', async () => {
+    await runs(3);
+    expect((await loadLastRunRecord('plan'))?.runId).toBe('run-2');
+    const file = path.join(files(), 'plan.json');
+    const written = await fs.readFile(file, 'utf8');
+    await fs.rm(file);
+    expect((await loadLastRunRecord('plan'))?.runId).toBe('run-2');
+    await fs.writeFile(file, written);
+
+    await appendRunRecord('plan', run(3, { status: 'needs_approval' }));
+    expect((await loadLastRunRecord('plan'))?.runId).toBe('run-3');
+    await updateRunRecord('plan', 'run-3', { status: 'completed' });
+    expect((await loadLastRunRecord('plan'))?.status).toBe('completed');
+    await deleteRunHistory('plan');
+    expect(await loadLastRunRecord('plan')).toBeNull();
   });
 
   it('forgets a deleted agent in packed runs too, and goes completely with its automation', async () => {
