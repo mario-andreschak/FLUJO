@@ -5,6 +5,7 @@ import { chatFileLines } from '@/backend/services/backups/chatFile';
 import { isDiskFull } from '@/backend/services/backups/layout';
 import { LeftOutList } from '@/backend/services/backups/leftOut';
 import { openResumableZip } from '@/backend/services/backups/resumableZip';
+import { isTextContent, RoomToCome } from '@/backend/services/backups/roomToCome';
 import { createSnapshotFolder } from '@/backend/services/workspace/snapshotInput';
 import { whileWritersWait } from '@/backend/services/workspace/whileWritersWait';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
@@ -45,10 +46,11 @@ const HOME = 'home/';
 
 export interface PersonaRecoveryCaptureOptions {
   signal?: AbortSignal;
-  onProgress?: (bytesDone: number, bytesTotal: number) => void;
+  /** `roomToCome` is what the rest will take on the disk. */
+  onProgress?: (bytesDone: number, bytesTotal: number, roomToCome: number) => void;
   /** With this file the work goes on after an interruption where `keep` was last called. */
   journal?: string;
-  /** Called again and again between two files. */
+  /** Called again and again between two files and within a large one. */
   onFile?: (keep: () => Promise<void>) => Promise<void>;
 }
 
@@ -204,29 +206,45 @@ const sorted = (names: string[]) => names.sort((left, right) => left.localeCompa
 
 type ResumableZip = Awaited<ReturnType<typeof openResumableZip>>;
 
-/** Adds files to the archive and tells how far that is. */
-function adding({ zip, keep }: ResumableZip, total: number, begin: number, options: PersonaRecoveryCaptureOptions) {
+/** Adds files to the archive and tells how far that is. `begin` is the size of what is in it already. */
+function adding({ zip, keep }: ResumableZip, files: Array<{ name: string; size: number }>, begin: number, options: PersonaRecoveryCaptureOptions) {
   let done = begin;
-  options.onProgress?.(done, total);
+  const total = files.reduce((sum, { size }) => sum + size, begin);
+  const room = new RoomToCome();
+  for (const { name, size } of files) room.add(size, isTextContent(name));
+  const tell = () => options.onProgress?.(done, total, room.bytes);
+  tell();
   return async (name: string, weight: number, stamp: string, open: () => Promise<{ size: number; chunks: AsyncIterable<Buffer> } | undefined>) => {
     await options.onFile?.(keep);
     options.signal?.throwIfAborted();
     const before = done;
+    const isText = isTextContent(name);
+    let left = weight;
+    const pass = (bytes: number) => { left -= bytes; room.done(bytes, isText); };
     if (!zip.has(name)) {
       const hash = createHash('sha256');
       const content = await open();
       const hashed = async function* (chunks: AsyncIterable<Buffer>) {
         for await (const chunk of chunks) {
           hash.update(chunk);
-          options.onProgress?.(Math.min(done += chunk.length, before + weight), total);
+          done = Math.min(done + chunk.length, before + weight);
+          pass(Math.min(chunk.length, left));
+          tell();
+          await options.onFile?.(keep);
           yield chunk;
         }
       };
       try {
         if (content) zip.note(await zip.file(name, hashed(content.chunks), { size: content.size }), { stamp, sha256: hash.digest('hex') });
-      } finally { done = before; }
+      } finally {
+        done = before;
+        pass(left);
+      }
     }
-    options.onProgress?.(done = before + weight, total);
+    if (isText) room.learn(weight, zip, [name]);
+    pass(left);
+    done = before + weight;
+    tell();
   };
 }
 
@@ -236,7 +254,7 @@ async function addMoment(target: ResumableZip, { generation, files, personaIds }
   const changed = zip.names().find(name => zip.member(name)!.note?.stamp !== wanted.get(name));
   if (changed) await target.dropFrom(changed);
   const weight = files.reduce((sum, file) => sum + file.weight, 0);
-  const add = adding(target, weight, 0, options);
+  const add = adding(target, files.map(({ path, weight: size }) => ({ name: path, size })), 0, options);
   for (const file of files) await add(file.path, file.weight, file.stamp, async () => ({ size: file.weight, chunks: file.chunks() }));
   const written = sorted(zip.names()).map(path => ({ path, size: zip.member(path)!.size, chunks: () => noted(target.read(path), () => options.signal?.throwIfAborted()) }));
   const { counts, requiredModelIds, requiredAppNames } = await inspectPersonaRecoveryFiles(written, getCurrentWorkspace());
@@ -260,7 +278,7 @@ async function addHomes(target: ResumableZip, moment: Moment, options: PersonaRe
       files.push(file);
     }
   }
-  const add = adding(target, files.reduce((sum, { size }) => sum + size, moment.weight), moment.weight, options);
+  const add = adding(target, files, moment.weight, options);
   for (const file of files) {
     try { await add(HOME + file.name, file.size, 'home', () => openHomeFile(file)); }
     catch (error) {
