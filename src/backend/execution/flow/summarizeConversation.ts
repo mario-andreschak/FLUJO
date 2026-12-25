@@ -41,7 +41,7 @@ export function savedWaitOf(state: SharedState): ChatWait {
     };
   }
   if (state.status !== 'awaiting_tool_approval' || hasAllAnswers(state)) return {};
-  const held = state.pendingToolCalls?.[0]?.function?.name;
+  const held = state.pendingToolCalls?.[0];
   const text = lineOf(state.humanTask?.prompt || state.humanTask?.title || (held && plainToolName(state, held)));
   return {
     waitingFor: state.humanTask ? 'question' : 'approval',

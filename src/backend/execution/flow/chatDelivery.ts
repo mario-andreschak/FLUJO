@@ -29,6 +29,7 @@ import { recordFailedRun } from './recordFailedRun';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
 import { enqueueSteeringMessage, withdrawSteeringMessage } from './steeringInbox';
 import { resultForChat } from './stepToolResults';
+import { pausesNextWork } from './runDebugPause';
 import { savedWaitOf } from './summarizeConversation';
 import { approvalLevelOf } from './approvalSetting';
 import type { SharedState } from './types';
@@ -136,6 +137,7 @@ function turnOf(state: SharedState, waiting: WaitingMessage, message: FlujoChatM
     messages: [message],
     resumeAsNewTurn: true,
     userTurn: !waiting.from,
+    debug: !waiting.from && pausesNextWork(state),
     requireApproval: approvalLevelOf(state),
     source: isWorkerMode() ? 'internal' as const : 'chat' as const,
     mcpAppContexts: waiting.appContexts && withNewAppContexts(state.mcpAppContexts, waiting.appContexts),

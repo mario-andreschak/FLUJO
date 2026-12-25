@@ -103,6 +103,25 @@ it('works in no folder when its first message names none, also where programs ge
   await removeProject(project);
 });
 
+it('stops the work of the next message before its first step when the person asked for that, and only of that one', async () => {
+  const test = (address: string) => fetch(`/v1/chat/conversations/${chat}/debug/${address}`, { method: 'POST' });
+  await send('first');
+  await isSaid('first');
+  await flujo.rest();
+  flujo.ai.thinks = true;
+  expect((await test('attach')).status).toBe(200);
+  await send('second');
+  await waitUntil(async () => (await open()).row.status === 'paused_debug', { waitingFor: 'the pause' });
+  expect(flujo.ai.isThinkingAbout(`second of ${chat}`)).toBe(false);
+  const goesOn = test('continue');
+  await isWorkingOn('second');
+  finish('second');
+  expect((await goesOn).status).toBe(200);
+  await flujo.rest();
+  await send('third');
+  await isWorkingOn('third');
+});
+
 it('gives a chat its first words as a name, and later the one its AI thinks of', async () => {
   flujo.ai.thinks = true;
   await send('first');

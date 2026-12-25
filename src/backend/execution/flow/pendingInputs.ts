@@ -228,8 +228,8 @@ export async function savePendingInputAnswer(
 }
 
 /** The tool as its app calls it. An AI gets a name of its own for it. */
-export const plainToolName = (state: Pick<SharedState, 'toolNameMap'> | undefined, name: string): string =>
-  state?.toolNameMap?.[name]?.tool ?? toolAndAppOf({ toolName: name }).tool;
+export const plainToolName = (state: Pick<SharedState, 'toolNameMap'> | undefined, { asks, function: { name } }: HeldToolCall): string =>
+  asks?.tool ?? state?.toolNameMap?.[name]?.tool ?? toolAndAppOf({ toolName: name }).tool;
 
 /** What an open tool call of a parked chat gets once the last thing it asked is answered. */
 export function answerOpenCall(state: SharedState, toolCallId: string | undefined): FlujoChatMessage[] {

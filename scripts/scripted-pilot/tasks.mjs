@@ -61,28 +61,17 @@ async function closeTour(page) {
 export const ask = sendMessage;
 
 /**
- * Whether a reply containing `needle` shows after the newest copy of `question`. The chat only
- * keeps the messages near the bottom on screen, so counting replies over the whole chat misleads.
+ * Whether a message with `needle` stands in the talk after the newest one with `anchor`. The page keeps
+ * only the messages near the place that is read, so counting them would mislead.
  */
-function repliedAfterQuestion({ question, needle }) {
-  const leaves = [...document.querySelectorAll('p, span, div')].filter((element) => element.childElementCount === 0 && element.getClientRects().length);
-  const asked = leaves.map((element) => element.textContent.trim()).lastIndexOf(question);
-  return asked >= 0 && leaves.slice(asked + 1).some((element) => element.textContent.includes(needle));
-}
-
-async function hasReply(page, question, needle) {
-  return page.evaluate(repliedAfterQuestion, { question, needle });
-}
-
-/** Whether text containing `needle` shows after the newest text containing `anchor`. */
-function shownAfter({ anchor, needle }) {
-  const leaves = [...document.querySelectorAll('p, span, div')].filter((element) => element.childElementCount === 0 && element.getClientRects().length);
-  const last = leaves.map((element) => element.textContent.includes(anchor)).lastIndexOf(true);
-  return last >= 0 && leaves.slice(last + 1).some((element) => element.textContent.includes(needle));
+function saidAfter({ anchor, needle }) {
+  const said = [...document.querySelectorAll('[role="listitem"][data-message]')].map(({ textContent }) => textContent);
+  const last = said.findLastIndex((text) => text.includes(anchor));
+  return last >= 0 && said.slice(last + 1).some((text) => text.includes(needle));
 }
 
 async function waitForReply(page, question, needle, timeout = WAIT) {
-  await page.waitForFunction(repliedAfterQuestion, { question, needle }, { timeout }).catch(() => {
+  await page.waitForFunction(saidAfter, { anchor: question, needle }, { timeout }).catch(() => {
     throw new Error(`No reply with "${needle}" showed after the question within ${timeout / 1000}s.`);
   });
 }
@@ -218,7 +207,7 @@ export const TASKS = Object.freeze([
       // The same question is asked again in this chat and its newest copy can show a moment
       // late, so an earlier answer may look like this one's. This answer only counts after at
       // least one "Allow".
-      for (let approved = 0; !(approved > 0 && await hasReply(page, NAMES.question, answer)); ) {
+      for (let approved = 0; !(approved > 0 && await page.evaluate(saidAfter, { anchor: NAMES.question, needle: answer })); ) {
         if (Date.now() > deadline) throw new Error('Neither a question of the agent nor the answer showed after the question.');
         if (!(await isShown(approve))) {
           await page.waitForTimeout(250);
@@ -244,7 +233,7 @@ export const TASKS = Object.freeze([
       await settle(page, log);
       // Judged by the refused run's own reply, which shows even when the repeated question
       // shows a moment late: nothing after it may answer with the phrase.
-      if (await page.evaluate(shownAfter, { anchor: COULD_NOT_READ, needle: answer })) {
+      if (await page.evaluate(saidAfter, { anchor: COULD_NOT_READ, needle: answer })) {
         throw new Error('After "Don’t allow" the agent still answered with the phrase, so the tool ran anyway.');
       }
     },

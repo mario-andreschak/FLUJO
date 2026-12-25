@@ -21,12 +21,14 @@ interface DecideProps {
   why?: string;
   yes: string;
   no: string;
+  /** What the button "Always allow here" would allow. */
+  always?: string;
   digest?: string;
   children?: ReactNode;
 }
 
 /** Yes, always yes, or no. Where the server takes a word to the AI with the no, the card asks for it. */
-function Decide({ matter, title, why, yes, no, digest, children }: DecideProps) {
+function Decide({ matter, title, why, yes, no, always, digest, children }: DecideProps) {
   const { t } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
   const [{ saysNo, reason }, keep] = useTyped(matter, () => ({ saysNo: false, reason: '' }));
@@ -84,6 +86,7 @@ function Decide({ matter, title, why, yes, no, digest, children }: DecideProps) 
       )}
     >
       {children}
+      {always && <p className={styles.small}>{always}</p>}
     </AskCard>
   );
 }
@@ -120,10 +123,10 @@ export function ApprovalCard({ matter }: { matter: Matter }) {
       why={asks && whyItAsks(t, asks, app)}
       yes={t('chat.card.allow')}
       no={t('chat.card.dontAllow')}
+      always={asks?.always && whatAlwaysMeans(t, asks.always, app)}
     >
       {request.by && <p className={styles.small}>{request.by}</p>}
       {request.whole && <RequestView id={matter.id} request={request} />}
-      {asks?.always && <p className={styles.small}>{whatAlwaysMeans(t, asks.always, app)}</p>}
     </Decide>
   );
 }
