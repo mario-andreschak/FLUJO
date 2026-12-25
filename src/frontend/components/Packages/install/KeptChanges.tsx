@@ -11,6 +11,7 @@ import type { TranslationKey } from '@/frontend/i18n';
 import { packageService } from '@/frontend/services/packages';
 import type { KeptSettings, SettingPath } from '@/shared/types/package/install';
 
+const WHICH_AI: readonly string[] = ['name', 'provider', 'adapter'];
 const WORDS: Readonly<Record<string, TranslationKey>> = {
   trigger: 'packages.install.setting.trigger',
   prompt: 'packages.install.setting.prompt',
@@ -20,6 +21,7 @@ const WORDS: Readonly<Record<string, TranslationKey>> = {
   folder: 'packages.install.setting.folder',
   serverUrl: 'packages.install.setting.address',
   websocketUrl: 'packages.install.setting.address',
+  baseUrl: 'packages.install.setting.address',
   ...Object.fromEntries(['transport', 'command', 'args', 'cwd', 'rootPath', 'http', 'launch', 'source', '_installCommand', '_buildCommand']
     .map(name => [name, 'packages.install.setting.program'] as const)),
 };
@@ -29,15 +31,21 @@ function KeptPart({ packageName, part }: { packageName: string; part: KeptSettin
   const wordsOf = useRefusalWords();
   const doing = useDoing();
   const [isTaken, setTaken] = useState(false);
-  const { type, id, name, changed, unknown, canTake } = part;
+  const [needsKey, setNeedsKey] = useState(false);
+  const { type, id, name, changed, unknown, address, canTake } = part;
 
-  const wordOf = ([setting, inner]: SettingPath) => (
-    (setting === 'env' || setting === 'headers') && inner ? inner : t(WORDS[setting] ?? 'packages.install.setting.other')
-  );
+  const wordOf = ([setting, inner]: SettingPath) => {
+    if ((setting === 'env' || setting === 'headers') && inner) return inner;
+    if (type === 'model' && WHICH_AI.includes(setting)) return t('packages.install.setting.ai');
+    return t(WORDS[setting] ?? 'packages.install.setting.other');
+  };
   const names = (paths: SettingPath[]) => formatList([...new Set(paths.map(wordOf))]);
   const take = (whose: 'package' | 'mine') => void doing.run(
     () => packageService.takeChange({ packageName, type, id, whose }).catch((cause) => { throw new Error(wordsOf(cause)); }),
-    () => setTaken(whose === 'package'),
+    (answer) => {
+      setTaken(whose === 'package');
+      setNeedsKey(answer.needsKey);
+    },
   );
 
   return (
@@ -45,10 +53,11 @@ function KeptPart({ packageName, part }: { packageName: string; part: KeptSettin
       <Typography sx={{ overflowWrap: 'anywhere' }}>{name}</Typography>
       <Typography variant="body2" color="textSecondary" role="status" sx={{ overflowWrap: 'anywhere' }}>
         {isTaken
-          ? t('packages.install.kept.taken')
+          ? [t('packages.install.kept.taken'), needsKey && t('packages.install.kept.needsKey')].filter(Boolean).join(' ')
           : [
             changed.length > 0 && t('packages.install.kept.changed', { names: names(changed) }),
             unknown.length > 0 && t('packages.install.kept.unknown', { names: names(unknown) }),
+            canTake && address && t('packages.install.kept.address', { address }),
           ].filter(Boolean).join(' ')}
       </Typography>
       <Failed reason={doing.failed}>{t('packages.install.kept.failed')}</Failed>

@@ -1160,7 +1160,7 @@ describe('an app that was deleted after its chat began, once FLUJO was restarted
     await beginAndDelete('gone-for-good', async () => undefined);
     const chat = await finished('gone-for-good');
     expect(chat.messages.filter(({ missingApps }) => missingApps)).toEqual([expect.objectContaining({ flujoNotice: 'missing_app', missingApps: ['srv'] })]);
-    expect(JSON.stringify(requests.at(-1)?.messages)).toContain('These apps were deleted, so their tools are not there any more: \\"srv\\"');
+    expect(JSON.stringify(requests.at(-1)?.messages)).toContain('These apps are not here, so you do not have their tools: \\"srv\\"');
   });
 });
 
@@ -1578,7 +1578,11 @@ describe('an AI that takes no more work', () => {
     nodes: [node('helper_step', 'subflow', { subflowId: 'helper', name: 'helper_step', ...settings })], edges: [edge('work', 'helper_step')],
   });
 
-  const restartAsOther = async () => { await restart(); globals.__flujoRunOwner = goneProcess(2); };
+  const restartAsOther = async () => {
+    await restart();
+    globals.__flujoRunOwner = goneProcess(2);
+    await flujo.goOnAfterRestart({ full: true });
+  };
   beforeEach(() => { globals.__flujoRunOwner = goneProcess(1); });
   beforeEach(() => { script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'send_it') }]], 'Ask other.': [] }; });
 

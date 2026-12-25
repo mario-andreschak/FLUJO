@@ -26,9 +26,9 @@ async function POST_handler(request: NextRequest) {
   if (!wanted.success) return NextResponse.json({ error: 'packageName, type, id and whose are required' }, { status: 400 });
 
   const { packageName, whose, ...part } = wanted.data;
-  const { found, error } = await takePackageChange(packageName, part, whose);
+  const { found, error, keyNeeded } = await takePackageChange(packageName, part, whose);
   if (!found) return NextResponse.json({ error: 'This part of the package is not there any more.' }, { status: 404 });
-  return error ? NextResponse.json({ error }, { status: 409 }) : NextResponse.json({ ok: true });
+  return error ? NextResponse.json({ error }, { status: 409 }) : NextResponse.json({ ok: true, needsKey: keyNeeded !== undefined });
 }
 
 export const POST = withWorkspaceRoute(POST_handler);

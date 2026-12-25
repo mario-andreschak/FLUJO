@@ -526,7 +526,10 @@ export async function getSettings(): Promise<{
 /** Earlier versions kept a package address of the whole installation under Settings, Advanced. */
 export async function takeOverAdvancedRegistryAddress(): Promise<void> {
   await moveOutOfRuntimeEnvironment('FLUJO_REGISTRY_BASE_URL', async address => {
-    for (const { name } of await listWorkspaces()) await runWithWorkspace(name, () => saveSettings(address));
+    for (const { name } of await listWorkspaces()) {
+      const { success, message } = await runWithWorkspace(name, () => saveSettings(address));
+      if (!success) log.warn('The address for packages from Advanced settings was not taken over', { address, workspace: name, message });
+    }
   });
 }
 

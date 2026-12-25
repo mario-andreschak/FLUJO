@@ -10,6 +10,7 @@ import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
 import { isInstalling, type AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import { StorageKey } from '@/shared/types/storage';
+import { copyChangingFile } from '@/utils/copyChangingFile';
 import { copyFolder } from '@/utils/copyFolder';
 import { createLogger } from '@/utils/logger';
 import { parseRepositoryConfig } from '@/utils/mcp/configparse';
@@ -394,10 +395,14 @@ async function endUnfinished(job: Installation, state: 'failed' | 'stopped'): Pr
 
 /* What people ask for. */
 
-async function begin(given: Omit<Installation, 'id' | 'state' | 'startedBy'>, before?: Installation): Promise<Installation> {
+/** A job that is saved goes on by itself, so its bundle lies in its folder before that. */
+async function begin(given: Omit<Installation, 'id' | 'state' | 'startedBy'>, before?: Installation, bundleFile?: string): Promise<Installation> {
   const job: Installation = { id: randomUUID(), state: 'waiting', startedBy: currentAccountPrincipal()?.userId, ...given };
+  if (bundleFile) {
+    await fs.mkdir(jobs.folderOf(job.id), { recursive: true });
+    await fs.link(bundleFile, bundleOf(job.id)).catch(() => copyChangingFile(bundleFile, bundleOf(job.id)));
+  }
   await jobs.save(job);
-  if (job.bundle && before?.bundle === job.bundle) await moveDir(bundleOf(before.id), bundleOf(job.id));
   if (before) await jobs.remove(before.id);
   return job;
 }
@@ -418,7 +423,7 @@ export async function startInstallation(name: string, kind: AppInstallation['kin
     const { needsInstall, isNew, keptAs } = before ?? {};
     await jobs.start(await begin({
       kind: needsInstall ? before!.kind : kind, folder: app.rootPath!, repository, bundle: before?.bundle, movesTo: before?.bundle && before.movesTo, needsInstall, isNew, keptAs: needsInstall ? keptAs : undefined,
-    }, before));
+    }, before, before?.bundle && bundleOf(before.id)));
   });
   return true;
 }
@@ -473,9 +478,9 @@ export const installFromBundle = (uploadId: string, input: Omit<McpbInstallInput
   const job = await begin({
     kind: isNew ? 'install' : 'update', isNew, needsInstall: before?.needsInstall,
     folder, movesTo: folder === installDir ? undefined : installDir, bundle: { app: app.name, program, config },
-  }, before);
-  await moveDir(file, bundleOf(job.id));
+  }, before, file);
   await jobs.start(job);
+  await removeTree(file).catch(error => log.warn('The uploaded file of a bundle was not removed yet', { file, error }));
   return { serverName: app.name, isNew: !existing };
 });
 

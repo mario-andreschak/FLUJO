@@ -24,6 +24,7 @@ import { getPersonaStorageStats } from '@/backend/services/enduringAgents/runtim
 import * as personaStore from '@/backend/services/enduringAgents/store';
 import { PERSONA_ACTIVITY_SCHEMA_VERSION } from '@/shared/types/enduringAgent';
 import { StorageKey } from '@/shared/types/storage/storage';
+import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 
@@ -161,6 +162,7 @@ function failSavingOneActivity(
 
 /** Every file under the workspace db, except lock files, the rollout state and the copies that reading makes. */
 async function snapshotRecordFiles(): Promise<Record<string, string>> {
+  await saveIndexesNow();
   const root = path.join(getWorkspaceDataDir(), 'db');
   const skipped = new Set([
     '.runtime-locks',

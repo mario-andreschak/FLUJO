@@ -76,6 +76,7 @@ const store = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
   loadItem: jest.fn(async (key: string, fallback: unknown) => (store.has(key) ? store.get(key) : fallback)),
   saveItem: jest.fn(async (key: string, value: unknown) => { store.set(key, value); }),
+  runInWriteChain: (_key: string, task: () => Promise<unknown>) => task(),
 }));
 
 const mockPutInTrash = jest.fn(async (input: { id: string; payload: unknown }) => ({
