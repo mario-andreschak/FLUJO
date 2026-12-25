@@ -138,7 +138,7 @@ describe('deleting and bringing back', () => {
     expect((await remove({ ids: ['chat-a'], forGood: true })).status).toBe(200);
   });
 
-  it('works the same from the old page and moves the chat to the trash', async () => {
+  it('works the same for one chat by its own address, and moves it to the trash', async () => {
     for (const id of ['chat-a', 'chat-b', 'chat-c']) await saveChat(server, id);
     expect((await call('conversations/chat-a', 'DELETE')).status).toBe(204);
     expect((await call('conversations/chat-a', 'DELETE')).status).toBe(204);
@@ -170,7 +170,7 @@ it('says what the chats can be filtered by, and gives the ones with helpers', as
   expect(await listed('?only=with-helpers')).toEqual(['chat-a']);
 });
 
-it('keeps the helpers when the old page deletes only the chat itself', async () => {
+it('keeps the helpers when another program deletes only the chat itself', async () => {
   await saveChat(server, 'chat-a');
   await saveChat(server, 'chat-helper', { parentConversationId: 'chat-a' });
   await call('conversations/chat-a', 'DELETE');
@@ -189,7 +189,7 @@ describe('the chats of Personas', () => {
   });
   const old = async (search: string) => (await call('conversations', 'GET', undefined, search)).json;
 
-  it('are there for the owner of this machine, in the old list too', async () => {
+  it('are there for the owner of this machine, also in the list for other programs', async () => {
     expect(await listed()).toEqual(['chat-mine', 'chat-persona']);
     expect((await old('?paged=1&limit=10')).items.map((item: { id: string }) => item.id).sort()).toEqual(['chat-mine', 'chat-persona']);
     expect(await old('?presence=1')).toEqual({ count: 2 });

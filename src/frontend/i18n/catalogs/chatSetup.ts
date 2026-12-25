@@ -1,6 +1,6 @@
 import type { MessageRow } from '../schema';
 
-/** Start, the setup of a chat and connecting an AI on the new chat page. */
+/** Start, the setup of a chat and connecting an AI. */
 export const chatSetupMessageRows = {
   'chat.start.title': ['What should we do?', '¿Qué hacemos?', 'Was machen wir?', 'Que faisons-nous ?', 'Che cosa facciamo?', 'O que vamos fazer?', '我们来做什么？'],
   'chat.start.whoShouldAnswer': ['Who should answer?', '¿Quién debe responder?', 'Wer soll antworten?', 'Qui doit répondre ?', 'Chi deve rispondere?', 'Quem deve responder?', '由谁来回答？'],

@@ -69,6 +69,25 @@ test('stands beside the talk from 1200 px on, over it below that, and fills the 
   expect(phone.panel).toMatchObject({ x: 0, width: 599 });
 });
 
+test('a long name gives way to the folder and the buttons beside it', async ({ page }) => {
+  const demo = createDetailsDemo();
+  await answerForDetails(page, {});
+  await openTalk(page, flujo.baseURL, 'details', { ...demo, api: { ...demo.api, async openChat(...asked) {
+    const chat = await demo.api.openChat(...asked);
+    return { ...chat, row: { ...chat.row, title: 'Donaudampfschifffahrtsgesellschaftskapitänsmütze '.repeat(4) } };
+  } } });
+  await button(page).click();
+  await expect(panel(page)).toBeVisible();
+  const cutParts = page.locator('header', { has: page.getByRole('heading', { level: 1 }) }).evaluate(head => {
+    const parts = [...head.children].map(part => part.getBoundingClientRect());
+    return [
+      ...parts.filter((part, index) => index > 0 && part.left < parts[index - 1].right).map(part => `${part.left} stands over the part before it`),
+      ...[...head.querySelectorAll('button')].filter(part => part.scrollWidth > part.clientWidth).map(part => `${part.textContent} is cut`),
+    ];
+  });
+  expect(await cutParts).toEqual([]);
+});
+
 for (const { width, most } of [{ width: 1280, most: 596 }, { width: 768, most: 720 }]) {
   test(`its edge goes where it is moved at ${width} px, and stays where it is when it is only pressed`, async ({ page }, { project }) => {
     test.skip(project.name !== 'desktop', 'The size is set here.');

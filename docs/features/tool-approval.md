@@ -213,8 +213,8 @@ read-only does not wait, because the hint comes from the server.
 - `__tests__/chat/requireApprovalMetadata.test.ts`: `metadata.requireApproval`.
 - `__tests__/chat/conversationPatchStatus.test.ts`: saving the choice during a run,
   the card after a reload.
-- `__tests__/frontend/components/ToolApprovalCard.test.tsx`: names, arguments,
-  the reason, the region and its read-out line.
+- `__tests__/frontend/chat/talk/cards.test.tsx`: what a tool wants to do, once or
+  always, no with a word to the AI, and where the focus goes afterwards.
 - `npm run journey:tool-approval` (`scripts/tool-approval-journey/run.mjs`): the
   whole thing in a browser on a production build, in the `First-use journey`
   job of `verify-full.yml`.

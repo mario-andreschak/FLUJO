@@ -4,8 +4,7 @@
  * Pure, framework-free state helpers for the conversation-level canvas (the
  * docked surface rendered by `DevCanvasDock`). Kept side-effect-free and
  * framework-agnostic so the tab and memory logic is exhaustively unit-testable in
- * isolation (see `__tests__/chat/canvasState.test.ts`), mirroring the pattern of
- * `toolCallPairing.ts`.
+ * isolation (see `__tests__/chat/canvasState.test.ts`).
  *
  * Identity of a canvas app is `serverName::uri` — no server-specific fields are
  * required (design principle #1 of the issue). Updates for an already-open key

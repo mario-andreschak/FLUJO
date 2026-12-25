@@ -50,7 +50,7 @@ const upload = async (name: string, content: string, type = 'text/plain') => {
   return response.json() as Promise<NonNullable<SendMessage['files']>[number]>;
 };
 
-const sendTheOldWay = (clientId: string) => fetch('/v1/chat/completions', {
+const sendAsOtherPrograms = (clientId: string) => fetch('/v1/chat/completions', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
@@ -386,9 +386,9 @@ describe('a damaged file with what waits', () => {
 
   it('does not keep Stop from working, nor the chat from being deleted', async () => {
     flujo.ai.thinks = true;
-    const answer = sendTheOldWay('old-way');
-    await isWorkingOn('old-way');
-    await flujo.api().stopChat(chat, { messages: ['old-way'] });
+    const answer = sendAsOtherPrograms('of-another-program');
+    await isWorkingOn('of-another-program');
+    await flujo.api().stopChat(chat, { messages: ['of-another-program'] });
     await answer;
     await flujo.rest();
     expect((await open()).row.recovery?.classification).toBe('cancelled');
@@ -651,16 +651,16 @@ it('when the AI refuses, the message stays in the talk and the rest waits for th
   await isSaid('first', 'second');
 });
 
-it('the way of the old chat page works beside it, and no message appears twice', async () => {
+it('the way of other programs works beside it, and no message appears twice', async () => {
   await send('first');
   await waitUntil(async () => (await open()).messages.length === 2, { waitingFor: 'the answer' });
   await flujo.rest();
   const { row } = await open();
-  const response = await sendTheOldWay('old-way');
+  const response = await sendAsOtherPrograms('of-another-program');
   expect({ status: response.status, chat: row.id }).toEqual({ status: 200, chat });
   await send('third');
-  await isSaid('first', 'old-way', 'third');
-  expect((await send('old-way')).entry).toMatchObject({ clientId: 'old-way', state: 'delivered' });
+  await isSaid('first', 'of-another-program', 'third');
+  expect((await send('of-another-program')).entry).toMatchObject({ clientId: 'of-another-program', state: 'delivered' });
   await flujo.rest();
-  expect(await said()).toEqual(['first', 'old-way', 'third']);
+  expect(await said()).toEqual(['first', 'of-another-program', 'third']);
 });
