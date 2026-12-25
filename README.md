@@ -6,7 +6,7 @@
 
 **Connect your AIs and apps, build an agent, then talk to it, automate it, or call it from other software.**
 
-**Simple + visual builders** · **MCP-native connections** · **Multi-model** · **Built-in debugger** · **Automation**
+**Agents as a list or a map of steps** · **MCP-native connections** · **Multi-model** · **Built-in debugger** · **Automation**
 
 [**Install FLUJO ↓**](#-quick-install-recommended) · [**Explore features ↓**](#-key-features) · [**Watch the walkthrough →**](https://flujo.com.co/film/) · [**Website →**](https://flujo.com.co/) · [**Online demo →**](https://try.flujo.com.co/)
 
@@ -25,7 +25,7 @@ Your workspace is stored on your computer. Cloud models and connected services r
 
 > FLUJO feels complicated, you're missing a feature, or you're stuck? [Join Discord](https://discord.gg/KPyrjTSSat) or [open a GitHub issue](https://github.com/mario-andreschak/FLUJO/issues). **We can only improve if we know what's wrong.**
 
-[AI models](#ai-models) · [Apps](#apps-mcp) · [Agent Builder](#agent-builder) · [Talk & debugging](#talk-and-debugging) · [Automations](#automations) · [Meetings](#meetings--experimental) · [Personas](#personas-and-roles--experimental) · [Integrations](#external-tool-integration) · [Project vision](#project-vision--soontm)
+[AI models](#ai-models) · [Apps](#apps-mcp) · [Agent Builder](#agent-builder) · [Talk & debugging](#talk-and-debugging) · [Automations](#automations) · [Meetings](#meetings--experimental) · [Agents with memory](#agents-with-memory) · [Integrations](#external-tool-integration) · [Project vision](#project-vision--soontm)
 
 <a id="-quick-install-recommended"></a>
 
@@ -108,18 +108,20 @@ In the details of an app you browse and call its tools directly:
 
 Start simple, then add the structure your task needs.
 
-- **Easy mode:** build an agent like a recipe, one plain-language step at a time.
-- **Expert visual mode:** connect Start, AI, connected-app, Static, Subflow and Finish nodes in a graph.
+- **Describe it:** say what the agent should do, and an AI builds it for you.
+- **List:** write and order the steps yourself, in plain language.
+- **Map:** see the same steps as boxes, move them and connect them.
+- **Templates and ready-made agents:** start from what others have written.
 - **Branching and handoff:** let a model choose the next specialist or path based on the conversation.
 - **Loops:** return to an earlier step for another pass.
 - **Subflows:** reuse another flow as a step, with configurable input context and output handling.
 - **Per-step scope:** choose each AI step's model, instructions, tools and resources. Review AI-generated flows before running them.
 
-[![A saved agent in the Easy builder, with its AI task and connected app](githubpages/film/media/walkthrough/act3-agent-saved.png)](githubpages/film/media/walkthrough/act3-agent-saved.png)
+[![A saved agent with its AI task and connected app](githubpages/film/media/walkthrough/act3-agent-saved.png)](githubpages/film/media/walkthrough/act3-agent-saved.png)
 
-*Easy and Expert are views of the same agent. This recording uses a Website Builder as one example.*
+*List and map are views of the same agent. This recording uses a Website Builder as one example.*
 
-[![The same saved agent in Expert view, with Start, AI task, connected app and Finish nodes](githubpages/film/media/walkthrough/act3-expert-graph.png)](githubpages/film/media/walkthrough/act3-expert-graph.png)
+[![The same saved agent as a map, with Start, AI task, connected app and Finish nodes](githubpages/film/media/walkthrough/act3-expert-graph.png)](githubpages/film/media/walkthrough/act3-expert-graph.png)
 
 #### Branching, loops and orchestration
 
@@ -206,9 +208,9 @@ Bring multiple agents into a shared conversation around a topic. Open **All meet
 
 </details>
 
-### Personas and Roles — experimental
+### Agents with memory
 
-A Persona is an ongoing helper with a name, a Role, memories, conversations and goals. Review its work and memories, adjust its setup, and pause or stop ongoing goals. Find Personas under **Agents → With memory**.
+An agent with memory stays: it has a name, remembers what matters, keeps its own tasks and works on goals. Review its work and memories, adjust its setup, and pause or stop ongoing goals. You find it under **Agents**, and make one with **New agent → An agent with memory**.
 
 [![Maya's Persona desk shows memory, conversations, tasks, activity history and recently finished work](githubpages/film/media/walkthrough/act5-maya-desk.png)](githubpages/film/media/walkthrough/act5-maya-desk.png)
 
@@ -244,8 +246,8 @@ Open **/docs** in the running app for searchable HTTP documentation with example
 
 1. Install FLUJO and open **AI models → Add an AI**. Connect one and test it.
 2. Add any tools your task needs under **Apps**; try an operation before attaching them.
-3. Open **Agents → Start simple**, describe the steps, bind their models and tools, name the agent and **Save**.
-4. Choose **Try it** to talk to the agent. Return to its editor to change instructions or use the Expert graph.
+3. Open **Agents → New agent**. Describe what it should do, or start with an empty one and give its steps an AI and apps.
+4. Choose **Try it** to talk to the agent beside its steps.
 5. After a manual run succeeds, add an automation or connect an external client if your task needs it.
 
 Choose an example:
@@ -301,7 +303,7 @@ The default installation is for one trusted operator on localhost, without a sig
 | MCP connections and interactive Apps | Available within the server's capabilities and documented protocol limits |
 | Automations, as a list, over a day and as a map | Available while the server runs; inspect results and recover failures |
 | Workspaces and portable workers | Available within their data, authentication and credential-transfer boundaries |
-| Meetings, Personas, Roles and persistent goals | Experimental; supervision and recovery can be needed |
+| Meetings, agents with memory and their own goals | Experimental; supervision and recovery can be needed |
 | MCP Skills, resumable subflow sessions and selected generators | Opt-in experiments; see their feature flags and guides |
 | Shared or team use (several users on one FLUJO) | Not supported yet: one owner per installation ([#212](https://github.com/mario-andreschak/FLUJO/issues/212)) |
 

@@ -16,12 +16,12 @@ Meetings ("Agent Meetings") put several agents in one room to discuss a question
 - `meetings-run`: "Create & start meeting" creates and starts at once; the meeting page shows status, "Live updates", phases and the "Conversation".
 - `meetings-controls`: "Message the room" box with "Private note", "Propose motion" (dialog "Propose a motion") and send buttons; "Stop meeting" asks "Stop this meeting?".
 - `meetings-after`: "Continue meeting", "Create follow-up" and "Create meeting log" (downloads a Markdown file); "All meetings" goes back to the list.
-- `meetings-from-persona`: the "Meet" button on a Persona opens the wizard with that Persona already added.
+- `meetings-from-persona`: "Start a meeting" in "More for <name>" of an agent with memory opens the wizard with that agent already added.
 
 ## How to get to it (user POV)
 
 - Choose "More for the chat list" beside the search in the left column, then "All meetings".
-- Choose "Meet" on a Persona's page.
+- On the page of an agent with memory: "More for <name>" → "Start a meeting".
 - For a meeting on another machine: choose the machine on the page `Machines`, then "Meetings (n)" under "What it has" and "New meeting" (see `fleet-meetings`).
 - Open `http://127.0.0.1:<port>/meetings` directly, `/meetings?meeting=<id>` for one meeting, or `/meetings?new=1` for the setup of a new one.
 

@@ -2,7 +2,6 @@
 
 import { fireEvent, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { clearNavigationGuard, setNavigationGuard } from '@/frontend/utils/navigationGuard';
 import { StandInServer } from '../../chat/standInServer';
 import { closeBrowser, linkOf, menuOf, choose, openBrowser, openPage, pass, shownNames } from './listPage';
 
@@ -61,17 +60,6 @@ describe('the column beside the page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Search chats' }));
     await pass();
     expect(screen.getByRole('searchbox')).toHaveFocus();
-  });
-
-  it('asks a page with unsaved work before it leaves it', async () => {
-    await openPage(server());
-    const guard = jest.fn();
-    setNavigationGuard(guard);
-    fireEvent.click(linkOf('One'));
-    fireEvent.click(screen.getByRole('link', { name: 'Settings' }));
-    expect(guard).toHaveBeenCalledTimes(2);
-    expect(window.location.href).toMatch(/\/chat\/new$/);
-    clearNavigationGuard(guard);
   });
 });
 

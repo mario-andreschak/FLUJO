@@ -28,10 +28,10 @@ export const CanvasControls: React.FC<CanvasControlsProps> = ({
           size={1}
         />
       )}
-      {showControls && <Controls />}
+      {showControls && <Controls showInteractive={false} />}
       {showMiniMap && (
         <MiniMap 
-          nodeColor={isDarkMode ? theme.palette.primary.dark : theme.palette.primary.light}
+          nodeColor={theme.palette.text.disabled}
           maskColor={isDarkMode ? 'rgba(0, 0, 0, 0.4)' : 'rgba(255, 255, 255, 0.6)'}
         />
       )}

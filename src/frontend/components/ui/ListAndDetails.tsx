@@ -20,12 +20,14 @@ export interface ListAndDetailsProps {
   detailsOpen: boolean;
   /** The details show an item nobody chose, such as the first one: only beside the list, never instead of it. */
   suggested?: boolean;
+  /** The details are where the work happens, so they get the room and the list stays narrow. */
+  wideDetails?: boolean;
   onBack: () => void;
 }
 
 const isHidden = (element: HTMLElement) => getComputedStyle(element).display === 'none';
 
-export default function ListAndDetails({ list, details, detailsOpen, suggested = false, onBack }: ListAndDetailsProps) {
+export default function ListAndDetails({ list, details, detailsOpen, suggested = false, wideDetails = false, onBack }: ListAndDetailsProps) {
   const { t } = useI18n();
   const listPane = useRef<HTMLDivElement>(null);
   const detailsPane = useRef<HTMLDivElement>(null);
@@ -60,7 +62,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
         sx={{
           display: 'grid',
           minWidth: 0,
-          [SIDE_BY_SIDE]: detailsOpen || suggested ? { gridTemplateColumns: 'minmax(240px, 1fr) minmax(0, 420px)' } : {},
+          [SIDE_BY_SIDE]: detailsOpen || suggested ? { gridTemplateColumns: wideDetails ? 'minmax(240px, 1fr) minmax(0, 2fr)' : 'minmax(240px, 1fr) minmax(0, 420px)' } : {},
         }}
       >
         <Box

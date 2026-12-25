@@ -8,7 +8,7 @@ test('the team journey covers what a person checked by hand, in order', () => {
   const stages = teamStages(journeyPeople('abc123'));
   assert.deepEqual(stages.map((stage) => stage.id), [
     'anna-turns-on-sign-in', 'anna-adds-ben', 'ben-signs-in', 'anna-makes-team', 'anna-builds-team-agent', 'ben-opens-team-workspace', 'both-open-the-agent',
-    'conflict', 'history-and-restore', 'ben-copies-into-team', 'anna-removes-ben', 'ben-is-cut-off', 'anna-turns-off-sign-in',
+    'both-change-it', 'same-text', 'history-and-restore', 'ben-copies-into-team', 'anna-removes-ben', 'ben-is-cut-off', 'anna-turns-off-sign-in',
   ]);
   for (const stage of stages) {
     const lists = Array.isArray(stage.steps) ? [stage.steps] : Object.values(stage.steps);

@@ -3,7 +3,7 @@ import { ToolDefinition } from '../types';
 // Input for MCP execution
 export interface MCPExecutionInput {
   mcpServer: string;
-  enabledTools: string[];
+  enabledTools?: string[];
   /** Id of the FlowBuilder MCP node driving this execution — keys its node-roots
    *  registration (issue 46). */
   nodeId?: string;
@@ -19,5 +19,5 @@ export interface MCPExecutionInput {
 export interface MCPExecutionResult {
   server: string;
   tools: ToolDefinition[];
-  enabledTools: string[];
+  enabledTools?: string[];
 }

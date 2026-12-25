@@ -4,7 +4,6 @@ import PromptBuilder, { PromptBuilderRef } from '@/frontend/components/shared/Pr
 import { createLogger } from '@/utils/logger';
 import { PromptReferenceSuggestion } from '@/utils/shared/promptRefs';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { ProcessNodeData } from './types';
 import type { FlujoSystemPromptSectionId } from '@/shared/utils/flujoSystemPrompt';
 
 const log = createLogger('frontend/components/Flow/FlowManager/FlowBuilder/Modals/ProcessNodePropertiesModal/PromptTemplateEditor');
@@ -18,7 +17,7 @@ interface PromptTemplateEditorProps {
   excludeStartNodePrompt: boolean;
   excludeSystemPrompt: boolean;
   excludeSystemPromptSections?: FlujoSystemPromptSectionId[];
-  nodeData: Pick<ProcessNodeData, 'id'> | null;
+  nodeData: { id?: string } | null;
   flowId?: string;
   suggestions?: PromptReferenceSuggestion[];
   /** Use PromptBuilder's lightweight reference preview instead of the process-node renderer. */

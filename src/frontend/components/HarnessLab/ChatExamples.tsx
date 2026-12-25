@@ -1,11 +1,13 @@
 'use client';
 
 import { useState } from 'react';
-import { Box, Button, Checkbox, CircularProgress, FormControlLabel, Stack, Typography } from '@mui/material';
+import { Box, Checkbox, FormControlLabel, Stack, Typography } from '@mui/material';
+import ForumOutlined from '@mui/icons-material/ForumOutlined';
+import { CutText, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { harnessSplitAt, normalizeHarnessTask, withHarnessLearning, type HarnessCase, type HarnessExample, type HarnessExamplePage } from '@/shared/types/harness';
 import type { HarnessTarget } from '@/shared/types/harnessIntegration';
-import { harnessRequest, problemOf, type Problem } from './harnessApi';
+import { harnessRequest, problemOf, toolName, type Problem } from './harnessApi';
 import ProblemNote from './ProblemNote';
 
 /** How many of the newest requests are chosen when nobody has chosen any. */
@@ -42,25 +44,42 @@ export default function ChatExamples({ workspace, target, cases, disabled, onCha
     finally { setLoading(false); }
   }
 
-  return <Stack spacing={1}>
-    {!found && <Button variant="contained" disabled={disabled || loading} onClick={() => void load()} sx={{ alignSelf: 'flex-start' }}
-      startIcon={loading ? <CircularProgress size={16} /> : undefined}>{t('harness.fromChats')}</Button>}
-    {problem && <ProblemNote problem={problem} />}
-    {found && <Box component="fieldset" sx={{ border: 1, borderColor: 'divider', borderRadius: 2, px: 2, py: 1, m: 0, minWidth: 0 }}>
-      <Typography component="legend" variant="subtitle2">{t('harness.fromChats.title')}</Typography>
-      {!found.length && <Typography variant="body2">{t('harness.fromChats.none')}</Typography>}
-      <Box sx={{ maxHeight: 320, overflowY: 'auto' }}>
-        {found.map(example => <FormControlLabel key={example.from.messageId} sx={{ display: 'flex', alignItems: 'flex-start', mr: 0 }} disabled={disabled}
-          control={<Checkbox size="small" checked={chosen(example)} onChange={event => {
-            if (event.target.checked) add([example]);
-            else onChange(withHarnessLearning(cases.filter(item => normalizeHarnessTask(item.input) !== normalizeHarnessTask(example.input))));
-          }} />}
-          label={<Box sx={{ py: 0.75, minWidth: 0 }}>
-            <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{example.input.length > 200 ? `${example.input.slice(0, 200)}…` : example.input}</Typography>
-            <Typography variant="caption" color="text.secondary">{[example.chat, formatDate(example.at), ...example.tools.map(tool => tool.replace('::', ' · '))].filter(Boolean).join(' – ')}</Typography>
-          </Box>} />)}
-      </Box>
-      {next && <Button size="small" disabled={disabled || loading} onClick={() => void load(next)}>{t('harness.showOlder')}</Button>}
-    </Box>}
-  </Stack>;
+  return (
+    <Stack spacing={1}>
+      {!found && <QuietButton disabled={disabled} loading={loading} startIcon={<ForumOutlined />} onClick={() => void load()} sx={{ alignSelf: 'flex-start' }}>{t('harness.fromChats')}</QuietButton>}
+      {problem && <ProblemNote problem={problem} />}
+      {found && (
+        <Box component="fieldset" sx={{ border: 1, borderColor: 'divider', borderRadius: 1.25, px: 2, py: 1, m: 0, minWidth: 0 }}>
+          <Typography component="legend" sx={{ fontWeight: 570 }}>{t('harness.fromChats.title')}</Typography>
+          {!found.length && <Typography color="textSecondary">{t('harness.fromChats.none')}</Typography>}
+          <Box sx={{ maxHeight: 320, overflowY: 'auto' }}>
+            {found.map(example => (
+              <FormControlLabel
+                key={example.from.messageId}
+                sx={{ display: 'flex', alignItems: 'flex-start', mr: 0 }}
+                disabled={disabled}
+                control={(
+                  <Checkbox
+                    size="small"
+                    checked={chosen(example)}
+                    onChange={event => {
+                      if (event.target.checked) add([example]);
+                      else onChange(withHarnessLearning(cases.filter(item => normalizeHarnessTask(item.input) !== normalizeHarnessTask(example.input))));
+                    }}
+                  />
+                )}
+                label={(
+                  <Box sx={{ py: 0.75, minWidth: 0 }}>
+                    <CutText lines={3} component="div" sx={{ overflowWrap: 'anywhere' }}>{example.input}</CutText>
+                    <Typography variant="body2" color="textSecondary">{[example.chat, formatDate(example.at), ...example.tools.map(toolName)].filter(Boolean).join(' · ')}</Typography>
+                  </Box>
+                )}
+              />
+            ))}
+          </Box>
+          {next && <QuietButton size="small" disabled={disabled} loading={loading} onClick={() => void load(next)}>{t('harness.showOlder')}</QuietButton>}
+        </Box>
+      )}
+    </Stack>
+  );
 }

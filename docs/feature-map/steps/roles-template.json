@@ -1,0 +1,21 @@
+[
+  { "do": "click", "role": "button", "name": "New template" },
+  { "do": "fill", "label": "Name", "value": "Reader", "exact": true },
+  { "do": "fill", "label": "What it does and how it works", "value": "You read books aloud and answer questions about them." },
+  { "do": "click", "role": "button", "name": "Save", "exact": true },
+  { "do": "expect-text", "text": "You read books aloud and answer questions about them." },
+  { "do": "shot", "out": "roles/template.png" },
+  { "do": "aria", "out": "roles/template.yml" },
+  { "do": "click", "role": "button", "name": "Create an agent", "exact": true },
+  { "do": "wait-for", "role": "tab", "name": "Build", "timeout": 120000 },
+  { "do": "wait-for", "role": "button", "name": "Reader" },
+  { "do": "expect-text", "text": "You read books aloud and answer questions about them." },
+  { "do": "shot", "out": "roles/agent.png" },
+  { "do": "goto", "route": "/flows?new=template" },
+  { "do": "click", "role": "button", "name": "Reader" },
+  { "do": "click", "role": "button", "name": "More for Reader" },
+  { "do": "click", "role": "menuitem", "name": "Delete", "exact": true },
+  { "do": "expect-text", "text": "Deleted." },
+  { "do": "click", "role": "button", "name": "Undo", "exact": true },
+  { "do": "wait-for", "role": "button", "name": "Reader" }
+]

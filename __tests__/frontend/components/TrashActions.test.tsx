@@ -88,7 +88,7 @@ it('lists several kinds together, the last deleted first, and names a draft with
   mockFetch.mockImplementation(async (url: string) => answer(url.includes('draft') ? [{ ...item(''), id: 'draft', deletedAt: 5 }] : [item('Ada')]));
   render(<RecentlyDeletedMenu kind={['persona', 'persona-draft']} onRestored={jest.fn()} />);
   await openList();
-  const [draft, ada] = [await screen.findByText(/personas\.create\.untitledDraft/), screen.getByText(/Ada/)];
+  const [draft, ada] = [await screen.findByText(/agents\.untitled/), screen.getByText(/Ada/)];
   expect(draft.compareDocumentPosition(ada)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
