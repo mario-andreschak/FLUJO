@@ -322,7 +322,7 @@ describe('readings follow the provider (#1976)', () => {
     await providerAsked(1);
 
     topUp.answer({ identity: 'owner@example.com', balanceUsd: 10.53 });
-    await waitUntil(async () => (await listAccountViews())[0].balanceUsd === 10.53, { waitingFor: 'the new balance to be stored' });
+    await waitUntil(async () => !(await accountViewsKeptFresh())[0].reading, { waitingFor: 'the new reading to be stored' });
     const [fresh] = await accountViewsKeptFresh();
     expect(fresh).toMatchObject({ status: 'linked', balanceUsd: 10.53 });
     expect(fresh).not.toHaveProperty('problem');

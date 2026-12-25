@@ -106,7 +106,8 @@ describe('isolated MCP runtime directory admission', () => {
     await admission.admit(home);
     await admission.admit(anchor);
     await admission.verify();
-    expect(mkdir).not.toHaveBeenCalled();
+    // Work that a test before this one left behind shares `fs` with it.
+    expect(mkdir.mock.calls.filter(([folder]) => String(folder).startsWith(root))).toEqual([]);
     expect(chmod).not.toHaveBeenCalled();
     expect(fs.readFileSync(marker, 'utf8')).toBe('existing-marker');
     expect(fs.lstatSync(anchor, { bigint: true }).ino).toBe(before.ino);
