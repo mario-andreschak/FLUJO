@@ -119,9 +119,8 @@ Cross-owner missing/forbidden reads use the same non-disclosing response.
 | Administrative controls/auth/key recovery | Installation operator | No team member privilege escalation | Out-of-band recovery, audit, revocation and explicit passphrase/key protection. |
 | OAuth/webhook/worker/adapter callbacks | Their independently authenticated protocol | No blanket exemption | Exact method/path, replay/current identity checks; sibling endpoints default deny. |
 
-The [source inventory](shared-runtime-inventory.json) enumerates all 201 `route.ts`
-paths at the baseline for method-level classification. It is a lexical inventory,
-not evidence that these routes enforce the proposed matrix. #574 must cover
+`__tests__/workspace/routeCoverage.test.ts` names every route and who may use it.
+#574 must cover
 list/read/write/delete/run/approve/subscribe/export for both principals, including
 guessed valid IDs and conflicting workspace selectors. Unclassified methods deny.
 
