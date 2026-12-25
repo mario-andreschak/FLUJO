@@ -20,6 +20,7 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({ mutateUltrateam: je
 
 import { deliverTeamMessageToChat } from '@/backend/services/ultrateam/chatDelivery';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { waitUntil } from '../helpers/waitFor';
 
 const LINKED = 'm_abcdefghijklmnopqrstuvwxyz';
 const MEMBER_MACHINE = 'm_zyxwvutsrqponmlkjihgfedcba';
@@ -37,7 +38,7 @@ async function chatTurnRunsAs(record: UltrateamRecord, deliveredFrom?: string): 
   let seen = '';
   runFlow.mockImplementationOnce(async () => { seen = linkedMachineCaller() ?? 'this machine'; return { status: 'completed' }; });
   await runForLinkedMachine(deliveredFrom, () => deliverTeamMessageToChat(record, message));
-  for (let step = 0; step < 20 && !seen; step += 1) await new Promise((resolve) => setImmediate(resolve));
+  await waitUntil(() => seen !== '');
   return seen;
 }
 

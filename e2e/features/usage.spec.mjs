@@ -94,7 +94,7 @@ test('all numbers can be limited, listed one by one and compared', async ({ page
   await expect(sheet.getByRole('listitem')).toHaveCount(100);
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Compare versions' }).click();
-  for (const [label, name] of [['First version', /^Invoice check · sion-1/], ['Second version', /^Invoice check · sion-2/]]) {
+  for (const [label, name] of [['First version', /^Invoice check \(sion-1\)/], ['Second version', /^Invoice check \(sion-2\)/]]) {
     await page.getByRole('combobox', { name: label }).click();
     await page.getByRole('option', { name }).click();
   }

@@ -35,11 +35,7 @@ import {
 } from '@/backend/services/ultrateam/remoteMembers';
 import { answerMemberBoard } from '@/backend/services/ultrateam/memberBoard';
 import { ensureUltrateamRunning, isAnyTeamAtWork, runningTurnMachine, stopUltrateam } from '@/backend/services/ultrateam/teamRunner';
-
-async function until(done: () => boolean): Promise<void> {
-  for (let step = 0; step < 2000 && !done(); step += 1) await new Promise((resolve) => setImmediate(resolve));
-  expect(done()).toBe(true);
-}
+import { waitForCalls, waitUntil } from '../helpers/waitFor';
 
 const TEAM = 'team-k1-0123abcd';
 const request: RemoteTurnRequest = {
@@ -190,7 +186,7 @@ describe('members on other machines (#1889)', () => {
         helper.signal.addEventListener('abort', () => resolve({ status: 'cancelled', childConversationId: helper.childConversationId }));
       }));
       const reading = readLines(serveRemoteTurn('home-1', request, new AbortController().signal));
-      for (let step = 0; step < 20 && !startHelper.mock.calls.length; step += 1) await new Promise((resolve) => setImmediate(resolve));
+      await waitForCalls(startHelper);
       expect(cancelServedTurn('home-1', TEAM, 'ana')).toBe(true);
       expect((await reading).at(-1)).toMatchObject({ result: { status: 'cancelled' } });
       expect(cancelServedTurn('home-1', TEAM, 'ana')).toBe(false);
@@ -202,7 +198,7 @@ describe('members on other machines (#1889)', () => {
       startHelper.mockImplementationOnce(() => new Promise((resolve) => { end = () => resolve({ status: 'cancelled', childConversationId: 'c-ana' }); }))
         .mockResolvedValue({ status: 'completed', childConversationId: 'c-ana' });
       const first = readLines(serveRemoteTurn('home-1', request, new AbortController().signal));
-      await until(() => startHelper.mock.calls.length === 1);
+      await waitUntil(() => startHelper.mock.calls.length === 1);
       const second = readLines(serveRemoteTurn('home-1', { ...request, continueConversation: true }, new AbortController().signal));
       expect(startHelper.mock.calls[0][0].signal.aborted).toBe(true);
       for (let step = 0; step < 20; step += 1) await new Promise((resolve) => setImmediate(resolve));
@@ -265,14 +261,14 @@ describe('members on other machines (#1889)', () => {
         }), { status: 200 });
       });
       await ensureUltrateamRunning(records.get(TEAM)!);
-      await until(() => runningTurnMachine(TEAM, 'ana') === 'laptop-2');
+      await waitUntil(() => runningTurnMachine(TEAM, 'ana') === 'laptop-2');
       records.set(TEAM, { ...record(), members: record().members.map((entry) => entry.name === 'ana' ? { ...entry, machineId: 'tablet' } : entry) });
       const ask = (peerId: string, id: number) => answerMemberBoard({ peerId, scopes: ['chat'] }, TEAM, 'ana', { id, method: 'tools/list' });
       expect((await ask('laptop-2', 1)).status).toBe(200);
       expect((await ask('tablet', 2)).status).toBe(200);
       expect(isAnyTeamAtWork()).toBe(true);
       finish();
-      await until(() => runningTurnMachine(TEAM, 'ana') === undefined);
+      await waitUntil(() => runningTurnMachine(TEAM, 'ana') === undefined);
       expect(isAnyTeamAtWork()).toBe(false);
       expect(await ask('laptop-2', 3)).toMatchObject({ status: 403, body: { problem: { code: 'SCOPE_DENIED' } } });
       await stopUltrateam(TEAM);

@@ -54,6 +54,7 @@ import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { ensureUltrateamRunning, stopUltrateam, ultrateamToolSetName } from '@/backend/services/ultrateam/teamRunner';
 import { UltrateamActionError } from '@/backend/services/ultrateam/teamErrors';
 import { executeToolSetTool, isToolSetRegistered, toolSetToolsFor } from '@/backend/execution/flow/toolSets';
+import { waitUntil } from '../helpers/waitFor';
 
 const TEAM = 'team-k1-0123abcd';
 
@@ -69,11 +70,6 @@ function record(change: (members: UltrateamRecord['members']) => UltrateamRecord
 }
 const member = (name: string) => records.get(TEAM)!.members.find((candidate) => candidate.name === name)!;
 const work = (taskId = 'part-1') => ({ reason: 'work', actions: [{ taskId, action: 'claim', candidateId: null }] });
-
-async function until(done: () => boolean): Promise<void> {
-  for (let step = 0; step < 1000 && !done(); step += 1) await new Promise((resolve) => setImmediate(resolve));
-  expect(done()).toBe(true);
-}
 
 async function refused(action: Promise<unknown>, message: RegExp, status?: number): Promise<void> {
   const error = await action.then(() => null, (caught: unknown) => caught);
@@ -98,7 +94,7 @@ describe('changing an Ultrateam while it works (#1870, #1880, #1889)', () => {
       expect(board.added).toEqual([{ id: 'bea', role: 'developer', parentId: 'boss', purpose: 'Write part two.' }]);
       expect(updated.members.at(-1)).toMatchObject({ name: 'bea', role: 'builder', model: 'fast', effort: 'low', turns: 0, occupantTurns: 0 });
       expect(isToolSetRegistered(ultrateamToolSetName(TEAM, 'bea'))).toBe(true);
-      await until(() => startHelper.mock.calls.some(([request]) => request.label.startsWith('bea')));
+      await waitUntil(() => startHelper.mock.calls.some(([request]) => request.label.startsWith('bea')));
       const request = startHelper.mock.calls.find(([candidate]) => candidate.label.startsWith('bea'))![0];
       expect(request).toMatchObject({ toolSets: [ultrateamToolSetName(TEAM, 'bea')], model: 'fast', modelOverrides: { reasoningEffort: 'low' } });
       expect(board.supervisorCalls).toContainEqual(['factory_message', expect.objectContaining({ recipient: 'boss', text: expect.stringMatching(/bea joined the team as a builder[\s\S]*factory_assign/) })]);
@@ -171,7 +167,7 @@ describe('changing an Ultrateam while it works (#1870, #1880, #1889)', () => {
       expect(seat.autoReplaced).toBeUndefined();
       expect(seat.lastError).toBeUndefined();
       expect(seat.formerOccupants).toEqual([expect.objectContaining({ childConversationId: 'c-ana', reason: 'replaced', turns: 2 })]);
-      await until(() => startHelper.mock.calls.some(([request]) => request.childConversationId === seat.childConversationId));
+      await waitUntil(() => startHelper.mock.calls.some(([request]) => request.childConversationId === seat.childConversationId));
       const request = startHelper.mock.calls.find(([candidate]) => candidate.childConversationId === seat.childConversationId)![0];
       expect(request.continueConversation).toBeUndefined();
       expect(request.toolSets).toEqual([ultrateamToolSetName(TEAM, 'ana')]);

@@ -1,15 +1,18 @@
 import { nextTurn, waitUntil } from '../helpers/waitFor';
 
+const now = performance.now.bind(performance);
+
 afterEach(() => { jest.useRealTimers(); });
 
 it.each([
   ['quick checks', async () => undefined, 150],
-  ['checks that take a moment', async () => { const until = performance.now() + 12; while (performance.now() < until) await nextTurn(); }, 3],
+  ['checks that take a moment', async () => { const until = now() + 12; while (now() < until) await nextTurn(); }, 3],
 ])('goes on with %s while the test has stopped the clock', async (_what, look, checks) => {
-  jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask', 'hrtime', 'performance'] });
+  jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
   let asked = 0;
   await waitUntil(async () => {
     await look();
+    jest.advanceTimersByTime(60_000);
     asked += 1;
     return asked === checks;
   });

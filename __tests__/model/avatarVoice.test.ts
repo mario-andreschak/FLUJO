@@ -22,7 +22,7 @@ import { discoverAvatarConnections } from '@/backend/services/avatar/connectionD
 import { readAvatarWorkModel } from '@/backend/services/avatar/workModel';
 import { avatarVoiceKey, chooseAvatarVoice, readAvatarVoiceChoice } from '@/backend/services/avatar/voiceConnection';
 import { createHash } from 'node:crypto';
-import { nextTurn } from '../helpers/waitFor';
+import { nextTurn, waitUntil } from '../helpers/waitFor';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 
 const request = (body: object, id = crypto.randomUUID()) => new Request('http://localhost/api/avatar/native-turn', { method: 'POST', headers: { 'x-flujo-avatar-client': id, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -45,10 +45,6 @@ const nativeWire = (text = 'Recorded reply.') => [
   { choices: [{ index: 0, delta: { audio: { expires_at: 2000000000 } } }] },
   { choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, cost: 0.001 } }, '[DONE]',
 ].map(frame => `data: ${typeof frame === 'string' ? frame : JSON.stringify(frame)}\n\n`).join('');
-const waitForCondition = async (condition: () => boolean) => {
-  for (let index = 0; index < 100 && !condition(); index++) await new Promise(resolve => setTimeout(resolve, 0));
-  expect(condition()).toBe(true);
-};
 describe('avatar native voice uses canonical Flujo results', () => {
   it('refuses a long work report instead of reading its first 600 characters', async () => {
     FlowExecutor.conversationStates.set('conversation', state() as never);
@@ -165,7 +161,7 @@ describe('avatar native voice uses canonical Flujo results', () => {
     global.fetch = jest.fn(async () => new Response(wav)) as typeof fetch;
     try {
       const later = speak('busy');
-      await waitForCondition(() => jest.mocked(hasRegisteredRun).mock.calls.length > 0);
+      await waitUntil(() => jest.mocked(hasRegisteredRun).mock.calls.length > 0);
       expect((await speak('conversation')).status).toBe(200);
       FlowExecutor.conversationStates.set('busy', { ...state(), conversationId: 'busy' } as never);
       expect((await later).status).toBe(200);
@@ -389,7 +385,7 @@ describe('avatar native voice uses canonical Flujo results', () => {
       const receiptB = await (await handleAuthenticatedAvatarVoice(request({ conversationId: 'conversation', messageId: 'reply', locale: 'en' }, clientB), 'native-result-receipt', auth.context)).json();
       const reqA = new Request('http://localhost/api/avatar/native-reset', { method: 'POST', headers: { 'x-flujo-avatar-client': crypto.randomUUID(), 'Content-Type': 'application/json' }, body: '{}', signal: caller.signal });
       const pendingA = handleAuthenticatedAvatarVoice(reqA, 'native-reset', contextA);
-      await waitForCondition(() => checking); caller.abort();
+      await waitUntil(() => checking); caller.abort();
       const responseA = await Promise.race([pendingA, new Promise<never>((_resolve, reject) => { timeout = setTimeout(() => reject(new Error('Canceled caller waited again on the shared check.')), 300); })]);
       expect(responseA.status).toBe(499); expect(auth.controller.signal.aborted).toBe(false);
       const responseB = await handleAuthenticatedAvatarVoice(request({ taskId: receiptB.taskId, avatar: 'moss', locale: 'en' }, clientB), 'native-result', auth.context);
@@ -411,7 +407,7 @@ describe('avatar native voice uses canonical Flujo results', () => {
     const req = new Request('http://localhost/api/avatar/native-reset', { method: 'POST', headers: { 'x-flujo-avatar-client': crypto.randomUUID() }, body: '{}', signal: caller.signal });
     Object.defineProperty(req, 'body', { value: new ReadableStream({ pull() { reading = true; }, cancel: canceled }) });
     const pending = handleAuthenticatedAvatarVoice(req, 'native-reset', auth.context);
-    await waitForCondition(() => reading);
+    await waitUntil(() => reading);
     (mode === 'revoke' ? auth.controller : caller).abort();
     const response = await pending;
     expect(response.status).toBe(mode === 'revoke' ? 403 : 499); expect(canceled).toHaveBeenCalled();
@@ -423,10 +419,10 @@ describe('avatar native voice uses canonical Flujo results', () => {
     global.fetch = jest.fn((_input, init) => { providerSignal = init?.signal ?? undefined; return new Promise<Response>(resolve => { settle = resolve; }); });
     try {
       const pending = handleAuthenticatedAvatarVoice(request(recordingPayload()), 'native-input', auth.context);
-      await waitForCondition(() => Boolean(providerSignal)); auth.controller.abort();
+      await waitUntil(() => Boolean(providerSignal)); auth.controller.abort();
       expect((await pending).status).toBe(403); expect(providerSignal?.aborted).toBe(true);
       settle(new Response(new ReadableStream({ cancel: canceled })));
-      await waitForCondition(() => canceled.mock.calls.length === 1);
+      await waitUntil(() => canceled.mock.calls.length === 1);
       expect(global.fetch).toHaveBeenCalledTimes(1);
     } finally { global.fetch = original; auth.controller.abort(); }
   });
@@ -436,9 +432,9 @@ describe('avatar native voice uses canonical Flujo results', () => {
     global.fetch = jest.fn(async () => provider);
     try {
       const pending = handleAuthenticatedAvatarVoice(request(recordingPayload()), 'native-input', auth.context);
-      await waitForCondition(() => reading); auth.controller.abort();
+      await waitUntil(() => reading); auth.controller.abort();
       expect((await pending).status).toBe(403); expect(canceled).toHaveBeenCalled();
-      await waitForCondition(() => !provider.body!.locked);
+      await waitUntil(() => !provider.body!.locked);
     } finally { global.fetch = original; auth.controller.abort(); }
   });
   it.each(['eof', 'error'])('releases the provider reader after transcription %s', async mode => {
@@ -448,7 +444,7 @@ describe('avatar native voice uses canonical Flujo results', () => {
     try {
       const response = await handleAuthenticatedAvatarVoice(request(recordingPayload()), 'native-input', auth.context);
       expect(response.status).toBe(mode === 'eof' ? 200 : 502);
-      await waitForCondition(() => !provider.body!.locked);
+      await waitUntil(() => !provider.body!.locked);
     } finally { global.fetch = original; auth.controller.abort(); }
   });
   it('retains a provider failure when the authenticated lifetime is still valid', async () => {
@@ -471,7 +467,7 @@ describe('avatar native voice uses canonical Flujo results', () => {
       auth.controller.abort();
       await expect(response.text()).rejects.toBeDefined(); expect(providerSignal?.aborted).toBe(true);
       expect(global.fetch).toHaveBeenCalledTimes(1);
-      await waitForCondition(() => !provider.body!.locked);
+      await waitUntil(() => !provider.body!.locked);
     } finally { global.fetch = original; auth.controller.abort(); }
   });
 });
