@@ -10,6 +10,8 @@ services:
   flujo:
     build: .
     init: true
+    # FLUJO saves and closes its tools before it ends. Docker's own 10 seconds would cut that short.
+    stop_grace_period: 30s
     # Or use a published image instead of building locally:
     # image: ghcr.io/mario-andreschak/flujo:latest
     ports:

@@ -75,12 +75,16 @@ $acl.AddAccessRule($rule)
   });
 });
 
-test('linked discovery storage is refused before descriptor publication', async (t) => {
+test('records behind a link are kept at their real place, private there', async (t) => {
   const root = await fixture(t);
   const target = await ensurePrivateDirectory(path.join(root, 'target'));
   const linked = path.join(root, 'linked');
   await symlink(target, linked, process.platform === 'win32' ? 'junction' : 'dir');
-  await assert.rejects(prepareLocalInstance({ env: { FLUJO_EXPOSURE_MODE: 'localhost', FLUJO_LOCAL_INSTANCE_DIR: linked }, appRoot: root }), /unsafe/);
+  const instance = await prepareLocalInstance({ env: { FLUJO_EXPOSURE_MODE: 'localhost', FLUJO_LOCAL_INSTANCE_DIR: linked }, appRoot: root });
+  await instance.register(process.pid);
+  const [record] = await readdir(target);
+  assert.equal((await readPrivateJson(path.join(target, record))).pid, process.pid);
+  instance.cleanup();
   assert.deepEqual(await readdir(target), []);
 });
 

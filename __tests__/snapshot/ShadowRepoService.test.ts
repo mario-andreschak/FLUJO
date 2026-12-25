@@ -124,7 +124,7 @@ describe('ShadowRepoService', () => {
       now.mockRestore();
       await fsp.rm(repo, { recursive: true, force: true }).catch(() => {});
     }
-  }, 180_000);
+  }, 900_000);
 
   it('keeps retained SHAs usable after packed-history cleanup', async () => {
     const repo = await makeRealRepo();

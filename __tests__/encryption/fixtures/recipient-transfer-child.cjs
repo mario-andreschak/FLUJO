@@ -1,4 +1,5 @@
 // Disposable Source process: no installed-runtime acceptance claim.
+const { once } = require('node:events');
 const fs = require('node:fs');
 const path = require('node:path');
 const { root } = require('../../helpers/runSources.cjs');
@@ -6,7 +7,14 @@ const { root } = require('../../helpers/runSources.cjs');
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   if (input.operation === 'restore') {
     const { restoreCredentialTransfer } = require(path.join(root, 'src/backend/services/workspace/credentialTransfer.ts'));
-    await restoreCredentialTransfer(fs.readFileSync(input.file), input.transferPassphrase, input.workspace, input.localPassphrase);
+    await restoreCredentialTransfer(fs.readFileSync(input.file), input.transferPassphrase, input.workspace, input.localPassphrase, {
+      checkpoint: async step => {
+        if (step !== input.holdAt || !process.connected) return;
+        process.stdout.write('RECIPIENT_HOLDS\n');
+        await once(process, 'message');
+        process.disconnect();
+      },
+    });
     process.stdout.write('RECIPIENT_SOURCE_PASS\n');
   } else {
     const { runWithWorkspace, getWorkspaceDir } = require(path.join(root, 'src/utils/workspace.ts'));

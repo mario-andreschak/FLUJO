@@ -892,6 +892,45 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # Most people use FLUJO on Windows, but the test jobs above run on Linux. Programs, files, links and locks behave
+  # differently on Windows, so the tests about them run there too (scripts/windows-tests.cjs picks them), on main every
+  # night. The nightly report names the tests that failed. See docs/corrections/tests-about-programs-and-files-also-run-on-windows.md.
+  windows-programs-and-files:
+    name: Tests about programs and files on Windows, part ${{ matrix.part }} of 4
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+          cache: npm
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - run: npm ci --include=dev
+      - name: Build the standalone MCP packages
+        run: npm run build:mcp
+      - name: Run this part of the tests about programs and files
+        shell: bash
+        run: npm run test:windows -- --ci --shard=${{ matrix.part }}/4
+      - name: Keep the results of this part
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: jest-results-windows-part-${{ matrix.part }}
+          path: |
+            jest-results-windows.json
+            jest-results-windows.part.json
+          if-no-files-found: warn
+          overwrite: true
+
   # The child-process suites, split over three machines; "test-isolated" below joins the results.
   test-isolated-part:
     name: test-isolated part ${{ matrix.part }} of 3
@@ -1445,7 +1484,7 @@ jobs:
     # A push to main starts the night's full check when GitHub skipped its schedule (#1704). GitHub starts no workflow_run
     # follow-up for a run started with the built-in token, so this job starts the nightly report, on every rerun too. The
     # report waits until this run has finished. It never fails the run.
-    needs: [verification, security-alerts]
+    needs: [verification, security-alerts, windows-programs-and-files]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'github-actions[bot]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

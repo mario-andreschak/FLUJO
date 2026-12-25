@@ -11,8 +11,10 @@ export const TIMING = Object.freeze({
   watchMisses: 3,
   restartWaitsMs: [1_000, 5_000, 15_000],
   stableMs: 10 * 60_000,
-  // Longer than the 25 seconds bin/flujo.mjs gives the server before it ends it.
+  // Longer than the 25 seconds bin/server-stop.mjs gives the server before it ends it.
   stopMs: 30_000,
+  // A disk that does not answer must not keep the question away that offers to close anyway.
+  tryMs: 5_000,
 });
 
 /** Whether FLUJO answers at this address. Sign-in and lock screens count; a server still starting does not. */
@@ -41,8 +43,9 @@ export async function endTree(child, { group = false } = {}) {
  *   { name: 'starting' }
  *   { name: 'ready', url, shared }   shared: another FLUJO that was already running with the same data
  *   { name: 'restarting', attempt }  it ended by itself and is started again after a short wait
- *   { name: 'failed', code }         it kept ending; start() tries again
+ *   { name: 'failed', code, broken }  it kept ending; start() tries again. broken: the link to its data that leads nowhere
  *   { name: 'stopped' }
+ * Emits 'saving' each time FLUJO says what it could not save yet, and when that is over.
  */
 export class FlujoServer extends EventEmitter {
   #options;
@@ -53,6 +56,8 @@ export class FlujoServer extends EventEmitter {
   #readyAt = 0;
   #logStarted = false;
   state = { name: 'stopped' };
+  /** What is not saved yet and why, one text for each language, in the order of text.mjs. @type {string[] | undefined} */
+  notSaved;
 
   constructor({ node, launcher, environment, logFile, timing = {}, request = fetch }) {
     super();
@@ -63,6 +68,12 @@ export class FlujoServer extends EventEmitter {
   #set(state) {
     this.state = state;
     this.emit('state', state);
+  }
+
+  #setNotSaved(texts) {
+    if (!texts && !this.notSaved) return;
+    this.notSaved = texts;
+    this.emit('saving');
   }
 
   #openLog() {
@@ -87,9 +98,13 @@ export class FlujoServer extends EventEmitter {
     closeSync(log);
     this.#child = child;
     let shared = false;
+    let broken;
     const ended = (code) => {
-      if (this.#child === child) this.#child = null;
-      if (current() && !shared) this.#endedByItself(code);
+      if (this.#child === child) {
+        this.#child = null;
+        this.#setNotSaved(undefined);
+      }
+      if (current() && !shared) this.#endedByItself(code, broken);
     };
     child.once('error', () => ended(null));
     // What it said last, such as "already running", can still be on its way when the exit is seen.
@@ -102,7 +117,9 @@ export class FlujoServer extends EventEmitter {
       if (message?.type === 'flujo:running') {
         shared = true;
         void this.#waitUntilReady(round, message.url, true);
-      } else if (message?.type === 'flujo:starting') void this.#waitUntilReady(round, message.url, false);
+      } else if (message?.type === 'flujo:linkToNowhere') broken = { link: message.link, target: message.target };
+      else if (message?.type === 'flujo:notSaved') this.#setNotSaved(message.texts);
+      else if (message?.type === 'flujo:starting') void this.#waitUntilReady(round, message.url, false);
     });
   }
 
@@ -124,7 +141,7 @@ export class FlujoServer extends EventEmitter {
     if (round === this.#round) this.start();
   }
 
-  #endedByItself(code) {
+  #endedByItself(code, broken) {
     const round = ++this.#round;
     if (this.#readyAt && Date.now() - this.#readyAt >= this.#timing.stableMs) this.#failures = 0;
     this.#readyAt = 0;
@@ -132,11 +149,19 @@ export class FlujoServer extends EventEmitter {
     this.#failures += 1;
     if (wait === undefined) {
       this.#failures = 0;
-      this.#set({ name: 'failed', code });
+      this.#set({ name: 'failed', code, ...(broken && { broken }) });
       return;
     }
     this.#set({ name: 'restarting', attempt: this.#failures });
     setTimeout(() => { if (round === this.#round) this.start(); }, wait);
+  }
+
+  /** Lets FLUJO try again now, and waits until it says how that went or is gone. */
+  async saveNow() {
+    if (!this.notSaved || !this.#child?.connected) return;
+    const tried = once(this, 'saving');
+    this.#child.send({ type: 'flujo:saveNow' }, () => {});
+    await Promise.race([tried, delay(this.#timing.tryMs)]);
   }
 
   /** Ends only the FLUJO this app started, and waits until it and its tool servers are gone. */

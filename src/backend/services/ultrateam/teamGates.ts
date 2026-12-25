@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { FactoryTeam, FactoryTeamMember } from 'flujo-factory/team';
 import { contentDigest, type VerificationGate } from 'flujo-factory/workflows';
 import { createLogger } from '@/utils/logger';
-import type { RunningProgram } from '@/utils/process/windowsPrograms';
+import type { WindowsProgram } from '../../../../bin/process-tree.mjs';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { approvalLevelNow, approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
@@ -351,7 +351,7 @@ export class TeamGates {
     };
     const started = await this.root.call('factory_verification', { action: 'start', candidateId: task.candidate!.id, gateId: gate.id, runId }) as RunState;
     const runner = runnerOf(database, runId);
-    let programs: RunningProgram[] | null = [];
+    let programs: WindowsProgram[] | null = [];
     let state: RunState | undefined;
     try {
       state = await lookUntil(started, gate.timeoutMs ? Date.now() + 2 * gate.timeoutMs + RETRY_BASE_MS : Infinity, async () => {

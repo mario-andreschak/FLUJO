@@ -291,7 +291,7 @@ export async function main(argv = process.argv.slice(2)) {
       report.phases.verify = parsed;
       return { healthyAfterMs, checks: parsed.checks };
     });
-    await check('A plain container without a sealing secret runs Fleet and says its keys have basic protection', async () => {
+    await check('A plain container without a sealing secret runs Fleet, says its keys have basic protection, and ends by itself when Docker stops it', async () => {
       const plain = `${name}-plain`;
       const plainLogs = async () => (await docker(['logs', '--tail', '150', plain])).stdout.slice(-12_000);
       try {
@@ -303,7 +303,11 @@ export async function main(argv = process.argv.slice(2)) {
         try { answer = JSON.parse(result.stdout.trim().split('\n').at(-1) ?? ''); } catch { answer = { error: result.stderr.slice(-2000) || result.stdout.slice(-2000) }; }
         const problem = plainFleetProblem(answer);
         if (problem) throw new Error(`A container started without FLUJO_FLEET_SEAL_SECRET: ${problem}.\n${await plainLogs()}`);
-        return { healthyAfterMs, secrets: answer.overview.body.secrets };
+        const stopped = Date.now();
+        await dockerOk(['stop', '--time', '30', plain]);
+        const exitCode = await dockerOk(['inspect', '--format', '{{.State.ExitCode}}', plain]);
+        if (exitCode === '137') throw new Error(`FLUJO did not end by itself within the 30 seconds docker-compose.yml gives it.\n${await plainLogs()}`);
+        return { healthyAfterMs, secrets: answer.overview.body.secrets, endedAfterMs: Date.now() - stopped };
       } finally {
         await docker(['rm', '--force', plain]);
       }

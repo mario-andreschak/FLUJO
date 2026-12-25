@@ -7,11 +7,16 @@ npx flujo-ai@latest
 This runs a prebuilt FLUJO with no git clone or local build. Your data lives in
 `~/.flujo` by default (override with `FLUJO_DATA_DIR`); the port defaults to 4200
 (`--port` / `FLUJO_PORT`), and the browser opens automatically unless you pass
-`--no-open`. MCP servers may still need `git`, `python`/`uv`, or Node on your
+`--no-open`. The data folder, or a folder above it, may be a link, for example to
+a bigger disk; while that disk is not connected, FLUJO says so and does not start
+an empty one. MCP servers may still need `git`, `python`/`uv`, or Node on your
 `PATH`. When there is a newer version, FLUJO says so and
 [renews itself with one click](new-versions.md). (The npm package is
 `flujo-ai` — the name `flujo` is blocked by npm's similarity rules — but the
 installed command is still `flujo`.)
+
+Ctrl+C closes FLUJO. If something is not saved yet, for example because the disk is full, one line says what, and FLUJO
+closes once it is saved. Ctrl+C again closes it at once and gives that up.
 
 Embedding launchers can set `FLUJO_BOOTSTRAP_DIR` to an absolute directory before
 starting FLUJO. Both the npm entry point and the Next launcher then load dotenv

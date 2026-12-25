@@ -36,6 +36,9 @@ export default {
       retryLoop:
         'This loop retries a short-lived file error by hand. Call retryTransientFileOperation, or for a rename '
         + "replaceFileWithRetry, from '@/utils/transientFileRetry' with a label, and pass beforeAttempt or isTransient for extra checks.",
+      nestedRetry:
+        "On a folder, maxRetries tries again at every level: one program that still works deep inside keeps this going for hours. "
+        + "Use removeWithRetry from '@/utils/transientFileRetry'.",
     },
   },
   create(context) {
@@ -47,6 +50,9 @@ export default {
       for (const open of openCatches) open.codes.add(value);
     };
     return {
+      "ObjectExpression:has(> Property[key.name='recursive']) > Property[key.name='maxRetries']"(node) {
+        context.report({ node, messageId: 'nestedRetry' });
+      },
       Literal: visitString,
       TemplateLiteral: visitString,
       CatchClause(node) {
