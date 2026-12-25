@@ -22,7 +22,8 @@ import { executionEventBus } from './engine/ExecutionEventBus';
 import { hasAllAnswers } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { hasRunHere } from './runsHere';
-import { conversationSidebarTitle, lineOf, savedWaitOf } from './summarizeConversation';
+import { lineOf } from '@/shared/utils/lineOf';
+import { conversationSidebarTitle, savedWaitOf } from './summarizeConversation';
 import { listLiveApprovals } from './toolApprovalRegistry';
 
 type Waiting = Pick<ConversationListItem, 'waitingFor' | 'waitingSince' | 'waitingText'>;

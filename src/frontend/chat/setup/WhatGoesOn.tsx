@@ -4,17 +4,19 @@ import type { ReactNode } from 'react';
 import { Typography } from '@mui/material';
 import { ItemRow, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { chatStateOf, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
+import { chatNameOf, chatStateOf, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
 import type { ChatPageState } from '../store';
 import { useChatStore } from '../store/react';
+import { sayMachine, useStartOfToday } from '../store/timeWords';
 import styles from './Setup.module.css';
 
 /** More would turn the first page into a list, and the list stands beside it. */
 const AT_MOST = 3;
 
-const longestWaitingFirst = ({ matters }: ChatPageState): Matter[] =>
-  [...matters.values()].sort((left, right) => left.askedAt - right.askedAt).slice(0, AT_MOST);
+const openMatters = ({ matters }: ChatPageState): Matter[] => [...matters.values()].filter(({ answeredAt }) => answeredAt === undefined);
+const longestWaitingFirst = (state: ChatPageState): Matter[] =>
+  openMatters(state).sort((left, right) => left.askedAt - right.askedAt).slice(0, AT_MOST);
 
 const workingChats = ({ rows, list }: ChatPageState): ConversationListItem[] => list.order
   .slice(0, list.needsYou + list.working)
@@ -27,10 +29,12 @@ export function WhatGoesOn({ renderMatter, onOpenChat }: {
   renderMatter?: (matter: Matter) => ReactNode;
   onOpenChat: (chatId: string) => void;
 }) {
-  const { t, tp } = useI18n();
+  const i18n = useI18n();
+  const { t, tp } = i18n;
+  const today = useStartOfToday();
   const waiting = useChatStore(longestWaitingFirst);
   const working = useChatStore(workingChats).slice(0, AT_MOST - waiting.length);
-  const total = useChatStore(({ matters, list }) => matters.size + list.working);
+  const total = useChatStore(state => openMatters(state).length + state.list.working);
   const more = total - waiting.length - working.length;
   if (!waiting.length && !working.length) return null;
 
@@ -39,8 +43,8 @@ export function WhatGoesOn({ renderMatter, onOpenChat }: {
       {waiting.map(matter => renderMatter ? <div key={matter.id}>{renderMatter(matter)}</div> : (
         <ItemRow
           key={matter.id}
-          primary={matter.title}
-          secondary={<StatusLabel state="needs-you" label={t('chat.start.needsYou')} detail={matter.text} />}
+          primary={chatNameOf(matter)}
+          secondary={<StatusLabel state="needs-you" label={t('chat.start.needsYou')} detail={[matter.text, matter.machine && sayMachine(matter.machine, today, i18n)].filter(Boolean).join(' · ')} />}
           onSelect={() => onOpenChat(matter.chat)}
         />
       ))}

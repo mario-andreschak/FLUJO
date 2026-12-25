@@ -47,6 +47,8 @@ const ASK_CARD_AFTER_MS = 2_000;
 const MAX_CHATS = 200;
 const MAX_MEETINGS = 200;
 const ACTIVE_CHAT = new Set(['running', 'awaiting_tool_approval', 'paused_debug']);
+/** A chat that stands still until a person answers does not work. */
+const WORKING_CHAT = new Set(['running', 'paused_debug']);
 export const ASLEEP: ReadonlySet<FleetMachineState> = new Set(['sleeping', 'stopping', 'deleting', 'creating', 'failed', 'offline']);
 
 interface CachedDescription {
@@ -167,16 +169,17 @@ async function readChats(): Promise<{ chats: FleetRemoteResources['chats']; tota
   ]);
   const live = getConversationStates();
   const summaries = (await knownConversationSummaries()).filter(summary => !summary.personaOwned && !summary.executionExtensionOwned);
-  const isRunning = (id: string, status?: string) => Boolean(status && ACTIVE_CHAT.has(status) && ACTIVE_CHAT.has(live.get(id)?.status ?? ''));
+  const isRunning = ({ id, status, waitingFor }: (typeof summaries)[number]) =>
+    !waitingFor && WORKING_CHAT.has(status ?? '') && WORKING_CHAT.has(live.get(id)?.status ?? '');
   const sorted = [...summaries].sort((a, b) => b.updatedAt - a.updatedAt);
   return {
     total: summaries.length,
-    running: summaries.filter(summary => isRunning(summary.id, summary.status)).length,
+    running: summaries.filter(isRunning).length,
     chats: sorted.slice(0, MAX_CHATS).map(summary => ({
       id: summary.id,
       title: summary.title,
       updatedAt: new Date(summary.updatedAt).toISOString(),
-      ...(isRunning(summary.id, summary.status) ? { running: true } : {}),
+      ...(isRunning(summary) ? { running: true } : {}),
     })),
   };
 }

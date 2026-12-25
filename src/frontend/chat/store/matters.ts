@@ -28,6 +28,7 @@ export function createMatters({ api, asking, core, onMoved }: Options) {
     request: () => api.needsYou(),
     install(answer) {
       server.setMatters(withMatters(answer.matters));
+      core.setLocal({ mattersLoaded: true });
       return answer.version;
     },
     apply({ opened, closed }) {

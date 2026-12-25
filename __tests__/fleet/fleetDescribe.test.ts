@@ -272,6 +272,20 @@ it('counts as working when the team records cannot be read', async () => {
   expect((await machine.run(describeThisMachine)).busy).toBe(true);
 });
 
+it('does not count a chat that waits for a person as working', async () => {
+  mockSummaries.mockResolvedValue([
+    { id: 'c1', title: 'Works', updatedAt: 1, status: 'running' },
+    { id: 'c2', title: 'Asks', updatedAt: 2, status: 'running', waitingFor: 'question' },
+    { id: 'c3', title: 'Wants', updatedAt: 3, status: 'awaiting_tool_approval' },
+  ]);
+  const described = await machine.run(async () => {
+    for (const [id, status] of [['c1', 'running'], ['c2', 'running'], ['c3', 'awaiting_tool_approval']]) getConversationStates().set(id, { status } as SharedState);
+    noteDescriptionChanged();
+    return describeThisMachine();
+  });
+  expect(described.counts.runningChats).toBe(1);
+});
+
 it('sees a running chat although the chat list is held up', async () => {
   holdTime();
   expect((await machine.run(describeThisMachine)).busy).toBe(false);
