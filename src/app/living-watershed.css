@@ -40,8 +40,8 @@
 
 :root.living-world-active[data-living-scene='home'] .app-main {
   margin-bottom: var(--landscape-below);
-  border-bottom: 1px solid var(--line);
   border-radius: 0 0 16px 16px;
+  box-shadow: 0 1px var(--line);
 }
 
 @media (max-width: 599px) {

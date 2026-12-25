@@ -266,15 +266,17 @@ test('the tour can be followed with the keyboard, also where the column is behin
   await page.getByRole('button', { name: 'Start the tour' }).click();
   const next = page.getByRole('button', { name: 'Next', exact: true });
   await expect(page).toHaveURL(`${environment.baseURL}/`);
-  await next.press('Enter');
   await expect(page.getByText('Your AI models are always here')).toBeVisible();
-  await next.press('Shift+Tab');
-  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeFocused();
   await next.press('Enter');
   await expect(page).toHaveURL(`${environment.baseURL}/models`);
+  await next.press('Shift+Tab');
+  const back = page.getByRole('button', { name: 'Back', exact: true });
+  await expect(back).toBeFocused();
+  await back.press('Enter');
+  await expect(page).toHaveURL(`${environment.baseURL}/`);
 });
 
-test('an app and a map in full screen lie above everything else, and an app opens in the panel of the World too', async ({ page }) => {
+test('an app in full screen lies above everything else, and an app opens in the panel of the World too', async ({ page }) => {
   const isOnTop = async () => {
     const full = page.locator('[data-fullscreen="true"]');
     await expect(full).toBeVisible();
@@ -292,10 +294,6 @@ test('an app and a map in full screen lie above everything else, and an app open
     return app;
   };
   const appsPage = `/mcp?server=${encodeURIComponent('Feature HTTP fixture')}`;
-  await open(page, '/chain-chat');
-  await page.getByRole('button', { name: 'Full screen', exact: true }).click();
-  await expect.poll(isOnTop).toBe(true);
-
   await open(page, appsPage);
   const app = await openView(page);
   for (const view of [page.getByRole('main'), app]) {

@@ -359,14 +359,15 @@ test('every message has its actions with the mouse, the keyboard and a finger', 
 
 test('helpers show their work inside the step that asked them, as deep as it goes', async ({ page }) => {
   await open(page, 'helpers');
-  await page.getByRole('button', { name: /steps?$/ }).click();
+  const writer = page.getByRole('button', { name: /^Helper writer is working/ });
+  await writer.click();
+  await expect(page.getByText('Running npm test')).toBeVisible();
+  await expect(page.getByText('stopped')).toHaveCount(0);
+
+  await page.getByRole('button', { name: /^Worked/ }).click();
   await page.getByRole('button', { name: /^Asked helper researcher/ }).click();
   await page.getByRole('button', { name: /^Asked helper tester/ }).click();
   await expect(page.getByText('Ran npm test')).toBeVisible();
-
-  await page.getByRole('button', { name: /^Asked helper writer/ }).click();
-  await expect(page.getByText('Ran npm test')).toHaveCount(2);
-  await expect(page.getByText('stopped')).toHaveCount(0);
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {

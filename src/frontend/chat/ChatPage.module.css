@@ -30,7 +30,7 @@
 
 /* On Start the box keeps its place. What comes and goes stands below it. */
 .chat[data-new]::before {
-  flex: 0 0 20%;
+  flex: 0 0 20dvh;
   content: '';
 }
 
