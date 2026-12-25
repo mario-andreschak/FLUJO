@@ -89,7 +89,8 @@ export function teamStages(people) {
     { do: 'select', label: `How to add to ${team}`, option: 'Add now', within: teamSection },
     click('button', 'Add to team', { within: teamSection }), see(ben.display, { within: membersOfTeam }),
   ];
-  const turnBen = (name) => click('button', name, { exact: true, within: { role: 'row', name: ben.name } });
+  const turnBen = (name) => click('button', name, { exact: true, within: { role: 'row', name: `${ben.name} ${ben.display} Member` } });
+  const signInAgain = { exact: false, within: { role: 'dialog', name: 'Your sign-in has ended.' } };
   const LOOK_ONLY = 'You can look here. Ask an owner of the team if you want to change something.';
   const WHO_CAN_START = 'Only people who may use the computer FLUJO runs on can start this app. An admin can allow it.';
   const askFlujo = (place) => [
@@ -205,7 +206,7 @@ export function teamStages(people) {
       ['ben', [waitFor('heading', 'Your sign-in has ended.')]],
       ['anna', [turnBen('Turn on'), see(`Turned on ${ben.display}.`)]],
       ['ben', [
-        fill('Name', ben.name), fill('Password', ben.password), click('button', 'Sign in', { exact: true }),
+        fill('Name', ben.name, signInAgain), fill('Password', ben.password, signInAgain), click('button', 'Sign in', { exact: true }),
         { do: 'expect-no-text', text: 'Your sign-in has ended.' }, ...isSaved(WHILE_OFF),
       ]],
     ] },

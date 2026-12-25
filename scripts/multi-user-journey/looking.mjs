@@ -10,6 +10,9 @@ export const PAGES = [
   ...SETTINGS.map((group) => `/settings?section=${group}`),
 ];
 
+/** Pages that are a window of their own over another page. */
+const IS_A_WINDOW = ['/flows?new=agent', '/packages'];
+
 /** Keeps every request of this page that FLUJO refused, until `take` hands them over. */
 export function watchRefusals(page) {
   let refused = [];
@@ -27,9 +30,9 @@ export function watchRefusals(page) {
 const nothing = () => {};
 
 /** What stands in the way on this page right now: windows, and lines that say something went wrong. */
-async function obstacles(page) {
-  const windows = await page.getByRole('dialog').filter({ visible: true }).allInnerTexts();
-  const lines = await page.locator('.MuiAlert-colorError, [role="alert"]').filter({ visible: true }).allInnerTexts();
+async function obstacles(page, route) {
+  const windows = IS_A_WINDOW.includes(route) ? [] : await page.getByRole('dialog').filter({ visible: true }).allInnerTexts();
+  const lines = await page.locator('.MuiAlert-colorError, [role="alert"]:not(.MuiAlert-colorInfo, .MuiAlert-colorSuccess, #__next-route-announcer__)').filter({ visible: true }).allInnerTexts();
   return [...windows.map((text) => `window "${text}"`), ...lines.filter((text) => text.trim()).map((text) => `red line "${text}"`)]
     .map((text) => text.replace(/\s+/g, ' ').slice(0, 200));
 }
@@ -41,7 +44,7 @@ export async function openEveryPage({ page, baseUrl, inWorkspace, pages = PAGES,
   for (const route of pages) {
     await runStep(page, { do: 'goto', route: inWorkspace(route) }, baseUrl, nothing);
     if (!await page.getByText(lineOnTop).count()) problems.push(`${route}: the line "${lineOnTop}" is missing`);
-    problems.push(...[...taken(), ...await obstacles(page)].map((problem) => `${route}: ${problem}`));
+    problems.push(...[...taken(), ...await obstacles(page, route)].map((problem) => `${route}: ${problem}`));
   }
   if (problems.length) throw new Error(problems.join(' · '));
 }
