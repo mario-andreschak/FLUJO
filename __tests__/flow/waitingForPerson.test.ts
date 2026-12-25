@@ -383,6 +383,11 @@ async function matters(count = 1) {
 }
 const pick = (option: string) => ({ action: 'answer', answers: [[option]] });
 const answer = (id: string, given: MatterAnswer) => flujo.answerMatter(id, given, true);
+/** What a helper asks, once its own chat is saved with it. The chat it works for shows the same card, but it is one matter. */
+async function matterOfHelper() {
+  await reaches('the matter of the helper', async () => (await openMatters()).some((matter) => matter.helper));
+  return matters();
+}
 async function finished(conversationId: string, status = 'completed'): Promise<SharedState> {
   await reaches(`${conversationId} to be ${status}`, async () => (await savedChat(conversationId))?.status === status);
   return (await savedChat(conversationId))!;
@@ -776,7 +781,7 @@ describe('an approval', () => {
     void start(id, chatFlow(id, 'Ask main.', {
       nodes: [node('helper_step', 'subflow', { subflowId: 'helper', name: 'helper_step' })], edges: [edge('work', 'helper_step')],
     }));
-    const [open] = await matters();
+    const [open] = await matterOfHelper();
     expect(open).toMatchObject({ kind: 'approval', chat: id });
     await restart();
     await answer(open.id, { action });
@@ -917,7 +922,7 @@ it('a helper asks at the level of its chat, in its chat', async () => {
   void start('helper-level', chatFlow('helper-level', 'Ask main.', {
     nodes: [node('helper_step', 'subflow', { subflowId: 'helper', name: 'helper_step' })], edges: [edge('work', 'helper_step')],
   }), { requireApproval: 'matters' });
-  const [open] = await matters();
+  const [open] = await matterOfHelper();
   expect(open).toMatchObject({ kind: 'approval', chat: 'helper-level', options: { tool: 'send_it', asks: { reason: 'appSend' } } });
   expect(toolCalls('read_it')).toHaveLength(1);
   await answer(open.id, { action: 'approve' });

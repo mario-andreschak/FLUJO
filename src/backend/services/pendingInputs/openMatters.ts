@@ -167,8 +167,11 @@ export async function openMattersOf(id: string): Promise<{ matters: Matter[]; on
   if (!row?.waitingFor && live.length === 0) return { matters: [], onlyHere: false };
   const state = await waitingChat(id);
   const saved = state && row?.waitingFor ? mattersOf(id, state, row.waitingSince, appNames) : [];
-  const unsaved = live.filter((input) => !saved.some((matter) => matter.id === matterId(id, input.id)));
-  const matters = [...saved, ...unsaved.map((input) => matterOf(id, state, state?.pendingInputs?.find((known) => known.id === input.id) ?? input, appNames))];
+  const unsaved = live.filter((input) => !saved.some((matter) => matter.id === matterId(id, input.id)))
+    .map((input) => state?.pendingInputs?.find((known) => known.id === input.id) ?? input)
+    // A helper asks on the card of this chat, but its own chat already lists what it asks.
+    .filter((input) => !input.helper);
+  const matters = [...saved, ...unsaved.map((input) => matterOf(id, state, input, appNames))];
   return {
     matters: matters.map((matter) => {
       const chatTitle = chats.get(matter.chat)?.title;
