@@ -29,6 +29,19 @@ it('MoreMenu closes after a choice and is not there without one', async () => {
   expect(container).toBeEmptyDOMElement();
 });
 
+it('MoreMenu keeps the entries it was opened with, and has new ones the next time', async () => {
+  const [remove, later, rights] = [jest.fn(), jest.fn(), jest.fn()];
+  const { rerender } = render(<MoreMenu label="More for Mail" items={[{ key: 'remove', label: 'Remove', onSelect: remove }]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'More for Mail' }));
+  await screen.findByRole('menuitem', { name: 'Remove' });
+  rerender(<MoreMenu label="More for Mail" items={[{ key: 'rights', label: 'What it may do', onSelect: rights }, { key: 'remove', label: 'Remove', onSelect: later }]} />);
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Remove']);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+  expect([remove, later, rights].map((run) => run.mock.calls.length)).toEqual([0, 1, 0]);
+  fireEvent.click(screen.getByRole('button', { hidden: true, name: 'More for Mail' }));
+  expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['What it may do', 'Remove']);
+});
+
 it('Fold shows its content only when opened', () => {
   render(<Fold title="More options">Hidden words</Fold>);
   expect(screen.queryByText('Hidden words')).not.toBeInTheDocument();

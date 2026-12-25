@@ -85,9 +85,9 @@ function withoutParentheses(text) {
   return result.replace(/\s+/g, ' ').trim();
 }
 
-/** Shell-like split of a flujo-drive command line ("double quotes" group words). */
+/** Shell-like split of a flujo-drive command line ("double" and 'single' quotes group words). */
 export function tokenize(commandLine) {
-  return [...commandLine.matchAll(/"([^"]*)"|(\S+)/g)].map((match) => match[1] ?? match[2]);
+  return [...commandLine.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((match) => match[1] ?? match[2] ?? match[3]);
 }
 
 /** One step of a written steps list, or undefined when the grammar does not cover it. */
