@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { cutOff } from './page-checks.mjs';
+import { cutOff } from './page-checks.ts';
 
 let environment;
 
@@ -108,9 +108,12 @@ test('"Try it" opens one chat with exactly this agent, also when another one has
   await row(page, /^Invoices/).click();
   await page.getByRole('main').getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('button', { name: 'Try it' }).click();
-  await expect(page.frameLocator('iframe[data-flujo-avatar-panel]').getByRole('textbox').last()).toBeVisible();
+  const talk = page.frameLocator('iframe[data-flujo-avatar-panel]');
+  await expect(talk.getByRole('button', { name: /^Who answers: Invoices/ })).toBeVisible();
+  await talk.getByRole('textbox', { name: 'Message' }).fill('Which ones are new?');
+  await talk.getByRole('textbox', { name: 'Message' }).press('Enter');
   await expect.poll(() => chatsWith('invoices')).toBe(tried + 1);
-  await page.waitForTimeout(1_000);
+  await expect(talk.getByRole('listitem').getByText('Which ones are new?')).toBeVisible();
   expect([await chatsWith('invoices'), await chatsWith('report')]).toEqual([tried + 1, starred]);
   if (project.name === '360px') {
     await page.goBack();
