@@ -13,12 +13,12 @@ import WorkspaceBootstrap from './WorkspaceBootstrap';
 import { AllowanceProvider } from '@/frontend/contexts/AllowanceContext';
 import PhoneHostBoundary from './PhoneHostBoundary';
 import AvatarPanelBridge from './AvatarWorld/AvatarPanelBridge';
-import './AvatarWorld/embed.css';
 import { isChatPage } from '@/frontend/chat/addresses';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import AppLoading from './AppLoading';
 import { WORLD } from './ui/columnWidth';
 import MainButton from './ui/MainButton';
+import PageRoom from './ui/PageRoom';
 
 const log = createLogger('frontend/components/AppWrapper');
 
@@ -158,10 +158,12 @@ function LocalizedAppShell({ children }: { children: React.ReactNode }) {
   const page = <main id="main-content" className="app-main" tabIndex={-1}>{children}</main>;
   if (isAlone) {
     return (
-      <div className="app-shell avatar-panel-shell">
+      <div className="app-shell">
         <EncryptionAuthDialog />
         <AvatarPanelBridge />
-        {isChatPage(pathname) ? <ChatStoreProvider>{page}</ChatStoreProvider> : page}
+        <PageRoom below={<GlobalMcpAppsHost />}>
+          {isChatPage(pathname) ? <ChatStoreProvider>{page}</ChatStoreProvider> : page}
+        </PageRoom>
       </div>
     );
   }

@@ -6,7 +6,6 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   CircularProgress,
   Stack,
   Typography,
@@ -329,7 +328,6 @@ function MeetingsPage() {
         icon={GroupsRounded}
         title={selectedMeeting ? meetingTitle(selectedMeeting, t) : t('meetings.title')}
         description={selectedMeeting ? t('meetings.detailDescription') : t('meetings.description')}
-        badge={<Chip size="small" color="warning" variant="outlined" label={t('meetings.experimental')} />}
         actions={(
           <>
             {!selectedId && listError && (

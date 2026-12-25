@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, useEffect, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AppFrame, UndoToast } from '@/frontend/components/ui';
 import { WORLD } from '@/frontend/components/ui/columnWidth';
+import { rememberPage } from '@/frontend/utils/bugReportContext';
 import { interceptNavigation } from '@/frontend/utils/navigationGuard';
 import { createQuickActionToken, emitNewChatRequest, newChatPath } from '@/frontend/utils/quickActions';
 import { chatAddress, isChatPage, isTodaysChatPage } from './addresses';
@@ -31,6 +32,7 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
   const undo = useUndo();
   const waiting = useChatsThatNeedYou();
   useWindowTitle({ pathname, openedChat, waiting });
+  useEffect(() => rememberPage(pathname), [pathname]);
 
   const open = useCallback((chatId?: string) => {
     const go = () => {

@@ -63,8 +63,15 @@
   background: var(--page);
 }
 
+/* What fills the window stands above the column too. */
+.page > :has([data-fullscreen="true"]) {
+  z-index: 3;
+}
+
 .strip[data-at="top"] {
   top: var(--global-mcp-dock-top);
+  max-height: 50dvh;
+  overflow-y: auto;
 }
 
 .strip[data-at="bottom"] {

@@ -23,6 +23,7 @@ import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import { CutText, MainButton, Question, QuietButton, Section, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useNotSavedWords } from '@/frontend/hooks/useRefusalWords';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
 import { useWorkspaceNames } from '@/frontend/hooks/useWorkspaceNames';
 import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
@@ -70,12 +71,14 @@ function DescribeWorkspace({ workspace, name, edit }: {
   edit: ReturnType<typeof useWorkspaces>['edit'];
 }) {
   const { t } = useI18n();
+  const wordsOf = useNotSavedWords();
   const [isChoosing, setIsChoosing] = useState(false);
   const title = useSavedValue(
     `workspace:${workspace.name}:name`,
     name,
     value => edit(workspace.name, { title: value.trim() }),
     value => value.trim() !== '',
+    true,
   );
   const folders = useSavedValue(
     `workspace:${workspace.name}:folders`,
@@ -86,6 +89,9 @@ function DescribeWorkspace({ workspace, name, edit }: {
     folders.change(roots);
     folders.flush();
   };
+  const nameProblem = title.value.trim()
+    ? Boolean(title.failure) && wordsOf(title.failure)
+    : t('agentPage.setup.needsName');
   return (
     <Stack spacing={2.5} sx={{ pt: 1 }}>
       <TextField
@@ -93,8 +99,8 @@ function DescribeWorkspace({ workspace, name, edit }: {
         fullWidth
         value={title.value}
         label={t('workspace.name')}
-        helperText={title.failure ? messageOf(title.failure) : t('workspace.name.help')}
-        error={Boolean(title.failure)}
+        helperText={nameProblem || t('workspace.name.help')}
+        error={Boolean(nameProblem)}
         onChange={event => title.change(event.target.value)}
         onBlur={title.flush}
       />
@@ -122,7 +128,7 @@ function DescribeWorkspace({ workspace, name, edit }: {
         <QuietButton startIcon={<AddRounded />} onClick={() => setIsChoosing(true)} sx={{ ml: -1.5 }}>
           {t('workspace.folders.add')}
         </QuietButton>
-        {Boolean(folders.failure) && <Typography role="alert" color="error">{messageOf(folders.failure)}</Typography>}
+        {Boolean(folders.failure) && <Typography role="alert" color="error">{wordsOf(folders.failure)}</Typography>}
       </Section>
       <FolderPickerDialog
         open={isChoosing}
@@ -137,7 +143,7 @@ function DescribeWorkspace({ workspace, name, edit }: {
 /** Which workspace this window works in, with everything that is done with workspaces. */
 export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
   const { t } = useI18n();
-  const { workspaces, selected, select, create, edit, remove } = useWorkspaces();
+  const { workspaces, selected, select, create, edit, remove, refresh } = useWorkspaces();
   const nameOf = useWorkspaceNames(workspaces);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -155,7 +161,7 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
     setDeleting({ workspace, isUnderWay: true });
     try {
       await remove(workspace);
-      setDeleting(undefined);
+      setDeleting(now => now?.workspace === workspace ? undefined : now);
     } catch (error) {
       setDeleting({ workspace, error: messageOf(error) });
     }
@@ -169,7 +175,10 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
         aria-label={t('workspace.selected', { workspace: nameOf(selected) })}
         aria-haspopup="dialog"
         aria-expanded={Boolean(anchor)}
-        onClick={event => setAnchor(event.currentTarget)}
+        onClick={event => {
+          setAnchor(event.currentTarget);
+          void refresh();
+        }}
         endIcon={<ExpandMoreRounded />}
         sx={{ minWidth: 0, color: 'text.secondary', fontWeight: 400, '& .MuiButton-endIcon': { ml: 0.25 } }}
       >
@@ -260,7 +269,8 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
           </>
         )}
         actionLabel={t('workspace.delete.action')}
-        safeLabel={t('common.cancel')}
+        safeLabel={t(deleting?.isUnderWay ? 'common.close' : 'common.cancel')}
+        isUnderWay={deleting?.isUnderWay}
         onAction={() => void deleteNow()}
         onClose={() => setDeleting(undefined)}
       />

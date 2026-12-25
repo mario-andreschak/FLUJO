@@ -58,6 +58,8 @@ test('every page stands in the one frame, with one title and one main part, and 
       await expect.poll(async () => ({ path, ...await seen(page) })).toEqual(
         { path, title: expect.stringMatching(path === '/' ? /^\(1\) FLUJO$/ : /^\(1\) .*FLUJO$/), mains: 1, headings: 1, tooWide: 0 },
       );
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await expect(isWide(page) ? places(page) : menuButton(page), path).toBeInViewport({ ratio: 1 });
     }
   }
 });
@@ -235,6 +237,53 @@ test('with the keyboard alone: past the column to the page, and into the menu an
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/docs$/);
   await expect(menu).toHaveCount(0);
+});
+
+test('the tour can be followed with the keyboard, also where the column is behind the menu button', async ({ page }) => {
+  await open(page, '/docs');
+  await page.getByRole('button', { name: 'Start the tour' }).click();
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  await expect(page).toHaveURL(`${environment.baseURL}/`);
+  await next.press('Enter');
+  await expect(page.getByText('Your AI models are always here')).toBeVisible();
+  await next.press('Shift+Tab');
+  await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeFocused();
+  await next.press('Enter');
+  await expect(page).toHaveURL(`${environment.baseURL}/models`);
+});
+
+test('an app and a map in full screen lie above everything else, and an app opens in the panel of the World too', async ({ page }) => {
+  const isOnTop = async () => {
+    const full = page.locator('[data-fullscreen="true"]');
+    await expect(full).toBeVisible();
+    return full.evaluate(element => {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      return [0.01, 0.5, 0.99].flatMap(x => [0.01, 0.5, 0.99].map(y => [left + x * width, top + y * height]))
+        .every(([x, y]) => element.contains(document.elementFromPoint(x, y)));
+    });
+  };
+  const openApp = async within => {
+    await within.getByRole('button', { name: 'Open MCP Apps dashboard' }).click();
+    await within.getByRole('button', { name: 'Open app' }).click();
+    const app = within.getByTestId('global-mcp-app-host');
+    await expect(app.locator('iframe')).toBeInViewport();
+    return app;
+  };
+  await open(page, '/chain-chat');
+  await page.getByRole('button', { name: 'Full screen', exact: true }).click();
+  await expect.poll(isOnTop).toBe(true);
+
+  await open(page, '/mcp');
+  const app = await openApp(page);
+  await app.getByRole('button', { name: 'Full screen', exact: true }).click();
+  await expect.poll(isOnTop).toBe(true);
+
+  await page.evaluate(address => {
+    const panel = Object.assign(document.createElement('iframe'), { src: address, name: 'panel', width: 700, height: 600 });
+    panel.dataset.flujoAvatarPanel = 'true';
+    document.body.replaceChildren(panel);
+  }, `${environment.baseURL}/mcp`);
+  await openApp(page.frameLocator('iframe[name="panel"]'));
 });
 
 test('a chat in the column opens on the page of the chats, and Back returns', async ({ page }) => {

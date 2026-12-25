@@ -27,6 +27,7 @@ export function warnBeforeLeaving(): () => void {
 export interface SaveWay<T> {
   /** `before` is what was stored last as far as this window knows, to tell its changes from those of others. */
   save: (value: T, before: T) => Promise<unknown>;
+  /** Whether it can be saved. What cannot is dropped when its field goes away. */
   ready: (value: T) => boolean;
   /** Half of what is typed would count already, so only leaving the field saves it. */
   onlyWhenLeft?: boolean;
@@ -114,8 +115,14 @@ export const unsavedValues = {
     if (kept) Object.assign(kept, { way, shown: true });
     return () => {
       const entry = entries.get(key);
-      if (entry) entry.shown = false;
-      unsavedValues.flush(key);
+      if (!entry) return;
+      entry.shown = false;
+      if (!entry.draft || entry.way.ready(entry.draft.value)) {
+        send(key, entry);
+        return;
+      }
+      forget(key, entry);
+      announce();
     };
   },
 };

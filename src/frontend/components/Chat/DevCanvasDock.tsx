@@ -500,6 +500,7 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
     <Box
       ref={rootRef}
       data-testid="dev-canvas-dock"
+      data-fullscreen={fullscreen}
       sx={{
         border: 1,
         borderColor: 'divider',
