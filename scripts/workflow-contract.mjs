@@ -36,7 +36,7 @@ const SMOKE_EACH_NODE_COMMAND = `set -euo pipefail\n${SMOKE_EACH_NODE}\n`;
 const ANTIGRAVITY_CONSUMER = 'node --test scripts/antigravity-cli-consumer.test.mjs';
 
 /** Jobs only the manual broad qualification runs; its verification gate needs them too. */
-const BROAD_ONLY_JOB_IDS = Object.freeze([...PRODUCTION_QUALIFICATION_JOB_IDS, 'antigravity-cli', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'scripted-pilot', 'claude-code', 'chat-burst-load']);
+const BROAD_ONLY_JOB_IDS = Object.freeze([...PRODUCTION_QUALIFICATION_JOB_IDS, 'antigravity-cli', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'browser-checks', 'scripted-pilot', 'claude-code', 'chat-burst-load']);
 
 const LINUX_BUILD = { on: 'ubuntu-24.04', artifact: PRODUCTION_BUILD_ARTIFACT.replace('${{ matrix.os }}', 'ubuntu-latest') };
 const BUILD_OF_EACH_SYSTEM = { on: VERIFICATION_MATRIX_RUNNER, artifact: PRODUCTION_BUILD_ARTIFACT };
@@ -65,7 +65,9 @@ const optional = (step) => step['continue-on-error'] || ![undefined, AFTER_A_RED
 const JOURNEY_DESKTOP = 'npm run journey:first-use';
 const JOURNEY_PHONE = 'npm run journey:first-use -- --viewport 390x844';
 const BIG_APP = 'npx playwright test --config=playwright.features-first-use.config.mjs';
-const TOOL_TESTER = 'npx playwright test --config=playwright.features.config.mjs';
+const BROWSER_CHECKS = 'npx playwright test --config=playwright.features.config.mjs --project=${{ matrix.screen }}';
+/** The screens of playwright.features.config.mjs. */
+export const BROWSER_SCREENS = ['desktop', '360px'];
 const FRONT_DOOR = 'npm run journey:front-door';
 const TOOL_RESULT_LIMIT = 'npm run check:tool-result-limit';
 const FEATURE_STEPS = 'npm run journey:feature-steps';
@@ -76,8 +78,8 @@ const TOOL_APPROVAL = 'npm run journey:tool-approval';
 
 /**
  * The first-use journey (#572) walks the production build of the run on desktop and
- * phone screens, then reaches every tool of a 128-tool app and tests the tool
- * tester on that build, with nothing optional, and keeps its evidence even when it fails.
+ * phone screens, then reaches every tool of a 128-tool app on that build, with
+ * nothing optional, and keeps its evidence even when it fails.
  * On the same build, an app view must show in a chat opened through a signed-in
  * front door (#1336), the tool result size limit is checked in the browser (#1226),
  * and so is when a chat asks before a tool runs (#1284), which replaced eleven steps a person
@@ -87,18 +89,18 @@ export function assertFirstUseJourneyJob(workflow) {
   const job = workflow?.jobs?.['first-use-journey'];
   const steps = job?.steps ?? [];
   const at = (run) => steps.findIndex(step => step.run === run);
-  const [browser, desktop, phone, bigApp, toolTester, frontDoor] = ['npx playwright install --with-deps chromium',
-    JOURNEY_DESKTOP, JOURNEY_PHONE, BIG_APP, TOOL_TESTER, FRONT_DOOR].map(at);
+  const [browser, desktop, phone, bigApp, frontDoor] = ['npx playwright install --with-deps chromium',
+    JOURNEY_DESKTOP, JOURNEY_PHONE, BIG_APP, FRONT_DOOR].map(at);
   const build = sharedBuildAt(job, LINUX_BUILD);
   const evidence = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
   const kept = (evidence?.with?.path ?? '').split('\n').map(line => line.trim());
-  if (build < 0 || job.strategy || browser < 0 || browser > build || steps[build].id !== 'build' || [desktop, phone, bigApp, toolTester].some(index => index <= build)
-      || [bigApp, toolTester].some(index => steps[index].env?.FEATURE_BROWSER_APP_DIR !== '${{ github.workspace }}')
+  if (build < 0 || job.strategy || browser < 0 || browser > build || steps[build].id !== 'build' || [desktop, phone, bigApp].some(index => index <= build)
+      || steps[bigApp].env?.FEATURE_BROWSER_APP_DIR !== '${{ github.workspace }}'
       || steps.some((step, index) => step.run && (index < build ? step.if !== undefined || step['continue-on-error'] : optional(step)))
       || evidence?.if !== 'always()' || !kept.some(line => line.endsWith('/flujo-drive/evidence/first-journey/'))
-      || !kept.includes('feature-first-use-artifacts/') || !kept.includes('feature-browser-artifacts/')) {
+      || !kept.includes('feature-first-use-artifacts/')) {
     throw new Error(`The broad qualification must walk the first-use journey on desktop and phone ${TAKES_THE_BUILD}, `
-      + 'and reach every tool of the 128-tool app and test the tool tester on that build, with nothing optional, '
+      + 'and reach every tool of the 128-tool app on that build, with nothing optional, '
       + 'and keep its screenshots and reports even when it fails.');
   }
   if (frontDoor <= build || !kept.some(line => line.endsWith('/flujo-drive/evidence/front-door/'))) {
@@ -140,6 +142,30 @@ export function assertFeatureStepsJob(workflow) {
       + `${DRIVE_HOME}, and keep their screenshots and reports even when they fail.`);
   }
 }
+
+/**
+ * Every browser check in e2e/features, on the same build, a job for each screen: one after the other they took 25 minutes
+ * and were the longest part of the full check.
+ */
+export function assertBrowserChecksJob(workflow) {
+  const job = workflow?.jobs?.['browser-checks'];
+  const steps = job?.steps ?? [];
+  const at = (run) => steps.findIndex(step => step.run === run);
+  const build = sharedBuildAt(job, LINUX_BUILD);
+  const [browser, checks] = ['npx playwright install --with-deps chromium', BROWSER_CHECKS].map(at);
+  const evidence = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+  const kept = (evidence?.with?.path ?? '').split('\n').map(line => line.trim());
+  if (build < 0 || JSON.stringify(job.strategy) !== JSON.stringify({ 'fail-fast': false, matrix: { screen: BROWSER_SCREENS } })
+      || browser < 0 || browser > build || steps[build].id !== 'build' || checks <= build
+      || steps[checks].env?.FEATURE_BROWSER_APP_DIR !== '${{ github.workspace }}'
+      || steps.some((step, index) => step.run && (index < build ? step.if !== undefined || step['continue-on-error'] : optional(step)))
+      || evidence?.if !== 'always()' || evidence.with['if-no-files-found'] !== 'error'
+      || !['test-results/features/', 'feature-browser-artifacts/'].every(folder => kept.includes(folder))) {
+    throw new Error(`The broad qualification must run every browser check (\`${BROWSER_CHECKS}\`) on each screen (${BROWSER_SCREENS.join(', ')}) `
+      + `${TAKES_THE_BUILD}, unfiltered and with nothing optional, and keep their screenshots and reports even when they fail.`);
+  }
+}
+
 /**
  * The full check runs its macOS rows on main and on a release tag, so a release is cut only from a commit that passed on
  * a Mac too. A run on a branch leaves them out: GitHub has few Macs. Spelled exactly the way verify-full.yml writes it.
@@ -1039,6 +1065,7 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
     assertContributorGuideJob(workflow);
     assertFirstUseJourneyJob(workflow);
     assertFeatureStepsJob(workflow);
+    assertBrowserChecksJob(workflow);
     assertScriptedPilotJob(workflow);
     assertClaudeCodePlatformJob(workflow);
     assertChatBurstLoadJob(workflow);

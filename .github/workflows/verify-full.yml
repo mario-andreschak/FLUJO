@@ -1165,21 +1165,6 @@ jobs:
         env:
           FEATURE_BROWSER_APP_DIR: ${{ github.workspace }}
         run: npx playwright test --config=playwright.features-first-use.config.mjs
-      # The tool tester on that build: all 128 tools by keyboard, a run with its
-      # embedded app, unfinished form input kept through slow and failed
-      # refreshes with the "earlier list" warning, and seven languages.
-      # The reading column of the next chat page: nothing moves what a person reads
-      # (0 px), and no pause above 50 ms while an answer is written. Its cards: every
-      # answer with the keyboard alone, finding words, going back, German at 200 %.
-      # Its panel at the right moves nothing either, comes back after a reload and asks
-      # for nothing at rest.
-      # Its message box: a message goes out once, whatever happens to keys, files,
-      # windows and connection.
-      - name: Test the tool tester and the next chat page on the same build
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        env:
-          FEATURE_BROWSER_APP_DIR: ${{ github.workspace }}
-        run: npx playwright test --config=playwright.features.config.mjs
       - name: Keep the journey's screenshots and reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -1192,6 +1177,59 @@ jobs:
             ${{ runner.temp }}/flujo-drive/evidence/tool-approval-journey/
             test-results/features-first-use/
             feature-first-use-artifacts/
+          if-no-files-found: error
+          retention-days: 30
+
+  # Every browser check in e2e/features on that build, each screen beside the other: they are the most clicks of the whole run.
+  browser-checks:
+    name: Browser checks (${{ matrix.screen }})
+    needs: production-build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        screen: [desktop, 360px]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 105
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+          cache: npm
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - run: npm ci --include=dev
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+      - name: Unpack the production build of this run
+        id: build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: production-build-ubuntu-latest-${{ github.sha }}-${{ github.run_id }}
+      # The tool tester on that build: all 128 tools by keyboard, a run with its
+      # embedded app, unfinished form input kept through slow and failed
+      # refreshes with the "earlier list" warning, and seven languages.
+      # The reading column of the next chat page: nothing moves what a person reads
+      # (0 px), and no pause above 50 ms while an answer is written. Its cards: every
+      # answer with the keyboard alone, finding words, going back, German at 200 %.
+      # Its panel at the right moves nothing either, comes back after a reload and asks
+      # for nothing at rest.
+      # Its message box: a message goes out once, whatever happens to keys, files,
+      # windows and connection.
+      - name: Test every page on this screen
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          FEATURE_BROWSER_APP_DIR: ${{ github.workspace }}
+        run: npx playwright test --config=playwright.features.config.mjs --project=${{ matrix.screen }}
+      - name: Keep the screenshots and reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: browser-checks-${{ matrix.screen }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
             test-results/features/
             feature-browser-artifacts/
           if-no-files-found: error
@@ -1354,7 +1392,7 @@ jobs:
   verification:
     name: verification
     if: always()
-    needs: [production-build, release-safety, typecheck, lint, test, test-isolated, workflow-contract, dependency-security, codeql, container-smoke, test-part, test-isolated-part, mcp-artifact-smoke, npm-package-acceptance, operator-runbook, antigravity-consumer, antigravity-cli, installed-windows-acceptance, image-acceptance, system-key-store, system-key-store-linux, contributor-guide, first-use-journey, feature-steps, scripted-pilot, claude-code, chat-burst-load]
+    needs: [production-build, release-safety, typecheck, lint, test, test-isolated, workflow-contract, dependency-security, codeql, container-smoke, test-part, test-isolated-part, mcp-artifact-smoke, npm-package-acceptance, operator-runbook, antigravity-consumer, antigravity-cli, installed-windows-acceptance, image-acceptance, system-key-store, system-key-store-linux, contributor-guide, first-use-journey, feature-steps, browser-checks, scripted-pilot, claude-code, chat-burst-load]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

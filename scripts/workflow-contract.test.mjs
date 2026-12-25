@@ -7,7 +7,7 @@ import test from 'node:test';
 import YAML from 'yaml';
 import {
   assertChatBurstLoadJob, assertContainerSmoke, assertContributorGuideJob, assertFullWorkflowContract, CHAT_BURST_RUNS, assertReleaseSweepReportsOnly, assertReleaseSweepRunsByDefault, assertWorkflowContract, CONTAINER_SMOKE_COMMAND, PACKAGED_ACCEPTANCE_TESTS, RELEASE_CONTAINER_SMOKE_COMMAND,
-  assertProductionQualificationJobs, PRODUCTION_BUILD_ARTIFACT, PRODUCTION_QUALIFICATION_JOB_IDS,
+  assertProductionQualificationJobs, PRODUCTION_BUILD_ARTIFACT, PRODUCTION_QUALIFICATION_JOB_IDS, BROWSER_SCREENS,
 } from './workflow-contract.mjs';
 
 const directory = new URL('../.github/workflows/', import.meta.url);
@@ -553,6 +553,8 @@ const claudeCodeJob = files => files['verify.yml'].jobs['claude-code'];
 const stepOf = (job, prefix) => job.steps.find(step => step.run?.startsWith(prefix));
 const journeyStep = (files, prefix) => stepOf(journeyJob(files), prefix);
 const featureJob = files => files['verify.yml'].jobs['feature-steps'];
+const browserJob = files => files['verify.yml'].jobs['browser-checks'];
+const browserStep = files => stepOf(browserJob(files), 'npx playwright test');
 const isUnpack = step => step.uses?.startsWith('actions/download-artifact@');
 /** Moves a step in front of the one that unpacks the production build. */
 const beforeTheBuild = (job, run) => {
@@ -584,12 +586,18 @@ for (const [label, change, expected] of [
   ['a first-use journey without the 128-tool app', files => {
     journeyJob(files).steps = journeyJob(files).steps.filter(step => !step.run?.includes('playwright.features-first-use.config.mjs'));
   }, /128-tool app/],
-  ['a first-use journey without the tool tester check', files => {
-    journeyJob(files).steps = journeyJob(files).steps.filter(step => !step.run?.includes('playwright.features.config.mjs'));
-  }, /tool tester/],
-  ['an optional tool tester check', files => {
-    journeyStep(files, 'npx playwright test --config=playwright.features.config.mjs')['continue-on-error'] = true;
-  }, /tool tester/],
+  ['no browser checks', files => { delete files['verify.yml'].jobs['browser-checks']; }, /every browser check/],
+  ['browser checks without the check itself', files => {
+    browserJob(files).steps = browserJob(files).steps.filter(step => !step.run?.includes('playwright.features.config.mjs'));
+  }, /every browser check/],
+  ['optional browser checks', files => { browserStep(files)['continue-on-error'] = true; }, /every browser check/],
+  ['browser checks narrowed to some pages', files => { browserStep(files).run += ' apps'; }, /every browser check/],
+  ['browser checks on one screen only', files => { browserJob(files).strategy.matrix.screen = ['desktop']; }, /every browser check/],
+  ['browser checks against another build', files => { browserStep(files).env.FEATURE_BROWSER_APP_DIR = '/opt/old-flujo'; }, /every browser check/],
+  ['browser checks that drop their evidence after a failure', files => {
+    browserJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).if = 'success()';
+  }, /every browser check/],
+  ['a verification gate that ignores the browser checks', files => { const gate = files['verify.yml'].jobs.verification; gate.needs = gate.needs.filter(id => id !== 'browser-checks'); }, /evaluate every prerequisite/],
   ['a 128-tool check against another build', files => {
     journeyStep(files, 'npx playwright test').env.FEATURE_BROWSER_APP_DIR = '/opt/old-flujo';
   }, /128-tool app/],
@@ -655,7 +663,7 @@ for (const [label, change, expected] of [
   ['no job for the feature map step files', files => { delete files['verify.yml'].jobs['feature-steps']; }, /every feature map step file/],
   ['a verification gate that ignores the feature map step files', files => { const gate = files['verify.yml'].jobs.verification; gate.needs = gate.needs.filter(id => id !== 'feature-steps'); }, /evaluate every prerequisite/],
   // The journeys, the pilot and the load test take the build this run made instead of making their own.
-  ...[['first-use-journey', /first-use journey/], ['feature-steps', /every feature map step file/], ['scripted-pilot', /scripted pilot/], ['chat-burst-load', /chat burst load test/]].flatMap(([id, expected]) => {
+  ...[['first-use-journey', /first-use journey/], ['feature-steps', /every feature map step file/], ['browser-checks', /every browser check/], ['scripted-pilot', /scripted pilot/], ['chat-burst-load', /chat burst load test/]].flatMap(([id, expected]) => {
     const job = files => files['verify.yml'].jobs[id];
     return [
       [`${id} without the build`, files => { job(files).steps = job(files).steps.filter(step => !isUnpack(step)); }, expected],
@@ -716,10 +724,15 @@ for (const [label, change, expected] of [
   });
 }
 
+test('the browser checks run on every screen their configuration knows', () => {
+  const config = readFileSync(new URL('../playwright.features.config.mjs', import.meta.url), 'utf8');
+  assert.deepEqual([...config.matchAll(/\{ name: '([^']+)'/g)].map(([, name]) => name), BROWSER_SCREENS);
+});
+
 test('the main pull-request bridge does not need the broad-only jobs, and the broad gate waits for them', () => {
   const files = Object.fromEntries(readdirSync(directory).filter(file => /\.ya?ml$/.test(file))
     .map(file => [file, YAML.parse(readFileSync(new URL(file, directory), 'utf8'))]));
-  const broadOnly = ['mcp-artifact-smoke', 'npm-package-acceptance', 'operator-runbook', 'antigravity-consumer', 'antigravity-cli', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'scripted-pilot', 'claude-code', 'chat-burst-load'];
+  const broadOnly = ['mcp-artifact-smoke', 'npm-package-acceptance', 'operator-runbook', 'antigravity-consumer', 'antigravity-cli', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'browser-checks', 'scripted-pilot', 'claude-code', 'chat-burst-load'];
   for (const id of broadOnly) assert.equal(files['verify.yml'].jobs[id], undefined, id);
   assert.deepEqual(files['verify-full.yml'].jobs.verification.needs.slice(-broadOnly.length), broadOnly);
 });
