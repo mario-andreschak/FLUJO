@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { FLEET_API } from '@/frontend/components/Fleet/api';
 import type { FleetToldAction } from '@/shared/types/fleet';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
-import { FakeEventSource, answerOnce, closeToast, hold, mock, openRow, openedAt, row, showPage, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { FakeEventSource, answerOnce, closeToast, hold, mock, openRow, openedAt, row, saysInLines, sentTo, showPage, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const bodies = () => writes(FLEET_API.machinesAction).map(({ body }) => body);
 const box = (name: string) => screen.findByRole('checkbox', { name: startsWith(name) });
@@ -48,6 +48,39 @@ it('are put to sleep or woken with one call for all that can', async () => {
   fireEvent.click(bar().getByRole('button', { name: withCount(t('fleet.control.sleep'), 2) }));
   expect(bodies()).toEqual([{ action: 'sleep', machineIds: [IDS.docker, IDS.flyEdge] }]);
   expect(bar().queryByRole('button', { name: startsWith(t('fleet.control.sleep')) })).toBeNull();
+});
+
+it('get a copy of the same things at the same time, with one question about keys, and each says what came of it as soon as it is known', async () => {
+  showPage();
+  await row('Home server');
+  await startChoosing();
+  for (const name of ['Travel laptop', 'Home server', 'Fly edge']) fireEvent.click(await box(name));
+  fireEvent.click(bar().getByRole('button', { name: startsWith(t('machines.several.copy')) }));
+  const sheet = within(await screen.findByRole('dialog', { name: 'Copy to 3 machines' }));
+  fireEvent.click(await sheet.findByRole('button', { name: `${t('machines.has.models')} (4)` }));
+  fireEvent.click(await sheet.findByRole('checkbox', { name: /GPT 6\.1/ }));
+  fireEvent.click(sheet.getByRole('switch', { name: t('fleet.copy.withSecrets') }));
+  fireEvent.click(sheet.getByRole('button', { name: 'Copy 1 item' }));
+  expect(await sheet.findByText(/^Send keys and passwords to (?=.*Travel laptop)(?=.*Home server)(?=.*Fly edge)/)).toBeInTheDocument();
+  const { answer, say, end } = saysInLines();
+  answerOnce(`POST ${FLEET_API.machinesCopy}`, answer);
+  fireEvent.click(sheet.getByRole('button', { name: t('fleet.copy.secretsSend') }));
+  expect(await sheet.findAllByText(t('fleet.copy.sending'))).toHaveLength(3);
+  const item = { kind: 'model', id: 'mdl-gpt' };
+  const [body] = sentTo(`POST ${FLEET_API.machinesCopy}`);
+  expect(body).toEqual({ machineIds: expect.any(Array), items: [item], withSecrets: true });
+  expect(new Set(body.machineIds)).toEqual(new Set([IDS.laptop, IDS.home, IDS.flyEdge]));
+
+  await say({ machineId: IDS.home, problem: { code: 'SCOPE_DENIED', message: 'Home server does not allow this.', at: '' } });
+  expect(sheet.getByText(t('machines.copy.notCopied')).closest('button')).toHaveTextContent('Home server');
+  expect(sheet.getByRole('button', { name: t('ui.tryAgain') })).toBeInTheDocument();
+  expect(sheet.getAllByText(t('fleet.copy.sending'))).toHaveLength(2);
+
+  await say({ machineId: IDS.laptop, result: { results: [{ item, ok: true }] } });
+  expect(sheet.getByText(t('fleet.copy.itemDone')).closest('button')).toHaveTextContent('Travel laptop');
+  await end();
+  expect(sheet.queryByText(t('fleet.copy.sending'))).toBeNull();
+  expect(sheet.getByText(t('fleet.problem.unreadable'))).toBeInTheDocument();
 });
 
 it('say what they do until each of them is done or has failed, in the list and in their details, also after a reload', async () => {

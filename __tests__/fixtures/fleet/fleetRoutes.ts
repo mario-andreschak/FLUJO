@@ -20,6 +20,8 @@ export interface FleetMockCall {
 export interface FleetMockAnswer {
   status: number;
   body: unknown;
+  /** For a route that answers in lines, each as soon as it is known. */
+  lines?: ReadableStream<Uint8Array>;
 }
 
 export interface FleetMockOptions {

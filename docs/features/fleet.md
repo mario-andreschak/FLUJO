@@ -994,6 +994,15 @@ Checks:
 link (scope `logins` for secrets, `manage` for the rest). The receiver stores
 them through its own stores, so encryption stays per machine.
 
+- **Several machines**: "Copy to them" under "Choose several" sends the same
+  things to all chosen machines at the same time. The question about keys comes
+  once and names every machine; each machine shows its own result as soon as
+  it is done, and one that could not be reached can be tried again alone.
+- **Keys typed in on the other machine**: a copy without keys leaves them
+  where they are. An AI model or app that would lose one (its field is gone,
+  a shared value stands there, or the address the key goes to is another one)
+  is not replaced: it answers `KEY_STAYS`, shows as "Different there", and
+  "Replace there" sends it once more with `replace: true`.
 - **API keys, models, tool servers (with their environment), agents**: copied
   as they are. Tool servers that need a program not on the target are
   reported per server, never silently dropped.
@@ -2220,6 +2229,7 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds while a creation runs | #1885 |
 | `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` (`{ action: 'update' }` from "Update to <version>", offered when a machine Fleet made runs an older FLUJO than this one; on or off as the machine's `update` control says) | `FleetMachineActionResult` | #1885, #1894 |
 | `POST /api/fleet/machines/actions` | `FleetMachinesActionRequest` `{ machineIds, action }` with `update`, `wake`, `sleep` or `disconnect`, from "Choose several" | `FleetMachinesActionResult`: one line for each machine, with `problem` where it could not be told. The answer comes as soon as they are told and each goes on at its own pace; `told` of a machine in `GET /api/fleet` says how far it is. `disconnect` is done when it answers | #1972 |
+| `POST /api/fleet/machines/copy` | `FleetMachinesCopyRequest`: `machineIds` and what the row below takes, from "Copy to them" under "Choose several" | one line of JSON for each machine (`FleetMachineCopied`: its `result`, or the `problem` why nothing could be sent), each as soon as that machine is done | #1887 |
 | `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult`, always 200: when some items did not arrive it carries `problem` (`COPY_PARTIAL`) and each item says why | #1887 |
 | `POST /api/fleet/machines/[machineId]/remove` | `FleetRemoveRequest` `{kind: model \| mcp-server \| flow, name}` (name or id), passed on to that machine's `POST /api/fleet/remove` (peer, `manage`) | `FleetRemoveResult` `{kind, id, name, usedBy[]}` | #1917 |
 | `GET /api/fleet/machines/[machineId]/in-step` | | `FleetKeepInStepView`: what of this workspace is kept in step there, what waits, what was left alone and what failed | #1892 |

@@ -726,6 +726,19 @@ export interface FleetCopyRequest {
   agent?: FleetAgentCall;
 }
 
+/** `POST /api/fleet/machines/copy`: the same for several machines. */
+export interface FleetMachinesCopyRequest extends FleetCopyRequest {
+  machineIds: string[];
+}
+
+/** One line of the answer, sent as soon as that machine is done. */
+export interface FleetMachineCopied {
+  machineId: string;
+  result?: FleetCopyResult;
+  /** Nothing could be sent there. */
+  problem?: FleetProblem;
+}
+
 /** Which run an agent's fleet tool works for (`_meta.flujo.ownerScope`), so its chat can ask the person. */
 export interface FleetAgentCall {
   run?: string;

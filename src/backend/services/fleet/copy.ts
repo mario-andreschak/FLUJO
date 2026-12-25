@@ -1,5 +1,6 @@
 import type {
-  FleetCopyableSettings, FleetCopyItem, FleetCopyItemKind, FleetCopyRequest, FleetCopyResult, FleetCopyResultItem, FleetLinkRecord, FleetTransferItem,
+  FleetCopyableSettings, FleetCopyItem, FleetCopyItemKind, FleetCopyRequest, FleetCopyResult, FleetCopyResultItem, FleetLinkRecord,
+  FleetMachineCopied, FleetTransferItem,
 } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -321,6 +322,17 @@ export async function linkForCopy(machineId: string, withSecrets: boolean): Prom
     });
   }
   return { link, name };
+}
+
+/** The same to several machines at the same time; `tell` hears of each as soon as it is done. */
+export async function copyToMachines(machineIds: readonly string[], request: FleetCopyRequest, tell: (copied: FleetMachineCopied) => void): Promise<void> {
+  await Promise.all([...new Set(machineIds)].map(async (machineId) => {
+    try {
+      tell({ machineId, result: await copyToMachine(machineId, request) });
+    } catch (error) {
+      tell({ machineId, problem: problemFrom(error) });
+    }
+  }));
 }
 
 /** `POST /api/fleet/machines/[machineId]/copy`. `signal` ends the wait for the person's yes when the caller is gone. */

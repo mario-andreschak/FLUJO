@@ -114,7 +114,7 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
         <Fold title={t('machines.about.title')}><AboutMachine machine={machine} /></Fold>
       </Box>
 
-      <CopySheet isOpen={opened === 'copy'} machine={machine} page={page} onClose={close} />
+      <CopySheet isOpen={opened === 'copy'} machines={[machine]} page={page} onClose={close} />
       <UseHereSheet isOpen={opened === 'use'} machine={machine} page={page} onClose={close} />
       <StartTeamSheet isOpen={opened === 'team'} machine={machine} page={page} onClose={close} />
       {managed && <SizeSheet isOpen={opened === 'size'} machine={machine} managed={managed} actions={actions} onClose={close} />}

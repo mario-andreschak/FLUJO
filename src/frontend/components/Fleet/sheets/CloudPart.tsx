@@ -101,7 +101,7 @@ function CloudForm({ provider, accounts, page, building, onStarted }: Omit<Cloud
     else void start(withSecrets);
   };
 
-  if (isAsking) return <SecretsPage name={machineName} travel={travel} onSend={() => { void start(true); }} onWithout={() => { void start(false); }} onBack={() => setIsAsking(false)} />;
+  if (isAsking) return <SecretsPage names={[machineName]} travel={travel} onSend={() => { void start(true); }} onWithout={() => { void start(false); }} onBack={() => setIsAsking(false)} />;
   return (
     <Stack component="form" spacing={2.5} onSubmit={(event) => { event.preventDefault(); ask(); }}>
       {accounts.length > 1 && (

@@ -38,14 +38,15 @@ jest.mock('@/backend/services/fleet/loginRoaming', () => ({
   readRoamingState: jest.fn(async () => undefined),
 }));
 
-import type { FleetCopyResult, FleetLinkRecord, FleetReceiveRequest } from '@/shared/types/fleet';
+import type { FleetCopyResult, FleetLinkRecord, FleetMachineCopied, FleetReceiveRequest } from '@/shared/types/fleet';
 import { fleetJson } from '@/backend/services/fleet/client';
 import { getLink } from '@/backend/services/fleet/links';
 import { readCodexLogin } from '@/backend/services/fleet/codexLogin';
 import { noteLoginCopied, readRoamingState } from '@/backend/services/fleet/loginRoaming';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
-import { copyableSettings, copyToMachine, gatherCopy, validateCopyRequest } from '@/backend/services/fleet/copy';
+import { copyableSettings, copyToMachine, copyToMachines, gatherCopy, validateCopyRequest } from '@/backend/services/fleet/copy';
+import { waitUntil } from '../helpers/waitFor';
 
 const MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
 
@@ -210,6 +211,23 @@ describe('copyToMachine', () => {
     expect(result.results).toHaveLength(6);
     expect(result.results.filter(item => !item.ok).map(item => item.item.id).sort()).toEqual(['helper', 'p']);
     expect(result.problem).toMatchObject({ code: 'COPY_PARTIAL', message: '2 of 6 items could not be copied.' });
+  });
+
+  it('sends to several machines at the same time, and each one is told as soon as it is done', async () => {
+    const [FAILS, QUICK, SLOW] = ['f', 'q', 's'].map(letter => `m_${letter.repeat(26)}`);
+    jest.mocked(getLink).mockImplementation(async machineId => machineId === FAILS ? null : { ...link(), machineId });
+    const slow = Promise.withResolvers<void>();
+    jest.mocked(fleetJson).mockImplementation(async (machineId, _path, init) => {
+      if (machineId === SLOW) await slow.promise;
+      return { results: (JSON.parse(init!.body as string) as FleetReceiveRequest).items.map(({ item }) => ({ item, ok: true })) } as FleetCopyResult;
+    });
+    const told: FleetMachineCopied[] = [];
+    const copying = copyToMachines([SLOW, FAILS, QUICK, QUICK], { items: [{ kind: 'model', id: 'haiku' }], withSecrets: false }, copied => { told.push(copied); });
+    await waitUntil(() => told.length === 2);
+    expect(new Map(told.map(({ machineId, result, problem }) => [machineId, problem?.code ?? result?.results.length]))).toEqual(new Map<string, unknown>([[FAILS, 'NOT_LINKED'], [QUICK, 1]]));
+    slow.resolve();
+    await copying;
+    expect(told[2]).toMatchObject({ machineId: SLOW, result: { results: [{ ok: true }] } });
   });
 
   it('sends any number of items, part by part', async () => {

@@ -166,7 +166,7 @@ export default function MachinesPage() {
         onShow={(part) => { several.end(); setShow(part); }}
         more={more}
       />
-      {several.chosen && <SeveralBar several={several} listed={choosable.map(({ machine }) => machine)} isBusy={(machine) => doing(machine) !== undefined} thisVersion={thisMachine.flujoVersion} />}
+      {several.chosen && <SeveralBar several={several} page={page} listed={choosable.map(({ machine }) => machine)} isBusy={(machine) => doing(machine) !== undefined} thisVersion={thisMachine.flujoVersion} />}
       {isAlone && <EmptyState title={t('machines.page.alone')} action={add} />}
     </>
   );
