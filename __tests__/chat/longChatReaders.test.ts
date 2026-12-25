@@ -6,7 +6,6 @@ import { makeLocalRequest } from '../utils/localRequest';
 import { addAndSave, messageFiles, newChat, restartFlujo, savedFile, says, keepLogsNextToChats } from '../helpers/chatOnDisk';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => undefined }));
-jest.mock('@/frontend/components/Chat', () => ({}));
 
 import { GET as LIST } from '@/app/v1/chat/conversations/route';
 import { GET as CHAINS } from '@/app/v1/chat/conversation-chains/route';

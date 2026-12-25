@@ -1,10 +1,14 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, fireEvent, screen, within } from '@testing-library/react';
+import { PERMISSION_ANSWERS } from '@/shared/agentPermissions';
 import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
+import type { SecondOpinion } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { Matter } from '@/shared/types/chatPage';
+import type { ConversationListItem, Matter } from '@/shared/types/chatPage';
+import { SEND_KEYS } from '@/shared/types/fleet';
 import type { WorkflowRunView } from '@/shared/types/workflow';
+import type { StandInServer } from '../standInServer';
 import { aWhile } from '../chatWindow';
 import { choose, click, fieldOf, messageWith, openTalk, wait, withMatter, write } from './openTalk';
 import { answers, asks, calls, results, says } from './talkFixtures';
@@ -67,6 +71,42 @@ describe('what waits for the person', () => {
     expect(within(screen.getByRole('region', { name: question })).getByText(by)).toBeTruthy();
   });
 
+  it('asks in the words of the person what an agent may do, and one click answers it', async () => {
+    const { given } = await withMatter({
+      text: 'This agent wants to use a browser on this computer.',
+      options: [{ prompt: 'This agent wants to use a browser on this computer.', options: Object.values(PERMISSION_ANSWERS), permission: 'browser' }],
+    });
+    const card = screen.getByRole('region', { name: 'This agent wants to use a browser.' });
+    expect(within(card).getByText('It opens web pages in its own window on this computer.')).toBeTruthy();
+    expect(screen.queryByRole('radio')).toBeNull();
+    await click('Always allow');
+    expect(given()).toEqual({ action: 'answer', answers: [[PERMISSION_ANSWERS.everyone]] });
+  });
+
+  it.each([['Allow in this chat', 'Yes, use it'], ['Do not allow', 'No']])('asks whether an agent may use a skill: %s', async (button, answer) => {
+    const { given } = await withMatter({
+      options: [{ prompt: 'English', options: ['Yes, use it', 'No'], skill: { name: 'Invoices', description: 'Writes invoices.' } }],
+    });
+    const card = screen.getByRole('region', { name: 'The agent wants to use the skill “Invoices”.' });
+    expect(within(card).getByText(/^Writes invoices\. A skill is a set of instructions/)).toBeTruthy();
+    await click(button);
+    expect(given()).toEqual({ action: 'answer', answers: [[answer]] });
+  });
+
+  it('names every key that would go to another machine', async () => {
+    const { given } = await withMatter({
+      ...mayRun,
+      options: {
+        tool: SEND_KEYS,
+        arguments: JSON.stringify({ machine: 'Office', keys: [{ of: 'Claude', key: 'API key' }, { of: 'github', key: 'Header Authorization' }] }),
+      },
+    });
+    const card = screen.getByRole('region', { name: 'Send keys to Office?' });
+    expect(within(card).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual(['Claude: API key', 'github: Header Authorization']);
+    await click('Send the keys');
+    expect(given()).toEqual({ action: 'approve' });
+  });
+
   it('asks for no word to the AI where nobody would read it', async () => {
     const { given } = await withMatter(mayRun);
     await click('Don’t allow');
@@ -116,11 +156,13 @@ describe('what waits for the person', () => {
   ] as const)('says why it asks and what "always" would allow, with the name of the app people see', async (asks, why, always) => {
     const call = { tool: 'send', app: 'mail-7f3a' };
     await withMatter({
-      kind: 'approval', text: 'send', actions: ['approve', 'always', 'reject'],
+      kind: 'approval', text: 'send', actions: ['approve', 'always', 'reject'], takesReason: true,
       options: { tool: 'send', app: 'Mail', asks: { ...call, ...asks, always: { ...call, ...asks.always } } },
     });
     expect(screen.getByText(why)).toBeTruthy();
     expect(screen.getByText(always)).toBeTruthy();
+    await click('Don’t allow');
+    expect(screen.queryByText(always)).toBeNull();
   });
 
   it.each([
@@ -174,8 +216,9 @@ describe('what waits for the person', () => {
   it('answers a step of an agent with the text the person changed', async () => {
     const { given } = await withMatter({
       kind: 'task', title: 'Check the letter', text: 'Is it right?', actions: ['submit', 'decline'], helper: 'helper',
-      options: { requestId: 'r', nodeId: 'n', mode: 'edit', title: '', prompt: '', candidate: 'Dear', digest: 'd1' },
+      options: { requestId: 'r', nodeId: 'n', mode: 'edit', title: '', prompt: '', candidate: 'Dear', digest: 'd1', expiresAt: '2030-05-04T10:00:00Z' },
     });
+    expect(screen.getByText(/^Answer by May 4, 2030/)).toBeTruthy();
     expect(screen.getByText('A helper asks')).toBeTruthy();
     write(/^You can change this text/, 'Dear Anna');
     await click('Send');
@@ -185,15 +228,44 @@ describe('what waits for the person', () => {
   it('says what an error means and what the person can do', async () => {
     const { given } = await withMatter({
       kind: 'decision', text: 'Failed', actions: ['retry'],
-      options: { error: { message: '401 bad key', errorClass: 'authentication', httpStatus: 401 }, ai: { id: 'm 1', name: 'Claude' } },
+      options: { error: { message: '401 bad key', errorClass: 'authentication', httpStatus: 401, details: { type: 'invalid_api_key' } }, ai: { id: 'm 1', name: 'Claude' } },
     });
     const card = screen.getByRole('region', { name: 'The AI did not accept your sign-in' });
     expect(within(card).getByRole('link', { name: 'Open the AI' }).getAttribute('href')).toBe('/models?edit=m%201');
     expect(within(card).queryByText(/401 bad key/)).toBeNull();
     await click('Details');
     expect(within(card).getByText(/401 bad key/)).toBeTruthy();
+    const writeText = jest.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    await click('Copy');
+    expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/401 bad key[^]*HTTP 401[^]*invalid_api_key/));
+    expect(within(card).getByRole('button', { name: 'Copied' })).toBeTruthy();
     await click('Try again');
     expect(given()).toEqual({ action: 'retry' });
+  });
+
+  it('takes the second click of a double click for the same answer, not for the card that moves up', async () => {
+    const { server } = await withMatter({ ...mayRun, options: { tool: 'run', arguments: '{"command":"ls"}' } });
+    server.ask('chat', 'second', { ...mayRun, options: { tool: 'run', arguments: '{"command":"git push --force"}' } });
+    await wait();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Allow' })[0], { detail: 1 });
+    await wait();
+    const allowNext = screen.getByRole('button', { name: 'Allow' });
+    fireEvent.click(allowNext, { detail: 2 });
+    await wait();
+    expect(server.openMatters()).toEqual(['second']);
+    fireEvent.click(allowNext, { detail: 1 });
+    await wait();
+    expect(server.openMatters()).toEqual([]);
+  });
+
+  it('says in the language of the person what is wrong with another machine', async () => {
+    await withMatter({
+      kind: 'decision', text: 'Failed', actions: ['retry'],
+      options: { error: { message: 'raw words', errorClass: 'server', fleet: { code: 'run-failed', machineName: 'Office', said: 'No room' } } },
+    });
+    const card = screen.getByRole('region', { name: /Office/ });
+    expect(within(card).getByText(/No room/)).toBeTruthy();
   });
 
   it('goes on with another AI after an error, once the server has the change', async () => {
@@ -396,9 +468,11 @@ describe('what is finished', () => {
     helpers: [{ position: 1, kind: 'agent', state: 'completed', label: 'Look' }, { position: 2, kind: 'agent', state: 'running' }],
     usage: { inputTokens: 0, outputTokens: 0 }, logs: [], createdAt: 2000, updatedAt: 2000, ...facts,
   });
+  const asked = (state: SecondOpinion['state'], at = 9000): SecondOpinion =>
+    ({ id: 'o', participantNames: ['Gemini'], state, at });
   const started = [asks('1'), calls('2', 'w', 'run_workflow'), results('3', 'w', '{"runId":"wf"}'), answers('4')];
 
-  it('follows a workflow while it works, and stops asking when it is over', async () => {
+  it('follows a workflow while it works, and asks for it only when the server says that it moved', async () => {
     const { server, network, onShow } = await openTalk(started, on => on.workflows.set('chat', [run({})]));
     await click(/^Workflow: Check Working · 1 of 2 helpers finished/);
     expect(screen.getByText('Helper 2')).toBeTruthy();
@@ -409,53 +483,188 @@ describe('what is finished', () => {
     expect(server.workflows.get('chat')![0].status).toBe('running');
     await click('Show everything');
     expect(onShow).toHaveBeenCalledWith({ kind: 'workflow', runId: 'wf' });
-    server.workflows.set('chat', [run({ status: 'completed' })]);
-    await wait(4000);
+    server.setWork('chat', { workflows: [run({ status: 'completed' })] });
+    await wait();
     expect(screen.getByRole('button', { name: /Finished · 1 of 2/ })).toBeTruthy();
     const asked = network.count('workflows');
     await wait(60_000);
     expect(network.count('workflows')).toBe(asked);
   });
 
-  it('asks once for all workflows of a chat, never twice at the same time, and rests while none of them works', async () => {
+  it('asks once for all workflows of a chat, never twice at the same time, and rests while none of them moves', async () => {
     const many = Array.from({ length: 12 }, (_, index) => [
       calls(`${2 * index + 2}`, `w${index}`, 'run_workflow'), results(`${2 * index + 3}`, `w${index}`, `{"runId":"wf-${index}"}`),
     ]).flat();
     const { server, network } = await openTalk([asks('1'), ...many], on =>
       on.workflows.set('chat', many.map((_, index) => run({ runId: `wf-${index}`, name: `Check ${index}`, status: index ? 'completed' : 'running' }))));
     expect(screen.getAllByText(/^Workflow: Check/)).toHaveLength(12);
-    network.calls.workflows = 0;
+    const first = network.count('workflows');
+    expect(first).toBeLessThanOrEqual(2);
     await wait(60_000);
-    expect(network.count('workflows')).toBeLessThanOrEqual(20);
+    expect(network.count('workflows')).toBe(first);
     network.held = [];
-    await wait(60_000);
-    expect(network.held).toHaveLength(1);
+    for (let step = 0; step < 5; step += 1) {
+      server.setWork('chat', { workflows: server.workflows.get('chat') });
+      await wait(100);
+    }
+    expect(network.count('workflows')).toBe(first + 1);
     act(() => network.release());
-    server.workflows.get('chat')![0].status = 'paused';
-    await wait(4000);
-    network.calls.workflows = 0;
-    await wait(60_000);
-    expect(network.count('workflows')).toBe(0);
+    await wait(1000);
+    expect(network.count('workflows')).toBe(first + 2);
+  });
+
+  it('says who was asked and did not answer, and asks again', async () => {
+    const { server } = await openTalk(undefined, on => { on.opinions.set('chat', [asked('failed')]); });
+    await click('No answer from Gemini');
+    await click('Ask again');
+    expect(server.opinions.get('chat')).toMatchObject([{ state: 'asking' }]);
+    expect(screen.getByText('Asking Gemini')).toBeTruthy();
+    await click('Stop');
+    expect(screen.queryByText(/Gemini/)).toBeNull();
+  });
+
+  it('goes on with another AI’s answer in a meeting, or puts its line away', async () => {
+    const { server, onShow } = await openTalk(undefined, on => { on.opinions.set('chat', [asked('answered')]); });
+    await click('Answer from Gemini');
+    await click('Open as meeting');
+    expect(onShow).toHaveBeenCalledWith({ kind: 'meeting', id: 'o' });
+    server.setWork('chat', { opinions: [asked('answered')] });
+    await wait(1000);
+    await click('Put away');
+    expect(screen.queryByText('Answer from Gemini')).toBeNull();
+  });
+
+  it('shows no answer from before the last message of the person', async () => {
+    await openTalk(undefined, on => {
+      on.opinions.set('chat', [asked('answered', 1)]);
+      on.changeRow('chat', { lastUserMessageAt: 2 });
+    });
+    expect(screen.queryByText('Answer from Gemini')).toBeNull();
   });
 
   it('does not ask again after a real no', async () => {
-    const { network } = await openTalk(started, on => { on.opinions.set('chat', [{ id: 'o', participantNames: ['Gemini'] }]); });
+    const { server, network } = await openTalk(started, on => { on.opinions.set('chat', [asked('asking')]); });
     expect(screen.getByText('Asking Gemini')).toBeTruthy();
     network.refuseNext('secondOpinions', 403);
-    await wait(4000);
+    server.setWork('chat', { opinions: [] });
+    await wait(1000);
     network.calls.secondOpinions = 0;
     await wait(60_000);
     expect(network.count('secondOpinions')).toBe(0);
   });
 
   it('shows the last known state of a workflow while the server does not answer', async () => {
-    const { network } = await openTalk(started, on => on.workflows.set('chat', [run({})]));
+    const { server, network } = await openTalk(started, on => on.workflows.set('chat', [run({})]));
     network.refuseNext('workflows', 503);
-    await wait(4000);
-    expect(screen.getByText('Workflow: Check')).toBeTruthy();
-    const asked = network.count('workflows');
-    await wait(4000);
-    expect(network.count('workflows')).toBeGreaterThan(asked);
+    server.setWork('chat', { workflows: [run({ status: 'completed' })] });
+    await wait(100);
+    expect(screen.getByRole('button', { name: /^Workflow: Check Working/ })).toBeTruthy();
+    await wait(aWhile);
+    expect(screen.getByRole('button', { name: /^Workflow: Check Finished/ })).toBeTruthy();
+  });
+});
+
+describe('work that ended before it was done', () => {
+  const failed = { status: 'error', lastError: { message: '401 bad key', errorClass: 'authentication' } } as const;
+
+  it('says why, and goes on when the person wants that, also where nobody is asked', async () => {
+    const { server } = await openTalk(undefined, on => on.changeRow('chat', failed));
+    const card = within(screen.getByRole('region', { name: 'The AI did not accept your sign-in' }));
+    expect(card.getByRole('link', { name: 'Open the AI' }).getAttribute('href')).toBe(`/models?edit=${server.openChat('chat', {}).setup.answerer.id}`);
+    expect(card.queryByRole('button', { name: 'Put away' })).toBeNull();
+    await click('Try again');
+    expect(server.row('chat')).toMatchObject({ status: 'running' });
+    expect(screen.queryByRole('region', { name: /sign-in/ })).toBeNull();
+  });
+
+  const inTalk = () => within(screen.getByTestId('talk-scroller'));
+  const asksItself = (on: StandInServer) => {
+    on.changeRow('chat', { ...failed, recovery: { classification: 'permanent_failure' } as ConversationListItem['recovery'] });
+    on.ask('chat', 'chat~ended', { kind: 'decision', text: '401 bad key', actions: ['retry', 'put-away'], options: { error: failed.lastError } });
+  };
+  const wasStopped = (on: StandInServer) => on.changeRow('chat', {
+    status: 'completed', recovery: { classification: 'cancelled' } as ConversationListItem['recovery'],
+  });
+
+  it('is one card when the chat asks about it itself, and can be put away', async () => {
+    const { server } = await openTalk(undefined, asksItself);
+    expect(screen.getAllByRole('region', { name: 'The AI did not accept your sign-in' })).toHaveLength(1);
+    await click('Put away');
+    expect(server.row('chat')).toMatchObject({ status: 'completed', recovery: { classification: 'cancelled' } });
+    expect(screen.getByRole('region', { name: 'Stopped' })).toBeTruthy();
+  });
+
+  it.each([
+    ['Try again', asksItself, 'Thinking'],
+    ['Go on', wasStopped, 'Thinking'],
+    ['Put away', asksItself, undefined],
+  ])('shows what "%s" does while the answer is on its way, and after it', async (button, prepare, words) => {
+    const { server, network } = await openTalk(undefined, prepare);
+    const cards = () => screen.queryAllByRole('region').map(card => card.getAttribute('aria-label') ?? within(card).queryAllByRole('heading')[0]?.textContent);
+    const isShown = () => {
+      expect(screen.queryByRole('button', { name: button })).toBeNull();
+      expect(screen.queryByRole('region', { name: /sign-in/ })).toBeNull();
+      if (words) expect(inTalk().getByText(words)).toBeTruthy();
+      else expect(screen.getByRole('region', { name: 'Stopped' })).toBeTruthy();
+    };
+    network.held = [];
+    await click(button);
+    isShown();
+    const before = cards();
+    await wait(20_000);
+    isShown();
+    expect(network.held).toHaveLength(1);
+    act(() => network.release());
+    await wait();
+    isShown();
+    expect(cards()).toEqual(before);
+    expect(server.row('chat').status).toBe(words ? 'running' : 'completed');
+  });
+
+  it('says that it waits when FLUJO has no room for the work', async () => {
+    const { server } = await openTalk(undefined, on => { asksItself(on); on.isFull = true; });
+    await click('Try again');
+    const words = 'FLUJO has a lot to do right now. This chat goes on as soon as there is room.';
+    expect(inTalk().getByText(words)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /sign-in/ })).toBeNull();
+    server.startRun('chat');
+    await wait();
+    expect(inTalk().queryByText(words)).toBeNull();
+    expect(inTalk().getByText('Thinking')).toBeTruthy();
+  });
+
+  it('goes on once when the connection breaks after the click, also when the work ends early again meanwhile', async () => {
+    const { server, network } = await openTalk(undefined, asksItself);
+    const begins = jest.spyOn(server, 'startRun');
+    network.loseNextAnswer('answerMatter');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await act(async () => {});
+    server.failRun('chat', failed.lastError);
+    await wait(aWhile);
+    expect(network.count('answerMatter')).toBe(2);
+    expect(begins).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('says that FLUJO was closed, and that a step may have been done already', async () => {
+    await openTalk(undefined, on => on.changeRow('chat', {
+      status: 'error', recovery: { classification: 'interrupted', sideEffectWarning: 'English' } as ConversationListItem['recovery'],
+    }));
+    const card = within(screen.getByRole('region', { name: 'FLUJO was closed while this chat worked' }));
+    expect(card.getByText('A step may have been done already. Have a look before you try again.')).toBeTruthy();
+    expect(card.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('goes on after Stop', async () => {
+    const { server } = await openTalk(undefined, wasStopped);
+    await click('Go on', within(screen.getByRole('region', { name: 'Stopped' })));
+    expect(server.row('chat')).toMatchObject({ status: 'running' });
+  });
+
+  it('leaves a helper to the chat it helps, and says why it ended', async () => {
+    await openTalk(undefined, on => on.changeRow('chat', { ...failed, parentConversationId: 'other' }));
+    const card = within(screen.getByRole('region', { name: 'The AI did not accept your sign-in' }));
+    expect(card.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 });
 

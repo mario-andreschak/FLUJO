@@ -184,6 +184,7 @@ button.line {
 
 button.line:hover {
   background: var(--hover);
+  box-shadow: 0 0 0 4px var(--hover);
 }
 
 .words {
@@ -241,6 +242,17 @@ svg.chevron {
   margin: 4px 0 8px 7px;
   padding-left: 18px;
   border-left: 1px solid var(--line);
+}
+
+.opened > button {
+  justify-self: start;
+}
+
+.keys {
+  margin: 0;
+  padding-inline-start: 20px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
 }
 
 .list {

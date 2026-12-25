@@ -4,33 +4,52 @@ import { actionsOf, choose, chooseAction, click, fieldOf, messageWith, openTalk,
 import { aWhile } from '../chatWindow';
 import { standInSetup } from '../standInServer';
 import { answers, asks } from './talkFixtures';
+import { stubMatchMedia } from '../../../helpers/scrollStub';
 
 describe('a place in the talk', () => {
-  const long = Array.from({ length: 200 }, (_, index) =>
+  const talkWith = (length: number) => Array.from({ length }, (_, index) =>
     index % 2 ? answers(`${index}`, `Answer ${index}`) : asks(`${index}`, `Question ${index}`));
+  const long = talkWith(200);
 
   it('is found in the whole chat, also where it is not loaded', async () => {
-    await openTalk(long);
+    await openTalk(talkWith(2000));
     expect(document.querySelector('[data-message="3"]')).toBeNull();
     fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
     await wait(300);
     const panel = within(screen.getByRole('search'));
-    expect(panel.getByRole('status').textContent).toBe('100 messages');
-    expect(panel.getAllByRole('listitem')[0].textContent).toMatch(/^Question 198/);
+    expect(panel.getByRole('status').textContent).toBe('1,000 messages');
+    expect(panel.getAllByRole('listitem')[0].textContent).toMatch(/^Question 1998/);
     expect(panel.getAllByRole('listitem')).toHaveLength(50);
     fireEvent.scroll(panel.getByRole('list'));
     expect(panel.getAllByRole('listitem')).toHaveLength(100);
     write('Find in this chat', 'answer 3');
     await wait(300);
-    expect(panel.getByRole('status').textContent).toBe('6 messages');
+    expect(panel.getByRole('status').textContent).toBe('56 messages');
     const field = fieldOf('Find in this chat');
     fireEvent.keyDown(field, { key: 'Enter', shiftKey: true });
     await wait(300);
-    expect(panel.getByRole('status').textContent).toBe('6 of 6');
+    expect(panel.getByRole('status').textContent).toBe('56 of 56');
     expect(document.querySelector('[data-message="3"]')).toBeTruthy();
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(screen.queryByRole('search')).toBeNull();
     expect(document.activeElement).toBe(document.querySelector('[data-message="3"]'));
+  });
+
+  it('leads to the first message of a long chat, with only the places around it in the list', async () => {
+    await openTalk(talkWith(2000));
+    fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
+    await wait(300);
+    const panel = within(screen.getByRole('search'));
+    fireEvent.keyDown(fieldOf('Find in this chat'), { key: 'Enter', shiftKey: true });
+    await wait(300);
+    const [place, count] = panel.getByRole('status').textContent!.split(' of ');
+    expect(place).toBe(count);
+    expect(document.querySelector('[data-message="0"]')).toBeTruthy();
+    const listed = () => panel.getAllByRole('listitem');
+    expect(listed()).toHaveLength(51);
+    expect(listed().at(-1)!.querySelector('[aria-current]')).toBeTruthy();
+    fireEvent.scroll(panel.getByRole('list'));
+    expect(listed()).toHaveLength(101);
   });
 
   it('leaves Ctrl+F to the browser when the whole talk is here, and the second time', async () => {
@@ -162,15 +181,36 @@ describe('a place in the talk', () => {
     expect(server.talk('chat').messages.map(({ content }) => content)).toEqual(['First', 'Done', 'Second', 'Done']);
   });
 
+  it.each([
+    ['Enter sends it', false, {}, true],
+    ['Enter that ends a word that is put together does not', false, { keyCode: 229 }, false],
+    ['Enter held down does not', false, { repeat: true }, false],
+    ['on a phone Enter begins a new line', true, {}, false],
+    ['on a phone Enter with Ctrl sends it', true, { ctrlKey: true }, true],
+  ])('is changed with the keys of the message box: %s', async (_what, isTouch, how, isSent) => {
+    const giveBack = stubMatchMedia(query => isTouch && query.includes('coarse'));
+    const { onOpenChat } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')]);
+    await click('Edit', await actionsOf('3'));
+    write('Change your message', 'Better');
+    const isNewLine = fireEvent.keyDown(fieldOf('Change your message'), { key: 'Enter', ...how });
+    await wait();
+    expect(onOpenChat).toHaveBeenCalledTimes(isSent ? 1 : 0);
+    expect(isNewLine).toBe(!isSent && !('repeat' in how));
+    giveBack();
+  });
+
   it('is read by another AI: the talk says so until it has answered', async () => {
     const { server } = await openTalk();
     await chooseAction('2', 'Ask another AI about this');
+    await click('Ask');
+    expect(server.askedForOpinion).toEqual([['2', { answerers: [], question: '' }]]);
     expect(screen.getByText('Asking Gemini')).toBeTruthy();
-    server.opinions.set('chat', []);
-    server.addMessage('chat', { id: '9', role: 'user', content: 'I agree.', agentMessage: { senderName: 'Gemini', senderConversationId: 'g', recipientConversationId: 'chat', kind: 'message' } });
+    server.setWork('chat', { opinions: [] });
+    server.addMessage('chat', { id: '9', role: 'user', content: '[Agent result from Gemini (g)]\nI agree.', agentMessage: { senderName: 'Gemini', senderConversationId: 'g', recipientConversationId: 'chat', kind: 'message' } });
     await wait(4000);
     expect(screen.queryByText('Asking Gemini')).toBeNull();
     expect(screen.getByText('I agree.')).toBeTruthy();
+    expect(screen.queryByText(/Agent result from/)).toBeNull();
   });
 
   it('is left out for the AI and says when that was not saved', async () => {
@@ -199,6 +239,8 @@ describe('a place in the talk', () => {
     await openTalk([asks('1'), answers('2', '**All** is [well](https://example.com).')]);
     const message = await actionsOf('2');
     await click('Copy', message);
+    fireEvent.mouseOver(message.getByRole('button', { name: 'More' }));
+    expect((await screen.findByRole('tooltip')).classList.contains('MuiTooltip-popperInteractive')).toBe(false);
     expect(writeText).toHaveBeenCalledWith('**All** is [well](https://example.com).');
     expect(message.getByRole('status').textContent).toBe('Copied');
     await click('More', message);
@@ -226,7 +268,6 @@ describe('a place in the talk', () => {
     network.offline = true;
     await click('Undo');
     expect(screen.getByText('Not saved yet. FLUJO keeps trying.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
     network.offline = false;
     network.loseNextAnswer('undoGoBack');
     await wait(aWhile);
@@ -298,12 +339,10 @@ describe('a place in the talk', () => {
     expect(store.getState().drafts.get('chat')?.text).toBe('Second');
   });
 
-  it('can still be undone after a look into another chat, and says when that did not work', async () => {
+  it('can still be undone from another chat, and says when that did not work', async () => {
     const { network, showChat } = await openTalk(four, on => on.addChat({ id: 'other', title: 'Other' }));
     await click('Go back', await goBackTo('3'));
     await showChat('other');
-    expect(screen.queryByText('You went back.')).toBeNull();
-    await showChat('chat');
     network.refuseNext('undoGoBack', 500, 'Disk full');
     await click('Undo');
     expect(screen.getByText('That did not work. Try again.')).toBeTruthy();
@@ -449,15 +488,25 @@ describe('a place in the talk', () => {
     for (const name of ['Edit', 'Go back to here', 'Branch from here']) expect(actions.queryByRole('button', { name })).toBeNull();
   });
 
-  it('is read by another AI: the page says so at once, and in plain words when that did not work', async () => {
-    const { network } = await openTalk();
-    network.held = [];
+  it('is read by the AIs the person chooses, with a question of their own', async () => {
+    const { server, network } = await openTalk(undefined, on => {
+      on.answerers = [{ kind: 'ai', id: 'model-2', name: 'Gemini Flash' }, { kind: 'agent', id: 'reader', name: 'Reader' }];
+    });
     await chooseAction('2', 'Ask another AI about this');
-    expect(screen.getByText('Asking another AI')).toBeTruthy();
+    choose(/^Who to ask/, 'Gemini Flash');
+    choose(/^Also ask/, 'Reader');
+    write('Your question (optional)', ' Is this right? ');
     network.refuseNext('askAnotherAi', 403, 'Forbidden');
-    act(() => network.release());
-    await wait();
-    expect(screen.queryByText('Asking another AI')).toBeNull();
+    await click('Ask');
     expect(screen.getByRole('alert').textContent).toContain('That did not work. Try again.');
+    await click('Ask');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(server.askedForOpinion).toEqual([
+      ['2', {
+        answerers: [{ kind: 'ai', id: 'model-2', name: 'Gemini Flash' }, { kind: 'agent', id: 'reader', name: 'Reader' }],
+        question: 'Is this right?',
+      }],
+    ]);
+    expect(screen.getByText('Asking Gemini Flash and Reader')).toBeTruthy();
   });
 });

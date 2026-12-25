@@ -41,9 +41,10 @@ jest.mock('@/utils/logger', () => ({
 }));
 
 import { TicketCard } from '@/frontend/components/Tickets/TicketCard';
-import { ticketDraftStorageKey } from '@/frontend/utils/workspaceContentKeys';
 import { SUPPORTED_LOCALES, translate, type Translator } from '@/frontend/i18n';
 import type { Ticket } from '@/shared/types/ticket';
+
+const onAsk = jest.fn();
 
 const ticket = (overrides: Partial<Ticket> = {}): Ticket => ({
   id: 'ticket-1',
@@ -66,13 +67,12 @@ beforeEach(() => {
     pageUrl: '/dashboard',
     timestamp: '2026-09-03T20:12:03.231Z',
   });
-  sessionStorage.clear();
   localStorage.clear();
 });
 
 describe('TicketCard', () => {
   it('renders the message and one pill per label', () => {
-    render(<TicketCard ticket={ticket({ title: 'Deploy' })} />);
+    render(<TicketCard onAsk={onAsk} ticket={ticket({ title: 'Deploy' })} />);
 
     expect(screen.getByText('Deploy')).toBeInTheDocument();
     expect(screen.getByText('Please review the deploy')).toBeInTheDocument();
@@ -81,23 +81,23 @@ describe('TicketCard', () => {
   });
 
   it('renders agent text verbatim instead of interpreting it as markup', () => {
-    render(<TicketCard ticket={ticket({ message: '<b>not bold</b>' })} />);
+    render(<TicketCard onAsk={onAsk} ticket={ticket({ message: '<b>not bold</b>' })} />);
 
     expect(screen.getByText('<b>not bold</b>')).toBeInTheDocument();
     expect(document.querySelector('b')).toBeNull();
   });
 
   it('hides the conversation and flow actions when that provenance is missing', () => {
-    render(<TicketCard ticket={ticket()} />);
+    render(<TicketCard onAsk={onAsk} ticket={ticket()} />);
 
-    expect(screen.queryByText('tickets.action.openConversation')).not.toBeInTheDocument();
+    expect(screen.queryByText('tickets.action.openChat')).not.toBeInTheDocument();
     expect(screen.queryByText('tickets.action.openFlow')).not.toBeInTheDocument();
   });
 
   it('navigates to the linked conversation and flow when present', () => {
-    render(<TicketCard ticket={ticket({ conversationId: 'conv-1', flowId: 'flow-1' })} />);
+    render(<TicketCard onAsk={onAsk} ticket={ticket({ conversationId: 'conv-1', flowId: 'flow-1' })} />);
 
-    fireEvent.click(screen.getByText('tickets.action.openConversation'));
+    fireEvent.click(screen.getByText('tickets.action.openChat'));
     expect(push).toHaveBeenCalledWith(expect.stringContaining('conv-1'));
 
     fireEvent.click(screen.getByText('tickets.action.openFlow'));
@@ -107,6 +107,7 @@ describe('TicketCard', () => {
   it('opens a GitHub issue draft with ticket data and safe context', async () => {
     render(
       <TicketCard
+        onAsk={onAsk}
         ticket={ticket({
           title: 'Deploy failed',
           conversationId: 'conv-1',
@@ -139,7 +140,7 @@ describe('TicketCard', () => {
 
   it('reports without optional provenance when context collection fails', async () => {
     mockCollectBugReportContext.mockRejectedValueOnce(new Error('context unavailable'));
-    render(<TicketCard ticket={ticket()} />);
+    render(<TicketCard onAsk={onAsk} ticket={ticket()} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'tickets.action.reportBug' }));
 
@@ -156,16 +157,16 @@ describe('TicketCard', () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it('hands the composer a delimited, untrusted draft for Ask FLUJO', () => {
-    render(<TicketCard ticket={ticket()} />);
+  it('puts delimited, untrusted words into the message box for Ask FLUJO', () => {
+    render(<TicketCard onAsk={onAsk} ticket={ticket()} />);
 
     fireEvent.click(screen.getByText('tickets.action.askFlujo'));
 
-    const draft = sessionStorage.getItem(ticketDraftStorageKey()) ?? '';
+    const draft = String(onAsk.mock.lastCall?.[0]);
     expect(draft).toContain('--- BEGIN TICKET ---');
     expect(draft).toContain('Please review the deploy');
     expect(draft).toContain('Labels: ops, review');
-    expect(push).toHaveBeenCalledWith('/chat');
+    expect(onAsk).toHaveBeenCalledWith(draft, undefined);
   });
 
   it('fires delete, status toggle and selection callbacks', () => {
@@ -175,6 +176,7 @@ describe('TicketCard', () => {
 
     render(
       <TicketCard
+        onAsk={onAsk}
         ticket={ticket()}
         selectable
         selected={false}
@@ -195,7 +197,7 @@ describe('TicketCard', () => {
   });
 
   it('offers reopen instead of mark-done for a completed ticket', () => {
-    render(<TicketCard ticket={ticket({ status: 'done' })} onToggleStatus={jest.fn()} />);
+    render(<TicketCard onAsk={onAsk} ticket={ticket({ status: 'done' })} onToggleStatus={jest.fn()} />);
 
     expect(screen.getByLabelText('tickets.action.reopen')).toBeInTheDocument();
     expect(screen.queryByLabelText('tickets.action.markDone')).not.toBeInTheDocument();
@@ -204,11 +206,11 @@ describe('TicketCard', () => {
   it('survives a malformed record whose labels are missing', () => {
     const malformed = { id: 'ticket-2', message: 'no labels', status: 'open', createdAt: 0, updatedAt: 0 } as unknown as Ticket;
 
-    expect(() => render(<TicketCard ticket={malformed} />)).not.toThrow();
+    expect(() => render(<TicketCard onAsk={onAsk} ticket={malformed} />)).not.toThrow();
     expect(screen.getByText('no labels')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('tickets.action.askFlujo'));
-    expect(sessionStorage.getItem(ticketDraftStorageKey())).not.toContain('Labels:');
+    expect(onAsk.mock.lastCall?.[0]).not.toContain('Labels:');
   });
 });
 
@@ -233,7 +235,7 @@ describe('tickets FLUJO files itself (#2020)', () => {
 
   it('says what happened in the chosen language and keeps what the agent wrote', () => {
     speak('de');
-    render(<TicketCard ticket={problem} />);
+    render(<TicketCard onAsk={onAsk} ticket={problem} />);
     expect(screen.getByText('Problem in Inbox')).toBeInTheDocument();
     expect(screen.getByText(/niemand zusah/)).toHaveTextContent([
       'Ein Lauf, bei dem niemand zusah, hat Probleme gemeldet, die er nicht selbst lösen konnte:',
@@ -248,7 +250,7 @@ describe('tickets FLUJO files itself (#2020)', () => {
     expect(screen.getByText('mine')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('FLUJO fragen'));
-    const draft = sessionStorage.getItem(ticketDraftStorageKey()) ?? '';
+    const draft = String(onAsk.mock.lastCall?.[0]);
     expect(draft).toContain('die er nicht selbst lösen konnte');
     expect(draft).toContain('Labels: Gemeldetes Problem, Anmeldung oder Schlüssel, mine');
   });
@@ -257,7 +259,7 @@ describe('tickets FLUJO files itself (#2020)', () => {
     speak(locale);
     const damaged = (['saved-values-damaged', 'waiting-messages-damaged'] as const).map(kind =>
       ticket({ id: kind, title: 'It could not be read', message: 'A file …', event: { kind, file: 'C:\\db\\index.json.bak' } }));
-    render(<><TicketCard ticket={{ ...problem, id: 'a' }} />{damaged.map(one => <TicketCard key={one.id} ticket={one} />)}</>);
+    render(<><TicketCard onAsk={onAsk} ticket={{ ...problem, id: 'a' }} />{damaged.map(one => <TicketCard onAsk={onAsk} key={one.id} ticket={one} />)}</>);
     const [first, ...others] = screen.getAllByRole('article');
     for (const other of others) expect(other).toHaveTextContent('C:\\db\\index.json.bak');
     const said = [first, ...others].map(({ textContent }) => textContent).join('');
@@ -267,7 +269,7 @@ describe('tickets FLUJO files itself (#2020)', () => {
 
   it('reports a bug in the English saved with the ticket, which the readers of the report understand', async () => {
     speak('zh-CN');
-    render(<TicketCard ticket={problem} />);
+    render(<TicketCard onAsk={onAsk} ticket={problem} />);
     fireEvent.click(screen.getByRole('button', { name: '报告错误' }));
     await waitFor(() => expect(mockOpenGitHubNewIssue).toHaveBeenCalledTimes(1));
     expect(mockOpenGitHubNewIssue.mock.calls[0][0]).toMatchObject({
@@ -282,7 +284,7 @@ describe('tickets FLUJO files itself (#2020)', () => {
     ['a damaged event', { kind: 'problem-report', reports: [null] }],
   ])('shows the saved text for %s', (_name, event) => {
     speak('de');
-    render(<TicketCard ticket={{ ...problem, event: event as Ticket['event'] }} />);
+    render(<TicketCard onAsk={onAsk} ticket={{ ...problem, event: event as Ticket['event'] }} />);
     expect(screen.getByText('A run nobody was watching reported …')).toBeInTheDocument();
     expect(screen.getByText('problem-report')).toBeInTheDocument();
   });

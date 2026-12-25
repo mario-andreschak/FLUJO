@@ -38,6 +38,7 @@ import {
   waitForWorkspaceRunAdmission,
   withWorkspaceRunAdmission,
 } from '@/backend/execution/flow/cancellationCoordinator';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { runWithWorkspace } from '@/utils/workspace';
 
 describe('workspace cancellation coordinator', () => {
@@ -161,6 +162,24 @@ describe('workspace cancellation coordinator', () => {
     const registration = await pending;
     expect(registered).toBe(true);
     registration.release();
+  });
+
+  it('tells a chat that it is held back, and that it goes on', async () => {
+    const heard: unknown[] = [];
+    const stopListening = executionEventBus.subscribe('held-chat', event => heard.push(event));
+    const release = acquireWorkspaceRunBarrier('holder');
+    const waiting = withWorkspaceRunAdmission({ conversationId: 'held-chat' }, async () => 'done');
+    const given = new AbortController();
+    const stopped = withWorkspaceRunAdmission({ conversationId: 'held-chat', signal: given.signal }, async () => 'never');
+    given.abort(new Error('Stop'));
+    await expect(stopped).rejects.toThrow('Stop');
+    release();
+    await expect(waiting).resolves.toBe('done');
+    await withWorkspaceRunAdmission({ conversationId: 'held-chat' }, async () => undefined);
+    expect(heard).toMatchObject([
+      { type: 'run:held' }, { type: 'run:held' }, { type: 'run:held', over: true }, { type: 'run:held', over: true },
+    ]);
+    stopListening();
   });
 
   it('lets in what the barrier holder starts, at any depth, and holds back everyone else', async () => {

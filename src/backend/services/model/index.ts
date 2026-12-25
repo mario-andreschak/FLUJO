@@ -832,10 +832,9 @@ class ModelService {
    * MCP tool execution loop, tool-approval gates, conversation persistence,
    * event-bus emission, debugger.
    *
-   * Identifier resolution: FLUJO enforces uniqueness on displayName only; the
-   * technical `name` may legitimately repeat across configured models. So the
-   * identifier is matched case-insensitively against displayName FIRST, and
-   * only when no display name matches, against the technical name. Zero
+   * Identifier resolution: both names of a model may repeat across configured
+   * models. The identifier is matched case-insensitively against displayName
+   * FIRST, and only when no display name matches, against the technical name. Zero
    * matches → 404, more than one → 400 (ambiguous) rather than guessing.
    *
    * SECURITY: the decrypted API key stays inside this method (passed to the

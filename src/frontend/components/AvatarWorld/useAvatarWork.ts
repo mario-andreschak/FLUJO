@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { chatService } from '@/frontend/services/chat';
 import { mcpService } from '@/frontend/services/mcp';
 import type { MCPServerConfig } from '@/shared/types/mcp';
-import type { Conversation } from '@/frontend/components/Chat';
+import type { Conversation } from '@/shared/types/conversation';
 import { personaChatRoutingMetadata } from '@/frontend/components/Chat/personaChatTarget';
 import type { AskFlujoPageContext, AskFlujoUiAction } from '@/frontend/types/askFlujo';
 import { parseAskFlujoResponse, extractAskFlujoToolActions } from '@/frontend/utils/askFlujoActions';

@@ -1,4 +1,4 @@
-import { useLastSetup } from '@/frontend/chat/store/newChatSetup';
+import { useLastSetup } from '@/frontend/chat/setup/lastSetup';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';

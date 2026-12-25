@@ -22,9 +22,10 @@ it('asks the browser only when the person turns it on, then offers the sound', a
   expect(browser.requestPermission).toHaveBeenCalledTimes(1);
   expect(chats()).toBeChecked();
   fireEvent.click(screen.getByRole('switch', { name: 'With a sound' }));
-  expect(notificationPreferences()).toEqual({ wanted: true, sound: false });
+  fireEvent.click(screen.getByRole('switch', { name: 'Also while you are using FLUJO' }));
+  expect(notificationPreferences()).toEqual({ wanted: true, always: true, sound: false });
   fireEvent.click(chats());
-  expect(notificationPreferences()).toEqual({ wanted: false, sound: false });
+  expect(notificationPreferences()).toEqual({ wanted: false, always: true, sound: false });
   expect(screen.queryByRole('switch', { name: 'With a sound' })).not.toBeInTheDocument();
 });
 

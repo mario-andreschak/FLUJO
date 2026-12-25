@@ -22,7 +22,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => Boolean(v
 
 function answerOf(body: unknown): MatterAnswer | undefined {
   if (!isObject(body) || typeof body.action !== 'string') return undefined;
-  const { action, answers, content, digest, reason, value } = body;
+  const { action, answers, content, digest, id, reason, value } = body;
   if (answers !== undefined && !(Array.isArray(answers) && answers.every((picked) => Array.isArray(picked) && picked.every((label) => typeof label === 'string')))) return undefined;
   if (content !== undefined && !isObject(content)) return undefined;
   return {
@@ -30,6 +30,7 @@ function answerOf(body: unknown): MatterAnswer | undefined {
     answers: answers as MatterAnswer['answers'],
     content,
     ...(typeof digest === 'string' ? { digest } : {}),
+    ...(typeof id === 'string' ? { id } : {}),
     ...(typeof reason === 'string' ? { reason } : {}),
     value,
   };
@@ -69,6 +70,8 @@ async function answerOnMachine(machineId: string, id: string, answer: MatterAnsw
  *   form:     { "action": "submit", "content": {...} }, "done" (a link), "decline" or "cancel"
  *   approval: "approve", "always" (allow it here from now on, where it is one of the `actions`),
  *             or "reject" with an optional { "reason" }: a word to the AI
+ *   decision: "retry" (the work that ended goes on) or "put-away" (it stays as it is), with an
+ *             optional { "id" } you make: the same answer sent again then changes nothing
  *   task:     "approve" | "submit" with { "digest", "value"? }, or "reject" | "decline"
  * The answer is saved before this replies; the chat goes on by itself. The first answer
  * counts and is the one in the reply; `by` names the machine it was given on, when that is

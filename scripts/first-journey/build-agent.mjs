@@ -24,7 +24,10 @@ export function newAgentSteps({ name, instructions, app }) {
 
 /** Opens the chat of an agent from the list, as "Chat" beside it does. */
 export function chatSteps(name) {
-  return [{ do: 'goto', route: '/flows' }, click('link', name, { exact: false }), click('button', 'Chat')];
+  return [
+    { do: 'goto', route: '/flows' }, click('link', name, { exact: false }), click('button', 'Chat'),
+    { do: 'wait-for', role: 'button', name: `Who answers: ${name}`, timeout: WAIT },
+  ];
 }
 
 export async function doSteps(page, steps, baseUrl, log) {
@@ -35,5 +38,4 @@ export async function doSteps(page, steps, baseUrl, log) {
 export async function buildAgentAndChat({ page, baseUrl, log, agent, isSheetOpen = false }) {
   if (!isSheetOpen) await runStep(page, { do: 'goto', route: '/flows?new=agent' }, baseUrl, log);
   await doSteps(page, [...newAgentSteps(agent), ...chatSteps(agent.name)], baseUrl, log);
-  await page.waitForURL(/\/chat/, { timeout: WAIT });
 }

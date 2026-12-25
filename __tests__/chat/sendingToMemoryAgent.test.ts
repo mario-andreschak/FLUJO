@@ -1,6 +1,7 @@
 /** An agent with memory has an inbox of its own. Its chat takes messages in the same safe step as every other chat. */
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
+import { matterOfEnd } from '@/shared/types/chatPage';
 import { chatWithJim, policies } from '../helpers/chatWithJim';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -74,4 +75,20 @@ it('Stop does not wait for a file that is read for him', async () => {
   jim.flujo.ai.finishAll();
   await jim.isSaid('second', 'first');
   reading.mockRestore();
+});
+
+it('tries again after an error without a new message', async () => {
+  jim.chat = 'failed';
+  jim.setup = jim.setups.queue;
+  jim.flujo.ai.refusesWith = 'No money.';
+  await jim.send('first');
+  await waitUntil(async () => (await jim.open()).matters.length === 1, { waitingFor: 'the error' });
+  await jim.isDone();
+  const [{ id, source }] = (await jim.open()).matters;
+  expect({ id, source }).toEqual({ id: matterOfEnd(jim.chat), source: 'persona' });
+  await jim.flujo.api().answerMatter(id, { action: 'retry' });
+  await waitUntil(async () => (await jim.open()).messages.some(({ role }) => role === 'assistant'), { waitingFor: 'his answer' });
+  await jim.isDone();
+  expect(await jim.said()).toEqual(['first']);
+  expect((await jim.open()).matters).toEqual([]);
 });

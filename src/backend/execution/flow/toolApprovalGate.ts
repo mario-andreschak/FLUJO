@@ -13,7 +13,7 @@ import { askedAbout } from '@/backend/services/approvals/askedCall';
 import { asksAtLeast } from '@/backend/services/approvals/permissions';
 import type { ApprovalLevel, AskedCall, HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
-import { approvalResult, savePendingInput, savePendingInputAnswer, useAllowedCall, type CallOnMachine } from './pendingInputs';
+import { approvalResult, plainToolName, savePendingInput, savePendingInputAnswer, useAllowedCall, type CallOnMachine } from './pendingInputs';
 import { parkRun, parkUnwatchedRun } from './runParking';
 
 /**
@@ -109,7 +109,7 @@ export async function waitForLiveToolDecision(
     programSignal?.addEventListener('abort', onLetGo, { once: true });
   });
   const saved = savePendingInput(asking, {
-    kind: 'approval', id: toolCall.id, toolCallId, text: toolCall.function.name, toolCall, ...(options.standsFor ? { standsFor: options.standsFor } : {}),
+    kind: 'approval', id: toolCall.id, toolCallId, text: plainToolName(asking, toolCall), toolCall, ...(options.standsFor ? { standsFor: options.standsFor } : {}),
   });
   const show = () => {
     announce(conversationId);

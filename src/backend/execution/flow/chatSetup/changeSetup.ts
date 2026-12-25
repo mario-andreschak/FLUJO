@@ -10,7 +10,6 @@ import { approvalLevelOf, saveApprovalSetting, savedLevel } from '../approvalSet
 import { changeAndSave, changeAtRest } from '../conversationChange';
 import { withConversationExecutionLock } from '../conversationExecutionLock';
 import { getConversationStates } from '../conversationStateRegistry';
-import { executionEventBus } from '../engine/ExecutionEventBus';
 import { loadConversationState, mayRepairSavedState } from '../loadConversationState';
 import { persistConversationState } from '../persistConversationState';
 import type { FlowRunResult } from '../runFlowContract';
@@ -150,7 +149,6 @@ export function changeSetupOfChat(
       fields: await prepareSetup(conversationId, asNextAnswerFinds(chat), wanted, options),
       ...(folder === undefined ? {} : { folder }),
     });
-    await executionEventBus.announce(conversationId, { type: 'setup:changed' });
     await tellSetup(conversationId);
     return changed;
   });

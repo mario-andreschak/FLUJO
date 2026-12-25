@@ -2049,7 +2049,7 @@ default one.
     there).
   - The tokens the run there used come back in the Response `usage` and are
     recorded here like any answer's; `flujo_fleet_agent.contextUsage` gives the
-    chat header the context the run there filled.
+    details of the chat the context the run there filled.
   - On the machine that has the model, `metadata.fleetAgent` counts only for a
     call through a fleet link whose link allows `models` or `impersonate`
     (`src/app/v1/responses/fleetAgent.ts`), the rights `fleet_ask` needs to ask

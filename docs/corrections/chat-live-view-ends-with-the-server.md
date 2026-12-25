@@ -1,16 +1,15 @@
-# A chat page never keeps a run live on its own word: when the server reports the run it shows finished, the page checks a fresh snapshot and lets the run go, even if that run's "done" event never reached it
+# A chat page never keeps a run live on its own word: what the server says last counts, also when the word that ended the run never reached the page
 
 The page used to drop its spinner only when the run's `run:done` event came
 over its own stream. A page that joined a 36-minute run lost that one event in
 the final burst of messages, reconnected past it, and showed "Running: Chat …
 may be stuck" until a reload while the sidebar already said finished (Dec 20,
-2026). Queued messages waited behind it. Now a reset or a stream the browser
-gave up on reloads the chat and lets a finished run go, and a run the sidebar
-reports finished is checked again after 10 quiet seconds. A run the page has
-only just asked for is left alone until the server sends its first event, so a
-stale "completed" from before the send cannot end it.
+2026). Now every word of a chat has a number and each ping of the stream names
+the newest one. A page that misses a number, or meets a server that started
+anew, reads the chat again. The list, the head and the talk show the same run,
+made by one rule from the server's words.
 
 Enforced by:
-- `__tests__/frontend/components/ChatMissedRunEnd.test.tsx`
-- `__tests__/chat/eventStreamControlClient.test.ts`
-- `recoverLiveStream` in `src/frontend/components/Chat/index.tsx`
+- `__tests__/frontend/components/chatStore/following.test.ts`
+- `__tests__/frontend/components/chatStore/everyOrder.property.test.ts`
+- `chatRunAfter` in `src/shared/chatRun.ts`
