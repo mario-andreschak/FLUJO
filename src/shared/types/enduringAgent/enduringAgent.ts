@@ -1024,6 +1024,8 @@ export interface PersonaHistoryDetails {
   /** The result is longer; the rest is in the chat of the work. */
   resultGoesOnInChat?: true;
   problem?: string;
+  /** Said in the person's language in place of the problem as it was written down. */
+  problemKind?: 'owner_account_missing';
   /** What the agent was told and which notes it had at that time. */
   instructions?: string;
   /** An earlier FLUJO version removed what was asked and what the agent was told. */

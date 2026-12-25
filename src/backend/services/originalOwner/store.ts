@@ -8,7 +8,7 @@ import { withWorkspaceRuntimeLock, type PersonaRuntimeLock } from '@/backend/ser
 import { runWithConcurrency } from '@/backend/services/mcp/utils/boundedConcurrency';
 import { mayReadNativeHeldFileAgain, readNativeHeldFile } from '@/backend/execution/flow/handlers/nativeHeldFile';
 import { closeSteps, isUncertain, startRun } from './record';
-import { AccountBookSchema, ownerDigest, refuse, RunBookSchema, SingleBookSchema, TaskBookSchema,
+import { AccountBookSchema, OriginalOwnerError, ownerDigest, refuse, RunBookSchema, SingleBookSchema, TaskBookSchema,
   type OriginalOwnerBook, type OriginalOwnerRun, type OriginalOwnerTask } from './types';
 import { grantsOthers } from '@/utils/privateFileMode';
 import { realpath } from '@/utils/realpath';
@@ -53,11 +53,17 @@ async function read<T>(filename: string, schema: z.ZodType<T>): Promise<T | unde
       { label: 'original-owner-book-read', delaysMs: REPLACE_FILE_RETRY_DELAYS_MS, jitterMs: 10, isTransient: mayReadNativeHeldFileAgain });
   } catch (error) {
     if (isNotThere(error)) return undefined;
+    if ((await fs.stat(filename)).size === 0) refuse('original_owner_journal_invalid');
     throw error;
   }
   await directories(false, path.dirname(filename));
-  try { return schema.parse(JSON.parse(bytes.toString('utf8'))); }
+  let saved: { version?: unknown } | null;
+  try { saved = JSON.parse(bytes.toString('utf8')); }
   catch { return refuse('original_owner_journal_invalid'); }
+  const parsed = schema.safeParse(saved);
+  if (parsed.success) return parsed.data;
+  if (Number(saved?.version) > 2) refuse('original_owner_journal_newer', 'The owner accounts were saved by a newer FLUJO. Update FLUJO, then start this task again.');
+  return refuse('original_owner_journal_invalid');
 }
 async function write<T>(lock: PersonaRuntimeLock, filename: string, schema: z.ZodType<T>, value: T): Promise<void> {
   schema.parse(value);
@@ -101,8 +107,31 @@ async function split(lock: PersonaRuntimeLock, single: z.infer<typeof SingleBook
   });
   await write(lock, originalOwnerFilename(), AccountBookSchema, { version: 2, accounts: single.accounts });
 }
+async function setAside(lock: PersonaRuntimeLock, filename: string): Promise<string> {
+  const kept = directory(`unreadable-${Date.now()}-${path.basename(filename)}`);
+  await replaceFileWithRetry(filename, kept, { label: 'original-owner-book-set-aside', beforeAttempt: () => lock.assertOwned() });
+  return kept;
+}
+async function reportDamagedAccounts(file: string): Promise<void> {
+  const { ticketService } = await import('@/backend/services/ticket');
+  const filed = await ticketService.createTicket({
+    title: 'Owner accounts could not be read',
+    message: 'The file with the owner accounts was damaged. FLUJO moved it aside and goes on. Tasks that work with an owner account stop until you set it up again: '
+      + `connect its AI model again, then give the task its permission again. The damaged file is kept here: ${file}`,
+    labels: ['owner-accounts'],
+    source: 'host',
+  }, { kind: 'owner-accounts-damaged', file });
+  if (!filed.success) throw new Error(filed.error);
+}
 async function readAccounts(lock?: PersonaRuntimeLock): Promise<OriginalOwnerBook['accounts']> {
-  const saved = await read(originalOwnerFilename(), AccountBookSchema.or(SingleBookSchema));
+  const saved = await read(originalOwnerFilename(), AccountBookSchema.or(SingleBookSchema)).catch(async error => {
+    if (!(error instanceof OriginalOwnerError) || error.code !== 'original_owner_journal_invalid') throw error;
+    if (!lock) return { version: 2 as const, accounts: await mutateOriginalOwnerBook(null, async book => book.accounts) };
+    const kept = await setAside(lock, originalOwnerFilename());
+    log.error('The file with the owner accounts was damaged and is set aside.', { kept });
+    await reportDamagedAccounts(kept).catch(failed => log.warn('No ticket says that the owner accounts were damaged.', failed));
+    return undefined;
+  });
   if (saved?.version !== 1) return saved?.accounts ?? [];
   if (!lock) return mutateOriginalOwnerBook(null, async book => book.accounts);
   await split(lock, saved);
@@ -115,6 +144,11 @@ export async function readTask(filename: string | undefined): Promise<Omit<Origi
   return saved ? { enrollments: saved.enrollments, steps: saved.steps, closed: saved.closed } : { enrollments: [], steps: [] };
 }
 
+/** What this task may use. The accounts are looked at only because an earlier FLUJO kept both in one file, and they hold up no task. */
+export async function readOriginalOwnerEnrollments(task: OriginalOwnerTask): Promise<OriginalOwnerBook['enrollments']> {
+  await readable(originalOwnerFilename(), () => readOriginalOwnerBook(null));
+  return (await readTask(originalOwnerTaskFilename(task))).enrollments;
+}
 /** Accounts, and the records of this one task. */
 export async function readOriginalOwnerBook(task: OriginalOwnerTask | null): Promise<OriginalOwnerBook> {
   const current = held.getStore(), filename = task ? originalOwnerTaskFilename(task) : undefined;
@@ -152,8 +186,7 @@ export async function releaseInterruptedTask(task: OriginalOwnerTask): Promise<v
   await withWorkspaceRuntimeLock('original-owner', async lock => {
     const saved = await readable(filename, () => readTask(filename));
     if (!saved) {
-      await replaceFileWithRetry(filename, directory(`unreadable-${Date.now()}-${path.basename(filename)}`),
-        { label: 'original-owner-book-set-aside', beforeAttempt: () => lock.assertOwned() });
+      await setAside(lock, filename);
       return;
     }
     const book: OriginalOwnerBook = { accounts: [], ...saved };

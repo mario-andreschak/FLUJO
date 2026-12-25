@@ -4,7 +4,7 @@ import { currentAccountPrincipal, currentAutomationStarter, runForAutomationStar
 import { bindPersonaNativeOriginalAuthority } from '@/backend/execution/flow/handlers/nativeOriginalHost';
 import { captureOriginalOwnerAuthority, runOriginalOwnerNativeFlow } from '@/backend/services/originalOwner/producer';
 import { limitedMachine, linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
-import { ownerDigest } from '@/backend/services/originalOwner/types';
+import { OriginalOwnerError, ownerDigest, OWNER_ACCOUNT_MISSING } from '@/backend/services/originalOwner/types';
 import { createHeldReadScope } from '@/backend/execution/flow/heldReadScope';
 
 const authorityRegistryRoot = globalThis as typeof globalThis & { __flujoPersonaFlowAuthorities?: WeakSet<object> };
@@ -3256,7 +3256,8 @@ export class PersonaFlowDispatcher {
         }
         return false;
       }
-      const failure = dispatchError('FLOW_EXECUTION_FAILED', error, 'Persona Flow execution failed.');
+      const failure = dispatchError(error instanceof OriginalOwnerError && error.code === OWNER_ACCOUNT_MISSING
+        ? OWNER_ACCOUNT_MISSING : 'FLOW_EXECUTION_FAILED', error, 'Persona Flow execution failed.');
       try {
         await this.commitTerminal(record, fence, {
           status: 'error',

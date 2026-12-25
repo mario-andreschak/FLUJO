@@ -1,11 +1,12 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { ticketService } from '@/backend/services/ticket';
 import { ensureWorkspaceDirs } from '@/utils/workspace';
 import { interruptedTasks, isTaskInterrupted } from '@/backend/services/originalOwner/interrupted';
 import { liveSteps, startRun, usedBudget, wasAdmitted, wasSpent } from '@/backend/services/originalOwner/record';
 import { flushOriginalOwnerBook, mutateOriginalOwnerBook, originalOwnerFilename, originalOwnerTaskFilename, readOriginalOwnerBook,
-  readOriginalOwnerBooks, readOriginalOwnerRuns, releaseInterruptedTask } from '@/backend/services/originalOwner/store';
+  readOriginalOwnerBooks, readOriginalOwnerEnrollments, readOriginalOwnerRuns, releaseInterruptedTask } from '@/backend/services/originalOwner/store';
 import { ownerDigest, type OriginalOwnerAccount, type OriginalOwnerEnrollment, type OriginalOwnerRun,
   type OriginalOwnerStep } from '@/backend/services/originalOwner/types';
 
@@ -129,6 +130,54 @@ it('still knows which tasks were interrupted when the accounts cannot be read', 
   await mutateOriginalOwnerBook(task, async book => { book.steps.push(step('lost', { state: 'unknown' })); });
   await fs.writeFile(originalOwnerFilename(), '{ damaged');
   expect([...await interruptedTasks('persona', ['task', 'other'])]).toEqual(['task']);
+});
+
+describe('a file with the owner accounts that cannot be read', () => {
+  const kept = async () => (await fs.readdir(path.dirname(originalOwnerFilename()))).filter(name => name.startsWith('unreadable-'));
+
+  it.each(['{ damaged', ''])('holds up no task, stays under another name and is told once (%j)', async content => {
+    await enroll();
+    await mutateOriginalOwnerBook(task, async book => { book.steps.push(step('lost', { state: 'unknown' })); });
+    await fs.writeFile(originalOwnerFilename(), content);
+    expect(await readOriginalOwnerEnrollments(other)).toEqual([]);
+    expect((await readOriginalOwnerEnrollments(task)).map(item => item.id)).toEqual(['enrollment']);
+    expect(await readOriginalOwnerBook(task)).toMatchObject({ accounts: [], enrollments: [{ id: 'enrollment' }] });
+    expect(await isTaskInterrupted('persona', 'task')).toBe(true);
+
+    const [name, ...more] = await kept();
+    expect(more).toEqual([]);
+    const file = path.join(path.dirname(originalOwnerFilename()), name);
+    expect(await fs.readFile(file, 'utf8')).toBe(content);
+    expect((await ticketService.listTickets()).items.map(ticket => ticket.event)).toEqual([{ kind: 'owner-accounts-damaged', file }]);
+
+    await mutateOriginalOwnerBook(null, async book => { book.accounts.push(account); });
+    expect((await readOriginalOwnerBook(task)).accounts).toEqual([account]);
+  });
+
+  it('is read again when it is only busy for a moment', async () => {
+    await enroll();
+    const open = fs.open.bind(fs);
+    let busy = 2;
+    const opening = jest.spyOn(fs, 'open').mockImplementation(async (file, ...rest) => {
+      if (String(file) === originalOwnerFilename() && busy-- > 0) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      return open(file, ...rest);
+    });
+    try {
+      expect((await readOriginalOwnerBook(task)).accounts).toEqual([account]);
+      expect(busy).toBeLessThan(0);
+      expect(await kept()).toEqual([]);
+    } finally { opening.mockRestore(); }
+  });
+
+  it('is left alone when a newer FLUJO saved it, and only the tasks that need it stop', async () => {
+    await enroll();
+    const newer = JSON.stringify({ version: 3, accounts: [] });
+    await fs.writeFile(originalOwnerFilename(), newer);
+    expect(await readOriginalOwnerEnrollments(other)).toEqual([]);
+    await expect(readOriginalOwnerBook(task)).rejects.toThrow('Update FLUJO, then start this task again.');
+    expect(await fs.readFile(originalOwnerFilename(), 'utf8')).toBe(newer);
+    expect(await kept()).toEqual([]);
+  });
 });
 
 it('creates no files for somebody who never enrolled a task', async () => {
