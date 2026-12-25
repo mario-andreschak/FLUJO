@@ -5,9 +5,9 @@ import path from 'node:path';
 import { FolderIndex, markOf } from '@/utils/storage/folderIndex';
 import { waitUntil } from '../helpers/waitFor';
 
-const root = path.join(os.tmpdir(), `flujo-folder-index-${process.pid}`);
-const folder = path.join(root, 'things');
-const indexFile = path.join(root, 'indexes', 'things.json');
+let root: string;
+let folder: string;
+let indexFile: string;
 const fileOf = (id: string) => path.join(folder, `${id}.json`);
 const write = (id: string, word: string) => fs.writeFile(fileOf(id), JSON.stringify({ word }));
 
@@ -31,7 +31,12 @@ function open(options: { version?: number; keepsOlder?: boolean } = {}): FolderI
   return index;
 }
 
-beforeEach(async () => { await fs.mkdir(folder, { recursive: true }); });
+beforeEach(async () => {
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-folder-index-'));
+  folder = path.join(root, 'things');
+  indexFile = path.join(root, 'indexes', 'things.json');
+  await fs.mkdir(folder);
+});
 afterEach(async () => {
   jest.restoreAllMocks();
   await fs.rm(root, { recursive: true, force: true });

@@ -232,9 +232,14 @@ describe('a program that already passed a check', () => {
   });
 
   it('is refused after other bytes of the same length were written into it and its old time was put back', async () => {
-    const { atime, mtime } = fs.statSync(config.command);
-    fs.writeFileSync(config.command, sameSize());
-    fs.utimesSync(config.command, atime, mtime);
+    const program = fs.openSync(config.command, 'r+');
+    try {
+      const { atime, mtime, size } = fs.fstatSync(program);
+      fs.writeSync(program, Buffer.alloc(size, 'x'));
+      fs.futimesSync(program, atime, mtime);
+    } finally {
+      fs.closeSync(program);
+    }
     await refused();
     expect(opens()).toBeGreaterThan(0);
   });

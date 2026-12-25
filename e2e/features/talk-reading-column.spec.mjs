@@ -395,15 +395,17 @@ for (const colorScheme of ['light', 'dark']) {
     await page.setViewportSize({ width, height });
     const code = page.locator('pre');
     expect(await code.evaluate(node => node.scrollWidth - node.clientWidth)).toBeGreaterThan(0);
-    const column = await page.locator('[data-turn]').first().boundingBox();
-    expect(column.width).toBeLessThanOrEqual(760);
 
     const arabic = page.locator('p', { hasText: 'مرحبا' });
     expect(await arabic.evaluate(node => getComputedStyle(node).direction)).toBe('rtl');
-    const mine = await page.getByText('Show me everything').boundingBox();
-    const answer = await page.getByText('Three things matter here').boundingBox();
-    expect(mine.x + mine.width).toBeGreaterThan(column.x + column.width * 0.8);
-    expect(answer.x).toBeLessThan(column.x + 40);
+    // The menu beside the talk comes back a moment after the window is wide again, and moves the column.
+    await expect(async () => {
+      const [turn, mine, answer] = await Promise.all([page.locator('[data-turn]').first(),
+        page.getByText('Show me everything'), page.getByText('Three things matter here')].map(one => one.boundingBox()));
+      expect(turn.width).toBeLessThanOrEqual(760);
+      expect(mine.x + mine.width).toBeGreaterThan(turn.x + turn.width * 0.8);
+      expect(answer.x).toBeLessThan(turn.x + 40);
+    }).toPass();
     const contrast = await page.getByText('Three things matter here').evaluate(node => {
       const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
       const lightness = color => {

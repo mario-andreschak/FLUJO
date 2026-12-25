@@ -66,18 +66,22 @@ test('stands beside the talk from 1200 px on, over it below that, and fills the 
   test.skip(project.name !== 'desktop', 'The size is set here.');
   await open(page);
   await button(page).click();
-  const both = async width => {
+  const both = async (width, areRight) => {
     await page.setViewportSize({ width, height: 800 });
-    return { talk: await page.getByTestId('talk-scroller').boundingBox(), panel: await panel(page).boundingBox() };
+    await expect(async () => {
+      const [talk, details] = await Promise.all([page.getByTestId('talk-scroller'), panel(page)].map(one => one.boundingBox()));
+      areRight({ details, endOfTalk: talk.x + talk.width });
+    }).toPass();
   };
-  const beside = await both(1200);
-  expect(beside.panel).toMatchObject({ x: 820, width: 380 });
-  expect(beside.talk.x + beside.talk.width).toBeLessThanOrEqual(820);
-  const over = await both(1199);
-  expect(over.panel.width).toBe(380);
-  expect(over.talk.x + over.talk.width).toBe(1199);
-  const phone = await both(599);
-  expect(phone.panel).toMatchObject({ x: 0, width: 599 });
+  await both(1200, ({ details, endOfTalk }) => {
+    expect(details).toMatchObject({ x: 820, width: 380 });
+    expect(endOfTalk).toBeLessThanOrEqual(820);
+  });
+  await both(1199, ({ details, endOfTalk }) => {
+    expect(details.width).toBe(380);
+    expect(endOfTalk).toBe(1199);
+  });
+  await both(599, ({ details }) => expect(details).toMatchObject({ x: 0, width: 599 }));
 });
 
 for (const { width, most } of [{ width: 1280, most: 596 }, { width: 768, most: 720 }]) {
