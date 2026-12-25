@@ -90,7 +90,7 @@ steps. One-off commands:
 
 ```
 node scripts/flujo-drive.mjs open flows
-node scripts/flujo-drive.mjs click flows --role button --name "Start simple" --then-shot agents/start-simple.png
+node scripts/flujo-drive.mjs click flows --role button --name "New agent" --then-shot agents/new-agent.png
 node scripts/flujo-drive.mjs aria models --out ai-setup/first-load.yml
 ```
 
@@ -101,7 +101,7 @@ instance:
 ```json
 [
   { "do": "click", "role": "link", "name": "Agents" },
-  { "do": "expect-text", "text": "My agents" },
+  { "do": "expect-text", "text": "New agent" },
   { "do": "shot", "out": "agents/agents-list.png" },
   { "do": "aria", "out": "agents/agents-list.yml" }
 ]
@@ -112,7 +112,7 @@ node scripts/flujo-drive.mjs steps chat --file journey.json
 ```
 
 For anything on the path a new user takes (Home, AI models, Apps,
-the simple builder, Talk, `/v1`, the MCP proxy), also run the whole first-use
+the page of an agent, Talk, `/v1`, the MCP proxy), also run the whole first-use
 journey. It brings its own free stub model, so the reply steps can pass. It
 drives your `launch` instance while that runs; otherwise it starts its own
 FLUJO from the production build (4 GB memory cap) and removes it afterwards:

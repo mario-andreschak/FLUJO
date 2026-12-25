@@ -41,3 +41,6 @@ export function agentHref(agentId: string, { tab, section }: AgentPlace): string
   const query = new URLSearchParams({ area: tab, ...(section ? { section } : {}) });
   return withWorkspaceUrl(`/personas/${encodeURIComponent(agentId)}?${query.toString()}`);
 }
+
+/** The list the page belongs to. */
+export const listHref = (): string => withWorkspaceUrl('/flows');

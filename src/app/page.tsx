@@ -236,8 +236,8 @@ export default function HomePage() {
         : assistantReady
           ? t('home.agent.builtInIncluded')
           : aiReady ? t('home.next') : t('home.afterAi'),
-      href: aiReady ? '/flows?create=assistant' : undefined,
-      action: !aiReady ? t('home.agent.connectFirst') : ownAssistantReady ? t('home.agent.another') : t('home.agent.openBuilder'),
+      href: aiReady ? '/flows?new=agent' : undefined,
+      action: !aiReady ? t('home.agent.connectFirst') : ownAssistantReady ? t('home.agent.another') : t('agents.new'),
     },
     {
       id: 'talk',

@@ -31,11 +31,3 @@ export const flowNodeColors = {
     human: '#FF8A7F',
   },
 } as const satisfies Record<'light' | 'dark', Record<NodeType, string>>;
-
-export const flowNodeLightColors = {
-  resource: '#63D8CE',
-  signal: '#C4B2FF',
-  trigger: '#FF9ABD',
-  static: '#BFA8F0',
-  human: '#FF8A7F',
-} as const;

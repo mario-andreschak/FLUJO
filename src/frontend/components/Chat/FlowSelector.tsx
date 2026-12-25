@@ -128,7 +128,6 @@ const FlowSelector: React.FC<FlowSelectorProps> = ({
       selected={flow.id === selectedFlowId || (selectedFlowIds?.has(flow.id) ?? false)}
       onSelect={handleSelect}
       onToggleFavorite={handleToggleFavorite}
-      pickerMode
     />
   );
   const toFlowCell = (flow: Flow): CardPickerItem => ({ key: flow.id, content: renderFlowCard(flow) });

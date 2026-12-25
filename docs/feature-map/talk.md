@@ -56,7 +56,7 @@ Here a user chats. They can talk to one of their saved agents, or start a Quick 
 
 - Choose a chat, or "New chat" (`data-tour="nav-chat"`), in the left column.
 - Open `http://127.0.0.1:<port>/chat`.
-- Choose `Use` on an agent card in Agents, or "Try it" / "Try my agent" in the agent editor.
+- Choose "Chat" beside an agent in Agents, or "Try it" on its page.
 - Follow a chat link (`/chat?conversation=<id>`).
 
 ## Driving it with flujo-drive

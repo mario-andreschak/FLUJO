@@ -1,22 +1,17 @@
 "use client";
 
-import React, { useState, useSyncExternalStore } from 'react';
+import React, { useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { v4 as uuidv4 } from 'uuid';
 import { Avatar, Box, Typography } from '@mui/material';
-import { MainButton, MoreMenu, PageHead, StatusLabel, type MoreMenuItem } from '@/frontend/components/ui';
-import { personaMeetingPath } from '@/frontend/components/Meetings/meetingLaunchIntent';
+import { MoreMenu, PageHead, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
 import { unsavedValues } from '@/frontend/services/personas/unsavedValues';
-import { magicLinkPath } from '@/frontend/utils/magicLink';
-import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { useAgentPage } from './AgentContext';
-import { agentStatus, isTurnedOff } from './agentStatus';
-import SaveCopySheet from './SaveCopySheet';
+import { listHref } from './agentPlace';
 import StatusUpdates from './StatusUpdates';
 import type { SaveState } from './useAgent';
+import { useAgentActions } from './useAgentActions';
 
 const SAVE_TEXT = {
   saving: 'agentPage.saving',
@@ -25,40 +20,10 @@ const SAVE_TEXT = {
 
 export default function AgentHead({ saveState }: { saveState: SaveState }) {
   const { t } = useI18n();
-  const router = useRouter();
   const { detail, act } = useAgentPage();
   const { persona } = detail;
-  const [copying, setCopying] = useState(false);
-  const [starting, setStarting] = useState(false);
-  const status = agentStatus(detail);
-  const off = isTurnedOff(detail);
+  const { status, main, more, sheet } = useAgentActions({ onDelete: () => void act(() => personasService.delete(persona.id)) });
   const unsaved = useSyncExternalStore(unsavedValues.watch, () => unsavedValues.hasFailed(`${persona.id}/`), () => false);
-
-  const chat = async () => {
-    setStarting(true);
-    await act(async () => {
-      const now = Date.now();
-      const { id } = await personasService.startConversation({
-        id: uuidv4(),
-        title: t('agentPage.chatTitle', { name: persona.name }),
-        flowId: null,
-        personaTargetId: persona.id,
-        createdAt: now,
-        updatedAt: now,
-      });
-      router.push(withWorkspaceUrl(magicLinkPath({ kind: 'conversation', id })));
-    });
-    setStarting(false);
-  };
-
-  const more: MoreMenuItem[] = [
-    ...(off || persona.provisioningState === 'pending' ? [] : [{
-      key: 'meet', label: t('agentPage.meet'), href: withWorkspaceUrl(personaMeetingPath(persona)),
-    }]),
-    { key: 'improve', label: t('agentPage.improve'), href: withWorkspaceUrl(`/harness?personaId=${encodeURIComponent(persona.id)}`) },
-    { key: 'copy', label: t('agentPage.saveCopy'), onSelect: () => setCopying(true) },
-    { key: 'delete', label: t('agentPage.delete'), onSelect: () => void act(() => personasService.delete(persona.id)) },
-  ];
 
   return (
     <>
@@ -73,7 +38,7 @@ export default function AgentHead({ saveState }: { saveState: SaveState }) {
         title={persona.name}
         leading={(
           <>
-            <Typography component={Link} href={withWorkspaceUrl('/personas')} color="textSecondary" sx={{ textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}>
+            <Typography component={Link} href={listHref()} color="textSecondary" sx={{ textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}>
               {t('agentPage.list')}
             </Typography>
             <Typography component="span" aria-hidden color="textSecondary">/</Typography>
@@ -90,20 +55,9 @@ export default function AgentHead({ saveState }: { saveState: SaveState }) {
             </Typography>
           </Box>
         )}
-        action={(
-          <>
-            {off ? (
-              <MainButton onClick={() => void act(() => personasService.update(persona.id, { lifecycleState: 'idle' }))}>
-                {t('agentPage.turnOn')}
-              </MainButton>
-            ) : (
-              <MainButton loading={starting} onClick={() => void chat()}>{t('agentPage.chat')}</MainButton>
-            )}
-            <MoreMenu label={t('agentPage.more', { name: persona.name })} items={more} />
-          </>
-        )}
+        action={<>{main}<MoreMenu label={t('agentPage.more', { name: persona.name })} items={more} /></>}
       />
-      <SaveCopySheet open={copying} onClose={() => setCopying(false)} />
+      {sheet}
     </>
   );
 }

@@ -7,7 +7,7 @@ const PLACES = [
   ['Machines', '/fleet'], ['Usage', '/statistics'], ['Settings', '/settings'], ['Help', '/docs'],
 ];
 const PAGES = [
-  '/', ...PLACES.map(([, path]) => path), '/personas', '/roles', '/harness', '/packages', '/automation/triggers?view=day', '/automation/triggers?view=map',
+  '/', ...PLACES.map(([, path]) => path), '/personas', '/harness', '/automation/triggers?view=day', '/automation/triggers?view=map',
   '/executions', '/meetings', '/chain-chat', '/chat', '/world', '/no-such-page',
 ];
 const WORKING = 50;

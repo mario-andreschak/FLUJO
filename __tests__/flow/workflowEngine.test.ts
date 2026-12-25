@@ -428,9 +428,7 @@ describe('limits that heal', () => {
     await saveWorkflowRun(record);
     startHelper.mockClear();
     await continueWorkflowRun(finished.runId);
-    for (let spin = 0; spin < 20 && (await getWorkflowRun(finished.runId))!.status === 'running'; spin++) {
-      await new Promise(resolve => setImmediate(resolve));
-    }
+    await waitUntil(async () => (await getWorkflowRun(finished.runId))!.status !== 'running');
     await _waitForWorkflowRun(finished.runId);
     expect(promptsAsked()).toEqual(['one more 2']);
     expect((await getWorkflowRun(finished.runId))!.helperCount).toBe(1_001);

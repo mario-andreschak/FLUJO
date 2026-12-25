@@ -55,6 +55,16 @@ const isRequireOf = (node, modules) => node?.type === 'CallExpression'
   && node.callee.type === 'Identifier' && node.callee.name === 'require'
   && node.arguments[0]?.type === 'Literal' && modules.has(node.arguments[0].value);
 
+const isCount = (node) => node.type === 'BinaryExpression' && (node.operator === '<' || node.operator === '<=')
+  && node.right.type === 'Literal' && typeof node.right.value === 'number';
+
+/** `await new Promise(…)`, `await Promise.resolve()` or `await tick()`: lets others work and has no result. */
+function isPause(statement) {
+  if (statement.type !== 'ExpressionStatement' || statement.expression.type !== 'AwaitExpression') return false;
+  const { argument } = statement.expression;
+  return isPromiseConstructor(argument) || (argument.type === 'CallExpression' && argument.arguments.length === 0);
+}
+
 const propertyName = (property) => property.type === 'Property' && !property.computed
   && (property.key.type === 'Identifier' ? property.key.name : property.key.value);
 
@@ -70,6 +80,10 @@ export default {
         + 'the test needs instead: await the promise, wait for the mock to be called, or check a condition '
         + 'once per event-loop turn (__tests__/helpers/waitFor.ts). When the delay itself is the behaviour '
         + 'under test, drive it with jest fake timers (jest.advanceTimersByTimeAsync).',
+      countedWait:
+        'This test gives up on what it waits for after a number of turns of the event loop: a few '
+        + 'milliseconds, which are too short on a loaded machine. Use `await waitUntil(() => …)` from '
+        + '__tests__/helpers/waitFor.ts: it waits as long as the test may run.',
     },
   },
   create(context) {
@@ -125,6 +139,11 @@ export default {
             remember(source, propertyName(property), property.value.name, false);
           }
         }
+      },
+      ForStatement({ test, body }) {
+        if (test?.type !== 'LogicalExpression' || test.operator !== '&&' || isCount(test.left) === isCount(test.right)) return;
+        const statements = body.type === 'BlockStatement' ? body.body : [body];
+        if (statements.some(isPause)) context.report({ node: test, messageId: 'countedWait' });
       },
       CallExpression(node) {
         const { callee } = node;

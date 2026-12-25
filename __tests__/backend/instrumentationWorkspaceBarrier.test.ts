@@ -20,6 +20,7 @@ jest.mock('@/backend/init', () => ({
 }));
 
 import { initializeNodeRuntime } from '@/instrumentation-node';
+import { waitUntil } from '../helpers/waitFor';
 
 describe('Node instrumentation workspace barrier', () => {
   beforeEach(() => {
@@ -37,9 +38,7 @@ describe('Node instrumentation workspace barrier', () => {
     expect(mockEnsureAllWorkspacesInitialized).not.toHaveBeenCalled();
 
     releaseLayout();
-    for (let attempt = 0; attempt < 10 && !mockEnsureAllWorkspacesInitialized.mock.calls.length; attempt += 1) {
-      await new Promise(resolve => setImmediate(resolve));
-    }
+    await waitUntil(() => mockEnsureAllWorkspacesInitialized.mock.calls.length > 0);
 
     expect(events).toEqual(['layout:start', 'layout:ready', 'sandbox', 'backend']);
   });

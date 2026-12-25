@@ -34,26 +34,6 @@ function cloneFlow(flow: Flow): Flow {
   return JSON.parse(JSON.stringify(flow)) as Flow;
 }
 
-/** Apply only the explicitly approved plausibility patches to an editable draft bundle. */
-export function applyPlausibilityPatches(
-  flows: Flow[],
-  patches: PlausibilityPatch[],
-): Flow[] {
-  const updated = flows.map(cloneFlow);
-  const byId = new Map(updated.map((flow) => [flow.id, flow]));
-
-  for (const patch of patches) {
-    const node = byId.get(patch.flowId)?.nodes.find((candidate) => candidate.id === patch.nodeId);
-    if (!node) continue;
-    const properties = { ...(node.data.properties ?? {}) };
-    for (const [key, value] of Object.entries(patch.set)) properties[key] = value;
-    for (const key of patch.remove) delete properties[key];
-    node.data = { ...node.data, properties };
-  }
-
-  return updated;
-}
-
 function edgeType(edge: Edge): string | undefined {
   return (edge.data as { edgeType?: string } | undefined)?.edgeType;
 }

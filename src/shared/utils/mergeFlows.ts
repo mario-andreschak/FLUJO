@@ -1,0 +1,95 @@
+import type { Flow } from '@/shared/types/flow';
+
+type Values = Record<string, unknown>;
+interface Item { id: string }
+
+export interface MergedFlow {
+  flow: Flow;
+  /** Something the other side had changed was changed here too, so theirs is no longer in the agent. */
+  replacedTheirs: boolean;
+}
+
+const isValues = (value: unknown): value is Values =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export function isSame(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length && left.every((item, index) => isSame(item, right[index]));
+  }
+  if (!isValues(left) || !isValues(right)) return false;
+  return [...new Set([...Object.keys(left), ...Object.keys(right)])].every(key => isSame(left[key], right[key]));
+}
+
+class Merge {
+  replacedTheirs = false;
+
+  value(base: unknown, mine: unknown, theirs: unknown): unknown {
+    if (isSame(base, mine) || isSame(mine, theirs)) return theirs;
+    if (isSame(base, theirs)) return mine;
+    if (isValues(mine) && isValues(theirs)) return this.values(isValues(base) ? base : {}, mine, theirs);
+    this.replacedTheirs = true;
+    return mine;
+  }
+
+  values(base: Values, mine: Values, theirs: Values): Values {
+    const merged: Values = {};
+    for (const key of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
+      const value = this.value(base[key], mine[key], theirs[key]);
+      if (value !== undefined) merged[key] = value;
+    }
+    return merged;
+  }
+
+  list<T extends Item>(base: readonly T[], mine: readonly T[], theirs: readonly T[]): T[] {
+    const before = new Map(base.map(item => [item.id, item]));
+    const theirsById = new Map(theirs.map(item => [item.id, item]));
+    const mineById = new Map(mine.map(item => [item.id, item]));
+    const kept = theirs.flatMap(item => {
+      const here = mineById.get(item.id);
+      if (here) return [this.value(before.get(item.id), here, item) as T];
+      if (!before.has(item.id)) return [item];
+      if (!isSame(before.get(item.id), item)) this.replacedTheirs = true;
+      return [];
+    });
+    const added = mine.filter(item => {
+      if (theirsById.has(item.id)) return false;
+      const known = before.get(item.id);
+      if (known && isSame(known, item)) return false;
+      if (known) this.replacedTheirs = true;
+      return true;
+    });
+    return [...kept, ...added];
+  }
+}
+
+/** An edit without the steps it leaves as they are. `mergeFlows` makes the same agent of it. */
+export function withoutSameSteps(base: Flow, mine: Flow): { base: Flow; mine: Flow } {
+  const before = new Map(base.nodes.map(node => [node.id, node]));
+  const same = new Set(mine.nodes.filter(node => isSame(before.get(node.id), node)).map(({ id }) => id));
+  const rest = (flow: Flow): Flow => ({ ...flow, nodes: flow.nodes.filter(({ id }) => !same.has(id)) });
+  return { base: rest(base), mine: rest(mine) };
+}
+
+/**
+ * Two people changed the same agent. Changes to different fields and steps all stay; where both changed the same
+ * field, `mine` counts. A step one of them changed and the other deleted stays, with the connections it had.
+ */
+export function mergeFlows(base: Flow, mine: Flow, theirs: Flow): MergedFlow {
+  const merge = new Merge();
+  const { nodes: baseNodes, edges: baseEdges, ...baseRest } = base;
+  const { nodes: myNodes, edges: myEdges, ...myRest } = mine;
+  const { nodes: theirNodes, edges: theirEdges, ...theirRest } = theirs;
+  const rest = merge.values(baseRest, myRest, theirRest);
+  const nodes = merge.list(baseNodes, myNodes, theirNodes);
+  const present = new Set(nodes.map(node => node.id));
+  const theirSteps = new Set(theirNodes.map(node => node.id));
+  const back = new Set(baseNodes.filter(node => present.has(node.id) && !theirSteps.has(node.id)).map(node => node.id));
+  const merged = merge.list(baseEdges, myEdges, theirEdges);
+  const known = new Set(merged.map(edge => edge.id));
+  const edges = [
+    ...merged,
+    ...myEdges.filter(edge => !known.has(edge.id) && (back.has(edge.source) || back.has(edge.target))),
+  ].filter(edge => present.has(edge.source) && present.has(edge.target));
+  return { flow: { ...rest, nodes, edges } as Flow, replacedTheirs: merge.replacedTheirs };
+}

@@ -10,6 +10,7 @@ import {
 } from '@/backend/services/mcp/elicitationRegistry';
 import { completeRequiredUrlElicitations, createElicitationCompleteHandler } from '@/backend/services/mcp/elicitation';
 import { clearElicitationContext, setElicitationContext } from '@/backend/services/mcp/elicitationContext';
+import { waitUntil } from '../helpers/waitFor';
 
 const emit = jest.fn();
 jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({
@@ -75,11 +76,11 @@ it('asks for every link a -32042 error names before the tool call is tried again
     { serverElicitationId: 'b', url: 'https://two.example.com/b', message: 'Second' },
   ];
   const done = completeRequiredUrlElicitations(config, links);
-  for (let turn = 0; turn < 20 && listPendingElicitations('conv-4').length === 0; turn += 1) await Promise.resolve();
+  await waitUntil(() => listPendingElicitations('conv-4').length > 0);
   const [first] = listPendingElicitations('conv-4');
   expect(first).toMatchObject({ mode: 'url', url: 'https://one.example.com/a' });
   expect(completeServerUrlElicitation('links', 'a')).toBe(true);
-  for (let turn = 0; turn < 20 && listPendingElicitations('conv-4').length === 0; turn += 1) await Promise.resolve();
+  await waitUntil(() => listPendingElicitations('conv-4').length > 0);
   const [second] = listPendingElicitations('conv-4');
   expect(second).toMatchObject({ url: 'https://two.example.com/b' });
   expect(resolveConversationElicitation('conv-4', second.elicitationId, { action: 'accept' })).toBe(true);
@@ -93,7 +94,7 @@ it('stops asking and does not retry when the person declines a required link', a
     { serverElicitationId: 'a', url: 'https://one.example.com/a', message: 'First' },
     { serverElicitationId: 'b', url: 'https://two.example.com/b', message: 'Second' },
   ]);
-  for (let turn = 0; turn < 20 && listPendingElicitations('conv-5').length === 0; turn += 1) await Promise.resolve();
+  await waitUntil(() => listPendingElicitations('conv-5').length > 0);
   const [first] = listPendingElicitations('conv-5');
   resolveConversationElicitation('conv-5', first.elicitationId, { action: 'decline' });
   await expect(done).resolves.toBe(false);

@@ -2,40 +2,41 @@
 
 Routes: `/packages`
 
-Packages bundle a FLUJO setup (agents, models, tool servers by reference, and planned runs) into one shareable file with secrets kept out. On this page the user builds a package with a step-by-step wizard, browses and installs packages published to the online FLUJO package registry, sees and removes installed packages, and signs in to a registry account, which is only needed for publishing. The menu and the page both call it "Packages".
+A package is one file with agents and everything they need: helpers, AI models, apps by their address, and automations, with keys and private texts left out. Packages have no page of their own. Installing stands in "New agent" → "Install a ready-made agent", sharing in the tab "Share" of an agent and in "Share together" for several. The directory is the online place where people find packages; an account is only needed to publish.
 
 ## Sub-features
 
-- `packages-create`: "Create package" opens the "Create package" wizard with the steps "Select contents", "Resolve & validate", "Secret review", "Metadata" and "Export"; buttons "Next", "Back", "Build" (on "Metadata") and "Cancel" (or "Close" once built).
-- `packages-account`: "Package registry account", folded at the bottom of the page (only publishing needs it), with the tabs "Log in" and "Sign up", "Email" and "Password" fields, "Continue with GitHub" and a "Registry URL" setting. It opens by itself when the page comes back from "Continue with GitHub", so the result shows.
-- `packages-browse`: "Browse registry" searches published packages; more of them load while scrolling (or with "Load more"), and choosing one opens the install wizard. Packages published under the signed-in account show a "Delete <package name>" button. The wizard installs exactly the version and contents it showed: if the package changed on the registry after the preview, the install stops with "This package changed after you reviewed it" and nothing is installed.
-- `packages-needs-key`: the step "Secrets & globals" asks for the keys a package needs. A key left blank does not stop the install: its app is started without it, shows "Needs a key" on the last screen and, when that start failed, on the Apps page, and starts again once the key is entered there.
-- `packages-installed`: "Installed packages" lists what is installed, with a search box, "Refresh" and "Uninstall".
-- `packages-update`: when the registry has a newer version, the package shows "Update to v<version>". It opens the same wizard. Keys that are saved stay ("Already saved. Leave blank to keep it"), and apps and automations stay on or off. Agents and apps of the package are replaced by the new ones; an app whose new version cannot be installed stays as it was, says so on the last screen, and the package goes on offering the update. An automation the new version no longer has is turned off.
-- `packages-uninstall-in-use`: "Uninstall" removes the package at once, without a question, with its agents, AI models, apps and automations. A message names what outside the package needs a replacement now and offers "Undo" for 10 seconds; "More options" → "Recently deleted" restores the whole package for 30 days.
+- `packages-create`: "Export or publish…" (or "Share together" for several agents) opens "Share as a package" with three pages. "What goes in" has the agents already chosen, and "Agents", "AI models", "Apps" and "Automations" to add more. "What stays here" shows what comes along because it is needed, the keys nobody gets, the values others enter themselves and the private texts FLUJO found, with "Look more closely". "Name it and share it" has the name, version and text, "Save as a file" and "Publish in the directory".
+- `packages-open-file`: "Open an earlier package file" on the first page chooses again what went into it.
+- `packages-account`: "Your account for sharing", folded below the lists, has "Log in", "Sign up", "Continue with GitHub", "Forgot password?" and "Address of the directory". It opens by itself when the page comes back from GitHub. Publishing without an account shows it in the share sheet.
+- `packages-browse`: "Search the directory" finds packages, and more of them load while scrolling (or with "Show more"). A click shows what is in it before anything is installed. The own ones have "Take it out of the directory", which asks once because it cannot be undone. Installed is exactly the version that was shown: a package that changed since is not installed and says so.
+- `packages-needs-key`: "What it needs from you" asks for the keys of a package. An empty field does not stop the installation: its app waits, shows "Needs a key" on the last page and on Apps, and starts once the key is entered there.
+- `packages-installed`: "Already installed" lists what is there: its agents, AI models, apps, automations, version and day.
+- `packages-update`: "Update to <version>" stands on a package the directory has a newer version of. Keys stay ("Already saved. Leave it empty to keep it."), and apps and automations stay on or off. Agents and apps of the package are replaced; an app whose new version cannot be installed stays as it was, the last page says so, and the update is still offered. An automation the new version no longer has is switched off.
+- `packages-uninstall-in-use`: "More for <package>" → "Delete" removes the package at once, with its agents, AI models, apps and automations. A message names what outside the package needs a replacement now and offers "Undo"; "Recently deleted" restores the whole package for 30 days.
 
 ## How to get to it (user POV)
 
-- Choose "Agents" in the left column, then "Packages", which stands under it while one of its pages is open.
-- On the World page (`/world`): "Explore my world", then "Riverside Market", then "View all" opens this page in a panel inside the World.
-- Open `http://127.0.0.1:<port>/packages`.
+- "Agents" → "New agent" → "Install a ready-made agent", or "Agents" → "More for this list" → "Ready-made agents".
+- Sharing: "Edit" on an agent → "Share" → "Export or publish…". "Choose several" in the list has "Share together".
+- On the World page (`/world`): "Explore my world", then "Riverside Market", then "View all" opens it inside the World.
+- Open `http://127.0.0.1:<port>/flows?new=package`. `/packages` leads there.
 
 ## Driving it with flujo-drive
 
-Preconditions: a throwaway instance from the verify-flujo skill, and at least one agent so the wizard has something to select.
+Preconditions: a throwaway instance from the verify-flujo skill. For sharing also one agent; the built-in "FLUJO" is enough.
 
-- **Open the page**: `node scripts/flujo-drive.mjs open /packages` → heading "Packages", "Browse registry", "Installed packages" and the folded "Package registry account".
-- **Start the wizard**: `node scripts/flujo-drive.mjs click /packages --role button --name "Create package" --then-shot packages-wizard.png` → the "Create package" dialog on "Select contents".
-- **Check installed packages**: `node scripts/flujo-drive.mjs text /packages` → "No packages installed yet." on a fresh instance.
-- **Find, install and use a package** (needs a local stand-in registry with 45 packages and an app that needs a key; `npm run journey:feature-steps` sets this up): `node scripts/flujo-drive.mjs steps /packages --file docs/feature-map/steps/packages-install-and-use.json` scrolls to "Load more" → the next packages load by themselves; searches "weather", opens "Weather package", enters its key and installs → "Installed “Weather package”: …"; asks its agent "Weather helper" in a chat → the answer comes from the package's app.
-- **Install a package without its key** (needs the same stand-ins): `node scripts/flujo-drive.mjs steps /packages --file docs/feature-map/steps/packages-needs-key.json` leaves the key blank → the last screen says "Needs a key" and the app on the page "Apps" says "Needs Authorization"; after entering the key there and pressing "Save" it says "Works".
-- **Update and uninstall a package** (needs the same stand-ins, with version 1.0.0 installed and 1.1.0 published since): `node scripts/flujo-drive.mjs steps /packages --file docs/feature-map/steps/packages-update-uninstall.json` clicks "Update to v1.1.0" → the key says "Already saved. Leave blank to keep it"; after "Update package" the list shows v1.1.0 without an update button, and the package's app has the new tool "forecast"; "Uninstall" removes the package with everything it brought.
-- **Uninstall a package something else uses** (needs a package "Feature check helpers" installed from a local stand-in registry, whose agent "Package helper" is asked by an agent "Package user" outside it; `npm run journey:feature-steps` sets this up): `node scripts/flujo-drive.mjs steps /packages --file docs/feature-map/steps/packages-uninstall-in-use.json` clicks "Uninstall" once, checks that no question appears and the package is gone, then uses "Undo" to restore the package and its contents.
-- **Proof**: an ARIA snapshot and a screenshot of the Packages page, or of the wizard on its first step.
+- **Open the lists**: `node scripts/flujo-drive.mjs open /packages` → "Search the directory" and "Already installed", with "Nothing from the directory is installed yet." on a fresh instance.
+- **Open the share sheet**: `node scripts/flujo-drive.mjs click "/flows?flow=default-agent-flujo&mode=edit&tab=share" --role button --name "Export or publish…" --then-shot packages-share.png` → "Share as a package" on "What goes in".
+- **Find, install and use a package** (needs a local stand-in registry with 45 packages and an app that needs a key; `npm run journey:feature-steps` sets this up): `node scripts/flujo-drive.mjs steps /packages --file docs/feature-map/steps/packages-install-and-use.json` scrolls down → the next packages load by themselves; searches "weather", opens "Weather package", enters its key and installs → "Weather package is installed."; asks its agent "Weather helper" in a chat → the answer comes from the package's app.
+- **Install a package without its key** (needs the same stand-ins): `node scripts/flujo-drive.mjs steps /packages --file docs/feature-map/steps/packages-needs-key.json` leaves the key empty → the last page and the row on "Apps" say that a key is missing; after entering the key there and pressing "Save" the app says "Works".
+- **Update and delete a package** (needs the same stand-ins, with version 1.0.0 installed and 1.1.0 published since): `node scripts/flujo-drive.mjs steps /packages --file docs/feature-map/steps/packages-update-uninstall.json` clicks "Update to 1.1.0" → the key says "Already saved. Leave it empty to keep it."; afterwards the list shows version 1.1.0 without an update, and the package's app has the new tool "forecast"; "Delete" removes the package with everything it brought.
+- **Delete a package something else uses** (needs a package "Feature check helpers" installed from a local stand-in registry, whose agent "Package helper" is asked by an agent "Package user" outside it; `npm run journey:feature-steps` sets this up): `node scripts/flujo-drive.mjs steps /packages --file docs/feature-map/steps/packages-uninstall-in-use.json` clicks "Delete" once, checks that no question appears and the package is gone, then uses "Undo" to restore the package and its contents.
+- **Proof**: a screenshot of the lists, or of the share sheet on its first page.
 
 ## Gotchas
 
-- There are two "Create package" buttons (page header and the middle panel); both open the same wizard. The header one has `data-tour="packages-create"`.
-- "Next" on "Select contents" stays disabled until something is chosen.
-- "Browse registry" talks to the online registry; without internet it shows no results or an error. Do not sign in, sign up or publish during a test run.
-- Uninstalling puts one entry for the whole package in the trash; restoring it brings back everything in it. Running chats keep the copy they started with. What the person changed outside the package stays as it is.
+- "Next" stays off until something is chosen.
+- An app that exists only on this computer cannot go into a package; the second page names it.
+- "Search the directory" talks to the online directory. Without internet it says that the directory did not answer and offers "Try again"; everything else works. Do not sign in, sign up or publish during a test run.
+- Deleting a package puts one entry for the whole package in the trash; restoring it brings back everything in it. Running chats keep the copy they started with. What the person changed outside the package stays as it is.

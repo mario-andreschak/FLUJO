@@ -6,7 +6,6 @@ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/
 import type { JsonSchemaType } from '@modelcontextprotocol/sdk/validation/types';
 import { compileFlowSpec, flowToSpec, type FlowSpec } from '@/utils/shared/flowSpecCompiler';
 import { validateFlow } from '@/utils/shared/flowValidation';
-import { flowUsesAdvancedFeatures } from '@/utils/shared/flowAuthoringProfile';
 import { getConnectionError, validTargetTypesFor } from '@/utils/shared/connectionRules';
 import { compileSimpleFlowSpec, lowerSimpleFlowSpec, SIMPLE_FLOW_SPEC_SCHEMA } from '@/utils/shared/simpleFlowSpec';
 import type { HumanStepProperties } from '@/utils/shared/humanStep';
@@ -150,15 +149,13 @@ describe('Human step in flow validation', () => {
     expect(codes(stops)).not.toContain('human-continue-without-route');
   });
 
-  it('counts a connection drawn from the "No" handle as checking the answer, and as a branch only Expert view shows', () => {
+  it('counts a connection drawn from the "No" handle as checking the answer', () => {
     const drawNo = (flow: ReturnType<typeof flowOf>) => {
       flow.edges[2] = { ...flow.edges[2], sourceHandle: 'human-no' } as typeof flow.edges[number];
       return flow;
     };
 
     expect(codes(issuesOf(drawNo(flowOf({ prompt: 'Send?', onReject: 'continue' }))))).not.toContain('human-continue-without-route');
-    expect(flowUsesAdvancedFeatures(flowOf({ prompt: 'Send?' }) as never)).toBe(false);
-    expect(flowUsesAdvancedFeatures(drawNo(flowOf({ prompt: 'Send?' })) as never)).toBe(true);
     expect(getConnectionError('human', 'human-no', 'process', 'process-top')).toBeNull();
     expect(getConnectionError('human', 'human-timeout', 'finish', 'finish-top')).toBeNull();
   });
@@ -228,29 +225,11 @@ describe('Human step in a guided simple flow', () => {
     expect(codes(lowered.issues)).toEqual(['simple-step-task-missing']);
   });
 
-  it('reports a broken Human step and compiles a good one into a Guided flow', () => {
+  it('reports a broken Human step and compiles a good one', () => {
     const broken = compileSimpleFlowSpec(simple({ human: { mode: 'input', prompt: 'Fill in' } }) as never, context);
     const good = compileSimpleFlowSpec(simple({ human: { mode: 'approval', prompt: 'Send it?' } }) as never, context);
 
     expect(broken.issues).toContainEqual(expect.objectContaining({ severity: 'error', code: 'human-missing-fields', nodeKey: 'review' }));
     expect(good.errorCount).toBe(0);
-    expect(flowUsesAdvancedFeatures(good.flow!)).toBe(false);
-  });
-});
-
-describe('Human step and the Guided profile', () => {
-  const flowWith = (properties: Record<string, unknown>) => ({
-    nodes: [{ id: 'h', type: 'human', position: { x: 0, y: 0 }, data: { label: 'Ask', type: 'human', properties } }] as never,
-    edges: [],
-  });
-
-  it('keeps a Human step that stops on a no or a time-out in Guided mode', () => {
-    expect(flowUsesAdvancedFeatures(flowWith({ prompt: 'Send?', mode: 'approval' }))).toBe(false);
-    expect(flowUsesAdvancedFeatures(flowWith({ prompt: 'Send?', onReject: 'stop', onTimeout: 'stop' }))).toBe(false);
-  });
-
-  it('marks the flow advanced when a no or a time-out goes on', () => {
-    expect(flowUsesAdvancedFeatures(flowWith({ prompt: 'Send?', onReject: 'continue' }))).toBe(true);
-    expect(flowUsesAdvancedFeatures(flowWith({ prompt: 'Send?', onTimeout: 'continue' }))).toBe(true);
   });
 });

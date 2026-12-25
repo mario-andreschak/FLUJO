@@ -17,8 +17,8 @@ export function useOnScreen(): RefObject<boolean> {
 }
 
 export interface FreshRead {
-  /** Reads now, also beside a read that is under way. Settles when this read has ended, whether it worked or not. */
-  readNow: () => Promise<void>;
+  /** Reads now, also beside a read that is under way. Settles when this read has ended, with `false` when it failed. */
+  readNow: () => Promise<boolean>;
   /** For a timer: reads unless a read is under way. */
   readWhenIdle: () => void;
 }
@@ -34,19 +34,21 @@ export function useFreshRead<T>(source: () => Promise<T>, onRead: (value: T) => 
   const reads = useRef({ started: 0, startedAt: 0, shown: 0, underWay: 0 });
 
   const readNow = useCallback(async () => {
-    if (!onScreen.current) return;
+    if (!onScreen.current) return true;
     const state = reads.current;
     const id = ++state.started;
     state.startedAt = Date.now();
     state.underWay += 1;
-    const show = await latest.current.source().then(
-      (value) => () => latest.current.onRead(value),
-      (error: unknown) => () => latest.current.onFailed(error),
+    const { works, show } = await latest.current.source().then(
+      (value) => ({ works: true, show: () => latest.current.onRead(value) }),
+      (error: unknown) => ({ works: false, show: () => latest.current.onFailed(error) }),
     );
     state.underWay -= 1;
-    if (!onScreen.current || id < state.shown) return;
-    state.shown = id;
-    show();
+    if (onScreen.current && id >= state.shown) {
+      state.shown = id;
+      show();
+    }
+    return works;
   }, [latest, onScreen]);
 
   const readWhenIdle = useCallback(() => {

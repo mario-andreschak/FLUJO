@@ -12,6 +12,7 @@ import { setElicitationContext, clearElicitationContext } from '@/backend/servic
 import { resolveConversationElicitation, clearAllElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import { waitUntil } from '../helpers/waitFor';
 
 const request = { method: 'sampling/createMessage', params: { maxTokens: 20, messages: [{ role: 'user', content: { type: 'text', text: 'offline' } }] } };
 function clientFixture() {
@@ -70,7 +71,7 @@ it('cancels attended form input immediately and removes its real pending registr
   const controller=new AbortController();
   const pending=dispatchTaskInputRequest(client,{method:'elicitation/create',params:{mode:'form',message:'Offline input',requestedSchema:{type:'object',properties:{}}}},{signal:controller.signal});
   const rejection=expect(pending).rejects.toThrow();
-  for(let turn=0;turn<12 && !emit.mock.calls.length;turn++) await Promise.resolve();
+  await waitUntil(()=>emit.mock.calls.length>0);
   const event=emit.mock.calls.find(([event])=>event.type==='run:awaiting_elicitation')?.[0];
   expect(event).toBeDefined();
   controller.abort(); await rejection;
@@ -92,7 +93,7 @@ it('releases an aborted task caller while leaving a separate pending owner opera
   const controller=new AbortController();
   const result=dispatchTaskInputRequest(client,{method:'elicitation/create',params:{mode:'url',message:'OAuth',elicitationId:'owned',url:'https://example.invalid/oauth'}},{signal:controller.signal});
   const rejection=expect(result).rejects.toThrow();
-  for(let turn=0;turn<12&&!handler.mock.calls.length;turn++)await Promise.resolve();
+  await waitUntil(()=>handler.mock.calls.length>0);
   expect(handler).toHaveBeenCalledTimes(1);
   controller.abort(); await rejection;
   finish({action:'accept'}); await pending;

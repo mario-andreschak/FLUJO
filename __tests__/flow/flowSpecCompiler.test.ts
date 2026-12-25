@@ -558,7 +558,7 @@ describe('compileFlowSpec — servers and tools', () => {
     expect(errorCount).toBe(0);
     expect(issues).toContainEqual(expect.objectContaining({ code: 'server-unknown', severity: 'warning' }));
     const mcp = flow!.nodes.find((n) => n.type === 'mcp')!;
-    expect(mcp.data.properties).toEqual({ boundServer: 'ghost-server', enabledTools: [] });
+    expect(mcp.data.properties).toEqual({ boundServer: 'ghost-server' });
   });
 
   it('unknown tool name → warning, tool kept (server may just be offline)', () => {

@@ -7,10 +7,10 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { writeAddress } from '@/frontend/hooks/useSearchOf';
 import type { Flow } from '@/frontend/types/flow/flow';
 import { localizePersonaFlow } from '@/frontend/utils/personaFlowLabels';
-import { personaFlowBuilderUrl, personaReturnPath } from '@/frontend/utils/personaFlowNavigation';
 import { localizeRoleBehavior } from '@/frontend/utils/roleBehaviorLabels';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { PersonaBehaviorFlowCard, PersonaComposition, PersonaFlowCard } from '@/shared/types/enduringAgent';
+import { agentPageAddress } from '@/frontend/components/Agents/useAgentsAddress';
 import { useAgentPage } from '../AgentContext';
 import { shownAbilities } from './abilities';
 import AbilitySheet, { type Shown } from './AbilitySheet';
@@ -61,7 +61,7 @@ export default function HowItWorks({ opened, onShown }: { opened?: string; onSho
       )
   );
   const links = (card: PersonaFlowCard): MoreMenuItem[] => (card.flow ? [
-    { key: 'open', label: t('agentPage.setup.openSteps'), href: personaFlowBuilderUrl(card.effectiveFlowRef, personaReturnPath(id)) },
+    { key: 'open', label: t('agentPage.setup.openSteps'), href: agentPageAddress(card.effectiveFlowRef) },
     ...(card.readiness.state === 'ready'
       ? [{ key: 'try', label: t('agentPage.setup.tryOut'), href: withWorkspaceUrl(`/chat?flow=${encodeURIComponent(card.effectiveFlowRef)}`) }]
       : []),
