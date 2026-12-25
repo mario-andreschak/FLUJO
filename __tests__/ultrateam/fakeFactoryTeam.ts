@@ -30,10 +30,12 @@ export const board = {
   candidateFiles: null as Array<{ path: string; text: string | Buffer }> | null,
   /** Answers `factory_verification` (a task's tests); without one there is no run. */
   verify: null as ((args: Record<string, unknown>) => unknown) | null,
+  /** The programs of outside members, as `factory_workers` lists them. */
+  workers: [] as Array<{ agentId: string; state: string }>,
   /** What `factory_artifact` reads: the output of a test run. */
   output: {} as Record<string, unknown>,
   reset() {
-    this.verify = null; this.output = {};
+    this.verify = null; this.output = {}; this.workers = [];
     this.waits.clear(); this.pending.clear(); this.listeners.length = 0; this.supervisorCalls.length = 0; this.memberCalls.length = 0;
     this.added.length = 0; this.created.length = 0; this.tasks.length = 0; this.history.clear(); this.addRefusal = null; this.paused = false; this.opened = 0; this.listTasks = null;
     this.candidateFiles = null; this.during.clear();
@@ -85,7 +87,7 @@ class FakeMember {
       return board.verify(args);
     }
     if (name === 'factory_artifact') return { data: Buffer.from(JSON.stringify(board.output)).toString('base64'), done: true };
-    if (name === 'factory_workers') return { workers: [] };
+    if (name === 'factory_workers') return { workers: board.workers };
     if (name === 'factory_message') return { messageId: 'm-sent', recipient: args.recipient };
     return {};
   }

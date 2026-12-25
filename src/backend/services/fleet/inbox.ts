@@ -1,7 +1,7 @@
 import type { FleetCardPower, FleetLinkRecord, FleetMachineCard, FleetRpcReplyChunk } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { FleetError, problemFrom } from './errors';
-import { lastCallWith } from './activity';
+import { DEFAULT_IDLE_MINUTES, lastCallWith } from './activity';
 import { encryptedHomeAddress, fleetAddressKind, isEncryptedRoute, isPlainHomeAddress, peerReachesUs } from './addressKinds';
 import { fleetAddress } from './identity';
 import { FIRST_SIGN_MS, type FleetFetch } from './patientFetch';
@@ -467,8 +467,6 @@ export function peerKeyAt(link: FleetLinkRecord, address: string): string | unde
 }
 
 export { peerReachesUs };
-
-const DEFAULT_IDLE_MINUTES = 30;
 
 /** How a machine runs: as this machine set it up when it manages it, else as the machine's own card says. */
 export function powerOf(link: FleetLinkRecord): FleetCardPower | undefined {
