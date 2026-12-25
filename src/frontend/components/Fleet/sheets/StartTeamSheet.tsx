@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Box, IconButton, MenuItem, Stack, Typography } from '@mui/material';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import { Field, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useIsShown } from '@/frontend/hooks/useIsShown';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import type { FleetMachineView, FleetProblem, FleetTeamStartResult } from '@/shared/types/fleet';
 import type { UltrateamModelChoice } from '@/shared/types/ultrateam';
@@ -37,11 +38,7 @@ function useTeamModels(machineId: string) {
 function TeamForm({ machine, page, onClose }: { machine: FleetMachineView; page: PageParts; onClose: () => void }) {
   const { t, locale } = useI18n();
   const { machineId, name } = machine;
-  const isShown = useRef(false);
-  useEffect(() => {
-    isShown.current = true;
-    return () => { isShown.current = false; };
-  }, []);
+  const isShown = useIsShown();
   const [goal, setGoal] = useState('');
   const [members, setMembers] = useState<TeamMemberDraft[]>(defaultTeam);
   const [problem, setProblem] = useState<FleetProblem | null>(null);

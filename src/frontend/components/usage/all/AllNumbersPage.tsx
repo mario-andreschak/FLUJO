@@ -10,11 +10,12 @@ import {
 } from '@/frontend/services/statistics';
 import type { StatisticsAggregateResponse, StatisticsDetailKind, StatisticsSort } from '@/shared/types/statistics';
 import NothingUsed from '../NothingUsed';
+import NumbersSearch from '../NumbersSearch';
 import NumbersTable from '../NumbersTable';
 import { addressOfPeriod, periodNamed, type Period } from '../period';
 import PeriodChoice from '../PeriodChoice';
 import { ReadingBar, ReadingFailed, TimeZoneNote } from '../Reading';
-import { ALL_NUMBERS_PAGE, USAGE_PAGE, useUsageAddress } from '../useUsageAddress';
+import { ALL_NUMBERS_PAGE, SEARCH, USAGE_PAGE, useUsageAddress } from '../useUsageAddress';
 import { useNumbers } from '../useNumbers';
 import type { NumbersColumnName } from '../useNumbersColumns';
 import ActiveFilters from './ActiveFilters';
@@ -63,7 +64,7 @@ const isEmpty = ({ summary }: StatisticsAggregateResponse): boolean =>
 /** Every number FLUJO keeps about its work, with filters, single runs and a comparison of versions. */
 export default function AllNumbersPage() {
   const { t } = useI18n();
-  const { params, period, filters, hrefWith, hrefOfPeriod, change, choosePeriod } = useUsageAddress(ALL_NUMBERS_PAGE);
+  const { params, period, filters, hrefWith, hrefOfPeriod, change, choosePeriod, search, changeSearch } = useUsageAddress(ALL_NUMBERS_PAGE);
   const { shown, isWaiting, hasFailed, isOld, again } = useNumbers({ period, filters }, read);
   const [isFiltering, setIsFiltering] = useState(false);
   const [list, setList] = useState<StatisticsDetailKind>();
@@ -83,10 +84,11 @@ export default function AllNumbersPage() {
         label={t(`usage.table.${rows}`)}
         nameLabel={t('usage.column.name')}
         columns={columns}
-        hrefOf={row => hrefWith({ [addressNameOf(field)]: row.id })}
+        hrefOf={row => hrefWith({ [addressNameOf(field)]: row.id, [SEARCH]: null })}
         rows={answer.rankings[rows]}
         nextCursor={answer.rankingCursors?.[rows]}
-        readMore={cursor => statisticsService.getRanking(requestOf(question), { dimension: rows, cursor })}
+        search={search}
+        read={(page, signal) => statisticsService.getRanking(requestOf(question), { dimension: rows, ...page }, signal)}
         sort={question.filters.sort}
         onSort={setSort}
       />
@@ -106,12 +108,17 @@ export default function AllNumbersPage() {
       );
     }
     return (
-      <TabbedContent label={t('usage.view')} tabs={VIEW_NAMES.map(key => ({ key, label: t(`usage.view.${key}`) }))} selected={view} onSelect={key => change({ show: key === 'overview' ? null : key })}>
+      <TabbedContent label={t('usage.view')} tabs={VIEW_NAMES.map(key => ({ key, label: t(`usage.view.${key}`) }))} selected={view} onSelect={key => change({ show: key === 'overview' ? null : key, [SEARCH]: null })}>
         <Stack spacing={3} aria-busy={isWaiting}>
           {view === 'overview' && (
             <Overview answer={answer} period={question.period} today={today} onList={setList} hrefOf={bar => hrefOfPeriod({ name: 'days', from: bar.from, to: bar.to })} />
           )}
           {view === 'compare' && <CompareVersions versions={answer.rankings.revisions} filters={request} />}
+          <NumbersSearch
+            search={search}
+            tables={VIEWS[view].map(({ rows }) => ({ rows: answer.rankings[rows], nextCursor: answer.rankingCursors?.[rows] }))}
+            onSearch={changeSearch}
+          />
           {VIEWS[view].map(table => tableOf(table, question, answer))}
         </Stack>
       </TabbedContent>
@@ -121,7 +128,7 @@ export default function AllNumbersPage() {
   return (
     <Stack spacing={2.5} sx={{ width: '100%', maxWidth: 1440, mx: 'auto' }}>
       <div>
-        <QuietButton size="small" startIcon={<ArrowBackRounded />} href={hrefWith({ ...withoutFilters, show: null, sort: null, direction: null }, USAGE_PAGE)} sx={{ ml: -1.25, mb: 0.5 }}>
+        <QuietButton size="small" startIcon={<ArrowBackRounded />} href={hrefWith({ ...withoutFilters, show: null, sort: null, direction: null, [SEARCH]: null }, USAGE_PAGE)} sx={{ ml: -1.25, mb: 0.5 }}>
           {t('usage.title')}
         </QuietButton>
         <PageHead

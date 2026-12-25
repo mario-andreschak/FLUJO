@@ -192,16 +192,19 @@ it('retries a replaced snapshot after descriptor bytes were already read', async
   expect(counts.opened).toBe(2);
   expect(counts.closed).toBe(2);
 });
-it('allows two successive atomic publications but never exceeds three descriptor attempts', async () => {
-  const counts = opens(async attempt => { if (attempt < 3) await replace(attempt === 1 ? before : after); });
+it('reads a record that is replaced again and again until it finds it whole', async () => {
+  const counts = opens(async attempt => { if (attempt < 30) await replace(attempt < 29 ? before : after); });
   expect((await read())?.content).toBe(after);
-  expect(counts.opened).toBe(3);
-  expect(counts.closed).toBe(3);
+  expect(counts).toMatchObject({ opened: 30, closed: 30 });
 });
-it('refuses continuously replaced records at the fixed three-attempt bound', async () => {
-  const counts = opens(async () => { await replace(); });
+it('does not wait for ever for a record that never stands still', async () => {
+  const started = performance.now();
+  const counts = opens(async attempt => {
+    await replace(after);
+    if (attempt === 5) jest.spyOn(performance, 'now').mockReturnValue(started + 60_000);
+  });
   await expect(read()).rejects.toMatchObject({ code: 'UNSAFE_FILE' });
-  expect(counts).toEqual({ opened: 3, read: 0, closed: 3 });
+  expect(counts).toMatchObject({ opened: 5, closed: 5 });
 });
 it('never retries an in-place change with the same inode', async () => {
   const counts = opens(async () => { await fs.writeFile(file, 'in-place change'); });

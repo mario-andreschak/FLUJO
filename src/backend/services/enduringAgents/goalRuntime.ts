@@ -237,6 +237,8 @@ interface GoalWorkspaceRuntime {
   personaIds: Set<string>;
   /** Added since the current pass read them, so that pass cannot take them off the list. */
   added: Set<string>;
+  /** Something changed since the last pass began, so the next one does not wait. */
+  hasNews?: boolean;
   timer?: PersonaRuntimeTimer;
   running?: Promise<void>;
   stopped: boolean;
@@ -631,6 +633,7 @@ export function notifyPersonaGoalChanged(personaId: string): void {
   const current = runtime();
   watchGoalPersona(current, personaId);
   if (current.stopped) return;
+  current.hasNews = true;
   arm(current, 1);
 }
 
@@ -641,6 +644,7 @@ export function reconcilePersonaGoals(personaId?: string): Promise<void> {
   if (personaId) watchGoalPersona(current, personaId);
   if (current.running) return current.running;
   if (current.personaIds.size === 0) return Promise.resolve();
+  current.hasNews = false;
   current.running = runWithWorkspace(current.workspaceId, async () => {
     if (await isEncryptionLocked() || workspaceMutationStatus().blocked) return;
     for (const id of current.personaIds) {
@@ -655,7 +659,7 @@ export function reconcilePersonaGoals(personaId?: string): Promise<void> {
     }
   }).finally(() => {
     current.running = undefined;
-    if (current.personaIds.size > 0) arm(current);
+    if (current.personaIds.size > 0) arm(current, current.hasNews ? 1 : POLL_MS);
   });
   return current.running;
 }

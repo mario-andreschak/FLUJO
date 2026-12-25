@@ -124,12 +124,39 @@ it('compares two versions as soon as both are chosen', async () => {
       deltas: [{ metric: 'failureRate', baseline: 0.5, candidate: 0.25, absoluteDelta: -0.25, percentDelta: -0.5 }] }
     : aggregate({ rankings: { revisions: versions } })));
   open('/statistics/all?show=compare');
-  for (const [label, name] of [['First version', 'Newsletter · 111111 · 12 runs'], ['Second version', 'Newsletter · 222222 · 1 run']] as const) {
+  for (const [label, name] of [['First version', 'Newsletter (111111) · 12 runs'], ['Second version', 'Newsletter (222222) · 1 run']] as const) {
     fireEvent.mouseDown(await screen.findByRole('combobox', { name: label }));
     fireEvent.click(screen.getByRole('option', { name }));
   }
   expect(await screen.findByText('The second version has too few runs for a safe answer.')).toBeInTheDocument();
   expect(screen.getByRole('row', { name: /Share of failed runs/ })).toHaveTextContent('50%25%-25%-50%');
+});
+
+it('calls a version without a name by the day it was first used, wherever it stands', async () => {
+  const unnamed = (id: string, since: string, runs: number) => row(id, { name: undefined, since, runs });
+  answers(() => aggregate({ rankings: { revisions: [
+    unnamed('rev_a1b2c3', '2026-12-03', 2), unnamed('rev_a7b8c9', '2026-12-05', 3), unnamed('rev_f1f2f3', '2026-12-05', 4), row('rev_d4e5f6', { name: 'Newsletter', runs: 1 }),
+  ] } }));
+  open('/statistics/all?show=compare&revisionId=rev_a1b2c3');
+  expect(await screen.findByText('Version: Version of Dec 3, 2026')).toBeInTheDocument();
+  const optionsOf = () => screen.getAllByRole('option').map(option => option.textContent);
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'First version' }));
+  expect(optionsOf()).toEqual([
+    'Version of Dec 3, 2026 · 2 runs', 'Version of Dec 5, 2026 (a7b8c9) · 3 runs', 'Version of Dec 5, 2026 (f1f2f3) · 4 runs', 'Newsletter · 1 run',
+  ]);
+  fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Filter and sort' }));
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Version' }));
+  await waitFor(() => expect(optionsOf()).toEqual(['Version of Dec 5, 2026 (a7b8c9)', 'Version of Dec 5, 2026 (f1f2f3)', 'Newsletter']));
+});
+
+it('looks in all tables of a view, also for what only this page has a word for', async () => {
+  const machines = [row('this'), ...Array.from({ length: 11 }, (_, index) => row(`m_${index}`))];
+  const asked = answers(address => (view(address) === 'ranking' ? { dimension: 'machines', rows: [row('this')] } : aggregate({ rankings: { machines } })));
+  open('/statistics/all?show=machines');
+  fireEvent.change(await screen.findByRole('searchbox', { name: 'Search' }), { target: { value: 'this mach' } });
+  await waitFor(() => expect(screen.getAllByRole('rowheader').map(({ textContent }) => textContent)).toEqual(['This machine']));
+  expect(asked.at(-1)!.searchParams.getAll('search')).toEqual(['this mach', 'this']);
 });
 
 it('offers everything when nothing fits the filters', async () => {

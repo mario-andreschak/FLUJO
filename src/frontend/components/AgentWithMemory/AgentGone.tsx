@@ -13,7 +13,7 @@ export default function AgentGone({ load, reload, listHref }: {
   reload: () => unknown;
   listHref: string;
 }) {
-  const { t, formatDate } = useI18n();
+  const { t, tp, formatDate } = useI18n();
   const [restoring, setRestoring] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -32,6 +32,7 @@ export default function AgentGone({ load, reload, listHref }: {
     );
   }
   const { entry } = load;
+  const resting = entry.counts?.automations ?? 0;
   const bringBack = async () => {
     setRestoring(true);
     setFailed(false);
@@ -47,7 +48,10 @@ export default function AgentGone({ load, reload, listHref }: {
     <EmptyState
       wholePage
       title={t('agentPage.deleted', { name: entry.label })}
-      description={t('agentPage.deletedHelp', { date: formatDate(entry.expiresAt, { month: 'long', day: 'numeric' }) })}
+      description={[
+        t('agentPage.deletedHelp', { date: formatDate(entry.expiresAt, { month: 'long', day: 'numeric' }) }),
+        ...(resting ? [tp('trash.restingAutomations', resting, { count: resting })] : []),
+      ].join(' ')}
       action={(
         <>
           <MainButton loading={restoring} onClick={() => void bringBack()}>{t('ui.bringBack')}</MainButton>

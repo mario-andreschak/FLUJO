@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, CircularProgress, Typography } from '@mui/material';
 import { ItemRow, LongList, MoreMenu, QuietButton, Section, StatusLabel, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { writeAddress } from '@/frontend/hooks/useSearchOf';
 import type { Flow } from '@/frontend/types/flow/flow';
 import { localizePersonaFlow } from '@/frontend/utils/personaFlowLabels';
 import { personaFlowBuilderUrl, personaReturnPath } from '@/frontend/utils/personaFlowNavigation';
@@ -21,7 +22,7 @@ export default function HowItWorks({ opened, onShown }: { opened?: string; onSho
   const { id, detail, hrefTo } = useAgentPage();
   const { parts, failed, load, ...changes } = useComposition();
   const [picking, setPicking] = useState<Target | null>(null);
-  const open = (part: string) => window.history.pushState(null, '', hrefTo({ tab: 'setup', section: part }));
+  const open = (part: string) => writeAddress('pushState', hrefTo({ tab: 'setup', section: part }));
   const loaded = parts !== null || failed;
   useEffect(() => onShown(loaded), [loaded, onShown]);
 
@@ -150,7 +151,7 @@ export default function HowItWorks({ opened, onShown }: { opened?: string; onSho
         onUse={(target, flow) => { setPicking(null); void changes.use(target, flow.id, composition); }}
         onCopy={(target, flow) => { setPicking(null); void changes.useOwnCopy(target, flow.id, composition); }}
       />
-      <AbilitySheet shown={shown} changes={changes} onClose={() => window.history.replaceState(null, '', hrefTo({ tab: 'setup' }))} />
+      <AbilitySheet shown={shown} changes={changes} onClose={() => writeAddress('replaceState', hrefTo({ tab: 'setup' }))} />
     </>
   );
 }

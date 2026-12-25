@@ -73,6 +73,15 @@ it('opens with the first group and leads to the others', () => {
   push.mockRestore();
 });
 
+it('shows another group with the click, not when Next follows the address', () => {
+  const before = window.location.pathname;
+  window.history.replaceState(null, '', '/settings');
+  render(page());
+  fireEvent.click(screen.getByRole('link', { name: 'Storage and backup', hidden: true }));
+  expect(headings()).toContain('Make a backup');
+  window.history.replaceState(null, '', before);
+});
+
 it.each(SECTIONS.map(({ id, group }) => [id, group]))('opens %s from its address, unfolded', (id, group) => {
   mockAddress = `section=${id}`;
   render(page());
