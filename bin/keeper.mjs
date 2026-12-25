@@ -9,7 +9,7 @@ import { choiceFile, launcherOf, readChoice, START_AGAIN, versionToStart, writeC
 const ASK_AGAIN_MS = 500;
 /** Each error is a whole new try of FLUJO to read its data, and there is a longer pause after each. */
 const TRIES = 5;
-/** Longer than the 25 seconds a launcher gives its server to end (bin/flujo.mjs). */
+/** Longer than the 25 seconds a launcher gives its server to end (bin/server-stop.mjs). */
 const STOP_GRACE_MS = 30_000;
 const KEPT_OUTPUT = 4_000;
 

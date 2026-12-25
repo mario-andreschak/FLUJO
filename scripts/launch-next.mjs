@@ -33,6 +33,7 @@ import { LinkToNowhereError, prepareRealFolder } from './canonical-data-root.mjs
 import { applyExposureRuntimeEnv, withExposureHostname } from './exposure-mode.mjs';
 import { prepareLocalInstance, withLocalInstanceHostname, privateStorageFailureStage } from './local-instance.mjs';
 import { isKept, keep } from '../bin/keeper.mjs';
+import { stopServerWithLauncher } from '../bin/server-stop.mjs';
 import { withScaledHeap } from '../bin/node-heap.mjs';
 import { installedVersion, START_AGAIN, versionToStart } from '../bin/versions.mjs';
 
@@ -148,33 +149,16 @@ function endAs({ code, signal }, parent = process) {
  * Forward native launcher shutdown and remove only this launch's registration.
  * `startAgain` starts the version the server asked for when it ended, and says how that one ended.
  */
-export function forwardNextShutdown(child, instance, registered, { parent = process, graceMs = 10_000, startAgain } = {}) {
-  let requestedSignal;
-  let forceKillTimer;
-  const forwardShutdown = (signal) => {
-    requestedSignal ??= signal;
-    instance.cleanup();
-    if (child.exitCode !== null || child.signalCode !== null) return;
-    // Windows ends a process at once when it is sent a signal, so its server is asked with a message.
-    if (parent.platform === 'win32' && child.connected) child.send({ type: 'flujo:stop' }, () => {});
-    else child.kill(signal);
-    forceKillTimer ??= setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-    }, graceMs);
-    forceKillTimer.unref();
-  };
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) parent.on(signal, () => forwardShutdown(signal));
-  if (isKept()) {
-    parent.on('message', (message) => { if (message?.type === 'flujo:stop') forwardShutdown('SIGTERM'); });
-    parent.once('disconnect', () => forwardShutdown('SIGTERM'));
-  }
+export function forwardNextShutdown(child, instance, registered, { startedAt = Date.now(), parent = process, graceMs, startAgain } = {}) {
+  const stopping = stopServerWithLauncher(child, { startedAt, hearsMessages: isKept(), onStop: instance.cleanup, parent, graceMs });
   parent.once('exit', instance.cleanup);
   child.on('exit', async (code, signal) => {
     await registered;
     instance.cleanup();
-    if (forceKillTimer) clearTimeout(forceKillTimer);
-    if (startAgain && code === START_AGAIN && !requestedSignal) endAs(await startAgain(), parent);
-    else endAs({ code, signal: requestedSignal ?? signal }, parent);
+    await stopping.ended();
+    const askedBy = stopping.askedBy();
+    if (startAgain && code === START_AGAIN && !askedBy) endAs(await startAgain(), parent);
+    else endAs({ code, signal: askedBy ?? signal }, parent);
   });
 }
 
@@ -250,6 +234,7 @@ async function launchNext(passthroughArgs) {
     process.exit(1);
   }
 
+  const startedAt = Date.now();
   const child = spawn(process.execPath, [...serverNodeArgs(instance.env), nextBin, ...nextArgs], {
     stdio: keeper || isKept() ? ['inherit', 'inherit', 'inherit', 'ipc'] : 'inherit',
     env: instance.env,
@@ -257,7 +242,7 @@ async function launchNext(passthroughArgs) {
   const registered = instance.register(child.pid).catch(() => {
     console.error('[FLUJO] Could not register private local instance discovery.');
   });
-  forwardNextShutdown(child, instance, registered, { startAgain: keeper?.keep });
+  forwardNextShutdown(child, instance, registered, { startedAt, startAgain: keeper?.keep });
 
   child.on('error', error => {
     console.error('[FLUJO] Failed to launch next:', error);

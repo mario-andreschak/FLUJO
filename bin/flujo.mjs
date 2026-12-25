@@ -38,7 +38,7 @@ import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } fr
 import { LinkToNowhereError, prepareRealFolder } from '../scripts/canonical-data-root.mjs';
 import { isKept, keep } from './keeper.mjs';
 import { launcherPort, nextFreePort } from './launcher-port.mjs';
-import { endProcessTree } from './process-tree.mjs';
+import { stopServerWithLauncher } from './server-stop.mjs';
 import { installedVersion, readJson, START_AGAIN, versionToStart } from './versions.mjs';
 
 const require = createRequire(import.meta.url);
@@ -234,6 +234,7 @@ catch (error) {
 if (process.platform === 'win32' && !instance.env.UV_THREADPOOL_SIZE) {
   instance.env.UV_THREADPOOL_SIZE = '16';
 }
+const startedAt = Date.now();
 const child = spawn(process.execPath, [...serverNodeArgs(instance.env), nextBin, ...nextArgs], {
   stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
   cwd: packageRoot,
@@ -244,51 +245,11 @@ const registered = instance.register(child.pid).catch(() => {
 });
 process.once('exit', instance.cleanup);
 
-/** Longer than the 20 seconds the server gives its tool servers to close (src/backend/init.ts). */
-const STOP_GRACE_MS = 25_000;
-
-let requestedSignal;
-let forceKillTimer;
 let openerTimer;
-
-function endServerAfterGrace() {
-  forceKillTimer ??= setTimeout(async () => {
-    await endProcessTree(child.pid);
-    child.kill('SIGKILL');
-  }, STOP_GRACE_MS);
-  forceKillTimer.unref();
-}
-
-function forwardShutdown(signal) {
-  requestedSignal ??= signal;
-  instance.cleanup();
-  if (openerTimer) clearTimeout(openerTimer);
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  if (process.platform === 'win32') askServerToStop();
-  else child.kill(signal);
-  endServerAfterGrace();
-}
-
-/** Windows ends a process at once when it is sent a signal, so its server is asked with a message. */
-function askServerToStop() {
-  if (child.connected) child.send({ type: 'flujo:stop' }, () => {});
-}
-
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-  process.on(signal, () => forwardShutdown(signal));
-}
-
-function stopWhenAsked() {
-  instance.cleanup();
-  if (child.exitCode !== null || child.signalCode !== null || forceKillTimer) return;
-  askServerToStop();
-  endServerAfterGrace();
-}
-
-if (desktop || kept) {
-  process.on('message', (message) => { if (message?.type === 'flujo:stop') stopWhenAsked(); });
-  process.once('disconnect', stopWhenAsked);
-}
+const stopping = stopServerWithLauncher(child, {
+  startedAt, hearsMessages: desktop || kept,
+  onStop: () => { instance.cleanup(); clearTimeout(openerTimer); },
+});
 if (desktop) void tellDesktop({ type: 'flujo:starting', url });
 
 child.on('error', (error) => {
@@ -299,10 +260,11 @@ child.on('error', (error) => {
 child.on('exit', async (code, signal) => {
   await registered;
   instance.cleanup();
-  if (forceKillTimer) clearTimeout(forceKillTimer);
-  if (openerTimer) clearTimeout(openerTimer);
-  if (startAgain && code === START_AGAIN && !requestedSignal) await endAs(await startAgain(false));
-  else await endAs({ code, signal: requestedSignal ?? signal });
+  clearTimeout(openerTimer);
+  await stopping.ended();
+  const askedBy = stopping.askedBy();
+  if (startAgain && code === START_AGAIN && !askedBy) await endAs(await startAgain(false));
+  else await endAs({ code, signal: askedBy ?? signal });
 });
 
 // --- browser auto-open (best-effort) ---------------------------------------

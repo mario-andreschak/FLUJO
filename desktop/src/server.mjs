@@ -11,7 +11,7 @@ export const TIMING = Object.freeze({
   watchMisses: 3,
   restartWaitsMs: [1_000, 5_000, 15_000],
   stableMs: 10 * 60_000,
-  // Longer than the 25 seconds bin/flujo.mjs gives the server before it ends it.
+  // Longer than the 25 seconds bin/server-stop.mjs gives the server before it ends it.
   stopMs: 30_000,
 });
 

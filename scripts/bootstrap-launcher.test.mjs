@@ -20,7 +20,7 @@ function fixture(t) {
     rmSync(root, { recursive: true, force: true });
   });
   const app = path.join(root, 'package');
-  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/process-tree.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs',
+  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/process-tree.mjs', 'bin/server-stop.mjs', 'bin/node-runtime.mjs', 'bin/keeper.mjs', 'bin/versions.mjs',
     'bin/app-node-runtime-preflight.mjs', 'bin/node-runtime-update.mjs', 'bin/node-heap.mjs',
     'bin/node-runtime-preflight.mjs', 'scripts/bootstrap-directory.mjs', 'scripts/launch-next.mjs',
     'scripts/local-instance.mjs', 'scripts/exposure-mode.mjs', 'scripts/canonical-data-root.mjs']) {
@@ -335,31 +335,38 @@ test('a tool that needs longer than ten seconds to close still saves its work, a
   assert.ok(existsSync(saved));
 });
 
-test('a server that does not react to the end of FLUJO is ended with the tools it started',
-  signalsReachTheLauncher, async (t) => {
+for (const entry of ['bin/flujo.mjs --no-open --port 43552', 'scripts/launch-next.mjs start -p 43552']) {
+  test(`${entry.split(' ')[0]} ends a server that does not react with the tools it started and their programs`, async (t) => {
     const f = fixture(t);
-    const entry = path.join(f.app, 'bin/flujo.mjs');
-    const source = readFileSync(entry, 'utf8');
+    const stop = path.join(f.app, 'bin/server-stop.mjs');
+    const source = readFileSync(stop, 'utf8');
     const impatient = source.replace(/(STOP_GRACE_MS = )[\d_]+/, '$1500');
     assert.notEqual(impatient, source);
-    writeFileSync(entry, impatient);
+    writeFileSync(stop, impatient);
     writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
+      const { spawn } = require('node:child_process');
       const deaf = "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);";
-      const tool = require('node:child_process').spawn(process.execPath, ['-e', deaf], { detached: true, stdio: 'ignore' });
+      const twoPrograms = "const { spawn } = require('node:child_process'); console.log([1, 2].map(() => spawn(process.execPath, ['-e', "
+        + JSON.stringify(deaf) + "], { detached: true, stdio: 'ignore', windowsHide: true }).pid).join(' '));";
+      const tool = spawn(process.execPath, ['-e', twoPrograms + deaf], { detached: true, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
       eval(deaf);
-      console.log('STARTED ' + process.pid + ' ' + tool.pid);
+      tool.stdout.once('data', (programs) => console.log('STARTED ' + process.pid + ' ' + tool.pid + ' ' + programs));
     `);
-    const launcher = spawn(process.execPath, ['bin/flujo.mjs', '--no-open', '--port', '43552'], {
-      cwd: f.app, env: f.env, stdio: ['ignore', 'pipe', 'inherit'],
+    const launcher = spawn(process.execPath, entry.split(' '), {
+      cwd: f.app, env: { ...f.env, FLUJO_KEPT: '1' }, stdio: ['ignore', 'pipe', 'inherit', 'ipc'], windowsHide: true,
     });
     let output = '';
     launcher.stdout.on('data', (data) => { output += data; });
-    while (!output.includes('STARTED')) await once(launcher.stdout, 'data');
-    const started = /STARTED (\d+) (\d+)/.exec(output).slice(1).map(Number);
+    while (!/STARTED .*\n/.test(output)) await once(launcher.stdout, 'data');
+    const started = /STARTED (.*)/.exec(output)[1].trim().split(' ').map(Number);
+    assert.equal(started.length, 4);
     const runs = (pid) => { try { return process.kill(pid, 0); } catch { return false; } };
     t.after(() => { for (const pid of started) if (runs(pid)) process.kill(pid, 'SIGKILL'); });
     const ended = once(launcher, 'exit');
-    launcher.kill('SIGTERM');
-    assert.deepEqual(await ended, [null, 'SIGTERM']);
+    if (process.platform === 'win32') launcher.send({ type: 'flujo:stop' });
+    else launcher.kill('SIGTERM');
+    const [, signal] = await ended;
+    if (process.platform !== 'win32') assert.equal(signal, 'SIGTERM');
     while (started.some(runs)) await delay(20);
   });
+}
