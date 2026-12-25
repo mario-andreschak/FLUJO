@@ -1,8 +1,9 @@
 import { watchConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { loadConversationMarks, newestMarks, type PersonMarks } from '@/backend/execution/flow/conversationMarks';
 import { isMachineId } from '@/backend/services/fleet/identity';
 import { followMachineMatters, machinesThatAsk, mattersOfMachine } from '@/backend/services/fleet/machineMatters';
 import { shownAppNames } from '@/backend/services/fleet/shownServerName';
-import { MISSING, machineInId, type ChatPageWord, type Matter, type MattersAnswer } from '@/shared/types/chatPage';
+import { chatOfEnd, MISSING, machineInId, type ChatPageWord, type Matter, type MattersAnswer } from '@/shared/types/chatPage';
 import type { ChangeTopic } from '@/shared/types/changes';
 import { createLogger } from '@/utils/logger';
 import { readAhead } from '@/utils/readAhead';
@@ -89,22 +90,26 @@ function lookWhenItChanges(news: MatterNews): void {
 
 const inTurn = <Value>(news: MatterNews, work: () => Promise<Value>): Promise<Value> => oneAfterTheOther(news.turns, 'look', work);
 
+function tell(news: MatterNews, opened: Matter[], closed: string[]): void {
+  const from = news.version;
+  news.version += 1;
+  for (const id of [...opened.map(matter => matter.id), ...closed]) news.changedAt.set(id, news.version);
+  if (news.loaded) for (const listener of [...news.listeners]) listener({ from, version: news.version, opened, closed });
+}
+
 /** Takes over what was read of a chat. */
 function take(news: MatterNews, chat: string, { matters: read, onlyHere }: OpenMatters): void {
   const now = new Map(read.map(matter => [matter.id, matter]));
   const opened = read.filter(matter => JSON.stringify(news.matters.get(matter.id)) !== JSON.stringify(matter));
   const closed = [...news.matters.keys()].filter(id => chatOfMatter(id) === chat && !now.has(id));
   if (!opened.length && !closed.length) return;
-  const from = news.version;
-  news.version += 1;
   for (const matter of opened) {
     news.matters.set(matter.id, matter);
     if (onlyHere === true || (onlyHere && onlyHere.has(matter.id))) news.onlyHere.add(matter.id);
     else news.onlyHere.delete(matter.id);
   }
   for (const id of closed) news.matters.delete(id);
-  for (const id of [...opened.map(matter => matter.id), ...closed]) news.changedAt.set(id, news.version);
-  if (news.loaded) for (const listener of [...news.listeners]) listener({ from, version: news.version, opened, closed });
+  tell(news, opened, closed);
 }
 
 async function readAll(news: MatterNews): Promise<void> {
@@ -184,6 +189,12 @@ async function openNews(): Promise<MatterNews> {
   return news;
 }
 
+/** With up to when this person has seen that a chat could not finish, here or on its machine. */
+const seenIn = (marks: PersonMarks) => (matter: Matter): Matter => {
+  const chat = chatOfEnd(matter.id);
+  return chat === undefined ? matter : { ...matter, seenAt: Math.max(marks.marks[chat]?.seenAt ?? marks.since, matter.seenAt ?? 0) };
+};
+
 const seenBy = (news: MatterNews, { personas, machines }: MatterViewer) => (id: string) =>
   machineInId(id) ? machines : personas || !news.onlyHere.has(id);
 
@@ -194,9 +205,11 @@ export async function listOpenMatters(viewer: MatterViewer): Promise<MattersAnsw
   const news = currentNews();
   await inTurn(news, () => readAll(news));
   const isSeen = seenBy(news, viewer);
+  const { version } = news;
+  const open = [...news.matters.values()];
   return {
-    version: news.version,
-    matters: [...news.matters.values()].filter(matter => isSeen(matter.id)).sort(longestWaitingFirst),
+    version,
+    matters: open.filter(matter => isSeen(matter.id)).sort(longestWaitingFirst).map(seenIn(await loadConversationMarks())),
   };
 }
 
@@ -212,6 +225,14 @@ export async function listMattersOfEveryWorkspace(viewer: MatterViewer): Promise
     }
   })));
   return { version: currentNews().version, matters: lists.flat() };
+}
+
+/** Returns the number at which it is told that somebody has seen these chats of linked machines. */
+export async function tellSeen(chats: ReadonlySet<string>): Promise<number> {
+  const news = await openNews();
+  const seen = [...news.matters.values()].filter(({ id }) => chats.has(chatOfEnd(id) ?? ''));
+  if (seen.length) tell(news, seen, []);
+  return news.version;
 }
 
 /** The number at which the last changes of these chats are in. */
@@ -237,12 +258,14 @@ export interface MatterView {
 export async function followMatters(viewer: MatterViewer): Promise<MatterView> {
   const news = await openNews();
   const isSeen = seenBy(news, viewer);
-  const seenOf = (word: MatterWord): MatterWord =>
-    ({ ...word, opened: word.opened.filter(matter => isSeen(matter.id)), closed: word.closed.filter(isSeen) });
+  const marks = await loadConversationMarks();
+  const seenOf = (word: MatterWord): MatterWord => ({
+    ...word, opened: word.opened.filter(matter => isSeen(matter.id)).map(seenIn(newestMarks(marks))), closed: word.closed.filter(isSeen),
+  });
   return {
     get version() { return news.version; },
     of: chat => [...news.matters.values()].filter(matter => isSeen(matter.id) && (matter.chat === chat || matter.helper === chat))
-      .sort(longestWaitingFirst),
+      .sort(longestWaitingFirst).map(seenIn(newestMarks(marks))),
     since(from) {
       if (from < news.firstVersion || from > news.version) return undefined;
       const changed = [...news.changedAt].flatMap(([id, at]) => at > from ? [id] : []);
@@ -253,9 +276,9 @@ export async function followMatters(viewer: MatterViewer): Promise<MatterView> {
       });
     },
     watch(listener) {
-      const tell = (word: MatterWord) => listener(seenOf(word));
-      news.listeners.add(tell);
-      return () => { news.listeners.delete(tell); };
+      const pass = (word: MatterWord) => listener(seenOf(word));
+      news.listeners.add(pass);
+      return () => { news.listeners.delete(pass); };
     },
   };
 }

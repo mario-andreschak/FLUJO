@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
-import type { ChatMarks } from '@/shared/types/chatPage';
+import { hasNoChatHere, type ChatMarks } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
 import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
@@ -118,7 +118,7 @@ export async function changeConversationMarks(
     for (const update of updates) patch(marks, update.id, update.marks);
     return { ...before, ...(takesOldPins ? { oldPinsTaken: true as const } : {}), marks };
   });
-  return touchConversationsInIndex(new Set([...oldPins, ...updates.map(update => update.id)]));
+  return touchConversationsInIndex(new Set([...oldPins, ...updates.map(update => update.id)].filter(id => !hasNoChatHere(id))));
 }
 
 /** Nobody needs marks of chats that are gone for good. */

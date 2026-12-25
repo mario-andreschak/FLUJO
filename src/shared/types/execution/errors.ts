@@ -1,4 +1,5 @@
 import type { FleetErrorText } from '@/shared/fleetModels';
+import type { ModelProvider } from '@/shared/types/model/provider';
 import type { StatisticsErrorClass } from '@/shared/types/statistics';
 
 /** Starts the message of a step whose AI model failed; the model's own reason follows it. */
@@ -26,6 +27,10 @@ export interface NormalizedChatError {
   httpStatus?: number;
   /** Provider-reported 'type', e.g. 'rate_limit_error'. */
   providerType?: string;
+  /** Whose AI it was, for "No credit left at OpenRouter". */
+  provider?: ModelProvider;
+  /** The app that did not answer, by its name. */
+  app?: string;
   /** Coarse classification reusing the existing 11-value statistics enum. */
   errorClass?: StatisticsErrorClass;
   /** Node the error occurred on/near, when known. */

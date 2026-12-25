@@ -1337,6 +1337,7 @@ export class ModelHandler {
           attemptProducedOutput = false;
           const attemptResult = await attempt(attemptMessages, attemptTools, attemptTemperature);
           discardedUsage.note(attemptResult);
+          if (!attemptResult.success && !model.fallbackPolicy) attemptResult.error.details = { provider: model.provider, ...attemptResult.error.details };
           if (attemptResult.success || isConversationDurabilityCode(attemptResult.error.code)) return attemptResult;
           if (singlePhysicalAttempt || getHarnessExecution()) return attemptResult;
 

@@ -722,7 +722,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
 
         if (!mcpResult.success) {
           log.error('Failed to process MCP nodes', { error: mcpResult.error });
-          throw new Error(`Failed to process MCP nodes: ${mcpResult.error.message}`);
+          const { error } = mcpResult;
+          throw Object.assign(new Error(`Failed to process MCP nodes: ${error.message}`),
+            'serverName' in error ? { details: { code: error.code, app: error.serverName } } : {});
         }
 
         availableTools = mcpResult.value.availableTools;

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import pick from 'lodash/pick';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { END_REASON } from '@/shared/types/chatPage';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { QuestionPrompt } from '@/shared/types/execution/events';
@@ -174,6 +175,6 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
     ...(state.meetingRoom?.from ? { meetingFrom: state.meetingRoom.from } : {}),
     ...(agentName && !isQuickChatFlowId(state.flowId) ? { agentName } : {}),
     ...(machine ? { machine } : {}),
-    ...(error ? { lastError: pick(error, 'message', 'code', 'errorClass', 'fleet') } : {}),
+    ...(error ? { lastError: pick(error, END_REASON) } : {}),
   };
 }

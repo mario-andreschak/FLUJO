@@ -2,10 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { areConversationIds } from '@/backend/execution/flow/conversationList';
 import { changeConversationMarks, isChatMarks } from '@/backend/execution/flow/conversationMarks';
-import type { ChatMarks } from '@/shared/types/chatPage';
+import { tellSeen } from '@/backend/services/pendingInputs/matterNews';
+import { machineInId, type ChatMarks } from '@/shared/types/chatPage';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
+
+const isOnMachine = (id: unknown): boolean => typeof id === 'string' && machineInId(id) !== undefined;
 
 async function PATCH_handler(request: NextRequest) {
   const locked = await assertUnlocked({ openai: true });
@@ -17,11 +20,13 @@ async function PATCH_handler(request: NextRequest) {
   const { updates, legacyPinnedIds = [] } = json.value as {
     updates?: Array<{ id: string; marks: ChatMarks }>; legacyPinnedIds?: string[];
   };
-  if (!Array.isArray(updates) || !areConversationIds(updates.map(update => update?.id))
+  if (!Array.isArray(updates) || !updates.every(update => areConversationIds([update?.id]) || isOnMachine(update?.id))
     || !updates.every(update => isChatMarks(update.marks)) || !areConversationIds(legacyPinnedIds)) {
     return NextResponse.json({ error: 'Invalid chat marks.' }, { status: 400 });
   }
-  return NextResponse.json({ at: { list: await changeConversationMarks(updates, legacyPinnedIds) } });
+  const list = await changeConversationMarks(updates, legacyPinnedIds);
+  const elsewhere = new Set(updates.map(({ id }) => id).filter(isOnMachine));
+  return NextResponse.json({ at: { list, ...(elsewhere.size ? { matters: await tellSeen(elsewhere) } : {}) } });
 }
 
 export const PATCH = withWorkspaceRoute(PATCH_handler);

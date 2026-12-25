@@ -4,10 +4,10 @@ import type { FlowInvocationSource } from './execution/invocation';
 
 /**
  * Persisted conversation-list sidecar version, shared by its writer and recovery.
- * Version 13 adds why a linked computer did not answer. Sidecars of
+ * Version 14 adds more about why a chat ended. Sidecars of
  * other versions are shown until their chat has been read again.
  */
-export const CONVERSATION_SUMMARY_VERSION = 13;
+export const CONVERSATION_SUMMARY_VERSION = 14;
 
 export type ConversationStatus = ChatRunStatus;
 
