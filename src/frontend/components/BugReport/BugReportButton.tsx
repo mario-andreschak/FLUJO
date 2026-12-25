@@ -229,7 +229,7 @@ export default function BugReportButton() {
                   size="small"
                 >
                   {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
-                </TextField>
+                </Field>
                 <Button
                   variant="outlined"
                   startIcon={enhancing ? <CircularProgress size={16} /> : <AutoFixHighIcon />}
