@@ -12,6 +12,8 @@ A plain sign-in page for installations where the operator has set up owner sign-
 - `owner-login-pair-first-owner`: "Pair the first owner" section with "Local pairing capability", a confirmation checkbox and "Pair owner"; afterwards "New owner credential" and a "I saved the credential…" button.
 - `owner-login-account-sign-in`: when sign-in for several people is on: heading "Sign in to FLUJO", "Name" and "Password" fields, "Sign in" and "Sign out" buttons, and the server's plain message when sign-in fails (for example "The name or password is not right."). On success the browser goes to the `returnTo` page, or to `/`.
 - `owner-login-account-gate`: when sign-in for several people is on and the browser is signed out, every other page shows "Sign in to open FLUJO." with a "Sign in" link to this page. A signed-in person with no workspace sees "You do not have a workspace yet. Ask an admin to give you one."
+- `owner-login-ended`: when the sign-in ends while a page is open, "Your sign-in has ended." covers it with "Name", "Password", "Sign in" and "Copy my text"; after signing in the same page goes on and saves what was typed. A person who may no longer open the workspace reads "You can no longer open <workspace>." with "To my workspace" and "Copy my text"; the page comes back by itself when they may again.
+- `owner-login-look-only`: a team viewer opens every page and reads "You can look here. Ask an owner of the team if you want to change something." on top; fields and switches are off.
 - `owner-login-gate`: when owner sign-in is required and missing, every other page shows "Sign in as the owner to open this workspace." with an "Owner sign in" link to this page.
 
 ## How to get to it (user POV)

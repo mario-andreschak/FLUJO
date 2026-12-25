@@ -1,0 +1,56 @@
+import { act, render, screen } from '@testing-library/react';
+import { Switch, TextField } from '@mui/material';
+import LookOnly, { ForOneself, LookOnlyNotice } from '@/frontend/access/LookOnly';
+import Needs from '@/frontend/access/Needs';
+import { MainButton } from '@/frontend/components/ui';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
+import type { WorkspaceRight } from '@/shared/types/accounts';
+
+const allow = (may?: WorkspaceRight[]) => knownWorkspaces.set([{ name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [], may }]);
+const LINE = 'You can look here. Ask an owner of the team if you want to change something.';
+
+const page = (
+  <LookOnly>
+    <LookOnlyNotice />
+    <TextField label="Task" />
+    <Switch slotProps={{ input: { 'aria-label': 'Is on' } }} />
+    <MainButton>Save</MainButton>
+    <MainButton href="/chat">Open</MainButton>
+    <ForOneself><TextField label="Search" /></ForOneself>
+    <Needs right="admin"><button>Make a backup</button></Needs>
+    <Needs right="admin" isShown><TextField label="Folders" /></Needs>
+  </LookOnly>
+);
+
+afterEach(() => act(() => allow()));
+
+it('shows a person who may only look everything, with fields and switches off and one line why', () => {
+  allow(['read']);
+  render(page);
+  expect(screen.getByText(LINE)).toBeInTheDocument();
+  expect(screen.getByLabelText('Task')).toBeDisabled();
+  expect(screen.getByRole('switch', { name: 'Is on' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(screen.getByRole('link', { name: 'Open' })).toBeEnabled();
+  expect(screen.getByLabelText('Search')).toBeEnabled();
+});
+
+it('puts the sentence who may in the place of what only an admin of the workspace may do', () => {
+  allow(['read', 'edit', 'run']);
+  render(page);
+  expect(screen.queryByText(LINE)).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Task')).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Make a backup' })).not.toBeInTheDocument();
+  expect(screen.getByText('Only the owner or an admin of this workspace may see and change this.')).toBeInTheDocument();
+  expect(screen.getByLabelText('Folders')).toBeDisabled();
+  expect(screen.getByText('Only the owner or an admin of this workspace may change this.')).toBeInTheDocument();
+});
+
+it('changes nothing where nobody signs in, and follows a right that is given later', () => {
+  allow(['read']);
+  render(page);
+  act(() => allow());
+  expect(screen.queryByText(LINE)).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Folders')).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Make a backup' })).toBeEnabled();
+});

@@ -69,6 +69,8 @@ export type TeamMemberState = typeof TEAM_MEMBER_STATES[number];
  */
 export const WORKSPACE_ACTIONS = ['read', 'edit', 'run', 'admin'] as const;
 export type WorkspaceAction = typeof WORKSPACE_ACTIONS[number];
+/** What a person may do from a workspace: its own actions, use the computer FLUJO runs on, change the whole installation. */
+export type WorkspaceRight = WorkspaceAction | 'host' | 'installation';
 
 /**
  * Every HTTP route has exactly one kind (see `routeCapabilities.ts`).

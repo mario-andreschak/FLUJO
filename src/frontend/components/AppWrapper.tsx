@@ -19,6 +19,8 @@ import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useMovedPresses } from '@/frontend/hooks/useMovedPresses';
 import AppLoading from './AppLoading';
 import { WORLD } from './ui/columnWidth';
+import AccessEnded from '@/frontend/access/AccessEnded';
+import LookOnly, { LookOnlyNotice } from '@/frontend/access/LookOnly';
 import MainButton from './ui/MainButton';
 import PageRoom from './ui/PageRoom';
 
@@ -166,9 +168,12 @@ function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode
       <div className="app-shell">
         <EncryptionAuthDialog />
         <AvatarPanelBridge />
-        <PageRoom below={<GlobalMcpAppsHost />}>
-          {isChatPage(pathname) ? <ChatStoreProvider>{page}</ChatStoreProvider> : page}
-        </PageRoom>
+        <LookOnly>
+          <PageRoom below={<GlobalMcpAppsHost />}>
+            {isChatPage(pathname) ? <ChatStoreProvider>{page}</ChatStoreProvider> : page}
+          </PageRoom>
+        </LookOnly>
+        <AccessEnded />
       </div>
     );
   }
@@ -182,25 +187,29 @@ function LocalizedAppShell({ children, isHeldBack }: { children: React.ReactNode
       >
         {t('shell.skipToContent')}
       </Link>
-      <ChatFrame
-        above={(
-          <>
-            {isHeldBack && <HeldBackNotice />}
-            <StorageNotice />
-            <RenewedNotice />
-            <WorkspaceElsewhereNotice />
-          </>
-        )}
-        below={<GlobalMcpAppsHost />}
-      >
-        {!isWorld && <LivingWorldGate />}
-        {page}
-        <EncryptionAuthDialog />
-        <UsageSignal />
-        <ChatNotifier />
-        {!isWorld && <TourOverlay />}
-        {!isWorld && <BigTutorialOverlay />}
-      </ChatFrame>
+      <LookOnly>
+        <ChatFrame
+          above={(
+            <>
+              <LookOnlyNotice />
+              {isHeldBack && <HeldBackNotice />}
+              <StorageNotice />
+              <RenewedNotice />
+              <WorkspaceElsewhereNotice />
+            </>
+          )}
+          below={<GlobalMcpAppsHost />}
+        >
+          {!isWorld && <LivingWorldGate />}
+          {page}
+          <EncryptionAuthDialog />
+          <UsageSignal />
+          <ChatNotifier />
+          {!isWorld && <TourOverlay />}
+          {!isWorld && <BigTutorialOverlay />}
+        </ChatFrame>
+        <AccessEnded />
+      </LookOnly>
     </div>
   );
 }

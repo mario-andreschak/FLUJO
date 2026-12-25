@@ -63,12 +63,9 @@ export const WORKSPACE_QUERY_PARAM = 'workspace';
 export const WORKSPACE_HEADER = 'x-flujo-workspace';
 
 export class WorkspaceRequestError extends Error {
-  readonly status: number;
-
-  constructor(message: string, status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
     this.name = 'WorkspaceRequestError';
-    this.status = status;
   }
 }
 
@@ -120,13 +117,13 @@ export async function resolveWorkspace(request: Request): Promise<string> {
     );
   }
   if (!(await workspaceExists(workspace))) {
-    throw new WorkspaceRequestError(`Unknown workspace: ${workspace}`, 404);
+    throw new WorkspaceRequestError(`Unknown workspace: ${workspace}`, 404, 'UNKNOWN_WORKSPACE');
   }
   return workspace;
 }
 
 function errorResponse(error: WorkspaceRequestError): Response {
-  return new Response(JSON.stringify({ error: error.message }), {
+  return new Response(JSON.stringify({ error: error.message, code: error.code }), {
     status: error.status,
     headers: {
       'Content-Type': 'application/json',

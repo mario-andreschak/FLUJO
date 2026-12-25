@@ -76,7 +76,7 @@ const DENIAL_MESSAGES: Readonly<Record<Exclude<AccessDenial, 'not-found'>, { err
 
 /** Exactly what `withWorkspace` answers for a workspace that does not exist, so guessing reveals nothing. */
 export function unknownWorkspaceResponse(workspace: string): Response {
-  return new Response(JSON.stringify({ error: `Unknown workspace: ${workspace}` }), {
+  return new Response(JSON.stringify({ error: `Unknown workspace: ${workspace}`, code: 'UNKNOWN_WORKSPACE' }), {
     status: 404, headers: { 'Content-Type': 'application/json' },
   });
 }

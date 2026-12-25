@@ -14,7 +14,8 @@ interface DiscoveryResponse {
 }
 
 export type DiscoveryOutcome =
-  | { kind: 'ready'; names: Set<string> }
+  /** `person`: who is signed in, where people have their own accounts. */
+  | { kind: 'ready'; names: Set<string>; person?: string }
   | { kind: 'owner-auth' }
   /** Multi-user mode is on and this browser is not signed in. */
   | { kind: 'account-sign-in' }
@@ -44,7 +45,7 @@ export function pauseAfterFailure(failures: number): number {
   return Math.min(FIRST_PAUSE_MS * 2 ** Math.max(0, failures - 1), LONGEST_PAUSE_MS);
 }
 
-async function readPayload(response: DiscoveryResponse): Promise<{ workspaces?: WorkspaceInfo[]; code?: unknown; error?: unknown } | null> {
+async function readPayload(response: DiscoveryResponse): Promise<{ workspaces?: WorkspaceInfo[]; person?: string; code?: unknown; error?: unknown } | null> {
   try {
     const payload: unknown = await response.json();
     return payload && typeof payload === 'object' ? payload : null;
@@ -106,7 +107,7 @@ export async function discoverWorkspaces({
       const workspaces = (Array.isArray(payload.workspaces) ? payload.workspaces : [])
         .filter((item) => isValidWorkspaceName(item?.name));
       if (workspaces.length) knownWorkspaces.set(workspaces);
-      return { kind: 'ready', names: new Set(workspaces.map(({ name }) => name)) };
+      return { kind: 'ready', names: new Set(workspaces.map(({ name }) => name)), ...(payload.person ? { person: payload.person } : {}) };
     } catch {
       failures += 1;
       failingSince ??= now();

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Autocomplete, Box, Stack, Typography } from '@mui/material';
 import SchemaParamsForm from '@/frontend/components/shared/SchemaParamsForm';
 import { Field, QuietButton } from '@/frontend/components/ui';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useAnswer } from '@/frontend/hooks/useAnswer';
 import { mcpService } from '@/frontend/services/mcp';
@@ -60,6 +61,7 @@ async function toolsOf(app: string): Promise<Tool[]> {
 /** Asks a tool of an app again and again and starts when it answers something new. */
 export default function AppChangeStart({ config, onChange }: AppChangeStartProps) {
   const { t } = useI18n();
+  const isLookOnly = useIsLookOnly();
   const { serverName, toolName } = config;
   const offer = useAnswer(serverName || undefined, () => toolsOf(serverName));
   const tools = offer.answer;
@@ -69,7 +71,7 @@ export default function AppChangeStart({ config, onChange }: AppChangeStartProps
     <Stack spacing={1.5}>
       <AppField app={serverName} offer={offer} onPick={app => onChange({ ...config, serverName: app, toolName: '', args: {} })} />
       <Autocomplete
-        disabled={!serverName}
+        disabled={!serverName || isLookOnly}
         loading={!tools && !offer.isFailed}
         loadingText={t('common.loading')}
         noOptionsText={t(offer.isFailed ? 'automations.plan.notRead' : 'ui.list.nothingFound')}

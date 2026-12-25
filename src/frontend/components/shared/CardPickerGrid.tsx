@@ -18,6 +18,7 @@ import StickySearchBar from './StickySearchBar';
 import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
 import { CardGroup } from '@/utils/shared/cardGrouping';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ForOneself } from '@/frontend/access/LookOnly';
 
 export interface CardPickerColumns {
   xs?: number;
@@ -297,22 +298,24 @@ const CardPickerGrid: React.FC<CardPickerGridProps> = ({
   );
 
   const searchField = searchable ? (
-    <TextField
-      placeholder={resolvedSearchPlaceholder}
-      variant="outlined"
-      size="small"
-      fullWidth
-      value={effectiveTerm}
-      onChange={(e) => handleSearch(e.target.value)}
-      inputRef={setSearchInputRef}
-      slotProps={{ input: {
-        startAdornment: (
-          <InputAdornment position="start">
-            <SearchIcon fontSize="small" />
-          </InputAdornment>
-        ),
-      }, htmlInput: { 'aria-label': resolvedSearchPlaceholder } }}
-    />
+    <ForOneself>
+      <TextField
+        placeholder={resolvedSearchPlaceholder}
+        variant="outlined"
+        size="small"
+        fullWidth
+        value={effectiveTerm}
+        onChange={(e) => handleSearch(e.target.value)}
+        inputRef={setSearchInputRef}
+        slotProps={{ input: {
+          startAdornment: (
+            <InputAdornment position="start">
+              <SearchIcon fontSize="small" />
+            </InputAdornment>
+          ),
+        }, htmlInput: { 'aria-label': resolvedSearchPlaceholder } }}
+      />
+    </ForOneself>
   ) : null;
 
   // #372: sticky wrapper carries the `mb: 2` spacing the plain TextField used to own.

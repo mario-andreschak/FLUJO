@@ -7,6 +7,7 @@ import {
 } from '@/utils/storage';
 import { isSecretEnvVar } from '@/utils/shared/common';
 import { createLogger } from '@/utils/logger';
+import { mayNow } from '@/frontend/access/rights';
 import { Settings } from '@/shared/types/storage/storage';
 import { createDefaultSettings } from '@/shared/config/defaultSettings';
 import {
@@ -34,7 +35,6 @@ interface StorageContextType {
   deleteGlobalEnvVar: (key: string) => Promise<void>;
   encryptValue: (value: string, password?: string) => Promise<string | null>;
   decryptValue: (encryptedValue: string, password?: string) => Promise<string | null>;
-  isUserEncryptionEnabled: () => Promise<boolean>;
   isLoading: boolean; // Loading state
   settings: Settings; // Application settings
   /**
@@ -69,7 +69,6 @@ const StorageContext = createContext<StorageContextType>({
   deleteGlobalEnvVar: async () => {},
   encryptValue: async () => null,
   decryptValue: async () => null,
-  isUserEncryptionEnabled: async () => false,
   isLoading: true,
   settings: createDefaultSettings(),
   settingsHydrated: false,
@@ -91,15 +90,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const isEncryptionInitialized = useCallback(async (): Promise<boolean> => {
     log.debug('isEncryptionInitialized: Entering method');
     try {
-      const response = await fetch('/api/encryption/secure', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'check_initialized'
-        }),
-      });
+      const response = await fetch('/api/encryption/secure');
 
       if (!response.ok) {
         throw new Error('Failed to check encryption status');
@@ -246,7 +237,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
       const data = await response.json();
       const loadedSettings = data.value ?? defaultSettings;
-      if (data.value == null) {
+      if (data.value == null && mayNow('edit')) {
         // Persist fresh-install defaults so backend-only feature checks see the
         // same values as the settings UI. Existing settings are never merged or
         // rewritten here, preserving every prior explicit choice.
@@ -286,8 +277,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         void makeSureFlujoStarts();
         
         // First ensure encryption is initialized
-        const isEncryptionInit = await isEncryptionInitialized();
-        if (!isEncryptionInit) {
+        if (mayNow('edit') && !await isEncryptionInitialized()) {
           // Initialize default encryption
           await fetch('/api/encryption/secure', {
             method: 'POST',
@@ -387,31 +377,6 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     
     // For backward compatibility, return null instead of throwing an error
     return null;
-  }, []);
-
-  const isUserEncryptionEnabled = useCallback(async (): Promise<boolean> => {
-    log.debug('isUserEncryptionEnabled: Entering method');
-    try {
-      const response = await fetch('/api/encryption/secure', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'check_user_encryption'
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to check user encryption status');
-      }
-
-      const data = await response.json();
-      return data.userEncryption === true;
-    } catch (error) {
-      log.warn('isUserEncryptionEnabled: Failed to check user encryption status:', error);
-      return false;
-    }
   }, []);
 
   const setGlobalEnvVars = useCallback(async (
@@ -547,7 +512,6 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         deleteGlobalEnvVar,
         encryptValue,
         decryptValue,
-        isUserEncryptionEnabled,
         isLoading: !isHydrated,
         settings,
         settingsHydrated,

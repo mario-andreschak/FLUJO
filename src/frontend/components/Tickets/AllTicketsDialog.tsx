@@ -34,6 +34,7 @@ import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { ForOneself } from '@/frontend/access/LookOnly';
 
 const log = createLogger('frontend/components/Tickets/AllTicketsDialog');
 
@@ -161,46 +162,48 @@ export function AllTicketsDialog({ open, initialLabel, onAsk, onClose, onChanged
               {t('tickets.untrustedHint')}
             </Typography>
 
-            <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1 }}>
-              <TextField
-                size="small"
-                sx={{ flex: 1 }}
-                placeholder={t('tickets.search.placeholder')}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                slotProps={{ htmlInput: { 'aria-label': t('tickets.search.placeholder') }, input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchIcon fontSize="small" />
-                    </InputAdornment>
-                  ),
-                } }}
-              />
-              <ToggleButtonGroup
-                size="small"
-                exclusive
-                value={status}
-                aria-label={t('tickets.filter.status')}
-                onChange={(_event, value) => value && setStatus(value as StatusFilter)}
-              >
-                <ToggleButton value="all">{t('tickets.filter.all')}</ToggleButton>
-                <ToggleButton value="open">{t('tickets.filter.open')}</ToggleButton>
-                <ToggleButton value="done">{t('tickets.filter.done')}</ToggleButton>
-              </ToggleButtonGroup>
-              <FormControl size="small" sx={{ minWidth: 150 }}>
-                <Select
-                  displayEmpty
-                  value={labelOptions.some(([option]) => option === label) ? label : ''}
-                  onChange={(event) => setLabel(event.target.value)}
-                  inputProps={{ 'aria-label': t('tickets.filter.label') }}
+            <ForOneself>
+              <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 1 }}>
+                <TextField
+                  size="small"
+                  sx={{ flex: 1 }}
+                  placeholder={t('tickets.search.placeholder')}
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  slotProps={{ htmlInput: { 'aria-label': t('tickets.search.placeholder') }, input: {
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <SearchIcon fontSize="small" />
+                      </InputAdornment>
+                    ),
+                  } }}
+                />
+                <ToggleButtonGroup
+                  size="small"
+                  exclusive
+                  value={status}
+                  aria-label={t('tickets.filter.status')}
+                  onChange={(_event, value) => value && setStatus(value as StatusFilter)}
                 >
-                  <MenuItem value="">{t('tickets.filter.allLabels')}</MenuItem>
-                  {labelOptions.map(([option, text]) => (
-                    <MenuItem key={option} value={option}>{text}</MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </Stack>
+                  <ToggleButton value="all">{t('tickets.filter.all')}</ToggleButton>
+                  <ToggleButton value="open">{t('tickets.filter.open')}</ToggleButton>
+                  <ToggleButton value="done">{t('tickets.filter.done')}</ToggleButton>
+                </ToggleButtonGroup>
+                <FormControl size="small" sx={{ minWidth: 150 }}>
+                  <Select
+                    displayEmpty
+                    value={labelOptions.some(([option]) => option === label) ? label : ''}
+                    onChange={(event) => setLabel(event.target.value)}
+                    inputProps={{ 'aria-label': t('tickets.filter.label') }}
+                  >
+                    <MenuItem value="">{t('tickets.filter.allLabels')}</MenuItem>
+                    {labelOptions.map(([option, text]) => (
+                      <MenuItem key={option} value={option}>{text}</MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Stack>
+            </ForOneself>
 
             <Stack direction="row" sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}>
               <FormControlLabel

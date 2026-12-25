@@ -18,6 +18,7 @@ import { migrateLegacyBrowserWorkspaceContent } from '@/frontend/utils/workspace
 import { discoverWorkspaces, fallbackWorkspace } from '@/frontend/utils/workspaceDiscovery';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import AppLoading from './AppLoading';
+import { startAccessWatch } from '@/frontend/access/accessWatch';
 
 interface BootstrapError {
   key: TranslationKey;
@@ -131,6 +132,7 @@ export default function WorkspaceBootstrap({ children, fallback = null, isHeldBa
       if (pageRequest.kind === 'valid') {
         rememberLinkWorkspace(requested);
       }
+      startAccessWatch(outcome.person);
       setStatus('ready');
     })();
 

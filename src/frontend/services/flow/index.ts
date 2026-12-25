@@ -67,12 +67,12 @@ export interface FlowDeleteResult {
 }
 
 export class AnswerError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  constructor(message: string, readonly status: number, readonly code?: string) { super(message); }
 }
 
 async function readAnswer<T>(response: Response): Promise<T> {
-  const data = await response.json().catch(() => null) as (T & { error?: string }) | null;
-  if (!response.ok || data === null) throw new AnswerError(data?.error ?? response.statusText, response.status);
+  const data = await response.json().catch(() => null) as (T & { error?: string; code?: string }) | null;
+  if (!response.ok || data === null) throw new AnswerError(data?.error ?? response.statusText, response.status, data?.code);
   return data;
 }
 

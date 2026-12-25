@@ -5,6 +5,7 @@ import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
 import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import { visuallyHidden } from '@mui/utils';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { isPartOfWord, isSendKey } from '@/frontend/utils/keyboard';
@@ -70,12 +71,16 @@ export interface MessageBoxProps {
   onOpenDetails?: (part: AlongsidePart) => void;
 }
 
-/** Where the person writes. It is never locked: not while the agent works, not while the chat loads, not offline. */
+/**
+ * Where the person writes. It is never locked: not while the agent works, not while the chat loads, not offline.
+ * Somebody who may only look has no box; what they typed before stays readable.
+ */
 export function MessageBox({
   ref, chatId, setup, onChange, renderChoices, isLooking = false, onStarted, onOpenChat, onMoved, onNoAnswerer,
   onOpenDetails,
 }: MessageBoxProps) {
   const { t } = useI18n();
+  const isLookOnly = useIsLookOnly();
   const store = useChatActions();
   const listId = useId();
   const box = chatId ?? NEW_CHAT;
@@ -213,75 +218,77 @@ export function MessageBox({
         {chatId !== undefined && <Alongside chatId={chatId} onOpen={onOpenDetails} />}
         {chatId !== undefined && <WaitingMessages chatId={chatId} onEdit={edit} onTakeBack={takeBack} onGone={comeBack} />}
       </div>
-      <div className={styles.box} data-tour="chat-input" data-dropping={isDropping || undefined}>
-        {suggestions.isOpen && <Suggestions id={listId} options={suggestions.options} marked={index} onMark={mark} />}
-        <Files box={box} files={files} nameOfPastedText={nameOfPastedText} onIntoText={file => void putIntoText(file)} onRemoved={comeBack} />
-        <SkillChips
-          skills={draft?.skills ?? []}
-          onRemove={key => {
-            store.changeDraft(box, { skills: draft?.skills?.filter(skill => skill.key !== key) });
-            comeBack();
-          }}
-        />
-        <BoxText
-          {...boxText.fieldProps}
-          aria-label={t('chat.box.message')}
-          aria-autocomplete="list"
-          aria-controls={suggestions.isOpen ? listId : undefined}
-          aria-activedescendant={suggestions.isOpen && index >= 0 ? optionId(listId, index) : undefined}
-          placeholder={t(isWorking ? 'chat.box.placeholderWorking' : 'chat.box.placeholder')}
-          onKeyDown={press}
-          onPaste={paste}
-        />
-        <div className={styles.tools}>
-          <PlusMenu
-            onFiles={added => {
-              addFiles(added);
+      {isLookOnly ? text.trim() && <div className={styles.box}><BoxText {...boxText.fieldProps} aria-label={t('chat.box.message')} readOnly /></div> : (
+        <div className={styles.box} data-tour="chat-input" data-dropping={isDropping || undefined}>
+          {suggestions.isOpen && <Suggestions id={listId} options={suggestions.options} marked={index} onMark={mark} />}
+          <Files box={box} files={files} nameOfPastedText={nameOfPastedText} onIntoText={file => void putIntoText(file)} onRemoved={comeBack} />
+          <SkillChips
+            skills={draft?.skills ?? []}
+            onRemove={key => {
+              store.changeDraft(box, { skills: draft?.skills?.filter(skill => skill.key !== key) });
               comeBack();
             }}
-            onBegin={picks.begin}
-            onFolder={() => setChooser('folder')}
-            onLevel={() => setChooser('level')}
-            onClosed={comeBack}
           />
-          {setup && (
-            <>
-              <Chooser
-                {...choice('answerer')}
-                label={t('chat.box.whoAnswers')}
-                tour="chat-answerer"
-                value={setup.answerer.name || t(isLooking ? 'chat.start.looking' : 'chat.setup.chooseAi')}
-                isMissing={isMissing}
-              />
-              <Chooser
-                {...choice('folder')}
-                className={styles.onlyWide}
-                label={t('chat.box.folder')}
-                value={setup.folder?.name ?? t('chat.box.noFolder')}
-                icon={<FolderOpenRounded />}
-              />
-              <Chooser
-                {...choice('level')}
-                className={styles.onlyWide}
-                label={t('chat.box.level')}
-                value={t(`chat.box.level.${setup.level}`)}
-                icon={<ShieldOutlined />}
-              />
-            </>
-          )}
-          <span className={styles.space} />
-          {isWorking && !isEmpty && recorder.state === 'idle' && <WhenChoice when={when} onChoose={setWhen} onClosed={comeBack} />}
-          <Voice recorder={recorder} />
-          <SendButton
-            stops={isWorking && isEmpty}
-            isStopping={isStopping}
-            isEmpty={isEmpty}
-            onSend={send}
-            onStop={() => { if (chatId !== undefined) void store.stopChat(chatId); }}
+          <BoxText
+            {...boxText.fieldProps}
+            aria-label={t('chat.box.message')}
+            aria-autocomplete="list"
+            aria-controls={suggestions.isOpen ? listId : undefined}
+            aria-activedescendant={suggestions.isOpen && index >= 0 ? optionId(listId, index) : undefined}
+            placeholder={t(isWorking ? 'chat.box.placeholderWorking' : 'chat.box.placeholder')}
+            onKeyDown={press}
+            onPaste={paste}
           />
+          <div className={styles.tools}>
+            <PlusMenu
+              onFiles={added => {
+                addFiles(added);
+                comeBack();
+              }}
+              onBegin={picks.begin}
+              onFolder={() => setChooser('folder')}
+              onLevel={() => setChooser('level')}
+              onClosed={comeBack}
+            />
+            {setup && (
+              <>
+                <Chooser
+                  {...choice('answerer')}
+                  label={t('chat.box.whoAnswers')}
+                  tour="chat-answerer"
+                  value={setup.answerer.name || t(isLooking ? 'chat.start.looking' : 'chat.setup.chooseAi')}
+                  isMissing={isMissing}
+                />
+                <Chooser
+                  {...choice('folder')}
+                  className={styles.onlyWide}
+                  label={t('chat.box.folder')}
+                  value={setup.folder?.name ?? t('chat.box.noFolder')}
+                  icon={<FolderOpenRounded />}
+                />
+                <Chooser
+                  {...choice('level')}
+                  className={styles.onlyWide}
+                  label={t('chat.box.level')}
+                  value={t(`chat.box.level.${setup.level}`)}
+                  icon={<ShieldOutlined />}
+                />
+              </>
+            )}
+            <span className={styles.space} />
+            {isWorking && !isEmpty && recorder.state === 'idle' && <WhenChoice when={when} onChoose={setWhen} onClosed={comeBack} />}
+            <Voice recorder={recorder} />
+            <SendButton
+              stops={isWorking && isEmpty}
+              isStopping={isStopping}
+              isEmpty={isEmpty}
+              onSend={send}
+              onStop={() => { if (chatId !== undefined) void store.stopChat(chatId); }}
+            />
+          </div>
+          {isDropping && <div className={styles.dropHere} aria-hidden="true">{t('chat.box.dropHere')}</div>}
         </div>
-        {isDropping && <div className={styles.dropHere} aria-hidden="true">{t('chat.box.dropHere')}</div>}
-      </div>
+      )}
       <div role="status" style={visuallyHidden}>{troubles || announcement}</div>
     </div>
   );

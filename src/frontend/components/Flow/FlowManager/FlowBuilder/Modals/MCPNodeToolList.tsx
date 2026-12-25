@@ -32,6 +32,7 @@ import {
   MCPToolUsesBehaviorDefaults,
   type MCPToolSectionKey,
 } from './mcpToolPresentation';
+import { ForOneself } from '@/frontend/access/LookOnly';
 
 interface MCPNodeToolListProps {
   tools: MCPToolResponse[];
@@ -137,21 +138,23 @@ const MCPNodeToolList: React.FC<MCPNodeToolListProps> = ({
         </Typography>
       </Box>
 
-      <TextField
-        fullWidth
-        size="small"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-        placeholder={t('flows.mcpNode.searchTools')}
-        slotProps={{ htmlInput: { 'aria-label': t('flows.mcpNode.searchTools') }, input: {
-          startAdornment: (
-            <InputAdornment position="start">
-              <SearchIcon fontSize="small" />
-            </InputAdornment>
-          ),
-        } }}
-        sx={{ mb: 2 }}
-      />
+      <ForOneself>
+        <TextField
+          fullWidth
+          size="small"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder={t('flows.mcpNode.searchTools')}
+          slotProps={{ htmlInput: { 'aria-label': t('flows.mcpNode.searchTools') }, input: {
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchIcon fontSize="small" />
+              </InputAdornment>
+            ),
+          } }}
+          sx={{ mb: 2 }}
+        />
+      </ForOneself>
 
       {filteredTools.length === 0 ? (
         <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>

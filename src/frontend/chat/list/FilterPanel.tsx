@@ -11,6 +11,7 @@ import type { GroupBy } from './listEntries';
 import type { ListFilter, ListView } from './listView';
 import { startOfDay } from '../store/timeWords';
 import { sourceName } from './rowFacts';
+import { ForOneself } from '@/frontend/access/LookOnly';
 
 type Choice = readonly [value: string, name: string];
 
@@ -184,17 +185,19 @@ export function FilterPanel({ anchor, view, onClose }: {
 }) {
   const { t } = useI18n();
   return (
-    <Popover
-      open={Boolean(anchor)}
-      anchorEl={anchor}
-      onClose={onClose}
-      anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-      slotProps={{
-        paper: { role: 'dialog', 'aria-label': t('chat.list.filter.title'), sx: { p: 2, width: 'min(320px, calc(100vw - 32px))' } },
-      }}
-    >
-      <Typography component="h2" variant="h3" sx={{ mb: 1.5 }}>{t('chat.list.filter.title')}</Typography>
-      <FilterFields view={view} />
-    </Popover>
+    <ForOneself>
+      <Popover
+        open={Boolean(anchor)}
+        anchorEl={anchor}
+        onClose={onClose}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+        slotProps={{
+          paper: { role: 'dialog', 'aria-label': t('chat.list.filter.title'), sx: { p: 2, width: 'min(320px, calc(100vw - 32px))' } },
+        }}
+      >
+        <Typography component="h2" variant="h3" sx={{ mb: 1.5 }}>{t('chat.list.filter.title')}</Typography>
+        <FilterFields view={view} />
+      </Popover>
+    </ForOneself>
   );
 }

@@ -28,6 +28,7 @@ import type { MeetingSummary } from '@/shared/types/meeting';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import MeetingStatusChip from './MeetingStatusChip';
 import { meetingTitle } from './meetingWords';
+import { ForOneself } from '@/frontend/access/LookOnly';
 
 interface MeetingListProps {
   meetings: MeetingSummary[];
@@ -45,11 +46,13 @@ export default function MeetingList({ meetings: all, loading, onSelect, onCreate
   const secondOpinions = all.filter(({ mode }) => mode === 'consult').length;
   const meetings = withSecondOpinions ? all : all.filter(({ mode }) => mode !== 'consult');
   const secondOpinionsSwitch = secondOpinions > 0 && (
-    <FormControlLabel
-      sx={{ ml: 'auto', mr: 0 }}
-      control={<Switch size="small" checked={withSecondOpinions} onChange={(event) => setWithSecondOpinions(event.target.checked)} />}
-      label={<Typography variant="body2">{t('meetings.list.secondOpinions', { count: secondOpinions })}</Typography>}
-    />
+    <ForOneself>
+      <FormControlLabel
+        sx={{ ml: 'auto', mr: 0 }}
+        control={<Switch size="small" checked={withSecondOpinions} onChange={(event) => setWithSecondOpinions(event.target.checked)} />}
+        label={<Typography variant="body2">{t('meetings.list.secondOpinions', { count: secondOpinions })}</Typography>}
+      />
+    </ForOneself>
   );
 
   if (loading) {
