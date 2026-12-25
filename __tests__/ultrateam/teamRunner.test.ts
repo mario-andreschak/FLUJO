@@ -3,6 +3,8 @@ import { contentDigest } from 'flujo-factory/workflows';
 import type { UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
 import { board } from './fakeFactoryTeam';
 
+// The accounts file on disk is no part of the steps this suite counts; appUse and teamGatesRealBoard ask it for real.
+jest.mock('@/backend/services/accounts/hostAccess', () => ({ ...jest.requireActual<object>('@/backend/services/accounts/hostAccess'), mayStartHostProgram: async () => true }));
 jest.mock('flujo-factory/team', () => jest.requireActual('./fakeFactoryTeam'), { virtual: true });
 
 const startHelper = jest.fn();
