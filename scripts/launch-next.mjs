@@ -24,13 +24,16 @@
 import '../bin/app-node-runtime-preflight.mjs';
 import { spawn } from 'node:child_process';
 import process from 'node:process';
-import { pathToFileURL } from 'node:url';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import nextEnv from '@next/env';
 import { loadBootstrapEnvironment } from './bootstrap-directory.mjs';
 import { applyExposureRuntimeEnv, withExposureHostname } from './exposure-mode.mjs';
 import { prepareLocalInstance, withLocalInstanceHostname, privateStorageFailureStage } from './local-instance.mjs';
+import { isKept, keep } from '../bin/keeper.mjs';
 import { withScaledHeap } from '../bin/node-heap.mjs';
+import { installedVersion, START_AGAIN, versionToStart } from '../bin/versions.mjs';
 
 const require = createRequire(import.meta.url);
 const { loadEnvConfig } = nextEnv;
@@ -130,42 +133,80 @@ function withPort(args) {
   return hasPort ? [...args] : [...args, '-p', portFromNextArgs(args)];
 }
 
-/** Forward native launcher shutdown and remove only this launch's registration. */
-export function forwardNextShutdown(child, instance, registered, { parent = process, graceMs = 10_000 } = {}) {
+/** Ends as the FLUJO it stands for: on Mac and Linux with the same signal, on Windows with a number. */
+function endAs({ code, signal }, parent = process) {
+  if (!signal || parent.platform === 'win32') {
+    parent.exit(code ?? (signal ? 1 : 0));
+    return;
+  }
+  parent.removeAllListeners(signal);
+  parent.kill(parent.pid, signal);
+}
+
+/**
+ * Forward native launcher shutdown and remove only this launch's registration.
+ * `startAgain` starts the version the server asked for when it ended, and says how that one ended.
+ */
+export function forwardNextShutdown(child, instance, registered, { parent = process, graceMs = 10_000, startAgain } = {}) {
   let requestedSignal;
   let forceKillTimer;
   const forwardShutdown = (signal) => {
     requestedSignal ??= signal;
     instance.cleanup();
     if (child.exitCode !== null || child.signalCode !== null) return;
-    try { child.kill(signal); } catch { child.kill(); }
+    // Windows ends a process at once when it is sent a signal, so its server is asked with a message.
+    if (parent.platform === 'win32' && child.connected) child.send({ type: 'flujo:stop' }, () => {});
+    else child.kill(signal);
     forceKillTimer ??= setTimeout(() => {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     }, graceMs);
     forceKillTimer.unref();
   };
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) parent.on(signal, () => forwardShutdown(signal));
+  if (isKept()) {
+    parent.on('message', (message) => { if (message?.type === 'flujo:stop') forwardShutdown('SIGTERM'); });
+    parent.once('disconnect', () => forwardShutdown('SIGTERM'));
+  }
   parent.once('exit', instance.cleanup);
   child.on('exit', async (code, signal) => {
     await registered;
     instance.cleanup();
     if (forceKillTimer) clearTimeout(forceKillTimer);
-    const exitSignal = requestedSignal ?? signal;
-    if (exitSignal && parent.platform !== 'win32') {
-      parent.removeAllListeners(exitSignal);
-      parent.kill(parent.pid, exitSignal);
-      return;
-    }
-    parent.exit(code ?? (exitSignal ? 1 : 0));
+    if (startAgain && code === START_AGAIN && !requestedSignal) endAs(await startAgain(), parent);
+    else endAs({ code, signal: requestedSignal ?? signal }, parent);
   });
+}
+
+/** The keeper of a Git copy that was built and started with `npm start`, with a port of its own at most. */
+function keeperOf(args, givenEnvironment) {
+  const root = process.cwd();
+  const port = portFromNextArgs(args);
+  if (args[0] !== 'start' || process.env.FLUJO_CONTAINER || process.env.FLUJO_WORKER_MODE === '1') return undefined;
+  if (args.slice(1).some((arg, index) => !/^(-p|--port|--port=\d+)$/.test(arg) && !/^(-p|--port)$/.test(args[index]))) return undefined;
+  const installed = { ...installedVersion(root), isGitCopy: true, command: [fileURLToPath(import.meta.url), 'start', '-p', port] };
+  const told = { FLUJO_KEPT: '1', FLUJO_INSTALLED_BY: 'git', FLUJO_INSTALLED_BUILD: installed.build, FLUJO_GIT_COPY: root };
+  const environment = { ...givenEnvironment, ...told, FLUJO_BOOTSTRAP_DIR: process.env.FLUJO_RUNTIME_ENV_DIR, FLUJO_DEFAULT_DATA_DIR: root };
+  const dataRoot = path.resolve(process.env.FLUJO_DATA_DIR?.trim() || root);
+  return {
+    told,
+    isAnotherChosen: async () => Boolean((await versionToStart({ dataRoot, installed })).version.place),
+    keep: () => keep({ dataRoot, installed, environment, port, opensPage: false }),
+  };
 }
 
 /** Spawn `next <passthroughArgs>` with the TLS-configured env and forward its exit. */
 async function launchNext(passthroughArgs) {
   const runtimeEnvDirectory = process.env.FLUJO_CONTAINER ? '/app/data' : process.cwd();
+  const givenEnvironment = { ...process.env };
   loadLaunchEnvironment(runtimeEnvDirectory, passthroughArgs[0] === 'dev');
+  const keeper = isKept() ? undefined : keeperOf(passthroughArgs, givenEnvironment);
+  if (await keeper?.isAnotherChosen()) {
+    endAs(await keeper.keep());
+    return;
+  }
   const baseEnv = {
     ...process.env,
+    ...keeper?.told,
     FLUJO_APP_ROOT: process.env.FLUJO_APP_ROOT || process.cwd(),
     FLUJO_BASE_URL: process.env.FLUJO_BASE_URL || `http://127.0.0.1:${portFromNextArgs(passthroughArgs)}`,
   };
@@ -201,13 +242,13 @@ async function launchNext(passthroughArgs) {
   }
 
   const child = spawn(process.execPath, [...serverNodeArgs(instance.env), nextBin, ...nextArgs], {
-    stdio: 'inherit',
+    stdio: keeper || isKept() ? ['inherit', 'inherit', 'inherit', 'ipc'] : 'inherit',
     env: instance.env,
   });
   const registered = instance.register(child.pid).catch(() => {
     console.error('[FLUJO] Could not register private local instance discovery.');
   });
-  forwardNextShutdown(child, instance, registered);
+  forwardNextShutdown(child, instance, registered, { startAgain: keeper?.keep });
 
   child.on('error', error => {
     console.error('[FLUJO] Failed to launch next:', error);

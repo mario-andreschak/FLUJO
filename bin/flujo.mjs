@@ -16,6 +16,9 @@
  * Flags: --port <n> / FLUJO_PORT (default 4200); --no-open to suppress the
  * browser auto-open; --update-node to authorize a required runtime update.
  *
+ * When the person renewed FLUJO, the version they chose lies in the data folder and is started instead (keeper.mjs).
+ * That one runs this file too, with FLUJO_KEPT=1 and a message channel, and only starts its server.
+ *
  * The desktop app (desktop/) starts this file too, with FLUJO_DESKTOP=1 and a
  * message channel. It is told where FLUJO answers, gets the FLUJO that already
  * serves the same data instead of a second one, and a free port when another
@@ -32,8 +35,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import nextEnv from '@next/env';
 import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } from '../scripts/bootstrap-directory.mjs';
+import { isKept, keep } from './keeper.mjs';
 import { launcherPort, nextFreePort } from './launcher-port.mjs';
 import { endProcessTree } from './process-tree.mjs';
+import { installedVersion, START_AGAIN, versionToStart } from './versions.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -41,6 +46,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const packageRoot = path.resolve(__dirname, '..');
 
 const argv = process.argv.slice(2);
+/** Before any settings file is read: a version started later reads them itself, as they are then. */
+const givenEnvironment = { ...process.env };
 
 // Where data lives when FLUJO_DATA_DIR is not set: ~/.flujo, or the folder an
 // installer chose (the Windows installer keeps data in its install folder).
@@ -124,6 +131,35 @@ try {
 const { prepareLocalInstance, findLocalInstance, withLocalInstanceHostname, privateStorageFailureStage } = await import(pathToFileURL(path.join(packageRoot, 'scripts', 'local-instance.mjs')).href);
 
 const desktop = process.env.FLUJO_DESKTOP === '1' && typeof process.send === 'function';
+const kept = !desktop && isKept();
+
+/** Ends as the FLUJO it stands for: on Mac and Linux with the same signal, on Windows with a number. */
+function endAs({ code, signal }) {
+  if (!signal || process.platform === 'win32') process.exit(code ?? (signal ? 1 : 0));
+  process.removeAllListeners(signal);
+  process.kill(process.pid, signal);
+  return new Promise(() => {});
+}
+
+/** `npx` starts a stored copy, the Windows setup (scripts/install.ps1) the one in `app` of its folder. */
+function installedBy() {
+  if (packageRoot.split(path.sep).includes('_npx')) return 'npx';
+  const setupFolder = process.env.FLUJO_HOME;
+  return setupFolder && packageRoot.startsWith(path.join(setupFolder, 'app') + path.sep) ? 'setup' : 'npm';
+}
+
+let startAgain;
+if (!desktop && !kept) {
+  const installed = {
+    ...installedVersion(packageRoot), isGitCopy: false, command: [fileURLToPath(import.meta.url), '--port', port, '--no-open'],
+  };
+  const toldByKeeper = { FLUJO_KEPT: '1', FLUJO_INSTALLED_BY: installedBy(), FLUJO_INSTALLED_BUILD: installed.build };
+  Object.assign(process.env, toldByKeeper);
+  const dataRoot = process.env.FLUJO_DATA_DIR;
+  startAgain = (opensPage) => keep({ dataRoot, installed, environment: { ...givenEnvironment, ...toldByKeeper }, port, opensPage });
+  if ((await versionToStart({ dataRoot, installed })).version.place) await endAs(await startAgain(!noOpen));
+}
+
 const tellDesktop = (message) => new Promise((resolve) => {
   if (!process.connected) resolve();
   else process.send(message, () => resolve());
@@ -140,8 +176,10 @@ if (desktop) {
   if (port !== wanted) console.log(`[FLUJO] Port ${wanted} is in use by another program; using ${port}.`);
 }
 
-// Tell the running server it was installed via npm so it reports the right update mode.
-process.env.FLUJO_NPM = '1';
+// Tell the running server it was installed via npm so it reports the right update mode. A Git copy that renewed itself
+// starts its new version, which is built from source, with this file too.
+if (kept && fs.existsSync(path.join(packageRoot, '.git'))) delete process.env.FLUJO_NPM;
+else process.env.FLUJO_NPM = '1';
 // Keep install-specific paths runtime-only. Built-in MCP configs persist a portable
 // `npx --no-install` command and resolve it from this root when each child starts.
 process.env.FLUJO_APP_ROOT = packageRoot;
@@ -185,7 +223,7 @@ if (process.platform === 'win32' && !instance.env.UV_THREADPOOL_SIZE) {
   instance.env.UV_THREADPOOL_SIZE = '16';
 }
 const child = spawn(process.execPath, [...serverNodeArgs(instance.env), nextBin, ...nextArgs], {
-  stdio: desktop ? ['inherit', 'inherit', 'inherit', 'ipc'] : 'inherit',
+  stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
   cwd: packageRoot,
   env: instance.env,
 });
@@ -214,30 +252,32 @@ function forwardShutdown(signal) {
   instance.cleanup();
   if (openerTimer) clearTimeout(openerTimer);
   if (child.exitCode !== null || child.signalCode !== null) return;
-  try {
-    child.kill(signal);
-  } catch {
-    child.kill();
-  }
+  if (process.platform === 'win32') askServerToStop();
+  else child.kill(signal);
   endServerAfterGrace();
+}
+
+/** Windows ends a process at once when it is sent a signal, so its server is asked with a message. */
+function askServerToStop() {
+  if (child.connected) child.send({ type: 'flujo:stop' }, () => {});
 }
 
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.once(signal, () => forwardShutdown(signal));
 }
 
-function stopForDesktop() {
+function stopWhenAsked() {
   instance.cleanup();
   if (child.exitCode !== null || child.signalCode !== null || forceKillTimer) return;
-  if (child.connected) child.send({ type: 'flujo:stop' }, () => {});
+  askServerToStop();
   endServerAfterGrace();
 }
 
-if (desktop) {
-  process.on('message', (message) => { if (message?.type === 'flujo:stop') stopForDesktop(); });
-  process.once('disconnect', stopForDesktop);
-  void tellDesktop({ type: 'flujo:starting', url });
+if (desktop || kept) {
+  process.on('message', (message) => { if (message?.type === 'flujo:stop') stopWhenAsked(); });
+  process.once('disconnect', stopWhenAsked);
 }
+if (desktop) void tellDesktop({ type: 'flujo:starting', url });
 
 child.on('error', (error) => {
   console.error('[FLUJO] Failed to launch:', error);
@@ -248,15 +288,9 @@ child.on('exit', async (code, signal) => {
   await registered;
   instance.cleanup();
   if (forceKillTimer) clearTimeout(forceKillTimer);
-  const exitSignal = requestedSignal ?? signal;
-  // Preserve signal semantics on POSIX after the child is gone. Windows does
-  // not support re-raising every POSIX signal, so use the child's exit code.
-  if (exitSignal && process.platform !== 'win32') {
-    process.removeAllListeners(exitSignal);
-    process.kill(process.pid, exitSignal);
-    return;
-  }
-  process.exit(code ?? (signal ? 1 : 0));
+  if (openerTimer) clearTimeout(openerTimer);
+  if (startAgain && code === START_AGAIN && !requestedSignal) await endAs(await startAgain(false));
+  else await endAs({ code, signal: requestedSignal ?? signal });
 });
 
 // --- browser auto-open (best-effort) ---------------------------------------
