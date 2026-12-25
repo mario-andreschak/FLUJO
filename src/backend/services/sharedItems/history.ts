@@ -234,6 +234,20 @@ export async function historyFiles(kind: HistoryKind): Promise<string[]> {
   return names.filter(name => name.endsWith('.jsonl')).map(name => path.join(folder, name));
 }
 
+/** What was changed goes on under the new id of the item. */
+export async function renameHistory(kind: HistoryKind, from: string, to: string): Promise<void> {
+  const [before, after] = [historyFilePath(kind, from), historyFilePath(kind, to)];
+  const entries = await readEntries(before, kind, from);
+  if (entries.length === 0) return;
+  await removeHistoryFile(kind, after);
+  await runInWriteChain(`history/${kind}/${path.basename(after)}`, () =>
+    writeFileAtomic(after, entries.map(entry => lineOf({ ...entry, itemId: to })).join('')));
+  await withRetry(() => fs.rename(pagesDir(before), pagesDir(after))).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  await removeHistoryFile(kind, before);
+}
+
 export function removeHistory(kind: HistoryKind, itemId: string): Promise<void> {
   return removeHistoryFile(kind, historyFilePath(kind, itemId));
 }

@@ -1,6 +1,7 @@
 import { flowService } from '@/backend/services/flow';
 import { restoreHarnessRun } from '@/backend/services/harness/service';
 import { mcpService } from '@/backend/services/mcp';
+import { agentAsNow, currentAppNames } from '@/backend/services/mcp/appNames';
 import { modelService } from '@/backend/services/model';
 import type { DeletedModel } from '@/backend/services/model/catalogAdmission';
 import { restoreInstalledPackage, type DeletedPackage } from '@/backend/services/packages/installPackage';
@@ -16,6 +17,8 @@ import {
   restoreRoleFromTrash,
   type DeletedPersonaTasks,
 } from '@/backend/services/enduringAgents';
+import { appsOfPersona, releasePersonaApp } from '@/backend/services/enduringAgents/personaAppGrants';
+import { listPersonaAppGrants } from '@/backend/services/enduringAgents/store';
 import type { Persona, PersonaCreationDraft, RoleDefinition } from '@/shared/types/enduringAgent';
 import type { Flow } from '@/shared/types/flow';
 import type { HarnessRun } from '@/shared/types/harness';
@@ -35,20 +38,27 @@ async function noteRestored(kind: SharedItemKind, itemId: string): Promise<void>
   await recordChange(editor, { kind, itemId, action: 'restored', before: null, after });
 }
 
+/** An agent with memory knows its apps by the names they had when it was deleted. */
+async function restorePersona(persona: Persona, deletedAt: number): Promise<void> {
+  await restorePersonaFromTrash(persona);
+  const apps = appsOfPersona(persona, await listPersonaAppGrants(persona.id));
+  for (const [before, now] of await currentAppNames(apps, deletedAt)) await releasePersonaApp(persona.id, before, { replaceWith: now });
+}
+
 /** Brings a deleted thing back through the service that owns it. */
 export function restoreDeletedEntity(id: string): Promise<TrashEntry | null> {
   const shared = async (kind: SharedItemKind, restored: Promise<string>) => {
     const itemId = await restored;
     await noteRestored(kind, itemId).catch(error => log.warn(`Could not note that ${kind} ${itemId} was restored`, error));
   };
-  return restoreTrashItem<unknown>(id, async (payload, { kind }) => {
-    if (kind === 'automation') return getSchedulerService().restore(payload as PlannedExecution);
+  return restoreTrashItem<unknown>(id, async (payload, { kind, deletedAt }) => {
+    if (kind === 'automation') return getSchedulerService().restore(payload as PlannedExecution, deletedAt);
     if (kind === 'ticket') return ticketService.restoreTickets(payload as Ticket[]);
-    if (kind === 'persona') return restorePersonaFromTrash(payload as Persona);
+    if (kind === 'persona') return restorePersona(payload as Persona, deletedAt);
     if (kind === 'persona-draft') return restorePersonaCreationDraft(payload as PersonaCreationDraft);
     if (kind === 'persona-role') return restoreRoleFromTrash(payload as RoleDefinition);
     if (kind === 'persona-task') return restorePersonaWorkItems(payload as DeletedPersonaTasks);
-    if (kind === 'flow') return shared(kind, flowService.restoreFlow(payload as Flow));
+    if (kind === 'flow') return shared(kind, agentAsNow(payload as Flow, deletedAt).then(agent => flowService.restoreFlow(agent)));
     if (kind === 'mcp-server') return shared(kind, mcpService.restoreServerConfig(payload as MCPServerConfig));
     if (kind === 'model') return shared(kind, modelService.restoreModel(payload as DeletedModel));
     if (kind === 'harness-run') return restoreHarnessRun(payload as HarnessRun);

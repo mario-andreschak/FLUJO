@@ -457,7 +457,7 @@ describe('SchedulerService overlap strategy (#121)', () => {
     // The run that was going finishes into the history even though the card is already gone.
     expect(readRuns(id)).toHaveLength(1);
 
-    await restoreTrashItem<PlannedExecution>(deleted.undoId!, payload => scheduler.restore(payload));
+    await restoreTrashItem<PlannedExecution>(deleted.undoId!, (payload, { deletedAt }) => scheduler.restore(payload, deletedAt));
     await runsStarted(2);
     pendingRuns[1](completedResult);
     expect((await p2).status).toBe('completed');

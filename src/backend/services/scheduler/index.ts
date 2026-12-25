@@ -51,10 +51,11 @@ import {
 } from './triggers/schedule';
 import { armFileWatch } from './triggers/fileWatch';
 import { armMcpPoll } from './triggers/mcpPoll';
-import { armMcpEvent, mcpEventDeliveryUrl, mcpEventSubscriptionKey, newMcpEventSecret } from './triggers/mcpEvent';
+import { armMcpEvent, mcpEventDeliveryUrl, mcpEventFingerprint, mcpEventSubscriptionKey, newMcpEventSecret } from './triggers/mcpEvent';
 import { armClaudeChannel } from './triggers/claudeChannel';
 import { armMcpEventStream } from './triggers/mcpEventStream';
 import { armMcpEventPoll } from './triggers/mcpEventPoll';
+import { appNamesAsNow } from '@/backend/services/mcp/appNames';
 import type { McpEventOccurrence } from '@/backend/services/mcp/serverEvents';
 import type { McpEventStreamHandlers } from '@/backend/services/mcp/serverEventStream';
 import { subscribeInboundEvents } from '@/backend/services/mcp/inboundEvents';
@@ -156,6 +157,12 @@ const STALE_PERSONA_EXECUTION_AUTHORITY_ERROR =
 function hasOwn(value: object, field: PropertyKey): boolean {
   return Object.prototype.hasOwnProperty.call(value, field);
 }
+
+const appOf = ({ trigger }: PlannedExecution): string | undefined =>
+  trigger.type === 'mcp-poll' || trigger.type === 'mcp-event' ? trigger.serverName : undefined;
+
+const withApp = (execution: PlannedExecution, serverName: string): PlannedExecution =>
+  ({ ...execution, trigger: { ...execution.trigger, serverName } as PlannedExecution['trigger'], updatedAt: new Date().toISOString() });
 
 function runtimeConfiguration(execution: PlannedExecution): string {
   const config: Partial<PlannedExecution> = { ...execution };
@@ -1556,6 +1563,25 @@ export class SchedulerService {
     return { execution: merged };
   }
 
+  /** The app that automations wait for has another name. What they saw of it already stays seen. */
+  async renameApp(from: string, to: string): Promise<void> {
+    const renamed = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
+      const file = await this.loadFile();
+      const changed = new Map(file.executions.filter(execution => appOf(execution) === from).map(execution => [execution, withApp(execution, to)]));
+      if (changed.size === 0) return changed;
+      await lock.assertOwned();
+      await this.saveFile({ ...file, executions: file.executions.map(execution => changed.get(execution) ?? execution) });
+      return changed;
+    });
+    for (const [{ id, trigger }, now] of renamed) {
+      if (trigger.type === 'mcp-event' && now.trigger.type === 'mcp-event') {
+        const [before, after] = [mcpEventFingerprint(trigger), mcpEventFingerprint(now.trigger)];
+        await updateExecutionState(id, state => state.eventCursorFor === before ? { ...state, eventCursorFor: after } : state);
+      }
+      await this.reconcileCommitted(now);
+    }
+  }
+
   /** Moves an automation to the trash. What runs goes on; what waits keeps its place until the automation is back. */
   async delete(id: string, trashParentId?: string): Promise<{ success: boolean; error?: string; undoId?: string }> {
     const undoId = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
@@ -1584,7 +1610,12 @@ export class SchedulerService {
   }
 
   /** Brings a deleted automation back. A new one under the same id keeps it; the old one then gets its own. */
-  async restore(deleted: PlannedExecution): Promise<void> {
+  async restore(deleted: PlannedExecution, at: number): Promise<void> {
+    const app = appOf(deleted);
+    if (app) {
+      const [now] = await appNamesAsNow([app], at);
+      if (now !== app) deleted = withApp(deleted, now);
+    }
     const restored = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
       const taken = file.executions.some((execution) => execution.id === deleted.id);

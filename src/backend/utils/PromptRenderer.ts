@@ -1,6 +1,7 @@
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
+import { currentServerName } from '@/backend/services/mcp/appNames';
 import { createLogger } from '@/utils/logger';
 import { findBindings } from '@/utils/shared';
 import { resolveNonSecretGlobalVars } from '@/backend/utils/resolveGlobalVars';
@@ -101,14 +102,15 @@ export class PromptRenderer {
           continue;
         }
 
+        const server = await currentServerName(match.server);
         const authorized = mcpNodes.some((mcpNode) => {
-          if (mcpNode.properties.boundServer !== match.server) return false;
+          if (mcpNode.properties.boundServer !== server) return false;
           const enabled = mcpNode.properties.enabledResources;
           return enabled === undefined || enabled === 'all' || enabled.includes(match.name);
         });
         result += authorized
           ? await this.renderResourceBinding(
-              match.server,
+              server,
               match.name,
               onResourceRead,
               match.fullMatch,
@@ -456,7 +458,7 @@ export class PromptRenderer {
       cursor = m.index + m.fullMatch.length;
 
       result += m.kind === 'resource'
-        ? await this.renderResourceBinding(m.server, m.name, onResourceRead)
+        ? await this.renderResourceBinding(await currentServerName(m.server), m.name, onResourceRead)
         : m.fullMatch;
     }
     result += prompt.slice(cursor);

@@ -79,6 +79,33 @@ it('goes on with it when it gets another name while the chat works', async () =>
   await isAnswered('Both came.');
 });
 
+it.each(['running', 'restarted'])('calls it in a step that was written with the old name (%s)', async (kind) => {
+  const id = setup.answerer.id;
+  const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+  const call = { kind: 'toolCall', toolName: 'echo', serverName: app, argumentsJson: '{}', executionMode: 'real', onError: 'fail' };
+  expect(await flowService.saveFlow({
+    id, name: id,
+    nodes: [
+      node('start', 'start'), node('call', 'static', { entries: [call] }), node('work', 'process', { boundModel: 'played', promptTemplate: 'You help.' }),
+      node('tools', 'mcp', { boundServer: app, enabledTools: ['echo'] }),
+    ],
+    edges: [
+      { id: 'start-call', source: 'start', target: 'call', data: { edgeType: 'standard' } },
+      { id: 'call-work', source: 'call', target: 'work', data: { edgeType: 'standard' } },
+      { id: 'tools-call', source: 'tools', target: 'call', data: { edgeType: 'mcp' } },
+    ],
+  } as unknown as Flow)).toMatchObject({ success: true });
+  const answersOfApp = () => flujo.ai.told.at(-1)!.split(`answer of ${app}`).length - 1;
+  await hasTalked();
+  expect(answersOfApp()).toBe(1);
+  await rename(app, `${app} new`);
+  if (kind === 'restarted') await flujo.restart();
+  await send('again');
+  await flujo.ai.goOn('again', 'Good.');
+  await isAnswered('Good.');
+  expect(answersOfApp()).toBe(2);
+});
+
 it('ends its work with it when it gets another name and is deleted then', async () => {
   await send('begin');
   await waitUntil(() => flujo.ai.isThinkingAbout('begin'), { waitingFor: 'the AI to think' });

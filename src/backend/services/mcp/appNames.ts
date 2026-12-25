@@ -1,7 +1,9 @@
 // What an app was called before, so that whatever still knows it by an earlier name finds it.
+import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { StorageKey } from '@/shared/types/storage';
 import { readTrashItems } from '@/backend/services/trash';
+import { agentWithAppNames, appsNamedInAgent } from '@/utils/shared/appNamesInAgent';
 import { rememberedItem } from '@/utils/storage/collectionIndex';
 import { retiringServerConfig } from './retiringServers';
 
@@ -48,6 +50,10 @@ export async function appNamesAsNow(names: readonly string[], at: number): Promi
   const changed = await currentAppNames(names, at);
   return names.map((name) => changed.get(name) ?? name);
 }
+
+/** An agent from that time, with the names its apps have now. */
+export const agentAsNow = async (agent: Flow, at: number): Promise<Flow> =>
+  agentWithAppNames(agent, await currentAppNames(appsNamedInAgent(agent), at));
 
 /** The app with this name, or else the one that had it last. */
 export function appCalled<App extends NamedApp>(apps: readonly App[], asked: string): App | undefined {

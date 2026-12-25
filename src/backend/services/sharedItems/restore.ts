@@ -4,6 +4,7 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
+import { agentAsNow } from '@/backend/services/mcp/appNames';
 import { SHARED_ITEM_LABELS, type SharedItemKind } from './kinds';
 import { getHistoryEntry, type HistoryEntry } from './history';
 import { recordChange, type SharedEditor } from './guard';
@@ -105,7 +106,7 @@ export async function restoreHistoryEntry(editor: SharedEditor, kind: SharedItem
   let keyNeeded: string | undefined;
   switch (kind) {
     case 'flow':
-      item = await saveFlowVersion(itemId, merged, current);
+      item = await saveFlowVersion(itemId, await agentAsNow(merged as Flow, entry.at), current);
       break;
     case 'model':
       ({ item, keyNeeded } = await saveModelVersion(itemId, merged, current));

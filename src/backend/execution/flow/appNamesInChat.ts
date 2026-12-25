@@ -2,7 +2,8 @@
 import { currentAppNames } from '@/backend/services/mcp/appNames';
 import { personaCoreAppNodeId } from '@/backend/services/enduringAgents/personaCoreAppIdentity';
 import type { Flow, FlowNode } from '@/shared/types/flow';
-import { appsOfStep } from '@/utils/shared/whereUsed';
+import { isSame } from '@/shared/utils/mergeChanges';
+import { appsNamedInSettings, settingsWithAppNames } from '@/utils/shared/appNamesInAgent';
 import { getConversationStates } from './conversationStateRegistry';
 import type { SharedState } from './types';
 
@@ -11,39 +12,44 @@ type ChatWithApps = Partial<Pick<SharedState,
 type Names = ReadonlyMap<string, string>;
 interface NamesApp { id?: string; properties?: Record<string, unknown> }
 
-/** `boundServerInCopy` keeps what a fixed revision of an agent with memory says, so that it can still be told from a changed one. */
-function boundAsNow(properties: Record<string, unknown> | undefined, names: Names, isFixed: boolean) {
-  const before = properties?.boundServer;
-  const now = typeof before === 'string' ? names.get(before) : undefined;
-  if (!now) return properties;
-  return { ...properties, boundServer: now, ...(isFixed ? { boundServerInCopy: properties?.boundServerInCopy ?? before } : {}) };
-}
+const settingsOf = (node: FlowNode): Record<string, unknown> => node.data?.properties ?? {};
 
+/** An app that a run gave to a step. The node of one that belongs to an agent with memory is called after the app. */
 function givenAsNow(app: NamesApp, names: Names): NamesApp {
   const before = app.properties?.boundServer as string;
   const now = names.get(before);
-  if (!now) return app;
-  return { ...app, ...(app.id === personaCoreAppNodeId(before) ? { id: personaCoreAppNodeId(now) } : {}), properties: { ...app.properties, boundServer: now } };
+  return now && app.id === personaCoreAppNodeId(before) ? { ...app, id: personaCoreAppNodeId(now) } : app;
+}
+
+/** `inCopy` keeps what a fixed revision of an agent with memory says, so that it can still be told from a changed one. */
+function stepAsNow(node: FlowNode, names: Names, isFixed: boolean): FlowNode {
+  const { inCopy, ...settings } = settingsOf(node);
+  if (!appsNamedInSettings(settings).some((name) => names.has(name))) return node;
+  const { mcpNodes: given, ...before } = settings;
+  const now: typeof before = settingsWithAppNames(before, names);
+  const changed = Object.fromEntries(Object.entries(before).filter(([setting, value]) => !isSame(value, now[setting])));
+  if (Array.isArray(given)) now.mcpNodes = settingsWithAppNames(given.map((app) => givenAsNow(app, names)), names);
+  if (isFixed) now.inCopy = { ...changed, ...inCopy as typeof before | undefined };
+  return { ...node, data: { ...node.data, properties: now } };
 }
 
 /** The agent with the names its apps have now. `isFixed`: it is a revision whose content is checked. */
 function withAppNames(agent: Flow, names: Names, isFixed = false): Flow {
-  const inStep = (node: FlowNode): FlowNode => {
-    if (!appsOfStep(node).some((name) => names.has(name))) return node;
-    const properties = boundAsNow(node.data.properties, names, isFixed);
-    const given = properties?.mcpNodes;
-    return { ...node, data: { ...node.data, properties: { ...properties, ...(Array.isArray(given) ? { mcpNodes: given.map((app) => givenAsNow(app, names)) } : {}) } } };
-  };
   const { executionDependencies: parts } = agent;
   return {
     ...agent,
-    nodes: agent.nodes.map(inStep),
+    nodes: agent.nodes.map((node) => stepAsNow(node, names, isFixed)),
     ...(parts ? { executionDependencies: { ...parts, flows: parts.flows.map((part) => ({ ...part, flowSnapshot: withAppNames(part.flowSnapshot, names, isFixed) })) } } : {}),
   };
 }
 
+const appsInAgent = ({ nodes }: Flow): string[] => nodes.flatMap((node) => {
+  const { inCopy: _inCopy, ...settings } = settingsOf(node);
+  return appsNamedInSettings(settings);
+});
+
 const appsNamedBy = (agent: Flow | undefined): string[] => agent
-  ? [agent, ...agent.executionDependencies?.flows.map(({ flowSnapshot }) => flowSnapshot) ?? []].flatMap(({ nodes }) => nodes.flatMap(appsOfStep))
+  ? [agent, ...agent.executionDependencies?.flows.map(({ flowSnapshot }) => flowSnapshot) ?? []].flatMap(appsInAgent)
   : [];
 
 /** A revision of an agent with memory from that time, with the names its apps have now. */

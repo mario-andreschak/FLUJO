@@ -14,7 +14,7 @@ jest.mock('@/backend/services/model/encryption', () => ({
   encryptApiKey: (value: string) => mockEncryptApiKey(value),
 }));
 jest.mock('@/backend/services/flow', () => ({
-  flowService: { migrateMcpServerReferences: jest.fn(async () => ({ success: true, migratedReferences: 0 })) },
+  flowService: { loadFlows: async () => [] },
 }));
 jest.mock('@/backend/services/mcp/connection', () => ({
   McpRuntimeAuthorityRetirementError: jest.requireActual('@/backend/services/mcp/connection').McpRuntimeAuthorityRetirementError,

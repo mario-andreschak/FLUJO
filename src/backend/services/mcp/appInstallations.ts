@@ -23,6 +23,7 @@ import { waitingLine } from '@/utils/waitingLine';
 import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
 import { mcpService } from '.';
+import { appCalled } from './appNames';
 import { bootConcurrency } from './connectionScheduling';
 import { assertRepoHostInstallationAllowed, runInstallerCommand } from './installerCommand';
 import { isInside } from './internal/confinement';
@@ -189,7 +190,7 @@ async function unpackBundle(job: Installation, bundle: NonNullable<Installation[
 /** From here on the app is the one in the bundle. */
 async function useBundle(job: Installation, { app, config }: NonNullable<Installation['bundle']>): Promise<void> {
   const apps = await appsOf(job.folder);
-  const { name } = apps.find(other => other.name === app) ?? apps[0];
+  const { name } = appCalled(apps, app) ?? apps[0];
   const saved = await mcpService.updateServerConfig(name, config);
   if ('error' in saved) throw new Error(saved.error);
   if (job.movesTo) nowIn(job, job.movesTo);

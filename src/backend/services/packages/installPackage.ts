@@ -97,7 +97,7 @@ import { deleteFlowAndMoveUses, findFlowUsage, needingAnotherFlow, usesFlow } fr
 import { deleteMcpServerAndMoveUses, findMcpServerUsage, needingAnotherApp } from '@/backend/services/mcp/serverDeletion';
 import type { SharedEditor } from '@/backend/services/sharedItems/guard';
 import type { PackageUninstallPlan, PackageUsage } from '@/shared/types/package/uninstall';
-import { changeInstallRecords } from './installRecords';
+import { changeInstallRecords, withAppNamesHere } from './installRecords';
 import { PackageChanges, partKey, takeOver, type KeptChange, type Settings, type Together } from './keepChanges';
 import { at, buildDependencyIndex, serverSecretRefs } from './valueUses';
 import {
@@ -623,8 +623,8 @@ export async function installPackage(input: InstallPackageInput): Promise<Instal
     s.errors.push('Invalid package manifest.', ...(parsed.errors ?? []));
     return s;
   }
-  const manifest = parsed.data;
-  const reviewDigest = packageReviewDigest(manifest);
+  const reviewDigest = packageReviewDigest(parsed.data);
+  const manifest = await withAppNamesHere(parsed.data);
 
   const secrets = input.secrets ?? {};
   const secretProvided = (name: string): boolean =>

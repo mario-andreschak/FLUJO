@@ -28,6 +28,7 @@ import {
 } from '@/utils/storage/backend';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
+import { agentAsNow } from '@/backend/services/mcp/appNames';
 import { lastChangeTo, listHistory } from '@/backend/services/sharedItems/history';
 import { itemRevision } from '@/backend/services/sharedItems/kinds';
 import { flowDifference, type FlowDifference } from '@/shared/utils/flowDifference';
@@ -162,7 +163,7 @@ export async function getFlowVersion(flowId: string, versionId: string): Promise
       null,
     );
     return record
-      ? { ...record, flow: withSavedSessionScopes(FlowSnapshotSchema.parse(record.flow)) }
+      ? { ...record, flow: withSavedSessionScopes(await agentAsNow(FlowSnapshotSchema.parse(record.flow), record.savedAt)) }
       : null;
   } catch (error) {
     log.debug(`getFlowVersion: could not load ${flowId}/${versionId}`, error);
