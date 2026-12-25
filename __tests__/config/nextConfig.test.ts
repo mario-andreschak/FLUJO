@@ -31,6 +31,30 @@ describe('Next request proxy configuration', () => {
   });
 });
 
+describe('the memory a development start needs (#1984)', () => {
+  it('stores no cache, shares our own code between server files and maps only our own code', async () => {
+    const script = `
+      import { createRequire } from 'node:module';
+      import config from './next.config.mjs';
+      const require = createRequire(import.meta.url);
+      const { default: SourceMaps } = require('next/dist/build/webpack/plugins/eval-source-map-dev-tool-plugin');
+      const run = (dev, isServer) => {
+        const maps = new SourceMaps({});
+        const next = { cache: { type: 'filesystem' }, plugins: [maps], optimization: { splitChunks: { cacheGroups: { vendor: {} } } } };
+        const { cache, optimization } = config.webpack(next, { dev, isServer });
+        return { cache, groups: Object.keys(optimization.splitChunks.cacheGroups), without: String(maps.options.exclude) };
+      };
+      process.stdout.write(JSON.stringify({ server: run(true, true), browser: run(true, false), build: run(false, true) }));
+    `;
+    const { stdout } = await execFileAsync(process.execPath, ['--input-type=module', '-e', script], { cwd: process.cwd() });
+    const { server, browser, build } = JSON.parse(stdout);
+
+    expect(server).toEqual({ cache: false, groups: ['vendor', 'own'], without: '/[\\\\/]node_modules[\\\\/]/' });
+    expect(browser).toMatchObject({ cache: false, without: server.without });
+    expect(build).toEqual({ cache: false, groups: ['vendor'], without: 'undefined' });
+  });
+});
+
 describe('production TypeScript scope', () => {
   it('checks application code without pulling test roots into the production build', async () => {
     const { stdout } = await execFileAsync(process.execPath, ['--input-type=module', '-e',

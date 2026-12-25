@@ -357,6 +357,24 @@ describe('the team view', () => {
       expect(calls.some(({ url }) => url === `/api/ultrateam/${TEAM}?changesOf=part-1`)).toBe(true);
     });
 
+    it('shows the tests a task has now, and says when the lead took them all away', async () => {
+      const [first, ...others] = teamView().tasks;
+      const withTests = (task: Partial<UltrateamView['tasks'][number]>) => withJob([{ ...first, changedAt: 1, ...task }, ...others]);
+      await openBoard(withTests({ testCommands: ['node --test new.test.mjs'] }));
+      expect(screen.getByText(/^part-1 · by ana · 0 of 1 done$/)).toBeTruthy();
+      fireEvent.click(screen.getByText('Write part one'));
+      expect(await screen.findByRole('heading', { name: 'Tests' })).toBeTruthy();
+      expect(screen.getByText('node --test new.test.mjs')).toBeTruthy();
+      answerWith(withTests({ changes: [
+        { at: 3, what: ['no_tests'], by: { kind: 'member', name: 'boss' }, reason: 'Nothing to run.', testsBefore: ['node --test new.test.mjs'] },
+        { at: 2, what: ['tests'], by: { kind: 'member', name: 'boss' }, testsBefore: ['node --test old.test.mjs'] },
+      ] }));
+      fireEvent.click(screen.getByRole('button', { name: 'Changes' }));
+      expect(await screen.findByText(/^no tests any more · by boss · .* · Nothing to run\.$/)).toBeTruthy();
+      expect(screen.getByText(/^new tests · by boss · /)).toBeTruthy();
+      expect(screen.getByText('Tests: node --test old.test.mjs')).toBeTruthy();
+    });
+
     it('tells the lead about one task', async () => {
       await openBoard(teamView());
       fireEvent.click(screen.getByText('Write part one'));

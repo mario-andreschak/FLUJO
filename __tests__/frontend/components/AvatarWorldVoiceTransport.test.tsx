@@ -155,3 +155,18 @@ test('omitting the transport preserves the original local voice availability pat
   expect(jest.mocked(useNativeRouterVoice).mock.calls.at(-1)![0].transport).toBeUndefined();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Talk' })).toBeEnabled());
 });
+
+test('a spoken answer stays on the page when the words before it are recognized, and shows its newest words', async () => {
+  work = { ...work, conversation: null, messages: [] };
+  const { rerender } = render(<AvatarWorld />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Talk' })).toBeEnabled());
+  const options = () => jest.mocked(useNativeRouterVoice).mock.calls.at(-1)![0];
+  act(() => options().onTranscript('native-turn', 'assistant', 'Once upon a time', false));
+  act(() => options().onObservedTranscript!('native-observed-turn', 'Tell me a story.'));
+  expect(screen.getByText('Once upon a time')).toBeInTheDocument();
+  expect(screen.queryByText('Tell me a story.')).not.toBeInTheDocument();
+  act(() => options().onTranscript('native-turn', 'assistant', `Once upon a time ${'word '.repeat(200)}the end.`, true));
+  work = { ...work, messages: [{ id: 'reply', role: 'assistant', text: 'Five.' }] };
+  rerender(<AvatarWorld />);
+  expect(screen.getByText(/^….*the end\.$/)).toBeInTheDocument();
+});

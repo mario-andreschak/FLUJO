@@ -8,12 +8,14 @@ import { NEW_CHAT } from '@/frontend/chat/store';
 import StorageContext from '@/frontend/contexts/StorageContext';
 import type { ProjectInfo } from '@/frontend/hooks/useProjects';
 import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
+import { ticketService } from '@/frontend/services/ticket';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import { completeWindow } from '../../components/chatBox/boxWindow';
 import { heldAnswer, showPart, tryAgainNow } from './setupPage';
 import { StandInServer } from '../standInServer';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
+import { stubMatchMedia } from '../../../helpers/scrollStub';
 
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
@@ -176,6 +178,16 @@ test('a way that fails says so and can be tried again', async () => {
   expect(await screen.findByText('This AI could not be connected. Try again.')).toBeTruthy();
   fireEvent.click(use());
   await waitFor(() => expect(server.gotText('Hello')).toBe(true));
+});
+
+test('a search for somebody who is not there says so', async () => {
+  await start();
+  fireEvent.click(await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' }));
+  const sheet = await sheetOf('Who answers');
+  await sheet.findByRole('button', { name: /^Shop/ });
+  expect(sheet.queryByText('Not found')).toBeNull();
+  fireEvent.change(sheet.getByRole('searchbox'), { target: { value: 'nobody is called this' } });
+  expect(sheet.getByText('Not found')).toBeTruthy();
 });
 
 test('Enter in the search takes the first one that was found, and nothing when nobody was', async () => {
@@ -551,6 +563,51 @@ test('three things that wait or go on stand on Start, the one that waits longest
   expect(screen.queryByRole('group', { name: 'Examples' })).toBeNull();
   fireEvent.click(goesOn.getByRole('button', { name: 'Three' }));
   expect(opened()).toBe('Three');
+});
+
+test('what goes on is the same as in the list, whatever the list shows now, and an archived chat waits quietly', async () => {
+  const server = new StandInServer();
+  for (const title of ['One', 'Two', 'Three', 'Four', 'Put aside']) {
+    server.addChat({ id: title, title, ...(title === 'Put aside' ? { archivedAt: 5 } : {}) });
+    server.startRun(title);
+  }
+  server.ask('Put aside', 'quiet', { title: 'Put aside', text: 'Asked in the archive' });
+  const { store } = await start({ server });
+  const goesOn = within(await screen.findByRole('region', { name: 'Waiting or working' }));
+  const shown = () => [goesOn.getAllByRole('button').length, goesOn.getByText(/in your chat list/).textContent];
+  expect(shown()).toEqual([3, '1 more is in your chat list.']);
+  expect(store.getState().matters.size).toBe(1);
+  expect(screen.queryByText('Asked in the archive')).toBeNull();
+  act(() => store.showList({ q: 'Two' }));
+  await waitFor(() => expect(store.getState().list).toMatchObject({ loaded: true, total: 1 }));
+  expect(shown()).toEqual([3, '1 more is in your chat list.']);
+});
+
+test('what stands below the box comes at once when it is known, so nothing moves away under the hand', async () => {
+  const tickets = heldAnswer<Awaited<ReturnType<typeof ticketService.listTickets>>>();
+  const listTickets = jest.spyOn(ticketService, 'listTickets').mockReturnValue(tickets.answer);
+  const server = new StandInServer();
+  server.addChat({ id: 'One', title: 'One' });
+  server.startRun('One');
+  server.ask('One', 'asked', { title: 'One', text: 'Which one?' });
+  const { store } = await start({ server });
+  await waitFor(() => expect(store.getState().matters.size).toBe(1));
+  expect(screen.queryByRole('region', { name: 'Waiting or working' })).toBeNull();
+  await tickets.give({ items: [{ id: 't', title: 'Clean up', status: 'open', labels: [], createdAt: 1 }], total: 1 } as never);
+  const card = await screen.findByRole('region', { name: 'Waiting or working' });
+  const ticket = screen.getByText('Clean up');
+  expect(card.compareDocumentPosition(ticket) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  listTickets.mockRestore();
+});
+
+test.each([[false, 'search'], [true, 'body']])('who chooses who answers can type a name at once, but no keyboard comes up over it (touch: %s)', async (isTouch, focused) => {
+  const giveBack = stubMatchMedia(query => isTouch && query.includes('coarse'));
+  await start();
+  fireEvent.click(await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' }));
+  const sheet = await sheetOf('Who answers');
+  const search = sheet.getByRole('searchbox');
+  await waitFor(() => expect(document.activeElement === search).toBe(focused === 'search'));
+  giveBack();
 });
 
 test('beside the steps of an agent it is only about this chat, and the next new chat starts as before', async () => {

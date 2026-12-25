@@ -3,8 +3,6 @@ import { Pcm16Stream } from './audio';
 export const QWEN_PLAYBACK_RATE = 24_000;
 export const QWEN_MAX_CHUNK_SAMPLES = QWEN_PLAYBACK_RATE * 4;
 export const QWEN_MAX_QUEUED_SAMPLES = QWEN_PLAYBACK_RATE * 5;
-export const QWEN_MAX_RESPONSE_SAMPLES = QWEN_PLAYBACK_RATE * 31;
-export const QWEN_MAX_RESPONSE_IDS = 128;
 export const QWEN_MAX_PENDING_SEGMENTS = 512;
 export const QWEN_OUTPUT_STALL_MS = 5_000;
 
@@ -106,7 +104,6 @@ export class QwenPlayback {
     if (this.closed) return false;
     if (!identifier(id)) return this.fail('invalid_response');
     if (this.responses.has(id)) return false;
-    if (this.responses.size >= QWEN_MAX_RESPONSE_IDS) return this.fail('playback_capacity');
     this.responses.set(id, { id, received: 0, played: 0, retired: 0, segments: [], done: false, acknowledged: false, cancelled: false });
     return true;
   }
@@ -121,8 +118,7 @@ export class QwenPlayback {
     this.refresh();
     if (this.closed || response.cancelled) return false;
     const samples = bytes.length / 2;
-    if (this.queuedSamples + samples > QWEN_MAX_QUEUED_SAMPLES || response.received + samples > QWEN_MAX_RESPONSE_SAMPLES ||
-        this.pendingSegments >= QWEN_MAX_PENDING_SEGMENTS) return this.fail('playback_capacity');
+    if (this.queuedSamples + samples > QWEN_MAX_QUEUED_SAMPLES || this.pendingSegments >= QWEN_MAX_PENDING_SEGMENTS) return this.fail('playback_capacity');
     try {
       // decode() copies caller memory; AudioBuffer owns a second copy used by the device.
       const pcm = new Pcm16Stream().decode(bytes);

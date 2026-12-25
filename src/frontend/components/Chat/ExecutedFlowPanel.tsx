@@ -118,6 +118,7 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
               nodesDraggable={false}
               nodesConnectable={false}
               elementsSelectable={false}
+              edgesFocusable={false}
               panOnDrag
               zoomOnScroll
               zoomOnPinch

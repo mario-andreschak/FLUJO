@@ -4,6 +4,7 @@ import { exposeExecutionConversationInList } from '@/backend/execution/extension
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
 import { listAllPendingElicitations, listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import {
+  chatGroupOf,
   chatTimeOf,
   compareChats,
   groupChats,
@@ -291,21 +292,25 @@ export async function chatsInList(
   query: ChatListQuery,
   personas: boolean,
   eachHelper = false,
-): Promise<{ rows: ConversationListItem[]; groups: Record<ChatGroup, ConversationListItem[]>; version: number; chats: Chats }> {
+): Promise<{
+  rows: ConversationListItem[]; groups: Record<ChatGroup, ConversationListItem[]>; archivedThatWait: ConversationListItem[]; version: number; chats: Chats;
+}> {
   const [live, marks] = await Promise.all([openChats(personas), loadConversationMarks()]);
   const { chats, rowOf } = query.view === 'deleted'
     ? await deletedRowMaker(personas)
     : { chats: live, rowOf: rowMaker(live, marks) };
   const rows: ConversationListItem[] = [];
+  const archivedThatWait: ConversationListItem[] = [];
   for (const id of chats.ids()) {
     await shortTurn();
     if (!eachHelper && rootOf(chats, id) !== id) continue;
     const row = rowOf(id);
     if (isInChatList(eachHelper ? { ...row, parentConversationId: undefined } : row, query)) rows.push(row);
+    else if (chatGroupOf(row) === 'needs-you' && isInChatList(row, { view: 'archived' })) archivedThatWait.push(row);
   }
   await shortTurn();
   const groups = groupChats(rows);
-  return { rows: Object.values(groups).flat(), groups, version: live.version, chats };
+  return { rows: Object.values(groups).flat(), groups, archivedThatWait, version: live.version, chats };
 }
 
 export function areConversationIds(value: unknown): value is string[] {
@@ -335,12 +340,13 @@ export async function readChatList(
   personas: boolean,
 ): Promise<ChatListAnswer> {
   const place = page.cursor === undefined ? undefined : placeOf(page.cursor);
-  const { rows, groups, version } = await chatsInList(query, personas);
+  const { rows, groups, archivedThatWait, version } = await chatsInList(query, personas);
   const others = [...groups.pinned, ...groups.others].filter(row => !place || compareChats(place, row) < 0);
   const shown = others.slice(0, page.limit);
   return {
     groups: place ? { needsYou: [], working: [] } : { needsYou: groups['needs-you'], working: groups.working },
     rows: shown,
+    ...(place || !archivedThatWait.length ? {} : { archivedThatWait }),
     ...(shown.length < others.length ? { nextCursor: cursorBehind(shown[shown.length - 1]) } : {}),
     total: rows.length,
     version,

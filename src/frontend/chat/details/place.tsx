@@ -101,7 +101,7 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
       saved: readWindow()[chatId] ?? nothingOpened,
     };
   }, [chatId, startsAt]);
-  const [device, setDevice] = useKeyedState<OnThisDevice>(chatId, first.device);
+  const [device, setDevice] = useKeyedState<OnThisDevice>(`${chatId} ${startsAt}`, first.device);
   const [saved, setSaved] = useKeyedState<InThisWindow>(chatId, first.saved);
   /** Somebody asked for a place, so the keyboard goes there. */
   const [call, setCall] = useKeyedState<Call | undefined>(chatId, undefined);

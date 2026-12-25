@@ -42,6 +42,18 @@ test('an agent made of a chat keeps what was chosen for its AI', async () => {
   expect(JSON.parse(body)).toMatchObject({ modelId: 'claude', name: 'Travel', options: { effort: 'high' } });
 });
 
+test.each([
+  ['uninitialized', false],
+  ['legacy-default', true],
+  ['passphrase', false],
+  ['operator-file', false],
+  ['os-store', false],
+  ['migration-pending', false],
+])('whether the saved keys need a password of the person: %s', async (protection, needsOne) => {
+  answerWith({ '/api/encryption/secure': () => ({ initialized: true, locked: false, protection }) });
+  expect(await createSetupServices().keysHaveNoPassword()).toBe(needsOne);
+});
+
 test('an agent that was renamed elsewhere has its new name', async () => {
   const services = createSetupServices();
   answerWith({ '/api/flow': () => [mail] });

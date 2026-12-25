@@ -196,12 +196,19 @@ describe('the pages', () => {
     await expect(server.list.readChatList({}, { limit: 1, cursor: 'nonsense' }, true)).rejects.toThrow(server.list.ChatListQueryError);
   });
 
-  it('read archived chats only when they are asked for', async () => {
+  it('read archived chats only when they are asked for, and name the ones that wait for the person', async () => {
+    const waits = {
+      status: 'awaiting_tool_approval' as const, pendingToolCalls: [{ id: 'c', type: 'function' as const, function: { name: 'send_mail', arguments: '{}' } }],
+    };
     await saveChat(server, 'here');
+    await saveChat(server, 'here-too', waits);
     await saveChat(server, 'put-away');
-    await server.marks.changeConversationMarks([{ id: 'put-away', marks: { archivedAt: 1 } }]);
-    expect((await rows()).map(item => item.id)).toEqual(['here']);
-    expect((await rows({ view: 'archived' })).map(item => item.id)).toEqual(['put-away']);
+    await saveChat(server, 'put-away-too', waits);
+    await server.marks.changeConversationMarks(['put-away', 'put-away-too'].map(id => ({ id, marks: { archivedAt: 1 } })));
+    expect((await rows()).map(item => item.id)).toEqual(['here-too', 'here']);
+    expect((await rows({ view: 'archived' })).map(item => item.id)).toEqual(['put-away-too', 'put-away']);
+    const first = await server.list.readChatList({}, { limit: 1 }, true);
+    expect(first).toMatchObject({ total: 2, archivedThatWait: [{ id: 'put-away-too', archivedAt: 1 }] });
   });
 });
 

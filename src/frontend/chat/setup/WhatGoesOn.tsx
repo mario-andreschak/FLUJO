@@ -44,7 +44,7 @@ export function WhatGoesOn({ renderMatter, onOpenChat }: {
   if (!waiting.length && !working.length) return null;
 
   return (
-    <section aria-label={t('chat.start.goesOn')} className={styles.goesOn}>
+    <section aria-label={t('chat.start.goesOn')} className={styles.goesOn} data-cards>
       {waiting.map(matter => (
         <div key={matter.id} role="group" aria-label={titleOf(matter)}>
           <QuietButton size="small" onClick={() => onOpenChat(matter.chat)}>{titleOf(matter)}</QuietButton>

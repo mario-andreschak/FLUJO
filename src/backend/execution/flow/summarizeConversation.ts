@@ -11,6 +11,7 @@ import { isQuickChatFlowId } from '@/utils/shared/quickChat';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { knownBranch } from '@/backend/services/projects/projectBranches';
 import type { ChatProjectBinding } from '@/backend/services/projects/chatProjectBindings';
+import type { SavedChat } from './chatSetup/setupOfChat';
 import { findLastSavedMessage } from './conversationFiles';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
 import { hasAllAnswers, plainToolName, shownStatus } from './pendingInputs';
@@ -18,7 +19,6 @@ import { isPersonaOwnedConversationState } from './personaConversationOwnership'
 import { tellsMachine } from './shownMessages';
 import type { SharedState } from './types';
 
-type SavedChat = Readonly<Omit<SharedState, 'messages'>>;
 
 export type ChatWait = Pick<ConversationSummary, 'waitingFor' | 'waitingSince' | 'waitingText' | 'waitingAbout'>;
 

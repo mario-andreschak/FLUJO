@@ -18,7 +18,7 @@ export type MeetingOfLink = NonNullable<ReturnType<typeof meetingOfLink>>;
 
 /** The chat the address names, and the ways to another one. `onMeeting`: a link begins a meeting. */
 export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLink) => void }) {
-  const { areKept, ask, changeDraft, findConnected } = useChatActions();
+  const { areKept, ask, changeDraft, findConnected, getState } = useChatActions();
   const params = useSearchOf(...CHAT_PAGES);
   const named = useMemo((): OpenedPlace => ({
     chatId: params.get('conversation') ?? undefined,
@@ -33,10 +33,13 @@ export function useOpenedChat({ onMeeting }: { onMeeting: (meeting: MeetingOfLin
     const answerer = isNew ? answererOfLink(params) : undefined;
     const meeting = isNew ? meetingOfLink(params) : undefined;
     if (!answerer && !meeting) return;
-    if (answerer) changeDraft(NEW_CHAT, { setup: { answerer } });
+    if (answerer) {
+      const { options: _ofAnotherOne, ...setup } = getState().drafts.get(NEW_CHAT)?.setup ?? {};
+      changeDraft(NEW_CHAT, { setup: { ...setup, answerer } });
+    }
     if (meeting) beginMeeting(meeting);
     writeAddress('replaceState', chatAddress(undefined, { details: named.details }));
-  }, [params, changeDraft, named]);
+  }, [params, changeDraft, getState, named]);
 
   /** Shows a chat, or without one the page for a new chat. */
   const open = useCallback((chatId?: string) => {
