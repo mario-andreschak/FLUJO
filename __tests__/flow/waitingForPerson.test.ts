@@ -1537,7 +1537,11 @@ describe('an AI that takes no more work', () => {
     nodes: [node('helper_step', 'subflow', { subflowId: 'helper', name: 'helper_step', ...settings })], edges: [edge('work', 'helper_step')],
   });
 
-  const restartAsOther = async () => { await restart(); globals.__flujoRunOwner = goneProcess(2); };
+  const restartAsOther = async () => {
+    await restart();
+    globals.__flujoRunOwner = goneProcess(2);
+    await flujo.goOnAfterRestart({ full: true });
+  };
   beforeEach(() => { globals.__flujoRunOwner = goneProcess(1); });
   beforeEach(() => { script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'send_it') }]], 'Ask other.': [] }; });
 
