@@ -7,8 +7,8 @@ import { assertSafeCollectionId, deleteCollectionItem, saveCollectionItem } from
 import { fileErrorCode, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getWorkspaceDbDir, workspaceCacheKey } from '@/utils/workspace';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
-import { isOwnerAlive, ownMark, type OwnerMark } from './runOwner';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
+import { isOwnerAlive, ownMark, type OwnerMark } from './runOwner';
 
 const log = createLogger('backend/execution/flow/chatOutboxStore');
 

@@ -134,13 +134,6 @@ export interface HandoffInput {
   /** Per-task session handles aligned by index with `tasks`. `null` means
    *  that call did not provide a handle. Used only by keyed Subflows. */
   sessionKeys?: Array<string | null>;
-  /** Legacy Phase 4 (issue #130): caller-chosen fan-out target flow ids.
-   *  No handoff tool exposes this parameter anymore (superseded by the
-   *  spawn-with-brief `task` calls above — issue #156), but the capture
-   *  path still honors it so an old conversation resumed mid-handoff keeps
-   *  working. Validated in SubflowNode.prep (unknown ids dropped, capped). */
-  parallelFlows?: string[];
-  concurrencyLimit?: number;
 }
 
 export interface SubflowReturn {
