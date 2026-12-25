@@ -30,6 +30,8 @@ import {
 } from '@/utils/storage/backend';
 import { HeldCollection } from '@/utils/storage/heldRecords';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { FileReference } from '@/shared/types/chatPage';
+import type { ModelMediaPart } from '@/shared/types/model/media';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import {
@@ -83,10 +85,23 @@ function requireObject(value: unknown, label: string): void {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new MeetingInputError(`${label} must be an object`);
 }
 
-function requireListOfObjects(value: unknown, label: string): void {
-  if (value === undefined || value === null) return;
-  if (!Array.isArray(value)) throw new MeetingInputError(`${label} must be an array`);
-  value.forEach((one, index) => requireObject(one, `${label}[${index}]`));
+function requireEach<Item>(items: Item[] | undefined, label: string, check: (item: Item, label: string) => void): void {
+  if (items === undefined || items === null) return;
+  if (!Array.isArray(items)) throw new MeetingInputError(`${label} must be an array`);
+  items.forEach((item, index) => {
+    requireObject(item, `${label}[${index}]`);
+    check(item, `${label}[${index}]`);
+  });
+}
+
+function requireMediaPart({ type, data, url, resourceUri }: ModelMediaPart, label: string): void {
+  requireOneOf(type, ['image', 'audio', 'video', 'file'], `${label}.type`);
+  if (!data && !url && !resourceUri) throw new MeetingInputError(`${label} needs data, url or resourceUri`);
+}
+
+function requireFileReference({ id, name }: FileReference, label: string): void {
+  requireNonEmpty(id, `${label}.id`);
+  requireNonEmpty(name, `${label}.name`);
 }
 
 export function normalizeMeetingPolicy(input: Partial<MeetingPolicy> = {}): MeetingPolicy {
@@ -151,6 +166,9 @@ export function normalizeSingleParticipantInput(
   label = 'participant',
 ): MeetingParticipant {
   requireObject(candidate, label);
+  for (const target of ['flowId', 'personaId', 'modelId'] as const) {
+    if (typeof (candidate[target] ?? '') !== 'string') throw new MeetingInputError(`${label}.${target} must be text`);
+  }
   const hasFlow = typeof candidate.flowId === 'string' && candidate.flowId.length > 0;
   const hasPersona = typeof candidate.personaId === 'string' && candidate.personaId.length > 0;
   const hasModel = typeof candidate.modelId === 'string' && candidate.modelId.trim().length > 0;
@@ -266,8 +284,8 @@ export function createMeetingRecord(input: CreateMeetingInput): MeetingRecord {
   const mode = input.mode;
   if (mode !== undefined) requireOneOf(mode, ['meeting', 'consult'], 'mode');
   const origin = normalizeOrigin(input.origin);
-  requireListOfObjects(input.openingMedia, 'openingMedia');
-  requireListOfObjects(input.openingFiles, 'openingFiles');
+  requireEach(input.openingMedia, 'openingMedia', requireMediaPart);
+  requireEach(input.openingFiles, 'openingFiles', requireFileReference);
   if (input.openingMessageId) requireNonEmpty(input.openingMessageId, 'openingMessageId');
   if (input.teamIds && !Array.isArray(input.teamIds)) throw new MeetingInputError('teamIds must be an array');
   const teamIds = input.teamIds?.map((tid, idx) => requireSafeId(tid, `teamIds[${idx}]`));
@@ -307,7 +325,16 @@ export function createMeetingRecord(input: CreateMeetingInput): MeetingRecord {
   };
 }
 
+/** A damaged record is not something the caller sent wrong. */
 function assertMeetingRecord(record: MeetingRecord): void {
+  try {
+    checkMeetingRecord(record);
+  } catch (error) {
+    throw error instanceof MeetingInputError ? new Error(`The saved meeting is damaged: ${error.message}`) : error;
+  }
+}
+
+function checkMeetingRecord(record: MeetingRecord): void {
   if (!record || record.version !== MEETING_SCHEMA_VERSION) {
     throw new Error('Unsupported or missing meeting schema version');
   }

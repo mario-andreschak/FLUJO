@@ -102,6 +102,7 @@ import {
   getPersonaDeletionTombstone,
   listBehaviorBindings,
 } from '@/backend/services/enduringAgents/store';
+import { BehaviorDependencyValidationError } from '@/backend/services/enduringAgents/behaviorRevisions';
 import { PersonaCoreResolutionError, resolvePersonaCoreRevision } from '@/backend/services/enduringAgents/personaCoreResolver';
 import { finishPersonaProvisioning } from '@/backend/services/enduringAgents/domainMutation';
 import type { Persona } from '@/shared/types/enduringAgent';
@@ -230,7 +231,8 @@ async function resolvePersonaBehaviorRevisionPins(
     // advance the binding to a different revision for the same Flow state.
     if (slotKey === 'primary') {
       await resolvePersonaCoreRevision(participant.personaId).catch((error) => {
-        throw error instanceof PersonaCoreResolutionError ? new MeetingInputError(error.message) : error;
+        const isUnusable = error instanceof PersonaCoreResolutionError || error instanceof BehaviorDependencyValidationError;
+        throw isUnusable ? new MeetingInputError(`${participant.name}: ${error.message}`) : error;
       });
     }
     const matchingBindings = (await listBehaviorBindings(participant.personaId))
@@ -1752,10 +1754,7 @@ export class MeetingEngine {
         }
         const persistedEvents = await readMeetingEvents(current.id);
         const terminal = latestTerminalEvent(persistedEvents);
-        if (terminal) {
-          projectTerminalEvent(current, terminal, persistedEvents);
-          current = await saveMeeting(current);
-        }
+        if (terminal) current = await saveWithEnd(current, terminal, persistedEvents);
         if (
           current.status === 'completed'
           || current.status === 'cancelled'
@@ -2366,10 +2365,7 @@ export class MeetingEngine {
       if (!meeting) throw new Error(`Meeting ${meetingId} not found.`);
       const persistedEvents = await readMeetingEvents(meeting.id);
       const terminal = latestTerminalEvent(persistedEvents);
-      if (terminal) {
-        projectTerminalEvent(meeting, terminal, persistedEvents);
-        meeting = await saveMeeting(meeting);
-      }
+      if (terminal) meeting = await saveWithEnd(meeting, terminal, persistedEvents);
       if (
         meeting.status === 'cancelled'
         || meeting.status === 'completed'

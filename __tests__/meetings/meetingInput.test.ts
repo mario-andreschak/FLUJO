@@ -12,6 +12,7 @@ import { flowService } from '@/backend/services/flow';
 import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { listMeetings } from '@/backend/services/meetings/store';
 import { ensureWorkspaceDirs, getCurrentWorkspace } from '@/utils/workspace';
+import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
 
 const ada = { name: 'Ada', flowId: 'flow-ada' };
 const ben = { name: 'Ben', flowId: 'flow-ben' };
@@ -45,6 +46,10 @@ it.each<[string, unknown]>([
   ['participants[1] must be an object', { ...whole, participants: [ada, null] }],
   ['participants[1].name is required', { ...whole, participants: [ada, { flowId: 'flow-ben' }] }],
   ['participants[1] must target exactly one', { ...whole, participants: [ada, { name: 'Ben' }] }],
+  ['participants[1].flowId must be text', { ...whole, participants: [ada, { name: 'Ben', flowId: 5 }] }],
+  ['participants[1].personaId must be text', { ...whole, participants: [ada, { ...ben, personaId: ['ben'] }] }],
+  ['participants[1].modelId must be text', { ...whole, participants: [ada, { ...ben, modelId: 5 }] }],
+  ['participants[1].modelId must be text', { ...whole, participants: [ada, { ...ben, modelId: {} }] }],
   ['participants[1].role must be "participant" or "moderator"', { ...whole, participants: [ada, { ...ben, role: 'boss' }] }],
   ['participants[1].personaId is unsafe', { ...whole, participants: [ada, { name: 'Ben', personaId: '../ben' }] }],
   ['participants[1].fleet.machineId is required', { ...whole, participants: [ada, { name: 'Ben', fleet: { target: 'm', targetKind: 'model' } }] }],
@@ -59,7 +64,11 @@ it.each<[string, unknown]>([
   ['origin.conversationId is required', { ...whole, origin: {} }],
   ['teamIds must be an array', { ...whole, teamIds: 'team' }],
   ['openingMedia must be an array', { ...whole, openingMedia: 'picture' }],
+  ['openingMedia[0].type must be "image" or', { ...whole, openingMedia: [{}] }],
+  ['openingMedia[0] needs data, url or resourceUri', { ...whole, openingMedia: [{ type: 'image' }] }],
   ['openingFiles[0] must be an object', { ...whole, openingFiles: ['file'] }],
+  ['openingFiles[0].id is required', { ...whole, openingFiles: [{}] }],
+  ['openingFiles[1].name is required', { ...whole, openingFiles: [{ id: 'a', name: 'a.txt' }, { id: 'b' }] }],
   ['policy must be an object', { ...whole, policy: 'fast' }],
   ['policy.maxRounds must be a whole number of at least 1', { ...whole, policy: { maxRounds: 0 } }],
   ['policy.errorStrategy must be "collect-all" or "fail-fast"', { ...whole, policy: { errorStrategy: 'retry' } }],
@@ -68,6 +77,19 @@ it.each<[string, unknown]>([
   const answer = await start(body);
   expect(answer).toEqual({ status: 400, error: expect.stringContaining(reason) });
   expect(await listMeetings()).toEqual([]);
+});
+
+it('says what is wrong with the flow of an agent with memory', async () => {
+  jest.restoreAllMocks();
+  const { persona } = await createPersonaFromRole({ name: 'Cleo', idempotencyKey: 'cleo' });
+  jest.spyOn(flowService, 'getFlow').mockImplementation(async (id: string) => ({
+    id, name: id, edges: [], nodes: [
+      { id: 'start', type: 'start', position: { x: 0, y: 0 }, data: { label: 'Start', type: 'start' } },
+      { id: 'sub', type: 'subflow', position: { x: 9, y: 0 }, data: { label: 'Helper', type: 'subflow', properties: {} } },
+    ],
+  }));
+  expect(await start({ ...whole, participants: [ada, { name: 'Cleo', personaId: persona.id }] }))
+    .toEqual({ status: 400, error: expect.stringContaining('Cleo: Subflow sub has no configured child Flow.') });
 });
 
 it('says that a meeting with this id is there already', async () => {

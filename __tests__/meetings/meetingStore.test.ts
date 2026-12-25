@@ -11,6 +11,7 @@ import {
   sanitizeMeetingForApi,
   saveMeeting,
 } from '@/backend/services/meetings/store';
+import { MeetingInputError } from '@/backend/execution/meeting/meetingAccess';
 import { appendMeetingEvent, readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import {
   ARCHIVED_MEETING_PARTICIPANT_NAME,
@@ -94,6 +95,12 @@ describe('meeting snapshot store', () => {
     expect(() => createMeetingRecord(input({
       policy: { maxRounds: 0 },
     }))).toThrow(/maxRounds/i);
+  });
+
+  it('does not blame the caller for a damaged record', async () => {
+    const saving = saveMeeting({ ...createMeetingRecord(input()), title: '' });
+    await expect(saving).rejects.toThrow('The saved meeting is damaged: title is required');
+    await expect(saving).rejects.not.toBeInstanceOf(MeetingInputError);
   });
 
   it('takes as many participants, rounds and words as the person wants', () => {
