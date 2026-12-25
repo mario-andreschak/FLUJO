@@ -203,6 +203,26 @@ it('says that a changed AI was deleted somewhere else, and where to find it', as
   expect(rowNames()).toEqual(['Claude', 'Qwen']);
   expect(screen.queryByText(/Model not found/)).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Recently deleted' })).toBeInTheDocument();
+  expect(rows()[1]).toHaveFocus();
+  expect(screen.getByRole('heading', { level: 2, name: 'Qwen' })).toBeInTheDocument();
+});
+
+it('moves an AI far up a long list in one step, and back with Undo', async () => {
+  const many = Array.from({ length: 300 }, (_, index) => model(`AI ${index}`, index === 7 ? { folder: 'Trials' } : {}));
+  const { flujo } = renderPage(many, { address: '/models?edit=AI%20290' });
+  await screen.findByRole('heading', { level: 2, name: 'AI 290' });
+  menuOf('AI 290');
+  choose('Move to…');
+  const sheet = within(await screen.findByRole('dialog', { name: 'Move AI 290' }));
+  type(sheet.getByRole('searchbox', { name: 'Search' }), 'ai 12');
+  expect(sheet.queryByRole('button', { name: 'AI 3' })).not.toBeInTheDocument();
+  click(sheet.getByRole('button', { name: 'AI 12' }));
+  const places = () => flujo.models.map(({ id }) => id);
+  await waitFor(() => expect(places().indexOf('AI 290')).toBe(13));
+  expect(places().slice(12, 15)).toEqual(['AI 12', 'AI 290', 'AI 13']);
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  click(await screen.findByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(places()).toEqual(many.map(({ id }) => id)));
 });
 
 it('puts the focus on the next row after deleting, and on the row that Undo brings back', async () => {
