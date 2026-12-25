@@ -12,6 +12,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDuration } from '@/frontend/hooks/useDuration';
 import { useServerNow } from '@/frontend/services/serverClock';
 import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
+import { DayMark } from './DayMark';
+import { isOtherDay } from './days';
 import { GapMark } from './GapMark';
 import { TalkContext, useTalk } from './talkContext';
 import { turnsOf } from './turns';
@@ -164,7 +166,8 @@ function useLines(steps: readonly TalkStep[], gaps: readonly StepGap[]) {
   );
 }
 
-export function Steps({ steps, gaps = noGaps }: StepsProps) {
+/** `since`: what stands above them was at this time. */
+export function Steps({ steps, gaps = noGaps, since }: StepsProps & { since?: number }) {
   const gapsAt = (index: number) => gaps.filter(({ at }) => at === index)
     .map(gap => <GapMark key={gap.fromAbove?.messageId} gap={gap} as="li" />);
   const lines = useLines(steps, gaps);
@@ -173,6 +176,7 @@ export function Steps({ steps, gaps = noGaps }: StepsProps) {
       {lines.map(({ at, steps: [step, ...more] }) => (
         <Fragment key={step.id}>
           {gapsAt(at)}
+          {isOtherDay(steps[at - 1]?.startedAt ?? since ?? step.startedAt, step.startedAt) && <DayMark at={step.startedAt} as="li" />}
           {more.length ? <StepsTogether steps={[step, ...more]} /> : <StepRow step={step} />}
         </Fragment>
       ))}
@@ -222,7 +226,7 @@ export function LastSteps({ steps, gaps = noGaps, idsToOpen, isLast, isThinking 
           {tp(isLast ? 'chat.talk.earlierSteps' : 'chat.talk.stepCount', folded)}
         </FoldLine>
       )}
-      {isOpen || !folded ? <Steps steps={steps} gaps={gaps} /> : shown.length > 0 && <Steps steps={shown} />}
+      {isOpen || !folded ? <Steps steps={steps} gaps={gaps} /> : shown.length > 0 && <Steps steps={shown} since={steps[0].startedAt} />}
     </>
   );
 }

@@ -71,6 +71,24 @@ describe('ReadingColumn', () => {
     expect(screen.getByText('Ran npm test')).toBeTruthy();
   });
 
+  it('shows the days in work of several days, once each and only what is seen', () => {
+    const at = (day: number, hour = 9) => ({ timestamp: new Date(2026, 4, day, hour).getTime() });
+    const read = (id: string, call: string, day: number, path = `${call}.ts`) => [
+      { ...calls(id, call, 'read_file', { path }), ...at(day) }, results(`${id}r`, call, 'ok', at(day)),
+    ];
+    const pages = pagesOf([
+      asks('1', 'Go', at(4)), ...read('2', 'a', 4), ...read('3', 'b', 5), ...read('4', 'c', 5), ...read('5', 'd', 7),
+      answers('6', 'Done', at(7, 10)), asks('7', 'Thanks', at(7, 11)), asks('8', 'More', at(8)),
+    ]);
+    const dayMarks = () => [...document.querySelectorAll('.day')].map(({ textContent }) => /May \d/.exec(textContent!)?.[0]);
+    const { change } = show({ pages });
+    expect(dayMarks()).toEqual(['May 4', 'May 7', 'May 8']);
+    change({ unfolded: new Set(['1']) });
+    expect(dayMarks()).toEqual(['May 4', 'May 5', 'May 7', 'May 8']);
+    expect(screen.getByText('Read 2 files')).toBeTruthy();
+    expect(screen.getByText('Read d.ts')).toBeTruthy();
+  });
+
   it('shows only the answer, or the work at once, to whoever wants that', () => {
     const { onUnfold, change } = show({ shownWork: 'answer' });
     expect(screen.getByText('All is well')).toBeTruthy();

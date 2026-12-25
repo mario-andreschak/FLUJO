@@ -30,6 +30,12 @@ export interface SavedPlace extends ReadingPlace {
   chat: string;
 }
 
+/** What the person opened in the talk of a chat, such as the work of an answer. */
+export interface SavedOpened {
+  chat: string;
+  parts: string[];
+}
+
 /** The beginning of the chat list as the last visit showed it. */
 export interface SavedList {
   rows: ConversationListItem[];
@@ -39,9 +45,9 @@ export interface SavedList {
 /** What another window of this device changed. A draft without text and files is one that is gone. */
 export type DeviceNews = { draft: ChatDraft } | { sent: string };
 
-/** What must survive a reload but is not on the server: drafts, messages on their way, reading places. */
+/** What must survive a reload but is not on the server: drafts, messages on their way, reading places, what is open. */
 export interface DeviceStorage {
-  readAll(): Promise<{ drafts: ChatDraft[]; unsent: UnsentMessage[]; places: SavedPlace[] }>;
+  readAll(): Promise<{ drafts: ChatDraft[]; unsent: UnsentMessage[]; places: SavedPlace[]; opened: SavedOpened[] }>;
   /** Keeps the newest draft, whichever window wrote it. `files` are the bytes of files that are new in it. */
   putDraft(draft: ChatDraft, files: ReadonlyMap<string, Blob>): Promise<void>;
   readFile(fileId: string): Promise<Blob | undefined>;
@@ -50,6 +56,7 @@ export interface DeviceStorage {
   dropUnsent(clientId: string): Promise<void>;
   /** Without a place the person reads at the end. */
   putPlace(chat: string, place: ReadingPlace | undefined): Promise<void>;
+  putOpened(chat: string, parts: ReadonlySet<string>): Promise<void>;
   /** The person deleted these chats at that time. What was written for them later stays. */
   forgetChats(chatIds: readonly string[], deletedAt: number): Promise<void>;
   /** At once, so that the first picture of the page has it. Without this storage there is just no such copy. */
@@ -64,6 +71,7 @@ const stores = {
   files: {},
   unsent: { keyPath: 'clientId' },
   places: { keyPath: 'chat' },
+  opened: { keyPath: 'chat' },
 } as const;
 type StoreName = keyof typeof stores;
 
@@ -95,10 +103,12 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = ()
 
   const openNamed = async () => {
     name ??= typeof named === 'string' ? named : await named();
-    const request = indexedDB.open(name, 1);
+    const request = indexedDB.open(name, 2);
     return new Promise<IDBDatabase>((resolve, reject) => {
       request.onupgradeneeded = () => {
-        for (const [store, options] of Object.entries(stores)) request.result.createObjectStore(store, options);
+        for (const [store, options] of Object.entries(stores)) {
+          if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, options);
+        }
       };
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
@@ -156,13 +166,14 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = ()
         return;
       }
     },
-    readAll: () => transact(['drafts', 'unsent', 'places'], 'readonly', async transaction => {
-      const [drafts, unsent, places] = await Promise.all([
+    readAll: () => transact(['drafts', 'unsent', 'places', 'opened'], 'readonly', async transaction => {
+      const [drafts, unsent, places, opened] = await Promise.all([
         resultOf<ChatDraft[]>(transaction.objectStore('drafts').getAll()),
         resultOf<UnsentMessage[]>(transaction.objectStore('unsent').getAll()),
         resultOf<SavedPlace[]>(transaction.objectStore('places').getAll()),
+        resultOf<SavedOpened[]>(transaction.objectStore('opened').getAll()),
       ]);
-      return { drafts, unsent, places };
+      return { drafts, unsent, places, opened };
     }),
     async putDraft(draft, files) {
       const written = await transact(['drafts', 'files', 'unsent'], 'readwrite', async transaction => {
@@ -210,7 +221,12 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = ()
       if (place) places.put({ chat, ...place });
       else places.delete(chat);
     }),
-    forgetChats: (chatIds, deletedAt) => transact(['drafts', 'files', 'unsent', 'places'], 'readwrite', async transaction => {
+    putOpened: (chat, parts) => transact(['opened'], 'readwrite', async transaction => {
+      const opened = transaction.objectStore('opened');
+      if (parts.size) opened.put({ chat, parts: [...parts] } satisfies SavedOpened);
+      else opened.delete(chat);
+    }),
+    forgetChats: (chatIds, deletedAt) => transact(['drafts', 'files', 'unsent', 'places', 'opened'], 'readwrite', async transaction => {
       const gone = new Set(chatIds);
       const unsent = transaction.objectStore('unsent');
       for (const message of await resultOf<UnsentMessage[]>(unsent.getAll())) {
@@ -220,6 +236,7 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = ()
       }
       for (const chat of gone) {
         transaction.objectStore('places').delete(chat);
+        transaction.objectStore('opened').delete(chat);
         const inIt = IDBKeyRange.bound(`${chat}/`, `${chat}/\uffff`);
         const boxes = await resultOf(transaction.objectStore('drafts').getAllKeys(inIt));
         for (const box of [chat, ...boxes]) await dropDraft(transaction, String(box), deletedAt);

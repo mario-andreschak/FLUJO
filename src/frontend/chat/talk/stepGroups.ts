@@ -1,4 +1,5 @@
 import { stepLineOf, type StepSentence } from '@/shared/utils/stepLineOf';
+import { isOtherDay } from './days';
 import type { StepGap, TalkStep } from './types';
 
 type Kind = 'read' | 'changed' | 'deleted' | 'ran' | 'searched' | 'looked' | 'searchedWeb' | 'opened' | 'usedInApp';
@@ -54,7 +55,9 @@ export function groupSteps(steps: readonly TalkStep[], gaps: readonly StepGap[] 
   let last: string | undefined;
   steps.forEach((step, index) => {
     const group = groupOf(step);
-    if (group !== undefined && group === last && !gaps.some(({ at }) => at === index)) groups.at(-1)!.steps.push(step);
+    const goesOn = group !== undefined && group === last && !isOtherDay(steps[index - 1].startedAt, step.startedAt)
+      && !gaps.some(({ at }) => at === index);
+    if (goesOn) groups.at(-1)!.steps.push(step);
     else groups.push({ at: index, steps: [step] });
     last = group;
   });

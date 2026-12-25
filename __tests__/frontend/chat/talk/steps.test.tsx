@@ -74,6 +74,19 @@ describe('steps of the same kind', () => {
     expect(screen.queryByText(/^Read c\.ts/)).toBeNull();
   });
 
+  it('are still open after a reload', async () => {
+    const page = await openTalk([asks('1'), ...reads, answers('20')]);
+    await click(/5 steps/);
+    await click(/^Read 5 files/);
+    await click(/^Read c\.ts/);
+    const after = await page.reload();
+    expect(screen.getByText('the words of c')).toBeTruthy();
+    await click(/5 steps/);
+    await after.reload();
+    expect(screen.queryByText('the words of c')).toBeNull();
+    expect(screen.getByRole('button', { name: /5 steps/, expanded: false })).toBeTruthy();
+  });
+
   it('come together while the AI works, and one the person reads in stays open', async () => {
     const { server } = await openTalk([asks('1'), ...reads.slice(0, 2)], on => on.startRun('chat'));
     await click(/^Read a\.ts/);

@@ -6,16 +6,16 @@ import ArrowDownwardRounded from '@mui/icons-material/ArrowDownwardRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useBatchedCallback } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
-import { useServerNow } from '@/frontend/services/serverClock';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun, Matter, MessagePage } from '@/shared/types/chatPage';
 import type { OwnMessage, ReadingPlace } from '../store';
 import { Announcer } from './Announcer';
+import { DayMark } from './DayMark';
 import { GapMark } from './GapMark';
 import { farMessages } from './pageWindow';
 import { TalkContext, type TalkContextValue } from './talkContext';
 import { spokeBeforeEach } from './speaker';
-import { firstNewMessage, newMessagesAfter, orderOf, shownMessages } from './talkMarks';
+import { daysBetween, firstNewMessage, newMessagesAfter, orderOf, shownMessages } from './talkMarks';
 import { createTalkScroll, messageElement, type TalkScroll } from './talkScroll';
 import { idsAround, turnsOf } from './turns';
 import { TurnView } from './TurnView';
@@ -56,19 +56,6 @@ function turnOfOwn(message: OwnMessage): TalkTurn {
   return turn;
 }
 
-function DayMark({ at, today }: { at: number; today: string }) {
-  const { t, formatDate } = useI18n();
-  const day = new Date(at);
-  const dayAfter = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
-  const isOtherYear = day.getFullYear() !== new Date(today).getFullYear();
-  const name = day.toDateString() === today
-    ? t('chat.talk.today')
-    : dayAfter.toDateString() === today
-      ? t('chat.talk.yesterday')
-      : formatDate(at, { weekday: 'short', day: 'numeric', month: 'short', ...(isOtherYear ? { year: 'numeric' } : {}) });
-  return <div role="listitem" className={styles.day}>{name}</div>;
-}
-
 /** The talk of one chat. The page gives every chat a column of its own with `key`. */
 export function ReadingColumn(props: ReadingColumnProps) {
   const {
@@ -87,11 +74,10 @@ export function ReadingColumn(props: ReadingColumnProps) {
   );
   const turns = useMemo(() => own?.length ? [...loaded, ...own.map(turnOfOwn)] : loaded, [loaded, own]);
   const spokeBefore = useMemo(() => spokeBeforeEach(turns), [turns]);
+  const isNewDay = useMemo(() => daysBetween(turns), [turns]);
   const live = loaded.at(-1)?.live ? loaded.at(-1) : undefined;
   const hasEnd = pages.at(-1)?.after === undefined;
   const isWaiting = Boolean(matters?.length);
-
-  const today = new Date(useServerNow(60_000)).toDateString();
 
   const [lastVisit] = useState(seen);
   const [firstNew, setFirstNew] = useState<string | null | undefined>(lastVisit ? undefined : null);
@@ -210,28 +196,24 @@ export function ReadingColumn(props: ReadingColumnProps) {
       <div className={styles.column}>
         <div ref={scroller} className={styles.scroller} tabIndex={-1} data-testid="talk-scroller">
           <div ref={content} className={styles.content} role="list" aria-label={t('chat.talk.messages')}>
-            {turns.map((turn, index) => {
-              const day = new Date(turn.startedAt).toDateString();
-              const isNewDay = index === 0 || day !== new Date(turns[index - 1].startedAt).toDateString();
-              return (
-                <Fragment key={turn.key}>
-                  {(turn.gapBefore ?? turns[index - 1]?.gapAfter) && (
-                    <GapMark gap={turn.gapBefore ?? turns[index - 1].gapAfter!} />
-                  )}
-                  {isNewDay && <DayMark at={turn.startedAt} today={today} />}
-                  <TurnView
-                    turn={turn}
-                    {...(turn === live ? { open, run } : {})}
-                    isStopping={turn === live && stopping}
-                    needsPerson={turn === live && isWaiting}
-                    isFollowing={isFollowing}
-                    own={own?.find(message => message.clientId === turn.key)}
-                    spokeBefore={spokeBefore[index]}
-                    mark={mark && turn.messages.some(message => message.id === mark.messageId) ? mark : undefined}
-                  />
-                </Fragment>
-              );
-            })}
+            {turns.map((turn, index) => (
+              <Fragment key={turn.key}>
+                {(turn.gapBefore ?? turns[index - 1]?.gapAfter) && (
+                  <GapMark gap={turn.gapBefore ?? turns[index - 1].gapAfter!} />
+                )}
+                {isNewDay[index] && <DayMark at={turn.startedAt} />}
+                <TurnView
+                  turn={turn}
+                  {...(turn === live ? { open, run } : {})}
+                  isStopping={turn === live && stopping}
+                  needsPerson={turn === live && isWaiting}
+                  isFollowing={isFollowing}
+                  own={own?.find(message => message.clientId === turn.key)}
+                  spokeBefore={spokeBefore[index]}
+                  mark={mark && turn.messages.some(message => message.id === mark.messageId) ? mark : undefined}
+                />
+              </Fragment>
+            ))}
             {turns.at(-1)?.gapAfter && <GapMark gap={turns.at(-1)!.gapAfter!} />}
             {renderSlot && matters?.map(matter => (
               <div key={matter.id} role="listitem" className={styles.work}>

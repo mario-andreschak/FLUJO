@@ -7,7 +7,7 @@ import type {
   AgentState, AskedForOpinion, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MeetingWish, MessagePageQuery, RestoreMode,
   RevertPreview, SecondOpinion,
 } from '@/frontend/chat/api';
-import type { DeviceNews, DeviceStorage, SavedList, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
+import type { DeviceNews, DeviceStorage, SavedList, SavedOpened, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
 import { beginningAgain, isBeginningAgain } from '@/shared/chatRun';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatGoal } from '@/shared/types/chatGoal';
@@ -1157,6 +1157,7 @@ export class StandInDevice {
   readonly files = new Map<string, Blob>();
   readonly unsent = new Map<string, UnsentMessage>();
   readonly places = new Map<string, SavedPlace>();
+  readonly opened = new Map<string, SavedOpened>();
   list: SavedList | undefined;
   readonly writtenFiles: string[] = [];
   /** While set, the device can neither read nor write. */
@@ -1196,6 +1197,7 @@ export class StandInDevice {
         drafts: [...this.drafts.values()],
         unsent: [...this.unsent.values()],
         places: [...this.places.values()],
+        opened: [...this.opened.values()],
       })),
       putDraft: (draft, files) => later(() => {
         const saved = this.drafts.get(draft.chat);
@@ -1229,10 +1231,14 @@ export class StandInDevice {
         if (place) this.places.set(chat, { chat, ...place });
         else this.places.delete(chat);
       }),
+      putOpened: (chat, parts) => later(() => {
+        this.opened.set(chat, { chat, parts: [...parts] });
+      }),
       forgetChats: (ids, deletedAt) => later(() => {
         for (const id of ids) {
           for (const box of [...this.drafts.keys()]) if (box === id || box.startsWith(`${id}/`)) dropDraft(box, deletedAt);
           this.places.delete(id);
+          this.opened.delete(id);
           for (const message of [...this.unsent.values()]) {
             if (message.chat === id && message.createdAt < deletedAt) dropUnsent(message.clientId);
           }
