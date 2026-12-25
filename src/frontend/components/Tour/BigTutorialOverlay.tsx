@@ -31,7 +31,6 @@ import {
 import { emitBigTutorialEvent } from './bigTutorialEvents';
 import { useInterval, useLater, useTimeout } from '@/frontend/hooks/timing';
 import { followLayout, SPOTLIGHT_PADDING, useCardPlacement, visibleTargets, type Rect } from './cardPlacement';
-import { useColumnInView } from './useColumnInView';
 
 const CARD_WIDTH = 390;
 
@@ -95,8 +94,6 @@ export default function BigTutorialOverlay() {
         });
       }
   }, step?.onEnter && pathname === step.path ? 350 : null, `${step?.id}:${pathname}:${bigTutorialProgress.recommendedServerName}`);
-
-  useColumnInView(step && pathname === step.path ? target : undefined);
 
   // The spotlight follows its target: measured at once, on every scroll and resize, and every 200 ms.
   const remeasure = useRef<(() => void) | undefined>(undefined);

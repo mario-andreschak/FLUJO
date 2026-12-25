@@ -2,7 +2,7 @@
 
 Routes: `/meetings` (add ?meeting= and a meeting ID to open one meeting directly, or ?new=1 to open the setup of a new one)
 
-Meetings ("Agent Meetings") put several agents in one room to discuss a question in rounds. The user names the meeting, writes an opening brief, picks at least two participants (Personas, Agents, models, or models and agents of other machines), chooses how the talk is run (open room, a host who opens and closes, or an active moderator), and starts it. While it runs, the user watches the conversation, messages the room, saves private notes or proposes a motion. Afterwards the user can continue the same meeting, start a follow-up, or download a meeting log. The page is marked "Experimental".
+Meetings ("Agent Meetings") put several agents in one room to discuss a question in rounds. The user names the meeting, writes an opening brief, picks at least two participants (Personas, Agents, models, or models and agents of other machines), chooses how the talk is run (open room, a host who opens and closes, or an active moderator), and starts it. While it runs, the user watches the conversation, messages the room, saves private notes or proposes a motion. Afterwards the user can continue the same meeting, start a follow-up, or download a meeting log.
 
 ## Sub-features
 

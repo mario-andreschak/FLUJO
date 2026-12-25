@@ -31,7 +31,6 @@
 }
 
 :root.living-world-active .app-main {
-  z-index: 1;
   background: var(--page);
 }
 

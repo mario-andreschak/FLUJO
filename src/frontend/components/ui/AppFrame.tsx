@@ -1,16 +1,18 @@
 "use client";
 
 import React, {
-  createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties,
+  createContext, useCallback, useContext, useMemo, useRef, useState, type CSSProperties,
 } from 'react';
 import MenuRounded from '@mui/icons-material/MenuRounded';
 import { useMediaQuery } from '@mui/material';
+import { usePathname } from 'next/navigation';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import {
   COLUMN_BESIDE_PAGE, columnWidth, FOLDED, FOLDED_IN_WORLD, NARROWEST, USUAL_WIDTH, WIDTH,
 } from './columnWidth';
+import PageRoom from './PageRoom';
 import Sheet from './Sheet';
 import styles from './AppFrame.module.css';
 
@@ -45,7 +47,7 @@ export function WaitingBadge({ count }: { count: number }) {
   return count > 0 ? <span className={styles.badge} aria-hidden>{formatNumber(count)}</span> : null;
 }
 
-/** Opens the column where it does not stand beside the page. `PageHead` puts it before the title of the page. */
+/** Opens the column where it does not stand beside the page. A page whose own head never scrolls away may put it there. */
 export function MenuButton() {
   const { t, tp } = useI18n();
   const frame = useFrame();
@@ -110,23 +112,6 @@ function Edge({ width, onWidth, onDone }: {
   );
 }
 
-/** Stands at the top or the bottom of the window beside the column, and tells the page how much room it takes. */
-function Strip({ at, children }: { at: 'top' | 'bottom'; children: React.ReactNode }) {
-  const strip = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const element = strip.current;
-    const page = element?.parentElement;
-    if (!element || !page) return undefined;
-    const tell = () => page.style.setProperty(`--strip-${at}`, `${element.offsetHeight}px`);
-    tell();
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(tell);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [at]);
-  return <div ref={strip} className={styles.strip} data-at={at}>{children}</div>;
-}
-
 export interface AppFrameProps {
   /** The column at the left, normally a `Sidebar`. */
   column: React.ReactNode;
@@ -156,6 +141,7 @@ export default function AppFrame({ column, waiting, isWorld, notices, above, bel
   const width = moving ?? saved;
   const isOver = opened && !beside;
   useResetOnChange(beside, () => setOpened(false));
+  useResetOnChange(usePathname(), () => setOpened(false));
 
   const done = useCallback(() => setOpened(false), []);
   const openColumn = useCallback(() => setOpened(true), []);
@@ -191,14 +177,9 @@ export default function AppFrame({ column, waiting, isWorld, notices, above, bel
             {notices}
           </Sheet>
         )}
-        <div className={styles.page}>
-          <Strip at="top">
-            <div className={styles.menuRow}><MenuButton /></div>
-            {above}
-          </Strip>
+        <PageRoom above={<><div className={styles.menuRow}><MenuButton /></div>{above}</>} below={below}>
           {children}
-          <Strip at="bottom">{below}</Strip>
-        </div>
+        </PageRoom>
         {!isOver && notices}
       </div>
     </FrameContext>

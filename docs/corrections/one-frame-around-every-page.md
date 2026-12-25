@@ -11,6 +11,8 @@ page changes, and no page has a bar of its own.
   apps.
 - What concerns every page is a line in `above` of the frame in
   `src/frontend/components/AppWrapper.tsx`, not something that floats.
+- What fills the window carries `data-fullscreen="true"`, which lifts it above
+  the column.
 
 Enforced by:
 - `flujo/one-frame-around-pages`

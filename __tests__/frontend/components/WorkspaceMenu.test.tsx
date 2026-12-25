@@ -7,6 +7,7 @@ const selectWorkspace = jest.fn();
 const createWorkspace = jest.fn(async (_name: string) => undefined);
 const editWorkspace = jest.fn(async (_name: string, _change: { title?: string; roots?: string[] }) => undefined);
 const removeWorkspace = jest.fn(async (_name: string) => undefined);
+const readAgain = jest.fn(async () => undefined);
 
 jest.mock('@/frontend/hooks/useWorkspaces', () => ({
   useWorkspaces: () => ({
@@ -20,6 +21,7 @@ jest.mock('@/frontend/hooks/useWorkspaces', () => ({
     create: createWorkspace,
     edit: editWorkspace,
     remove: removeWorkspace,
+    refresh: readAgain,
   }),
 }));
 
@@ -50,8 +52,9 @@ describe('the menu of the workspaces', () => {
       .toEqual(['Delete: research', 'Delete: research (research-2)']);
   });
 
-  it('switches', () => {
+  it('reads the names again when it opens, and switches', () => {
     openMenu();
+    expect(readAgain).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Main workspace' }));
     expect(selectWorkspace).toHaveBeenCalledWith('default-workspace');
     expect(onSwitch).toHaveBeenCalled();
@@ -74,6 +77,38 @@ describe('the menu of the workspaces', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   });
 
+  it('leaves a name alone while it is typed, also after a pause with a space at its end', async () => {
+    jest.useFakeTimers();
+    try {
+      const field = within(openSheet('Name and folders: research')).getByLabelText('Name');
+      fireEvent.change(field, { target: { value: 'Kunden ' } });
+      await act(async () => { await jest.advanceTimersByTimeAsync(3_000); });
+      expect(editWorkspace).not.toHaveBeenCalled();
+      expect(field).toHaveValue('Kunden ');
+      fireEvent.change(field, { target: { value: 'Kunden 2027' } });
+      await act(async () => { fireEvent.blur(field); });
+      expect(editWorkspace.mock.calls).toEqual([['research', { title: 'Kunden 2027' }]]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('says that a name is needed, and has the old one again when the field was left empty', async () => {
+    const sheet = openSheet('Name and folders: research');
+    fireEvent.change(within(sheet).getByLabelText('Name'), { target: { value: '' } });
+    expect(within(sheet).getByLabelText('Name')).toBeInvalid();
+    expect(within(sheet).getByText('It needs a name.')).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const leaving = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Current workspace: research' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Name and folders: research' }));
+    expect(screen.getByLabelText('Name')).toHaveValue('research');
+    expect(editWorkspace).not.toHaveBeenCalled();
+  });
+
   it('takes a folder out at once and leaves the name alone', async () => {
     const sheet = openSheet('Name and folders: research');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Take the folder out: /projects/research' }));
@@ -85,7 +120,7 @@ describe('the menu of the workspaces', () => {
     const field = within(openSheet('Name and folders: research')).getByLabelText('Name');
     fireEvent.change(field, { target: { value: 'much too long' } });
     await act(async () => { fireEvent.blur(field); });
-    expect(await screen.findByText('That name is too long.')).toBeInTheDocument();
+    expect(await screen.findByText('Not saved: That name is too long.')).toBeInTheDocument();
     expect(field).toHaveValue('much too long');
   });
 
@@ -96,5 +131,21 @@ describe('the menu of the workspaces', () => {
     expect(removeWorkspace).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }));
     await waitFor(() => expect(removeWorkspace).toHaveBeenCalledWith('research'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('shows that the deletion is under way, may be closed meanwhile, and comes back when it did not work', async () => {
+    let refuse: (cause: Error) => void = () => undefined;
+    removeWorkspace.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+    openMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete: research' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }));
+    expect(await screen.findByRole('progressbar')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await act(async () => { refuse(new RequestError('The disk is full.', 500)); });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The disk is full.');
+    expect(removeWorkspace).toHaveBeenCalledTimes(1);
   });
 });

@@ -33,8 +33,16 @@ const SIDES: Record<Side, Side[]> = {
 const within = (value: number, size: number, screen: number) =>
   Math.max(SCREEN_MARGIN, Math.min(value, screen - size - SCREEN_MARGIN));
 
-/** What a selector points at on the page. Something below or above the screen counts, so the tour can scroll to it; a menu pushed out to the side does not. */
+/**
+ * What a selector points at on the page. Something below or above the screen counts, so the tour can scroll to it; a
+ * menu pushed out to the side does not. What stands in the left column is behind the menu button in a small window.
+ */
 export function visibleTargets(selector: string): HTMLElement[] {
+  const targets = targetsOf(selector);
+  return targets.length || !selector.includes('"nav-') ? targets : targetsOf('[data-menu-button]');
+}
+
+function targetsOf(selector: string): HTMLElement[] {
   const shown = Array.from(document.querySelectorAll<HTMLElement>(selector))
     .map((element) => ({ element, rect: element.getBoundingClientRect(), style: window.getComputedStyle(element) }))
     .filter(({ rect, style }) => rect.width > 0 && rect.height > 0

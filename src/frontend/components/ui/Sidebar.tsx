@@ -132,12 +132,13 @@ export default function Sidebar({ workspace, head, isSearching, children, below 
   const [foldName, FoldIcon, onFold] = frame?.column === 'away'
     ? [t('ui.close'), CloseRounded, frame.done] as const
     : [t(narrow ? 'frame.unfold' : 'frame.fold'), narrow ? ChevronRightRounded : ChevronLeftRounded, () => frame?.setNarrow(!narrow)] as const;
+  const foldLabel = waiting ? `${foldName}, ${tp('frame.needsYou', waiting)}` : foldName;
   const fold = frame && (
-    <Tooltip key="fold" title={foldName} placement="right">
+    <Tooltip key="fold" title={foldLabel} placement="right">
       <button
         type="button"
         className={styles.fold}
-        aria-label={waiting ? `${foldName}, ${tp('frame.needsYou', waiting)}` : foldName}
+        aria-label={foldLabel}
         onClick={onFold}
       >
         <FoldIcon aria-hidden />

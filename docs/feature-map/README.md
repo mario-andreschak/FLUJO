@@ -29,16 +29,18 @@ Only the sign-in page has none.
   Automations, Apps, AI models and Machines, the chats, and at the bottom Usage,
   Settings and Help.
 - The workspace menu carries the name of the workspace. It changes to another
-  one, creates one, and "Edit <name>" changes its name and the folders its
-  agents may use; both are saved by themselves.
+  one, creates one, and "Name and folders: <name>" changes its name and the
+  folders its agents may use; both are saved by themselves.
 - Pages that no other page leads to yet stand under their place while it is
   open: "With memory", "Roles", "Improve agents" and "Packages" under Agents.
 - Narrow, the column shows only its icons, with their names on hover and focus.
   Its width is pulled at its edge or set with the arrow keys. Both are
   remembered on this device, and the World remembers its own.
-- Below 1000 px wide the column is away. The menu button before the title of the
-  page ("Open the menu", with the number of chats that need the person) opens it
-  over the page. A choice, Escape or a click beside it closes it.
+- Below 1000 px wide the column is away. The menu button at the top left ("Open
+  the menu", with the number of chats that need the person) stays in view while
+  the page scrolls and opens it over the page. A choice, Back, Escape or a click
+  beside it closes it.
+- An app or a map in "full screen" stands above the column.
 - The title of the window says how many chats need the person and what is open:
   "(2) Agents · FLUJO".
 - `e2e/features/app-frame.spec.mjs` walks through every page at 1280 and 360 px,

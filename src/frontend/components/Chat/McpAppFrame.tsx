@@ -1924,6 +1924,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
     <>
     <Box
       ref={frameRootRef}
+      data-fullscreen={displayMode === 'fullscreen'}
       sx={{
         mt: 1,
         ...(chromeless
@@ -1937,8 +1938,6 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
               top: (floatingRect?.y ?? 16) - fixedOffset.y,
               width: floatingRect?.width ?? 'calc(100vw - 32px)',
               height: floatingRect?.height ?? 'calc(100vh - 32px)',
-              minWidth: 'min(480px, 100vw)',
-              minHeight: 'min(320px, 100vh)',
               maxWidth: '100vw',
               maxHeight: '100vh',
               zIndex: 1300,

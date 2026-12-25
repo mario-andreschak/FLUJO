@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { columnScript } from '@/frontend/components/ui/columnWidth';
+import { collectBugReportContext } from '@/frontend/utils/bugReportContext';
 import { StandInServer } from '../../chat/standInServer';
 import { closeBrowser, linkOf, openBrowser, openPage, pass, searchFor, serverWith, shownNames, threeChats } from './listPage';
 
@@ -110,12 +111,34 @@ describe('the title of the window', () => {
     expect(document.title).toBe('(1) Automations · FLUJO');
     await go('/chat?conversation=a');
     expect(document.title).toBe('(1) Garden · FLUJO');
+    await go('/chat?conversation=older-than-the-list');
+    expect(document.title).toBe('(1) FLUJO');
     await go('/');
     expect(document.title).toBe('(1) FLUJO');
     await act(async () => { server.changeRow('b', { waitingFor: undefined }); });
     await pass();
     expect(document.title).toBe('FLUJO');
   });
+});
+
+it('a problem reported on Help names the page before it', async () => {
+  await openPage(threeChats());
+  await go('/mcp');
+  await go('/docs');
+  expect((await collectBugReportContext()).pageUrl).toBe('/mcp');
+});
+
+it('goes away over the page when the page changes, also with Back', async () => {
+  closeBrowser();
+  openBrowser({ wide: false });
+  await openPage(threeChats());
+  await go('/models');
+  fireEvent.click(screen.getByRole('button', { name: 'Open the menu' }));
+  await pass();
+  expect(screen.getByRole('dialog', { name: 'Left column' })).toBeInTheDocument();
+  await go('/chat');
+  await pass(1_000);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
 it('leads from every other page to a chat and to a new one', async () => {
