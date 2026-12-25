@@ -31,14 +31,16 @@ export interface AgentState {
   putAside: Written[];
   saving: 'saved' | 'saving' | 'not-saved';
   /** The server does not take the agent as it is, so trying again as it is does not help. */
-  refused?: string;
+  refused?: Error;
   /** Somebody deleted the agent. */
   isGone: boolean;
   canUndo: boolean;
   canRedo: boolean;
 }
 
-export class AgentRefused extends Error {}
+export class AgentRefused extends Error {
+  constructor(readonly reason: Error) { super(reason.message); }
+}
 export class AgentGone extends Error {}
 
 /** With `keepsVersion`, what the server has now stays as a version. */
@@ -175,7 +177,7 @@ export class AgentDocument {
       const changedMeanwhile = this.state.agent !== mine;
       this.update({
         saving: 'not-saved',
-        refused: error instanceof AgentRefused ? error.message : undefined,
+        refused: error instanceof AgentRefused ? error.reason : undefined,
         isGone: error instanceof AgentGone,
       });
       if (changedMeanwhile) this.saveIn(TYPING_PAUSE_MS);

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import CredentialMigrationRecovery from '@/frontend/components/CredentialMigrationRecovery';
 import EncryptionAuthDialog from '@/frontend/components/EncryptionAuthDialog';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 
 const mockVerify = jest.fn();
 jest.mock('@/frontend/contexts/StorageContext', () => ({ useStorage: () => ({ verifyKey: mockVerify }) }));
@@ -25,7 +26,7 @@ test('fresh local use has no password modal or initialization request', async ()
   await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(mockVerify).not.toHaveBeenCalled();
-  expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ action: 'status' });
+  expect(mockFetch.mock.calls[0][0]).toBe('/api/encryption/secure?workspace=default-workspace');
 });
 
 async function locked() {
@@ -107,12 +108,24 @@ test('unlocked operator and existing legacy profiles remain usable', async () =>
   await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
-test('unavailable status does not report the browser as unlocked', async () => {
+test('asks for no password when FLUJO refused or did not answer, and asks again until it knows', async () => {
+  jest.useFakeTimers();
   mockFetch.mockResolvedValue(response({ error: 'private-status-diagnostic' }, false));
   render(<EncryptionAuthDialog />);
-  expect(await screen.findByText('encryption.unlock.error')).toBeInTheDocument();
-  expect(screen.getByRole('dialog')).toBeInTheDocument();
-  expect(screen.queryByText('private-status-diagnostic')).not.toBeInTheDocument();
+  await act(() => jest.advanceTimersByTimeAsync(0));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  mockFetch.mockResolvedValue(response({ initialized: true, locked: true, protection: 'passphrase' }));
+  await act(() => jest.advanceTimersByTimeAsync(10_000));
+  expect(screen.getByLabelText('encryption.unlock.password')).toBeInTheDocument();
+  jest.useRealTimers();
+});
+test('a person who may only look reads that the keys are locked, without a password field', async () => {
+  knownWorkspaces.set([{ name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [], may: ['read'] }]);
+  mockFetch.mockResolvedValue(response({ initialized: true, locked: true, protection: 'passphrase' }));
+  render(<EncryptionAuthDialog />);
+  expect(await screen.findByText('people.lookOnly.locked')).toBeInTheDocument();
+  expect(screen.queryByLabelText('encryption.unlock.password')).not.toBeInTheDocument();
+  act(() => knownWorkspaces.set([]));
 });
 
 const pending = { initialized: true, locked: true, protection: 'migration-pending' };

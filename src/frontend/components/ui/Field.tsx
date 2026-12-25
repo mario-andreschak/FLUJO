@@ -2,6 +2,7 @@
 
 import React, { useId } from 'react';
 import { Box, FormLabel, TextField, type TextFieldProps, Typography } from '@mui/material';
+import { useIsLookOnly } from '@/frontend/access/LookOnly';
 
 export interface FieldProps extends Omit<TextFieldProps, 'label' | 'helperText' | 'error'> {
   label: React.ReactNode;
@@ -9,7 +10,8 @@ export interface FieldProps extends Omit<TextFieldProps, 'label' | 'helperText' 
   error?: React.ReactNode;
 }
 
-export default function Field({ label, help, error, id, slotProps, ...props }: FieldProps) {
+export default function Field({ label, help, error, id, slotProps, disabled, ...props }: FieldProps) {
+  const isLookOnly = useIsLookOnly();
   const generatedId = useId();
   const inputId = id ?? generatedId;
   const labelId = `${inputId}-label`;
@@ -27,6 +29,7 @@ export default function Field({ label, help, error, id, slotProps, ...props }: F
       <TextField
         fullWidth
         {...props}
+        disabled={disabled || isLookOnly}
         id={inputId}
         error={Boolean(error)}
         helperText={help || error ? (

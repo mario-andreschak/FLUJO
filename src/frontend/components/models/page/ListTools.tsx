@@ -7,6 +7,7 @@ import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
 import { MoreMenu, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { MODEL_VIEWS, type ModelView } from './modelOrder';
+import { ForOneself } from '@/frontend/access/LookOnly';
 
 /** Search, what the list shows, and what can be done with the whole list. */
 export function ListTools({ search, onSearch, view, onView, onChooseSeveral, onRecentlyDeleted }: {
@@ -20,28 +21,32 @@ export function ListTools({ search, onSearch, view, onView, onChooseSeveral, onR
   const { t } = useI18n();
   return (
     <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center', mb: 1.5 }}>
-      <TextField
-        size="small"
-        type="search"
-        value={search}
-        placeholder={t('aiModels.search')}
-        onChange={event => onSearch(event.target.value)}
-        slotProps={{
-          htmlInput: { 'aria-label': t('aiModels.search') },
-          input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
-        }}
-        sx={{ flex: '1 1 140px', minWidth: 0, '& input': { pl: 0 } }}
-      />
-      <TextField
-        select
-        size="small"
-        value={view}
-        onChange={event => onView(MODEL_VIEWS.find(item => item === event.target.value) ?? 'order')}
-        slotProps={{ htmlInput: { 'aria-label': t('aiModels.view') } }}
-        sx={{ flex: '0 1 auto', minWidth: 0 }}
-      >
-        {MODEL_VIEWS.map(item => <MenuItem key={item} value={item}>{t(`aiModels.view.${item}`)}</MenuItem>)}
-      </TextField>
+      <ForOneself>
+        <TextField
+          size="small"
+          type="search"
+          value={search}
+          placeholder={t('aiModels.search')}
+          onChange={event => onSearch(event.target.value)}
+          slotProps={{
+            htmlInput: { 'aria-label': t('aiModels.search') },
+            input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
+          }}
+          sx={{ flex: '1 1 140px', minWidth: 0, '& input': { pl: 0 } }}
+        />
+      </ForOneself>
+      <ForOneself>
+        <TextField
+          select
+          size="small"
+          value={view}
+          onChange={event => onView(MODEL_VIEWS.find(item => item === event.target.value) ?? 'order')}
+          slotProps={{ htmlInput: { 'aria-label': t('aiModels.view') } }}
+          sx={{ flex: '0 1 auto', minWidth: 0 }}
+        >
+          {MODEL_VIEWS.map(item => <MenuItem key={item} value={item}>{t(`aiModels.view.${item}`)}</MenuItem>)}
+        </TextField>
+      </ForOneself>
       <MoreMenu
         label={t('aiModels.listMenu')}
         items={[

@@ -1,22 +1,18 @@
 "use client";
 
-import React from 'react';
-import { Alert } from '@mui/material';
+import React, { useState } from 'react';
+import { Alert, Box } from '@mui/material';
 import { sandboxEndpointCache } from '@/frontend/components/Chat/appViewEndpoints';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useReading } from '@/frontend/hooks/useReading';
-import type { ExposureMode } from '@/shared/types/storage';
+import { request } from '@/frontend/utils/request';
+import type { ExposureMode, NetworkExposure } from '@/shared/types/storage';
+import { TurnOnForm } from './accounts/SignIn';
 import { ChoiceRow, SwitchRow } from './SavedRow';
 import ServerAddressField from './ServerAddressField';
 
-interface RunningExposure {
-  active: ExposureMode;
-  installMode: 'git' | 'container' | 'npm' | 'desktop';
-  appViewPort: number;
-  appViewAddressSet: boolean;
-}
+const ADDRESS = '/api/network-exposure';
 
 const EXPLANATIONS = {
   localhost: 'settings.network.localhostDescription',
@@ -24,35 +20,60 @@ const EXPLANATIONS = {
   public: 'settings.network.publicWarning',
 } as const;
 
+const save = (change: { chosen?: ExposureMode; acceptsAllPages?: boolean }) => request<NetworkExposure>(ADDRESS, 'PATCH', change);
+
+function reloadWholePage() {
+  window.location.reload();
+}
+
 /** Who can open this FLUJO: this computer, the devices at home, or everybody. */
-export default function NetworkExposureSettings() {
-  const { settings, updateSettings } = useStorage();
+export default function NetworkExposureSettings({ reloadPage = reloadWholePage }: { open?: boolean; reloadPage?: () => void }) {
   const { t } = useI18n();
-  const reading = useReading<RunningExposure>('/api/network-exposure');
+  const reading = useReading<NetworkExposure>(ADDRESS);
+  const [waiting, setWaiting] = useState<ExposureMode>();
   const running = reading.value;
-  const saved = settings.network?.exposure ?? running?.active;
-  if (!saved) return <WhenRead from={reading}>{() => null}</WhenRead>;
-  const isOpen = saved !== 'localhost';
-  const acceptsAllPages = settings.network?.allowAllMcpAppContent === true;
-  const needsAppViewAddress = running && (running.appViewAddressSet || window.location.protocol === 'https:'
-    || (running.active !== 'localhost' && isOpen));
+  if (!running) return <WhenRead from={reading}>{() => null}</WhenRead>;
+  const chosen = waiting ?? running.chosen;
+  const isOpen = chosen !== 'localhost';
+  const needsSignIn = isOpen && !running.isSignInSetUp;
+  const needsAppViewAddress = running.appViewAddressSet || window.location.protocol === 'https:'
+    || (running.active !== 'localhost' && isOpen);
+
+  const choose = async (next: ExposureMode) => {
+    if (next !== 'localhost' && !running.isSignInSetUp) {
+      setWaiting(next);
+      return false;
+    }
+    reading.show(await save({ chosen: next }));
+    setWaiting(undefined);
+  };
+  const saveWhatWaits = async () => {
+    await save({ chosen }).catch(() => undefined);
+    reloadPage();
+  };
 
   return (
     <>
       <ChoiceRow<ExposureMode>
         name="exposure"
         label={t('settings.network.aria')}
-        description={t(EXPLANATIONS[saved])}
-        stored={saved}
-        save={(exposure) => updateSettings((now) => ({ ...now, network: { ...now.network, exposure } }))}
+        description={t(EXPLANATIONS[chosen])}
+        stored={chosen}
+        save={choose}
         options={[
           { value: 'localhost', label: t('settings.network.localhost') },
           { value: 'network', label: t('settings.network.localNetwork') },
           { value: 'public', label: t('settings.network.public') },
         ]}
       />
-      {running && running.active !== saved && <Alert severity="info">{t('settings.network.restartRequired')}</Alert>}
-      {running?.installMode === 'container' && isOpen && <Alert severity="warning" sx={{ mt: 1 }}>{t('settings.network.containerPorts')}</Alert>}
+      {needsSignIn && (
+        <Box sx={{ mt: 1 }}>
+          <Alert severity="info" sx={{ mb: 2 }}>{t('people.reach.signInFirst')}</Alert>
+          <TurnOnForm reloadPage={() => void saveWhatWaits()} />
+        </Box>
+      )}
+      {!needsSignIn && running.active !== chosen && <Alert severity="info">{t('settings.network.restartRequired')}</Alert>}
+      {running.installMode === 'container' && isOpen && <Alert severity="warning" sx={{ mt: 1 }}>{t('settings.network.containerPorts')}</Alert>}
       {needsAppViewAddress && (
         <ServerAddressField
           name="FLUJO_MCP_APP_SANDBOX_PUBLIC_URL"
@@ -62,16 +83,13 @@ export default function NetworkExposureSettings() {
           onSaved={() => sandboxEndpointCache.clear()}
         />
       )}
-      {(needsAppViewAddress || acceptsAllPages) && (
+      {(needsAppViewAddress || running.acceptsAllPages) && (
         <SwitchRow
           name="all-app-content"
           label={t('settings.network.allowAllMcpAppContent')}
           description={t('settings.network.allowAllMcpAppContentDescription')}
-          stored={acceptsAllPages}
-          save={(allowAllMcpAppContent) => updateSettings((now) => ({
-            ...now,
-            network: { ...now.network, exposure: now.network?.exposure ?? saved, allowAllMcpAppContent },
-          }))}
+          stored={running.acceptsAllPages}
+          save={async (acceptsAllPages) => reading.show(await save({ acceptsAllPages }))}
         />
       )}
     </>

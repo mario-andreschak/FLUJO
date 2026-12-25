@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { AnswerError, flowService } from '@/frontend/services/flow';
+import { useMay } from '@/frontend/access/rights';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { AgentDocument, AgentGone, AgentRefused, type SaveEdit } from './agentDocument';
@@ -14,7 +15,7 @@ const saveIn = (workspace: string): SaveEdit => async (base, mine, keepsVersion)
     return await flowService.saveChanges(base, mine, { workspace, keepsVersion });
   } catch (error) {
     if (error instanceof AnswerError && error.status === 404) throw new AgentGone(error.message);
-    if (error instanceof AnswerError && [400, 403].includes(error.status)) throw new AgentRefused(error.message);
+    if (error instanceof AnswerError && [400, 403].includes(error.status)) throw new AgentRefused(error);
     throw error;
   }
 };
@@ -64,6 +65,10 @@ export function useOpenedAgent(id: string): [OpenedAgent, () => void] {
 }
 
 export function useAgentState(document: AgentDocument) {
+  const mayEdit = useMay('edit');
+  useEffect(() => {
+    if (mayEdit) void document.flush();
+  }, [document, mayEdit]);
   useEffect(() => {
     const save = () => void document.flush();
     window.addEventListener('pagehide', save);

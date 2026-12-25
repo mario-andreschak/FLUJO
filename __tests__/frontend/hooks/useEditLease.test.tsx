@@ -2,8 +2,9 @@
  * "Anna is editing" leases in the browser (#575). With multi-user mode off
  * an open editor makes no edit-lock or history request at all.
  */
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { isMultiUserMode, resetMultiUserModeCache } from '@/frontend/services/sharedItems';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -37,6 +38,18 @@ it('asks nothing beyond the mode while multi-user mode is off', async () => {
   expect(result.current.enabled).toBe(false);
   expect(urls()).toEqual(['GET /api/accounts/session']);
   expect(urls().some(url => url.includes('/api/edit-locks') || url.includes('/api/history'))).toBe(false);
+});
+
+it('asks for no lease for a person who may only look, and for one as soon as they may change it', async () => {
+  const everything = { name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [] };
+  knownWorkspaces.set([{ ...everything, may: ['read'] }]);
+  fetchMock.mockImplementation(async (url: string) => jsonResponse(url === '/api/accounts/session'
+    ? { mode: 'on', user: { id: 'u_vera' } } : { enabled: true, revision: 'habc', others: [], renewInMs: 20_000 }));
+  renderHook(() => useEditLease('model', 'm1', true));
+  await isMultiUserMode();
+  expect(urls().some(url => url.includes('/api/edit-locks'))).toBe(false);
+  act(() => knownWorkspaces.set([everything]));
+  await waitFor(() => expect(urls()).toContain('POST /api/edit-locks'));
 });
 
 it('opens a lease, shows who else is editing, and lets go on close', async () => {

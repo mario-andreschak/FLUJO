@@ -57,7 +57,7 @@ function uploadIdOf(file: File): { id: string; forget: () => void } {
 
 /** FLUJO did not start the backup or restore. */
 export class BackupNotStarted extends Error {
-  constructor(readonly status: number) {
+  constructor(readonly status: number, readonly code?: string) {
     super(`HTTP ${status}`);
     this.name = 'BackupNotStarted';
   }
@@ -68,7 +68,7 @@ async function start(workspace: string, body: object): Promise<BackupJob> {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   if (response.status === 507) throw new UploadDiskFullError(0);
-  if (!response.ok) throw new BackupNotStarted(response.status);
+  if (!response.ok) throw new BackupNotStarted(response.status, (await response.json().catch(() => ({})) as { code?: string }).code);
   return (await response.json() as { backup: BackupJob }).backup;
 }
 

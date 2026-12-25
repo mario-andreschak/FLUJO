@@ -3,7 +3,9 @@
 import { useState } from 'react';
 import { Alert, Box, TextField, Typography } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
+import { useMay } from '@/frontend/access/rights';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { TranslationKey } from '@/frontend/i18n';
 import { saveAsFile } from '@/frontend/utils/saveAsFile';
@@ -47,7 +49,8 @@ function RecoveryKeyPanel({ store, saved }: { store: string; saved: boolean }) {
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
   const [isSaved, setIsSaved] = useState(saved);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ severity: 'error' | 'success'; key: TranslationKey } | null>(null);
+  const [notice, setNotice] = useState<{ severity: 'error' | 'success'; text: string } | null>(null);
+  const refusalWords = useRefusalWords();
 
   const send = async (action: 'reveal' | 'saved'): Promise<Record<string, unknown> | null> => {
     setBusy(true);
@@ -56,11 +59,11 @@ function RecoveryKeyPanel({ store, saved }: { store: string; saved: boolean }) {
       const response = await fetch(withWorkspaceUrl('/api/encryption/system-key', workspace), {
         method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }),
       });
-      const body: unknown = await response.json().catch(() => null);
-      if (!response.ok || !body || typeof body !== 'object') throw new Error('refused');
-      return body as Record<string, unknown>;
-    } catch {
-      setNotice({ severity: 'error', key: 'settings.systemKey.revealFailed' });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw Object.assign(new Error(t('settings.systemKey.revealFailed')), { code: body.code });
+      return body;
+    } catch (error) {
+      setNotice({ severity: 'error', text: refusalWords(error) });
       return null;
     } finally {
       setBusy(false);
@@ -76,7 +79,7 @@ function RecoveryKeyPanel({ store, saved }: { store: string; saved: boolean }) {
   const copy = async () => {
     if (!recoveryKey) return;
     await navigator.clipboard.writeText(recoveryKey);
-    setNotice({ severity: 'success', key: 'settings.systemKey.copied' });
+    setNotice({ severity: 'success', text: t('settings.systemKey.copied') });
   };
 
   const download = () => {
@@ -115,7 +118,7 @@ function RecoveryKeyPanel({ store, saved }: { store: string; saved: boolean }) {
           <QuietButton disabled={busy} onClick={() => void markSaved()}>{t('settings.systemKey.markSaved')}</QuietButton>
         )}
       </Box>
-      {notice && <Alert severity={notice.severity} sx={{ mt: 2 }} role={notice.severity === 'error' ? 'alert' : 'status'}>{t(notice.key)}</Alert>}
+      {notice && <Alert severity={notice.severity} sx={{ mt: 2 }} role={notice.severity === 'error' ? 'alert' : 'status'}>{notice.text}</Alert>}
     </Box>
   );
 }
@@ -131,6 +134,8 @@ export default function SystemKeySettings({ protection, locked, status }: {
   status: SystemKeyStatus | null;
 }) {
   const { t } = useI18n();
+  const mayUseRecoveryKey = useMay('installation');
+  const mayLockKeys = useMay('admin');
   if (protection === 'os-store') {
     const store = t(STORE_NAME_KEYS[status?.keptIn ?? status?.available ?? 'windows']);
     return (
@@ -142,14 +147,14 @@ export default function SystemKeySettings({ protection, locked, status }: {
         ) : (
           <Typography color="textSecondary">{t('settings.systemKey.help', { store })}</Typography>
         )}
-        {!locked && <RecoveryKeyPanel store={store} saved={status?.recoveryKeySaved === true} />}
+        {!locked && mayUseRecoveryKey && <RecoveryKeyPanel store={store} saved={status?.recoveryKeySaved === true} />}
       </>
     );
   }
   if (protection === 'uninitialized' && !status?.available) {
     return <Alert severity="warning" sx={{ mb: 1 }}>{t('settings.systemKey.unavailableHere')}</Alert>;
   }
-  if (protection !== 'legacy-default') return null;
+  if (protection !== 'legacy-default' || !mayLockKeys) return null;
   return status?.available
     ? <Alert severity="info" sx={{ mb: 1 }}>{t('settings.systemKey.movePending', { store: t(STORE_NAME_KEYS[status.available]) })}</Alert>
     : <Alert severity="warning" sx={{ mb: 1 }}>{t('settings.encryption.migrationRequired')}</Alert>;

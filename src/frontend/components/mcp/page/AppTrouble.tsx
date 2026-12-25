@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { AppConfig, AppState } from './appFacts';
+import { isForOthersToStart, type AppConfig, type AppState } from './appFacts';
 import AppHelper from './AppHelper';
 import type { AppChanges, AppProblem } from './appsStore';
 import Part from './Part';
@@ -24,10 +24,12 @@ export default function AppTrouble({ app, state, onRestart, onSave }: {
   return (
     <Stack component="section" aria-label={t('apps.state.broken')} spacing={1.5}>
       <Typography sx={{ overflowWrap: 'anywhere' }}>{text}</Typography>
-      <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
-        <QuietButton onClick={onRestart}>{t('common.tryAgain')}</QuietButton>
-        <QuietButton aria-expanded={isHelping} onClick={() => setIsHelping(!isHelping)}>{t('apps.help')}</QuietButton>
-      </Stack>
+      {!isForOthersToStart(state) && (
+        <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
+          <QuietButton onClick={onRestart}>{t('common.tryAgain')}</QuietButton>
+          <QuietButton aria-expanded={isHelping} onClick={() => setIsHelping(!isHelping)}>{t('apps.help')}</QuietButton>
+        </Stack>
+      )}
       {isHelping && <AppHelper app={app} reason={state.reason} output={state.output} onSave={onSave} />}
       {wrote && <Part title={t('apps.output')}><PlainText label={t('apps.output')}>{wrote}</PlainText></Part>}
     </Stack>

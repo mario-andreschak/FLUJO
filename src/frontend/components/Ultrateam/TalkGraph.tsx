@@ -13,6 +13,7 @@ import type { UltrateamView, UltrateamViewRole } from '@/shared/types/ultrateam'
 import type { TeamMachine } from './api';
 import { ReplayEngine, REPLAY_SPEEDS, curvePath, curvePoint, edgesOf, recipientOf, type MessageEvent, type ReplaySnapshot } from './replay';
 import { shortTime } from './teamText';
+import { ForOneself } from '@/frontend/access/LookOnly';
 
 const NODE_WIDTH = 132;
 const NODE_HEIGHT = 46;
@@ -204,19 +205,23 @@ export default function TalkGraph({ team, messages, machines, teamMachineName }:
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <IconButton aria-label={t(playing ? 'ultrateam.graph.pause' : 'ultrateam.graph.play')} onClick={playing ? pause : play}>{playing ? <PauseRounded /> : <ActionIcon.Run />}</IconButton>
             <IconButton aria-label={t('ultrateam.graph.restart')} onClick={() => seek(0)}><ActionIcon.Restart /></IconButton>
-            <Slider
-              size="small"
-              aria-label={t('ultrateam.graph.seek')}
-              min={1}
-              max={messages.length}
-              step={1}
-              value={shownIndex}
-              onChange={(_event, value) => seek((Array.isArray(value) ? value[0] : value) - 1)}
-              sx={{ flex: 1, mx: 1 }}
-            />
-            <TextField select size="small" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} slotProps={{ htmlInput: { 'aria-label': t('ultrateam.graph.speed') } }}>
-              {REPLAY_SPEEDS.map((value) => <MenuItem key={value} value={value}>{`${value}×`}</MenuItem>)}
-            </TextField>
+            <ForOneself>
+              <Slider
+                size="small"
+                aria-label={t('ultrateam.graph.seek')}
+                min={1}
+                max={messages.length}
+                step={1}
+                value={shownIndex}
+                onChange={(_event, value) => seek((Array.isArray(value) ? value[0] : value) - 1)}
+                sx={{ flex: 1, mx: 1 }}
+              />
+            </ForOneself>
+            <ForOneself>
+              <TextField select size="small" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} slotProps={{ htmlInput: { 'aria-label': t('ultrateam.graph.speed') } }}>
+                {REPLAY_SPEEDS.map((value) => <MenuItem key={value} value={value}>{`${value}×`}</MenuItem>)}
+              </TextField>
+            </ForOneself>
           </Stack>
           <Box role="status" aria-live="polite">
             <Typography variant="body2" color="textSecondary">

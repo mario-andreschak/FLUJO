@@ -5,6 +5,7 @@ import { saveSettingsChange, StorageKey } from '@/utils/storage';
 import { changeSharedValues, ValuesChanged } from '@/frontend/services/sharedValues';
 import { createLogger } from '@/utils/logger';
 import type { ShownValue, ShownValues, ValuesChangedMeanwhile } from '@/shared/types/storage/globalValues';
+import { mayNow } from '@/frontend/access/rights';
 import { Settings } from '@/shared/types/storage/storage';
 import { createDefaultSettings } from '@/shared/config/defaultSettings';
 import {
@@ -81,15 +82,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const isEncryptionInitialized = useCallback(async (): Promise<boolean> => {
     log.debug('isEncryptionInitialized: Entering method');
     try {
-      const response = await fetch('/api/encryption/secure', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'check_initialized'
-        }),
-      });
+      const response = await fetch('/api/encryption/secure');
 
       if (!response.ok) {
         throw new Error('Failed to check encryption status');
@@ -237,7 +230,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const data = await response.json();
       // Persist fresh-install defaults so backend-only feature checks see the
       // same values as the settings UI. Settings saved by now stay as they are.
-      const loadedSettings = data.value ?? await saveSettingsChange(defaultSettings, defaultSettings);
+      const loadedSettings = data.value ?? (mayNow('edit') ? await saveSettingsChange(defaultSettings, defaultSettings) : defaultSettings);
       log.debug('Loaded settings from storage', { settings: loadedSettings });
       setSettings(loadedSettings);
       setSettingsHydrated(true);
@@ -272,8 +265,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         void makeSureFlujoStarts();
         
         // First ensure encryption is initialized
-        const isEncryptionInit = await isEncryptionInitialized();
-        if (!isEncryptionInit) {
+        if (mayNow('edit') && !await isEncryptionInitialized()) {
           // Initialize default encryption
           await fetch('/api/encryption/secure', {
             method: 'POST',

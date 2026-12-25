@@ -7,6 +7,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import Settings from '@/frontend/components/Settings';
 import { SECTIONS } from '@/frontend/components/Settings/sections';
+import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { LOCALE_STORAGE_KEY, translate } from '@/frontend/i18n';
 import { chooseOption } from '../../helpers/chooseOption';
 
@@ -50,6 +51,7 @@ const search = (text: string) => act(async () => {
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: text } });
 });
 
+const partsGrow = new Set<() => void>();
 const originalFetch = global.fetch;
 afterAll(() => { global.fetch = originalFetch; });
 beforeEach(() => {
@@ -58,6 +60,12 @@ beforeEach(() => {
   global.fetch = jest.fn(async () => ({ ok: true, json: async () => [{ name: 'acme-crm', shownName: 'Acme' }] })) as never;
   mockAddress = '';
   Element.prototype.scrollIntoView = jest.fn();
+  global.ResizeObserver = class {
+    constructor(private readonly told: () => void) {}
+    observe() { partsGrow.add(this.told); }
+    disconnect() { partsGrow.delete(this.told); }
+    unobserve() {}
+  } as unknown as typeof ResizeObserver;
 });
 
 it('opens with the first group and leads to the others', () => {
@@ -89,6 +97,16 @@ it.each(SECTIONS.map(({ id, group }) => [id, group]))('opens %s from its address
   expect(document.getElementById(id)).toHaveFocus();
   expect(document.getElementById(id)).toHaveTextContent('unfolded');
   expect(screen.getByRole('link', { current: 'page', hidden: true })).toHaveAttribute('href', `/settings?section=${group}`);
+});
+
+it('stays at the part of its address while the ones above are still being read, until the person scrolls', () => {
+  mockAddress = 'section=network';
+  render(page());
+  const scrolled = jest.mocked(Element.prototype.scrollIntoView);
+  partsGrow.forEach((grow) => grow());
+  expect(scrolled.mock.contexts).toEqual([document.getElementById('network'), document.getElementById('network')]);
+  fireEvent.wheel(window);
+  expect(partsGrow.size).toBe(0);
 });
 
 it.each([
@@ -161,6 +179,17 @@ it('draws no setting before the saved ones are known, then leads to the addresse
   mockStorage.isLoading = false;
   rerender(page());
   expect(document.getElementById('updates')).toHaveFocus();
+});
+
+it('says who may, in the place of what the person may not', () => {
+  const here = { name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [] };
+  knownWorkspaces.set([{ ...here, may: ['read', 'edit', 'run'] }]);
+  render(page());
+  expect(screen.getByText(/^appearance/)).toBeInTheDocument();
+  expect(screen.queryByText(/^updates/)).not.toBeInTheDocument();
+  expect(screen.getByText('Only an admin may see and change this.')).toBeInTheDocument();
+  act(() => knownWorkspaces.set([here]));
+  expect(screen.getByText(/^updates/)).toBeInTheDocument();
 });
 
 it('says so when nothing fits and goes back to the group', async () => {

@@ -331,7 +331,8 @@ export class ToolHandler {
                 'server_connection_failed',
                 `Failed to connect to MCP server '${boundServer}': ${connectResult.error}`,
                 boundServer,
-                'connect'
+                'connect',
+                { code: connectResult.errorCode }
               )
             };
           }

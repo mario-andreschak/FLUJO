@@ -9,6 +9,7 @@ import { serverSupportsExternalAuthorization } from "./externalAuthorization";
 import { peekRuntime } from "./lifecycleCoordinator";
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { valuesAppWaitsFor } from './valuesAppWaitsFor';
+import { startRefusal } from './startRefusal';
 
 const log = createLogger('backend/services/mcp/serverStatus');
 
@@ -190,6 +191,9 @@ async function statusOf(host: ServerStatusHost, serverName: string, config: MCPS
         message: "Server is starting up. This may take a few moments.",
       };
     }
+
+    const refusal = await startRefusal(config);
+    if (refusal) return { status: 'error', message: refusal.error, errorCode: refusal.errorCode };
 
     // Check if stderr contains OAuth authentication errors
     if (

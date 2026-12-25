@@ -1,6 +1,7 @@
 "use client";
 
 import React from 'react';
+import Needs from '@/frontend/access/Needs';
 import AppViewSettings from './AppViewSettings';
 import FolderAccessSettings from './FolderAccessSettings';
 import ModelAccessSettings from './ModelAccessSettings';
@@ -8,9 +9,9 @@ import ModelAccessSettings from './ModelAccessSettings';
 export default function AccessSettings() {
   return (
     <>
-      <FolderAccessSettings />
+      <Needs right="admin" isShown><FolderAccessSettings /></Needs>
       <AppViewSettings />
-      <ModelAccessSettings />
+      <Needs right="admin" isShown><ModelAccessSettings /></Needs>
     </>
   );
 }
