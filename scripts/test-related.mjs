@@ -14,6 +14,10 @@
 // A Node suite found that way which CI runs only after a build, a download, Docker or a secret, or never, does not
 // start by itself; its name is printed instead.
 //
+// Jest suites that go through the source folders, such as the one that knows every file that starts a program, run with
+// every change below src/: no import and no file name leads to them. For a changed file outside src/ that FLUJO itself
+// imports, such as bin/process-tree.mjs, the suites of the files in src/ that import it run too.
+//
 // First it runs the quick repository checks CI's lint and workflow-contract jobs run (scripts/repository-checks.mjs
 // reads them from the CI workflow), so a change to docs, a ceiling or a rule file cannot turn main red either.
 //
@@ -45,6 +49,8 @@ const STARTABLE = /^(?!src\/).+\.(?:[cm]?[jt]s|sh|ps1|cmd|bat)$/;
 /** A Jest suite with neither a script's name, an npm script nor a neighbouring import cannot start one, so it is not parsed. */
 const MAY_START = `\\.([cm]?js|sh|ps1|cmd|bat)([^[:alnum:]_]|$)|npm|['"\`]\\.\\.?/`;
 const WORKFLOW_FOLDER = '.github/workflows';
+const LISTS_FILES = 'readdir|globSync|ls-files';
+const NAMES_SOURCES = `['"\`]src(/[^'"\`]*)?['"\`]`;
 const MANIFESTS = ['package.json', 'package-lock.json'];
 const MANIFEST_READ = 'package(-lock)?\\.json';
 const BATCH_SIZE = 100;
@@ -228,6 +234,19 @@ export function directTests(files, git) {
   const sources = files.filter((file) => !TEST_FILE.test(file));
   if (!sources.length) return changedTests;
   return [...new Set([...changedTests, ...grepFiles(git, ['-l'], importPatterns(sources), TEST_PATHSPECS)])];
+}
+
+/** Jest suites that go through the source folders themselves. A file can turn them red by being there, or by being gone. */
+export function sourceFolderTests(paths, git) {
+  if (!paths.some((file) => file.startsWith('src/'))) return [];
+  return grepFiles(git, ['--untracked', '-l', '--all-match'], [LISTS_FILES, NAMES_SOURCES], JEST_PATHSPECS);
+}
+
+/** Jest suites that import a file in src/ which imports one of these files from outside src/. */
+export function testsBehindSources(files, git) {
+  const outside = files.filter((file) => !file.startsWith('src/') && !TEST_FILE.test(file));
+  if (!outside.length) return [];
+  return directTests(grepFiles(git, ['--untracked', '-l'], importPatterns(outside), ['src']), git);
 }
 
 /** What the narrowed ESLint run needs: files deleted or renamed away since the merge base, and files importing a changed one. */
@@ -432,13 +451,14 @@ async function main(argv = process.argv.slice(2)) {
   }
   let selected = [];
   if (files.length || removedCode.length || started.size) {
-    const own = started.size || removedCode.length || !transitive ? listTests([]) : [];
-    const direct = jestOwn(directTests([...(transitive ? [] : files), ...removedCode], git), own);
+    const throughSources = [...sourceFolderTests(touched, git), ...testsBehindSources([...files, ...removedCode], git)];
+    const own = started.size || removedCode.length || throughSources.length || !transitive ? listTests([]) : [];
+    const direct = jestOwn([...directTests([...(transitive ? [] : files), ...removedCode], git), ...throughSources], own);
     const related = transitive && files.length ? listTests(['--findRelatedTests', ...files]) : [];
     selected = [...new Set([...related, ...direct, ...jestOwn([...started.keys()], own)])];
   }
   const { runnable: tests, skipped } = partitionRunnableJestTests(selected);
-  console.log(`${files.length} changed${removedCode.length ? ` and ${removedCode.length} deleted or renamed` : ''} code file(s) since ${base}; ${tests.length} ${transitive ? 'related' : 'directly covering'} Jest file(s) and ${suites.length} Node test file(s).`);
+  console.log(`${files.length} changed${removedCode.length ? ` and ${removedCode.length} deleted or renamed` : ''} code file(s) since ${base}; ${tests.length} ${transitive ? 'related' : 'covering'} Jest file(s) and ${suites.length} Node test file(s).`);
   if (suites.length < covering.length) console.log(`${covering.length - suites.length} more Node test file(s) already ran in the repository checks above.`);
   for (const line of describeStarted(new Map([...started, ...through]), leftOut)) console.log(line);
   if (skipped.length) {
