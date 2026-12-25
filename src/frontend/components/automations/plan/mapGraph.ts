@@ -80,6 +80,7 @@ export interface MapGraphCopy {
   relationCompletedOrError?: string;
   relationSubflow?: string;
   relationParallelSubflow?: string;
+  nameOf?: (step: FlowNode) => string;
 }
 
 /** Whether what belongs to these packages is shown. */
@@ -188,10 +189,10 @@ export function relationLabel(relation: AutomationMapRelation, copy: MapGraphCop
   return copy.relationCompletedOrError ?? 'completed / error';
 }
 
-function processLabels(entry: AutomationMapFlow): string[] {
+function processLabels(entry: AutomationMapFlow, { nameOf }: MapGraphCopy): string[] {
   return entry.flow.nodes
     .filter((node) => node.type === 'process' || node.type === 'static' || node.type === 'human' || node.type === 'mcp' || node.type === 'resource')
-    .map((node) => String(node.data?.label || node.data?.description || node.type || 'Step'))
+    .map((node) => nameOf?.(node) ?? String(node.data?.label || node.data?.description || node.type || 'Step'))
     .filter(Boolean);
 }
 
@@ -284,7 +285,7 @@ export function buildSimpleMap(
           description: entry.flow.description,
           packageNames: entry.packageNames,
           executions: flowExecutions(data, entry),
-          stepLabels: processLabels(entry),
+          stepLabels: processLabels(entry, copy),
           signalTopics: signalTopicsForFlow(data, entry.flow.id),
           subflowCount: outgoingSubflows(data, entry.flow.id),
           dimmed,

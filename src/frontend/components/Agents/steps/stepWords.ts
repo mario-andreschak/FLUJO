@@ -1,5 +1,6 @@
 import type { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
+import { shownServerName } from '@/frontend/utils/shownServerName';
 import type { FlowNode, NodeType } from '@/shared/types/flow';
 import { readPrompt } from '@/utils/shared/handoffPrompt';
 
@@ -20,12 +21,21 @@ const textOf = (value: unknown): string => typeof value === 'string' ? value : '
 const firstLineOf = (text: string): string => text.split('\n').map(line => line.replace(/\s+/g, ' ').trim()).find(Boolean) ?? '';
 const listOf = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 
+export type NamedApps = ReadonlyArray<{ name: string; shownName?: string }>;
+
+/** An app is called what the list of apps calls it today, unless a person named the step. */
+const nameOfApp = ({ data: { type, properties = {} } }: Pick<FlowNode, 'data'>, apps?: NamedApps): string => (
+  type === 'mcp' && !properties.nameIsCustom && typeof properties.boundServer === 'string'
+    && apps?.some(({ name }) => name === properties.boundServer) ? shownServerName(apps, properties.boundServer) : ''
+);
+
 const ownName = ({ data }: Pick<FlowNode, 'data'>) => {
   const name = textOf(data.label).trim();
   return GIVEN_NAMES.has(name) ? '' : name;
 };
 
-export const stepName = (step: Pick<FlowNode, 'data'>, t: Translator): string => ownName(step) || kindName(step.data.type, t);
+export const stepName = (step: Pick<FlowNode, 'data'>, t: Translator, apps: NamedApps | undefined): string =>
+  nameOfApp(step, apps) || ownName(step) || kindName(step.data.type, t);
 
 export const hasOwnName = (step: Pick<FlowNode, 'data'>) => ownName(step) !== '';
 

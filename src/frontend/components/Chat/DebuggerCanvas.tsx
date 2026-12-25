@@ -21,6 +21,7 @@ import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { createLogger } from '@/utils/logger';
 
 import { nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
+import { NamesContext, useNames } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/names';
 import {
   buildDebuggerFrames,
   debuggerFramePath,
@@ -34,6 +35,7 @@ import {
   toolNodeBreakpointIds,
   TOOL_NODE_BREAKPOINT_PREFIX,
 } from '@/utils/shared/debugBreakpoints';
+import { stepName, type StepData } from '@/frontend/components/Agents/steps/stepWords';
 import { loadChatAgent } from './chatAgent';
 import RunResourcesPanel from './RunResourcesPanel';
 import { useKeyChange, useKeyedState } from '@/frontend/hooks/useKeyedState';
@@ -437,22 +439,22 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   const activeBreakpoints = breakpoints ?? [];
   const toolBreakOn = activeBreakpoints.includes(ANY_TOOL_BREAKPOINT);
 
+  const names = useNames();
   const handleNodeContextMenu = useCallback((event: React.MouseEvent, node: Node) => {
     event.preventDefault();
-    const label = typeof node.data?.label === 'string' ? node.data.label : node.id;
     const breakpointKey = breakpointKeyForNode(node);
     setBpMenu({
       x: event.clientX,
       y: event.clientY,
       ...(breakpointKey ? { breakpointKey } : {}),
-      nodeLabel: label,
+      nodeLabel: stepName({ data: { ...node.data, type: node.type } as StepData }, t, names.apps),
       ...(!breakpointKey
         ? { unavailableReason: canvasFrame.key === DEBUGGER_ROOT_FRAME_KEY
             ? t('chat.debug.breakpointPassiveNode')
             : t('chat.debug.breakpointChildRun') }
         : {}),
     });
-  }, [breakpointKeyForNode, canvasFrame.key, t]);
+  }, [breakpointKeyForNode, canvasFrame.key, names, t]);
 
   const handlePaneContextMenu = useCallback((event: React.MouseEvent | MouseEvent) => {
     event.preventDefault();
@@ -625,7 +627,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
             ) : flowError ? (
               <Alert severity="error" sx={{ margin: 2 }}>{flowError}</Alert>
             ) : (
-              <ReactFlowProvider>
+              <NamesContext value={names}><ReactFlowProvider>
                 <ReactFlow
                   nodes={displayNodes}
                   edges={displayEdges}
@@ -652,7 +654,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                   onEdgeClick={(e) => e.preventDefault()}
                   onPaneClick={() => {}}
                 />
-              </ReactFlowProvider>
+              </ReactFlowProvider></NamesContext>
             )}
             <Menu
               open={!!bpMenu}

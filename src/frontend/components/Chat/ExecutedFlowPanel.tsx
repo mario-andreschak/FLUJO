@@ -8,6 +8,7 @@ import { ReactFlow, useNodesState, useEdgesState, Node, Edge, ReactFlowProvider 
 import { Flow } from '@/shared/types/flow';
 import { createLogger } from '@/utils/logger';
 import { nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
+import { NamesContext, useNames } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/names';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { loadChatAgent } from './chatAgent';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
@@ -41,6 +42,7 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
   workingNodeId,
 }) => {
   const { t } = useI18n();
+  const names = useNames();
   const theme = useTheme();
   const [agent, setAgent] = useKeyedState<ChatAgent>(conversationId, {});
   const flowDefinition = agent.flow;
@@ -105,7 +107,7 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
             </Box>
           )
         ) : (
-          <ReactFlowProvider>
+          <NamesContext value={names}><ReactFlowProvider>
             <ReactFlow
               nodes={displayNodes}
               edges={edges}
@@ -124,7 +126,7 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
               zoomOnPinch
               zoomOnDoubleClick={false}
             />
-          </ReactFlowProvider>
+          </ReactFlowProvider></NamesContext>
         )}
       </Box>
     </Box>
