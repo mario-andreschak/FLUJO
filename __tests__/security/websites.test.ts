@@ -183,20 +183,18 @@ it('lets a website in with the key of a person, not because the person is signed
   expect((await ask('/v1/chat/completions', { ...question, 'access-control-request-headers': 'authorization' }, 'OPTIONS')).status).toBe(204);
 });
 
-it('lets no other website start a chat with an address alone, also where the browser does not name it', async () => {
-  process.env.FLUJO_EXPOSURE_MODE = 'network';
-  const home: Headers = { host: '192.168.1.20:4200' };
+it('lets no other website start a chat with an address alone, also when an older browser does not name it', async () => {
   const chat = '/v1/chat/completions?model=a&message=b';
   for (const method of ['GET', 'HEAD']) {
-    expect(isLetIn(await ask(chat, home, method))).toBe(true);
-    expect(isLetIn(await ask(chat, { ...home, 'user-agent': BROWSER, referer: 'http://192.168.1.20:4200/chat' }, method))).toBe(true);
+    expect(isLetIn(await ask(chat, {}, method))).toBe(true);
+    expect(isLetIn(await ask(chat, { 'user-agent': BROWSER, referer: 'http://localhost:4200/chat' }, method))).toBe(true);
     for (const page of [{}, { referer: `${SITE}/` }] as Headers[]) {
-      expect((await ask(chat, { ...home, 'user-agent': BROWSER, ...page }, method)).status).toBe(403);
+      expect((await ask(chat, { 'user-agent': BROWSER, ...page }, method)).status).toBe(403);
     }
   }
   await allow(SITE);
-  expect(isLetIn(await ask(chat, { ...home, 'user-agent': BROWSER, referer: `${SITE}/` }))).toBe(true);
-  expect(isLetIn(await ask('/v1/models', { ...home, 'user-agent': BROWSER }))).toBe(true);
+  expect(isLetIn(await ask(chat, { 'user-agent': BROWSER, referer: `${SITE}/` }))).toBe(true);
+  expect(isLetIn(await ask('/v1/models', { 'user-agent': BROWSER }))).toBe(true);
 });
 
 it('keeps every other address for FLUJO itself, also for an allowed website', async () => {
@@ -233,7 +231,7 @@ it('keeps what is allowed, one website at a time, and only real ones', async () 
   expect((await ask('/v1/models', { origin: 'null' })).status).toBe(403);
 });
 
-it.each(['file://', 'tauri://localhost', 'https://shop.example/'])('can allow what the list shows: %s', async (origin) => {
+it.each(['file://', 'app://obsidian.md', 'https://shop.example/'])('can allow what the list shows: %s', async (origin) => {
   expect((await ask('/v1/models', { origin })).status).toBe(403);
   const [{ website }] = (await list()).turnedAway;
   expect(await (await allow(website)).json()).toMatchObject({ allowed: [origin], turnedAway: [] });

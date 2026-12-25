@@ -20,9 +20,9 @@ Where FLUJO uses keys (`FLUJO_OWNER_AUTH_FILE`, sign-in for several people), onl
 counts for another website: neither the list nor the sign-in cookie of the person lets it in.
 What was allowed before counts again when nobody needs a key any more.
 
-`GET /v1/chat/completions` gives an agent work with the address alone. Over plain http a browser
-does not say that a website is behind it, so FLUJO takes such a request of a browser only from its
-own page or a website that may use it. Programs can use it as before, and everybody can use `POST`.
+`GET /v1/chat/completions` gives an agent work with the address alone. An older browser, and any
+browser over plain http in the home network, does not say that a website is behind it, so FLUJO
+takes such a request only from its own page or a website that may use it. Programs can use it as before, and everybody can use `POST`.
 A worker takes its token from any website.
 
 `Access-Control-Allow-Origin` always names the one website that was let in. All other

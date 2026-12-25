@@ -13,7 +13,7 @@ function readableBy(request: Request): Record<string, string> {
 /** Goes on to the AI and agent addresses. */
 export const letIn = (request: Request): NextResponse => NextResponse.next({ headers: readableBy(request) });
 
-/** Over plain http a browser names no website when it only opens an address, and opening this one gives an agent work. */
+/** An older browser, and any over plain http, names no website when it only opens an address. Opening this one gives an agent work. */
 const opensChat = ({ method, url, headers }: Request): boolean => (method === 'GET' || method === 'HEAD')
   && isChatPath(new URL(url).pathname) && (headers.get('user-agent') ?? '').startsWith('Mozilla/');
 
