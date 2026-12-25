@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLoaded } from '@/frontend/chat/setup/useLoaded';
 import { viewsIn, type McpDiscoveredApp } from '@/frontend/components/mcp/useMcpAppsDiscovery';
+import { useSteadyWhilePressed } from '@/frontend/hooks/useSteadyWhilePressed';
 import { mcpService } from '@/frontend/services/mcp';
 import type { MCPPrompt, MCPResource, MCPResourceTemplate, MCPToolResponse } from '@/shared/types/mcp';
 
@@ -40,7 +41,8 @@ async function ask(name: string): Promise<Abilities> {
 
 /** What an app can do. `version` changes when the app has news. While it is not asked or does not answer, what it said before stays. */
 export function useAbilities(name: string | null, version: string) {
-  const { value, readAgain } = useLoaded(ask, name);
+  const { value: arrived, readAgain } = useLoaded(ask, name);
+  const value = useSteadyWhilePressed(arrived);
   const [last, setLast] = useState<{ name: string; value: Abilities }>();
   if (name && value && !value.failed && last?.value !== value) setLast({ name, value });
   const seen = useRef(version);
