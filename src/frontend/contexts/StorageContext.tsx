@@ -8,6 +8,7 @@ import {
 import { isSecretEnvVar } from '@/utils/shared/common';
 import { changeSharedValues } from '@/frontend/services/sharedValues';
 import { createLogger } from '@/utils/logger';
+import { mayNow } from '@/frontend/access/rights';
 import { Settings } from '@/shared/types/storage/storage';
 import { createDefaultSettings } from '@/shared/config/defaultSettings';
 import {
@@ -82,15 +83,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const isEncryptionInitialized = useCallback(async (): Promise<boolean> => {
     log.debug('isEncryptionInitialized: Entering method');
     try {
-      const response = await fetch('/api/encryption/secure', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'check_initialized'
-        }),
-      });
+      const response = await fetch('/api/encryption/secure');
 
       if (!response.ok) {
         throw new Error('Failed to check encryption status');
@@ -237,7 +230,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
       const data = await response.json();
       const loadedSettings = data.value ?? defaultSettings;
-      if (data.value == null) {
+      if (data.value == null && mayNow('edit')) {
         // Persist fresh-install defaults so backend-only feature checks see the
         // same values as the settings UI. Existing settings are never merged or
         // rewritten here, preserving every prior explicit choice.
@@ -277,8 +270,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         void makeSureFlujoStarts();
         
         // First ensure encryption is initialized
-        const isEncryptionInit = await isEncryptionInitialized();
-        if (!isEncryptionInit) {
+        if (mayNow('edit') && !await isEncryptionInitialized()) {
           // Initialize default encryption
           await fetch('/api/encryption/secure', {
             method: 'POST',

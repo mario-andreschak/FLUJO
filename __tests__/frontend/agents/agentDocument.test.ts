@@ -119,13 +119,13 @@ describe('An agent while a person works on it', () => {
 
   it('says why the server does not take it, and tries again with the next change', async () => {
     const { save } = server(first);
-    save.mockRejectedValueOnce(new AgentRefused('Two steps have the same id.'));
+    save.mockRejectedValueOnce(new AgentRefused(new Error('Two steps have the same id.')));
     const document = new AgentDocument(first, save);
     document.change(text('look', 'mine'));
     await document.flush();
     await jest.advanceTimersByTimeAsync(60_000);
     expect(save).toHaveBeenCalledTimes(1);
-    expect(document.getState().refused).toBe('Two steps have the same id.');
+    expect(document.getState().refused?.message).toBe('Two steps have the same id.');
     document.change(text('look', 'better'));
     await jest.advanceTimersByTimeAsync(1_000);
     expect(document.getState()).toMatchObject({ saving: 'saved', refused: undefined });

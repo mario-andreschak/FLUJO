@@ -39,6 +39,10 @@ are copied to the first admin, so scripts and MCP clients keep working.
   sign-in.
 - Admins see every workspace, including "unassigned" ones (created while
   sign-in was off), and can give a workspace to a person.
+- Everybody changes their own password in **Settings → People** with the old
+  one. That signs them out everywhere else.
+- Settings show only what the person may use; in the place of the rest stands
+  one sentence with who may.
 - Wrong passwords slow that name down: 1 second, then twice as long each time,
   at most 15 minutes. It clears after a successful sign-in, a quiet spell or a
   restart. There is never a permanent lockout.
@@ -58,8 +62,14 @@ People → Teams**; the admin and the team's owners then add people.
   accept or decline first in their own Settings.
 - **Team workspaces.** A team owner (or admin) makes one with "New team
   workspace". An admin can also give an existing workspace to a team.
+- **Looking only.** A viewer opens every page. Fields and switches are off, and
+  one line on top says whom to ask. What belongs to the person alone (language,
+  colours, searching and sorting) works.
 - **Remove someone.** They lose access at their next click, and open live views
-  close within a second.
+  close within a second. Their page says that they can no longer open the
+  workspace and leads to their own. What they were typing is not lost: they can
+  copy it, and it is saved by itself if they are let in again. The same holds
+  when a sign-in ends: after signing in again on the same page, the work goes on.
 - **Two people editing.** When someone else has the same flow, model or MCP
   server open, the page says so ("Also here: Anna"). Each save sends only what
   you changed, so changes to different settings both stay. For the same setting
@@ -82,7 +92,9 @@ outside the container, Claude Code, Codex and Antigravity as models, installing
 from GitHub, the system screenshot, browsing server folders, git and updates.
 Anyone who can do that can read every person's files. So only admins can, plus
 people an admin trusted with **host access** in Settings. Everyone else uses MCP
-servers in the isolated container profile or remote MCP servers.
+servers in the isolated container profile or remote MCP servers. They still
+choose among the workspace's project folders for a chat; adding a folder and
+switching Git branches needs host access.
 
 FLUJO later starts a saved local MCP server for other people too, also by
 itself. So only the same people may add one or change what it starts: its
@@ -165,9 +177,8 @@ again.
   for public hosting for strangers.
 - The remote voice device (`FLUJO_AVATAR_REMOTE_ORIGIN`) still signs in with
   the owner policy and does not work while multi-user mode is on.
-- A team viewer cannot use pages that change something when they open. Only
-  flows, models and MCP servers have the "someone else saved first" check and
-  the change history; other things in a team workspace (chats, schedules,
+- Only flows, models and MCP servers have the "someone else saved first" check
+  and the change history; other things in a team workspace (chats, schedules,
   personas) save as before.
 - The version check for models and MCP servers starts when you open their
   editor, not when the list was loaded.

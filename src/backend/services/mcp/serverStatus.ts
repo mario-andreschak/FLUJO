@@ -7,6 +7,7 @@ import { hasOAuthIssuer } from "./oauth";
 import { readOAuthTokens } from './oauthCredentialStorage';
 import { serverSupportsExternalAuthorization } from "./externalAuthorization";
 import { peekRuntime } from "./lifecycleCoordinator";
+import { startRefusal } from './startRefusal';
 import { missingRequiredValues } from '@/utils/mcp/values';
 
 const log = createLogger('backend/services/mcp/serverStatus');
@@ -186,6 +187,9 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
         message: "Server is starting up. This may take a few moments.",
       };
     }
+
+    const refusal = await startRefusal(config);
+    if (refusal) return { status: 'error', message: refusal.error, errorCode: refusal.errorCode };
 
     // Check if stderr contains OAuth authentication errors
     if (

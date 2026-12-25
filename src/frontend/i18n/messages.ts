@@ -43,6 +43,7 @@ import { agentMemoryMessageRows, agentPageMessageRows, agentSetupMessageRows } f
 import { personasMessageRows } from './catalogs/personas';
 import { rolesMessageRows } from './catalogs/roles';
 import { harnessMessageRows } from './catalogs/harness';
+import { peopleMessageRows } from './catalogs/people';
 import { userAccountsMessageRows } from './catalogs/userAccounts';
 import { tourMessageRows } from './catalogs/tour';
 import { worldMessageRows } from './catalogs/world';
@@ -176,6 +177,7 @@ export const messageRows = {
   ...personasMessageRows,
   ...rolesMessageRows,
   ...harnessMessageRows,
+  ...peopleMessageRows,
   ...userAccountsMessageRows,
   ...tourMessageRows,
   ...worldMessageRows,

@@ -31,13 +31,13 @@ import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspa
 import type { TranslationKey } from '@/frontend/i18n';
 import { parseSystemKeyStatus, STORE_NAME_KEYS, type SystemKeyStatus } from './Settings/SystemKeySettings';
 import { useInterval } from '@/frontend/hooks/timing';
+import { useMay } from '@/frontend/access/rights';
 
-/** While the system key store does not answer, look again this often so the dialog closes once FLUJO got the key. */
-const SYSTEM_KEY_RECHECK_MS = 10_000;
+/** Looks again this often while FLUJO does not answer, or somebody or something else has to unlock the keys. */
+const RECHECK_MS = 10_000;
 
 async function readEncryptionStatus(workspace: string) {
-  const response = await fetch(withWorkspaceUrl('/api/encryption/secure', workspace), { method: 'POST',
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'status' }) });
+  const response = await fetch(withWorkspaceUrl('/api/encryption/secure', workspace), { cache: 'no-store' });
   if (!response.ok) throw new Error('Encryption status unavailable');
   return response.json();
 }
@@ -60,6 +60,8 @@ export default function EncryptionAuthDialog() {
   const [isOpen, setIsOpen] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState(true);
+  const [isUnanswered, setIsUnanswered] = useState(false);
+  const mayUnlock = useMay('edit');
 
   // Check if user encryption is enabled on component mount. The checking state
   // starts on; recheckEncryptionStatus shows it again for later checks.
@@ -70,6 +72,7 @@ export default function EncryptionAuthDialog() {
       return readEncryptionStatus(workspace)
       .then((status) => {
         if (!current()) return;
+        setIsUnanswered(false);
         if (status.protection === 'migration-pending' && status.initialized === true && status.locked === true) {
           setMigrationPending(true); setOperatorUnavailable(false);
           setPassword(''); setError(null);
@@ -124,9 +127,7 @@ export default function EncryptionAuthDialog() {
         if (!current()) return;
         log.error('Failed to check encryption status');
         setIsCheckingStatus(false);
-        setError('encryption.unlock.error');
-        setIsAuthenticated(false);
-        setIsOpen(true);
+        setIsUnanswered(true);
       });
     }, [workspace]);
   const recheckEncryptionStatus = useCallback(() => {
@@ -201,7 +202,7 @@ export default function EncryptionAuthDialog() {
   };
 
   useInterval(() => { if (!verifyBusy.current) void recheckEncryptionStatus(); },
-    systemKey && isOpen && !isAuthenticated ? SYSTEM_KEY_RECHECK_MS : null);
+    isUnanswered || ((systemKey || !mayUnlock) && isOpen && !isAuthenticated) ? RECHECK_MS : null);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
@@ -227,7 +228,7 @@ export default function EncryptionAuthDialog() {
           <Typography variant="h6">{t('encryption.unlock.title')}</Typography>
         </Box>
       </DialogTitle>
-      {migrationPending ? <DialogContent><CredentialMigrationRecovery workspace={workspace} onSettled={recheckEncryptionStatus} /></DialogContent> : <>
+      {!mayUnlock ? <DialogContent><Typography>{t('people.lookOnly.locked')}</Typography></DialogContent> : migrationPending ? <DialogContent><CredentialMigrationRecovery workspace={workspace} onSettled={recheckEncryptionStatus} /></DialogContent> : <>
       <DialogContent>
         {error && (
           <Alert severity="error" sx={{ mb: 2 }}>

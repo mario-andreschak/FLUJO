@@ -282,9 +282,22 @@ describe('WorkspaceBootstrap deep links', () => {
     });
     Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
     render(<WorkspaceBootstrap><div>never mounted</div></WorkspaceBootstrap>);
-    expect(await screen.findByRole('alert')).toHaveTextContent('accounts file is damaged');
+    expect(await screen.findByRole('alert')).toHaveTextContent('accounts file on the server is damaged');
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['SIGN_IN_NOT_SET_UP', 'no sign-in is set up'],
+    ['OWNER_AUTH_UNAVAILABLE', 'Nobody can sign in'],
+  ])('says what to do when nobody can sign in (%s), and that FLUJO opens on its computer only', async (code, words) => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({ code }) });
+    Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
+    render(<WorkspaceBootstrap isHeldBack><div>never mounted</div></WorkspaceBootstrap>);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(words);
+    expect(alert).toHaveTextContent('node bin/flujo.mjs users init <name>');
+    expect(alert).toHaveTextContent('Until then, only the computer FLUJO runs on can open it.');
   });
 
   it('switches to the first listed workspace when this person does not have the default one (#574)', async () => {

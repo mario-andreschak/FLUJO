@@ -171,7 +171,7 @@ export function createSetupServices(): SetupServices {
     },
 
     async keysHaveNoPassword() {
-      const { protection } = await jsonOf<{ protection: string }>(await fetch('/api/encryption/secure', post({ action: 'status' })));
+      const { protection } = await jsonOf<{ protection: string }>(await fetch('/api/encryption/secure'));
       return protection === 'legacy-default';
     },
   };

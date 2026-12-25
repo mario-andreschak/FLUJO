@@ -1,5 +1,6 @@
 import type { Translator } from '@/frontend/i18n/core';
 import type { ConversationListItem } from '@/shared/types/chatPage';
+import { HOST_ACCESS_REQUIRED } from '@/shared/types/accounts';
 
 type Ended = Pick<ConversationListItem, 'lastError' | 'recovery'>;
 type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waitingText' | 'status'> & Ended;
@@ -7,6 +8,7 @@ type Asked = Pick<ConversationListItem, 'waitingFor' | 'waitingAbout' | 'waiting
 /** Why the work of a chat ended before it was done. The words of the program that failed stand under "Details". */
 export function endedWords({ lastError, recovery }: Ended, t: Translator): string | undefined {
   if (recovery?.classification === 'interrupted') return t('chat.card.wasClosed');
+  if (lastError?.code === HOST_ACCESS_REQUIRED) return t('people.app.host');
   return lastError && t(`chat.card.error.${lastError.errorClass ?? 'unknown'}`);
 }
 
