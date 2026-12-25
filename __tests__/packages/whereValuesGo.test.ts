@@ -32,6 +32,14 @@ it('names the address or the app every value goes to, for each one that uses it'
   ]);
 });
 
+it('names the address of an app or AI that stays where it is', async () => {
+  const { secrets } = await buildDependencyIndex(packageWith({
+    models: [{ id: 'own', name: 'own', displayName: 'Own', provider: 'openai', baseUrl: 'https://api.example.com/v1', apiKeyRef: { kind: 'secret', secret: 'KEY' } }],
+    mcpServers: [{ name: 'web', transport: 'streamable', installOrigin: { sourceType: 'remote', url: 'https://mcp.example.com/mcp' }, envDeclarations: [], headerDeclarations: [secret('Authorization')] }],
+  }), new Map([['model:own', { addresses: ['mine.example.com'] }], ['server:web', { runsHere: true }]]));
+  expect(secrets.get('KEY')).toEqual([{ type: 'server', name: 'web', runsHere: true }, { type: 'model', name: 'Own', addresses: ['mine.example.com'] }]);
+});
+
 it('never says a value stays on this computer when the app is reached at an address', async () => {
   const listed = (name: string, ref: string) => ({ name, transport: 'stdio' as const, installOrigin: { sourceType: 'registry' as const, ref }, envDeclarations: [secret('TOKEN')] });
   installRegistryServer.mockImplementation(async (ref: string) => {

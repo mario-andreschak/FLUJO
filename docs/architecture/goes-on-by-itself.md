@@ -8,7 +8,7 @@ person is described in [human-input-waiting.md](human-input-waiting.md).
 | What happened | What the run does | What the person sees |
 | --- | --- | --- |
 | FLUJO was closed, killed or crashed | Goes on after the next start | One line in the talk: "FLUJO was closed while this chat worked. It goes on from here." |
-| … and one of its apps was deleted meanwhile | Brings the app back from the trash until the run ends (`appsOfRun.ts`) | Nothing. When the app is gone for good: "An app was deleted, so this chat goes on without it", with its name |
+| … and one of its apps was deleted meanwhile | Brings the app back from the trash until the run ends (`appsOfRun.ts`) | Nothing. When the app is gone for good: "Works without <app>: this app is not here." |
 | … while a tool ran that may have changed something | Waits. The call is never made again by itself. | "Needs you": the call, since when it ran, what it showed last and which files have changed since its step began, with "It happened, go on", "Do it again" and "Stop" |
 | The plan of its AI is used up | Is saved as paused and goes on when the plan is full again, also days later and after a restart | "The chat goes on by itself at 14:05.", with "Use another AI" and "Stop" |
 | Its AI does not answer: overloaded, starting, no network, machine away | Its step asks again, with growing pauses of at most five minutes, for as long as it takes | "The AI does not answer. FLUJO tries again at 14:05.", with "Use another AI" |

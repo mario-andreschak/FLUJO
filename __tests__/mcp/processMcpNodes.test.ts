@@ -118,7 +118,7 @@ describe('ToolHandler.processMCPNodes', () => {
     expect(result).toMatchObject({ success: true, value: { availableTools: [{ server: 'demo-mcp-server' }] } });
     if (!result.success) throw new Error('expected success');
     expect(result.value.missingApps).toEqual([
-      { name: 'gone', why: 'deleted' }, { name: 'off', why: 'off' }, { name: 'waits', why: 'values', values: ['API_KEY'] },
+      { name: 'gone', why: 'not_here' }, { name: 'off', why: 'off' }, { name: 'waits', why: 'values', values: ['API_KEY'] },
       { name: 'asks', why: 'sign_in' }, { name: 'updates', why: 'updating' }, { name: 'broken', why: 'broken' }, { name: 'silent', why: 'broken' },
     ]);
     expect(mockService.connectServer.mock.calls.map(([name]) => name)).not.toEqual(expect.arrayContaining(['gone', 'off']));

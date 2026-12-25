@@ -45,21 +45,28 @@ describe('PackageInstallWizard', () => {
       kept: [
         { type: 'plannedExecution', id: 'nightly', name: 'Nightly', changed: [['trigger', 'cron'], ['prompt']], unknown: [], canTake: true },
         { type: 'server', id: 'notes', name: 'Notes', changed: [], unknown: [['env', 'REGION'], ['args', '1'], ['source', 'version']], canTake: true },
+        { type: 'model', id: 'ai', name: 'Author AI', changed: [['name'], ['provider']], unknown: [], address: 'claude.example', canTake: true },
       ],
     }));
     show();
     await press();
-    const [nightly, notes] = within(await screen.findByRole('region', { name: 'Yours stays' })).getAllByRole('listitem');
+    const [nightly, notes, ai] = within(await screen.findByRole('region', { name: 'Yours stays' })).getAllByRole('listitem');
     expect(nightly).toHaveTextContent('You and the package both changed this: when it starts and what it says to the agent. What you set stays.');
     expect(notes).toHaveTextContent('REGION and the version and how it starts. FLUJO does not know whether you changed it');
 
-    takeChange.mockRejectedValueOnce(Object.assign(new Error('no'), { code: 'HOST_ACCESS_REQUIRED' })).mockResolvedValue(undefined);
+    takeChange.mockRejectedValueOnce(Object.assign(new Error('no'), { code: 'HOST_ACCESS_REQUIRED' })).mockResolvedValue({ needsKey: false });
     fireEvent.click(within(nightly).getByRole('button', { name: 'Take the package’s' }));
     expect(await within(nightly).findByRole('alert')).toHaveTextContent('That could not be changed.');
     fireEvent.click(within(nightly).getByRole('button', { name: 'Take the package’s' }));
     fireEvent.click(await within(nightly).findByRole('button', { name: 'Undo' }));
     await within(nightly).findByRole('button', { name: 'Take the package’s' });
     expect(takeChange.mock.calls.map(([change]) => change)).toEqual(['package', 'package', 'mine'].map(whose => ({ packageName: 'example', type: 'plannedExecution', id: 'nightly', whose })));
+
+    expect(ai).toHaveTextContent('You and the package both changed this: which AI it is. What you set stays. With the package’s, it goes to claude.example.');
+    takeChange.mockResolvedValueOnce({ needsKey: true });
+    fireEvent.click(within(ai).getByRole('button', { name: 'Take the package’s' }));
+    await within(ai).findByRole('button', { name: 'Undo' });
+    expect(ai).toHaveTextContent('This is now as the package has it. It needs a key for this address.');
   });
 
   it('shows the commands a package runs before it is installed', async () => {

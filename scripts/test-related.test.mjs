@@ -187,6 +187,21 @@ test('no Node suites means nothing to run', () => {
   assert.deepEqual(nodeTests(['package-lock.json', 'src/a.ts'], nothing), []);
 });
 
+test('in this repository a new, changed or removed source file runs the suites that go through the source folders', () => {
+  const suites = testRelated.sourceFolderTests(['src/utils/brandNew.ts'], realGit);
+  for (const suite of ['accounts/hostAccessStartPoints', 'accounts/routeCapabilities', 'security/routeGuardDrift', 'frontend/partsClassNames', 'meta/noOrphanedTests']) {
+    assert.ok(suites.includes(`__tests__/${suite}.test.ts`), suite);
+  }
+  assert.ok(!suites.includes('__tests__/process/windowsPrograms.test.ts'));
+  assert.deepEqual(testRelated.sourceFolderTests(['docs/readme.md', 'scripts/release.mjs'], realGit), []);
+});
+
+test('in this repository a changed file outside src runs the suites of what imports it in src', () => {
+  const suites = testRelated.testsBehindSources(['bin/process-tree.mjs'], realGit);
+  assert.ok(suites.includes('__tests__/process/windowsPrograms.test.ts'), suites.join(', '));
+  assert.deepEqual(testRelated.testsBehindSources(['src/utils/process/windowsPrograms.ts', '__tests__/process/windowsPrograms.test.ts'], realGit), []);
+});
+
 test('in this repository a lockfile change runs the reviewed pins and skips suites that need a build or packing', () => {
   const suites = selectionHere(['package-lock.json']).run;
   assert.ok(suites.includes('scripts/next-lint-glob.test.mjs'), suites.join(', '));

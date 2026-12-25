@@ -16,7 +16,7 @@ export async function keepAppsOfRun(state: SharedState): Promise<void> {
 function inWords({ name, why, values = [] }: MissingApp): string {
   const app = `The app ${JSON.stringify(name)}`;
   switch (why) {
-    case 'deleted': return `${app} was deleted.`;
+    case 'not_here': return `${app} is not here.`;
     case 'off': return `${app} is switched off.`;
     case 'updating': return `${app} is being updated.`;
     case 'sign_in': return `${app} needs somebody to sign in first.`;

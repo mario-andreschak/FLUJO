@@ -1,4 +1,5 @@
 // Bringing the app list, and the values apps share, back from a backup.
+import isEqual from 'lodash/isEqual';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -54,7 +55,7 @@ export async function restoredSharedValues(saved: SharedValues, archived: unknow
   if ((await appsKeepingSharedValues(saved, all)).length === 0) return { values: all, keptAsIs: [] };
   const keptAsIs: string[] = [];
   let values = saved;
-  for (const [name, value] of Object.entries(all)) {
+  for (const [name, value] of Object.entries(all).filter(([name, restored]) => !isEqual(saved[name], restored))) {
     const next = { ...values, [name]: value } as SharedValues;
     if ((await appsKeepingSharedValues(values, next)).length > 0) keptAsIs.push(name);
     else values = next;

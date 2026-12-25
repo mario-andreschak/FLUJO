@@ -55,7 +55,7 @@ export interface SanitizedToolSchema extends OpenAI.FunctionParameters {
 
 /** Why an app cannot be used, as far as that is known without starting it. */
 function missingWithoutStart(name: string, config: MCPServerConfig | undefined, isListKnown: boolean, tried: readonly MissingApp[] = []): MissingApp | undefined {
-  if (!config) return isListKnown ? { name, why: 'deleted' } : undefined;
+  if (!config) return isListKnown ? { name, why: 'not_here' } : undefined;
   if (config.disabled) return { name, why: 'off' };
   const before = tried.find((app) => app.name === name && ['broken', 'values', 'sign_in'].includes(app.why));
   if (!before || mcpService.getClient(name)) return undefined;

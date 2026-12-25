@@ -58,7 +58,7 @@ beforeEach(async () => {
 
 const BROKEN = { args: ['-e', 'process.exit(1)'] };
 it.each([
-  ['deleted', undefined, 'was deleted', { why: 'deleted' }],
+  ['not here', undefined, 'is not here', { why: 'not_here' }],
   ['off', { disabled: true }, 'is switched off', { why: 'off' }],
   ['broken', BROKEN, 'does not start', { why: 'broken' }],
   ['without its key', { ...BROKEN, requiredValues: ['API_KEY'], env: { API_KEY: '' } }, 'API_KEY', { why: 'values', values: ['API_KEY'] }],
@@ -102,5 +102,5 @@ it('lets an automation end its work without the app', async () => {
   await flujo.ai.goOn('Look around.', 'Looked.');
   const { record } = await run;
   expect(record).toMatchObject({ status: 'completed', outputText: 'Looked.' });
-  expect(flujo.ai.told.at(-1)).toContain('was deleted');
+  expect(flujo.ai.told.at(-1)).toContain('is not here');
 });
