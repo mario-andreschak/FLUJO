@@ -1,5 +1,6 @@
 import { Cron } from 'croner';
-import { verifyStorage } from '@/utils/storage/backend';
+import { deleteCollection, verifyStorage } from '@/utils/storage/backend';
+import { StorageKey } from '@/shared/types/storage';
 import { mcpService } from '@/backend/services/mcp';
 import { settleMcpRuntimeRetirements } from '@/backend/services/mcp/connection';
 import { endStdioServersNow } from '@/backend/services/mcp/stdioProcess';
@@ -510,7 +511,9 @@ export function ensureWorkspaceInitialized(workspace: string): Promise<void> {
     void openCollectionIndexes();
     startConversationTrash();
     if (!isWorkerMode()) startConversationSearch();
-    void clearExpiredTrash().then(forgetLeftoverHistories).catch(error => log.warn('Could not clear the trash yet', error));
+    void clearExpiredTrash().then(forgetLeftoverHistories)
+      .then(() => deleteCollection(StorageKey.MEMORY_EMBEDDINGS))
+      .catch(error => log.warn('Could not clear the trash yet', error));
     await ensureBackendInitialized();
   });
 }

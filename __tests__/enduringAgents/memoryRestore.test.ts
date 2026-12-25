@@ -9,6 +9,7 @@ import {
   forgetMemory,
   getPersonaMemory,
   pinMemoryToCore,
+  startReviewTime,
   storeMemoryCandidate,
 } from '@/backend/services/enduringAgents/memoryKernel';
 import { getPersona, saveMemoryItems } from '@/backend/services/enduringAgents/store';
@@ -91,6 +92,7 @@ const alwaysInMind = async (personaId: string) => (await getPersona(personaId))?
 describe('bringing back a forgotten note', () => {
   it('remembers a note whose time ran out from now on, also while the agent works', () => withPersona(async (personaId) => {
     const { id } = await storeMemoryCandidate(note(personaId, 'model_inference'));
+    await startReviewTime(personaId, [id]);
     await sweepMemoryCandidates(Date.now() + 30 * DAY_MS);
     expect(await getPersonaMemory(personaId, id)).toMatchObject({ status: 'forgotten', lifecycleReason: 'expired' });
     await enqueuePersonaMailboxItem({
@@ -111,7 +113,7 @@ describe('bringing back a forgotten note', () => {
     await forgetMemory(personaId, waiting.id);
     const back = await bringBack(personaId, waiting.id, { toReview: true });
     expect(back.status).toBe('candidate');
-    expect(back.expiresAt).toBeGreaterThanOrEqual(waiting.expiresAt!);
+    expect(back.expiresAt).toBeGreaterThan(Date.now());
   }));
 
   it('puts an earlier text in the place of the later one, also among the notes always in mind', () => withPersona(async (personaId) => {

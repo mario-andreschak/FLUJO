@@ -19,11 +19,11 @@ import {
   getPersonaMemory,
   resolveMemoryConflict,
   searchPersonaMemory,
+  startReviewTime,
   storeMemoryCandidate,
 } from '@/backend/services/enduringAgents/memoryKernel';
 import { sweepMemoryCandidates } from '@/backend/services/enduringAgents/memoryLifecycle';
 import {
-  getMemorySettings,
   setMemorySettings,
 } from '@/backend/services/enduringAgents/memorySettings';
 import { _clearPersonaRecordCache } from '@/backend/services/enduringAgents/personaRecordCache';
@@ -99,36 +99,25 @@ function userCandidate(
   } as CreateMemoryItemInput;
 }
 
+/** A suggestion the person has before them. */
+async function seenCandidate(input: CreateMemoryItemInput): Promise<MemoryItem> {
+  const { personaId, id } = await storeMemoryCandidate(input);
+  await startReviewTime(personaId, [id]);
+  return getPersonaMemory(personaId, id);
+}
+
 describe('memory candidate lifecycle', () => {
-  describe('candidate expiry stamping', () => {
-    it('stamps an expiry derived from the workspace candidate-expiry setting', async () => {
+  describe('how long a suggestion waits', () => {
+    it('waits without an end until the person had it before them, and goes a week after that', async () => {
       await inFreshWorkspace(async (personaId) => {
-        const before = Date.now();
-        const candidate = await storeMemoryCandidate(userCandidate(personaId));
-        const after = Date.now();
-        const settings = await getMemorySettings();
+        const note = await storeMemoryCandidate(userCandidate(personaId));
+        expect(note.expiresAt).toBeUndefined();
+        expect((await sweepMemoryCandidates(Date.now() + 400 * DAY_MS)).expired).toBe(0);
 
-        expect(candidate.status).toBe('candidate');
-        expect(candidate.expiresAt).toBeDefined();
-        // The stamp is taken from the clock inside the write, so bound it by the
-        // window the write actually ran in rather than a single sampled `now`.
-        expect(candidate.expiresAt!).toBeGreaterThanOrEqual(
-          before + settings.candidateExpiryDays * DAY_MS,
-        );
-        expect(candidate.expiresAt!).toBeLessThanOrEqual(
-          after + settings.candidateExpiryDays * DAY_MS,
-        );
-      });
-    });
-
-    it('stamps no expiry when candidateExpiryDays is 0', async () => {
-      await inFreshWorkspace(async (personaId) => {
-        await setMemorySettings({ candidateExpiryDays: 0 });
-
-        const candidate = await storeMemoryCandidate(userCandidate(personaId));
-
-        expect(candidate.status).toBe('candidate');
-        expect(candidate.expiresAt).toBeUndefined();
+        await startReviewTime(personaId, [note.id]);
+        expect((await sweepMemoryCandidates(Date.now() + 6 * DAY_MS)).expired).toBe(0);
+        expect((await sweepMemoryCandidates(Date.now() + 8 * DAY_MS)).expired).toBe(1);
+        expect(await getPersonaMemory(personaId, note.id)).toMatchObject({ status: 'forgotten', lifecycleReason: 'expired' });
       });
     });
   });
@@ -139,7 +128,6 @@ describe('memory candidate lifecycle', () => {
         const asOf = Date.UTC(2027, 1, 1);
         jest.useFakeTimers();
         try {
-          await setMemorySettings({ candidateExpiryDays: 60 });
           jest.setSystemTime(asOf - 30 * DAY_MS);
           const olderHighConfidence = await storeMemoryCandidate(userCandidate(personaId, {
             content: 'older_high_confidence_review_candidate',
@@ -154,11 +142,11 @@ describe('memory candidate lifecycle', () => {
             content: 'already_reviewed_candidate',
           }));
           await activateMemory(personaId, reviewed.id);
-          await setMemorySettings({ candidateExpiryDays: 1 });
-          jest.setSystemTime(asOf - 2 * DAY_MS);
-          await storeMemoryCandidate(userCandidate(personaId, {
+          jest.setSystemTime(asOf - 8 * DAY_MS);
+          const expired = await storeMemoryCandidate(userCandidate(personaId, {
             content: 'expired_review_candidate',
           }));
+          await startReviewTime(personaId, [expired.id]);
 
           const results = await searchPersonaMemory(personaId, {
             order: 'review',
@@ -180,7 +168,7 @@ describe('memory candidate lifecycle', () => {
   describe('sweep', () => {
     it('expires an untouched candidate once its stamp has passed', async () => {
       await inFreshWorkspace(async (personaId) => {
-        const candidate = await storeMemoryCandidate(userCandidate(personaId));
+        const candidate = await seenCandidate(userCandidate(personaId));
         expect(candidate.expiresAt).toBeDefined();
 
         const stats = await sweepMemoryCandidates(
@@ -196,7 +184,7 @@ describe('memory candidate lifecycle', () => {
 
     it('leaves a candidate alone while its stamp is still in the future', async () => {
       await inFreshWorkspace(async (personaId) => {
-        const candidate = await storeMemoryCandidate(userCandidate(personaId));
+        const candidate = await seenCandidate(userCandidate(personaId));
 
         const stats = await sweepMemoryCandidates(
           candidate.expiresAt! - 60 * 60 * 1000,
@@ -210,7 +198,7 @@ describe('memory candidate lifecycle', () => {
 
     it('never expires a candidate a human already reviewed', async () => {
       await inFreshWorkspace(async (personaId) => {
-        const candidate = await storeMemoryCandidate(userCandidate(personaId));
+        const candidate = await seenCandidate(userCandidate(personaId));
         const expiresAt = candidate.expiresAt!;
         await activateMemory(personaId, candidate.id);
 
@@ -246,7 +234,6 @@ describe('memory candidate lifecycle', () => {
         let unresolvedConflictId = '';
         jest.useFakeTimers();
         try {
-          await setMemorySettings({ candidateExpiryDays: 7 });
           for (let day = 0; day < 28; day += 1) {
             const now = start + day * DAY_MS;
             jest.setSystemTime(now);
@@ -260,6 +247,7 @@ describe('memory candidate lifecycle', () => {
               sourceRefs: [{ kind: 'user_statement', id: `pending-${day}`, observedAt: now }],
               ...(day === 27 ? { conflictsWith: [approved.id] } : {}),
             }));
+            await startReviewTime(personaId, [pending.id]);
             if (day === 27) unresolvedConflictId = pending.id;
             await sweepMemoryCandidates(now);
           }
@@ -315,8 +303,8 @@ describe('memory candidate lifecycle', () => {
     it('expires overdue notes of every Persona when the scheduled call names none', async () => {
       await inFreshWorkspace(async (personaId) => {
         const otherId = await secondPersona();
-        const first = await storeMemoryCandidate(userCandidate(personaId));
-        const second = await storeMemoryCandidate(userCandidate(otherId));
+        const first = await seenCandidate(userCandidate(personaId));
+        const second = await seenCandidate(userCandidate(otherId));
 
         await sweepMemoryCandidates(second.expiresAt! + 1);
 
@@ -327,7 +315,7 @@ describe('memory candidate lifecycle', () => {
 
     it('reads and stores nothing while no note changed or is due', async () => {
       await inFreshWorkspace(async (personaId) => {
-        const candidate = await storeMemoryCandidate(userCandidate(personaId));
+        const candidate = await seenCandidate(userCandidate(personaId));
         await sweepMemoryCandidates();
         _clearPersonaRecordCache();
         const read = jest.spyOn(fs, 'readFile');
@@ -351,8 +339,8 @@ describe('memory candidate lifecycle', () => {
     it('expires the notes of a Persona that works as well', async () => {
       await inFreshWorkspace(async (personaId) => {
         const otherId = await secondPersona();
-        const busyNote = await storeMemoryCandidate(userCandidate(personaId));
-        const otherNote = await storeMemoryCandidate(userCandidate(otherId));
+        const busyNote = await seenCandidate(userCandidate(personaId));
+        const otherNote = await seenCandidate(userCandidate(otherId));
         await routePersonaMailboxItem({
           personaId,
           idempotencyKey: 'work',
@@ -372,7 +360,7 @@ describe('memory candidate lifecycle', () => {
 
     it('never overwrites a note a person confirms while the upkeep waits for its turn', async () => {
       await inFreshWorkspace(async (personaId) => {
-        const candidate = await storeMemoryCandidate(userCandidate(personaId));
+        const candidate = await seenCandidate(userCandidate(personaId));
         mockBeforeMutation = async () => {
           mockBeforeMutation = undefined;
           const now = Date.now();
@@ -459,7 +447,7 @@ describe('memory candidate lifecycle', () => {
 
     it('looks at everything again when its stored progress is damaged', async () => {
       await inFreshWorkspace(async (personaId) => {
-        const candidate = await storeMemoryCandidate(userCandidate(personaId));
+        const candidate = await seenCandidate(userCandidate(personaId));
         let now = Date.now();
         for (const damaged of ['{', 'null', '{"version":1,"personas":{"x":null}}', `{"version":1,"personas":{"${personaId}":null}}`]) {
           await fs.writeFile(path.join(getWorkspaceDbDir(), 'persona-memory-upkeep.json'), damaged);
@@ -545,12 +533,12 @@ describe('memory candidate lifecycle', () => {
 
     it('keeps one waiting note per thing seen and starts its time anew', async () => {
       await inFreshWorkspace(async (personaId) => {
-        const first = await storeMemoryCandidate(userCandidate(personaId, seenIn('one')));
-        await saveMemoryItem({ ...first, expiresAt: first.expiresAt! - DAY_MS });
+        const first = await seenCandidate(userCandidate(personaId, seenIn('one')));
         const again = await storeMemoryCandidate(userCandidate(personaId, seenIn('two')));
 
         expect(again.id).toBe(first.id);
-        expect(again.expiresAt).toBeGreaterThanOrEqual(first.expiresAt!);
+        expect(first.expiresAt).toBeDefined();
+        expect(again.expiresAt).toBeUndefined();
         expect(await listMemoryItems(personaId)).toHaveLength(1);
       });
     });

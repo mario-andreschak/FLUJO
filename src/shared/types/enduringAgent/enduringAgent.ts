@@ -1297,7 +1297,7 @@ export interface PersonaDeletionCounts {
   behaviorOutcomeMetrics: number;
   appGrants: number;
   memoryItems: number;
-  memoryEmbeddings: number;
+  memoryEmbeddings?: number;
   workItems: number;
   liveActivities: number;
   archivedActivities: number;

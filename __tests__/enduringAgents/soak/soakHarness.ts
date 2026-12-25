@@ -1564,7 +1564,6 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
         const recall = await sampleDurations(RECALL_SAMPLES_PER_DAY, async () => {
           const recalled = await searchPersonaMemory(personaId, {
             query: 'release branch sentinel orchid-489',
-            mode: 'lexical',
             asOf: clock.now(),
             limit: 1,
           });
