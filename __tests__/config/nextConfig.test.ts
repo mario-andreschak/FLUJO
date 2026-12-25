@@ -71,7 +71,7 @@ describe('production TypeScript scope', () => {
     const full = readConfig('tsconfig.json');
     const normalized = build.fileNames.map(file => file.replaceAll('\\', '/'));
     expect(build.errors).toEqual([]);
-    expect(normalized.some(file => file.endsWith('/src/app/page.tsx'))).toBe(true);
+    expect(normalized.some(file => file.endsWith('/src/app/layout.tsx'))).toBe(true);
     expect(normalized.some(file => file.endsWith('/src/proxy.ts'))).toBe(true);
     expect(normalized.some(file => file.includes('/__tests__/') || /\.(test|spec)\.[^/]+$/.test(file))).toBe(false);
     expect(full.fileNames.some(file => file.replaceAll('\\', '/').endsWith('/__tests__/config/nextConfig.test.ts'))).toBe(true);
@@ -93,7 +93,7 @@ describe('optional execution adapter resolution', () => {
     for (const context of [
       { issuer: 'src/proxy.ts', isServer: true, nextRuntime: 'edge' },
       { issuer: 'src/app/v1/chat/completions/route.ts', isServer: true, nextRuntime: 'nodejs' },
-      { issuer: 'src/app/page.tsx', isServer: false },
+      { issuer: 'src/app/layout.tsx', isServer: false },
     ]) {
       const options = config.webpack({
         mode: 'none', context: root, entry: {},

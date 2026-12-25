@@ -1,11 +1,12 @@
 # A waiting chat always shows what it waits for
 
-A message sent in the moment the last answer ends starts a new run on the server, and the page does not follow that one.
-When the run asked for an approval before the list of chats had shown it running, the chat said "Waiting for you" with
-nothing to press but "Stop" (scripted pilot, December 25, 2026).
+A message sent in the moment the last answer ends starts a new run on the server. The page did not hear of that run,
+so the chat said "Waiting for you" with nothing to press but "Stop" (scripted pilot, December 25, 2026).
 
-When a chat waits and the page does not know for what, `Chat/index.tsx` asks the server until the card is there. A new
-way to start or continue a run needs nothing of its own for this.
+The page never concludes from a run what a chat waits for. The server tells it on the one connection of the window,
+apart from the runs, and every change has a number. When a number is missing, the page reads again what waits. A new way
+to start or continue a run needs nothing of its own for this.
 
 Enforced by:
-- `__tests__/frontend/components/ChatMissedRunEnd.test.tsx` (shows the approval of a run that began with a message sent while the last one ended)
+- `__tests__/frontend/components/chatStore/following.test.ts` (stands in the chat, also when nothing was heard of the
+  run that asks; notices with the next ping that a word got lost, although nothing else happens)

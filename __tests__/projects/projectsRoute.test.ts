@@ -18,7 +18,8 @@ jest.mock('@/backend/services/projects/projectStore', () => ({
 import { GET, POST } from '@/app/api/projects/route';
 
 const url = 'http://localhost:4200/api/projects';
-const read = async () => (await GET(Object.assign(makeLocalRequest({ url }), { nextUrl: new URL(url) }))).json();
+const read = async (query = '') =>
+  (await GET(Object.assign(makeLocalRequest({ url: url + query }), { nextUrl: new URL(url + query) }))).json();
 
 let parent: string;
 let repo: string;
@@ -45,7 +46,16 @@ test('Git that cannot be read is told apart from a folder without Git', async ()
   await fs.writeFile(path.join(repo, '.git', 'HEAD'), 'broken');
   const [app, folder] = (await read()).projects;
   expect(app).toMatchObject({ path: repo, git: null, gitFailed: true });
-  expect(folder).toEqual({ path: plain, name: 'plain', git: null });
+  expect(folder).toMatchObject({ path: plain, name: 'plain', git: null });
+  expect(folder).not.toHaveProperty('gitFailed');
+});
+
+test('a folder of the list that is gone says so, and so does the short question about one folder', async () => {
+  const gone = path.join(parent, 'gone');
+  projects.push(gone);
+  expect((await read()).projects).toMatchObject([{ path: repo, missing: false }, { path: gone, missing: true }]);
+  expect(await read(`?folder=${encodeURIComponent(gone)}`)).toEqual({ missing: true, agentsCanWork: true });
+  expect(await read(`?folder=${encodeURIComponent(repo)}`)).toEqual({ missing: false, agentsCanWork: true });
 });
 
 const foldersGitStartedIn = async (work: () => Promise<unknown>) => {

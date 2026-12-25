@@ -30,6 +30,7 @@ test('a seeded folder holds every state, reads like any other in FLUJO, and come
   const saved = savedIn(one.dir);
   const savedAgain = savedIn(again.dir);
   assert.deepEqual(Object.keys(savedAgain), Object.keys(saved));
+  assert.equal(JSON.parse(saved['encryption_key.json']).key_protection, undefined, 'the key store of this computer took part');
   const changed = Object.keys(saved).filter((file) => savedAgain[file] !== saved[file]);
   assert.deepEqual(changed, [], changed.length ? `${savedAgain[changed[0]].slice(0, 2000)}\n--- the first time ---\n${saved[changed[0]].slice(0, 2000)}` : undefined);
 
@@ -44,7 +45,7 @@ test('a seeded folder holds every state, reads like any other in FLUJO, and come
   const chats = await openChats(true);
   const rows = [...chats.ids()].map(rowMaker(chats, await loadConversationMarks()));
   assert.deepEqual([...new Set(rows.map(chatStateOf))].sort(), ['done', 'failed', 'needs-you', 'paused']);
-  assert.deepEqual([...new Set(rows.map(({ waitingFor }) => waitingFor))].sort(), ['approval', 'question', undefined]);
+  assert.deepEqual([...new Set(rows.map(({ waitingFor }) => waitingFor))].sort(), ['approval', 'decision', 'question', undefined]);
   for (const special of [(row) => row.pinned, (row) => row.archivedAt, isUnread, (row) => row.folder, (row) => row.helpers?.total >= 4, (row) => row.status === 'capped']) {
     assert.ok(rows.some(special), `no chat with ${special}`);
   }

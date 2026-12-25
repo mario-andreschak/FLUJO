@@ -149,14 +149,19 @@ async function textOf(file: string): Promise<string> {
   return JSON.stringify(lines.filter(([id]) => id !== chatId));
 }
 
-/** Every saved file that has the word, other than those of the chat itself. */
+/** Every saved file that has the word, other than those of the chat itself. Looks again when one went away meanwhile: saving still went on. */
 async function filesWithTheWord(): Promise<string[]> {
   const files = (await fs.readdir(dataDir, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile());
-  const found = await Promise.all(files.map(async (entry) => {
-    const file = path.join(entry.parentPath, entry.name);
-    return !file.includes(chatId) && WORD.test(await textOf(file)) ? [path.relative(dataDir, file)] : [];
-  }));
-  return found.flat();
+  try {
+    const found = await Promise.all(files.map(async (entry) => {
+      const file = path.join(entry.parentPath, entry.name);
+      return !file.includes(chatId) && WORD.test(await textOf(file)) ? [path.relative(dataDir, file)] : [];
+    }));
+    return found.flat();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return filesWithTheWord();
+  }
 }
 
 async function turnOf(name: string, text: string): Promise<string> {

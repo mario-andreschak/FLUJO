@@ -18,6 +18,8 @@ import { chatBoxMessageRows } from './catalogs/chatBox';
 import { chatCardMessageRows } from './catalogs/chatCards';
 import { chatDetailsMessageRows } from './catalogs/chatDetails';
 import { chatListMessageRows } from './catalogs/chatList';
+import { chatMeetingMessageRows } from './catalogs/chatMeeting';
+import { chatPageMessageRows } from './catalogs/chatPage';
 import { chatSetupMessageRows } from './catalogs/chatSetup';
 import { aiModelsMessageRows } from './catalogs/aiModels';
 import { appsAddMessageRows } from './catalogs/appsAdd';
@@ -35,14 +37,12 @@ import { docsMessageRows } from './catalogs/docs';
 import { validationMessageRows } from './catalogs/validation';
 import { ticketsMessageRows } from './catalogs/tickets';
 import { trashMessageRows } from './catalogs/trash';
-import { meetingsMessageRows } from './catalogs/meetings';
 import { agentEditMessageRows } from './catalogs/agentEdit';
 import { agentsMessageRows } from './catalogs/agents';
 import { agentMemoryMessageRows, agentPageMessageRows, agentSetupMessageRows } from './catalogs/agentPage';
 import { personasMessageRows } from './catalogs/personas';
 import { rolesMessageRows } from './catalogs/roles';
 import { harnessMessageRows } from './catalogs/harness';
-import { projectsMessageRows } from './catalogs/projects';
 import { userAccountsMessageRows } from './catalogs/userAccounts';
 import { tourMessageRows } from './catalogs/tour';
 import { worldMessageRows } from './catalogs/world';
@@ -67,7 +67,6 @@ export const PLACE_IN_ROW: Record<SupportedLocale, number> = { en: 0, es: 1, de:
  * locale entries impossible and keeps copy reviews pleasantly mechanical.
  */
 export const messageRows = {
-  'common.settings': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
   'common.cancel': ['Cancel', 'Cancelar', 'Abbrechen', 'Annuler', 'Annulla', 'Cancelar', '取消'],
   'shell.loading': ['Opening your workspace', 'Abriendo tu espacio de trabajo', 'Arbeitsbereich wird geöffnet', 'Ouverture de votre espace de travail', 'Apertura dello spazio di lavoro', 'Abrindo seu espaço de trabalho', '正在打开工作区'],
   'shell.skipToContent': ['Skip to content', 'Saltar al contenido', 'Zum Inhalt springen', 'Aller au contenu', 'Vai al contenuto', 'Ir para o conteúdo', '跳到内容'],
@@ -93,8 +92,6 @@ export const messageRows = {
   'shell.workspaceNotFound.unnamed': ['The workspace in this link was not found.', 'No se encontró el espacio de trabajo de este enlace.', 'Der Arbeitsbereich aus diesem Link wurde nicht gefunden.', 'L’espace de travail de ce lien est introuvable.', 'Lo spazio di lavoro di questo link non è stato trovato.', 'O espaço de trabalho deste link não foi encontrado.', '未找到此链接中的工作区。'],
   'shell.workspaceNotFound.open': ['Open “{name}”', 'Abrir «{name}»', '„{name}“ öffnen', 'Ouvrir « {name} »', 'Apri “{name}”', 'Abrir “{name}”', '打开“{name}”'],
   'nav.aiSetup': ['AI models', 'Modelos de IA', 'KI-Modelle', 'Modèles d’IA', 'Modelli di IA', 'Modelos de IA', 'AI 模型'],
-  'nav.connectedApps': ['Apps', 'Apps', 'Apps', 'Applications', 'App', 'Apps', '应用'],
-  'nav.talk': ['Chats', 'Chats', 'Chats', 'Discussions', 'Chat', 'Chats', '对话'],
   'nav.help': ['Help', 'Ayuda', 'Hilfe', 'Aide', 'Aiuto', 'Ajuda', '帮助'],
   'whereUsed.modelUsedBy': ['Used by {count}', 'Usado por {count}', 'Verwendet von {count}', 'Utilisé par {count}', 'Usato da {count}', 'Usado por {count}', '被 {count} 处使用'],
   'whereUsed.modelUnused': ['Not used yet', 'Aún sin usar', 'Noch nicht verwendet', 'Pas encore utilisé', 'Non ancora usato', 'Ainda não usado', '尚未使用'],
@@ -103,7 +100,7 @@ export const messageRows = {
   'whereUsed.policy': ['Fallback policy', 'Política de respaldo', 'Fallback-Richtlinie', 'Politique de repli', 'Criterio di fallback', 'Política de fallback', '回退策略'],
   'nav.settings': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
   'nav.quickActions': ['Quick actions', 'Acciones rápidas', 'Schnellaktionen', 'Actions rapides', 'Azioni rapide', 'Ações rápidas', '快捷操作'],
-  'nav.quickActions.newChat': ['New conversation', 'Nueva conversación', 'Neue Unterhaltung', 'Nouvelle conversation', 'Nuova conversazione', 'Nova conversa', '新对话'],
+  'nav.quickActions.newChat': ['New chat', 'Nuevo chat', 'Neuer Chat', 'Nouveau chat', 'Nuova chat', 'Novo chat', '新聊天'],
   'nav.quickActions.mcpApp': ['MCP App', 'Aplicación MCP', 'MCP-App', 'Application MCP', 'App MCP', 'Aplicativo MCP', 'MCP 应用'],
   'nav.quickActions.mcpAppSummary': ['Favorite servers that publish apps', 'Servidores favoritos que publican aplicaciones', 'Favorisierte Server, die Apps veröffentlichen', 'Serveurs favoris qui publient des applications', 'Server preferiti che pubblicano app', 'Servidores favoritos que publicam aplicativos', '发布应用的收藏服务器'],
   'nav.quickActions.backAria': ['Back to quick actions', 'Volver a las acciones rápidas', 'Zurück zu den Schnellaktionen', 'Retour aux actions rapides', 'Torna alle azioni rapide', 'Voltar às ações rápidas', '返回快捷操作'],
@@ -125,51 +122,7 @@ export const messageRows = {
   'settings.section.updates': ['Updates', 'Actualizaciones', 'Aktualisierungen', 'Mises à jour', 'Aggiornamenti', 'Atualizações', '更新'],
   'settings.section.privacy': ['Counting how many use FLUJO', 'Contar cuántos usan FLUJO', 'Zählen, wie viele FLUJO nutzen', 'Compter qui utilise FLUJO', 'Contare quanti usano FLUJO', 'Contar quantos usam o FLUJO', '统计有多少人使用 FLUJO'],
   'settings.section.limits': ['What the AI gets to read', 'Lo que recibe la IA para leer', 'Was die KI zu lesen bekommt', 'Ce que l’IA reçoit à lire', 'Cosa riceve da leggere l’IA', 'O que a IA recebe para ler', 'AI 会读到什么'],
-  'home.passwordRequired': ['Add a private password to protect your connected accounts in', 'Añade una contraseña privada para proteger tus cuentas conectadas en', 'Füge unter folgendem Punkt ein privates Passwort hinzu, um verbundene Konten zu schützen:', 'Ajoutez un mot de passe privé pour protéger vos comptes connectés dans', 'Aggiungi una password privata per proteggere gli account collegati in', 'Adicione uma senha privada para proteger suas contas conectadas em', '请在以下位置添加私有密码，以保护已连接的账户：'],
   "home.passwordOptional": ["Workspace files are stored on this device. Cloud AI and apps receive the requests you send. Protect stored credentials with a private password in","Los archivos del espacio se guardan en este dispositivo. La IA en la nube y las apps reciben las solicitudes que envías. Protege las credenciales guardadas con una contraseña privada en","Arbeitsbereichsdateien werden auf diesem Gerät gespeichert. Cloud-KI und Apps erhalten deine Anfragen. Schütze gespeicherte Zugangsdaten mit einem privaten Passwort unter","Les fichiers sont stockés sur cet appareil. L’IA cloud et les applications reçoivent vos requêtes. Protégez les identifiants stockés avec un mot de passe privé dans","I file vengono salvati su questo dispositivo. IA cloud e app ricevono le richieste inviate. Proteggi le credenziali salvate con una password privata in","Os arquivos ficam neste dispositivo. A IA na nuvem e os apps recebem suas solicitações. Proteja as credenciais salvas com uma senha privada em","工作区文件存储在此设备上。云端 AI 和应用会接收你发送的请求。请在以下位置设置私有密码以保护已存储的凭据："],
-  'home.heading': ['Set up once. Then just use it.', 'Configúralo una vez. Después, solo úsalo.', 'Einmal einrichten. Danach einfach nutzen.', 'Configurez une fois. Puis utilisez-le.', 'Configuralo una volta. Poi usalo.', 'Configure uma vez. Depois, é só usar.', '设置一次，之后即可使用。'],
-  'home.intro': ['Follow these three steps in order. FLUJO keeps technical details available without putting them in your way.', 'Sigue estos tres pasos en orden. FLUJO mantiene los detalles técnicos disponibles sin estorbarte.', 'Folge diesen drei Schritten. FLUJO hält technische Details bereit, ohne dich aufzuhalten.', 'Suivez ces trois étapes dans l’ordre. FLUJO garde les détails techniques accessibles sans vous encombrer.', 'Segui questi tre passaggi in ordine. FLUJO mantiene i dettagli tecnici disponibili senza intralciarti.', 'Siga estas três etapas em ordem. O FLUJO mantém os detalhes técnicos acessíveis sem atrapalhar.', '请按顺序完成这三个步骤。FLUJO 会保留技术细节，但不会让它们妨碍你。'],
-  'home.readyHeading': ['What do you want to do?', '¿Qué quieres hacer?', 'Was möchtest du tun?', 'Que voulez-vous faire ?', 'Che cosa vuoi fare?', 'O que você quer fazer?', '你想做什么？'],
-  'home.readyIntro': ['Start a chat, or open your agents and AI models from the menu.', 'Empieza un chat o abre tus agentes y modelos de IA desde el menú.', 'Starte einen Chat oder öffne deine Agenten und KI-Modelle über das Menü.', 'Commencez un chat ou ouvrez vos agents et modèles d’IA depuis le menu.', 'Inizia una chat o apri i tuoi agenti e modelli di IA dal menu.', 'Comece um chat ou abra seus agentes e modelos de IA pelo menu.', '开始聊天，或从菜单打开你的智能体和 AI 模型。'],
-  'home.openGuide': ['Open setup guide', 'Abrir guía de configuración', 'Einrichtungsassistent öffnen', 'Ouvrir le guide de configuration', 'Apri la guida alla configurazione', 'Abrir guia de configuração', '打开设置指南'],
-  'home.dismissCard.ai': ['Dismiss Connect your AI card', 'Descartar la tarjeta Conecta tu IA', 'Karte „Verbinde deine KI“ ausblenden', 'Masquer la carte Connectez votre IA', 'Chiudi la scheda Collega la tua IA', 'Dispensar o cartão Conecte sua IA', '关闭“连接你的 AI”卡片'],
-  'home.dismissCard.assistant': ['Dismiss Create an agent card', 'Descartar la tarjeta Crea un agente', 'Karte „Erstelle einen Agenten“ ausblenden', 'Masquer la carte Créez un agent', 'Chiudi la scheda Crea un agente', 'Dispensar o cartão Crie um agente', '关闭“创建智能体”卡片'],
-  'home.dismissCard.talk': ['Dismiss Talk to your agent card', 'Descartar la tarjeta Habla con tu agente', 'Karte „Sprich mit deinem Agenten“ ausblenden', 'Masquer la carte Parlez à votre agent', 'Chiudi la scheda Parla con il tuo agente', 'Dispensar o cartão Converse com seu agente', '关闭“与你的智能体对话”卡片'],
-  'home.dismissCard.connectedApps': ['Dismiss apps notice', 'Descartar el aviso de apps', 'Hinweis zu Apps ausblenden', 'Masquer l’avis sur les applications', 'Chiudi l’avviso sulle app', 'Dispensar o aviso de apps', '关闭应用提示'],
-  'home.gettingStarted': ['Getting started', 'Primeros pasos', 'Erste Schritte', 'Bien démarrer', 'Per iniziare', 'Primeiros passos', '开始使用'],
-  'home.step': ['Step {number}', 'Paso {number}', 'Schritt {number}', 'Étape {number}', 'Passaggio {number}', 'Etapa {number}', '第 {number} 步'],
-  'home.checking': ['Checking…', 'Comprobando…', 'Prüfung…', 'Vérification…', 'Verifica…', 'Verificando…', '正在检查…'],
-  'home.saved': ['Saved', 'Guardado', 'Gespeichert', 'Enregistré', 'Salvato', 'Salvo', '已保存'],
-  'home.openToCheck': ['Open to check', 'Abrir para comprobar', 'Zum Prüfen öffnen', 'Ouvrir pour vérifier', 'Apri per verificare', 'Abrir para verificar', '打开检查'],
-  'home.required': ['Required', 'Obligatorio', 'Erforderlich', 'Requis', 'Obbligatorio', 'Obrigatório', '必需'],
-  'home.next': ['Next', 'Siguiente', 'Als Nächstes', 'Suivant', 'Avanti', 'Próximo', '下一步'],
-  'home.notStarted': ['Not started', 'Sin empezar', 'Noch nicht begonnen', 'Pas encore commencé', 'Non ancora iniziato', 'Não iniciado', '尚未开始'],
-  'home.started': ['Started', 'Iniciado', 'Begonnen', 'Commencé', 'Iniziato', 'Iniciado', '已开始'],
-  'home.createdCount.one': ['1 created', '1 creado', '1 erstellt', '1 créé', '1 creato', '1 criado', '已创建 1 个'],
-  'home.createdCount.other': ['{count} created', '{count} creados', '{count} erstellt', '{count} créés', '{count} creati', '{count} criados', '已创建 {count} 个'],
-  'home.afterAi': ['After AI setup', 'Después de configurar la IA', 'Nach der KI-Einrichtung', 'Après la configuration IA', 'Dopo la configurazione IA', 'Após configurar a IA', '完成 AI 设置后'],
-  'home.afterAgent': ['After your first agent', 'Después de tu primer agente', 'Nach deinem ersten Agenten', 'Après votre premier agent', 'Dopo il tuo primo agente', 'Após seu primeiro agente', '创建第一个智能体后'],
-  'home.connectAi.title': ['Connect your AI', 'Conecta tu IA', 'Verbinde deine KI', 'Connectez votre IA', 'Collega la tua IA', 'Conecte sua IA', '连接你的 AI'],
-  'home.connectAi.description': ['Choose the AI provider and model FLUJO will use. Everything else starts here.', 'Elige el proveedor y el modelo de IA que usará FLUJO. Todo lo demás empieza aquí.', 'Wähle KI-Anbieter und Modell für FLUJO. Alles Weitere beginnt hier.', 'Choisissez le fournisseur et le modèle IA utilisés par FLUJO. Tout commence ici.', 'Scegli il provider e il modello IA che userà FLUJO. Tutto il resto parte da qui.', 'Escolha o provedor e o modelo de IA que o FLUJO usará. Todo o resto começa aqui.', '选择 FLUJO 使用的 AI 提供商和模型。一切从这里开始。'],
-  'home.connectAi.savedDescription': ['It is saved, but not tried yet. Test it before you use it.', 'Está guardada, pero aún no se ha probado. Pruébala antes de usarla.', 'Sie ist gespeichert, aber noch nicht ausprobiert. Teste sie, bevor du sie benutzt.', 'Elle est enregistrée, mais pas encore essayée. Testez-la avant de l’utiliser.', 'È salvata, ma non ancora provata. Provala prima di usarla.', 'Ela está salva, mas ainda não foi testada. Teste antes de usar.', '已保存，但尚未测试。使用前请先测试。'],
-  'home.connectAi.test': ['Test model', 'Probar modelo', 'Modell testen', 'Tester le modèle', 'Testa modello', 'Testar modelo', '测试模型'],
-  'home.connectAi.open': ['Open AI models', 'Abrir modelos de IA', 'KI-Modelle öffnen', 'Ouvrir les modèles d’IA', 'Apri i modelli di IA', 'Abrir modelos de IA', '打开 AI 模型'],
-  'home.connectAi.action': ['Connect AI', 'Conectar IA', 'KI verbinden', 'Connecter l’IA', 'Collega IA', 'Conectar IA', '连接 AI'],
-  'home.agent.title': ['Create an agent', 'Crea un agente', 'Erstelle einen Agenten', 'Créez un agent', 'Crea un agente', 'Crie um agente', '创建智能体'],
-  'home.agent.description': ['Say in your own words what it should do, and try it at once.', 'Di con tus palabras lo que debe hacer y pruébalo enseguida.', 'Sag in deinen Worten, was er tun soll, und probiere ihn gleich aus.', 'Dites avec vos mots ce qu’il doit faire et essayez-le tout de suite.', 'Di’ con parole tue che cosa deve fare e provalo subito.', 'Diga com suas palavras o que ele deve fazer e teste na hora.', '用自己的话说出它该做什么，并马上试用。'],
-  'home.agent.builtInIncluded': ['FLUJO agent included', 'Agente FLUJO incluido', 'FLUJO-Agent enthalten', 'Agent FLUJO inclus', 'Agente FLUJO incluso', 'Agente FLUJO incluído', '已内置 FLUJO 智能体'],
-  'home.agent.another': ['Create another', 'Crear otro', 'Weiteren erstellen', 'En créer un autre', 'Creane un altro', 'Criar outro', '再创建一个'],
-  'home.agent.connectFirst': ['Connect AI first', 'Conecta la IA primero', 'Zuerst KI verbinden', 'Connectez d’abord l’IA', 'Prima collega l’IA', 'Conecte a IA primeiro', '请先连接 AI'],
-  'home.talk.title': ['Talk to your agent', 'Habla con tu agente', 'Sprich mit deinem Agenten', 'Parlez à votre agent', 'Parla con il tuo agente', 'Converse com seu agente', '与你的智能体对话'],
-  'home.talk.description': ['Use it in a familiar chat. Return to its recipe whenever you want to improve it.', 'Úsalo en un chat familiar. Vuelve a su receta cuando quieras mejorarlo.', 'Nutze ihn in einem vertrauten Chat. Kehre jederzeit zu seinem Rezept zurück, um ihn zu verbessern.', 'Utilisez-le dans un chat familier. Revenez à sa recette dès que vous souhaitez l’améliorer.', 'Usalo in una chat familiare. Torna alla sua ricetta ogni volta che vuoi migliorarlo.', 'Use-o em um chat familiar. Volte à receita sempre que quiser melhorá-lo.', '在熟悉的聊天界面中使用它。想改进时，随时返回它的配方。'],
-  'home.talk.finishAi': ['Finish AI setup first', 'Termina primero la configuración de IA', 'Zuerst KI-Einrichtung abschließen', 'Terminez d’abord la configuration IA', 'Prima completa la configurazione IA', 'Conclua primeiro a configuração de IA', '请先完成 AI 设置'],
-  'home.talk.start': ['Start talking', 'Empezar a conversar', 'Chat starten', 'Commencer à discuter', 'Inizia a parlare', 'Começar a conversar', '开始对话'],
-  'home.talk.createFirst': ['Create an agent first', 'Crea primero un agente', 'Zuerst Agenten erstellen', 'Créez d’abord un agent', 'Prima crea un agente', 'Crie um agente primeiro', '请先创建智能体'],
-  'home.apps.title': ['Apps are optional', 'Las apps son opcionales', 'Apps sind optional', 'Les applications sont facultatives', 'Le app sono facoltative', 'Apps são opcionais', '应用为可选项'],
-  'home.apps.description': ['Add files or services only when an agent needs them. A basic agent works with AI setup alone.', 'Añade archivos o servicios solo cuando un agente los necesite. Un agente básico funciona solo con la IA configurada.', 'Füge Dateien oder Dienste nur hinzu, wenn ein Agent sie braucht. Ein einfacher Agent benötigt nur die KI-Einrichtung.', 'Ajoutez des fichiers ou services uniquement lorsqu’un agent en a besoin. Un agent simple fonctionne avec la seule configuration IA.', 'Aggiungi file o servizi solo quando servono a un agente. Un agente di base funziona con la sola configurazione IA.', 'Adicione arquivos ou serviços apenas quando um agente precisar. Um agente básico funciona somente com a configuração de IA.', '仅在智能体需要时添加文件或服务。基础智能体仅需完成 AI 设置即可工作。'],
-  'home.trait.private': ['Private on your device', 'Privado en tu dispositivo', 'Privat auf deinem Gerät', 'Privé sur votre appareil', 'Privato sul tuo dispositivo', 'Privado no seu dispositivo', '数据仅存于你的设备'],
-  'home.trait.simple': ['Simple mode by default', 'Modo simple de forma predeterminada', 'Standardmäßig einfacher Modus', 'Mode simple par défaut', 'Modalità semplice predefinita', 'Modo simples por padrão', '默认使用简易模式'],
-  'home.trait.expert': ['Expert controls when you need them', 'Controles expertos cuando los necesites', 'Expertenfunktionen bei Bedarf', 'Commandes expertes quand vous en avez besoin', 'Controlli avanzati quando servono', 'Controles avançados quando precisar', '需要时提供专家控制'],
   'feedback.title': ['Are you happy with FLUJO?', '¿Estás satisfecho con FLUJO?', 'Bist du mit FLUJO zufrieden?', 'Êtes-vous satisfait de FLUJO ?', 'Sei soddisfatto di FLUJO?', 'Você está satisfeito com o FLUJO?', '你对 FLUJO 满意吗？'],
   'feedback.description': ['Tell us what is working—or what could be better.', 'Cuéntanos qué funciona o qué podría mejorar.', 'Sag uns, was gut funktioniert oder besser sein könnte.', 'Dites-nous ce qui fonctionne ou ce qui pourrait être amélioré.', 'Dicci cosa funziona o cosa potrebbe migliorare.', 'Conte o que está funcionando ou o que poderia melhorar.', '告诉我们哪些方面做得好，或哪些方面可以改进。'],
   'feedback.yes': ['Yes', 'Sí', 'Ja', 'Oui', 'Sì', 'Sim', '是'],
@@ -179,7 +132,6 @@ export const messageRows = {
   'feedback.placeholder': ['Share your feedback (optional)', 'Comparte tus comentarios (opcional)', 'Teile dein Feedback (optional)', 'Partagez votre avis (facultatif)', 'Condividi il tuo feedback (facoltativo)', 'Compartilhe seu feedback (opcional)', '分享你的反馈（可选）'],
   'feedback.inputAria': ['Feedback', 'Comentarios', 'Feedback', 'Avis', 'Feedback', 'Feedback', '反馈'],
   'feedback.send': ['Send', 'Enviar', 'Senden', 'Envoyer', 'Invia', 'Enviar', '发送'],
-  'feedback.sending': ['Sending…', 'Enviando…', 'Wird gesendet…', 'Envoi…', 'Invio…', 'Enviando…', '正在发送…'],
   'feedback.thanks': ['Thanks for helping improve FLUJO.', 'Gracias por ayudar a mejorar FLUJO.', 'Danke, dass du hilfst, FLUJO zu verbessern.', 'Merci de nous aider à améliorer FLUJO.', 'Grazie per averci aiutato a migliorare FLUJO.', 'Obrigado por ajudar a melhorar o FLUJO.', '感谢你帮助改进 FLUJO。'],
   'feedback.submitFailed': ['Could not submit feedback.', 'No se pudieron enviar los comentarios.', 'Feedback konnte nicht gesendet werden.', 'Impossible d’envoyer votre avis.', 'Impossibile inviare il feedback.', 'Não foi possível enviar o feedback.', '无法提交反馈。'],
   'feedback.unavailable': ['The feedback service is temporarily unavailable.', 'El servicio de comentarios no está disponible temporalmente.', 'Der Feedback-Dienst ist vorübergehend nicht verfügbar.', 'Le service d’avis est temporairement indisponible.', 'Il servizio di feedback non è temporaneamente disponibile.', 'O serviço de feedback está temporariamente indisponível.', '反馈服务暂时不可用。'],
@@ -205,6 +157,8 @@ export const messageRows = {
   ...chatCardMessageRows,
   ...chatDetailsMessageRows,
   ...chatListMessageRows,
+  ...chatMeetingMessageRows,
+  ...chatPageMessageRows,
   ...chatSetupMessageRows,
   ...aiModelsMessageRows,
   ...appsMessageRows,
@@ -222,7 +176,6 @@ export const messageRows = {
   ...validationMessageRows,
   ...ticketsMessageRows,
   ...trashMessageRows,
-  ...meetingsMessageRows,
   ...agentEditMessageRows,
   ...agentsMessageRows,
   ...agentPageMessageRows,
@@ -231,7 +184,6 @@ export const messageRows = {
   ...personasMessageRows,
   ...rolesMessageRows,
   ...harnessMessageRows,
-  ...projectsMessageRows,
   ...userAccountsMessageRows,
   ...tourMessageRows,
   ...worldMessageRows,
@@ -258,6 +210,4 @@ export const messageContexts: Partial<Record<TranslationKey, string>> = {
   'nav.quickActions.mcpApp': 'Entry that drills into favorited MCP servers, their published apps and the tools linked to them.',
   'nav.quickActions.linkedTools': 'Opens the child menu listing tools associated with one MCP App.',
   'nav.quickActions.openTool': 'Starts or focuses the linked MCP App; it does not invoke the selected tool.',
-  'home.openToCheck': 'Status/action inviting the user to open AI settings so FLUJO can check them.',
-  'home.afterAi': 'A disabled step becomes available after AI setup is complete.',
 };

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useLayoutEffect, useRef, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import type { SvgIconComponent } from '@mui/icons-material';
 import { CutText } from '@/frontend/components/ui';
@@ -11,21 +11,29 @@ import styles from './Cards.module.css';
 
 /**
  * An answered card goes. The focus then goes on to the next card that asks, or stays at the last message instead of
- * falling out of the page.
+ * falling out of the page. The next card comes into view once the answered one has left its room to the others.
  */
 function useFocusStays(card: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const element = card.current;
-    const talk = element?.closest<HTMLElement>('[role="list"]');
+    const talk = element?.closest<HTMLElement>('[role="list"], [data-cards]');
     return () => {
       if (!element?.contains(document.activeElement)) return;
       const places = [...talk?.querySelectorAll<HTMLElement>('[data-asks], [data-message][tabindex]') ?? []];
       const cards = places.filter(place => place.dataset.asks !== undefined && place !== element);
       const next = cards.find(other => element.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING);
       const place = next ?? cards[0] ?? places.findLast(({ dataset }) => dataset.message !== undefined);
-      place?.focus({ preventScroll: place.dataset.asks === undefined });
+      place?.focus({ preventScroll: true });
+      if (place?.dataset.asks !== undefined) queueMicrotask(() => place.scrollIntoView({ block: 'nearest' }));
     };
   }, [card]);
+}
+
+/** An answered card goes, and the next one can stand under the pointer when the second click of a double click comes. */
+function ignoreSecondClick(event: MouseEvent) {
+  if (event.detail <= 1) return;
+  event.preventDefault();
+  event.stopPropagation();
 }
 
 interface AskCardProps {
@@ -53,7 +61,7 @@ export function AskCard({ title, tone = 'needs-you', from, why, problem, buttons
     <>
       {children && <div className={styles.inside}>{children}</div>}
       {problem && <div className={styles.problem}><Trouble problem={problem} /></div>}
-      {buttons && <div className={styles.buttons}>{buttons}</div>}
+      {buttons && <div className={styles.buttons} onClickCapture={ignoreSecondClick}>{buttons}</div>}
     </>
   );
   return (

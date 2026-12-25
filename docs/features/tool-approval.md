@@ -2,7 +2,7 @@
 
 An agent works with tools: it runs commands, changes files, uses your apps. Each
 chat has one choice for when it asks you first. It is called "When it asks you"
-(today in "Run options" of the chat) and counts for every AI, helper, AI team and
+(below the text of the message box) and counts for every AI, helper, AI team and
 automation that works for this chat.
 
 | Choice | What happens |
@@ -25,8 +25,8 @@ this chat, and waiting for a tool that still works.
 
 - It names the tool or shows the whole command, and says in a sentence what
   happens and what can go wrong.
-- **Approve** ("Allow" on the next chat page) runs it. **Reject** ("Don’t allow")
-  does not, and you can tell the AI what to do instead.
+- **Allow** runs it. **Don’t allow** does not, and you can tell the AI what to do
+  instead.
 - **Always allow here** also allows every later action of this kind: for a command
   the program with its subcommand ("git push"), for deleting the one file or
   folder with everything in it, for changing the folder the file lies in, for an
@@ -45,11 +45,14 @@ this chat, and waiting for a tool that still works.
   agent's next tool call.
 - **Reloading the page or restarting FLUJO** brings the card back, also while an
   agent that runs its own tools (Claude, Codex, Antigravity, a sub-flow) waits.
-- **Saving the choice failed:** the saved choice is shown again and the chat says
-  so. Nothing else appears on success.
-- **Keyboard and screen readers:** the card is a region named "Tool approval
-  required" whose help line is read out when it appears. Each button names its
-  tool, and all work with Tab and Enter.
+- **Saving the choice failed:** the box shows the saved choice again and the chat
+  says "The new settings of this chat were not saved. The old ones are back."
+  Nothing else appears on success.
+- **Everywhere:** the chat stands under "Needs you" in the list, the question
+  shows on Start and can be answered there, and the title of the browser tab
+  counts it.
+- **Keyboard and screen readers:** the question is read out when it appears, and
+  every button works with Tab and Enter.
 
 ## Where the choice comes from
 
@@ -210,8 +213,8 @@ read-only does not wait, because the hint comes from the server.
 - `__tests__/chat/requireApprovalMetadata.test.ts`: `metadata.requireApproval`.
 - `__tests__/chat/conversationPatchStatus.test.ts`: saving the choice during a run,
   the card after a reload.
-- `__tests__/frontend/components/ToolApprovalCard.test.tsx`: names, arguments,
-  the reason, the region and its read-out line.
+- `__tests__/frontend/chat/talk/cards.test.tsx`: what a tool wants to do, once or
+  always, no with a word to the AI, and where the focus goes afterwards.
 - `npm run journey:tool-approval` (`scripts/tool-approval-journey/run.mjs`): the
   whole thing in a browser on a production build, in the `First-use journey`
   job of `verify-full.yml`.

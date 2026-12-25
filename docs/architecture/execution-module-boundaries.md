@@ -268,7 +268,7 @@ import runtime backend code.
 
 Before this change, `src/backend/execution/flow/types.ts` owns both runtime
 execution state and the invocation-source enum/helpers, and
-`src/frontend/components/Chat/conversationOrigin.ts` imports the source type
+the list of the chat page imports the source type
 from that backend file.
 
 After this change, `src/shared/types/execution/invocation.ts` owns only the eight

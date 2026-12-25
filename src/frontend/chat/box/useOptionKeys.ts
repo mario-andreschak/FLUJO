@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react';
-import { useKeyedState } from '@/frontend/components/Chat/hooks/useKeyedState';
+import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import type { Option } from './options';
 
 /**

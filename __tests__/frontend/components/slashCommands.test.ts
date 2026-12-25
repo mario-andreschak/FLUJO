@@ -1,7 +1,6 @@
 import {
   SLASH_COMMANDS,
   filterSlashCommands,
-  findSlashQuery,
   literalSlashText,
   parseSlashCommand,
 } from '@/frontend/components/Chat/slashCommands';
@@ -35,14 +34,6 @@ describe('slash command parsing (#1225)', () => {
     expect(literalSlashText('// a code comment')).toBeNull();
     expect(literalSlashText('//server/share')).toBeNull();
     expect(literalSlashText('/goal x')).toBeNull();
-  });
-
-  it('opens the menu only while the message is a slash and one word', () => {
-    expect(findSlashQuery('/')).toBe('');
-    expect(findSlashQuery('/Co')).toBe('co');
-    expect(findSlashQuery('/goal ')).toBeNull();
-    expect(findSlashQuery('hello /co')).toBeNull();
-    expect(findSlashQuery('/co\n')).toBeNull();
   });
 
   it('lists name matches first, then description matches', () => {

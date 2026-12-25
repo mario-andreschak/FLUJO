@@ -50,7 +50,6 @@ describe('meeting snapshot store', () => {
         roundMode: 'barrier',
         entryMode: 'start-each-round',
         maxRounds: 6,
-        concurrencyLimit: 4,
       },
     });
     expect(record.participants).toHaveLength(2);

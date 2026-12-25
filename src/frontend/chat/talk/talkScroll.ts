@@ -7,6 +7,8 @@ const READ_AHEAD = 3;
 /** Heights of the view behind which messages are let go. More than one page further than what is read ahead. */
 const KEPT = 12;
 
+const SHOWN_FOR = 2000;
+
 interface Held {
   element: Element;
   /** The message it shows, to find it again when it is painted anew at another place. */
@@ -64,11 +66,12 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
 
   let following = true;
   let position = scroller.scrollTop;
-  let lastEnd = end();
+  /** The end of the talk, and the ends it had before that can still be the one on the screen. */
+  let ends = [end()];
   let held: Held[] = [];
   let below: Held | undefined;
   let width = scroller.clientWidth;
-  let wish: ReadingPlace | undefined;
+  let wish: ReadingPlace & { isShown?: boolean } | undefined;
   let hasShownEnd = false;
   let leftBehind: unknown[] | undefined;
 
@@ -119,6 +122,13 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     options.onFollowing(next);
   };
 
+  /** What is painted now is on the screen when the frame after the next one begins. */
+  const rememberEnd = () => {
+    if (end() === ends.at(-1)) return;
+    ends = [...ends, end()];
+    requestAnimationFrame(() => requestAnimationFrame(() => { ends = ends.slice(1); }));
+  };
+
   const settle = () => {
     const isCut = position > end();
     const moved = isCut ? 0 : where() - position;
@@ -127,7 +137,7 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     const selecting = isSelecting();
     const hasEnd = options.hasEnd();
     // Text may have come since the person scrolled down to the end they saw.
-    const reachedEnd = hasEnd && moved > 0 && where() >= lastEnd - 1;
+    const reachedEnd = hasEnd && moved > 0 && where() >= Math.min(...ends) - 1;
     let follow = reachedEnd || (following && moved >= 0);
     const staysAtEnd = follow && hasEnd && !selecting;
 
@@ -141,12 +151,13 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
 
     const isAtEnd = hasEnd && end() - where() <= 1;
     if (wished) {
+      if (wish!.isShown) wished.animate([{ backgroundColor: 'var(--selected)' }, { backgroundColor: 'transparent' }], SHOWN_FOR);
       wish = undefined;
       follow = isAtEnd;
     } else if (isAtEnd) follow ||= moved >= 0;
     else if (selecting) follow = false;
     position = where();
-    lastEnd = end();
+    rememberEnd();
     width = scroller.clientWidth;
     const standsStill = moved === 0 && !wished && kept === held.at(-1) && kept !== undefined
       && Math.abs(topOf(kept.element) - kept.top) < 1;
@@ -172,9 +183,9 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     isFollowing: () => following,
     /** Whether the person has seen the end of the talk since they came. */
     hasShownEnd: () => hasShownEnd,
-    /** Goes to this message as soon as it is there, unless the person scrolls before. */
-    goTo(place: ReadingPlace) {
-      wish = place;
+    /** Goes to this message as soon as it is there, unless the person scrolls before. `isShown` colours it for a moment. */
+    goTo(place: ReadingPlace, isShown = false) {
+      wish = { ...place, isShown };
       settle();
     },
     /** The message to go to that is not shown yet. */
@@ -193,7 +204,8 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     },
     /** The message that is read now and where it stands, or nothing at the end. */
     place(): ReadingPlace | undefined {
-      if (wish || following) return wish;
+      if (wish) return { messageId: wish.messageId, offset: wish.offset };
+      if (following) return undefined;
       const line = scroller.getBoundingClientRect().top;
       const message = [...content.querySelectorAll<HTMLElement>('[data-message]')]
         .find(element => element.getBoundingClientRect().bottom > line);

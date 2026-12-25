@@ -1,4 +1,5 @@
-import { getAvatarWorldSnapshot } from '@/backend/services/avatar/worldSnapshot';
+import { getAvatarWorldSnapshot, thingsInWorld } from '@/backend/services/avatar/worldSnapshot';
+import { NEAR_IN_WORLD } from '@/shared/types/avatar';
 import { listInstalledPackages } from '@/backend/services/packages/installPackage';
 jest.mock('@/backend/services/model', () => ({ modelService: { loadModels: async () => [] } }));
 jest.mock('@/backend/services/avatar/workModel', () => ({ readAvatarWorkModel: async () => null }));
@@ -8,7 +9,7 @@ jest.mock('@/backend/services/flow', () => ({ flowService: { listFlows: async ()
 ] }) } }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [] } }));
 jest.mock('@/backend/services/scheduler', () => ({ getSchedulerService: () => ({ list: async () => [] }) }));
-jest.mock('@/backend/services/enduringAgents/personaSummary', () => ({ listPersonaSummaries: async () => ({ hasMore: false, items: [
+jest.mock('@/backend/services/enduringAgents/personaSummary', () => ({ MAX_PERSONA_SUMMARY_PAGE_SIZE: 100, listPersonaSummaries: async () => ({ hasMore: false, nextCursor: null, total: 2, items: [
   { id: 'resident', name: 'Resident', status: 'paused', capabilities: { talk: true } },
   { id: 'unavailable', name: 'Unavailable', status: 'needs-attention', capabilities: { talk: false } },
 ] }) }));
@@ -23,21 +24,23 @@ it('keeps Persona-owned Flow inspection separate from Persona runtime authority'
   expect(world.objects.find(object => object.id === 'resident')).toMatchObject({ kind: 'persona', canTalk: true });
   expect(world.objects.find(object => object.id === 'unavailable')).toMatchObject({ canTalk: false });
 });
-it('projects bounded installed-package facts without exposing install summaries', async () => {
-  jest.mocked(listInstalledPackages).mockResolvedValue(Array.from({ length: 51 }, (_, i) => ({
+it('counts thousands of things, names those that stand near and has all of them at their place', async () => {
+  jest.mocked(listInstalledPackages).mockResolvedValue(Array.from({ length: 2_000 }, (_, i) => ({
     packageName: `package-${i}`, version: '1.2.3', apps: [], notHere: [], installedAt: '2026-10-02T00:00:00Z',
     entityCounts: { flows: 1, models: 0, servers: 0, plannedExecutions: 0 },
   })));
   const world = await getAvatarWorldSnapshot();
-  const packages = world.objects.filter(object => object.kind === 'package');
-  expect(packages).toHaveLength(50);
-  expect(packages[0]).toEqual({ id: 'package-0', name: 'package-0', kind: 'package', state: 'v1.2.3', href: '/flows?new=package' });
-  expect(world.truncated).toContain('packages');
+  expect(world.counts).toMatchObject({ package: 2_000, flow: 2, persona: 2, meeting: 0 });
+  expect(world.objects).toHaveLength(NEAR_IN_WORLD);
+  expect(new Set(world.objects.map(({ kind }) => kind))).toEqual(new Set(['package', 'flow', 'persona']));
+  expect(world.objects.find(({ kind }) => kind === 'package'))
+    .toEqual({ id: 'package-0', name: 'package-0', kind: 'package', state: 'v1.2.3', href: '/flows?new=package' });
+  expect(await thingsInWorld('package')).toHaveLength(2_000);
 });
 it('keeps other world entities available when the package ledger fails', async () => {
   jest.mocked(listInstalledPackages).mockRejectedValue(new Error('Ledger unavailable'));
   const world = await getAvatarWorldSnapshot();
-  expect(world.unavailable).toContain('packages');
+  expect(world.unavailable).toEqual(['package']);
   expect(world.objects.find(object => object.id === 'resident')).toBeDefined();
   expect(world.objects.some(object => object.kind === 'package')).toBe(false);
 });

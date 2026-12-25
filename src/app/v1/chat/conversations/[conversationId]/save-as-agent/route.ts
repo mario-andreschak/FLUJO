@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { validate as isUuid } from 'uuid';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { refusedSetup } from '@/backend/execution/flow/chatSetup/refusedSetup';
 import { saveSetupAsAgent } from '@/backend/execution/flow/chatSetup/saveAsAgent';
@@ -9,7 +10,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 
-/** Makes a saved agent of the setup of a chat. The chat goes on as it is. */
+/** Makes a saved agent of the setup of a chat. The chat goes on as it is. The same `creationId`, a UUID, makes no second agent. */
 async function POST_handler(request: NextRequest, { params }: { params: Promise<{ conversationId: string }> }) {
   const locked = await assertUnlocked({ openai: true });
   if (locked) return locked;
@@ -18,9 +19,12 @@ async function POST_handler(request: NextRequest, { params }: { params: Promise<
   const { conversationId } = await params;
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;
-  const { name } = body.value as { name?: unknown };
+  const { name, creationId } = body.value as { name?: unknown; creationId?: unknown };
   if (typeof name !== 'string' || !name.trim()) {
     return NextResponse.json({ error: 'Give the agent a name.' }, { status: 400 });
+  }
+  if (creationId !== undefined && !(typeof creationId === 'string' && isUuid(creationId))) {
+    return NextResponse.json({ error: 'The creationId must be a UUID.' }, { status: 400 });
   }
   const chat = await loadConversationState(conversationId);
   if (!chat) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
@@ -29,7 +33,7 @@ async function POST_handler(request: NextRequest, { params }: { params: Promise<
     if (notThisComputer) return notThisComputer;
   }
   try {
-    const answer: SavedAgentAnswer = { agent: await saveSetupAsAgent(chat, name.trim()) };
+    const answer: SavedAgentAnswer = { agent: await saveSetupAsAgent(chat, name.trim(), creationId) };
     return NextResponse.json(answer, { status: 201 });
   } catch (error) {
     return refusedSetup(error);

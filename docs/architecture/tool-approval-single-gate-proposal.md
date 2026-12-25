@@ -61,7 +61,7 @@ run as part of this design phase.
 
 | Concern | Current location | Classification | Finding |
 | --- | --- | --- | --- |
-| Checkbox and local state | `src/frontend/components/Chat/ChatInput.tsx`, `src/frontend/components/Chat/index.tsx` | User gate | Conversation-scoped UI, hydrated with a false fallback; failed saves only log and leave optimistic state |
+| Checkbox and local state | the old chat page (today `src/frontend/chat/setup/LevelChooser.tsx` and `src/frontend/chat/store`) | User gate | Conversation-scoped UI, hydrated with a false fallback; failed saves only log and leave optimistic state |
 | Persistence client | `src/frontend/services/chat/index.ts` | User gate | PATCHes `requireApproval` |
 | Conversation GET/PATCH | `src/app/v1/chat/conversations/[conversationId]/route.ts` | User gate | Missing reads as false; writes require a boolean |
 | Runtime normalization and dispatch | `src/backend/execution/flow/runFlow.ts` | User gate | `input.requireApproval ?? false` captured at run entry; later-batch setting refresh is not established |

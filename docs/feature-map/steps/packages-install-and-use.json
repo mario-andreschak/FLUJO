@@ -20,8 +20,11 @@
   { "do": "click", "role": "link", "name": "Weather helper" },
   { "do": "click", "role": "button", "name": "Chat", "exact": true },
   { "do": "wait-for", "role": "textbox", "name": "Message", "timeout": 120000 },
+  { "do": "click", "role": "button", "name": "When it asks you" },
+  { "do": "click", "role": "radio", "name": "Don’t ask" },
+  { "do": "press", "key": "Escape" },
   { "do": "fill", "label": "Message", "value": "use where", "exact": true },
-  { "do": "click", "role": "button", "name": "Send message", "exact": true },
+  { "do": "click", "role": "button", "name": "Send", "exact": true },
   { "do": "expect-text", "text": "The tool answered: port", "timeout": 120000 },
   { "do": "shot", "out": "packages/used.png" }
 ]

@@ -1,13 +1,10 @@
 import type { TranslationKey } from '@/frontend/i18n';
 
 /**
- * Declarative definition of the first-run guided tour (#4).
+ * The guided tour (#4), which starts in Help.
  *
- * The tour is a coach-mark walkthrough: it highlights a target element on each
- * page, explains the step, and navigates between pages as the user clicks Next.
- * It starts on the dashboard, takes a paced pass through AI models and its
- * connection wizard, then follows FLUJO's real dependency chain: create an
- * agent in simple mode -> talk to it. Targets use stable `data-tour` attributes.
+ * It highlights one element of a page after the other, explains it and goes from page to page: the AI models and how to
+ * connect one, how to create an agent, and the message box. Targets use stable `data-tour` attributes.
  */
 
 export interface TourStep {
@@ -34,14 +31,6 @@ export interface TourStep {
 }
 
 export const TOUR_STEPS: TourStep[] = [
-  {
-    id: 'manage-ai-setup',
-    path: '/',
-    target: '[data-tour="manage-ai-setup"]',
-    placement: 'top',
-    title: 'tour.manageAi.title',
-    body: 'tour.manageAi.body',
-  },
   {
     id: 'nav-models',
     path: '/',
@@ -76,12 +65,12 @@ export const TOUR_STEPS: TourStep[] = [
     body: 'tour.aiWizard.body',
   },
   {
-    id: 'dashboard-create-flow',
+    id: 'nav-flows',
     path: '/',
-    target: '[data-tour="dashboard-create-flow"]',
-    placement: 'top',
-    title: 'tour.backDashboard.title',
-    body: 'tour.backDashboard.body',
+    target: '[data-tour="nav-flows"]',
+    placement: 'right',
+    title: 'tour.agentsNav.title',
+    body: 'tour.agentsNav.body',
   },
   {
     id: 'new-agent',
@@ -93,7 +82,7 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'chat-input',
-    path: '/chat',
+    path: '/',
     target: '[data-tour="chat-input"]',
     placement: 'top',
     title: 'tour.talk.title',

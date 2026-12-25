@@ -22,16 +22,14 @@ import {
   ChevronRightRounded,
 } from '@mui/icons-material';
 
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import {
   useMcpAppsDiscovery,
   type McpDiscoveredApp,
 } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import {
-  createQuickActionToken,
   emitLaunchGlobalMcpApp,
-  emitNewChatRequest,
-  newChatPath,
   type GlobalMcpAppLaunchRequest,
 } from '@/frontend/utils/quickActions';
 import { createLogger } from '@/utils/logger';
@@ -41,8 +39,6 @@ import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 const log = createLogger('frontend/components/AvatarWorld/QuickActionsMenu');
 
 export interface QuickActionsMenuProps {
-  /** Current route, used to decide between a route intent and an in-page event. */
-  pathname: string;
   /** Navigation-owned, interception-aware push. */
   onNavigate: (href: string) => void;
   /** Called after an action so the compact Drawer can close itself. */
@@ -62,7 +58,6 @@ type QuickActionsView = 'root' | 'mcp';
  * tool and never enters Tool Tester.
  */
 export default function QuickActionsMenu({
-  pathname,
   onNavigate,
   onAction,
 }: QuickActionsMenuProps) {
@@ -96,12 +91,6 @@ export default function QuickActionsMenu({
     requireApps: true,
   });
 
-  // A route change means the menu's context is gone; close it.
-  useResetOnChange(pathname, () => {
-    setAnchorEl(null);
-    setToolsMenu(null);
-  });
-
   // Always reopen at the top of the hierarchy.
   useResetOnChange(open, (isOpen) => {
     if (!isOpen) setView('root');
@@ -133,17 +122,7 @@ export default function QuickActionsMenu({
     onAction?.();
   };
 
-  const handleNewChat = () => runAction(() => {
-    // One token per click; whichever transport arrives first wins, the other
-    // becomes a no-op, so a click can never create two conversations.
-    const token = createQuickActionToken();
-    log.debug('Quick action: new chat requested', { token, pathname });
-    if (pathname === '/chat') {
-      emitNewChatRequest(token);
-      return;
-    }
-    onNavigate(newChatPath(token));
-  });
+  const handleNewChat = () => runAction(() => onNavigate(chatAddress()));
 
   const handleMcpTarget = (request: GlobalMcpAppLaunchRequest) => runAction(() => {
     log.debug('Quick action: starting MCP App in global surface', request);
