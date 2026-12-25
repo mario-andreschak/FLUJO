@@ -129,6 +129,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
   if (global.__flujo_shutdown_promise) return global.__flujo_shutdown_promise;
   const promise = (async () => {
     log.info(`Shutting down backend services (${reason})`);
+    global.__flujo_app_installation_cron?.stop();
     const activitySaved = import('@/backend/services/fleet/events')
       .then(fleet => fleet.flushFleetEvents())
       .catch(error => log.warn('Could not save the Fleet activity:', error));

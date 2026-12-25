@@ -390,10 +390,13 @@ export function hasWorkToInterrupt(serverName: string): boolean {
   return (peekRuntime(serverName)?.leases ?? 0) > 0 || hasPinnedWork(serverName);
 }
 
+/** Keeps a server on that the person wants on all the time. It is no work, so its connection may be replaced. */
+export const ALWAYS_ON_PIN = 'always-on';
+
 /** An App session, a subscription or a task lives in the server's current connection. */
 export function hasPinnedWork(serverName: string): boolean {
   const record = peekRuntime(serverName);
-  return !!record && Array.from(record.pins).some((pin) => !record.holds.has(pin));
+  return !!record && Array.from(record.pins).some((pin) => pin !== ALWAYS_ON_PIN && !record.holds.has(pin));
 }
 
 /**

@@ -41,15 +41,16 @@ export default function InstallationNews({ name, installation, onInstall, onEnd 
 }) {
   const { t } = useI18n();
   if (!installation) return null;
-  const { id, kind, state, error, keptAs, needsInstall } = installation;
+  const { id, kind, state, error, missingFolder, keptAs, needsInstall } = installation;
   const goesOn = isInstalling(installation);
   if (!goesOn && state === 'stopped' && !needsInstall) return null;
   return (
     <Stack component="section" aria-label={t('apps.install')} spacing={1}>
       {goesOn && installation.step !== 'start' && <QuietButton onClick={onEnd} sx={{ alignSelf: 'flex-start' }}>{t('apps.tool.stop')}</QuietButton>}
       {!goesOn && (
-        <Failed reason={state === 'failed' ? error ?? '' : undefined} onClose={needsInstall ? undefined : onEnd}>
-          {t(kind === 'update' && !needsInstall ? 'apps.update.oldBack' : 'apps.install.failed')}
+        <Failed reason={state !== 'failed' ? undefined : missingFolder ? '' : error ?? ''} onClose={needsInstall ? undefined : onEnd}>
+          {missingFolder ? t('apps.install.noFolder', { folder: missingFolder })
+            : t(kind === 'update' && !needsInstall ? 'apps.update.oldBack' : 'apps.install.failed')}
         </Failed>
       )}
       {needsInstall && !goesOn && <MainButton onClick={onInstall} sx={{ alignSelf: 'flex-start' }}>{t('apps.installNow')}</MainButton>}

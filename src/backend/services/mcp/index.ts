@@ -62,7 +62,7 @@ import {
   touchRuntime,
   waitUntilUnused,
 } from "./lifecycleCoordinator";
-import { untilFilesAreReady } from './restingApps';
+import { stillUpdating } from './restingApps';
 import {
   acquireLease,
   closeAfterRunningCalls,
@@ -542,7 +542,8 @@ export class MCPService {
       throw error;
     }
 
-    await untilFilesAreReady(async () => typeof configOrName === 'string' ? this.getServerConfig(serverName) : configOrName);
+    const updating = await stillUpdating(async () => typeof configOrName === 'string' ? this.getServerConfig(serverName) : configOrName);
+    if (updating) return updating;
 
     // Issue #413: de-duplication and teardown ordering now live in the
     // process-wide lifecycle coordinator rather than in this instance's map.
@@ -1703,12 +1704,10 @@ export class MCPService {
     // (e.g. right after a FLUJO restart, or a dropped connection that cleared the map).
     // This is the case that matters for "a flow runs right after a restart". Crucially,
     // we reconnect *before* the call, never retry *after* a failure: the tool has not run
-    // yet, so this can never double-execute a side-effecting tool. We deliberately do NOT
-    // try to interpret a failed result as "disconnected" — tools.ts maps MCP -32601
-    // (method-not-found) and any tool whose own error text contains "not found"/"404" to
-    // statusCode 404, none of which mean the connection is dead. A dead-but-present client
-    // (e.g. expired HTTP session) is healed by the listServerTools reconnect that the flow
-    // path runs before calling tools.
+    // yet, so this can never double-execute a side-effecting tool. A failed result never
+    // counts as "disconnected": tools.ts gives statusCode 404 for reasons that say nothing
+    // about the connection. A dead-but-present client (e.g. expired HTTP session) is healed
+    // by the listServerTools reconnect that the flow path runs before calling tools.
     // Issue #413: hold a LEASE for the duration of the call. An in-flight tool
     // call is demand, so while it runs neither the idle sweep nor LRU eviction may
     // close the server underneath it. Acquiring also connects a cold server on

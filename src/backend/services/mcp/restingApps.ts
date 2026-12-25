@@ -1,4 +1,5 @@
-import type { MCPServerConfig } from '@/shared/types/mcp';
+import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
+import { abortable } from '@/utils/abortable';
 import { canonicalRealpath } from '@/utils/realpath';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { isInside } from './internal/confinement';
@@ -12,6 +13,8 @@ interface Resting { workspace: string; folder: string; over: Promise<void> }
 
 const host = globalThis as typeof globalThis & { __flujoRestingApps?: Set<Resting> };
 const resting = host.__flujoRestingApps ??= new Set();
+
+const A_MOMENT_MS = 30_000;
 
 const spelled = (folder: string) => canonicalRealpath(folder).catch(() => folder);
 
@@ -33,11 +36,27 @@ async function restOf(app: MCPServerConfig | null): Promise<Resting | undefined>
 
 export const isResting = async (app: MCPServerConfig): Promise<boolean> => await restOf(app) !== undefined;
 
+type ReadApp = () => Promise<MCPServerConfig | null>;
+
 /** Resolves once the files of an app are ready. `read` gives its settings, and is only asked while some app rests. */
-export async function untilFilesAreReady(read: () => Promise<MCPServerConfig | null>): Promise<void> {
+export async function untilFilesAreReady(read: ReadApp, { signal, onWait }: { signal?: AbortSignal; onWait?: (app: MCPServerConfig) => void } = {}): Promise<void> {
   while (resting.size) {
-    const rest = await restOf(await read());
-    if (!rest) return;
-    await rest.over;
+    const app = await read();
+    const rest = await restOf(app);
+    if (!app || !rest) return;
+    onWait?.(app);
+    await abortable(rest.over, signal);
+  }
+}
+
+/** Waits a moment for the files of an app. The answer for who needs it when that takes longer, and nothing when they are ready. */
+export async function stillUpdating(read: ReadApp): Promise<MCPServiceResponse | undefined> {
+  const moment = AbortSignal.timeout(A_MOMENT_MS);
+  try {
+    await untilFilesAreReady(read, { signal: moment });
+    return undefined;
+  } catch (error) {
+    if (!moment.aborted) throw error;
+    return { success: false, error: 'This app is being updated or installed. It starts by itself when that is done.', errorType: 'app-updating', statusCode: 503 };
   }
 }

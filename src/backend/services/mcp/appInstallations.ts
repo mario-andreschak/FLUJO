@@ -45,6 +45,8 @@ interface Installation extends AppInstallation, LastingJob {
   changing?: string;
   /** What runs right now. */
   command?: StartedProgram;
+  /** It did not work or was stopped. What is left to do is to put the version before back. */
+  ending?: 'failed' | 'stopped';
 }
 
 const jobs = new LastingJobs<Installation>({
@@ -93,16 +95,32 @@ async function localApp(name: string): Promise<LocalApp | undefined> {
 /* The files. */
 
 const copyOf = (area: string) => `${area}.flujo-before`;
+const unfinishedOf = (area: string) => `${copyOf(area)}.unfinished`;
 const leftOverOf = (area: string) => `${area}.flujo-after`;
 const removeLeftOver = (area: string) => removeTree(leftOverOf(area))
   .catch(error => log.warn('What an update left behind is removed with the next one', { area, error }));
 
+/** The folder a repository was downloaded to. An app can stand in a folder of it. */
+function downloadFolderOf({ folder, repository }: Pick<Installation, 'folder' | 'repository'>): string {
+  const spelled = folder.replace(/\\/g, '/');
+  const inside = repository?.subfolder ? `/${repository.subfolder}` : '';
+  return inside && spelled.endsWith(inside) ? spelled.slice(0, -inside.length) : folder;
+}
+
+/** The folder whose files change: the whole repository, when the app came with one. */
+async function areaOf(job: Pick<Installation, 'folder' | 'repository'>): Promise<string> {
+  const place = await placeOfFolder(downloadFolderOf(job));
+  const root = await resolveRepoRoot(place);
+  return canonicalRealpath(root && !isFlujoAppRepo(root) ? root : place);
+}
+
 /** Keeps the version that works beside the folder. False when that cannot be done, for example on a full disk. */
 async function keepCopy(area: string, signal: AbortSignal): Promise<boolean> {
-  const unfinished = `${copyOf(area)}.unfinished`;
+  const unfinished = unfinishedOf(area);
   try {
     await removeTree(unfinished);
     await copyFolder(area, unfinished, signal);
+    await removeTree(copyOf(area));
     await moveDir(unfinished, copyOf(area));
     return true;
   } catch (error) {
@@ -113,47 +131,55 @@ async function keepCopy(area: string, signal: AbortSignal): Promise<boolean> {
   }
 }
 
-/** Puts the version before back. False when there is none. */
+/**
+ * Puts the version before back, and the new one aside. False when there is none. What was put aside tells a later FLUJO
+ * that this was done, so it is removed when that is written down.
+ */
 async function goBack(area: string): Promise<boolean> {
   const copy = copyOf(area);
-  if (!await pathExists(copy)) return false;
-  await removeTree(leftOverOf(area));
-  if (await pathExists(area)) await moveDir(area, leftOverOf(area));
+  if (!await pathExists(copy)) return pathExists(leftOverOf(area));
+  if (await pathExists(area)) {
+    await removeTree(leftOverOf(area));
+    await moveDir(area, leftOverOf(area));
+  }
   await moveDir(copy, area);
-  await removeLeftOver(area);
   return true;
 }
 
 /** The new version works, so the one before is not needed any more. */
 async function dropCopy(area: string): Promise<void> {
   if (!await pathExists(copyOf(area))) return;
-  await removeTree(leftOverOf(area));
-  await moveDir(copyOf(area), leftOverOf(area));
-  await removeLeftOver(area);
+  await removeTree(unfinishedOf(area));
+  await moveDir(copyOf(area), unfinishedOf(area));
+  await removeTree(unfinishedOf(area)).catch(error => log.warn('An old version is removed with the next update', { area, error }));
 }
 
 /* The steps. */
 
 /** Gets the files. Those of an app that is there already are not touched yet: `news` says what changes them. */
-async function download(job: Installation, signal: AbortSignal): Promise<void> {
+async function download(job: Installation, signal: AbortSignal, onStarted: (program: StartedProgram) => void): Promise<void> {
   const place = await placeOfFolder(job.folder);
   const isThere = await pathExists(place);
-  if (isThere && (job.needsInstall || (job.kind === 'install' && !job.isNew))) return;
+  if (isThere && !job.isNew && (job.needsInstall || job.kind === 'install')) return;
   if (job.repository && (job.isNew || !isThere)) {
     const { url, branch, subfolder } = job.repository;
-    const wanted = subfolder ? job.folder.replace(/\\/g, '/').slice(0, -subfolder.length - 1) : job.folder;
-    const { folder, news } = await downloadRepository(`${url}.git`, await placeOfFolder(wanted), branch, signal);
+    const wanted = downloadFolderOf(job);
+    const { folder, news } = await downloadRepository(`${url}.git`, await placeOfFolder(wanted), branch, { signal, onStarted });
     job.news = news;
     const root = path.posix.join(path.posix.dirname(wanted.replace(/\\/g, '/')), path.basename(folder));
     if (path.basename(folder) !== path.basename(wanted)) await moveNewApps(job, subfolder ? `${root}/${subfolder}` : root);
-    const app = await placeOfFolder(job.folder);
-    const isInRepository = await canonicalRealpath(app).then(async real => isInside(await canonicalRealpath(folder), real), () => false);
-    if (!isInRepository) throw new Error(`${url}: ${subfolder}?`);
     return;
   }
   const root = await resolveRepoRoot(place);
   if (!root || isFlujoAppRepo(root)) throw new Error(`Not a git repository: ${place}`);
-  job.news = await inTurn(await canonicalRealpath(root), () => downloadNews(root, { signal }));
+  job.news = await inTurn(await canonicalRealpath(root), () => downloadNews(root, { signal, onStarted }), signal);
+}
+
+async function checkFolder(job: Installation, area: string): Promise<void> {
+  const place = await placeOfFolder(job.folder);
+  if (await canonicalRealpath(place).then(real => isInside(area, real), () => false)) return;
+  job.missingFolder = job.repository?.subfolder || job.folder;
+  throw new Error(`The repository has no folder ${job.missingFolder}`);
 }
 
 /** The folder a new app was to have belongs to another one, so it got one of its own. */
@@ -208,7 +234,6 @@ async function startApps(area: string): Promise<boolean> {
 const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 async function work(job: Installation, signal: AbortSignal): Promise<void | 'forget'> {
-  const folder = await placeOfFolder(job.folder);
   let letGo = () => {};
   const rest = (area: string) => { letGo(); letGo = letAppsRest(area); };
   if (job.changing) rest(job.changing);
@@ -225,69 +250,77 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
     if (change.workspace !== workspace || change.collection !== StorageKey.MCP_SERVERS) return;
     void runWithWorkspace(workspace, stopWithoutApp).catch(error => log.debug('It is not known whether an app is still there', { error }));
   });
+  const onStarted = (program: StartedProgram) => { void report({ command: program }).catch(() => undefined); };
   const output = createWriteStream(logOf(job.id), { flags: 'a' }).on('error', error => log.debug('The output of an installation is not kept', { error }));
 
   try {
-    job.state = 'waiting';
-    tellChange('servers');
-    if (job.command) await endLeftOverProgram(job.command);
-    const isHalfway = job.changing && (job.step === 'download' || !await pathExists(job.changing));
-    if (isHalfway && await goBack(job.changing!)) Object.assign(job, { step: undefined, needsInstall: undefined });
-    if (job.movesTo && (await appsOf(job.movesTo)).length) Object.assign(job, { folder: job.movesTo, movesTo: undefined });
-    if (!await hasApp()) return 'forget';
-    await line.run(async () => {
-      if (!job.step || job.step === 'download') {
-        await report({ state: 'running', step: 'download' });
-        await download(job, signal);
-      }
-      const place = await placeOfFolder(job.folder);
-      const root = await resolveRepoRoot(place);
-      const area = await canonicalRealpath(root && !isFlujoAppRepo(root) ? root : place);
-      await inTurn(area, async () => {
-        signal.throwIfAborted();
-        if (job.step !== 'start') {
-          await report({ changing: area });
-          rest(area);
-          await untilNoneRuns(area, signal);
+    try {
+      job.state = 'waiting';
+      tellChange('servers');
+      if (job.command) await endLeftOverProgram(job.command);
+      const isHalfway = !job.ending && job.changing && (job.step === 'download' || !await pathExists(job.changing));
+      if (isHalfway && await goBack(job.changing!)) Object.assign(job, { step: undefined, needsInstall: undefined });
+      if (job.movesTo && (await appsOf(job.movesTo)).length) Object.assign(job, { folder: job.movesTo, movesTo: undefined });
+      if (!job.ending && !await hasApp()) return 'forget';
+      if (!job.ending) await line.run(async () => {
+        if (!job.step || job.step === 'download') {
+          await report({ state: 'running', step: 'download' });
+          await download(job, signal, onStarted);
+          job.command = undefined;
         }
-        if (job.step === 'download') {
-          const hasCopy = Boolean(job.news) && !job.needsInstall && await keepCopy(area, signal);
-          if (!hasCopy) await report({ needsInstall: true });
+        const area = await areaOf(job);
+        await inTurn(area, async () => {
           signal.throwIfAborted();
-          if (job.news) job.keptAs = (await putNewsInPlace(area, job.news)).keptAs ?? job.keptAs;
-          await setUpNewApps(job);
-        }
-        for (const step of ['install', 'build'] as const) {
-          if (job.step === 'start' || (step === 'install' && job.step === 'build')) continue;
-          await report({ state: 'running', step, news: undefined });
-          const commands = (await appsOf(job.folder)).map(app => ({ serverName: app.name, command: (step === 'install' ? app._installCommand : app._buildCommand)?.trim() }));
-          for (const { serverName, command } of commands.filter((entry, index) => entry.command && commands.findIndex(other => other.command === entry.command) === index)) {
-            output.write(`$ ${command}\n`);
-            const code = await runInstallerCommand(command!, {
-              folder: place, selection: { serverName }, signal,
-              onOutput: text => { output.write(text); },
-              onStarted: program => { void report({ command: program }).catch(() => undefined); },
-            });
-            job.command = undefined;
-            if (code !== 0) throw new Error(`${command} (exit code ${code})`);
+          if (job.step !== 'start') {
+            await report({ changing: area });
+            rest(area);
+            await untilNoneRuns(area, signal);
           }
-        }
-        await dropCopy(area);
-        await report({ state: 'running', step: 'start', needsInstall: undefined });
-      });
-    }, { signal });
-  } catch (error) {
-    if (goesOnLater(signal)) return;
-    if (!signal.aborted) log.warn('An app could not be installed', { folder, kind: job.kind, step: job.step, error });
-    await endUnfinished(job, signal.aborted ? undefined : reasonOf(error));
-    await report({});
+          if (job.step === 'download') {
+            await removeLeftOver(area);
+            const hasCopy = Boolean(job.news) && (job.isNew || !job.needsInstall) && await keepCopy(area, signal);
+            if (!hasCopy) await report({ needsInstall: true });
+            signal.throwIfAborted();
+            if (job.news) job.keptAs = (await putNewsInPlace(area, job.news)).keptAs ?? job.keptAs;
+            await checkFolder(job, area);
+            await setUpNewApps(job);
+          }
+          for (const step of ['install', 'build'] as const) {
+            if (job.step === 'start' || (step === 'install' && job.step === 'build')) continue;
+            await report({ state: 'running', step, news: undefined });
+            const commands = (await appsOf(job.folder)).map(app => ({ serverName: app.name, command: (step === 'install' ? app._installCommand : app._buildCommand)?.trim() }));
+            for (const { serverName, command } of commands.filter((entry, index) => entry.command && commands.findIndex(other => other.command === entry.command) === index)) {
+              output.write(`$ ${command}\n`);
+              const code = await runInstallerCommand(command!, {
+                folder: await placeOfFolder(job.folder), selection: { serverName }, signal, onStarted,
+                onOutput: text => { output.write(text); },
+              });
+              job.command = undefined;
+              if (code !== 0) throw new Error(`${command} (exit code ${code})`);
+            }
+          }
+          await setUpNewApps(job);
+          await dropCopy(area);
+          await report({ state: 'running', step: 'start', needsInstall: undefined });
+        }, signal);
+      }, { signal });
+    } catch (error) {
+      if (goesOnLater(signal)) return;
+      if (!signal.aborted) log.warn('An app could not be installed', { folder: job.folder, kind: job.kind, step: job.step, error });
+      await report(signal.aborted ? { ending: 'stopped' } : { ending: 'failed', error: reasonOf(error) });
+    }
+    if (job.ending) {
+      await endUnfinished(job, job.ending);
+      await report({ ending: undefined });
+      if (job.changing) await removeLeftOver(job.changing);
+    }
   } finally {
     stopLooking();
     output.end();
     letGo();
   }
 
-  const isOn = await startApps(job.changing ?? folder);
+  const isOn = await startApps(job.changing ?? await placeOfFolder(job.folder));
   if (goesOnLater(signal)) return;
   if (isInstalling(job)) job.state = 'finished';
   else if (isOn && job.kind === 'install' && !job.isNew) job.needsInstall = undefined;
@@ -296,15 +329,14 @@ async function work(job: Installation, signal: AbortSignal): Promise<void | 'for
 }
 
 /** The version before is back, or the row of the app says that the new one is not installed. */
-async function endUnfinished(job: Installation, error?: string): Promise<void> {
+async function endUnfinished(job: Installation, state: 'failed' | 'stopped'): Promise<void> {
   const { changing, step } = job;
   const isBack = changing !== undefined && await goBack(changing).catch(async problem => {
     if (!await pathExists(changing)) throw problem;
-    log.warn('The version of an app before its update could not be put back', { folder: changing, problem });
-    await removeTree(copyOf(changing)).catch(() => undefined);
+    log.warn('The version of an app before its update could not be put back yet', { folder: changing, problem });
     return false;
   });
-  Object.assign(job, { state: error === undefined ? 'stopped' : 'failed', error, command: undefined, news: undefined });
+  Object.assign(job, { state, command: undefined, news: undefined });
   if (isBack) job.keptAs = undefined;
   if (job.isNew || (!isBack && (step === 'install' || step === 'build'))) job.needsInstall = true;
 }
@@ -389,9 +421,16 @@ export async function endInstallation(name: string): Promise<void> {
 export async function readInstallationLog(name: string, from: number): Promise<{ text: string; next: number }> {
   const app = await localApp(name);
   const job = app && await jobOf(app.rootPath!);
-  const written = job ? await fs.readFile(logOf(job.id)).catch(error => { if (isNotThere(error)) return Buffer.alloc(0); throw error; }) : Buffer.alloc(0);
-  const start = from <= written.length ? from : 0;
-  return { text: written.subarray(start).toString('utf8'), next: written.length };
+  const file = job && await fs.open(logOf(job.id)).catch(error => { if (isNotThere(error)) return undefined; throw error; });
+  if (!file) return { text: '', next: 0 };
+  try {
+    const { size } = await file.stat();
+    const start = from <= size ? from : 0;
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(size - start), 0, size - start, start);
+    return { text: buffer.toString('utf8', 0, bytesRead), next: start + bytesRead };
+  } finally {
+    await file.close();
+  }
 }
 
 export async function withInstallations(statuses: AppStatuses): Promise<AppStatuses> {
@@ -401,8 +440,8 @@ export async function withInstallations(statuses: AppStatuses): Promise<AppStatu
   for (const { name, place } of await localApps()) {
     const job = all.find(entry => isSamePlace(entry.place, place))?.job;
     if (!job || !shown[name]) continue;
-    const { id, kind, state, step, error, keptAs, needsInstall, isNew } = job;
-    shown[name] = { ...shown[name], installation: { id, kind, state, step, error, keptAs, needsInstall, isNew } };
+    const { id, kind, state, step, error, missingFolder, keptAs, needsInstall, isNew } = job;
+    shown[name] = { ...shown[name], installation: { id, kind, state, step, error, missingFolder, keptAs, needsInstall, isNew } };
   }
   return shown;
 }
@@ -410,7 +449,9 @@ export async function withInstallations(statuses: AppStatuses): Promise<AppStatu
 /** Ends what goes on in a folder nobody needs any more, and forgets it. */
 export async function forgetInstallation(folder: string): Promise<void> {
   const job = await jobOf(folder);
-  if (job) await jobs.remove(job.id);
+  if (!job) return;
+  await jobs.remove(job.id);
+  if (job.needsInstall) void areaOf(job).then(area => inTurn(area, () => removeTree(copyOf(area)))).catch(error => log.warn('The older version of a removed app stays', { folder, error }));
 }
 
 export const resumeInterruptedInstallations = () => jobs.resumeInterrupted();

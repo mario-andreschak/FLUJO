@@ -436,6 +436,11 @@ describe('an app that FLUJO updates', () => {
     await waitFor(() => expect(install).toHaveBeenCalledWith('mail', 'install'));
   });
 
+  it('says which folder of the link is not in the repository', async () => {
+    renderPage([app('mail')], { statuses: during({ kind: 'install', state: 'failed', error: 'no folder', missingFolder: 'src/mail', needsInstall: true }) });
+    expect(await screen.findByText('The repository has no folder “src/mail”. Check the link.')).toBeInTheDocument();
+  });
+
   it('says that the version before is back, until the person has read it', async () => {
     const { endInstallation } = renderPage([app('mail')], { statuses: during({ state: 'failed', error: 'npm ERR! 404' }) });
     const alert = (await screen.findByText(/The version before is back/)).closest('[role="alert"]') as HTMLElement;

@@ -8,8 +8,14 @@ until the new one is installed, and goes on after a restart. An installation is
 ended for being stuck only when it neither writes nor uses the processor, never
 because it takes long.
 
+What was cut off must not stand in the way later: Git is started so that it ends with
+everything it started, and the lock files of a Git that is gone are removed before the
+next one. Whoever waits for an app that is updated can stop: a chat waits with its own
+`AbortSignal` (`untilAppIsReady`), and everybody else gets an answer after a moment.
+
 Enforced by:
 - `__tests__/mcp/appInstallations.test.ts`
 - `__tests__/process/programAtWork.test.ts`
+- `__tests__/flow/waitingForPerson.test.ts`
 - `__tests__/settings/backupsOfAnySize.test.ts`
 - `LastingJobs` in `src/backend/services/lastingJobs.ts`
