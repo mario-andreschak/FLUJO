@@ -83,7 +83,7 @@ async function PATCH_handler(
     const result = await scheduler.update(id, patch);
     if (result.error || !result.execution) {
       const missing = result.error?.startsWith('No planned execution');
-      return json({ error: result.error ?? 'Failed to update' }, missing ? 404 : 400);
+      return json({ error: result.error ?? 'Failed to update', reason: result.reason }, missing ? 404 : 400);
     }
     return json({ execution: result.execution, status: scheduler.getStatus(result.execution) }, 200);
   } catch (error) {

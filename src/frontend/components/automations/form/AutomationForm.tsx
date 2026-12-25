@@ -7,7 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService, type SaveAnswer } from '@/frontend/services/plannedExecutions';
 import type { Flow } from '@/frontend/types/flow/flow';
 import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExecution';
-import TechnicalText from '../page/TechnicalText';
+import Refusal from '../page/Refusal';
 import type { Agents } from '../page/useAutomationNames';
 import { changesOf, inputOf, missingIn, patchOf, suggestedName, type AutomationDraft } from './automationDraft';
 import RulesPart from './RulesPart';
@@ -47,7 +47,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
   const [filledIn, setFilledIn] = useState(work.draft);
   const [isAsked, setIsAsked] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [refused, setRefused] = useState<string>();
+  const [refused, setRefused] = useState<SaveAnswer>();
   const whatPart = useRef<HTMLDivElement>(null);
   const known = agents.flows ?? NO_FLOWS;
   const choices = useAgentChoices(known, agents.withMemory ?? NO_ONE);
@@ -79,7 +79,7 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
     const answer = await save(send);
     if (answer.success) return onSaved(answer.execution?.id ?? work.id);
     setIsSaving(false);
-    setRefused(answer.error ?? '');
+    setRefused(answer);
   };
 
   return (
@@ -98,10 +98,10 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
       <RulesPart draft={draft} onChange={change} flows={known} />
       <Field label={t('automations.form.name')} placeholder={name} help={t('automations.form.nameHelp')} value={draft.name} onChange={({ target }) => change({ name: target.value })} />
       {isAsked && missing && missing !== 'agent' && <Alert severity="error">{t(`automations.form.missing.${missing}`)}</Alert>}
-      {refused !== undefined && (
+      {refused && (
         <Alert severity="error">
           {t('automations.form.notSaved')}
-          {refused && <TechnicalText>{refused}</TechnicalText>}
+          <Refusal answer={refused} />
         </Alert>
       )}
       <Stack direction="row" spacing={1}>

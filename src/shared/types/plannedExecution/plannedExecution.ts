@@ -459,6 +459,8 @@ export type AutomationReason =
   | { kind: 'condition-limit'; limit: number }
   | { kind: 'chain-limit'; limit: number }
   | { kind: 'person-may-not' }
+  /** The person it works for may not look at the watched folder. */
+  | { kind: 'folder-not-allowed' }
   | { kind: 'agent-gone' }
   | { kind: 'had-to-ask' }
   | { kind: 'ai-signed-out'; modelId?: string }

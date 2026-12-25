@@ -13,7 +13,7 @@ import fs from 'fs/promises';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import { isSafeBranchName } from '@/utils/git/validation';
 import { sameFilesystemPath } from '@/utils/workspace';
-import { realpath } from '@/utils/realpath';
+import { canonicalRealpath, realpath } from '@/utils/realpath';
 import { runInWriteChain } from '@/utils/storage/backend';
 import { rememberBranches } from './projectBranches';
 
@@ -349,15 +349,22 @@ export async function removeProjectWorktree(dir: string, worktreePath: string): 
   }
 }
 
+/** Where git keeps everything of the repository a folder belongs to. */
+const repositoryOf = async (folder: string): Promise<string> =>
+  canonicalRealpath((await git(folder).revparse(['--path-format=absolute', '--git-common-dir'])).trim());
+
 /**
  * Whether `candidate` is the checkout of `project` or one of its worktrees.
  * Only lists worktrees (no status), so it stays cheap on large repositories.
+ * The list is a file of the project, so the folder itself has to say the same.
  */
 export async function isProjectCheckout(project: string, candidate: string): Promise<boolean> {
   if (sameFilesystemPath(project, candidate)) return true;
   try {
     const worktrees = parseWorktreeList(await git(project).raw(['worktree', 'list', '--porcelain']));
-    return worktrees.some(worktree => sameFilesystemPath(worktree.path, candidate));
+    if (!worktrees.some(worktree => sameFilesystemPath(worktree.path, candidate))) return false;
+    const [ofProject, ofCandidate] = await Promise.all([project, candidate].map(repositoryOf));
+    return sameFilesystemPath(ofProject, ofCandidate);
   } catch {
     return false;
   }

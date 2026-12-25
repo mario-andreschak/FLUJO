@@ -1,4 +1,5 @@
 import {
+  AutomationReason,
   PlannedExecution,
   PlannedExecutionStatus,
   RunRecord,
@@ -58,6 +59,8 @@ export interface SaveAnswer {
   execution?: PlannedExecution;
   status?: PlannedExecutionStatus;
   error?: string;
+  /** Why it was refused, for the page to say. */
+  reason?: AutomationReason;
   /** One with this id is saved already. */
   exists?: boolean;
 }
@@ -128,7 +131,7 @@ class PlannedExecutionsService {
         });
         const body = await response.json();
         if (!response.ok) {
-          return { success: false, exists: response.status === 409, error: body?.error || `HTTP ${response.status}` };
+          return { success: false, exists: response.status === 409, error: body?.error || `HTTP ${response.status}`, reason: body?.reason };
         }
         return { success: true, execution: body.execution, status: body.status };
       });
@@ -151,7 +154,7 @@ class PlannedExecutionsService {
         });
         const body = await response.json();
         if (!response.ok) {
-          return { success: false, error: body?.error || `HTTP ${response.status}` };
+          return { success: false, error: body?.error || `HTTP ${response.status}`, reason: body?.reason };
         }
         return { success: true, execution: body.execution, status: body.status };
       });

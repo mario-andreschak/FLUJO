@@ -76,7 +76,7 @@ async function POST_handler(request: NextRequest) {
       // conflict, not a bad request — mirror POST /api/flow's 409 so package
       // appliers can distinguish "already installed" from "invalid" (issue #113).
       const status = result.conflict ? 409 : 400;
-      return json({ error: result.error ?? 'Failed to create planned execution' }, status);
+      return json({ error: result.error ?? 'Failed to create planned execution', reason: result.reason }, status);
     }
     const validation = await validateFlowAdvisory(result.execution.flowId);
     return json({ execution: result.execution, status: scheduler.getStatus(result.execution), validation }, 201);

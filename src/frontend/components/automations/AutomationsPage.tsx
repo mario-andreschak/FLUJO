@@ -16,7 +16,7 @@ import { copyOf, draftOf } from './form/automationDraft';
 import type { AutomationWork } from './form/AutomationForm';
 import AutomationSheet from './form/AutomationSheet';
 import ListTab from './page/ListTab';
-import TechnicalText from './page/TechnicalText';
+import Refusal from './page/Refusal';
 import { AUTOMATION_VIEWS, useAutomationAddress } from './page/useAutomationAddress';
 import { useAutomationNames } from './page/useAutomationNames';
 import { useAutomations } from './page/useAutomations';
@@ -161,10 +161,10 @@ export default function AutomationsPage() {
             )}
             {isGone && <Alert severity="info" onClose={editId || sourceId ? address.closeForm : address.closeDetails}>{t('magicLink.notFound')}</Alert>}
             <Failed reason={deletion.failed?.reason} onClose={deletion.forgetFailure}>{deletion.failed?.text}</Failed>
-            {refused !== undefined && (
+            {refused && (
               <Alert severity="error" onClose={forgetRefusal}>
                 {t('automations.page.notChanged')}
-                {refused && <TechnicalText>{refused}</TechnicalText>}
+                <Refusal answer={refused} />
               </Alert>
             )}
             {view === 'list' && list()}

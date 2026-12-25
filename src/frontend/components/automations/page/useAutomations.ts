@@ -30,7 +30,7 @@ export type AutomationChanges = Pick<PlannedExecutionPatch, 'enabled' | 'favorit
 export function useAutomations() {
   const [loaded, setLoaded] = useState<Loaded>();
   const [isStale, setIsStale] = useState(false);
-  const [refused, setRefused] = useState<string>();
+  const [refused, setRefused] = useState<SaveAnswer>();
   /** What "Pause all" or "Go on" asked for while nobody knows whether it arrived. */
   const [pauseInDoubt, setPauseInDoubt] = useState<boolean>();
   const lastRead = useRef(0);
@@ -94,7 +94,7 @@ export function useAutomations() {
     await write(async () => {
       for (const id of ids) {
         const answer = await plannedExecutionsService.update(id, changes);
-        if (!answer.success) setRefused(answer.error);
+        if (!answer.success) setRefused(answer);
       }
     });
   };
