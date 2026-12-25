@@ -46,7 +46,9 @@ The first word of a stream, `hello`, says from which numbers the stream goes on.
 These are the numbers the page asked for, or the present ones when the page had
 none or the server cannot say the missed words again. Every `ping` says up to
 which numbers everything was said. A copy that is behind them is read again, so
-a word that got lost anywhere is made good with the next ping.
+a word that got lost anywhere is made good with the next ping. `hello` and every
+`ping` also say the server's time (`now`): the page counts how long something
+takes with it, because the clock of a phone can be wrong.
 
 `hello` also names the server's life. Numbers that the server had given but not
 saved before a restart can be given again for something else, so with another
