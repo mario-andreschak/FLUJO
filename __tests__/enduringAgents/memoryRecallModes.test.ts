@@ -1,5 +1,5 @@
 import {
-  rememberMemory,
+  storeMemoryCandidate,
   searchPersonaMemory,
 } from '@/backend/services/enduringAgents';
 import {
@@ -33,7 +33,7 @@ describe('Persona memory recall modes', () => {
         name: 'Recall Modes',
         idempotencyKey: 'recall-modes',
       });
-      const target = await rememberMemory({
+      const target = await storeMemoryCandidate({
         personaId: persona.id,
         kind: 'semantic',
         scope: 'persona',
@@ -44,7 +44,7 @@ describe('Persona memory recall modes', () => {
         trust: 'explicit_user',
         sourceRefs: [{ kind: 'user_statement', id: 'target-source' }],
       });
-      const distractor = await rememberMemory({
+      const distractor = await storeMemoryCandidate({
         personaId: persona.id,
         kind: 'semantic',
         scope: 'persona',

@@ -14,6 +14,7 @@ import { deletePackedPages, historyPage, inPages, listPackedPages, packEntries, 
 import { registerWorkspaceCache } from '@/utils/workspaceCaches';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import type { FlowRunEvent } from './flowRunEventBus';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/scheduler/runHistory');
 
@@ -264,8 +265,6 @@ export async function appendRunRecord(
   executionId: string,
   record: RunRecord
 ): Promise<void> {
-  const chainKey = workspaceCacheKey(executionId);
-  const previous = appendChains.get(chainKey) ?? Promise.resolve();
   const append = bindToCurrentWorkspace(() => withPersonaRuntimeLock(
     TERMINAL_PUBLICATION_LOCK_ID,
     async (lock) => {
@@ -276,17 +275,7 @@ export async function appendRunRecord(
       await saveRecentRuns(executionId, records, lock);
     },
   ));
-  const run = previous
-    .catch(() => { /* prior append's error surfaced to its own caller */ })
-    .then(append);
-  appendChains.set(chainKey, run);
-  try {
-    await run;
-  } finally {
-    if (appendChains.get(chainKey) === run) {
-      appendChains.delete(chainKey);
-    }
-  }
+  await oneAfterTheOther(appendChains, workspaceCacheKey(executionId), append);
 }
 
 export interface StableRunRecordUpsertResult {
@@ -314,8 +303,6 @@ export async function upsertStableRunRecord(
   record: RunRecord,
   terminalPublication?: StableTerminalPublicationReceipt,
 ): Promise<StableRunRecordUpsertResult> {
-  const chainKey = workspaceCacheKey(executionId);
-  const previous = appendChains.get(chainKey) ?? Promise.resolve();
   let result: StableRunRecordUpsertResult | undefined;
   const upsert = bindToCurrentWorkspace(() => withPersonaRuntimeLock(
     TERMINAL_PUBLICATION_LOCK_ID,
@@ -368,17 +355,7 @@ export async function upsertStableRunRecord(
       };
     },
   ));
-  const run = previous
-    .catch(() => { /* prior write's error surfaced to its own caller */ })
-    .then(upsert);
-  appendChains.set(chainKey, run);
-  try {
-    await run;
-  } finally {
-    if (appendChains.get(chainKey) === run) {
-      appendChains.delete(chainKey);
-    }
-  }
+  await oneAfterTheOther(appendChains, workspaceCacheKey(executionId), upsert);
   if (!result) throw new Error(`Stable run history upsert did not settle for ${record.runId}.`);
   return result;
 }
@@ -444,8 +421,6 @@ export async function updateRunRecord(
   runId: string,
   patch: Partial<RunRecord>
 ): Promise<RunRecord | null> {
-  const chainKey = workspaceCacheKey(executionId);
-  const previous = appendChains.get(chainKey) ?? Promise.resolve();
   let updated: RunRecord | null = null;
   const update = bindToCurrentWorkspace(() => withPersonaRuntimeLock(
     TERMINAL_PUBLICATION_LOCK_ID,
@@ -462,17 +437,7 @@ export async function updateRunRecord(
       await saveRuns(executionId, records);
     },
   ));
-  const run = previous
-    .catch(() => { /* prior write's error surfaced to its own caller */ })
-    .then(update);
-  appendChains.set(chainKey, run);
-  try {
-    await run;
-  } finally {
-    if (appendChains.get(chainKey) === run) {
-      appendChains.delete(chainKey);
-    }
-  }
+  await oneAfterTheOther(appendChains, workspaceCacheKey(executionId), update);
   return updated;
 }
 

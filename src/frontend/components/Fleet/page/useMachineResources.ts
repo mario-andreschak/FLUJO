@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
+import { onReturn } from '@/frontend/hooks/useOnReturn';
 import type { FleetMachineView, FleetProblem, FleetRemoteResources } from '@/shared/types/fleet';
 import { FLEET_API, fleetRequest } from '../api';
 
@@ -46,8 +47,7 @@ export function useMachineResources({ machineId, state, resources: counts }: Fle
     if (!isAwake) return undefined;
     const lookAgain = () => { void read(false); };
     lookAgain();
-    window.addEventListener('focus', lookAgain);
-    return () => window.removeEventListener('focus', lookAgain);
+    return onReturn(lookAgain);
   }, [isAwake, numbers, read]);
   useEffect(() => () => { newest.current += 1; }, []);
 

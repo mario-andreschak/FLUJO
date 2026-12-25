@@ -7,9 +7,7 @@
  * merged OVER the code defaults keyed by id, so adding a provider in code needs
  * no stored-settings migration and removing one drops its stale entry.
  *
- * SECRETS: `githubToken` is a credential. Never return it to the frontend — any
- * API handler that echoes settings to the browser must go through
- * `toPublicQualitySettings()`.
+ * SECRETS: `githubToken` is a credential. Never return it to the frontend.
  */
 import { saveItem, loadItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
@@ -110,14 +108,6 @@ export async function loadQualitySettings(): Promise<McpQualitySettings> {
 
 export async function saveQualitySettings(settings: McpQualitySettings): Promise<void> {
   await saveItem(StorageKey.MCP_QUALITY_SETTINGS, normalizeQualitySettings(settings));
-}
-
-/** Strip the GitHub token (and any future secret) before sending to the frontend. */
-export function toPublicQualitySettings(
-  settings: McpQualitySettings
-): Omit<McpQualitySettings, 'githubToken'> & { githubTokenSet: boolean } {
-  const { githubToken, ...rest } = settings;
-  return { ...rest, githubTokenSet: Boolean(githubToken) };
 }
 
 /** Resolve the effective weight for a provider id from settings (else 0 if disabled/missing). */

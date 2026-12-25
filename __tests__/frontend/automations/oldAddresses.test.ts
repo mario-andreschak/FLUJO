@@ -1,4 +1,4 @@
-import type { OldAddressProps } from '@/app/automation/oldAddress';
+import type { OldAddressProps } from '@/app/oldAddress';
 import executions from '@/app/executions/page';
 import oldWaves from '@/app/waves/page';
 import waves from '@/app/automation/waves/page';

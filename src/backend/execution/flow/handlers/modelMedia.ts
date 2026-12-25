@@ -3,7 +3,7 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { writeRunResource, getRunResourceLocalPath } from '@/backend/services/runResources';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { mediaTypeFromMime } from '@/shared/types/model/media';
-import { extractAssistantMedia, parseDataUrl } from '@/backend/services/model/adapters/messageUtils';
+import { parseDataUrl } from '@/backend/services/model/adapters/messageUtils';
 import { commitFlowDurableMutation, rethrowFlowExecutionAuthorityError, type FlowDurableMutationContext } from '@/backend/execution/flow/executionAuthority';
 import { createLogger } from '@/utils/logger';
 
@@ -13,23 +13,6 @@ export type GeneratedImagePart = {
   type: 'image_url';
   image_url: { url: string };
 };
-
-/**
- * OpenRouter image-capable Chat Completions return generated images beside
- * `content`, in the non-OpenAI `message.images` extension. Keep this boundary
- * tolerant because the OpenAI SDK types intentionally do not declare it.
- */
-export function extractGeneratedImageParts(message: unknown): GeneratedImagePart[] {
-  return extractAssistantMedia(message).flatMap((part): GeneratedImagePart[] => {
-    if (part.type !== 'image') return [];
-    const url = part.url ?? (
-      part.data
-        ? `data:${part.mimeType ?? 'image/png'};base64,${part.data}`
-        : undefined
-    );
-    return url ? [{ type: 'image_url', image_url: { url } }] : [];
-  });
-}
 
 function mediaResourceKind(part: ModelMediaPart): 'image' | 'audio' | 'blob' {
   if (part.type === 'image') return 'image';

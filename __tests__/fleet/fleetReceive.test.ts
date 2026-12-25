@@ -95,10 +95,11 @@ describe('receiveItems', () => {
         transfer('login', 'codex', { login: 'codex', auth: 'e30=' }, { carriesSecrets: true }),
         transfer('setting', 'theme', 'dark'),
         transfer('setting', 'experimental_settings', true),
+        transfer('setting', 'theme_style', 'modern'),
       ],
     });
     expect(result.results.map(item => [item.item.id, item.ok, item.problem?.code])).toEqual([
-      ['haiku', false, 'SCOPE_DENIED'], ['codex', false, 'SCOPE_DENIED'], ['theme', true, undefined], ['experimental_settings', true, undefined],
+      ['haiku', false, 'SCOPE_DENIED'], ['codex', false, 'SCOPE_DENIED'], ['theme', true, undefined], ['experimental_settings', true, undefined], ['theme_style', true, undefined],
     ]);
     expect(modelService.addModel).not.toHaveBeenCalled();
     expect(receiveCopiedLogin).not.toHaveBeenCalled();

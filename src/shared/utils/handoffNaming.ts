@@ -97,9 +97,9 @@ export function buildHandoffToolNameMap(targets: HandoffTargetRef[]): Map<string
 
 /**
  * Same collision-free slugging as `buildHandoffToolNameMap`, but under the
- * `call_subflow_` namespace (issue #385). Used for Subflow targets whose
- * `invocationMode` is `'tool'`: the model calls the tool directly and gets a
- * structured JSON result back instead of triggering a graph transition.
+ * `call_subflow_` namespace (issue #385). Used for Subflow targets: the
+ * model calls the tool directly and gets a structured JSON result back
+ * instead of triggering a graph transition.
  */
 export function buildSubflowToolNameMap(targets: HandoffTargetRef[]): Map<string, string> {
   return buildToolNameMap(targets, SUBFLOW_TOOL_PREFIX);

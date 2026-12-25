@@ -53,7 +53,6 @@ function record(value: unknown): IssuedStep {
   assertOriginalOwnerAuthority(result.authority);
   return result;
 }
-export function assertOriginalOwnerModelStep(value: unknown): asserts value is OriginalOwnerModelStep { record(value); }
 export function originalOwnerModelStepAuthority(value: unknown): OriginalOwnerAuthority | undefined {
   if (!value || typeof value !== 'object' || !issued.has(value)) return undefined;
   return record(value).authority;

@@ -55,6 +55,7 @@ jest.mock('@/utils/mcp/oauthProbe', () => ({
 }));
 
 import { MCPService } from '@/backend/services/mcp';
+import { getLifecycleDiagnostics } from '@/backend/services/mcp/lifecycleCoordinator';
 
 const makeClient = () => ({ connect: jest.fn(async () => undefined), close: jest.fn(), transport: {} });
 
@@ -142,7 +143,7 @@ describe('updateServerConfig on a connected, still-enabled server', () => {
     const svc = new MCPService();
     await svc.connectServer('srv');
     await svc.updateServerConfig('srv', { name: 'files' });
-    expect(svc.getLifecycleReport().runtimes).toEqual(expect.arrayContaining([expect.objectContaining({ server: 'files', pins: ['always-on'] })]));
+    expect(getLifecycleDiagnostics()).toEqual(expect.arrayContaining([expect.objectContaining({ server: 'files', pins: ['always-on'] })]));
   });
 
   it('starts the changed app for new calls and leaves a running call its connection until it ends', async () => {

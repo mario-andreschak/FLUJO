@@ -9,7 +9,7 @@ function chunkRace(): never {
 
 jest.mock('@/backend/services/security/ownerStartup', () => ({ assertOwnerStartup: async () => undefined }));
 jest.mock('@/backend/execution/extensions', () => ({ executionExtensionAdapter: () => undefined }));
-jest.mock('@/backend/services/workspace/migration', () => ({ ensureWorkspaceLayoutReady: async () => undefined }));
+jest.mock('@/backend/services/workspace/migration', () => ({ migrateWorkspaceLayout: async () => undefined }));
 jest.mock('@/backend/services/workspace/layoutReadiness', () => ({ waitForWorkspaceLayoutReady: async () => undefined }));
 jest.mock('@/backend/mcpApps/sandboxServer', () => {
   if (sandboxImportFailures > 0) {

@@ -135,7 +135,7 @@ const Outcome = ({ result }: { result: ModelTestResult }) => {
   );
 };
 
-export const ModelTestDialog = ({
+const ModelTestDialog = ({
   open,
   modelLabel,
   loading,

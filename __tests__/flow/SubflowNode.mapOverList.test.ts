@@ -149,7 +149,7 @@ describe('SubflowNode map-over-list (Tier 2a)', () => {
     expect(maxActive).toBeGreaterThan(1); // genuinely concurrent
   });
 
-  it('sequential:true => one item at a time (maxActive === 1), order preserved', async () => {
+  it('concurrencyLimit 1 => one item at a time (maxActive === 1), order preserved', async () => {
     let active = 0;
     let maxActive = 0;
     runFlowMock.mockImplementation(async ({ prompt }: { prompt: string }) => {
@@ -163,8 +163,7 @@ describe('SubflowNode map-over-list (Tier 2a)', () => {
 
     const node = makeNode();
     const params = makeParams({
-      sequential: true,
-      concurrencyLimit: 4, // ignored: sequential pins the pool to 1
+      concurrencyLimit: 1,
       promptTemplate: JSON.stringify(['a', 'b', 'c']),
       joinSeparator: '|',
     });
@@ -214,7 +213,7 @@ describe('SubflowNode map-over-list (Tier 2a)', () => {
     const params = makeParams({
       promptTemplate: JSON.stringify(['a', 'b', 'c']),
       errorStrategy: 'fail-fast',
-      sequential: true, // pool size 1 => 'a' fails before b/c start
+      concurrencyLimit: 1, // pool size 1 => 'a' fails before b/c start
     });
     const prep = await node.prep(makeShared(), params);
     const exec = await node.execCore(prep);

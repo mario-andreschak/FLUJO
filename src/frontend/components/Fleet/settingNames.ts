@@ -5,7 +5,6 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 /** The settings `copyRules.ts` allows to copy, in plain words. */
 export const SETTING_LABELS: Record<string, TranslationKey> = {
   theme: 'fleet.copy.setting.theme',
-  theme_style: 'fleet.copy.setting.theme_style',
   living_world_enabled: 'fleet.copy.setting.living_world_enabled',
   speech_settings: 'fleet.copy.setting.speech_settings',
   mcp_auto_install_settings: 'fleet.copy.setting.mcp_auto_install_settings',

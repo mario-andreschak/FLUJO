@@ -4,7 +4,6 @@
  * place first and deletes the app last, so nothing is left pointing at an app
  * that is gone.
  */
-import type { DeletePlan } from '@/shared/types/deletePlan';
 
 /** How a switched-on automation uses the app. */
 export type McpServerAutomationRole =
@@ -47,18 +46,7 @@ export interface McpServerUsage {
   uses: McpServerUse[];
 }
 
-export type McpServerDeletePlan = DeletePlan;
-
 export const MCP_SERVER_IN_USE_CODE = 'MCP_SERVER_IN_USE';
-
-/** 409 answer to a delete while places still use the app, or when they changed since the dialog opened. */
-export interface McpServerInUseResponse {
-  error: string;
-  code: typeof MCP_SERVER_IN_USE_CODE;
-  usage: McpServerUsage;
-  /** The places changed since the plan was made; the person should look again. */
-  changed?: boolean;
-}
 
 /** What a delete with a plan changed besides removing the app. */
 export interface McpServerDeleteSummary {

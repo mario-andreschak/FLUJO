@@ -9,6 +9,14 @@ export class MeetingActionError extends Error {
   }
 }
 
+/** Something the caller sent for a meeting is missing or wrong. The message names it. */
+export class MeetingInputError extends MeetingActionError {
+  constructor(message: string) {
+    super(message, 400);
+    this.name = 'MeetingInputError';
+  }
+}
+
 export function reachesAnotherMachine(participant: Pick<MeetingParticipant, 'fleet' | 'a2a'>): boolean {
   return Boolean(participant.fleet || participant.a2a);
 }

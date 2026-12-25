@@ -6,7 +6,6 @@ import {
   isMcpAppMimeType,
   extractUiResourceUri,
   buildAppCsp,
-  buildAppSrcDoc,
   extractAppHtml,
   canonicalizeLoopbackCspOrigin,
   isLoopbackCspOrigin,
@@ -261,34 +260,6 @@ describe('canonicalizeLoopbackCspOrigin', () => {
     expect(canonicalizeLoopbackCspOrigin('http://insecure.example.com:80')).toBeUndefined();
     expect(canonicalizeLoopbackCspOrigin('http://127.0.0.1:4300; frame-src *')).toBeUndefined();
     expect(canonicalizeLoopbackCspOrigin(undefined)).toBeUndefined();
-  });
-});
-
-describe('buildAppSrcDoc', () => {
-  it('injects the CSP meta right after an existing <head>', () => {
-    const doc = buildAppSrcDoc('<html><head><title>x</title></head><body>hi</body></html>');
-    expect(doc).toMatch(/<head><meta http-equiv="Content-Security-Policy"/);
-    expect(doc).toContain('<title>x</title>');
-    expect(doc).toContain('hi');
-  });
-
-  it('wraps bare HTML in a scaffold carrying the CSP', () => {
-    const doc = buildAppSrcDoc('<div>hello</div>');
-    expect(doc).toContain('<!DOCTYPE html>');
-    expect(doc).toContain('http-equiv="Content-Security-Policy"');
-    expect(doc).toContain('<div>hello</div>');
-  });
-
-  it('inserts the CSP meta verbatim (no $-substitution) and preserves $ in <head> attributes', () => {
-    // A <head> whose attributes contain regex-replacement specials ($&, $1, $$).
-    // A string-based replacement could mangle these; the function replacer must
-    // round-trip both the attributes and the (server-derived) CSP meta verbatim.
-    const html = '<html><head data-token="$&$1$$">x</head></html>';
-    const doc = buildAppSrcDoc(html);
-    expect(doc).toContain('<head data-token="$&$1$$">');
-    // The CSP meta appears exactly as buildAppCsp produced it.
-    const expectedMeta = `<meta http-equiv="Content-Security-Policy" content="${buildAppCsp()}">`;
-    expect(doc).toContain(expectedMeta);
   });
 });
 

@@ -21,7 +21,6 @@ export const ENCRYPTION_LOCKED_EVENT = 'flujo:encryption-locked';
  * listen for this to re-read their data now that gated routes will succeed.
  */
 export const ENCRYPTION_UNLOCKED_EVENT = 'flujo:encryption-unlocked';
-export const LOCKED_ERROR_CODE = 'encryption_locked';
 
 export function encryptionSessionStorageKey(
   key: 'encryption_authenticated' | 'encryption_token' | 'encryption_key',

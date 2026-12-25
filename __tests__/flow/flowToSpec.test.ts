@@ -303,7 +303,6 @@ describe('flowToSpec — Tier 1 fields round-trip', () => {
           flow: 'run_tests',
           mapOverList: true,
           itemSplit: 'lines',
-          sequential: true,
           concurrencyLimit: 2,
           joinSeparator: '\n--\n',
           errorStrategy: 'fail-fast',
@@ -321,7 +320,6 @@ describe('flowToSpec — Tier 1 fields round-trip', () => {
     expect(gate.flow).toBe('flow-tests');
     expect(gate.mapOverList).toBe(true);
     expect(gate.itemSplit).toBe('lines');
-    expect(gate.sequential).toBe(true);
     expect(gate.concurrencyLimit).toBe(2);
     expect(gate.joinSeparator).toBe('\n--\n');
     expect(gate.errorStrategy).toBe('fail-fast');

@@ -14,6 +14,7 @@ import {
   hashBehaviorFlow,
   snapshotBehaviorFlowDependencies,
 } from './behaviorRevisions';
+import { resolvePersonaCoreRevision } from './personaCoreResolver';
 import {
   activateBehaviorBindingRevision,
   createBehaviorRevision,
@@ -101,11 +102,17 @@ function matchesSelectedReference(
  * exact captured Flow as an immutable Behavior revision. Existing Activities
  * continue to hold their prior revision ID, so resume never re-resolves a
  * mutable Flow. New Activities deterministically prefer the Persona override.
+ * The main role follows its Core instead: improvements a person accepted and
+ * versions they went back to stay chosen until the Core itself is edited.
  */
 export async function resolveEffectiveBehaviorRevision(
   personaId: string,
   slotKey: string,
 ): Promise<{ binding: BehaviorBinding; revision: BehaviorRevision }> {
+  if (slotKey === 'primary') {
+    const revision = await resolvePersonaCoreRevision(personaId);
+    return { ...await loadBinding(personaId, slotKey), revision };
+  }
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const persona = await getPersona(personaId);
     if (!persona) {

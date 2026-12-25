@@ -1,6 +1,5 @@
 'use client';
 
-import { useCallback } from 'react';
 import { IconButton } from '@mui/material';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import { connectionLine, connectionOf } from '@/frontend/components/models/page/modelFacts';
@@ -9,7 +8,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Member } from '@/shared/utils/meetingPlan';
 import { Choice } from '../Choice';
 import { useSetupServices } from '../services';
-import { Loaded, useLoaded } from '../useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { useTyping } from '../useTyping';
 import styles from '../Setup.module.css';
 
@@ -17,8 +17,8 @@ import styles from '../Setup.module.css';
 export function useMemberFacts(): { aboutOf(member: Member): string; pictureOf(member: Member): string | undefined } {
   const { t } = useI18n();
   const services = useSetupServices();
-  const ais = useLoaded(services.ais, 'ais').value;
-  const withMemory = useLoaded(services.agentsWithMemory, 'agents with memory').value;
+  const ais = useReading('ais', services.ais).value;
+  const withMemory = useReading('agents with memory', services.agentsWithMemory).value;
   return {
     pictureOf: ({ personaId }) => withMemory?.find(({ id }) => id === personaId)?.picture,
     aboutOf({ modelId, personaId, fleet, a2a, behaviorName }) {
@@ -60,9 +60,9 @@ function Ability({ personaId, member, isWorking, onChange }: {
 }) {
   const { t } = useI18n();
   const { startsOf } = useSetupServices();
-  const read = useCallback((id: string) => startsOf({ kind: 'memory', id, name: '' }), [startsOf]);
+  const offered = useReading(personaId, id => startsOf({ kind: 'memory', id, name: '' }));
   return (
-    <Loaded from={useLoaded(read, personaId)} failed={t('chat.setup.moreNotLoaded')}>
+    <Loaded from={offered} failed={t('chat.setup.moreNotLoaded')}>
       {abilities => abilities.length > 0 && (
         <Choice
           label={t('chat.setup.ability')}

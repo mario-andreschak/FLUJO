@@ -105,8 +105,6 @@ function shouldUseConfiguredHostOrigins(): boolean {
     || getExposureMode() !== 'localhost';
 }
 
-type SandboxServerStatus = 'idle' | 'starting' | 'listening' | 'failed';
-
 /** Runtime state for the singleton sandbox listener. */
 interface SandboxListenerState {
   /** The HTTP server instance. */
@@ -234,30 +232,6 @@ function isSandboxTokenValidForOriginKey(token: unknown, originKey: string): boo
   } catch {
     return false;
   }
-}
-
-/** Returns true when the singleton transport is fully listening. */
-export function isSandboxServerReady(): boolean {
-  const state = getOrInitRuntimeState();
-  for (const listener of state.entries.values()) {
-    if (listener.status === 'listening') return true;
-  }
-  return false;
-}
-
-/** Diagnostic: overall sandbox transport status. */
-export function getSandboxServerStatus(): SandboxServerStatus {
-  const state = getOrInitRuntimeState();
-  if (state.entries.size === 0) return 'idle';
-  let anyListening = false;
-  let anyFailed = false;
-  for (const listener of state.entries.values()) {
-    if (listener.status === 'listening') anyListening = true;
-    if (listener.status === 'failed') anyFailed = true;
-  }
-  if (anyListening) return 'listening';
-  if (anyFailed) return 'failed';
-  return 'starting';
 }
 
 export function getSandboxPort(): number {

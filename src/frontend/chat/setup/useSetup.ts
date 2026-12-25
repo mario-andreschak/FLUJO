@@ -14,7 +14,7 @@ import { readLastSetup, rememberSetup } from './lastSetup';
 import { EMPTY_PLAN, everybody, memberOf, readyPlan } from './meeting/plan';
 import { useNeedsAgent } from './NeedsAgent';
 import { useSetupServices, type SetupServices } from './services';
-import { useLoaded } from './useLoaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { useWhenAisChange } from './useWhenAisChange';
 
 export type SetupChange = Partial<ChatSetup>;
@@ -111,24 +111,24 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
   const [last, setLast] = useState(readLastSetup);
   useKeyChange(isWanted, () => setLast(readLastSetup()));
 
-  const usualLevel = useLoaded(useCallback(async () => {
+  const usualLevel = useReading(isWanted && listIsRead && !last.level ? 'level' : null, async () => {
     const chat = lastOwnChat(getState().rows.values());
     return chat ? (await setupOf(chat.id)).level : 'matters';
-  }, [getState, setupOf]), isWanted && listIsRead && !last.level ? 'level' : null).value ?? 'matters';
+  }).value ?? 'matters';
   const first = useMemo(
     (): ChatSetup => ({ answerer: NOBODY, apps: [], level: usualLevel, ...last }),
     [last, usualLevel],
   );
   const chosen = useMemo(() => completed(own, first), [own, first]);
 
-  const { value: answerer, readAgain: lookAgain } = useLoaded(
-    useCallback((known: string) => answererNow(services, JSON.parse(known) as Answerer, needsAgent), [services, needsAgent]),
-    isWanted ? JSON.stringify(chosen.answerer) : null,
+  const { value: answerer, readAgain: lookAgain } = useReading(
+    isWanted ? JSON.stringify([chosen.answerer, needsAgent]) : null,
+    () => answererNow(services, chosen.answerer, needsAgent),
   );
   useWhenAisChange(lookAgain, isWanted && answerer !== undefined && !isSomebody(answerer));
-  const place = useLoaded(
-    useCallback((known: string) => placeNow(services, JSON.parse(known) as Folder), [services]),
+  const place = useReading(
     isWanted && chosen.folder ? JSON.stringify(chosen.folder) : null,
+    () => placeNow(services, chosen.folder!),
   ).value;
 
   const asItIsNow = useCallback((setup: ChatSetup) => withChange(setup, {

@@ -1,6 +1,6 @@
 import OpenAI from 'openai';
 import { toAnthropicMessages, toAnthropicTools } from '@/backend/services/model/adapters/anthropicAdapter';
-import { toGeminiContents, toGeminiTools } from '@/backend/services/model/adapters/geminiAdapter';
+import { toGeminiContents } from '@/backend/services/model/adapters/geminiAdapter';
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 import {
   buildUserMessage,
@@ -267,15 +267,6 @@ describe('gemini translation', () => {
     expect(contents[0].parts).toEqual([{
       functionCall: { name: 'legacy_tool', args: {} },
     }]);
-  });
-
-  it('converts tools to function declarations with a JSON-schema passthrough', () => {
-    const decls = toGeminiTools(TOOLS)!;
-    expect(decls).toHaveLength(1);
-    expect(decls[0]).toMatchObject({ name: 'mcp_get_weather_abc', description: 'Get weather' });
-    expect((decls[0] as { parametersJsonSchema?: unknown }).parametersJsonSchema).toMatchObject({
-      type: 'object',
-    });
   });
 
   it('maps a multipart user turn to a text part + inlineData image part', async () => {

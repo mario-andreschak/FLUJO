@@ -18,12 +18,13 @@ import { recordFleetEvent } from './events';
 import { isValidCard } from './identity';
 import { JOIN_TTL_MINUTES, newInviteCode } from './invites';
 import { getLink, linkWithInvite, unlink, updateLink } from './links';
-import { readFleetFile, updateFleetFile } from './machineFiles';
+import { readFleetFile, updateFleetFile } from './store';
 import { adapterFor, allSizes } from './providers';
 import { flujoVersion, imageVersion, officialImage } from './providers/image';
 import { waitFor } from './providers/request';
 import type { FleetProviderAdapter, ProviderAccount, ProviderChange, ProviderJournal, ProviderRuntime, ProviderStatus } from './providers/types';
 import { openFleetSecret, sealFleetSecret } from './sealing';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 /**
  * Cloud machines (#1885): making a FLUJO on Docker, Modal, RunPod or Fly, linking it, and waking, sleeping,
@@ -122,11 +123,8 @@ function checkJournal(value: unknown): JournalFile | null {
   return file as JournalFile;
 }
 
-const emptyJournal = (): JournalFile => ({ version: 1, creations: [], machines: [] });
-
-function readJournal(): Promise<JournalFile> {
-  return readFleetFile(JOURNAL, checkJournal, emptyJournal);
-}
+const readJournal = async (): Promise<JournalFile> =>
+  await readFleetFile(JOURNAL, checkJournal) ?? { version: 1, creations: [], machines: [] };
 
 function prune(creations: CreationRecord[]): CreationRecord[] {
   const now = Date.now();
@@ -138,7 +136,7 @@ function prune(creations: CreationRecord[]): CreationRecord[] {
 
 async function changeJournal<R>(change: (file: JournalFile) => { value: JournalFile; result: R }): Promise<R> {
   let changed = false;
-  const result = await updateFleetFile(JOURNAL, checkJournal, emptyJournal, (file) => {
+  const result = await updateFleetFile(JOURNAL, readJournal, (file) => {
     const next = change(file);
     changed = next.value !== file;
     return next;
@@ -826,13 +824,7 @@ function recently(at: number | string | undefined, ms: number, now: number): boo
 const locks = (runState.__flujoFleetMachineLocks ??= new Map());
 
 /** One provider action per machine at a time. */
-function withMachineLock<T>(machineId: string, task: () => Promise<T>): Promise<T> {
-  const previous = locks.get(machineId) ?? Promise.resolve();
-  const run = previous.catch(() => undefined).then(task);
-  locks.set(machineId, run);
-  void run.finally(() => { if (locks.get(machineId) === run) locks.delete(machineId); }).catch(() => undefined);
-  return run;
-}
+const withMachineLock = <T>(machineId: string, task: () => Promise<T>): Promise<T> => oneAfterTheOther(locks, machineId, task);
 
 /**
  * Runs a provider action under the machine's lock. However it ends, nothing stays pending in the journal, so the

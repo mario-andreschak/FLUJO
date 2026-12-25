@@ -23,10 +23,3 @@ export function taskTiming(task: Pick<SubflowTaskRecord, 'createdAt' | 'complete
     ...(limited(task.maxRuntimeMs) ? { stopsAfterMinutes: minutes(task.maxRuntimeMs) } : {}),
   };
 }
-
-/** The line a background job's first message ends with, so the job can plan to its limit. */
-export function jobLimitLine(maxRuntimeMs: number | undefined): string | undefined {
-  return limited(maxRuntimeMs)
-    ? `[FLUJO] You run as a background job. It stops after ${minutes(maxRuntimeMs)} min if you have not finished by then.`
-    : undefined;
-}

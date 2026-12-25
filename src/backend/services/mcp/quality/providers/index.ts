@@ -20,7 +20,3 @@ export const PROVIDERS: QualitySignalProvider[] = [
   npmDownloadsProvider,
   registryStatusProvider,
 ];
-
-export function providerById(id: string): QualitySignalProvider | undefined {
-  return PROVIDERS.find((p) => p.id === id);
-}

@@ -13,7 +13,11 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 import { NextRequest, NextResponse } from 'next/server';
 
-/** Takes a message and everything after it out of the chat. A run that is still going ends first. */
+/**
+ * Takes a message and everything after it out of the chat. A run that is still going ends first.
+ *
+ * @deprecated `GET /v1/chat/conversations/{conversationId}/revert` shows what goes, `POST` with the mode `chat-only` takes it out, and that can be undone.
+ */
 async function POST_handler(
   request: NextRequest,
   { params }: { params: Promise<{ conversationId: string }> },

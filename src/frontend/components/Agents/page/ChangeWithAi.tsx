@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
 import { Field, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useIsShown } from '@/frontend/hooks/useIsShown';
 import { flowService } from '@/frontend/services/flow';
 import { mergeFlows } from '@/shared/utils/mergeFlows';
 import { Toggle } from '../steps/forms/parts';
@@ -18,11 +19,7 @@ export default function ChangeWithAi({ isOpen, onClose }: { isOpen: boolean; onC
   const [ai, setAi] = useState<string>();
   const [mayInstall, setMayInstall] = useState(false);
   const [state, setState] = useState<'idle' | 'working' | { failed: string }>('idle');
-  const isShown = useRef(false);
-  useEffect(() => {
-    isShown.current = isOpen;
-    return () => { isShown.current = false; };
-  }, [isOpen]);
+  const isShown = useIsShown(isOpen);
   const model = models.find(({ id }) => id === ai) ?? models[0];
 
   const changeIt = async () => {

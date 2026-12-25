@@ -175,5 +175,3 @@ export const automationFormMessageRows = {
   'automations.start.checksADay': ['Checks a day at most', 'Comprobaciones al día como máximo', 'Höchstens so viele Prüfungen am Tag', 'Vérifications par jour, au plus', 'Controlli al giorno al massimo', 'Verificações por dia, no máximo', '每天最多检查次数'],
   'automations.start.checksADayHelp': ['Each check uses a little of your plan or credit. After that, starts are left out until the next day.', 'Cada comprobación gasta un poco de tu plan o saldo. Después, los inicios se omiten hasta el día siguiente.', 'Jede Prüfung verbraucht etwas von deinem Abo oder Guthaben. Danach fallen Starts bis zum nächsten Tag aus.', 'Chaque vérification utilise un peu de votre forfait ou crédit. Ensuite, les démarrages sont ignorés jusqu’au lendemain.', 'Ogni controllo usa un po’ del tuo piano o credito. Poi gli avvii vengono saltati fino al giorno dopo.', 'Cada verificação usa um pouco do seu plano ou crédito. Depois, os inícios são ignorados até o dia seguinte.', '每次检查会消耗一些套餐或额度。超出后，启动将略过直到次日。'],
 } satisfies Record<string, MessageRow>;
-
-export default automationFormMessageRows;

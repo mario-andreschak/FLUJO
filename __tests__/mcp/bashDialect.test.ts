@@ -11,7 +11,7 @@ import {
   normalizePowerShellSource,
   wrapPowerShellCommand,
   wrapCmdCommand,
-} from '@/backend/services/mcp/internal/bashTools';
+} from '../../mcp-servers/bash/src/tools';
 
 const noneAvailable = () => false;
 const allAvailable = () => true;

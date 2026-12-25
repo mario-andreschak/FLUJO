@@ -26,7 +26,6 @@ describe('Guided subagent wiring', () => {
         subflowId: 'agent-research',
         inputMode: 'isolated',
         outputMode: 'final-only',
-        resultPresentation: 'separate',
         sessionScope: 'per-key',
       }),
     }));

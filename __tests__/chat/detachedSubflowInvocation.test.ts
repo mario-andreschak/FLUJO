@@ -1,7 +1,7 @@
 /**
  * Detached subflow workers with durable job handles (#386, Phase 6 step 2).
  *
- * The whole point of `invocationMode: 'detached'` is that the model gets a
+ * The whole point of a background start is that the model gets a
  * durable handle back BEFORE the child finishes and keeps working. These tests
  * pin that contract end to end against the real task store (storage mocked
  * in-memory, write chain and id gate real) with `runSubflowLanes` stubbed:

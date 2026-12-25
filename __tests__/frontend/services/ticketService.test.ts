@@ -123,14 +123,6 @@ describe('ticketService', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/tickets?label=ops');
   });
 
-  it('reports zero rather than NaN for a malformed presence probe', async () => {
-    fetchMock.mockResolvedValue(jsonResponse({}));
-    await expect(ticketService.countTickets()).resolves.toBe(0);
-
-    fetchMock.mockResolvedValue(jsonResponse({ count: 3 }));
-    await expect(ticketService.countTickets()).resolves.toBe(3);
-  });
-
   it('throws the server-provided error for a failed request', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ error: 'Ticket not found.' }, false, 404));
 

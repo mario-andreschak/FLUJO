@@ -69,7 +69,7 @@ an id that is not 1 to 64 letters, digits, underscores or hyphens, `404` not fou
 Create and update are separate, mirroring the Model API: `POST` creates and fails if
 the id already exists; `PUT` updates an existing flow and returns `404` if it does not.
 The frontend mints a new flow's id client-side, so the UI knows whether a save is a
-create or an update and calls `addFlow` (`POST`) or `updateFlow` (`PUT`) accordingly.
+create or an edit and calls `addFlow` (`POST`) or `saveChanges` (`POST /api/flow/{id}/changes`).
 
 ## Usage
 

@@ -17,7 +17,7 @@ import { resolveModelAdapter, type ModelReasoningEffort } from './provider';
 import { GUIDANCE_EVIDENCE, type GuidanceEvidenceRow, type GuidanceRouteGroup } from './guidanceEvidence';
 import type { GuidanceLevel } from './guidanceChoice';
 
-export { GUIDANCE_CHOICES, GUIDANCE_LEVELS, isGuidanceChoice, type GuidanceChoice, type GuidanceLevel } from './guidanceChoice';
+export { GUIDANCE_CHOICES, type GuidanceChoice, type GuidanceLevel } from './guidanceChoice';
 
 export type GuidanceReason =
   | { kind: 'choice' }

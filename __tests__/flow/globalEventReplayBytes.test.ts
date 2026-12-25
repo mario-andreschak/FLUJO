@@ -64,7 +64,7 @@ it('bounds a single oversized global replay payload after terminal channel clean
   expect(bus.getBufferedSince('terminal-large', 0)).toEqual([]);
   expect(retainedBytes()).toBeLessThanOrEqual(workspaceBudget);
   expect(bus.getGlobalBufferedSince(0)).toEqual([{ globalSeq: 1, event: done }]);
-  expect(bus.currentGlobalSeq()).toBe(2);
+  expect(bus.globalReplayWindow().nextSeq).toBe(2);
   expect(listener.mock.calls[0][0].event).toBe(large);
   expect(listener.mock.calls[1][0].event).toBe(done);
   expect(appendFromBus.mock.calls.map(args => args[0])).toEqual([large, done]);
@@ -81,7 +81,7 @@ it('bounds global replay bytes below the old event-count limit and keeps a conti
   expect(cached.map(entry => entry.globalSeq)).toEqual(
     Array.from({ length: cached.length }, (_, index) => 8 - cached.length + index),
   );
-  expect(bus.currentGlobalSeq()).toBe(8);
+  expect(bus.globalReplayWindow().nextSeq).toBe(8);
   expect(bus.getGlobalBufferedSince(7).map(entry => entry.globalSeq)).toEqual([7]);
   // The conversation ledger now has its own byte cap and available suffix.
   const conversationReplay = bus.getBufferedSince('medium', 0);
@@ -109,7 +109,7 @@ it('preserves the existing 5000-entry count cap and monotonic replay cursor', ()
   expect(cached).toHaveLength(5000);
   expect(cached[0].globalSeq).toBe(1);
   expect(cached[4999].globalSeq).toBe(5000);
-  expect(bus.currentGlobalSeq()).toBe(5001);
+  expect(bus.globalReplayWindow().nextSeq).toBe(5001);
   expect(bus.getGlobalBufferedSince(5000).map(entry => entry.globalSeq)).toEqual([5000]);
 });
 
@@ -153,14 +153,14 @@ it('bounds aggregate global replay bytes across independently named workspaces',
   for (const workspace of workspaces) {
     setWorkspace(workspace);
     bus.emit('same-id', delta(`${workspace}:${'x'.repeat(1024 * 1024)}`));
-    expect(bus.currentGlobalSeq()).toBe(1);
+    expect(bus.globalReplayWindow().nextSeq).toBe(1);
   }
   let allBytes = 0;
   let allConversationBytes = 0;
   for (const workspace of workspaces) {
     setWorkspace(workspace);
     allBytes += retainedBytes();
-    expect(bus.currentGlobalSeq()).toBe(1);
+    expect(bus.globalReplayWindow().nextSeq).toBe(1);
     expect(bus.currentSeq('same-id')).toBe(1);
     const conversationReplay = bus.getBufferedSince('same-id', 0);
     expect(conversationReplay.length).toBeLessThanOrEqual(1);
@@ -190,7 +190,7 @@ it('releases aggregate eviction storage while preserving an empty workspace high
   }
   setWorkspace('alpha');
   expect(bus.getGlobalBufferedSince(0)).toEqual([]);
-  expect(bus.currentGlobalSeq()).toBe(1);
+  expect(bus.globalReplayWindow().nextSeq).toBe(1);
   expect(bus.getGlobalReplayPressure().workspaceUtf8Bytes).toBe(0);
   const emptyWorkspace = internals.firehoses.get('alpha')!;
   expect(emptyWorkspace.buffer).toEqual([]);
@@ -198,7 +198,7 @@ it('releases aggregate eviction storage while preserving an empty workspace high
   expect([...internals.globalReplayEntries.values()]).not.toContain(emptyWorkspace);
   const resumed = bus.emit('first', delta('small'));
   expect(bus.getGlobalBufferedSince(0)).toEqual([{ globalSeq: 1, event: resumed }]);
-  expect(bus.currentGlobalSeq()).toBe(2);
+  expect(bus.globalReplayWindow().nextSeq).toBe(2);
 });
 
 it('resets an oversized workspace suffix without discarding another workspace replay', () => {
@@ -209,10 +209,10 @@ it('resets an oversized workspace suffix without discarding another workspace re
   bus.emit('same-id', delta('x'.repeat(workspaceBudget + 1)));
   expect(retainedBytes()).toBeLessThanOrEqual(workspaceBudget);
   expect(bus.getGlobalBufferedSince(0)).toEqual([]);
-  expect(bus.currentGlobalSeq()).toBe(2);
+  expect(bus.globalReplayWindow().nextSeq).toBe(2);
   setWorkspace('beta');
   expect(bus.getGlobalBufferedSince(0)).toEqual([{ globalSeq: 0, event: beta }]);
-  expect(bus.currentGlobalSeq()).toBe(1);
+  expect(bus.globalReplayWindow().nextSeq).toBe(1);
 });
 
 it('resets an uncacheable suffix but preserves live delivery and authoritative allocation', () => {
@@ -225,7 +225,7 @@ it('resets an uncacheable suffix but preserves live delivery and authoritative a
   expect(bus.getGlobalBufferedSince(0)).toEqual([]);
   const after = bus.emit('cycle', delta('after'));
   expect(bus.getGlobalBufferedSince(0)).toEqual([{ globalSeq: 2, event: after }]);
-  expect(bus.currentGlobalSeq()).toBe(3);
+  expect(bus.globalReplayWindow().nextSeq).toBe(3);
   expect(bus.currentSeq('cycle')).toBe(3);
   expect(listener.mock.calls[1][0].event).toBe(uncacheable);
   expect(appendFromBus.mock.calls.map(args => (args[0] as ExecutionEvent).seq)).toEqual([0, 1, 2]);

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Autocomplete, Link as TextLink, Stack, Typography } from '@mui/material';
 import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useAnswer, type Answer } from '@/frontend/hooks/useAnswer';
+import { useReading, type Reading } from '@/frontend/hooks/useReading';
 import { appReason } from '@/frontend/utils/automationText';
 import { problemOf, problemsOf, readApps, type App } from './apps';
 import NotRead from './NotRead';
@@ -14,7 +14,7 @@ interface AppFieldProps {
   app: string;
   onPick: (app: string) => void;
   /** What the chosen app was asked for: its tools, or what it reports. */
-  offer: Answer<unknown>;
+  offer: Pick<Reading<object>, 'failure' | 'readAgain'>;
 }
 
 const shownNameOf = ({ name, shownName }: App) => shownName || name;
@@ -23,18 +23,18 @@ const shownNameOf = ({ name, shownName }: App) => shownName || name;
 export default function AppField({ app, onPick, offer }: AppFieldProps) {
   const { t } = useI18n();
   const [isListOpen, setIsListOpen] = useState(false);
-  const { answer: apps, isFailed, readAgain } = useAnswer('apps', readApps);
+  const { value: apps, failure, readAgain } = useReading('apps', readApps);
   const chosen = app ? apps?.find(({ name }) => name === app) ?? { name: app } : null;
-  const listed = useAnswer(isListOpen && apps ? 'problems' : undefined, () => problemsOf(apps ?? []));
-  const own = useAnswer(chosen && offer.isFailed ? `${app}:${chosen.disabled}` : undefined, () => problemOf(chosen!));
-  const reason = own.answer && appReason(own.answer, app, shownNameOf(chosen!), t);
+  const listed = useReading(isListOpen && apps ? 'problems' : null, () => problemsOf(apps ?? []));
+  const own = useReading(chosen && offer.failure ? `${app}:${chosen.disabled}` : null, () => problemOf(chosen!));
+  const reason = own.value && appReason(own.value, app, shownNameOf(chosen!), t);
 
   return (
     <div>
       <Autocomplete
-        loading={!apps && !isFailed}
+        loading={!apps && !failure}
         loadingText={t('common.loading')}
-        noOptionsText={t(isFailed ? 'automations.plan.notRead' : 'ui.list.nothingFound')}
+        noOptionsText={t(failure ? 'automations.plan.notRead' : 'ui.list.nothingFound')}
         options={apps ?? []}
         value={chosen}
         onOpen={() => setIsListOpen(true)}
@@ -44,7 +44,7 @@ export default function AppField({ app, onPick, offer }: AppFieldProps) {
         isOptionEqualToValue={(option, value) => option.name === value.name}
         onChange={(_event, picked) => onPick(picked?.name ?? '')}
         renderOption={({ key, ...props }, option) => {
-          const problem = option.disabled ? 'app-off' : listed.answer?.get(option.name);
+          const problem = option.disabled ? 'app-off' : listed.value?.get(option.name);
           return (
             <li key={key} {...props}>
               <Stack sx={{ minWidth: 0 }}>
@@ -62,8 +62,8 @@ export default function AppField({ app, onPick, offer }: AppFieldProps) {
           />
         )}
       />
-      {isFailed && !apps && <NotRead onAgain={readAgain}>{t('automations.start.appsNotRead')}</NotRead>}
-      {offer.isFailed && (own.answer !== undefined || own.isFailed) && (
+      {Boolean(failure) && !apps && <NotRead onAgain={readAgain}>{t('automations.start.appsNotRead')}</NotRead>}
+      {Boolean(offer.failure && (own.value !== undefined || own.failure)) && (
         <NotRead onAgain={offer.readAgain}>
           {reason ? <>{reason.text}. <TextLink component={Link} href={reason.fix.href} target="_blank">{reason.fix.label}</TextLink></> : t('automations.plan.notRead')}
         </NotRead>

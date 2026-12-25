@@ -32,12 +32,6 @@ const log = createLogger('backend/flow/execution/resolveRunResourceRefs');
 /** Matches `${res:NAME}`. Same name charset as run vars (no `}` inside). */
 export const RES_REF_SCAN = /\$\{res:([^}]+)\}/g;
 
-/** Cheap pre-check so callers can skip the async path entirely. */
-export function hasRunResourceRef(text: string): boolean {
-  RES_REF_SCAN.lastIndex = 0;
-  return RES_REF_SCAN.test(text);
-}
-
 function formatKb(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;

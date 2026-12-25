@@ -2,15 +2,14 @@ import { z } from 'zod';
 import { translateMessagesRequest } from '@/shared/anthropicMessages/requestToChat';
 import { translateResponsesRequest } from '@/shared/openaiResponses/requestToChat';
 import {
-  jsonSchemaToZodShape,
-  jsonSchemaNodeToZod,
   buildToolInputShape,
+  jsonSchemaNodeToZod,
   embedSchemaInDescription,
 } from '@/backend/services/model/adapters/jsonSchemaToZod';
 
 describe('jsonSchemaToZod', () => {
   it('builds a shape with required vs optional properties', () => {
-    const shape = jsonSchemaToZodShape({
+    const { shape } = buildToolInputShape({
       type: 'object',
       properties: {
         city: { type: 'string' },
@@ -32,8 +31,8 @@ describe('jsonSchemaToZod', () => {
   });
 
   it('returns an empty shape for non-object schemas', () => {
-    expect(jsonSchemaToZodShape(undefined)).toEqual({});
-    expect(jsonSchemaToZodShape('nope')).toEqual({});
+    expect(buildToolInputShape(undefined).shape).toEqual({});
+    expect(buildToolInputShape('nope').shape).toEqual({});
   });
 
   it('handles enums, booleans, and arrays', () => {
@@ -77,7 +76,7 @@ describe('jsonSchemaToZod', () => {
   });
 
   it('round-trips inner keys of a nested free-form object property', () => {
-    const shape = jsonSchemaToZodShape({
+    const { shape } = buildToolInputShape({
       type: 'object',
       properties: {
         function: { type: 'string' },

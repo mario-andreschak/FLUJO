@@ -16,6 +16,7 @@ import { ModelHandler } from './handlers/ModelHandler';
 import { loadConversationStateReadOnly } from './loadConversationState';
 import { isAnsweredByPersona } from './personaConversationOwnership';
 import type { SharedState } from './types';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/execution/flow/chatName');
 
@@ -98,13 +99,7 @@ async function giveName(conversationId: string, reply: string | undefined): Prom
 export function nameChatByItsAi(state: SharedState): void {
   const { answeringModelId: modelId, conversationId, logicalRunId } = state;
   if (!modelId || !conversationId || !mayBeNamed(state)) return;
-  const key = workspaceCacheKey('chat-name', modelId);
-  const question = (beingNamed.get(key) ?? Promise.resolve()).then(() => askForName(conversationId, modelId, logicalRunId));
-  const turn = question
-    .then(() => undefined, () => undefined)
-    .finally(() => { if (beingNamed.get(key) === turn) beingNamed.delete(key); });
-  beingNamed.set(key, turn);
-  void question
+  void oneAfterTheOther(beingNamed, workspaceCacheKey('chat-name', modelId), () => askForName(conversationId, modelId, logicalRunId))
     .then(reply => giveName(conversationId, reply))
     .catch(error => log.info('The chat keeps its first words as its name for now', { conversationId, modelId, error }));
 }

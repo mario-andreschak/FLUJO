@@ -11,7 +11,7 @@ import type { Connection } from './ConnectPages';
 import { useSetupServices } from './services';
 import { ConnectFailed } from './SignInPages';
 import { useDoing } from './useDoing';
-import type { Loadable } from './useLoaded';
+import type { Reading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
 
 const programs: Record<SubscriptionProvider, { name: string; connection: Connection }> = {
@@ -30,7 +30,7 @@ function aboutKey({ ready, next }: DetectedSubscription): TranslationKey {
 
 /** What is found on the computer FLUJO runs on, ready to use with one click. `children` are more rows. */
 export function FoundHere({ found, isSending = false, onUse, onConnect, children }: {
-  found: Loadable<DetectedSubscription[]>;
+  found: Pick<Reading<DetectedSubscription[]>, 'value' | 'failure'>;
   isSending?: boolean;
   onUse: (answerer: Answerer) => void;
   onConnect: (at: Connection) => void;
@@ -79,7 +79,7 @@ export function FoundHere({ found, isSending = false, onUse, onConnect, children
             </li>
           );
         })}
-        {found.value || found.failed ? children : (
+        {found.value || found.failure ? children : (
           <li role="status"><span className={styles.value}>{t('chat.connect.looking')}</span></li>
         )}
       </ul>

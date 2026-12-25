@@ -1,4 +1,4 @@
-import type { Content, Part, FunctionDeclaration } from '@google/genai';
+import type { Content, Part } from '@google/genai';
 import type OpenAI from 'openai';
 import { createLogger } from '@/utils/logger';
 import { extractText, extractMediaParts, parseToolArgs } from './messageUtils';
@@ -224,19 +224,6 @@ export async function toGeminiContents(
     systemInstruction: systemParts.length > 0 ? systemParts.join('\n\n') : undefined,
     contents,
   };
-}
-
-export function toGeminiTools(tools?: OpenAI.ChatCompletionFunctionTool[]): FunctionDeclaration[] | undefined {
-  if (!tools || tools.length === 0) return undefined;
-  return tools
-    .filter(t => t.type === 'function')
-    .map(t => ({
-      name: t.function.name,
-      description: t.function.description,
-      // Pass the OpenAI JSON Schema through verbatim; the GenAI SDK accepts a
-      // raw JSON schema here (sidestepping its stricter `Schema` type).
-      parametersJsonSchema: t.function.parameters ?? { type: 'object', properties: {} },
-    }));
 }
 
 async function fetchRemoteMediaAsInline(

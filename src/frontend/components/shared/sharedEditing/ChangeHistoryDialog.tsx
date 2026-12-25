@@ -1,15 +1,16 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, List, ListItem, ListItemText, Stack,
   Typography,
 } from '@mui/material';
 import {
-  getEditBase, loadHistory, loadHistoryEntry, restoreHistoryEntry,
+  loadHistory, loadHistoryEntry, restoreHistoryEntry,
   type HistoryAction, type HistoryEntry, type HistorySummary, type SharedItemKind,
 } from '@/frontend/services/sharedItems';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useIsShown } from '@/frontend/hooks/useIsShown';
 import type { TranslationKey } from '@/frontend/i18n';
 
 const ACTION_WORDS: Readonly<Record<HistoryAction, TranslationKey>> = {
@@ -33,8 +34,6 @@ export interface ChangeHistoryDialogProps {
   readonly onClose: () => void;
   /** Called with the item as stored after a restore, so the page can show it. */
   readonly onRestored?: (item: unknown) => void;
-  /** The version the open editor started from, if the page knows it better than the registry. */
-  readonly baseRevision?: () => string | null;
 }
 
 type Listing =
@@ -49,7 +48,7 @@ type Listing =
  * undone the same way. Stored keys never appear here. A restore keeps them,
  * unless the older version uses another address: then the key is entered again.
  */
-export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRestored, baseRevision }: ChangeHistoryDialogProps) {
+export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRestored }: ChangeHistoryDialogProps) {
   const { t, formatDate } = useI18n();
   const when = useCallback((at: number) => {
     try {
@@ -63,11 +62,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
   const [notice, setNotice] = useState<{ severity: 'error' | 'warning' | 'success'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
+  const isShown = useIsShown();
 
   useEffect(() => {
     if (!open || !itemId) return undefined;
@@ -97,7 +92,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
     setNotice(null);
     const result = await loadHistory(kind, itemId, shown.older)
       .catch(() => ({ error: t('changeHistory.unreachable'), entries: [], older: undefined }));
-    if (!mounted.current) return;
+    if (!isShown.current) return;
     setBusy(false);
     if (result.error) setNotice({ severity: 'error', text: result.error });
     else setListing({ state: 'ready', entries: [...shown.entries, ...result.entries], older: result.older });
@@ -108,7 +103,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
     setBusy(true);
     setNotice(null);
     const result = await loadHistoryEntry(kind, itemId, entry.entryId);
-    if (!mounted.current) return;
+    if (!isShown.current) return;
     setBusy(false);
     if (result.entry) setViewing(result.entry);
     else setNotice({ severity: 'error', text: result.error ?? t('changeHistory.readFailed') });
@@ -118,8 +113,8 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
     if (!itemId) return;
     setBusy(true);
     setNotice(null);
-    const result = await restoreHistoryEntry(kind, itemId, entry.entryId, baseRevision?.() ?? getEditBase(kind, itemId));
-    if (!mounted.current) return;
+    const result = await restoreHistoryEntry(kind, itemId, entry.entryId);
+    if (!isShown.current) return;
     setBusy(false);
     if (!result.ok) {
       setNotice({ severity: 'error', text: result.hostAccessRequired ? t('mcp.server.hostAccessNeeded', { name: itemId }) : result.error });
@@ -132,7 +127,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
       : { severity: 'success', text: restored });
     setReloadKey(value => value + 1);
     onRestored?.(result.item);
-  }, [baseRevision, itemId, kind, onRestored, t, when]);
+  }, [itemId, kind, onRestored, t, when]);
 
   const restorable = (entry: HistorySummary) => entry.action !== 'deleted';
   const actionWords = (entry: HistorySummary) => (ACTION_WORDS[entry.action] ? t(ACTION_WORDS[entry.action]) : entry.action);

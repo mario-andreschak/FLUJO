@@ -31,13 +31,13 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
 const writeRunResource = jest.fn();
 jest.mock('@/backend/services/runResources', () => ({ writeRunResource: (...args: unknown[]) => writeRunResource(...args) }));
 jest.mock('node:fs/promises', () => ({ ...jest.requireActual<object>('node:fs/promises'), mkdir: jest.fn(async () => undefined) }));
-const runs = { runner: undefined as number | undefined, ended: jest.fn(), recorded: jest.fn() };
+const runs = { ended: jest.fn(), recorded: jest.fn() };
 jest.mock('@/backend/services/ultrateam/testPrograms', () => ({
-  programsOfRunner: async () => null, endTestPrograms: async (runner: number) => { runs.ended(runner); }, endRunner: async () => undefined,
+  programsOfRunner: async () => [], endLeftPrograms: async () => undefined, endRunner: async (runner: number) => { runs.ended(runner); },
 }));
 jest.mock('@/backend/services/ultrateam/testRuns', () => ({
-  runnerOf: () => runs.runner,
-  recordTestResult: (_database: string, candidateId: string, _gate: unknown, given: Record<string, unknown>) => {
+  runnerOf: () => undefined,
+  recordFailedTest: (_database: string, candidateId: string, _gate: unknown, given: Record<string, unknown>) => {
     runs.recorded(candidateId, given);
     const task = jest.requireActual<typeof import('./fakeFactoryTeam')>('./fakeFactoryTeam').board.tasks.find((one) => (one.candidate as { id: string }).id === candidateId)!;
     task.status = 'revision_required';
@@ -745,7 +745,6 @@ describe('the Ultrateam runner (#1706)', () => {
       chat.apps = [{ name: 'shell', tools: ['run'] }];
       chat.rules = {};
       chat.onApprovalRequired = undefined;
-      Object.assign(runs, { runner: undefined });
       runs.ended.mockClear();
     });
     afterEach(async () => {
@@ -833,19 +832,6 @@ describe('the Ultrateam runner (#1706)', () => {
       await ensureUltrateamRunning(records.get('team-t5')!);
       await until(() => board.tasks[0].status === 'accepted', 1_000);
       expect(messages()).toHaveLength(1);
-    });
-
-    it('that never end are ended after their time limit, and the builder hears that they took too long', async () => {
-      runs.runner = 4242;
-      await start('team-t6');
-      board.verify = (raw) => ({ runId: (raw as Run).runId, status: 'running' });
-      board.output = { stdout: '', stderr: '' };
-      board.tasks = [inVerification()];
-      accepted();
-      await until(() => messages().length === 1, 1_000);
-      expect(messages()[0]).toMatchObject({ recipient: 'ana', text: expect.stringMatching(/took too long and was stopped[\s\S]*still ran after its time limit of 1000 ms[\s\S]*hand in again/) });
-      expect(runs.ended).toHaveBeenCalledWith(4242);
-      expect(calls('start')).toHaveLength(1);
     });
 
     it('that were already going before a restart and never end start again, because their process may be another program by now', async () => {

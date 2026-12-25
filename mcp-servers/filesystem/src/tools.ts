@@ -315,7 +315,7 @@ export function filesystemToolDefinitions(): Tool[] {
       description:
         'Write a text file and create missing parent directories. New files use private owner permissions on POSIX; existing file permissions are retained. Modes: overwrite (default), append, or insert before startLine. For a range overwrite, give startLine and endLine. Use expectedHash from read_file to reject changes to a stale file; it is ignored for whole-file overwrite.',
       // #216: feed the docked diff canvas (ui://devcanvas/diff) so successive
-      // writes update one persistent tab. See internal/filesystemResources.ts.
+      // writes update one persistent tab. See resources.ts.
       _meta: { ui: { resourceUri: 'ui://devcanvas/diff' } },
       inputSchema: {
         type: 'object',
@@ -422,7 +422,7 @@ export function filesystemToolDefinitions(): Tool[] {
       description:
         'Ask the user to pick a file in an interactive browser. This returns before they choose. After calling it, STOP and wait for a follow-up user message containing the selected path.',
       // MCP Apps (#97): this tool exists solely to surface the file-browser app
-      // (ui://filesystem/browser). See internal/filesystemResources.ts.
+      // (ui://filesystem/browser). See resources.ts.
       _meta: { ui: { resourceUri: 'ui://filesystem/browser' } },
       inputSchema: {
         type: 'object',

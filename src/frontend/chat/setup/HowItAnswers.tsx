@@ -1,6 +1,5 @@
 'use client';
 
-import { useCallback } from 'react';
 import { MODEL_LEVEL_LABELS } from '@/frontend/components/models/levelLabels';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -8,7 +7,8 @@ import type { ModelConfigurationCapabilities } from '@/shared/types/model/provid
 import type { Answerer } from './answerers';
 import { Choice, NumberChoice, wholeOf } from './Choice';
 import { useSetupServices } from './services';
-import { Loaded, useLoaded } from './useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 
 type Options = NonNullable<ChatSetup['options']>;
 
@@ -25,8 +25,8 @@ const decimalOf = (text: string) => Number(text.replace(',', '.'));
 export function OptionsOfAi({ aiId, ...part }: Part & { aiId: string }) {
   const { t } = useI18n();
   const services = useSetupServices();
-  const saved = useLoaded(services.optionsOf, aiId);
-  const listed = useLoaded(services.listedOptionsOf, aiId);
+  const saved = useReading(aiId, services.optionsOf);
+  const listed = useReading(aiId, services.listedOptionsOf);
   const offered = listed.value ?? saved.value;
   return (
     <>
@@ -97,15 +97,15 @@ function OfferedOptions({ offered, options, onChange }: Part & { offered: ModelC
 export function StartOf({ answerer: { kind, id, name }, options, onChange }: Part & { answerer: Answerer }) {
   const { t } = useI18n();
   const { startsOf } = useSetupServices();
-  const read = useCallback(() => startsOf({ kind, id, name }), [startsOf, kind, id, name]);
+  const starts = useReading(`${kind} ${id}`, () => startsOf({ kind, id, name }));
   return (
-    <Loaded from={useLoaded(read, id)} failed={t('chat.setup.moreNotLoaded')}>
-      {starts => starts.length >= (kind === 'memory' ? 1 : 2) && (
+    <Loaded from={starts} failed={t('chat.setup.moreNotLoaded')}>
+      {places => places.length >= (kind === 'memory' ? 1 : 2) && (
         <Choice
           label={t(kind === 'memory' ? 'chat.setup.ability' : 'chat.setup.startAt')}
           standard={t(kind === 'memory' ? 'chat.setup.everything' : 'chat.setup.fromTheStart')}
-          value={starts.some(start => start.id === options.startAt) ? options.startAt : undefined}
-          choices={starts.map(start => ({ value: start.id, name: start.name }))}
+          value={places.some(place => place.id === options.startAt) ? options.startAt : undefined}
+          choices={places.map(place => ({ value: place.id, name: place.name }))}
           onChange={startAt => void onChange({ ...options, startAt })}
         />
       )}

@@ -20,7 +20,6 @@ import {
   firstDivergentIndex,
   derivePromptCacheKey,
   __resetPrefixTracking,
-  forgetConversationPrefix,
 } from '@/backend/execution/flow/handlers/promptCacheMetrics';
 
 const tool = (name: string, description = `Tool: ${name}`): OpenAI.ChatCompletionFunctionTool => ({
@@ -185,12 +184,6 @@ describe('classifyDrift', () => {
   it('classifies as "first" when no conversationId is in scope', () => {
     expect(call(undefined as unknown as string, [sys('S')], [tool('a')])).toBe('first');
     // ...and records nothing, so a later identified call is still 'first'.
-    expect(call('c1', [sys('S')], [tool('a')])).toBe('first');
-  });
-
-  it('forgetConversationPrefix resets a conversation to "first"', () => {
-    call('c1', [sys('S')], [tool('a')]);
-    forgetConversationPrefix('c1');
     expect(call('c1', [sys('S')], [tool('a')])).toBe('first');
   });
 });

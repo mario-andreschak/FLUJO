@@ -7,7 +7,7 @@ import { StorageKey } from '@/shared/types/storage';
 import {
   encryptWithPassword, decryptWithPassword, isEncryptionInitialized, initializeDefaultEncryption,
 } from '@/utils/encryption/secure';
-import { isSecretEnvVar } from '@/utils/shared';
+import { isSecretEnvVar } from '@/utils/shared/common';
 import { MASKED_STRING } from '@/shared/types/constants';
 import { createLogger } from '@/utils/logger';
 import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';

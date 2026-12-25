@@ -9,6 +9,5 @@ export {
   isResourceHandle,
   isAttachmentEdge,
   getConnectionError,
-  defaultTargetHandleFor,
   validTargetTypesFor,
 } from '@/utils/shared/connectionRules';

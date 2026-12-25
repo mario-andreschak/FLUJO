@@ -14,7 +14,7 @@ import { searchPackages, getPackage, getPackageManifest, type RegistryPackageSea
 
 const log = createLogger('backend/services/packages/packageRegistry');
 
-export type { RegistryPackageSearchResult, RegistryPackageSummary } from '@/backend/utils/packageRegistryClient';
+export type { RegistryPackageSearchResult } from '@/backend/utils/packageRegistryClient';
 
 /** Search/browse published packages. Returns an empty result set on transport failure. */
 export async function searchPackageRegistry(params: {

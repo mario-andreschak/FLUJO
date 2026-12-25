@@ -1,4 +1,4 @@
-import { toAutomations, type OldAddressProps } from '../automation/oldAddress';
+import { toAutomations, type OldAddressProps } from '../oldAddress';
 
 export default function ExecutionsPage(props: OldAddressProps) {
   return toAutomations(props);

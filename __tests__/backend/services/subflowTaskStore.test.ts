@@ -43,12 +43,10 @@ jest.mock('@/utils/storage/backend', () => {
 
 import {
   _clearSubflowTaskSettingsCache,
-  buildSubflowTaskUri,
   createTask,
   deleteTasksOf,
   getTask,
   listTasks,
-  parseSubflowTaskUri,
   patchTask,
   reconcileOrphanedTasks,
   requestCancel,
@@ -94,15 +92,6 @@ describe('subflow task handles', () => {
     const loaded = await getTask(task!.taskId);
     expect(loaded).toEqual(task);
     expect(loaded!.input).toEqual({ prompt: 'do the thing' });
-  });
-
-  it('round-trips the task URI and refuses a traversal id', () => {
-    const uri = buildSubflowTaskUri('abc-123');
-    expect(uri).toBe(`${SUBFLOW_TASK_SCHEME}abc-123`);
-    expect(parseSubflowTaskUri(uri)).toBe('abc-123');
-    expect(parseSubflowTaskUri(`${SUBFLOW_TASK_SCHEME}../../evil`)).toBeNull();
-    expect(parseSubflowTaskUri('flujo://run/conv/res-1')).toBeNull();
-    expect(() => buildSubflowTaskUri('../../evil')).toThrow(/Unsafe collection item id/);
   });
 
   it('never throws on an unsafe or unknown task id', async () => {

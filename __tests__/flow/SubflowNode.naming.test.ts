@@ -162,7 +162,7 @@ describe('SubflowNode joined result identity', () => {
     const rawResult = 'RAW_CHILD_RESULT';
 
     const action = await node.post(
-      makePrep({ subflowName: childFlowName, resultPresentation: 'joined' }),
+      makePrep({ subflowName: childFlowName }),
       makeExec(rawResult),
       shared,
       makeParams(label, legacyName),
@@ -209,7 +209,7 @@ describe('SubflowNode separate result identity', () => {
     ];
 
     await node.post(
-      makePrep({ resultPresentation: 'separate', subflowName: 'Aggregate child' }),
+      makePrep({ subflowName: 'Aggregate child' }),
       makeExec('RESULT_A\n\nRESULT_B\n\nRESULT_C', lanes),
       shared,
       makeParams('Node label', 'Legacy'),
@@ -272,7 +272,7 @@ describe('SubflowNode separate result identity', () => {
     }));
 
     await node.post(
-      makePrep({ resultPresentation: 'separate', subflowName: aggregateName }),
+      makePrep({ subflowName: aggregateName }),
       makeExec('RESULT_0\n\nRESULT_1', lanes),
       shared,
       makeParams(label, legacyName),

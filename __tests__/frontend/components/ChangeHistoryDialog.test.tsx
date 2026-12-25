@@ -8,7 +8,6 @@ import { SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
 
 const mockRestore = jest.fn();
 jest.mock('@/frontend/services/sharedItems', () => ({
-  getEditBase: () => null,
   loadHistory: async (_kind: string, _id: string, before?: number) => before === 4 ? {
     enabled: true,
     entries: [{ entryId: 'e0', at: Date.UTC(2025, 1, 1), action: 'created', actor: { userId: 'u3', name: 'Clara' }, revision: 'r0' }],
@@ -54,7 +53,7 @@ describe('who changed what', () => {
 
   it('explains in the reader\'s language that an app\'s older version needs host access', async () => {
     localStorage.setItem('flujo.locale', 'de');
-    mockRestore.mockResolvedValue({ ok: false, error: 'English server text', conflict: null, hostAccessRequired: true });
+    mockRestore.mockResolvedValue({ ok: false, error: 'English server text', hostAccessRequired: true });
     render(<I18nProvider><ChangeHistoryDialog open kind="mcp-server" itemId="files" onClose={() => {}} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: translate('de', 'changeHistory.restore') }));
     expect(await screen.findByRole('alert')).toHaveTextContent(translate('de', 'mcp.server.hostAccessNeeded', { name: 'files' }));

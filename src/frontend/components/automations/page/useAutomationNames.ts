@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useAnswer } from '@/frontend/hooks/useAnswer';
+import { useReading } from '@/frontend/hooks/useReading';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
@@ -33,11 +33,11 @@ const nameIn = (items: readonly { id: string; name: string }[] | undefined, id: 
 
 /** Who can work, and what everything is called. A name is missing until it is known, so nothing wrong is said meanwhile. */
 export function useAutomationNames(entries: readonly PlannedExecutionListEntry[] | undefined, timezone: string | undefined) {
-  const flowList = useAnswer('flows', readFlows);
-  const memoryList = useAnswer('withMemory', () => personasService.list());
-  const { answer: apps } = useAnswer('apps', readApps);
-  const { answer: flows } = flowList;
-  const { answer: withMemory } = memoryList;
+  const flowList = useReading('flows', readFlows);
+  const memoryList = useReading('withMemory', () => personasService.list());
+  const { value: apps } = useReading('apps', readApps);
+  const { value: flows } = flowList;
+  const { value: withMemory } = memoryList;
   const names = useMemo<PageNames>(() => ({
     agent: id => nameIn(flows, id),
     automation: id => entries?.find(({ execution }) => execution.id === id)?.execution.name,
@@ -48,8 +48,8 @@ export function useAutomationNames(entries: readonly PlannedExecutionListEntry[]
   const agents: Agents = {
     flows,
     withMemory,
-    isFailed: flowList.isFailed || memoryList.isFailed,
-    readAgain: () => { flowList.readAgain(); memoryList.readAgain(); },
+    isFailed: Boolean(flowList.failure || memoryList.failure),
+    readAgain: () => { void flowList.readAgain(); void memoryList.readAgain(); },
   };
   return { agents, names };
 }

@@ -316,36 +316,6 @@ export type MCPServerConfig = MCPStdioConfig | MCPWebSocketConfig | MCPSSEConfig
 // poll loop (tasks/get), and maps tasks/cancel onto its cancellation ancestry.
 // ---------------------------------------------------------------------------
 
-/** SEP-2663 task handle returned by tools/call instead of a CallToolResult */
-export interface MCPTaskHandle {
-  taskId: string;
-  status: 'working' | 'input_required' | 'completed' | 'failed' | 'cancelled';
-  /** Server-suggested poll interval in ms */
-  pollInterval?: number;
-  /** Present when status === 'completed' */
-  result?: unknown;
-  /** Present when status === 'failed' */
-  error?: string;
-}
-
-/** Top-level result shape from tools/call when the server returns a task */
-export interface MCPTaskCallResponse {
-  task: MCPTaskHandle;
-}
-
-/**
- * Type guard: distinguishes a task-handle response from a classic CallToolResult.
- * The discriminator is the presence of a `task` object with a string `taskId`.
- */
-export function isTaskCallResponse(r: unknown): r is MCPTaskCallResponse {
-  return (
-    typeof r === 'object' &&
-    r !== null &&
-    'task' in r &&
-    typeof (r as MCPTaskCallResponse).task?.taskId === 'string'
-  );
-}
-
 /** `errorCode` when a protected server was asked with `${global:NAME}`, which it never gets. */
 export const GLOBAL_VARIABLE_NOT_SENT = 'GLOBAL_VARIABLE_NOT_SENT';
 
@@ -384,13 +354,6 @@ export type MCPReadResourceResult = ReadResourceResult;
 export type MCPPrompt = Prompt;
 export type MCPGetPromptResult = GetPromptResult;
 
-export interface MCPConnectionAttempt {
-  requestId: string;
-  timestamp: number;
-  status: 'pending' | 'success' | 'failed';
-  error?: string;
-}
-
 /** A downstream OAuth authorization reported by the mcp-stdio-oauth extension. */
 export interface MCPStdioOAuthAuthorization {
   /** Stable, opaque identifier supplied back to the server when authorization starts. */
@@ -414,19 +377,3 @@ export interface MCPStdioOAuthStatus {
   /** The first authorization currently preventing unattended tool execution. */
   blockingAuthorization?: MCPStdioOAuthAuthorization;
 }
-
-type WithMCPServerState<T extends MCPServerConfig> = T extends MCPServerConfig ? Omit<T, 'env'> & {
-  status: 'connected' | 'disconnected' | 'error' | 'connecting' | 'initialization' | 'requires_authentication' | 'requires_approval';
-  tools: Array<{
-    name: string;
-    description: string;
-    inputSchema: Record<string, unknown>;
-  }>;
-  error?: string;
-  stderrOutput?: string;
-  authorizationUrl?: string; // OAuth authorization URL when authentication is required
-  stdioOAuth?: MCPStdioOAuthStatus;
-  env: Record<string, EnvVarValue>;
-} : never;
-
-export type MCPServerState = WithMCPServerState<MCPServerConfig>;

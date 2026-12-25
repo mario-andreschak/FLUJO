@@ -7,7 +7,8 @@ import type { FleetPrincipal } from './internalAuth';
 import { getLink, updateLink } from './links';
 import { type CodexLogin, envelopeOf, loginFromEnvelope, readCodexLogin, writeCodexLogin } from './codexLogin';
 import { lookRegularly } from './regularLook';
-import { readFleetState, updateFleetState } from './stateFile';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
+import { readFleetState, updateFleetState } from './store';
 
 /**
  * Codex login roaming (#1887, docs/features/fleet.md "Logins").
@@ -31,7 +32,7 @@ const log = createLogger('backend/services/fleet/loginRoaming');
 export const LOGIN_ROAMING_INTERVAL_MS = 60_000;
 const PUSH_TIMEOUT_MS = 30_000;
 const USED_TOKENS_KEPT = 64;
-const STATE = 'logins';
+const STATE = 'logins.json';
 
 export interface CodexRoamingState {
   /** The machine that is this login's home; absent while this machine is the home. */
@@ -72,19 +73,12 @@ export async function readRoamingState(): Promise<CodexRoamingState | undefined>
 }
 
 /** Serialises every roaming step in this process: a push received while the watcher sends never interleaves. */
-let chain: Promise<unknown> = Promise.resolve();
-function serial<T>(task: () => Promise<T>): Promise<T> {
-  const next = chain.catch(() => undefined).then(task);
-  chain = next;
-  return next;
-}
+const steps = new Map<string, Promise<unknown>>();
+const serial = <T>(task: () => Promise<T>): Promise<T> => oneAfterTheOther(steps, STATE, task);
 
-async function changeState<R>(change: (state: CodexRoamingState) => { state: CodexRoamingState; result: R }): Promise<R> {
-  return updateFleetState<LoginsState, R>(STATE, EMPTY, current => {
-    const { state, result } = change(current.codex ?? fresh());
-    return { state: { ...current, codex: state }, result };
-  });
-}
+const changeState = (change: (state: CodexRoamingState) => CodexRoamingState): Promise<void> =>
+  updateFleetState<LoginsState, void>(STATE, EMPTY, current =>
+    ({ value: { ...current, codex: change(current.codex ?? fresh()) }, result: undefined }));
 
 /**
  * This machine just copied its login to `machineId`, which now names this machine as the login's home: remember the
@@ -93,16 +87,13 @@ async function changeState<R>(change: (state: CodexRoamingState) => { state: Cod
  */
 export function noteLoginCopied(machineId: string, login: CodexLogin): Promise<void> {
   return serial(() => changeState(state => ({
-    state: {
-      ...state,
-      home: undefined,
-      copies: state.copies.includes(machineId) ? state.copies : [...state.copies, machineId],
-      pending: state.pending.filter(id => id !== machineId),
-      hash: login.hash,
-      refreshTokenHash: login.refreshTokenHash,
-      refreshedAt: Math.max(state.refreshedAt, login.refreshedAt),
-    },
-    result: undefined,
+    ...state,
+    home: undefined,
+    copies: state.copies.includes(machineId) ? state.copies : [...state.copies, machineId],
+    pending: state.pending.filter(id => id !== machineId),
+    hash: login.hash,
+    refreshTokenHash: login.refreshTokenHash,
+    refreshedAt: Math.max(state.refreshedAt, login.refreshedAt),
   })));
 }
 
@@ -123,17 +114,14 @@ export function receiveCopiedLogin(home: string, envelope: unknown): Promise<{ n
     }
     await writeCodexLogin(login.bytes, true);
     await changeState(current => ({
-      state: {
-        ...current,
-        home,
-        copies: [],
-        pending: [],
-        hash: login.hash,
-        refreshTokenHash: login.refreshTokenHash,
-        refreshedAt: login.refreshedAt,
-        usedRefreshTokens: remember(current.usedRefreshTokens, current.refreshTokenHash === login.refreshTokenHash ? undefined : current.refreshTokenHash),
-      },
-      result: undefined,
+      ...current,
+      home,
+      copies: [],
+      pending: [],
+      hash: login.hash,
+      refreshTokenHash: login.refreshTokenHash,
+      refreshedAt: login.refreshedAt,
+      usedRefreshTokens: remember(current.usedRefreshTokens, current.refreshTokenHash === login.refreshTokenHash ? undefined : current.refreshTokenHash),
     }));
     await updateLink(home, link => ({ ...link, loginHomes: [...new Set([...(link.loginHomes ?? []), 'codex'])] }))
       .catch(error => log.warn('Could not mark the linked machine as the home of the Codex login', problemFrom(error)));
@@ -169,15 +157,12 @@ export function receiveLoginPush(principal: FleetPrincipal | null, envelope: unk
     }
     await writeCodexLogin(incoming.bytes, Boolean(state.home));
     await changeState(current => ({
-      state: {
-        ...current,
-        hash: incoming.hash,
-        refreshTokenHash: incoming.refreshTokenHash,
-        refreshedAt: incoming.refreshedAt,
-        usedRefreshTokens: remember(current.usedRefreshTokens, mine?.refreshTokenHash),
-        pending: current.home ? [] : current.copies.filter(id => id !== peer),
-      },
-      result: undefined,
+      ...current,
+      hash: incoming.hash,
+      refreshTokenHash: incoming.refreshTokenHash,
+      refreshedAt: incoming.refreshedAt,
+      usedRefreshTokens: remember(current.usedRefreshTokens, mine?.refreshTokenHash),
+      pending: current.home ? [] : current.copies.filter(id => id !== peer),
     }));
     recordFleetEvent({ kind: 'copy', machineId: peer, text: 'A refreshed Codex login arrived.' });
     if (!state.home) void roamOnce().catch(error => log.warn('Sending the Codex login on failed; trying again next minute', problemFrom(error)));
@@ -207,15 +192,12 @@ function takeAnswer(answer: FleetLoginPushResult, from: string): Promise<CodexLo
     if (!isNewer(theirs, mine) || state.usedRefreshTokens.includes(theirs.refreshTokenHash)) return mine;
     await writeCodexLogin(theirs.bytes, Boolean(state.home));
     await changeState(current => ({
-      state: {
-        ...current,
-        hash: theirs.hash,
-        refreshTokenHash: theirs.refreshTokenHash,
-        refreshedAt: theirs.refreshedAt,
-        usedRefreshTokens: remember(current.usedRefreshTokens, mine.refreshTokenHash),
-        pending: current.home ? [] : current.copies.filter(id => id !== from),
-      },
-      result: undefined,
+      ...current,
+      hash: theirs.hash,
+      refreshTokenHash: theirs.refreshTokenHash,
+      refreshedAt: theirs.refreshedAt,
+      usedRefreshTokens: remember(current.usedRefreshTokens, mine.refreshTokenHash),
+      pending: current.home ? [] : current.copies.filter(id => id !== from),
     }));
     return theirs;
   });
@@ -231,16 +213,13 @@ function notice(): Promise<{ login: CodexLogin; targets: string[] } | null> {
     if (login.hash !== state.hash) {
       if (login.refreshedAt < state.refreshedAt || state.usedRefreshTokens.includes(login.refreshTokenHash)) return null;
       await changeState(current => ({
-        state: {
-          ...current,
-          hash: login.hash,
-          refreshTokenHash: login.refreshTokenHash,
-          refreshedAt: login.refreshedAt,
-          usedRefreshTokens: remember(current.usedRefreshTokens,
-            current.refreshTokenHash === login.refreshTokenHash ? undefined : current.refreshTokenHash),
-          pending: current.home ? [current.home] : [...current.copies],
-        },
-        result: undefined,
+        ...current,
+        hash: login.hash,
+        refreshTokenHash: login.refreshTokenHash,
+        refreshedAt: login.refreshedAt,
+        usedRefreshTokens: remember(current.usedRefreshTokens,
+          current.refreshTokenHash === login.refreshTokenHash ? undefined : current.refreshTokenHash),
+        pending: current.home ? [current.home] : [...current.copies],
       }));
     }
     return { login, targets: (await readRoamingState())?.pending ?? [] };
@@ -270,8 +249,8 @@ async function round(): Promise<void> {
       login = await takeAnswer(answer, machineId);
       const delivered = answer.kept === 'mine' && login ? login.hash : sent.hash;
       await serial(() => changeState(current => ({
-        state: { ...current, pending: current.hash === delivered ? current.pending.filter(id => id !== machineId) : current.pending },
-        result: undefined,
+        ...current,
+        pending: current.hash === delivered ? current.pending.filter(id => id !== machineId) : current.pending,
       })));
     } catch (error) {
       const problem = problemFrom(error);

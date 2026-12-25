@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Box, Typography, useMediaQuery } from '@mui/material';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import { useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { EmptyState, MainButton, QuietButton, TabbedContent } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -71,7 +71,7 @@ const findInTrash = async (id: string) => (await trashService.list('flow')).find
 /** Takes a deleted agent out of the trash again. */
 function BringBack({ id, onBack }: { id: string; onBack: () => void }) {
   const { t } = useI18n();
-  const { value: trashId } = useLoaded(findInTrash, id);
+  const { value: trashId } = useReading(id, findInTrash);
   const { isBusy, failed, run } = useDoing();
   if (!trashId) return null;
   return (

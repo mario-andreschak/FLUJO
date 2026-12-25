@@ -2,7 +2,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 /**
  * GET /v1/chat/conversation-chains — read-only chain projection (issue #405).
  *
- * The experimental "chain chat" page needs recent persisted conversations,
+ * Programs that draw connected chats need recent persisted conversations,
  * grouped by their parent/child chain, plus one short preview of each
  * conversation's latest user/assistant/tool activity. Doing that from the browser would
  * mean one full-conversation GET per node (N+1 requests, each carrying the complete
@@ -289,6 +289,7 @@ function selectTreeStableMembers(
   return [...selected.values()];
 }
 
+/** @deprecated `GET /v1/chat/conversations/{conversationId}/helpers` lists the helpers of a chat, and `GET /v1/chat/conversations/list` all chats. */
 async function GET_handler(request: NextRequest) {
   const _lock = await assertUnlocked({ openai: true });
   if (_lock) return _lock;

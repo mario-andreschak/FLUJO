@@ -32,12 +32,3 @@ export interface Flow {
   edges: Edge[];
   input?: NodeType;
 }
-
-export interface FlowContextType {
-  flows: Flow[];
-  selectedFlow: Flow | null;
-  addFlow: (flow: Flow) => void;
-  updateFlow: (flow: Flow) => void;
-  deleteFlow: (id: string) => void;
-  selectFlow: (id: string) => void;
-}

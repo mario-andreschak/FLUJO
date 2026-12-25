@@ -4,9 +4,6 @@
  */
 export const DEFAULT_IDLE_CLOSE_MINUTES = 10;
 
-/** The choices the Settings page offers; 0 keeps servers running. */
-export const IDLE_CLOSE_CHOICES = [5, 10, 30, 60, 0] as const;
-
 /**
  * A tool server a page may offer: running, or switched on and waiting for its
  * next use ("disconnected" while enabled), which starts it.

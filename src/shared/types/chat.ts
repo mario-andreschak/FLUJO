@@ -411,8 +411,7 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
 
   /**
    * Structured metadata about a parallel subflow result (issue #359).
-   * Only present on assistant messages that fold parallel lane outputs,
-   * and only when `resultPresentation: 'separate'` creates per-lane messages.
+   * Only present on the messages of a step whose helpers did several jobs.
    * Contains lane identity, index, status, and child conversation id.
    */
   subflowResult?: {

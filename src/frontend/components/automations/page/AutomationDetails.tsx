@@ -8,7 +8,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import { whenText, type Fix } from '@/frontend/utils/automationText';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
-import { automationAiGate, normalizeStartRestrictions, type PlannedExecution } from '@/shared/types/plannedExecution';
+import { automationAiGate, type PlannedExecution } from '@/shared/types/plannedExecution';
 import { automationState } from './automationState';
 import LastRuns from './LastRuns';
 import StateText from './StateText';
@@ -20,8 +20,7 @@ function useRules() {
   const { t } = useI18n();
   return (execution: PlannedExecution): string[] => {
     const gate = automationAiGate(execution);
-    const { startRestriction, superExclusive, emergency } = normalizeStartRestrictions(execution);
-    const { overlapStrategy = 'queue' } = execution;
+    const { overlapStrategy = 'queue', startRestriction, superExclusive, emergency } = execution;
     return [
       ...(gate ? [t('automations.rule.condition', { condition: gate.condition })] : []),
       ...(overlapStrategy === 'queue' ? [] : [t(`automations.rule.overlap.${overlapStrategy}`)]),

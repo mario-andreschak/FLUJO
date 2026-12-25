@@ -139,13 +139,6 @@ export function findGlobalCompletion(text: string, offset = text.length): Global
   return { query: match[1], start: match.index, end: offset };
 }
 
-export function filterGlobalNames(globalNames: string[], query: string): string[] {
-  const lowered = query.toLocaleLowerCase();
-  return [...new Set(globalNames)]
-    .filter((name) => name.toLocaleLowerCase().includes(lowered))
-    .sort((a, b) => a.localeCompare(b));
-}
-
 /** Detect an ordinary-text `@query` immediately before the caret. */
 export function findAtCompletion(text: string, offset = text.length): AtCompletion | null {
   const prefix = text.slice(0, offset);

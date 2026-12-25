@@ -5,7 +5,7 @@ import { assertOwnerCredentialAdapterRoute } from '@/backend/execution/extension
 import { interactionRequest, interactionResult, readInteractionStream } from './geminiInteractions';
 
 // Retain the media/schema translation exports used by other adapters and fixtures.
-export { toGeminiContents, toGeminiTools } from './geminiMessages';
+export { toGeminiContents } from './geminiMessages';
 
 /** Gemini Native uses stateless Interactions; FLUJO alone executes function tools. */
 export class GeminiAdapter implements CompletionAdapter {

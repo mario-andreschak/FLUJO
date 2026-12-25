@@ -59,7 +59,7 @@ import { runBackgroundChildJob } from '@/backend/execution/flow/backgroundChildJ
 import { backgroundPlaceDiagnostics } from '@/backend/execution/flow/backgroundPlaces';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import {
-  _waitForWorkflowRun,
+  waitForWorkflowRun,
   continueWorkflowRun,
   getWorkflowRun,
   pauseWorkflowRun,
@@ -99,7 +99,7 @@ const until = (condition: () => boolean | Promise<boolean>) => waitUntil(conditi
 async function run(script: string, args?: unknown) {
   const started = await startWorkflowRun({ conversationId: 'chat', script, args });
   if (!started.ok) throw new Error(started.error);
-  await _waitForWorkflowRun(started.run.runId);
+  await waitForWorkflowRun(started.run.runId);
   return (await getWorkflowRun(started.run.runId))!;
 }
 
@@ -137,7 +137,7 @@ describe('the workflow API', () => {
     expect(events.some(event => event.change === 'finished')).toBe(false);
 
     workflowSaveFailure = undefined;
-    await _waitForWorkflowRun(started.run.runId);
+    await waitForWorkflowRun(started.run.runId);
     expect(await getWorkflowRun(started.run.runId)).toMatchObject({ status: 'completed', result: 'kept result' });
     expect(events.filter(event => event.change === 'finished')).toHaveLength(1);
   });
@@ -185,7 +185,7 @@ return await pipeline(['a', 'b', 'c'],
     await until(() => promptsAsked().includes('check draft a 0'));
     expect(promptsAsked()).not.toContain('check draft b 1');
     slow.resolve(done('draft b'));
-    await _waitForWorkflowRun(started.run.runId);
+    await waitForWorkflowRun(started.run.runId);
     expect((await getWorkflowRun(started.run.runId))!.result).toEqual(['check draft a 0', 'check draft b 1', null]);
   });
 
@@ -241,7 +241,7 @@ return [a, b, c];`;
     expect(deliver).not.toHaveBeenCalled();
 
     expect(await continueWorkflowRun(started.run.runId, { conversationId: 'chat' })).toMatchObject({ ok: true });
-    await _waitForWorkflowRun(started.run.runId);
+    await waitForWorkflowRun(started.run.runId);
     const view = (await getWorkflowRun(started.run.runId))!;
     expect(view.status).toBe('completed');
     expect(view.result).toEqual(['first', 'second', 'third']);
@@ -276,7 +276,7 @@ return [a, b, c];`;
     await saveWorkflowRun(record);
     startHelper.mockClear();
     await continueWorkflowRun(first.runId);
-    await _waitForWorkflowRun(first.runId);
+    await waitForWorkflowRun(first.runId);
     expect(promptsAsked()).toEqual(['second, changed', 'third']);
     expect((await getWorkflowRun(first.runId))!.result).toEqual(['first', 'second, changed', 'third']);
   });
@@ -292,7 +292,7 @@ return [a, b, c];`;
     await saveWorkflowRun(record);
     startHelper.mockClear();
     expect(await resumeInterruptedWorkflowRuns()).toEqual({ resumed: 1 });
-    await _waitForWorkflowRun(finished.runId);
+    await waitForWorkflowRun(finished.runId);
     expect(promptsAsked()).toEqual(['third']);
     expect((await getWorkflowRun(finished.runId))!.status).toBe('completed');
     expect(await resumeInterruptedWorkflowRuns()).toEqual({ resumed: 0 });
@@ -329,7 +329,7 @@ describe('an app a script calls', () => {
     expect(asked()[0]).toMatchObject({ id, asks: { app: 'mail', tool: 'send_it' } });
     expect(mockApp.callTool).not.toHaveBeenCalled();
     resolvePendingApproval('chat', id, { approved: true });
-    await _waitForWorkflowRun(runId);
+    await waitForWorkflowRun(runId);
     expect((await getWorkflowRun(runId))!.result).toBe('sent');
     expect(mockApp.callTool).toHaveBeenCalledTimes(1);
   });
@@ -340,7 +340,7 @@ describe('an app a script calls', () => {
     await resumeInterruptedWorkflowRuns();
     await until(() => asked().length === 1);
     resolvePendingApproval('chat', id, { approved: true });
-    await _waitForWorkflowRun(runId);
+    await waitForWorkflowRun(runId);
     expect((await getWorkflowRun(runId))!.status).toBe('failed');
     expect(mockApp.callTool).not.toHaveBeenCalled();
   });
@@ -395,7 +395,7 @@ describe('limits that heal', () => {
     await until(() => callTool.mock.calls.length === 1);
     expect(workflowsGoOnAt(1)).toEqual([1]);
     reply.resolve({ success: true, data: { content: [{ type: 'text', text: 'tests passed' }] } });
-    await _waitForWorkflowRun(started.run.runId);
+    await waitForWorkflowRun(started.run.runId);
     expect((await getWorkflowRun(started.run.runId))!.status).toBe('completed');
     expect(workflowsGoOnAt(1)).toEqual([]);
   });
@@ -429,7 +429,7 @@ describe('limits that heal', () => {
     startHelper.mockClear();
     await continueWorkflowRun(finished.runId);
     await waitUntil(async () => (await getWorkflowRun(finished.runId))!.status !== 'running');
-    await _waitForWorkflowRun(finished.runId);
+    await waitForWorkflowRun(finished.runId);
     expect(promptsAsked()).toEqual(['one more 2']);
     expect((await getWorkflowRun(finished.runId))!.helperCount).toBe(1_001);
   });
@@ -460,7 +460,7 @@ return await answers;`, { names: [] });
     const runId = await continueWithSixHelpers(998, 'paused');
     expect(startHelper).not.toHaveBeenCalled();
     await continueWorkflowRun(runId);
-    await _waitForWorkflowRun(runId);
+    await waitForWorkflowRun(runId);
     expect(await getWorkflowRun(runId)).toMatchObject({ status: 'completed', result: ['a', 'b', 'c', 'd', 'e', 'f'], helperCount: 1_004 });
   });
 
@@ -474,7 +474,7 @@ return [await agent('first'), await agent('second'), await agent('third')];`);
     await saveWorkflowRun(record);
     startHelper.mockClear();
     expect(await resumeInterruptedWorkflowRuns()).toEqual({ resumed: 1 });
-    await _waitForWorkflowRun(finished.runId);
+    await waitForWorkflowRun(finished.runId);
     expect(promptsAsked()).toEqual(['third']);
     expect((await getWorkflowRun(finished.runId))!.status).toBe('completed');
   });
@@ -488,7 +488,7 @@ return (await parallel(Array.from({ length: args.many }, (_, index) => () => age
     if (!started.ok) throw new Error(started.error);
     await until(() => startHelper.mock.calls.length === many);
     finish.resolve();
-    await _waitForWorkflowRun(started.run.runId);
+    await waitForWorkflowRun(started.run.runId);
     expect((await getWorkflowRun(started.run.runId))!.result).toBe(many);
   });
 
@@ -522,7 +522,7 @@ return await agent('one');` });
     expect(stopWorkflowHelper(runId, 0, 'chat')).toBe(true);
     preparation.resolve();
     await waitUntil(async () => (await getWorkflowRun(runId))!.helpers[0].state === 'cancelled');
-    await _waitForWorkflowRun(runId);
+    await waitForWorkflowRun(runId);
     expect(finish.size).toBe(0);
   });
 
@@ -550,7 +550,7 @@ return await parallel(['one', 'two', 'three'].map((name) => () => agent(name)));
       await continueWorkflowRun(runId);
       await until(() => finish.has('three'));
       finish.get('three')!();
-      await _waitForWorkflowRun(runId);
+      await waitForWorkflowRun(runId);
       expect((await getWorkflowRun(runId))!.result).toEqual(['one', null, 'three']);
     } finally {
       setAgentCapacitySettings({});

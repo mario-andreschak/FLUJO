@@ -7,6 +7,7 @@ import type { TriggerFirePayload } from '@/shared/types/plannedExecution';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/scheduler/pendingApprovals');
 
@@ -99,7 +100,6 @@ async function loadForReading(): Promise<PendingApprovalsFile> {
 
 /** Change the inbox under the workspace's write chain and file lock. */
 async function mutate(change: (file: PendingApprovalsFile) => boolean): Promise<void> {
-  const workspace = getCurrentWorkspace();
   const write = bindToCurrentWorkspace(async () => {
     await withPersonaRuntimeLock(LOCK_ID, async (lock) => {
       const file = await loadForChange();
@@ -108,15 +108,7 @@ async function mutate(change: (file: PendingApprovalsFile) => boolean): Promise<
       await retryTransientFileOperation(() => saveItem(KEY, file), { label: 'pending-approvals-save' });
     });
   });
-  const run = (writeChains.get(workspace) ?? Promise.resolve())
-    .catch(() => { /* prior write's error surfaced to its own caller */ })
-    .then(write);
-  writeChains.set(workspace, run);
-  try {
-    await run;
-  } finally {
-    if (writeChains.get(workspace) === run) writeChains.delete(workspace);
-  }
+  await oneAfterTheOther(writeChains, getCurrentWorkspace(), write);
 }
 
 function newReceipt(): string {

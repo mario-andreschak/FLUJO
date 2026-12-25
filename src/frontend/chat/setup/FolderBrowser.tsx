@@ -7,7 +7,8 @@ import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import { ItemRow, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useSetupServices } from './services';
-import { Loaded, useLoaded } from './useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
 
 /** The folders of the computer FLUJO runs on. The browser may run on another one. */
@@ -21,7 +22,7 @@ export function FolderBrowser({ from, isBusy, onChoose, onCancel }: {
   const services = useSetupServices();
   const [path, setPath] = useState(from);
   const [typed, setTyped] = useState<string>();
-  const loaded = useLoaded(services.folder, path);
+  const loaded = useReading(path, services.folder);
   const goTo = (next: string) => {
     setTyped(undefined);
     setPath(next);
@@ -43,7 +44,7 @@ export function FolderBrowser({ from, isBusy, onChoose, onCancel }: {
           slotProps={{ htmlInput: { 'aria-label': t('folderPicker.pathPlaceholder'), spellCheck: false } }}
         />
       </form>
-      {loaded.failed ? (
+      {loaded.failure ? (
         <Alert severity="warning" action={<QuietButton onClick={() => goTo('')}>{t('folderPicker.home')}</QuietButton>}>
           {t('chat.setup.folderNotRead')}
         </Alert>

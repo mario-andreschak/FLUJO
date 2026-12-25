@@ -5,7 +5,5 @@ export {
   lazyEssential,
   lazyOptional,
   optionalRetryDelayMs,
-  type EssentialPieceOptions,
-  type OptionalPieceOptions,
 } from './LazyPiece';
-export { isChunkLoadError, type PieceLoader, type PieceModule } from './chunks';
+export { isChunkLoadError } from './chunks';

@@ -1,1 +1,1 @@
-export { MeetingEngine, meetingEngine } from './MeetingEngine';
+export { meetingEngine } from './MeetingEngine';

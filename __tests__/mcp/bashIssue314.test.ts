@@ -32,7 +32,7 @@ import {
   detectDialectMismatch,
   _resetBashSessionsForTests,
   _resetBashShellCacheForTests,
-} from '@/backend/services/mcp/internal/bashTools';
+} from '../../mcp-servers/bash/src/tools';
 
 const mockedRoots = loadServerRoots as jest.Mock;
 const mockedSpawn = spawn as jest.MockedFunction<typeof spawn>;

@@ -38,5 +38,3 @@ export const CanvasControls: React.FC<CanvasControlsProps> = ({
     </>
   );
 };
-
-export default CanvasControls;

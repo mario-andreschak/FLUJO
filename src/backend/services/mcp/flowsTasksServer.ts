@@ -2,8 +2,15 @@
  * SDK admission/framing stays intact; Tasks use the pinned extension schemas.
  */
 import {
-  createMcpHandler, isLegacyRequest, ProtocolError, ProtocolErrorCode, Server,
-  specTypeSchemas, CLIENT_CAPABILITIES_META_KEY, type ClientCapabilities, type Result, type ServerContext,
+  createMcpHandler,
+  ProtocolError,
+  ProtocolErrorCode,
+  Server,
+  specTypeSchemas,
+  CLIENT_CAPABILITIES_META_KEY,
+  type ClientCapabilities,
+  type Result,
+  type ServerContext,
 } from '@modelcontextprotocol/server';
 import {
   CallToolResultV2Schema, CreateTaskResultV2Schema, GetTaskRequestV2Schema,
@@ -26,11 +33,6 @@ setServerTaskContinuations(flowToolContinuations);
 
 const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
 const OWNER_SCOPES = ['mcp:access', 'control:admin', 'secrets:read'] as const;
-
-/** SDK body-primary classification; this does not consume the route's body. */
-export function isLegacyFlowsMcpRequest(request: Request): Promise<boolean> {
-  return isLegacyRequest(request);
-}
 
 function ordinaryTaskProfile(): boolean {
   return !isWorkerMode() && !executionExtensionAdapter() && !hasExecutionExtensionContext()

@@ -3,7 +3,7 @@ import { createLogger } from '@/utils/logger';
 import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { linkName } from './links';
 import { readActiveLink, readAllLinks } from './linkStore';
-import { readFleetState, updateFleetState } from './stateFile';
+import { readFleetState, updateFleetState } from './store';
 import { installState } from './store';
 
 const log = createLogger('backend/services/fleet/machineMatters');
@@ -30,7 +30,7 @@ interface KeptAnswer {
   answer: MatterAnswer;
 }
 
-const STATE = 'needs-you';
+const STATE = 'needs-you.json';
 /** How often a machine is asked while a window shows what it asks. A list that is much older is shown with its time. */
 export const ASK_EVERY_MS = 30_000;
 /** The time of an unchanged list is saved this often, for the words "as of" after a restart. */
@@ -96,7 +96,7 @@ async function save(machineId: string, entry: SaidMatters | undefined): Promise<
   if (entry) known().savedAt.set(machineId, entry.at);
   else known().savedAt.delete(machineId);
   await updateFleetState<SavedByMachine, void>(STATE, {}, ({ [machineId]: _before, ...others }) => ({
-    state: entry ? { ...others, [machineId]: { at: entry.at, matters: entry.matters, ...(entry.answers ? { answers: entry.answers } : {}) } } : others, result: undefined,
+    value: entry ? { ...others, [machineId]: { at: entry.at, matters: entry.matters, ...(entry.answers ? { answers: entry.answers } : {}) } } : others, result: undefined,
   }));
 }
 

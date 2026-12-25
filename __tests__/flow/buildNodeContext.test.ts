@@ -193,6 +193,18 @@ describe('scopeMessagesForInput (process node inputMode — WIRE view only)', ()
     expect(out.map((m) => m.id)).toEqual(['node-sys', 'u1', 'a3']);
   });
 
+  it("'latest-message' keeps the answer of every job of the last step, and nothing of the step before", () => {
+    const job = (id: string, laneIndex: number, laneCount: number) => ({
+      ...assistant(id), subflowResult: { subflowId: 'child', laneIndex, laneCount, status: 'completed' },
+    }) as FlujoChatMessage;
+    const messages = [
+      sys('NODE', 'node-sys'), user('task', 'u1'),
+      job('first step, job 1', 0, 2), job('first step, job 2', 1, 2),
+      job('job 1', 0, 3), job('job 2', 1, 3), job('job 3', 2, 3),
+    ];
+    expect(scopeMessagesForInput(messages, 'latest-message').map((m) => m.id)).toEqual(['node-sys', 'u1', 'job 1', 'job 2', 'job 3']);
+  });
+
   it("'latest-message' includes the in-flight tool exchange that follows the last user message", () => {
     // Mid tool-loop re-entry: the assistant tool call + its result come after the
     // current user turn and must survive so the model can continue the loop.

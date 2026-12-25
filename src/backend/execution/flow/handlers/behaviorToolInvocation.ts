@@ -9,7 +9,7 @@ import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import type { ToolDefinition } from '../types';
 import type { BehaviorToolRegistry } from '@/shared/types/execution/behaviorTools';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
-export type { BehaviorToolTarget, BehaviorToolRegistry } from '@/shared/types/execution/behaviorTools';
+export type { BehaviorToolRegistry } from '@/shared/types/execution/behaviorTools';
 
 const log = createLogger('backend/flow/execution/handlers/behaviorToolInvocation');
 

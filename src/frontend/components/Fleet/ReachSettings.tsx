@@ -11,7 +11,6 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import { FLEET_API, fleetRequest, type FleetResult } from './api';
 import FleetProblemAlert from './FleetProblemAlert';
 import Choice from './sheets/Choice';
-import { pageHidden } from './visibility';
 
 const REFRESH_MS = 5_000;
 const SAVE_TIMEOUT_MS = 90_000;
@@ -106,7 +105,7 @@ export default function ReachSettings({ onShown }: { onShown?: () => void }) {
   }, [read]);
 
   useInterval(() => {
-    if (busy || pageHidden() || reading.current > 0) return;
+    if (busy || document.visibilityState === 'hidden' || reading.current > 0) return;
     void read();
   }, REFRESH_MS);
 

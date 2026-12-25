@@ -369,6 +369,7 @@ export async function withSnapshotStoreLease<T>(
 
   if (options.failIfBusy && tails.has(key)) throw new SnapshotLeaseBusyError('queued');
 
+  // eslint-disable-next-line flujo/queue-through-helper -- the turn is held until it is given back, together with a lock other programs see
   const predecessor = tails.get(key) ?? Promise.resolve();
   let releaseQueue!: () => void;
   const current = new Promise<void>((resolve) => { releaseQueue = resolve; });

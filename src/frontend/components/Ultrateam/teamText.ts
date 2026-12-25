@@ -7,10 +7,6 @@ export const errorText = (error: unknown): string => (error instanceof Error ? e
 export const teamStatusText = (team: UltrateamView, t: Translator): string =>
   t(team.status === 'paused' && team.pausedBy === 'chat-stopped' ? 'ultrateam.status.pausedChat' : `ultrateam.status.${team.status}`);
 
-export function teamStatusColor(status: UltrateamView['status']): 'success' | 'info' | 'warning' | 'default' | 'error' {
-  return status === 'working' ? 'success' : status === 'finished' ? 'info' : status === 'paused' ? 'warning' : status === 'failed' ? 'error' : 'default';
-}
-
 export const TEAM_STATES: Record<UltrateamView['status'], StatusState> = {
   working: 'working', finished: 'done', paused: 'paused', stopped: 'paused', failed: 'failed',
 };

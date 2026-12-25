@@ -1,36 +1,36 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GATED_JOB_IDS, REQUIRED_JOB_IDS, REQUIRED_CHECK_NAMES, assertDependencyResults, assertVerificationJobs, assertVerificationAttempt } from './verification-contract.mjs';
+import { GATED_JOB_IDS, FULL_JOB_IDS, REQUIRED_CHECK_NAMES, assertFullDependencyResults, assertVerificationJobs, assertVerificationAttempt } from './verification-contract.mjs';
 
 const jobs = () => REQUIRED_CHECK_NAMES.map((name) => ({ name, status: 'completed', conclusion: 'success' }));
-const needs = () => Object.fromEntries([...REQUIRED_JOB_IDS, ...GATED_JOB_IDS].map((id) => [id, { result: 'success' }]));
+const needs = () => Object.fromEntries([...FULL_JOB_IDS, ...GATED_JOB_IDS].map((id) => [id, { result: 'success' }]));
 const context = { runId: 100, revision: 'a'.repeat(40), workflowId: 42 };
 const run = { id: 100, workflow_id: 42, head_sha: context.revision, head_branch: 'main', event: 'push', status: 'completed', conclusion: 'success', run_attempt: 2, path: '.github/workflows/verify.yml' };
 
 test('every real prerequisite must complete successfully', () => {
-  assertDependencyResults(needs());
-  for (const id of REQUIRED_JOB_IDS) {
+  assertFullDependencyResults(needs());
+  for (const id of FULL_JOB_IDS) {
     for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
-      assert.throws(() => assertDependencyResults({ ...needs(), [id]: { result } }), /Required verification job/);
+      assert.throws(() => assertFullDependencyResults({ ...needs(), [id]: { result } }), /Required verification job/);
     }
   }
-  assert.throws(() => assertDependencyResults(null));
+  assert.throws(() => assertFullDependencyResults(null));
 });
 
 test('a gate that leaves out a job it must wait for is refused, even when the rest passed', () => {
   for (const id of GATED_JOB_IDS) {
     const rest = Object.fromEntries(Object.entries(needs()).filter(([key]) => key !== id));
-    assert.throws(() => assertDependencyResults(rest), new RegExp(`Required verification job ${id} concluded missing`));
+    assert.throws(() => assertFullDependencyResults(rest), new RegExp(`Required verification job ${id} concluded missing`));
     for (const result of ['failure', 'cancelled', 'skipped']) {
-      assert.throws(() => assertDependencyResults({ ...rest, [id]: { result } }), new RegExp(`Required verification job ${id}`));
+      assert.throws(() => assertFullDependencyResults({ ...rest, [id]: { result } }), new RegExp(`Required verification job ${id}`));
     }
   }
 });
 
 test('a further job the gate lists must complete successfully too', () => {
-  assertDependencyResults({ ...needs(), 'antigravity-cli': { result: 'success' } });
+  assertFullDependencyResults({ ...needs(), 'antigravity-cli': { result: 'success' } });
   for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
-    assert.throws(() => assertDependencyResults({ ...needs(), 'antigravity-cli': { result } }), /Required verification job antigravity-cli/);
+    assert.throws(() => assertFullDependencyResults({ ...needs(), 'antigravity-cli': { result } }), /Required verification job antigravity-cli/);
   }
 });
 

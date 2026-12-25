@@ -263,16 +263,15 @@ describe('runFlow handoff capture — queued Subflow jobs', () => {
     } finally { jest.mocked(saveItem).mockImplementation(async () => undefined); }
   });
 
-  it('hands over 5,000 jobs, a task of 9 million characters and 30 at once', async () => {
+  it('hands over 5,000 jobs and a task of 9 million characters', async () => {
     targetType = 'subflow';
     const jobs = 5_000;
     assistantToolCalls = Array.from({ length: jobs }, (_, index) => spawnCall(`job-${index}`, `task-${index}`));
-    assistantToolCalls[0].function.arguments = JSON.stringify({ task: 'x'.repeat(9_000_000), concurrencyLimit: 30 });
+    assistantToolCalls[0].function.arguments = JSON.stringify({ task: 'x'.repeat(9_000_000) });
     const result = await runFlow({ flowId: 'flow-1', prompt: 'go', mode: 'conversation' });
     expect(result.status).toBe('completed');
     expect(result.sharedState.handoffInput?.tasks).toHaveLength(jobs);
     expect(result.sharedState.handoffInput?.tasks?.[0]).toHaveLength(9_000_000);
-    expect(result.sharedState.handoffInput?.concurrencyLimit).toBe(30);
     expect(result.messages.filter(message => message.role === 'tool')).toHaveLength(jobs);
   });
 

@@ -9,7 +9,6 @@ import {
   normalizeRunResourceSettings,
   normalizeStepToolResultLimit,
   resolveToolResultBound,
-  sameToolResultLimitChoice,
   toolResultBytesToKilobytes,
   toolResultLimitChoice,
   toolResultLimitChoicePatch,
@@ -307,12 +306,5 @@ describe('the Settings slider', () => {
     expect(toolResultLimitChoicePatch({ kind: 'auto' })).toEqual({ toolResultTruncationEnabled: true, toolResultLimitMode: 'auto' });
     expect(toolResultLimitChoicePatch({ kind: 'size', bytes: 1024 * 1024 }))
       .toEqual({ toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 1024 * 1024 });
-  });
-
-  it('compares stops by kind and size', () => {
-    expect(sameToolResultLimitChoice({ kind: 'size', bytes: 1 }, { kind: 'size', bytes: 1 })).toBe(true);
-    expect(sameToolResultLimitChoice({ kind: 'size', bytes: 1 }, { kind: 'size', bytes: 2 })).toBe(false);
-    expect(sameToolResultLimitChoice({ kind: 'off' }, { kind: 'auto' })).toBe(false);
-    expect(sameToolResultLimitChoice({ kind: 'auto' }, { kind: 'auto' })).toBe(true);
   });
 });

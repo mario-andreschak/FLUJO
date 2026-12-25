@@ -6,8 +6,6 @@ import type {
 import {
   matchesPlannedExecutionSearch,
   matchesPlannedExecutionStatus,
-  plannedExecutionStateGroup,
-  plannedExecutionTriggerGroup,
   sortPlannedExecutions,
   type PlannedExecutionGroupingItem,
 } from '@/utils/shared/plannedExecutionGrouping';
@@ -94,7 +92,7 @@ describe('planned execution browser grouping', () => {
     expect(matchesPlannedExecutionSearch(webhook, 'secret-token')).toBe(false);
   });
 
-  it('filters and groups operational states with errors taking precedence over active', () => {
+  it('filters operational states', () => {
     const active = item('active');
     const off = item('off', { execution: execution('off', { enabled: false }) });
     const running = item('running', { status: status({ running: true }) });
@@ -104,19 +102,5 @@ describe('planned execution browser grouping', () => {
     expect(matchesPlannedExecutionStatus(off, 'disabled')).toBe(true);
     expect(matchesPlannedExecutionStatus(running, 'running')).toBe(true);
     expect(matchesPlannedExecutionStatus(failed, 'attention')).toBe(true);
-    expect(plannedExecutionStateGroup(failed).label).toBe('Needs attention');
-    expect(plannedExecutionStateGroup(running).label).toBe('Running');
-  });
-
-  it('derives stable trigger groups', () => {
-    const webhook = item('hook', {
-      execution: execution('hook', {
-        trigger: { type: 'webhook', token: 'token' },
-      }),
-    });
-    expect(plannedExecutionTriggerGroup(webhook)).toEqual({
-      key: 'trigger:webhook',
-      label: 'Webhook',
-    });
   });
 });

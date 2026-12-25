@@ -3,19 +3,6 @@ import { createLogger } from '@/utils/logger';
 // Create a logger instance for this file
 const log = createLogger('utils/encryption/index');
 
-// Re-export the secure encryption functions
-export {
-  encryptWithPassword as encrypt,
-  decryptWithPassword as decrypt,
-  initializeEncryption,
-  initializeDefaultEncryption,
-  changeEncryptionPassword,
-  verifyPassword,
-  isEncryptionInitialized,
-  isUserEncryptionEnabled,
-  getEncryptionType
-} from './secure';
-
 // Compatibility functions for API key encryption
 export async function encryptApiKey(value: string, key?: string): Promise<string> {
   log.debug('encryptApiKey: Entering method');

@@ -4,7 +4,7 @@ import * as nodeModule from 'node:module';
 import { Worker } from 'node:worker_threads';
 import { SANDBOX_WORKER_SOURCE } from './sandboxWorkerSource';
 import type { ScriptBinding } from './codeModeTool';
-import { WorkPlaces } from '@/utils/workPlaces';
+import { waitingLine } from '@/utils/waitingLine';
 
 /**
  * Runs one code-mode program in a QuickJS sandbox on a worker thread (#1448).
@@ -96,7 +96,7 @@ export interface ScriptRunOutcome {
  * starts another program (an agent, a workflow helper, an approval in another
  * chat) never blocks it.
  */
-const slots = new WorkPlaces(() => scriptSlotCount());
+const slots = waitingLine('tool programs: computing', { places: () => scriptSlotCount() });
 
 interface SandboxModulePaths {
   corePath: string;
@@ -144,7 +144,7 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
 
   let release: (() => void) | undefined;
   try {
-    release = await slots.take(input.signal);
+    release = await slots.take({ signal: input.signal });
   } catch {
     return failed('The run stopped before the program started.');
   }
@@ -191,7 +191,7 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
     const onAbort = () => finish({ ok: false, error: 'The run stopped, so the program was stopped.', logs: '', logsTrimmed: false });
     input.signal?.addEventListener('abort', onAbort, { once: true });
 
-    const claimSlot = (): Promise<void> => claiming ??= slots.take(input.signal).then((granted) => {
+    const claimSlot = (): Promise<void> => claiming ??= slots.take({ signal: input.signal }).then((granted) => {
       if (settled) granted();
       else release = granted;
     }).catch(() => undefined).finally(() => { claiming = undefined; });

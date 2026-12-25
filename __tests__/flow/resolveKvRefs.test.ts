@@ -8,7 +8,6 @@
 import {
   resolveKvRefs,
   referencedKvKeys,
-  hasKvRef,
   isValidKvName,
   parseKvRef,
 } from '@/utils/shared/resolveKvRefs';
@@ -49,14 +48,9 @@ describe('parseKvRef', () => {
   });
 });
 
-describe('referencedKvKeys / hasKvRef / isValidKvName', () => {
+describe('referencedKvKeys / isValidKvName', () => {
   it('collects unique, trimmed tokens', () => {
     expect(referencedKvKeys('${kv:a} ${kv: a } ${kv:global/b}').sort()).toEqual(['a', 'global/b']);
-  });
-
-  it('hasKvRef detects a reference', () => {
-    expect(hasKvRef('x ${kv:a}')).toBe(true);
-    expect(hasKvRef('x')).toBe(false);
   });
 
   it('isValidKvName accepts identifiers and rejects the rest', () => {

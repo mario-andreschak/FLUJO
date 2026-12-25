@@ -14,7 +14,7 @@ jest.mock('@/backend/services/runResources', () => ({
   readRunResource: (...args: unknown[]) => readMock(...args),
 }));
 
-import { resolveRunResourceRefs, hasRunResourceRef, RES_REF_SCAN } from '@/backend/execution/flow/resolveRunResourceRefs';
+import { resolveRunResourceRefs } from '@/backend/execution/flow/resolveRunResourceRefs';
 
 const textEntry = {
   id: 'r1',
@@ -121,13 +121,6 @@ describe('resolveRunResourceRefs', () => {
     const out = await resolveRunResourceRefs(text, 'conv-1');
     expect(out).toBe(text);
     expect(findByNameMock).not.toHaveBeenCalled();
-  });
-
-  it('hasRunResourceRef + RES_REF_SCAN agree', () => {
-    expect(hasRunResourceRef('has ${res:x}')).toBe(true);
-    expect(hasRunResourceRef('none ${var:x}')).toBe(false);
-    RES_REF_SCAN.lastIndex = 0;
-    expect(RES_REF_SCAN.exec('${res:my-name}')?.[1]).toBe('my-name');
   });
 
   it.each(['', 'ordinary prompt', '${res:report}'])(

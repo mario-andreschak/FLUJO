@@ -18,10 +18,6 @@ export function buildToolInputShape(schema: unknown): ToolInputShape {
   return buildOwnedToolInputShape(schema);
 }
 
-export function jsonSchemaToZodShape(schema: unknown): Record<string, z.ZodType> {
-  return buildToolInputShape(schema).shape;
-}
-
 /** Preserve the original fallback description rendering and provider contract. */
 export function embedSchemaInDescription(description: string, fallbackSchema: JsonSchema | undefined): string {
   if (!fallbackSchema) return description;

@@ -227,7 +227,7 @@ describe('subflow recovery coordinator', () => {
 
     invocation.status = 'folded';
     invocation.foldedAt = Date.now();
-    invocation.foldReceipt = { version: 1, id: 'inv-family:fold:v1', action: 'NEXT', presentation: 'separate', messageIds: [] };
+    invocation.foldReceipt = { version: 1, id: 'inv-family:fold:v1', action: 'NEXT', messageIds: [] };
     await expect(getSubflowRecoveryOptions('parent')).resolves.toMatchObject({
       hasRecoverableFamily: true, incompleteSiblingCount: 0, canRetryBranch: true, canRetrySiblings: false,
     });

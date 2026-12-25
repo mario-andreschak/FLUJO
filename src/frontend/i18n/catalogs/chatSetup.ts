@@ -159,5 +159,3 @@ export const chatSetupMessageRows = {
   'chat.setup.agentNotSaved': ['The agent was not saved. Try again.', 'El agente no se guardó. Inténtalo de nuevo.', 'Der Agent wurde nicht gespeichert. Versuche es noch einmal.', 'L’agent n’a pas été enregistré. Réessayez.', 'L’agente non è stato salvato. Riprova.', 'O agente não foi salvo. Tente de novo.', '智能体未保存。请重试。'],
   'chat.setup.openAgent': ['Open the agent', 'Abrir el agente', 'Agent öffnen', 'Ouvrir l’agent', 'Apri l’agente', 'Abrir o agente', '打开智能体'],
 } satisfies Record<string, MessageRow>;
-
-export default chatSetupMessageRows;

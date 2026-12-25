@@ -1,10 +1,5 @@
 import { Node, Edge } from '@xyflow/react';
 
-export interface HistoryEntry {
-  nodes: FlowNode[];
-  edges: Edge[];
-}
-
 export interface FlowNode extends Node {
   data: {
     label: string;
@@ -91,12 +86,3 @@ export interface Flow {
 }
 
 export type NodeType = 'start' | 'process' | 'finish' | 'mcp' | 'subflow' | 'resource' | 'signal' | 'trigger' | 'static' | 'human';
-
-export interface FlowContextType {
-  flows: Flow[];
-  selectedFlow: Flow | null;
-  addFlow: (flow: Flow) => void;
-  updateFlow: (flow: Flow) => void;
-  deleteFlow: (id: string) => void;
-  selectFlow: (id: string) => void;
-}

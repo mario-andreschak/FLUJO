@@ -6,7 +6,6 @@ import { useShallow } from 'zustand/react/shallow';
 import type { McpAppFrameProps } from '@/frontend/components/Chat/McpAppFrame';
 import type { MeetingRecord } from '@/shared/types/meeting';
 import { createChatStore, type ChatStore } from '.';
-import { createAsking } from './asking';
 import { uploadedShare, type ChatPageState, type ChatWork, type OwnMessage } from './state';
 
 const ChatStoreContext = createContext<ChatStore | undefined>(undefined);
@@ -26,11 +25,6 @@ export function useChatActions(): ChatStore {
   if (!store) throw new Error('This part of the chat page needs a ChatStoreProvider around it.');
   return store;
 }
-
-const askingElsewhere = createAsking();
-
-/** Asks until there is an answer. Parts of the chat page that other pages use as well have no store there. */
-export const useAsk = () => useContext(ChatStoreContext)?.ask ?? askingElsewhere.ask;
 
 /** What a part shows. It is painted again only when this changes; a list or object of values is compared by its values. */
 export function useChatStore<Value>(select: (state: ChatPageState) => Value): Value {

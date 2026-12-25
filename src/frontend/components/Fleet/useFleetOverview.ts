@@ -4,11 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FleetEvent, FleetOverview, FleetProblem } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedCallback, useInterval, useTimeout } from '@/frontend/hooks/timing';
+import { useIsVisible } from '@/frontend/hooks/useIsVisible';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import type { ChangeTopic } from '@/shared/types/changes';
 import { FLEET_API, fleetRequest, made } from './api';
-import { usePageHidden } from './visibility';
 
 export type FleetLiveState = 'connecting' | 'live' | 'reconnecting';
 export type FleetEventListener = (event: FleetEvent) => void;
@@ -157,9 +157,9 @@ export function useFleetOverview(): FleetOverviewState {
 
   useUpToDate(SHOWN, refresh);
 
-  const hidden = usePageHidden();
+  const isVisible = useIsVisible();
   useEffect(() => {
-    if (hidden || typeof EventSource !== 'function') return undefined;
+    if (!isVisible || typeof EventSource !== 'function') return undefined;
     const after = lastEventId.current;
     const source = new EventSource(after ? `${FLEET_API.events}?after=${encodeURIComponent(after)}` : FLEET_API.events);
     source.onopen = () => {
@@ -184,7 +184,7 @@ export function useFleetOverview(): FleetOverviewState {
       attempts.current += 1;
     };
     return () => source.close();
-  }, [connection, hidden, refreshSoon]);
+  }, [connection, isVisible, refreshSoon]);
 
   useTimeout(() => {
     setRetryDelay(null);

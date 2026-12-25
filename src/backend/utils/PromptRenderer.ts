@@ -2,7 +2,7 @@ import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { createLogger } from '@/utils/logger';
-import { findBindings } from '@/utils/shared';
+import { findBindings } from '@/utils/shared/mcpBinding';
 import { resolveNonSecretGlobalVars } from '@/backend/utils/resolveGlobalVars';
 import { ExecutionExtensionError } from '@/backend/execution/extensions';
 import type { MCPNodeReference } from '@/backend/execution/flow/types';

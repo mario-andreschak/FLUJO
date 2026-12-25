@@ -65,10 +65,6 @@ jest.mock('@/backend/services/model/encryption', () => ({
   encryptApiKey: jest.fn(async (key: string) => `encrypted:${key}`),
   decryptApiKey: jest.fn(async (key: string) => key),
   resolveAndDecryptApiKey: jest.fn(async (key: string) => (key ? key.replace(/^encrypted:/, '') : null)),
-  isEncryptionConfigured: jest.fn(async () => true),
-  isUserEncryptionEnabled: jest.fn(async () => false),
-  setEncryptionKey: jest.fn(async () => ({ success: true })),
-  initializeDefaultEncryption: jest.fn(async () => true),
 }));
 
 import type OpenAI from 'openai';

@@ -4,8 +4,7 @@
  * jsdom computes no layout: `scrollHeight`/`clientHeight` are always 0 and
  * `scrollTop` is a no-op, so any scroll logic is untestable out of the box.
  * These helpers make the geometry configurable and `scrollTop` a real
- * read/write property, which is exactly what `useScrollRestoration`'s test has
- * been doing by hand — the scroll-nav suites reuse it from here.
+ * read/write property.
  */
 
 export interface ScrollGeometry {

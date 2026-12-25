@@ -130,11 +130,4 @@ export interface FleetProviderAdapter {
   setPower?(account: ProviderAccount, ref: FleetProviderMachineRef, options?: ProviderCallOptions): Promise<void>;
 }
 
-/** FLUJO needs about 2 GB to run comfortably and 4 GB to build projects; these are the sizes every provider offers. */
-export const FLEET_BASE_SIZES: Record<'small' | 'medium' | 'large', FleetMachineSize> = {
-  small: { cpus: 2, memoryGb: 4, diskGb: 20 },
-  medium: { cpus: 2, memoryGb: 8, diskGb: 20 },
-  large: { cpus: 4, memoryGb: 16, diskGb: 40 },
-};
-
 export const HOURS_PER_MONTH = 730;

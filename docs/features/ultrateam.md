@@ -185,7 +185,8 @@ The agent then names the program and the folder for that member.
   refused with what to write instead. The lead changes them with `factory_change_task {"gates": [...]}`. A task handed in as a Git commit goes back to its builder, who is told to hand
   in files.
 - FACTORY ends a test and everything it started at the time limit. On Windows it leaves alone
-  what a test that ended by itself left running; `testPrograms.ts` ends that. If the program
-  that runs a test hangs itself, `testRuns.ts` records the time limit.
+  what a test that ended by itself left running; `testPrograms.ts` ends that. A run from
+  before a restart that still counts as going well after its limit is started again: its
+  process number may belong to another program by then.
 - The board lives in the workspace's data folder under `ultrateam/<teamId>/`.
 - `npm run journey:team` checks it end to end with free local stand-in AIs.

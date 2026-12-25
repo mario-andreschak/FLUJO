@@ -330,8 +330,6 @@ export interface FlowSpecNode extends FlowSpecHumanFields {
    *  subflow, `isolatedPrompt` for a process node). Defaults to true; set false
    *  to forbid it. */
   allowCallerPrompt?: boolean;
-  /** @deprecated No-op compatibility field. Every Subflow handoff is queue-backed. */
-  allowCallerFanout?: boolean;
   /**
    * @deprecated Saved-spec compatibility only. A model creates jobs with repeated
    * handoff calls and supplies each job's brief through `task`.
@@ -362,16 +360,6 @@ export interface FlowSpecNode extends FlowSpecHumanFields {
    * secrets (distinct from `${global:VAR}`).
    */
   captureKv?: string;
-  /**
-   * subflow only (issue #359): result presentation mode for parallel subflows.
-   * - 'separate': each lane produces its own framed assistant message in the
-   *   parent conversation, carrying structured lane metadata (index, title, status).
-   * - 'joined': one framed message with joined outputs and failure summary.
-   * The low-level runtime keeps 'joined' when absent for backward compatibility;
-   * new-flow authoring surfaces persist 'separate' when this field is omitted.
-   * Only affects runs that actually produce more than one lane.
-   */
-  resultPresentation?: 'separate' | 'joined';
   /** Subflow child-conversation memory. `per-key` exposes a `sessionKey`
    *  argument on incoming handoff tools when the experiment is enabled. New-flow
    *  authoring surfaces persist `per-key` when omitted. */
@@ -979,11 +967,6 @@ export function compileFlowSpec(
         if (typeof specNode.allowCallerPrompt === 'boolean') {
           properties.allowCallerPrompt = specNode.allowCallerPrompt;
         }
-        // Opt-in agentic fan-out (issue #130 Phase 4): the routing model may pass
-        // the parallel target set via the handoff tool.
-        if (typeof specNode.allowCallerFanout === 'boolean') {
-          properties.allowCallerFanout = specNode.allowCallerFanout;
-        }
         if (isSubflowSessionScope(specNode.sessionScope)) {
           properties.sessionScope = specNode.sessionScope;
         } else {
@@ -994,14 +977,6 @@ export function compileFlowSpec(
         }
         if (typeof specNode.sessionKey === 'string' && specNode.sessionKey.trim()) {
           properties.sessionKey = specNode.sessionKey.trim();
-        }
-        // A single-child Subflow can still produce multiple lanes when its
-        // incoming Process queues repeated handoffs, so presentation belongs
-        // to every Subflow node rather than only legacy fan-out shapes.
-        // Per requirements: 'separate' is now the only/default behavior.
-        const resultPresentation = specNode.resultPresentation ?? 'separate';
-        if (resultPresentation === 'separate') {
-          properties.resultPresentation = 'separate';
         }
         // captureVariable (Tier 2c): save the subflow's folded output into a named run var.
         if (typeof specNode.captureVariable === 'string' && specNode.captureVariable.trim()) {
@@ -1604,9 +1579,9 @@ export function compileFlowSpec(
             warn('invalid-item-split', `Node "${key}": itemSplit "${String(specNode.itemSplit)}" is not valid (json-array | lines); using json-array.`, key);
           }
         }
-        if (specNode.sequential === true) properties.sequential = true;
         // Per-item runs reuse the parallel pool/join/error tuning.
         applyParallelTuning(specNode, properties);
+        if (specNode.sequential === true) properties.concurrencyLimit = 1;
       }
     }
 
@@ -1905,7 +1880,6 @@ export function flowToSpec(flow: Flow): FlowSpec {
         if (props.mapOverList === true) {
           specNode.mapOverList = true;
           if (props.itemSplit === 'json-array' || props.itemSplit === 'lines') specNode.itemSplit = props.itemSplit;
-          if (props.sequential === true) specNode.sequential = true;
           if (typeof props.concurrencyLimit === 'number' && props.concurrencyLimit > 0) specNode.concurrencyLimit = props.concurrencyLimit;
           if (typeof props.joinSeparator === 'string') specNode.joinSeparator = props.joinSeparator;
           if (props.errorStrategy === 'fail-fast' || props.errorStrategy === 'collect-all') specNode.errorStrategy = props.errorStrategy;
@@ -1936,15 +1910,11 @@ export function flowToSpec(flow: Flow): FlowSpec {
       if (typeof props.outputMode === 'string') specNode.outputMode = props.outputMode as FlowSpecNode['outputMode'];
       if (typeof props.promptTemplate === 'string' && props.promptTemplate) specNode.prompt = props.promptTemplate;
       if (props.allowCallerPrompt === true) specNode.allowCallerPrompt = true;
-      if (props.allowCallerFanout === true) specNode.allowCallerFanout = true;
       if (isSubflowSessionScope(props.sessionScope)) specNode.sessionScope = props.sessionScope;
       if (typeof props.sessionKey === 'string' && props.sessionKey.trim()) specNode.sessionKey = props.sessionKey.trim();
       if (typeof props.captureVariable === 'string' && props.captureVariable) specNode.captureVariable = props.captureVariable;
       if (typeof props.captureResource === 'string' && props.captureResource) specNode.captureResource = props.captureResource;
       if (typeof props.captureKv === 'string' && props.captureKv) specNode.captureKv = props.captureKv;
-      // Result presentation mode (issue #359): round-trip only the explicit 'separate'
-      // ('joined' is the default and stays implicit).
-      if (props.resultPresentation === 'separate') specNode.resultPresentation = 'separate';
     } else if (type === 'resource') {
       // Tier 3: round-trip the binding so AI-Improve never drops resource nodes.
       if (props.scope === 'run' && typeof props.runName === 'string' && props.runName) {

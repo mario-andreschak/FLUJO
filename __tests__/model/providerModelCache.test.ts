@@ -96,7 +96,6 @@ describe('provider model cache identities', () => {
       const fresh = jest.requireActual<typeof import('@/backend/services/model/cache')>('@/backend/services/model/cache').modelCache;
       freshFingerprint = fresh.credentialFingerprint(credential);
       expect(fresh.credentialFingerprint(credential)).toBe(freshFingerprint);
-      expect(fresh.getStats().totalEntries).toBe(0);
     });
     expect(freshFingerprint).toMatch(/^[a-f0-9]{64}$/);
     expect(freshFingerprint).not.toBe(currentFingerprint);
@@ -130,7 +129,6 @@ describe('provider model cache identities', () => {
     modelCache.get(identity);
     modelCache.set(identity, MODELS);
     modelCache.get(identity);
-    modelCache.clear(identity);
     modelCache.clearAll();
 
     expect(modelCache.credentialFingerprint(credential)).toBe(fingerprint);

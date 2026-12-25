@@ -82,10 +82,6 @@ export function reconcileConversationMcpSkills(
   emitChange();
 }
 
-export function clearConversationMcpSkills(conversationId: string): void {
-  if (skillsByConversation.delete(conversationId)) emitChange();
-}
-
 export function subscribeMcpSkillSession(listener: Listener): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);

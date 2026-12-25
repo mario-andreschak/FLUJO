@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import { useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { getPackageService, type PackageSelection, type ResolveResult } from '@/frontend/services/packages';
@@ -15,7 +15,7 @@ const idsOf = (parts: Part[] | undefined) => (parts ?? []).map(({ id }) => id);
 /** What a person puts into a package, and what comes along because it is needed. */
 export function usePackageContents(flowIds: readonly string[]) {
   const { t } = useI18n();
-  const parts = useLoaded(readParts, 'parts');
+  const parts = useReading('parts', readParts);
   const checking = useDoing();
   const [chosen, setChosen] = useState<Chosen>({ flowIds: [...flowIds], modelIds: [], mcpServerNames: [], plannedExecutionIds: [] });
   const newest = useLatest(chosen);

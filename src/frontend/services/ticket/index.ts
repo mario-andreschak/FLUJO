@@ -51,7 +51,6 @@ export function normalizeTicketPage(value: unknown): TicketPage {
 }
 
 class TicketService {
-  async countTickets(): Promise<number> { const body = await parse<{ count?: unknown }>(await fetch('/api/tickets?presence=1')); return typeof body?.count === 'number' && Number.isFinite(body.count) ? body.count : 0; }
   async listTickets(query: TicketQuery = {}): Promise<TicketPage> { const params = new URLSearchParams(); for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== '') params.set(key, String(value)); return normalizeTicketPage(await parse<unknown>(await fetch('/api/tickets?' + params.toString()))); }
   async getTicket(id: string): Promise<Ticket> { return parse<Ticket>(await fetch('/api/tickets/' + encodeURIComponent(id))); }
   async createTicket(input: CreateTicketInput): Promise<Ticket> { return parse<Ticket>(await fetch('/api/tickets', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })); }

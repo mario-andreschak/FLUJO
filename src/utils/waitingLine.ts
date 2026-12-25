@@ -103,6 +103,13 @@ export class WaitingLine {
     }
   }
 
+  /** For work that ends in another function than it begins: resolves on its turn with the call that gives the place back. */
+  take(request?: WaitRequest): Promise<() => void> {
+    return new Promise((resolve, reject) => {
+      this.run(() => new Promise<void>(resolve), request).catch(reject);
+    });
+  }
+
   private isHeldIn(place: HeldPlace | undefined): boolean {
     for (let held = place; held; held = held.outer) if (held.line === this) return true;
     return false;

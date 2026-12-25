@@ -2,7 +2,7 @@
 
 import { Alert, AlertTitle, Box, Stack, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
-import { Loaded } from '@/frontend/chat/setup/useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
 import { Fold, MainButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { InstallPreview } from '@/shared/types/package/install';

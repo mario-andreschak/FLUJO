@@ -97,9 +97,3 @@ export function armIdleToolServerSweep(): void {
   });
   log.info('Armed idle tool server sweep (every minute)');
 }
-
-/** Test-only: stop the sweep. */
-export function _stopIdleToolServerSweepForTests(): void {
-  global.__flujo_idle_tool_server_cron?.stop();
-  global.__flujo_idle_tool_server_cron = undefined;
-}

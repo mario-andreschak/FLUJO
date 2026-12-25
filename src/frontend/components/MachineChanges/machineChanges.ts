@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type { MachineChangeKind, MachineChangeView } from '@/shared/types/fleet';
 import { FLEET_API } from '@/frontend/components/Fleet/api';
 import { useLatest } from '@/frontend/hooks/useLatest';
+import { onReturn } from '@/frontend/hooks/useOnReturn';
 import { onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
 
 /** What linked machines' work changed in this workspace (#1926), read once for every mark a page shows. */
@@ -11,7 +12,7 @@ import { onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
 const NONE: readonly MachineChangeView[] = [];
 const UNDONE_EVENT = 'flujo:machine-change-undone';
 /** The person's own save settles a change, so the marks are read again after one. */
-const READ_AGAIN_ON = ['focus', 'flujo:models-changed', 'flujo:mcp-server-config-changed'] as const;
+const READ_AGAIN_ON = ['flujo:models-changed', 'flujo:mcp-server-config-changed'] as const;
 
 let changes = NONE;
 let latestRead = 0;
@@ -32,17 +33,19 @@ export async function refreshMachineChanges(): Promise<void> {
     const body = await response.json() as { changes?: unknown };
     if (read === latestRead && response.ok && Array.isArray(body.changes)) publish(body.changes as MachineChangeView[]);
   } catch {
-    // The next focus or page reads them again.
+    // The next return or page reads them again.
   }
 }
 
 function watch(): () => void {
   const read = () => { void refreshMachineChanges(); };
   READ_AGAIN_ON.forEach(name => window.addEventListener(name, read));
+  const stopReturns = onReturn(read);
   const stopWorkspace = onWorkspaceChanged(() => { publish(NONE); read(); });
   read();
   return () => {
     READ_AGAIN_ON.forEach(name => window.removeEventListener(name, read));
+    stopReturns();
     stopWorkspace();
     latestRead += 1;
     changes = NONE;

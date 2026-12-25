@@ -2,7 +2,7 @@
 // text and tool calls, and the decisions of this stretch of the run.
 import type { FlowDecision } from '@/utils/shared/decisionRules';
 import { TOOL_CALL_ACTION, type ErrorDetails, type SharedState } from '@/backend/execution/flow/types';
-import type { ModelMediaPart } from '@/shared/types/model/media';
+import { latestAssistantMedia } from './conversationMessages';
 
 /** Resuming after an approval starts a new logical run, so each response reports only its own stretch. */
 export function decisionsOfThisRun(sharedState: SharedState): FlowDecision[] | undefined {
@@ -94,14 +94,5 @@ export function runSuccessOutput(
   // to promote them into the parent run. Preserve the most recent assistant
   // artifact set instead; this also naturally prefers a later replacement over
   // an earlier draft without returning every historical attachment.
-  let outputMedia: ModelMediaPart[] | undefined;
-  for (let i = sharedState.messages.length - 1; i >= 0; i--) {
-    const message = sharedState.messages[i];
-    if (message.role === 'assistant' && message.media?.length) {
-      outputMedia = message.media;
-      break;
-    }
-  }
-
-  return { responseContent, toolCalls, outputMedia };
+  return { responseContent, toolCalls, outputMedia: latestAssistantMedia(sharedState.messages) };
 }

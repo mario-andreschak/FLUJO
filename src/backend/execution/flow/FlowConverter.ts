@@ -3,6 +3,7 @@ import { Flow, BaseNode } from './pocketflow';
 import type { Flow as ReactFlow, FlowNode } from '@/shared/types/flow/flow';
 import { StartNode, ProcessNode, MCPNode, FinishNode, SubflowNode, ResourceNode, SignalNode, StaticNode, HumanNode } from './nodes';
 import { createLogger } from '@/utils/logger';
+import { inTodaysForm } from '@/shared/utils/savedAgentForm';
 import {
   NodeParams,
   StartNodeParams,
@@ -39,7 +40,8 @@ export class FlowConverter {
   /**
    * Convert a React Flow to a Pocket Flow
    */
-  static convert(reactFlow: ReactFlow, options: FlowConverterOptions = {}): Flow {
+  static convert(savedFlow: ReactFlow, options: FlowConverterOptions = {}): Flow {
+    const reactFlow = inTodaysForm(savedFlow);
     log.info('Converting React Flow to Pocket Flow', {
       flowName: reactFlow.name,
       nodeCount: reactFlow.nodes.length,

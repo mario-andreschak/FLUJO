@@ -5,7 +5,7 @@ import { SetupSheetOfChat } from '@/frontend/chat/setup/SetupSheet';
 import { useChatActions } from '@/frontend/chat/store/react';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 import { useTyping } from '@/frontend/chat/setup/useTyping';
-import type { ProjectInfo } from '@/frontend/hooks/useProjects';
+import type { ProjectInfo } from '@/frontend/chat/setup/projects';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';

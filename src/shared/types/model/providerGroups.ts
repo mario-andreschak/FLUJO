@@ -31,8 +31,3 @@ export function groupProviderProfiles<T extends { id: string }>(profiles: readon
 export function providerMark(label: string): string {
   return (label.match(/[a-z0-9]+/gi) ?? []).slice(0, 2).map(part => part[0]).join('').toUpperCase();
 }
-
-/** One accent per vendor so marks are recognizable at a glance. */
-export const PROVIDER_GROUP_COLORS: Readonly<Record<ProviderGroupId, string>> = {
-  openai: '#10a37f', anthropic: '#c96442', google: '#4285f4', gateway: '#7c4dff', local: '#546e7a', other: '#8d6e63',
-};

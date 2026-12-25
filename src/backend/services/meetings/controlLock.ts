@@ -2,11 +2,12 @@ import { createHash } from 'crypto';
 
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { workspaceCacheKey } from '@/utils/workspace';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 declare global {
   // Next development bundles can instantiate this module more than once. A
   // process-global promise chain complements the cross-process workspace lock.
-  var __flujo_meeting_control_locks: Map<string, Promise<void>> | undefined;
+  var __flujo_meeting_control_locks: Map<string, Promise<unknown>> | undefined;
 }
 
 const controlLocks = global.__flujo_meeting_control_locks
@@ -18,24 +19,13 @@ function meetingControlLockId(meetingId: string): string {
 }
 
 /** Serialize all authoritative snapshot/event mutations for one meeting. */
-export async function withMeetingControlLock<T>(
+export function withMeetingControlLock<T>(
   meetingId: string,
   task: () => Promise<T>,
 ): Promise<T> {
-  const key = workspaceCacheKey('meeting-runtime', meetingId);
-  const predecessor = controlLocks.get(key) ?? Promise.resolve();
-  let release!: () => void;
-  const current = new Promise<void>((resolve) => { release = resolve; });
-  const tail = predecessor.catch(() => undefined).then(() => current);
-  controlLocks.set(key, tail);
-  await predecessor.catch(() => undefined);
-  try {
-    return await withWorkspaceRuntimeLock(meetingControlLockId(meetingId), async (lock) => {
+  return oneAfterTheOther(controlLocks, workspaceCacheKey('meeting-runtime', meetingId), () =>
+    withWorkspaceRuntimeLock(meetingControlLockId(meetingId), async (lock) => {
       await lock.assertOwned();
       return task();
-    });
-  } finally {
-    release();
-    if (controlLocks.get(key) === tail) controlLocks.delete(key);
-  }
+    }));
 }

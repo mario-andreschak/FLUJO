@@ -5,7 +5,7 @@ import { flowService } from '@/frontend/services/flow';
 import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
-import type { ProjectAction, ProjectInfo } from '@/frontend/hooks/useProjects';
+import type { ProjectAction, ProjectInfo } from './projects';
 import { shownServerName } from '@/frontend/utils/shownServerName';
 import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 import type { ChatSetup } from '@/shared/types/chatPage';

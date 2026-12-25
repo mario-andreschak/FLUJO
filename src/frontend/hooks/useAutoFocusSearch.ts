@@ -88,5 +88,3 @@ export function useAutoFocusSearch(
 
   return ref;
 }
-
-export default useAutoFocusSearch;

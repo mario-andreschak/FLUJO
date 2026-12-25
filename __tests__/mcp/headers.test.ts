@@ -3,7 +3,6 @@ import {
   isGlobalBinding,
   isMaskedHeaderValue,
   normalizeHeaderValue,
-  flattenHeaders,
   maskServerHeaders,
   hydrateMaskedHeaders,
 } from '@/utils/mcp/headers';
@@ -53,20 +52,6 @@ describe('normalizeHeaderValue', () => {
   it('infers isSecret from the key for the legacy plain-string form', () => {
     expect(normalizeHeaderValue('Bearer x', 'Authorization')).toEqual({ value: 'Bearer x', isSecret: true });
     expect(normalizeHeaderValue('123', 'X-SAP-Client')).toEqual({ value: '123', isSecret: false });
-  });
-});
-
-describe('flattenHeaders', () => {
-  it('flattens both forms to a plain string map', () => {
-    const headers: Record<string, MCPHeaderValue> = {
-      'Authorization': { value: 'Bearer x', metadata: { isSecret: true } },
-      'X-SAP-Client': '100',
-    };
-    expect(flattenHeaders(headers)).toEqual({ 'Authorization': 'Bearer x', 'X-SAP-Client': '100' });
-  });
-
-  it('returns an empty object for undefined', () => {
-    expect(flattenHeaders(undefined)).toEqual({});
   });
 });
 

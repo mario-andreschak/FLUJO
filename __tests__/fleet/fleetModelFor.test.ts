@@ -16,11 +16,12 @@ jest.mock('@/backend/services/model', () => ({
   },
 }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: {} }));
-jest.mock('@/backend/services/fleet/stateFile', () => ({
+jest.mock('@/backend/services/fleet/store', () => ({
+  ...jest.requireActual<object>('@/backend/services/fleet/store'),
   readFleetState: async () => structuredClone(store.relay),
-  updateFleetState: async (_name: string, _fallback: unknown, change: (state: unknown) => { state: typeof store.relay; result: unknown }) => {
-    const { state, result } = change(structuredClone(store.relay));
-    store.relay = state;
+  updateFleetState: async (_name: string, _fallback: unknown, change: (state: unknown) => { value: typeof store.relay; result: unknown }) => {
+    const { value, result } = change(structuredClone(store.relay));
+    store.relay = value;
     return result;
   },
 }));

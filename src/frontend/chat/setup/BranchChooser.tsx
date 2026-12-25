@@ -10,7 +10,7 @@ import {
   type ProjectAction,
   type ProjectGitInfo,
   type ProjectInfo,
-} from '@/frontend/hooks/useProjects';
+} from './projects';
 import { Failed } from './Failed';
 import { folderAt, folderOf, isSamePath, projectOf, type Folder } from './folders';
 import { useSetupServices } from './services';

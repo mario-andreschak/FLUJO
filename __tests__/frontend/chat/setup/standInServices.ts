@@ -1,4 +1,4 @@
-import type { ProjectGitInfo, ProjectInfo } from '@/frontend/hooks/useProjects';
+import type { ProjectGitInfo, ProjectInfo } from '@/frontend/chat/setup/projects';
 import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import type { Model } from '@/shared/types/model';
 import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';

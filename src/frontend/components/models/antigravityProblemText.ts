@@ -1,4 +1,4 @@
-import type { TranslationValues, Translator } from '@/frontend/i18n/core';
+import type { TranslationValues } from '@/frontend/i18n/core';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import {
   ANTIGRAVITY_CLI_URL,
@@ -47,11 +47,4 @@ export function antigravityProblemWords({ code, message = '' }: AntigravityPanel
   const key = code === undefined ? undefined : KEYS.get(code);
   if (code === undefined || key === undefined) return undefined;
   return { key, values: { minimum: ANTIGRAVITY_MINIMUM_VERSION }, link: linkOf(code, message) };
-}
-
-/** The reason as one sentence, with any address written out. */
-export function antigravityProblemSentence(t: Translator, problem: AntigravityPanelProblem): string {
-  const words = antigravityProblemWords(problem);
-  if (!words) return problem.message ?? t('models.antigravitySignIn.failed');
-  return t(words.key, words.link ? { ...words.values, link: words.link } : words.values);
 }

@@ -139,22 +139,6 @@ export const PERSONA_MEMORY_TOOL_DEFINITIONS: Record<PersonaMemoryToolName, Tool
   },
 };
 
-export const PERSONA_MEMORY_MAINTENANCE_COMMIT_DEFINITION: ToolDefinition = {
-  name: PERSONA_MEMORY_MAINTENANCE_COMMIT_TOOL,
-  description: 'Validate and commit the bounded memory-candidate envelope captured by the preceding maintenance extractor.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      candidate_variable: {
-        type: 'string',
-        description: 'Run-scoped variable containing the extractor output. Persona identity and evidence are supplied by trusted orchestration.',
-      },
-    },
-    required: ['candidate_variable'],
-    additionalProperties: false,
-  },
-};
-
 export interface PersonaMemoryGatewayContext {
   personaAttribution?: PersonaAttribution;
   executionAuthority?: FlowExecutionAuthority;

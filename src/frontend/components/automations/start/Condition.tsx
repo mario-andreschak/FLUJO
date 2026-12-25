@@ -27,11 +27,11 @@ export default function Condition({ condition, onChange, flows }: ConditionProps
   const { t } = useI18n();
   const models = useModelChoices(condition !== null);
   const checkers: Checker[] = [
-    ...[...distinctModelNames(models.answer ?? [])].map(([id, name]) => ({ kind: 'llm-gate' as const, id, name })),
+    ...[...distinctModelNames(models.value ?? [])].map(([id, name]) => ({ kind: 'llm-gate' as const, id, name })),
     ...[...distinctFlowNames(flows)].map(([id, name]) => ({ kind: 'flow-gate' as const, id, name })),
   ];
   const checker = condition && checkers.find(({ kind, id }) => kind === condition.mode && id === checkerIdOf(condition));
-  const isGone = condition && checkerIdOf(condition) && !checker && (condition.mode === 'llm-gate' ? models.answer : flows.length > 0);
+  const isGone = condition && checkerIdOf(condition) && !checker && (condition.mode === 'llm-gate' ? models.value : flows.length > 0);
 
   return (
     <Stack useFlexGap spacing={1.5}>
@@ -55,7 +55,7 @@ export default function Condition({ condition, onChange, flows }: ConditionProps
             onChange={({ target }) => onChange({ ...condition, condition: target.value })}
           />
           <Autocomplete
-            loading={!models.answer && !models.isFailed}
+            loading={!models.value && !models.failure}
             noOptionsText={t('ui.list.nothingFound')}
             options={checkers}
             value={checker ?? null}
@@ -71,7 +71,7 @@ export default function Condition({ condition, onChange, flows }: ConditionProps
               <Field {...params} label={t('automations.start.checker')} error={isGone ? t('automations.start.checkerGone') : undefined} help={condition.mode === 'flow-gate' ? t('automations.start.checkerAgentHelp', AGENT_ANSWERS) : t('automations.start.checkerHelp')} />
             )}
           />
-          {models.isFailed && !models.answer && <NotRead onAgain={models.readAgain}>{t('models.error.description')}</NotRead>}
+          {Boolean(models.failure) && !models.value && <NotRead onAgain={models.readAgain}>{t('models.error.description')}</NotRead>}
           <NumberField
             label={t('automations.start.checksADay')}
             help={t('automations.start.checksADayHelp')}

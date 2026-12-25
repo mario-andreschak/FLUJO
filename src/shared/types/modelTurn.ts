@@ -107,8 +107,6 @@ export interface ModelTurnOutcomeRecord {
   outcome: Exclude<ModelDispatchOutcome, 'running'>;
 }
 
-export const MODEL_TURN_OUTCOME_MAX_BYTES = 1024;
-
 export function parseModelTurnOutcomeRecord(
   value: unknown,
   conversationId: string,

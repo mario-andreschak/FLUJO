@@ -1,37 +1,18 @@
-import { normalizeStartRestrictions } from '@/shared/types/plannedExecution';
+import { withStartRestrictions } from '@/shared/types/plannedExecution';
 
-describe('planned execution start restriction normalization', () => {
-  it('defaults new and legacy non-exclusive records to unrestricted', () => {
-    expect(normalizeStartRestrictions({})).toEqual({
-      startRestriction: 'unrestricted',
-      superExclusive: false,
-      emergency: false,
-    });
-    expect(normalizeStartRestrictions({ exclusive: false })).toEqual({
-      startRestriction: 'unrestricted',
-      superExclusive: false,
-      emergency: false,
-    });
-  });
+const old = (fields: Record<string, unknown>) => withStartRestrictions({ name: 'Report', ...fields });
 
-  it('preserves the historical combined behavior of legacy exclusive records', () => {
-    expect(normalizeStartRestrictions({ exclusive: true })).toEqual({
-      startRestriction: 'exclusive',
-      superExclusive: true,
-      emergency: false,
-    });
-  });
+it('names all restrictions of an automation that says nothing', () => {
+  const plain = { name: 'Report', startRestriction: 'unrestricted', superExclusive: false, emergency: false };
+  expect(old({})).toEqual(plain);
+  expect(old({ exclusive: false })).toEqual(plain);
+});
 
-  it('lets canonical fields override the legacy compatibility flag', () => {
-    expect(normalizeStartRestrictions({
-      exclusive: true,
-      startRestriction: 'singleton',
-      superExclusive: false,
-      emergency: true,
-    })).toEqual({
-      startRestriction: 'singleton',
-      superExclusive: false,
-      emergency: true,
-    });
-  });
+it('reads the one field of an older FLUJO as the two it stood for, and does not keep it', () => {
+  expect(old({ exclusive: true })).toEqual({ name: 'Report', startRestriction: 'exclusive', superExclusive: true, emergency: false });
+});
+
+it('believes the fields of today where both are there', () => {
+  expect(old({ exclusive: true, startRestriction: 'singleton', superExclusive: false, emergency: true }))
+    .toEqual({ name: 'Report', startRestriction: 'singleton', superExclusive: false, emergency: true });
 });

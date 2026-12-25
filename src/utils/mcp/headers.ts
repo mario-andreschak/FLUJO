@@ -31,17 +31,6 @@ export function normalizeHeaderValue(raw: MCPHeaderValue, key: string): { value:
   return { value: (raw as string) ?? '', isSecret: isSecretHeaderKey(key) };
 }
 
-/** Flatten headers to a plain string map (e.g. for external Claude/Cline config export). */
-export function flattenHeaders(headers?: Record<string, MCPHeaderValue>): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!headers) return out;
-  for (const [key, raw] of Object.entries(headers)) {
-    if (!key) continue;
-    out[key] = normalizeHeaderValue(raw, key).value;
-  }
-  return out;
-}
-
 /**
  * Replace secret, non-bound header values with {@link MASKED_API_KEY} before the config is
  * sent to the browser. Global-variable bindings are left intact (so the editor can show the

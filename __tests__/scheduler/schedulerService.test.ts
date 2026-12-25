@@ -262,10 +262,10 @@ describe('SchedulerService', () => {
   });
 
   it('normalizes legacy restrictions and lets canonical patches take precedence', async () => {
-    const created = await scheduler.create(scheduleInput({ exclusive: true }));
+    const created = await scheduler.create({ ...scheduleInput(), exclusive: true } as Parameters<typeof scheduler.create>[0]);
     expect(created.error).toBeUndefined();
+    expect(created.execution).not.toHaveProperty('exclusive');
     expect(created.execution).toMatchObject({
-      exclusive: true,
       startRestriction: 'exclusive',
       superExclusive: true,
       emergency: false,
@@ -277,7 +277,6 @@ describe('SchedulerService', () => {
     });
     expect(updated.error).toBeUndefined();
     expect(updated.execution).toMatchObject({
-      exclusive: true,
       startRestriction: 'unrestricted',
       superExclusive: false,
       emergency: false,

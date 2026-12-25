@@ -54,9 +54,6 @@ export const toolNodeBreakpointIds = (breakpoints: readonly string[] | undefined
     .filter(b => b.startsWith(TOOL_NODE_BREAKPOINT_PREFIX))
     .map(b => b.slice(TOOL_NODE_BREAKPOINT_PREFIX.length));
 
-export const hasAnyToolBreakpoint = (breakpoints: readonly string[] | undefined): boolean =>
-  (breakpoints ?? []).some(isToolBreakpoint);
-
 /**
  * The first tool call in `toolCalls` that an armed tool breakpoint matches, or
  * null when the batch should run without pausing. Returns the matched tool's

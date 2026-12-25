@@ -11,7 +11,7 @@ import { SetupServicesContext, useSetupServices } from '@/frontend/chat/setup/se
 import { SheetPages, useSheetPages } from '@/frontend/chat/setup/sheetPages';
 import { ConnectFailed } from '@/frontend/chat/setup/SignInPages';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import type { Loadable } from '@/frontend/chat/setup/useLoaded';
+import type { Reading } from '@/frontend/hooks/useReading';
 import { Field, ItemRow, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { modelService } from '@/frontend/services/model';
@@ -70,7 +70,7 @@ function OtherWay({ onAdded }: { onAdded: (id: string) => void }) {
 
 function Ways({ at, found, models, onAdded }: {
   at: AddPage;
-  found: Loadable<DetectedSubscription[]>;
+  found: Reading<DetectedSubscription[]>;
   models: readonly Model[];
   onAdded: (id: string) => void;
 }) {
@@ -136,7 +136,7 @@ export default function AddModelSheet({ at, signsIn, onClose, onSignedIn, ...way
   signsIn?: Model;
   onClose: () => void;
   onSignedIn: () => void;
-  found: Loadable<DetectedSubscription[]>;
+  found: Reading<DetectedSubscription[]>;
   models: readonly Model[];
   onAdded: (id: string) => void;
 }) {

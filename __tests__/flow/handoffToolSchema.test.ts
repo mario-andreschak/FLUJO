@@ -168,7 +168,7 @@ describe('ProcessNode.generateHandoffTools — queued Subflow jobs', () => {
 
     getFlowMock.mockResolvedValue({
       nodes: [
-        { id: 'sub-legacy', type: 'subflow', data: { properties: { allowCallerFanout: true } } },
+        { id: 'sub-legacy', type: 'subflow', data: { properties: { mapOverList: true } } },
         { id: 'sub-plain', type: 'subflow', data: { properties: {} } },
       ],
     });
@@ -318,9 +318,9 @@ describe('subflow collaboration defaults', () => {
     expect(state.subflowDetachedToolNameMap).toEqual({});
   });
 
-  it.each([undefined, 'handoff', 'tool', 'detached'])('offers all execution choices for saved mode %s without settings', async invocationMode => {
+  it('offers all execution choices without settings', async () => {
     const proc = makeProcessNode([{ edgeId: 'edge', nodeId: 'worker' }]);
-    getFlowMock.mockResolvedValue({ nodes: [{ id: 'worker', type: 'subflow', data: { properties: { invocationMode } } }] });
+    getFlowMock.mockResolvedValue({ nodes: [{ id: 'worker', type: 'subflow', data: { properties: {} } }] });
     const tools = await (proc as any).generateHandoffTools({ flowId: 'flow-1' } as SharedState);
     expect(tools.map((tool: any) => tool.name)).toEqual(expect.arrayContaining([
       'handoff_to_worker', 'call_subflow_worker', 'start_subflow_worker',

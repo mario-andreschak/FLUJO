@@ -12,8 +12,6 @@
  *   - ${var:NAME} resolution inside briefs,
  *   - caller jobs are not truncated by the legacy dynamic-fanout cap,
  *   - saveConversation honored PER LANE (defect 1) with brief-derived titles,
- *   - a caller-requested legacy parallelFlows set naming only unknown flows is
- *     a REAL error, not a silent empty success (defect 2),
  *   - a visit with no caller tasks is represented as a one-item queue.
  */
 
@@ -76,7 +74,7 @@ beforeEach(() => {
 describe('SubflowNode spawn-with-brief — caller tasks (issue #156)', () => {
   it('spawns one lane per caller task, all running the node subflowId, briefs as isolated prompts', async () => {
     const node = makeNode();
-    const params = makeParams({ subflowId: 'agent', allowCallerFanout: true, promptTemplate: 'DEFAULT' });
+    const params = makeParams({ subflowId: 'agent', promptTemplate: 'DEFAULT' });
     const shared = makeShared({
       handoffInput: { targetNodeId: 'sub-1', prompt: '', tasks: ['audit security', 'check cleanliness', 'assess reuse'] },
     });
@@ -97,7 +95,7 @@ describe('SubflowNode spawn-with-brief — caller tasks (issue #156)', () => {
 
   it('propagates the parent plannedExecutionId to EVERY spawned lane so they join the parent wave (#220)', async () => {
     const node = makeNode();
-    const params = makeParams({ subflowId: 'agent', allowCallerFanout: true });
+    const params = makeParams({ subflowId: 'agent' });
     const shared = makeShared({
       plannedExecutionId: 'exec-77',
       handoffInput: { targetNodeId: 'sub-1', prompt: '', tasks: ['task one', 'task two'] },
@@ -113,7 +111,7 @@ describe('SubflowNode spawn-with-brief — caller tasks (issue #156)', () => {
 
   it('appends each brief to the shared transcript in history inputMode', async () => {
     const node = makeNode();
-    const params = makeParams({ subflowId: 'agent', allowCallerFanout: true, inputMode: 'full-history' });
+    const params = makeParams({ subflowId: 'agent', inputMode: 'full-history' });
     const shared = makeShared({
       messages: [userMsg('explore the code')],
       handoffInput: { targetNodeId: 'sub-1', prompt: '', tasks: ['brief A', 'brief B'] },
@@ -127,7 +125,7 @@ describe('SubflowNode spawn-with-brief — caller tasks (issue #156)', () => {
     }
   });
 
-  it('accepts every caller task without an allowCallerFanout opt-in', async () => {
+  it('accepts every caller task', async () => {
     const node = makeNode();
     const params = makeParams({ subflowId: 'solo' });
     const shared = makeShared({
@@ -143,7 +141,7 @@ describe('SubflowNode spawn-with-brief — caller tasks (issue #156)', () => {
 
   it('normalizes a handoff with no tasks to a one-item queue', async () => {
     const node = makeNode();
-    const params = makeParams({ subflowId: 'agent', allowCallerFanout: true });
+    const params = makeParams({ subflowId: 'agent' });
     const shared = makeShared();
     const prep = await node.prep(shared, params);
     const exec = await node.execCore(prep);
@@ -170,7 +168,7 @@ describe('SubflowNode spawn-with-brief — caller tasks (issue #156)', () => {
 
   it('does not cap the total caller task queue', async () => {
     const node = makeNode();
-    const params = makeParams({ subflowId: 'agent', allowCallerFanout: true, promptTemplate: 'D' });
+    const params = makeParams({ subflowId: 'agent', promptTemplate: 'D' });
     const shared = makeShared({
       handoffInput: {
         targetNodeId: 'sub-1',
@@ -181,17 +179,6 @@ describe('SubflowNode spawn-with-brief — caller tasks (issue #156)', () => {
     const prep = await node.prep(shared, params);
 
     expect(prep.lanes).toHaveLength(40);
-  });
-
-  it('honors a caller-supplied concurrencyLimit for spawn lanes', async () => {
-    const node = makeNode();
-    const params = makeParams({ subflowId: 'agent', allowCallerFanout: true, promptTemplate: 'D', concurrencyLimit: 4 });
-    const shared = makeShared({
-      handoffInput: { targetNodeId: 'sub-1', prompt: '', tasks: ['a', 'b'], concurrencyLimit: 1 },
-    });
-    const prep = await node.prep(shared, params);
-
-    expect(prep.concurrencyLimit).toBe(1);
   });
 
   it.each([1, 3])('keeps the queue full with at most %i simultaneous child run(s)', async (limit) => {
@@ -223,7 +210,7 @@ describe('SubflowNode spawn-with-brief — caller tasks (issue #156)', () => {
 
   it('drops tasks (with a plain run) when the node has no subflowId', async () => {
     const node = makeNode();
-    const params = makeParams({ allowCallerFanout: true });
+    const params = makeParams({});
     const shared = makeShared({
       handoffInput: { targetNodeId: 'sub-1', prompt: '', tasks: ['a'] },
     });
@@ -254,7 +241,6 @@ describe('SubflowNode spawn-with-brief — author briefs (spawnBriefs)', () => {
     const params = makeParams({
       subflowId: 'agent',
       promptTemplate: 'D',
-      allowCallerFanout: true,
       spawnBriefs: ['author1', 'author2'],
     });
     const shared = makeShared({
@@ -340,26 +326,7 @@ describe('SubflowNode lane persistence (issue #156 defect 1)', () => {
   });
 });
 
-describe('SubflowNode caller fan-out resolving empty is an error (issue #156 defect 2)', () => {
-  it('fails loudly when EVERY caller-requested legacy parallelFlows id is unknown', async () => {
-    const node = makeNode();
-    const params = makeParams({ subflowId: 'agent', promptTemplate: 'D', allowCallerFanout: true });
-    const shared = makeShared({
-      handoffInput: {
-        targetNodeId: 'sub-1',
-        prompt: '',
-        parallelFlows: ['missing-security-audit', 'missing-cleanliness'],
-      },
-    });
-    const prep = await node.prep(shared, params);
-    const exec = await node.execCore(prep);
-
-    expect(prep.laneResolutionError).toContain('missing-security-audit');
-    expect(exec.success).toBe(false);
-    expect(exec.error).toContain('None of the requested parallel flows exist');
-    expect(runFlowMock).not.toHaveBeenCalled();
-  });
-
+describe('SubflowNode fan-out resolving empty', () => {
   it('keeps the clean-empty fold for a VAR-driven fan-out that resolves to nothing (unchanged semantics)', async () => {
     const node = makeNode();
     const params = makeParams({ subflowId: 'solo', promptTemplate: 'D', parallelSubflowIdsVar: 'TARGETS' });

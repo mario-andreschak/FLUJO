@@ -5,6 +5,7 @@ import type { NativeVoiceTransport } from '@/vendor/avatar/client/nativeVoiceTra
 import { bindPhoneHostRequests, initializeWorkspaceSelection, readWorkspacePageRequest, setSelectedWorkspace, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
 import { createPhoneVoiceTransport, readPhoneVoiceSession, unavailablePhoneVoiceTransport, type PhoneVoiceSession } from './AvatarWorld/phoneVoiceTransport';
 import { useInterval } from '@/frontend/hooks/timing';
+import { onReturn } from '@/frontend/hooks/useOnReturn';
 
 const PhoneHostContext = createContext<NativeVoiceTransport | null>(null);
 export const usePhoneHostVoice = () => useContext(PhoneHostContext);
@@ -70,10 +71,10 @@ function AdmittedPhoneHost({ children, fallback }: { children: ReactNode; fallba
     const visible = () => { if (!document.hidden) void refresh(); };
     void refresh();
     recheck.current = visible;
-    window.addEventListener('focus', visible); document.addEventListener('visibilitychange', visible);
+    const stopReturns = onReturn(visible);
     return () => {
       disposed = true; generation++; lookup?.abort(); retire(); recheck.current = undefined;
-      window.removeEventListener('focus', visible); document.removeEventListener('visibilitychange', visible);
+      stopReturns();
     };
   }, [retry]);
   useInterval(() => recheck.current?.(), 15000);

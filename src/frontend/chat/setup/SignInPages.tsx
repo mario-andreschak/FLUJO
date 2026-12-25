@@ -12,7 +12,7 @@ import { answererOfAi, type Answerer } from './answerers';
 import { Failed } from './Failed';
 import { useSetupServices } from './services';
 import { useDoing } from './useDoing';
-import { useLoaded } from './useLoaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
 
 interface SignInProps {
@@ -62,7 +62,7 @@ export function ConnectFailed({ reason }: { reason?: string }) {
 export function ClaudeSignIn({ onConnected }: SignInProps) {
   const { t } = useI18n();
   const services = useSetupServices();
-  const computer = useLoaded(services.computer, 'computer');
+  const computer = useReading('computer', services.computer);
   const here = useSignInHere('claude-subscription', onConnected);
   const installing = useDoing();
   const [isInstalled, setIsInstalled] = useState(false);
@@ -120,12 +120,12 @@ export function ClaudeSignIn({ onConnected }: SignInProps) {
 export function ChatGptSignIn({ onConnected }: SignInProps) {
   const { t } = useI18n();
   const services = useSetupServices();
-  const computer = useLoaded(services.computer, 'computer');
+  const computer = useReading('computer', services.computer);
   const here = useSignInHere('codex', onConnected);
   return (
     <div className={styles.sheet}>
       <Typography>{t('chat.connect.chatgptCommand')}</Typography>
-      {computer.value || computer.failed
+      {computer.value || computer.failure
         ? <Command command={computer.value?.codexLogin ?? commands.codex} />
         : <Typography role="status" color="textSecondary">{t('common.loading')}</Typography>}
       <ConnectFailed reason={here.connecting.failed} />
@@ -140,10 +140,10 @@ export function ChatGptSignIn({ onConnected }: SignInProps) {
 export function GoogleSignIn({ onConnected }: SignInProps) {
   const { t } = useI18n();
   const { checkGoogleSignIn } = useSetupServices();
-  const checked = useLoaded(useCallback(() => checkGoogleSignIn().then(
+  const checked = useReading('google', () => checkGoogleSignIn().then(
     (): AntigravityAccountStatus => ({ kind: 'signed_in' }),
     (error: unknown): AntigravityAccountStatus => ({ kind: 'failed', error }),
-  ), [checkGoogleSignIn]), 'google');
+  ));
   const status = checked.value && !checked.isReadingAgain ? checked.value : { kind: 'loading' as const };
   const here = useSignInHere('antigravity-cli', onConnected);
   return (

@@ -20,6 +20,7 @@ import { writeFileAtomic } from '@/utils/storage/backend';
 import { encryptWithPassword, decryptWithPassword } from '@/utils/encryption/secure';
 import { getDataDir } from '@/utils/paths';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace, isValidWorkspaceName, runWithWorkspace } from '@/utils/workspace';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 export type ServerTaskStatus = 'working' | 'input_required' | 'completed' | 'failed' | 'cancelled';
 export interface ServerTaskMetadata {
@@ -245,9 +246,8 @@ export class ServerTaskStore {
     ledger.catch(() => { if (shared.snapshots.get(this.filename)?.ledger === ledger) shared.snapshots.delete(this.filename); });
     return ledger;
   }
-  private async transaction<T>(workspace: string, action: (ledger: Ledger) => Promise<T>): Promise<T> {
-    const previous = shared.chains.get(this.filename) ?? Promise.resolve();
-    const current = previous.catch(() => undefined).then(() => runWithWorkspace(DEFAULT_WORKSPACE, () =>
+  private transaction<T>(workspace: string, action: (ledger: Ledger) => Promise<T>): Promise<T> {
+    return oneAfterTheOther(shared.chains, this.filename, () => runWithWorkspace(DEFAULT_WORKSPACE, () =>
       withWorkspaceRuntimeLock('mcp-server-tasks', lock => runWithWorkspace(workspace, async () => {
         await lock.assertOwned();
         const ledger = await this.read();
@@ -280,9 +280,6 @@ export class ServerTaskStore {
         if (remaining?.size === 0) shared.settled.delete(this.filename);
         return action(ledger);
       }))));
-    shared.chains.set(this.filename, current);
-    try { return await current; }
-    finally { if (shared.chains.get(this.filename) === current) shared.chains.delete(this.filename); }
   }
   private async seal(task: TaskRecord, payload: TaskPayload): Promise<string> {
     const serialized = plainJson({ format: 'flujo-server-task-v1', taskId: task.taskId,

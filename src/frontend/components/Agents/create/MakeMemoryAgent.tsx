@@ -4,7 +4,8 @@ import { useRef } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import { Loaded, type Loadable } from '@/frontend/chat/setup/useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import type { Reading } from '@/frontend/hooks/useReading';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
@@ -19,7 +20,7 @@ const suggestedApps = (template: PublicRole | undefined) => template?.suggestedA
 export interface MakeMemoryAgentProps {
   payload: PersonaCreationDraftPayload;
   isSaved: boolean;
-  templates: Loadable<PublicRole[]>;
+  templates: Reading<PublicRole[]>;
   /** Missing until it is known. */
   hasAi: boolean | undefined;
   appName: (server: string) => string;

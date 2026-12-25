@@ -94,8 +94,6 @@ import { recordFlujoNotice } from '../flujoControlMessage';
 import { publishNativeOriginalSession } from './nativeOriginalPublication';
 import { placeOfModel } from '@/backend/services/sharedValues/places';
 
-export { extractGeneratedImageParts } from './modelMedia';
-
 const log = createLogger('backend/flow/execution/handlers/ModelHandler'
   // , LOG_LEVEL.VERBOSE // override for the current file
 );

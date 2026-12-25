@@ -7,6 +7,7 @@ import type { MeetingEvent, MeetingParticipant, MeetingRecord } from '@/shared/t
 import type { StorageKey } from '@/shared/types/storage';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { isConversationDeleted } from '../../flow/cancellation';
 import { hasRegisteredRun, registerCancellableRun } from '../../flow/cancellationCoordinator';
@@ -39,14 +40,8 @@ declare global {
 const lanes = globalThis.__flujoMeetingRooms ??= new Map();
 
 /** One change of a room after the other. While a meeting works its room is held, and nothing here waits for that. */
-function inLane<Value>(meetingId: string, work: () => Promise<Value>): Promise<Value> {
-  const key = workspaceCacheKey('meeting-room', meetingId);
-  const turn = (lanes.get(key) ?? Promise.resolve()).catch(() => undefined).then(() => outsideConversationExecutionLock(work));
-  lanes.set(key, turn);
-  const leave = () => { if (lanes.get(key) === turn) lanes.delete(key); };
-  turn.then(leave, leave);
-  return turn;
-}
+const inLane = <Value>(meetingId: string, work: () => Promise<Value>): Promise<Value> =>
+  oneAfterTheOther(lanes, workspaceCacheKey('meeting-room', meetingId), () => outsideConversationExecutionLock(work));
 
 const roomOfWork = (meetingId: string): SharedState | undefined =>
   hasRegisteredRun(meetingId) ? getConversationStates().get(meetingId) : undefined;
@@ -251,8 +246,11 @@ export function showTurnInRoom(
 
 const looked = new Set<string>();
 
-/** Makes the rooms of meetings from before, and brings those up to date that missed something, one after the other. */
-export function bringOldRooms(): void {
+/**
+ * Once, for the meetings from before, one after the other: puts wrong dates right, makes the rooms that are not there
+ * yet and brings those up to date that missed something.
+ */
+export function lookAfterOldMeetings(putDateRight: (meetingId: string) => Promise<void>): void {
   const workspace = workspaceCacheKey('meeting-rooms');
   if (looked.has(workspace)) return;
   looked.add(workspace);
@@ -262,7 +260,10 @@ export function bringOldRooms(): void {
       return;
     }
     const chats = await openConversationIndex();
-    for (const { id, mode, lastEventSeq } of await listMeetings()) {
+    for (const { id, mode, lastEventSeq, completedAt, updatedAt } of await listMeetings()) {
+      if (completedAt !== undefined && completedAt !== updatedAt) {
+        await putDateRight(id).catch(error => log.warn(`The date of meeting ${id} could not be put right yet.`, error));
+      }
       if (mode === 'consult' || chats.get(id)?.meetingHeardUpTo === lastEventSeq) continue;
       await bringToRoom(id).catch(error => log.warn(`The chat of meeting ${id} could not be made yet.`, error));
     }

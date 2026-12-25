@@ -13,14 +13,6 @@ export type PlannedExecutionSortOption =
   | 'oldest'
   | 'last-run';
 
-export const PLANNED_EXECUTION_SORT_LABELS: Record<PlannedExecutionSortOption, string> = {
-  'name-asc': 'Name (A-Z)',
-  'name-desc': 'Name (Z-A)',
-  newest: 'Newest first',
-  oldest: 'Oldest first',
-  'last-run': 'Most recently run',
-};
-
 /** Status filters shown above the execution cards. */
 export type PlannedExecutionFilter =
   | 'all'
@@ -130,28 +122,4 @@ export function matchesPlannedExecutionSearch(
     execution.trigger.type,
     TRIGGER_TYPE_LABELS[execution.trigger.type],
   ].some((value) => value?.toLocaleLowerCase().includes(needle));
-}
-
-/** Human-readable state bucket used by the group-by-state view. */
-export function plannedExecutionStateGroup(
-  item: PlannedExecutionGroupingItem,
-): { key: string; label: string } {
-  if (item.status.running) return { key: 'state:running', label: 'Running' };
-  if (
-    item.status.lastTriggerError ||
-    item.lastRun?.status === 'error' ||
-    item.lastRun?.status === 'needs_approval'
-  ) {
-    return { key: 'state:attention', label: 'Needs attention' };
-  }
-  if (!item.execution.enabled) return { key: 'state:disabled', label: 'Off' };
-  return { key: 'state:enabled', label: 'Active' };
-}
-
-/** Human-readable trigger bucket used by the group-by-trigger view. */
-export function plannedExecutionTriggerGroup(
-  item: PlannedExecutionGroupingItem,
-): { key: string; label: string } {
-  const type = item.execution.trigger.type;
-  return { key: `trigger:${type}`, label: TRIGGER_TYPE_LABELS[type] };
 }

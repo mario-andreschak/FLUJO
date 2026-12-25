@@ -9,6 +9,3 @@ export const PERSONA_MEMORY_GATEWAY_SERVER = 'flujo.persona-memory';
 
 /** Deterministic maintenance-only operation; never offered to a model. */
 export const PERSONA_MEMORY_MAINTENANCE_COMMIT_TOOL = 'validate_and_commit_candidates';
-
-/** Run-scoped handoff from the maintenance extractor Process to the commit node. */
-export const PERSONA_MEMORY_MAINTENANCE_OUTPUT_VARIABLE = 'persona_memory_candidates';

@@ -74,7 +74,6 @@ describe('SimpleFlowSpec', () => {
     expect(result.flow?.nodes.find((node) => node.type === 'subflow')?.data.properties)
       .toEqual(expect.objectContaining({
         subflowId: 'flow-review',
-        resultPresentation: 'separate',
         sessionScope: 'per-key',
       }));
   });

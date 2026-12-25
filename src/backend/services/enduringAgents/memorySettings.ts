@@ -72,11 +72,3 @@ export async function setMemorySettings(updates: Partial<MemorySettings>): Promi
     throw error;
   }
 }
-
-/**
- * Invalidate the settings cache (used by tests and admin operations).
- */
-export function invalidateMemorySettingsCache(): void {
-  const settingsKey = workspaceCacheKey('memory-settings');
-  settingsCache.delete(settingsKey);
-}

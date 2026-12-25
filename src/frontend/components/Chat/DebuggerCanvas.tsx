@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-    Box, Typography, List, ListItem, ListItemButton, ListItemText, Button, Paper, CircularProgress, Alert,
+    Box, Typography, List, ListItem, ListItemButton, ListItemText, Button, CircularProgress, Alert,
     Accordion, AccordionSummary, AccordionDetails, // Import Accordion components
     IconButton, Tooltip, Menu, MenuItem, ListItemIcon, Chip, alpha
 } from '@mui/material';
@@ -13,7 +13,7 @@ import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord';
 import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutlined';
 import DeleteSweepOutlinedIcon from '@mui/icons-material/DeleteSweepOutlined';
 import BuildOutlinedIcon from '@mui/icons-material/BuildOutlined';
-import { styled, useTheme } from '@mui/material/styles';
+import { useTheme } from '@mui/material/styles';
 import { ReactFlow, useNodesState, useEdgesState, Node, Edge, ReactFlowProvider } from '@xyflow/react'; // Import ReactFlow components
 import type { DebuggerStateView, DebuggerStepView } from '@/shared/types/execution/debuggerState';
 import { Flow } from '@/shared/types/flow'; // Import shared Flow type

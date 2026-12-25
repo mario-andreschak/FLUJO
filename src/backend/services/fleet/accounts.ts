@@ -12,7 +12,7 @@ import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { FleetError, isFleetError, problemFrom } from './errors';
 import { lastingWords } from './lastingWords';
 import { listLinks } from './links';
-import { readFleetFile, updateFleetFile } from './machineFiles';
+import { readFleetFile, updateFleetFile } from './store';
 import { adapterFor } from './providers';
 import type { ProviderAccount, ProviderCheckResult } from './providers/types';
 import { openFleetSecret, sealFleetSecret } from './sealing';
@@ -87,7 +87,7 @@ function checkFile(value: unknown): AccountsFile | null {
   return valid ? file as AccountsFile : null;
 }
 
-const emptyFile = (): AccountsFile => ({ version: 1, accounts: [] });
+const readAccounts = async (): Promise<AccountsFile> => await readFleetFile(FILE, checkFile) ?? { version: 1, accounts: [] };
 
 const accountIn = ({ accounts }: AccountsFile, id: string): StoredAccount | undefined =>
   accounts.find(({ accountId, formerIds }) => accountId === id || formerIds?.includes(id));
@@ -105,7 +105,7 @@ function viewOf(account: StoredAccount): FleetProviderAccountView {
 }
 
 export async function listAccountViews(): Promise<FleetProviderAccountView[]> {
-  const file = await readFleetFile(FILE, checkFile, emptyFile);
+  const file = await readAccounts();
   return file.accounts.map(viewOf);
 }
 
@@ -125,7 +125,7 @@ interface Settled { accountId: string; same: boolean }
 
 /** Which removed accounts were this one: known by their name or, where the provider gives none, by the machines this one has. */
 async function settleRemoved(account: ProviderAccount, identity: string | undefined): Promise<Settled[]> {
-  const { removed = [] } = await readFleetFile(FILE, checkFile, emptyFile);
+  const { removed = [] } = await readAccounts();
   const candidates = removed.filter(({ provider }) => provider === account.provider);
   if (candidates.length === 0) return [];
   const machines = await machinesByAccount();
@@ -201,7 +201,7 @@ function inBackground(accountId: string, read: Promise<unknown>): void {
  * (one read per account at a time); the answer never waits for it and says `reading` until the next overview read.
  */
 export async function accountViewsKeptFresh(now = Date.now()): Promise<FleetProviderAccountView[]> {
-  const { accounts } = await readFleetFile(FILE, checkFile, emptyFile);
+  const { accounts } = await readAccounts();
   if (accounts.length === 0) return [];
   const machines = await machinesByAccount();
   return accounts.map((account) => {
@@ -240,7 +240,7 @@ export function readAccountSoon(accountId: string): void {
 
 /** The account with its secret opened, and what it was opened from. */
 async function openStored(accountId: string): Promise<{ account: ProviderAccount; stored: StoredAccount }> {
-  const stored = accountIn(await readFleetFile(FILE, checkFile, emptyFile), accountId);
+  const stored = accountIn(await readAccounts(), accountId);
   if (!stored) {
     throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not connected here any more.', { action: 'Connect the account again: Machines, “…”, Cloud accounts.' });
   }
@@ -322,7 +322,7 @@ export async function saveAccount(request: FleetAccountRequest): Promise<FleetPr
   const settled = outcome.status === 'linked' ? await settleRemoved(account, outcome.result?.identity) : [];
   const sealedSecret = await sealFleetSecret(JSON.stringify(clean.secret));
   const now = new Date().toISOString();
-  const view = await updateFleetFile(FILE, checkFile, emptyFile, (file) => {
+  const view = await updateFleetFile(FILE, readAccounts, (file) => {
     const sameIdentity = file.accounts.find(({ provider, identity }) => provider === clean.provider
       && (clean.provider === 'docker' || (outcome.result?.identity !== undefined && identity === outcome.result.identity)));
     const stored: StoredAccount = {
@@ -389,7 +389,7 @@ async function readAndStore(accountId: string): Promise<FleetProviderAccountView
   const settled = outcome.status === 'linked' ? await settleRemoved(account, outcome.result?.identity ?? before.identity) : [];
   const now = new Date().toISOString();
   let different = false;
-  const view = await updateFleetFile(FILE, checkFile, emptyFile, (file) => {
+  const view = await updateFleetFile(FILE, readAccounts, (file) => {
     const stored = accountIn(file, accountId);
     if (!stored) throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not connected here any more.');
     if (stored.sealedSecret !== before.sealedSecret) return { value: file, result: viewOf(stored) };
@@ -405,7 +405,7 @@ async function readAndStore(accountId: string): Promise<FleetProviderAccountView
 /** Forgets an account and its key. Machines made with it stay. There is only one Docker, so nothing has to be found again. */
 export async function deleteAccount(accountId: string): Promise<void> {
   const machines = await machinesByAccount();
-  const isRemoved = await updateFleetFile(FILE, checkFile, emptyFile, (file) => {
+  const isRemoved = await updateFleetFile(FILE, readAccounts, (file) => {
     const account = file.accounts.find((candidate) => candidate.accountId === accountId);
     if (!account) return { value: file, result: false };
     const { provider, identity, formerIds = [] } = account;

@@ -38,27 +38,6 @@ export interface SafeBugContext {
   timestamp: string;
 }
 
-/**
- * The exact set of keys allowed on `SafeBugContext`. Used for server-side
- * sanitization (defense in depth): the backend rebuilds the context from these
- * keys only, so any extra field the client might send is dropped by construction.
- */
-export const SAFE_BUG_CONTEXT_KEYS: ReadonlyArray<keyof SafeBugContext> = [
-  'appVersion',
-  'installMode',
-  'os',
-  'browser',
-  'pageUrl',
-  'timestamp',
-];
-
-export interface EnhanceRequest {
-  modelId: string;
-  title: string;
-  description: string;
-  context?: unknown;
-}
-
 export interface EnhanceResult {
   /** Suggested issue title. */
   title: string;

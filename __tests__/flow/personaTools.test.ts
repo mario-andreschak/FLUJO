@@ -12,7 +12,7 @@ jest.mock('@/backend/services/enduringAgents', () => ({
   forgetMemory: jest.fn(),
   pinMemoryToCore: jest.fn(),
   promoteRunTodoToWorkItem: jest.fn(),
-  rememberMemory: (...args: unknown[]) => rememberMemoryMock(...args),
+  storeMemoryCandidate: (...args: unknown[]) => rememberMemoryMock(...args),
   searchPersonaMemory: (...args: unknown[]) => searchPersonaMemoryMock(...args),
   suggestBehaviorInstructionImprovement: (...args: unknown[]) => (
     suggestBehaviorInstructionImprovementMock(...args)
@@ -29,9 +29,8 @@ jest.mock('@/backend/services/enduringAgents/memoryKernel', () => ({
   correctMemory: jest.fn(),
   forgetMemory: jest.fn(),
   pinMemoryToCore: jest.fn(),
-  rememberMemory: (...args: unknown[]) => rememberMemoryMock(...args),
-  searchPersonaMemory: (...args: unknown[]) => searchPersonaMemoryMock(...args),
   storeMemoryCandidate: (...args: unknown[]) => rememberMemoryMock(...args),
+  searchPersonaMemory: (...args: unknown[]) => searchPersonaMemoryMock(...args),
   unpinMemoryFromCore: (...args: unknown[]) => unpinMemoryFromCoreMock(...args),
 }));
 

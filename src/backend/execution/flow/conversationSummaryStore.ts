@@ -6,7 +6,7 @@ import { conversationStateFile } from './conversationFiles';
 import { indexSavedConversation } from './conversationIndex';
 import type { SharedState } from './types';
 
-export type { ConversationStatus, ConversationSummary } from '@/shared/types/conversationSummary';
+export type { ConversationSummary } from '@/shared/types/conversationSummary';
 export { conversationSidebarTitle, summarizeConversation, withSummaryMessages } from './summarizeConversation';
 export { knownConversationSummaries, listConversationSummaries } from './conversationIndex';
 

@@ -85,10 +85,6 @@ The backend service is responsible for:
 - `encryptApiKey(apiKey)`: Encrypt an API key
 - `decryptApiKey(encryptedApiKey)`: Decrypt an API key
 - `resolveAndDecryptApiKey(encryptedApiKey)`: Resolve and decrypt an API key
-- `isEncryptionConfigured()`: Check if encryption is configured
-- `isUserEncryptionEnabled()`: Check if user encryption is enabled
-- `setEncryptionKey(key)`: Set the encryption key
-- `initializeDefaultEncryption()`: Initialize default encryption
 
 ### Completion Generation
 

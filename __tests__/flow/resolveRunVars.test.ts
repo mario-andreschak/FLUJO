@@ -9,7 +9,6 @@
 import {
   resolveDataTemplate,
   resolveRunVars,
-  hasRunVarRef,
   referencedRunVars,
   isValidRunVarName,
 } from '@/utils/shared/resolveRunVars';
@@ -98,11 +97,6 @@ describe('resolveRunVars — coexistence with ${global:...} and pills (crypto-fr
 });
 
 describe('resolveRunVars — helpers', () => {
-  it('hasRunVarRef detects references', () => {
-    expect(hasRunVarRef('a ${var:x} b')).toBe(true);
-    expect(hasRunVarRef('no refs')).toBe(false);
-    expect(hasRunVarRef(undefined)).toBe(false);
-  });
 
   it('referencedRunVars returns de-duplicated, trimmed names', () => {
     expect(referencedRunVars('${var:a} ${var: a } ${var:b}').sort()).toEqual(['a', 'b']);

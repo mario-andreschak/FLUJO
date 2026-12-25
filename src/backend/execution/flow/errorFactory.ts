@@ -1,10 +1,4 @@
-import { 
-  FlowError, 
-  ModelError, 
-  ToolError, 
-  NodeError, 
-  MCPError 
-} from './errors';
+import { FlowError, ModelError, ToolError, MCPError } from './errors';
 
 export const createModelError = (
   code: string,
@@ -33,21 +27,6 @@ export const createToolError = (
   message,
   toolName,
   toolArgs,
-  details
-});
-
-export const createNodeError = (
-  code: string,
-  message: string,
-  nodeId: string,
-  nodeType: string,
-  details?: Record<string, unknown>
-): NodeError => ({
-  type: 'node',
-  code,
-  message,
-  nodeId,
-  nodeType,
   details
 });
 

@@ -1,5 +1,5 @@
 import { assertClosedPullRequestsEndTheirChecks, assertRequiredCheckWorkflow } from './required-check-workflow.mjs';
-import { FULL_JOB_IDS as REQUIRED_JOB_IDS, FULL_CHECK_NAMES as REQUIRED_CHECK_NAMES, GATED_JOB_IDS, REQUIRED_CHECK_NAMES as MAIN_CHECK_NAMES, TEST_STAGES_IN_PARTS } from './verification-contract.mjs';
+import { FULL_JOB_IDS, FULL_CHECK_NAMES as REQUIRED_CHECK_NAMES, GATED_JOB_IDS, REQUIRED_CHECK_NAMES as MAIN_CHECK_NAMES, TEST_STAGES_IN_PARTS } from './verification-contract.mjs';
 import { CI_NODE_PROFILES } from './verify-ci-node.mjs';
 import { assertScannerWorkflowContract } from './scanner-workflow-contract.mjs';
 import { assertTestParts, isJoiningJob, isPartRun, partSteps } from './test-parts-contract.mjs';
@@ -1012,7 +1012,7 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
   if (!workflow || !Object.hasOwn(workflow.on, 'workflow_dispatch') || (!mainIntegration && (Object.hasOwn(workflow.on, 'pull_request') || Object.hasOwn(workflow.on, 'push')))) {
     throw new Error('Broad qualification must be explicitly dispatched; it cannot run on every PR or push.');
   }
-  for (const id of [...REQUIRED_JOB_IDS, ...GATED_JOB_IDS]) {
+  for (const id of [...FULL_JOB_IDS, ...GATED_JOB_IDS]) {
     const job = workflow.jobs[id];
     if (!job || (job.if !== undefined && !isJoiningJob(id, job)) || job['continue-on-error']) throw new Error(`Required job ${id} cannot be conditional or optional.`);
     for (const step of job.steps ?? []) {
@@ -1032,7 +1032,7 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
       throw new Error(`${id} must run each system to its end (fail-fast: false): otherwise one failure cancels the other system and hides what is wrong there.`);
     }
   }
-  const names = [...REQUIRED_JOB_IDS, 'verification'].flatMap((id) => {
+  const names = [...FULL_JOB_IDS, 'verification'].flatMap((id) => {
     const job = workflow.jobs[id];
     return job.strategy?.matrix?.os
       ? job.strategy.matrix.os.map((os) => job.name.replace('${{ matrix.os }}', os))
@@ -1100,7 +1100,7 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
   }
   const gate = workflow.jobs.verification;
   if (gate?.name !== 'verification' || gate.if !== (mainIntegration ? QUALIFICATION_IF : 'always()')
-      || JSON.stringify(gate.needs) !== JSON.stringify(mainIntegration ? [...REQUIRED_JOB_IDS, ...GATED_JOB_IDS] : [...REQUIRED_JOB_IDS, ...GATED_JOB_IDS, ...BROAD_ONLY_JOB_IDS])
+      || JSON.stringify(gate.needs) !== JSON.stringify(mainIntegration ? [...FULL_JOB_IDS, ...GATED_JOB_IDS] : [...FULL_JOB_IDS, ...GATED_JOB_IDS, ...BROAD_ONLY_JOB_IDS])
       || gate['continue-on-error'] || !gate.steps.some((step) => step.run?.includes('assertFullDependencyResults') && step.if === undefined && !step['continue-on-error'])) {
     throw new Error('The required verification check must evaluate every prerequisite even after failures.');
   }

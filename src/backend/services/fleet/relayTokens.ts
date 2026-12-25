@@ -3,7 +3,7 @@ import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { FleetError } from './errors';
 import { isFleetLoopbackRequest } from './internalAuth';
-import { readFleetState, updateFleetState } from './stateFile';
+import { readFleetState, updateFleetState } from './store';
 import { fleetProblemResponse } from './wire';
 
 const log = createLogger('backend/services/fleet/relayTokens');
@@ -15,7 +15,7 @@ const log = createLogger('backend/services/fleet/relayTokens');
  * The model or tool server keeps its token encrypted like any key.
  */
 
-const STATE = 'relay';
+const STATE = 'relay.json';
 const PREFIX = 'flujo-fleet-relay-';
 
 /**
@@ -38,7 +38,7 @@ interface StoredRelayToken {
   holder?: RelayTokenHolder;
 }
 
-export type RelayToken = Required<StoredRelayToken>;
+type RelayToken = Required<StoredRelayToken>;
 
 interface RelayState {
   tokens: StoredRelayToken[];
@@ -54,7 +54,7 @@ const heldBy = (entry: StoredRelayToken, machineId: string, holder: RelayTokenHo
   && entry.holder?.workspace === holder.workspace && entry.holder.kind === holder.kind && entry.holder.id === holder.id;
 
 function changeTokens(change: (tokens: StoredRelayToken[]) => StoredRelayToken[]): Promise<void> {
-  return updateFleetState<RelayState, void>(STATE, EMPTY, state => ({ state: { tokens: change(state.tokens) }, result: undefined }));
+  return updateFleetState<RelayState, void>(STATE, EMPTY, ({ tokens }) => ({ value: { tokens: change(tokens) }, result: undefined }));
 }
 
 /**
@@ -76,6 +76,11 @@ export async function withNewRelayToken<T>(machineId: string, holder: RelayToken
   }
   await changeTokens(tokens => tokens.filter(entry => entry.hash === hash || !heldBy(entry, machineId, holder)));
   return saved;
+}
+
+/** Whether what is saved here still has a key its relay accepts; unlinking a machine retires the keys, the models stay. */
+export async function hasRelayToken(machineId: string, holder: RelayTokenHolder): Promise<boolean> {
+  return (await readFleetState<RelayState>(STATE, EMPTY)).tokens.some(entry => heldBy(entry, machineId, holder));
 }
 
 /** Retires the token of `holder`, whose model or tool server is gone or points elsewhere now. */

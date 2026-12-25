@@ -13,7 +13,8 @@ import { FromMachine } from './FromMachine';
 import { useSetupServices } from './services';
 import { ChatGptSignIn, ClaudeSignIn, ConnectFailed, GoogleSignIn } from './SignInPages';
 import { useDoing } from './useDoing';
-import { Loaded, useLoaded } from './useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
 
 interface KeyConnection {
@@ -175,7 +176,7 @@ function KeyForm({ service, onConnected }: { service: KeyService; onConnected: (
 function LocalAis({ onConnected }: { onConnected: (answerer: Answerer) => void }) {
   const { t } = useI18n();
   const { localAis, connectLocal } = useSetupServices();
-  const loaded = useLoaded(localAis, 'local');
+  const loaded = useReading('local', localAis);
   const [chosen, setChosen] = useState<string>();
   const connecting = useDoing();
   const use = (name: string) => {

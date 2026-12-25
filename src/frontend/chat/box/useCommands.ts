@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
+import { v4 as uuidv4 } from 'uuid';
 import {
   createChatSlashCommands,
   GOAL_CONTROL_WORDS,
   type ChatSlashContext,
+  type ChatSlashServices,
 } from '@/frontend/components/Chat/chatSlashCommands';
 import {
   literalSlashText,
@@ -11,13 +13,28 @@ import {
   type SlashCommandNotice,
   type SlashCommandSpec,
 } from '@/frontend/components/Chat/slashCommands';
-import { chatSlashServices } from '@/frontend/components/Chat/useChatSlashCommands';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
+import { personasService } from '@/frontend/services/personas';
 import { workflowService } from '@/frontend/services/workflows';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { waitingMessages, withWords, type ChatContent, type ChatDraft } from '../store';
 import { useChatActions } from '../store/react';
+
+const chatSlashServices: ChatSlashServices = {
+  createGoal: (personaId, input) => personasService.createWorkItem(personaId, input),
+  getGoal: (personaId, workItemId) => personasService.getWorkItem(personaId, workItemId),
+  listGoals: (personaId) => personasService.listWorkItems(personaId),
+  requestCompaction: (conversationId) => chatService.requestCompaction(conversationId),
+  getChatGoal: (conversationId) => chatService.getChatGoal(conversationId),
+  setChatGoal: (conversationId, text) => chatService.setChatGoal(conversationId, text),
+  updateChatGoal: (conversationId, action) => chatService.updateChatGoal(conversationId, action),
+  clearChatGoal: (conversationId) => chatService.clearChatGoal(conversationId),
+  setChatUltracode: (conversationId, mode) => workflowService.setChatUltracode(conversationId, mode),
+  listWorkflows: (conversationId) => workflowService.listRuns(conversationId),
+  runWorkflowCommand: (conversationId, name, args) => workflowService.runCommand(conversationId, name, args),
+  newId: () => uuidv4(),
+};
 
 export interface CommandNote extends SlashCommandNotice {
   /** The box it stands above. */

@@ -82,13 +82,6 @@ export function resolveKvRefs(text: string, map: Record<string, string> | undefi
   });
 }
 
-/** True when `text` contains at least one `${kv:NAME}` reference. */
-export function hasKvRef(text: string | undefined | null): boolean {
-  if (typeof text !== 'string' || text.length === 0) return false;
-  KV_SCAN.lastIndex = 0;
-  return KV_SCAN.test(text);
-}
-
 /** Every RAW token referenced by `${kv:...}` in `text`, de-duplicated, trimmed. */
 export function referencedKvKeys(text: string | undefined | null): string[] {
   if (typeof text !== 'string' || text.length === 0) return [];

@@ -83,7 +83,7 @@ it.each([
 it.each([
   [409, new Error('Meeting already exists: mine')],
   [409, new UltrateamActionError('There is no AI called "big" here.', 409)],
-  [404, new Error('Participant flow f was not found.')],
+  [404, new Error('Origin conversation "chat-1" was not found.')],
   [400, new Error('Participant flow f has no Start node.')],
   [400, new Error('participants[0].name is required')],
   [400, new Error('Participant Persona jim is not ready.')],

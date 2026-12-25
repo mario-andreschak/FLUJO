@@ -271,7 +271,7 @@ The Storage API manages application storage, providing a simple interface for re
 
 #### Storage Keys
 
-The API accepts the preference keys of the `StorageKey` enum, for example `theme`, `speech_settings` (the settings of the workspace) and `selected_flow_id`.
+The API accepts the preference keys of the `StorageKey` enum, for example `theme` and `speech_settings` (the settings of the workspace).
 
 Keys that hold secrets or belong to a dedicated route (`models`, `mcp_servers`, `flows`, `global_env_vars`, `encryption_key`, `registry_account` and others in `RESERVED_INTERNAL_KEYS`) are refused with `400`. Use `/api/model`, `/api/mcp/servers`, `/api/flow`, `/api/env` and `/api/encryption/secure` instead; they hide stored secrets and check what is saved.
 

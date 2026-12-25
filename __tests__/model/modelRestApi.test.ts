@@ -36,10 +36,6 @@ jest.mock('@/backend/services/model/encryption', () => ({
   encryptApiKey: jest.fn(async (k: string) => `encrypted:${k}`),
   decryptApiKey: jest.fn(async (k: string) => k),
   resolveAndDecryptApiKey: jest.fn(async (k: string) => k),
-  isEncryptionConfigured: jest.fn(async () => true),
-  isUserEncryptionEnabled: jest.fn(async () => false),
-  setEncryptionKey: jest.fn(async () => ({ success: true })),
-  initializeDefaultEncryption: jest.fn(async () => true),
 }));
 
 const mockAdoptFirstModel = jest.fn(async (_model: unknown) => true);

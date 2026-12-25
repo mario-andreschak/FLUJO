@@ -86,13 +86,6 @@ export function resolveDataTemplate(
   });
 }
 
-/** True when `text` contains at least one `${var:NAME}` reference. */
-export function hasRunVarRef(text: string | undefined | null): boolean {
-  if (typeof text !== 'string' || text.length === 0) return false;
-  RUN_VAR_SCAN.lastIndex = 0;
-  return RUN_VAR_SCAN.test(text);
-}
-
 /** The NAMEs referenced by every `${var:NAME}` in `text`, de-duplicated, trimmed. */
 export function referencedRunVars(text: string | undefined | null): string[] {
   if (typeof text !== 'string' || text.length === 0) return [];

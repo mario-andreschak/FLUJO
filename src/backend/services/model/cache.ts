@@ -131,15 +131,6 @@ class ModelCache {
   }
 
   /**
-   * Clear cache for a specific provider
-   */
-  clear(target: ModelCacheTarget): void {
-    const key = this.getCacheKey(target);
-    const deleted = this.currentCache().delete(key);
-    log.debug('Cache cleared', { ...this.logIdentity(target), deleted });
-  }
-
-  /**
    * Clear all cached entries
    */
   clearAll(): void {
@@ -147,46 +138,6 @@ class ModelCache {
     const size = cache.size;
     cache.clear();
     log.debug('All cache cleared', { entriesCleared: size });
-  }
-
-  /**
-   * Get cache statistics
-   */
-  getStats(): { totalEntries: number; validEntries: number; expiredEntries: number } {
-    const cache = this.currentCache();
-    const totalEntries = cache.size;
-    let validEntries = 0;
-    let expiredEntries = 0;
-
-    for (const entry of cache.values()) {
-      if (this.isValid(entry)) {
-        validEntries++;
-      } else {
-        expiredEntries++;
-      }
-    }
-
-    return { totalEntries, validEntries, expiredEntries };
-  }
-
-  /**
-   * Clean up expired entries
-   */
-  cleanup(): void {
-    const cache = this.currentCache();
-    const keysToDelete: string[] = [];
-    
-    for (const [key, entry] of cache.entries()) {
-      if (!this.isValid(entry)) {
-        keysToDelete.push(key);
-      }
-    }
-
-    keysToDelete.forEach(key => cache.delete(key));
-    
-    if (keysToDelete.length > 0) {
-      log.debug('Cache cleanup completed', { expiredEntriesRemoved: keysToDelete.length });
-    }
   }
 }
 

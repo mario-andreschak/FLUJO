@@ -46,7 +46,7 @@ function state(): SharedState {
 }
 const params = (extra: Record<string, unknown> = {}): SubflowNodeParams => ({ id: 'sub', type: 'subflow', properties: {
   subflowId: 'child', inputMode: 'isolated', promptTemplate: 'work', spawnBriefs: ['first', 'second'], saveConversation: true,
-  resultPresentation: 'separate', ...extra,
+  ...extra,
 } } as SubflowNodeParams);
 function node() { const instance = new SubflowNode(); instance.successors = new Map([['NEXT', {} as SubflowNode]]); return instance; }
 let durable: SharedState | undefined;
@@ -81,7 +81,7 @@ it('folds the answers of 5,000 jobs once, and a stale failure changes nothing', 
 });
 
 it('joins answers of 70 million characters with a separator of any length', async () => {
-  const shared = state(), instance = node(), config = params({ joinSeparator: '-'.repeat(1_000_000), resultPresentation: 'joined' });
+  const shared = state(), instance = node(), config = params({ joinSeparator: '-'.repeat(1_000_000) });
   runMock.mockImplementation(async ({ prompt }) => ({ status: 'completed', outputText: prompt[0].repeat(35_000_000), sharedState: {} }));
   const prep = await instance.prep(shared, config), result = await instance.execCore(prep);
   await instance.post(prep, result, shared, config);
@@ -134,7 +134,7 @@ it.each(['before', 'after'] as const)('reconciles a %s-commit persistence failur
   const restored = structuredClone(durable!);
   FlowExecutor.conversationStates.set(restored.conversationId!, restored);
   const restoredPrep = await instance.prep(restored, config);
-  expect(restoredPrep.invocationId).toBe(prep.invocationId); expect(restoredPrep.resultPresentation).toBe('separate');
+  expect(restoredPrep.invocationId).toBe(prep.invocationId);
   const restoredResult = await instance.execCore(restoredPrep);
   await instance.post(restoredPrep, restoredResult, restored, config);
   expect(restored.messages).toHaveLength(3); expect(runMock).toHaveBeenCalledTimes(2);

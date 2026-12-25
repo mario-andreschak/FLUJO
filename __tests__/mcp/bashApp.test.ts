@@ -1,8 +1,5 @@
-import {
-  BASH_TERMINAL_APP_URI,
-  bashListResources,
-  bashReadResource,
-} from '@/backend/services/mcp/internal/bashResources';
+import { bashListResources, bashReadResource } from '../../mcp-servers/bash/src/resources';
+import { BASH_TERMINAL_APP_URI } from '../../mcp-servers/bash/src/tools';
 
 function terminalHtml(): string {
   const result = bashReadResource(BASH_TERMINAL_APP_URI);

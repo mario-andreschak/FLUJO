@@ -33,13 +33,13 @@ import {
   filesystemCallTool,
   _normalizeSlashDrivePathForTests,
   _setRipgrepExecutableForTests,
-} from '@/backend/services/mcp/internal/filesystemTools';
+} from '../../mcp-servers/filesystem/src/tools';
 import {
   filesystemListResources,
   isTouchedFileUri,
   readTouchedFileResource,
   _clearTouchedFilesForTests,
-} from '@/backend/services/mcp/internal/filesystemResources';
+} from '../../mcp-servers/filesystem/src/resources';
 
 const mockedRoots = loadServerRoots as jest.Mock;
 const mockedSpawn = spawn as jest.MockedFunction<typeof spawn>;

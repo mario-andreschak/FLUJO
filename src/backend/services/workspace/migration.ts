@@ -28,8 +28,6 @@ import {
 } from './migrationProgress';
 import { canonicalRealpath } from '@/utils/realpath';
 
-export { WORKSPACE_LAYOUT_VERSION } from './layoutVersion';
-
 const log = createLogger('backend/services/workspace/migration');
 const MARKER_FILE = '.workspace-layout.json';
 const LOCK_DIR = '.workspace-layout.lock';
@@ -112,31 +110,12 @@ type MigrationNarration = {
 
 let lastNarration: MigrationNarration[] = [];
 
-type FaultHook = (checkpoint: string) => void | Promise<void>;
-type MoveFaultHook = (checkpoint: string, source: string, destination: string) => void | Promise<void>;
-
-// Kept as compatibility exports for downstream tests/extensions. The direct
-// mover deliberately has no transactional checkpoints to inject faults into.
-export function _setWorkspaceMigrationFaultForTests(_hook?: FaultHook): void {}
-export function _setWorkspaceMigrationFastFaultForTests(_hook?: FaultHook): void {}
-export function _setWorkspaceMigrationMoveFaultForTests(_hook?: MoveFaultHook): void {}
-export function _setWorkspaceMigrationHeartbeatMsForTests(_value?: number): void {}
-export function _setWorkspaceMigrationMountInfoForTests(_value?: string): void {}
-
 export class WorkspaceMigrationConflictError extends Error {
   readonly code = 'WORKSPACE_MIGRATION_CONFLICT';
 }
 
-export class WorkspaceMigrationMarkerError extends Error {
-  readonly code = 'WORKSPACE_MIGRATION_MARKER';
-}
-
 export class WorkspaceMigrationLockedError extends Error {
   readonly code = 'WORKSPACE_MIGRATION_LOCKED';
-}
-
-export class WorkspaceMigrationUnsafePathError extends Error {
-  readonly code = 'WORKSPACE_MIGRATION_UNSAFE_PATH';
 }
 
 export class WorkspaceMigrationIncompleteError extends Error {
@@ -1006,8 +985,6 @@ export function migrateWorkspaceLayout(): Promise<WorkspaceLayoutMarker> {
   setWorkspaceLayoutPreparation(promise, migrateWorkspaceLayout);
   return promise;
 }
-
-export const ensureWorkspaceLayoutReady = migrateWorkspaceLayout;
 
 function browserStartUrl(): string {
   const configured = process.env.FLUJO_BROWSER_URL?.trim()

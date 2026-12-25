@@ -23,6 +23,7 @@ import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
 import { modelService, type DirectCompletionResult } from '@/backend/services/model';
 import { DIRECT_MODEL_CALLS_DISABLED_CODE, DIRECT_MODEL_CALLS_DISABLED_MESSAGE, isDirectModelCallsEnabled } from '@/backend/services/workspace/modelAccess';
 import type { ModelMediaPart } from '@/shared/types/model/media';
+import { latestAssistantMedia } from '@/backend/execution/flow/conversationMessages';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { projectLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
 import { latestTurnHasNoAnswer, NO_ANSWER_TEXT } from '@/backend/execution/flow/finishAnswer';
@@ -245,18 +246,9 @@ async function processChatCompletionInternal(
     content: result.outputText,
     tool_calls: options.callerTools ? undefined : result.toolCalls,
   };
-  let latestAssistantMedia: ModelMediaPart[] | undefined;
-  let latestModelUsage: FlujoChatMessage['usage'];
-  for (let index = result.messages.length - 1; index >= 0; index--) {
-    const message = result.messages[index];
-    if (message.role !== 'assistant') continue;
-    if (!latestAssistantMedia && message.media?.length) latestAssistantMedia = message.media;
-    if (!latestModelUsage && message.usage) latestModelUsage = message.usage;
-    if (latestAssistantMedia && latestModelUsage) break;
-  }
-  if (latestAssistantMedia?.length) {
-    responseMessage.media = latestAssistantMedia;
-  }
+  const latestModelUsage = result.messages.findLast(({ role, usage }) => role === 'assistant' && usage)?.usage;
+  const media = latestAssistantMedia(result.messages);
+  if (media) responseMessage.media = media;
 
   // Determine finish reason. Order matters: awaiting_tool_approval reports as a
   // plain stop (the frontend keys off status, not this reason).

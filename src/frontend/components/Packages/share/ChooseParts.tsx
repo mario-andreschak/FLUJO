@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { Alert, AlertTitle, Box, Checkbox, FormControlLabel, Stack, Typography } from '@mui/material';
-import { Loaded } from '@/frontend/chat/setup/useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
 import { Field, Fold, LongList, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ImportedMetadata } from '@/shared/types/package/package.import';

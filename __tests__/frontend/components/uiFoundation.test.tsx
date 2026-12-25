@@ -4,7 +4,6 @@ import '@testing-library/jest-dom';
 import { CssBaseline, IconButton, MenuItem, Switch } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
-import PageHeader from '@/frontend/components/shared/PageHeader';
 import {
   CutText,
   EmptyState,
@@ -68,17 +67,6 @@ describe('PageHead', () => {
     expect(heading).not.toContainElement(screen.getByRole('button', { name: 'Back to apps' }));
     expect(heading).not.toContainElement(screen.getByText('Draft'));
     expect(screen.getByRole('button', { name: 'Connect an app' })).toBeInTheDocument();
-  });
-});
-
-describe('PageHeader', () => {
-  it('has one heading in both forms, and the low form puts the description on its line', () => {
-    const { rerender } = renderUi(<PageHeader title="Models" description="Your AI" />);
-    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.getByText('Your AI')).toBeInTheDocument();
-    rerender(<ThemeProvider theme={createAppTheme('light')}><PageHeader title="Models" description="Your AI" compact /></ThemeProvider>);
-    expect(screen.getByRole('heading', { level: 1, name: 'Models' })).toBeInTheDocument();
-    expect(screen.getByText('Your AI').parentElement).toContainElement(screen.getByRole('heading', { level: 1 }));
   });
 });
 

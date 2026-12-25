@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { GATED_JOB_IDS, REQUIRED_JOB_IDS, REQUIRED_CHECK_NAMES } from './verification-contract.mjs';
+import { GATED_JOB_IDS, FULL_JOB_IDS, REQUIRED_CHECK_NAMES } from './verification-contract.mjs';
 import { assertScannerWorkflowContract } from './scanner-workflow-contract.mjs';
 import { evaluateWorkflowValue } from './github-expression.mjs';
 import { assertTestParts, isJoiningJob, isPartRun } from './test-parts-contract.mjs';
@@ -122,7 +122,7 @@ export function assertRequiredCheckWorkflow(workflow) {
       || !Object.hasOwn(events, 'workflow_dispatch') || Object.hasOwn(events, 'pull_request_target')) {
     throw new Error('Integration verification must run on all main-target PRs and main pushes, plus explicit dispatch.');
   }
-  const expectedJobs = [...REQUIRED_JOB_IDS, ...GATED_JOB_IDS, 'verification', 'persona-memory-profile'].sort();
+  const expectedJobs = [...FULL_JOB_IDS, ...GATED_JOB_IDS, 'verification', 'persona-memory-profile'].sort();
   if (JSON.stringify(Object.keys(workflow.jobs ?? {}).sort()) !== JSON.stringify(expectedJobs)) throw new Error('The genuine required jobs cannot be replaced or supplemented by status-only jobs.');
   for (const id of GATED_JOB_IDS) {
     const job = workflow.jobs[id];
@@ -131,7 +131,7 @@ export function assertRequiredCheckWorkflow(workflow) {
     }
   }
   if (workflow.permissions?.contents !== 'read' || Object.values(workflow.permissions).some(value => !['read', 'none'].includes(value))) throw new Error('Verification defaults must be read-only.');
-  const names = REQUIRED_JOB_IDS.flatMap(id => {
+  const names = FULL_JOB_IDS.flatMap(id => {
     const job = workflow.jobs[id];
     if (!job || (job.if !== undefined && !isJoiningJob(id, job)) || job['continue-on-error']) throw new Error('Real prerequisites must run and fail normally.');
     return job.strategy?.matrix?.os ? job.strategy.matrix.os.map(os => job.name.replace('${{ matrix.os }}', os))
@@ -140,7 +140,7 @@ export function assertRequiredCheckWorkflow(workflow) {
   if (JSON.stringify([...names, workflow.jobs.verification.name]) !== JSON.stringify(REQUIRED_CHECK_NAMES)) throw new Error('Actual job names must match all twelve active required contexts.');
   const gate = workflow.jobs.verification;
   if (gate.name !== 'verification' || gate.if !== '${{ !cancelled() }}' || gate['continue-on-error']
-      || JSON.stringify(gate.needs) !== JSON.stringify([...REQUIRED_JOB_IDS, ...GATED_JOB_IDS])
+      || JSON.stringify(gate.needs) !== JSON.stringify([...FULL_JOB_IDS, ...GATED_JOB_IDS])
       || !gate.steps?.some(step => step.run?.includes('assertFullDependencyResults') && step.if === undefined && !step['continue-on-error'])) throw new Error('Verification must fail closed over every real prerequisite, and end with its run instead of waiting for a machine: if: ${{ !cancelled() }}.');
   assertScannerWorkflowContract(workflow);
   assertTestParts(workflow);

@@ -17,7 +17,7 @@ it('keeps what an app said before when it does not answer again, and forgets it 
   expect(result.current.value?.tools).toHaveLength(1);
 
   tools.mockResolvedValue({ tools: [] });
-  act(() => result.current.readAgain());
+  await act(() => result.current.readAgain());
   await waitFor(() => expect(result.current.value?.tools).toHaveLength(0));
 
   tools.mockResolvedValue({ tools: [], error: 'No answer' });

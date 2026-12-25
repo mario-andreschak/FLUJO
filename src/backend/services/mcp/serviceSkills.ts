@@ -120,14 +120,6 @@ export async function getServerProxyCapabilities(host: McpSkillsHost, serverName
   return { skillsCapability, appsCapability };
 }
 
-export async function getServerSkillsCapability(
-  host: McpSkillsHost,
-  serverName: string,
-): Promise<McpSkillsExtensionCapability | undefined> {
-  const prepared = await prepareMcpSkillsClient(host, serverName);
-  return prepared.success ? prepared.data?.capability : undefined;
-}
-
 export async function listServerSkills(
   host: McpSkillsHost,
   serverName: string,

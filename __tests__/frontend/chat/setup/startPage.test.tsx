@@ -6,7 +6,7 @@ import type { SetupServices } from '@/frontend/chat/setup/services';
 import { readLastSetup } from '@/frontend/chat/setup/lastSetup';
 import { NEW_CHAT } from '@/frontend/chat/store';
 import StorageContext from '@/frontend/contexts/StorageContext';
-import type { ProjectInfo } from '@/frontend/hooks/useProjects';
+import type { ProjectInfo } from '@/frontend/chat/setup/projects';
 import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import { ticketService } from '@/frontend/services/ticket';
 import type { ChatSetup } from '@/shared/types/chatPage';

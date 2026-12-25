@@ -1,4 +1,4 @@
-import { useAnswer } from '@/frontend/hooks/useAnswer';
+import { useReading } from '@/frontend/hooks/useReading';
 import { personasService } from '@/frontend/services/personas';
 import type { PersonaComposition } from '@/shared/types/enduringAgent';
 
@@ -33,6 +33,6 @@ export interface MemoryAgentSkills {
 
 /** What an agent with memory can be asked to do. */
 export function useMemoryAgent(id: string | undefined): MemoryAgentSkills {
-  const { answer, isFailed, readAgain } = useAnswer(id, async () => skillsOf(await personasService.getComposition(id!)));
-  return { skills: answer, isFailed: isFailed && !answer, readAgain };
+  const { value: skills, failure, readAgain } = useReading(id ?? null, async (agent) => skillsOf(await personasService.getComposition(agent)));
+  return { skills, isFailed: Boolean(failure) && !skills, readAgain };
 }

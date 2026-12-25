@@ -5,7 +5,7 @@ import type { Model } from '@/shared/types/model';
 import type { Member } from '@/shared/utils/meetingPlan';
 import { fleetMachineOf, isFleetModel } from '@/shared/fleetModels';
 import { isA2AModel } from '@/shared/a2aModels';
-import { a2aModelFor, getStoredA2APeer } from '@/backend/services/a2a/peers';
+import { a2aModelFor, A2APeerNotFoundError, getStoredA2APeer } from '@/backend/services/a2a/peers';
 import { getPersona, getPersonaDeletionTombstone } from '@/backend/services/enduringAgents/store';
 import { isFleetError } from '@/backend/services/fleet/errors';
 import { getLink, linkName } from '@/backend/services/fleet/links';
@@ -13,7 +13,7 @@ import { fleetModelFor } from '@/backend/services/fleet/use';
 import { flowService } from '@/backend/services/flow';
 import { sanitizeMeetingForApi } from '@/backend/services/meetings/store';
 import { modelService } from '@/backend/services/model';
-import { assertMayReachAnotherMachine, MeetingActionError } from './meetingAccess';
+import { assertMayReachAnotherMachine, MeetingActionError, MeetingInputError } from './meetingAccess';
 
 /** The saved model a seat runs, and where it runs when that is another machine or an outside agent. */
 export type ParticipantModel = Pick<MeetingParticipant, 'modelId' | 'fleet' | 'a2a'>;
@@ -60,12 +60,14 @@ export async function resolveParticipantModel(participant: CreateMeetingParticip
   }
   if (participant.a2a) {
     assertMayReachAnotherMachine();
-    return modelSeat(await a2aModelFor(participant.a2a.peerId, participant.a2a.skillId?.trim()));
+    return modelSeat(await a2aModelFor(participant.a2a.peerId, participant.a2a.skillId?.trim()).catch((error) => {
+      throw error instanceof A2APeerNotFoundError ? new MeetingInputError(error.message) : error;
+    }));
   }
   const wanted = participant.modelId?.trim();
   if (!wanted) return undefined;
   const model = theOneMeant(wanted, modelsMeantBy(wanted, await modelService.loadModels()));
-  if (!model) throw new Error(`Participant model ${wanted} was not found.`);
+  if (!model) throw new MeetingInputError(`Participant model ${wanted} was not found.`);
   return modelSeat(model);
 }
 

@@ -32,6 +32,9 @@ Managed Chromium is installed as the named `patchright-chromium` stage. After co
 node mcp-servers/browser/scripts/install-browser.mjs
 ```
 
+When you install with `npm install` yourself, `FLUJO_SKIP_PATCHRIGHT_DOWNLOAD=1`
+leaves the browser out. The same command fetches it later.
+
 On Ubuntu/Debian, the Unix installer also installs Chromium's Linux libraries
 and fonts in the `patchright-system-dependencies` stage, then checks a real
 headless browser launch in `patchright-verification`. After updating FLUJO, retry

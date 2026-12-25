@@ -655,11 +655,6 @@ export function sanitizeStatisticsEvent(value: unknown): StatisticsEvent | undef
   }
 }
 
-/** Runtime boundary for JSONL replay. Unknown schema versions are ignored. */
-export function isStatisticsEvent(value: unknown): value is StatisticsEvent {
-  return sanitizeStatisticsEvent(value) !== undefined;
-}
-
 
 /** Inclusive calendar days in the person's time zone. */
 export interface StatisticsDateRange {

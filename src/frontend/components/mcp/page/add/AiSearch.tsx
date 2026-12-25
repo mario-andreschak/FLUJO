@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { Failed } from '@/frontend/chat/setup/Failed';
-import { NotLoaded, useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { NotLoaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { Field, ItemRow, MainButton, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useCancelableWork } from '@/frontend/hooks/useCancelableWork';
@@ -20,7 +21,7 @@ const loadModels = async () => (await modelService.loadModels()).filter(supports
 /** The person says what is needed; an AI looks for the app that fits. */
 export default function AiSearch({ wish: wished, onOffer }: { wish: string; onOffer: (offer: AppOffer) => void }) {
   const { t } = useI18n();
-  const models = useLoaded(loadModels, 'models');
+  const models = useReading('models', loadModels);
   const [chosen, setChosen] = useState<string>();
   const [wish, setWish] = useState(wished);
   const [doing, setDoing] = useState<string>();
@@ -64,7 +65,7 @@ export default function AiSearch({ wish: wished, onOffer }: { wish: string; onOf
             {[...distinctModelNames(models.value)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
           </Field>
         )}
-        {models.failed && !models.value && <NotLoaded from={models}>{t('models.error.description')}</NotLoaded>}
+        {Boolean(models.failure) && !models.value && <NotLoaded from={models}>{t('models.error.description')}</NotLoaded>}
         {models.value?.length === 0 && <Typography color="textSecondary">{t('apps.ai.none')}</Typography>}
         <Stack direction="row" spacing={1} aria-live="polite" sx={{ alignItems: 'center' }}>
           {isBusy

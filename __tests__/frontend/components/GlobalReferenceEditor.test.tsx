@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import GlobalReferenceEditor, {
   GlobalReferenceEditorRef,
   deserializeReferenceValue,
-  filterGlobalNames,
   filterReferenceSuggestions,
   findAtCompletion,
   findGlobalCompletion,
@@ -48,16 +47,12 @@ describe('GlobalReferenceEditor (#318)', () => {
     expect(serializeReferenceValue(deserializeReferenceValue(value))).toBe(value);
   });
 
-  it('finds an open global expression at the caret and filters names case-insensitively', () => {
+  it('finds an open global expression at the caret', () => {
     expect(findGlobalCompletion('before ${global:ap')).toEqual({
       query: 'ap',
       start: 7,
       end: 18,
     });
-    expect(filterGlobalNames(['APP_URL', 'ZED', 'api_token', 'APP_URL'], 'ap')).toEqual([
-      'api_token',
-      'APP_URL',
-    ]);
     expect(findGlobalCompletion('${global:closed}')).toBeNull();
     expect(findGlobalCompletion('${global:nested{')).toBeNull();
   });

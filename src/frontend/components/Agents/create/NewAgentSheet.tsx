@@ -5,7 +5,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Box } from '@mui/material';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import { Situation } from '@/frontend/chat/setup/useDoing';
-import { Loaded, useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
 import PackageInstallWizard from '@/frontend/components/Packages/PackageInstallWizard';
 import RegistryAccountSettings from '@/frontend/components/Packages/RegistryAccountSettings';
@@ -69,7 +70,7 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
   const comesFromSignIn = useSearchParams().has('registry_oauth');
   const [showsAccount, setShowsAccount] = useState(comesFromSignIn);
   const work = useUnfinished();
-  const all = useLoaded(readTemplates, creating === 'template' || creating === 'memory' ? 'all' : null);
+  const all = useReading(creating === 'template' || creating === 'memory' ? 'all' : null, readTemplates);
   const templates = useMemo(() => ({ ...all, value: all.value?.filter(({ archived }) => !archived) }), [all]);
 
   const showAgent = (id: string) => {
@@ -125,7 +126,7 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
           template={template}
           apps={apps}
           onCancel={back}
-          onSaved={saved => { all.readAgain(); setEditing(false); navigation.change({ template: saved.id }); }}
+          onSaved={saved => { void all.readAgain(); setEditing(false); navigation.change({ template: saved.id }); }}
         />
       );
     }
@@ -145,7 +146,7 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
         onChanged={all.readAgain}
         onDelete={async () => {
           props.onTemplateDeleted(await rolesService.remove(template.id), all.readAgain);
-          all.readAgain();
+          void all.readAgain();
           navigation.close({ creating: 'template' });
         }}
       />

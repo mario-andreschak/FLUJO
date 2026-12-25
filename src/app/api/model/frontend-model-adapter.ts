@@ -2,7 +2,6 @@ import { createLogger } from '@/utils/logger';
 import { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import {
-  ModelServiceResponse,
   ModelOperationResponse,
   ModelListResponse,
 } from '@/shared/types/model/response';
@@ -117,40 +116,4 @@ export async function changeModel(id: string, changes: ModelChanges): Promise<Mo
 export async function deleteModel(id: string): ReturnType<typeof modelService.deleteModel> {
   log.debug('deleteModel: Delegating to backend service');
   return modelService.deleteModel(id);
-}
-
-/**
- * Set encryption key
- * This adapter delegates to the backend service
- */
-export async function setEncryptionKey(key: string): Promise<ModelServiceResponse> {
-  log.debug('setEncryptionKey: Delegating to backend service');
-  return modelService.setEncryptionKey(key);
-}
-
-/**
- * Encrypt an API key
- * This adapter delegates to the backend service
- */
-export async function encryptApiKey(apiKey: string): Promise<string | null> {
-  log.debug('encryptApiKey: Delegating to backend service');
-  return modelService.encryptApiKey(apiKey);
-}
-
-/**
- * Check if encryption is configured
- * This adapter delegates to the backend service
- */
-export async function isEncryptionConfigured(): Promise<boolean> {
-  log.debug('isEncryptionConfigured: Delegating to backend service');
-  return modelService.isEncryptionConfigured();
-}
-
-/**
- * Check if user encryption is enabled
- * This adapter delegates to the backend service
- */
-export async function isUserEncryptionEnabled(): Promise<boolean> {
-  log.debug('isUserEncryptionEnabled: Delegating to backend service');
-  return modelService.isUserEncryptionEnabled();
 }

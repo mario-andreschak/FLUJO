@@ -709,8 +709,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
     } finally { processors.mockRestore(); }
   }, 120_000);
   it('starts the time limit of a waiting tool call with its turn', async () => {
-    const places = workerToolPlaces();
-    const taken = await Promise.all(Array.from({ length: Math.max(4, os.availableParallelism()) }, () => places.take()));
+    const taken = await Promise.all(Array.from({ length: Math.max(4, os.availableParallelism()) }, () => workerToolPlaces.take()));
     await withWorkerService(async (service, extensionContext) => {
       const call = withToolCallOfRun({ toolCallId: 'call', conversationId: 'conversation' }, () => service.callTool(
         'seagulled-worker', 'worker_command', { command: book.enrollments[0].commands[0] }, 3, undefined, undefined, undefined, 'model',

@@ -1,4 +1,4 @@
-import type { ProjectGitInfo, ProjectInfo } from '@/frontend/hooks/useProjects';
+import type { ProjectGitInfo, ProjectInfo } from './projects';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { ChatSetup } from '@/shared/types/chatPage';
 

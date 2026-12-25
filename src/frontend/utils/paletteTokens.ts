@@ -124,5 +124,3 @@ export const themeColors = {
     },
   },
 } as const;
-
-export type ThemeColors = typeof themeColors;

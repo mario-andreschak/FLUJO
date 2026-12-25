@@ -26,6 +26,7 @@ import { getDataDir } from '@/utils/paths';
 import { assertLinkFreeFileParent } from '@/backend/services/workspace/backupRestoreFs';
 import { findStoredCiphertext } from './storedCiphertext';
 import { realpath } from '../realpath';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 export { isValidEncryptionSessionKey } from './format';
 
 const log = createLogger('utils/encryption/secure');
@@ -51,14 +52,8 @@ declare global {
 }
 
 /** Serialize initialization/migration/password changes, including across route bundles. */
-async function withMetadataLock<T>(operation: () => Promise<T>): Promise<T> {
-  const locks = global.__flujo_encryption_metadata_locks ??= new Map();
-  const key = workspaceCacheKey('encryption-metadata');
-  const previous = locks.get(key) ?? Promise.resolve();
-  const current = previous.catch(() => undefined).then(operation);
-  locks.set(key, current);
-  try { return await current; } finally { if (locks.get(key) === current) locks.delete(key); }
-}
+const withMetadataLock = <T>(operation: () => Promise<T>): Promise<T> =>
+  oneAfterTheOther(global.__flujo_encryption_metadata_locks ??= new Map(), workspaceCacheKey('encryption-metadata'), operation);
 
 /**
  * Generic storage treats empty/whitespace files and JSON null as absent. Key metadata cannot use that recovery
@@ -347,11 +342,6 @@ export async function initializeEncryption(password: string): Promise<boolean> {
     if (error instanceof CredentialMigrationRequiredError) throw error;
     log.error('Could not initialize password encryption'); return false;
   }
-}
-
-export async function migrateToUserEncryption(password: string): Promise<boolean> {
-  if (await isUserEncryptionEnabled()) return true;
-  return initializeEncryption(password);
 }
 
 export async function changeEncryptionPassword(oldPassword: string, newPassword: string): Promise<boolean> {

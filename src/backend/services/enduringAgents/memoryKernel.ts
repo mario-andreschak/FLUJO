@@ -416,14 +416,6 @@ export async function storeMemoryCandidate(
   });
 }
 
-/** @deprecated Prefer `storeMemoryCandidate` for new internal persistence code. */
-export async function rememberMemory(
-  input: CreateMemoryItemInput,
-  options: MemoryMutationOptions = {},
-): Promise<MemoryItem> {
-  return storeMemoryCandidate(input, options);
-}
-
 export async function getPersonaMemory(personaId: string, memoryId: string): Promise<MemoryItem> {
   EnduringAgentIdSchema.parse(personaId);
   EnduringAgentIdSchema.parse(memoryId);

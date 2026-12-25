@@ -1,6 +1,7 @@
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { SharedState } from './types';
+import { latestAnswer } from './conversationMessages';
 import { isHandoffToolCall } from './stagedHandoff';
 
 /**
@@ -105,7 +106,7 @@ export function finalAnswerOfTurn(
     const target = call.type === 'function' && isHandoffToolCall(call) ? handoffTarget(call.id, results) : undefined;
     return call.type === 'function' && target ? [{ call, target }] : [];
   });
-  const answer = written.findLast(message => (!message.tool_calls?.length || (message === last && taken.length > 0))
+  const answer = latestAnswer(written, message => (!message.tool_calls?.length || (message === last && taken.length > 0))
     && (hasText(message.content) || Boolean(message.media?.length)));
   if (answer) return answer;
   const content = answerFromHandoffArguments(taken.filter(({ target }) => targetTypes?.[target] === 'finish').map(({ call }) => call));

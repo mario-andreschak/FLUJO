@@ -6,7 +6,7 @@ jest.mock('@/utils/paths', () => ({
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { setNoticeTransportForTests } from '@/backend/services/fleet/addressNotices';
-import { forgetAdvertisedAddresses } from '@/backend/services/fleet/advertised';
+import { setEncryptedSetAddresses } from '@/backend/services/fleet/advertised';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { getThisMachine } from '@/backend/services/fleet/identity';
 import { handleCard } from '@/backend/services/fleet/protocol';
@@ -166,7 +166,7 @@ describe('reach settings', () => {
 
       await machine.run(async () => {
         await stopReach();
-        forgetAdvertisedAddresses();
+        setEncryptedSetAddresses([]);
       });
       expect(await isOffered()).toBe(false);
       await machine.run(() => startReach());

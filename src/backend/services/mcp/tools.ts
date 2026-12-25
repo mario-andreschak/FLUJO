@@ -271,7 +271,7 @@ export async function callTool(
 
     if (privateExecution) {
       const goOn = ownCall?.pauseLimit();
-      giveBackPlace = await workerToolPlaces().take(combineAbortSignals(signal, executionExtensionSignal(executionExtensionContext!)));
+      giveBackPlace = await workerToolPlaces.take({ signal: combineAbortSignals(signal, executionExtensionSignal(executionExtensionContext!)) });
       goOn?.();
     }
 

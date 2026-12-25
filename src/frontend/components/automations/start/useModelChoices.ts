@@ -1,4 +1,4 @@
-import { useAnswer } from '@/frontend/hooks/useAnswer';
+import { useReading } from '@/frontend/hooks/useReading';
 import { modelService } from '@/frontend/services/model';
 import type { Model } from '@/shared/types/model';
 
@@ -9,4 +9,4 @@ async function readModels(): Promise<Model[]> {
 }
 
 /** The AI models to choose from, read when a person first needs them. */
-export const useModelChoices = (isNeeded: boolean) => useAnswer(isNeeded ? 'models' : undefined, readModels);
+export const useModelChoices = (isNeeded: boolean) => useReading(isNeeded ? 'models' : null, readModels);

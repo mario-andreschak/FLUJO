@@ -4,7 +4,8 @@ import { useEffect, useId, type ReactNode } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 import { relativeTime } from '@/frontend/components/Fleet/fleetText';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
-import { Loaded, useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { Fold, ItemRow, LongList, MainButton, QuietButton, Section, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
@@ -43,9 +44,9 @@ export default function AgentDetails({ row, at, menu, onChat, onEdit }: {
 }) {
   const { t } = useI18n();
   const titleId = useId();
-  const use = useLoaded(readUse, row.id);
+  const use = useReading(row.id, readUse);
   const { readAgain } = use;
-  useEffect(() => { readAgain(); }, [readAgain, row.usedAt, row.state]);
+  useEffect(() => { void readAgain(); }, [readAgain, row.usedAt, row.state]);
 
   return (
     <Stack component="section" aria-labelledby={titleId} spacing={3} sx={{ minWidth: 0, pb: 4 }}>

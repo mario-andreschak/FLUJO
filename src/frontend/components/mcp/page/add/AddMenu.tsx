@@ -5,7 +5,7 @@ import { Stack, Typography } from '@mui/material';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import { useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import ServerLogo from '@/frontend/components/mcp/MCPServerManager/ServerLogo';
 import { CutText, Field, GrowingList, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -78,7 +78,7 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself }: {
   const pasted = readPastedSource(text);
   const words = pasted.kind === 'search' ? pasted.text : '';
   const market = useMarket(words);
-  const ready = useLoaded(readyMade, 'ready');
+  const ready = useReading('ready', readyMade);
   const adding = useDoing();
   const moreRef = useMoreOnScroll(market.more ?? null);
   const lower = words.toLowerCase();
