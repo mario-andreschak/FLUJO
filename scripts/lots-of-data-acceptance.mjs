@@ -77,7 +77,7 @@ function watchedServer(folder) {
 async function onPage({ browser, baseUrl, server, screen, route }, work) {
   const context = await browser.newContext({ viewport: screen, locale: 'en-US' });
   const page = await context.newPage();
-  const seen = { requests: 0, bytes: 0, pageErrors: [] };
+  const seen = { requests: 0, bytes: 0, pageErrors: [], open: new Map() };
   try {
     await page.addInitScript(watchPage);
     page.on('pageerror', (error) => seen.pageErrors.push(error.message));
@@ -85,7 +85,14 @@ async function onPage({ browser, baseUrl, server, screen, route }, work) {
     page.on('requestfailed', (request) => { if (request.failure().errorText !== 'net::ERR_ABORTED') seen.pageErrors.push(`${request.failure().errorText} from ${new URL(request.url()).pathname}`); });
     const cdp = await context.newCDPSession(page);
     await cdp.send('Network.enable');
-    cdp.on('Network.requestWillBeSent', () => { seen.requests += 1; });
+    cdp.on('Network.requestWillBeSent', ({ requestId, request }) => {
+      seen.requests += 1;
+      seen.open.set(requestId, { address: request.url.replace(new URL(baseUrl).origin, ''), since: Date.now() });
+    });
+    const ended = ({ requestId }) => { seen.open.delete(requestId); };
+    cdp.on('Network.loadingFinished', ended);
+    cdp.on('Network.loadingFailed', ended);
+    cdp.on('Network.responseReceived', (answer) => { if (answer.response.mimeType === 'text/event-stream') ended(answer); });
     cdp.on('Network.dataReceived', ({ encodedDataLength, dataLength }) => { seen.bytes += encodedDataLength || dataLength; });
     const from = Date.now();
     await page.goto(new URL(route, baseUrl).toString(), { waitUntil: 'commit', timeout: PATIENCE_MS });
@@ -112,7 +119,8 @@ async function measurePage(session, screenshot) {
       const watch = await page.evaluate(() => ({ ...window.__watch, now: performance.now() }));
       const layout = await page.evaluate(measureLayout);
       const missing = await page.evaluate(() => document.querySelector('meta[name="robots"][content="noindex"]') !== null);
-      const slowest = await page.evaluate(slowestRequests);
+      const unfinished = [...seen.open.values()].map(({ address, since }) => ({ address, tookMs: Date.now() - since, unfinished: true }));
+      const slowest = [...unfinished, ...await page.evaluate(slowestRequests)].sort((left, right) => right.tookMs - left.tookMs).slice(0, 5);
       await page.screenshot({ path: screenshot });
       await cdp.send('HeapProfiler.collectGarbage');
       const { usedSize } = await cdp.send('Runtime.getHeapUsage');
