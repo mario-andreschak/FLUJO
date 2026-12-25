@@ -1,7 +1,7 @@
 // Fills a throwaway FLUJO with realistic data for `flujo-drive seed` and brings the AI models and connected apps that
 // data talks to (scripts/lots-of-data). It touches only data folders that flujo-drive made itself.
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STAND_IN_MODELS } from './first-journey/stub-model.mjs';
@@ -69,6 +69,14 @@ export async function fillDataDir(dataDir, request, env, log) {
   return seeded;
 }
 
+export function readLog(file) {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
 const answers = async (url) => {
   try {
     const { data } = await (await fetch(`${url}/v1/models`, { signal: AbortSignal.timeout(2_000) })).json();
@@ -88,7 +96,7 @@ export async function startStandIns(url, logFile) {
   closeSync(out);
   child.unref();
   while (!(await answers(url))) {
-    if (child.exitCode !== null) throw new Error(`The stand-in AI models could not start at ${url}:\n${existsSync(logFile) ? readFileSync(logFile, 'utf8') : ''}`);
+    if (child.exitCode !== null) throw new Error(`The stand-in AI models could not start at ${url}:\n${readLog(logFile)}`);
     await new Promise((resolve) => { setTimeout(resolve, 100); });
   }
   return child.pid;
