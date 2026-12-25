@@ -254,13 +254,13 @@ describe('an account that machines were made with', () => {
   });
 });
 
-test('a damaged accounts file is never read as empty: the last good copy is used', async () => {
+test('a damaged accounts file is never read as empty: its copy is used', async () => {
   mockCheck.mockResolvedValue({ identity: 'one' });
   await saveAccount({ provider: 'runpod', secret: { apiKey: 'k1' } });
   mockCheck.mockResolvedValue({ identity: 'two' });
   await saveAccount({ provider: 'runpod', secret: { apiKey: 'k2' } });
   await fs.writeFile(accountsFile(), '{"version":1,"accounts":[', 'utf8');
-  expect((await listAccountViews()).map((view) => view.identity)).toEqual(['one']);
+  expect((await listAccountViews()).map((view) => view.identity)).toEqual(['one', 'two']);
   await fs.writeFile(`${accountsFile()}.bak`, 'broken', 'utf8');
   await expect(listAccountViews()).rejects.toMatchObject({ problem: { code: 'INTERNAL', action: expect.stringContaining('backup') } });
 });

@@ -139,6 +139,30 @@ export async function writeFleetFile(name: string, value: unknown): Promise<void
   await writePrivateFile(`${file}.bak`, text, `fleet-${name}-bak`);
 }
 
+/** Reads, changes and saves what one file holds, without another change in between. The same value again is not saved. */
+export const updateFleetFile = <T, R>(
+  name: string, read: () => Promise<T>, change: (value: T) => { value: T; result: R } | Promise<{ value: T; result: R }>,
+): Promise<R> => inFleetQueue(name, async () => {
+  const current = await read();
+  const { value, result } = await change(current);
+  if (value !== current) await writeFleetFile(name, value);
+  return result;
+});
+
+/** For what FLUJO can start anew: when neither the file nor its copy can be read, that part begins `empty`. */
+export async function readFleetState<T extends object>(name: string, empty: T): Promise<T> {
+  try {
+    return await readFleetFile(name, value => value && typeof value === 'object' ? value as T : null) ?? empty;
+  } catch (error) {
+    if (!(error instanceof DamagedFleetFileError)) throw error;
+    log.warn(`${name} and its copy are damaged; that part starts anew.`, error);
+    return empty;
+  }
+}
+
+export const updateFleetState = <T extends object, R>(name: string, empty: T, change: (value: T) => { value: T; result: R }): Promise<R> =>
+  updateFleetFile(name, () => readFleetState(name, empty), change);
+
 /** Keeps a file nobody can read beside the one that takes its place. */
 export async function setFleetFileAside(name: string): Promise<void> {
   const file = fleetFile(name);

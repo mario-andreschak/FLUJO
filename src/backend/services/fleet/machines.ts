@@ -17,7 +17,7 @@ import { recordFleetEvent } from './events';
 import { isValidCard } from './identity';
 import { JOIN_TTL_MINUTES, newInviteCode } from './invites';
 import { getLink, linkWithInvite, unlink, updateLink } from './links';
-import { readFleetFile, updateFleetFile } from './machineFiles';
+import { readFleetFile, updateFleetFile } from './store';
 import { adapterFor, allSizes } from './providers';
 import { flujoVersion, imageVersion, officialImage } from './providers/image';
 import { waitFor } from './providers/request';
@@ -120,11 +120,8 @@ function checkJournal(value: unknown): JournalFile | null {
   return file as JournalFile;
 }
 
-const emptyJournal = (): JournalFile => ({ version: 1, creations: [], machines: [] });
-
-function readJournal(): Promise<JournalFile> {
-  return readFleetFile(JOURNAL, checkJournal, emptyJournal);
-}
+const readJournal = async (): Promise<JournalFile> =>
+  await readFleetFile(JOURNAL, checkJournal) ?? { version: 1, creations: [], machines: [] };
 
 function prune(creations: CreationRecord[]): CreationRecord[] {
   const now = Date.now();
@@ -136,7 +133,7 @@ function prune(creations: CreationRecord[]): CreationRecord[] {
 
 async function changeJournal<R>(change: (file: JournalFile) => { value: JournalFile; result: R }): Promise<R> {
   let changed = false;
-  const result = await updateFleetFile(JOURNAL, checkJournal, emptyJournal, (file) => {
+  const result = await updateFleetFile(JOURNAL, readJournal, (file) => {
     const next = change(file);
     changed = next.value !== file;
     return next;
