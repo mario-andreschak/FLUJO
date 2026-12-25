@@ -1176,13 +1176,15 @@ describe.each(Object.keys(mockPrograms))('%s, which runs its own tool loop', (pr
 
 describe('tools that FLUJO was closed over', () => {
   /** The writing tool never ends by itself; the reading one ends at once. */
-  const cutOffWhileSending = async (id: string, isSoFar: () => Promise<boolean>, sends: () => Promise<unknown> = () => new Promise(() => undefined)) => {
+  const cutOffWhileSending = async (
+    id: string, isSoFar: () => Promise<boolean>, sends: () => Promise<unknown> = () => new Promise(() => undefined), flow = () => chatFlow(id, 'Ask main.'),
+  ) => {
     mockCallTool.mockImplementation(async (server: string, tool: string) => {
       if (server === 'srv' && tool === 'send_it') return sends();
       return { success: true, data: { content: [{ type: 'text', text: `${tool} worked` }] } };
     });
     globals.__flujoRunOwner = goneProcess(1);
-    void start(id, chatFlow(id, 'Ask main.'));
+    void start(id, flow());
     await waitUntil(() => toolCalls('send_it').length === 1, { waitingFor: 'the call to begin' });
     await waitUntil(async () => await isSoFar() && flujo.getConversationPublicationDiagnostics().owners === 0, { waitingFor: 'what FLUJO has written down' });
     startFlujo();
@@ -1191,6 +1193,48 @@ describe('tools that FLUJO was closed over', () => {
     await flujo.goOnAfterRestart({ full: true });
   };
   const srv = (name: string) => ({ name: flujo.encodeToolName('srv', name) });
+  const isWrittenDown = (id: string) => async () => Boolean((await savedChat(id))?.recovery?.startedTools?.length);
+
+  it.each(['its AI', 'a step without an AI'])('does nothing more when the person says Stop about a call of %s', async (who) => {
+    const id = `stopped-${who.replaceAll(' ', '-')}`;
+    script = { 'Ask main.': [[srv('send_it')]] };
+    await cutOffWhileSending(id, isWrittenDown(id), undefined, () => {
+      const flow = chatFlow(id, 'Ask main.', who === 'its AI' ? {} : {
+        nodes: [node('fixed', 'static', { entries: [{ kind: 'toolCall', executionMode: 'real', serverName: 'srv', toolName: 'send_it', argumentsJson: '{}', result: '' }] })],
+        edges: [edge('fixed', 'work'), edge('fixed', 'tools', 'mcp')],
+      });
+      if (who !== 'its AI') flow.edges[0].target = 'fixed';
+      return flow;
+    });
+    const [open] = await matters();
+    requests = [];
+    await answer(open.id, { action: 'stop' });
+    expect(await finished(id, 'error')).toMatchObject({ isCancelled: true });
+    expect(await openMatters()).toEqual([]);
+    expect(toolCalls('send_it')).toHaveLength(1);
+    expect(requests).toEqual([]);
+  });
+
+  it('takes nothing for a result that comes while FLUJO closes', async () => {
+    const id = 'closing';
+    script = { 'Ask main.': [[srv('send_it')]] };
+    let end!: (error: Error) => void;
+    const ended = new Promise((_, reject) => { end = reject; });
+    await cutOffWhileSending(id, async () => {
+      if (!await isWrittenDown(id)()) return false;
+      globals.__flujo_shutdown_promise = Promise.resolve();
+      end(new Error('Connection closed'));
+      for (let turn = 0; turn < 50; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+      return true;
+    }, () => ended);
+    const [open] = await matters();
+    expect(open).toMatchObject({ kind: 'decision', options: { tool: 'send_it' } });
+    await answer(open.id, { action: 'happened' });
+    const done = await finished(id);
+    expect(resultOf(done, 'Askmain_0_0')).toEqual([expect.stringContaining('it happened')]);
+    expect(JSON.stringify(done.messages)).not.toContain('Connection closed');
+  });
+
   it('keeps the results of the tools beside it that had ended', async () => {
     const id = 'beside';
     script = { 'Ask main.': [[srv('send_it'), srv('read_it')]] };
@@ -1302,6 +1346,61 @@ it('goes on from every write after which FLUJO can be killed', async () => {
   }
   expect(toolCalls('send_it')).toHaveLength(1);
   expect(requests.filter(({ messages }) => !JSON.stringify(messages).includes('Found a letter.'))).toEqual([]);
+});
+
+describe('a chat that worked when FLUJO was closed', () => {
+  const closed = async (id: string) => {
+    script = { 'Ask main.': [] };
+    thinksAbout = 'Ask main.';
+    globals.__flujoRunOwner = goneProcess(1);
+    void start(id, chatFlow(id, 'Ask main.'));
+    await waitUntil(() => requests.length === 1, { waitingFor: 'the AI to think' });
+    await restart();
+    globals.__flujoRunOwner = goneProcess(2);
+    thinksAbout = undefined;
+  };
+  const row = async (id: string) => (await flujo.readChatSnapshot(id, { limit: 50 }, true)).row;
+
+  it('goes on by itself and says so in one line', async () => {
+    await closed('goes-on');
+    await flujo.goOnAfterRestart({ full: true });
+    const done = await finished('goes-on');
+    expect(done.messages.map(({ role, flujoNotice }) => flujoNotice ?? role)).toEqual(['user', 'assistant']);
+    expect((await flujo.readChatSnapshot('goes-on', { limit: 50 }, true)).messages.map(({ role, flujoNotice }) => flujoNotice ?? role)).toEqual(['user', 'restarted', 'assistant']);
+    expect(requests).toHaveLength(2);
+  });
+
+  it('says that it stopped when the person does not want work to go on', async () => {
+    await closed('stays');
+    await flujo.saveItem('speech_settings' as StorageKey, { goOnAfterRestart: false });
+    try {
+      await flujo.goOnAfterRestart({ full: true });
+      await finished('stays', 'error');
+      expect(await row('stays')).toMatchObject({ status: 'error', recovery: { classification: 'interrupted' } });
+      expect(requests).toHaveLength(1);
+    } finally {
+      await flujo.saveItem('speech_settings' as StorageKey, {});
+    }
+  });
+
+  it('goes on with the answer that had come before', async () => {
+    script = { 'Ask main.': [[question('Which colour?')]] };
+    globals.__flujoRunOwner = goneProcess(1);
+    void start('answered', chatFlow('answered', 'Ask main.'));
+    const [open] = await matters();
+    await restart();
+    const chat = (await savedChat('answered'))!;
+    await flujo.saveChats([{
+      ...chat, status: 'awaiting_tool_approval', pendingInputs: [],
+      pendingInputAnswers: [{ inputId: open.id, kind: 'question', toolCallId: 'Askmain_0_0', action: 'answer', toolResult: 'Take red.', answeredAt: Date.now() }],
+      messages: [...chat.messages, { role: 'tool', tool_call_id: 'Askmain_0_0', content: 'Take red.', id: 'red', timestamp: Date.now() }],
+    }]);
+    await restart();
+    globals.__flujoRunOwner = goneProcess(2);
+    await flujo.goOnAfterRestart({ full: true });
+    expect((await finished('answered')).lastResponse).toBe('Ask main. is done');
+    expect(JSON.stringify(requests.at(-1)!.messages)).toContain('Take red.');
+  });
 });
 
 it('goes on when FLUJO is killed again right while it takes a chat over', async () => {
