@@ -16,7 +16,7 @@ function appsAtStep({ nodes, edges }: Flow, stepId: string | undefined): Set<str
 
 /**
  * Brings back the apps that were deleted after this work began. Answers those of
- * the next step that are gone for good, so that the talk can say so.
+ * the next step that are not here, so that the talk can say so.
  */
 export async function keepAppsOfRun(state: SharedState): Promise<string[]> {
   const { flowSnapshot } = state;
@@ -33,6 +33,6 @@ export function tellAboutMissingApps(state: SharedState, gone: readonly string[]
   const missingApps = gone.filter((name) => !told.has(name));
   if (missingApps.length === 0) return false;
   const names = missingApps.map((name) => JSON.stringify(name)).join(', ');
-  pushStepNotice(state, 'missing_app', `These apps were deleted, so their tools are not there any more: ${names}. Go on without them, and say what you could not do.`, state.currentNodeId, { missingApps });
+  pushStepNotice(state, 'missing_app', `These apps are not here, so you do not have their tools: ${names}. Go on without them, and say what you could not do.`, state.currentNodeId, { missingApps });
   return true;
 }
