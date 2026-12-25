@@ -61,7 +61,7 @@ const leaseIndexPath = () => inIndexes('persona-lease-history', 'persona_a.json'
 const leaseGenerationPath = () => inIndexes('persona-lease-history', 'persona_a.generation.json');
 const exists = (file: string) => fs.access(file).then(() => true, () => false);
 async function untilExists(file: string): Promise<void> {
-  while (!await exists(file)) await new Promise((resolve) => setTimeout(resolve, 5));
+  while (!await exists(file)) await new Promise((resolve) => setImmediate(resolve));
 }
 
 function lease(id: string, personaId: string, renewedAt: number): PersonaLease {

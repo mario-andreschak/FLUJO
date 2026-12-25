@@ -4,8 +4,9 @@ import { listAllPendingElicitations, listPendingElicitations } from '@/backend/s
 import {
   chatTimeOf,
   compareChats,
-  chatGroupOf,
+  groupChats,
   isInChatList,
+  type ChatGroup,
   type ChatHelper,
   type ChatListAnswer,
   type ChatListQuery,
@@ -272,7 +273,7 @@ export async function chatsInList(
   query: ChatListQuery,
   personas: boolean,
   eachHelper = false,
-): Promise<{ rows: ConversationListItem[]; version: number; chats: Chats }> {
+): Promise<{ rows: ConversationListItem[]; groups: Record<ChatGroup, ConversationListItem[]>; version: number; chats: Chats }> {
   const [live, marks] = await Promise.all([openChats(personas), loadConversationMarks()]);
   const { chats, rowOf } = query.view === 'deleted'
     ? await deletedRowMaker(personas)
@@ -284,7 +285,9 @@ export async function chatsInList(
     const row = rowOf(id);
     if (isInChatList(eachHelper ? { ...row, parentConversationId: undefined } : row, query)) rows.push(row);
   }
-  return { rows: rows.sort(compareChats), version: live.version, chats };
+  await shortTurn();
+  const groups = groupChats(rows);
+  return { rows: Object.values(groups).flat(), groups, version: live.version, chats };
 }
 
 export function areConversationIds(value: unknown): value is string[] {
@@ -314,12 +317,11 @@ export async function readChatList(
   personas: boolean,
 ): Promise<ChatListAnswer> {
   const place = page.cursor === undefined ? undefined : placeOf(page.cursor);
-  const { rows, version } = await chatsInList(query, personas);
-  const inGroup = (group: ReturnType<typeof chatGroupOf>) => place ? [] : rows.filter(row => chatGroupOf(row) === group);
-  const others = rows.filter(row => ['pinned', 'others'].includes(chatGroupOf(row)) && (!place || compareChats(place, row) < 0));
+  const { rows, groups, version } = await chatsInList(query, personas);
+  const others = [...groups.pinned, ...groups.others].filter(row => !place || compareChats(place, row) < 0);
   const shown = others.slice(0, page.limit);
   return {
-    groups: { needsYou: inGroup('needs-you'), working: inGroup('working') },
+    groups: place ? { needsYou: [], working: [] } : { needsYou: groups['needs-you'], working: groups.working },
     rows: shown,
     ...(shown.length < others.length ? { nextCursor: cursorBehind(shown[shown.length - 1]) } : {}),
     total: rows.length,
