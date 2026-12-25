@@ -16,6 +16,7 @@ export interface ModelActions {
   useForNewChats?: () => void;
   moveUp?: () => void;
   moveDown?: () => void;
+  moveTo?: () => void;
   test?: () => void;
   /** Missing where a chat without an agent is switched off. */
   startChat?: () => void;
@@ -53,6 +54,7 @@ export default function ModelMenu({ model, folders, actions }: { model: Model; f
         {item(t('aiModels.do.newChats'), actions.useForNewChats)}
         {item(t('aiModels.do.up'), actions.moveUp)}
         {item(t('aiModels.do.down'), actions.moveDown)}
+        {item(t('aiModels.do.moveTo'), actions.moveTo)}
         {item(t('aiModels.do.test'), actions.test)}
         {item(t('aiModels.do.chat'), actions.startChat)}
         {item(t('aiModels.do.agent'), actions.makeAgent)}

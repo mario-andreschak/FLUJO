@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { Box, InputAdornment, TextField, Typography } from '@mui/material';
 import { EmptyState, PageHead, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { KnownAnswers, useReading } from '@/frontend/hooks/useReading';
+import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
 import { appNameOf, APPS, type App } from './AppsKeptReadySettings';
 import { addressOf, GroupList, GroupSelect } from './GroupChoice';
 import { matcherOf } from './searching';
@@ -41,7 +41,7 @@ export default function Settings() {
 function Groups() {
   const { t, tp } = useI18n();
   const { isLoading } = useStorage();
-  const { group, section: addressed } = placeOf(useSearchParams().get('section'));
+  const { group, section: addressed } = placeOf(useSearchOf('/settings').get('section'));
   const [typed, setTyped] = useState('');
   const query = useDeferredValue(typed.trim());
   const found = useFound(query);
@@ -58,7 +58,7 @@ function Groups() {
 
   const choose = (next: GroupId) => {
     setTyped('');
-    window.history.pushState(null, '', addressOf(next));
+    writeAddress('pushState', addressOf(next));
   };
   const choice = { chosen: isSearching ? undefined : group, onChoose: choose };
 

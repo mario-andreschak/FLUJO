@@ -83,7 +83,7 @@ export default function NoteRow({ note, now, important, others, actions, chosen,
           <LongList items={others} itemKey={(other) => other.id} step={FIRST_OTHERS}>
             {(other) => (
               <ItemRow
-                primary={t('agentPage.memory.contradicts', { note: other.content })}
+                primary={<CutText lines={4} sx={{ whiteSpace: 'pre-wrap' }}>{t('agentPage.memory.contradicts', { note: other.content })}</CutText>}
                 trailing={<QuietButton size="small" onClick={() => onDecide(other)}>{t('agentPage.memory.decide')}</QuietButton>}
               />
             )}

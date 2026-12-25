@@ -847,6 +847,8 @@ export interface StatisticsDailyBucket {
 export interface StatisticsRankingRow extends StatisticsNumbers {
   id: string;
   name?: string;
+  /** The first of all days with it, for versions nobody gave a name. */
+  since?: string;
   /** How an AI model is paid, when rows are AI models that still exist. */
   billing?: ModelAllowance['billing'];
 }
@@ -871,6 +873,8 @@ export interface StatisticsAggregateResponse {
 
 export interface StatisticsRankingRequest extends StatisticsAggregateRequest {
   dimension: StatisticsDimension;
+  /** Only rows with one of these in their name or id. */
+  search?: string[];
   cursor?: string;
   limit?: number;
 }
