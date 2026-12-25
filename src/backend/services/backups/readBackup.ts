@@ -25,7 +25,7 @@ import type { Flow } from '@/shared/types/flow';
 import { RUN_RESOURCE_SCHEME, type RunResourceEntry } from '@/shared/types/runResources';
 import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
-import { assertSafeCollectionId, loadItem, saveItem } from '@/utils/storage/backend';
+import { assertSafeCollectionId, inItemTurn, loadItem, saveItem } from '@/utils/storage/backend';
 import { fileErrorCode } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { readChatFile } from './chatFile';
@@ -196,7 +196,9 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     } else if (key === StorageKey.CHAT_HISTORY) {
       await saveItem(key, await historyBesideAgentMemory(data, newId));
     } else if (key === StorageKey.MODELS) await withModelCatalogEdit(() => saveItem(key, data));
-    else if (key === StorageKey.GLOBAL_ENV_VARS) await saveItem(key, mergeRestoredVariables(await loadItem(key, {}), data));
+    else if (key === StorageKey.GLOBAL_ENV_VARS) {
+      await inItemTurn(key, async save => save(mergeRestoredVariables(await loadItem(key, {}), data)));
+    }
     else await saveItem(key, data);
     return 1;
   };

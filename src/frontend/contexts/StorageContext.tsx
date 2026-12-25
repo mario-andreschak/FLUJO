@@ -1,12 +1,9 @@
 "use client";
 
 import React, { createContext, useContext, useCallback, useState, useEffect, useRef } from 'react';
-import {
-  saveItem,
-  StorageKey,
-} from '@/utils/storage';
-import { isSecretEnvVar } from '@/utils/shared/common';
+import { saveSettingsChange, StorageKey } from '@/utils/storage';
 import { createLogger } from '@/utils/logger';
+import type { ShownValue, ShownValues, ValuesChangedMeanwhile } from '@/shared/types/storage/globalValues';
 import { Settings } from '@/shared/types/storage/storage';
 import { createDefaultSettings } from '@/shared/config/defaultSettings';
 import {
@@ -17,21 +14,30 @@ import {
 // Create a logger instance for this file
 const log = createLogger('frontend/contexts/StorageContext');
 
+/** Others changed the same values, so nothing was saved. `current` is what is there now. */
+export class ValuesChanged extends Error {
+  constructor(readonly current: ValuesChangedMeanwhile['current']) {
+    super('The values were changed meanwhile');
+    this.name = 'ValuesChanged';
+  }
+}
+
+export interface GlobalEnvChanges {
+  removed?: string[];
+  /** A new name with the one it was stored under, so a masked secret keeps its stored value; the old name stays. */
+  renames?: Record<string, string>;
+  /** Values the person has seen since the page loaded them, so their change counts over these. */
+  seen?: ValuesChangedMeanwhile['current'];
+}
+
 interface StorageContextType {
   setKey: (key: string) => Promise<void>;
   changeKey: (oldKey: string, newKey: string) => Promise<boolean>;
   verifyKey: (key: string) => Promise<boolean>;
   isEncryptionInitialized: () => Promise<boolean>;
-  globalEnvVars: Record<string, { value: string, metadata: { isSecret: boolean } }>;
-  /**
-   * Saves `vars` and removes `changes.removed` in one write. `changes.renames` maps a new name to the
-   * name it was stored under, so a masked secret keeps its stored value; the old name stays stored.
-   */
-  setGlobalEnvVars: (
-    vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>,
-    changes?: { removed?: string[]; renames?: Record<string, string> },
-  ) => Promise<void>;
-  deleteGlobalEnvVar: (key: string) => Promise<void>;
+  globalEnvVars: ShownValues;
+  /** Saves `vars`, which holds only what the person changed, and removes `changes.removed`, all in one write. */
+  setGlobalEnvVars: (vars: Record<string, ShownValue>, changes?: GlobalEnvChanges) => Promise<void>;
   encryptValue: (value: string, password?: string) => Promise<string | null>;
   decryptValue: (encryptedValue: string, password?: string) => Promise<string | null>;
   isUserEncryptionEnabled: () => Promise<boolean>;
@@ -64,9 +70,8 @@ const StorageContext = createContext<StorageContextType>({
   changeKey: async () => false,
   verifyKey: async () => false,
   isEncryptionInitialized: async () => false,
-  globalEnvVars: {} as Record<string, { value: string, metadata: { isSecret: boolean } }>,
+  globalEnvVars: {},
   setGlobalEnvVars: async () => {},
-  deleteGlobalEnvVar: async () => {},
   encryptValue: async () => null,
   decryptValue: async () => null,
   isUserEncryptionEnabled: async () => false,
@@ -84,7 +89,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Track whether settings were genuinely read from storage (vs. the locked
   // 423 fallback to defaults). See StorageContextType.settingsHydrated.
   const [settingsHydrated, setSettingsHydrated] = useState(false);
-  const [globalEnvVars, setGlobalEnvVarsState] = useState<Record<string, { value: string, metadata: { isSecret: boolean } }>>({});
+  const [globalEnvVars, setGlobalEnvVarsState] = useState<ShownValues>({});
   const [settings, setSettings] = useState<Settings>(createDefaultSettings);
 
   // Define encryption-related functions first
@@ -245,13 +250,9 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return undefined;
       }
       const data = await response.json();
-      const loadedSettings = data.value ?? defaultSettings;
-      if (data.value == null) {
-        // Persist fresh-install defaults so backend-only feature checks see the
-        // same values as the settings UI. Existing settings are never merged or
-        // rewritten here, preserving every prior explicit choice.
-        await saveItem(StorageKey.SPEECH_SETTINGS, defaultSettings);
-      }
+      // Persist fresh-install defaults so backend-only feature checks see the
+      // same values as the settings UI. Settings saved by now stay as they are.
+      const loadedSettings = data.value ?? await saveSettingsChange(defaultSettings, defaultSettings);
       log.debug('Loaded settings from storage', { settings: loadedSettings });
       setSettings(loadedSettings);
       setSettingsHydrated(true);
@@ -415,8 +416,8 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   const setGlobalEnvVars = useCallback(async (
-    vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>,
-    { removed = [], renames = {} }: { removed?: string[]; renames?: Record<string, string> } = {},
+    vars: Record<string, ShownValue>,
+    { removed = [], renames = {}, seen = {} }: GlobalEnvChanges = {},
   ) => {
     log.debug('setGlobalEnvVars: Entering method');
     try {
@@ -446,90 +447,32 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
           variables: vars,
           remove: removed,
           renames,
+          seen: Object.fromEntries([...Object.keys(vars), ...removed]
+            .map((name) => [name, (Object.hasOwn(seen, name) ? seen[name] : globalEnvVars[name])?.revision ?? null])),
         }),
       });
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
+        if (errorData.code === 'VALUES_CHANGED_MEANWHILE') throw new ValuesChanged((errorData as ValuesChangedMeanwhile).current);
         log.error('setGlobalEnvVars: Failed to set environment variables:', errorData.error);
         throw new Error(errorData.error || `Saving global variables failed (${response.status})`);
       }
 
-      // Secrets show as asterisks. Variables left out of `vars` (unchanged secrets) stay as they were.
-      const displayVars: Record<string, { value: string, metadata: { isSecret: boolean } }> = {};
-      for (const [key, varData] of Object.entries(vars)) {
-        // Handle both string values (old format) and object values (new format)
-        const value = typeof varData === 'object' && varData !== null && 'value' in varData
-          ? varData.value
-          : varData as string;
-          
-        const metadata = typeof varData === 'object' && varData !== null && 'metadata' in varData
-          ? varData.metadata
-          : { isSecret: isSecretEnvVar(key) };
-        
-        if (metadata.isSecret) {
-          displayVars[key] = { value: '********', metadata };
-        } else {
-          displayVars[key] = { value, metadata };
-        }
-      }
-      
-      setGlobalEnvVarsState((previous) => {
-        const next = { ...previous };
-        for (const key of removed) if (!(key in vars)) delete next[key];
-        for (const [newKey, oldKey] of Object.entries(renames)) {
-          if (previous[oldKey]) next[newKey] = previous[oldKey];
-        }
-        return { ...next, ...displayVars };
-      });
+      setGlobalEnvVarsState((await response.json() as { variables: ShownValues }).variables);
     } catch (error) {
-      log.error('setGlobalEnvVars: Error setting environment variables:', error);
+      if (!(error instanceof ValuesChanged)) log.error('setGlobalEnvVars: Error setting environment variables:', error);
       throw error;
     }
-  }, [isEncryptionInitialized]);
+  }, [globalEnvVars, isEncryptionInitialized]);
 
-  const deleteGlobalEnvVar = useCallback(async (key: string) => {
-    log.debug(`deleteGlobalEnvVar: Deleting environment variable: ${key}`);
-    try {
-      // Use the server-side API to delete the environment variable
-      const response = await fetch('/api/env', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'delete',
-          key
-        }),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        log.error('deleteGlobalEnvVar: Failed to delete environment variable:', errorData.error);
-        throw new Error(errorData.error || `Deleting the global variable failed (${response.status})`);
-      }
-
-      // Update the local state by removing the variable
-      setGlobalEnvVarsState(prev => {
-        const updated = { ...prev };
-        delete updated[key];
-        return updated;
-      });
-    } catch (error) {
-      log.error('deleteGlobalEnvVar: Error deleting environment variable:', error);
-      throw error;
-    }
-  }, []);
-  
   const earlierSaves = useRef<Promise<unknown>>(Promise.resolve());
   const updateSettings = useCallback((change: (current: Settings) => Settings) => {
     const save = earlierSaves.current.then(async () => {
       const saved = await loadSettings();
       if (!saved) throw new Error('The saved settings could not be read');
       const changed = change(saved);
-      if (changed === saved) return;
-      await saveItem(StorageKey.SPEECH_SETTINGS, changed);
-      setSettings(changed);
+      if (changed !== saved) setSettings(await saveSettingsChange(saved, changed));
     });
     earlierSaves.current = save.catch(() => undefined);
     return save;
@@ -544,7 +487,6 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         isEncryptionInitialized,
         globalEnvVars,
         setGlobalEnvVars,
-        deleteGlobalEnvVar,
         encryptValue,
         decryptValue,
         isUserEncryptionEnabled,

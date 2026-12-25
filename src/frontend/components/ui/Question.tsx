@@ -17,6 +17,8 @@ export interface QuestionProps {
   description: React.ReactNode;
   actionLabel: React.ReactNode;
   safeLabel: React.ReactNode;
+  /** A second way to answer, beside the action. */
+  other?: { label: React.ReactNode; onClick: () => void };
   /** The action was chosen and goes on. Closing the question does not stop it. */
   isUnderWay?: boolean;
   onAction: () => void;
@@ -29,6 +31,7 @@ export default function Question({
   description,
   actionLabel,
   safeLabel,
+  other,
   isUnderWay = false,
   onAction,
   onClose,
@@ -47,10 +50,11 @@ export default function Question({
       <DialogContent>
         <Typography id={descriptionId}>{description}</Typography>
       </DialogContent>
-      <DialogActions>
+      <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }} disableSpacing>
         <QuietButton autoFocus onClick={onClose}>
           {safeLabel}
         </QuietButton>
+        {other && <QuietButton onClick={other.onClick}>{other.label}</QuietButton>}
         <MainButton onClick={onAction} loading={isUnderWay}>{actionLabel}</MainButton>
       </DialogActions>
     </Dialog>

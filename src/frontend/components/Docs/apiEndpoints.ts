@@ -893,6 +893,9 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'key', type: 'string', description: 'Variable name (set/delete).' },
           { name: 'value', type: 'string', description: 'Value; the placeholder ******** is ignored.' },
           { name: 'metadata', type: '{ isSecret: boolean }', description: 'Marks a value for encryption.' },
+          { name: 'variables', type: 'object', description: 'setAll: the values to change by name. All others stay as they are.' },
+          { name: 'remove', type: 'string[]', description: 'setAll: names to remove in the same save.' },
+          { name: 'seen', type: 'object', description: 'setAll: the revision GET gave for each name, null for a new one. When one of them is different by now, nothing is saved and the answer is 409 VALUES_CHANGED_MEANWHILE with what is there.' },
         ],
         notes: ['GET masks secret values unless an internal includeSecrets flag is set; the browser never receives clear-text secrets.'],
       },
@@ -921,6 +924,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         params: [
           { name: 'key', type: 'StorageKey', required: true, description: 'Storage key. Keys that hold secrets or have their own route (models, mcp_servers, flows, global_env_vars, encryption_key) are rejected.' },
           { name: 'defaultValue', type: 'JSON', description: 'Returned when the key is missing (GET).' },
+          { name: 'base', type: 'JSON', description: 'speech_settings only (POST body): the settings you started from. Only what is different in value is saved, and the answer holds what is saved now.' },
         ],
       },
       {
@@ -1063,7 +1067,7 @@ const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'POST /api/oauth/initiate': { paramsLabel: 'Body', params: [p('serverName', 'string', 'A streamable-HTTP MCP server.', true)], response: '{ authorizationUrl, serverName } or { alreadyAuthorized: true, serverName } · 400 · 404 · 409 in progress' },
   'GET /api/oauth/callback': { paramsLabel: 'Query', params: [p('code', 'string', 'Authorization code.'), p('state', 'string', 'OAuth state.'), p('error', 'string', 'Provider error.'), p('iss', 'string', 'Issuer.')], response: 'Redirect to /mcp with oauth_success=<server> or oauth_error=<reason>' },
   'POST /api/oauth/reset': { paramsLabel: 'Body', params: [p('serverName', 'string', 'Server whose stored OAuth tokens are removed.', true)], response: '{ success, message } · 400 · 404' },
-  'GET /api/env': { paramsLabel: 'Query', params: [p('key', 'string', 'One variable.'), p('includeSecrets', 'boolean', 'Unmask secret values (local owner only).')], response: '{ variables: { [name]: { value, metadata } } } or { value, metadata } for one key; secrets masked by default' },
+  'GET /api/env': { paramsLabel: 'Query', params: [p('key', 'string', 'One variable.'), p('includeSecrets', 'boolean', 'Unmask secret values (local owner only).')], response: '{ variables: { [name]: { value, metadata, revision } } } or { value, metadata, revision } for one key; secrets masked by default' },
   'POST /api/encryption/secure': { paramsLabel: 'Body', params: [p('action', "'status' | 'initialize' | 'initialize_default' | 'change_password' | 'authenticate' | 'logout' | 'encrypt' | 'verify_password' | 'check_initialized' | 'check_user_encryption' | 'get_encryption_type'", 'Operation; password-bearing actions take their password fields in the body.', true)], response: 'Depends on action, e.g. { initialized, locked, protection } for status, { success, token } for authenticate · 400 · 401 · 409 · 423' },
   'GET /api/storage': { paramsLabel: 'Query', params: [p('key', 'string', 'Storage key (reserved keys are rejected).', true), p('defaultValue', 'string', 'JSON value returned when the key is unset.')], response: '{ value } · 400 · 423 · 500' },
   'GET /api/backups': { response: "{ backups: [{ id, kind: 'backup' | 'restore', state: 'waiting' | 'running' | 'disk-full' | 'finished' | 'failed', bytesDone, bytesTotal, size, leftOut, path }] } · 403 · 423" },
