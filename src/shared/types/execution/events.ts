@@ -5,6 +5,7 @@ import { FlujoChatMessage } from '@/shared/types/chat';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { McpSkillSelection } from '@/shared/types/mcp';
 import type { ModelDispatchOutcome, ModelTurnIndexEntry } from '@/shared/types/modelTurn';
+import type { RecordedVariableSource } from '@/utils/shared/edgeConditions';
 
 /** Additive, durable recovery semantics. Existing SharedState.status values stay
  * unchanged so older snapshots and clients remain readable. */
@@ -69,6 +70,18 @@ export interface RecoveryToolEffect {
   readOnly: boolean;
   idempotent: boolean;
   destructive?: boolean;
+  startedAt?: number;
+  /** The end of what it has said so far. */
+  output?: string;
+  /** The call answered "still running" and goes on beside the talk. */
+  goesOn?: true;
+}
+
+/** The FLUJO process that works on a run. */
+export interface RunOwner {
+  pid: number;
+  processInstanceId: string;
+  processBirthMarkerV2?: string;
 }
 
 export interface RecoveryCheckpointRef {
@@ -83,7 +96,60 @@ export interface RecoveryCheckpointRef {
   parentRunId?: string;
   lane?: RecoveryLaneIdentity;
   tools?: RecoveryToolEffect[];
+  /** After a step: what it does next. */
+  action?: string;
+  /** Only in an event: what a step holds besides its messages, so that the log alone is enough to go on from here. */
+  remembers?: StepMemory;
   createdAt: number;
+}
+
+export interface StepMemory {
+  variables?: Record<string, string>;
+  variableSources?: Record<string, RecordedVariableSource>;
+  staticHold?: StaticHold;
+  /** What the step before handed to this one. */
+  handoffInput?: HandoffInput;
+  pendingSubflowReturn?: SubflowReturn;
+}
+
+/** Transient, single-shot caller-supplied prompt captured at a handoff
+ *  transition (issue #96) when the model passes a `prompt` argument to a
+ *  handoff tool targeting an isolated subflow with `allowCallerPrompt`.
+ *  Consumed and cleared by the NEXT node's prep (SubflowNode.prep), matched
+ *  by `targetNodeId` so a stale value can never apply to the wrong node.
+ *  Never persisted meaningfully across nodes. */
+export interface HandoffInput {
+  targetNodeId: string;
+  prompt: string;
+  /** Process → Signal (#307): caller-supplied event payload. The
+   *  `fromHandoffTool` marker lets SignalNode defensively reject malformed
+   *  legacy/parameterless calls without affecting direct traversal. */
+  signalBody?: string;
+  fromHandoffTool?: boolean;
+  /** One entry per handoff tool call the routing model made to this target
+   *  in the same assistant turn. Each task becomes one queued execution of
+   *  the node's `subflowId`; concurrencyLimit controls only active workers.
+   *  Single-shot and node-id-scoped like `prompt`. */
+  tasks?: string[];
+  /** Per-task session handles aligned by index with `tasks`. `null` means
+   *  that call did not provide a handle. Used only by keyed Subflows. */
+  sessionKeys?: Array<string | null>;
+}
+
+export interface SubflowReturn {
+  subflowNodeId: string;
+  callerNodeId: string;
+}
+
+/** The entry at which a step without an AI goes on. */
+export interface StaticHold {
+  nodeId: string;
+  entryIndex: number;
+  toolCallId: string;
+  argumentsJson: string;
+  /** `ended`: the conversation holds the result of the call, and the step goes on with it. */
+  decision?: 'approved' | 'rejected' | 'happened' | 'ended';
+  began?: boolean;
 }
 
 export interface RecoveryFailureDetails {
@@ -108,7 +174,13 @@ export interface RecoveryRecord {
   currentCheckpoint?: RecoveryCheckpointRef;
   lastSafeCheckpoint?: RecoveryCheckpointRef;
   ownerId?: string;
+  /** Tells another FLUJO whether the process behind `ownerId` still runs. Never in an event. */
+  owner?: RunOwner;
   ownerHeartbeatAt?: number;
+  /** Calls that are not safe to repeat and began without an end written down. */
+  startedTools?: RecoveryToolEffect[];
+  /** The folders the step under way can change, each with the saved state it began with. */
+  folders?: Record<string, string>;
   startedAt: number;
   updatedAt: number;
   terminalAt?: number;
@@ -154,6 +226,7 @@ export type ExecutionEventType =
   | 'model:end'
   | 'tool:call'
   | 'tool:progress'
+  | 'tool:output'
   | 'tool:result'
   | 'handoff'
   | 'usage'
@@ -503,6 +576,12 @@ export interface ToolProgressEvent extends ExecutionEventBase {
   total?: number;
   message?: string;
 }
+/** The end of what a call under way has said so far. Only in the log: a person is shown it when FLUJO was closed before the call ended. */
+export interface ToolOutputEvent extends ExecutionEventBase {
+  type: 'tool:output';
+  toolCallId: string;
+  output: string;
+}
 export interface ToolResultEvent extends ExecutionEventBase {
   type: 'tool:result';
   node?: NodeRef;
@@ -731,6 +810,7 @@ export type ExecutionEvent =
   | ModelEndEvent
   | ToolCallEvent
   | ToolProgressEvent
+  | ToolOutputEvent
   | ToolResultEvent
   | HandoffEvent
   | UsageEvent

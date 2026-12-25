@@ -21,7 +21,7 @@ export function runningConversation(conversationId: string): SharedState | undef
  */
 export async function changeAndSave(
   chat: SharedState,
-  change: () => boolean | void | Promise<void>,
+  change: () => boolean | void | Promise<boolean | void>,
   save: () => Promise<void>,
 ): Promise<boolean> {
   const before = { ...chat };
@@ -66,7 +66,7 @@ export async function saveDuringRun(
 export async function changeAtRest(
   conversationId: string,
   chat: SharedState,
-  change: () => boolean | void | Promise<void>,
+  change: () => boolean | void | Promise<boolean | void>,
 ): Promise<void> {
   const [{ persistConversationAtRest }, { markTerminal }] = await Promise.all([
     import('./persistConversationState'),
@@ -77,9 +77,10 @@ export async function changeAtRest(
 }
 
 /** Changes a saved chat once no run is using it. Nothing is saved when `change` says no. */
-export async function saveBetweenRuns(conversationId: string, change: (chat: SharedState) => boolean): Promise<void> {
+export async function saveBetweenRuns(conversationId: string, change: (chat: SharedState) => boolean | Promise<boolean>): Promise<void> {
   await outsideConversationExecutionLock(() => withConversationExecutionLock(conversationId, async () => {
-    const { loadConversationState } = await import('./loadConversationState');
+    const [{ forgetOutdatedCopy }, { loadConversationState }] = await Promise.all([import('./conversationStateCache'), import('./loadConversationState')]);
+    await forgetOutdatedCopy(conversationId);
     const chat = await loadConversationState(conversationId);
     if (chat) await changeAtRest(conversationId, chat, () => change(chat));
   }));

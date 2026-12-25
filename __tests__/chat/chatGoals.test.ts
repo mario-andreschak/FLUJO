@@ -43,12 +43,13 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { GET, PATCH, POST, DELETE } from '@/app/v1/chat/conversations/[conversationId]/goal/route';
 import { POST as CANCEL } from '@/app/v1/chat/conversations/[conversationId]/cancel/route';
 import { loadChatGoal, mutateChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
-import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { checkChatGoal, ensureChatGoalListener, scheduleChatGoalCheck, type ChatGoalCheck } from '@/backend/services/chatGoals/chatGoalRuntime';
 import { isAnythingAtWork } from '@/backend/services/stayAwake/atWork';
 import { getFlowRunEventBus, isFlowSignalEvent } from '@/backend/services/scheduler/flowRunEventBus';
 import { saveCollectionItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
+import { goOnAfterRestart } from '@/backend/services/pendingInputs/goOnAfterRestart';
+import { pausedUntil } from '@/backend/execution/flow/pendingInputs';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(90_000);
@@ -322,6 +323,26 @@ describe('goals in a chat with an agent', () => {
     expect(goal?.failedRounds).toBe(1);
   });
 
+  it('waits in the turn itself when the plan of its AI is used up, and goes on with it', async () => {
+    const id = 'goal-plan-empty';
+    await startChat(id);
+    planner = () => ({ status: 429, message: 'You have reached your usage limit.' });
+    await setGoal(id, 'Count the files');
+    const resumesAt = await waitFor(async () => pausedUntil((await loadConversationState(id))!), (time) => time !== undefined, 'the chat to pause');
+    expect(await checkChatGoal(id)).toBe('waiting');
+    expect(await goalOf(id)).toMatchObject({ state: 'active', rounds: 1, failedRounds: 0 });
+
+    planner = () => 'There are 3 files.\nGOAL ACHIEVED';
+    const { now } = Date;
+    try {
+      Date.now = () => resumesAt! + 1;
+      await goOnAfterRestart({ full: false });
+    } finally {
+      Date.now = now;
+    }
+    expect(await waitFor(() => goalOf(id), (value) => value?.state === 'achieved', 'the goal to be reached')).toMatchObject({ rounds: 1, failedRounds: 0 });
+  });
+
   it('retries a failed goal turn once its wait is over', async () => {
     const id = 'goal-retry';
     agentFlow(id);
@@ -370,12 +391,10 @@ describe('goals in a chat with an agent', () => {
     const id = 'chat-tonight';
     agentFlow(id);
     planner = () => ({ status: 429, message: 'Too many requests', headers: { 'retry-after': '18000' } });
-    const turn = personTurn(id, 'Hello');
-    await waitUntil(() => chatRunOf(id)?.retryAt !== undefined, { waitingFor: 'the chat to wait for its AI' });
-    await Promise.race([turn, new Promise((resolve) => setTimeout(resolve, 500))]);
+    await personTurn(id, 'Hello');
+    expect(pausedUntil((await loadConversationState(id))!)).toBeGreaterThan(Date.now());
     expect(await isAnythingAtWork()).toBe(true);
     await CANCEL(makeLocalRequest({ body: {} }) as never, params(id));
-    await turn;
     expect(await isAnythingAtWork()).toBe(false);
   });
 

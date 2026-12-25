@@ -359,6 +359,8 @@ export interface ChatRun {
   steps: StepLine[];
   /** Set while the AI does not answer and FLUJO waits before it asks again. */
   retryAt?: number;
+  /** What came back instead of the answer, word for word. */
+  aiSaid?: string;
   /** What keeps the AI from going on with its answer. */
   waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'app' | 'place' | 'memory' | 'automation' | 'test';
   /** The app that is updated before the work can go on. */
@@ -474,6 +476,16 @@ export interface MatterMachine {
   isAsleep?: true;
 }
 
+/** What is known of a call that FLUJO was closed in. */
+export interface CutOffCall {
+  startedAt: number;
+  /** The end of what it had said. */
+  output?: string;
+  /** What is different in the folders of the step since it began: the first files by name, and how many there are. */
+  files?: string[];
+  fileCount?: number;
+}
+
 /** What a card reads from the `options` of a matter, by its kind. */
 export interface MatterOptions {
   question: QuestionPrompt[];
@@ -482,8 +494,8 @@ export interface MatterOptions {
   /** With `url` the app asks for something on that page instead of a form. */
   form: { app?: string; url?: string };
   task: HumanTaskCallArguments;
-  /** Work that stopped: an error, FLUJO that was closed, or a step of which nobody knows whether it happened. */
-  decision: { error?: NormalizedChatError; recovery?: RecoveryRecord; ai?: { id: string; name: string } } & Partial<MatterOptions['approval']>;
+  /** Work that stopped: an error, FLUJO that was closed, or a call of which nobody knows whether it happened. */
+  decision: { error?: NormalizedChatError; recovery?: RecoveryRecord; ai?: { id: string; name: string } } & Partial<MatterOptions['approval'] & CutOffCall>;
 }
 
 export interface MatterAnswer {

@@ -24,7 +24,7 @@ function goesOn(run: ChatRun | undefined, event: ExecutionEvent): ChatRun | unde
   if (run?.retryAt === undefined && run?.waitsFor === undefined) return run;
   if (heldBack.has(run.waitsFor) && !event.type.startsWith('run:')) return run;
   if (event.type === 'recovery:retry' || (event.type === 'model:status' && event.kind === 'accounting')) return run;
-  const { retryAt: _retryAt, waitsFor: _waitsFor, app: _app, ...rest } = run;
+  const { retryAt: _retryAt, aiSaid: _aiSaid, waitsFor: _waitsFor, app: _app, ...rest } = run;
   return rest;
 }
 
@@ -80,7 +80,7 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
     case 'message': return run && event.message.answeredBy ? { ...run, answeredBy: event.message.answeredBy } : run;
     case 'run:paused': return run && { ...run, waitsFor: 'test' };
     case 'run:done': return undefined;
-    case 'recovery:retry': return run && { ...run, retryAt: event.retryAt };
+    case 'recovery:retry': return run && { ...run, retryAt: event.retryAt, aiSaid: event.failure.message };
     case 'model:status': {
       const waitsFor = waitOf(event);
       return run && waitsFor ? { ...run, waitsFor, app: event.app } : run;

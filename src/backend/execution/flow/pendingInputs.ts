@@ -1,18 +1,21 @@
 // What a chat asks a person and waits for: questions, forms and approvals. Each one is saved with the
 // chat the moment it is asked and ends only with an answer, a stop, a deletion or a new message
-// (docs/architecture/human-input-waiting.md).
+// (docs/architecture/human-input-waiting.md). A pause waits for an AI in the same way until its time comes.
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type OpenAI from 'openai';
 import { refusalText } from '@/backend/services/approvals/refusalText';
 import type { HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { CutOffCall } from '@/shared/types/chatPage';
 import type { StorageKey } from '@/shared/types/storage';
 import { toolAndAppOf } from '@/shared/utils/stepLineOf';
 import type { NodeRef } from '@/shared/types/execution/events';
 import type { QuestionSpec } from '@/backend/services/questionRegistry';
 import { createLogger } from '@/utils/logger';
+import { addToolResult } from './conversationMessages';
 import { getConversationStates } from './conversationStateRegistry';
+import { pushStepNotice } from './flujoControlMessage';
 import { persistConversationState } from './persistConversationState';
 import type { SharedState } from './types';
 
@@ -62,9 +65,17 @@ export interface PendingApprovalInput extends PendingInputBase {
   toolCall: HeldToolCall;
   /** The call of an agent on a linked machine. That machine asks for the same approval. */
   standsFor?: CallOnMachine;
+  /** FLUJO was closed while this call ran. Only the person can find out whether it happened. */
+  cutOff?: CutOffCall;
 }
 
-export type PendingInput = PendingQuestionInput | PendingFormInput | PendingApprovalInput;
+/** The AI takes no work before this time. Nobody has to answer: the chat goes on by itself then. */
+export interface PendingPause extends PendingInputBase {
+  kind: 'pause';
+  resumesAt: number;
+}
+
+export type PendingInput = PendingQuestionInput | PendingFormInput | PendingApprovalInput | PendingPause;
 
 type Unstamped<Input> = Input extends PendingInput ? Omit<Input, 'askedAt' | 'askedBy' | 'runId' | 'helper'> : never;
 /** What the asking code knows; the chat, the time and who asks are added here. */
@@ -74,7 +85,7 @@ export interface PendingInputAnswer {
   inputId: string;
   kind: PendingInput['kind'];
   toolCallId?: string;
-  action: 'answer' | 'decline' | 'accept' | 'cancel' | 'approve' | 'reject';
+  action: 'answer' | 'decline' | 'accept' | 'cancel' | 'approve' | 'reject' | 'happened';
   value?: unknown;
   /** What the open tool call gets when the program that asked is gone. */
   toolResult: string;
@@ -91,6 +102,14 @@ export type PendingInputResolution = Pick<PendingInputAnswer, 'action' | 'value'
 
 export function isWaitingForPerson(state: Pick<SharedState, 'pendingInputs'> | undefined): boolean {
   return Boolean(state?.pendingInputs?.length);
+}
+
+/** The chat stands still until an AI takes work again, and nobody is asked anything. Returns when it goes on. */
+export function pausedUntil(state: Pick<SharedState, 'status' | 'pendingInputs' | 'pendingToolCalls'>): number | undefined {
+  const waits = state.pendingInputs ?? [];
+  const pauses = waits.filter((input) => input.kind === 'pause');
+  if (state.status !== 'awaiting_tool_approval' || waits.length === 0 || pauses.length < waits.length || state.pendingToolCalls?.length) return undefined;
+  return Math.min(...pauses.map(({ resumesAt }) => resumesAt));
 }
 
 function askerOf(state: SharedState): PendingInputAsker {
@@ -140,6 +159,17 @@ export function askingChatOf(state: SharedState | undefined): string | undefined
   return state && ![state, ...ancestorsOf(state)].at(-1)!.ephemeral ? state.conversationId : undefined;
 }
 
+/**
+ * Every chat that waits for this one asks only what is still open here. A crash can come between the saves of an answer.
+ * Returns the chats this changed.
+ */
+export function dropAnsweredInputs(state: SharedState): SharedState[] {
+  const isOpen = ({ id, helper }: PendingInput) => helper?.askedIn !== state.conversationId || state.pendingInputs?.some((open) => open.id === id);
+  const stale = ancestorsOf(state).filter((chat) => chat.pendingInputs?.some((input) => !isOpen(input)));
+  for (const chat of stale) chat.pendingInputs = chat.pendingInputs!.filter(isOpen);
+  return stale;
+}
+
 async function save(state: SharedState): Promise<void> {
   state.updatedAt = Date.now();
   await persistConversationState(`conversations/${state.conversationId}` as StorageKey, state);
@@ -156,6 +186,36 @@ function add(state: SharedState, input: PendingInput): void {
   state.pendingInputs = [...(state.pendingInputs ?? []).filter((open) => open.id !== input.id), input];
 }
 
+/** A chat that waits for a helper asks what the helper asks. The answer goes to the chat that asked. */
+export function addHelperInput(waiting: SharedState, input: PendingInput, helperId: string, toolCallId: string | undefined): PendingInput {
+  const shown = { ...input, toolCallId, helper: { conversationId: helperId, askedIn: input.helper?.askedIn ?? helperId } };
+  add(waiting, shown);
+  return shown;
+}
+
+/**
+ * A helper without a chat of its own gets one, and every chat that waits for it learns which chat that is.
+ * Returns the chats that wait for it, nearest first, and those of all that changed.
+ */
+function connectHelper(state: SharedState): { waiting: WaitingParent[]; changed: SharedState[] } {
+  const changed = new Set([state, ...ancestorsOf(state)].filter((chat) => chat.ephemeral));
+  for (const chat of changed) chat.ephemeral = undefined;
+  const waiting: WaitingParent[] = [];
+  for (let parent = waitingParentOf(state); parent && !waiting.some((known) => known.state === parent!.state); parent = waitingParentOf(parent.state)) {
+    const { state: chat, toolCallId, helperId } = parent;
+    waiting.push(parent);
+    if (!toolCallId || chat.helperCalls?.[toolCallId] === helperId) continue;
+    chat.helperCalls = { ...chat.helperCalls, [toolCallId]: helperId };
+    changed.add(chat);
+  }
+  return { waiting, changed: [...changed] };
+}
+
+/** Saves which chat a helper works in, so that it goes on there after a restart and does not begin again. */
+export async function keepHelperChat(state: SharedState): Promise<void> {
+  if (askingChatOf(state)) await saveChats(connectHelper(state).changed);
+}
+
 /**
  * Saves what a run asks a person, in its chat and in every chat that waits for this helper, before the
  * person sees it. A run without a saved chat only waits as long as it runs.
@@ -163,20 +223,24 @@ function add(state: SharedState, input: PendingInput): void {
 export async function savePendingInput(state: SharedState | undefined, asked: AskedInput): Promise<void> {
   const askedIn = askingChatOf(state);
   if (!state || !askedIn) return;
-  // A helper without a chat of its own gets one now: its question waits as long as the chat it works for.
-  for (const chat of [state, ...ancestorsOf(state)]) chat.ephemeral = undefined;
+  const { waiting, changed } = connectHelper(state);
   const input = structuredClone({
     ...asked, askedAt: Date.now(), askedBy: askerOf(state), ...(state.logicalRunId ? { runId: state.logicalRunId } : {}),
   }) as PendingInput;
   add(state, input);
-  const changed = [state];
-  for (let parent = waitingParentOf(state); parent && !changed.includes(parent.state); parent = waitingParentOf(parent.state)) {
-    const { state: waiting, toolCallId, helperId } = parent;
-    add(waiting, { ...input, toolCallId, helper: { conversationId: helperId, askedIn } });
-    if (toolCallId) waiting.helperCalls = { ...waiting.helperCalls, [toolCallId]: helperId };
-    changed.push(waiting);
-  }
-  await saveChats(changed);
+  let shown = input;
+  for (const parent of waiting) shown = addHelperInput(parent.state, shown, parent.helperId, parent.toolCallId);
+  await saveChats([...new Set([state, ...waiting.map((parent) => parent.state), ...changed])]);
+}
+
+/** FLUJO was closed while this call ran, and nobody knows whether it happened. An earlier approval of the call is used up. */
+export function askWhetherItHappened(state: SharedState, toolCall: OpenAI.ChatCompletionMessageFunctionToolCall, cutOff: CutOffCall): void {
+  state.pendingInputAnswers = state.pendingInputAnswers?.filter((answer) => answer.inputId !== toolCall.id);
+  add(state, {
+    kind: 'approval', id: toolCall.id, toolCallId: toolCall.id, toolCall, cutOff, askedAt: Date.now(), askedBy: askerOf(state),
+    text: 'FLUJO was closed while this ran. Did it happen?', ...(state.logicalRunId ? { runId: state.logicalRunId } : {}),
+    ...(state.currentNodeId ? { node: { nodeId: state.currentNodeId } } : {}),
+  });
 }
 
 export interface SettledInput {
@@ -202,7 +266,7 @@ export function settlePendingInput(
     inputId, kind: input.kind, ...(input.toolCallId ? { toolCallId: input.toolCallId } : {}), ...structuredClone(resolution), answeredAt: Date.now(),
   };
   const earlier = state.pendingInputAnswers;
-  state.pendingInputAnswers = [...(earlier ?? []), answer];
+  if (input.kind !== 'pause' || resolution.action === 'cancel') state.pendingInputAnswers = [...(earlier ?? []), answer];
   const changed = [state, ...ancestorsOf(state).filter((parent) => parent.pendingInputs?.some((open) => open.id === inputId))];
   const before = changed.map((chat) => chat.pendingInputs!);
   for (const chat of changed) {
@@ -227,23 +291,33 @@ export async function savePendingInputAnswer(
   return settled;
 }
 
+export function hasResult(state: SharedState, toolCallId: string): boolean {
+  return state.messages.some((message) => message.role === 'tool' && message.tool_call_id === toolCallId);
+}
+
 /** The tool as its app calls it. An AI gets a name of its own for it. */
 export const plainToolName = (state: Pick<SharedState, 'toolNameMap'> | undefined, { asks, function: { name } }: HeldToolCall): string =>
   asks?.tool ?? state?.toolNameMap?.[name]?.tool ?? toolAndAppOf({ toolName: name }).tool;
 
-/** What an open tool call of a parked chat gets once the last thing it asked is answered. */
+/**
+ * What an open tool call of a parked chat gets once the last thing it asked is answered. A call that had answered
+ * "still running" has its result already, so the AI hears of this one in a message.
+ */
 export function answerOpenCall(state: SharedState, toolCallId: string | undefined): FlujoChatMessage[] {
   if (!toolCallId || state.pendingInputs?.some((open) => open.toolCallId === toolCallId)) return [];
-  const isOpen = state.messages.some((message) => message.role === 'assistant' && message.tool_calls?.some((call) => call.id === toolCallId))
-    && !state.messages.some((message) => message.role === 'tool' && message.tool_call_id === toolCallId);
-  if (!isOpen) return [];
+  const call = state.messages.flatMap((message) => message.role === 'assistant' ? message.tool_calls ?? [] : []).find(({ id }) => id === toolCallId);
+  if (call?.type !== 'function') return [];
   const answers = (state.pendingInputAnswers ?? []).filter((answer) => answer.toolCallId === toolCallId);
+  const content = answers.map(({ toolResult }) => toolResult).join('\n');
+  if (hasResult(state, toolCallId)) {
+    return [pushStepNotice(state, 'late_result', `This is about your call ${toolCallId} (${call.function.name}), which was still running: ${content}`)];
+  }
   const result: FlujoChatMessage = {
-    id: randomUUID(), role: 'tool', tool_call_id: toolCallId, content: answers.map(({ toolResult }) => toolResult).join('\n'),
+    id: randomUUID(), role: 'tool', tool_call_id: toolCallId, content,
     ...(answers.some(({ toolFailed }) => toolFailed) ? { toolFailed: true } : {}), timestamp: Date.now(),
     ...(state.currentNodeId ? { processNodeId: state.currentNodeId } : {}),
   };
-  state.messages.push(result);
+  addToolResult(state.messages, result);
   return [result];
 }
 
@@ -262,6 +336,17 @@ export function approvalResult(
       ? `The person allowed ${name}, but it did not run because FLUJO had to end this call while it waited. Make the same call again: nobody is asked a second time.`
       : `The person did not allow ${name}, so it did not run, and FLUJO had to end this call while it waited. Check what it already did before you call it again.${theySaid}`,
   };
+}
+
+const CUT_OFF_RESULTS = {
+  approve: 'The person wants it done again. Make the same call again: nobody is asked a second time.',
+  reject: 'Nobody knows whether it happened, and the person does not want it done again.',
+  happened: 'The person says that it happened. Its output is lost. Go on from there and do not do it again.',
+};
+
+/** What a call that ended with FLUJO gets once the person decided about it. An approved one gets this only when FLUJO cannot run it itself. */
+export function cutOffResult(action: keyof typeof CUT_OFF_RESULTS): PendingInputResolution {
+  return { action, toolResult: `FLUJO was closed while this call ran. ${CUT_OFF_RESULTS[action]}`, ...(action === 'happened' ? {} : { toolFailed: true }) };
 }
 
 function parsedArguments(args: string): unknown {
@@ -308,9 +393,11 @@ export function dropPendingInputs(state: SharedState, toolResult: string): Array
  * up. The chat keeps what it asked and goes on in a new turn once a person answered.
  */
 export function parkWaitingChat(state: SharedState): void {
+  const held = state.status === 'awaiting_tool_approval' ? state.pendingToolCalls ?? [] : [];
   state.status = 'awaiting_tool_approval';
   const approvals = (state.pendingInputs ?? []).flatMap((input) => input.kind === 'approval' && !input.helper ? [input.toolCall] : []);
-  state.pendingToolCalls = approvals.length > 0 ? approvals : undefined;
+  const calls = [...held, ...approvals.filter(({ id }) => !held.some((call) => call.id === id))];
+  state.pendingToolCalls = calls.length > 0 ? calls : undefined;
   const helpers = new Set((state.pendingInputs ?? []).flatMap(({ helper }) => helper ? [helper.conversationId] : []));
   for (const invocation of Object.values(state.subflowInvocations ?? {})) {
     for (const lane of invocation.lanes) {
@@ -322,14 +409,19 @@ export function parkWaitingChat(state: SharedState): void {
   state.errorEventEmitted = false;
 }
 
+/** The chat stands still until the person says whether something happened. No run goes on before that. */
+export function asksWhetherItHappened(state: Pick<SharedState, 'status' | 'pendingInputs'>): boolean {
+  return state.status === 'awaiting_tool_approval' && Boolean(state.pendingInputs?.some((input) => input.kind === 'approval' && input.cutOff));
+}
+
 /** A parked chat whose questions all have their answer, and whose run did not go on yet. */
 export function hasAllAnswers(state: Pick<SharedState, 'status' | 'pendingInputs' | 'pendingToolCalls'>): boolean {
   return state.status === 'awaiting_tool_approval' && Boolean(state.pendingInputs) && !isWaitingForPerson(state) && !state.pendingToolCalls?.length;
 }
 
-/** What a person is told of a chat: an answered one goes on, also while its approved tool runs or it waits for a free place. */
+/** What a person is told of a chat: one that needs nobody goes on by itself, also while it waits for a free place or for its AI. */
 export function shownStatus(state: Omit<SharedState, 'messages'>): SharedState['status'] {
-  return hasAllAnswers(state) ? 'running' : state.status;
+  return hasAllAnswers(state) || pausedUntil(state) !== undefined ? 'running' : state.status;
 }
 
 /** The run of an answered chat goes on, first with the helpers it called and waited for. */
