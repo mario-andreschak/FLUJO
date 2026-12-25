@@ -11,6 +11,7 @@ import { DecisionCard } from './DecisionCard';
 /**
  * The work in this chat ended before it was done: why, and how it goes on. A chat that a person leads asks about an
  * error itself, so its card is among the open matters already. A helper goes on from "Details" of the chat it helps.
+ * A chat whose first message was refused has not begun; that message says so.
  */
 export function useEndedCard(chatId: string) {
   const { t } = useI18n();
@@ -18,8 +19,9 @@ export function useEndedCard(chatId: string) {
   const id = matterOfEnd(chatId);
   const row = useChatStore(state => state.rows.get(chatId));
   const isAsked = useChatStore(state => state.matters.has(id));
+  const hasTalk = useChatStore(state => Boolean(state.chats.get(chatId)?.pages.length));
   const problem = useChatStore(state => state.problems.get(problemId('matter', id)));
-  if (!row || row.run || row.elsewhere || row.deletedAt || isAsked) return undefined;
+  if (!row || !hasTalk || row.run || row.elsewhere || row.deletedAt || isAsked) return undefined;
   const isLed = Boolean(row.parentConversationId) || row.source === 'meeting';
   const state = chatStateOf(row);
   if (state === 'failed') {
