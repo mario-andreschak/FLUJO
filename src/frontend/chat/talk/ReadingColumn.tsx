@@ -16,7 +16,7 @@ import { TalkContext, type TalkContextValue } from './talkContext';
 import { spokeBeforeEach } from './speaker';
 import { firstNewMessage, newMessagesAfter, orderOf, shownMessages } from './talkMarks';
 import { createTalkScroll, messageElement, type TalkScroll } from './talkScroll';
-import { blockOfMessage, turnsOf } from './turns';
+import { idsAround, turnsOf } from './turns';
 import { TurnView } from './TurnView';
 import type { ReadingColumnProps, TalkTurn } from './types';
 import styles from './ReadingColumn.module.css';
@@ -149,8 +149,8 @@ export function ReadingColumn(props: ReadingColumnProps) {
   const unfoldWished = useCallback(() => {
     const { turns: shown, props: { unfolded: opened, onUnfold: openBlock } } = latest.current;
     const wished = scroll.current?.waitsFor();
-    const block = wished !== undefined && blockOfMessage(shown, wished);
-    if (block && !opened.has(block)) openBlock(block, true);
+    const closed = wished !== undefined && idsAround(shown, wished).find(id => !opened.has(id));
+    if (closed) openBlock(closed, true);
   }, [latest]);
   const goTo = useCallback((messageId: string, offset = ROOM_ABOVE, isShown = false) => {
     if (!messageElement(content.current!, messageId)) latest.current.props.onReadAround(messageId);

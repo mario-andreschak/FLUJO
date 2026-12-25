@@ -48,6 +48,40 @@ describe('a step of the talk', () => {
   });
 });
 
+describe('steps of the same kind', () => {
+  const reads = ['a', 'b', 'c', 'd', 'e'].flatMap((file, at) => [
+    calls(`${2 * at + 2}`, file, 'read_file', { path: `${file}.ts` }), results(`${2 * at + 3}`, file, `the words of ${file}`),
+  ]);
+
+  it('are one line that opens to each of them, with what was given and what came back', async () => {
+    await openTalk([asks('1'), ...reads, answers('20')]);
+    await click(/5 steps/);
+    expect(screen.queryByText('Read a.ts')).toBeNull();
+    await click(/^Read 5 files/);
+    await click(/^Read c\.ts/);
+    expect(screen.getByText('the words of c')).toBeTruthy();
+    await click(/^Read 5 files/);
+    expect(screen.queryByText(/^Read c\.ts/)).toBeNull();
+  });
+
+  it('come together while the AI works, and one the person reads in stays open', async () => {
+    const { server } = await openTalk([asks('1'), ...reads.slice(0, 2)], on => on.startRun('chat'));
+    await click(/^Read a\.ts/);
+    server.addMessage('chat', reads[2]);
+    server.addMessage('chat', reads[3]);
+    await wait();
+    expect(screen.getByRole('button', { name: /^Read 2 files/, expanded: true })).toBeTruthy();
+    expect(screen.getByText('the words of a')).toBeTruthy();
+  });
+
+  it('are lines of their own for whoever wants to see everything', async () => {
+    window.localStorage.setItem('flujo-ui:chat:shown-work', JSON.stringify('everything'));
+    await openTalk([asks('1'), ...reads, answers('20')]);
+    window.localStorage.clear();
+    expect(screen.getAllByRole('button', { name: /^Read .\.ts/ })).toHaveLength(5);
+  });
+});
+
 describe('helpers that count their tools from the same number', () => {
   const helper = (id: string, file: string) => ({
     id, title: id, source: 'subflow' as const, parentConversationId: 'chat', rootConversationId: 'chat',

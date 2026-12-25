@@ -8,6 +8,7 @@ import { isFailedToolResult } from '@/shared/utils/toolResult';
 import { HUMAN_STEP_REJECTED_RESULT } from '@/utils/shared/humanStep';
 import { isSummary, mediaOf, savedFileOf, saysSomething, textOf } from './messageContent';
 import { nameOfWriter } from './speaker';
+import { groupSteps, idToOpen } from './stepGroups';
 import { answeredIn, checklistIn, helpersIn, toolOf } from './toolMessages';
 import type {
   ChecklistItem, SavedFile, StepGap, TalkGap, TalkPart, TalkSlot, TalkStep, TalkTurn,
@@ -388,14 +389,23 @@ export function idsToOpen(turn: TalkTurn, block: TalkPart & { kind: 'steps' }): 
   return block.gaps ? [turn.key, block.id] : [block.id, turn.key];
 }
 
-/** What to open to see this message, when it is inside folded work: its block while the agent works, else all of it. */
-export function blockOfMessage(turns: readonly TalkTurn[], messageId: string): string | undefined {
+/**
+ * What to open, one after the other, until this message is seen when it is inside folded work: the steps of its kind,
+ * then its block while the agent works, else all of the turn.
+ */
+export function idsAround(turns: readonly TalkTurn[], messageId: string): string[] {
   const turn = turns.find(({ messages }) => messages.some(message => message.id === messageId));
-  if (!turn?.live) return turn?.key;
+  if (!turn) return [];
   for (const part of turn.parts) {
-    if (part.kind === 'steps' && part.steps.some(step => step.messageId === messageId || step.result?.id === messageId)) {
-      return idsToOpen(turn, part)[0];
+    if (part.kind !== 'steps') continue;
+    const group = groupSteps(part.steps, part.gaps).find(({ steps }) =>
+      steps.some(step => step.messageId === messageId || step.result?.id === messageId));
+    if (group) {
+      return [
+        ...(group.steps.length > 1 ? [idToOpen('group', group.steps[0])] : []),
+        turn.live ? idsToOpen(turn, part)[0] : turn.key,
+      ];
     }
   }
-  return undefined;
+  return turn.live ? [] : [turn.key];
 }

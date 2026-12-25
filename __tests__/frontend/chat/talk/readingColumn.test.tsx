@@ -162,9 +162,26 @@ describe('ReadingColumn', () => {
     expect(markdown.mock.calls.map(([{ children }]) => children)).toEqual(['Three', 'Three.', 'Three. And']);
   });
 
+  it('goes to a step inside many of the same kind', () => {
+    const talk = createRef<TalkHandle>();
+    const steps = Array.from({ length: 6 }, (_, at) => [
+      calls(`${at * 2 + 2}`, `c${at}`, 'read_file', { path: `${at}.ts` }), results(`${at * 2 + 3}`, `c${at}`),
+    ]).flat();
+    const { onUnfold, change } = show({ ref: talk, pages: pagesOf([asks('1'), ...steps, answers('20')]) });
+    let unfolded: ReadonlySet<string> = new Set();
+    onUnfold.mockImplementation(id => {
+      unfolded = new Set([...unfolded, id]);
+      change({ unfolded });
+    });
+    act(() => talk.current!.goTo('6'));
+    expect(screen.getByText('Read 2.ts')).toBeTruthy();
+  });
+
   it('goes to a step that is folded while the agent works, and opens only what is needed, once', () => {
     const talk = createRef<TalkHandle>();
-    const steps = Array.from({ length: 6 }, (_, at) => [calls(`${at * 2 + 2}`, `c${at}`), results(`${at * 2 + 3}`, `c${at}`)]).flat();
+    const steps = Array.from({ length: 6 }, (_, at) => [
+      calls(`${at * 2 + 2}`, `c${at}`, at % 2 ? 'read_file' : 'edit_file'), results(`${at * 2 + 3}`, `c${at}`),
+    ]).flat();
     const { onUnfold, change } = show({ ref: talk, pages: pagesOf([asks('1'), ...steps]), run: { id: 'r', startedAt: 1000, steps: [] } });
     let unfolded: ReadonlySet<string> = new Set();
     onUnfold.mockImplementation(id => {

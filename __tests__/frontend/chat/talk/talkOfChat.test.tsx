@@ -86,7 +86,9 @@ describe('the talk of a chat', () => {
       if (step % 10 === 0) await act(() => settle());
     }
     await act(() => settle(1000));
-    expect(screen.getByRole('button', { name: /398 earlier steps/ })).toBeTruthy();
+    const [earlier, together] = [/^(\d+) earlier steps/, /^Read a\.ts · (\d+) times/]
+      .map(name => Number(name.exec(screen.getByRole('button', { name }).textContent!)![1]));
+    expect(earlier + together).toBe(400);
     expect(screen.getByText('Go through all of it')).toBeTruthy();
     expect(page.network.count('messages')).toBe(1);
     expect(held()).toBeLessThan(300);
