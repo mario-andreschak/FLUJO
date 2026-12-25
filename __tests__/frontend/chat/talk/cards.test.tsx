@@ -721,9 +721,22 @@ describe('a plan that is used up', () => {
 });
 
 it('names each app it works without and why, in the words of the person, with a way to the app', async () => {
-  await openTalk([asks('1'), asks('2', 'The app does not start.', { flujoNotice: 'missing_app', missingApps: [{ name: 'Notes', why: 'off' }, { name: 'Mail', why: 'values', values: ['MAIL_KEY'] }] })]);
+  await openTalk([asks('1'), asks('2', 'The app does not start.', { flujoNotice: 'missing_app', missingApps: [{ name: 'Notes', why: 'off' }, { name: 'Mail', why: 'values', values: ['MAIL_KEY'] }, { name: 'Lost', why: 'not_here' }] })]);
   expect(screen.getByText('Works without Notes: it is switched off.')).toBeTruthy();
   expect(screen.getByText('Works without Mail: it needs MAIL_KEY.')).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Show the app Mail' }).getAttribute('href')).toContain('/mcp?server=Mail');
+  expect(screen.getByRole('link', { name: 'Apps' }).getAttribute('href')).toContain('/mcp?server=Lost');
   expect(screen.queryByText('The app does not start.')).toBeNull();
+});
+
+it('still says which app it worked without when the work is folded into one line', async () => {
+  await openTalk([
+    asks('1'),
+    { ...asks('2', 'Notes is off.'), flujoNotice: 'missing_app', missingApps: [{ name: 'Notes', why: 'off' }] },
+    { id: '3', role: 'assistant', content: null, timestamp: 3, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'look', arguments: '{}' } }] },
+    { id: '4', role: 'tool', tool_call_id: 'c1', content: 'seen', timestamp: 4 },
+    { id: '5', role: 'assistant', content: 'Done.', timestamp: 5 },
+  ] as FlujoChatMessage[]);
+  expect(screen.getByText('Works without Notes: it is switched off.')).toBeTruthy();
+  expect(screen.getByText(/1 step/)).toBeTruthy();
 });
