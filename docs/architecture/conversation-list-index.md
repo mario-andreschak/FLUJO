@@ -14,7 +14,7 @@ The shapes that the page and the server share are in `src/shared/types/chatPage.
 - Files can also change without FLUJO. When the folder of the chats changed, opening the list starts another comparison.
 - What a chat does right now is only in memory. What it waits for is asked from the places that hold the open questions, forms and approvals, so an answered one cannot stay behind.
 
-`conversationList.ts` makes rows out of the lines. One function, `conversationNow`, says how a chat stands: a saved "running" that nobody works on is shown as interrupted, a stopped chat is neither running nor failed. The old list (`GET /v1/chat/conversations?paged=1`), the new one and the stream use it. Chats of Personas are only for the owner at this machine; the list, the helpers, the stream, deleting and bringing back use the same rule.
+`conversationList.ts` makes rows out of the lines. One function, `conversationNow`, says how a chat stands: a saved "running" that nobody works on is shown as interrupted, a stopped chat is neither running nor failed. The list for other programs (`GET /v1/chat/conversations?paged=1`), the one of the chat page and the stream use it. Chats of Personas are only for the owner at this machine; the list, the helpers, the stream, deleting and bringing back use the same rule.
 
 | Request | What it does |
 | --- | --- |
