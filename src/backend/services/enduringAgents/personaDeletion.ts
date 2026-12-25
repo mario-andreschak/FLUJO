@@ -475,6 +475,7 @@ async function erasePersonaOwnedState(personaId: string): Promise<void> {
       item.id,
     )),
     deleteCollectionItem(ENDURING_AGENT_COLLECTIONS.leases, personaId),
+    deleteCollectionItem(ENDURING_AGENT_COLLECTIONS.leaseHolders, personaId),
     deletePersonaRuntimeEvents(personaId),
     deleteWholeRecords(personaId),
     deletePersonaHome(personaId),

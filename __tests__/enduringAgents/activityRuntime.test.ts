@@ -1083,9 +1083,7 @@ describe('enduring-agent Activity runtime', () => {
 
   describe('work whose FLUJO is gone', () => {
     const goneFlujo = async ({ lease }: PersonaActivityClaim) => {
-      const left = { ...lease, holder: { ownerId: 'gone', owner: goneProcess(1) } };
-      await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.leaseHistory, left);
-      await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.leases, lease.personaId, left);
+      await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.leaseHolders, lease.personaId, { leaseId: lease.id, ownerId: 'gone', owner: goneProcess(1) });
     };
 
     it('gives its place to the next work at once, long before its lease runs out', async () => {

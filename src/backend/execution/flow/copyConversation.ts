@@ -6,6 +6,7 @@ import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { restoreConversationFile } from './conversationFiles';
 import { setupForCopy } from './chatSetup/setupOfChat';
 import { appendAsOne, deleteConversationLog } from './conversationLog';
+import { bringToRest } from './interruptedRun';
 import { persistConversationState } from './persistConversationState';
 import { eventsOfShownMessages, isInModelContext, shownMessages } from './shownMessages';
 import type { SharedState } from './types';
@@ -22,9 +23,12 @@ async function logShownMessages(state: SharedState, shown: readonly FlujoChatMes
 const isChat = (value: Record<string, unknown>): value is Record<string, unknown> & SharedState =>
   typeof value.conversationId === 'string' && Array.isArray(value.messages);
 
-/** Saves a chat from a backup. `shown` is all it shows, when that is more than its AI is given. */
+/** Saves a chat from a backup, at rest. `shown` is all it shows, when that is more than its AI is given. */
 export async function restoreConversation(conversationId: string, chat: Record<string, unknown>, shown: readonly FlujoChatMessage[] = []): Promise<void> {
-  if (isChat(chat)) await logShownMessages(chat, shown);
+  if (isChat(chat)) {
+    await logShownMessages(chat, shown);
+    await bringToRest(chat);
+  }
   await restoreConversationFile(conversationId, chat);
 }
 

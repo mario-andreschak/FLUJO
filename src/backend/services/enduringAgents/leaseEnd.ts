@@ -1,6 +1,8 @@
 import type { PersonaLease } from '@/shared/types/enduringAgent';
-import { isOwnerAlive } from '@/backend/execution/flow/runOwner';
+import { isOwnerAlive, learnRunOwner, ownMark, type OwnerMark } from '@/backend/execution/flow/runOwner';
 import { workspaceWritesHeldMs } from '@/backend/services/workspace/workspaceMutationGate';
+import { loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
+import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import { getPersonaRuntimeClock } from './runtimeClock';
 
 const host = globalThis as typeof globalThis & { __flujoLeasesAtWork?: Set<string> };
@@ -22,7 +24,19 @@ export function leaseEnd(lease: Pick<PersonaLease, 'id' | 'renewedAt' | 'expires
   return atWork.has(lease.id) ? Infinity : leaseTerm(lease);
 }
 
+interface LeaseHolder extends OwnerMark { leaseId: string }
+
+/** Notes that this FLUJO is to work under a lease. When it is gone, nobody has to wait for the lease to run out. */
+export async function noteLeaseHolder({ id, personaId }: Pick<PersonaLease, 'id' | 'personaId'>): Promise<void> {
+  await learnRunOwner();
+  await saveCollectionItem<LeaseHolder>(ENDURING_AGENT_COLLECTIONS.leaseHolders, personaId, { leaseId: id, ...ownMark() });
+}
+
 /** A lease that ran out, or whose FLUJO is gone. */
 export async function hasEnded(lease: PersonaLease): Promise<boolean> {
-  return leaseEnd(lease) <= getPersonaRuntimeClock().now() || (lease.holder !== undefined && !await isOwnerAlive(lease.holder));
+  const end = leaseEnd(lease);
+  if (end <= getPersonaRuntimeClock().now()) return true;
+  if (end === Infinity) return false;
+  const holder = await loadCollectionItem<LeaseHolder | null>(ENDURING_AGENT_COLLECTIONS.leaseHolders, lease.personaId, null);
+  return holder?.leaseId === lease.id && !await isOwnerAlive(holder);
 }

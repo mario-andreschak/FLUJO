@@ -2,7 +2,6 @@ import { createHash } from 'crypto';
 import { z } from 'zod';
 
 import { workLeftInChat } from '@/backend/execution/flow/interruptedRun';
-import { learnRunOwner, ownMark } from '@/backend/execution/flow/runOwner';
 import type { PersonaActivityMutationContext } from '@/backend/execution/flow/types';
 
 import {
@@ -45,7 +44,7 @@ import { canonicalJson } from './behaviorRevisions';
 import { resolveEffectiveBehaviorRevision } from './behaviorFlowResolver';
 import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import { saveIndexedCollectionItem } from './indexing';
-import { hasEnded, leaseEnd } from './leaseEnd';
+import { hasEnded, leaseEnd, noteLeaseHolder } from './leaseEnd';
 import { isSamePersonaMailboxAdmission } from './mailboxAdmission';
 import {
   hashPersonaInstructionContext,
@@ -1177,6 +1176,7 @@ async function acquireLeaseForActivity(
   while (true) {
     const workspaceId = getCurrentWorkspace();
     const id = leaseIdForAcquisition(workspaceId, input.personaId, activity.id, fencingToken);
+    await noteLeaseHolder({ id, personaId: input.personaId });
     const orphan = await getPersonaLeaseRecord(id);
     if (orphan) {
       if (
@@ -1204,7 +1204,6 @@ async function acquireLeaseForActivity(
       continue;
     }
 
-    await learnRunOwner();
     const acquiredAt = Math.max(
       runtimeClock.now(),
       activity.createdAt,
@@ -1218,7 +1217,6 @@ async function acquireLeaseForActivity(
       personaId: input.personaId,
       activityId: activity.id,
       holderId: input.holderId,
-      holder: ownMark(),
       status: 'active',
       fencingToken,
       acquiredAt,

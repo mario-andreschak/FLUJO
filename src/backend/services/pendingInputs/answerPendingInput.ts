@@ -171,7 +171,7 @@ async function answerParkedChat(
   const approved = answer.kind === 'approval' && answer.approved;
   const ownCall = input.kind === 'approval' && !input.helper && input.toolCall.id === input.toolCallId && !hasResult(state, input.toolCallId) ? input.toolCall : undefined;
   const isCutOff = input.kind === 'approval' && input.cutOff !== undefined;
-  const action = receipt.action === 'happened' ? 'happened' : approved ? 'approve' : 'reject';
+  const action = receipt.action === 'happened' ? 'happened' : !approved ? 'reject' : isCutOff ? 'again' : 'approve';
   const call = ownCall && (approved ? runnableCall(state, ownCall) : isCutOff && state.staticHold?.toolCallId !== ownCall.id ? undefined : ownCall);
   if (call) {
     state.pendingToolCalls = held.map((waiting) => waiting.id === call.id ? call : waiting);

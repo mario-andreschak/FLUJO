@@ -169,8 +169,11 @@ function approvedEffectIsUncertain(sharedState: SharedState, toolCallId: string)
 export async function applyApprovalDecision(
   sharedState: SharedState,
   toolCallId: string,
-  /** `happened`: a Static step was cut off while its call ran, and the person saw that it was done. */
-  action: 'approve' | 'reject' | 'happened',
+  /**
+   * About a call FLUJO was closed over: `again`, the person wants it done once more; `happened`, a Static step made it
+   * and the person saw that it was done.
+   */
+  action: 'approve' | 'reject' | 'again' | 'happened',
   human?: HumanDecisionContext,
   onToolStart?: () => void,
   said?: string,
@@ -188,7 +191,7 @@ export async function applyApprovalDecision(
     ? `conversations/${sharedState.conversationId}` as StorageKey
     : undefined;
 
-  if (action !== 'happened' && sharedState.humanTask?.toolCallId === toolCallId) {
+  if ((action === 'approve' || action === 'reject') && sharedState.humanTask?.toolCallId === toolCallId) {
     // A Human step applies the answer itself when it resumes, like a Static wait.
     const { refused } = recordHumanStepAnswer(sharedState, toolCallId, action, human);
     if (refused) return refused;
@@ -198,7 +201,7 @@ export async function applyApprovalDecision(
     // A Static node acts on this itself when it resumes: it holds the capture, error
     // and routing rules for the entry, and it answers the waiting call.
     log.info(`Recording a decision for a Static node's wait: ${action} ${toolCallId}`);
-    sharedState.staticHold.decision = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : action;
+    sharedState.staticHold.decision = action === 'reject' ? 'rejected' : action === 'happened' ? action : 'approved';
     sharedState.pendingToolCalls = pending.filter(tc => tc.id !== toolCallId);
   } else if (action === 'approve' && approvedEffectIsUncertain(sharedState, toolCallId)) {
     log.warn(`Approved tool call ${toolCallId} was interrupted earlier; settling it without running it again`);
@@ -207,7 +210,7 @@ export async function applyApprovalDecision(
     addToolResult(sharedState.messages, interrupted);
     appendedMessages.push(interrupted);
     sharedState.pendingToolCalls = (sharedState.pendingToolCalls ?? []).filter(tc => tc.id !== toolCallId);
-  } else if (action === 'approve') {
+  } else if (action === 'approve' || action === 'again') {
     log.info(`Approving tool call ${toolCallId} (${toolCallToProcess.function.name})`);
     // The decision is saved before the tool starts, so a crash during the call
     // can never lead to running it a second time. It is saved in a form every

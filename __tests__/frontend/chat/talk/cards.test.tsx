@@ -490,4 +490,9 @@ describe('a plan that is used up', () => {
     await wait();
     expect(screen.queryByRole('region', { name: /plan of Claude/ })).toBeNull();
   });
+
+  it('names no time that is over when the chat could not go on', async () => {
+    await openTalk(undefined, on => on.changeRow('chat', { resumesAt: Date.now() - 3600_000 }));
+    expect(screen.getByText('The chat goes on by itself as soon as it can.')).toBeTruthy();
+  });
 });

@@ -18,7 +18,7 @@ import { pushStepNotice, tellPerson } from './flujoControlMessage';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
 import { addHelperInput, askWhetherItHappened, hasAllAnswers, isWaitingForPerson, parkWaitingChat, pausedUntil } from './pendingInputs';
 import { persistConversationState } from './persistConversationState';
-import { commitRecoveryTransition, setRecoveryTransition } from './recoveryCheckpoint';
+import { commitRecoveryTransition, markCallsCutOff, setRecoveryTransition } from './recoveryCheckpoint';
 import { isOwnerAlive, markOwnRun, recoveryOwnerId } from './runOwner';
 import { shownMessages } from './shownMessages';
 import { FINAL_RESPONSE_ACTION, TOOL_CALL_ACTION, type SharedState, type SubflowInvocationLane } from './types';
@@ -176,6 +176,8 @@ function keepForGoingOn(state: SharedState): void {
     const startedAt = began.get(call.id);
     if (startedAt !== undefined) askWhetherItHappened(state, call, startedAt);
   }
+  const cutOff = state.pendingInputs.flatMap((input) => input.kind === 'approval' && input.cutOff && !input.helper ? [input.toolCall] : []);
+  if (cutOff.length > 0) markCallsCutOff(state, cutOff);
   const { staticHold: hold } = state;
   if (hold && !waits.has(hold.toolCallId)) {
     if (!open.some(({ id }) => id === hold.toolCallId)) hold.decision ??= 'ended';
@@ -224,16 +226,32 @@ async function endInterrupted(state: SharedState): Promise<[RecoveryClassificati
   }];
 }
 
+async function endLeftBehind(chat: SharedState): Promise<void> {
+  chat.pendingInputs = undefined;
+  chat.pendingToolCalls = undefined;
+  setRecoveryTransition(chat, ...await endInterrupted(chat));
+}
+
 /** An agent with memory no longer works in this chat. */
 export async function holdLeftBehindChat(conversationId: string): Promise<void> {
   await saveBetweenRuns(conversationId, async (chat) => {
     if (chat.status !== 'running' && !isInterruptedRun(chat)) return false;
     await recoverMessagesFromLog(chat);
-    chat.pendingInputs = undefined;
-    chat.pendingToolCalls = undefined;
-    setRecoveryTransition(chat, ...await endInterrupted(chat));
+    await endLeftBehind(chat);
     return true;
   });
+}
+
+/**
+ * A chat that comes from a backup or the trash works again when the person says so, and brings no result to anybody by
+ * itself. What it asks the person stays.
+ */
+export async function bringToRest(chat: SharedState): Promise<void> {
+  if (chat.status === 'running' || hasAllAnswers(chat) || pausedUntil(chat) !== undefined) {
+    await recoverMessagesFromLog(chat);
+    if (!chat.recovery || !endAsLogged(chat)) await endLeftBehind(chat);
+  }
+  if (!isWaitingForPerson(chat)) chat.resultFor = undefined;
 }
 
 /**

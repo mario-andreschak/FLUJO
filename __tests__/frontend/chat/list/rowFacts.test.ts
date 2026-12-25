@@ -41,6 +41,12 @@ describe('what a row says', () => {
     expect(signOf(chat(more))).toBe(sign);
   });
 
+  it('names the time at which a paused chat goes on only as long as it lies ahead', () => {
+    const inAnHour = Date.now() + 60 * 60 * 1000;
+    expect(say({ status: 'running', resumesAt: inAnHour })).toMatch(/^Goes on: /);
+    expect(say({ status: 'running', resumesAt: inAnHour - 2 * 60 * 60 * 1000 })).toBe('Paused');
+  });
+
   it('is said in the language of the person, also for a chat that works', () => {
     const activity = { key: 'chat.step.read', values: { target: 'page.tsx' } } as const;
     expect(say({ status: 'running', activity }, nothing, 'de')).toContain('page.tsx');
