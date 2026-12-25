@@ -5,7 +5,6 @@ jest.mock('@/frontend/contexts/StorageContext', () => ({
   useStorage: () => ({
     globalEnvVars: {},
     setGlobalEnvVars: (...args: unknown[]) => setGlobalEnvVarsMock(...args),
-    deleteGlobalEnvVar: jest.fn(),
   }),
 }));
 jest.mock('@/frontend/components/mcp/MCPEnvManager/EnvEditor', () => ({

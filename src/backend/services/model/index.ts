@@ -27,9 +27,6 @@ import {
   encryptApiKey,
   decryptApiKey,
   resolveAndDecryptApiKey,
-  isEncryptionConfigured,
-  isUserEncryptionEnabled,
-  setEncryptionKey,
   initializeDefaultEncryption
 } from './encryption';
 import {
@@ -1211,10 +1208,6 @@ class ModelService {
   encryptApiKey = encryptApiKey;
   decryptApiKey = decryptApiKey;
   resolveAndDecryptApiKey = resolveAndDecryptApiKey;
-  isEncryptionConfigured = isEncryptionConfigured;
-  isUserEncryptionEnabled = isUserEncryptionEnabled;
-  setEncryptionKey = setEncryptionKey;
-  initializeDefaultEncryption = initializeDefaultEncryption;
 }
 
 // Export a singleton instance of the service
