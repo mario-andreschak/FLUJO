@@ -302,7 +302,7 @@ describe('real runs', () => {
 
   describe('when the model gives no usable answer', () => {
     const cases: Array<[string, () => void]> = [
-      ['the connection fails', () => { smallReply = { status: 500 }; }],
+      ['the AI refuses the request', () => { smallReply = { status: 401 }; }],
       ['the reply is not JSON', () => { smallReply = 'I think it is fine.'; }],
       ['the answer is not allowed', () => { smallReply = JSON.stringify({ answer: 'maybe', probability: 0.5, reason: 'x' }); }],
       ['the probability is missing', () => { smallReply = JSON.stringify({ answer: 'fine', reason: 'x' }); }],
@@ -331,7 +331,7 @@ describe('real runs', () => {
     });
 
     it('can assume an answer, still marked as failed', async () => {
-      smallReply = { status: 500 };
+      smallReply = { status: 401 };
       const rules: DecisionRule[] = [
         { id: 'person', when: { kind: 'equals', value: 'needs_person', variable: 'check.value' }, outcome: 'refuse', reason: 'assumed' },
         { id: 'ok', outcome: 'proceed' },

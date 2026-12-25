@@ -79,8 +79,13 @@ reports its question to the owner.
   on in it: no other tool, no helper that works. A chat with an open form can
   give way too; its tool has to be called again then, and the AI is told what the
   person filled in.
-- **Restart.** A chat that was saved while it waited is parked when it is loaded
-  (`recoveryCheckpoint.ts`) instead of being marked as interrupted.
+- **Restart.** A chat that was saved while it waited is parked by the next FLUJO
+  (`interruptedRun.ts`). What else it did when FLUJO was closed goes on too, and a call
+  that may have happened asks the person whether it did:
+  [Work goes on by itself](goes-on-by-itself.md).
+- **Its turn.** An answer counts for the chat as it is when nothing else changes it any
+  more, not as it was when the answer came in (`findMatter`). A look after the start can
+  take the chat over in between.
 
 ## One list of everything that waits
 
@@ -105,10 +110,6 @@ the chat, so a second answer to a form only gets the first one's `action`.
 
 ## Limits that are left
 
-- If the history does not hold the call that asked (a Static step, for example),
-  the step runs again after a restart and may ask the person again.
-- When several tools of one answer ran side by side and FLUJO was restarted, the
-  results of the others are gone with it; the AI reads that they were cut off.
 - An app that runs its work as an MCP task decides how long the task lives. The
   form ends with the task. In a run nobody watches, such a task gets no answer.
 - An approval that an API model's chat holds and that is answered on the card in

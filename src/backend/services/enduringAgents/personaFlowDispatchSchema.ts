@@ -1,4 +1,4 @@
-import { APPROVAL_LEVELS } from '@/shared/types/approval';
+import { APPROVAL_LEVELS, type RequestedApproval } from '@/shared/types/approval';
 import { z } from 'zod';
 
 import { FLOW_INVOCATION_SOURCES } from '@/backend/execution/flow/types';
@@ -55,14 +55,14 @@ function isPlainJsonValue(value: unknown, seen = new Set<object>()): value is Js
     }
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) return false;
-    return Object.values(value).every((item) => isPlainJsonValue(item, seen));
+    return Object.values(value).every((item) => item === undefined || isPlainJsonValue(item, seen));
   } finally {
     seen.delete(value);
   }
 }
 
 const JsonValueSchema = z.unknown().refine(isPlainJsonValue, {
-  message: 'Value must be plain JSON without cycles, undefined values, or non-finite numbers.',
+  message: 'Value must be plain JSON without cycles, undefined list items, or non-finite numbers.',
 });
 
 const McpSkillSelectionSchema = z.object({
@@ -91,6 +91,9 @@ const McpSkillSelectionSchema = z.object({
   ),
 }).strict();
 
+/** An earlier FLUJO reads only yes and no here. The level itself stands in the chat. */
+const asksFirst = (level: RequestedApproval): boolean => level !== false && level !== 'never';
+
 export const SerializableFlowRunInputSchema = z.object({
   messages: z.array(JsonValueSchema).optional(),
   mcpAppContexts: JsonValueSchema.optional(),
@@ -104,7 +107,7 @@ export const SerializableFlowRunInputSchema = z.object({
   runId: EnduringAgentIdSchema.optional(),
   title: z.string().optional(),
   flujo: z.boolean().optional(),
-  requireApproval: z.union([z.boolean(), z.enum(APPROVAL_LEVELS)]).optional(),
+  requireApproval: z.union([z.boolean(), z.enum(APPROVAL_LEVELS)]).transform(asksFirst).optional(),
   debug: z.boolean().optional(),
   continueDebug: z.boolean().optional(),
   resumeAsNewTurn: z.boolean().optional(),

@@ -862,7 +862,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             let failed = false;
             try {
               abortController.signal.throwIfAborted();
-              await beforeToolDispatch?.();
+              await beforeToolDispatch?.(callId);
               abortController.signal.throwIfAborted();
               const split = splitToolResultMedia(await localExec(args ?? {}, { signal, toolCallId: callId }) as CallToolResult);
               localMedia = split.mediaItems;
@@ -933,7 +933,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           // toolTimeout (seconds, -1 = none, the default).
           const effectiveArgs = await applyPresetArguments(args ?? {}, presetArgs, context);
           abortController.signal.throwIfAborted();
-          await beforeToolDispatch?.();
+          await beforeToolDispatch?.(callId);
           abortController.signal.throwIfAborted();
           await authorizePersonaCoreMcp?.(server, callerNodeId);
           // The SDK permission/approval round trip and preset resolution may

@@ -8,7 +8,7 @@ const row = (id: string, finishedAt: number, more: Partial<ConversationListItem>
 it('says nothing about what was so before, and tells once about what is new', () => {
   const news = createChatNews();
   expect(news([row('old', 10)])).toEqual([]);
-  expect(news([row('old', 10), row('new', 11)])).toEqual([{ chat: 'new', title: 'Title of new', state: 'done', text: undefined }]);
+  expect(news([row('old', 10), row('new', 11)])).toEqual([{ chat: 'new', title: 'Title of new', state: 'done', asks: undefined }]);
   expect(news([row('old', 10), row('new', 11)])).toEqual([]);
   expect(news([row('old', 12), row('new', 11)])).toMatchObject([{ chat: 'old' }]);
 });

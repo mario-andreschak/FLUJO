@@ -13,7 +13,9 @@ export function PausedCard({ chatId, resumesAt }: { chatId: string; resumesAt: n
   const { stopChat } = useChatActions();
   const { button, choice } = useOtherAi({ chatId });
   const ai = useChatStore(state => state.chats.get(chatId)?.setup?.answerer.name ?? state.rows.get(chatId)?.ai);
-  const isToday = new Date(resumesAt).toDateString() === new Date(serverNow()).toDateString();
+  const now = new Date(serverNow());
+  const isDue = resumesAt <= now.getTime();
+  const isToday = new Date(resumesAt).toDateString() === now.toDateString();
   const time = formatDate(resumesAt, {
     hour: 'numeric', minute: '2-digit', ...(isToday ? {} : { weekday: 'long', day: 'numeric', month: 'long' }),
   });
@@ -21,7 +23,7 @@ export function PausedCard({ chatId, resumesAt }: { chatId: string; resumesAt: n
     <AskCard
       tone="plain"
       title={ai ? t('chat.card.planEmpty', { ai }) : t('chat.card.somePlanEmpty')}
-      why={t(isToday ? 'chat.card.goesOnAt' : 'chat.card.goesOnDay', { time })}
+      why={isDue ? t('chat.card.goesOnSoon') : t(isToday ? 'chat.card.goesOnAt' : 'chat.card.goesOnDay', { time })}
       buttons={!choice && (
         <>
           {button}
