@@ -181,7 +181,7 @@ export class DuplexMultimodalSession {
   }
 
   /** Runs one streamed multimodal turn over Qwen4 (preferred when configured) or OpenRouter. */
-  async streamTurn({ text, audio, tools, maxTokens = 1024, onEvent, signal } = {}) {
+  async streamTurn({ text, audio, tools, maxTokens, onEvent, signal } = {}) {
     if (this.activeController) this.activeController.abort();
     const turnController = new AbortController();
     this.activeController = turnController;
@@ -250,7 +250,7 @@ export class DuplexMultimodalSession {
         model: this.qwen.model || 'qwen4',
         messages,
         ...(tools?.length ? { tools } : {}),
-        max_tokens: maxTokens,
+        ...(maxTokens ? { max_tokens: maxTokens } : {}),
         stream: true,
         stream_options: { include_usage: true },
         chat_template_kwargs: { enable_thinking: false },
@@ -274,7 +274,7 @@ export class DuplexMultimodalSession {
         model: this.openrouter.model || 'qwen/qwen4-35b-a3b',
         messages: applyOpenRouterCacheHints(messages),
         ...(tools?.length ? { tools } : {}),
-        max_tokens: maxTokens,
+        ...(maxTokens ? { max_tokens: maxTokens } : {}),
         stream: true,
         stream_options: { include_usage: true },
         usage: { include: true },

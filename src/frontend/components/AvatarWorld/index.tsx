@@ -104,7 +104,7 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
       return index < 0 ? [...current.slice(-39), item] : current.map(message => message.id === id ? item : message);
     }),
     onObservedTranscript: (id, text) => {
-      setVoiceMessages(current => [...current.slice(-39), { id, role: 'user', text, done: true }]);
+      setVoiceMessages(current => [...current.slice(-39).filter(message => message.done), { id, role: 'user', text, done: true }, ...current.filter(message => !message.done)]);
       if (canWork) void work.send(text);
     },
     onObserverError: () => setError(t('world.notHeard')),
@@ -205,7 +205,7 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
         {!canWork && <button className={styles.primary} onClick={() => setSetup(true)}>{t('world.discover')}<span>↗</span></button>}
         {canWork && <button className={styles.textButton} onClick={() => setExploring(true)}>{t('world.world')} ↗</button>}
       </div>}
-      {work.messages.length > 0 && !exploring && <div className={styles.caption}><p aria-live="polite">{work.busy ? t(PHASE_LABELS[work.phase]) : caption ? caption.length > 190 ? `${caption.slice(0, 187).trim()}…` : caption : ''}</p>{lastReply && <button onClick={() => setDetails(true)}>{t('world.details')} ↗</button>}</div>}
+      {work.messages.length > 0 && !exploring && <div className={styles.caption}><p aria-live="polite">{work.busy ? t(PHASE_LABELS[work.phase]) : caption ? caption.length <= 190 ? caption : spoken ? `…${caption.slice(-187).trim()}` : `${caption.slice(0, 187).trim()}…` : ''}</p>{lastReply && <button onClick={() => setDetails(true)}>{t('world.details')} ↗</button>}</div>}
     </section>
     {work.messages.length > 0 && <div className={styles.transcript} data-open={details && !exploring} ref={transcript} aria-label={t('world.history')} aria-hidden={!details || exploring} inert={!details || exploring}><div className={styles.sheetHead}><span>{t('world.history')}</span><button onClick={() => setDetails(false)} aria-label={t('world.close')}>×</button></div>{work.messages.map(message => <article key={message.id} className={styles.message} data-role={message.role}>
       <small>{message.role === 'user' ? t('world.you') : actor}</small><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ({ href, title, children }) => <WorldLink href={href} title={title} workspace={getSelectedWorkspace()} onNavigate={panel.navigate} onOpen={voice.disconnect}>{children}</WorldLink> }}>{message.text}</ReactMarkdown>

@@ -1,11 +1,11 @@
-import { QwenPlayback, QWEN_MAX_QUEUED_SAMPLES, QWEN_MAX_RESPONSE_SAMPLES } from './qwenPlayback';
+import { QwenPlayback, QWEN_MAX_PENDING_SEGMENTS, QWEN_MAX_QUEUED_SAMPLES } from './qwenPlayback';
 import type { QwenPlaybackTimer } from './qwenPlayback';
 
 /** This rate is the reviewed Chat PCM packaging assumption, not a provider guarantee. */
 export const NATIVE_ROUTER_RATE = 24_000;
 export const NATIVE_ROUTER_RATE_QUALIFICATION = 'assumed' as const;
-const MAX_WIRE_BYTES = 4 * 1024 * 1024;
-const MAX_EVENT_CHARS = 2 * 1024 * 1024;
+export const STANDSTILL_MS = 60_000;
+const BROKEN_EVENT_CHARS = 2 * 1024 * 1024;
 const FRAME_SAMPLES = NATIVE_ROUTER_RATE; // Small frames let the reader apply backpressure.
 export const nativeIdentifier = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value);
 
@@ -20,7 +20,7 @@ const invalid = (): never => { throw new Error('invalid_native_stream'); };
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 
 export function nativeAudioBytes(data: string): Uint8Array {
-  if (typeof data !== 'string' || !data.length || data.length > MAX_EVENT_CHARS || data.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return invalid();
+  if (typeof data !== 'string' || !data.length || data.length > BROKEN_EVENT_CHARS || data.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return invalid();
   let binary: string;
   try { binary = atob(data); } catch { return invalid(); }
   if (btoa(binary) !== data) return invalid();
@@ -50,9 +50,8 @@ export class NativeTurnProtocol {
       if (value.type === 'audio') {
         if (typeof value.data !== 'string') return invalid();
         this.bytes += nativeAudioBytes(value.data).length;
-        if (this.bytes > QWEN_MAX_RESPONSE_SAMPLES * 2) return invalid();
       } else if (value.type === 'caption' || value.type === 'complete') {
-        if (typeof value.text !== 'string' || value.text.length > 8000 || !value.text.startsWith(this.caption)) return invalid();
+        if (typeof value.text !== 'string' || !value.text.startsWith(this.caption)) return invalid();
         this.caption = value.text;
         if (value.type === 'complete') {
           if (!Number.isInteger(value.samples) || Number(value.samples) <= 0 || Number(value.samples) !== this.bytes / 2 ||
@@ -82,26 +81,30 @@ export function nativeAbortable<T>(promise: Promise<T>, signal: AbortSignal): Pr
 }
 
 /** Async handlers are awaited: fast native generation cannot bypass playback backpressure. */
-export async function readNativeTurn(response: Response, signal: AbortSignal, event: (event: NativeTurnEvent) => Promise<void> | void): Promise<void> {
+export async function readNativeTurn(response: Response, signal: AbortSignal, event: (event: NativeTurnEvent) => Promise<void> | void, standstillMs = STANDSTILL_MS): Promise<void> {
   if (!response.body || !/^application\/(?:x-)?ndjson(?:;|$)/i.test(response.headers.get('content-type') ?? '')) invalid();
   const reader = response.body!.getReader(), decoder = new TextDecoder('utf-8', { fatal: true });
-  const protocol = new NativeTurnProtocol(); let pending = '', size = 0, ended = false;
+  const protocol = new NativeTurnProtocol(); let pending = '', ended = false;
+  const nextPiece = () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const standstill = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('native_stream_silent')), standstillMs); });
+    return Promise.race([nativeAbortable(reader.read(), signal), standstill]).finally(() => clearTimeout(timer));
+  };
   const line = async (text: string) => {
     if (signal.aborted) throw aborted();
     if (!text.trim()) return;
-    if (text.length > MAX_EVENT_CHARS) invalid();
+    if (text.length > BROKEN_EVENT_CHARS) invalid();
     await event(protocol.accept(JSON.parse(text)));
     if (signal.aborted) throw aborted();
   };
   try {
     while (true) {
-      const result = await nativeAbortable(reader.read(), signal);
+      const result = await nextPiece();
       if (result.done) { ended = true; break; }
-      size += result.value.byteLength; if (size > MAX_WIRE_BYTES) invalid();
       pending += decoder.decode(result.value, { stream: true });
       let newline: number;
       while ((newline = pending.indexOf('\n')) >= 0) { const next = pending.slice(0, newline); pending = pending.slice(newline + 1); await line(next); }
-      if (pending.length > MAX_EVENT_CHARS) invalid();
+      if (pending.length > BROKEN_EVENT_CHARS) invalid();
     }
     pending += decoder.decode(); if (pending.trim()) await line(pending);
     protocol.finish();
@@ -170,7 +173,6 @@ export class NativeRouterPlayback {
     if (!turn || turn.sealed || turn.cancelled || turn.writer || this.isClosed || !(bytes instanceof Uint8Array) || !bytes.length) throw aborted();
     const combined = AbortSignal.any([signal, turn.controller.signal]);
     if (combined.aborted) throw aborted();
-    if (turn.received + bytes.length > QWEN_MAX_RESPONSE_SAMPLES * 2) invalid();
     turn.writer = true;
     try {
       const joined = new Uint8Array(bytes.length + (turn.carry === undefined ? 0 : 1));
@@ -185,7 +187,7 @@ export class NativeRouterPlayback {
           if (combined.aborted || this.isClosed) throw aborted();
           this.player.cursor(turnId); // Refresh the hardware cursor before judging queue room.
           if (this.isClosed) throw aborted();
-          if (this.player.queuedSamples + count / 2 <= QWEN_MAX_QUEUED_SAMPLES && this.player.pendingSegments < 512) break;
+          if (this.player.queuedSamples + count / 2 <= QWEN_MAX_QUEUED_SAMPLES && this.player.pendingSegments < QWEN_MAX_PENDING_SEGMENTS) break;
           await this.wait(20, combined);
         }
         if (combined.aborted || !this.player.enqueue(turnId, joined.subarray(offset, offset + count))) throw aborted();
