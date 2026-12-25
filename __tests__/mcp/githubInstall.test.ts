@@ -208,6 +208,8 @@ describe('installGithubServer', () => {
           PATH: 'synthetic-toolchain-path',
           HOME: 'synthetic-installer-home',
           npm_config_include: 'dev',
+          LC_ALL: 'C',
+          GIT_TERMINAL_PROMPT: '0',
         });
       }
       expect(rawMock).toHaveBeenCalledWith(['fetch', '--depth=1', 'origin', 'release/2.x']);

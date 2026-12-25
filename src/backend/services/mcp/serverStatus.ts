@@ -7,7 +7,8 @@ import { hasOAuthIssuer } from "./oauth";
 import { readOAuthTokens } from './oauthCredentialStorage';
 import { serverSupportsExternalAuthorization } from "./externalAuthorization";
 import { peekRuntime } from "./lifecycleCoordinator";
-import { missingRequiredValues } from '@/utils/mcp/values';
+import type { AppStatus } from '@/shared/types/mcp/appStatus';
+import { valuesAppWaitsFor } from './valuesAppWaitsFor';
 
 const log = createLogger('backend/services/mcp/serverStatus');
 
@@ -27,19 +28,22 @@ export type ServerStatusHost = {
   externalAuthorization(client: Client | undefined, serverName: string): Promise<MCPStdioOAuthStatus | undefined>;
 };
 
-/**
- * Get the connection status of an MCP server
- */
-export async function readServerStatus(host: ServerStatusHost, serverName: string): Promise<{
-  status: string;
-  message?: string;
-  errorCode?: string;
-  requiresApproval?: boolean;
-  stderrOutput?: string;
-  stdioOAuth?: MCPStdioOAuthStatus;
-}> {
-  // Get the config directly from storage
+/** How one app is doing. One that cannot start without a value nobody entered yet says which, whatever it wrote itself. */
+export async function readServerStatus(host: ServerStatusHost, serverName: string): Promise<AppStatus> {
   const config = await host.getServerConfig(serverName);
+  const status = await statusOf(host, serverName, config);
+  if (!config || host.getClient(serverName) || !['error', 'requires_authentication'].includes(status.status)) return status;
+  const waitsFor = await valuesAppWaitsFor(config);
+  if (waitsFor.length === 0) return status;
+  return {
+    status: "requires_authentication",
+    message: `It did not start. It asks for ${waitsFor.join(", ")}. Enter it on the Apps page.`,
+    stderrOutput: status.stderrOutput ?? (status.status === 'error' ? status.message : undefined),
+    waitsFor,
+  };
+}
+
+async function statusOf(host: ServerStatusHost, serverName: string, config: MCPServerConfig | null): Promise<AppStatus> {
   if (!config) {
     log.warn(`getServerStatus: Server ${serverName} not found`);
     return {
@@ -216,14 +220,6 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
     // error. HTTP transports fail inside connect() and produce no live stderr, so the
     // persisted error is what makes the real reason visible here.
     const effectiveError = stderrOutput || persistedError;
-    const missing = missingRequiredValues(config);
-    if (missing.length > 0) {
-      return {
-        status: "requires_authentication",
-        message: `It did not start. It asks for ${missing.join(", ")}. Enter it on the Apps page.`,
-        stderrOutput: effectiveError || undefined,
-      };
-    }
     if (effectiveError) {
       log.info(
         `getServerStatus: Using ${stderrOutput ? "stderr output" : "persisted connection error"} as error message for ${serverName}`,

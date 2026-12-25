@@ -23,7 +23,7 @@ type GitWait = Pick<ProgramWait, 'signal' | 'onStarted'>;
 async function downloadWithGit(folder: string, args: string[], wait: GitWait): Promise<void> {
   await assertHostAccess('github-install');
   wait.signal?.throwIfAborted();
-  const git = spawn('git', args, { cwd: folder, env: process.env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
+  const git = spawn('git', args, { cwd: folder, env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
   let said = '';
   const code = await untilProgramEnds(git, 'git', { ...wait, quietMinutes: NOTHING_ARRIVES_MINUTES, onOutput: text => { said += text; } });
   if (code === 0) return;
@@ -141,6 +141,8 @@ interface Download {
   news?: string;
 }
 
+const COMMIT = /^[0-9a-f]{40}$/i;
+
 /** Nothing when the folder holds another repository. */
 async function downloadInto(folder: string, repoUrl: string, branch: string | undefined, wait: GitWait): Promise<Download | undefined> {
   const here = await canonicalRealpath(folder).catch(() => undefined);
@@ -156,7 +158,11 @@ async function downloadInto(folder: string, repoUrl: string, branch: string | un
   const removeUnfinished = () => removeWithRetry(unfinished);
   await removeUnfinished();
   try {
-    await downloadWithGit(path.dirname(folder), ['clone', '--progress', '--depth', '1', ...(branch ? ['--branch', branch] : []), '--', repoUrl, unfinished], wait);
+    await downloadWithGit(path.dirname(folder), ['clone', '--progress', '--depth', '1', ...(branch && !COMMIT.test(branch) ? ['--branch', branch] : []), '--', repoUrl, unfinished], wait);
+    if (branch && COMMIT.test(branch)) {
+      await downloadWithGit(unfinished, ['fetch', '--progress', '--depth', '1', '--', 'origin', branch], wait);
+      await gitIn(unfinished).raw(['checkout', '--detach', 'FETCH_HEAD']);
+    }
   } catch (error) {
     await removeUnfinished().catch(() => undefined);
     throw error;

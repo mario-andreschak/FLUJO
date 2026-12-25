@@ -7,6 +7,7 @@ import UsedByList from '@/frontend/components/shared/UsedByList';
 import { QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
+import { missingRequiredValues } from '@/utils/mcp/values';
 import { isInstalling, type AppInstallation as Installation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import type { WhereUsedRef } from '@/utils/shared/whereUsed';
@@ -69,6 +70,8 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
   const goesOn = installation !== undefined && isInstalling(installation);
   const updating = useAppUpdate(app, goesOn);
   const { source } = app;
+  const ownValues = missingRequiredValues(app);
+  const sharedValues = state?.kind === 'needsValues' ? state.names.filter(name => !ownValues.includes(name)) : [];
 
   return (
     <Stack component="section" aria-labelledby={titleId} spacing={2.5} sx={{ minWidth: 0, pb: 4 }}>
@@ -90,6 +93,12 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
           <Switch data-tour="app-switch" checked={!app.disabled} onChange={event => act.onSwitch(event.target.checked)} slotProps={{ input: { id } }} />
         )}
       </SettingRow>
+      {sharedValues.length > 0 && (
+        <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
+          <Typography>{t('apps.values.shared', { names: formatList(sharedValues) })}</Typography>
+          <QuietButton href="/settings?section=globalEnv">{t('settings.section.globalEnv')}</QuietButton>
+        </Stack>
+      )}
       <AppSignIn
         app={app}
         state={state}
