@@ -3,6 +3,8 @@ import { useMachineChanges } from '@/frontend/components/MachineChanges/machineC
 import { useAppUpdate } from '@/frontend/components/mcp/page/useAppUpdate';
 import UsageSignal from '@/frontend/components/UsageSignal';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
+import { collectBugReportContext } from '@/frontend/utils/bugReportContext';
+import { version } from '../../../../package.json';
 import type { AppConfig } from '@/frontend/components/mcp/page/appFacts';
 
 jest.mock('@/frontend/contexts/StorageContext', () => ({ useStorage: () => ({ settingsHydrated: true }) }));
@@ -30,4 +32,13 @@ it.each([
   show();
   await act(async () => undefined);
   expect(asked.mock.calls.map(([url]) => url)).toContain(address);
+});
+
+it('a report about a problem names the version for everybody, and how FLUJO was installed for an admin', async () => {
+  knownWorkspaces.set([{ ...here, may: ['read', 'edit', 'run'] }]);
+  expect(await collectBugReportContext()).toMatchObject({ appVersion: version, installMode: 'unknown' });
+  expect(asked).not.toHaveBeenCalled();
+  knownWorkspaces.set([here]);
+  asked.mockResolvedValueOnce({ ok: true, status: 200, url: '', json: async () => ({ kind: 'npm' }) });
+  expect(await collectBugReportContext()).toMatchObject({ appVersion: version, installMode: 'npm' });
 });
