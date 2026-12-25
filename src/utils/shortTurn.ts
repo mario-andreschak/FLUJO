@@ -2,19 +2,22 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 
 const TURN_MS = 8;
 let since = 0;
-let next: Promise<void> | undefined;
+let isGoingOn = false;
+let waiting: Promise<void> = Promise.resolve();
 
 /**
  * For long work made of small steps. Wait for this before each step, and FLUJO answers others in between. All long work
- * shares the same turns, so several at once do not add up to a long one.
+ * shares the same turns, so several at once do not add up to a long one: one goes on at once, and each of the others
+ * waits for a turn of its own.
  */
 export function shortTurn(): Promise<void> | undefined {
-  if (performance.now() - since < TURN_MS) return undefined;
-  next ??= nextTurn().then(() => {
-    since = performance.now();
-    next = undefined;
-  });
-  return next.then(shortTurn);
+  if (!isGoingOn && performance.now() - since < TURN_MS) {
+    isGoingOn = true;
+    queueMicrotask(() => { isGoingOn = false; });
+    return undefined;
+  }
+  waiting = waiting.then(() => nextTurn()).then(() => { since = performance.now(); });
+  return waiting;
 }
 
 let line: Promise<void> = Promise.resolve();
