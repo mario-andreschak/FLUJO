@@ -69,7 +69,7 @@ const LOOK_AT_ROOM_MS = 250;
 /** Chats go on working while a version is fetched, and what they say has to be saved: the last room on the disk is theirs. */
 async function leaveRoomForChats(): Promise<void> {
   const [{ free }, wanted] = await Promise.all([diskSpace(), diskSpaceToKeepFree()]);
-  if (free < wanted / 5) throw new RenewalFailure('noSpace', `${Math.round(free / 1024 ** 2)} MB are still free.`);
+  if (free < wanted / 5) throw new RenewalFailure('noSpace', '');
 }
 
 /** Fetches a version completely into a folder of its own. The running one is not touched. Gives its place in the versions folder. */
