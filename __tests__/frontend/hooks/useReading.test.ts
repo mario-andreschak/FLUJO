@@ -55,3 +55,45 @@ it('shows nothing of what is not asked for any more, also when that answer comes
   rerender({ address: null });
   expect(result.current.value).toBeUndefined();
 });
+
+it('says while it is read again, keeps what it has, and goes on by itself when that does not work', async () => {
+  const read = jest.fn<Promise<{ on: boolean }>, [string]>().mockResolvedValue({ on: false });
+  const { result } = renderHook(() => useReading('/api/setting', read));
+  await passTime(0);
+  expect(result.current).toMatchObject({ value: { on: false }, isReadingAgain: false });
+
+  let answer!: (answer: { on: boolean }) => void;
+  read.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+  act(() => { void result.current.readAgain(); });
+  expect(result.current).toMatchObject({ value: { on: false }, isReadingAgain: true });
+  await act(async () => answer({ on: true }));
+  expect(result.current).toMatchObject({ value: { on: true }, isReadingAgain: false });
+
+  read.mockRejectedValueOnce(new Error('Failed to fetch')).mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValue({ on: false });
+  await act(() => result.current.readAgain());
+  expect(result.current).toMatchObject({ value: { on: true }, isReadingAgain: false });
+  await passTime(10_000);
+  expect(result.current).toMatchObject({ value: { on: false }, failure: undefined });
+});
+
+it('asks again for what was asked before the connection broke, and then only shows the newer answer', async () => {
+  const stream = installChangeStream();
+  const answers: Array<(answer: { of: string }) => void> = [];
+  const read = jest.fn(() => new Promise<{ of: string }>((resolve) => { answers.push(resolve); }));
+  const { result } = renderHook(() => useReading('/api/setting', read));
+  await passTime(0);
+  stream.open()[0].hello();
+  await passTime(1_000);
+  expect(read).toHaveBeenCalledTimes(1);
+
+  stream.open()[0].onerror?.();
+  await passTime(5_000);
+  stream.open()[0].hello();
+  await passTime(0);
+  expect(read).toHaveBeenCalledTimes(2);
+  await act(async () => answers[1]({ of: 'the new connection' }));
+  await act(async () => answers[0]({ of: 'the broken one' }));
+  expect(result.current.value).toEqual({ of: 'the new connection' });
+  await passTime(60_000);
+  expect(read).toHaveBeenCalledTimes(2);
+});

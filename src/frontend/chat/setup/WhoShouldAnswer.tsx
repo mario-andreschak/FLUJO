@@ -8,7 +8,7 @@ import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
 import type { Answerer } from './answerers';
 import type { Connection } from './ConnectPages';
 import { FoundHere } from './FoundHere';
-import type { Loadable } from './useLoaded';
+import type { Reading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
 
 /**
@@ -16,7 +16,7 @@ import styles from './Setup.module.css';
  * then every other way. A button sends only when it says so.
  */
 export function WhoShouldAnswer({ found, isSending, onUse, onConnect }: {
-  found: Loadable<DetectedSubscription[]>;
+  found: Reading<DetectedSubscription[]>;
   /** A message waits for the answer to this question. */
   isSending: boolean;
   onUse: (answerer: Answerer) => void;

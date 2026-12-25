@@ -61,7 +61,7 @@ async function toolsOf(app: string): Promise<Tool[]> {
 export default function AppChangeStart({ config, onChange }: AppChangeStartProps) {
   const { t } = useI18n();
   const { serverName, toolName } = config;
-  const offer = useReading(serverName || null, () => toolsOf(serverName));
+  const offer = useReading(serverName ? `tools of ${serverName}` : null, () => toolsOf(serverName));
   const tools = offer.value;
   const tool = tools?.find(({ name }) => name === toolName);
 

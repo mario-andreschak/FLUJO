@@ -40,7 +40,7 @@ interface AppEventStartProps {
 export default function AppEventStart({ config, onChange }: AppEventStartProps) {
   const { t } = useI18n();
   const { serverName } = config;
-  const offer = useReading(serverName || null, () => eventsOf(serverName));
+  const offer = useReading(serverName ? `events of ${serverName}` : null, () => eventsOf(serverName));
   const offered = offer.value;
   const isMessages = mcpEventSource(config) === 'claude-channel';
 

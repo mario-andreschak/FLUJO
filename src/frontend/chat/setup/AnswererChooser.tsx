@@ -14,7 +14,8 @@ import { distinctModelNames, distinctNames } from '@/utils/shared/distinctNames'
 import { answererOfAi, isFirstThisThenThat, type Answerer } from './answerers';
 import { NeedsAgent, useNeedsAgent } from './NeedsAgent';
 import { useSetupServices, type AgentChoice } from './services';
-import { Loaded, useLoaded } from './useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { useWhenAisChange } from './useWhenAisChange';
 import styles from './Setup.module.css';
 
@@ -80,10 +81,10 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
   const { t } = useI18n();
   const services = useSetupServices();
   const needsAgent = useNeedsAgent();
-  const ais = useLoaded(services.ais, needsAgent ? null : 'ais');
+  const ais = useReading(needsAgent ? null : 'ais', services.ais);
   useWhenAisChange(ais.readAgain);
-  const agents = useLoaded(services.agents, 'agents');
-  const agentsWithMemory = useLoaded(services.agentsWithMemory, 'agents with memory');
+  const agents = useReading('agents', services.agents);
+  const agentsWithMemory = useReading('agents with memory', services.agentsWithMemory);
   const [search, setSearch] = useState('');
 
   const wanted = search.trim().toLocaleLowerCase();

@@ -17,7 +17,7 @@ import { NeedsAgent, useNeedsAgent } from './setup/NeedsAgent';
 import { Notices } from './setup/Notices';
 import { useSetupServices } from './setup/services';
 import { SetupSheet, type SetupPlace } from './setup/SetupSheet';
-import { useLoaded } from './setup/useLoaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { Situation } from './setup/useDoing';
 import { useSetupOfNewChat, type SetupInHand } from './setup/useSetup';
 import { WhatGoesOn } from './setup/WhatGoesOn';
@@ -75,7 +75,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   const isBoxEmpty = useChatStore(({ drafts }) => !drafts.get(NEW_CHAT)?.text && !drafts.get(NEW_CHAT)?.files.length);
   const hasAnswerer = isSomebody(setup.answerer);
   const nobodyYet = !hasAnswerer && !isLooking;
-  const found = useLoaded(services.subscriptions, isShown && nobodyYet ? 'subscriptions' : null);
+  const found = useReading(isShown && nobodyYet ? 'subscriptions' : null, services.subscriptions);
   const [question, setQuestion] = useState<'before writing' | 'before sending'>();
   const [connectAt, setConnectAt] = useState<Connection | 'menu'>();
   const [setupAt, setSetupAt] = useState<SetupPlace>();
