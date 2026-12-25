@@ -14,7 +14,7 @@ const EASY_TO_READ = 120;
 const ZOOM_WITH_STATES = 0.65;
 const ZOOM_WITH_TEAMS = 0.6;
 
-const widthOf = (text: string) => [...text].reduce((width, letter) => width + (letter > '\u2e80' ? 14 : 7), PADDING * 2);
+const widthOf = (text: string) => [...text].reduce((width, letter) => width + (letter > '\u2e80' ? 14 : 8), PADDING * 2);
 
 export const showsState = (isOpen: boolean, zoom: number) => isOpen || zoom >= ZOOM_WITH_STATES;
 

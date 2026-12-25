@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { FLEET_API } from '@/frontend/components/Fleet/api';
 import { fleetActionLimitMs, type FleetMachineView } from '@/shared/types/fleet';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
-import { FakeEventSource, choose, closeToast, details, fixture, mock, noRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { FakeEventSource, choose, closeToast, details, fixture, hold, mock, noRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const NEWER_VERSION = '9.0.0';
 type Options = NonNullable<Parameters<typeof showPage>[0]>;
@@ -86,12 +86,7 @@ describe('what a machine can be told', () => {
   it.each(['update', 'restart'] as const)('waits for %s as long as FLUJO may work on it, and says so meanwhile', async (action) => {
     const limits = jest.spyOn(AbortSignal, 'timeout');
     const docker = await showMachine(IDS.docker, { prepare: ({ overview }) => { overview.thisMachine.flujoVersion = NEWER_VERSION; } });
-    let finish: () => void = () => {};
-    const realFetch = global.fetch;
-    global.fetch = jest.fn(async (...args: Parameters<typeof fetch>) => {
-      if (String(args[0]).endsWith('/actions')) await new Promise<void>((resolve) => { finish = resolve; });
-      return realFetch(...args);
-    }) as typeof fetch;
+    const finish = hold(`POST ${FLEET_API.machineAction(IDS.docker)}`);
     if (action === 'update') fireEvent.click(within(docker).getByRole('button', { name: t('fleet.update.button', { version: NEWER_VERSION }) }));
     else await choose(docker, 'Docker sandbox', t('fleet.control.restart'));
     expect(await within(docker).findByText(t(`machines.doing.${action}`))).toBeInTheDocument();
@@ -192,6 +187,26 @@ describe('what it may do here', () => {
     await waitFor(() => expect(within(sheet).getByRole('switch', { name: t('fleet.scope.chat') })).toBeEnabled());
     expect(sheet).toBeVisible();
     expect(within(sheet).getByRole('switch', { name: t('fleet.scope.impersonate') })).toBeChecked();
+    expect(within(sheet).getByRole('switch', { name: t('fleet.scope.chat') })).not.toBeChecked();
+  });
+
+  it('keeps the keyboard where it is while one is saved, and saves the next one after it', async () => {
+    const sheet = await openScopes(IDS.home);
+    const answer = hold(`PATCH ${FLEET_API.link(IDS.home)}`);
+    const open = within(sheet).getByRole('switch', { name: t('fleet.scope.impersonate') });
+    await act(async () => {
+      open.focus();
+      fireEvent.click(open);
+    });
+    await act(async () => { fireEvent.click(within(sheet).getByRole('switch', { name: t('fleet.scope.chat') })); });
+    expect(open).toHaveFocus();
+    expect(open).toBeEnabled();
+    expect(global.fetch).not.toHaveBeenCalledWith(FLEET_API.link(IDS.home), expect.objectContaining({ body: JSON.stringify({ scopesGranted: ['read', 'models', 'tools', 'operate', 'impersonate'] }) }));
+    await act(async () => answer());
+    await waitFor(() => expect(writes(FLEET_API.link(IDS.home)).map(({ body }) => body)).toEqual([
+      { scopesGranted: ['read', 'chat', 'models', 'tools', 'operate', 'impersonate'] },
+      { scopesGranted: ['read', 'models', 'tools', 'operate', 'impersonate'] },
+    ]));
     expect(within(sheet).getByRole('switch', { name: t('fleet.scope.chat') })).not.toBeChecked();
   });
 

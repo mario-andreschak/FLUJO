@@ -9,6 +9,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
+import type { FleetMachineView } from '@/shared/types/fleet';
 import FleetProblemAlert from '../FleetProblemAlert';
 import MachinesMap from '../map/MachinesMap';
 import { defaultOpenWindow } from '../openMachine';
@@ -21,10 +22,12 @@ import { isBuilding } from '../creations';
 import { useFleetAction } from '../useFleetAction';
 import MachineList from './MachineList';
 import { keyOf, openedOf, sectionsOf, type Entry, type ShownPart } from './machineOrder';
+import { machineState, type Shown } from './machineWords';
 import Notices from './Notices';
 import OpenedDetails, { removedAgent } from './OpenedDetails';
 import type { PageParts } from './pageParts';
 import SeveralBar, { SeveralFailed } from './SeveralBar';
+import { doingOf } from './useMachineActions';
 import { useMachinesAddress } from './useMachinesAddress';
 import { madeFrom, useMachines } from './useMachines';
 import { useOlderTeams } from './useOlderTeams';
@@ -69,7 +72,7 @@ export default function MachinesPage() {
     readBuilding();
     return refresh(options);
   }, [refresh, readBuilding]);
-  const several = useSeveralMachines({ refresh: refreshAll, unlessUndone, leave: address.leave, say: setSaid });
+  const several = useSeveralMachines({ actions, refresh: refreshAll, unlessUndone, leave: address.leave, say: setSaid });
 
   const title = t('machines.page.title');
   if (!thisMachine) {
@@ -85,6 +88,11 @@ export default function MachinesPage() {
     );
   }
 
+  const doing = (machine: FleetMachineView) => doingOf(actions, machine, thisMachine.flujoVersion);
+  const stateOf = (machine: FleetMachineView): Shown => {
+    const told = doing(machine);
+    return told ? { state: 'working', text: t(told) } : machineState(machine, words);
+  };
   const everything = {
     thisMachine,
     machines: allMachines.filter(({ machineId }) => !unlessUndone.isDone(machineId)),
@@ -100,6 +108,7 @@ export default function MachinesPage() {
     actions,
     unlessUndone,
     nameOf,
+    stateOf,
     open,
     leave: address.leave,
     refresh: refreshAll,
@@ -132,7 +141,7 @@ export default function MachinesPage() {
   const choosable = sections.flatMap((section) => section.entries)
     .flatMap((entry) => (entry.kind === 'machine' && !entry.machine.isThis && !isBuilding(entry.machine) ? [entry] : []));
   const list = isMap ? (
-    <MachinesMap thisMachine={thisMachine} machines={everything.machines} teams={everything.teams} openKey={openKey} hrefOf={address.hrefOfOpened} onOpen={open} subscribe={subscribe} />
+    <MachinesMap thisMachine={thisMachine} machines={everything.machines} teams={everything.teams} openKey={openKey} hrefOf={address.hrefOfOpened} onOpen={open} stateOf={stateOf} subscribe={subscribe} />
   ) : (
     <>
       <MachineList
@@ -140,6 +149,7 @@ export default function MachinesPage() {
         thisMachine={thisMachine}
         thisNote={changesHere > 0 ? tp('machines.changesHere', changesHere) : undefined}
         nameOf={nameOf}
+        stateOf={stateOf}
         openKey={openKey}
         hrefOf={address.hrefOfOpened}
         onSelect={several.chosen ? ({ id }) => several.toggle(id) : open}
@@ -150,7 +160,7 @@ export default function MachinesPage() {
         onShow={(part) => { several.end(); setShow(part); }}
         more={more}
       />
-      {several.chosen && <SeveralBar several={several} listed={choosable.map(({ machine }) => machine)} thisVersion={thisMachine.flujoVersion} />}
+      {several.chosen && <SeveralBar several={several} listed={choosable.map(({ machine }) => machine)} isBusy={(machine) => doing(machine) !== undefined} thisVersion={thisMachine.flujoVersion} />}
       {isAlone && <EmptyState title={t('machines.page.alone')} action={add} />}
     </>
   );

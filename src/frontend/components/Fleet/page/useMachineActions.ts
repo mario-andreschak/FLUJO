@@ -5,7 +5,9 @@ import {
   fleetActionLimitMs, type FleetMachineAction, type FleetMachineActionResult, type FleetMachineView, type FleetProblem,
 } from '@/shared/types/fleet';
 import { FLEET_API, fleetRequest } from '../api';
+import { isOlderVersion } from '../fleetText';
 import { openMachine, reserveWindow } from '../openMachine';
+import type { FleetActionRunner } from '../useFleetAction';
 import type { PageParts } from './pageParts';
 
 const ANSWER_MARGIN_MS = 60_000;
@@ -30,6 +32,21 @@ const DONE: Partial<Record<FleetMachineAction['action'], TranslationKey>> = {
   delete: 'machines.did.delete',
 };
 
+/** Told several machines at once, one is done before the others. The actions that are missing end with their own call. */
+const IS_DONE: Partial<Record<FleetMachineAction['action'], (machine: FleetMachineView, thisVersion: string | undefined) => boolean>> = {
+  wake: ({ state }) => state === 'online',
+  sleep: ({ state }) => state === 'sleeping',
+  update: ({ flujoVersion }, thisVersion) => !isOlderVersion(flujoVersion, thisVersion),
+};
+
+export const actionKey = (machineId: string, action: string) => `${machineId}:${action}`;
+
+/** What a machine was told to do here and has not finished. */
+export function doingOf({ isPending }: FleetActionRunner, machine: FleetMachineView, thisVersion: string | undefined): TranslationKey | undefined {
+  const action = ACTIONS.find((name) => isPending(actionKey(machine.machineId, name)) && !IS_DONE[name]?.(machine, thisVersion));
+  return action && DOING[action];
+}
+
 /** Longer than FLUJO itself works on it. */
 export const actionTimeoutMs = (action: FleetMachineAction['action']) => fleetActionLimitMs(action) + ANSWER_MARGIN_MS;
 
@@ -38,8 +55,8 @@ export function useMachineActions(machine: FleetMachineView, page: PageParts) {
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const { actions, unlessUndone, refresh, leave, say, openWindow } = page;
   const { machineId, name } = machine;
-  const key = (what: string) => `${machineId}:${what}`;
-  const doing = ACTIONS.find((action) => actions.isPending(key(action)));
+  const key = (what: string) => actionKey(machineId, what);
+  const doing = doingOf(actions, machine, page.thisMachine.flujoVersion);
 
   const act = async (action: FleetMachineAction): Promise<boolean> => {
     setProblem(null);
@@ -87,8 +104,7 @@ export function useMachineActions(machine: FleetMachineView, page: PageParts) {
     unlink,
     problem,
     isOpening: (path?: string) => actions.isPending(key(path ?? 'open')),
-    /** What it was told to do and has not finished. */
-    doing: doing && t(DOING[doing]),
+    doing: doing && t(doing),
   };
 }
 

@@ -15,7 +15,7 @@ import { PowerSheet, SizeSheet } from '../sheets/SizeAndPower';
 import StartTeamSheet from '../sheets/StartTeamSheet';
 import AboutMachine from './AboutMachine';
 import { MACHINE_CAN } from './machineCan';
-import { machineState, machineWhat } from './machineWords';
+import { machineWhat } from './machineWords';
 import { WhatItMayDo } from './MayDo';
 import NameField from './NameField';
 import type { PageParts } from './pageParts';
@@ -42,7 +42,7 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
   const { name, controls, managed, routes = [], homeNetworkNotEncrypted } = machine;
   const close = () => setOpened(null);
   const thisVersion = page.thisMachine.flujoVersion;
-  const shown = doing ? { state: 'working' as const, text: doing } : machineState(machine, words);
+  const shown = page.stateOf(machine);
   const trouble = problem ?? machine.problem;
   const isStateInTrouble = shown.state === 'failed' && trouble !== undefined && trouble === machine.problem;
   const isUpdatable = MACHINE_CAN.update(machine, thisVersion);
@@ -52,10 +52,11 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
     const why = NOTHING_TO_SAY.has(control.reason) ? undefined : controlWhy(control, t);
     return why ? [{ key, label, why }] : [];
   };
+  const unlessBusy = (control: FleetControlState): FleetControlState => (doing ? { available: false, why: doing } : control);
   const mayRunTeams: FleetControlState = machine.scopesHeld.includes('operate') ? { available: true } : { available: false, why: t('fleet.control.why.noOperate') };
   const items = [
-    ...choice('sleep', controls.sleep, t(CONTROL_KEYS.sleep), () => { void act({ action: 'sleep' }); }),
-    ...choice('restart', controls.restart, t(CONTROL_KEYS.restart), () => { void act({ action: 'restart' }); }),
+    ...choice('sleep', unlessBusy(controls.sleep), t(CONTROL_KEYS.sleep), () => { void act({ action: 'sleep' }); }),
+    ...choice('restart', unlessBusy(controls.restart), t(CONTROL_KEYS.restart), () => { void act({ action: 'restart' }); }),
     ...choice('team', mayRunTeams, t('fleet.team.button'), () => setOpened('team')),
     ...choice('copy', controls.copy, t(CONTROL_KEYS.copy), () => setOpened('copy')),
     ...choice('size', controls.resize, t(CONTROL_KEYS.resize), () => setOpened('size')),
@@ -89,7 +90,7 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
       <Stack spacing={0.5}>
         <Box aria-live="polite">
           {!isStateInTrouble && <StateWords shown={shown} />}
-          {'detail' in shown && shown.detail && <Typography variant="body2" color="textSecondary">{shown.detail}</Typography>}
+          {shown.detail && <Typography variant="body2" color="textSecondary">{shown.detail}</Typography>}
           {trouble && <FleetProblemAlert dense problem={trouble} />}
         </Box>
         {!controls.open.available && <Typography variant="body2" color="textSecondary">{controlWhy(controls.open, t)}</Typography>}

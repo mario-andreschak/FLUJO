@@ -5,7 +5,7 @@ import { ItemRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FleetMachineView, FleetSwarmSummary } from '@/shared/types/fleet';
 import MachineIcon from './MachineIcon';
-import { machineName, machineState, machineWhat } from './machineWords';
+import { machineName, machineWhat, type Shown } from './machineWords';
 import type { Entry } from './machineOrder';
 import RowState, { ProgressBar, StateWords } from './RowState';
 import { progressOf, teamState, teamWho } from './teamWords';
@@ -16,6 +16,7 @@ export interface EntryRowProps {
   /** What this computer says besides its chats, such as changes to look at. */
   thisNote?: string;
   nameOf: (machineId: string) => string | null;
+  stateOf: (machine: FleetMachineView) => Shown;
   href: string;
   isOpen: boolean;
   /** Set while several are chosen: a click chooses instead of opening. */
@@ -27,9 +28,7 @@ function Name({ children }: { children: string }) {
   return <Typography component="span" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{children}</Typography>;
 }
 
-function MachineStateIn({ machine, note }: { machine: FleetMachineView; note?: string }) {
-  const words = useI18n();
-  const shown = machineState(machine, words);
+function MachineStateIn({ shown, note }: { shown: Shown; note?: string }) {
   const detail = note ?? shown.detail;
   return (
     <RowState>
@@ -57,7 +56,7 @@ function TeamStateIn({ team }: { team: FleetSwarmSummary }) {
   );
 }
 
-export default function EntryRow({ entry, thisMachine, thisNote, nameOf, href, isOpen, isChosen, onSelect }: EntryRowProps) {
+export default function EntryRow({ entry, thisMachine, thisNote, nameOf, stateOf, href, isOpen, isChosen, onSelect }: EntryRowProps) {
   const words = useI18n();
   const row = (() => {
     switch (entry.kind) {
@@ -67,7 +66,7 @@ export default function EntryRow({ entry, thisMachine, thisNote, nameOf, href, i
           icon: machine.kind,
           name: machineName(machine, words),
           about: machineWhat(machine, words, thisMachine.flujoVersion),
-          state: <MachineStateIn machine={machine} note={machine.isThis ? thisNote : undefined} />,
+          state: <MachineStateIn shown={stateOf(machine)} note={machine.isThis ? thisNote : undefined} />,
         };
       }
       case 'team': return {

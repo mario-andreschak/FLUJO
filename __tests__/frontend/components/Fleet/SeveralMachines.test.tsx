@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { FLEET_API } from '@/frontend/components/Fleet/api';
 import { fleetActionLimitMs } from '@/shared/types/fleet';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
-import { answerOnce, closeToast, openRow, openedAt, row, showPage, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { FakeEventSource, answerOnce, closeToast, hold, mock, openRow, openedAt, row, showPage, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const bodies = () => writes(FLEET_API.machinesAction).map(({ body }) => body);
 const box = (name: string) => screen.findByRole('checkbox', { name: startsWith(name) });
@@ -45,6 +45,60 @@ it('are put to sleep or woken with one call for all that can, and it says with h
   limits.mockRestore();
   expect(bar().queryByRole('button', { name: startsWith(t('fleet.control.sleep')) })).toBeNull();
   expect(await screen.findByText('Put to sleep: done on 2 machines.')).toBeInTheDocument();
+});
+
+it('say what they do until each of them is done, in the list and in their details', async () => {
+  showPage({ at: `?machine=${IDS.docker}&beside=1` });
+  const docker = await screen.findByRole('region', { name: 'Docker sandbox', hidden: true });
+  await startChoosing();
+  for (const name of ['Fly edge', 'Docker sandbox']) fireEvent.click(await box(name));
+  const answer = hold(`POST ${FLEET_API.machinesAction}`);
+  fireEvent.click(bar().getByRole('button', { name: withCount(t('fleet.control.sleep'), 2) }));
+  const doing = t('machines.doing.sleep');
+  expect(await box('Docker sandbox')).toHaveTextContent(doing);
+  expect(await box('Fly edge')).toHaveTextContent(doing);
+  expect(within(docker).getByText(doing)).toBeInTheDocument();
+  fireEvent.click(within(docker).getByRole('button', { name: t('machines.more', { name: 'Docker sandbox' }), hidden: true }));
+  expect(await screen.findByRole('menuitem', { name: startsWith(t('fleet.control.sleep')) })).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+
+  const now = mock.overview();
+  now.machines = now.machines.map((machine) => (machine.machineId === IDS.docker ? { ...machine, state: 'sleeping' } : machine));
+  FakeEventSource.fleetChanged();
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: startsWith('Docker sandbox') })).toHaveTextContent('Asleep'), { timeout: 10_000 });
+  expect(within(docker).queryByText(doing)).toBeNull();
+  expect(await box('Fly edge')).toHaveTextContent(doing);
+
+  await act(async () => answer());
+  expect(await screen.findByText('Put to sleep: done on 2 machines.')).toBeInTheDocument();
+  expect(await box('Fly edge')).not.toHaveTextContent(doing);
+});
+
+it('say before an update that chats stop, when chats work on one of them', async () => {
+  showPage({
+    prepare: ({ overview }) => {
+      const backup = overview.machines.find(({ machineId }) => machineId === IDS.flyBackup)!;
+      Object.assign(backup, { state: 'online', resources: { ...overview.thisMachine.resources, runningChats: 2 } });
+    },
+  });
+  await row('Home server');
+  await startChoosing();
+  fireEvent.click(await box('Docker sandbox'));
+  const warning = 'An update stops 2 chats that are working there.';
+  expect(screen.queryByText(startsWith('An update stops'))).toBeNull();
+  fireEvent.click(await box('Fly backup'));
+  expect(bar().getByText(warning)).toBeInTheDocument();
+});
+
+it('stay chosen when more are added with another search', async () => {
+  showPage();
+  await row('Home server');
+  await startChoosing();
+  fireEvent.click(await box('Home server'));
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'fly' } });
+  fireEvent.click(bar().getByRole('button', { name: t('ui.list.chooseAll') }));
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+  expect(bar().getByRole('status')).toHaveTextContent('3 chosen');
 });
 
 it('that could not do it are named with the reason, each reason once', async () => {

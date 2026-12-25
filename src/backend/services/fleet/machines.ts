@@ -788,9 +788,11 @@ export function noteActivity(machineId: string): void {
 
 function setState(machineId: string, state: FleetMachineState, cost?: FleetCostHint): void {
   const entry = powerEntry(machineId);
+  const isNew = entry.state !== state;
   entry.state = state;
   entry.stateAt = Date.now();
   if (cost) entry.cost = cost;
+  if (isNew) tellChangeEverywhere('fleet');
 }
 
 /** States in which a call cannot reach the machine until it is woken. */

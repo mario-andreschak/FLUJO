@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { FleetSwarmSummary } from '@/shared/types/fleet';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
-import { answerAlways, answerOnce, choose, closeToast, details, mock, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { answerAlways, answerOnce, choose, closeToast, details, hold, mock, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const HERE = '/api/ultrateam/team-relaunch';
 const THERE = `/api/fleet/machines/${IDS.laptop}/teams/team-docs`;
@@ -118,6 +118,36 @@ describe('a team on another machine', () => {
       body: { goal: 'Tidy the docs folder', members: [{ name: 'Ada', role: 'lead', model: 'mdl-opus' }, { name: 'Linus', role: 'builder' }, { name: 'Grace', role: 'reviewer' }] },
     })]);
     expect(mock.calls.some((call) => call.path === '/api/fleet' && call.search === '?refresh=1')).toBe(true);
+  });
+});
+
+describe('a team that starts while its window is closed', () => {
+  const START = `/api/fleet/machines/${IDS.home}/teams`;
+  async function startAndClose() {
+    showPage({ at: `?machine=${IDS.home}` });
+    await choose(await details('Home server'), 'Home server', t('fleet.team.button'));
+    const sheet = await screen.findByRole('dialog', { name: t('fleet.team.title', { name: 'Home server' }) });
+    fireEvent.change(within(sheet).getByLabelText(t('fleet.team.goal')), { target: { value: 'Tidy the docs folder' } });
+    const answer = hold(`POST ${START}`);
+    fireEvent.click(within(sheet).getByRole('button', { name: t('fleet.team.start') }));
+    fireEvent.keyDown(sheet, { key: 'Escape' });
+    await waitFor(() => expect(sheet).not.toBeInTheDocument());
+    return answer;
+  }
+
+  it('is in the list and named in one line, and what the person looks at stays open', async () => {
+    const answer = await startAndClose();
+    await act(async () => answer());
+    expect(await screen.findByText(t('machines.team.started', { name: 'Home server' }))).toBeInTheDocument();
+    expect(await row('Tidy the docs folder')).toBeInTheDocument();
+    expect(openedAt()).toBe(`?machine=${IDS.home}`);
+  });
+
+  it('says why when it could not start', async () => {
+    const answer = await startAndClose();
+    answerOnce(`POST ${START}`, { status: 500, body: { problem: { code: 'INTERNAL', message: 'The disk is full.', at: new Date().toISOString() } } });
+    await act(async () => answer());
+    expect(await screen.findByText('Home server: The disk is full.')).toBeInTheDocument();
   });
 });
 

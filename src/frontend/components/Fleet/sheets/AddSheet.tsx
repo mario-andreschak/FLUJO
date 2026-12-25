@@ -15,7 +15,7 @@ import type { FleetProviderAccountView } from '@/shared/types/fleet';
 import { FLEET_API } from '../api';
 import { BUILDING_PREFIX } from '../creations';
 import type { PageParts } from '../page/pageParts';
-import type { AddPage, MachinesAddress } from '../page/useMachinesAddress';
+import type { AddPage, MachinesAddress, Opened } from '../page/useMachinesAddress';
 import type { useMachinesInfo } from '../useMachinesInfo';
 import AgentPart from './AgentPart';
 import CloudPart from './CloudPart';
@@ -57,7 +57,10 @@ export default function AddSheet({ address, page, accounts, building, onAgentCon
   const { t } = useI18n();
   const { addPage, add } = address;
   const [uncompared, setUncompared] = useState<LinkedMachine | null>(null);
-  const { subscribe, open, say, refresh, actions } = page;
+  const { subscribe, say, refresh, actions } = page;
+  const isAdding = useLatest(addPage !== undefined);
+  /** Who closed the window meanwhile finds what is new in the list. */
+  const open = (opened: Opened, part?: string) => { if (isAdding.current) page.open(opened, part); };
 
   const show = ({ machineId, name }: LinkedMachine) => {
     setUncompared(null);

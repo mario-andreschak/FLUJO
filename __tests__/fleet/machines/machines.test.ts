@@ -68,6 +68,7 @@ import { FleetError } from '@/backend/services/fleet/errors';
 import { nextTurn, waitUntil } from '../../helpers/waitFor';
 import { forgetLoadedIdentity, getThisMachine } from '@/backend/services/fleet/identity';
 import { openFleetSecret, sealFleetSecret } from '@/backend/services/fleet/sealing';
+import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 
 let dataDir: string;
 let cardServer: http.Server;
@@ -585,6 +586,15 @@ describe('a machine Fleet made', () => {
       problem: { code: 'MACHINE_BOOT_FAILED', detail: expect.stringContaining('answers as another machine') },
     });
   }, 30_000);
+
+  test('the pages hear when a machine begins to fall asleep and when it sleeps', async () => {
+    await linked('m-heard', refFor('k'));
+    const heard = new Set<string | undefined>();
+    const stop = followWorkspaceChanges((topic) => { if (topic === 'fleet') heard.add(powerEntry('m-heard').state); });
+    await machineAction('m-heard', { action: 'sleep' });
+    stop();
+    expect([...heard]).toEqual(['stopping', 'sleeping']);
+  });
 
   test('sleep, power mode and delete go through the provider', async () => {
     await linked('m-life', refFor('k'));

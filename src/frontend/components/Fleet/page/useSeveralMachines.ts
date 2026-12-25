@@ -5,7 +5,7 @@ import type { FleetMachineView, FleetMachinesAction, FleetMachinesActionResult, 
 import { FLEET_API, fleetRequest } from '../api';
 import { CONTROL_KEYS } from '../fleetText';
 import type { PageParts } from './pageParts';
-import { actionTimeoutMs } from './useMachineActions';
+import { actionKey, actionTimeoutMs } from './useMachineActions';
 
 export const SEVERAL_LABELS: Record<FleetMachinesAction, TranslationKey> = {
   update: CONTROL_KEYS.update,
@@ -20,10 +20,9 @@ export interface FailedOnSome {
 }
 
 /** The machines a person chose in the list, and one thing done with all of them. */
-export function useSeveralMachines({ refresh, unlessUndone, leave, say }: Pick<PageParts, 'refresh' | 'unlessUndone' | 'leave' | 'say'>) {
+export function useSeveralMachines({ actions, refresh, unlessUndone, leave, say }: Pick<PageParts, 'actions' | 'refresh' | 'unlessUndone' | 'leave' | 'say'>) {
   const { t, tp } = useI18n();
   const [chosen, setChosen] = useState<ReadonlySet<string>>();
-  const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [failed, setFailed] = useState<FailedOnSome | null>(null);
 
   /** Answers on how many it worked. */
@@ -56,10 +55,11 @@ export function useSeveralMachines({ refresh, unlessUndone, leave, say }: Pick<P
       });
       return;
     }
-    setBusy((now) => new Set([...now, ...ids]));
-    const count = await tell(action, machines);
-    await refresh();
-    setBusy((now) => new Set([...now].filter((id) => !ids.includes(id))));
+    const count = await actions.during(ids.map((id) => actionKey(id, action)), async () => {
+      const done = await tell(action, machines);
+      await refresh();
+      return done;
+    });
     if (count > 0) say(tp('machines.several.done', count, { what: t(SEVERAL_LABELS[action]) }));
   };
 
@@ -74,7 +74,6 @@ export function useSeveralMachines({ refresh, unlessUndone, leave, say }: Pick<P
     }),
     end: () => setChosen(undefined),
     act,
-    isBusy: (id: string) => busy.has(id),
     failed,
     forgetFailed: () => setFailed(null),
   };

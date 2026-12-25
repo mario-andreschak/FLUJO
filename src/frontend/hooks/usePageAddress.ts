@@ -19,19 +19,22 @@ export function usePageAddress(path: string) {
     const query = next.toString();
     return `${path}${query ? `?${query}` : ''}`;
   };
-  const addressNow = (changes: AddressChanges) => changed(window.location.search, changes);
-  const replace = (changes: AddressChanges) => window.history.replaceState(null, '', addressNow(changes));
+  /** Does nothing once the person is on another page: an answer that comes late never changes the address of that one. */
+  const write = (how: 'pushState' | 'replaceState', changes: AddressChanges, state: unknown = null) => {
+    if (window.location.pathname === path) window.history[how](state, '', changed(window.location.search, changes));
+  };
+  const replace = (changes: AddressChanges) => write('replaceState', changes);
   return {
     params,
     hrefOf: (changes: AddressChanges) => changed(params, changes),
     /** Another view of the page: a step of its own. */
-    goTo: (changes: AddressChanges) => window.history.pushState(null, '', addressNow(changes)),
+    goTo: (changes: AddressChanges) => write('pushState', changes),
     /** Opens something, and `close` leads back to here. */
-    open: (changes: AddressChanges) => window.history.pushState({ [OPENED_HERE]: true }, '', addressNow(changes)),
+    open: (changes: AddressChanges) => write('pushState', changes, { [OPENED_HERE]: true }),
     /** Shows something else in the place of what is open. It is no step: `close` leads to where the first one was opened. */
-    exchange: (changes: AddressChanges) => window.history.replaceState({ [OPENED_HERE]: isOpenedHere() }, '', addressNow(changes)),
+    exchange: (changes: AddressChanges) => write('replaceState', changes, { [OPENED_HERE]: isOpenedHere() }),
     close: (changes: AddressChanges) => {
-      if (isOpenedHere()) window.history.back();
+      if (window.location.pathname === path && isOpenedHere()) window.history.back();
       else replace(changes);
     },
     /** Without a step, also for what is gone, so that no step leads to it again. */

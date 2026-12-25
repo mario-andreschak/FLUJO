@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Box, Link as MuiLink, Stack, Switch, Typography } from '@mui/material';
 import Link from 'next/link';
 import { Fold, QuietButton, Section, SettingRow, Sheet } from '@/frontend/components/ui';
@@ -25,17 +25,20 @@ function ScopeSwitches({ machine, page }: { machine: FleetMachineView; page: Pag
   const { t } = useI18n();
   const [saving, setSaving] = useState<readonly FleetScope[] | null>(null);
   const [problem, setProblem] = useState<FleetProblem | null>(null);
-  const key = `${machine.machineId}:scopes`;
+  const lastSave = useRef(Promise.resolve());
   const chosen = saving ?? machine.scopesGranted;
 
-  const choose = async (scope: FleetScope, isOn: boolean) => {
-    const scopesGranted = FLEET_SCOPES.filter((entry) => (entry === scope ? isOn : chosen.includes(entry)));
-    setSaving(scopesGranted);
-    setProblem(null);
-    const result = await page.actions.run(key, FLEET_API.link(machine.machineId), { method: 'PATCH', body: { scopesGranted } });
+  const save = async (scopesGranted: readonly FleetScope[]) => {
+    const result = await page.actions.run(`${machine.machineId}:scopes`, FLEET_API.link(machine.machineId), { method: 'PATCH', body: { scopesGranted } });
     if (!result.ok) setProblem(result.problem);
     else if (!(await page.refresh())) return;
     setSaving((now) => (now === scopesGranted ? null : now));
+  };
+  const choose = (scope: FleetScope, isOn: boolean) => {
+    const scopesGranted = FLEET_SCOPES.filter((entry) => (entry === scope ? isOn : chosen.includes(entry)));
+    setSaving(scopesGranted);
+    setProblem(null);
+    lastSave.current = lastSave.current.then(() => save(scopesGranted));
   };
 
   return (
@@ -47,8 +50,7 @@ function ScopeSwitches({ machine, page }: { machine: FleetMachineView; page: Pag
             <Switch
               id={id}
               checked={chosen.includes(scope)}
-              disabled={page.actions.isPending(key)}
-              onChange={(event) => { void choose(scope, event.target.checked); }}
+              onChange={(event) => choose(scope, event.target.checked)}
               slotProps={{ input: { 'aria-describedby': descriptionId } }}
             />
           )}

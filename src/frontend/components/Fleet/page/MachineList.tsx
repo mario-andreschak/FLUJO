@@ -3,18 +3,14 @@
 import { Box, Typography } from '@mui/material';
 import { GrowingList, ListTools, type MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { FleetMachineView } from '@/shared/types/fleet';
-import EntryRow from './EntryRow';
+import EntryRow, { type EntryRowProps } from './EntryRow';
 import { SHOWN_PARTS, keyOf, openedOf, type Entry, type EntrySection, type ShownPart } from './machineOrder';
 import type { Opened } from './useMachinesAddress';
 
 type Line = { heading: Exclude<EntrySection['key'], 'machines'> } | { entry: Entry };
 
-export interface MachineListProps {
+export interface MachineListProps extends Pick<EntryRowProps, 'thisMachine' | 'thisNote' | 'nameOf' | 'stateOf'> {
   sections: readonly EntrySection[];
-  thisMachine: FleetMachineView;
-  thisNote?: string;
-  nameOf: (machineId: string) => string | null;
   /** The entry whose details stand beside the list. */
   openKey?: string;
   hrefOf: (opened: Opened) => string;
@@ -28,7 +24,7 @@ export interface MachineListProps {
   more: MoreMenuItem[];
 }
 
-export default function MachineList({ sections, thisMachine, thisNote, nameOf, openKey, hrefOf, onSelect, chosen, search, onSearch, show, onShow, more }: MachineListProps) {
+export default function MachineList({ sections, thisMachine, thisNote, nameOf, stateOf, openKey, hrefOf, onSelect, chosen, search, onSearch, show, onShow, more }: MachineListProps) {
   const { t } = useI18n();
   const lines = sections.flatMap(({ key, entries }): Line[] => [...(key === 'machines' ? [] : [{ heading: key }]), ...entries.map((entry) => ({ entry }))]);
   const openedIn = (line: Line) => ('entry' in line ? openedOf(line.entry, thisMachine.machineId) : undefined);
@@ -57,7 +53,7 @@ export default function MachineList({ sections, thisMachine, thisNote, nameOf, o
             const opened = openedOf(line.entry, thisMachine.machineId);
             return (
               <li key={keyOf(opened)}>
-                <EntryRow entry={line.entry} thisMachine={thisMachine} thisNote={thisNote} nameOf={nameOf} href={hrefOf(opened)} isOpen={isOpen(opened)} isChosen={chosen?.has(opened.id)} onSelect={() => onSelect(opened)} />
+                <EntryRow entry={line.entry} thisMachine={thisMachine} thisNote={thisNote} nameOf={nameOf} stateOf={stateOf} href={hrefOf(opened)} isOpen={isOpen(opened)} isChosen={chosen?.has(opened.id)} onSelect={() => onSelect(opened)} />
               </li>
             );
           }}

@@ -7,9 +7,9 @@ import { visuallyHidden } from '@mui/utils';
 import { Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore, type NodeTypes } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { FleetSwarmSummary } from '@/shared/types/fleet';
+import type { FleetMachineView, FleetSwarmSummary } from '@/shared/types/fleet';
 import { layoutFleet, type FleetLayout } from '../layout';
-import { machineName, machineState } from '../page/machineWords';
+import { machineName, type Shown } from '../page/machineWords';
 import { keyOf, openedOf, type Everything } from '../page/machineOrder';
 import { teamState } from '../page/teamWords';
 import type { Opened } from '../page/useMachinesAddress';
@@ -50,10 +50,11 @@ export interface MachinesMapProps extends Pick<Everything, 'thisMachine' | 'mach
   openKey?: string;
   hrefOf: (opened: Opened) => string;
   onOpen: (opened: Opened) => void;
+  stateOf: (machine: FleetMachineView) => Shown;
   subscribe: (listener: FleetEventListener) => () => void;
 }
 
-function MapOfMachines({ thisMachine, machines, teams, openKey, hrefOf, onOpen, subscribe }: MachinesMapProps) {
+function MapOfMachines({ thisMachine, machines, teams, openKey, hrefOf, onOpen, stateOf, subscribe }: MachinesMapProps) {
   const words = useI18n();
   const { t } = words;
   const { palette } = useTheme();
@@ -72,7 +73,7 @@ function MapOfMachines({ thisMachine, machines, teams, openKey, hrefOf, onOpen, 
     return place.kind === 'machine'
       ? {
           ...base, type: 'machine',
-          data: { ...shared, place, isThis: place.machine.isThis, name: machineName(place.machine, words), shown: machineState(place.machine, words), nameRoom: place.nameRoom },
+          data: { ...shared, place, isThis: place.machine.isThis, name: machineName(place.machine, words), shown: stateOf(place.machine), nameRoom: place.nameRoom },
         }
       : {
           ...base, type: 'team',
