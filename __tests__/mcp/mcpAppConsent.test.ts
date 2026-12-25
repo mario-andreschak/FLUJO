@@ -7,6 +7,7 @@ jest.mock('@/utils/storage/backend', () => ({
   loadItem: jest.fn(async (key: string, defaultValue: unknown) =>
     key in store ? store[key] : defaultValue),
   saveItem: jest.fn(async (key: string, value: unknown) => { store[key] = value; }),
+  inItemTurn: async (key: string, task: (save: (value: unknown) => Promise<void>) => unknown) => task(async (value) => { store[key] = value; }),
 }));
 
 import {

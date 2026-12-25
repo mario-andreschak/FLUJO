@@ -263,7 +263,7 @@ describe('planned execution Persona trust boundary', () => {
 
   it('restores or deletes the trashed automation of a Persona only from this computer', async () => {
     const trash = { params: Promise.resolve({ id: 'undo-1' }) };
-    loadTrashItemMock.mockResolvedValue({ kind: 'automation', payload: { id: 'execution_1', personaId: 'persona_1' } });
+    loadTrashItemMock.mockResolvedValue({ kind: 'automation', deletedAt: 5, payload: { id: 'execution_1', personaId: 'persona_1' } });
     for (const [handler, path] of [[restoreTrash, '/api/trash/undo-1/restore'], [deleteTrash, '/api/trash/undo-1']] as const) {
       assertLocalRequestMock.mockReturnValueOnce(new Response('forbidden', { status: 403 }));
       expect((await handler(request(path), trash)).status).toBe(403);
@@ -274,7 +274,7 @@ describe('planned execution Persona trust boundary', () => {
 
     assertLocalRequestMock.mockReturnValueOnce(null);
     expect((await restoreTrash(request('/api/trash/undo-1/restore'), trash)).status).toBe(200);
-    expect(restoreMock).toHaveBeenCalledWith({ id: 'execution_1', personaId: 'persona_1' });
+    expect(restoreMock).toHaveBeenCalledWith({ id: 'execution_1', personaId: 'persona_1' }, 5);
 
     loadTrashItemMock.mockResolvedValue(null);
     expect((await deleteTrash(request('/api/trash/undo-1'), trash)).status).toBe(404);
