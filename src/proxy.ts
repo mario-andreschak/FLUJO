@@ -154,7 +154,8 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     const principal = multiUser ? accountGate.principal : null;
     return await turnAwayWebsite(request, {
       hasKey: multiUser ? principal?.kind === 'api-token' : isOwnerPolicyConfigured() && request.headers.has('authorization'),
-      byBrowser: principal?.kind === 'session' || undefined,
+      // Over plain http a browser names no website when it only opens an address, but sends the sign-in along.
+      byBrowser: principal?.kind === 'session' && request.method === 'GET' || undefined,
     }) ?? goOn();
   }
 

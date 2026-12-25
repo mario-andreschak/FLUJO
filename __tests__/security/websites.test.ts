@@ -168,6 +168,8 @@ it('lets a website in with the key of a person, not because the person is signed
   expect(isLetIn(await ask('/v1/models', { ...home, authorization: `Bearer ${key.token}` }))).toBe(true);
   expect(isLetIn(await ask('/v1/models', { ...signedIn, referer: 'http://192.168.1.20:4200/chat' }))).toBe(true);
   expect(isLetIn(await ask('/v1/chat/completions', { ...signedIn, origin: 'http://192.168.1.20:4200' }, 'POST'))).toBe(true);
+  expect(isLetIn(await ask('/v1/chat/completions', signedIn, 'POST'))).toBe(true);
+  expect((await ask('/v1/chat/completions', { ...signedIn, origin: SITE }, 'POST')).status).toBe(403);
   for (const page of [{ origin: SITE }, { referer: `${SITE}/` }, {}] as Headers[]) {
     expect((await ask('/v1/chat/completions', { ...signedIn, ...page })).status).toBe(403);
   }

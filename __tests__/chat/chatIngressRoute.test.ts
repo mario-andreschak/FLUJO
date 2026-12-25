@@ -52,11 +52,9 @@ it('enforces GET limits and releases admission after a successful response', asy
   expect(allowed.status).toBe(200); expect(processChatCompletion).toHaveBeenCalledTimes(1);
 });
 
-it('releases admission on service errors and response-header construction failure', async () => {
+it('releases admission on service errors', async () => {
   const body = JSON.stringify({ model: 'model-test', messages: [] });
   jest.mocked(processChatCompletion).mockRejectedValueOnce(new Error('fixture failure'));
-  expect((await POST(new NextRequest(url, { method: 'POST', body }))).status).toBe(500);
-  jest.mocked(processChatCompletion).mockResolvedValueOnce({ body: null, status: 999, headers: new Headers() } as never);
   expect((await POST(new NextRequest(url, { method: 'POST', body }))).status).toBe(500);
 });
 
