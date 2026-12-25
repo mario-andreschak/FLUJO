@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Alert, Box, Link as TextLink, MenuItem, Stack, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
-import { useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { troubleshootMcpConnection } from '@/frontend/services/mcp/assistant';
@@ -52,7 +52,7 @@ export default function AppHelper({ app, reason, output, onSave }: {
   onSave: (changes: AppChanges) => Promise<AppProblem | undefined>;
 }) {
   const { t } = useI18n();
-  const models = useLoaded(loadModels, 'models');
+  const models = useReading('models', loadModels);
   const [chosen, setChosen] = useState<string>();
   const [answer, setAnswer] = useState<McpTroubleshootResult>();
   const [problem, setProblem] = useState<AppProblem>();

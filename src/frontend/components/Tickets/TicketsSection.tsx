@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert, Typography } from '@mui/material';
 import { useSearchParams } from 'next/navigation';
 import { RecentlyDeletedMenu, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
@@ -8,6 +8,7 @@ import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices
 import { QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useKeyedState } from '@/frontend/hooks/useKeyedState';
+import { useOnReturn } from '@/frontend/hooks/useOnReturn';
 import { useReading, type Reading } from '@/frontend/hooks/useReading';
 import { lazyOptional } from '@/frontend/lazy';
 import { ticketService } from '@/frontend/services/ticket';
@@ -40,16 +41,7 @@ async function readOpenTickets(): Promise<OpenTickets> {
 /** Read until there is an answer, and again whenever the person comes back to the page. */
 export function useOpenTickets(): Reading<OpenTickets> {
   const reading = useReading('open tickets', readOpenTickets);
-  const { readAgain } = reading;
-  useEffect(() => {
-    const refresh = () => void readAgain();
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, [readAgain]);
+  useOnReturn(reading.readAgain);
   return reading;
 }
 

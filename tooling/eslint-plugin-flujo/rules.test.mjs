@@ -956,6 +956,28 @@ tester.run('ui-text-from-catalogs', rules['ui-text-from-catalogs'], {
   ],
 });
 
+tester.run('person-returns-through-helper', rules['person-returns-through-helper'], {
+  valid: [
+    'useOnReturn(load);',
+    "input.addEventListener('focus', select);",
+    "window.addEventListener('blur', leave);",
+  ],
+  invalid: [{ code: "window.addEventListener('focus', load);", errors: [{ messageId: 'ownListener' }] }],
+});
+
+tester.run('queue-through-helper', rules['queue-through-helper'], {
+  valid: [
+    'oneAfterTheOther(lanes, key, work);',
+    'const open = pages.get(key) ?? Promise.reject(gone);',
+    'const page = pages.get(key) ?? empty;',
+    'const closed = closers.get(key)?.() ?? Promise.resolve();',
+  ],
+  invalid: [
+    { code: 'const turn = (lanes.get(key) ?? Promise.resolve()).then(work);', errors: [{ messageId: 'ownQueue' }] },
+    { code: 'const before = held ? tail : state.chains.get(key) ?? Promise.resolve();', errors: [{ messageId: 'ownQueue' }] },
+  ],
+});
+
 tester.run('wheel-stop-through-listener', rules['wheel-stop-through-listener'], {
   valid: [
     ui('const view = <div onWheel={stay} />;'),

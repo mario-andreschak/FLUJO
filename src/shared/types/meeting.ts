@@ -633,4 +633,3 @@ export type RawMeetingEvent = DistributiveOmit<
   'version' | 'meetingId' | 'eventId' | 'seq' | 'timestamp'
 > & { eventId?: string };
 
-export type MeetingEmitFn = (event: RawMeetingEvent) => Promise<MeetingEvent>;

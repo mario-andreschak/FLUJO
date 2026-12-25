@@ -14,7 +14,6 @@ import type { ManualCompactionResponse } from '@/shared/types/contextCompaction'
 import type { ChatGoal, ChatGoalAction, ChatGoalResponse, ChatGoalUpdate } from '@/shared/types/chatGoal';
 import type { ChatListQuery, ChatSearchAnswer } from '@/shared/types/chatPage';
 import type { ModelTurnTimelineResponse } from '@/shared/types/modelTurn';
-import { pause } from '@/frontend/utils/uploadInParts';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { ModelTurnInspection } from './modelTurnInspection';
 

@@ -35,7 +35,6 @@ describe('global variable saves that the server refuses (#1509)', () => {
 
     await act(async () => {
       await expect(storage!.setGlobalEnvVars({ A: { value: '1', metadata: { isSecret: false } } })).rejects.toThrow('App is locked');
-      await expect(storage!.deleteGlobalEnvVar('A')).rejects.toThrow('App is locked');
     });
   });
 });

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { personaDomainErrorResponse } from '@/app/v1/personas/_domainResponse';
-import { rememberMemory, searchPersonaMemory } from '@/backend/services/enduringAgents';
+import { storeMemoryCandidate, searchPersonaMemory } from '@/backend/services/enduringAgents';
 import {
   EnduringAgentIdSchema,
   MEMORY_KINDS,
@@ -77,7 +77,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
   const body = await readJsonBodyOr(request, null) as Record<string, unknown> | null;
   try {
     const { reviewed, ...payload } = body ?? {};
-    return NextResponse.json(await rememberMemory(
+    return NextResponse.json(await storeMemoryCandidate(
       { ...payload, personaId } as never,
       { reviewed: reviewed === true },
     ), { status: 201 });

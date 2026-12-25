@@ -1,3 +1,4 @@
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 /** A failed acknowledgement may follow an actual snapshot commit. Until a
  * durable read resolves that ambiguity, no ordinary error/checkpoint write may
  * overwrite the winning fold with the older live state. Runtime-only fence. */
@@ -14,16 +15,7 @@ export async function reconcileSubflowFold(state: object): Promise<boolean> {
   return true;
 }
 
-const folds = (globalFences as typeof globalFences & { __flujoSubflowFolds?: WeakMap<object, Promise<void>> })
-  .__flujoSubflowFolds ??= new WeakMap<object, Promise<void>>();
+const folds = (globalFences as typeof globalFences & { __flujoSubflowFolds?: WeakMap<object, Promise<unknown>> })
+  .__flujoSubflowFolds ??= new WeakMap<object, Promise<unknown>>();
 /** Serialize folds on the live parent, including same-visit stale retries. */
-export async function withSubflowFold<T>(parent: object, task: () => Promise<T>): Promise<T> {
-  const previous = folds.get(parent) ?? Promise.resolve();
-  let release!: () => void;
-  const pendingFold = new Promise<void>(resolve => { release = resolve; });
-  const tail = previous.then(() => pendingFold);
-  folds.set(parent, tail);
-  await previous;
-  try { return await task(); }
-  finally { release(); if (folds.get(parent) === tail) folds.delete(parent); }
-}
+export const withSubflowFold = <T>(parent: object, task: () => Promise<T>): Promise<T> => oneAfterTheOther(folds, parent, task);

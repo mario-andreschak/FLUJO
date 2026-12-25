@@ -5,7 +5,7 @@ import { SetupSheetOfChat } from '@/frontend/chat/setup/SetupSheet';
 import { useChatActions } from '@/frontend/chat/store/react';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 import { useTyping } from '@/frontend/chat/setup/useTyping';
-import type { ProjectInfo } from '@/frontend/hooks/useProjects';
+import type { ProjectInfo } from '@/frontend/chat/setup/projects';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';
@@ -472,7 +472,8 @@ test('leaving a field does not write its old words over newer ones from another 
 });
 
 test('what could not be read says so and can be read again', async () => {
-  const agents = jest.fn().mockRejectedValueOnce(new Error('gone')).mockResolvedValue([{ id: 'a', name: 'Mail helper' }]);
+  const no = Object.assign(new Error('No'), { status: 400 });
+  const agents = jest.fn().mockRejectedValueOnce(no).mockResolvedValue([{ id: 'a', name: 'Mail helper' }]);
   const { sheet } = await openSetup({}, { agents });
   fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
   expect(await sheet.findByText('Your agents could not be loaded.')).toBeTruthy();
