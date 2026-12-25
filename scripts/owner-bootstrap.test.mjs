@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { provisionOwnerBootstrap } from './owner-bootstrap.mjs';
 
 test('local CLI issues a private expiring capability without printing secret bytes', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'flujo-pair-cli-'));
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'flujo-pair-cli-'));
   try {
     const directory = path.join(root, 'owner');
     const child = spawnSync(process.execPath, [path.resolve('scripts/owner-bootstrap.mjs'), directory, 'owner'], { encoding: 'utf8', timeout: 10_000 });
@@ -37,7 +37,7 @@ test('invalid or relative provisioning inputs have no filesystem effects', () =>
 });
 
 test('provisioning refuses data-directory secrets before creating any file', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'flujo-pair-cli-data-'));
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'flujo-pair-cli-data-'));
   const previous = process.env.FLUJO_DATA_DIR; const parent = process.env.FLUJO_PARENT_DATA_DIR;
   try {
     process.env.FLUJO_DATA_DIR = root; delete process.env.FLUJO_PARENT_DATA_DIR;
