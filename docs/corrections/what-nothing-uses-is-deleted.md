@@ -1,0 +1,11 @@
+# Code that nothing uses is deleted in the change that stops using it
+
+A page or function that is replaced leaves helpers, types, texts and packages
+behind. A journey even kept passing because it read its words from a dialog no
+page showed any more. `npm run check:unused` finds files, exports and packages
+that nothing loads. What is loaded by its name or path stands in `knip.jsonc`
+with the reason, and the check fails for an entry that is no longer needed, so
+that list only shrinks.
+
+Enforced by:
+- `npm run check:unused`
