@@ -24,6 +24,7 @@ jest.mock('@/utils/storage/backend', () => ({
   ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => collections),
   saveItem: jest.fn(async (key: string, value: unknown) => { store[key] = value; }),
   loadItem: jest.fn(async (key: string, fallback: unknown) => (key in store ? store[key] : fallback)),
+  loadItemForBackup: jest.fn(async (key: string, fallback: unknown) => (key in store ? store[key] : fallback)),
 }));
 jest.mock('@/backend/utils/resolveGlobalVars', () => ({
   resolveGlobalVars: jest.fn(async (value: unknown) => value),
