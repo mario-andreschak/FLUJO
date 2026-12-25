@@ -9,6 +9,7 @@ import type { ChatPageApi } from '@/frontend/chat/api';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import {
   chatNewsAt,
+  chatOfEnd,
   isInChatList,
   isUnread,
   type ChangeAnswer,
@@ -27,6 +28,7 @@ import type { Chats } from './chats';
 import type { Core, OwnChange } from './core';
 import type { DeviceStorage } from './deviceStorage';
 import type { Drafts } from './drafts';
+import { afterAnswerToEnd } from './endedChat';
 import type { Lanes } from './lanes';
 import type { ChatListCopy } from './list';
 import { lifeLane, workLane, type SendingMessages } from './sending';
@@ -122,6 +124,9 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       });
       return answer !== undefined;
     },
+    /** Behind the changes of the setup that are still on their way. */
+    saveAsAgent: (chatId: string, creationId: string, name: string) =>
+      lanes.run([workLane(chatId)], () => api.saveAsAgent(chatId, creationId, name)),
     /** Returns the chats the server keeps. */
     async deleteChats(chatIds: readonly string[]): Promise<readonly string[]> {
       const deletedAt = Date.now();
@@ -230,17 +235,20 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       });
       if (answer && row?.parentConversationId) await list.helpersOf(row.parentConversationId);
     },
-    async answerMatter(matterId: string, given: MatterAnswer) {
+    async answerMatter(matterId: string, answer: MatterAnswer) {
       const matter = core.server.matters().get(matterId);
-      const saidIn = [matter?.chat, matter?.helper].filter(chat => chat !== undefined);
+      const ended = chatOfEnd(matterId);
+      const given = ended === undefined ? answer : { ...answer, id: uuid() };
+      const saidIn = [matter?.chat ?? ended, matter?.helper].filter(chat => chat !== undefined);
       const answeredAt = Date.now();
       const answered = await changes.make({
         chats: new Set(),
+        ...afterAnswerToEnd(matterId, given),
         matter: matter => {
           if (matter.id !== matterId) return matter;
           return matter.machine && { ...matter, answeredAt };
         },
-        lanes: [`matter:${matterId}`],
+        lanes: [`matter:${matterId}`, ...(ended === undefined ? [] : [workLane(ended)])],
         request: () => api.answerMatter(matterId, given),
         about: 'matter',
         id: matterId,
@@ -248,10 +256,10 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         refused: 'chat.page.answerNotTaken',
         refusedWith: { 404: 'chat.page.nobodyWaits' },
       });
-      const { answer, by } = answered ?? {};
+      const { answer: counted, by } = answered ?? {};
       if (by) {
         core.setProblem('matter', matterId, { key: 'chat.page.answeredOn', values: { machine: by }, chats: saidIn });
-      } else if (answer && !isEqual(answer, pick(JSON.parse(JSON.stringify(given)), Object.keys(answer)))) {
+      } else if (counted && !isEqual(counted, pick(JSON.parse(JSON.stringify(given)), Object.keys(counted)))) {
         core.setProblem('matter', matterId, { key: 'chat.page.answeredElsewhere', chats: saidIn });
       }
     },

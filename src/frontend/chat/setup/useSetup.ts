@@ -24,6 +24,8 @@ export interface SetupInHand {
   setup: ChatSetup;
   /** Resolves with whether it is saved. */
   change(change: SetupChange): Promise<boolean>;
+  /** Makes an agent that has what this chat has. The same `creationId` makes no second one. */
+  saveAsAgent(creationId: string, name: string): Promise<{ id: string; name: string }>;
   /** Somebody answers in this chat right now, so a change counts from the next message. */
   isWorking: boolean;
   problem?: ChatProblem;
@@ -154,6 +156,7 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
   return {
     setup,
     change,
+    saveAsAgent: (creationId, name) => services.saveAsAgent(creationId, name, setup),
     isWorking: false,
     isLooking: !isSomebody(setup.answerer) && answerer === undefined,
     beginMeeting,
@@ -169,7 +172,7 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
 /** `undefined` while the chat is not loaded. */
 export function useSetupOfChat(chatId: string | undefined): SetupInHand | undefined {
   const services = useSetupServices();
-  const { changeSetup, getState } = useChatActions();
+  const { changeSetup, saveAsAgent, getState } = useChatActions();
   const setup = useChatStore(({ chats }) => chats.get(chatId ?? '')?.setup);
   const isWorking = useChatStore(({ chats }) => chats.get(chatId ?? '')?.run !== undefined);
   const problem = useChatStore(({ problems }) => problems.get(problemId('setup', chatId ?? '')));
@@ -180,8 +183,11 @@ export function useSetupOfChat(chatId: string | undefined): SetupInHand | undefi
     if ('folder' in next) rememberFolder(services, next.folder);
     return true;
   }, [services, changeSetup, getState, chatId]);
-  return useMemo(
-    () => setup && { setup, change, isWorking, ...(problem ? { problem } : {}) },
-    [setup, change, isWorking, problem],
-  );
+  return useMemo(() => setup && {
+    setup,
+    change,
+    saveAsAgent: (creationId: string, name: string) => saveAsAgent(chatId!, creationId, name),
+    isWorking,
+    ...(problem ? { problem } : {}),
+  }, [setup, change, saveAsAgent, chatId, isWorking, problem]);
 }

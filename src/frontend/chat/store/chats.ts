@@ -1,6 +1,6 @@
 import type { ChatPageApi } from '@/frontend/chat/api';
 import type { ChatSnapshot, MessagePage, SeenMessage } from '@/shared/types/chatPage';
-import { detailOf, isGone, isRefusal, type Asking } from './asking';
+import { detailOf, isGone, isRefusal, statusOf, type Asking } from './asking';
 import { chatOfWord, contentOf, makesAnotherChat, seqOfWord, withWord, type ChatWord } from './chatWords';
 import type { Core } from './core';
 import type { ChatListCopy } from './list';
@@ -67,7 +67,8 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     if (firstMessage(chatId)) return;
     const row = server.row(chatId);
     if (row) server.setRow(chatId, { ...row, deletedAt: row.deletedAt ?? Date.now() });
-    core.setProblem('chat', chatId, { key: 'chat.page.chatDeleted', detail: detailOf(error) });
+    const isInTrash = statusOf(error) === 410;
+    core.setProblem('chat', chatId, { key: isInTrash ? 'chat.page.chatDeleted' : 'chat.page.chatNotHere', detail: detailOf(error) });
   };
 
   /** What the server says, unless this window knows of something newer. */

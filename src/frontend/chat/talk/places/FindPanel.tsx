@@ -29,6 +29,7 @@ interface FindPanelProps {
 export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanelProps) {
   const { t, tp, formatDate, formatNumber } = useI18n();
   const panel = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const [chosen, setChosen] = useState<string>();
   /** The part of a long list that is on the page: the places around the chosen one, and more as the person comes to them. */
   const [painted, setPainted] = useState(FIRST_PAINT);
@@ -45,6 +46,8 @@ export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanel
       : { from: Math.max(0, place - PAINT_AT_ONCE), to: place + PAINT_AT_ONCE });
     onGoTo(hit.messageId);
   };
+  /** After the menu it was opened from has given the focus back to its button. */
+  useEffect(() => field.current?.focus(), []);
   const { found, isSearching } = useHits(chatId, words, answer => {
     if (!wish.current || answer.words !== words.trim()) return;
     choose(answer.hits, wish.current === 1 ? 0 : -1);
@@ -84,7 +87,7 @@ export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanel
     <div ref={panel} role="search" aria-label={t('chat.find.title')} className={styles.find} onKeyDown={onKeyDown}>
       <div className={styles.findRow}>
         <InputBase
-          autoFocus
+          inputRef={field}
           className={styles.findField}
           placeholder={t('chat.find.title')}
           value={words}

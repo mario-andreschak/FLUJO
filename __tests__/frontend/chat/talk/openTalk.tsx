@@ -16,10 +16,7 @@ import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
-beforeAll(() => {
-  letTheBrowserMeasure();
-  window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;
-});
+beforeAll(letTheBrowserMeasure);
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 

@@ -128,6 +128,7 @@ export interface RecoveryRecord {
  */
 export type ExecutionEventType =
   | 'run:held'
+  | 'run:begins'
   | 'run:start'
   | 'run:paused'
   | 'run:awaiting_approval'
@@ -215,9 +216,20 @@ export interface RunHeldEvent extends ExecutionEventBase {
   type: 'run:held';
   over?: true;
 }
+/**
+ * The work that ended begins again. `place`: FLUJO has no room for it yet. A `run:start` follows, or a `run:done` when
+ * nothing came of it.
+ */
+export interface RunBeginsEvent extends ExecutionEventBase {
+  type: 'run:begins';
+  /** The answer of the person that lets it go on. */
+  id: string;
+  waitsFor?: 'place';
+}
 export interface RunStartEvent extends ExecutionEventBase {
   type: 'run:start';
   flowId: string;
+  answeredBy?: import('../chatPage').AnsweredBy;
 }
 export interface RunPausedEvent extends ExecutionEventBase {
   type: 'run:paused';
@@ -700,6 +712,7 @@ export type ExecutionEvent =
   | RunElicitationResolvedEvent
   | RunAwaitingQuestionEvent
   | RunQuestionResolvedEvent
+  | RunBeginsEvent
   | RunDoneEvent
   | RecoveryCheckpointEvent
   | RecoveryTransitionEvent

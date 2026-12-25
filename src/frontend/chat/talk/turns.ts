@@ -1,12 +1,13 @@
 import isEqual from 'lodash/isEqual';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { ChatRun, Matter, MessagePage, StepLine, TurnBegin } from '@/shared/types/chatPage';
+import type { AnsweredBy, ChatRun, Matter, MessagePage, StepLine, TurnBegin } from '@/shared/types/chatPage';
 import { SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { belongsToTalk, startsTurn, withFiles } from '@/shared/utils/talkTurns';
 import { isFailedToolResult } from '@/shared/utils/toolResult';
 import { HUMAN_STEP_REJECTED_RESULT } from '@/utils/shared/humanStep';
 import { isSummary, mediaOf, savedFileOf, saysSomething, textOf } from './messageContent';
+import { nameOfWriter } from './speaker';
 import { answeredIn, checklistIn, helpersIn, toolOf } from './toolMessages';
 import type {
   ChecklistItem, SavedFile, StepGap, TalkGap, TalkPart, TalkSlot, TalkStep, TalkTurn,
@@ -160,7 +161,7 @@ function createWork(isLive: boolean, done: number) {
     for (const step of steps.values()) if (!step.result && step.endedAt === undefined && isAsked(step)) take(step);
   };
 
-  const addAnswer = (message: FlujoChatMessage) => {
+  const addAnswer = (message: FlujoChatMessage, by: string | undefined) => {
     const { id, timestamp, subflowResult } = message;
     if (subflowResult) {
       const { conversationId, laneTitle, subflowName, status } = subflowResult;
@@ -176,7 +177,7 @@ function createWork(isLive: boolean, done: number) {
       });
     }
     if (isSummary(message)) addSlot({ kind: 'summary', id, message });
-    else if (saysSomething(message)) parts.push({ kind: 'text', id, message });
+    else if (saysSomething(message)) parts.push({ kind: 'text', id, message, ...(by ? { by } : {}) });
     const list = checklistIn(message);
     if (list.length) checklist = list;
     for (const call of message.tool_calls ?? []) {
@@ -284,11 +285,13 @@ function workOf(
   const work = createWork(run !== undefined, begin?.steps ?? 0);
   const addGapsAt = (index: number) =>
     gaps.filter(({ at }) => at === index).forEach(gap => work.addGap(gap.begin, gap.gap));
+  let by: AnsweredBy | undefined;
   messages.forEach((message, index) => {
+    by = message.answeredBy ?? (gaps.some(({ at }) => at === index) ? undefined : by);
     addGapsAt(index);
     if (message.setupChange) work.addSlot({ kind: 'setup', id: message.id, change: message.setupChange });
     else if (message.meetingEvent) work.addSlot({ kind: 'meeting', id: message.id, news: message.meetingEvent });
-    else if (message.role === 'assistant') work.addAnswer(message);
+    else if (message.role === 'assistant') work.addAnswer(message, nameOfWriter(by, message));
     else if (message.role === 'tool') work.addResult(message);
     else if (index > 0 || !startsTurn(message)) work.parts.push({ kind: 'note', id: message.id, message });
     work.addMachine(message);

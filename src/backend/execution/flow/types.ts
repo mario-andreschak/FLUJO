@@ -1476,6 +1476,8 @@ export interface SharedState extends DebuggerStateView {
     pendingToolCalls?: HeldToolCall[];
     // Flag to indicate if cancellation was requested
     isCancelled?: boolean;
+    /** The last answer of a person to the end of the work here. Sent again, it changes nothing. */
+    answerToEnd?: string;
     // --- Added fields for UI listing ---
     title: string;
     /** The title FLUJO made from the first message. While it is still the title, the AI that answers may name the chat. */

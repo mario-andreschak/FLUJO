@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useLayoutEffect, useRef, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import type { SvgIconComponent } from '@mui/icons-material';
 import { CutText } from '@/frontend/components/ui';
@@ -29,6 +29,13 @@ function useFocusStays(card: RefObject<HTMLElement | null>) {
   }, [card]);
 }
 
+/** An answered card goes, and the next one can stand under the pointer when the second click of a double click comes. */
+function ignoreSecondClick(event: MouseEvent) {
+  if (event.detail <= 1) return;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
 interface AskCardProps {
   title: string;
   /** `plain`: the person may do something, and nothing waits for it. */
@@ -54,7 +61,7 @@ export function AskCard({ title, tone = 'needs-you', from, why, problem, buttons
     <>
       {children && <div className={styles.inside}>{children}</div>}
       {problem && <div className={styles.problem}><Trouble problem={problem} /></div>}
-      {buttons && <div className={styles.buttons}>{buttons}</div>}
+      {buttons && <div className={styles.buttons} onClickCapture={ignoreSecondClick}>{buttons}</div>}
     </>
   );
   return (

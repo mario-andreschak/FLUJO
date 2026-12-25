@@ -18,6 +18,7 @@ import {
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { chatRunOf } from './chatWork';
+import { isBeginningAgain } from '@/shared/chatRun';
 import { conversationActivity, openConversationIndex } from './conversationIndex';
 import { loadConversationMarks, newestMarks, type PersonMarks } from './conversationMarks';
 import { getConversationStates } from './conversationStateRegistry';
@@ -46,14 +47,15 @@ export interface Chats {
 /** The saved summary with what is true at this moment. A saved "running" that nobody works on was interrupted. */
 export function conversationNow(summary: ConversationSummary): ConversationSummary {
   const live = getConversationStates().get(summary.id);
+  const beginsAgain = isBeginningAgain(chatRunOf(summary.id));
   const saved = live?.status ?? summary.status;
   const answered = live !== undefined && hasAllAnswers(live);
   const runIsGone = saved === 'running' && !hasRunHere(summary.id)
     && (!live || executionEventBus.currentSeq(summary.id) === 0);
   const { lastError, waitingFor, waitingSince, waitingText, waitingAbout, finishedAt, ...rest } = summary;
   const waits = waitingFor || !live || saved === 'error' ? { waitingFor, waitingSince, waitingText, waitingAbout } : savedWaitOf(live);
-  const status = answered ? 'running' : !runIsGone ? saved : waits.waitingFor ? 'awaiting_tool_approval' : 'error';
-  const recovery = live?.recovery ?? summary.recovery;
+  const status = answered || beginsAgain ? 'running' : !runIsGone ? saved : waits.waitingFor ? 'awaiting_tool_approval' : 'error';
+  const recovery = beginsAgain ? undefined : live?.recovery ?? summary.recovery;
   const stopped = isStoppedConversation({ status, isCancelled: live?.isCancelled, recovery });
   return {
     ...rest,
@@ -70,7 +72,7 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
     sessionIdentity: live?.subflowLane?.sessionIdentity ?? summary.sessionIdentity,
     recovery,
     ...(live?.personaArchived ? { personaArchived: true as const } : {}),
-    ...(!stopped && lastError ? { lastError } : {}),
+    ...(!stopped && !beginsAgain && lastError ? { lastError } : {}),
     ...(!stopped && finishedAt && (status === 'completed' || status === 'error' || status === 'capped') ? { finishedAt } : {}),
     ...(status === 'awaiting_tool_approval' || (status === 'error' && !stopped && waits.waitingFor === 'decision') ? waits : {}),
   };
@@ -262,7 +264,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     };
   };
   const isAtRest = (id: string, { status, parentConversationId }: ConversationSummary) => !parentConversationId && status !== 'running'
-    && !questions.has(id) && !getConversationStates().has(id) && helpersBelow(chats, [id]).length === 0;
+    && !questions.has(id) && !chatRunOf(id) && !getConversationStates().has(id) && helpersBelow(chats, [id]).length === 0;
   return id => {
     const summary = chats.get(id)!;
     if (!isAtRest(id, summary)) return rowOf(id);

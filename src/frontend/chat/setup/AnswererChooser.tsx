@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { InputAdornment, TextField, Typography } from '@mui/material';
 import CheckBoxOutlineBlankRounded from '@mui/icons-material/CheckBoxOutlineBlankRounded';
 import CheckBoxRounded from '@mui/icons-material/CheckBoxRounded';
@@ -9,6 +9,7 @@ import SearchRounded from '@mui/icons-material/SearchRounded';
 import { connectionLine, connectionOf } from '@/frontend/components/models/page/modelFacts';
 import { CutText, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { isTouchDevice } from '@/frontend/utils/keyboard';
 import type { Model } from '@/shared/types/model';
 import { distinctModelNames, distinctNames } from '@/utils/shared/distinctNames';
 import { answererOfAi, isFirstThisThenThat, type Answerer } from './answerers';
@@ -85,6 +86,8 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
   const agents = useLoaded(services.agents, 'agents');
   const agentsWithMemory = useLoaded(services.agentsWithMemory, 'agents with memory');
   const [search, setSearch] = useState('');
+  const searchField = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (!isTouchDevice()) searchField.current?.focus(); }, []);
 
   const wanted = search.trim().toLocaleLowerCase();
   const found = (rows: Row[]) => wanted
@@ -117,6 +120,7 @@ export function AnswererChooser({ meeting, onConnect, onInOrder, ...choosing }: 
         fullWidth
         size="small"
         type="search"
+        inputRef={searchField}
         value={search}
         onChange={event => setSearch(event.target.value)}
         onKeyDown={takeFirst}

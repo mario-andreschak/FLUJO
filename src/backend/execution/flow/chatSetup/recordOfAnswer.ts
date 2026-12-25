@@ -26,6 +26,13 @@ async function aisOfAgent(agent: Flow | null, models: Model[]): Promise<Answered
     .map(model => ({ id: model.id, name: nameOfAi(model), billing: modelBilling(model) }));
 }
 
+const SPEAKING = new Set<Flow['nodes'][number]['type']>(['process', 'subflow', 'human']);
+
+function namesOfSteps({ nodes }: Flow): AnsweredBy['steps'] {
+  const speaking = nodes.filter(({ type, data }) => SPEAKING.has(type ?? data.type) && data.label);
+  return speaking.length > 1 ? Object.fromEntries(speaking.map(({ id, data }) => [id, data.label])) : undefined;
+}
+
 /** Who and what gives the answer that starts now, for good. An agent with memory gets its place in the chat. */
 async function recordOfAnswer(conversationId: string, chat: SharedState): Promise<AnsweredBy> {
   const [agent, models, folder] = await Promise.all([
@@ -38,12 +45,14 @@ async function recordOfAnswer(conversationId: string, chat: SharedState): Promis
   const ofAgent = answerer.kind === 'agent' || answerer.kind === 'memory' ? agent : null;
   const own = ofAgent ? appsOfAgent(ofAgent).filter(({ server }) => !apps.some(app => app.server === server)).map(({ server }) => ({ server })) : [];
   const version = ofAgent ? agentVersionOf(withoutAdditions(ofAgent, chat.chosen)) : undefined;
+  const steps = agent && answerer.kind === 'agent' ? namesOfSteps(agent) : undefined;
   const instructions = markOfInstructions(ofAgent ? [chat.personaInstructionContext?.instruction, ...instructionsOfAgent(ofAgent), memory && said] : [said]);
   return {
     kind: answerer.kind,
     id: memory ? wordForMemoryAgent(chat, memory) : answerer.id,
     name: memory ? '' : nameOf(answerer, chat),
     ...(version ? { version } : {}),
+    ...(steps ? { steps } : {}),
     ais,
     ...(instructions ? { instructions } : {}),
     apps: [...own, ...apps],
