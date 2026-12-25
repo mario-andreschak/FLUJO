@@ -15,7 +15,7 @@ import { resumeInterruptedBackups, retryBackup } from '@/backend/services/backup
 import { openResumableZip } from '@/backend/services/backups/resumableZip';
 import { writeBackup } from '@/backend/services/backups/writeBackup';
 import { captureRuntimeChildIdentity } from '@/backend/services/enduringAgents/runtimeLock';
-import { getRunResourceLocalPath, runResourceFiles, writeRunResource } from '@/backend/services/runResources';
+import { deleteRunResources, getRunResourceLocalPath, runResourceFiles, writeRunResource } from '@/backend/services/runResources';
 import { receiveUpload, uploadPath } from '@/backend/services/uploads';
 import { deleteWorkspace } from '@/backend/services/workspace/workspaceDeletion';
 import type { BackupJob } from '@/shared/types/backup';
@@ -192,7 +192,7 @@ describe('backups of any size', () => {
       jest.spyOn(fs, 'statfs').mockImplementation((async (...args: Parameters<typeof fs.statfs>) => {
         const [made] = await list();
         looks.push(made?.bytesDone ?? 0);
-        const taken = !made ? 0 : made.kind === 'backup' ? await sizeOf(archiveOf(made.id)) : await sizeOfFiles(path.join(getWorkspaceDataDir(), 'run-resources'));
+        const taken = !made ? 0 : made.kind === 'backup' ? await sizeOf(archiveOf(made.id)) : await sizeOfFiles(path.join(getWorkspaceDataDir(), 'db', 'run-resources'));
         return { ...await statfs(...args), bsize: 1, bavail: Math.max(0, room - taken) };
       }) as never);
     });
@@ -377,6 +377,40 @@ describe('backups of any size', () => {
     expect((await fs.stat(kept.file!)).ino).toBe(ino);
     expect(await runResourceFiles('lost')).toHaveLength(1);
   });
+
+  it('writes the list of a chat with thousands of files a few times, not once for each, and loses none after an interruption', async () => {
+    await chatWithFile('template', 10);
+    const [{ entry }] = await runResourceFiles('template');
+    await addAndSave(newChat('many'), [says('many-1')]);
+    const folder = path.join(getWorkspaceDataDir(), 'db', 'run-resources', 'many');
+    await fs.mkdir(folder, { recursive: true });
+    const entries = Array.from({ length: 2_000 }, () => randomUUID()).map(id => ({ ...entry, id, size: id.length, conversationId: 'many', uri: `flujo://run/many/${id}` }));
+    await Promise.all(entries.map(({ id }) => fs.writeFile(path.join(folder, `${id}.dat`), id)));
+    await fs.writeFile(path.join(folder, 'index.json'), JSON.stringify(entries));
+    const made = await finished((await start({ selections: ['chatHistory'] })).id);
+    expect(made).toMatchObject({ state: 'finished', leftOut: [] });
+
+    await fs.rm(folder, { recursive: true });
+    await runWithWorkspace(workspace, () => deleteRunResources('many'));
+    let lists = 0;
+    const rename = fs.rename.bind(fs);
+    jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (String(to) === path.join(folder, 'index.json')) lists += 1;
+      await rename(from, to);
+    });
+    const { id } = await start({ selections: ['chatHistory'], from: { backupId: made.id } });
+    const journal = path.join(getWorkspaceDataDir(), 'backups', id, 'journal.jsonl');
+    await waitUntil(async () => (await fs.readFile(journal, 'utf8').catch(() => '')).split('run-resources/many/').length > 500);
+    const [work] = atWork().values();
+    work.stop.abort();
+    await work.ended;
+    await resumeInterruptedBackups();
+    expect(await finished(id)).toMatchObject({ restore: { status: 'complete' }, leftOut: [] });
+    expect(lists).toBeLessThan(20);
+    const files = await runResourceFiles('many');
+    expect(files.map(({ entry: { id: file } }) => file).sort()).toEqual(entries.map(({ id: file }) => file).sort());
+    for (const { entry: { id: file }, file: name } of files) expect(await fs.readFile(name!, 'utf8')).toBe(file);
+  }, 60_000);
 
   it('names only what is not in it when an earlier try could not read something', async () => {
     await chatWithFile('chat', 10);

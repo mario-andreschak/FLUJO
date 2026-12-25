@@ -16,7 +16,7 @@ import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { restoreServerConfigs, restoredSharedValues } from '@/backend/services/mcp/serverConfigRestore';
 import { decryptApiKey } from '@/backend/services/model/encryption';
 import { restoreModels } from '@/backend/services/model/restoredModels';
-import { restoreRunResource } from '@/backend/services/runResources';
+import { restoreRunResourceEntries, restoreRunResourceFile, runResourceFiles } from '@/backend/services/runResources';
 import { restoreFolderFromZipLinkSafe } from '@/backend/services/workspace/backupRestoreFs';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { getSchedulerService } from '@/backend/services/scheduler';
@@ -41,6 +41,9 @@ const log = createLogger('backend/services/backups');
 const RUN_RESOURCE_KINDS: ReadonlySet<unknown> = new Set<RunResourceEntry['kind']>(['text', 'image', 'audio', 'blob', 'link']);
 const LEFT_OUT_REASONS: ReadonlySet<unknown> = new Set<LeftOutReason>(['agent-memory', 'unreadable', 'incomplete', 'missing', 'host-access']);
 
+/** The list of a chat's files is written anew when the files since the last time are worth it: as many as it has lines, or fewer large ones. */
+const WORTH_A_LINE = 64 * 1024;
+
 /** An entry of the backup that came back, and how much it brought. */
 export interface RestoredEntry {
   entry: string;
@@ -61,8 +64,8 @@ export interface RestoreRun {
   signal?: AbortSignal;
   /** `roomToCome` is what the rest will take on the disk beyond what is here already. */
   onProgress?: (bytesDone: number, bytesTotal: number, roomToCome: number) => void;
-  /** Called after each entry that came back, and once before the first. */
-  onEntry?: (entry?: RestoredEntry) => Promise<void> | void;
+  /** Hears what came back for good, and is called once before the first. */
+  onEntry?: (...entries: RestoredEntry[]) => Promise<void> | void;
 }
 
 const belongsToAgentMemory = async (id: string) =>
@@ -319,37 +322,52 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
   };
 
   const restoreFiles = async (id: string, target: string, chat: string, files: readonly StoredZipMember[]) => {
-    const listed = files.find(({ name }) => name === `${CHAT_FILES}${id}/index.json`);
-    const entries = listed ? await readJson(input, listed).catch(error => { failed('chatHistory', 'index.json', error, chat); return []; }) : [];
+    const list = files.find(({ name }) => name === `${CHAT_FILES}${id}/index.json`);
+    const entries = list ? await readJson(input, list).catch(error => { failed('chatHistory', 'index.json', error, chat); return []; }) : [];
     const known = new Map((Array.isArray(entries) ? entries : []).filter((entry): entry is RunResourceEntry & Record<string, unknown> =>
       isRecord(entry) && typeof entry.id === 'string' && isSafeId(entry.id) && RUN_RESOURCE_KINDS.has(entry.kind) && isRecord(entry.producedBy))
       .map(entry => [`${CHAT_FILES}${id}/${entry.id}.dat`, entry as RunResourceEntry]));
-    for (const member of files) {
-      const entry = known.get(member.name);
-      if (!entry || done.has(member.name)) { passed(member); continue; }
-      signal?.throwIfAborted();
-      let unpacked = 0;
-      const counted = async function* (chunks: AsyncIterable<Buffer>) {
-        for await (const chunk of chunks) {
-          yield chunk;
-          unpacked += chunk.length;
-          shown(chunk.length);
-        }
-      };
-      try {
-        await fs.mkdir(path.dirname(unpackTo), { recursive: true });
-        await pipeline(zipMemberChunks(input, member), counted, createWriteStream(unpackTo, { mode: 0o600 }), { signal });
-        await restoreRunResource(target, entry, unpackTo);
-      } catch (error) {
-        shown(-unpacked);
-        failed('chatHistory', entry.name ?? entry.id, error, chat);
-        passed(member);
-        continue;
-      } finally { await fs.rm(unpackTo, { force: true }); }
-      passed(member, unpacked);
-      await restored(member.name, 'chatHistory', 0);
-    }
-    for (const entry of known.values()) if (entry.kind === 'link' || entry.size <= 0) await restoreRunResource(target, entry);
+    const here = new Map((await runResourceFiles(target)).map(({ entry }) => [entry.id, entry]));
+    let lines = here.size;
+    let unlisted: Array<{ member: StoredZipMember; entry: RunResourceEntry }> = [];
+    let worth = 0;
+    const writeList = async () => {
+      await restoreRunResourceEntries(target, unlisted.map(({ entry }) => entry));
+      await onEntry?.(...unlisted.map(({ member }) => ({ entry: member.name, selection: 'chatHistory', restored: 0 })));
+      lines += unlisted.length;
+      unlisted = [];
+      worth = 0;
+    };
+    try {
+      for (const member of files) {
+        const entry = known.get(member.name);
+        if (!entry || done.has(member.name)) { passed(member); continue; }
+        signal?.throwIfAborted();
+        let unpacked = 0;
+        const counted = async function* (chunks: AsyncIterable<Buffer>) {
+          for await (const chunk of chunks) {
+            yield chunk;
+            unpacked += chunk.length;
+            shown(chunk.length);
+          }
+        };
+        try {
+          await fs.mkdir(path.dirname(unpackTo), { recursive: true });
+          await pipeline(zipMemberChunks(input, member), counted, createWriteStream(unpackTo, { mode: 0o600 }), { signal });
+          await restoreRunResourceFile(target, here.get(entry.id) ?? entry, unpackTo);
+        } catch (error) {
+          shown(-unpacked);
+          failed('chatHistory', entry.name ?? entry.id, error, chat);
+          passed(member);
+          continue;
+        } finally { await fs.rm(unpackTo, { force: true }); }
+        passed(member, unpacked);
+        unlisted.push({ member, entry });
+        worth += 1 + member.size / WORTH_A_LINE;
+        if (worth >= lines) await writeList();
+      }
+    } finally { await writeList(); }
+    await restoreRunResourceEntries(target, [...known.values()].filter(({ kind, size }) => kind === 'link' || size <= 0));
   };
 
   for (const member of wanted.filter(({ name }) => name.startsWith(CHATS))) {

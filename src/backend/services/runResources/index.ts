@@ -837,20 +837,28 @@ export async function runResourceFiles(conversationId: string): Promise<Array<{ 
     ? { entry } : { entry, file: payloadPath(conversationId, entry.id) });
 }
 
-/** Brings something back from a copy under the id by which its conversation knows it. `file` moves into the store unless it is there. */
-export async function restoreRunResource(conversationId: string, entry: RunResourceEntry, file?: string): Promise<void> {
+/** Moves a file back into the store under the id by which its conversation knows it, unless it is there. */
+export async function restoreRunResourceFile(conversationId: string, { id, size }: RunResourceEntry, file: string): Promise<void> {
   assertSafeId(conversationId, 'conversationId');
-  assertSafeId(entry.id, 'id');
+  assertSafeId(id, 'id');
+  await runInWriteChain(chainKey(conversationId), async () => {
+    const target = payloadPath(conversationId, id);
+    const kept = await fs.stat(target).catch(error => { if (isNotThere(error)) return undefined; throw error; });
+    if (kept?.size === size) return;
+    await fs.mkdir(conversationDir(conversationId), { recursive: true });
+    await moveIntoStore(file, target);
+  });
+}
+
+/** Lets a conversation know again what came back. What it knows stays as it is. */
+export async function restoreRunResourceEntries(conversationId: string, restored: readonly RunResourceEntry[]): Promise<void> {
+  assertSafeId(conversationId, 'conversationId');
+  for (const { id } of restored) assertSafeId(id, 'id');
   await mutateIndex(conversationId, async entries => {
-    const known = entries.find(({ id }) => id === entry.id);
-    const target = payloadPath(conversationId, entry.id);
-    const kept = file ? await fs.stat(target).catch(error => { if (isNotThere(error)) return undefined; throw error; }) : undefined;
-    if (file && kept?.size !== (known ?? entry).size) {
-      await fs.mkdir(conversationDir(conversationId), { recursive: true });
-      await moveIntoStore(file, target);
-    }
-    if (known) return { next: entries, result: undefined };
-    return { next: [...entries, { ...entry, conversationId, uri: buildRunResourceUri(conversationId, entry.id) }], result: undefined };
+    const known = new Set(entries.map(({ id }) => id));
+    const missing = restored.filter(({ id }) => !known.has(id))
+      .map(entry => ({ ...entry, conversationId, uri: buildRunResourceUri(conversationId, entry.id) }));
+    return { next: missing.length > 0 ? [...entries, ...missing] : entries, result: undefined };
   });
 }
 

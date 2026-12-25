@@ -172,8 +172,8 @@ async function restore(job: StoredJob, signal: AbortSignal): Promise<void> {
     const { leftOut = [], ...result } = await readBackup({
       input, selections: job.selections, unpackTo: path.join(folder, 'unpacked.dat'), before, signal, onProgress: noteProgress(job),
       newId: conversationId => uuidv5(conversationId, job.id),
-      onEntry: async entry => {
-        if (entry) await fs.appendFile(journal, asLines([entry]));
+      onEntry: async (...entries) => {
+        if (entries.length > 0) await fs.appendFile(journal, asLines(entries));
         await progress(async () => undefined);
       },
     });
