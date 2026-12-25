@@ -45,6 +45,21 @@ export default function Settings() {
   return <KnownAnswers value={known}><Groups /></KnownAnswers>;
 }
 
+const LEAVES = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
+
+/** Scrolls to the section and stays there while the ones above it are still being read, until the person does something. */
+function stayAt(section: HTMLElement): () => void {
+  const reading = new ResizeObserver(() => section.scrollIntoView());
+  const leave = () => {
+    reading.disconnect();
+    LEAVES.forEach((act) => window.removeEventListener(act, leave));
+  };
+  LEAVES.forEach((act) => window.addEventListener(act, leave, { passive: true }));
+  if (section.parentElement) reading.observe(section.parentElement);
+  section.scrollIntoView();
+  return leave;
+}
+
 function Groups() {
   const { t, tp } = useI18n();
   const { isLoading } = useStorage();
@@ -59,8 +74,9 @@ function Groups() {
   useEffect(() => {
     if (!addressed || isLoading) return;
     const section = document.getElementById(addressed);
-    section?.focus({ preventScroll: true });
-    section?.scrollIntoView();
+    if (!section) return;
+    section.focus({ preventScroll: true });
+    return stayAt(section);
   }, [addressed, isLoading]);
 
   const choose = (next: GroupId) => {

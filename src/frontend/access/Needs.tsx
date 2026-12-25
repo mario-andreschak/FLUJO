@@ -22,6 +22,6 @@ export default function Needs({ right, isShown = false, children }: { right: Nee
   const { t } = useI18n();
   const may = useMay(right);
   if (may) return children;
-  const who = <Typography color="textSecondary">{t((isShown ? MAY_CHANGE : MAY_SEE)[right])}</Typography>;
+  const who = <Typography color="textSecondary" sx={{ pb: isShown ? 1.5 : 0 }}>{t((isShown ? MAY_CHANGE : MAY_SEE)[right])}</Typography>;
   return isShown ? <><LookOnly right={right}>{children}</LookOnly>{who}</> : who;
 }

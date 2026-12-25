@@ -14,7 +14,7 @@ function RoleOptions() {
   const { t } = useI18n();
   return (
     <>
-      {TEAM_ROLES.map(role => <option key={role} value={role}>{t(TEAM_ROLE_WORDS[role].option)}</option>)}
+      {TEAM_ROLES.map(role => <option key={role} value={role}>{t(TEAM_ROLE_WORDS[role].label)}</option>)}
     </>
   );
 }
