@@ -9,6 +9,7 @@ import {
 import { getDataDir } from '@/utils/paths';
 import { createLogger } from '@/utils/logger';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/accounts/store');
 
@@ -193,16 +194,7 @@ export async function loadEnabledAccounts(): Promise<AccountsFile | null> {
 }
 
 /** Run writes to one file one after another inside this process. */
-function inChain<T>(key: string, task: () => Promise<T>): Promise<T> {
-  const chains = globals().chains;
-  const previous = chains.get(key) ?? Promise.resolve();
-  const run = previous.catch(() => undefined).then(task);
-  chains.set(key, run);
-  void run.catch(() => undefined).finally(() => {
-    if (chains.get(key) === run) chains.delete(key);
-  });
-  return run;
-}
+const inChain = <T>(key: string, task: () => Promise<T>): Promise<T> => oneAfterTheOther(globals().chains, key, task);
 
 export interface AccountsMutation {
   /** Refuse the write when the file has moved on from this revision (another admin page saved first). */

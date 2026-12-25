@@ -318,13 +318,12 @@ describe('MeetingEventBus', () => {
       .toEqual(['alpha', 'beta']);
   });
 
-  it('uses the ring buffer when covered and durable fallback after eviction', async () => {
+  it('replays events the ring buffer no longer has from the saved log', async () => {
     const bus = new MeetingEventBus(2);
     await bus.emit('replay-meeting', created('zero', 'e0'));
     await bus.emit('replay-meeting', created('one', 'e1'));
     await bus.emit('replay-meeting', created('two', 'e2'));
 
-    expect(bus.getBufferedSince('replay-meeting', 0).map((event) => event.seq)).toEqual([1, 2]);
     expect((await bus.replaySince('replay-meeting', 1)).map((event) => event.seq)).toEqual([1, 2]);
     expect((await bus.replaySince('replay-meeting', 0)).map((event) => event.seq)).toEqual([0, 1, 2]);
   });
@@ -339,7 +338,6 @@ describe('MeetingEventBus', () => {
     const restartedBus = new MeetingEventBus();
     await restartedBus.emit(meetingId, created('historical retry', 'event:0'));
 
-    expect(restartedBus.getBufferedSince(meetingId, 0)).toEqual([]);
     expect((await restartedBus.replaySince(meetingId, 2)).map((event) => event.seq))
       .toEqual([2, 3, 4]);
   });

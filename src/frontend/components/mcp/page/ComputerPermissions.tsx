@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { Alert, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { jsonOf } from '@/frontend/chat/setup/http';
-import { Loaded, useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { isForbidden, Loaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AgentCapability, AgentPermissionsView, AgentPermissionView } from '@/shared/agentPermissions';
 
@@ -12,7 +13,7 @@ const read = async () => jsonOf<AgentPermissionsView>(await fetch('/api/agent-pe
 /** What agents may do on this computer: use the browser and see the screen. */
 export default function ComputerPermissions() {
   const { t } = useI18n();
-  const permissions = useLoaded(read, 'permissions');
+  const permissions = useReading('permissions', read);
   const [failed, setFailed] = useState(false);
 
   const save = async (capability: AgentCapability, everyone: boolean, agents: string[]) => {
@@ -22,7 +23,7 @@ export default function ComputerPermissions() {
       body: JSON.stringify({ capability, everyone, agents }),
     }).catch(() => null);
     setFailed(!response?.ok);
-    if (response?.ok) permissions.take(await response.json());
+    if (response?.ok) permissions.show(await response.json());
   };
 
   const row = (capability: AgentCapability, permission: AgentPermissionView) => {
@@ -69,7 +70,7 @@ export default function ComputerPermissions() {
 
   return (
     <Stack spacing={2}>
-      <Loaded from={permissions} failed={t(permissions.isForbidden ? 'mcp.computer.notAllowed' : 'mcp.computer.notLoaded')}>
+      <Loaded from={permissions} failed={t(isForbidden(permissions) ? 'mcp.computer.notAllowed' : 'mcp.computer.notLoaded')}>
         {({ browser, screen }) => <>{row('browser', browser)}{row('screen', screen)}</>}
       </Loaded>
       {failed && <Alert severity="error">{t('mcp.computer.saveFailed')}</Alert>}

@@ -6,6 +6,7 @@ import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/execution/meeting/meetingTeams');
 
@@ -83,13 +84,8 @@ const host = globalThis as typeof globalThis & { __flujoMeetingTeamStarts?: Map<
  */
 export async function startAcceptedTeams(meetingId: string): Promise<void> {
   const starts = (host.__flujoMeetingTeamStarts ??= new Map<string, Promise<void>>());
-  const key = workspaceCacheKey('meeting-team-starts', meetingId);
-  const run = (starts.get(key) ?? Promise.resolve())
-    .then(() => startPendingTeams(meetingId))
+  await oneAfterTheOther(starts, workspaceCacheKey('meeting-team-starts', meetingId), () => startPendingTeams(meetingId))
     .catch((error) => log.warn('Could not start a meeting\'s teams yet; opening the meeting tries again', { meetingId, error }));
-  starts.set(key, run);
-  await run;
-  if (starts.get(key) === run) starts.delete(key);
 }
 
 /** Stop in a meeting also ends the turns of its teams; continuing the meeting lets them go on where they were. */

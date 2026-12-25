@@ -19,7 +19,7 @@ import { waitUntil } from '../helpers/waitFor';
 const texts = (messages: readonly FlujoChatMessage[]) => messages.map(message => message.content);
 const params = { id: 'sub', type: 'subflow', properties: {
   subflowId: 'child', inputMode: 'isolated', promptTemplate: 'work', spawnBriefs: ['first', 'second'],
-  saveConversation: true, resultPresentation: 'separate',
+  saveConversation: true,
 } } as unknown as SubflowNodeParams;
 
 async function runningParent(conversationId: string) {

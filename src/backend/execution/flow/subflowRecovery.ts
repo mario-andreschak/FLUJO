@@ -17,7 +17,7 @@ import type {
 import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { isAnsweredByPersona } from './personaConversationOwnership';
-import { latestAssistantText } from './conversationMessages';
+import { latestAssistantMedia, latestAssistantText } from './conversationMessages';
 import { publishConversation } from './conversationPublication';
 import { FlowExecutionAuthorityError } from './executionAuthority';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
@@ -154,7 +154,7 @@ export function completedOutputFromState(state: SharedState): {
   outputText: string;
   outputMedia?: ModelMediaPart[];
 } {
-  const outputMedia = state.messages.findLast(message => message.role === 'assistant' && message.media?.length)?.media;
+  const outputMedia = latestAssistantMedia(state.messages);
   const answer = typeof state.lastResponse === 'string' ? state.lastResponse : '';
   const outputText = answer.trim() || outputMedia ? answer : latestAssistantText(state.messages);
   return { outputText, ...(outputMedia ? { outputMedia } : {}) };

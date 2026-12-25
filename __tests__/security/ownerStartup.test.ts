@@ -8,7 +8,7 @@ import { initializeNodeRuntime } from '@/instrumentation-node';
 import { proxy } from '@/proxy';
 
 const mockLayout = jest.fn(async () => undefined);
-jest.mock('@/backend/services/workspace/migration', () => ({ ensureWorkspaceLayoutReady: () => mockLayout() }));
+jest.mock('@/backend/services/workspace/migration', () => ({ migrateWorkspaceLayout: () => mockLayout() }));
 jest.mock('@/backend/mcpApps/sandboxServer', () => ({ startSandboxServer: jest.fn() }));
 jest.mock('@/backend/init', () => ({ ensureAllWorkspacesInitialized: jest.fn(async () => undefined) }));
 const keys = ['FLUJO_OWNER_AUTH_FILE', 'FLUJO_EXPOSURE_MODE', 'FLUJO_EXTRA_LOCAL_HOSTS',

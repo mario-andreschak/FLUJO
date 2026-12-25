@@ -94,7 +94,7 @@ function describeSubflow(node: FlowNode, flowsById: Map<string, Flow>): string[]
   } else if (staticIds.length > 0) {
     lines.push(`It fans out to ${staticIds.length} child flows in parallel and joins their outputs.`);
   } else if (props.mapOverList) {
-    lines.push(`It invokes the child once per ${props.itemSplit === 'lines' ? 'non-empty input line' : 'item in a JSON array'}, ${props.sequential ? 'sequentially' : `with bounded concurrency${props.concurrencyLimit ? ` (${props.concurrencyLimit})` : ''}`}, then joins the outputs.`);
+    lines.push(`It invokes the child once per ${props.itemSplit === 'lines' ? 'non-empty input line' : 'item in a JSON array'}, ${props.concurrencyLimit === 1 ? 'one after the other' : `with bounded concurrency${props.concurrencyLimit ? ` (${props.concurrencyLimit})` : ''}`}, then joins the outputs.`);
   } else {
     lines.push('The referenced flow runs once for each queued job and the ordered results are folded back into the parent run.');
   }

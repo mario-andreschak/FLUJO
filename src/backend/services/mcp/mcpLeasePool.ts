@@ -314,28 +314,6 @@ export async function acquireLease(
 }
 
 /**
- * Run `fn` while holding a lease, releasing it in `finally`.
- *
- * This is the shape every migrated consumer should use: it makes
- * acquire-before-use / release-always structurally impossible to get wrong.
- */
-export async function withLease<T>(
-  backend: LeaseBackend,
-  serverName: string,
-  fn: (lease: McpLease) => Promise<T>,
-): Promise<{ success: boolean; error?: string; value?: T }> {
-  const acquired = await acquireLease(backend, serverName);
-  if (!acquired.success || !acquired.lease) {
-    return { success: false, error: acquired.error };
-  }
-  try {
-    return { success: true, value: await fn(acquired.lease) };
-  } finally {
-    acquired.lease.release();
-  }
-}
-
-/**
  * Pin a server so neither the idle sweep nor LRU eviction may close it.
  *
  * Pins model demand that outlives a single call: resource subscriptions and

@@ -137,5 +137,3 @@ export const automationWordsMessageRows = {
   'automations.fix.otherApp': ['Choose another app', 'Elegir otra app', 'Andere App wählen', 'Choisir une autre app', 'Scegli un’altra app', 'Escolher outro app', '选择其他应用'],
   'automations.fix.edit': ['Change it', 'Cambiarla', 'Ändern', 'La modifier', 'Modificala', 'Alterar', '修改'],
 } satisfies Record<string, MessageRow>;
-
-export default automationWordsMessageRows;

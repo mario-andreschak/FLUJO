@@ -1,18 +1,12 @@
 /**
  * Browser side of shared editing in team workspaces (#575): whether
- * multi-user mode is on, "Anna is editing" leases, the version an editor
- * started from, the "someone else saved first" answer, and change history.
+ * multi-user mode is on, who else has the same thing open, and change history.
  *
  * With multi-user mode off the server answers `{ enabled: false }` and the
  * hooks built on this module ask nothing else: no lease, no history request.
  */
 
 export type SharedItemKind = 'flow' | 'model' | 'mcp-server';
-
-/** Sent on saves: the version the editor started from (see `guard.ts` on the server). */
-export const BASE_REVISION_HEADER = 'x-flujo-base-revision';
-/** Window event for a save refused because someone else saved first. */
-export const EDIT_CONFLICT_EVENT = 'flujo:edit-conflict';
 
 // ---------------------------------------------------------------------------
 // Multi-user mode (asked once per page load)
@@ -58,91 +52,6 @@ export function resetMultiUserModeCache(): void {
 }
 
 // ---------------------------------------------------------------------------
-// The version each open editor started from
-// ---------------------------------------------------------------------------
-
-const bases = new Map<string, string>();
-const baseKey = (kind: SharedItemKind, id: string) => `${kind}\u0000${id}`;
-
-/** The version of a flow as the server counts it: its `updatedAt` stamp. */
-export function flowRevision(updatedAt: unknown): string {
-  return `f${typeof updatedAt === 'number' && Number.isFinite(updatedAt) ? updatedAt : 0}`;
-}
-
-export function setEditBase(kind: SharedItemKind, id: string, revision: string | null): void {
-  if (revision) bases.set(baseKey(kind, id), revision);
-  else bases.delete(baseKey(kind, id));
-}
-
-export function getEditBase(kind: SharedItemKind, id: string): string | null {
-  return bases.get(baseKey(kind, id)) ?? null;
-}
-
-export function clearEditBase(kind: SharedItemKind, id: string): void {
-  bases.delete(baseKey(kind, id));
-}
-
-/** The header for a save, or none when no editor registered a version (quick toggles, older pages). */
-export function baseRevisionHeaders(kind: SharedItemKind, id: string, explicit?: string | null): Record<string, string> {
-  const revision = explicit ?? getEditBase(kind, id);
-  return revision ? { [BASE_REVISION_HEADER]: revision } : {};
-}
-
-// ---------------------------------------------------------------------------
-// "Someone else saved first"
-// ---------------------------------------------------------------------------
-
-export interface EditConflict {
-  readonly kind: SharedItemKind;
-  readonly itemId: string;
-  /** A plain explanation for people. */
-  readonly message: string;
-  /** Send this as the base version to save over the newer one on purpose. */
-  readonly currentRevision: string;
-  readonly changedBy: { readonly name: string; readonly at: number } | null;
-  /** The newer version as stored now. */
-  readonly current: unknown;
-}
-
-/** Read a 409 `EDIT_CONFLICT` answer body. Anything else is `null`. */
-export function editConflictFrom(status: number, body: unknown): EditConflict | null {
-  if (status !== 409 || !body || typeof body !== 'object') return null;
-  const value = body as Record<string, unknown>;
-  if (value.code !== 'EDIT_CONFLICT' || typeof value.currentRevision !== 'string') return null;
-  const kind = value.kind === 'flow' || value.kind === 'model' || value.kind === 'mcp-server' ? value.kind : null;
-  if (!kind || typeof value.itemId !== 'string') return null;
-  const changedBy = value.changedBy && typeof value.changedBy === 'object'
-    && typeof (value.changedBy as { name?: unknown }).name === 'string'
-    && typeof (value.changedBy as { at?: unknown }).at === 'number'
-    ? { name: (value.changedBy as { name: string }).name, at: (value.changedBy as { at: number }).at }
-    : null;
-  return {
-    kind,
-    itemId: value.itemId,
-    message: typeof value.error === 'string' && value.error
-      ? value.error
-      : 'Someone else saved this while you were editing it, so your changes are not saved yet.',
-    currentRevision: value.currentRevision,
-    changedBy,
-    current: value.current ?? null,
-  };
-}
-
-export interface EditConflictEventDetail {
-  readonly conflict: EditConflict;
-  /** What this person tried to save. */
-  readonly mine: unknown;
-  /** Save `mine` over the newer version on purpose. Resolves `true` when saved. */
-  readonly saveMine: () => Promise<boolean>;
-}
-
-/** Tell the page about a refused save (used where the save result does not travel back to the editor). */
-export function announceEditConflict(detail: EditConflictEventDetail): void {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent<EditConflictEventDetail>(EDIT_CONFLICT_EVENT, { detail }));
-}
-
-// ---------------------------------------------------------------------------
 // Edit leases
 // ---------------------------------------------------------------------------
 
@@ -153,8 +62,6 @@ export interface OtherEditor {
 
 export interface EditLeaseAnswer {
   readonly enabled: boolean;
-  /** The item's version now. */
-  readonly revision: string | null;
   readonly others: readonly OtherEditor[];
   readonly renewInMs: number;
 }
@@ -166,7 +73,7 @@ function itemQuery(kind: SharedItemKind, id: string): string {
 function parseLease(body: unknown): EditLeaseAnswer | null {
   if (!body || typeof body !== 'object') return null;
   const value = body as Record<string, unknown>;
-  if (value.enabled !== true) return { enabled: false, revision: null, others: [], renewInMs: 0 };
+  if (value.enabled !== true) return { enabled: false, others: [], renewInMs: 0 };
   const others = Array.isArray(value.others)
     ? value.others.flatMap(other => other && typeof other === 'object'
       && typeof (other as { name?: unknown }).name === 'string'
@@ -175,7 +82,6 @@ function parseLease(body: unknown): EditLeaseAnswer | null {
     : [];
   return {
     enabled: true,
-    revision: typeof value.revision === 'string' ? value.revision : null,
     others,
     renewInMs: typeof value.renewInMs === 'number' && value.renewInMs >= 5000 ? value.renewInMs : 20_000,
   };
@@ -266,18 +172,17 @@ export async function loadHistoryEntry(kind: SharedItemKind, id: string, entryId
 
 export type RestoreAnswer =
   | { readonly ok: true; readonly item: unknown; readonly keyNeeded?: string }
-  | { readonly ok: false; readonly error: string; readonly conflict: EditConflict | null; readonly hostAccessRequired?: boolean };
+  | { readonly ok: false; readonly error: string; readonly hostAccessRequired?: boolean };
 
 /** Bring back an older version as a new save. */
-export async function restoreHistoryEntry(kind: SharedItemKind, id: string, entryId: string,
-  baseRevision?: string | null): Promise<RestoreAnswer> {
+export async function restoreHistoryEntry(kind: SharedItemKind, id: string, entryId: string): Promise<RestoreAnswer> {
   try {
     const response = await fetch('/api/history', {
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind, id, entryId, ...(baseRevision ? { baseRevision } : {}) }),
+      body: JSON.stringify({ kind, id, entryId }),
     });
     const body = await readJson(response);
     if (response.ok) {
@@ -286,52 +191,9 @@ export async function restoreHistoryEntry(kind: SharedItemKind, id: string, entr
     return {
       ok: false,
       error: errorOf(body, 'Could not restore that version. Try again.'),
-      conflict: editConflictFrom(response.status, body),
       hostAccessRequired: body.code === 'HOST_ACCESS_REQUIRED',
     };
   } catch {
-    return { ok: false, error: 'Could not reach FLUJO. Check that it is still running, then try again.', conflict: null };
+    return { ok: false, error: 'Could not reach FLUJO. Check that it is still running, then try again.' };
   }
-}
-
-// ---------------------------------------------------------------------------
-// Comparing two versions
-// ---------------------------------------------------------------------------
-
-export interface FieldDifference {
-  readonly field: string;
-  readonly mine: string;
-  readonly theirs: string;
-}
-
-const IGNORED_FIELDS = new Set(['updatedAt', 'createdAt']);
-
-function describeValue(value: unknown): string {
-  if (value === undefined || value === null || value === '') return '(empty)';
-  if (Array.isArray(value)) return `${value.length} item${value.length === 1 ? '' : 's'}`;
-  const text = typeof value === 'string' ? value : JSON.stringify(value);
-  return text.length > 160 ? `${text.slice(0, 157)}…` : text;
-}
-
-/** Top-level fields that differ between my version and theirs, in plain words. */
-export function describeDifferences(mine: unknown, theirs: unknown): FieldDifference[] {
-  const left = mine && typeof mine === 'object' && !Array.isArray(mine) ? mine as Record<string, unknown> : {};
-  const right = theirs && typeof theirs === 'object' && !Array.isArray(theirs) ? theirs as Record<string, unknown> : {};
-  const fields = [...new Set([...Object.keys(left), ...Object.keys(right)])]
-    .filter(field => !IGNORED_FIELDS.has(field))
-    .sort((a, b) => a.localeCompare(b));
-  const differences: FieldDifference[] = [];
-  for (const field of fields) {
-    const a = left[field];
-    const b = right[field];
-    if (JSON.stringify(a ?? null) === JSON.stringify(b ?? null)) continue;
-    let mineText = describeValue(a);
-    let theirsText = describeValue(b);
-    if (mineText === theirsText) {
-      mineText = `${mineText} (changed inside)`;
-      theirsText = `${theirsText} (changed inside)`;
-    }
-    differences.push({ field, mine: mineText, theirs: theirsText });
-  }
-  return differences;
 }

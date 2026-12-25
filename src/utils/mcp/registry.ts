@@ -229,32 +229,6 @@ export function displayName(server: RegistryServer): string {
 }
 
 /**
- * Best icon URL for a registry server, or null when none is usable. Prefers an
- * icon matching the given theme, falls back to any icon. Only http(s) sources
- * are returned (a registry entry is untrusted data — never render data: URIs or
- * other schemes as an <img> src). Returns null if the registry provides no
- * icons, in which case the UI falls back to the lettered avatar.
- */
-export function serverIconUrl(
-  server: RegistryServer,
-  theme?: 'light' | 'dark'
-): string | null {
-  const icons = server.icons;
-  if (!icons || icons.length === 0) return null;
-  const usable = icons.filter(icon => {
-    if (!icon?.src) return false;
-    try {
-      return /^https?:$/.test(new URL(icon.src).protocol);
-    } catch {
-      return false;
-    }
-  });
-  if (usable.length === 0) return null;
-  const themed = theme ? usable.find(icon => icon.theme === theme) : undefined;
-  return (themed ?? usable[0]).src;
-}
-
-/**
  * FLUJO server name derived from the registry name: the segment after the
  * namespace (qualified when it is a generic word like "mcp"), restricted to
  * safe characters (it becomes a config key and a directory-name candidate).

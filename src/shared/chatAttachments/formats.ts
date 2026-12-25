@@ -271,11 +271,6 @@ export function looksLikeText(sample: Uint8Array): boolean {
   return suspicious / sample.length < 0.02;
 }
 
-/** Image types every image-capable provider reads without conversion. */
-export function isProviderImageMime(mimeType: string | undefined): boolean {
-  return /^image\/(png|jpe?g|gif|webp)$/i.test(mimeType ?? '');
-}
-
 /** A Markdown code fence that cannot be closed early by the content inside it. */
 export function fenceFor(content: string): string {
   let longest = 2;

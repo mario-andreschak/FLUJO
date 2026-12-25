@@ -207,8 +207,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
 
     // Load the containing flow once so descriptions can read each target's
     // user-authored description and full properties (and recurse into subflows).
-    // Loaded BEFORE the handoff/tool name maps are built (issue #385) so a
-    // Subflow target's `invocationMode` can be read while partitioning targets.
     let flowNodesById: Map<string, FlowNode> | null = null;
     try {
       const flow = await agentOfChat(sharedState);
@@ -220,8 +218,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     }
 
     // Connecting a Subflow is sufficient: the model can call it inline, start
-    // it in the background, or follow the graph handoff. Legacy invocationMode
-    // and experimental flags no longer hide these capabilities.
+    // it in the background, or follow the graph handoff.
     const hasSubflowTargets = targets.some(t => t.type === 'subflow');
     const nameMap = buildHandoffToolNameMap(targets);
     const subflowNameMap = buildSubflowToolNameMap(targets.filter(t => t.type === 'subflow'));

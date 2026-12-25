@@ -13,12 +13,10 @@ const log = createLogger('app/api/mcp/oauth-capability/route');
 export const runtime = 'nodejs';
 
 /**
- * POST /api/mcp/oauth-capability
+ * Whether an app at a web address says that it offers sign-in (RFC 9728). Body: `{ serverUrl: string }`.
+ * It runs on the server because it calls the other machine, which a page of another site must not cause.
  *
- * Best-effort check of whether a remote MCP endpoint advertises OAuth (RFC 9728), used by
- * the "Remote" tab to hint at OAuth before the user reaches the full configuration form.
- * Body: `{ serverUrl: string }`. Runs server-side (like test-connection) because the probe
- * reaches out to the remote host, so it must not be driven by cross-origin callers.
+ * @deprecated `POST /api/mcp/test-connection` answers `requiresAuthentication` when the app asks for a sign-in.
  */
 async function POST_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request);

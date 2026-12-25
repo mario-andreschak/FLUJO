@@ -2,8 +2,9 @@ import { apiNameToStore, withApiNames } from '@/shared/apiNames';
 import { flowApiName } from '@/shared/types/flow/apiName';
 import { BundledFlujoWorkloadError } from '@/backend/services/security/bundledFlujoWorkload';
 import { v4 as uuidv4 } from 'uuid';
-import { Flow, FlowNode, HistoryEntry } from '@/shared/types/flow';
+import { Flow, FlowNode } from '@/shared/types/flow';
 import { FlowSnapshotSchema } from '@/shared/types/enduringAgent';
+import { inTodaysForm } from '@/shared/utils/savedAgentForm';
 import { withSavedSessionScopes } from '@/shared/utils/subflowSessions';
 import { 
   FlowServiceResponse, 
@@ -21,7 +22,6 @@ import {
   migrateArrayFileToCollection,
 } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
-import { Edge } from '@xyflow/react';
 import { createLogger } from '@/utils/logger';
 import { discardTrashItem, putInTrash } from '@/backend/services/trash';
 import { forgetMachineChanges, itemChangedBy, noteItemSave } from '@/backend/services/fleet/machineChanges';
@@ -61,7 +61,7 @@ export interface MigrateMcpServerReferencesResponse extends FlowServiceResponse 
 }
 
 function canonicalizeFlow(value: unknown): Flow {
-  return withSavedSessionScopes(FlowSnapshotSchema.parse(value));
+  return inTodaysForm(FlowSnapshotSchema.parse(value));
 }
 
 /** Remove runtime/legacy data before a flow crosses the persistence boundary. */
@@ -110,14 +110,6 @@ function flowsMigrationByWorkspace(): Map<string, Promise<void>> {
 // was a single db/flows.json array, migrated on first access). StorageKey.FLOWS
 // ('flows') doubles as the collection directory name and the legacy file's key.
 const FLOWS_COLLECTION: string = StorageKey.FLOWS;
-const FLOW_BEHAVIOR_RULES_BACKUP_COLLECTION = 'flow-behavior-rules-backups';
-
-export interface FlowBehaviorRulesMigrationResult {
-  migrated: number;
-  alreadyCanonical: number;
-  failed: number;
-  failedFlowIds: string[];
-}
 
 /** What a version is about: how the agent works. Times (#108), the star and the folder are not part of it. */
 function versionedContent(flow: Flow): string {
@@ -285,62 +277,6 @@ export class FlowService { // Add export keyword here
   }
 
   /**
-   * Explicit, idempotent #470 field migration. Originals are backed up once in
-   * db/flow-behavior-rules-backups before atomic collection writes replace
-   * legacy Flow records. Conflicting aliases are reported and never rewritten.
-   */
-  async migrateBehaviorRulesField(): Promise<FlowBehaviorRulesMigrationResult> {
-    return withFlowMutationLock(() => this.migrateBehaviorRulesFieldWithinLock());
-  }
-
-  private async migrateBehaviorRulesFieldWithinLock(): Promise<FlowBehaviorRulesMigrationResult> {
-    await ensureFlowsMigrated();
-    const result: FlowBehaviorRulesMigrationResult = {
-      migrated: 0,
-      alreadyCanonical: 0,
-      failed: 0,
-      failedFlowIds: [],
-    };
-    const records = await listCollectionItemsWithStats<unknown>(FLOWS_COLLECTION);
-    for (const { item } of records) {
-      const raw = item as Record<string, unknown>;
-      const flowId = typeof raw?.id === 'string' ? raw.id : '<unknown>';
-      try {
-        const canonical = canonicalizeFlow(item);
-        if (!Object.prototype.hasOwnProperty.call(raw, 'permissionRules')) {
-          result.alreadyCanonical += 1;
-          continue;
-        }
-        assertSafeCollectionId(canonical.id);
-        const existingBackup = await loadCollectionItem<unknown | null>(
-          FLOW_BEHAVIOR_RULES_BACKUP_COLLECTION,
-          canonical.id,
-          null,
-        );
-        if (!existingBackup) {
-          await saveCollectionItem(FLOW_BEHAVIOR_RULES_BACKUP_COLLECTION, canonical.id, {
-            flowId: canonical.id,
-            backedUpAt: Date.now(),
-            flow: item,
-          });
-        }
-        await saveCollectionItem(FLOWS_COLLECTION, canonical.id, canonical);
-        result.migrated += 1;
-      } catch (error) {
-      if (error instanceof BundledFlujoWorkloadError) throw error;
-        result.failed += 1;
-        result.failedFlowIds.push(flowId);
-        log.warn('Flow Behavior-rule migration skipped one record', { flowId });
-      }
-    }
-    if (result.migrated > 0) {
-      this.flowsCache = null;
-      await this.invalidateExecutionCache();
-    }
-    return result;
-  }
-
-  /**
    * Get a specific flow by ID
    */
   async getFlow(flowId: string): Promise<Flow | null> {
@@ -402,7 +338,7 @@ export class FlowService { // Add export keyword here
       assertSafeCollectionId(flowId);
       await ensureFlowsMigrated();
       const stored = await loadCollectionItem<Flow | null>(FLOWS_COLLECTION, flowId, null);
-      const flow = stored ? canonicalizeFlow(stored) : null;
+      const flow = stored ? withSavedSessionScopes(FlowSnapshotSchema.parse(stored)) : null;
       if (!flow || flow.id !== flowId || !await this.ownerExists(flow)) return null;
       return createFlowExecutionSnapshot(getCurrentWorkspace(), flow);
     } catch (error) {
@@ -869,104 +805,6 @@ export class FlowService { // Add export keyword here
     };
     
     log.info(`New flow created with ID: ${flow.id}`, { name });
-    return flow;
-  }
-
-  /**
-   * Create a history entry for undo/redo functionality
-   */
-  createHistoryEntry(nodes: FlowNode[], edges: Edge[]): HistoryEntry {
-    log.debug('Creating history entry', { nodeCount: nodes.length, edgeCount: edges.length });
-    return {
-      nodes: [...nodes],
-      edges: [...edges]
-    };
-  }
-
-  /**
-   * Generate sample flow data for testing
-   */
-  generateSampleFlow(name: string = 'Sample Flow'): Flow {
-    log.debug(`Generating sample flow: ${name}`);
-    const sampleNodes: FlowNode[] = [
-      {
-        id: '1',
-        type: 'start',
-        position: { x: 250, y: 50 },
-        data: { 
-          label: 'Start Node', 
-          type: 'start',
-          properties: {
-            prompt: 'Enter your query here',
-            systemMessage: 'You are a helpful assistant',
-            temperature: 0.0
-          }
-        }
-      },
-      {
-        id: '2',
-        type: 'process',
-        position: { x: 250, y: 200 },
-        data: { 
-          label: 'Process Node', 
-          type: 'process',
-          properties: {
-            operation: 'transform',
-            enabled: true
-          }
-        }
-      },
-      {
-        id: '3',
-        type: 'finish',
-        position: { x: 250, y: 350 },
-        data: { 
-          label: 'Finish Node', 
-          type: 'finish',
-          properties: {
-            format: 'json',
-            template: '{ "result": {{data}} }'
-          }
-        }
-      },
-      {
-        id: '4',
-        type: 'mcp',
-        position: { x: 450, y: 200 },
-        data: { 
-          label: 'MCP Node', 
-          type: 'mcp',
-          properties: {
-            channels: 2,
-            mode: 'parallel'
-          }
-        }
-      }
-    ];
-    
-    const sampleEdges: Edge[] = [
-      {
-        id: 'e1-2',
-        source: '1',
-        target: '2',
-        type: 'custom'
-      },
-      {
-        id: 'e2-3',
-        source: '2',
-        target: '3',
-        type: 'custom'
-      }
-    ];
-    
-    const flow = {
-      id: uuidv4(),
-      name,
-      nodes: sampleNodes,
-      edges: sampleEdges,
-    };
-    
-    log.info(`Sample flow generated with ID: ${flow.id}`, { name });
     return flow;
   }
 

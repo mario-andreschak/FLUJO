@@ -97,8 +97,6 @@ import { createProviderAttemptRecorder, usageFromProviderResult } from './provid
 import { recordFlujoNotice } from '../flujoControlMessage';
 import { publishNativeOriginalSession } from './nativeOriginalPublication';
 
-export { extractGeneratedImageParts } from './modelMedia';
-
 const log = createLogger('backend/flow/execution/handlers/ModelHandler'
   // , LOG_LEVEL.VERBOSE // override for the current file
 );

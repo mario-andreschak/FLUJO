@@ -156,5 +156,3 @@ const lazyRegistryService = lazyBrowserService('RegistryService', () => new Regi
 
 export const getRegistryService = lazyRegistryService.get;
 export const registryService = lazyRegistryService.service;
-
-export type { RegistryAccountStatus, RegistryAuthResult, RegistryPublishResult, RegistryDeleteResult };

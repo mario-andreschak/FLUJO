@@ -139,7 +139,6 @@ describe('compileSpec service', () => {
     if (!result.success) return;
     expect(result.flow.nodes.find((node) => node.type === 'subflow')?.data.properties)
       .toEqual(expect.objectContaining({
-        resultPresentation: 'separate',
         sessionScope: 'per-key',
       }));
   });
@@ -207,8 +206,8 @@ describe('compileSpec service', () => {
       expect(result.success).toBe(true);
       if (!result.success) return;
       expect(result.flow.nodes.filter((node) => node.type === 'subflow').map((node) => node.data.properties)).toEqual([
-        expect.objectContaining({ subflowId: 'child-flow', resultPresentation: 'separate', sessionScope: 'per-visit' }),
-        expect.objectContaining({ subflowId: 'other-flow', resultPresentation: 'separate', sessionScope: 'per-key' }),
+        expect.objectContaining({ subflowId: 'child-flow', sessionScope: 'per-visit' }),
+        expect.objectContaining({ subflowId: 'other-flow', sessionScope: 'per-key' }),
       ]);
     });
   });
@@ -302,7 +301,6 @@ describe('compileSpec — nested bundle (#94)', () => {
     const sub = result.flow.nodes.find((n) => n.type === 'subflow')!;
     expect(sub.data.properties!.subflowId).toBe(firstSaved.id);
     expect(sub.data.properties).toEqual(expect.objectContaining({
-      resultPresentation: 'separate',
       sessionScope: 'per-key',
     }));
   });

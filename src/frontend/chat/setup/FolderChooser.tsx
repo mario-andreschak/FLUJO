@@ -7,14 +7,15 @@ import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { folderName, type ProjectInfo } from '@/frontend/hooks/useProjects';
+import { folderName, type ProjectInfo } from './projects';
 import { BranchChooser } from './BranchChooser';
 import { Failed } from './Failed';
 import { FolderBrowser } from './FolderBrowser';
 import { folderOf, folderTrouble, projectOf, type Folder } from './folders';
 import { useSetupServices } from './services';
 import { useDoing } from './useDoing';
-import { Loaded, NotLoaded, useLoaded } from './useLoaded';
+import { isForbidden, Loaded, NotLoaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
 
 function AddFolder({ from, onAdded, onChosen, onCancel }: {
@@ -51,13 +52,13 @@ export function FolderChooser({ folder, onChange }: {
 }) {
   const { t } = useI18n();
   const services = useSetupServices();
-  const loaded = useLoaded(services.projects, 'folders');
+  const loaded = useReading('folders', services.projects);
   const [isBrowsing, setIsBrowsing] = useState(false);
   const [copied, setCopied] = useState<string>();
   const leaving = useDoing();
   const mark = <CheckRounded color="primary" fontSize="small" />;
   const leave = (path: string) => void leaving.run(() => services.changeProjects('remove', { path }), ({ projects }) => {
-    loaded.take(projects);
+    loaded.show(projects);
     onChange(undefined);
   });
 
@@ -65,7 +66,7 @@ export function FolderChooser({ folder, onChange }: {
     return (
       <AddFolder
         from={folder?.path ?? ''}
-        onAdded={loaded.take}
+        onAdded={loaded.show}
         onChosen={chosen => {
           onChange(chosen);
           setIsBrowsing(false);
@@ -79,7 +80,7 @@ export function FolderChooser({ folder, onChange }: {
     <div className={styles.chooser}>
       <Loaded
         from={loaded}
-        failed={t(loaded.isForbidden ? 'chat.setup.foldersNotAllowed' : 'chat.setup.foldersNotLoaded')}
+        failed={t(isForbidden(loaded) ? 'chat.setup.foldersNotAllowed' : 'chat.setup.foldersNotLoaded')}
       >
         {projects => {
           const project = folder && projectOf(projects, folder.path);
@@ -132,7 +133,7 @@ export function FolderChooser({ folder, onChange }: {
                   git={project.git}
                   project={project}
                   onChange={onChange}
-                  onChanged={loaded.take}
+                  onChanged={loaded.show}
                 />
               )}
             </>

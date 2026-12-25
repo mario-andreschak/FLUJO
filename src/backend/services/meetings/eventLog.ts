@@ -9,6 +9,7 @@ import {
 import { assertSafeCollectionId, writeFileAtomic } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/meetings/eventLog');
 
@@ -240,18 +241,8 @@ async function loadState(meetingId: string): Promise<MeetingLogState> {
   }
 }
 
-function enqueue<T>(meetingId: string, task: () => Promise<T>): Promise<T> {
-  const key = cacheKey(meetingId);
-  const previous = appendChains.get(key) ?? Promise.resolve();
-  const run = previous
-    .catch(() => { /* a failed earlier append must not wedge the log */ })
-    .then(task);
-  appendChains.set(key, run);
-  void run.catch(() => { /* surfaced to the caller */ }).finally(() => {
-    if (appendChains.get(key) === run) appendChains.delete(key);
-  });
-  return run;
-}
+const enqueue = <T>(meetingId: string, task: () => Promise<T>): Promise<T> =>
+  oneAfterTheOther(appendChains, cacheKey(meetingId), task);
 
 async function appendRecord(
   meetingId: string,

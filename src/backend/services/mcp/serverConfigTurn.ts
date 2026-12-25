@@ -54,6 +54,7 @@ export async function withServerConfigTurn<T>(task: (turn: ServerConfigTurn) => 
   const turn = { [TURN]: workspace } as ServerConfigTurn;
   const held = turns.held.getStore();
   if (held?.has(workspace)) return task(turn);
+  // eslint-disable-next-line flujo/queue-through-helper -- who has the turn may take it again inside, and nobody waits for it for ever
   const previous = turns.tails.get(workspace) ?? Promise.resolve();
   let finish!: () => void;
   const mine = new Promise<void>(resolve => { finish = resolve; });
