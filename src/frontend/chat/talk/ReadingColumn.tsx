@@ -85,7 +85,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
   const spokeBefore = useMemo(() => spokeBeforeEach(turns), [turns]);
   const live = loaded.at(-1)?.live ? loaded.at(-1) : undefined;
   const hasEnd = pages.at(-1)?.after === undefined;
-  const isWaiting = Boolean(matters?.length);
+  const isWaiting = matters?.some(({ kind }) => kind !== 'note') ?? false;
 
   const [today, setToday] = useState(() => new Date().toDateString());
   useInterval(() => setToday(new Date().toDateString()), 60_000);

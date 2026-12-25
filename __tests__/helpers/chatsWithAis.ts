@@ -36,8 +36,8 @@ type RequestBody = { model: string; stream?: boolean; messages: Array<{ role: st
 /** Chats through the real routes, storage and locks, answered by a server of the test's own. */
 export class ChatsWithAis {
   readonly asked: AskedAi[] = [];
-  /** The tools the AIs use next, one after the other, before they answer in words. */
-  toolsToUse: Array<string | { name: string; args: object }> = [];
+  /** The tools the AIs use next, one after the other, before they answer in words. `null`: words in between. */
+  toolsToUse: Array<string | { name: string; args: object } | null> = [];
   private held: Array<() => void> | undefined;
   private env: Array<string | undefined> = [];
   private logs = '';

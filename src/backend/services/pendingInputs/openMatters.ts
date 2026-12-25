@@ -4,6 +4,7 @@ import { assertExecutionConversationAccess, assertExecutionStateAccess } from '@
 import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { conversationNow } from '@/backend/execution/flow/conversationList';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { delegatedHumanTasks, humanTaskView } from '@/backend/execution/flow/humanTask';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -18,12 +19,13 @@ import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult 
 import { listAllPendingElicitations, listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
 import { listAllPendingQuestions, listPendingQuestions } from '@/backend/services/questionRegistry';
 import { isBeginningAgain } from '@/shared/chatRun';
-import { matterOfEnd, type Matter, type MatterAnswer, type MatterOptions } from '@/shared/types/chatPage';
+import { matterOfEnd, noteOfMatter, type Matter, type MatterAnswer, type MatterOptions } from '@/shared/types/chatPage';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
 import { answerEndedChat } from './endedChat';
 import { answerPendingInput, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
 import { loadWaitingParents, rootOf } from './continueChat';
+import { decideNote, noteMatters, openWaitingNotes, waitingNotesByChat } from './waitingNotes';
 
 const log = createLogger('backend/services/pendingInputs/openMatters');
 
@@ -185,9 +187,10 @@ async function waitingChat(id: string, row: ConversationSummary | undefined): Pr
 
 /** Every chat somebody may have to answer in. */
 export async function chatsThatAsk(): Promise<Set<string>> {
-  const chats = await openConversationIndex();
+  const [chats] = await Promise.all([openConversationIndex(), openWaitingNotes()]);
   return new Set([
     ...[...chats.ids()].filter((id) => chats.get(id)?.waitingFor),
+    ...waitingNotesByChat().keys(),
     ...[...listLiveApprovals(), ...listAllPendingQuestions(), ...listAllPendingElicitations()].map((wait) => wait.conversationId),
   ]);
 }
@@ -197,16 +200,18 @@ export async function chatsThatAsk(): Promise<Set<string>> {
  * all that a Persona asks. `standsFor`: the ids at the end of the matters of linked machines it asks for.
  */
 export async function openMattersOf(id: string, namesOfApps: typeof shownAppNames): Promise<{ matters: Matter[]; onlyHere: boolean; standsFor?: string[] }> {
-  const chats = await openConversationIndex();
+  const [chats] = await Promise.all([openConversationIndex(), openWaitingNotes()]);
   const row = chats.get(id);
   const live = liveInputs(id);
+  const suggests = row !== undefined && waitingNotesByChat().has(id) && conversationNow(row).status !== 'running';
   const waits = row?.waitingFor !== undefined && !isBeginningAgain(chatRunOf(id));
-  if (!waits && live.length === 0) return { matters: [], onlyHere: false };
+  if (!waits && !suggests && live.length === 0) return { matters: [], onlyHere: false };
   const [state, appNames] = await Promise.all([waitingChat(id, row), namesOfApps()]);
   const saved = state && waits ? mattersOf(id, state, row, appNames) : [];
   const unsaved = live.map((input) => state?.pendingInputs?.filter(isAsked).find((known) => known.id === input.id) ?? input)
     .filter((input) => !input.helper && !saved.some((matter) => matter.id === matterId(id, input.id)));
-  const matters = [...saved, ...unsaved.map((input) => matterOf(id, state, input, appNames))];
+  const notes = suggests && state ? await noteMatters(id, placeOf(id, state)) : [];
+  const matters = [...saved, ...unsaved.map((input) => matterOf(id, state, input, appNames)), ...notes];
   return {
     matters: matters.map((matter) => {
       const chatTitle = chats.get(matter.chat)?.title;
@@ -279,6 +284,11 @@ export async function answerMatter(
   const state = await loadConversationState(conversationId, { throwOnReadError: true });
   if (!fromThisComputer && (state ? isPersonaOwnedConversationState(state) : liveInputs(conversationId).length > 0)) {
     return { input: { outcome: 'refused', status: 403, error: 'Only the person at the computer that runs FLUJO can answer this.' } };
+  }
+  const noteId = noteOfMatter(id);
+  if (noteId) {
+    if (answer.action !== 'keep' && answer.action !== 'drop') return undefined;
+    return { input: await decideNote(noteId, answer) ? { outcome: 'answered', conversationId } : { outcome: 'not_waiting' } };
   }
   if (id === matterOfEnd(conversationId)) {
     const input = await answerEndedChat(conversationId, answer);
