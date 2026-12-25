@@ -199,7 +199,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     fs.mkdirSync(bin, { mode: 0o700 });
     fs.writeFileSync(path.join(bin, 'docker'), fakeDocker(process.execPath), { mode: 0o700 });
     saved = {
-      FLUJO_DESKTOP: process.env.FLUJO_DESKTOP,
+      FLUJO_LAUNCHER: process.env.FLUJO_LAUNCHER,
       FLUJO_MCP_ISOLATION_FILE: process.env.FLUJO_MCP_ISOLATION_FILE,
       FLUJO_OWNER_AUTH_FILE: process.env.FLUJO_OWNER_AUTH_FILE,
     };
@@ -309,7 +309,9 @@ posix('sandbox cleanup through the real shutdown paths', () => {
   test('the desktop stop request stops the tool servers while Fleet activity is still being saved, and exits after both', async () => {
     const messages = new Set(process.listeners('message'));
     const disconnects = new Set(process.listeners('disconnect'));
-    process.env.FLUJO_DESKTOP = '1';
+    process.env.FLUJO_LAUNCHER = '1';
+    const send = process.send;
+    process.send = () => true;
     await expect(ensureBackendInitialized()).rejects.toThrow('Startup stops after arming shutdown hooks.');
     const armed = process.listeners('message').filter(listener => !messages.has(listener));
     expect(armed).toHaveLength(1);
@@ -327,6 +329,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
       await eventually(() => exit.mock.calls.length === 1, 'the desktop stop request to exit');
       expect(exit).toHaveBeenCalledWith(0);
     } finally {
+      process.send = send;
       for (const listener of process.listeners('message')) if (!messages.has(listener)) process.removeListener('message', listener);
       for (const listener of process.listeners('disconnect')) if (!disconnects.has(listener)) process.removeListener('disconnect', listener);
     }

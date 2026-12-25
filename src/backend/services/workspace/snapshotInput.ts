@@ -2,34 +2,20 @@ import { constants, promises as fs, type BigIntStats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { getDataDir } from '@/utils/paths';
-import { processAlive } from '@/utils/process/processAlive';
 import type { ZipInput } from '@/backend/utils/zip/zipReader';
 import { ANY_SIZE_VERSION, SNAPSHOT_ENCRYPTION } from './snapshotTransfer';
 import { namedEnvelopeVersion, openSnapshotBlocks } from './snapshotEnvelope';
+import { copiesFolder, createUnfinishedFolder } from './unfinishedFolders';
 
 const BLOCK = 64 * 1024;
 const fields = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'mode', 'uid', 'gid', 'nlink'] as const;
 const same = (a: BigIntStats, b: BigIntStats) => fields.every(field => a[field] === b[field]);
 const invalid = () => new Error('Worker snapshot is unsafe or changed while being read.');
 
-const workFolder = () => path.join(getDataDir(), 'snapshots-in-progress');
-
 /** A private folder on the data disk, which has room for a copy where the folder for temporary files may be small or in memory. */
 export async function createSnapshotFolder(purpose: string): Promise<string> {
-  await fs.mkdir(workFolder(), { recursive: true, mode: 0o700 });
-  const folder = await fs.mkdtemp(path.join(workFolder(), `${purpose}-${process.pid}-`));
-  await fs.chmod(folder, 0o700);
-  return folder;
-}
-
-/** Removes what a FLUJO that was stopped in the middle of a snapshot left behind. */
-export async function sweepSnapshotFolders(): Promise<void> {
-  const names = await fs.readdir(workFolder()).catch(() => []);
-  for (const name of names) {
-    const owner = Number(/-(\d+)-[^-]+$/.exec(name)?.[1]);
-    if (owner && !processAlive(owner)) await fs.rm(path.join(workFolder(), name), { recursive: true, force: true });
-  }
+  await fs.mkdir(copiesFolder(), { recursive: true, mode: 0o700 });
+  return createUnfinishedFolder(copiesFolder(), purpose);
 }
 
 async function writeAll(file: FileHandle, bytes: Buffer) {

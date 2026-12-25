@@ -11,9 +11,10 @@ import { waitUntil } from '../helpers/waitFor';
 let mockIsAtWork = false;
 let mockIsOnBattery = false;
 const mockWarn = jest.fn();
+const mockDebug = jest.fn();
 jest.mock('@/utils/logger', () => {
   const actual = jest.requireActual('@/utils/logger');
-  return { ...actual, createLogger: (name: string) => ({ ...actual.createLogger(name), warn: (...told: unknown[]) => mockWarn(...told) }) };
+  return { ...actual, createLogger: (name: string) => ({ ...actual.createLogger(name), warn: (...told: unknown[]) => mockWarn(...told), debug: (...told: unknown[]) => mockDebug(...told) }) };
 });
 let mockFolder: string;
 jest.mock('@/backend/services/stayAwake/atWork', () => ({ isAnythingAtWork: async () => mockIsAtWork }));
@@ -37,6 +38,14 @@ const choose = (keepAwake: KeepAwake | string) => PUT(new Request('http://localh
   method: 'PUT', body: JSON.stringify({ keepAwake }), headers: { host: 'localhost:4200', 'content-type': 'application/json' },
 }) as never);
 const staysAwake = () => waitUntil(async () => (await alive()).length === 1);
+/** Ends a program from outside. FLUJO hears of it a moment after it is gone. */
+const endFromOutside = async (pid: number) => {
+  const heard = () => mockDebug.mock.calls.filter(([told]) => String(told).endsWith(' ended')).length;
+  const before = heard();
+  process.kill(pid, 'SIGKILL');
+  await waitUntil(() => heard() > before);
+};
+const startsAnother = (before: number) => waitUntil(async () => (await started()).length > before);
 const maySleep = () => waitUntil(async () => (await alive()).length === 0);
 
 beforeAll(async () => {
@@ -95,10 +104,9 @@ it('starts a program again at once when it had worked and was ended from outside
   await passes(60);
   const [pid] = await alive();
   const before = (await started()).length;
-  process.kill(pid, 'SIGKILL');
-  await maySleep();
+  await endFromOutside(pid);
   await passes(10);
-  await staysAwake();
+  await startsAnother(before);
   expect(await started()).toHaveLength(before + 1);
 });
 
@@ -106,12 +114,11 @@ it('tries again after a while when nothing here can keep the computer awake, and
   expect(mockWarn).not.toHaveBeenCalled();
   const [pid] = await alive();
   const before = (await started()).length;
-  process.kill(pid, 'SIGKILL');
-  await maySleep();
+  await endFromOutside(pid);
   await passes(300);
   expect(await started()).toHaveLength(before);
   await passes(400);
-  await staysAwake();
+  await startsAnother(before);
   expect(await started()).toHaveLength(before + 1);
   expect(mockWarn).toHaveBeenCalledTimes(1);
   expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('cannot be kept awake'), { programs: [process.execPath, 'a-program-this-computer-does-not-have'] });

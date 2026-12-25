@@ -255,6 +255,7 @@ export function assertContributorGuideJob(workflow) {
 /** Jobs that must run on one exact non-Linux image, with the reason. */
 const NON_LINUX_VERIFICATION_JOBS = Object.freeze({
   'installed-windows-acceptance': ['windows-latest', 'Installs this revision with the real flujo-setup.exe, which only runs on Windows (#570).'],
+  'windows-programs-and-files': ['windows-latest', 'Runs the tests about programs, files and locks, which behave differently on Windows.'],
 });
 
 const SYSTEM_KEY_CHECK = 'node scripts/check-system-key-store.mjs';

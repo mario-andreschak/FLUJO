@@ -9,7 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { attemptFailures, attemptJobs, failedBefore, failedBeforeText, onlyLackedMachine, onlyReports, readGitHub, rerunFailedJobs, writeGitHub } from './github-run-watch.mjs';
 import { isMainFullCheck, isReleaseFullCheck } from './nightly-full-check/catch-up.mjs';
-import { ALERTS_JOB, finishedAttempt, GATE_JOB } from './nightly-full-check/report.mjs';
+import { ALERTS_JOB, besideTheGate, finishedAttempt, GATE_JOB } from './nightly-full-check/report.mjs';
 import { runReleaseCommand } from './npm-release.mjs';
 import { describeFailure, readAttemptFailure } from './release-failure.mjs';
 import { RELEASE_REPOSITORY } from './release-github.mjs';
@@ -61,15 +61,15 @@ function reader({ run, write = run, repository, wait, now }) {
 
 /**
  * What failed in a run so far: `real` in words, `missing` when GitHub only had no machine for those jobs, or nothing
- * that decides. A job that waits for a machine now but really failed in an earlier attempt is a real failure. An open
- * security alert says nothing about whether main works, so its job does not count here, as it does not for the gate.
+ * that decides. A job that waits for a machine now but really failed in an earlier attempt is a real failure. A job
+ * the gate does not ask (an open security alert, a Windows test at night) does not count here either.
  * In a cancelled run only the jobs that had failed by then say something; the stopped ones say nothing.
  */
 async function whatFailed(github, item, workflow) {
   const { run, repository, wait, now } = github;
   const [runId, attempt] = [item.id, item.run_attempt ?? 1];
   const cancelled = item.conclusion === 'cancelled';
-  const jobs = (await github.jobs(item)).filter((job) => job.name !== ALERTS_JOB && (!cancelled || (['failure', 'timed_out'].includes(job.conclusion) && !onlyReports(job))));
+  const jobs = (await github.jobs(item)).filter((job) => !besideTheGate(job.name) && (!cancelled || (['failure', 'timed_out'].includes(job.conclusion) && !onlyReports(job))));
   const found = await attemptFailures({ run, repository, runId, attempt, workflow, jobs, wait });
   if (onlyLackedMachine(found)) {
     const before = await failedBefore({ run, repository, runId, attempt, names: found.noMachine, wait });

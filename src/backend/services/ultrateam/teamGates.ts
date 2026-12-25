@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { FactoryTeam, FactoryTeamMember } from 'flujo-factory/team';
 import { contentDigest, type VerificationGate } from 'flujo-factory/workflows';
 import { createLogger } from '@/utils/logger';
-import type { RunningProgram } from '@/utils/process/windowsPrograms';
+import type { WindowsProgram } from '../../../../bin/process-tree.mjs';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { approvalLevelNow, approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
@@ -343,7 +343,7 @@ export class TeamGates {
     const runner = runnerOf(this.team.database, runId);
     /** Of a run from before a restart only the process number is known, and another program may have that by now. */
     const believedUntil = runner || !gate.timeoutMs ? Infinity : Date.now() + gate.timeoutMs + RETRY_BASE_MS;
-    let programs: RunningProgram[] = [];
+    let programs: WindowsProgram[] = [];
     let listAt = 0;
     let pause = LOOK_MS;
     try {

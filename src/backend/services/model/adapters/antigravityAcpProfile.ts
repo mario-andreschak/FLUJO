@@ -7,6 +7,7 @@ import { getDataDir } from '@/utils/paths';
 import { getWorkspaceDbDir, getWorkspacesDir, isValidWorkspaceName } from '@/utils/workspace';
 import { copyChangingFile } from '@/utils/copyChangingFile';
 import { processAlive } from '@/utils/process/processAlive';
+import { removeWithRetry } from '@/utils/transientFileRetry';
 import { antigravityProblem, runtimeProblem } from './antigravityAcpErrors';
 import { RUNTIME_FOLDER_NOTE } from './runtimeFolderNote';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
@@ -347,7 +348,7 @@ export async function removeAgySessionFiles(profile: AntigravityProfile, session
     path.join(data, 'conversations', `${sessionId}.db`), path.join(data, 'conversations', `${sessionId}.db-wal`),
     path.join(data, 'conversations', `${sessionId}.db-shm`), path.join(data, 'brain', sessionId),
     path.join(data, 'annotations', `${sessionId}.pbtxt`),
-  ].map(entry => fs.rm(entry, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })));
+  ].map(entry => removeWithRetry(entry)));
   await settleAgyTurn(profile, sessionId);
 }
 
@@ -450,8 +451,6 @@ async function sweepStep(what: string, step: () => Promise<void>): Promise<void>
   }
 }
 
-const REMOVE_RETRIES = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 } as const;
-
 async function sweepProfile(profile: AntigravityProfile, openSessions: ReadonlySet<string>, now: number): Promise<void> {
   const conversations = path.join(profile.geminiDir, 'antigravity-cli', 'conversations');
   for (const name of await fs.readdir(conversations).catch(() => [])) {
@@ -462,11 +461,11 @@ async function sweepProfile(profile: AntigravityProfile, openSessions: ReadonlyS
   }
   for (const name of await fs.readdir(profile.logDir).catch(() => [])) {
     const file = path.join(profile.logDir, name);
-    if (await olderThan(file, LOG_AGE_MS, now)) await sweepStep('an old log', () => fs.rm(file, REMOVE_RETRIES));
+    if (await olderThan(file, LOG_AGE_MS, now)) await sweepStep('an old log', () => removeWithRetry(file));
   }
   for (const name of await fs.readdir(refusedFolder(profile)).catch(() => [])) {
     const file = path.join(refusedFolder(profile), name);
-    if (await olderThan(file, REFUSED_RECORD_AGE_MS, now)) await sweepStep('an old refused conversation', () => fs.rm(file, REMOVE_RETRIES));
+    if (await olderThan(file, REFUSED_RECORD_AGE_MS, now)) await sweepStep('an old refused conversation', () => removeWithRetry(file));
   }
 }
 
@@ -481,7 +480,7 @@ export async function removePrintModeAntigravityTrees(): Promise<void> {
     const db = path.resolve(getWorkspaceDbDir(entry.name));
     const tree = path.resolve(db, 'antigravity-cli-runtime');
     if (path.dirname(tree) !== db) continue;
-    await sweepStep(`the old Antigravity run folder of workspace ${entry.name}`, () => fs.rm(tree, REMOVE_RETRIES));
+    await sweepStep(`the old Antigravity run folder of workspace ${entry.name}`, () => removeWithRetry(tree));
   }
 }
 
@@ -501,7 +500,7 @@ export async function sweepAntigravityProfiles(scope: AntigravitySweepScope, now
     // The account profile may hold agy's file-stored sign-in and is never removed.
     if (name !== 'account' && !scope.runningProfiles.has(name)
       && await olderThan(path.join(profile.root, 'last-used'), KEY_PROFILE_AGE_MS, now)) {
-      await sweepStep('an unused key profile', () => fs.rm(profile.root, REMOVE_RETRIES));
+      await sweepStep('an unused key profile', () => removeWithRetry(profile.root));
       continue;
     }
     await sweepProfile(profile, scope.openSessions, now);

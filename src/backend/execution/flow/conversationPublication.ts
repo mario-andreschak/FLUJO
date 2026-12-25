@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { types } from 'node:util';
 import { setAllocationReservation } from './allocationReservations';
 import { ConversationPublicationError, isConversationPublicationError } from './conversationPublicationError';
-import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { diskErrorCode, fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
 export { ConversationPublicationError, isConversationPublicationError } from './conversationPublicationError';
 
 export const CONVERSATION_PUBLICATION_LIMITS = Object.freeze({
@@ -230,9 +230,9 @@ export function fenceConversationPublication(reason: string, cause?: unknown, de
   receipt?: Readonly<Record<string, string>>): ConversationPublicationError {
   const owner = ledger.context.getStore()?.owner;
   if (!owner?.live) throw new Error('No live conversation publication owner');
-  // Do not retain an arbitrary thrown payload (which can itself own a history).
+  // Do not retain an arbitrary thrown payload (which can itself own a history), only what the disk said.
   const error = new ConversationPublicationError('CONVERSATION_PUBLICATION_UNCERTAIN', reason,
-    cause instanceof Error ? { cause: new Error('Publication operation failed') } : undefined);
+    cause instanceof Error ? { cause: Object.assign(new Error('Publication operation failed'), { code: diskErrorCode(cause) }) } : undefined);
   if (!owner.quarantined) { owner.quarantined = true; }
   if (descriptorUncertain && !owner.descriptorUncertain) { owner.descriptorUncertain = true; ledger.quarantined++; }
   if (receipt) {

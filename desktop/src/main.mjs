@@ -1,17 +1,18 @@
 // The FLUJO desktop app: a window, a taskbar and tray symbol around the same FLUJO server every other install runs.
 // The pages come from that server on this computer and get no access to Electron or Node.js.
-import { BrowserWindow, Menu, Notification, Tray, app, dialog, nativeImage, screen, session, shell, systemPreferences } from 'electron';
+import { BrowserWindow, Menu, Notification, Tray, app, dialog, nativeImage, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { CHOICES, mayClose } from './closing.mjs';
 import { installedFlujo, isNewer, loginShellPath, serverEnvironment } from './environment.mjs';
 import { isFleetView, isFlujo, mayUse, navigationFor, windowFor } from './links.mjs';
 import { loadingPage } from './loading-page.mjs';
 import { applicationMenu, contextMenu, trayMenu } from './menus.mjs';
 import { Preferences, visibleBounds } from './preferences.mjs';
 import { FlujoServer } from './server.mjs';
-import { texts } from './text.mjs';
+import { textFor, texts } from './text.mjs';
 import { fetchToolBrowser } from './tool-browser.mjs';
 import { RELEASES_URL, Updates } from './updates.mjs';
 
@@ -71,7 +72,30 @@ async function stopEverything() {
   await server?.stop();
   life = 'stopped';
 }
-const quit = () => (stopping ??= stopEverything());
+/** For the end of the session: whatever is not saved then, the computer never waits for an answer. */
+const quitNow = () => (stopping ??= stopEverything());
+
+async function askAboutNotSaved(notSaved, allSaved) {
+  const parent = window?.isVisible() ? [window] : [];
+  const { response } = await dialog.showMessageBox(...parent, {
+    type: 'warning', title: 'FLUJO', message: t('notSavedTitle'), detail: `${textFor(notSaved, app.getLocale())}\n\n${t('notSavedDetail')}`,
+    buttons: CHOICES.map((choice) => t(choice)), defaultId: 0, cancelId: 0, noLink: true, signal: allSaved,
+  });
+  return CHOICES[response];
+}
+
+let asking = null;
+let ending = null;
+let lastWish = null;
+/** Ends FLUJO and then does what the person asked for last, once nothing would be lost or the person says so. */
+function quitThen(finish) {
+  lastWish = finish;
+  const go = () => { ending ??= quitNow().then(() => lastWish()); };
+  if (stopping || !server) { go(); return; }
+  asking ??= mayClose(server, { ask: askAboutNotSaved, later: go })
+    .then((may) => { if (may) go(); })
+    .finally(() => { asking = null; });
+}
 
 const actions = {
   show,
@@ -91,8 +115,7 @@ const actions = {
   },
   update: async () => {
     if (!updates.found?.ready) { void shell.openExternal(RELEASES_URL); return; }
-    await quit();
-    updates.install();
+    quitThen(() => updates.install());
   },
 };
 
@@ -155,10 +178,10 @@ function showState(state) {
   setTimeout(() => { if (window && shownState === title) load(t('startingSlow')); }, SLOW_START_MS);
 }
 
-async function explainFailure() {
+async function explainFailure({ broken }) {
   show();
   const { response } = await dialog.showMessageBox(window, {
-    type: 'error', title: 'FLUJO', message: t('failedTitle'), detail: t('failedDetail'), buttons: [t('tryAgain'), t('showLog'), t('quit')], defaultId: 0, cancelId: 0, noLink: true,
+    type: 'error', title: 'FLUJO', message: t('failedTitle'), detail: broken ? t('linkToNowhere', broken) : t('failedDetail'), buttons: [t('tryAgain'), t('showLog'), t('quit')], defaultId: 0, cancelId: 0, noLink: true,
   });
   if (response === 2) { app.quit(); return; }
   if (response === 1) actions.showLog();
@@ -178,12 +201,12 @@ function createWindow() {
   window.on('close', (event) => {
     remember();
     if (life !== 'running') return;
-    if (!preferences.get('keepRunning')) { app.quit(); return; }
     event.preventDefault();
+    if (!preferences.get('keepRunning')) { app.quit(); return; }
     window.hide();
     if (!preferences.get('toldAboutTray') && tell(t('stillRunning'), t('stillRunningDetail'), show)) void preferences.set('toldAboutTray', true);
   });
-  window.on('session-end', () => void quit());
+  window.on('session-end', () => void quitNow());
   window.on('closed', () => { window = null; });
   window.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
     if (isMainFrame && code !== -3) note(`Page ${url} did not load: ${description} (${code})`);
@@ -256,7 +279,7 @@ async function startServer() {
   server.on('state', (state) => {
     note(`FLUJO: ${JSON.stringify(state)}`);
     showState(state);
-    if (state.name === 'failed') void explainFailure();
+    if (state.name === 'failed') void explainFailure(state);
     if (state.name === 'ready' && !state.shared) void fetchToolBrowserOnce(environment);
   });
   server.start();
@@ -270,6 +293,8 @@ if (wantsToQuit(process.argv)) void quitOtherApp();
 else if (!app.requestSingleInstanceLock()) app.exit(0);
 else {
   app.on('second-instance', (_event, argv) => {
+    // The setup that asks for this lies above everything else.
+    if (wantsToQuit(argv) && server?.notSaved) show();
     if (wantsToQuit(argv)) app.quit();
     else if (life === 'running' && server) show();
   });
@@ -278,7 +303,7 @@ else {
   app.on('before-quit', (event) => {
     if (life === 'stopped') return;
     event.preventDefault();
-    void quit().then(() => app.quit());
+    quitThen(() => app.quit());
   });
   process.on('uncaughtException', (error) => note(`Error: ${error?.stack ?? error}`));
   process.on('unhandledRejection', (error) => note(`Error: ${error?.stack ?? error}`));
@@ -302,6 +327,7 @@ async function begin() {
   t = texts(app.getLocale());
   note(`FLUJO Desktop ${app.getVersion()} on ${process.platform} ${process.arch}`);
   protectSession();
+  powerMonitor.on('shutdown', () => void quitNow());
   updates = new Updates({ log: note, changed: updateFound });
   Menu.setApplicationMenu(applicationMenu({ t, actions }));
   if (await startServer()) {

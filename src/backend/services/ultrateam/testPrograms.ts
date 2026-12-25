@@ -1,5 +1,5 @@
-import { endProcessTree } from '../../../../bin/process-tree.mjs';
-import { endWindowsTree, leftOf, windowsPrograms, windowsProgramsOf, type RunningProgram } from '@/utils/process/windowsPrograms';
+import { endProcessTree, endWindowsTree, windowsPrograms, type WindowsProgram } from '../../../../bin/process-tree.mjs';
+import { leftOf, windowsProgramsOf } from '@/utils/process/windowsPrograms';
 
 /**
  * What a test left running although it ended by itself, such as a server. FACTORY ends that with the test, except on
@@ -7,11 +7,11 @@ import { endWindowsTree, leftOf, windowsPrograms, windowsProgramsOf, type Runnin
  */
 
 /** The programs the runner started, once there are any. Windows only. */
-export async function programsOfRunner(runner: number): Promise<RunningProgram[]> {
+export async function programsOfRunner(runner: number): Promise<WindowsProgram[]> {
   return process.platform === 'win32' ? windowsProgramsOf(runner) : [];
 }
 
-export async function endLeftPrograms(programs: readonly RunningProgram[]): Promise<void> {
+export async function endLeftPrograms(programs: readonly WindowsProgram[]): Promise<void> {
   if (programs.length === 0) return;
   await Promise.all(leftOf(programs, await windowsPrograms()).map(({ pid }) => endWindowsTree(pid)));
 }

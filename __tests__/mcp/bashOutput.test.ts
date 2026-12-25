@@ -8,7 +8,7 @@ import os from 'os';
 import path from 'path';
 import { EventEmitter } from 'events';
 import { PassThrough } from 'stream';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -36,7 +36,7 @@ function parse(result: CallToolResult): Record<string, unknown> {
 }
 
 /** Mock a child that writes to stdout/stderr and then exits with `code`. */
-function mockChild(options: { stdout?: string; stderr?: string; code?: number | null; close?: boolean }): void {
+function mockChild(options: { stdout?: string; stderr?: string; code?: number | null }): void {
   const stdout = new PassThrough();
   const stderr = new PassThrough();
   const child = Object.assign(new EventEmitter(), {
@@ -53,7 +53,7 @@ function mockChild(options: { stdout?: string; stderr?: string; code?: number | 
       if (options.stderr) stderr.write(Buffer.from(options.stderr, 'utf8'));
       stdout.end();
       stderr.end();
-      if (options.close !== false) setImmediate(() => child.emit('close', options.code ?? 0));
+      setImmediate(() => child.emit('close', options.code ?? 0));
     });
     return child;
   }) as typeof spawn);
@@ -137,7 +137,8 @@ describe('output flood control', () => {
 
 describe('timeout transparency', () => {
   it('explains the timeout and the process-tree kill', async () => {
-    mockChild({ stdout: 'working…', close: false });
+    mockedSpawn.mockImplementationOnce(((_shell: string, _args: string[], options: SpawnOptions) =>
+      jest.requireActual<typeof import('node:child_process')>('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], options)) as typeof spawn);
     const payload = parse(await bashCallTool('run', { command: 'git log', timeout: 0.05 }));
     expect(payload.timedOut).toBe(true);
     expect(payload.timeoutMs).toBe(50);

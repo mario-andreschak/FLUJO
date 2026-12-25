@@ -1,12 +1,11 @@
 import type { ChildProcess } from 'node:child_process';
-import { ProcessTree } from '../../../../bin/process-tree.mjs';
+import { ProcessTree, type Program } from '../../../../bin/process-tree.mjs';
 import { createLogger } from '@/utils/logger';
 import { killProcessTreeAndWait, treeProgramsEnd, waitForExit, type KillTreeResult } from '@/utils/process/killProcessTree';
 
 const log = createLogger('backend/services/mcp/stdioProcess');
 
 interface StdioServer {
-  /** Mac and Linux only; Windows keeps the tree itself. */
   tree?: ProcessTree;
   ending?: Promise<KillTreeResult>;
 }
@@ -31,25 +30,29 @@ const servers = runtime.__flujoStdioServers ??= new Map<ChildProcess, StdioServe
 
 const hasExited = (child: ChildProcess) => child.exitCode !== null || child.signalCode !== null;
 
-function follow(child: ChildProcess): StdioServer {
+function follow(child: ChildProcess, startedAt?: number): StdioServer {
   const known = servers.get(child);
   if (known) return known;
-  const server: StdioServer = process.platform === 'win32' || !child.pid ? {} : { tree: new ProcessTree(child.pid) };
+  const tree = child.pid ? new ProcessTree(child.pid, { startedAt }) : undefined;
+  const server: StdioServer = { tree };
   servers.set(child, server);
-  child.once('close', () => { if (!server.ending) servers.delete(child); });
+  child.once('exit', () => { tree?.rootHasEnded(); });
+  // Nobody can reach any more what a server that ended by itself left running, except what stands apart from it.
+  child.once('close', () => { void endStdioServer(child, SDK_PATIENCE, { sparesOthers: true }); });
   return server;
 }
 
-async function closeInputThenEnd(child: ChildProcess, { tree }: StdioServer, patience: StdioPatience): Promise<KillTreeResult> {
+async function closeInputThenEnd(child: ChildProcess, { tree }: StdioServer, patience: StdioPatience, sparesOthers: boolean): Promise<KillTreeResult> {
+  // What the server put in a process group of its own is meant to outlive it, such as the person's browser.
+  const isItsOwn = ({ group }: Program) => group === tree?.group;
   await tree?.look();
   if (child.stdin && !child.stdin.destroyed) child.stdin.end();
   const startedAt = Date.now();
-  // What the server put in a process group of its own is meant to outlive it, such as the person's browser.
   const endedByItself = await waitForExit(child, patience.gracePeriodMs)
-    && (!tree || await treeProgramsEnd(tree, startedAt + patience.gracePeriodMs - Date.now(), ({ group }) => group === tree.group));
+    && (!tree || await treeProgramsEnd(tree, startedAt + patience.gracePeriodMs - Date.now(), isItsOwn));
   if (endedByItself) return { exited: true, forced: false, durationMs: Date.now() - startedAt, pid: child.pid };
-  log.warn(`Tool server ${child.pid} still runs ${patience.gracePeriodMs} ms after its input was closed; ending it with everything it started.`);
-  const ended = await killProcessTreeAndWait(child, { graceMs: patience.killEscalationMs, finalWaitMs: patience.killEscalationMs, tree });
+  log.warn(`Tool server ${child.pid} or a program it started still runs ${patience.gracePeriodMs} ms after its input was closed; ending it with everything it started.`);
+  const ended = await killProcessTreeAndWait(child, { graceMs: patience.killEscalationMs, finalWaitMs: patience.killEscalationMs, tree, ...(sparesOthers ? { counts: isItsOwn } : {}) });
   return { ...ended, durationMs: Date.now() - startedAt };
 }
 
@@ -57,10 +60,10 @@ async function closeInputThenEnd(child: ChildProcess, { tree }: StdioServer, pat
  * Closes the input of a tool server, lets it finish, and then ends it with every program behind it. Many servers run
  * behind a wrapper such as `npx`. Whoever asks first sets the waits; everyone else waits for the same end.
  */
-export function endStdioServer(child: ChildProcess, patience: StdioPatience): Promise<KillTreeResult> {
+export function endStdioServer(child: ChildProcess, patience: StdioPatience, { sparesOthers = false } = {}): Promise<KillTreeResult> {
   if (hasExited(child) && !servers.has(child)) return Promise.resolve({ exited: true, forced: false, durationMs: 0, pid: child.pid });
   const server = follow(child);
-  server.ending ??= closeInputThenEnd(child, server, patience)
+  server.ending ??= closeInputThenEnd(child, server, patience, sparesOthers)
     .then((result) => {
       if (result.exited) servers.delete(child);
       return result;
@@ -80,10 +83,11 @@ export function attachWholeServerEnd(transport: StdioTransport): void {
   const close = transport.close.bind(transport);
   const currentChild = () => (transport as { _process?: ChildProcess })._process;
   transport.start = async () => {
+    const startedAt = Date.now();
     await start();
     const child = currentChild();
     if (!child) return;
-    const { tree } = follow(child);
+    const { tree } = follow(child, startedAt);
     void tree?.look();
     // Whoever answers runs by now, so it stays known when the wrapper before it ends.
     child.stdout?.once('data', () => { void tree?.look(); });
