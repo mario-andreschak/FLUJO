@@ -7,6 +7,7 @@ import {
 import { machineFacts } from '@/backend/execution/flow/agentCapacityNow';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { createLogger } from '@/utils/logger';
+import { inTurn } from '@/utils/shortTurn';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { tellChange, tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { accountViewsKeptFresh } from './accounts';
@@ -523,7 +524,7 @@ function knownMachineView(link: FleetLinkRecord, myPublicKey: string): FleetMach
   const asOf = last && !isCurrent && Date.now() - last.at > SHOWN_WITH_TIME_MS ? new Date(last.at).toISOString() : undefined;
   if (!isCurrent && !asking.has(link.machineId)) {
     asking.add(link.machineId);
-    void machineView(link, myPublicKey).then((answer) => {
+    void inTurn(() => machineView(link, myPublicKey)).then((answer) => {
       if (!last || asOf || lastingWords(view) !== lastingWords(answer)) tellChangeEverywhere('fleet');
     }).catch(error => log.warn(`Fleet: ${linkName(link)} could not be asked`, error)).finally(() => asking.delete(link.machineId));
   }

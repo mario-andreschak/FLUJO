@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createLogger } from '@/utils/logger';
-import { shortTurns } from '@/utils/shortTurns';
+import { shortTurn } from '@/utils/shortTurn';
 import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { writeFileAtomic } from './backend';
@@ -137,10 +137,9 @@ export class FolderIndex<Entry> {
     // Without the folder there is nothing to remember, and a workspace that was removed must not come back.
     if (!await markOf(this.options.folder)) return;
     const lines = [`[${JSON.stringify({ version: this.options.version })}`];
-    const turn = shortTurns();
     for (const id of new Set([...this.entries.keys(), ...this.files.keys()])) {
       lines.push(`,${JSON.stringify([id, this.entries.get(id) ?? null, this.files.get(id) ?? null])}`);
-      await turn();
+      await shortTurn();
     }
     await writeFileAtomic(this.options.indexFile, [...lines, ']'].join('\n'));
   }
@@ -152,13 +151,12 @@ export class FolderIndex<Entry> {
       const isCurrent = (JSON.parse(head.slice(1)) as { version?: unknown }).version === this.options.version;
       const { take } = this.options;
       if (!isCurrent && !take) return false;
-      const turn = shortTurns();
       for (const line of lines.slice(0, -1)) {
         const [id, entry, file] = JSON.parse(line.slice(1)) as [string, Entry | null, FileMark | null];
         const known = isCurrent && file ? file : undefined;
         if (take) take(id, entry ?? undefined, known);
         else if (!this.entries.has(id) && !this.files.has(id)) this.put(id, entry ?? undefined, known);
-        await turn();
+        await shortTurn();
       }
       return true;
     } catch (error) {

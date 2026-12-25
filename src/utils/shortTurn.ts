@@ -1,0 +1,29 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
+
+const TURN_MS = 8;
+let since = 0;
+let next: Promise<void> | undefined;
+
+/**
+ * For long work made of small steps. Wait for this after each step, and FLUJO answers others in between. All long work
+ * shares the same turns, so several at once do not add up to a long one.
+ */
+export function shortTurn(): Promise<void> | undefined {
+  if (performance.now() - since < TURN_MS) return undefined;
+  return next ??= nextTurn().then(() => {
+    since = performance.now();
+    next = undefined;
+  });
+}
+
+let line: Promise<void> = Promise.resolve();
+
+/** For many calls that nobody waits for: they start one after the other in short turns, not all in the same moment. */
+export function inTurn<T>(start: () => Promise<T>): Promise<T> {
+  return new Promise((resolve) => {
+    line = line.then(async () => {
+      await shortTurn();
+      resolve(start());
+    });
+  });
+}

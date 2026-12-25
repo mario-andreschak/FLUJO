@@ -28,6 +28,7 @@ it('reads the settings of the apps once for all of them, and counts the tools of
   jest.mocked(loadServerConfigs).mockClear();
   const first = await svc.getAllServerStatuses();
   expect(Object.keys(first)).toHaveLength(51);
+  while (listToolsMock.mock.calls.length === 0) await new Promise((resolve) => setImmediate(resolve));
   const readsOfOne = jest.mocked(loadServerConfigs).mock.calls.length;
   for (let look = 0; look < 3; look += 1) expect((await svc.getAllServerStatuses()).srv.countingTools).toBe(true);
   expect(listToolsMock).toHaveBeenCalledTimes(1);

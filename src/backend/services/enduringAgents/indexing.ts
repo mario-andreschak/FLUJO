@@ -19,6 +19,7 @@ import {
   saveShardedCollectionItem,
   writeFileAtomic,
 } from '@/utils/storage/backend';
+import { shortTurn } from '@/utils/shortTurn';
 import { deletePersonaCopies } from '@/utils/storage/personaCopies';
 import { getWorkspaceDbDir, workspaceCacheKey } from '@/utils/workspace';
 
@@ -243,12 +244,12 @@ async function loadGeneration(config: Config, personaId: string): Promise<Collec
   }
 }
 
-function validateIndex<T extends IndexEntry>(
+async function validateIndex<T extends IndexEntry>(
   config: Config<T>,
   personaId: string,
   value: unknown,
   generation: CollectionGeneration,
-): PersonaRecordIndex<T> | null {
+): Promise<PersonaRecordIndex<T> | null> {
   const data = objectEntry(value);
   if (!data || data.recordKind !== 'PersonaRecordIndex'
     || data.schemaVersion !== PERSONA_RECORD_INDEX_SCHEMA_VERSION
@@ -266,15 +267,15 @@ function validateIndex<T extends IndexEntry>(
   for (const valueEntry of data.entries) {
     const entry = config.buildEntry(valueEntry);
     if (!entry || entry.personaId !== personaId || ids.has(entry.id)
+      || entry.id.localeCompare(entries.at(-1)?.id ?? '') < 0
       || (config.validStatuses && (!entry.status || !config.validStatuses.has(entry.status)))) {
       return null;
     }
     ids.add(entry.id);
     entries.push(entry);
+    await shortTurn();
   }
-  const sorted = sortedEntries(entries);
-  if (sorted.some((entry, index) => entry.id !== entries[index]?.id)
-    || data.sourceCount !== entries.length
+  if (data.sourceCount !== entries.length
     || data.generatedAt !== deterministicGeneratedAt(entries)) return null;
   return {
     recordKind: 'PersonaRecordIndex',
@@ -296,7 +297,7 @@ async function loadIndex<T extends IndexEntry>(
   if (!generation || generation.dirty) return null;
   try {
     const value = JSON.parse(await fs.readFile(indexPath(config, personaId), 'utf8')) as unknown;
-    return validateIndex(config, personaId, value, generation);
+    return await validateIndex(config, personaId, value, generation);
   } catch (error) {
     if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
       log.warn(`Could not load ${config.collection} index; rebuilding.`, error);

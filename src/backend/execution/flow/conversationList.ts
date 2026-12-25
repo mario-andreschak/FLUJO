@@ -23,6 +23,7 @@ import { hasAllAnswers } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { hasRunHere } from './runsHere';
 import { lineOf } from '@/shared/utils/lineOf';
+import { shortTurn } from '@/utils/shortTurn';
 import { conversationSidebarTitle, savedWaitOf } from './summarizeConversation';
 import { listLiveApprovals } from './toolApprovalRegistry';
 
@@ -278,6 +279,7 @@ export async function chatsInList(
     : { chats: live, rowOf: rowMaker(live, marks) };
   const rows: ConversationListItem[] = [];
   for (const id of chats.ids()) {
+    await shortTurn();
     if (!eachHelper && rootOf(chats, id) !== id) continue;
     const row = rowOf(id);
     if (isInChatList(eachHelper ? { ...row, parentConversationId: undefined } : row, query)) rows.push(row);
