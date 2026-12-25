@@ -10,6 +10,6 @@ export async function writesDoNotWaitForTheDisk(): Promise<void> {
   const handle = await fs.promises.open(__filename);
   const all = Object.getPrototypeOf(handle) as FileHandle;
   all.sync = all.datasync = async () => undefined;
-  fs.fsync = Object.assign((_file: number, done: fs.NoParamCallback) => { setImmediate(done, null); }, { __promisify__: async () => undefined });
+  fs.fsync = Object.assign((file: number, done: fs.NoParamCallback) => { fs.fstat(file, error => done(error)); }, { __promisify__: async () => undefined });
   await handle.close();
 }
