@@ -331,7 +331,7 @@ export interface ChatRun {
   /** Set while the AI does not answer and FLUJO waits before it asks again. */
   retryAt?: number;
   /** What keeps the AI from going on with its answer. */
-  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'automation';
+  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'automation' | 'test';
 }
 
 /**

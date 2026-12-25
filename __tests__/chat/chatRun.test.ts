@@ -39,6 +39,12 @@ describe('what a chat works on', () => {
     expect(after(begun, held, { type: 'run:held', over: true } as Facts)).toEqual({ id: 'run-0', startedAt: 0, steps: [] });
   });
 
+  it('knows that work step by step stands until the person lets it go on', () => {
+    const paused = { type: 'run:paused', reason: 'debug' } as Facts;
+    expect(after(begun, paused, { type: 'recovery:transition' } as Facts)).toEqual({ id: 'run-0', startedAt: 0, steps: [], waitsFor: 'test' });
+    expect(after(begun, paused, begun)).toEqual({ id: 'run-2', startedAt: 2, steps: [] });
+  });
+
   it('keeps the last line a tool wrote while it works', () => {
     const call = { type: 'tool:call', toolCallId: 'a', name: 'bash__run', args: '{}' } as Facts;
     const says = (message: string) => ({ type: 'tool:progress', toolCallId: 'a', name: 'bash__run', progress: 1, message }) as Facts;

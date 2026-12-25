@@ -12,7 +12,7 @@ export async function sendMessage(page, text) {
 }
 
 /** Everything that waits for the person, or only what asks in these words. */
-export const question = (page, name) => visible(page.getByRole('region', { name }).filter({ has: page.getByRole('button') }));
+export const question = (page, name) => visible(page.getByRole('region', { name }).and(page.locator('[data-asks]')));
 
 /** Opens "Setup of this chat". It closes with Escape. */
 export async function openSetup(page) {
