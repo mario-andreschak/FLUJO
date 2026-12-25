@@ -2428,7 +2428,7 @@ async function installPlannedExecution(
     ledgerEntities.plannedExecutions.push(id);
     ledgerCreated.plannedExecutions.push(id);
     summary.created.push({ type: 'plannedExecution', name: displayName, id });
-    summary.disabled.push({ type: 'plannedExecution', name: displayName, id, note: 'created disabled — enable it after review' });
+    summary.disabled.push({ type: 'plannedExecution', name: displayName, id });
     return;
   }
 
@@ -2448,7 +2448,7 @@ async function installPlannedExecution(
       ledgerEntities.plannedExecutions.push(id);
       summary.updated.push({ type: 'plannedExecution', name: displayName, id });
       if (!existing?.enabled) {
-        summary.disabled.push({ type: 'plannedExecution', name: displayName, id, note: 'updated (disabled) — enable it after review' });
+        summary.disabled.push({ type: 'plannedExecution', name: displayName, id });
       }
     } else {
       summary.skipped.push({ type: 'plannedExecution', name: displayName, note: updated.error });
