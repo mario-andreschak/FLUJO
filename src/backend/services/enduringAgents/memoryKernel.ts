@@ -59,7 +59,7 @@ import {
   scoreMemoryCandidate,
   semanticCandidateEligible,
 } from './memoryRanking';
-import { lexicalRelationScorer } from './memorySimilarity';
+import { findContradicting } from './memorySimilarity';
 import {
   compareMemoryReviewCandidates,
   memoryReviewScore,
@@ -316,20 +316,11 @@ async function createMemoryWithinMutation(
       statuses: ['active'],
       kinds: [record.kind],
       scopes: [record.scope],
-      limit: 200,
-      order: 'updated_at',
     })
     : [];
   const supersededIds = new Set(record.supersedes ?? []);
-  const detectedTargets = automaticTargets.filter(target => (
-    target.id !== record.id
-    && !supersededIds.has(target.id)
-    && lexicalRelationScorer.score(
-      target.content,
-      record.content,
-      settings.conflictSimilarityThreshold,
-    ).relation === 'contradict'
-  ));
+  const detectedTargets = findContradicting(automaticTargets, record.content)
+    .filter(target => target.id !== record.id && !supersededIds.has(target.id));
   const contradicting = [...new Map(
     [...explicitTargets, ...detectedTargets].map(target => [target.id, target]),
   ).values()];

@@ -469,6 +469,22 @@ describe('memory candidate lifecycle', () => {
       });
     });
 
+    it('tells the opposite of a note also when it is older than hundreds of others, and never another customer', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        const phoneOf = (customer: string, number: number) => `Customer ${customer}'s phone number is ${number}.`;
+        await saveMemoryItems(personaId, [
+          storedNote(personaId, 'meyer', { status: 'active', content: phoneOf('Meyer', 5551234) }),
+          ...Array.from({ length: 300 }, (_, place) => storedNote(personaId, `customer-${place}`, {
+            status: 'active', content: phoneOf(`Number${place}`, 7000000 + place), updatedAt: 2 + place,
+          })),
+        ]);
+
+        const changed = await storeMemoryCandidate(userCandidate(personaId, { content: phoneOf('Meyer', 5559876) }));
+
+        expect(changed.conflictsWith).toEqual(['meyer']);
+      });
+    });
+
     it('ends a contradiction when one side is gone and completes a link stored on one side only', async () => {
       await inFreshWorkspace(async (personaId) => {
         await saveMemoryItems(personaId, [

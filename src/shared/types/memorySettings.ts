@@ -19,9 +19,6 @@ export interface MemorySettings {
   /** Enable detection and linking of contradictory facts via conflictsWith. Default: true. */
   conflictDetectionEnabled?: boolean;
 
-  /** Similarity threshold (0-1) for conflict detection via lexical scoring. Default: 0.72. */
-  conflictSimilarityThreshold?: number;
-
   /** Enable semantic memory recall. Default: false to avoid new provider calls for existing workspaces. */
   semanticRecallEnabled?: boolean;
 
@@ -47,7 +44,6 @@ export const DEFAULT_MEMORY_SETTINGS: Required<MemorySettings> = {
   autoPromoteMinCorroborations: 3,
   autoPromoteMinAgeHours: 24,
   conflictDetectionEnabled: true,
-  conflictSimilarityThreshold: 0.72,
   semanticRecallEnabled: false,
   semanticEmbeddingModelId: '',
   semanticEmbeddingDimensions: 1536,
@@ -93,7 +89,6 @@ export function mergeMemorySettings(stored?: Partial<MemorySettings> | null): Re
     autoPromoteMinCorroborations: stored.autoPromoteMinCorroborations ?? DEFAULT_MEMORY_SETTINGS.autoPromoteMinCorroborations,
     autoPromoteMinAgeHours: stored.autoPromoteMinAgeHours ?? DEFAULT_MEMORY_SETTINGS.autoPromoteMinAgeHours,
     conflictDetectionEnabled: stored.conflictDetectionEnabled ?? DEFAULT_MEMORY_SETTINGS.conflictDetectionEnabled,
-    conflictSimilarityThreshold: stored.conflictSimilarityThreshold ?? DEFAULT_MEMORY_SETTINGS.conflictSimilarityThreshold,
     semanticRecallEnabled: stored.semanticRecallEnabled === true,
     semanticEmbeddingModelId: typeof stored.semanticEmbeddingModelId === 'string'
       ? stored.semanticEmbeddingModelId.trim()
