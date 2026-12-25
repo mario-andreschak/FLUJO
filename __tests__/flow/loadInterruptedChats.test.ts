@@ -90,6 +90,16 @@ describe('where a chat goes on', () => {
     expect(await opened(chat)).toMatchObject({ debugPendingAction: { action: 'start-work', nodeId: 'start' } });
   });
 
+  it('is the step that began last, also when FLUJO was closed twice while it went there', async () => {
+    const chat = await left('closed-on-the-way', {});
+    await step(chat, { phase: 'node:after', nodeId: 'start', action: 'start-work' });
+    const onTheWay = await opened(chat);
+    expect(onTheWay).toMatchObject({ debugPendingAction: { action: 'start-work' } });
+    await step(onTheWay, { phase: 'node:before', nodeId: 'work' });
+    const now = await opened(onTheWay);
+    expect([now.currentNodeId, now.debugPendingAction]).toEqual(['work', undefined]);
+  });
+
   it('is the step that was handed something, with what it was handed', async () => {
     const chat = await left('handed-over', { currentNodeId: 'work', handoffRequested: { edgeId: 'work-helper' } });
     const remembers = {

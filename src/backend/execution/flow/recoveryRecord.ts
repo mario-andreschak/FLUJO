@@ -58,7 +58,7 @@ export function foldRecoveryEvent(state: SharedState, event: ExecutionEvent, sav
     const { phase, nodeId, remembers } = event.checkpoint;
     const { variables, variableSources, staticHold, handoffInput, pendingSubflowReturn } = remembers ?? {};
     if (phase === 'node:before') {
-      state.currentNodeId = nodeId;
+      Object.assign(state, { currentNodeId: nodeId, debugPendingAction: undefined });
       if (remembers) Object.assign(state, { handoffInput, pendingSubflowReturn, handoffRequested: undefined });
     }
     if (phase === 'node:after') state.staticHold = undefined;
