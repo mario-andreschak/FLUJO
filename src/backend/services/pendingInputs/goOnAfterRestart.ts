@@ -44,7 +44,7 @@ async function goOnWithPersona(state: SharedState): Promise<void> {
       await reconcilePersonaLease(work.personaId);
     }
     if (await openWork(work)) {
-      if (goesOn) return goOnWithLeftWork(state);
+      if (goesOn) return goOnWithLeftWork(state.conversationId!);
       await cancelPersonaFlowDispatch(work, { waitForCompletion: true });
     }
   } else if (goesOn) return;

@@ -297,27 +297,40 @@ async function continueThroughPersona(
 }
 
 /** An agent with memory may have other work first, so nobody waits for the end of this. */
-function continuePersonaChat(root: SharedState, first?: () => Promise<SharedState | undefined>): void {
-  const conversationId = root.conversationId!;
+function continuePersonaChat(conversationId: string, first?: (root: SharedState) => Promise<SharedState | undefined>): void {
   const key = workspaceCacheKey(conversationId);
   if (goingOn.has(key)) return;
   goingOn.add(key);
   void outsideConversationExecutionLock(bindToCurrentWorkspace(() =>
-    withConversationExecutionLock(conversationId, () => continueThroughPersona(root, first))))
+    withConversationExecutionLock(conversationId, async () => {
+      const root = await loadConversationState(conversationId);
+      if (root) await continueThroughPersona(root, first && (() => first(root)));
+    })))
     .catch((error) => log.warn('The chat of an agent with memory could not go on yet; the next look tries again', { conversationId, error }))
     .finally(() => goingOn.delete(key));
 }
 
 /** Goes on with what a FLUJO that is gone left in the chat of an agent with memory. */
-export function goOnWithLeftWork(state: SharedState): void {
-  continuePersonaChat(state, () => takeOverInterruptedRun(`conversations/${state.conversationId}` as StorageKey, state));
+export function goOnWithLeftWork(conversationId: string): void {
+  continuePersonaChat(conversationId, (root) => takeOverInterruptedRun(`conversations/${conversationId}` as StorageKey, root));
 }
 
 /** Lets a chat go on that has all its answers, unless another FLUJO works on it. */
 export function goOn(root: SharedState): void {
   if (!hasAllAnswers(root) || isInterruptedRun(root)) return;
-  if (isAnsweredByPersona(root)) continuePersonaChat(root);
+  if (isAnsweredByPersona(root)) continuePersonaChat(root.conversationId!);
   else void outsideConversationExecutionLock(bindToCurrentWorkspace(() => continueChat(root.conversationId!)));
+}
+
+/** One matter as it is now: the chat that asked, and `root`, whose run goes on with the answer. */
+async function findMatter(conversationId: string, inputId: string) {
+  const state = await askingChat(conversationId, inputId);
+  const parents = state ? await loadWaitingParents(state) : [];
+  return {
+    state, parents, root: state && rootOf(state, parents),
+    input: state?.pendingInputs?.find((open) => open.id === inputId),
+    earlier: state?.pendingInputAnswers?.find((given) => given.inputId === inputId),
+  };
 }
 
 /**
@@ -327,24 +340,19 @@ export function goOn(root: SharedState): void {
  * that could not before.
  */
 export async function answerPendingInput(conversationId: string, inputId: string, answer: PersonAnswer): Promise<AnswerOutcome> {
-  const state = await askingChat(conversationId, inputId);
+  const { state, parents, root, input, earlier } = await findMatter(conversationId, inputId);
   const chat = state?.conversationId ?? conversationId;
   if (state?.personaArchived) return refused(409, 'An anonymized Persona archive is read-only.');
-  const earlier = () => state?.pendingInputAnswers?.find((given) => given.inputId === inputId);
-  const input = state?.pendingInputs?.find((open) => open.id === inputId);
   // A team goes on asking for approvals when the chat's own run is over (#1965); nothing else does.
-  if (!input && !earlier() && answer.kind !== 'approval' && ['completed', 'error', 'capped'].includes(state?.status ?? '')) return { outcome: 'not_waiting' };
-  const parents = state ? await loadWaitingParents(state) : [];
+  if (!input && !earlier && answer.kind !== 'approval' && ['completed', 'error', 'capped'].includes(state?.status ?? '')) return { outcome: 'not_waiting' };
   const chats = [...new Set([chat, conversationId, ...parents.map((parent) => parent.conversationId!)])];
-  const root = state && rootOf(state, parents);
   const throughPersona = isAnsweredByPersona(root);
   const persona = throughPersona || isAnsweredByPersona(state);
 
   try {
-    const given = earlier();
-    if (given) {
+    if (earlier) {
       if (!isConversationExecutionLocked(root!.conversationId!)) goOn(root!);
-      return { outcome: 'answered', conversationId: chat, answer: given, repeat: true };
+      return { outcome: 'answered', conversationId: chat, answer: earlier, repeat: true };
     }
     if (isLive(chats, inputId)) {
       const complete = async () => {
@@ -363,17 +371,18 @@ export async function answerPendingInput(conversationId: string, inputId: string
 
     resolutionOf(state, input, answer, true);
     const receipt = await new Promise<{ answer?: PendingInputAnswer; repeat?: boolean } | undefined>((resolve, reject) => {
-      const give = () => answerParkedChat(state, input, answer, (saved) => resolve({ answer: saved }));
       const inTurn = answer.kind === 'approval' ? withDecidedRun : withConversationExecutionLock;
       inTurn(throughPersona ? root.conversationId! : chat, async () => {
-        const first = earlier();
-        if (first) return { answer: first, repeat: true };
-        if (!state.pendingInputs?.includes(input)) return undefined;
+        const { state, root, input, earlier } = await findMatter(conversationId, inputId);
+        if (earlier) return { answer: earlier, repeat: true };
+        if (!state || !root || !input) return undefined;
+        const give = () => answerParkedChat(state, input, answer, (saved) => resolve({ answer: saved }));
         if (!throughPersona) {
           const taken = { answer: await give() };
           resolve(taken);
           // Such a run holds other work back from the approved tool to its end.
           if (state.superExclusive) await continueChat(chat);
+          else goOn(root);
           return taken;
         }
         let answered: PendingInputAnswer | undefined;
@@ -384,10 +393,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
           return root;
         });
         return answered && { answer: answered };
-      }).then((given) => {
-        resolve(given);
-        if (given && !throughPersona) goOn(root);
-      }).catch((error) => {
+      }).then(resolve).catch((error) => {
         log.warn('An answer could not be taken or its chat could not go on', { conversationId: chat, error });
         reject(error);
       });
