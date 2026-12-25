@@ -57,7 +57,9 @@ function unhurriedPasses(state: SharedState): number {
  * One guard per runFlow call; `next` runs at the top of every loop pass. A
  * round is everything the run did since it last stood at the same step. When a
  * whole round comes back word for word with no tool work since, the run is in
- * a circle and lands. Tool work of any kind starts the comparison again.
+ * a circle and lands. Tool work of any kind starts the comparison again. The
+ * first pass is only where a round starts and never compared, so the whole
+ * chat it finds is not read.
  */
 export function createRunPassGuard(state: () => SharedState) {
   const knownMessages = new Set<string>();
@@ -86,7 +88,7 @@ export function createRunPassGuard(state: () => SharedState) {
       }
       const step = JSON.stringify([current.currentNodeId ?? null, action ?? null]);
       const lastHere = passes.findLastIndex((pass) => pass.step === step);
-      passes.push({ step, content: passContent(current, added) });
+      passes.push({ step, content: passes.length > 0 ? passContent(current, added) : '' });
       if (lastHere < 0) return 'continue';
       const round = passes.slice(lastHere + 1).map((pass) => pass.content).join();
       if (!rounds.has(round)) {

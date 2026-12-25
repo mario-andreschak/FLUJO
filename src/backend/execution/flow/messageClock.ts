@@ -10,6 +10,7 @@
  */
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { sameAtStart } from './conversationMessages';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const CLOCK_LINE = /^\[FLUJO\] Sent (Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC[+-]\d{2}:\d{2}\)$/;
@@ -37,14 +38,14 @@ export function stampTurnClock(
   previous: readonly FlujoChatMessage[],
   now: Date = new Date(Date.now()),
 ): FlujoChatMessage[] {
-  const saved = new Map(previous.filter((message) => message.id && isClockLine(message.clock)).map((message) => [message.id, message.clock]));
-  const known = new Set(previous.map((message) => message.id));
+  const ids = new Set(incoming.map((message) => message.id));
+  const known = new Map(previous.filter((message) => ids.has(message.id)).map((message) => [message.id, message.clock]));
   let newest = -1;
   for (let index = 0; index < incoming.length; index++) {
     const message = incoming[index];
     const { clock: suppliedClock, ...fields } = message;
-    const kept = message.id ? saved.get(message.id) : undefined;
-    const next = kept ? { ...fields, clock: kept } : isClockLine(suppliedClock) ? message : fields as FlujoChatMessage;
+    const kept = message.id ? known.get(message.id) : undefined;
+    const next = isClockLine(kept) ? { ...fields, clock: kept } : isClockLine(suppliedClock) ? message : fields as FlujoChatMessage;
     incoming[index] = next;
     if (next.role === 'user' && !known.has(next.id)) newest = index;
   }
@@ -70,10 +71,11 @@ export function stampWorkingFolder(
   previous: readonly FlujoChatMessage[],
   folder: string | undefined,
 ): FlujoChatMessage[] {
-  const told = new Map(previous.map((message) => [message.id, message.workingFolder]));
   const last = messages.length - 1;
+  const unchanged = Math.min(sameAtStart(messages, previous), last);
+  const told = new Map(previous.slice(unchanged).map((message) => [message.id, message.workingFolder]));
   const lost = folder === undefined && previous.some((message) => message.workingFolder) ? '' : undefined;
-  for (let index = 0; index <= last; index++) {
+  for (let index = Math.max(0, unchanged); index <= last; index++) {
     const { workingFolder, ...message } = messages[index];
     const saved = told.get(message.id);
     const now = index === last && message.role === 'user' ? folder ?? lost ?? saved : saved;

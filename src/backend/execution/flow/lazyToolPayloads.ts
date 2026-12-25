@@ -163,7 +163,8 @@ export async function hydrateLazyToolPayloads(
   targetConversationId: string,
   durableContext: FlowDurableMutationContext & Partial<Pick<SharedState, 'flowId' | 'flowSnapshot'>> = {},
 ): Promise<unknown[]> {
-  const canonicalById = new Map(canonicalMessages.map((message) => [message.id, message]));
+  const previews = new Set((messages as Array<FlujoChatMessage | undefined>).flatMap(message => message?.toolPayloads ? [message.id] : []));
+  const canonicalById = new Map(canonicalMessages.filter(message => previews.has(message.id)).map((message) => [message.id, message]));
 
   return Promise.all(messages.map(async (raw) => {
     if (!raw || typeof raw !== 'object') return raw;

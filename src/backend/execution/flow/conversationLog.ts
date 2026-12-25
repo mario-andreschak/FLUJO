@@ -26,7 +26,7 @@ import { publishConversation, publishConversationBatch, flushConversationPublica
 import { withConversationLogWriter, withConversationPublicationIntent } from './conversationPublicationIO';
 import { traceSpan } from './turnTrace';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { freezeFinishedMessages } from './conversationMessages';
+import { freezeFinishedMessages, sameAtStart } from './conversationMessages';
 import {
   chatHistory,
   displayedMessage,
@@ -814,14 +814,15 @@ export async function reconcileConversationLog(
     ? previousMessages.filter((m) => m.role !== 'system' && !!m.id)
     : [];
 
-  const baselineById = new Map(baseline.map((m) => [m.id, m]));
-  const currentIds = new Set(current.map((m) => m.id));
+  const unchanged = sameAtStart(current, baseline);
+  const baselineById = new Map(baseline.slice(unchanged).map((m) => [m.id, m]));
+  const currentIds = new Set(current.slice(unchanged).map((m) => m.id));
   const { logged } = chatHistory(state);
   const historyKnown = logged.list().length > 0;
 
   const raws: RawExecutionEvent[] = [];
-  for (const m of current) {
-    const previous = baselineById.get(m.id);
+  for (const [index, m] of current.entries()) {
+    const previous = index < unchanged ? m : baselineById.get(m.id);
     if (!previous || (historyKnown && !logged.has(m.id))
       || (previous !== m && messageSignature(previous) !== messageSignature(m))
       || (m.role === 'user' && inputMessageIds.has(m.id))) {
@@ -829,7 +830,7 @@ export async function reconcileConversationLog(
         ...(inputMessageIds.has(m.id) ? { messageOrigin: 'input' as const } : {}) });
     }
   }
-  for (const m of baseline) {
+  for (const m of baseline.slice(unchanged)) {
     if (!currentIds.has(m.id)) {
       raws.push({ type: 'message:removed', messageId: m.id });
     }
@@ -846,6 +847,18 @@ export async function reconcileConversationLog(
  */
 export const INTERRUPTED_TOOL_RESULT_CONTENT =
   'Tool execution interrupted (FLUJO restarted before this tool finished)';
+
+/** As in nearly every chat. Only when a call has no answer there does the whole chat have to be looked through for it. */
+function isAnsweredRightBelow(messages: readonly FlujoChatMessage[], message: FlujoChatMessage, index: number): boolean {
+  if (message.role !== 'assistant' || !message.tool_calls?.length) return true;
+  const open = new Set(message.tool_calls.map(call => call.id).filter(Boolean));
+  for (let next = index + 1; open.size > 0; next++) {
+    const answer = messages[next];
+    if (answer?.role !== 'tool') return false;
+    open.delete(answer.tool_call_id);
+  }
+  return true;
+}
 
 /**
  * Reconcile dangling tool calls (issue #256). If a crash/restart lands between
@@ -874,7 +887,7 @@ export function repairDanglingToolCalls(
   const parked = parkedToolCallIds(state);
 
   const messages = state.messages ?? [];
-  if (messages.length === 0) return [];
+  if (messages.every((message, index) => isAnsweredRightBelow(messages, message, index))) return [];
 
   // Ground truth: every tool_call_id that already has a role:'tool' result.
   const answered = new Set<string>();
@@ -944,7 +957,7 @@ export async function recoverMessagesFromLog(state: SharedState): Promise<boolea
   const { covered, logged: known } = chatHistory(state);
   const before = state.messages ?? [];
   const logged = covered ? known : new LoggedMessages('shown', [], true);
-  const context = covered ? new LoggedMessages('context', before) : new LoggedMessages('context', [], true);
+  const context = covered ? await new LoggedMessages('context', before).learnPlaces() : new LoggedMessages('context', [], true);
   const end = await foldConversationLog(conversationId, covered, event => {
     logged.accept(event);
     context.accept(event);
