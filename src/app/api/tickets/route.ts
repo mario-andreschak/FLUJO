@@ -6,15 +6,15 @@ import { ticketService } from '@/backend/services/ticket';
 import { CreateTicketInputSchema } from '@/backend/services/ticket/schema';
 import { json } from './_helpers';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
-import type { Translator } from '@/frontend/i18n';
+import { withValues, type Translator } from '@/frontend/i18n';
 import { resolveLocale, type SupportedLocale } from '@/frontend/i18n/locales';
 import { ticketLabelText, ticketText } from '@/frontend/utils/ticketText';
 import type { Ticket } from '@/shared/types/ticket';
 
 /** What the ticket card shows in this language. */
 async function shownTexts(locale: SupportedLocale) {
-  const { translate } = await import('@/frontend/i18n');
-  const t: Translator = (key, values) => translate(locale, key, values);
+  const { wordOf } = await import('@/frontend/i18n/messages');
+  const t: Translator = (key, values) => withValues(wordOf(locale, key) ?? key, values);
   return (ticket: Ticket) => {
     const { title, message } = ticketText(ticket, t);
     return [title, message, ...ticket.labels.map((label) => ticketLabelText(ticket, label, t))];

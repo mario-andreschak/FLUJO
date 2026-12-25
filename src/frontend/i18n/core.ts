@@ -1,11 +1,6 @@
-import {
-  messageRows,
-  PLACE_IN_ROW,
-  type PluralCategory,
-  type PluralTranslationKey,
-  type TranslationKey,
-} from './messages';
-import { DEFAULT_LOCALE, getLocaleInfo, type SupportedLocale } from './locales';
+import { wordOf } from './loadedWords';
+import { getLocaleInfo, type SupportedLocale } from './locales';
+import type { PluralCategory, PluralTranslationKey, TranslationKey } from './messages';
 
 export type TranslationValues = Record<string, string | number>;
 export type Translator = (key: TranslationKey, values?: TranslationValues) => string;
@@ -31,17 +26,15 @@ function formatterOf<Options, Formatter>(
   return made;
 }
 
-export function translate(
-  locale: SupportedLocale,
-  key: TranslationKey,
-  values: TranslationValues = {},
-): string {
-  const row: readonly string[] | undefined = messageRows[key];
-  const template = row?.[PLACE_IN_ROW[locale]] ?? row?.[PLACE_IN_ROW[DEFAULT_LOCALE]] ?? key;
+export function withValues(template: string, values: TranslationValues = {}): string {
   return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) => {
     const value = values[name];
     return value === undefined ? match : String(value);
   });
+}
+
+export function translate(locale: SupportedLocale, key: TranslationKey, values?: TranslationValues): string {
+  return withValues(wordOf(locale, key) ?? key, values);
 }
 
 export function translatePlural(
@@ -53,7 +46,7 @@ export function translatePlural(
   const category = formatterOf(Intl.PluralRules, locale).select(count) as PluralCategory;
   const localizedKey = `${key}.${category}` as TranslationKey;
   const fallbackKey = `${key}.other` as TranslationKey;
-  const resolvedKey = localizedKey in messageRows ? localizedKey : fallbackKey;
+  const resolvedKey = wordOf(locale, localizedKey) === undefined ? fallbackKey : localizedKey;
   return translate(locale, resolvedKey, { ...values, count: formatNumber(locale, count) });
 }
 

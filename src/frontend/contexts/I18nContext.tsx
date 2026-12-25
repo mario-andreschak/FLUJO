@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   formatDate as formatLocalizedDate,
   formatList as formatLocalizedList,
@@ -10,6 +10,7 @@ import {
   translatePlural,
   type TranslationValues,
 } from '@/frontend/i18n/core';
+import { bringWords, hasWords, watchWords } from '@/frontend/i18n/loadedWords';
 import type { PluralTranslationKey, TranslationKey } from '@/frontend/i18n/messages';
 import {
   DEFAULT_LOCALE,
@@ -25,6 +26,8 @@ import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 export interface I18nContextValue {
   locale: SupportedLocale;
   localeInfo: LocaleInfo;
+  /** What the person chose. `locale` follows as soon as the words of this language are here. */
+  chosenLocale: SupportedLocale;
   setLocale: (locale: SupportedLocale) => void;
   t: (key: TranslationKey, values?: TranslationValues) => string;
   tp: (key: PluralTranslationKey, count: number, values?: TranslationValues) => string;
@@ -38,6 +41,7 @@ export interface I18nContextValue {
 const defaultValue: I18nContextValue = {
   locale: DEFAULT_LOCALE,
   localeInfo: getLocaleInfo(DEFAULT_LOCALE),
+  chosenLocale: DEFAULT_LOCALE,
   setLocale: () => {},
   t: (key, values) => translate(DEFAULT_LOCALE, key, values),
   tp: (key, count, values) => translatePlural(DEFAULT_LOCALE, key, count, values),
@@ -50,7 +54,6 @@ const defaultValue: I18nContextValue = {
 const I18nContext = createContext<I18nContextValue>(defaultValue);
 
 function initialBrowserLocale(): SupportedLocale {
-  if (typeof window === 'undefined') return DEFAULT_LOCALE;
   try {
     return resolveLocale(window.localStorage.getItem(LOCALE_STORAGE_KEY)) ?? detectBrowserLocale();
   } catch {
@@ -58,12 +61,18 @@ function initialBrowserLocale(): SupportedLocale {
   }
 }
 
-export function I18nProvider({ children }: { children: React.ReactNode }) {
-  // English is deterministic for SSR. Browser detection runs immediately after
-  // hydration, avoiding a server/client markup mismatch on first load.
-  const browserLocale = useBrowserValue(initialBrowserLocale, DEFAULT_LOCALE);
-  const [chosenLocale, setLocaleState] = useState<SupportedLocale | null>(null);
-  const locale = chosenLocale ?? browserLocale;
+/**
+ * The page in the language of the person. Until its words are here there is the `fallback`, and while the words of
+ * another language are on their way the page keeps the one it has.
+ */
+export function I18nProvider({ children, fallback = null }: { children: React.ReactNode; fallback?: React.ReactNode }) {
+  const browserLocale = useBrowserValue<SupportedLocale | null>(initialBrowserLocale, null);
+  const [newChoice, setLocaleState] = useState<SupportedLocale | null>(null);
+  const chosenLocale = newChoice ?? browserLocale;
+  const isHere = useSyncExternalStore(watchWords, () => chosenLocale !== null && hasWords(chosenLocale), () => false);
+  const [lastLocale, setLastLocale] = useState<SupportedLocale | null>(null);
+  if (isHere && lastLocale !== chosenLocale) setLastLocale(chosenLocale);
+  const locale = isHere ? chosenLocale : lastLocale;
 
   const setLocale = useCallback((nextLocale: SupportedLocale) => {
     setLocaleState(nextLocale);
@@ -75,6 +84,11 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (chosenLocale) bringWords(chosenLocale);
+  }, [chosenLocale]);
+
+  useEffect(() => {
+    if (!locale) return;
     const info = getLocaleInfo(locale);
     document.documentElement.lang = info.languageTag;
     document.documentElement.dir = info.direction;
@@ -90,9 +104,10 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('storage', syncAcrossTabs);
   }, []);
 
-  const value = useMemo<I18nContextValue>(() => ({
+  const value = useMemo<I18nContextValue | null>(() => locale && chosenLocale && ({
     locale,
     localeInfo: getLocaleInfo(locale),
+    chosenLocale,
     setLocale,
     t: (key, values) => translate(locale, key, values),
     tp: (key, count, values) => translatePlural(locale, key, count, values),
@@ -100,9 +115,9 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     formatDate: (date, options) => formatLocalizedDate(locale, date, options),
     formatList: (values, options) => formatLocalizedList(locale, values, options),
     formatRelative: (value, unit) => formatLocalizedRelative(locale, value, unit),
-  }), [locale, setLocale]);
+  }), [locale, chosenLocale, setLocale]);
 
-  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+  return value ? <I18nContext.Provider value={value}>{children}</I18nContext.Provider> : fallback;
 }
 
 export function useI18n(): I18nContextValue {

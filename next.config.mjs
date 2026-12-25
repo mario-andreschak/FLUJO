@@ -29,6 +29,35 @@ function keepDevelopmentSmall(config, isServer) {
   }
 }
 
+const CHATS = ['app/(chats)/layout', 'app/(chats)/page', 'app/(chats)/chat/page', 'talk'];
+const onlyInChats = (users) => users.every((user) => CHATS.includes(user));
+
+/** By the name of the file, whether it takes a module with these users. The first that fits has it. */
+const START_FILES = {
+  frame: (users) => users.includes('app/layout'),
+  chats: (users) => users.includes('app/(chats)/layout') && onlyInChats(users),
+  'chats-and-others': (users) => users.includes('app/(chats)/layout'),
+  'chat-talk': (users) => users.includes('talk') && onlyInChats(users),
+};
+
+/** A browser asks for six files at a time, so on a slow line the many small files of the first page came in many rounds. */
+function bringStartInFewFiles(config) {
+  const groups = config.optimization?.splitChunks?.cacheGroups;
+  if (!groups) return;
+  Object.entries(START_FILES).forEach(([name, takes], place) => {
+    groups[name] = {
+      name,
+      test: (module, { chunkGraph }) => module.type.startsWith('javascript/')
+        && takes(Array.from(chunkGraph.getModuleChunksIterable(module), (user) => user.name)),
+      chunks: 'all',
+      enforce: true,
+      priority: 100 - place,
+    };
+  });
+}
+
+const WORDS_LOADER = path.join(__dirname, 'scripts/words-of-a-language.cjs');
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Allow a local build to be prepared without replacing a running server's assets.
@@ -124,6 +153,9 @@ const nextConfig = {
     'mcp-stdio-oauth',
     '@modelcontextprotocol/ext-tasks',
   ],
+  turbopack: {
+    rules: { '*.words': { loaders: [WORDS_LOADER], as: '*.json', type: 'asset' } },
+  },
   // Increase the webpack chunk loading timeout and configure other performance settings
   webpack: (config, { dev, isServer }) => {
     // Trusted build-time composition, not a runtime plugin loader. Ordinary
@@ -170,6 +202,7 @@ const nextConfig = {
     // in memory itself.
     config.cache = false;
     if (dev) keepDevelopmentSmall(config, isServer);
+    else if (!isServer) bringStartInFewFiles(config);
 
     // Only apply these settings in development mode
     if (dev && !isServer) {
@@ -227,6 +260,18 @@ const nextConfig = {
         {
           test: /\.node$/,
           use: 'node-loader',
+        },
+        {
+          test: /\.words$/,
+          use: WORDS_LOADER,
+          type: 'asset/resource',
+          // A page of an older FLUJO still gets the words of a language, because only what stands behind the ? changes.
+          generator: { filename: 'static/words/[name].json?[contenthash]', publicPath: '/_next/', emit: !isServer },
+        },
+        {
+          // Who takes one part from its index does not get all the others with it.
+          test: /[\\/]src[\\/]frontend[\\/]components[\\/]ui[\\/]/,
+          sideEffects: false,
         },
       ],
     };

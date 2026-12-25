@@ -5,12 +5,17 @@ import { Box, Paper, Stack, Typography } from '@mui/material';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import LivingWorldGate from './AmbientWorld/LivingWorldGate';
-import { HealAfterChunkFailure, isChunkLoadError, lazyEssential, lazyOptional } from '@/frontend/lazy';
+import ChatFrame from '@/frontend/chat/ChatFrame';
+import { ChatStoreProvider } from '@/frontend/chat/store/react';
+import { HealAfterChunkFailure, isChunkLoadError, lazyOptional } from '@/frontend/lazy';
 import { createLogger } from '@/utils/logger';
 import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';
 import { AskFlujoProvider } from '@/frontend/contexts/AskFlujoContext';
 import WorkspaceBootstrap from './WorkspaceBootstrap';
 import { AllowanceProvider } from '@/frontend/contexts/AllowanceContext';
+import { StorageProvider } from '@/frontend/contexts/StorageContext';
+import { ThemeProvider } from '@/frontend/contexts/ThemeContext';
+import { TourProvider } from '@/frontend/contexts/TourContext';
 import PhoneHostBoundary from './PhoneHostBoundary';
 import AvatarPanelBridge from './AvatarWorld/AvatarPanelBridge';
 import { isChatPage } from '@/frontend/utils/chatAddresses';
@@ -23,31 +28,6 @@ import MainButton from './ui/MainButton';
 import PageRoom from './ui/PageRoom';
 
 const log = createLogger('frontend/components/AppWrapper');
-
-const ThemeProvider = lazyEssential(() => import('../contexts/ThemeContext').then(mod => mod.ThemeProvider), {
-  name: 'ThemeProvider',
-  loading: () => <AppLoading />,
-});
-
-const StorageProvider = lazyEssential(() => import('../contexts/StorageContext').then(mod => mod.StorageProvider), {
-  name: 'StorageProvider',
-  loading: () => <AppLoading />,
-});
-
-const ChatFrame = lazyEssential(() => import('@/frontend/chat/ChatFrame'), {
-  name: 'ChatFrame',
-  loading: () => <AppLoading />,
-});
-
-const TourProvider = lazyEssential(() => import('../contexts/TourContext').then(mod => mod.TourProvider), {
-  name: 'TourProvider',
-  loading: () => <AppLoading />,
-});
-
-const ChatStoreProvider = lazyEssential(() => import('@/frontend/chat/store/react').then(mod => mod.ChatStoreProvider), {
-  name: 'ChatStoreProvider',
-  loading: () => null,
-});
 
 const EncryptionAuthDialog = lazyOptional(() => import('./EncryptionAuthDialog'), { name: 'EncryptionAuthDialog' });
 const TourOverlay = lazyOptional(() => import('./Tour/TourOverlay'), { name: 'TourOverlay' });
@@ -126,7 +106,7 @@ export default function AppWrapper({ children, phoneHost = false }: AppWrapperPr
   if (pathname === '/owner/login') return <>{children}</>;
   log.debug('Rendering AppWrapper');
   return (
-    <I18nProvider>
+    <I18nProvider fallback={<AppLoading />}>
       <ErrorBoundary>
         <Suspense fallback={<AppLoading />}>
           <PhoneHostBoundary enabled={phoneHost} fallback={<AppLoading />}>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import AppLoading from '@/frontend/components/AppLoading';
 import FirstOwnerPairing from '@/frontend/components/FirstOwnerPairing';
 import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';
 import { useRouter } from 'next/navigation';
@@ -43,7 +44,7 @@ async function readAccountMode(signal: AbortSignal): Promise<{ mode: AccountMode
 
 /** The app shell skips its providers on this page, so the page brings its own language. */
 export default function OwnerLoginPage() {
-  return <I18nProvider><OwnerLogin /></I18nProvider>;
+  return <I18nProvider fallback={<AppLoading />}><OwnerLogin /></I18nProvider>;
 }
 
 function OwnerLogin() {
