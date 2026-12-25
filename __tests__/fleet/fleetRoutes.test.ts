@@ -9,7 +9,7 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
 
 import { randomBytes } from 'node:crypto';
 import {
-  acceptManagerNotice, acceptPeerCard, acceptToldAddress, reachCardAnswer, sendAddressNotices, setNoticeTransportForTests,
+  acceptManagerNotice, acceptPeerCard, acceptToldAddress, checkSetAddresses, reachCardAnswer, sendAddressNotices, setNoticeTransportForTests,
 } from '@/backend/services/fleet/addressNotices';
 import { setAdvertisedAddresses, setAdvertisedPower } from '@/backend/services/fleet/advertised';
 import { challengedCard, checkChallengeAnswer } from '@/backend/services/fleet/challenge';
@@ -444,6 +444,28 @@ describe('telling linked machines about new addresses', () => {
       expect(rpcs.at(-1)).toBe(ADDRESS.bLanEncrypted);
     } finally {
       b.run(() => setAdvertisedAddresses('network', []));
+    }
+  });
+
+  it('offers an address that was set as http:// encrypted when the machine answers that way there, and keys travel then', async () => {
+    await addresses(b, ids.a, ADDRESS.a);
+    await addresses(b, ids.c, ADDRESS.c);
+    await addresses(a, ids.b, ADDRESS.bLan);
+    process.env.FLUJO_FLEET_PUBLIC_URL = ADDRESS.bLan;
+    try {
+      offline.add(ADDRESS.bLanEncrypted);
+      await b.run(() => checkSetAddresses());
+      expect((await b.run(getThisMachine)).card).toMatchObject({ addresses: [ADDRESS.bLan], encryptedAddresses: [] });
+
+      offline.delete(ADDRESS.bLanEncrypted);
+      await b.run(() => checkSetAddresses());
+      expect((await b.run(getThisMachine)).card).toMatchObject({ addresses: [ADDRESS.bLan], encryptedAddresses: [ADDRESS.bLanEncrypted] });
+      await b.run(() => sendAddressNotices());
+      expect(await a.run(() => fleetJson(ids.b, receivePath(true), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
+      expect(rpcs.at(-1)).toBe(ADDRESS.bLanEncrypted);
+    } finally {
+      delete process.env.FLUJO_FLEET_PUBLIC_URL;
+      await b.run(() => checkSetAddresses());
     }
   });
 

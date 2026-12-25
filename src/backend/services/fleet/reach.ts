@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { FleetProblem, FleetReachPartState, FleetReachPatch, FleetReachView } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
-import { checkToldAddresses, noticeBacklog, sendAddressNotices } from './addressNotices';
+import { checkSetAddresses, checkToldAddresses, noticeBacklog, sendAddressNotices } from './addressNotices';
 import { encryptedHomeAddress } from './addressKinds';
-import { addressView, advertisedAddressViews, onAdvertisedChange, setAdvertisedAddresses } from './advertised';
+import { addressView, advertisedAddressViews, encryptedHomeAddresses, onAdvertisedChange, setAdvertisedAddresses } from './advertised';
 import { cloudflaredMissing, findCloudflared, TunnelSupervisor, type Spawner, type TunnelStatus } from './cloudflared';
 import { fleetProblem, problemFrom } from './errors';
 import { thisMachineAddresses, thisMachineCertificate } from './identity';
@@ -311,7 +311,10 @@ const withLinks = (task: () => Promise<unknown>) => async (): Promise<Found> => 
   return 'something';
 };
 
-const checkToldSoon = () => checkToldAddresses().catch(error => log.warn('Could not check the addresses this machine was told', error));
+const checkAddressesSoon = () => Promise.all([
+  checkToldAddresses().catch(error => log.warn('Could not check the addresses this machine was told', error)),
+  checkSetAddresses().catch(error => log.warn('Could not check the addresses that were set for this machine', error)),
+]);
 
 /** Starts the listener, Tailscale and tunnel parts the settings ask for, and keeps them running (once per process). */
 export async function startReach(): Promise<void> {
@@ -326,9 +329,9 @@ export async function startReach(): Promise<void> {
       return wantsListener(file) || file.tailscaleServe ? 'something' : 'nothing';
     }),
     lookRegularly(NOTICE_SWEEP_MS, withLinks(() => sendAddressNotices())),
-    lookRegularly(TOLD_CHECK_MS, withLinks(checkToldSoon)),
+    lookRegularly(TOLD_CHECK_MS, withLinks(checkAddressesSoon)),
   );
-  void checkToldSoon();
+  void checkAddressesSoon();
   await applyReach(true);
   noticesSoon(state);
 }
@@ -357,8 +360,10 @@ export async function reachView(): Promise<FleetReachView> {
   const state = shared();
   const file = await readReach();
   const backlog = await noticeBacklog().catch(error => ({ pending: 0, problem: problemFrom(error) }));
-  const fromSetting = thisMachineAddresses().map(address => addressView(address, 'setting'));
-  const advertised = advertisedAddressViews().map(entry => addressView(entry.source === 'network' ? encryptedHomeAddress(entry.address) : entry.address, entry.source));
+  const encrypted = encryptedHomeAddresses();
+  const bestWay = (address: string) => (encrypted.includes(encryptedHomeAddress(address)) ? encryptedHomeAddress(address) : address);
+  const fromSetting = thisMachineAddresses().map(address => addressView(bestWay(address), 'setting'));
+  const advertised = advertisedAddressViews().map(entry => addressView(bestWay(entry.address), entry.source));
   const listener = state.listener;
   return {
     settings: settingsView(file),

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Box, Button, List, RadioGroup, Stack, Switch, Typography } from '@mui/material';
+import { Alert, Box, Button, List, RadioGroup, Stack, Switch, Typography } from '@mui/material';
 import { Field, Fold, ItemRow, Section, SettingRow, StatusLabel, type StatusState } from '@/frontend/components/ui';
 import type { FleetAddressKind, FleetProblem, FleetReachPartState, FleetReachPatch, FleetReachView } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -141,6 +141,7 @@ export default function ReachSettings({ onShown }: { onShown?: () => void }) {
   const { mode } = settings.cloudflare;
   const hostnameValue = hostname ?? settings.cloudflare.hostname ?? '';
   const programValue = program ?? settings.cloudflare.program ?? '';
+  const isWithoutKeys = view.addresses.some(({ kind }) => kind === 'network') && !view.addresses.some(({ address }) => address.startsWith('https:'));
   const isChanged = hostnameValue !== (settings.cloudflare.hostname ?? '') || token !== '' || programValue !== (settings.cloudflare.program ?? '');
 
   return (
@@ -231,6 +232,7 @@ export default function ReachSettings({ onShown }: { onShown?: () => void }) {
               ))}
             </List>
           )}
+        {isWithoutKeys && <Alert severity="info">{t('fleet.reach.withoutKeys')}</Alert>}
         {listener.port && listener.state === 'on' && <Typography variant="body2" color="textSecondary">{t('fleet.reach.listener', { port: listener.port })}</Typography>}
         {view.pendingNotices > 0 && <Typography variant="body2" color="textSecondary">{tp('fleet.reach.pending', view.pendingNotices)}</Typography>}
         {view.noticeProblem && view.pendingNotices > 0 && <FleetProblemAlert problem={view.noticeProblem} dense severity="warning" />}

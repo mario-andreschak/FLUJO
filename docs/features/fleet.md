@@ -1493,9 +1493,14 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   card names some, a FLUJO calls that machine encrypted at every home-network
   address it knows, also at one the card does not name (the invite's address or
   a learned one, when a router, container or virtual machine passes the port
-  on). Only an address the card itself offers as `http://` and not encrypted
-  (`FLUJO_FLEET_PUBLIC_URL`) is still called plain (`linkAddresses` in
-  `inbox.ts`; `knownAddresses` is the full list, for what is told to others).
+  on). Only an address the card itself offers as `http://` and not encrypted is
+  still called plain (`linkAddresses` in `inbox.ts`; `knownAddresses` is the
+  full list, for what is told to others).
+- A home-network address a person set in `FLUJO_FLEET_PUBLIC_URL` is tried
+  encrypted by the machine itself (`checkSetAddresses`, when it starts and
+  every five minutes) and joins `encryptedAddresses` where it answers with its
+  own key, however it was written. Where it does not, the page Machines says
+  on both machines that keys, logins and screens need "In the home network".
 - Machines that were linked before the update move over by themselves: the
   changed card is sent like any other change of address, and an open line is
   opened again encrypted within a minute. An invite still names the

@@ -3,15 +3,16 @@ import type {
   FleetCardPower, FleetLinkRecord, FleetMachineCard, FleetProblem, FleetReachCardAnswer, FleetReachCardNoticeResult, FleetScope,
 } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
-import { fleetAddressKind } from './addressKinds';
-import { sameOffer, setAdvertisedAddresses, setAdvertisedPower } from './advertised';
+import { encryptedHomeAddress, fleetAddressKind } from './addressKinds';
+import { sameOffer, setAdvertisedAddresses, setAdvertisedPower, setEncryptedSetAddresses } from './advertised';
 import { checkChallengeAnswer } from './challenge';
 import { FleetError, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
-import { fleetAddress, getThisMachine, isValidCard } from './identity';
+import { fleetAddress, getThisMachine, isValidCard, thisMachineAddresses } from './identity';
 import { knownAddresses, linkAddresses } from './inbox';
 import type { FleetPrincipal } from './internalAuth';
 import { getLink, linkName, listLinks, updateLink } from './links';
+import { patientFetch, type FleetFetch } from './patientFetch';
 import { changeReach, readReach } from './reachStore';
 import { forgetRoutes } from './routes';
 import { SCOPE_NAMES } from './scopes';
@@ -54,7 +55,7 @@ interface NoticeState {
 }
 
 const shared = (): NoticeState => installState<NoticeState>('address-notices', () => ({ pending: new Map(), again: false, toldFailures: new Map(), toldVerified: new Set() }));
-const transport = (): typeof fetch => shared().fetcher ?? fetch;
+const transport = (): FleetFetch => shared().fetcher ?? patientFetch;
 
 /** Lets tests answer the address checks without a network. */
 export function setNoticeTransportForTests(fetcher: typeof fetch | undefined): void {
@@ -242,12 +243,13 @@ export async function reachCardAnswer(machineId: string | null): Promise<FleetRe
   return { ...signed, ...(link ? { known: { machineId, addresses: knownAddresses(link) } } : {}) };
 }
 
-async function reachesThisMachine(address: string): Promise<{ ok: true } | { ok: false; detail: string }> {
+/** `ownKey`: without a public certificate, whoever answers proves that it is this machine with the machine's own key. */
+async function reachesThisMachine(address: string, { ownKey = false } = {}): Promise<{ ok: true } | { ok: false; detail: string }> {
   const signed = await getThisMachine();
   const nonce = randomBytes(18).toString('base64url');
   try {
     const response = await transport()(`${address}${CARD_PATH}?challenge=${nonce}&address=${encodeURIComponent(address)}`, {
-      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS), cache: 'no-store',
+      signal: AbortSignal.timeout(CHECK_TIMEOUT_MS), cache: 'no-store', ...(ownKey ? { peerKey: signed.card.publicKey } : {}),
     });
     const verdict = checkChallengeAnswer(await response.json().catch(() => null), signed.card, nonce, address);
     return verdict.ok ? { ok: true } : { ok: false, detail: verdict.detail };
@@ -321,6 +323,16 @@ export async function acceptManagerNotice(principal: FleetPrincipal | null, body
 /** Says on the card how the machine that manages this one set it to run, while that machine is still linked. */
 async function publishPower(told: { by: string } & FleetCardPower | undefined): Promise<void> {
   setAdvertisedPower(told && await getLink(told.by) ? told : undefined);
+}
+
+/**
+ * A home-network address a person set (FLUJO_FLEET_PUBLIC_URL) may be written with `http://` although this machine
+ * answers encrypted there, too: then the card offers it that way, so keys, logins and screens can travel.
+ */
+export async function checkSetAddresses(): Promise<void> {
+  const addresses = [...new Set(thisMachineAddresses().filter(address => fleetAddressKind(address) === 'network').map(encryptedHomeAddress))];
+  const checked = await Promise.all(addresses.map(async address => ((await reachesThisMachine(address, { ownKey: true })).ok ? [address] : [])));
+  setEncryptedSetAddresses(checked.flat());
 }
 
 /** Offers the told addresses that still reach this machine (also after a restart) and drops the ones that stopped. */
