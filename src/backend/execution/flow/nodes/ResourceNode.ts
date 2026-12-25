@@ -1,7 +1,7 @@
 // Local implementation of PocketFlow for debugging
 import { BaseNode } from '../pocketflow';
 import { createLogger } from '@/utils/logger';
-import { SharedState, ResourceNodeParams } from '../types';
+import { FINAL_RESPONSE_ACTION, SharedState, ResourceNodeParams } from '../types';
 
 const log = createLogger('backend/flow/execution/nodes/ResourceNode');
 
@@ -37,7 +37,7 @@ export class ResourceNode extends BaseNode<ResourceNodeParams, SharedState, Reco
     const actions = this.successors instanceof Map
       ? Array.from(this.successors.keys())
       : Object.keys(this.successors || {});
-    return actions.length > 0 ? actions[0] : 'default';
+    return actions.length > 0 ? actions[0] : FINAL_RESPONSE_ACTION;
   }
 
   _clone(): BaseNode {

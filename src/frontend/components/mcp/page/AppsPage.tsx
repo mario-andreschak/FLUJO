@@ -12,7 +12,9 @@ import {
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { isMcpbFileName } from '@/frontend/services/mcp/bundles';
+import { rowAfter } from '@/frontend/utils/rowAfter';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
+import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import { getMcpFormat, MCP_FORMATS, type McpFormatId } from '@/utils/mcp/mcpFormats';
 import { collectFolders } from '@/utils/shared/cardGrouping';
 import AddAppSheet from './add/AddAppSheet';
@@ -46,7 +48,7 @@ function download(fileName: string, text: string) {
 export default function AppsPage() {
   const { t } = useI18n();
   const address = useAppAddress();
-  const { store, apps: known, statuses, starting, usage, jobs, newNames, isLoaded, loadFailed, problems, gone, change } = useApps();
+  const { store, apps: known, statuses, starting, usage, newNames, isLoaded, loadFailed, problems, gone, change } = useApps();
   const load = store.loadAll;
   useAfterMachineChangeUndone('app', load);
   const lineOf = useAppLine();
@@ -81,10 +83,11 @@ export default function AppsPage() {
 
   const wanted = appNamed(address.openName, apps, newNames);
   // What is open beside the list stays open, with what was typed into it, while a new state, a new name or a search moves its row.
-  const [last, setLast] = useState<{ name?: string; visit: number }>({ visit: 0 });
+  const [last, setLast] = useState<{ name?: string; nextName?: string; visit: number }>({ visit: 0 });
   const lastOpened = appNamed(last.name, apps, newNames);
-  const opened = wanted ?? lastOpened ?? shown[0];
-  if (opened?.name !== last.name) setLast({ name: opened?.name, visit: opened === lastOpened ? last.visit : last.visit + 1 });
+  const opened = wanted ?? lastOpened ?? appNamed(last.nextName, apps, newNames) ?? shown[0];
+  const nextName = rowAfter(shown, app => app === opened)?.name;
+  if (opened?.name !== last.name || nextName !== last.nextName) setLast({ name: opened?.name, nextName, visit: opened === lastOpened ? last.visit : last.visit + 1 });
   const { openApp } = address;
   const newName = wanted?.name === address.openName ? undefined : wanted?.name;
   useEffect(() => { if (newName !== undefined) openApp(newName); }, [newName, openApp]);
@@ -110,9 +113,12 @@ export default function AppsPage() {
     const reason = await store.restart(name);
     if (reason !== undefined) setFailed({ text: t('apps.restartFailed'), reason });
   };
+  const install = async (name: string, kind: AppInstallation['kind']) => {
+    const refusal = await store.startInstallation(name, kind);
+    if (refusal) setFailed({ text: t('apps.install.failed'), reason: refusal.hostAccessRequired ? NEEDS_HOST_ACCESS : refusal.error });
+  };
   const remove = (names: readonly string[]) => {
-    const last = shown.findLastIndex(({ name }) => names.includes(name));
-    const next = shown[last + 1] ?? shown.findLast(({ name }) => !names.includes(name));
+    const next = rowAfter(shown, ({ name }) => names.includes(name));
     setLast(({ visit }) => ({ name: next?.name, visit: visit + 1 }));
     setFocusName(next?.name);
     if (wanted && names.includes(wanted.name)) address.close();
@@ -218,6 +224,7 @@ export default function AppsPage() {
                   lineOf={lineOfApp}
                   hrefOf={({ name }) => address.hrefOfApp(name)}
                   onSelect={select}
+                  onInstall={({ name }) => void install(name, 'install')}
                 />
                 {chosen && (
                   <ChosenBar
@@ -244,15 +251,13 @@ export default function AppsPage() {
                 state={stateOfApp(opened)}
                 line={lineOfApp(opened)}
                 usedBy={usedBy(opened)}
-                job={jobs[opened.name]}
-                store={store}
                 tool={wanted && address.tool}
                 menu={(
                   <AppMenu
                     app={opened}
                     folders={folders}
                     actions={{
-                      restart: opened.disabled ? undefined : () => void restart(opened.name),
+                      restart: opened.disabled || stateOfApp(opened)?.kind === 'installing' ? undefined : () => void restart(opened.name),
                       star: () => change(opened.name, { favorite: !opened.favorite }),
                       setFolder: folder => change(opened.name, { folder: folder ?? '' }),
                       remove: () => remove([opened.name]),
@@ -265,6 +270,8 @@ export default function AppsPage() {
                 onSave={changes => saveTogether(opened.name, changes)}
                 onRename={name => void rename(opened.name, name)}
                 onRestart={() => void restart(opened.name)}
+                onInstall={kind => void install(opened.name, kind)}
+                onEndInstallation={() => void store.endInstallation(opened.name)}
                 onLook={() => void store.look()}
                 onComputer={() => setIsComputerOpen(true)}
                 onRestored={() => void load()}

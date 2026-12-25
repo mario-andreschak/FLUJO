@@ -4,7 +4,8 @@ import { availableParallelism } from 'node:os';
 
 /**
  * Without a start time nothing is known about the program just now, only that it may still run.
- * @typedef {{ pid: number, parent?: number, group?: number, started?: string }} Program
+ * `used` is the processor time it needed so far, only to be compared with an earlier one.
+ * @typedef {{ pid: number, parent?: number, group?: number, started?: string, used?: string }} Program
  */
 
 /** Programs that have ended and only wait to be collected are left out. */
@@ -13,10 +14,10 @@ const running = (/** @type {string} */ state) => !/^[ZX]/.test(state);
 /** @param {number} pid @returns {Promise<Program[]>} */
 async function programFromProc(pid) {
   try {
-    // "pid (name) state parent group ... started ..."; the name may contain spaces and brackets.
+    // "pid (name) state parent group ... used-by-itself used-by-the-system ... started ..."; the name may contain spaces and brackets.
     const stat = await readFile(`/proc/${pid}/stat`, 'utf8');
     const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-    return running(fields[0]) ? [{ pid, parent: Number(fields[1]), group: Number(fields[2]), started: fields[19] }] : [];
+    return running(fields[0]) ? [{ pid, parent: Number(fields[1]), group: Number(fields[2]), started: fields[19], used: `${fields[11]} ${fields[12]}` }] : [];
   } catch (error) {
     const { code } = /** @type {NodeJS.ErrnoException} */ (error);
     return code === 'ENOENT' || code === 'ESRCH' ? [] : [{ pid }];
@@ -38,11 +39,11 @@ function programsFromPs() {
   return new Promise((resolve, reject) => {
     // The start time is compared as text, so it must not change with the time zone or language of the computer.
     const env = { ...process.env, TZ: 'UTC', LC_ALL: 'C' };
-    execFile('/bin/ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart='], { env, maxBuffer: Infinity }, (error, stdout) => {
+    execFile('/bin/ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat=,time=,lstart='], { env, maxBuffer: Infinity }, (error, stdout) => {
       if (error) reject(error);
       else resolve(stdout.split('\n').filter(Boolean).flatMap((line) => {
-        const [pid, parent, group, state, ...started] = line.trim().split(/\s+/);
-        return running(state) ? [{ pid: Number(pid), parent: Number(parent), group: Number(group), started: started.join(' ') }] : [];
+        const [pid, parent, group, state, used, ...started] = line.trim().split(/\s+/);
+        return running(state) ? [{ pid: Number(pid), parent: Number(parent), group: Number(group), started: started.join(' '), used }] : [];
       }));
     });
   });

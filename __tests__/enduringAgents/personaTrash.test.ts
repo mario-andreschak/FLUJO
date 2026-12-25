@@ -12,6 +12,8 @@ import {
   updatePersonaSettings,
 } from '@/backend/services/enduringAgents';
 import { getPersona, listMemoryItems, listPersonaWorkItems } from '@/backend/services/enduringAgents/store';
+import { getSchedulerService } from '@/backend/services/scheduler';
+import { missingTargets } from '@/backend/services/scheduler/missingTargets';
 import { listTrash, TRASH_RETENTION_MS } from '@/backend/services/trash';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { runWithWorkspace } from '@/utils/workspace';
@@ -52,6 +54,26 @@ describe('deleting an agent with memory', () => {
     expect(await listMemoryItems(personaId)).toHaveLength(1);
     expect(await listPersonaWorkItems(personaId)).toHaveLength(1);
     expect(await listTrash({ kind: 'persona' })).toEqual([]);
+  }));
+
+  it('lets its automations rest until it is back, and says how many', () => withWorkingPersona(async (personaId) => {
+    const scheduler = getSchedulerService();
+    const { execution, error } = await scheduler.create({
+      name: 'Morning mail', enabled: true, personaId, flowId: 'flow-1', prompt: 'Read the mail',
+      trigger: { type: 'schedule', cron: '0 9 * * *' },
+    });
+    expect(error).toBeUndefined();
+    expect(scheduler.getStatus(execution!).armed).toBe(true);
+
+    const entry = await movePersonaToTrash(personaId);
+    expect(entry.counts).toEqual({ automations: 1 });
+    expect(scheduler.getStatus(execution!).armed).toBe(false);
+    expect((await missingTargets([execution!])).get(execution!.id)).toBe('agent');
+
+    await restoreDeletedEntity(entry.id);
+    expect(scheduler.getStatus(execution!).armed).toBe(true);
+    expect((await missingTargets([execution!])).size).toBe(0);
+    await scheduler.delete(execution!.id);
   }));
 
   it('erases everything it owns once the trash lets go of it', () => withWorkingPersona(async (personaId) => {

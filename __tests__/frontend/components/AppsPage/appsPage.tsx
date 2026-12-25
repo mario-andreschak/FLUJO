@@ -41,6 +41,8 @@ export function renderPage(saved: MCPServerConfig[], { address = '/mcp', statuse
     return { status: 'deleted', deleted: { trashId: `trash-${name}`, kind: 'mcp-server', name, runningChats: 0, needsReplacement: 0, needsReplacementNames: [] } } as unknown as Answer<'deleteServerConfig'>;
   });
   jest.spyOn(trashService, 'restore').mockImplementation(async trashId => { flujo.apps = [...flujo.apps, flujo.trash.get(trashId)!]; });
+  const install = jest.spyOn(mcpService, 'startInstallation').mockResolvedValue(undefined);
+  const endInstallation = jest.spyOn(mcpService, 'endInstallation').mockResolvedValue(undefined);
   const restart = jest.spyOn(mcpService, 'restartServer').mockResolvedValue({ success: true });
   jest.spyOn(mcpService, 'listServerTools').mockResolvedValue({
     tools: [{ name: 'find', description: 'Finds things', inputSchema: { type: 'object', properties: { words: { type: 'string' } } } }],
@@ -51,7 +53,7 @@ export function renderPage(saved: MCPServerConfig[], { address = '/mcp', statuse
   global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ cache: null, servers: [], metadata: {} }) })) as unknown as typeof fetch;
   window.history.replaceState(null, '', address);
   return {
-    flujo, update, create, remove, restart, callTool, stream: installChangeStream(),
+    flujo, update, create, remove, restart, install, endInstallation, callTool, stream: installChangeStream(),
     ...render(<I18nProvider><ThemeProvider theme={createAppTheme('light')}><AppsPage /></ThemeProvider></I18nProvider>),
   };
 }

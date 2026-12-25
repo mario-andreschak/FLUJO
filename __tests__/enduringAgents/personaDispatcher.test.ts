@@ -22,6 +22,7 @@ import { getFlowDispatchRetentionPolicy } from '@/backend/services/enduringAgent
 import {
   getBehaviorMaintenanceRun,
   saveBehaviorMaintenanceRun,
+  savePersonaActivity,
 } from '@/backend/services/enduringAgents/store';
 import { deleteCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import {
@@ -142,6 +143,24 @@ function dispatchInput(
     },
   };
 }
+
+/** The records of a Persona can only be written once it stands on disk; the harness hands its own one to the dispatcher. */
+const saveTestPersona = (workspaceId: string) => runWithWorkspace(workspaceId, () => saveCollectionItem(
+  ENDURING_AGENT_COLLECTIONS.personas,
+  'persona_test',
+  {
+    schemaVersion: 1,
+    id: 'persona_test',
+    name: 'Test Persona',
+    roleVersionId: 'role_version',
+    mission: 'Represent the user with concise, evidence-backed updates.',
+    lifecycleState: 'idle',
+    autonomyLevel: 'learn_hints',
+    interruptionPolicy: 'queue',
+    createdAt: 1,
+    updatedAt: 1,
+  },
+));
 
 interface Harness {
   dispatcher: PersonaFlowDispatcher;
@@ -841,22 +860,7 @@ describe('Persona Flow dispatcher', () => {
     const strandedRunId = 'maint_stranded_midflight';
     // Maintenance records are only writable for a Persona that exists durably
     // in this workspace; the harness Persona is dependency-injected only.
-    await runWithWorkspace(workspaceId, () => saveCollectionItem(
-      ENDURING_AGENT_COLLECTIONS.personas,
-      'persona_test',
-      {
-        schemaVersion: 1,
-        id: 'persona_test',
-        name: 'Test Persona',
-        roleVersionId: 'role_version',
-        mission: 'Represent the user with concise, evidence-backed updates.',
-        lifecycleState: 'idle',
-        autonomyLevel: 'learn_hints',
-        interruptionPolicy: 'queue',
-        createdAt: 1,
-        updatedAt: 1,
-      },
-    ));
+    await saveTestPersona(workspaceId);
     await runWithWorkspace(workspaceId, () => saveBehaviorMaintenanceRun(
       BehaviorMaintenanceRunSchema.parse({
         schemaVersion: BEHAVIOR_MAINTENANCE_RUN_SCHEMA_VERSION,
@@ -1677,6 +1681,30 @@ describe('Persona Flow dispatcher', () => {
     expect(harness.dependencies.synchronizeAssignedWorkItemFromActivityWithinRuntimeLock)
       .not.toHaveBeenCalled();
     expect(harness.dependencies.runFlow).toHaveBeenCalledTimes(submissions.length);
+  });
+
+  it('looks at the ended work of a Persona once per Behavior revision when it starts, however much there is', async () => {
+    const workspaceId = workspace('ended-work');
+    await saveTestPersona(workspaceId);
+    const harness = makeHarness(workspaceId);
+    const submissions = [];
+    for (let index = 0; index < 6; index += 1) {
+      submissions.push(await harness.dispatcher.submit(dispatchInput('persona_test', `ended-${index}`), { startPump: false }));
+    }
+    await harness.dispatcher.pump('persona_test');
+    const now = Date.now();
+    for (const [index, { dispatch }] of submissions.entries()) {
+      const { activityId } = (await harness.dispatcher.get(dispatch.id))!;
+      await runWithWorkspace(workspaceId, () => savePersonaActivity({
+        schemaVersion: 2, id: activityId!, personaId: 'persona_test', kind: 'assignment', status: 'completed',
+        source: { kind: 'assignment', sourceId: `source-ended-${index}` }, behaviorId: 'behavior_test', behaviorRevisionId: `revision_${index % 2}`,
+        createdAt: now, startedAt: now, updatedAt: now, completedAt: now,
+      }));
+    }
+
+    const before = mockPersonaLocks.requested;
+    await harness.dispatcher.reconcileAndDrain();
+    expect(mockPersonaLocks.requested - before).toBe(2);
   });
 
   it('retries interrupted terminal projections before removing them from reconciliation', async () => {

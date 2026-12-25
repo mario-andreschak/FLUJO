@@ -4,12 +4,14 @@ import { removeWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { stopAndDrainPersonaGoalRuntime } from '@/backend/services/enduringAgents/goalRuntime';
 import { stopBackups } from '@/backend/services/backups';
 import { mcpService } from '@/backend/services/mcp';
+import { pauseInstallations } from '@/backend/services/mcp/appInstallations';
 
 /** Permanently delete a non-default workspace and all of its owned data. */
 export async function deleteWorkspace(workspace: string): Promise<void> {
   let letSearchAgain: (() => void) | undefined;
   try {
     await runWithWorkspace(workspace, stopBackups);
+    await runWithWorkspace(workspace, pauseInstallations);
     await removeWorkspace(workspace, async () => {
       await stopWorkspaceRuntime();
       letSearchAgain = await pauseConversationSearch();

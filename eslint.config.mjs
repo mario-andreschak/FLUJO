@@ -264,6 +264,12 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/frontend/components/**/*.{ts,tsx}'],
+    rules: {
+      'flujo/address-through-helper': 'error',
+    },
+  },
+  {
     files: ['src/app/**/*.tsx', 'src/frontend/components/**/*.tsx', 'src/frontend/chat/**/*.tsx'],
     rules: {
       'flujo/no-cut-text-without-full-text': 'error',

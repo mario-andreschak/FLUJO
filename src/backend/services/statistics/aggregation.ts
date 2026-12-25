@@ -22,9 +22,9 @@ import {
 import { clipRun, SLOT_MS, type DayRecords } from './dayRecords';
 import { dayRecords, readWholeDay } from './days';
 import { dayName, dayNumber, listDays, statisticsDir, utcToday, type DayFiles } from './files';
-import { describedRows } from './names';
+import { describedRows, foundRows } from './names';
 import { emptyTotals, numbersOf, round, sortValue, summaryOf } from './numbers';
-import { RangeTotals } from './rangeTotals';
+import { RangeTotals, type TotalsRow } from './rangeTotals';
 import {
   assertRequest,
   canonicalFilters,
@@ -163,13 +163,13 @@ function byPlace(sort: StatisticsSort | undefined) {
 
 /** One page of rows, going on after the row the cursor names even when numbers changed since. */
 export function rankingPage(
-  totals: RangeTotals,
+  rows: readonly TotalsRow[],
   dimension: StatisticsDimension,
   { sort, cursor, limit }: Pick<StatisticsRankingRequest, 'sort' | 'cursor' | 'limit'>,
 ): StatisticsRankingResponse {
   const compare = byPlace(sort);
   const after = cursor === undefined ? undefined : readCursor<number>(cursor, 'number');
-  const places = totals.rows(dimension)
+  const places = rows
     .map(row => ({ ...row, value: sortValue(row.totals, sort?.field ?? 'activity') }))
     .filter(place => !after || compare(place, { value: after[0], id: after[1] }) > 0)
     .sort(compare);
@@ -177,7 +177,7 @@ export function rankingPage(
   const last = page.at(-1);
   return {
     dimension,
-    rows: page.map(({ id, name, totals: numbers }) => ({ id, ...(name ? { name } : {}), ...numbersOf(numbers) })),
+    rows: page.map(({ totals, value: _value, ...row }) => ({ ...row, ...numbersOf(totals) })),
     ...(last && page.length < places.length ? { nextCursor: cursorAt(last.value, last.id) } : {}),
   };
 }
@@ -185,7 +185,8 @@ export function rankingPage(
 export async function statisticsRanking(request: StatisticsRankingRequest): Promise<StatisticsRankingResponse> {
   assertRequest(request);
   const { totals } = await totalsOf(request, [request.dimension]);
-  const page = rankingPage(totals, request.dimension, request);
+  const rows = await foundRows(request.dimension, totals.rows(request.dimension), request.search ?? []);
+  const page = rankingPage(rows, request.dimension, request);
   return { ...page, rows: await describedRows(request.dimension, page.rows) };
 }
 
@@ -205,7 +206,7 @@ export async function aggregateStatistics(request: StatisticsAggregateRequest): 
   assertRequest(request);
   const range = await totalsOf(request, FIRST_ROWS);
   const pages = await Promise.all(FIRST_ROWS.map(async (dimension) => {
-    const { rows, nextCursor } = rankingPage(range.totals, dimension, request);
+    const { rows, nextCursor } = rankingPage(range.totals.rows(dimension), dimension, request);
     return [dimension, { rows: await describedRows(dimension, rows), nextCursor }] as const;
   }));
   const cursors = pages.flatMap(([dimension, { nextCursor }]) => (nextCursor ? [[dimension, nextCursor]] : []));

@@ -80,6 +80,7 @@ declare global {
   // Every-minute chat goal sweep (#1225): goals to pick up after a restart or a wait.
   var __flujo_chat_goal_cron: Cron | undefined;
   var __flujo_backup_cron: Cron | undefined;
+  var __flujo_app_installation_cron: Cron | undefined;
   var __flujo_workflow_cron: Cron | undefined;
   var __flujo_ultrateam_cron: Cron | undefined;
   var __flujo_meeting_cron: Cron | undefined;
@@ -130,6 +131,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
   if (global.__flujo_shutdown_promise) return global.__flujo_shutdown_promise;
   const promise = (async () => {
     log.info(`Shutting down backend services (${reason})`);
+    global.__flujo_app_installation_cron?.stop();
     const activitySaved = import('@/backend/services/fleet/events')
       .then(fleet => fleet.flushFleetEvents())
       .catch(error => log.warn('Could not save the Fleet activity:', error));
@@ -148,6 +150,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
       try {
         runWithWorkspace(workspace, () => stopPersonaGoalRuntime());
         await Promise.all([
+          import('@/backend/services/mcp/appInstallations').then(({ pauseInstallations }) => runWithWorkspace(workspace, pauseInstallations)),
           runWithWorkspace(workspace, () => closeConversationSearch()),
           runWithWorkspace(workspace, () => mcpService.disconnectAll(reason)),
         ]);
@@ -261,6 +264,11 @@ function setMemo(kind: 'init' | 'secret', promise: Promise<void> | undefined): v
  * removed because it is old: when the disk is nearly full, what belongs to no
  * chat any more goes, oldest first.
  */
+const resumeAppInstallations = () => sweepEveryWorkspace('app installation', async () => {
+  const { resumeInterruptedInstallations } = await import('@/backend/services/mcp/appInstallations');
+  return resumeInterruptedInstallations();
+});
+
 function armRetentionSweep(): void {
   // Human steps (#1095): a deadline must hold even when nobody looks, and a saved answer
   // must not be lost when FLUJO stopped before the run went on. Once now, then every minute.
@@ -292,6 +300,11 @@ function armRetentionSweep(): void {
     global.__flujo_backup_cron = new Cron('* * * * *', { unref: true }, () => { void sweepBackups(); });
     void sweepBackups();
     log.info('Armed backup sweep (every minute)');
+  }
+  // An update or installation of an app goes on after a restart, right before the apps start.
+  if (!global.__flujo_app_installation_cron) {
+    global.__flujo_app_installation_cron = new Cron('* * * * *', { unref: true }, () => { void resumeAppInstallations(); });
+    log.info('Armed app installation sweep (every minute)');
   }
   // Ultracode workflows (#1706): a run FLUJO was running when it stopped goes on by
   // itself, replaying its finished helpers from the run log. Once now, then every minute.
@@ -636,6 +649,9 @@ function startSecretDependentServices(): Promise<void> {
         setMemo('secret', undefined);
         throw error;
       }
+
+      // Their files may be changed only halfway: such an app starts when it is finished.
+      await resumeAppInstallations();
 
       // startEnabledServers() never rejects in practice (it catches per-server
       // failures) and always clears the startup flag in its own finally, so we

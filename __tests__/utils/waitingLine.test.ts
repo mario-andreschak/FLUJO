@@ -88,6 +88,24 @@ it('lets the oldest one go ahead when nothing moves, so work that waits for a wa
   } finally { jest.useRealTimers(); }
 });
 
+it('lets nobody go ahead of work that always ends, however long it takes', async () => {
+  jest.useFakeTimers();
+  try {
+    const line = new WaitingLine({ places: () => 1, alwaysEnds: true });
+    const { opened, open } = gate();
+    const working = line.run(() => opened);
+    const next = jest.fn();
+    const waiting = line.run(next);
+    await jest.advanceTimersByTimeAsync(3 * 60 * 60_000);
+    expect(next).not.toHaveBeenCalled();
+    open();
+    await Promise.all([working, waiting]);
+    expect(next).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('gives the place back when the work fails', async () => {
   const line = new WaitingLine({ places: () => 1, room: () => 10 });
   const failure = new Error('disk trouble');
@@ -161,6 +179,15 @@ it('never lets work wait behind itself, however deep it is nested and however ma
   });
   await expect(Promise.all(Array.from({ length: 6 }, () => nested(10)))).resolves.toEqual(Array(6).fill(10));
   expect(line.state).toEqual({ working: 0, waiting: 0, used: 0 });
+});
+
+it('keeps the places of two lines apart, and knows its own again behind the other', async () => {
+  const [first, second] = [new WaitingLine({ places: () => 1 }), new WaitingLine({ places: () => 1 })];
+  await first.run(() => second.run(async () => {
+    expect([first.state.working, second.state.working]).toEqual([1, 1]);
+    await first.run(() => second.run(() => expect([first.state.working, second.state.working]).toEqual([1, 1])));
+  }));
+  expect([first.state.working, second.state.working]).toEqual([0, 0]);
 });
 
 it('does not lend a place to work that goes on after its owner finished', async () => {

@@ -6,7 +6,8 @@ import { SharedFreshChecks } from '../sharedFreshCheck';
 
 type Parent = { filename: string; stats: BigIntStats; canonical: string };
 export type PersonaRecordText = { content: string; mtimeMs: number; sizeBytes: number };
-const MAX_ATTEMPTS = 3;
+/** A record that is replaced again and again is whole each time, so it is read again for this long before anybody hears of it. */
+const READ_AGAIN_MS = 10_000;
 /** Records of one folder that are read at once share each look at the folders above them. */
 const admissions = new SharedFreshChecks<Parent[] | null>();
 const looks = new SharedFreshChecks<PromiseSettledResult<BigIntStats | string>[]>();
@@ -92,13 +93,13 @@ async function readRecord(file: string, checkParents: () => Promise<void>): Prom
   let expected = await statOrNull(file);
   if (!expected) return null;
   if (!regular(expected)) throw new PlainFileReadError('UNSAFE_FILE');
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+  for (const until = performance.now() + READ_AGAIN_MS; ;) {
     await checkParents();
     try {
       const content = (await readPlainFile(file, { expected, verifyPath: checkParents })).toString('utf8');
       return { content, mtimeMs: Number(expected.mtimeNs) / 1_000_000, sizeBytes: Number(expected.size) };
     } catch (error) {
-      if (!(error instanceof PlainFileReadError) || error.code === 'SIZE_LIMIT' || attempt + 1 === MAX_ATTEMPTS) throw error;
+      if (!(error instanceof PlainFileReadError) || error.code === 'SIZE_LIMIT' || performance.now() >= until) throw error;
       await checkParents();
       const fresh = await statOrNull(file);
       // In-place edits, deletion, links, owner/mode/device changes and unknown
@@ -107,7 +108,6 @@ async function readRecord(file: string, checkParents: () => Promise<void>): Prom
       expected = fresh;
     }
   }
-  throw new PlainFileReadError('FILE_CHANGED');
 }
 
 export async function readPersonaRecordText(filename: string, storageRoot: string): Promise<PersonaRecordText | null> {

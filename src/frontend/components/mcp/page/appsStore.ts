@@ -1,7 +1,8 @@
-import type { mcpService } from '@/frontend/services/mcp';
+import type { InstallationRefusal, mcpService } from '@/frontend/services/mcp';
 import { ChangesStore, type SaveAnswer, type SaveProblem } from '@/frontend/utils/changesStore';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { appNamed } from './appFacts';
+import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import type { WhereUsed } from '@/utils/shared/whereUsed';
 
@@ -12,52 +13,24 @@ export interface AppProblem extends SaveProblem {
   needsHostAccess: boolean;
 }
 
-export type JobStep = 'download' | 'install' | 'build' | 'start';
-
-/** An update or an installation. It goes on when the person looks at something else. */
-export interface AppJob {
-  kind: 'update' | 'install';
-  step?: JobStep;
-  output: string;
-  failed?: string;
-  /** The Git branch that holds what the person had changed. */
-  keptAs?: string;
-  isDone?: boolean;
-}
-
-export interface JobTools {
-  signal: AbortSignal;
-  report: (news: Partial<AppJob>) => void;
-  write: (output: string) => void;
-}
-
 export interface AppsNews {
   statuses: AppStatuses;
   /** Apps that are being switched on or restarted right now. */
   starting: ReadonlySet<string>;
   usage?: WhereUsed;
-  jobs: Readonly<Record<string, AppJob>>;
   /** What apps are called now that got a new name here. */
   newNames: Readonly<Record<string, string>>;
 }
 
-type Service = Pick<typeof mcpService, 'loadServerConfigs' | 'loadStatuses' | 'loadUsage' | 'updateServerConfig' | 'restartServer'>;
-
-interface RunningJob {
-  /** What the app is called by now. */
-  name: string;
-  stopping: AbortController;
-}
+type Service = Pick<typeof mcpService, 'loadServerConfigs' | 'loadStatuses' | 'loadUsage' | 'updateServerConfig' | 'restartServer' | 'startInstallation' | 'endInstallation'>;
 
 const renamed = <Value>(all: Readonly<Record<string, Value>>, from: string, to: string): Record<string, Value> =>
   Object.fromEntries(Object.entries(all).map(([name, value]) => [name === from ? to : name, value]));
 
 /** The apps, how they are doing, who uses them, and what the person changed. What was refused is as it was before. */
 export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProblem, AppsNews> {
-  private readonly runningJobs = new Set<RunningJob>();
-
   constructor(private readonly service: Service) {
-    super({ statuses: {}, starting: new Set(), jobs: {}, newNames: {} });
+    super({ statuses: {}, starting: new Set(), newNames: {} });
   }
 
   protected idOf({ name }: MCPServerConfig): string {
@@ -91,11 +64,10 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
 
   protected override follow(from: string, to: string): void {
     super.follow(from, to);
-    for (const job of this.runningJobs) if (job.name === from) job.name = to;
-    const { statuses, usage, jobs, newNames } = this.getView();
+    const { statuses, usage, newNames } = this.getView();
     const { [to]: _taken, ...others } = newNames;
     this.showMore({
-      statuses: renamed(statuses, from, to), usage: usage && renamed(usage, from, to), jobs: renamed(jobs, from, to), newNames: { ...others, [from]: to },
+      statuses: renamed(statuses, from, to), usage: usage && renamed(usage, from, to), newNames: { ...others, [from]: to },
     });
   }
 
@@ -156,44 +128,17 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
     }
   }
 
-  /** Does one job for an app. While it runs, no second one begins. */
-  run = async (name: string, kind: AppJob['kind'], steps: (tools: JobTools) => Promise<void>): Promise<void> => {
-    if (this.jobOf(name)) return;
-    const job: RunningJob = { name, stopping: new AbortController() };
-    this.runningJobs.add(job);
-    const report = (news: Partial<AppJob>) => {
-      const { jobs } = this.getView();
-      this.showMore({ jobs: { ...jobs, [job.name]: { ...jobs[job.name], ...news } } });
-    };
-    this.showMore({ jobs: { ...this.getView().jobs, [name]: { kind, output: '' } } });
-    const { signal } = job.stopping;
-    try {
-      await this.whileOff(job, report, () => steps({ signal, report, write: text => report({ output: this.getView().jobs[job.name].output + text }) }));
-      report({ isDone: true });
-    } catch (error) {
-      if (!signal.aborted) report({ failed: error instanceof Error ? error.message : String(error) });
-    }
-    this.runningJobs.delete(job);
-    report({ step: undefined });
-  };
+  /** Updates or installs an app. FLUJO does it by itself; `statuses` say how far it is. Resolves to why it did not begin, or to nothing. */
+  startInstallation = (name: string, kind: AppInstallation['kind']): Promise<InstallationRefusal | undefined> =>
+    this.aboutInstallation(name, now => this.service.startInstallation(now, kind));
 
-  stopJob = (name: string): void => this.jobOf(name)?.stopping.abort();
+  /** Stops it, or puts away what it says. */
+  endInstallation = (name: string): Promise<InstallationRefusal | undefined> =>
+    this.aboutInstallation(name, now => this.service.endInstallation(now));
 
-  private jobOf(name: string): RunningJob | undefined {
-    return [...this.runningJobs].find(job => job.name === name);
-  }
-
-  /** A program that runs can keep its files from being replaced, so it stops meanwhile. It is on again however this ends. */
-  private async whileOff(job: RunningJob, report: (news: Partial<AppJob>) => void, steps: () => Promise<void>): Promise<void> {
-    if (this.getView().items.find(({ name }) => name === job.name)?.disabled) return steps();
-    const { problem } = await this.saveTogether(job.name, { disabled: true });
-    if (problem) throw new Error(problem.message);
-    try {
-      await steps();
-    } finally {
-      report({ step: 'start' });
-      this.change(job.name, { disabled: false });
-      await this.flush();
-    }
+  private async aboutInstallation(asked: string, ask: (name: string) => Promise<InstallationRefusal | undefined>): Promise<InstallationRefusal | undefined> {
+    const refusal = await ask(await this.nameOnceSaved(asked));
+    await this.look();
+    return refusal;
   }
 }

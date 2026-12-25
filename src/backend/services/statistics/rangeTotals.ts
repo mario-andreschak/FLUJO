@@ -29,6 +29,8 @@ export type BucketOf = (slot: number) => string | undefined;
 
 type Rows = Map<string, Totals>;
 
+export interface TotalsRow { id: string; name?: string; totals: Totals }
+
 function placesOf(cells: readonly Cell[]): Place[] {
   return unique(cells.flatMap(cell => (cell.kind === 'nudge' ? [] : callDimensions(cell))));
 }
@@ -61,6 +63,10 @@ export class RangeTotals {
   readonly daysOfRun = new Map<string, string[]>();
   /** The UTC days with runs of a filtered selection. */
   readonly activeDays = new Set<string>();
+  /** The first day of the range with each version of an agent. */
+  readonly versionDays = new Map<string, string>();
+  /** The day that is being added; none while other totals are. */
+  private day?: string;
 
   constructor(
     wanted: readonly StatisticsDimension[],
@@ -70,7 +76,7 @@ export class RangeTotals {
     for (const dimension of wanted) this.dimensions.set(dimension, new Map());
   }
 
-  rows(dimension: StatisticsDimension): Array<{ id: string; name?: string; totals: Totals }> {
+  rows(dimension: StatisticsDimension): TotalsRow[] {
     return [...this.dimensions.get(dimension) ?? []].map(([id, totals]) => {
       const name = this.names[dimension]?.[id];
       return { id, ...(name ? { name } : {}), totals };
@@ -80,9 +86,15 @@ export class RangeTotals {
   private row(dimension: StatisticsDimension, id: string): Totals | undefined {
     const rows = this.dimensions.get(dimension);
     if (!rows) return undefined;
+    if (dimension === 'revisions' && this.day) this.addVersion(id, this.day);
     let totals = rows.get(id);
     if (!totals) rows.set(id, totals = emptyTotals());
     return totals;
+  }
+
+  private addVersion(id: string, day: string): void {
+    const known = this.versionDays.get(id);
+    if (known === undefined || day < known) this.versionDays.set(id, day);
   }
 
   private add(slot: number, tally: Tally, places: readonly Place[]): void {
@@ -130,6 +142,7 @@ export class RangeTotals {
 
   /** Adds the runs of one day. Days come in their order, so newer names win. */
   addRuns(day: string, records: DayRecords): void {
+    this.day = day;
     for (const dimension of STATISTICS_DIMENSIONS) this.addNames(dimension, records.names[dimension]);
     const filtered = isFiltered(this.filters);
     for (const run of records.runs) {
@@ -152,6 +165,7 @@ export class RangeTotals {
 
   /** The same as {@link addRuns}, many times as fast, for a day in columns. */
   addColumns(day: string, { head, body }: DayColumns): void {
+    this.day = day;
     const found = mayHold(head, this.filters) && new ColumnScan(head, body, this.filters, {
       total: this.total,
       bucket: (slot) => {
@@ -169,6 +183,7 @@ export class RangeTotals {
   addTotals(other: RangeTotals): void {
     addTally(this.total, tallyOf(other.total));
     addSpread(this.total, tallyOf(other.total));
+    for (const [id, day] of other.versionDays) this.addVersion(id, day);
     for (const [bucket, totals] of other.buckets) addTally(this.bucket(bucket), tallyOf(totals));
     for (const [dimension, rows] of other.dimensions) {
       this.addNames(dimension, other.names[dimension]);
@@ -196,6 +211,7 @@ export class RangeTotals {
     const run = earlier ? joinRun([earlier, late]) : late;
     const days = [...(earlier ? [earlier.started!.slice(0, 10)] : []), ...parts.map(part => part.day)];
     this.daysOfRun.set(run.id, days);
+    this.day = days[0];
     if (!runMatches(run, this.filters)) return;
     for (const day of days) this.activeDays.add(day);
 
@@ -226,7 +242,8 @@ export class RangeTotals {
     };
   }
 
-  addHead(head: TotalsHead): void {
+  addHead(day: string, head: TotalsHead): void {
+    this.day = day;
     const read = tallyReader(head.metrics);
     const total = read(head.total);
     addTally(this.total, total);

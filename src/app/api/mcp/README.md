@@ -31,6 +31,10 @@ nested under `/servers`. The action routes (`test-connection`, `cancel`) live di
 | `PUT`    | `/api/mcp/servers/{name}`                     | Update a server config (partial body is merged).     |
 | `DELETE` | `/api/mcp/servers/{name}`                     | Delete a server config (disconnects it first).       |
 | `GET`    | `/api/mcp/servers/{name}/status`              | Live connection status (always `200`).               |
+| `POST`   | `/api/mcp/installations`                      | Add an app from GitHub (`202`). Body: `{ repositoryUrl }`. |
+| `POST`   | `/api/mcp/servers/{name}/installation`        | Update it or install it again (`202`). Body: `{ kind }`. |
+| `DELETE` | `/api/mcp/servers/{name}/installation`        | Stop that, or put its message away.                  |
+| `GET`    | `/api/mcp/servers/{name}/installation?from=`  | What the installation wrote.                         |
 | `GET`    | `/api/mcp/servers/{name}/tools`               | List tools exposed by the server.                    |
 | `POST`   | `/api/mcp/servers/{name}/tools/{toolName}`    | Invoke a tool. Body: `{ args, timeout? }`.           |
 | `POST`   | `/api/mcp/test-connection`                    | Test a (possibly unsaved) config. Body: the config.  |
