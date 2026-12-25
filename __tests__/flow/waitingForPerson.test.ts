@@ -171,6 +171,7 @@ function loadFlujo() {
     ...require('@/backend/execution/flow/chatSnapshot') as typeof import('@/backend/execution/flow/chatSnapshot'),
     ...require('@/backend/services/scheduler/whenAtRest') as typeof import('@/backend/services/scheduler/whenAtRest'),
     ...require('@/backend/execution/flow/pendingInputs') as typeof import('@/backend/execution/flow/pendingInputs'),
+    ...require('@/backend/execution/flow/resumeAfterApproval') as typeof import('@/backend/execution/flow/resumeAfterApproval'),
     ...require('@/backend/execution/flow/handlers/subflowDetachedInvocation') as typeof import('@/backend/execution/flow/handlers/subflowDetachedInvocation'),
     ...require('@/backend/services/accounts/context') as typeof import('@/backend/services/accounts/context'),
     ...require('@/backend/services/mcp/retiringServers') as typeof import('@/backend/services/mcp/retiringServers'),
@@ -1340,6 +1341,20 @@ describe('tools that FLUJO was closed over', () => {
     expect(await openMatters()).toEqual([]);
     expect(toolCalls('send_it')).toHaveLength(1);
     expect(requests).toEqual([]);
+  });
+
+  it('are not run again by the version before, which offers them for an ordinary approval', async () => {
+    const id = 'version-before';
+    script = { 'Ask main.': [[srv('send_it')]] };
+    await cutOffWhileSending(id, isWrittenDown(id));
+    const [open] = await matters();
+    const chat = (await savedChat(id))!;
+    expect(chat.pendingToolCalls).toMatchObject([{ id: 'Askmain_0_0' }]);
+    await flujo.applyApprovalDecision({ ...chat, ephemeral: true }, 'Askmain_0_0', 'approve');
+    expect(toolCalls('send_it')).toHaveLength(1);
+    await answer(open.id, { action: 'again' });
+    expect(resultOf(await finished(id), 'Askmain_0_0')).toEqual([expect.stringContaining('sent')]);
+    expect(toolCalls('send_it')).toHaveLength(2);
   });
 
   it('takes nothing for a result that comes while FLUJO closes', async () => {

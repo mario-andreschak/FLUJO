@@ -18,7 +18,8 @@ import { listAllPendingQuestions, listPendingQuestions } from '@/backend/service
 import type { Matter, MatterAnswer, MatterOptions } from '@/shared/types/chatPage';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
-import { answerPendingInput, loadWaitingParents, rootOf, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
+import { answerPendingInput, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
+import { loadWaitingParents, rootOf } from './continueChat';
 
 const log = createLogger('backend/services/pendingInputs/openMatters');
 
@@ -94,7 +95,7 @@ function detailsOf(input: AskedInput, state: WaitingChat | undefined, appNames: 
     const { tool, app } = asks ?? { tool: known?.tool ?? name, app: known?.server };
     const request = { tool, app: app && (appNames.get(app) ?? app), arguments: args };
     if (input.cutOff) return {
-      kind: 'decision', text, options: { ...request, startedAt: input.cutOff.startedAt } satisfies MatterOptions['decision'], actions: ['happened', 'again', 'stop'],
+      kind: 'decision', text, options: { ...request, ...input.cutOff } satisfies MatterOptions['decision'], actions: ['happened', 'again', 'stop'],
     };
     return {
       kind, text: tool, options: { ...request, asks } satisfies MatterOptions['approval'],

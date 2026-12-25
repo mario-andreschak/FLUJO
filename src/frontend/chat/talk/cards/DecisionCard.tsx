@@ -1,10 +1,12 @@
 'use client';
 
+import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined';
+import TerminalRounded from '@mui/icons-material/TerminalRounded';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
-import { AskCard } from './Card';
+import { AskCard, LineCard, Mark } from './Card';
 import { ErrorDetails } from './ErrorDetails';
 import { useMatter } from './matterCards';
 import { useOtherAi } from './OtherAi';
@@ -21,12 +23,12 @@ const actions: Record<string, TranslationKey> = {
 
 /** Work stopped, and only the person can say how it goes on. */
 export function DecisionCard({ matter }: { matter: Matter }) {
-  const { t, formatDate } = useI18n();
+  const { t, tp, formatDate } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
   const { button, choice } = useOtherAi({
     chatId: matter.helper ?? matter.chat, onChanged: () => answer({ action: 'retry' }),
   });
-  const { error, ai, startedAt, tool, app, arguments: args } = (matter.options ?? {}) as MatterOptions['decision'];
+  const { error, ai, startedAt, output, files = [], fileCount = files.length, tool, app, arguments: args } = (matter.options ?? {}) as MatterOptions['decision'];
   const kind = error?.errorClass;
   const call = tool ? { tool, app, arguments: args } : undefined;
   const request = call && toolRequestOf(call);
@@ -60,6 +62,20 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     >
       {call && <p className={styles.small}>{toolWithApp(call)}</p>}
       {request?.whole && <RequestView id={matter.id} request={request} />}
+      {output && (
+        <div>
+          <LineCard id={`output:${matter.id}`} mark={<Mark icon={TerminalRounded} />} words={t('chat.card.lastOutput')}>
+            <pre className={styles.code} tabIndex={0}>{output}</pre>
+          </LineCard>
+        </div>
+      )}
+      {files.length > 0 && (
+        <div>
+          <LineCard id={`files:${matter.id}`} mark={<Mark icon={InsertDriveFileOutlined} />} words={tp('chat.card.filesSince', fileCount)}>
+            <pre className={styles.code} tabIndex={0}>{[...files, ...(fileCount > files.length ? ['…'] : [])].join('\n')}</pre>
+          </LineCard>
+        </div>
+      )}
       {details && <ErrorDetails id={matter.id} text={details} />}
       {choice}
     </AskCard>

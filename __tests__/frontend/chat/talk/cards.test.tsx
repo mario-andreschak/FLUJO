@@ -196,6 +196,20 @@ describe('what waits for the person', () => {
     expect(given()).toEqual({ action: 'retry' });
   });
 
+  it('shows what is known of a call FLUJO was closed in, before the person says whether it happened', async () => {
+    const { given } = await withMatter({
+      kind: 'decision', text: 'run', actions: ['happened', 'again', 'stop'],
+      options: { tool: 'run', app: 'bash', arguments: '{"command":"npm publish"}', startedAt: 1000, output: 'sending 2 of 3', files: ['/shop/a.txt'], fileCount: 70 },
+    });
+    const card = screen.getByRole('region', { name: 'FLUJO was closed while this ran. Did it happen?' });
+    await click('What it showed last');
+    expect(within(card).getByText('sending 2 of 3')).toBeTruthy();
+    await click('70 files have changed since this step began');
+    expect(within(card).getByText(/^\/shop\/a\.txt\s…$/)).toBeTruthy();
+    await click('It happened, go on');
+    expect(given()).toEqual({ action: 'happened' });
+  });
+
   it('goes on with another AI after an error, once the server has the change', async () => {
     const { server, given } = await withMatter({
       kind: 'decision', text: 'Failed', actions: ['retry'], options: { error: { message: 'No', errorClass: 'rate_limit' } },
@@ -489,6 +503,11 @@ describe('a plan that is used up', () => {
     server.changeRow('chat', { resumesAt: undefined });
     await wait();
     expect(screen.queryByRole('region', { name: /plan of Claude/ })).toBeNull();
+  });
+
+  it('names no time that is over when the chat could not go on', async () => {
+    await openTalk(undefined, on => on.changeRow('chat', { resumesAt: Date.now() - 3600_000 }));
+    expect(screen.getByText('The chat goes on by itself as soon as it can.')).toBeTruthy();
   });
 });
 

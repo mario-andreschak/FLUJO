@@ -240,7 +240,7 @@ async function goOnAsChanged(conversationId: string): Promise<void> {
   const paused = await loadConversationState(conversationId);
   if (!isWanted(paused) || pausedUntil(paused) === undefined) return;
   try {
-    const { goOn, loadWaitingParents, rootOf } = await import('@/backend/services/pendingInputs/answerPendingInput');
+    const { continueAnsweredChat, loadWaitingParents, rootOf } = await import('@/backend/services/pendingInputs/continueChat');
     const { dropWaitingChildSteps } = await import('@/backend/services/humanTasks/dropHumanTask');
     if (paused.personaAttribution) await endWaitingAnswer(conversationId, paused);
     await withConversationExecutionLock(conversationId, async () => {
@@ -259,7 +259,7 @@ async function goOnAsChanged(conversationId: string): Promise<void> {
       });
       dropWaitingChildSteps(helpers, OTHER_GOES_ON);
       await saveChats(parents);
-      if (!memory) return goOn(rootOf(changed, parents));
+      if (!memory) return continueAnsweredChat(rootOf(changed, parents));
       const { writeToAgent } = await import('../chatMessages');
       await writeToAgent(conversationId, {
         id: `${conversationId}-${memory}-${Date.now()}`, content: GO_ON_FOR_OTHER,

@@ -4,10 +4,11 @@ import { continueWorkOf } from '@/backend/services/accounts/context';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { createLogger } from '@/utils/logger';
 import { ChatRequestError } from './chatRequestError';
+import { forgetOutdatedCopy } from './conversationStateCache';
 import { loadConversationState } from './loadConversationState';
 import { saveChats } from './pendingInputs';
 import { describeRunError } from './runFlowResult';
-import { isOwnerAlive, recoveryOwnerId } from './runOwner';
+import { isAtWorkElsewhere } from './runOwner';
 import { resultForChat } from './stepToolResults';
 import { completedOutputFromState } from './subflowRecovery';
 import { hasEnded, owesResult } from './summarizeConversation';
@@ -67,17 +68,19 @@ async function bring(state: SharedState, { conversationId, messageId, startedBy,
 export async function bringResult(conversationId: string): Promise<void> {
   try {
     const state = await loadConversationState(conversationId);
-    if (!state || !owesResult(state)) return;
-    const { recovery } = state;
-    if (recovery && recovery.ownerId !== recoveryOwnerId() && await isOwnerAlive(recovery)) return;
-    for (const receiver of state.resultFor!) {
+    if (!state || !owesResult(state) || await isAtWorkElsewhere(state.recovery)) return;
+    const receivers = state.resultFor!;
+    for (const receiver of receivers) {
       await bring(state, receiver).catch((error) => {
         if (!(error instanceof ChatRequestError)) throw error;
         log.info('Nobody waits for the result of a chat any more', { conversationId, error: error.message });
       });
-      takeBackResult(state, receiver.messageId);
     }
-    await saveChats([state]);
+    await forgetOutdatedCopy(conversationId);
+    const now = await loadConversationState(conversationId);
+    if (!now) return;
+    for (const { messageId } of receivers) takeBackResult(now, messageId);
+    await saveChats([now]);
   } catch (error) {
     log.warn('The result of a chat could not be brought yet; the next look tries again', { conversationId, error });
   }

@@ -30,15 +30,30 @@ export function withCheckpoint(recovery: RecoveryRecord, { remembers: _remembers
     currentCheckpoint: checkpoint,
     ...(checkpoint.safe ? { lastSafeCheckpoint: checkpoint } : {}),
     startedTools: startedTools(recovery.startedTools, checkpoint),
+    folders: checkpoint.phase === 'node:before' ? undefined : recovery.folders,
     updatedAt: checkpoint.createdAt,
   };
 }
 
-/** Brings the record of a loaded chat, and the step it stands at, up to what its log says after the last save. */
-export function foldRecoveryEvent(state: SharedState, event: ExecutionEvent): void {
+export function noteFolder(recovery: RecoveryRecord, root: string, snapshotId: string): void {
+  recovery.folders = { ...recovery.folders, [root]: snapshotId };
+}
+
+/**
+ * Brings the record of a loaded chat, and the step it stands at, up to what its log says after the last save.
+ * `savedUpTo`: the last line of the log the saved chat holds. Only a chat of FLUJO 3.51.4 or older does not say it,
+ * and there the clock tells what is newer.
+ */
+export function foldRecoveryEvent(state: SharedState, event: ExecutionEvent, savedUpTo?: number): void {
   const { recovery } = state;
   if (!recovery || event.depth) return;
-  if (event.type === 'recovery:checkpoint' && event.checkpoint.createdAt >= recovery.updatedAt) {
+  if (savedUpTo === undefined ? event.timestamp < recovery.updatedAt : event.seq <= savedUpTo) return;
+  if (event.type === 'node:snapshot' && event.phase === 'before') noteFolder(recovery, event.root, event.snapshotId);
+  if (event.type === 'tool:output') {
+    const call = recovery.startedTools?.find(({ toolCallId }) => toolCallId === event.toolCallId);
+    if (call) call.output = event.output;
+  }
+  if (event.type === 'recovery:checkpoint') {
     state.recovery = withCheckpoint(recovery, event.checkpoint);
     const { phase, nodeId, remembers } = event.checkpoint;
     const { variables, variableSources, staticHold, handoffInput, pendingSubflowReturn } = remembers ?? {};
@@ -51,7 +66,7 @@ export function foldRecoveryEvent(state: SharedState, event: ExecutionEvent): vo
     if (variables) state.variables = { ...state.variables, ...variables };
     if (variableSources) state.variableSources = { ...state.variableSources, ...variableSources };
   }
-  if (event.type === 'recovery:transition' && event.recovery.updatedAt >= recovery.updatedAt) {
+  if (event.type === 'recovery:transition') {
     const { ownerId, runId, startedTools: started } = event.recovery;
     state.recovery = {
       ...event.recovery,

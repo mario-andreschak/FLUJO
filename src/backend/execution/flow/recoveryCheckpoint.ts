@@ -212,26 +212,19 @@ export async function persistRunSnapshot(storageKey: StorageKey, state: SharedSt
   await persistConversationState(storageKey, state);
 }
 
-export async function commitRecoveryCheckpoint(
-  storageKey: StorageKey,
-  state: SharedState,
-  input: {
-    phase: RecoveryCheckpointPhase;
-    nodeId?: string;
-    turnEntryNodeId?: string;
-    safe: boolean;
-    effectStatus?: RecoveryCheckpointRef['effectStatus'];
-    tools?: RecoveryToolEffect[];
-    action?: string;
-    remembers?: StepMemory;
-    durability?: RecoveryDurability;
-  },
-  emit?: EmitFn,
-): Promise<RecoveryCheckpointRef | undefined> {
-  if (state.ephemeral) return undefined;
-  const recovery = state.recovery ?? initializeRecovery(state, state.logicalRunId ?? randomUUID());
-  const now = Date.now();
-  const checkpoint: RecoveryCheckpointRef = {
+interface CheckpointInput {
+  phase: RecoveryCheckpointPhase;
+  nodeId?: string;
+  turnEntryNodeId?: string;
+  safe: boolean;
+  effectStatus?: RecoveryCheckpointRef['effectStatus'];
+  tools?: RecoveryToolEffect[];
+  action?: string;
+  remembers?: StepMemory;
+}
+
+function newCheckpoint(state: SharedState, recovery: RecoveryRecord, input: CheckpointInput): RecoveryCheckpointRef {
+  return {
     id: randomUUID(),
     phase: input.phase,
     nodeId: input.nodeId,
@@ -245,8 +238,19 @@ export async function commitRecoveryCheckpoint(
     tools: input.tools,
     ...(input.action ? { action: input.action } : {}),
     ...(input.remembers ? { remembers: input.remembers } : {}),
-    createdAt: now,
+    createdAt: Date.now(),
   };
+}
+
+export async function commitRecoveryCheckpoint(
+  storageKey: StorageKey,
+  state: SharedState,
+  input: CheckpointInput & { durability?: RecoveryDurability },
+  emit?: EmitFn,
+): Promise<RecoveryCheckpointRef | undefined> {
+  if (state.ephemeral) return undefined;
+  const recovery = state.recovery ?? initializeRecovery(state, state.logicalRunId ?? randomUUID());
+  const checkpoint = newCheckpoint(state, recovery, input);
   Object.assign(recovery, withCheckpoint(recovery, checkpoint));
   markOwnRun(recovery);
   if (!checkpoint.safe && checkpoint.effectStatus === 'unknown') {
@@ -355,26 +359,22 @@ export async function commitRecoveryTransition(
   return recovery;
 }
 
+const unknownEffects = (state: SharedState, recovery: RecoveryRecord, tools?: RecoveryToolEffect[]): RecoveryCheckpointRef =>
+  newCheckpoint(state, recovery, { phase: 'tool:unknown', nodeId: state.currentNodeId, safe: false, effectStatus: 'unknown', tools });
+
+/** An older FLUJO offers these calls for an ordinary approval. This checkpoint keeps it from running one of them again. */
+export function markCallsCutOff(state: SharedState, calls: OpenAI.ChatCompletionMessageFunctionToolCall[]): void {
+  const recovery = state.recovery!;
+  recovery.currentCheckpoint = unknownEffects(state, recovery, describeToolEffects(state, calls));
+}
+
 export function markDanglingToolEffectsUnknown(
   state: SharedState,
   classification: 'interrupted' | 'running' = 'interrupted',
 ): void {
   const recovery = state.recovery ?? initializeRecovery(state, state.logicalRunId ?? randomUUID());
   const now = Date.now();
-  const checkpoint: RecoveryCheckpointRef = {
-    id: randomUUID(),
-    phase: 'tool:unknown',
-    nodeId: state.currentNodeId,
-    turnEntryNodeId: recovery.lastSafeCheckpoint?.turnEntryNodeId,
-    attempt: recovery.attempt,
-    inputFingerprint: fingerprintRecoveryInput(state, state.currentNodeId),
-    safe: false,
-    effectStatus: 'unknown',
-    parentRunId: state.parentRunId,
-    lane: recovery.lane,
-    createdAt: now,
-  };
-  recovery.currentCheckpoint = checkpoint;
+  recovery.currentCheckpoint = unknownEffects(state, recovery);
   recovery.classification = classification;
   recovery.failure = {
     category: 'tool_failure',

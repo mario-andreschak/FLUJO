@@ -11,6 +11,8 @@ import { isAnyTeamAtWork } from '@/backend/services/ultrateam/teamRunner';
 import { runWithWorkspace } from '@/utils/workspace';
 
 const A_DAY_MS = 24 * 60 * 60_000;
+/** The look that comes every minute starts a paused chat whose time has come. One that did not start then cannot go on now. */
+const TIME_TO_START_MS = 2 * 60_000;
 
 /** When a run goes on by itself: now while it works, never while it only waits for a person. */
 function runGoesOnAt(conversationId: string | undefined, now: number): number {
@@ -31,5 +33,6 @@ export async function isAnythingAtWork(now = Date.now()): Promise<boolean> {
   if (isAnyTeamAtWork() || isAnyLastingJobAtWork() || helpsAnotherMachine(now)) return true;
   const isSoon = (at: number): boolean => at - now < A_DAY_MS;
   const runs = runsGoingOn().map(({ workspace, conversationId }) => runWithWorkspace(workspace, () => runGoesOnAt(conversationId, now)));
-  return [...runs, ...pausedChatsGoOnAt(), ...workflowsGoOnAt(now)].some(isSoon) || (await chatGoalsGoOnAt()).some(isSoon);
+  const paused = pausedChatsGoOnAt().filter((at) => at > now - TIME_TO_START_MS);
+  return [...runs, ...paused, ...workflowsGoOnAt(now)].some(isSoon) || (await chatGoalsGoOnAt()).some(isSoon);
 }

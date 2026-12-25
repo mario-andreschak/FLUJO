@@ -2,40 +2,26 @@
 // needs-you list or the approval inbox (docs/architecture/human-input-waiting.md).
 import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import type OpenAI from 'openai';
-import type { StorageKey } from '@/shared/types/storage';
 import { appendRawForState, messagesNotLogged } from '@/backend/execution/flow/conversationLog';
-import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { isAllowed, questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { offeredToolName } from '@/backend/execution/flow/handlers/toolNamespace';
-import { isInterruptedRun, takeOverInterruptedRun } from '@/backend/execution/flow/interruptedRun';
 import { forgetOutdatedCopy } from '@/backend/execution/flow/conversationStateCache';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import {
-  ancestorsOf, answerOpenCall, approvalResult, cutOffResult, dropAnsweredInputs, hasAllAnswers, hasResult, isWaitingForPerson, parkWaitingChat, saveChats, settlePendingInput,
+  ancestorsOf, answerOpenCall, approvalResult, cutOffResult, hasResult, parkWaitingChat, saveChats, settlePendingInput,
   type PendingInput, type PendingInputAnswer, type PendingInputResolution,
 } from '@/backend/execution/flow/pendingInputs';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
-import { withWorkspaceRunAdmission } from '@/backend/execution/flow/cancellationCoordinator';
 import { withDecidedRun } from '@/backend/execution/flow/decidedRun';
-import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { emitErrorOnce } from '@/backend/execution/flow/normalizeError';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
-import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
-import { runFlow } from '@/backend/execution/flow/runFlow';
 import { markOwnRun } from '@/backend/execution/flow/runOwner';
-import { endStandingPersonaRun } from '@/backend/execution/flow/stopConversationRun';
-import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { continueWorkOf } from '@/backend/services/accounts/context';
 import { takePermissionAnswer } from '@/backend/services/agentPermissions';
-import {
-  isTerminalDispatch, PersonaFlowDispatchStateError, pumpPersonaFlowDispatches, resumePersonaFlowDispatch,
-  type PersonaFlowDispatchIdentity, type PersonaFlowDispatchState,
-} from '@/backend/services/enduringAgents/personaDispatcher';
-import { continueLinkedWork, linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
-import { tellWhoWaited } from '@/backend/services/humanTasks/continueHumanTask';
+import { isTerminalDispatch, pumpPersonaFlowDispatches } from '@/backend/services/enduringAgents/personaDispatcher';
+import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
 import { isPersonaTurnedOff } from '@/backend/services/enduringAgents/store';
 import { formResult } from '@/backend/services/mcp/elicitation';
 import { allowForGood } from '@/backend/services/approvals/permissions';
@@ -47,10 +33,9 @@ import {
 import {
   declinePendingQuestion, hasPendingQuestion, InvalidQuestionAnswerError, resolvePendingQuestion, validateQuestionAnswers, type QuestionResolution, type QuestionSpec,
 } from '@/backend/services/questionRegistry';
-import { isUnattendedFlowInvocation, type FlowInvocationSource } from '@/shared/types/execution/invocation';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
 import { createLogger } from '@/utils/logger';
-import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { continueAnsweredChat, loadWaitingParents, resumeWorkOfPersona, rootOf, runAnsweredChat, workOfPersona } from './continueChat';
 
 const log = createLogger('backend/services/pendingInputs/answerPendingInput');
 
@@ -74,16 +59,6 @@ export type AnswerOutcome =
   | { outcome: 'refused'; status: 400 | 403 | 409; error: string };
 
 const refused = (status: 400 | 409, error: string): AnswerOutcome => ({ outcome: 'refused', status, error });
-
-/** The chats a run waits in for this one, nearest first; after a restart they are loaded for it. */
-export async function loadWaitingParents(state: SharedState): Promise<SharedState[]> {
-  for (let child: SharedState | undefined = state, seen = new Set<string>(); child?.parentRunId && !seen.has(child.parentRunId);) {
-    seen.add(child.parentRunId);
-    child = await loadConversationState(child.parentRunId);
-  }
-  await saveChats(dropAnsweredInputs(state));
-  return ancestorsOf(state);
-}
 
 /** The chat that asked. A chat that waits for its helper shows the helper's question. */
 async function askingChat(conversationId: string, inputId: string): Promise<SharedState | undefined> {
@@ -171,7 +146,7 @@ async function answerParkedChat(
   const approved = answer.kind === 'approval' && answer.approved;
   const ownCall = input.kind === 'approval' && !input.helper && input.toolCall.id === input.toolCallId && !hasResult(state, input.toolCallId) ? input.toolCall : undefined;
   const isCutOff = input.kind === 'approval' && input.cutOff !== undefined;
-  const action = receipt.action === 'happened' ? 'happened' : approved ? 'approve' : 'reject';
+  const action = receipt.action === 'happened' ? 'happened' : !approved ? 'reject' : isCutOff ? 'again' : 'approve';
   const call = ownCall && (approved ? runnableCall(state, ownCall) : isCutOff && state.staticHold?.toolCallId !== ownCall.id ? undefined : ownCall);
   if (call) {
     state.pendingToolCalls = held.map((waiting) => waiting.id === call.id ? call : waiting);
@@ -199,114 +174,6 @@ async function answerParkedChat(
   return receipt;
 }
 
-/** Answered chats that wait for a free place to go on. */
-const goingOn = new Set<string>();
-
-/** Goes on with a chat that has all its answers, as soon as FLUJO has a free place. */
-async function continueChat(conversationId: string): Promise<void> {
-  const key = workspaceCacheKey(conversationId);
-  if (goingOn.has(key)) return;
-  goingOn.add(key);
-  try {
-    await startAnsweredRun(conversationId, () => goingOn.delete(key));
-  } catch (error) {
-    log.error('A chat could not go on with its answer', { conversationId, error });
-    await endWithError(conversationId, error);
-  } finally {
-    goingOn.delete(key);
-  }
-}
-
-/** The person sees why the chat did not go on and can try again. */
-async function endWithError(conversationId: string, error: unknown): Promise<void> {
-  const state = await loadConversationState(conversationId);
-  if (!state || isConversationExecutionLocked(conversationId) || !(hasAllAnswers(state) || state.status === 'running')) return;
-  state.status = 'error';
-  state.pendingInputs = undefined;
-  emitErrorOnce(state, executionEventBus.emitterFor(conversationId), error);
-  state.lastResponse = { success: false, error: state.lastError?.message };
-  await saveChats([state]);
-}
-
-async function startAnsweredRun(conversationId: string, onStart: () => void): Promise<void> {
-  const waiting = await loadConversationState(conversationId);
-  if (!waiting || !hasAllAnswers(waiting)) return;
-  await withWorkspaceRunAdmission({ runId: waiting.logicalRunId, superExclusive: waiting.superExclusive }, () => runWhenPlaceIsFree(conversationId, onStart));
-  await tellWhoWaited(conversationId);
-}
-
-/** A run that nobody watches stays such a run until a person answers it. */
-function sourceOf({ unattended, source = 'internal' }: SharedState): FlowInvocationSource {
-  if (!unattended) return 'chat';
-  return isUnattendedFlowInvocation(source) ? source : 'internal';
-}
-
-async function runWhenPlaceIsFree(conversationId: string, onStart: () => void): Promise<void> {
-  for (;;) {
-    const state = await loadConversationState(conversationId);
-    if (!state || !hasAllAnswers(state)) return;
-    let permit;
-    try {
-      permit = await acquireFlowRunAdmissionWhenAvailable(
-        { conversationId, messages: state.messages }, { deadline: Date.now() + chatAdmissionWaitMs() });
-    } catch (error) {
-      if (isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_INVALID') continue;
-      throw error;
-    }
-    return withFlowRunAdmission(permit, () => withConversationExecutionLock(conversationId, async () => {
-      onStart();
-      if (!hasAllAnswers(state)) return;
-      await continueWorkOf(state, () => continueLinkedWork(state, () => runFlow({
-        conversationId, mode: 'conversation', flujo: state.modelCaller !== 'outside-app', requireApproval: approvalLevelOf(state), userTurn: false, source: sourceOf(state),
-      })));
-    }));
-  }
-}
-
-/** The top chat that waits for this one. Its run goes on with its helpers. */
-export function rootOf(state: SharedState, parents: SharedState[]): SharedState {
-  let root = state;
-  for (const parent of parents) {
-    const waits = Object.values(parent.helperCalls ?? {}).includes(root.conversationId!)
-      || Object.values(parent.subflowInvocations ?? {}).some(({ lanes }) =>
-        lanes.some((lane) => lane.conversationId === root.conversationId && lane.status === 'waiting'));
-    if (parent.status !== 'awaiting_tool_approval' || !waits) break;
-    root = parent;
-  }
-  return root;
-}
-
-/** The work of an agent with memory that a chat belongs to. */
-export function workOfPersona({ conversationId, personaAttribution }: SharedState): PersonaFlowDispatchIdentity {
-  const { personaId, activityId, behaviorRevisionId } = personaAttribution ?? {};
-  if (!personaId || !activityId || !behaviorRevisionId) throw new Error('Persona conversation attribution is incomplete.');
-  return { personaId, activityId, behaviorRevisionId, conversationId: conversationId! };
-}
-
-/**
- * A Persona's chat takes answers and goes on only through its dispatcher. `first` happens under its authority. Stop can
- * come before its run begins. Returns how its work stands. `first` did not happen while others have that work.
- */
-async function continueThroughPersona(
-  root: SharedState, first: (install: (state: SharedState) => void) => Promise<SharedState | undefined> = async () => root,
-): Promise<PersonaFlowDispatchState> {
-  const work = workOfPersona(root);
-  const { state } = await resumePersonaFlowDispatch({
-    ...work, reason: 'approval',
-    flowInputPatch: { requireApproval: approvalLevelOf(root), debug: root.debugMode ?? false, continueDebug: false, userTurn: false },
-    prepare: async ({ installExecutionAuthority }) => {
-      installExecutionAuthority(root);
-      const chat = await first(installExecutionAuthority);
-      return chat && hasAllAnswers(chat) ? 'resume' : 'yield';
-    },
-  }).catch((error) => {
-    if (error instanceof PersonaFlowDispatchStateError) return error;
-    throw error;
-  });
-  if (state === 'cancelled') await endStandingPersonaRun(work.conversationId!, work.activityId);
-  return state;
-}
-
 /**
  * Another FLUJO can have the work of an agent with memory at this moment, or have left it on its way. A person's answer
  * waits until it is free again. One that is turned off takes none.
@@ -320,32 +187,6 @@ async function whenWorkIsFree<Taken>(root: SharedState, waitMs: number, take: ()
     void pumpPersonaFlowDispatches(personaId).catch((error) => log.warn('The work of an agent with memory could not be looked at', { personaId, error }));
     await new Promise((lookAgain) => setTimeout(lookAgain, LOOK_AGAIN_MS));
   }
-}
-
-/** An agent with memory may have other work first, so nobody waits for the end of this. */
-function continuePersonaChat(conversationId: string, first?: (root: SharedState) => Promise<SharedState | undefined>): void {
-  const key = workspaceCacheKey(conversationId);
-  if (goingOn.has(key)) return;
-  goingOn.add(key);
-  void outsideConversationExecutionLock(bindToCurrentWorkspace(() =>
-    withConversationExecutionLock(conversationId, async () => {
-      const root = await loadConversationState(conversationId);
-      if (root) await continueThroughPersona(root, first && (() => first(root)));
-    })))
-    .catch((error) => log.warn('The chat of an agent with memory could not go on yet; the next look tries again', { conversationId, error }))
-    .finally(() => goingOn.delete(key));
-}
-
-/** Goes on with what a FLUJO that is gone left in the chat of an agent with memory. */
-export function goOnWithLeftWork(conversationId: string): void {
-  continuePersonaChat(conversationId, (root) => takeOverInterruptedRun(`conversations/${conversationId}` as StorageKey, root));
-}
-
-/** Lets a chat go on that has all its answers, unless another FLUJO works on it. */
-export function goOn(root: SharedState): void {
-  if (!hasAllAnswers(root) || isInterruptedRun(root)) return;
-  if (isAnsweredByPersona(root)) continuePersonaChat(root.conversationId!);
-  else void outsideConversationExecutionLock(bindToCurrentWorkspace(() => continueChat(root.conversationId!)));
 }
 
 /** One matter as it is now: the chat that asked, and `root`, whose run goes on with the answer. */
@@ -378,7 +219,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
 
   try {
     if (earlier) {
-      if (!isConversationExecutionLocked(root!.conversationId!)) goOn(root!);
+      if (!isConversationExecutionLocked(root!.conversationId!)) continueAnsweredChat(root!);
       return { outcome: 'answered', conversationId: chat, answer: earlier, repeat: true };
     }
     if (isLive(chats, inputId)) {
@@ -408,12 +249,12 @@ export async function answerPendingInput(conversationId: string, inputId: string
           const taken = { answer: await give() };
           resolve(taken);
           // Such a run holds other work back from the approved tool to its end.
-          if (state.superExclusive) await continueChat(chat);
-          else goOn(root);
+          if (state.superExclusive) await runAnsweredChat(chat);
+          else continueAnsweredChat(root);
           return taken;
         }
         let answered: PendingInputAnswer | undefined;
-        const stands = await continueThroughPersona(root, async (install) => {
+        const stands = await resumeWorkOfPersona(root, async (install) => {
           install(state);
           answered = await give();
           resolve({ answer: answered });

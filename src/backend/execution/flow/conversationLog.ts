@@ -71,7 +71,8 @@ const log = createLogger('backend/execution/flow/conversationLog');
 //  - model:start/delta/end — streaming noise; the final content arrives as a
 //    'message' event anyway.
 //  - tool:progress — same: live liveness ticks during a long tool call; the
-//    outcome arrives as tool:result.
+//    outcome arrives as tool:result. Of a call that is not safe to repeat, the
+//    end of its output is logged now and then as tool:output (callOutput.ts).
 //  - run:paused / run:awaiting_approval / breakpoint:hit — transient control
 //    signals for live subscribers; they describe the run's momentary state,
 //    not the conversation.
@@ -959,7 +960,7 @@ export async function recoverMessagesFromLog(state: SharedState): Promise<boolea
   const end = await foldConversationLog(conversationId, covered, event => {
     logged.accept(event);
     context.accept(event);
-    foldRecoveryEvent(state, event);
+    foldRecoveryEvent(state, event, covered?.sequence);
     if (event.type === 'recovery:transition' && event.recovery.terminalAt) isAtRest = true;
     if (event.type !== 'message' || event.depth) return;
     if (event.message.role === 'assistant') notStarted.clear();

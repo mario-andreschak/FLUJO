@@ -100,6 +100,15 @@ it('waits awake for a chat that stands still until its AI takes work again tonig
   expect(await isAnythingAtWork()).toBe(false);
 });
 
+it('lets the computer sleep when a chat cannot go on although its time has come, as with an agent that is turned off', async () => {
+  const resumesAt = Date.now();
+  const pause = { kind: 'pause', id: 'pause', resumesAt, askedAt: 1, askedBy: { kind: 'model' }, text: '' } as PendingInput;
+  await openConversationIndex();
+  await saveChat({ ...newChat('paused'), status: 'awaiting_tool_approval', pendingInputs: [pause] });
+  expect(await isAnythingAtWork(resumesAt + 60_000)).toBe(true);
+  expect(await isAnythingAtWork(resumesAt + 5 * 60_000)).toBe(false);
+});
+
 it('is at work while a team is', async () => {
   mockIsTeamAtWork.mockReturnValue(true);
   expect(await isAnythingAtWork()).toBe(true);

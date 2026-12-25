@@ -33,3 +33,8 @@ export function markOwnRun(recovery: RecoveryRecord): void {
 export async function isOwnerAlive({ ownerId, owner }: OwnerMark): Promise<boolean> {
   return ownerId === OWNER_ID || (owner !== undefined && await isRuntimeProcessIdentityAlive(owner));
 }
+
+/** Another FLUJO works on this run right now. */
+export async function isAtWorkElsewhere(mark: OwnerMark | undefined): Promise<boolean> {
+  return mark !== undefined && mark.ownerId !== OWNER_ID && isOwnerAlive(mark);
+}

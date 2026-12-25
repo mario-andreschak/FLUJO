@@ -25,6 +25,8 @@ export const ENDURING_AGENT_COLLECTIONS = Object.freeze({
   runtimeRecoveryReceipts: 'persona-runtime-recovery-receipts',
   leaseHistory: 'persona-lease-history',
   leases: 'persona-leases',
+  /** Which FLUJO works under a lease. Kept beside it, so an earlier FLUJO can still read the lease. */
+  leaseHolders: 'persona-lease-holders',
   deletionTombstones: 'persona-deletion-tombstones',
 } as const);
 
