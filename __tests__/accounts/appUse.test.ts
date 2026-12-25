@@ -21,10 +21,12 @@ import { appForEverybody, openAppForEverybody } from '@/backend/services/account
 import { runForAutomationStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { mutateAccounts } from '@/backend/services/accounts/store';
 import { MCPService, mcpService } from '@/backend/services/mcp';
+import type { AppLease } from '@/backend/services/mcp/appUse';
 import { appsForPeople } from '@/backend/services/mcp/appUse';
 import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
 import { addProject, bindChatProject } from '@/backend/services/projects/projectStore';
 import { withNewRelayToken } from '@/backend/services/fleet/relayTokens';
+import { resolvePromptDynamicReferences } from '@/backend/utils/resolveDynamicReferences';
 import type { AccountUser } from '@/shared/types/accounts';
 import { MCP_CALL_FOLDERS_CAPABILITY } from '@/shared/config/mcpFolderAccess';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -33,6 +35,7 @@ import { CALL_FOLDERS_CAPABILITIES, callFoldersOf, runWithCallFolders } from '..
 import { filesystemCallTool } from '../../mcp-servers/filesystem/src/tools';
 import { NextRequest } from 'next/server';
 import { PUT } from '@/app/api/mcp/servers/[name]/people/route';
+import { ASKING } from './appUses';
 import { accountsFixture, ids, people, session } from './fixtures';
 import { useTemporaryDataDir } from './helpers';
 
@@ -267,6 +270,13 @@ describe('who may use an app that reaches the whole computer', () => {
       expect(used).toHaveBeenLastCalledWith('filesystem', 'list', expect.arrayContaining([path.dirname(own('x'))]));
     });
 
+    it('a text says when a file was changed only for a file they may see', async () => {
+      const file = path.join(outside, 'diary.txt');
+      const updated = () => here(() => resolvePromptDynamicReferences(`@file[${encodeURIComponent(file)}].updated`, {}));
+      await expect(as('ben', updated)).resolves.toBeGreaterThan(0);
+      await expect(as('cleo', updated)).resolves.toBe('');
+    });
+
     it('does nothing when the running program cannot keep to folders', async () => {
       await run('filesystem', { limitsEachCall: false });
       await expect(as('cleo', () => call('filesystem', 'read_file', { path: own('note.txt') }))).resolves.toMatchObject(refused);
@@ -292,6 +302,16 @@ describe('who may use an app that reaches the whole computer', () => {
       await as('admin', () => here(() => openAppForEverybody(`${MACHINE}/${server}`, true)));
       await expect(as('cleo', () => call('far', 'run'))).resolves.toMatchObject({ success: true });
     });
+
+  it.each(Object.entries(ASKING))('asks before %s, whatever began the work', async (_name, use) => {
+    const leases = jest.spyOn(service, 'acquireServerLease');
+    await as('cleo', () => here(() => use(service, 'bash'))).catch(() => undefined);
+    await here(() => runForAutomationStarter(ids.cleo, () => use(service, 'bash'))).catch(() => undefined);
+    const answers = await Promise.all(leases.mock.results.map(({ value }) => value as Promise<AppLease>));
+    expect(answers.length).toBeGreaterThan(1);
+    for (const answer of answers) expect(answer).toMatchObject({ success: false, refusal: refused });
+    expect(used).not.toHaveBeenCalled();
+  });
 
   it('announces the folders of each call under the name FLUJO looks for', () => {
     expect(Object.keys(CALL_FOLDERS_CAPABILITIES)).toContain(MCP_CALL_FOLDERS_CAPABILITY);

@@ -89,6 +89,12 @@ describe('programs started on the server check host access', () => {
     expect(v2).toMatch(/if \(!isolation\) attachHostAccessCheck\(transport, config\)/);
   });
 
+  it('asks before the tests of a team start, which its own library runs', () => {
+    const gates = fs.readFileSync(path.join(ROOT, 'src/backend/services/ultrateam/teamGates.ts'), 'utf8');
+    expect(gates).toMatch(/'factory_verification' && args\.action === 'capture' && !await mayStartHostProgram\(\)/);
+    expect(gates).toMatch(/if \(!await mayStartHostProgram\(\)\) \{\s*await this\.tryLater/);
+  });
+
   it('starts only the system\'s own key tools, at fixed paths and without a shell, from the key store', () => {
     const keyStore = fs.readFileSync(path.join(ROOT, 'src/utils/encryption/systemKeyStore.ts'), 'utf8');
     expect(keyStore.match(/\bexecFile\(/g)).toHaveLength(1);

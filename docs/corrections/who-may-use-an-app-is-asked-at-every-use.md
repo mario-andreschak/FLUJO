@@ -1,0 +1,19 @@
+# Who may use an app is asked at every use
+
+Whether somebody may start programs was once asked only when a program started. An app stays up and works for
+everybody in a team, so that was too late: the question belongs to every use, and it is about the person the work is
+for. An automation asks for the person who set it up, a running chat for the person who sent the message.
+
+`leaseForPerson` is the only way to a running app. Without the right, an app that reaches the whole computer answers
+one sentence that an agent can go on with, and the file app keeps to the files of the workspace and of the chat's
+project. An admin opens such an app for everybody on purpose (`openAppForEverybody`) and can take that back at once.
+
+A new method that takes an app, or a new trigger, is written down in the two tests below: it asks, or it says why it
+needs no question. A new app of FLUJO's own says what it `reaches`.
+
+Enforced by:
+- `leaseForPerson` in `src/backend/services/mcp/appUse.ts`
+- `mayLookAt` in `src/backend/services/projects/ownFolders.ts`
+- `__tests__/accounts/appUse.test.ts`
+- `__tests__/accounts/appUseQuestion.test.ts`
+- `__tests__/accounts/hostAccessStartPoints.test.ts`

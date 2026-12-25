@@ -11,6 +11,7 @@ import { openRecipientTransfer, RecipientTransferError, sealRecipientTransfer } 
 import { assertLinkFreeFileParent, atomicWriteWithoutLinks } from './backupRestoreFs';
 import { createUnfinishedFolder, TRANSFER_PREFIX } from './unfinishedFolders';
 import { withWorkspaceRecoveryCapture } from './workspaceMutationGate';
+import { mayStartHostProgram } from '../accounts/hostAccess';
 
 const PURPOSE = 'flujo:secret:v2';
 const LIFETIME_MS = 24 * 60 * 60 * 1000;
@@ -110,7 +111,7 @@ export async function exportCredentialTransfer(passphrase: string): Promise<Buff
 }
 
 export async function restoreCredentialTransfer(envelope: Uint8Array, transferPassphrase: string,
-  workspace: string, localPassphrase: string, options: { signal?: AbortSignal; checkpoint?: (step: string) => Promise<void> } = {}): Promise<string> {
+  workspace: string, localPassphrase: string, options: { signal?: AbortSignal; checkpoint?: (step: string) => Promise<void> } = {}): Promise<{ workspace: string; leftOutApps: string[] }> {
   const name = assertValidWorkspaceName(workspace);
   if (typeof localPassphrase !== 'string' || localPassphrase.length < 12
       || Buffer.byteLength(localPassphrase) > 1024 || localPassphrase === DEFAULT_PASSWORD || localPassphrase === transferPassphrase) throw new RecipientTransferError();
@@ -126,8 +127,12 @@ export async function restoreCredentialTransfer(envelope: Uint8Array, transferPa
   const ring = newKeyring();
   const metadata = await wrapKeyring(ring, 'user', localPassphrase, 'passphrase');
   const prepared = new Map<string, Buffer>();
+  const allApps = payload.records[StorageKey.MCP_SERVERS];
+  const { apps, keptAsIs: leftOutApps } = await mayStartHostProgram()
+    ? { apps: allApps, keptAsIs: [] }
+    : await (await import('../mcp/serverConfigRestore')).broughtInApps({}, allApps);
   for (const [key, record] of Object.entries(payload.records)) {
-    const normalizedRecord = validateCredentialRecord(key, record);
+    const normalizedRecord = validateCredentialRecord(key, key === StorageKey.MCP_SERVERS ? apps : record);
     const encrypt = async (value: string, credential: boolean) => {
       if (!credential || !value || /^\$\{global:[^}]+\}$/.test(value)) return value;
       const ciphertext = seal(value, ring.activeKey, PURPOSE);
@@ -199,7 +204,7 @@ export async function restoreCredentialTransfer(envelope: Uint8Array, transferPa
           await parent.sync();
         } finally { await parent.close(); }
       }
-      return name;
+      return { workspace: name, leftOutApps };
     });
   } finally {
     for (const bytes of prepared.values()) bytes.fill(0);

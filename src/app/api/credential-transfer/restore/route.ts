@@ -28,8 +28,8 @@ async function POST_handler(request: NextRequest) {
         || typeof workspace !== 'string' || form.get('confirmCredentialTransfer') !== 'true') throw new Error();
     const envelope = file instanceof File ? Buffer.from(await file.arrayBuffer()) : await takeUpload(String(uploadId));
     try {
-      const restored = await restoreCredentialTransfer(envelope, transferPassphrase, workspace, localPassphrase, { signal: request.signal });
-      return NextResponse.json({ success: true, workspace: restored, encryptionProtection: 'passphrase' }, { headers: { 'Cache-Control': 'no-store' } });
+      const { workspace: restored, leftOutApps } = await restoreCredentialTransfer(envelope, transferPassphrase, workspace, localPassphrase, { signal: request.signal });
+      return NextResponse.json({ success: true, workspace: restored, leftOutApps, encryptionProtection: 'passphrase' }, { headers: { 'Cache-Control': 'no-store' } });
     } finally { envelope.fill(0); }
   } catch {
     return NextResponse.json({ error: 'Credential restore failed. Check the transfer, passphrases, expiry and unused workspace name.' }, { status: 400 });
