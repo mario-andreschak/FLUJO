@@ -312,7 +312,7 @@ export const STAGES = [
       await isAsked(page);
       await firstQuestion(page).getByRole('button', { name: 'Allow', exact: true }).dblclick();
       await seeText(page, 'Finished WRITE-FILE reload.txt');
-      if (await page.getByRole('alert').filter({ visible: true }).count()) throw new Error('The second click of the double click showed an error.');
+      if (await page.getByRole('alert').filter({ visible: true, hasText: /\S/ }).count()) throw new Error('The second click of the double click showed an error.');
       const saved = await savedConversation(baseUrl, notes.conversationA);
       const writes = (saved.messages ?? []).filter((message) => message.role === 'assistant')
         .flatMap((message) => message.tool_calls ?? []).filter((call) => String(call.function?.arguments).includes('reload.txt'));

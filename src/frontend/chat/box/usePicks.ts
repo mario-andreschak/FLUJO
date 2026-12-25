@@ -41,7 +41,7 @@ export function usePicks({ boxText: { text, draft, insert, write }, setup, onRun
       if (search.sign === '/' && !search.query) write(withoutSearch(search));
     },
     pickCommand(command: SlashCommandSpec, search: Search) {
-      if (command.acceptsArgs) {
+      if (command.acceptsArgs && search.query !== command.name) {
         write(writeFound(text, search, `/${command.name}`));
         return;
       }

@@ -178,6 +178,16 @@ describe('names and commands', () => {
     expect(said(server)).toEqual([]);
   });
 
+  it('Enter runs a command whose whole name was typed', async () => {
+    answerRequests([], { '/v1/chat/conversations/a/goal': { goal: null } });
+    await openBox({ server: openedChat(), chat: 'a' });
+    await user.type('/goal');
+    await option(/^\/goal/);
+    await user.press('Enter');
+    expect(await screen.findByText('Goal of this chat')).toBeTruthy();
+    expect(messageField()).toHaveValue('');
+  });
+
   it('a command that did not work gives its text back', async () => {
     await openBox({ server: openedChat(), chat: 'a' });
     await user.type('/goal All tests pass');

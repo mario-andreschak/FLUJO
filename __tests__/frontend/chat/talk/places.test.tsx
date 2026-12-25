@@ -170,10 +170,11 @@ describe('a place in the talk', () => {
     expect(server.askedForOpinion).toEqual([['2', { answerers: [], question: '' }]]);
     expect(screen.getByText('Asking Gemini')).toBeTruthy();
     server.setWork('chat', { opinions: [] });
-    server.addMessage('chat', { id: '9', role: 'user', content: 'I agree.', agentMessage: { senderName: 'Gemini', senderConversationId: 'g', recipientConversationId: 'chat', kind: 'message' } });
+    server.addMessage('chat', { id: '9', role: 'user', content: '[Agent result from Gemini (g)]\nI agree.', agentMessage: { senderName: 'Gemini', senderConversationId: 'g', recipientConversationId: 'chat', kind: 'message' } });
     await wait(4000);
     expect(screen.queryByText('Asking Gemini')).toBeNull();
     expect(screen.getByText('I agree.')).toBeTruthy();
+    expect(screen.queryByText(/Agent result from/)).toBeNull();
   });
 
   it('is left out for the AI and says when that was not saved', async () => {

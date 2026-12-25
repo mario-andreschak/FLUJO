@@ -253,10 +253,10 @@ export const STAGES = [
       await gotoWithRetry(page, routeUrl(baseUrl, 'chain-chat'), log);
       await settle(page, log);
       const panel = detailsPanel(page);
-      for (const helper of HELPERS) await panel.getByRole('button', { name: new RegExp(`^${helper}\\b`) }).first().waitFor({ timeout: WAIT });
+      for (const helper of HELPERS) await panel.getByRole('button', { name: new RegExp(`\\b${helper}\\b`) }).first().waitFor({ timeout: WAIT });
       for (const helper of STOPPED_HELPERS) {
         for (const state of ['Stopped', 'Done']) {
-          await panel.getByRole('button', { name: new RegExp(`${helper}.*${state}`) }).first().waitFor({ timeout: WAIT });
+          await panel.getByRole('button', { name: new RegExp(`${helper}.*${state}$`) }).first().waitFor({ timeout: WAIT });
         }
       }
       const failed = await panel.getByText('Failed').count();

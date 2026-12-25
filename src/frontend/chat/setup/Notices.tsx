@@ -6,6 +6,7 @@ import { QuietButton } from '@/frontend/components/ui';
 import UsageSignalNotice from '@/frontend/components/UsageSignalNotice';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
+import { useTour } from '@/frontend/contexts/TourContext';
 import { useReloadWhenServerReturns } from '@/frontend/hooks/useReloadWhenServerReturns';
 import { useSetupServices } from './services';
 import { useDoing } from './useDoing';
@@ -15,6 +16,7 @@ import { useLoaded } from './useLoaded';
 export function Notices() {
   const { t } = useI18n();
   const { settings } = useStorage();
+  const { isActive, isBigTutorialActive } = useTour();
   const services = useSetupServices();
   const keysHaveNoPassword = useLoaded(services.keysHaveNoPassword, 'password').value;
   const updateIsReady = useLoaded(services.updateIsReady, settings?.update?.checkOnStartup ? 'update' : null).value === true;
@@ -24,7 +26,7 @@ export function Notices() {
 
   return (
     <>
-      <UsageSignalNotice />
+      {!isActive && !isBigTutorialActive && <UsageSignalNotice />}
       {keysHaveNoPassword && (
         <Alert severity="warning" action={<QuietButton href="/settings?section=encryption">{t('chat.start.setPassword')}</QuietButton>}>
           {t('chat.start.noPassword')}

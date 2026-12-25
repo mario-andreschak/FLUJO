@@ -9,15 +9,26 @@ let mockLooksAtStart = true;
 jest.mock('@/frontend/contexts/StorageContext', () => ({
   useStorage: () => ({ settings: { update: { checkOnStartup: mockLooksAtStart } }, settingsHydrated: true }),
 }));
-jest.mock('@/frontend/components/UsageSignalNotice', () => ({ __esModule: true, default: () => null }));
+let mockIsTourOpen = false;
+jest.mock('@/frontend/contexts/TourContext', () => ({ useTour: () => ({ isActive: mockIsTourOpen }) }));
+jest.mock('@/frontend/components/UsageSignalNotice', () => ({ __esModule: true, default: () => 'FLUJO counts once a day' }));
 
 const show = (services: Partial<SetupServices>) => showPart(<Notices />, { services });
 
-beforeEach(() => { mockLooksAtStart = true; });
+beforeEach(() => {
+  mockLooksAtStart = true;
+  mockIsTourOpen = false;
+});
 
 test('says nothing when nothing is to say', async () => {
   await show({});
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+test.each([true, false])('tells about the counting only without a tour (%s)', async isTourOpen => {
+  mockIsTourOpen = isTourOpen;
+  await show({});
+  expect(screen.queryAllByText(/^FLUJO counts/)).toHaveLength(isTourOpen ? 0 : 1);
 });
 
 test('says that the saved keys have no password, and leads to where one is set', async () => {

@@ -6,13 +6,18 @@ import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import type { SavedFile } from './types';
 
+/** FLUJO begins the message of another agent with a line in brackets that tells the AI who wrote it. The person sees the name above. */
+const SENDER_LINE = /^\[[^\n]*\]\n/;
+
 function partsOf({ content }: FlujoChatMessage) {
   return Array.isArray(content) ? content : [];
 }
 
 export function textOf(message: FlujoChatMessage): string {
-  if (typeof message.content === 'string') return message.content;
-  return partsOf(message).flatMap(part => part.type === 'text' ? [part.text] : []).join('\n\n');
+  const text = typeof message.content === 'string'
+    ? message.content
+    : partsOf(message).flatMap(part => part.type === 'text' ? [part.text] : []).join('\n\n');
+  return message.agentMessage ? text.replace(SENDER_LINE, '') : text;
 }
 
 /** Pictures, sound, videos and files of a message, attached or made by the AI. */
