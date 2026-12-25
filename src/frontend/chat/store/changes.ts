@@ -41,6 +41,8 @@ interface Options {
  */
 export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
   const accepted = new Map<OwnChange, () => boolean>();
+  /** They wait for another change, or for the next try. */
+  const notOnTheirWay = new Set<{ request: () => Promise<unknown> }>();
 
   const settle = () => {
     for (const [change, isIn] of [...accepted]) {
@@ -60,6 +62,10 @@ export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
     /** The copies moved: changes they have now are no longer needed on top. */
     settle,
     settleWhen,
+    /** The page goes away, and nothing waits any more. What the person did is asked for at once, in its order. */
+    leave() {
+      for (const { request } of notOnTheirWay) void request().catch(() => undefined);
+    },
     /** Returns the server's answer, or nothing when it said no. */
     async make<Answer extends ChangeAnswer>(order: ChangeOrder<Answer>): Promise<Answer | undefined> {
       const { about, id, saidIn } = order;
@@ -71,10 +77,20 @@ export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
       core.publish();
       asking.wake();
       let reached = mark(order.chats);
+      notOnTheirWay.add(order);
+      const ask = async () => {
+        notOnTheirWay.delete(order);
+        try {
+          return await order.request();
+        } catch (error) {
+          notOnTheirWay.add(order);
+          throw error;
+        }
+      };
       try {
         const answer = await lanes.run(order.lanes, () => asking.until(() => {
           reached = mark(order.chats);
-          return order.request();
+          return ask();
         }, {
           isFinal: isRefusal,
           onTrouble: error => say(error ? { key: 'chat.page.notSavedYet', detail: detailOf(error) } : undefined),
@@ -91,6 +107,8 @@ export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
         say({ key: order.refusedWith?.[statusOf(error) ?? 0] ?? order.refused, detail: detailOf(error) });
         core.publish();
         return undefined;
+      } finally {
+        notOnTheirWay.delete(order);
       }
     },
   };

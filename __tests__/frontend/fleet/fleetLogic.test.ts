@@ -249,7 +249,7 @@ describe('calling the fleet routes', () => {
   it('asks the browser to go on after the page closes, except for a body it would refuse for that', async () => {
     const fetchMock = answer(200, {});
     installFetch(fetchMock);
-    for (const count of [1, 3_000]) {
+    for (const count of [1, 5_000]) {
       await fleetRequest(FLEET_API.machinesAction, { method: 'POST', body: { machineIds: Array.from({ length: count }, (_, index) => `m_a_machine_id_${index}`) }, keepalive: true }, t);
     }
     expect(fetchMock.mock.calls.map(([, init]) => init?.keepalive)).toEqual([true, false]);

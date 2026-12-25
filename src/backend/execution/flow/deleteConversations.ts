@@ -1,6 +1,7 @@
 import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
+import { workspaceCacheKey } from '@/utils/workspace';
 import { quickChatFlowId } from '@/utils/shared/quickChat';
 import { markConversationDeleted, unmarkConversationDeleted } from './cancellation';
 import { stopStart } from './chatDelivery';
@@ -14,12 +15,14 @@ import { getConversationStates } from './conversationStateRegistry';
 import { moveConversationToTrash } from './conversationTrash';
 import { clearFlowCache } from './flowEngineRegistry';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
-import { stopConversationRun } from './stopConversationRun';
+import { isUnderWay, stopConversationRun } from './stopConversationRun';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/deleteConversations');
-const UNDER_WAY = new Set<SharedState['status']>(['running', 'awaiting_tool_approval', 'paused_debug']);
 const FINISHED = new Set(['completed', 'cancelled', 'error']);
+
+const host = globalThis as typeof globalThis & { __flujoChatDeletions?: Map<string, Promise<unknown>> };
+const deletions = host.__flujoChatDeletions ??= new Map();
 
 export interface ConversationDeletion {
   /** The chats that are gone. */
@@ -55,7 +58,7 @@ async function personaWorkEnder(): Promise<(id: string) => Promise<void>> {
 /** Stops the work in a chat and keeps it from saving the chat again. */
 async function stopForDeletion(id: string): Promise<void> {
   const live = getConversationStates().get(id);
-  if (live && UNDER_WAY.has(live.status) && !live.executionAuthority?.signal?.aborted) {
+  if (live && isUnderWay(live) && !live.executionAuthority?.signal?.aborted) {
     await stopConversationRun(id, live, `delete-${id}`)
       .catch(error => log.warn(`Could not note that chat ${id} was stopped before it is deleted.`, error));
   }
@@ -65,11 +68,27 @@ async function stopForDeletion(id: string): Promise<void> {
   if (live) live.isCancelled = true;
 }
 
+/** Waits until the deletions of these chats that have begun are over, so that "Undo" finds the chats in the trash. */
+export async function deletionsOver(ids: readonly string[]): Promise<void> {
+  await Promise.allSettled(ids.map(id => deletions.get(workspaceCacheKey(id))));
+}
+
 /**
  * Deletes chats, and with 'helpers-too' also their helpers: all of them are stopped first, then each moves to the trash
  * as soon as its run has let go of it. A helper that stays stands on its own afterwards, as one of a Persona always does.
  */
-export async function deleteConversations(
+export async function deleteConversations(...order: Parameters<typeof deleteNow>): Promise<ConversationDeletion> {
+  const keys = order[0].map(id => workspaceCacheKey(id));
+  const deletion = deleteNow(...order);
+  for (const key of keys) deletions.set(key, deletion);
+  try {
+    return await deletion;
+  } finally {
+    for (const key of keys) if (deletions.get(key) === deletion) deletions.delete(key);
+  }
+}
+
+async function deleteNow(
   ids: string[],
   personaChats: 'with-owner-rules' | 'never',
   reach: 'only-these' | 'helpers-too',

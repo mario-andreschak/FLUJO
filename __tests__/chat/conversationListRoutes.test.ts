@@ -92,6 +92,20 @@ describe('deleting and bringing back', () => {
     expect(await listed()).toEqual(['chat-a', 'chat-b', 'chat-c']);
   });
 
+  it('can be undone while the deletion is still going on', async () => {
+    await saveChat(server, 'chat-a');
+    let goOn!: () => void;
+    const held = new Promise<void>(resolve => { goOn = resolve; });
+    const rename = fs.rename.bind(fs);
+    const moving = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => { await held; await rename(from, to); });
+    const deletion = remove({ ids: ['chat-a'] });
+    await waitUntil(() => moving.mock.calls.length > 0);
+    const back = call('conversations/restore', 'POST', { ids: ['chat-a'] });
+    goOn();
+    expect([(await deletion).status, (await back).status]).toEqual([200, 200]);
+    expect(await listed()).toEqual(['chat-a']);
+  });
+
   it.each([
     {}, { filter: {} }, { filter: null }, { filter: { agent: 'agent' } }, { filter: { view: 'everything' } },
     { filter: { view: 'active', stat: 'done' } }, { filter: { view: 'active', state: 'finished' } }, { filter: { view: 'active', from: '5' } },

@@ -4,18 +4,17 @@ import { clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { createLogger } from '@/utils/logger';
 import { stopStart } from './chatDelivery';
 import { holdMessages } from './chatOutbox';
+import { isConversationExecutionLocked } from './conversationExecutionLock';
 import { loadConversationFile } from './conversationFiles';
 import { FlowExecutor } from './FlowExecutor';
 import { isAnsweredByPersona } from './personaConversationOwnership';
 import { clearSteeringInbox } from './steeringInbox';
-import { stopConversationRun } from './stopConversationRun';
+import { endStandingPersonaRun, isUnderWay, stopConversationRun } from './stopConversationRun';
 import { clearPendingApprovals, listPendingToolCalls } from './toolApprovalRegistry';
 import { cancelAllToolCalls } from './toolCancelRegistry';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/stopChat');
-
-const UNDER_WAY = new Set<SharedState['status']>(['running', 'awaiting_tool_approval', 'paused_debug']);
 
 /** The work an agent with memory does in this chat, as its dispatcher knows it. */
 function attributedWork({ personaAttribution }: SharedState) {
@@ -27,6 +26,8 @@ export interface StopOutcome {
   status: number;
   body: { error?: string } & Record<string, unknown>;
 }
+
+const processed: StopOutcome = { status: 200, body: { success: true, message: 'Cancellation request processed.' } };
 
 /** Stop as the person means it: the work of this chat ends, whoever answers in it, and what waits to be sent waits on. */
 export async function stopChat(conversationId: string, requestId: string): Promise<StopOutcome> {
@@ -63,15 +64,15 @@ export async function stopChat(conversationId: string, requestId: string): Promi
     return { status: 409, body: { error: 'An anonymized Persona archive cannot be cancelled or resumed.' } };
   }
   if (isAnsweredByPersona(sharedState)) {
-    if (UNDER_WAY.has(sharedState.status) && !attributedWork(sharedState)) {
+    if (isUnderWay(sharedState) && !attributedWork(sharedState)) {
       return { status: 409, body: {
         error: 'Persona conversation attribution is incomplete; refusing an unfenced cancellation.',
       } };
     }
     const held = holdMessages(conversationId);
     const notBegun = stopStart(conversationId);
-    // These registries are process-local wake/abort aids only. Durable state
-    // finalization and Activity cancellation remain dispatcher-owned.
+    // These registries are process-local wake/abort aids only. The dispatcher
+    // ends the Activity, and the run it works on saves the state of the chat.
     clearSteeringInbox(conversationId);
     cancelAllToolCalls(conversationId);
     clearPendingQuestions(conversationId);
@@ -81,13 +82,18 @@ export async function stopChat(conversationId: string, requestId: string): Promi
     }
     await Promise.all([held, notBegun]);
     const now = FlowExecutor.conversationStates.get(conversationId) ?? sharedState;
-    const work = UNDER_WAY.has(now.status) ? attributedWork(now) : undefined;
-    if (!work) return { status: 200, body: { success: true, message: 'Cancellation request processed.' } };
-    const dispatch = await cancelPersonaFlowDispatch({
+    const work = isUnderWay(now) ? attributedWork(now) : undefined;
+    if (!work) return processed;
+    const cancelled = cancelPersonaFlowDispatch({
       ...work,
       conversationId,
       reason: 'Execution was cancelled by the user.',
     }, { waitForCompletion: true });
+    cancelled.catch(error => log.warn(`Could not end the Activity of chat ${conversationId}.`, error));
+    const isWorking = () => isConversationExecutionLocked(conversationId);
+    const dispatch = isWorking() ? await cancelled : undefined;
+    if (!isWorking()) await endStandingPersonaRun(conversationId);
+    if (!dispatch) return processed;
     return { status: dispatch.state === 'cancelled' ? 200 : 202, body: {
       success: true,
       message: 'Cancellation request processed.',
@@ -117,5 +123,5 @@ export async function stopChat(conversationId: string, requestId: string): Promi
   }
 
   // 5. Return success
-  return { status: 200, body: { success: true, message: 'Cancellation request processed.' } };
+  return processed;
 }

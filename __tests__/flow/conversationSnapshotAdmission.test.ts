@@ -6,7 +6,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as v8 from 'node:v8';
-import { withConversationSnapshot, loadItem, loadCollectionItem } from '@/utils/storage/backend';
+import { DamagedFileError, withConversationSnapshot, loadItem, loadCollectionItem } from '@/utils/storage/backend';
 import { assertCredentialStoreReady } from '@/utils/encryption/credentialMigrationState';
 import { StorageKey } from '@/shared/types/storage';
 import { getConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
@@ -48,8 +48,17 @@ it.each(['growth', 'replacement'] as const)('after %s between metadata and open 
 it('backs up actual corrupt JSON but never treats a consumer SyntaxError as corruption', async () => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
   await fs.writeFile(file(), '{broken');
+  const copies = async () => (await fs.readdir(path.dirname(file()))).filter(name => name.includes('.corrupted.'));
   await expect(withConversationSnapshot('snapshot', async value => value)).rejects.toThrow('Failed to parse JSON');
-  expect((await fs.readdir(path.dirname(file()))).filter(name => name.includes('.corrupted.'))).toHaveLength(1);
+  const [copy] = await copies();
+  await fs.writeFile(path.join(path.dirname(file()), copy), '{bro');
+  for (const read of [
+    () => withConversationSnapshot('snapshot', async value => value),
+    () => loadItem('conversations/snapshot' as StorageKey, undefined),
+    () => loadCollectionItem('conversations', 'snapshot', undefined),
+  ]) await expect(read()).rejects.toThrow(DamagedFileError);
+  expect(await copies()).toEqual([copy]);
+  expect(await fs.readFile(path.join(path.dirname(file()), copy), 'utf8')).toBe('{broken');
   await fs.writeFile(file(), '{}');
   await expect(withConversationSnapshot('snapshot', async () => { throw new SyntaxError('consumer'); })).rejects.toThrow('consumer');
   expect((await fs.readdir(path.dirname(file()))).filter(name => name.includes('.corrupted.'))).toHaveLength(1);

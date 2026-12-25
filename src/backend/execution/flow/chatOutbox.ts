@@ -53,8 +53,9 @@ export function entryOf({ clientId, text, files, when, state, acceptedAt }: Wait
   return { clientId, text, ...(files ? { files } : {}), when, state, acceptedAt };
 }
 
+/** What the person wrote and still waits. What an agent wrote is news in the talk, once it stands there. */
 export function outboxEntries(chat: string): OutboxEntry[] {
-  return outboxOf(chat)?.messages.map(entryOf) ?? [];
+  return outboxOf(chat)?.messages.filter(({ from }) => !from).map(entryOf) ?? [];
 }
 
 function tell(chat: string): void {
@@ -91,6 +92,7 @@ export async function holdMessages(chat: string): Promise<void> {
   if (known?.messages.length) known.held = true;
   try {
     await inOutboxLane(chat, async () => {
+      if (!known && !(await readOutbox(chat)).messages.length) return;
       const outbox = await openOutbox(chat);
       if (!outbox.messages.length) return;
       outbox.given.clear();

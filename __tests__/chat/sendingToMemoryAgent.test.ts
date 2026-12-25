@@ -1,4 +1,6 @@
 /** An agent with memory has an inbox of its own. Its chat takes messages in the same safe step as every other chat. */
+import { randomUUID } from 'node:crypto';
+import { promises as fs } from 'node:fs';
 import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';
 import type { StorageKey } from '@/shared/types/storage';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
@@ -9,22 +11,25 @@ jest.setTimeout(120_000);
 let flujo: RealChatServer;
 const policies = ['queue', 'related_only', 'allow_urgent'] as const;
 const setups = {} as Record<(typeof policies)[number], ChatSetup>;
+async function newJim(idempotencyKey: string, more: object = {}): Promise<ChatSetup> {
+  const { TEST_ROLE_VERSION_ID } = require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
+  const made = await fetch('/v1/personas', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Jim', roleVersionId: TEST_ROLE_VERSION_ID, idempotencyKey, ...more }),
+  });
+  const { persona } = await made.json() as { persona: { id: string; name: string } };
+  return { answerer: { kind: 'memory', id: persona.id, name: persona.name }, apps: [], level: 'never' };
+}
+
 beforeAll(async () => {
   flujo = await RealChatServer.start();
   const { passphrase, unlockPrivateFixtureInCurrentWorkspace } = require('../utils/privateProfileFixture') as typeof import('../utils/privateProfileFixture');
-  const { ensureTestRole, TEST_ROLE_VERSION_ID } = require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
+  const { ensureTestRole } = require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
   await unlockPrivateFixtureInCurrentWorkspace();
   flujo.passphrase = passphrase;
   await ensureTestRole();
-  for (const interruptionPolicy of policies) {
-    const made = await fetch('/v1/personas', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Jim', roleVersionId: TEST_ROLE_VERSION_ID, idempotencyKey: interruptionPolicy, interruptionPolicy }),
-    });
-    const { persona } = await made.json() as { persona: { id: string; name: string } };
-    setups[interruptionPolicy] = { answerer: { kind: 'memory', id: persona.id, name: persona.name }, apps: [], level: 'never' };
-  }
+  for (const interruptionPolicy of policies) setups[interruptionPolicy] = await newJim(interruptionPolicy, { interruptionPolicy });
 });
 afterEach(async () => {
   flujo.ai.finishAll();
@@ -187,6 +192,84 @@ it('Stop ends his work in the chat, and what waits stays', async () => {
   await isThinkingAbout('third for Jim');
   flujo.ai.finishAll();
   await isSaid('first', 'third', 'second');
+});
+
+it('Stop does not wait for a file that is read for him', async () => {
+  chat = 'stopped-while-reading';
+  setup = setups.queue;
+  flujo.ai.thinks = true;
+  const id = randomUUID();
+  const upload = await fetch(`/api/chat/attachments/${id}?${new URLSearchParams({ name: 'plan.txt', type: 'text/plain' })}`, { method: 'PUT', body: 'Dig the hole.' });
+  let goOn: () => void = () => undefined;
+  const isRead = new Promise<void>(resolve => { goOn = resolve; });
+  let isBeingRead = false;
+  const { readFile } = fs;
+  const reading = jest.spyOn(fs, 'readFile').mockImplementation((async (...args: Parameters<typeof readFile>) => {
+    if (String(args[0]).includes(chat) && String(args[0]).includes(id)) {
+      isBeingRead = true;
+      await isRead;
+    }
+    return readFile(...args);
+  }) as typeof readFile);
+  await send('first', { files: [await upload.json()] });
+  await waitUntil(() => isBeingRead, { waitingFor: 'the file to be read' });
+  await flujo.api().stopChat(chat, { messages: ['first'] });
+  expect(await waiting()).toEqual(['first waiting']);
+  await send('second');
+  await isThinkingAbout('second for Jim');
+  goOn();
+  flujo.ai.finishAll();
+  await isSaid('second', 'first');
+  reading.mockRestore();
+});
+
+describe('a question he asks', () => {
+  const matters = async () => (await flujo.api().needsYou()).matters.filter(matter => matter.chat === chat);
+  const isAsked = () => waitUntil(async () => (await matters()).length === 1, { waitingFor: 'the question of Jim' });
+  const ask = (id: string) => send(id, { text: `${id} of ${chat}` });
+  let questions = 0;
+
+  beforeEach(async () => {
+    questions += 1;
+    chat = `asked-by-jim-${questions}`;
+    setup = await newJim(chat, { coreFlowRef: 'agent' });
+    flujo.ai.thinks = true;
+    await ask('first');
+    await flujo.ai.goOn(`first of ${chat}`, [{ name: 'question', args: { questions: [{ prompt: 'Go on?', options: ['Yes'] }] } }]);
+    await isAsked();
+  });
+
+  it('is answered at once, and what waits behind it goes out', async () => {
+    await ask('second');
+    const [{ id }] = await matters();
+    await flujo.api().answerMatter(id, { action: 'answer', answers: [['Yes']] });
+    expect(await matters()).toEqual([]);
+    await flujo.ai.goOn('Yes');
+    await isThinkingAbout(`second of ${chat}`);
+    expect(await said()).toEqual(['first', 'second']);
+  });
+
+  const park = async () => {
+    flujo.part<typeof import('@/backend/execution/flow/runParking')>('backend/execution/flow/runParking').parkRun(chat);
+    await waitUntil(async () => (await dispatcher().listPersonaFlowDispatches(setup.answerer.id)).some(({ state }) => state === 'waiting'),
+      { waitingFor: 'Jim to be put aside' });
+  };
+  it.each([
+    ['while he waits', async () => undefined],
+    ['when he was put aside to save memory', park],
+    ['after a restart', () => flujo.restart()],
+    ['when he was put aside and FLUJO started again', async () => { await park(); await flujo.restart(); }],
+  ])('is over with Stop %s, and a new message goes on', async (_when, happens) => {
+    await happens();
+    await isAsked();
+    const { run } = await open();
+    await flujo.api().stopChat(chat, { ...(run ? { run: run.id } : {}), messages: [] });
+    expect(await matters()).toEqual([]);
+    expect((await open()).row).toMatchObject({ recovery: { classification: 'cancelled' } });
+    await ask('second');
+    await isThinkingAbout(`second of ${chat}`);
+    expect(await said()).toEqual(['first', 'second']);
+  });
 });
 
 it('gets the result of a workflow whose helpers work in a chat beside it', async () => {

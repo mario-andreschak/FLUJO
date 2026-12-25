@@ -11,17 +11,77 @@ import { repairDanglingToolCalls, appendRawForState } from '@/backend/execution/
 import { stopStart } from '@/backend/execution/flow/chatDelivery';
 import { holdMessages } from '@/backend/execution/flow/chatOutbox';
 import { clearSteeringInbox } from '@/backend/execution/flow/steeringInbox';
-import { commitRecoveryTransition } from '@/backend/execution/flow/recoveryCheckpoint';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { commitRecoveryTransition, setRecoveryTransition } from '@/backend/execution/flow/recoveryCheckpoint';
 import { syncHumanTaskEntry, updateHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { dropWaitingChildSteps } from '@/backend/services/humanTasks/dropHumanTask';
 import { delegatedHumanTasks } from '@/backend/execution/flow/humanTask';
 import { dropPendingInputs } from '@/backend/execution/flow/pendingInputs';
 import { stopWaitingRuns } from '@/backend/execution/flow/runParking';
 import { pauseChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
-import { isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
+import { changeAtRest } from '@/backend/execution/flow/conversationChange';
+import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/execution/flow/stopConversationRun');
+
+/** Somebody works in this chat, or stopped in the middle of the work. */
+export const isUnderWay = ({ status }: Pick<SharedState, 'status'>): boolean =>
+  status === 'running' || status === 'awaiting_tool_approval' || status === 'paused_debug';
+
+const STOPPED_BY_PERSON = {
+  failure: {
+    category: 'user_cancelled',
+    message: 'Execution was cancelled by the user.',
+    retryable: false,
+  },
+} as const;
+
+/** Nobody has to answer any more what this chat asked. Returns the helpers that asked. */
+const dropQuestions = (state: SharedState) => dropPendingInputs(state, 'The person stopped the run without an answer.');
+
+/**
+ * Ends work that nobody goes on with by itself: it waits for the person, stands in the debugger, or the FLUJO it ran in
+ * has ended.
+ */
+async function endStandingRun(state: SharedState, askingHelpers: ReturnType<typeof dropQuestions>): Promise<void> {
+  state.status = 'error';
+  state.pendingToolCalls = undefined;
+  state.lastResponse = { success: false, error: 'Execution cancelled by user.' };
+  // A cancelled run's Human step can no longer be answered, and a saved answer
+  // that was not used yet must never continue it.
+  const cancelledStep = state.humanTask;
+  state.humanTask = undefined;
+  if (cancelledStep) {
+    await syncHumanTaskEntry(() => updateHumanTaskEntry(cancelledStep.requestId, {
+      status: 'cancelled', finishedAt: new Date().toISOString(),
+    }), 'run cancelled');
+  }
+  // The same for the Human steps of sub-flows this run waited for.
+  dropWaitingChildSteps([...delegatedHumanTasks(state), ...askingHelpers], 'The run that waited for this step was stopped.');
+  state.debugMode = false;
+  state.debugPauseRequested = false;
+  state.resumesPausedRun = false;
+  state.debugPendingAction = undefined;
+  state.debugPendingToolCalls = undefined;
+  state.breakpoints = [];
+  state.lastBreakNodeId = undefined;
+}
+
+/**
+ * Stop in the chat of an agent with memory whose work stands still. No dispatcher runs it, so nobody else closes the
+ * chat. Its open tool calls get their result when the agent goes on.
+ */
+export async function endStandingPersonaRun(conversationId: string): Promise<void> {
+  await withConversationExecutionLock(conversationId, async () => {
+    const chat = await loadConversationState(conversationId, { throwOnReadError: true });
+    if (!chat || !isUnderWay(chat)) return;
+    await changeAtRest(conversationId, chat, () => {
+      setRecoveryTransition(chat, 'cancelled', { ...STOPPED_BY_PERSON, cancellationRequestedAt: Date.now() });
+      return endStandingRun(chat, dropQuestions(chat));
+    });
+  });
+}
 
 /**
  * Stop of a conversation that no Persona owns: the chat's Stop button
@@ -49,18 +109,13 @@ export async function stopConversationRun(
   // recovery metadata distinguishes this from provider/tool failure.
   log.info(`Persisting cancellation transition for conversation`, { requestId, conversationId });
   await commitRecoveryTransition(storageKey, sharedState, 'cancelled', {
-    failure: {
-      category: 'user_cancelled',
-      message: 'Execution was cancelled by the user.',
-      retryable: false,
-    },
-    cancellationRequestedAt: Date.now(),
+    ...STOPPED_BY_PERSON, cancellationRequestedAt: Date.now(),
   }, executionEventBus.emitterFor(conversationId));
   log.info(`Setting cancellation flag for conversation`, { requestId, conversationId });
   sharedState.isCancelled = true;
   if (endedBy === 'stop') void stopStart(conversationId);
   stopWaitingRuns(conversationId);
-  const askingHelpers = dropPendingInputs(sharedState, 'The person stopped the run without an answer.');
+  const askingHelpers = dropQuestions(sharedState);
   clearPendingQuestions(conversationId);
   clearPendingElicitations(conversationId);
 
@@ -100,20 +155,7 @@ export async function stopConversationRun(
     (sharedState.status === 'awaiting_tool_approval' || sharedState.status === 'paused_debug' || runEndedSilently);
   if (wasParked) {
     log.info(`Finalizing parked conversation on cancel`, { requestId, conversationId, parkedStatus: sharedState.status });
-    sharedState.status = 'error';
-    sharedState.pendingToolCalls = undefined;
-    sharedState.lastResponse = { success: false, error: 'Execution cancelled by user.' };
-    // A cancelled run's Human step can no longer be answered, and a saved answer
-    // that was not used yet must never continue it.
-    const cancelledStep = sharedState.humanTask;
-    sharedState.humanTask = undefined;
-    if (cancelledStep) {
-      await syncHumanTaskEntry(() => updateHumanTaskEntry(cancelledStep.requestId, {
-        status: 'cancelled', finishedAt: new Date().toISOString(),
-      }), 'run cancelled');
-    }
-    // The same for the Human steps of sub-flows this run waited for.
-    dropWaitingChildSteps([...delegatedHumanTasks(sharedState), ...askingHelpers], 'The run that waited for this step was stopped.');
+    await endStandingRun(sharedState, askingHelpers);
     // Issue #256: clearing pendingToolCalls leaves the paused assistant
     // tool_calls turn unanswered in the transcript, which every provider 400s
     // on when the conversation is later continued. Synthesize a cancellation
@@ -128,13 +170,6 @@ export async function stopConversationRun(
     } catch (repairError) {
       log.warn(`Failed to synthesize tool results on cancel; continuing`, { requestId, conversationId, repairError });
     }
-    sharedState.debugMode = false;
-    sharedState.debugPauseRequested = false;
-    sharedState.resumesPausedRun = false;
-    sharedState.debugPendingAction = undefined;
-    sharedState.debugPendingToolCalls = undefined;
-    sharedState.breakpoints = [];
-    sharedState.lastBreakNodeId = undefined;
   }
 
   await held;
