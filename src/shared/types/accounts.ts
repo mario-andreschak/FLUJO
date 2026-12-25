@@ -39,8 +39,6 @@ export const AUDIT_ROTATE_BYTES = 10 * 1024 * 1024;
 /** Role of a person in the whole installation. */
 export const INSTALLATION_ROLES = ['admin', 'member'] as const;
 export type InstallationRole = typeof INSTALLATION_ROLES[number];
-/** A new person is a member without host access until an admin decides otherwise. */
-export const DEFAULT_INSTALLATION_ROLE: InstallationRole = 'member';
 
 /**
  * Role of a person inside one team (Tier 1, #575).
@@ -190,7 +188,6 @@ export const teamMemberSchema = z.object({
   role: z.enum(TEAM_ROLES),
   state: z.enum(TEAM_MEMBER_STATES),
 }).strict();
-export type TeamMember = z.infer<typeof teamMemberSchema>;
 
 /**
  * A team (Tier 1, #575). `generation` goes up when a member is removed or a
@@ -315,7 +312,6 @@ export const AUDIT_ACTIONS = [
   /** Something was copied from one workspace into another (#575). Never with the secret values. */
   'item-copied',
 ] as const;
-export type AuditAction = typeof AUDIT_ACTIONS[number];
 
 /** One line of `audit.jsonl`. Details are short facts, never passwords, tokens or secrets. */
 export const auditEventSchema = z.object({

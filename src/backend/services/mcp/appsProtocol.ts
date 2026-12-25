@@ -3,9 +3,6 @@ import type { MCPToolResponse } from '@/shared/types/mcp';
 /** Stable MCP Apps extension identifier (spec revision 2026-01-26). */
 export const MCP_APPS_EXTENSION_ID = 'io.modelcontextprotocol/ui';
 
-/** Stable MCP Apps protocol revision implemented by the host and built-in Views. */
-export const MCP_APPS_PROTOCOL_VERSION = '2026-01-26';
-
 /** HTML resource type FLUJO can render for an opted-in MCP Apps server. */
 export const MCP_APP_RESOURCE_MIME_TYPE = 'text/html;profile=mcp-app';
 

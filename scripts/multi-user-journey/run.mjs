@@ -6,8 +6,8 @@
 //     and two browser steps (sign in; open the other person's workspace link).
 //  2. Two browsers at once, through the screens only: Anna turns on sign-in and adds Ben; Ben signs
 //     in and gets his own workspace; Anna makes a team with a team workspace and an agent in it; both open the agent and see that the
-//     other is editing it; Ben saves first, Anna gets "Someone else saved first" and saves hers
-//     anyway; the change history names both and restores Ben's version; Ben copies his own agent
+//     other is there too; both change it and both changes stay; the change history names both
+//     and restores Ben's version; Ben copies his own agent
 //     into the team and asks FLUJO in a chat what is in it; he presses every button his pages offer
 //     and none ends in a refusal. While he is writing, Anna makes him a viewer, takes him out of the
 //     team and turns him off: he reads what happened, and his text is saved once he may again. As a

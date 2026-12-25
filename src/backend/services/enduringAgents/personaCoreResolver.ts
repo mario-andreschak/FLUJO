@@ -122,7 +122,7 @@ export async function resolvePersonaCoreRevision(
     const coreFlowRef = authoredCoreFlowRef(persona);
     if (!coreFlowRef) return active;
 
-    const authoredFlow = await flowService.getFlow(coreFlowRef);
+    const authoredFlow = (await flowService.readFlowExecutionSnapshot(coreFlowRef))?.flow;
     if (!authoredFlow) {
       throw new PersonaCoreResolutionError(
         `Persona Core Flow ${JSON.stringify(coreFlowRef)} no longer exists.`,

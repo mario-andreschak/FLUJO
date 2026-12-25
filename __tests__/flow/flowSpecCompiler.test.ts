@@ -147,7 +147,6 @@ describe('compileFlowSpec — happy path', () => {
       subflowId: 'flow-1',
       inputMode: 'latest-message',
       outputMode: 'final-only',
-      resultPresentation: 'separate',
     });
   });
 
@@ -491,32 +490,24 @@ describe('compileFlowSpec — subflow resolution', () => {
     });
   });
 
-  it('always defaults Subflow results to separate while session defaults remain opt-in', () => {
+  it('leaves session defaults opt-in', () => {
     const legacy = compileFlowSpec(subflowSpec('flow-1'), context).flow!
       .nodes.find((node) => node.type === 'subflow')!.data.properties!;
-    expect(legacy.resultPresentation).toBe('separate');
     expect(legacy).not.toHaveProperty('sessionScope');
 
     const authored = compileFlowSpec(subflowSpec('flow-1'), context, {
       newSubflowDefaults: true,
     }).flow!.nodes.find((node) => node.type === 'subflow')!.data.properties!;
-    expect(authored).toEqual(expect.objectContaining({
-      resultPresentation: 'separate',
-      sessionScope: 'per-key',
-    }));
+    expect(authored.sessionScope).toBe('per-key');
   });
 
-  it('honors explicit legacy-mode opt-outs when new defaults are enabled', () => {
+  it('honors an explicit session scope when new defaults are enabled', () => {
     const spec = subflowSpec('flow-1');
-    Object.assign(spec.nodes[1], {
-      resultPresentation: 'joined',
-      sessionScope: 'per-visit',
-    });
+    Object.assign(spec.nodes[1], { sessionScope: 'per-visit' });
 
     const properties = compileFlowSpec(spec, context, {
       newSubflowDefaults: true,
     }).flow!.nodes.find((node) => node.type === 'subflow')!.data.properties!;
-    expect(properties).not.toHaveProperty('resultPresentation');
     expect(properties.sessionScope).toBe('per-visit');
   });
 
@@ -1343,8 +1334,8 @@ describe('compileFlowSpec — map-over-list (Tier 2a)', () => {
     expect(gate.data.properties!.subflowId).toBe('flow-tests');
     expect(gate.data.properties!.mapOverList).toBe(true);
     expect(gate.data.properties!.itemSplit).toBe('lines');
-    expect(gate.data.properties!.sequential).toBe(true);
-    expect(gate.data.properties!.concurrencyLimit).toBe(3);
+    expect(gate.data.properties).not.toHaveProperty('sequential');
+    expect(gate.data.properties!.concurrencyLimit).toBe(1);
     expect(gate.data.properties!.joinSeparator).toBe('\n--\n');
     expect(gate.data.properties!.errorStrategy).toBe('fail-fast');
     expect(gate.data.properties).not.toHaveProperty('parallelSubflowIds');
@@ -1544,23 +1535,6 @@ describe('compileFlowSpec — dynamic fan-out (parallelFlowsVariable, issue #130
   });
 });
 
-describe('compileFlowSpec — agentic fan-out (allowCallerFanout, issue #130 Phase 4)', () => {
-  it('compiles allowCallerFanout onto the subflow node properties', () => {
-    const { flow, errorCount } = compileFlowSpec(
-      subflowWrap({ flow: 'Summarizer', allowCallerFanout: true }),
-      parallelContext
-    );
-    expect(errorCount).toBe(0);
-    const gate = flow!.nodes.find((n) => n.type === 'subflow')!;
-    expect(gate.data.properties!.allowCallerFanout).toBe(true);
-  });
-
-  it('omits allowCallerFanout when not set (default false)', () => {
-    const { flow } = compileFlowSpec(subflowWrap({ flow: 'Summarizer' }), parallelContext);
-    const gate = flow!.nodes.find((n) => n.type === 'subflow')!;
-    expect(gate.data.properties).not.toHaveProperty('allowCallerFanout');
-  });
-});
 
 // ---------------------------------------------------------------------------
 // keepPills option (issue #264)

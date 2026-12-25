@@ -1,6 +1,6 @@
 import { MASKED_API_KEY, MASKED_STRING } from '@/shared/types/constants';
 import type { EnvVarValue } from '@/shared/types/mcp';
-import { isSecretEnvVar } from '@/utils/shared';
+import { isSecretEnvVar } from '@/utils/shared/common';
 import { isSecretHeaderKey } from '@/utils/shared/common';
 
 export type Values = Record<string, EnvVarValue>;

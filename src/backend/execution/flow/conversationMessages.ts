@@ -69,13 +69,32 @@ export function upsertMessagesById(messages: readonly FlujoChatMessage[], update
   return updated;
 }
 
-/** The last words of an AI that did not call a tool with them. */
-export function latestAssistantText(messages: readonly FlujoChatMessage[]): string {
-  for (let index = messages.length - 1; index >= 0; index--) {
-    const message = messages[index];
-    if (message.role !== 'assistant' || message.tool_calls?.length) continue;
-    const text = messageText(message.content).trim();
-    if (text) return text;
-  }
-  return '';
+/** The answer whose last message is the one at `end`: a step whose helpers did several jobs writes one message per job. */
+export function answerEndingAt(messages: readonly FlujoChatMessage[], end: number): FlujoChatMessage[] {
+  let start = end;
+  while (start > 0 && (messages[start - 1].subflowResult?.laneIndex ?? Infinity) < (messages[start].subflowResult?.laneIndex ?? 0)) start--;
+  return messages.slice(start, end + 1);
 }
+
+/** The last answer that fits, as one message with the texts and files of all its jobs. */
+export function latestAnswer(
+  messages: readonly FlujoChatMessage[],
+  fits: (message: FlujoChatMessage) => unknown = () => true,
+): FlujoChatMessage | undefined {
+  const answer = answerEndingAt(messages, messages.findLastIndex(fits));
+  if (answer.length < 2) return answer[0];
+  const media = answer.flatMap(message => message.media ?? []);
+  return {
+    ...answer[answer.length - 1],
+    content: answer.map(({ content }) => messageText(content)).join('\n\n'),
+    media: media.length ? media : undefined,
+  } as FlujoChatMessage;
+}
+
+export const latestAssistantMedia = (messages: readonly FlujoChatMessage[]) =>
+  latestAnswer(messages, ({ role, media }) => role === 'assistant' && media?.length)?.media;
+
+/** The last words of an AI that did not call a tool with them. */
+export const latestAssistantText = (messages: readonly FlujoChatMessage[]): string =>
+  messageText(latestAnswer(messages, message => message.role === 'assistant' && !message.tool_calls?.length
+    && messageText(message.content).trim())?.content).trim();

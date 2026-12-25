@@ -373,26 +373,6 @@ export async function loadKvSnapshot(scope: KvScopeId): Promise<Record<string, s
   return Object.fromEntries((await listKv(scope)).map(entry => [entry.name, entry.value]));
 }
 
-/** All board ids that exist on disk (for UI/inspection). */
-export async function listKvScopes(): Promise<string[]> {
-  try {
-    const dirents = await fs.readdir(kvStoreDir(), { withFileTypes: true });
-    return dirents.filter(d => d.isDirectory() && SAFE_ID.test(d.name)).map(d => d.name);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
-}
-
-/** Every live entry across every board (newest-updated first). For inspection. */
-export async function listAllKv(): Promise<KvEntry[]> {
-  const scopes = await listKvScopes();
-  const all: KvEntry[] = [];
-  for (const scope of scopes) all.push(...await listKv(scope));
-  all.sort((a, b) => b.updatedAt - a.updatedAt);
-  return all;
-}
-
 /** Test seam: point the store at a temp directory. Returns the previous dir. */
 export function _setKvStoreDirForTests(dir: string): string {
   const previous = kvStoreDir();

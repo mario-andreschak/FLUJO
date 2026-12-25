@@ -32,11 +32,6 @@ export interface ProviderHttpResponse {
 
 const unknownOutcome = new WeakSet<object>();
 
-/** True for a failure after which the provider may or may not have done what was asked. */
-export function isUnknownOutcome(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && unknownOutcome.has(error);
-}
-
 export function markUnknownOutcome<T extends object>(error: T): T {
   unknownOutcome.add(error);
   return error;

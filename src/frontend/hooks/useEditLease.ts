@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useInterval } from './timing';
 import { useMay } from '@/frontend/access/rights';
 import {
-  clearEditBase, isMultiUserMode, releaseEditLease, setEditBase, takeEditLease,
+  isMultiUserMode, releaseEditLease, takeEditLease,
   type OtherEditor, type SharedItemKind,
 } from '@/frontend/services/sharedItems';
 
@@ -13,11 +13,9 @@ export interface EditLeaseView {
   readonly enabled: boolean;
   /** Other people with the same item open right now. */
   readonly others: readonly OtherEditor[];
-  /** The item's version when the editor opened. */
-  readonly revision: string | null;
 }
 
-const OFF: EditLeaseView = Object.freeze({ enabled: false, others: [], revision: null });
+const OFF: EditLeaseView = Object.freeze({ enabled: false, others: [] });
 
 interface HeldLease extends EditLeaseView {
   readonly key: string;
@@ -32,15 +30,8 @@ interface HeldLease extends EditLeaseView {
  *
  * With multi-user mode off it only asks the (cached) mode once and nothing
  * else: no lease request is made and it returns `enabled: false`.
- *
- * `registerBase` (default for models and MCP servers) remembers the version
- * the editor opened, so its save can say which version it started from.
- * Flows carry their own version (`updatedAt`), so the flow builder registers
- * that instead.
  */
-export function useEditLease(kind: SharedItemKind, id: string | null | undefined, active: boolean,
-  options: { registerBase?: boolean } = {}): EditLeaseView {
-  const registerBase = options.registerBase ?? kind !== 'flow';
+export function useEditLease(kind: SharedItemKind, id: string | null | undefined, active: boolean): EditLeaseView {
   const mayEdit = useMay('edit');
   const target = active && id ? id : null;
   const key = target ? `${kind}\u0000${target}` : null;
@@ -55,8 +46,7 @@ export function useEditLease(kind: SharedItemKind, id: string | null | undefined
       const answer = await takeEditLease(kind, target, controller.signal);
       if (controller.signal.aborted || !answer?.enabled) return;
       opened = true;
-      if (registerBase && answer.revision) setEditBase(kind, target, answer.revision);
-      setHeld({ key, enabled: true, others: answer.others, revision: answer.revision, renewInMs: answer.renewInMs });
+      setHeld({ key, enabled: true, others: answer.others, renewInMs: answer.renewInMs });
     });
     const onPageHide = () => {
       if (opened) releaseEditLease(kind, target);
@@ -66,9 +56,8 @@ export function useEditLease(kind: SharedItemKind, id: string | null | undefined
       controller.abort();
       window.removeEventListener('pagehide', onPageHide);
       if (opened) releaseEditLease(kind, target);
-      if (registerBase) clearEditBase(kind, target);
     };
-  }, [kind, target, key, registerBase, mayEdit]);
+  }, [kind, target, key, mayEdit]);
 
   const current = held && held.key === key ? held : null;
 
@@ -80,5 +69,5 @@ export function useEditLease(kind: SharedItemKind, id: string | null | undefined
     });
   }, current ? current.renewInMs : null);
 
-  return current ? { enabled: true, others: current.others, revision: current.revision } : OFF;
+  return current ? { enabled: true, others: current.others } : OFF;
 }

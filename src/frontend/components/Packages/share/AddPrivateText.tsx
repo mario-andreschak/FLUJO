@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
-import { Loaded, useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { CutText, Field, Fold, ItemRow, LongList, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getPackageService, type PackageSelection } from '@/frontend/services/packages';
@@ -11,7 +12,7 @@ import { buildManualProposal, SECRET_KINDS, type SecretKind, type SecretProposal
 /** The texts of what is shared, to choose the private one from. */
 function TextsToChoose({ selection, onChoose }: { selection: PackageSelection; onChoose: (text: string) => void }) {
   const { t } = useI18n();
-  const all = useLoaded(useMemo(() => () => getPackageService().scanTargets(selection), [selection]), 'texts');
+  const all = useReading(JSON.stringify(selection), () => getPackageService().scanTargets(selection));
   const [search, setSearch] = useState('');
   const words = search.trim().toLowerCase();
   return (

@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from 'react';
 import { useMay } from '@/frontend/access/rights';
-import { useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import { checkServerUpdates, fetchUpdateCommitsPreview, invalidateUpdateCache } from '@/frontend/components/mcp/MCPServerManager/utils/serverUpdates';
 import type { AppConfig } from './appFacts';
 
@@ -21,11 +21,11 @@ const downloadedFolder = (app: AppConfig) => app.transport === 'stdio' && app.so
 export function useAppUpdate(app: AppConfig, isInstalling: boolean) {
   const mayRenew = useMay('host');
   const folder = mayRenew ? downloadedFolder(app) : null;
-  const found = useLoaded(findUpdate, folder);
+  const found = useReading(folder, findUpdate);
   const { readAgain } = found;
   const lookAgain = useCallback(() => {
     if (folder) invalidateUpdateCache(folder);
-    readAgain();
+    void readAgain();
   }, [folder, readAgain]);
   useEffect(() => isInstalling ? lookAgain : undefined, [isInstalling, lookAgain]);
   return { folder, found, lookAgain };

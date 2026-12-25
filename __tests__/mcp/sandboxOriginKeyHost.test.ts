@@ -353,7 +353,6 @@ describe('singleton listener token/hostname isolation', () => {
       const readiness = await sandbox.ensureSandboxForOriginKey('');
       expect(appA).toBeDefined();
       expect(readiness).toBeDefined();
-      expect(sandbox.getSandboxServerStatus()).toBe('listening');
       expect((await get(
         port,
         '192.168.1.20',

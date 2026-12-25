@@ -8,7 +8,7 @@ import UsageSignalNotice from '@/frontend/components/UsageSignalNotice';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTour } from '@/frontend/contexts/TourContext';
 import { useSetupServices } from './services';
-import { useLoaded } from './useLoaded';
+import { useReading } from '@/frontend/hooks/useReading';
 
 /** What matters for the whole installation, for those who can settle it. Each stands here until then. */
 export function Notices() {
@@ -18,7 +18,7 @@ export function Notices() {
   const maySetPassword = useMay('admin');
   const showsNews = mayRunFlujo && !isActive && !isBigTutorialActive;
   const services = useSetupServices();
-  const keysHaveNoPassword = useLoaded(services.keysHaveNoPassword, 'password').value;
+  const keysHaveNoPassword = useReading('password', services.keysHaveNoPassword).value;
 
   return (
     <>

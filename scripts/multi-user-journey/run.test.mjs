@@ -36,8 +36,7 @@ test('every text the journey looks for is one the app shows', () => {
   const catalogs = readdirSync(new URL('i18n/catalogs/', frontend)).map((file) => `i18n/catalogs/${file}`);
   const texts = ['i18n/messages.ts', ...catalogs].flatMap((file) => [...readFileSync(new URL(file, frontend), 'utf8').matchAll(/["'][\w.]+["']: \[(["'])((?:\\.|(?!\1).)*)\1/g)].map((match) => match[2]));
   assert.ok(texts.length > 1_000, 'the English texts of the app were read');
-  const editing = readFileSync(new URL('components/shared/sharedEditing/EditingNotice.tsx', frontend), 'utf8').match(/\} (editing this too\.)/)?.[1];
-  const shown = [...texts.map((text) => text.replaceAll("\\'", "'").replace(/\{[^{}]+\}/g, '•')), `• is ${editing}`];
+  const shown = texts.map((text) => text.replaceAll("\\'", "'").replace(/\{[^{}]+\}/g, '•'));
   const people = journeyPeople('abc123');
   const stages = teamStages(people).flatMap((stage) => stepsOf(stage).flat().map((step) => ({ id: stage.id, step })));
   const typed = [...Object.values(people).flatMap((value) => (typeof value === 'string' ? [value] : Object.values(value))),

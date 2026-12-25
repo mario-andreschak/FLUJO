@@ -53,8 +53,6 @@ const MaintenanceOutputSchema = z.object({
   memories: z.array(MemoryMaintenanceProposalSchema),
 }).strict();
 
-export type MemoryMaintenanceProposal = z.infer<typeof MemoryMaintenanceProposalSchema>;
-
 export const MEMORY_MAINTENANCE_RESULT_STATUSES = [
   'saved',
   'no_proposals',

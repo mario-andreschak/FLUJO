@@ -8,7 +8,7 @@
  * runs in the Node.js runtime.
  */
 import { createLogger, LOG_LEVEL } from '@/utils/logger';
-import { ensureWorkspaceLayoutReady } from '@/backend/services/workspace/migration';
+import { migrateWorkspaceLayout } from '@/backend/services/workspace/migration';
 import { waitForWorkspaceLayoutReady } from '@/backend/services/workspace/layoutReadiness';
 import { assertWorkerStartup } from '@/backend/services/security/ownerStartup';
 
@@ -60,7 +60,7 @@ export async function initializeNodeRuntime(): Promise<void> {
   // been hashed. The shell and the installation-wide readiness endpoint may be
   // served during migration; every data-bearing route still awaits this exact
   // promise through withWorkspaceContext().
-  void ensureWorkspaceLayoutReady().catch(() => undefined);
+  void migrateWorkspaceLayout().catch(() => undefined);
 
   // A failed preparation is tried again on its own (#1452); the startup sweep
   // waits for the attempt that succeeds instead of giving up with the first.

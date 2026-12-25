@@ -18,7 +18,7 @@ import { promises as fs } from 'fs';
 import type { MachineChangeView } from '@/shared/types/fleet';
 import { Flow } from '@/shared/types/flow';
 import { FlowSnapshotSchema } from '@/shared/types/enduringAgent';
-import { withSavedSessionScopes } from '@/shared/utils/subflowSessions';
+import { inTodaysForm } from '@/shared/utils/savedAgentForm';
 import {
   saveCollectionItem,
   loadCollectionItem,
@@ -136,7 +136,7 @@ export async function listFlowVersions(flowId: string): Promise<FlowVersionSumma
       ...(r.changedBy ? { changedBy: r.changedBy } : {}),
       ...(r.person ? { person: r.person } : {}),
       ...(r.flow?.updatedAt ? { madeAt: r.flow.updatedAt } : {}),
-      ...(r.flow && versions[index + 1]?.flow ? { difference: flowDifference(versions[index + 1].flow, r.flow) } : {}),
+      ...(r.flow && versions[index + 1]?.flow ? { difference: flowDifference(inTodaysForm(versions[index + 1].flow), inTodaysForm(r.flow)) } : {}),
     }));
 }
 
@@ -148,7 +148,7 @@ export async function getFlowVersion(flowId: string, versionId: string): Promise
       null,
     );
     return record
-      ? { ...record, flow: withSavedSessionScopes(FlowSnapshotSchema.parse(record.flow)) }
+      ? { ...record, flow: inTodaysForm(FlowSnapshotSchema.parse(record.flow)) }
       : null;
   } catch (error) {
     log.debug(`getFlowVersion: could not load ${flowId}/${versionId}`, error);

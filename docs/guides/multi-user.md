@@ -71,10 +71,9 @@ People → Teams**; the admin and the team's owners then add people.
   copy it, and it is saved by itself if they are let in again. The same holds
   when a sign-in ends: after signing in again on the same page, the work goes on.
 - **Two people editing.** When someone else has the same flow, model or MCP
-  server open, the editor says so ("Anna is editing this too"). If they save
-  first, your save is not lost and does not overwrite theirs silently: FLUJO
-  explains what happened and offers to load their version, compare the two, or
-  save yours over theirs.
+  server open, the page says so ("Also here: Anna"). Each save sends only what
+  you changed, so changes to different settings both stay. For the same setting
+  the last change counts.
 - **Change history.** Every change to a flow, model or MCP server in a team
   workspace is recorded with who made it and when, and any older version can be
   restored. The history of a deleted one stays as long as the trash can bring

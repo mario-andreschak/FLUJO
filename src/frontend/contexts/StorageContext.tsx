@@ -23,7 +23,6 @@ interface StorageContextType {
   setKey: (key: string) => Promise<void>;
   changeKey: (oldKey: string, newKey: string) => Promise<boolean>;
   verifyKey: (key: string) => Promise<boolean>;
-  isEncryptionInitialized: () => Promise<boolean>;
   globalEnvVars: Record<string, { value: string, metadata: { isSecret: boolean } }>;
   /**
    * Saves `vars` and removes `changes.removed` in one write. `changes.renames` maps a new name to the
@@ -33,9 +32,6 @@ interface StorageContextType {
     vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>,
     changes?: { removed?: string[]; renames?: Record<string, string> },
   ) => Promise<void>;
-  deleteGlobalEnvVar: (key: string) => Promise<void>;
-  encryptValue: (value: string, password?: string) => Promise<string | null>;
-  decryptValue: (encryptedValue: string, password?: string) => Promise<string | null>;
   isLoading: boolean; // Loading state
   settings: Settings; // Application settings
   /**
@@ -64,12 +60,8 @@ const StorageContext = createContext<StorageContextType>({
   setKey: async () => {},
   changeKey: async () => false,
   verifyKey: async () => false,
-  isEncryptionInitialized: async () => false,
   globalEnvVars: {} as Record<string, { value: string, metadata: { isSecret: boolean } }>,
   setGlobalEnvVars: async () => {},
-  deleteGlobalEnvVar: async () => {},
-  encryptValue: async () => null,
-  decryptValue: async () => null,
   isLoading: true,
   settings: createDefaultSettings(),
   settingsHydrated: false,
@@ -317,69 +309,6 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     loadData();
   }, [isEncryptionInitialized, loadSettings]);
 
-  const encryptValue = useCallback(async (value: string, password?: string): Promise<string | null> => {
-    log.debug('encryptValue: Entering method');
-    try {
-      // Check if we have a token in session storage (from authentication)
-      const sessionToken = typeof window !== 'undefined'
-        ? sessionStorage.getItem(encryptionSessionStorageKey('encryption_token'))
-        : null;
-      // Check if we have a password in session storage (legacy support)
-      const sessionPassword = typeof window !== 'undefined'
-        ? sessionStorage.getItem(encryptionSessionStorageKey('encryption_key'))
-        : null;
-      
-      // Prepare the request body
-      const requestBody: {
-        action: 'encrypt';
-        data: string;
-        token?: string;
-        password?: string;
-      } = {
-        action: 'encrypt',
-        data: value
-      };
-      
-      // Use token first, then provided password, then session password
-      if (sessionToken) {
-        requestBody.token = sessionToken;
-      } else if (password) {
-        requestBody.password = password;
-      } else if (sessionPassword) {
-        requestBody.password = sessionPassword;
-      }
-      
-      // Use the secure server-side API for encryption
-      const response = await fetch('/api/encryption/secure', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(requestBody),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to encrypt value');
-      }
-
-      const data = await response.json();
-      return data.result;
-    } catch (error) {
-      log.warn('encryptValue: Failed to encrypt value:', error);
-      return null;
-    }
-  }, []);
-
-  // This method is deprecated and should not be used
-  // Decryption should only happen on the backend
-  const decryptValue = useCallback(async (encryptedValue: string, password?: string): Promise<string | null> => {
-    log.debug('decryptValue: Entering method - THIS METHOD IS DEPRECATED');
-    log.warn('decryptValue: Frontend decryption is deprecated for security reasons');
-    
-    // For backward compatibility, return null instead of throwing an error
-    return null;
-  }, []);
-
   const setGlobalEnvVars = useCallback(async (
     vars: Record<string, { value: string, metadata: { isSecret: boolean } } | string>,
     { removed = [], renames = {} }: { removed?: string[]; renames?: Record<string, string> } = {},
@@ -437,24 +366,6 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [isEncryptionInitialized]);
 
-  const deleteGlobalEnvVar = useCallback(async (key: string) => {
-    log.debug(`deleteGlobalEnvVar: Deleting environment variable: ${key}`);
-    try {
-      // Use the server-side API to delete the environment variable
-      await changeSharedValues({ action: 'delete', key });
-
-      // Update the local state by removing the variable
-      setGlobalEnvVarsState(prev => {
-        const updated = { ...prev };
-        delete updated[key];
-        return updated;
-      });
-    } catch (error) {
-      log.error('deleteGlobalEnvVar: Error deleting environment variable:', error);
-      throw error;
-    }
-  }, []);
-  
   const earlierSaves = useRef<Promise<unknown>>(Promise.resolve());
   const updateSettings = useCallback((change: (current: Settings) => Settings) => {
     const save = earlierSaves.current.then(async () => {
@@ -475,12 +386,8 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setKey,
         changeKey,
         verifyKey,
-        isEncryptionInitialized,
         globalEnvVars,
         setGlobalEnvVars,
-        deleteGlobalEnvVar,
-        encryptValue,
-        decryptValue,
         isLoading: !isHydrated,
         settings,
         settingsHydrated,

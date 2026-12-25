@@ -96,7 +96,6 @@ describe('flow assistance', () => {
     expect(agentNode?.data.properties).toEqual(expect.objectContaining({
       inputMode: 'isolated',
       outputMode: 'final-only',
-      resultPresentation: 'separate',
       sessionScope: 'per-key',
     }));
     expect(once.edges.find((edge) => edge.target === agentNode?.id)?.data).toEqual(expect.objectContaining({
@@ -140,7 +139,6 @@ describe('flow assistance', () => {
       outputMode: 'final-only',
     }));
     expect(props).not.toHaveProperty('allowCallerPrompt');
-    expect(props).not.toHaveProperty('allowCallerFanout');
     expect(props?.promptTemplate).toBeUndefined();
   });
 

@@ -6,7 +6,7 @@ import SchemaParamsForm from '@/frontend/components/shared/SchemaParamsForm';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useIsLookOnly } from '@/frontend/access/LookOnly';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useAnswer } from '@/frontend/hooks/useAnswer';
+import { useReading } from '@/frontend/hooks/useReading';
 import { mcpService } from '@/frontend/services/mcp';
 import type { McpPollTriggerConfig } from '@/shared/types/plannedExecution';
 import { intervalMsToCron } from '@/utils/shared/cron';
@@ -63,8 +63,8 @@ export default function AppChangeStart({ config, onChange }: AppChangeStartProps
   const { t } = useI18n();
   const isLookOnly = useIsLookOnly();
   const { serverName, toolName } = config;
-  const offer = useAnswer(serverName || undefined, () => toolsOf(serverName));
-  const tools = offer.answer;
+  const offer = useReading(serverName ? `tools of ${serverName}` : null, () => toolsOf(serverName));
+  const tools = offer.value;
   const tool = tools?.find(({ name }) => name === toolName);
 
   return (
@@ -72,9 +72,9 @@ export default function AppChangeStart({ config, onChange }: AppChangeStartProps
       <AppField app={serverName} offer={offer} onPick={app => onChange({ ...config, serverName: app, toolName: '', args: {} })} />
       <Autocomplete
         disabled={!serverName || isLookOnly}
-        loading={!tools && !offer.isFailed}
+        loading={!tools && !offer.failure}
         loadingText={t('common.loading')}
-        noOptionsText={t(offer.isFailed ? 'automations.plan.notRead' : 'ui.list.nothingFound')}
+        noOptionsText={t(offer.failure ? 'automations.plan.notRead' : 'ui.list.nothingFound')}
         options={tools?.map(({ name }) => name) ?? []}
         value={toolName || null}
         onChange={(_event, picked) => onChange({ ...config, toolName: picked ?? '', args: {} })}

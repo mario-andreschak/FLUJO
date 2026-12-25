@@ -29,9 +29,9 @@ test('a script that uses a command before it names PowerShell\'s own modules is 
 });
 
 test('every PowerShell script FLUJO starts looks for commands only among PowerShell\'s own modules, or it can take over 20 seconds', () => {
-  // The terminal runs the person's own commands, which may need any module. The memory check is compared letter by letter with a recorded one.
+  // The terminal runs the person's own commands, which may need any module.
   const files = execFileSync('git', ['ls-files', 'src', 'bin', 'desktop', 'mcp-servers', 'scripts'], { cwd: ROOT, encoding: 'utf8', maxBuffer: Infinity })
-    .split('\n').filter((file) => /\.(ts|tsx|mjs|cjs|js)$/.test(file) && !/\.test\.|network-guard|mcp-servers\/bash\/src\/tools\.ts/.test(file));
+    .split('\n').filter((file) => /\.(ts|tsx|mjs|cjs|js)$/.test(file) && !/\.test\.|mcp-servers\/bash\/src\/tools\.ts/.test(file));
   const found = files.flatMap((file) => {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
     return /powershell(\.exe)?['"`]/i.test(source) ? unprepared(source).map((line) => `${file}: ${line.trim().slice(0, 120)}`) : [];

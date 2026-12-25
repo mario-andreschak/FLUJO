@@ -7,7 +7,8 @@ import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { useSetupServices } from './services';
-import { Loaded, useLoaded } from './useLoaded';
+import { Loaded } from '@/frontend/components/shared/Loaded';
+import { useReading } from '@/frontend/hooks/useReading';
 import styles from './Setup.module.css';
 
 type Apps = ChatSetup['apps'];
@@ -16,7 +17,7 @@ type Apps = ChatSetup['apps'];
 export function useAppsText(apps: Apps): string | undefined {
   const { t, tp, formatList } = useI18n();
   const services = useSetupServices();
-  const connected = useLoaded(services.apps, apps.length ? 'apps' : null).value;
+  const connected = useReading(apps.length ? 'apps' : null, services.apps).value;
   if (!apps.length) return undefined;
   return formatList(apps.map(({ server, tools }) => {
     const name = connected?.find(app => app.server === server)?.name ?? server;
@@ -33,7 +34,7 @@ function ToolsButton({ server, name, tools, onOpen }: {
 }) {
   const { t, tp } = useI18n();
   const services = useSetupServices();
-  const offered = useLoaded(services.toolsOf, tools ? server : null).value;
+  const offered = useReading(tools ? server : null, services.toolsOf).value;
   const count = offered ? offered.filter(tool => tools?.includes(tool.name)).length : tools?.length;
   return (
     <QuietButton
@@ -55,7 +56,7 @@ export function AppsChooser({ apps, help, onChange, onTools }: {
 }) {
   const { t } = useI18n();
   const services = useSetupServices();
-  const loaded = useLoaded(services.apps, 'apps');
+  const loaded = useReading('apps', services.apps);
   const [before] = useState(apps);
 
   return (
@@ -107,7 +108,7 @@ export function ToolsChooser({ server, apps, onChange }: {
 }) {
   const { t } = useI18n();
   const services = useSetupServices();
-  const loaded = useLoaded(services.toolsOf, server);
+  const loaded = useReading(server, services.toolsOf);
   const chosen = apps.find(app => app.server === server)?.tools;
   const isChosen = (name: string) => chosen === undefined || chosen.includes(name);
   const change = (tools: string[] | undefined) =>
