@@ -5,7 +5,7 @@ import { readWorkspaceUiPreference, writeWorkspaceUiPreference } from '@/fronten
 import type { ChatSetup } from '@/shared/types/chatPage';
 
 /** What a new chat begins with: the choices of the last one. */
-export type LastSetup = Partial<Pick<ChatSetup, 'answerer' | 'folder' | 'level' | 'meeting'>>;
+type LastSetup = Partial<Pick<ChatSetup, 'answerer' | 'folder' | 'level' | 'meeting'>>;
 
 const PLACE = 'flujo-new-chat-setup';
 

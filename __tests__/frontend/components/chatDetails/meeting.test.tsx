@@ -44,6 +44,16 @@ it('lets a meeting that is over go on for as many rounds as the person says, or 
   expect(followUp).toHaveBeenCalledWith('a');
 });
 
+it.each([
+  ['one-failed', 'Somebody could not answer, and you wanted the meeting to wait for you then.'],
+  ['all-failed', 'Nobody could answer. Let it go on to ask them again, or take somebody else.'],
+  ['waiting-for-guests', 'It waits for Ben, who is busy or switched off.'],
+] as const)('says in plain words why it does not go on: %s', async (errorCode, words) => {
+  await openMeeting({ status: 'error', error: 'raw words', errorCode, waitsFor: 'ben' });
+  expect(part('Meeting').getByText(words)).toBeTruthy();
+  expect(screen.queryByText('raw words')).toBeNull();
+});
+
 it('names everybody who is there, says why somebody is not, and leads to who takes part', async () => {
   const [ana, ben, cleo] = three;
   const { openSetup } = await openMeeting({

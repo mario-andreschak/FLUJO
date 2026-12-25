@@ -20,6 +20,7 @@ import {
   type MatterAnswer,
   type StopChat,
 } from '@/shared/types/chatPage';
+import { isFromPerson } from '@/shared/utils/talkTurns';
 import { detailOf, isRefusal, type Asking } from './asking';
 import type { Changes } from './changes';
 import type { Chats } from './chats';
@@ -51,7 +52,7 @@ function withMarks(row: ConversationListItem, marks: ChatMarks): ConversationLis
 
 /** The messages of the person that the agent works on or is about to get. */
 function messagesAtWork({ outbox, pages }: ChatContent): string[] {
-  const last = pages.at(-1)?.messages.findLast(({ role, depth }) => role === 'user' && !depth);
+  const last = pages.at(-1)?.messages.findLast(message => isFromPerson(message) && !message.depth);
   return [
     ...(last ? [last.id] : []),
     ...outbox.filter(({ state, when }) => state !== 'failed' && !(state === 'waiting' && when === 'after'))

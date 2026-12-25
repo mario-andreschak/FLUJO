@@ -26,7 +26,7 @@ const movedBy: { [Topic in WorkTopic]: ReadonlySet<ExecutionEvent['type']> } = {
   workflows: new Set(['workflow:update', 'run:start', 'run:done']),
   teams: new Set(['team:update', 'run:start', 'run:done']),
   opinions: new Set(['opinion:update']),
-  meeting: new Set(['message', 'run:start', 'run:done', 'subflow:start', 'subflow:done']),
+  meeting: new Set(['meeting:update']),
 };
 
 /**

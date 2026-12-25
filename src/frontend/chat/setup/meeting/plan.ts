@@ -1,14 +1,10 @@
-import omit from 'lodash/omit';
 import { v4 as uuid } from 'uuid';
 import { connectionOf } from '@/frontend/components/models/page/modelFacts';
 import { MIN_MEETING_PARTICIPANTS, type MeetingPlan } from '@/shared/types/meeting';
 import type { Model } from '@/shared/types/model';
-import { freeName } from '@/shared/utils/freeName';
+import { withMembers, type Member } from '@/shared/utils/meetingPlan';
 import { answererOfAi, isFirstThisThenThat, isMeeting, isSomebody, type Answerer } from '../answerers';
 import type { AgentChoice, SetupServices } from '../services';
-
-/** One who takes part in a meeting. The same AI can take part twice. */
-export type Member = MeetingPlan['participants'][number];
 
 export const EMPTY_PLAN: MeetingPlan = { participants: [] };
 
@@ -22,15 +18,6 @@ export const memberOf = ({ kind, id, name }: Answerer): Member => ({
   name,
   ...(kind === 'memory' ? { personaId: id } : kind === 'agent' ? { flowId: id } : { modelId: id }),
 });
-
-/** Nobody has the name of somebody else, and nobody leads who is not there any more. */
-export function withMembers(plan: MeetingPlan, members: readonly Member[]): MeetingPlan {
-  const participants = members.reduce<Member[]>(
-    (named, member) => [...named, { ...member, name: freeName(member.name, named) }], [],
-  );
-  if (participants.some(({ id }) => id === plan.moderatorParticipantId)) return { ...plan, participants };
-  return { ...omit(plan, 'moderatorParticipantId'), participants, policy: omit(plan.policy, 'moderatorMode') };
-}
 
 export interface Known {
   ais: Model[];

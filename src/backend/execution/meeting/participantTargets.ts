@@ -2,13 +2,15 @@ import { theOneMeant } from '@/shared/apiNames';
 import { modelsMeantBy } from '@/shared/types/model/apiName';
 import type { CreateMeetingParticipantInput, MeetingParticipant, MeetingRecord } from '@/shared/types/meeting';
 import type { Model } from '@/shared/types/model';
+import type { Member } from '@/shared/utils/meetingPlan';
 import { fleetMachineOf, isFleetModel } from '@/shared/fleetModels';
 import { isA2AModel } from '@/shared/a2aModels';
 import { a2aModelFor, getStoredA2APeer } from '@/backend/services/a2a/peers';
-import { getPersona } from '@/backend/services/enduringAgents/store';
+import { getPersona, getPersonaDeletionTombstone } from '@/backend/services/enduringAgents/store';
 import { isFleetError } from '@/backend/services/fleet/errors';
 import { getLink, linkName } from '@/backend/services/fleet/links';
 import { fleetModelFor } from '@/backend/services/fleet/use';
+import { flowService } from '@/backend/services/flow';
 import { sanitizeMeetingForApi } from '@/backend/services/meetings/store';
 import { modelService } from '@/backend/services/model';
 import { assertMayReachAnotherMachine, MeetingActionError } from './meetingAccess';
@@ -65,6 +67,13 @@ export async function resolveParticipantModel(participant: CreateMeetingParticip
   const model = theOneMeant(wanted, modelsMeantBy(wanted, await modelService.loadModels()));
   if (!model) throw new Error(`Participant model ${wanted} was not found.`);
   return modelSeat(model);
+}
+
+/** Whether the AI or the agent of a seat was deleted. */
+export async function isDeleted({ modelId, flowId, personaId }: Member): Promise<boolean> {
+  if (personaId) return !await getPersona(personaId) || Boolean(await getPersonaDeletionTombstone(personaId));
+  if (flowId) return !await flowService.getFlow(flowId);
+  return Boolean(modelId) && !modelsMeantBy(modelId!, await modelService.loadModels()).length;
 }
 
 /** The chat under which the chats of those who take part stand. */

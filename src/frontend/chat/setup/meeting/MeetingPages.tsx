@@ -1,6 +1,6 @@
 'use client';
 
-import { useContext, type ReactNode } from 'react';
+import { useContext, useRef, type ReactNode } from 'react';
 import { Alert, Button, Typography } from '@mui/material';
 import AddRounded from '@mui/icons-material/AddRounded';
 import { v4 as uuid } from 'uuid';
@@ -10,6 +10,7 @@ import { Fold, MainButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { MeetingPlan } from '@/shared/types/meeting';
+import { withMembers, type Member } from '@/shared/utils/meetingPlan';
 import { AnswererChooser } from '../AnswererChooser';
 import { ConnectMenu, ConnectPage, useConnectionTitle, type Connection } from '../ConnectPages';
 import { FolderChooser } from '../FolderChooser';
@@ -22,7 +23,7 @@ import type { SetupInHand } from '../useSetup';
 import type { Answerer } from '../answerers';
 import { HowItGoes, Rounds } from './HowItGoes';
 import { MemberPage, MemberRow, useMemberFacts } from './Member';
-import { EMPTY_PLAN, isEnough, memberOf, whoIs, withMembers, type Member } from './plan';
+import { EMPTY_PLAN, isEnough, memberOf, whoIs } from './plan';
 import styles from '../Setup.module.css';
 
 /** What a meeting that did not begin yet has beside its setup. */
@@ -58,6 +59,7 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
   const { aboutOf, pictureOf } = useMemberFacts();
   const { folder, meeting: plan = EMPTY_PLAN } = setup;
   const members = plan.participants;
+  const addButton = useRef<HTMLButtonElement>(null);
 
   const save = (meeting: MeetingPlan) => change({ meeting });
   const saveMembers = (next: readonly Member[]) => save(withMembers(plan, next));
@@ -139,6 +141,7 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
       }
       case 'setup': return (
         <div className={styles.sheet}>
+          {beginning && <Typography color="textSecondary">{t('chat.meeting.help')}</Typography>}
           {isWorking && <Typography color="textSecondary">{t('chat.meeting.fromNextRound')}</Typography>}
           <Part title={t('chat.meeting.who')}>
             <div className={styles.members}>
@@ -149,12 +152,15 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
                   picture={pictureOf(member)}
                   about={[aboutOf(member), ...(member.id === plan.moderatorParticipantId ? [t('chat.meeting.isLeader')] : [])].join(' · ')}
                   onOpen={() => pages.open({ name: 'member', id: member.id })}
-                  onTakeOut={() => takeOut(one => one === member)}
+                  onTakeOut={() => {
+                    takeOut(one => one === member);
+                    addButton.current?.focus();
+                  }}
                 />
               ))}
             </div>
             {!isEnough(plan) && <Typography role="status" color="textSecondary">{t('chat.meeting.needsTwo')}</Typography>}
-            <Button startIcon={<AddRounded />} onClick={() => pages.open({ name: 'add' })}>{t('chat.meeting.add')}</Button>
+            <Button ref={addButton} startIcon={<AddRounded />} onClick={() => pages.open({ name: 'add' })}>{t('chat.meeting.add')}</Button>
           </Part>
           {beginning?.about}
           <div>
@@ -168,9 +174,12 @@ export function MeetingPages({ setup, change, isWorking, problem, at, beginning 
           <Fold title={t('chat.meeting.more')}><HowItGoes plan={plan} onChange={save} /></Fold>
           <Typography variant="body2" color="textSecondary">{t('chat.meeting.toolsRun')}</Typography>
           {beginning && (
-            <MainButton size="large" disabled={!isEnough(plan) || !beginning.isWritten} onClick={beginning.onStart}>
-              {t('chat.meeting.start')}
-            </MainButton>
+            <>
+              {!beginning.isWritten && <Typography role="status" color="textSecondary">{t('chat.meeting.needsAbout')}</Typography>}
+              <MainButton size="large" disabled={!isEnough(plan) || !beginning.isWritten} onClick={beginning.onStart}>
+                {t('chat.meeting.start')}
+              </MainButton>
+            </>
           )}
         </div>
       );

@@ -1,5 +1,6 @@
 import type { Answerer } from '@/frontend/chat/setup/answerers';
-import { EMPTY_PLAN, memberOf, readyPlan, withMembers, type Known, type Member } from '@/frontend/chat/setup/meeting/plan';
+import { EMPTY_PLAN, memberOf, readyPlan, type Known } from '@/frontend/chat/setup/meeting/plan';
+import { withMembers, type Member } from '@/shared/utils/meetingPlan';
 import type { Model } from '@/shared/types/model';
 
 const model = (id: string, more: Partial<Model> = {}): Model => ({ id, name: id, displayName: `The ${id}`, ApiKey: '', ...more });

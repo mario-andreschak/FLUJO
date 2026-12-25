@@ -118,6 +118,7 @@ export function MessageBox({
         ...(hearer ? { to: { id: hearer.id, name: hearer.name } } : {}),
       });
       setWhen('now');
+      setToWhom(undefined);
       return chatId;
     }
     if (!setup?.answerer.id || (isMeeting && members.length < MIN_MEETING_PARTICIPANTS)) {

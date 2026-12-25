@@ -45,13 +45,16 @@ import { setupOfChat } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { withLoggedMessages } from '@/backend/execution/flow/conversationLog';
 import { copyConversation } from '@/backend/execution/flow/copyConversation';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { shownMessages } from '@/backend/execution/flow/shownMessages';
+import { isInModelContext, shownMessages } from '@/backend/execution/flow/shownMessages';
 import { meetingEngine } from '@/backend/execution/meeting';
+import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { bringToRoom } from '@/backend/execution/meeting/room/meetingRoom';
 import { flowService } from '@/backend/services/flow';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { getMeeting } from '@/backend/services/meetings/store';
+import { afterPowerLoss } from '../helpers/powerLoss';
 import { waitUntil } from '../helpers/waitFor';
 
 const plan = (names: string[], more: Partial<MeetingPlan> = {}): MeetingPlan => ({
@@ -68,9 +71,35 @@ const send = (chat: string, clientId: string, text: string, more: object = {}) =
 const roomOf = async (chat: string) => (await loadConversationState(chat))!;
 const linesOf = async (chat: string) => (await roomOf(chat)).messages.map(({ content, agentMessage, meetingEvent }) =>
   agentMessage ? `${agentMessage.senderName}: ${content}` : meetingEvent ? `(${meetingEvent.type})` : content);
+const voicesOf = async (chat: string) => (await roomOf(chat)).messages
+  .flatMap(({ content, agentMessage }) => (agentMessage ? [`${agentMessage.senderName}: ${content}`] : []));
 const isAtRest = async (chat: string) => chatRunOf(chat) === undefined && ['completed', 'cancelled', 'error'].includes((await getMeeting(chat))?.status ?? '')
   && (await roomOf(chat)).status !== 'running' && !meetingEngine.isRunning(chat);
 const isOver = (chat: string) => waitUntil(() => isAtRest(chat));
+/** Whoever this is true for thinks until the test lets them answer, or until the meeting is stopped. */
+const holdBack = (isHeld: (turn: Turn) => boolean) => {
+  const letAnswer = new Map<string, () => void>();
+  answer = (turn, signal) => {
+    const words = { text: `${turn.name} ${turn.said + 1}` };
+    return !isHeld(turn) ? words : new Promise((resolve, reject) => {
+      signal!.addEventListener('abort', () => reject(new Error('stopped')));
+      letAnswer.set(turn.name, () => resolve(words));
+    });
+  };
+  return letAnswer;
+};
+const names = () => turns.map(({ name }) => name);
+const stop = async (chat: string) => {
+  await stopWork(chat, { run: chatRunOf(chat)!.id, messages: [] });
+  await isOver(chat);
+  turns = [];
+  answer = ({ name }) => ({ text: `${name} is back` });
+};
+const goOn = async (chat: string, rounds?: number) => {
+  await meetingEngine.resume(chat, undefined, { maxRounds: rounds });
+  await isOver(chat);
+};
+const seatOf = async (chat: string, id: string) => (await getMeeting(chat))!.participants.find((seat) => seat.id === id);
 const has = (chat: string, type: MeetingEvent['type']) => waitUntil(async () => (await readMeetingEvents(chat)).some((event) => event.type === type));
 
 beforeEach(async () => {
@@ -249,8 +278,38 @@ describe('the chat of a meeting', () => {
     expect(copy).toMatchObject({ source: 'chat', status: 'completed' });
     expect(copy.meetingRoom).toBeUndefined();
     expect((await setupOfChat(copy.conversationId!, copy)).answerer).toMatchObject({ id: '' });
-    expect(toApiMessages(copy.messages).map(({ content }) => content))
+    const told = toApiMessages(copy.messages);
+    expect(told.map(({ content }) => content))
       .toEqual(expect.arrayContaining(['Which name fits best?', '[Ada in the meeting]\nAda 1', '[Ben in the meeting]\nBen 1']));
+    expect(new Set(told.flatMap(Object.keys))).toEqual(new Set(['role', 'content']));
+  });
+
+  it('keeps out of the copy for an AI what only some of the meeting heard, and still shows it to the person', async () => {
+    const chat = newChat();
+    answer = ({ name, said, heard }) => {
+      if (heard.includes('talk among yourselves now')) return { text: `${name} whispers ${said}` };
+      return said || name !== 'Ada' ? { text: `${name} speaks up` } : {
+        text: 'Ada speaks up',
+        actions: [
+          { type: 'private-message', to: ['Ben'], content: 'Cleo must not know' },
+          { type: 'request-breakout', participants: ['Ben'], topic: 'The price', maxRounds: 2 },
+        ],
+      };
+    };
+    await send(chat, 'first', 'Buy or rent?', { setup: setupWith(plan(['Ada', 'Ben', 'Cleo'])) });
+    await isOver(chat);
+    await meetingEventBus.emit(chat, { type: 'private-note', audience: [], content: 'Only for me', eventId: `${chat}:note` });
+    await bringToRoom(chat);
+
+    const room = await withLoggedMessages(await roomOf(chat));
+    const copy = await withLoggedMessages((await loadConversationState(await copyConversation(room, shownMessages(room))))!);
+    const shown = JSON.stringify(shownMessages(copy));
+    const heard = JSON.stringify(toApiMessages(shownMessages(copy).filter(isInModelContext)));
+    for (const secret of ['Cleo must not know', 'Ada whispers 1', 'Only for me']) {
+      expect(shown).toContain(secret);
+      expect(heard).not.toContain(secret);
+    }
+    for (const known of ['Ada speaks up', 'Ada whispers 2']) expect(heard).toContain(known);
   });
 
   it('gives a second one with the same name a name of its own', async () => {
@@ -275,6 +334,18 @@ describe('the chat of a meeting', () => {
     const cleo = turns.filter(({ name }) => name === 'Cleo');
     expect(cleo).toHaveLength(2);
     expect(cleo[1].heard).toContain('Ada on the price');
+  });
+
+  it('begins without somebody who was deleted meanwhile, and says so', async () => {
+    const chat = newChat();
+    const getFlow = jest.mocked(flowService.getFlow).getMockImplementation()!;
+    jest.mocked(flowService.getFlow).mockImplementation(async (id: string) => (id === 'flow-Ben' ? null as never : getFlow(id)));
+    const setup = setupWith(plan(['Ada', 'Ben', 'Cleo'], { moderatorParticipantId: 'ben', policy: { maxRounds: 1, moderatorMode: 'bookends' } }));
+    await send(chat, 'first', 'Which name?', { setup });
+    await isOver(chat);
+    expect(names()).toEqual(['Ada', 'Cleo']);
+    expect((await roomOf(chat)).messages.flatMap(({ meetingEvent }) => (meetingEvent?.type === 'participant:error' ? [meetingEvent] : [])))
+      .toEqual([expect.objectContaining({ participantName: 'Ben', errorCode: 'gone' })]);
   });
 
   it('begins again after a first message that could not be delivered', async () => {
@@ -304,5 +375,169 @@ describe('the chat of a meeting', () => {
     const rows = (await chatsInList({}, true)).rows.filter((row) => row.source === 'meeting');
     expect(rows).toEqual([expect.objectContaining({ id, title: 'From before', status: 'completed' })]);
     await has(id, 'meeting:completed');
+  });
+});
+
+describe('a meeting that goes on after it was stopped', () => {
+  const stopped = async (members: string[], isHeld: (turn: Turn) => boolean, maxRounds: number, asked: number) => {
+    const chat = newChat();
+    holdBack(isHeld);
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(members, { policy: { maxRounds } })) });
+    await waitUntil(() => turns.length === asked);
+    await waitUntil(async () => (await voicesOf(chat)).length === asked - turns.filter(isHeld).length);
+    await stop(chat);
+    return chat;
+  };
+
+  it('asks only whoever has not answered yet', async () => {
+    const chat = await stopped(['Ada', 'Ben'], ({ name }) => name === 'Ben', 1, 2);
+    await goOn(chat);
+    expect(names()).toEqual(['Ben']);
+    expect(await voicesOf(chat)).toEqual(['Ada: Ada 1', 'Ben: Ben is back']);
+    expect(await getMeeting(chat)).toMatchObject({ status: 'completed', roundNumber: 1 });
+  });
+
+  it('brings the last round to its end without another one', async () => {
+    const chat = await stopped(['Ada', 'Ben', 'Cleo'], ({ name, said }) => said === 1 && name !== 'Ada', 2, 6);
+    await goOn(chat);
+    expect(names().sort()).toEqual(['Ben', 'Cleo']);
+    expect(await getMeeting(chat)).toMatchObject({ status: 'completed', roundNumber: 2 });
+  });
+
+  it('holds the rounds that are left after the one that was stopped', async () => {
+    const chat = await stopped(['Ada', 'Ben'], ({ name }) => name === 'Ben', 3, 2);
+    await goOn(chat);
+    expect(names()).toEqual(['Ben', 'Ada', 'Ben', 'Ada', 'Ben']);
+  });
+
+  it('asks only whoever has not answered yet after a restart of FLUJO', async () => {
+    const chat = newChat();
+    holdBack(({ name }) => name === 'Ben');
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'])) });
+    await waitUntil(async () => (await linesOf(chat)).includes('Ada: Ada 1'));
+    const restarted = await afterPowerLoss(chat, `${dataDir}-later`);
+    await restarted.healMeetings();
+    expect(await getMeeting(chat)).toMatchObject({ status: 'error', errorCode: 'round-cut-off' });
+    turns = [];
+    answer = ({ name }) => ({ text: `${name} is back` });
+    await restarted.resume(chat);
+    expect(await restarted.runToCompletion(chat)).toMatchObject({ status: 'completed', roundNumber: 1 });
+    expect(names()).toEqual(['Ben']);
+  });
+
+  it('finishes the same round when it is stopped and goes on twice', async () => {
+    const chat = await stopped(['Ada', 'Ben'], ({ name }) => name === 'Ben', 1, 2);
+    holdBack(() => true);
+    await meetingEngine.resume(chat);
+    await waitUntil(() => turns.length === 1);
+    await stop(chat);
+    await goOn(chat);
+    expect(names()).toEqual(['Ben']);
+    expect(await getMeeting(chat)).toMatchObject({ status: 'completed', roundNumber: 1 });
+  });
+});
+
+describe('what the person changes and writes while a round goes on', () => {
+  const begun = async (members: string[], isHeld: (turn: Turn) => boolean, maxRounds = 1) => {
+    const chat = newChat();
+    const letAnswer = holdBack(isHeld);
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(members, { policy: { maxRounds } })) });
+    await waitUntil(() => turns.length === members.length);
+    return { chat, letAnswer };
+  };
+  const changePlan = (chat: string, change: (meeting: MeetingPlan) => Partial<MeetingPlan>) =>
+    changeSetupOfChat(chat, (now) => ({ ...now, meeting: { ...now.meeting!, ...change(now.meeting!) } }));
+
+  it('keeps the new name of somebody who is answering', async () => {
+    const { chat, letAnswer } = await begun(['Ada', 'Ben'], ({ name }) => name === 'Ben');
+    await changePlan(chat, ({ participants }) => ({ participants: participants.map((seat) => (seat.id === 'ben' ? { ...seat, name: 'Benjamin' } : seat)) }));
+    letAnswer.get('Ben')!();
+    await isOver(chat);
+    expect((await seatOf(chat, 'ben'))!.name).toBe('Benjamin');
+  });
+
+  it('keeps somebody who was taken out and put back', async () => {
+    const { chat, letAnswer } = await begun(['Ada', 'Ben'], ({ said }) => !said, 2);
+    await changePlan(chat, ({ participants }) => ({ participants: participants.filter(({ id }) => id !== 'ben') }));
+    await changePlan(chat, () => ({ participants: plan(['Ada', 'Ben']).participants }));
+    for (const answers of letAnswer.values()) answers();
+    await isOver(chat);
+    expect(await seatOf(chat, 'ben')).toMatchObject({ status: 'idle' });
+    expect(names()).toEqual(['Ada', 'Ben', 'Ada', 'Ben']);
+  });
+
+  it('brings a message in the last round to whoever it is for, also after their answer', async () => {
+    const { chat, letAnswer } = await begun(['Ada', 'Ben'], ({ name }) => name === 'Ben');
+    await waitUntil(async () => (await linesOf(chat)).includes('Ada: Ada 1'));
+    await send(chat, 'second', 'Ada, why that one?', { to: { id: 'ada', name: 'Ada' } });
+    await waitUntil(async () => (await linesOf(chat)).includes('Ada, why that one?'));
+    letAnswer.get('Ben')!();
+    await isOver(chat);
+    expect(names()).toEqual(['Ada', 'Ben', 'Ada']);
+    expect(turns[2].heard).toContain('Ada, why that one?');
+  });
+
+  it('brings a message in the last round to everybody', async () => {
+    const { chat, letAnswer } = await begun(['Ada', 'Ben'], ({ name, said }) => name === 'Ben' && !said);
+    await waitUntil(async () => (await linesOf(chat)).includes('Ada: Ada 1'));
+    await send(chat, 'second', 'It has to be short');
+    await waitUntil(async () => (await linesOf(chat)).includes('It has to be short'));
+    letAnswer.get('Ben')!();
+    await isOver(chat);
+    expect(turns.slice(2).every(({ heard }) => heard.includes('It has to be short'))).toBe(true);
+    expect(names().slice(2)).toEqual(['Ada', 'Ben']);
+  });
+});
+
+describe('how long a meeting goes on', () => {
+  it('holds the rounds the person asks for once, and keeps the number that is set', async () => {
+    const chat = newChat();
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'], { policy: { maxRounds: 3 } })) });
+    await isOver(chat);
+    turns = [];
+    await goOn(chat, 1);
+    expect(names()).toEqual(['Ada', 'Ben']);
+    expect((await getMeeting(chat))!.policy.maxRounds).toBe(3);
+  });
+
+  it('answers a message after the end in one round', async () => {
+    const chat = newChat();
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'], { policy: { maxRounds: 3 } })) });
+    await isOver(chat);
+    turns = [];
+    await send(chat, 'second', 'Is that short?');
+    await waitUntil(() => turns.length > 0);
+    await isOver(chat);
+    expect(names()).toEqual(['Ada', 'Ben']);
+  });
+
+  it('does not bring back who left by themselves when the person changes a setting', async () => {
+    const chat = newChat();
+    answer = ({ name }) => ({ text: `${name} speaks`, actions: name === 'Ben' ? [{ type: 'control', action: 'leave' }] : [] });
+    const told = jest.spyOn(executionEventBus, 'change');
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'])) });
+    await isOver(chat);
+    expect(told).toHaveBeenCalledWith(chat, expect.objectContaining({
+      type: 'setup', setup: expect.objectContaining({ meeting: expect.objectContaining({ participants: [expect.objectContaining({ id: 'ada' })] }) }),
+    }));
+    await meetingEngine.changePlan(chat, plan(['Ada', 'Ben'], { policy: { maxRounds: 2 } }));
+    expect(await seatOf(chat, 'ben')).toMatchObject({ status: 'left' });
+    turns = [];
+    await goOn(chat);
+    expect(names()).toEqual(['Ada', 'Ada']);
+  });
+
+  it.each([
+    ['somebody', 'one-failed', { errorStrategy: 'fail-fast' as const }],
+    ['nobody', 'all-failed', {}],
+  ])('says in words of its own that %s could not answer', async (_who, errorCode, policy) => {
+    const chat = newChat();
+    answer = ({ name }) => {
+      if (name === 'Ben' || errorCode === 'all-failed') throw new Error('raw words of a provider');
+      return { text: 'I can.' };
+    };
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'], { policy: { maxRounds: 1, ...policy } })) });
+    await isOver(chat);
+    expect(await getMeeting(chat)).toMatchObject({ status: 'error', errorCode });
   });
 });

@@ -1,3 +1,4 @@
+import isEqual from 'lodash/isEqual';
 import { useCallback, useState } from 'react';
 import { isPlainClick, Sidebar, useFrame } from '@/frontend/components/ui';
 import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
@@ -90,7 +91,7 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
           >
             <FoundNote view={view} />
             {!shown.entries.length && (list.loaded && !isLooking
-              ? <p className={styles.note}>{t(view.isWhole ? 'chat.list.empty' : 'chat.list.nothingFound')}</p>
+              ? <p className={styles.note}>{t(view.isWhole ? 'chat.list.empty' : isEqual(view.query, { source: 'meeting' }) ? 'chat.meeting.none' : 'chat.list.nothingFound')}</p>
               : view.isWhole && <p className={`${styles.note} ${styles.soon}`} role="status">{t('chat.list.reading')}</p>)}
             <ChatRows
               shown={shown}

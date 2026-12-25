@@ -7,7 +7,7 @@ import { saveFile } from '@/frontend/utils/saveFile';
 import { completeWindow } from '../components/chatBox/boxWindow';
 import { showPart } from './setup/setupPage';
 import { StandInServer, standInSetup } from './standInServer';
-import { letTheBrowserMeasure } from '../../helpers/browserParts';
+import { letTheBrowserMeasure, wordsOf } from '../../helpers/browserParts';
 
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
@@ -37,13 +37,6 @@ async function openGarden(messages = 1) {
   };
   return { ...page, choose };
 }
-
-const wordsOf = (blob: Blob) => new Promise<string>((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(reader.result as string);
-  reader.onerror = () => reject(reader.error);
-  reader.readAsText(blob);
-});
 
 test('the whole chat is saved as a text file, in the order it was said', async () => {
   const { choose } = await openGarden(1_200);

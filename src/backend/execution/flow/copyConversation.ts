@@ -67,7 +67,7 @@ async function writeCopy(
   };
   const rules = source.messages.filter(message => message.role === 'system');
   try {
-    await logShownMessages(copy, part);
+    await logShownMessages(copy, part.map(message => message.notForAll ? { ...message, outOfContext: true } : message));
     copy.messages = [...rules, ...shownMessages(copy).filter(isInModelContext)];
     await copyFolderOfChat(source.conversationId!, conversationId, source.nextSetup?.folder);
     await persistConversationState(`conversations/${conversationId}` as StorageKey, copy);

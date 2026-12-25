@@ -6,11 +6,11 @@ import CloseRounded from '@mui/icons-material/CloseRounded';
 import { connectionLine, connectionOf } from '@/frontend/components/models/page/modelFacts';
 import { Face, Field, ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { Member } from '@/shared/utils/meetingPlan';
 import { Choice } from '../Choice';
 import { useSetupServices } from '../services';
 import { Loaded, useLoaded } from '../useLoaded';
 import { useTyping } from '../useTyping';
-import type { Member } from './plan';
 import styles from '../Setup.module.css';
 
 /** What a member is, in the words of the person, and the picture of an agent that has one. */

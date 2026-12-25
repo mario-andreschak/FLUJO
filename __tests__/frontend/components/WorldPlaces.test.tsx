@@ -22,8 +22,9 @@ async function openPlace(place: ComponentProps<typeof PlaceSheet>['place'], obje
   }) as unknown as typeof fetch;
   const does = { onClose: jest.fn(), onNavigate: jest.fn(), onResource: jest.fn(), onTalk: jest.fn(), onAction: jest.fn() };
   render(<PlaceSheet place={place} isBusy={false} {...does} />);
+  const before = screen.queryByRole('status')?.textContent;
   await settle();
-  return { asked, ...does };
+  return { asked, before, ...does };
 }
 
 it('has everything of its place, says how each thing stands in plain words, and opens it', async () => {
@@ -53,6 +54,14 @@ it('says when its things cannot be read at the moment, and when there are none',
   await openPlace('flows', []);
   expect(screen.queryByRole('status')).toBeNull();
   expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+});
+
+it('says that it is still reading, and nothing about a place that holds no things', async () => {
+  expect((await openPlace('flows', [])).before).toBe('Loading…');
+  expect(screen.getByText('This place starts with you.')).toBeTruthy();
+  cleanup();
+  expect((await openPlace('models', [])).before).toBeUndefined();
+  expect(screen.queryByText('This place starts with you.')).toBeNull();
 });
 
 it('draws the far things as one still picture, and nothing when there are none', () => {

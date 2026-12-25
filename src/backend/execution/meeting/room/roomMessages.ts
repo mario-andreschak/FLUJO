@@ -118,5 +118,6 @@ export function roomMessageOf(meeting: MeetingRecord, event: MeetingEvent): Fluj
     timestamp: event.timestamp,
     ...(said ?? { content: words, injected: true, meetingEvent: newsOf(meeting, event) }),
     ...('fleetRun' in event && event.fleetRun ? { fleetRun: event.fleetRun } : {}),
+    ...(event.audience === 'public' ? {} : { notForAll: true as const }),
   } as FlujoChatMessage;
 }

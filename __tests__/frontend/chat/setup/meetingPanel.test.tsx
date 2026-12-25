@@ -4,7 +4,7 @@ import { ChatPage } from '@/frontend/chat/ChatPage';
 import type { SetupServices } from '@/frontend/chat/setup/services';
 import { NEW_CHAT } from '@/frontend/chat/store';
 import { completeWindow } from '../../components/chatBox/boxWindow';
-import { letTheBrowserMeasure } from '../../../helpers/browserParts';
+import { letTheBrowserMeasure, wordsOf } from '../../../helpers/browserParts';
 import { meetingNamed, meetingSetup, memberNamed, voiceOf } from '../meetingFixtures';
 import { StandInServer } from '../standInServer';
 import { asks } from '../talk/talkFixtures';
@@ -43,7 +43,9 @@ async function openPanel(services?: Partial<SetupServices>) {
 test('a sentence is enough: two take part already, and the meeting opens as a chat', async () => {
   const { server, sheet, meetingOf } = await openPanel();
   expect(sheet.getByRole('button', { name: 'Start the meeting' })).toHaveProperty('disabled', true);
+  expect(sheet.getByText('Write what it is about first.')).toBeTruthy();
   about(sheet, 'Which plan do we take?');
+  expect(sheet.queryByText('Write what it is about first.')).toBeNull();
   fireEvent.click(sheet.getByRole('button', { name: 'Start the meeting' }));
   await waitFor(() => expect(opened()).not.toBeNull());
   await waitFor(() => expect(server.gotText('Which plan do we take?')).toBe(true));
@@ -76,6 +78,7 @@ test('whoever is pressed takes part, a second press takes them out, and quick pr
   fireEvent.click(sheet.getByRole('button', { name: 'Take Shop out' }));
   fireEvent.click(sheet.getByRole('button', { name: `Take ${before[0]} out` }));
   await waitFor(() => expect(members(sheet)).toEqual([before[1], 'Ida']));
+  expect(document.activeElement).toBe(sheet.getByRole('button', { name: 'Add somebody' }));
 });
 
 test('with one alone it says what is missing and cannot begin', async () => {
@@ -133,16 +136,21 @@ test('the next meeting about something has the same people, also of other machin
     { id: 'outside', name: 'Outside', a2a: { peerId: 'p' } },
   ];
   server.addChat({
-    id: 'launch', title: 'Launch', source: 'meeting', messages: [asks('1', 'When?'), voiceOf('Ana', '2', 'In May.')],
+    id: 'launch', title: 'Launch', source: 'meeting', messages: [asks('1', 'When?'), voiceOf('Ana', '2', 'In May.'), { ...voiceOf('Ana', '3', 'Do not tell Planner.'), notForAll: true }],
     setup: meetingSetup([], { meeting: { participants: elsewhere, policy: { maxRounds: 4 } } }),
   });
   server.meetings.set('launch', meetingNamed('launch', [memberNamed('Ana')]));
   const { store } = await openAt('/chat?conversation=launch', { server });
   fireEvent.click(await screen.findByRole('button', { name: 'New meeting about this' }));
   await waitFor(() => expect(opened()).toBeNull());
+  await panel();
   const draft = () => store.getState().drafts.get(NEW_CHAT);
   await waitFor(() => expect(draft()?.files).toHaveLength(1));
   expect(draft()?.setup?.meeting).toMatchObject({ participants: elsewhere, policy: { maxRounds: 4 }, parentMeetingId: 'launch' });
+  const [file] = draft()!.files;
+  const talk = await wordsOf((await store.readDraftFile(file.id))!);
+  expect(talk).toContain('In May.');
+  expect(talk).not.toContain('Do not tell Planner.');
 });
 
 test('an answer that comes late does not open the panel again', async () => {
