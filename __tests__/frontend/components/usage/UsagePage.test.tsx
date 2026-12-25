@@ -120,22 +120,33 @@ it('shows 2,000 rows page by page', async () => {
   expect(asked.at(-1)!.searchParams.get('cursor')).toBe('after-999');
 }, 30_000);
 
-it('asks for the numbers again only after something was counted', async () => {
-  jest.useFakeTimers({ now: new Date('2026-07-28T10:00:00Z') });
+async function openAt(time: string) {
+  jest.useFakeTimers({ now: new Date(time) });
   const stream = installChangeStream();
   const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
-  try {
-    const asked = answers(() => usage());
-    open();
-    await passTime(100);
+  const asked = answers(() => usage());
+  open();
+  await passTime(100);
+  return { asked, stream, passTime };
+}
+
+describe('while the page stays open', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('asks for the numbers again only after something was counted', async () => {
+    const { asked, stream, passTime } = await openAt('2026-06-10T12:00:00');
     await stream.quiet(60 * 60_000, passTime);
     expect(asked).toHaveLength(1);
     stream.changed('usage');
     await passTime(100);
     expect(asked).toHaveLength(2);
-  } finally {
-    jest.useRealTimers();
-  }
+  });
+
+  it('asks once for the days of the new date after midnight', async () => {
+    const { asked, stream, passTime } = await openAt('2026-06-10T23:30:00');
+    await stream.quiet(60 * 60_000, passTime);
+    expect(asked.map(address => address.searchParams.get('to'))).toEqual(['2026-06-10', '2026-06-11']);
+  });
 });
 
 it('loses no row when one changes its place between two pages', async () => {
