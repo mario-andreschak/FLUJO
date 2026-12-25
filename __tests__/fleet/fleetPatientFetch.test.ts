@@ -20,6 +20,7 @@ import type { AddressInfo } from 'node:net';
 import { Agent, fetch as undiciFetch } from 'undici';
 import type { FleetLinkRecord } from '@/shared/types/fleet';
 import { fleetFetch } from '@/backend/services/fleet/client';
+import { lastTaskOfMachineAt } from '@/backend/services/fleet/activity';
 import { answerStartsWithinMs, runFleetRpc } from '@/backend/services/fleet/dispatch';
 import type { FleetError } from '@/backend/services/fleet/errors';
 import { getThisMachine } from '@/backend/services/fleet/identity';
@@ -106,6 +107,33 @@ describe('fleet calls use it', () => {
 });
 
 describe('the call a machine makes to itself to answer one', () => {
+  it('counts as a task from its start to its end when it lets this machine do something, and not when it only reads', async () => {
+    const me = (await machine.run(getThisMachine)).card;
+    const caller: FleetLinkRecord = { machineId: PEER, card: { ...me, machineId: PEER }, scopesGranted: ['models'], scopesHeld: [], pairedAt: new Date().toISOString() };
+    let answer: (response: Response) => void = () => undefined;
+    let reached: () => void = () => undefined;
+    const started = new Promise<void>(resolve => { reached = resolve; });
+    const fetcher = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === CARD_PATH) return machine.run(() => handleCard(new Request(url)));
+      return init?.method === 'GET' ? new Response('{}') : new Promise<Response>(resolve => { answer = resolve; reached(); });
+    }) as typeof fetch;
+    const call = (method: string, path: string) => machine.run(() => runFleetRpc({ id: `task-${method}`, method, path, headers: {} }, caller, new AbortController().signal, {
+      onUnlinkNotice: async () => undefined, fetcher,
+    }));
+    const lastTask = (now: number) => machine.run(async () => lastTaskOfMachineAt(now));
+    const inTwoHours = Date.now() + 2 * 60 * 60_000;
+
+    await call('GET', '/v1/models');
+    expect(await lastTask(inTwoHours)).toBeNull();
+    const asked = call('POST', '/v1/responses');
+    expect(await lastTask(inTwoHours)).toBe(inTwoHours);
+    await started;
+    answer(new Response('{}'));
+    await asked;
+    expect(await lastTask(inTwoHours)).toBeLessThan(inTwoHours);
+  });
+
   it('stops once the machine that asked has stopped waiting, so the open line it came through is not held until a restart', async () => {
     const me = (await machine.run(getThisMachine)).card;
     const caller: FleetLinkRecord = { machineId: PEER, card: { ...me, machineId: PEER }, scopesGranted: ['models'], scopesHeld: [], pairedAt: new Date().toISOString() };
