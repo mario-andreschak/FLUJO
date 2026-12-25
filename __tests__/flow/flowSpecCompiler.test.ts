@@ -548,6 +548,24 @@ describe('compileFlowSpec — servers and tools', () => {
     expect(issues).toContainEqual(expect.objectContaining({ code: 'server-unknown', severity: 'error', message: expect.stringContaining('"filesystem"') }));
   });
 
+  it.each([['Brave-Search', 'web_search'], ['brave-search', 'brave-search__web_search']])('understands %s with %s also in a real tool call and a resource', (serverName, toolName) => {
+    const { flow, issues } = compileFlowSpec({
+      name: 'looks',
+      nodes: [
+        { key: 's', type: 'start' },
+        { key: 't', type: 'static', entries: [{ kind: 'toolCall', toolName, serverName, argumentsJson: '{}', result: '', executionMode: 'real' }] },
+        { key: 'r', type: 'resource', server: serverName, uri: 'file://a' },
+        { key: 'f', type: 'finish' },
+      ],
+      edges: [{ from: 's', to: 't' }, { from: 't', to: 'f' }],
+    }, context);
+    expect(issues.map(({ code }) => code)).not.toContain('server-unknown');
+    const properties = (type: string) => flow!.nodes.find((node) => node.type === type)!.data.properties!;
+    expect(properties('static').entries).toEqual([expect.objectContaining({ serverName: 'brave-search', toolName: 'web_search' })]);
+    expect(properties('mcp')).toMatchObject({ boundServer: 'brave-search', enabledTools: ['web_search'] });
+    expect(properties('resource').boundServer).toBe('brave-search');
+  });
+
   it('without a list of servers, nothing is said about them', () => {
     const { issues } = compileFlowSpec(serverSpec([{ name: 'ghost-server' }]), { models: context.models });
     expect(issues.map(({ code }) => code)).not.toContain('server-unknown');

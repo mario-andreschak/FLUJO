@@ -1,5 +1,6 @@
 /** Wherever a person sits in the chat, the AI may ask them with a card, however its agent was made; a run nobody watches asks as before. */
 import { randomUUID } from 'node:crypto';
+import { NextRequest } from 'next/server';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { flowService } from '@/backend/services/flow';
 import { DEFAULT_FLUJO_AGENT_ID, buildDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
@@ -75,6 +76,24 @@ it.each<[string, () => Promise<string>]>([
 it('an agent that may not ask has no card to ask with', async () => {
   await chats.ask(await chatWith(await makeAgent({ allowQuestion: false })), 'Hello');
   expect(mayAsk()).toBe(false);
+});
+
+it('a program that uses an agent through /v1 gets no card, because nobody there could answer it', async () => {
+  const { POST } = await import('@/app/v1/chat/completions/route');
+  const response = await POST(new NextRequest('http://localhost/v1/chat/completions', {
+    method: 'POST', headers: { host: 'localhost', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'flow-Agent_first', messages: [{ role: 'user', content: 'Hello' }] }),
+  }));
+  expect(response.status).toBe(200);
+  expect(mayAsk()).toBe(false);
+});
+
+it('the AI may ask in the chat of an automation once the person writes there', async () => {
+  const flowId = await makeAgent();
+  const { conversationId } = await runFlow({ flowId, input: { prompt: 'Hello' }, source: 'schedule' } as never);
+  expect(mayAsk()).toBe(false);
+  await chats.ask(conversationId, 'Hello again');
+  expect(mayAsk()).toBe(true);
 });
 
 it.each([[undefined, false], [true, true]])('a run nobody watches asks only where its step says so (%s)', async (allowQuestion, expected) => {

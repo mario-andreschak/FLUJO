@@ -1009,7 +1009,8 @@ export function compileFlowSpec(
         // Tier 3: a data artifact. Run artifact (runName) OR static MCP
         // resource (server + uri) — runName wins when both are present.
         const runName = typeof specNode.runName === 'string' ? specNode.runName.trim() : '';
-        const server = typeof specNode.server === 'string' ? specNode.server.trim() : '';
+        const spelled = typeof specNode.server === 'string' ? specNode.server.trim() : '';
+        const server = toolMeant(spelled, knownServers ?? [])?.server ?? spelled;
         const uri = typeof specNode.uri === 'string' ? specNode.uri.trim() : '';
         if (runName) {
           properties.scope = 'run';
@@ -1213,13 +1214,14 @@ export function compileFlowSpec(
                 warn('static-real-toolcall-missing-server', `Node "${key}": real tool-call entry #${i + 1} needs a serverName; kept as a mock.`, key);
                 clean.push({ kind: 'toolCall', toolName, argumentsJson, result, executionMode: 'mock', ...captureOptions });
               } else {
+                const [app] = executionMode === 'real' ? appsMeant([{ name: serverName, tools: [toolName] }]) : [];
                 clean.push({
                   kind: 'toolCall',
-                  toolName,
+                  toolName: app?.tools?.at(-1) ?? toolName,
                   argumentsJson,
                   result,
                   ...(entry.executionMode === 'real' || entry.executionMode === 'mock' ? { executionMode } : {}),
-                  ...(serverName ? { serverName } : {}),
+                  ...(serverName ? { serverName: app?.name ?? serverName } : {}),
                   ...captureOptions,
                 });
               }

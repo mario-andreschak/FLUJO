@@ -1,5 +1,6 @@
 /** An agent only gets apps that exist, and an automation whose agent cannot work says so instead of failing every day. */
 import { randomUUID } from 'node:crypto';
+import { appUnavailable } from '@/backend/execution/flow/appUnavailable';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
@@ -117,6 +118,22 @@ describe('an automation', () => {
     const { record } = await getSchedulerService().runNow(made.id);
     expect(record).toMatchObject({ status: 'error', reason: problem, error: expect.stringContaining('The app "bash" is missing.') });
   });
+});
+
+it('a chat names the app it was preparing when the computer itself is the problem', async () => {
+  const { flowId } = await makeAgent(['bash/write_file']);
+  const connecting = jest.spyOn(mcpService, 'connectServer').mockRejectedValue(new Error('EMFILE: too many open files'));
+  const chat = randomUUID();
+  await chats.newChat(chat, { flowId });
+  await chats.send(chat, 'Write it');
+  await chats.settle();
+  connecting.mockRestore();
+  expect(getConversationStates().get(chat)?.lastError).toMatchObject({ message: expect.stringContaining('EMFILE'), app: { kind: 'app-silent', app: 'bash', agentId: flowId } });
+});
+
+it('a problem that belongs to no app names none', () => {
+  const error = { type: 'mcp', code: 'mcp_processing_failed', message: 'No space left', serverName: '', operation: 'processMCPNodes' } as const;
+  expect(appUnavailable(error, { name: 'Write', agentId: 'a' })).toEqual(new Error('No space left'));
 });
 
 it('a chat says which app is missing', async () => {

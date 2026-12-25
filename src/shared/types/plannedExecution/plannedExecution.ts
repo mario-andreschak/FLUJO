@@ -448,7 +448,6 @@ export type AutomationReason =
   | { kind: 'ai-signed-out'; modelId?: string }
   | { kind: 'ai-limit'; modelId?: string }
   | AppProblem
-  | { kind: 'app-signed-out'; app: string }
   /** The app is there, but the tool answered with an error. */
   | { kind: 'app-refused'; app: string }
   | { kind: 'events-lost' }

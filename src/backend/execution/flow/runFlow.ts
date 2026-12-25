@@ -906,9 +906,11 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           // the action instead so resuming still passes through the approval
           // approval gate rather than accidentally bypassing it.
           if ((singleStep || attached || !!toolBreakpointName) && !transparentControlHandoff) {
+            const { allowedCalls } = sharedState;
             if (pendingCalls?.length && (await heldForApproval(sharedState, pendingCalls)).length === 0) {
               sharedState.debugPendingToolCalls = pendingCalls;
             } else {
+              sharedState.allowedCalls = allowedCalls;
               sharedState.debugPendingAction = {
                 action: currentAction,
                 nodeId: checkpointNodeId,

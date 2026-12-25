@@ -257,6 +257,7 @@ describe('what waits for the person', () => {
   it.each([
     ['app-missing', 'The app files is missing', 'Choose another app', '/flows?flow=letters'],
     ['app-off', 'files is switched off', 'Open files', '/mcp?server=files'],
+    ['app-signed-out', 'files is signed out', 'Open files', '/mcp?server=files'],
   ])('says which app an agent lacks and leads to where it is solved: %s', async (kind, title, link, href) => {
     await withMatter({
       kind: 'decision', text: 'Failed', actions: ['retry'],

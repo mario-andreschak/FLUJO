@@ -67,16 +67,16 @@ export function isQuestionToolName(name: string): boolean {
 
 export { CUSTOM_OPTION_LABEL, UNATTENDED_QUESTION_REPLY };
 
-/** Whether the AI of a step may ask the person: what the step says, and otherwise wherever a person sits in the chat. */
+/** Whether the AI of a step may ask the person: what the step says, and otherwise wherever a person writes in the chat now. */
 export function offersQuestionTool(
   { allowQuestion, terminalRouting }: { allowQuestion?: boolean; terminalRouting?: string } = {},
-  { source, unattended, ephemeral, executionExtensionContext, behaviorRules }: Pick<SharedState,
-    'source' | 'unattended' | 'ephemeral' | 'executionExtensionContext' | 'behaviorRules'>,
+  { modelCaller, unattended, ephemeral, executionExtensionContext, behaviorRules }: Pick<SharedState,
+    'modelCaller' | 'unattended' | 'ephemeral' | 'executionExtensionContext' | 'behaviorRules'>,
 ): boolean {
   const isDenied = (behaviorRules ?? []).some(({ effect, action, resource }) =>
     effect === 'deny' && action === QUESTION_TOOL_NAME && (resource === '*' || resource === undefined));
   return !isDenied && (allowQuestion
-    ?? (source === 'chat' && !unattended && !ephemeral && !executionExtensionContext && terminalRouting !== 'tool-free'));
+    ?? (modelCaller !== 'outside-app' && !unattended && !ephemeral && !executionExtensionContext && terminalRouting !== 'tool-free'));
 }
 
 /**

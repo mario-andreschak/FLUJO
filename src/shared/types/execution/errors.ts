@@ -6,7 +6,7 @@ export const MODEL_FAILURE_PREFIX = 'Model execution failed: ';
 
 /** Why an agent cannot have one of its apps. `agentId` is the agent whose step has it: the one that was started, or a helper of it. */
 export interface AppProblem {
-  kind: 'app-missing' | 'app-off' | 'app-silent';
+  kind: 'app-missing' | 'app-off' | 'app-signed-out' | 'app-silent';
   app: string;
   agentId?: string;
 }
