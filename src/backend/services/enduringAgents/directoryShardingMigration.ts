@@ -10,7 +10,7 @@ import {
 } from '@/utils/storage/backend';
 import { getWorkspaceDbDir } from '@/utils/workspace';
 
-import { deleteSharedIndexes } from './indexing';
+import { splitSharedIndexes } from './indexing';
 import { withWorkspaceRuntimeLock } from './runtimeLock';
 
 const MIGRATION_ID = 'enduring-agent-directory-sharding-v2';
@@ -87,7 +87,7 @@ async function saveState(state: DirectoryShardingMigrationState): Promise<void> 
  */
 export function migrateEnduringAgentDirectoryShards(): Promise<void> {
   return withWorkspaceRuntimeLock(MIGRATION_ID, async (lock) => {
-    await deleteSharedIndexes();
+    await splitSharedIndexes();
     const state = await loadState();
     if (state.status === 'completed') return;
 

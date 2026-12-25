@@ -1,6 +1,7 @@
 import { promises as fs } from 'fs';
 import path from 'path';
 
+import { migrateEnduringAgentDirectoryShards } from '@/backend/services/enduringAgents/directoryShardingMigration';
 import {
   deleteIndexedCollectionItem,
   deleteIndexedPersonaCollectionShard,
@@ -282,6 +283,30 @@ describe('PersonaRecordIndex lifecycle', () => {
       await deleteIndexedPersonaCollectionShard(ENDURING_AGENT_COLLECTIONS.memoryItems, 'persona_a');
       expect((await getMemoryIndex('persona_a')).entries).toEqual([]);
       expect(await fs.readdir(inIndexes('persona-memories'))).toEqual([]);
+    });
+  });
+
+  it('takes the index of all Personas from before apart without reading a record again', async () => {
+    await inFreshWorkspace(async () => {
+      for (const [id, personaId] of [['memory_a', 'persona_a'], ['memory_b', 'persona_b']]) {
+        await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, memory(id, personaId, 10));
+      }
+      const own = await Promise.all(['persona_a', 'persona_b'].map(getMemoryIndex));
+      const db = path.join(getWorkspaceDataDir(), 'db');
+      await fs.rm(inIndexes(), { recursive: true });
+      await fs.writeFile(path.join(db, 'persona-memories.index.json'),
+        JSON.stringify({ ...own[0], revision: 7, sourceRevision: 7, sourceCount: 2, entries: own.flatMap(({ entries }) => entries) }));
+      await fs.writeFile(path.join(db, 'persona-memories.generation.json'),
+        JSON.stringify({ schemaVersion: 1, collection: 'persona-memories', revision: 7, sourceCount: 2, dirty: false }));
+
+      const opened = jest.spyOn(fs, 'open');
+      await migrateEnduringAgentDirectoryShards();
+      expect(await getMemoryIndex('persona_a')).toMatchObject({ revision: 7, entries: own[0].entries });
+      expect(await getMemoryIndex('persona_b')).toMatchObject({ revision: 7, entries: own[1].entries });
+      expect(opened.mock.calls.map(([file]) => String(file)).filter(file => /memory_[ab]\.json$/.test(file))).toEqual([]);
+      opened.mockRestore();
+      expect(await exists(path.join(db, 'persona-memories.index.json'))).toBe(false);
+      expect(await exists(path.join(db, 'persona-memories.generation.json'))).toBe(false);
     });
   });
 });

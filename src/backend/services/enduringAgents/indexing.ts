@@ -360,22 +360,7 @@ async function loadCurrentIndex<T extends IndexEntry>(
 async function writeGeneration(config: Config, personaId: string, generation: CollectionGeneration): Promise<void> {
   await writeFileAtomic(generationPath(config, personaId), JSON.stringify(generation));
 }
-async function writeIndex<T extends IndexEntry>(
-  config: Config<T>,
-  personaId: string,
-  index: PersonaRecordIndex<T>,
-): Promise<void> {
-  await writeFileAtomic(indexPath(config, personaId), JSON.stringify(index));
-}
-async function buildIndex<T extends IndexEntry>(
-  config: Config<T>,
-  personaId: string,
-  revision: number,
-): Promise<PersonaRecordIndex<T>> {
-  const values = await listShardedCollectionItems<unknown>(config.collection, personaId);
-  const entries = sortedEntries(values
-    .map(config.buildEntry)
-    .filter((entry): entry is T => entry !== null));
+function indexOf<T extends IndexEntry>(config: Config<T>, revision: number, entries: readonly T[]): PersonaRecordIndex<T> {
   return {
     recordKind: 'PersonaRecordIndex',
     schemaVersion: PERSONA_RECORD_INDEX_SCHEMA_VERSION,
@@ -384,8 +369,31 @@ async function buildIndex<T extends IndexEntry>(
     sourceRevision: revision,
     sourceCount: entries.length,
     generatedAt: deterministicGeneratedAt(entries),
-    entries,
+    entries: sortedEntries(entries),
   };
+}
+async function commitIndex<T extends IndexEntry>(
+  config: Config<T>,
+  personaId: string,
+  index: PersonaRecordIndex<T>,
+): Promise<void> {
+  await writeFileAtomic(indexPath(config, personaId), JSON.stringify(index));
+  await writeGeneration(config, personaId, {
+    schemaVersion: 1,
+    collection: config.collection,
+    revision: index.revision,
+    sourceCount: index.sourceCount,
+    dirty: false,
+  });
+  await rememberIndex(config, personaId, index);
+}
+async function buildIndex<T extends IndexEntry>(
+  config: Config<T>,
+  personaId: string,
+  revision: number,
+): Promise<PersonaRecordIndex<T>> {
+  const values = await listShardedCollectionItems<unknown>(config.collection, personaId);
+  return indexOf(config, revision, values.map(config.buildEntry).filter((entry): entry is T => entry !== null));
 }
 async function getIndex<T extends IndexEntry>(config: Config<T>, personaId: string): Promise<PersonaRecordIndex<T>> {
   const generation = await loadGeneration(config, personaId);
@@ -399,15 +407,7 @@ async function getIndex<T extends IndexEntry>(config: Config<T>, personaId: stri
     const rebuilt = await buildIndex(config, personaId, revision);
     // Asking about somebody who has nothing leaves nothing behind.
     if (!currentGeneration && rebuilt.sourceCount === 0) return rebuilt;
-    await writeIndex(config, personaId, rebuilt);
-    await writeGeneration(config, personaId, {
-      schemaVersion: 1,
-      collection: config.collection,
-      revision,
-      sourceCount: rebuilt.sourceCount,
-      dirty: false,
-    });
-    await rememberIndex(config, personaId, rebuilt);
+    await commitIndex(config, personaId, rebuilt);
     return rebuilt;
   });
 }
@@ -450,33 +450,16 @@ async function mutateIndex<T extends IndexEntry>(
       ?? await buildIndex(config, personaId, baselineRevision);
     await assertNotOfAnotherPersona(config, personaId, ids, current.entries);
     const revision = Math.max(1, baselineRevision + 1);
-    const dirty: CollectionGeneration = {
+    const next = indexOf(config, revision, mutateEntries(current.entries));
+    await writeGeneration(config, personaId, {
       schemaVersion: 1,
       collection: config.collection,
       revision,
       sourceCount: current.sourceCount,
       dirty: true,
-    };
-    const entries = sortedEntries(mutateEntries(current.entries));
-    await writeGeneration(config, personaId, dirty);
-    await mutateRecord();
-    const next: PersonaRecordIndex<T> = {
-      recordKind: 'PersonaRecordIndex',
-      schemaVersion: PERSONA_RECORD_INDEX_SCHEMA_VERSION,
-      collection: config.collection,
-      revision,
-      sourceRevision: revision,
-      sourceCount: entries.length,
-      generatedAt: deterministicGeneratedAt(entries),
-      entries,
-    };
-    await writeIndex(config, personaId, next);
-    await writeGeneration(config, personaId, {
-      ...dirty,
-      sourceCount: next.sourceCount,
-      dirty: false,
     });
-    await rememberIndex(config, personaId, next);
+    await mutateRecord();
+    await commitIndex(config, personaId, next);
     onCommitted?.(baselineRevision, revision);
   });
 }
@@ -585,9 +568,27 @@ export async function syncIndexEntry(
   invalidatePersonaRecordCache(collection, record.personaId);
 }
 
-/** Up to 3.51 one index held the records of all Personas. It would be wrong as soon as something is saved without it. */
-export async function deleteSharedIndexes(): Promise<void> {
-  await Promise.all(['memories', 'mailbox', 'activities', 'work-items', 'lease-history'].flatMap(name => ['index', 'generation'].map(
-    part => fs.rm(path.join(getWorkspaceDbDir(), `persona-${name}.${part}.json`), { force: true }),
-  )));
+/**
+ * Up to 3.51 one index held the records of all Personas. It is taken apart before anything is saved without it, so no
+ * record has to be read again.
+ */
+async function splitSharedIndex(config: Config): Promise<void> {
+  const files = ['index', 'generation'].map(part => path.join(getWorkspaceDbDir(), `${config.collection}.${part}.json`));
+  try {
+    const [index, generation] = await Promise.all(files.map(async file => JSON.parse(await fs.readFile(file, 'utf8')))) as
+      [PersonaRecordIndex, CollectionGeneration];
+    const entries = index.entries.map(config.buildEntry).filter(entry => entry !== null);
+    if (!generation.dirty && index.revision === generation.revision && entries.length === generation.sourceCount) {
+      for (const personaId of new Set(entries.map(entry => entry.personaId))) {
+        await commitIndex(config, personaId, indexOf(config, index.revision, entries.filter(entry => entry.personaId === personaId)));
+      }
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log.warn(`The old ${config.collection} index is made again.`, error);
+  }
+  await Promise.all(files.map(file => fs.rm(file, { force: true })));
+}
+
+export async function splitSharedIndexes(): Promise<void> {
+  await Promise.all(Object.values(CONFIGS).map(splitSharedIndex));
 }
