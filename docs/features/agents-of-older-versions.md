@@ -15,7 +15,7 @@ in this one. Nothing has to be converted by hand.
 - One thing is different: a step that gave a helper several jobs and was saved
   with one joined answer (`resultPresentation: 'joined'`) now writes one message
   per job. The next step still gets all of them, also when it asks only for the
-  latest message.
+  latest message, and so does whoever asked the agent when it ends there.
 - Settings that no longer do anything stay in the file and are ignored, because
   taking them out would look like an edit: `resultPresentation`, `allowCallerFanout` and `invocationMode` (an
   AI can always give a helper several jobs, wait for it or let it work in the

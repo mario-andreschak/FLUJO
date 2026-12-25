@@ -40,7 +40,7 @@ import { EmitFn } from '@/shared/types/execution/events';
 import OpenAI from 'openai';
 import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION, ERROR_ACTION, STAY_ON_NODE_ACTION } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
-import { ensureMessageId } from './conversationMessages';
+import { ensureMessageId, latestAnswer } from './conversationMessages';
 import { levelForBatch } from './approvalSetting';
 import { stepToolLoadingHooks } from './toolLoading/learnedTools';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
@@ -1691,7 +1691,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       sharedState.source !== 'meeting' &&
       (sharedState.runDepth ?? 0) === 0
     ) {
-      const lastMsg = sharedState.messages[sharedState.messages.length - 1];
+      const lastMsg = latestAnswer(sharedState.messages);
       const outputText =
         lastMsg && lastMsg.role === 'assistant' && typeof lastMsg.content === 'string'
           ? lastMsg.content

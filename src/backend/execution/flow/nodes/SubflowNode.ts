@@ -36,7 +36,7 @@ import { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import { resolveDataTemplate, resolveRunVars } from '@/utils/shared/resolveRunVars';
 import { resolvePromptDynamicReferences } from '@/backend/utils/resolveDynamicReferences';
 import { findPromptRefs } from '@/utils/shared/promptRefs';
-import { answerEndingAt, latestAssistantText, upsertMessagesById } from '../conversationMessages';
+import { answerEndingAt, latestAnswer, latestAssistantText, upsertMessagesById } from '../conversationMessages';
 import { resolveRunResourceRefs } from '../resolveRunResourceRefs';
 import { resolveKvNodeRefs, captureKvValue } from '../resolveKvNodeRefs';
 import {
@@ -121,18 +121,16 @@ async function takeTurns<T, R>(items: readonly T[], task: (item: T, index: numbe
  * history would replace/duplicate the memory we are trying to preserve. */
 export function buildSessionFollowupInput(input: SubflowRunInput): SubflowRunInput {
   if ('prompt' in input) return { prompt: input.prompt };
-  const last = input.messages.findLastIndex(message => (message.role === 'user' || message.role === 'assistant')
-    && (hasContent(message.content) || (message.media?.length ?? 0) > 0));
-  if (last < 0) return { prompt: '' };
-  const latest = answerEndingAt(input.messages, last);
-  const media = latest.flatMap(message => message.media ?? []);
+  const latest = latestAnswer(input.messages, message => (message.role === 'user' || message.role === 'assistant')
+    && (hasContent(message.content) || message.media?.length));
+  if (!latest) return { prompt: '' };
   return {
     messages: [{
       role: 'user',
-      content: latest.map(message => followupText(message.content)).join('\n\n'),
+      content: followupText(latest.content),
       id: crypto.randomUUID(),
       timestamp: Date.now(),
-      ...(media.length ? { media: structuredClone(media) } : {}),
+      ...(latest.media?.length ? { media: structuredClone(latest.media) } : {}),
     }],
   };
 }
