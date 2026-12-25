@@ -17,9 +17,11 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { migrateLegacyBrowserWorkspaceContent } from '@/frontend/utils/workspaceContentKeys';
 import { discoverWorkspaces, fallbackWorkspace } from '@/frontend/utils/workspaceDiscovery';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import type { PeopleListGone } from '@/frontend/access/peopleListGoneIn';
+import { lazyEssential } from '@/frontend/lazy';
 import AppLoading from './AppLoading';
 
-type BootstrapError = { key: TranslationKey } | { text: string };
+const PeopleListGonePage = lazyEssential(() => import('@/frontend/access/PeopleListGone'), { name: 'PeopleListGonePage', loading: () => <AppLoading /> });
 
 /** A link named a workspace this person cannot open; `open` is where to go instead. */
 interface LinkNotFound {
@@ -60,7 +62,8 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
     'loading' | 'slow' | 'migrating' | 'ready' | 'error' | 'owner-auth' | 'account-sign-in' | 'no-workspace' | 'link-not-found'
   >('loading');
   const [linkNotFound, setLinkNotFound] = useState<LinkNotFound | null>(null);
-  const [error, setError] = useState<BootstrapError>({ key: 'shell.bootstrap.noAnswer' });
+  const [listGone, setListGone] = useState<PeopleListGone | null>(null);
+  const [error, setError] = useState<TranslationKey>('shell.bootstrap.noAnswer');
 
   useEffect(() => {
     let cancelled = false;
@@ -76,16 +79,15 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
         setStatus(outcome.kind);
         return;
       }
-      if (outcome.kind === 'accounts-damaged') {
-        setError(outcome.message ? { text: outcome.message } : { key: 'signIn.owner.account.damaged' });
-        setStatus('error');
+      if (outcome.kind === 'people-list-gone') {
+        setListGone(outcome.gone);
         return;
       }
       // Data providers stay unmounted until discovery succeeds, so they never
       // fall back to a guessed workspace or fire a storm of 404s.
       if (outcome.kind === 'unavailable') {
         if (outcome.storage) {
-          setError({ key: 'shell.bootstrap.storage' });
+          setError('shell.bootstrap.storage');
         }
         setStatus('error');
         return;
@@ -126,6 +128,7 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
     };
   }, []);
 
+  if (listGone) return <PeopleListGonePage gone={listGone} onBack={() => window.location.reload()} />;
   if (status === 'ready') return <>{children}</>;
   if (status === 'slow') {
     return <AppLoading message="shell.bootstrap.slow" urgent />;
@@ -174,7 +177,7 @@ export default function WorkspaceBootstrap({ children, fallback = null }: Worksp
     return (
       <div className="app-loading" role="alert">
         <div className="app-loading__content">
-          <span>{'text' in error ? error.text : t(error.key)}</span>
+          <span>{t(error)}</span>
           <button type="button" onClick={() => window.location.reload()}>{t('shell.bootstrap.retry')}</button>
         </div>
       </div>

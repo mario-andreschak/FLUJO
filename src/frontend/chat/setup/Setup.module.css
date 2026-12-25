@@ -252,23 +252,6 @@ div.select [role='combobox'] {
   }
 }
 
-.command {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  padding: 6px 6px 6px 12px;
-  border-radius: 10px;
-  background: var(--code);
-}
-
-.command code {
-  min-width: 0;
-  flex: 1 1 160px;
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
 .who {
   width: 100%;
   margin-top: 22px;

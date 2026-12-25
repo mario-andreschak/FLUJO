@@ -48,7 +48,6 @@ export default function UserAccountsSettings({ reloadPage = reloadWholePage }: {
       </Stack>
     );
   }
-  if (loaded.mode === 'damaged') return <Alert severity="error">{t('settings.users.damaged')}</Alert>;
   if (loaded.mode === 'off') return <TurnOnForm reloadPage={reloadPage} />;
   if (!loaded.user) {
     return (

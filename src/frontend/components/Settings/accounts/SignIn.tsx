@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { Alert, Box, Stack, TextField, Typography } from '@mui/material';
 import Trans from '@/frontend/components/shared/Trans';
 import { Question, QuietButton } from '@/frontend/components/ui';
@@ -9,7 +9,8 @@ import { PASSWORD_MIN_LENGTH } from '@/shared/types/accounts';
 import { type Person } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';
 
-export function TurnOnForm({ reloadPage }: { reloadPage: () => void }) {
+/** Makes the first person, who becomes admin, and signs this browser in. */
+export function FirstPersonForm({ onDone, button }: { onDone: () => void; button: (isBusy: boolean) => ReactNode }) {
   const { t } = useI18n();
   const { busy, notice, setNotice, send } = useAccountRequest();
   const [name, setName] = useState('owner');
@@ -33,13 +34,11 @@ export function TurnOnForm({ reloadPage }: { reloadPage: () => void }) {
       ...(displayName.trim() ? { displayName: displayName.trim() } : {}),
       password,
     });
-    if (result?.ok) reloadPage();
+    if (result?.ok) onDone();
   };
 
   return (
     <Stack spacing={2}>
-      <Typography>{t('settings.users.turnOn.intro')}</Typography>
-      <Alert severity="warning">{t('settings.users.turnOn.warning')}</Alert>
       <Box component="form" onSubmit={submit} sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 480 }}>
         <TextField label={t('settings.users.turnOn.name')} value={name} disabled={busy} autoComplete="username"
           helperText={t('settings.users.nameHelp')}
@@ -52,11 +51,23 @@ export function TurnOnForm({ reloadPage }: { reloadPage: () => void }) {
           onChange={event => setPassword(event.target.value)} />
         <TextField label={t('settings.users.turnOn.repeat')} type="password" value={repeat} disabled={busy} autoComplete="new-password"
           onChange={event => setRepeat(event.target.value)} />
-        <Box>
-          <QuietButton type="submit" disabled={busy}>{t('settings.users.turnOn.submit')}</QuietButton>
-        </Box>
+        <Box>{button(busy)}</Box>
       </Box>
       <NoticeAlert notice={notice} />
+    </Stack>
+  );
+}
+
+export function TurnOnForm({ reloadPage }: { reloadPage: () => void }) {
+  const { t } = useI18n();
+  return (
+    <Stack spacing={2}>
+      <Typography>{t('settings.users.turnOn.intro')}</Typography>
+      <Alert severity="warning">{t('settings.users.turnOn.warning')}</Alert>
+      <FirstPersonForm
+        onDone={reloadPage}
+        button={isBusy => <QuietButton type="submit" disabled={isBusy}>{t('settings.users.turnOn.submit')}</QuietButton>}
+      />
     </Stack>
   );
 }

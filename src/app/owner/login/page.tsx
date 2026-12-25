@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import PeopleListGonePage from '@/frontend/access/PeopleListGone';
+import { peopleListGoneIn, type PeopleListGone } from '@/frontend/access/peopleListGoneIn';
 import FirstOwnerPairing from '@/frontend/components/FirstOwnerPairing';
 import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';
 import { useRouter } from 'next/navigation';
 
-/** `off` shows the owner credential page, also while the check is still running; `on` and `damaged` belong to multi-user mode. */
-type AccountMode = 'off' | 'on' | 'damaged';
+/** `off` shows the owner credential page, also while the check is still running; `on` belongs to multi-user mode. */
+type AccountMode = 'off' | 'on';
 
 function returnDestination(): string {
   const returnTo = new URLSearchParams(window.location.search).get('returnTo');
@@ -28,12 +30,12 @@ async function readBody(response: Response): Promise<Record<string, unknown>> {
   }
 }
 
-async function readAccountMode(signal: AbortSignal): Promise<{ mode: AccountMode; displayName: string | null }> {
+async function readAccountMode(signal: AbortSignal): Promise<{ mode: AccountMode; displayName: string | null; gone?: PeopleListGone }> {
   const response = await fetch('/api/accounts/session', { credentials: 'same-origin', cache: 'no-store', signal });
-  if (!response.ok && response.status !== 503) return { mode: 'off', displayName: null };
-  const body = await readBody(response);
-  if (body.mode === 'damaged' || body.code === 'ACCOUNTS_DAMAGED') return { mode: 'damaged', displayName: null };
-  if (!response.ok || body.mode !== 'on') return { mode: 'off', displayName: null };
+  const gone = await peopleListGoneIn(response);
+  if (gone) return { mode: 'on', displayName: null, gone };
+  const body = response.ok ? await readBody(response) : {};
+  if (body.mode !== 'on') return { mode: 'off', displayName: null };
   const user = body.user && typeof body.user === 'object' ? { ...body.user } : null;
   return {
     mode: 'on',
@@ -54,6 +56,7 @@ function OwnerLogin() {
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<AccountMode>('off');
   const [signedInAs, setSignedInAs] = useState<string | null>(null);
+  const [listGone, setListGone] = useState<PeopleListGone>();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const requestRef = useRef<AbortController | null>(null);
@@ -67,6 +70,7 @@ function OwnerLogin() {
         if (check.signal.aborted) return;
         setMode(result.mode);
         setSignedInAs(result.displayName);
+        setListGone(result.gone);
       })
       .catch(() => { if (!check.signal.aborted) setMode('off'); });
     return () => check.abort();
@@ -150,11 +154,11 @@ function OwnerLogin() {
     finally { if (captured === generation.current) { setBusy(false); requestRef.current = null; } }
   }
 
-  if (mode === 'damaged') {
-    return <main className="mx-auto max-w-md p-8">
-      <h1 className="mb-4 text-2xl font-semibold">{t('signIn.owner.account.title')}</h1>
-      <p role="alert">{t('signIn.owner.account.damaged')}</p>
-    </main>;
+  if (listGone) {
+    return <PeopleListGonePage gone={listGone} onBack={isSignedIn => {
+      if (isSignedIn) window.location.assign(returnDestination());
+      else window.location.reload();
+    }} />;
   }
 
   if (mode === 'on') {

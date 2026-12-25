@@ -1,3 +1,4 @@
+import { peopleListGoneIn, type PeopleListGone } from '@/frontend/access/peopleListGoneIn';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
 import { DEFAULT_WORKSPACE, isValidWorkspaceName, type WorkspaceInfo } from '@/frontend/utils/workspaceSelection';
 
@@ -18,8 +19,8 @@ export type DiscoveryOutcome =
   | { kind: 'owner-auth' }
   /** Multi-user mode is on and this browser is not signed in. */
   | { kind: 'account-sign-in' }
-  /** Multi-user mode is on but the accounts file on the server is damaged; `message` is the server's plain answer. */
-  | { kind: 'accounts-damaged'; message?: string }
+  /** People sign in here, but their list is not there. */
+  | { kind: 'people-list-gone'; gone: PeopleListGone }
   /** `storage`: FLUJO answered, but it could not prepare its workspace folders yet. */
   | { kind: 'unavailable'; storage?: true }
   | { kind: 'cancelled' };
@@ -40,7 +41,7 @@ export function pauseAfterFailure(failures: number): number {
   return Math.min(FIRST_PAUSE_MS * 2 ** Math.max(0, failures - 1), LONGEST_PAUSE_MS);
 }
 
-async function readPayload(response: DiscoveryResponse): Promise<{ workspaces?: WorkspaceInfo[]; code?: unknown; error?: unknown } | null> {
+async function readPayload(response: DiscoveryResponse): Promise<{ workspaces?: WorkspaceInfo[]; code?: unknown } | null> {
   try {
     const payload: unknown = await response.json();
     return payload && typeof payload === 'object' ? payload : null;
@@ -87,12 +88,8 @@ export async function discoverWorkspaces({
         return denial?.code === 'ACCOUNT_SIGN_IN_REQUIRED' ? { kind: 'account-sign-in' } : { kind: 'owner-auth' };
       }
       const payload = await readPayload(response);
-      if (response.status === 503 && payload?.code === 'ACCOUNTS_DAMAGED') {
-        return {
-          kind: 'accounts-damaged',
-          ...(typeof payload.error === 'string' && payload.error ? { message: payload.error } : {}),
-        };
-      }
+      const gone = await peopleListGoneIn({ status: response.status, json: async () => payload });
+      if (gone) return { kind: 'people-list-gone', gone };
       if (response.status === 503 && payload?.code === 'WORKSPACE_LAYOUT_PREPARING') {
         failures = 0;
         failingSince = undefined;

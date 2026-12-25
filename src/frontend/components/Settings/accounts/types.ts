@@ -80,7 +80,7 @@ export type Loaded =
   | { kind: 'failed'; message: ServerError }
   | {
     kind: 'ready';
-    mode: 'off' | 'on' | 'damaged';
+    mode: 'off' | 'on';
     user: Person | null;
     tokens: ApiToken[];
     people: PeopleList | null;

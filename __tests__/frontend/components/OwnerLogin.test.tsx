@@ -20,7 +20,7 @@ jest.mock('@/frontend/contexts/I18nContext', () => ({
 jest.mock('@/frontend/components/AmbientWorld/LivingWorldGate', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/AvatarWorld/AvatarPanelBridge', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/contexts/AskFlujoContext', () => ({ AskFlujoProvider: () => null }));
-jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: jest.fn(), error: jest.fn() }) }));
+jest.mock('@/utils/logger', () => ({ createLogger: () => ({ verbose: jest.fn(), debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }) }));
 
 const savedFetch = global.fetch;
 const ownerSessionCalls = () => jest.mocked(global.fetch).mock.calls.filter(([url]) => url === '/api/owner/session');
@@ -191,13 +191,10 @@ describe('multi-user mode (#574)', () => {
     expect(screen.queryByText('Signed in as Ada.')).not.toBeInTheDocument();
   });
 
-  test.each([
-    ['the session check says so', () => answer(200, { mode: 'damaged', user: null })],
-    ['the server refuses every request', () => answer(503, { error: 'damaged', code: 'ACCOUNTS_DAMAGED' })],
-  ])('explains that sign-in is unavailable when the accounts file is damaged (%s)', async (_case, reply) => {
-    serve({ 'GET /api/accounts/session': reply });
+  it('says why nobody can sign in while the list of people is not there', async () => {
+    serve({ 'GET /api/accounts/session': () => answer(503, { code: 'ACCOUNTS_DAMAGED', problem: 'damaged', installMode: 'npm' }) });
     render(<OwnerLoginPage />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('An admin must fix that file on the server.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The list of people of this FLUJO cannot be read');
     expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
   });
 });

@@ -3,8 +3,7 @@
 import { useCallback, useState } from 'react';
 import { Alert, Typography } from '@mui/material';
 import AntigravitySignInPanel, { type AntigravityAccountStatus } from '@/frontend/components/models/AntigravitySignInPanel';
-import { ActionIcon } from '@/frontend/components/shared/actionIcons';
-import { copyText } from '@/frontend/components/shared/CopyLinkButton';
+import Command from '@/frontend/components/shared/Command';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { SubscriptionProvider } from '@/shared/types/model/subscriptions';
@@ -20,24 +19,6 @@ interface SignInProps {
 }
 
 const commands = { claude: 'claude setup-token', codex: 'codex login' };
-
-function Command({ command }: { command: string }) {
-  const { t } = useI18n();
-  const [isCopied, setIsCopied] = useState(false);
-  return (
-    <div className={styles.command}>
-      <code>{command}</code>
-      <QuietButton
-        size="small"
-        startIcon={<ActionIcon.Copy fontSize="small" />}
-        aria-label={t('models.wizard.copyCommandAria', { command })}
-        onClick={() => void copyText(command).then(setIsCopied)}
-      >
-        {t(isCopied ? 'models.wizard.copied' : 'models.wizard.copyCommand')}
-      </QuietButton>
-    </div>
-  );
-}
 
 /** Uses the sign-in on the computer FLUJO runs on, and says when there is none yet. */
 function useSignInHere(provider: SubscriptionProvider, onConnected: SignInProps['onConnected']) {

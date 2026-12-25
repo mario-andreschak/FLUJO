@@ -94,9 +94,6 @@ function teamsListFrom(value: Record<string, unknown>): TeamsList | null {
 export async function loadAccounts(signal: AbortSignal): Promise<Loaded> {
   const session = await callApi('/api/accounts/session', 'GET', undefined, signal);
   const loadedAt = Date.now();
-  if (session.code === 'ACCOUNTS_DAMAGED' || session.body.mode === 'damaged') {
-    return { kind: 'ready', mode: 'damaged', user: null, tokens: [], people: null, teams: null, loadedAt, problem: null };
-  }
   if (!session.ok) return { kind: 'failed', message: session.error };
   if (session.body.mode !== 'on') {
     return { kind: 'ready', mode: 'off', user: null, tokens: [], people: null, teams: null, loadedAt, problem: null };
