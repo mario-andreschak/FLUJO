@@ -9,6 +9,7 @@ import { useStorage } from '@/frontend/contexts/StorageContext';
 import EnvEditor, { type EnvChanges } from '../mcp/MCPEnvManager/EnvEditor';
 import { MASKED_STRING } from '@/shared/types/constants';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { isRefusal, useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { useTimeout } from '@/frontend/hooks/timing';
 
 const SUCCESS_MESSAGE_MS = 3000;
@@ -16,6 +17,7 @@ const SUCCESS_MESSAGE_MS = 3000;
 export default function GlobalEnvSettings() {
   const { globalEnvVars, setGlobalEnvVars } = useStorage();
   const { t, formatList } = useI18n();
+  const wordsOf = useRefusalWords();
   const [message, setMessage] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
   useTimeout(() => setMessage(null), message?.type === 'success' ? SUCCESS_MESSAGE_MS : null, message);
 
@@ -37,7 +39,7 @@ export default function GlobalEnvSettings() {
     } catch (error) {
       setMessage({
         type: 'error',
-        text: t('settings.globalEnv.failed'),
+        text: isRefusal(error) ? t('settings.save.refused', { reason: wordsOf(error) }) : t('settings.globalEnv.failed'),
       });
       // The editor must know the save failed, so it keeps the rows as typed.
       throw error;
