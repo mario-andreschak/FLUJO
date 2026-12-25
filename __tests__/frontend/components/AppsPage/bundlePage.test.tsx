@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import BundlePage from '@/frontend/components/mcp/page/add/BundlePage';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
-import type { McpbInstallResult, McpbReview } from '@/shared/types/mcp/mcpb';
+import type { McpbReview } from '@/shared/types/mcp/mcpb';
 
 const review = (overrides: Partial<McpbReview> = {}): McpbReview => ({
   digest: 'a'.repeat(64),
@@ -34,8 +34,9 @@ const review = (overrides: Partial<McpbReview> = {}): McpbReview => ({
   warnings: [],
   ...overrides,
 });
-const installed: McpbInstallResult = { installed: true, serverName: 'hello-bundle', upgraded: false, version: '1.0.0' };
-const file = new File([new Uint8Array([0x50, 0x4b, 3, 4])], 'hello.mcpb', { type: 'application/zip' });
+const bundle = { id: '11111111-2222-4333-8444-555555555555', file: new File([new Uint8Array([0x50, 0x4b, 3, 4])], 'hello.mcpb', { type: 'application/zip' }) };
+const arrived = () => respond(200, { received: 4 });
+const sent = (call: number) => JSON.parse(String(fetchMock.mock.calls[call][1].body)) as Record<string, unknown>;
 const signer = {
   name: 'Ada Example', organization: 'Example Tools', issuer: 'Test Root',
   validFrom: '2026-01-01T12:00:00.000Z', validTo: '2030-01-01T12:00:00.000Z', fingerprint: 'AA:BB',
@@ -52,26 +53,27 @@ beforeEach(() => {
 const onAdded = jest.fn(async () => undefined);
 async function show(overrides: Partial<McpbReview> = {}) {
   onAdded.mockClear();
-  fetchMock.mockImplementationOnce(() => respond(200, review(overrides)));
-  render(<I18nProvider><BundlePage file={file} onAdded={onAdded} /></I18nProvider>);
+  fetchMock.mockImplementationOnce(arrived).mockImplementationOnce(() => respond(200, review(overrides)));
+  render(<I18nProvider><BundlePage bundle={bundle} onAdded={onAdded} /></I18nProvider>);
   await screen.findByText('Hello Bundle');
 }
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
 it('shows what a bundle is and adds it only after a click', async () => {
   await show();
-  expect((fetchMock.mock.calls[0][1].body as FormData).get('action')).toBe('review');
+  expect(fetchMock.mock.calls[0][0]).toBe(`/api/uploads/${bundle.id}?offset=0&size=4`);
+  expect(sent(1)).toEqual({ action: 'review', uploadId: bundle.id });
   press('What is in it');
   expect(screen.getByText('node <bundle folder>/server/index.js')).toBeInTheDocument();
   const secret = screen.getByLabelText(/^API key/);
   expect(secret).toHaveAttribute('type', 'password');
   fireEvent.change(secret, { target: { value: 'secret-1' } });
-  fetchMock.mockImplementationOnce(() => respond(201, installed));
+  fetchMock.mockImplementationOnce(() => respond(202, { serverName: 'hello-bundle' }));
   press('Add');
   await waitFor(() => expect(onAdded).toHaveBeenCalledWith('hello-bundle'));
-  const form = fetchMock.mock.calls[1][1].body as FormData;
-  expect(form.get('reviewedDigest')).toBe('a'.repeat(64));
-  expect(JSON.parse(String(form.get('userConfig')))).toEqual({ api_key: 'secret-1', verbose: true });
+  expect(sent(2)).toEqual({
+    action: 'install', uploadId: bundle.id, reviewedDigest: 'a'.repeat(64), serverName: 'hello-bundle', userConfig: { api_key: 'secret-1', verbose: true },
+  });
 });
 
 it('says why a bundle does not work on this computer and offers no button that fails', async () => {
@@ -103,10 +105,31 @@ it('brings an app that is here to the new version and keeps its key', async () =
 });
 
 it('reads the file again when the first look did not work', async () => {
-  fetchMock.mockImplementationOnce(() => respond(503, { error: 'Not now' })).mockImplementationOnce(() => respond(200, review()));
-  render(<I18nProvider><BundlePage file={file} onAdded={onAdded} /></I18nProvider>);
+  fetchMock.mockImplementationOnce(arrived).mockImplementationOnce(() => respond(503, { error: 'Not now' }))
+    .mockImplementationOnce(arrived).mockImplementationOnce(() => respond(200, review()));
+  render(<I18nProvider><BundlePage bundle={bundle} onAdded={onAdded} /></I18nProvider>);
   fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
   expect(await screen.findByText('Hello Bundle')).toBeInTheDocument();
+});
+
+it('shows how much of a large file is there, and stops sending when it is closed', async () => {
+  const large = { ...bundle, file: Object.defineProperty(new File([new Uint8Array(8)], 'large.mcpb'), 'size', { value: 40 * 1024 ** 2 }) };
+  const part = 16 * 1024 ** 2;
+  fetchMock.mockImplementationOnce(() => respond(200, { received: part })).mockImplementationOnce(() => new Promise(() => {}));
+  const { unmount } = render(<I18nProvider><BundlePage bundle={large} onAdded={onAdded} /></I18nProvider>);
+  expect(screen.getByText('Looking at large.mcpb…')).toBeInTheDocument();
+  expect(await screen.findByText('large.mcpb is on its way to FLUJO: 40%')).toBeInTheDocument();
+  expect(screen.getByRole('progressbar', { name: 'How much of the file FLUJO has' })).toHaveAttribute('aria-valuenow', '40');
+  const { signal } = fetchMock.mock.calls[1][1] as { signal: AbortSignal };
+  expect(signal.aborted).toBe(false);
+  unmount();
+  expect(signal.aborted).toBe(true);
+});
+
+it('says in the language of the person that the disk is full', async () => {
+  fetchMock.mockImplementationOnce(() => respond(507, { freeBytes: 5 }));
+  render(<I18nProvider><BundlePage bundle={bundle} onAdded={onAdded} /></I18nProvider>);
+  expect(await screen.findByText(/has too little free disk space for this/)).toBeInTheDocument();
 });
 
 describe('the signature', () => {
