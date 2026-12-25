@@ -1,7 +1,7 @@
 /** Copying what is here to another machine (#1888): what travels, what stays here and what happened to each item. */
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
-import { answerOnce, choose, details, showPage, speak, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { answerOnce, choose, details, sentTo, showPage, speak, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const COPY = `/api/fleet/machines/${IDS.laptop}/copy`;
 const OPEN = `/api/fleet/machines/${IDS.laptop}/open`;
@@ -103,6 +103,24 @@ it('offers to sign in to Antigravity on that machine, since its sign-in never tr
   expect(await within(sheet).findByText(t('fleet.copy.antigravityNote'))).toBeInTheDocument();
   fireEvent.click(within(sheet).getByRole('button', { name: t('fleet.copy.signInThere', { name: 'Travel laptop' }) }));
   await waitFor(() => expect(writes(OPEN)[0]?.body).toEqual({ path: '/models' }));
+});
+
+it('says that a copy without keys left something as it was there because of a key typed in there, and replaces it when asked', async () => {
+  const sheet = within(await openCopy());
+  const item = { kind: 'model', id: 'mdl-gpt' };
+  const other = { item: { kind: 'model', id: 'mdl-agy' }, ok: true };
+  answerOnce(`POST ${COPY}`,
+    { status: 200, body: { results: [{ item, ok: false, problem: { code: 'KEY_STAYS', message: 'A key was typed in there.', at: '' } }, other], problem: { code: 'COPY_PARTIAL', message: '1 of 2', at: '' } } },
+    { status: 200, body: { results: [{ item, ok: true }] } });
+  await openKind(sheet.getByRole('button', { name: `${t('machines.has.models')} (4)` }).closest<HTMLElement>('[role="dialog"]')!, 'machines.has.models', 4);
+  fireEvent.click(await sheet.findByRole('checkbox', { name: /GPT 6\.1/ }));
+  fireEvent.click(sheet.getByRole('button', { name: 'Copy 1 item' }));
+  expect(await sheet.findByText(t('machines.copy.different'))).toBeInTheDocument();
+  expect(sheet.getByText('A key was typed in there.')).toBeInTheDocument();
+  fireEvent.click(sheet.getByRole('button', { name: t('fleet.inStep.replaceNamed', { item: 'GPT 6.1' }) }));
+  await waitFor(() => expect(sheet.getAllByText(t('fleet.copy.itemDone'))).toHaveLength(2));
+  expect(sentTo(`POST ${COPY}`)[1]).toEqual({ items: [item], withSecrets: false, replace: true });
+  expect(sheet.queryByText('1 of 2')).toBeNull();
 });
 
 it('chooses a whole kind at once', async () => {

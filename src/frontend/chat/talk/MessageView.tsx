@@ -16,12 +16,12 @@ import styles from './ReadingColumn.module.css';
 
 function Content({ message }: { message: FlujoChatMessage }) {
   const { t } = useI18n();
-  const remark = remarkOf(message);
+  const remark = remarkOf(message, t);
   return (
     <>
       <TalkText text={textOf(message)} />
       {mediaOf(message).map((part, index) => <Media key={index} part={part} />)}
-      {remark && <p className={styles.remark}>{t(remark)}</p>}
+      {remark && <p className={styles.remark}>{remark}</p>}
     </>
   );
 }

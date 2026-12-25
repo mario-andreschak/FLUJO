@@ -38,6 +38,12 @@ it('saves each choice at once and says that everything is up to date', async () 
   expect(sent()).toEqual([{ kinds: ['flow'] }, { kinds: ['model', 'flow'] }]);
 });
 
+it('says that agents with memory stay and how one goes along', async () => {
+  await show();
+  await openChoice();
+  expect(toggle('Agents')).toHaveAccessibleDescription(expect.stringMatching(/Agents with memory stay where they are.*“Copy to it”/));
+});
+
 it('sends keys along only after the person said yes', async () => {
   await show({ inStep: { kinds: ['model'] } });
   await openChoice();

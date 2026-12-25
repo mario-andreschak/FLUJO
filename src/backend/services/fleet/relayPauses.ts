@@ -18,6 +18,7 @@ export const RELAY_PAUSE = { firstMs: 60_000, longestMs: 10 * 60_000 };
 export const NOT_LINKED_PAUSE = { firstMs: 10 * 60_000, longestMs: 30 * 60_000 };
 
 interface Pause {
+  /** In the time of `performance.now()`. */
   until: number;
   ms: number;
   /** Calls with a number above this one started after the pause was set. */
@@ -42,7 +43,7 @@ export function startRelayCall(): number {
 }
 
 /** `relay` could not pass a call on to `target`: it is left out of later status reads for that machine for a while. */
-export function pauseRelay(relay: Pick<FleetLinkRecord, 'machineId' | 'pairedAt' | 'card'>, target: string, notLinked: boolean, now = Date.now()): void {
+export function pauseRelay(relay: Pick<FleetLinkRecord, 'machineId' | 'pairedAt' | 'card'>, target: string, notLinked: boolean, now = performance.now()): void {
   const state = shared();
   const schedule = notLinked ? NOT_LINKED_PAUSE : RELAY_PAUSE;
   const key = keyOf(relay.machineId, target);
@@ -54,7 +55,7 @@ export function pauseRelay(relay: Pick<FleetLinkRecord, 'machineId' | 'pairedAt'
 }
 
 /** Whether call number `call` finds `relay` paused for `target`. */
-export function relayPaused(relay: Pick<FleetLinkRecord, 'machineId' | 'pairedAt' | 'card'>, target: string, call: number, now = Date.now()): boolean {
+export function relayPaused(relay: Pick<FleetLinkRecord, 'machineId' | 'pairedAt' | 'card'>, target: string, call: number, now = performance.now()): boolean {
   const pause = shared().pauses.get(keyOf(relay.machineId, target));
   return Boolean(pause && pause.until > now && call > pause.afterCall && pause.relay === stampOf(relay));
 }

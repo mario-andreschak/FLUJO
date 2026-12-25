@@ -49,9 +49,11 @@ import { FleetError } from '@/backend/services/fleet/errors';
 import { recentFleetEvents, recordFleetEvent } from '@/backend/services/fleet/events';
 import { changeKeepInStep, keepInStepView } from '@/backend/services/fleet/inStepChoices';
 import { keepInStepNow, startKeepingInStep, stopKeepingInStep } from '@/backend/services/fleet/keepInStep';
-import { describeMachineChange, undoMachineChange } from '@/backend/services/fleet/machineChangeActions';
+import { describeMachineChange, keepMachineChange, undoMachineChange } from '@/backend/services/fleet/machineChangeActions';
 import { readInStep } from '@/backend/services/fleet/inStepStore';
 import { listMachineChanges } from '@/backend/services/fleet/machineChanges';
+import { copyToMachine } from '@/backend/services/fleet/copy';
+import { receiveItems } from '@/backend/services/fleet/receive';
 import { receiveInStep } from '@/backend/services/fleet/receiveInStep';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
 import { A2A_MODEL_PROVIDER } from '@/shared/a2aModels';
@@ -78,8 +80,8 @@ const on = <T>(machine: TestMachine, work: () => Promise<T>): Promise<T> => mach
 
 const machineOf = (id: string) => id === mockDesk ? desk : laptop;
 const other = (id: string) => id === mockDesk ? mockLaptop : mockDesk;
-const deliver = (to: string, _path: string, request: FleetInStepRequest) => on(machineOf(to), () =>
-  receiveInStep({ peerId: other(to), scopes: mockLinks.get(other(to))!.scopesGranted } as Parameters<typeof receiveInStep>[0], request));
+const deliver = (to: string, path: string, request: FleetInStepRequest) => on(machineOf(to), () =>
+  (path.includes('in-step') ? receiveInStep : receiveItems)({ peerId: other(to), scopes: mockLinks.get(other(to))!.scopesGranted } as Parameters<typeof receiveInStep>[0], request));
 
 const link = (machineId: string, name: string): FleetLinkRecord => ({
   machineId, card: { machineId, name }, addresses: [], scopesHeld: EVERYTHING, scopesGranted: EVERYTHING, pairedAt: '2026-12-01T00:00:00.000Z',
@@ -399,6 +401,15 @@ describe('two machines that keep each other up to date', () => {
     expect(await on(desk, () => promptOf())).toBe('three');
     expect((await view()).leftAlone).toEqual([]);
     expect((await view(laptop, mockDesk)).leftAlone).toEqual([]);
+
+    await on(desk, () => saveAgent(agent('four')));
+    await pass();
+    await on(laptop, () => saveAgent(agent('three')));
+    await pass(laptop, mockDesk);
+    await on(desk, () => saveAgent(agent('five')));
+    await pass();
+    expect(await on(laptop, () => promptOf())).toBe('five');
+    expect((await view()).leftAlone).toEqual([]);
   });
 });
 
@@ -463,6 +474,82 @@ describe('keys', () => {
     await pass();
     expect(await keyThere()).toBe('');
     expect(await view()).toMatchObject({ waiting: 0, leftAlone: [] });
+  });
+
+  const reference = '${global:TEAM_KEY}';
+  const secret = (value: string) => ({ value, metadata: { isSecret: true } });
+  const appThere = () => on(laptop, async () => {
+    const stored = (await loadItem<Record<string, MCPServerConfig & { headers?: Record<string, { value: string }>; oauthClientSecret?: string }>>(StorageKey.MCP_SERVERS, {})).search;
+    const open = async (value?: { value: string }) => value && decryptApiKey(value.value);
+    return { url: 'serverUrl' in stored ? stored.serverUrl : '', token: await open(stored.env.SEARCH_TOKEN as { value: string }), header: await open(stored.headers?.Authorization) };
+  });
+  const saveApp = (extra: Partial<MCPServerConfig>) => mcpService.updateServerConfig('search', app(extra));
+  const byHand = (kind: 'model' | 'mcp-server', id: string, replace = false) => on(desk, () =>
+    copyToMachine(mockLaptop, { items: [{ kind, id }], withSecrets: false, ...(replace ? { replace } : {}) }));
+
+  it('that were typed in there stay when this machine changes to a shared value or another address', async () => {
+    await on(desk, async () => {
+      await modelService.addModel(model());
+      await saveApp({ env: { SEARCH_TOKEN: secret('desk') }, headers: { Authorization: secret('desk') } } as Partial<MCPServerConfig>);
+    });
+    await choose({ kinds: ['model', 'mcp-server'] });
+    await on(laptop, async () => {
+      await modelService.updateModel(model({ ApiKey: 'sk-laptop' }));
+      await saveApp({ env: { SEARCH_TOKEN: secret('laptop') }, headers: { Authorization: secret('laptop') } } as Partial<MCPServerConfig>);
+    });
+    await on(desk, async () => {
+      await modelService.updateModel(model({ displayName: 'Better GPT' }));
+      await saveApp({ env: { SEARCH_TOKEN: secret('desk'), MODE: 'fast' }, headers: { Authorization: secret('desk') } } as Partial<MCPServerConfig>);
+    });
+    await pass();
+    expect((await view()).leftAlone).toEqual([]);
+    expect(await on(laptop, () => modelHere())).toMatchObject({ displayName: 'Better GPT' });
+    expect([await keyThere(), await appThere()]).toEqual(['sk-laptop', { url: 'https://search.example/mcp', token: 'laptop', header: 'laptop' }]);
+
+    await on(desk, async () => {
+      await modelService.updateModel({ ...model({ ApiKey: reference }), keyChosenHere: true } as Model);
+      await saveApp({ env: { SEARCH_TOKEN: secret('desk') }, headers: { Authorization: secret(reference) } } as Partial<MCPServerConfig>);
+    });
+    await pass();
+    expect((await view()).leftAlone).toMatchObject([{ item: { id: 'gpt' }, why: 'changed' }, { item: { id: 'search' }, why: 'changed' }]);
+    await on(desk, async () => {
+      await modelService.updateModel(model({ ApiKey: 'sk-desk', baseUrl: 'https://other.example/v1' }));
+      await saveApp({ serverUrl: 'https://other.example/mcp', env: {}, headers: {} } as Partial<MCPServerConfig>);
+    });
+    await pass();
+    expect((await view()).leftAlone).toHaveLength(2);
+    expect([await keyThere(), await appThere()]).toEqual(['sk-laptop', { url: 'https://search.example/mcp', token: 'laptop', header: 'laptop' }]);
+
+    await choose({ replace: [{ kind: 'model', id: 'gpt' }, { kind: 'mcp-server', id: 'search' }] });
+    expect([await keyThere(), await appThere()]).toEqual(['', { url: 'https://other.example/mcp', token: undefined, header: undefined }]);
+    expect(await view()).toMatchObject({ waiting: 0, leftAlone: [], failed: [] });
+  });
+
+  it('that were typed in there also stay when something is copied by hand, until the person replaces it', async () => {
+    await on(laptop, async () => {
+      await modelService.addModel(model({ ApiKey: 'sk-laptop' }));
+      await saveApp({ headers: { Authorization: secret('laptop') } } as Partial<MCPServerConfig>);
+    });
+    await on(desk, async () => {
+      await modelService.addModel(model({ displayName: 'Better GPT' }));
+      await saveApp({ env: { MODE: 'fast' } });
+    });
+    for (const [kind, id] of [['model', 'gpt'], ['mcp-server', 'search']] as const) expect((await byHand(kind, id)).results).toMatchObject([{ ok: true }]);
+    expect(await on(laptop, () => modelHere())).toMatchObject({ displayName: 'Better GPT' });
+    expect([await keyThere(), (await appThere()).header]).toEqual(['sk-laptop', 'laptop']);
+
+    await on(desk, async () => {
+      await modelService.updateModel({ ...model({ ApiKey: reference }), keyChosenHere: true } as Model);
+      await saveApp({ serverUrl: 'https://other.example/mcp' } as Partial<MCPServerConfig>);
+    });
+    for (const [kind, id] of [['model', 'gpt'], ['mcp-server', 'search']] as const) {
+      expect((await byHand(kind, id)).results).toMatchObject([{ ok: false, problem: { code: 'KEY_STAYS' } }]);
+    }
+    expect([await keyThere(), await appThere()]).toMatchObject(['sk-laptop', { url: 'https://search.example/mcp', header: 'laptop' }]);
+
+    for (const [kind, id] of [['model', 'gpt'], ['mcp-server', 'search']] as const) expect((await byHand(kind, id, true)).results).toMatchObject([{ ok: true }]);
+    expect(await on(laptop, () => modelHere())).toMatchObject({ ApiKey: reference });
+    expect(await appThere()).toMatchObject({ url: 'https://other.example/mcp', header: undefined });
   });
 
   it('go along again only after another yes once nothing with keys is kept in step any more', async () => {
@@ -571,6 +658,40 @@ describe('an answer that gets lost', () => {
     expect(await on(laptop, () => promptOf())).toBe('one');
   });
 
+  const undoOnLaptop = () => on(laptop, async () => { await undoMachineChange((await listMachineChanges())[0].id); });
+
+  it('does not bring back what the person took back there', async () => {
+    await on(desk, () => saveAgent(agent('one')));
+    await choose({ kinds: ['flow'] });
+    await on(laptop, async () => { await keepMachineChange((await listMachineChanges())[0].id); });
+    await on(desk, () => saveAgent(agent('two')));
+    mockDeliver = answerLost;
+    await pass();
+    expect(await on(laptop, () => promptOf())).toBe('two');
+    await undoOnLaptop();
+    mockDeliver = deliver;
+    await pass();
+    expect(await on(laptop, () => promptOf())).toBe('one');
+    expect((await view()).leftAlone).toMatchObject([{ item: { id: 'writer' }, why: 'changed' }]);
+  });
+
+  it('is no second choice to replace what the person took back there', async () => {
+    await on(laptop, () => saveAgent(agent('mine')));
+    await on(desk, () => saveAgent(agent('one')));
+    await choose({ kinds: ['flow'] });
+    mockDeliver = answerLost;
+    await choose({ replace: [{ kind: 'flow', id: 'writer' }] });
+    expect(await on(laptop, () => promptOf())).toBe('one');
+    await undoOnLaptop();
+    mockDeliver = deliver;
+    await pass();
+    expect(await on(laptop, () => promptOf())).toBe('mine');
+    expect((await view()).leftAlone).toMatchObject([{ why: 'changed' }]);
+
+    await choose({ replace: [{ kind: 'flow', id: 'writer' }] });
+    expect(await on(laptop, () => promptOf())).toBe('one');
+  });
+
   it('still leaves alone what the person changed there afterwards', async () => {
     await on(desk, () => saveAgent(agent('one')));
     mockDeliver = answerLost;
@@ -603,7 +724,7 @@ describe('what cannot be stored there', () => {
       await pass();
     }
     now.mockRestore();
-    expect(mockCalls.at(-1)!.request.items[0].replace).toBe(true);
+    expect(mockCalls.at(-1)!.request.items[0].replace).toEqual(expect.any(String));
     expect(problems().slice(before)).toHaveLength(1);
   });
 
