@@ -163,7 +163,7 @@ function followupText(content: unknown): string {
  * Resolve the human-readable identity of a finished sub-agent for transcript framing (#403).
  *
  * `laneName` is a caller-resolved, highest-priority per-lane identity; it is not
- * necessarily the lane title. Joined presentation omits it, giving the approved
+ * necessarily the lane title. A single result omits it, giving the approved
  * node label -> child-flow name -> legacy name order. Candidates are trimmed and
  * blank values are ignored. Undefined lets callers render the unquoted fallback
  * phrase `the sub-agent`.
@@ -462,7 +462,6 @@ function prepFromInvocation(
     concurrencyLimit: invocation.concurrencyLimit,
     joinSeparator: invocation.joinSeparator,
     errorStrategy: invocation.errorStrategy,
-    resultPresentation: invocation.resultPresentation,
   };
 }
 
@@ -506,7 +505,6 @@ async function attachDurableInvocation(
     concurrencyLimit: jobsAtOnce(prepResult.concurrencyLimit),
     joinSeparator: prepResult.joinSeparator ?? '\n\n',
     errorStrategy: prepResult.errorStrategy ?? 'collect-all',
-    resultPresentation: prepResult.resultPresentation,
     sessionScope: prepResult.sessionScope,
     sessionInputMode: prepResult.sessionInputMode,
     sessionTurnCap: prepResult.sessionTurnCap,
@@ -797,24 +795,20 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       clearDelegatedWaits(sharedState);
       return prepFromInvocation(sharedState, existingInvocation);
     }
-    // Consume the single-shot, node-id-scoped handoff input ONCE here (issue #96
-    // caller prompt + issue #130 Phase 4 caller-chosen fan-out set). Reading it
-    // in one place — and clearing it only when it targets THIS node — means both
-    // the isolated-mode prompt (below) and the agentic fan-out set draw from the
-    // same value, and a stale value can never leak to a later node or a
-    // subsequent turn. A value targeting a DIFFERENT node is left untouched.
+    // Consume the single-shot, node-id-scoped handoff input ONCE here (issue #96),
+    // and clear it only when it targets THIS node, so a stale value can never leak
+    // to a later node or a subsequent turn.
     const handoffForThisNode =
       sharedState.handoffInput && sharedState.handoffInput.targetNodeId === node_params?.id
         ? sharedState.handoffInput
         : undefined;
     // The handoff is taken only when the complete plan stands, so a failure on the way keeps it.
-    const workerLimit = handoffForThisNode?.concurrencyLimit ?? node_params?.properties?.concurrencyLimit;
+    const workerLimit = node_params?.properties?.concurrencyLimit;
     let parallelIds = (node_params?.properties?.parallelSubflowIds ?? []).filter(
       (id): id is string => typeof id === 'string' && id.trim() !== '',
     );
     const mapOverList = node_params?.properties?.mapOverList === true;
     const itemSplit = node_params?.properties?.itemSplit === 'lines' ? 'lines' : 'json-array';
-    const sequential = node_params?.properties?.sequential === true;
     // Dynamic fan-out target selection (issue #130): when `parallelSubflowIdsVar`
     // names a run-scoped variable, resolve the fan-out set from it at RUNTIME so
     // an upstream model/process node can decide WHICH (and how many) flows fan
@@ -845,36 +839,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
         });
       }
     }
-    // Legacy Phase 4 agentic fan-out (issue #130): when this node opted into
-    // `allowCallerFanout` and the handoff tool that routed here carried a
-    // `parallelFlows` list, the ROUTING MODEL's chosen set wins over BOTH the
-    // dynamic-var and static lists. No handoff tool exposes the parameter
-    // anymore (superseded by spawn-with-brief `task` calls — issue #156), but a
-    // resumed old conversation may still deliver one, so the path stays honored.
-    // Normalized/capped/self-reference-dropped by the same pure helper, then
-    // validated against the flows store below. An all-unknown caller set is a
-    // loud ERROR now, not the old silent zero-lane success (issue #156 defect 2).
-    let callerFanout = false;
-    const allowCallerFanout = node_params?.properties?.allowCallerFanout === true;
-    if (allowCallerFanout && handoffForThisNode?.parallelFlows && handoffForThisNode.parallelFlows.length > 0) {
-      const callerIds = resolveDynamicFanoutIds(
-        JSON.stringify(handoffForThisNode.parallelFlows),
-        'json-array',
-        sharedState.flowId,
-      );
-      if (callerIds.length > 0) {
-        parallelIds = callerIds;
-        dynamicFanout = true;
-        callerFanout = true;
-        log.info('Caller-chosen fan-out targets resolved from handoff tool', {
-          count: callerIds.length,
-          nodeId: node_params?.id,
-        });
-      }
-    }
-    // Every matching model handoff call contributes one queued task. This is no
-    // longer gated by `allowCallerFanout`: queueing is the canonical Subflow
-    // execution model. Author briefs remain compatibility-only for saved flows.
+    // Every matching model handoff call contributes one queued task.
     const callerTasks =
       handoffForThisNode?.tasks && handoffForThisNode.tasks.length > 0
         ? handoffForThisNode.tasks
@@ -890,8 +855,6 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       || Boolean(node_params?.properties?.parallelSubflowIdsVar?.trim())
       || mapOverList
       || Boolean(spawnTasks && spawnTasks.length > 1)
-      || node_params?.properties?.allowCallerFanout === true
-      || Boolean(handoffForThisNode?.parallelFlows?.length)
       || Boolean(handoffForThisNode?.tasks && handoffForThisNode.tasks.length > 1)
       || Boolean(callerSessionKeys?.length)
       || (node_params?.properties?.sessionScope ?? 'per-visit') !== 'per-visit'
@@ -956,9 +919,6 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       // events onto the PARENT conversation's channel, nested by depth.
       emit: sharedState.emit,
       nodeName: node_params?.properties?.name,
-      // Result presentation mode for parallel subflows (issue #359):
-      // 'separate' or 'joined' (default 'separate' per new requirements).
-      resultPresentation: node_params?.properties?.resultPresentation ?? 'separate',
       sessionScope: node_params?.properties?.sessionScope,
       sessionKeyTemplate: node_params?.properties?.sessionKey,
       sessionInputMode: node_params?.properties?.sessionInputMode ?? 'resume',
@@ -1114,20 +1074,8 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       } catch {
         /* attribution only */
       }
-      // Dynamic fan-out that validated away ALL lanes: a CALLER-chosen set that
-      // resolved to nothing is a loud error (issue #156 defect 2 — the model
-      // named flows that don't exist; the old behavior was a silent zero-lane
-      // success that looked like the fan-out ran). A var-driven set keeps the
-      // documented clean-empty fold.
-      if (dynamicFanout && lanes.length === 0) {
-        if (callerFanout) {
-          prepResult.laneResolutionError =
-            `None of the requested parallel flows exist: ${parallelIds.join(', ')}. ` +
-            'The handoff "parallelFlows" argument must name existing flows; to run several copies of THIS sub-agent, call the handoff tool once per task instead.';
-        } else {
-          prepResult.fanOutResolvedEmpty = true;
-        }
-      }
+      // Every flow the variable named is gone: nothing to run, a clean empty result.
+      if (dynamicFanout && lanes.length === 0) prepResult.fanOutResolvedEmpty = true;
       prepResult.lanes = lanes;
       prepResult.concurrencyLimit = workerLimit;
       prepResult.joinSeparator = node_params?.properties?.joinSeparator ?? '\n\n';
@@ -1161,9 +1109,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       }));
       prepResult.subflowName = subflowName;
       prepResult.mapOverList = true; // let execCore treat an EMPTY list as "nothing to map"
-      // `sequential` pins the pool to 1 (in-order, one item at a time) rather than
-      // adding a second execution path.
-      prepResult.concurrencyLimit = sequential ? 1 : workerLimit;
+      prepResult.concurrencyLimit = workerLimit;
       prepResult.joinSeparator = node_params?.properties?.joinSeparator ?? '\n\n';
       prepResult.errorStrategy = node_params?.properties?.errorStrategy ?? 'collect-all';
     } else if (subflowId) {
@@ -1238,12 +1184,6 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
     const runInput: SubflowRunInput = prepResult.messages
       ? { messages: prepResult.messages }
       : { prompt: prepResult.inputText ?? '' };
-
-    // A lane plan that failed to resolve (issue #156 defect 2: caller-requested
-    // fan-out flows that don't exist) is a REAL error — never a silent success.
-    if (prepResult.laneResolutionError) {
-      return { success: false, error: prepResult.laneResolutionError };
-    }
 
     // All current Subflow executions resolve a job list, including the ordinary
     // one-child case. Deprecated fan-out/map settings also normalize here for
@@ -1325,9 +1265,8 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
   }
 
   /** Thin delegate (issue #385 extraction): the actual lane engine is the
-   * standalone `runSubflowLanes()` below, so a tool-mode Subflow invocation
-   * (`invocationMode: 'tool'`, dispatched from ProcessNode's synthetic
-   * `call_subflow_*` tool executor) can run the SAME bounded lane pool
+   * standalone `runSubflowLanes()` below, so an inline Subflow call (from
+   * ProcessNode's `call_subflow_*` tool executor) can run the SAME bounded lane pool
    * inline inside a tool call, without going through this node's
    * prep/execCore/post lifecycle or an engine graph transition. */
   private async execJobs(
@@ -1444,15 +1383,8 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
     const artifactSummary = buildMediaArtifactSummary(outputMedia);
     const resultText = [outputText, artifactSummary].filter(part => part.trim().length > 0).join('\n\n');
 
-    // Issue #359: Result presentation mode for parallel subflows.
-    // When resultPresentation === 'separate' and there are multiple lanes,
-    // create one framed assistant message per lane instead of joining them.
-    const resultPresentation = prepResult.resultPresentation ?? 'joined';
-    const hasMultipleLanes = (execResult.lanes?.length ?? 0) > 1;
-    const useSeparatePresentation = resultPresentation === 'separate' && hasMultipleLanes;
-
-    if (useSeparatePresentation && execResult.lanes) {
-      // Separate presentation: one message per lane with structured metadata.
+    // Issue #359: several lanes give one framed assistant message each, with structured metadata.
+    if (execResult.lanes && execResult.lanes.length > 1) {
       const laneCount = execResult.lanes.length;
       for (let laneIndex = 0; laneIndex < laneCount; laneIndex++) {
         const lane = execResult.lanes[laneIndex];
@@ -1462,7 +1394,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
         const laneSummary = buildMediaArtifactSummary(promotedLaneMedia);
         const laneResultText = [laneText, laneSummary].filter(part => part.trim().length > 0).join('\n\n');
 
-        // Separate presentation uses the child-flow name as the lane identity,
+        // The child-flow name is the lane identity,
         // falling back to the lane title. A distinct lane title remains visible
         // once as a suffix so task attribution is not lost.
         const lanePresentationTitle = lane.laneTitle?.trim() || `Lane ${laneIndex + 1}`;
@@ -1501,7 +1433,6 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
         sharedState.messages.push(laneMessage);
       }
     } else {
-      // Joined presentation (default): single message with all lanes merged.
       // Issue #218: FRAME the folded output as an explicit returned result. On the
       // model wire, stripHandoffPlumbing removes the caller's `handoff_to_*` call
       // and its tool result but KEEPS the caller's departing prose — so an unframed
@@ -1514,7 +1445,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       // `resultText` is kept for lastResponse and every capture path below so the
       // frame never leaks into programmatic outputs (captureVariable/Resource/kv)
       // or the run's returned outputText.
-      // Joined presentation has no lane identity: the authored node label
+      // A single result has no lane identity: the authored node label
       // intentionally wins over the referenced child-flow name, followed by the
       // legacy persisted name. The resolver trims and skips blank candidates.
       const subAgentName = resolveSubAgentDisplayName({
@@ -1648,8 +1579,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       invocation.status = 'folded';
       invocation.foldedAt = now;
       invocation.updatedAt = now;
-      const presentation = useSeparatePresentation ? 'separate' : 'joined';
-      invocation.foldReceipt = { version: 1, id: `${invocation.id}:fold:v1`, presentation,
+      invocation.foldReceipt = { version: 1, id: `${invocation.id}:fold:v1`,
         action: this.continuationAction(sharedState, node_params),
         messageIds: sharedState.messages.filter(message => message.id?.startsWith(`${invocation.id}:fold:v1:`)).map(message => message.id!) };
       if (liveParent?.conversationId && !liveParent.ephemeral) {
@@ -1792,7 +1722,6 @@ export async function runSubflowLanes(
         || prepResult.sessionScope !== undefined
         || prepResult.mapOverList
         || prepResult.fanOutResolvedEmpty
-        || prepResult.laneResolutionError
         || laneCount !== 1
         || await executionExtensionSubflowCapacity(extensionContext!, prepResult.nodeId ?? '') !== 1
       ) {

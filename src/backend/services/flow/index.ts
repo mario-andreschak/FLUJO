@@ -4,6 +4,7 @@ import { BundledFlujoWorkloadError } from '@/backend/services/security/bundledFl
 import { v4 as uuidv4 } from 'uuid';
 import { Flow, FlowNode, HistoryEntry } from '@/shared/types/flow';
 import { FlowSnapshotSchema } from '@/shared/types/enduringAgent';
+import { inTodaysForm } from '@/shared/utils/savedAgentForm';
 import { withSavedSessionScopes } from '@/shared/utils/subflowSessions';
 import { 
   FlowServiceResponse, 
@@ -61,7 +62,7 @@ export interface MigrateMcpServerReferencesResponse extends FlowServiceResponse 
 }
 
 function canonicalizeFlow(value: unknown): Flow {
-  return withSavedSessionScopes(FlowSnapshotSchema.parse(value));
+  return inTodaysForm(FlowSnapshotSchema.parse(value));
 }
 
 /** Remove runtime/legacy data before a flow crosses the persistence boundary. */
@@ -402,7 +403,7 @@ export class FlowService { // Add export keyword here
       assertSafeCollectionId(flowId);
       await ensureFlowsMigrated();
       const stored = await loadCollectionItem<Flow | null>(FLOWS_COLLECTION, flowId, null);
-      const flow = stored ? canonicalizeFlow(stored) : null;
+      const flow = stored ? withSavedSessionScopes(FlowSnapshotSchema.parse(stored)) : null;
       if (!flow || flow.id !== flowId || !await this.ownerExists(flow)) return null;
       return createFlowExecutionSnapshot(getCurrentWorkspace(), flow);
     } catch (error) {

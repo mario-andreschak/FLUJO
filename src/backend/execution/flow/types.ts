@@ -350,15 +350,6 @@ export interface MCPNodeProperties {
     enabledTools?: string[];
     /** Per-node overrides for server-wide fixed MCP tool arguments. */
     toolParameterPresets?: MCPToolParameterPresets;
-    /**
-     * @deprecated Never applied. MCP connections are singletons keyed by server
-     * name (shared across all nodes/flows) and a stdio server's process env is
-     * fixed at spawn, so a per-node env overlay cannot be honored by the current
-     * shared-connection model. The FlowBuilder UI that wrote this was removed
-     * (issue #63); set env on the MCP *server config* instead, which is the
-     * supported and effective place. Kept only so existing flows that persisted
-     * this key still load without error; do not read it. */
-    env?: Record<string, string>;
     /** Per-tool-call timeout in seconds for this node's tools. -1 = no timeout;
      *  unset = DEFAULT_TOOL_CALL_TIMEOUT_SECONDS (no timeout). */
     toolTimeout?: number;
@@ -413,17 +404,13 @@ export interface SubflowNodeProperties {
      *  handoff tool. Groundwork for running subflows as independent, callable
      *  workers. */
     allowCallerPrompt?: boolean;
-    /** @deprecated Queueing no longer requires opt-in. Every Subflow handoff
-     *  exposes a `task` and repeated calls create queued jobs automatically.
-     *  Kept only so older saved flows and FlowSpecs continue to deserialize. */
-    allowCallerFanout?: boolean;
     /** Author-defined spawn briefs (issue #156): when this list is non-empty,
      *  every visit to this node spawns ONE PARALLEL INSTANCE of the sub-agent
      *  (`subflowId`) PER BRIEF — the author-defined twin of the agentic
      *  spawn-with-brief above, running through the same lane engine (bounded
      *  pool, ordered join, `errorStrategy`). Each brief resolves `${var:}` /
      *  `${res:}` / `${kv:}` refs like a promptTemplate. Caller-supplied `task`
-     *  briefs (allowCallerFanout) override this list for that visit. Requires a
+     *  briefs override this list for that visit. Requires a
      *  single `subflowId`; mutually exclusive with `parallelSubflowIds` and
      *  `mapOverList`. */
     spawnBriefs?: string[];
@@ -455,15 +442,6 @@ export interface SubflowNodeProperties {
     /** String placed between joined lane outputs (child order) in parallel mode.
      *  Default "\n\n". */
     joinSeparator?: string;
-    /** Result presentation mode for parallel subflows (issue #359):
-     *    - 'separate' (default for newly created parallel/spawn nodes): each lane
-     *      produces its own framed assistant message in the parent conversation,
-     *      carrying structured lane metadata (index, title, status).
-     *    - 'joined': retain the current behavior — one framed message with joined
-     *      outputs and failure summary (back-compat: absent is treated as 'joined').
-     *  Applies only to parallel/spawn/fan-out/map-over-list executions with
-     *  multiple lanes; single-child subflows are unaffected. */
-    resultPresentation?: 'separate' | 'joined';
     /** Parallel error handling (issue #102):
      *    - 'collect-all' (default): every lane runs to completion; successful
      *      outputs are folded plus a marked failure summary; the node still
@@ -482,10 +460,6 @@ export interface SubflowNodeProperties {
      *      becomes one item (objects/arrays are re-stringified for the child).
      *    - 'lines': split on newlines; blank lines are dropped; each line is one item. */
     itemSplit?: 'json-array' | 'lines';
-    /** Map-over-list: run items one at a time in order instead of through the
-     *  concurrent pool. Implemented by pinning the pool to size 1, so no second
-     *  execution path exists. Default false (concurrent, bounded by concurrencyLimit). */
-    sequential?: boolean;
     /** Tier 2c (named variables): when set, this node writes the subflow's final
      *  output (the folded `outputText`) into `SharedState.variables[captureVariable]`
      *  in post(). Capture happens on the PARENT's subflow node in the CURRENT run —
@@ -542,9 +516,6 @@ export interface SubflowNodeProperties {
     /** Maximum retained logical child turns for one resolved session. Positive
      *  integers only; absence means unbounded. The incoming task counts as one. */
     sessionTurnCap?: number;
-    /** @deprecated Saved for compatibility only. Connected Subflows always expose
-     * handoff, inline-call and background-start tools without a mode switch. */
-    invocationMode?: 'handoff' | 'tool' | 'detached';
     /** Optional per-node detached-task polling hint and runtime cap (issue #386). */
     detachedPollIntervalMs?: number;
     detachedMaxRuntimeMs?: number;
@@ -586,7 +557,7 @@ export interface SubflowLanePlan {
 /** The outcome of one queued child job, kept in request order. */
 export interface SubflowLaneResult {
     subflowId: string;
-    /** Display name of the subflow this lane ran (issue #359 separate presentation). */
+    /** Display name of the subflow this lane ran (issue #359). */
     subflowName?: string;
     success: boolean;
     outputText?: string;
@@ -669,9 +640,8 @@ export interface SubflowInvocation {
     concurrencyLimit: number;
     joinSeparator: string;
     errorStrategy: 'fail-fast' | 'collect-all';
-    resultPresentation?: 'separate' | 'joined';
     /** Written with the parent messages; retained until the graph advances. */
-    foldReceipt?: { version: 1; id: string; action: string; presentation: 'separate' | 'joined'; messageIds: string[]; continuedAt?: number };
+    foldReceipt?: { version: 1; id: string; action: string; messageIds: string[]; continuedAt?: number };
     /** A pending KV attempt is deliberately not replayed after an ambiguous failure. */
     captureKvReceipt?: { key: string; fingerprint: string; status: 'pending' | 'done' };
     /** Session configuration frozen with this durable visit so crash recovery
@@ -934,9 +904,6 @@ export interface MCPNodeReference {
         enabledTools?: string[];
         /** Per-node overrides for server-wide fixed MCP tool arguments. */
         toolParameterPresets?: MCPToolParameterPresets;
-        /** @deprecated Never applied — see MCPNodeProperties.env (issue #63). Set env
-         *  on the MCP server config instead. Retained only for back-compat loading. */
-        env?: Record<string, string>;
         /** Per-tool-call timeout in seconds. -1 or unset = no timeout. */
         toolTimeout?: number;
         /** Extra workspace folders (MCP roots) this node adds to the bound server — see
@@ -1402,13 +1369,6 @@ export interface SharedState extends DebuggerStateView {
         /** Per-task session handles aligned by index with `tasks`. `null` means
          *  that call did not provide a handle. Used only by keyed Subflows. */
         sessionKeys?: Array<string | null>;
-        /** Legacy Phase 4 (issue #130): caller-chosen fan-out target flow ids.
-         *  No handoff tool exposes this parameter anymore (superseded by the
-         *  spawn-with-brief `task` calls above — issue #156), but the capture
-         *  path still honors it so an old conversation resumed mid-handoff keeps
-         *  working. Validated in SubflowNode.prep (unknown ids dropped, capped). */
-        parallelFlows?: string[];
-        concurrencyLimit?: number;
     };
     // Conversation ID for tracking multiple conversations
     conversationId?: string;
@@ -1986,20 +1946,12 @@ export interface SubflowNodePrepResult extends BasePrepResult {
      *  fold a clean empty result instead of falling through to the single-child
      *  path. */
     fanOutResolvedEmpty?: boolean;
-    /** Set when the lane plan FAILED to resolve in a way the user/model must
-     *  see (issue #156 defect 2: a caller-requested fan-out set naming only
-     *  nonexistent flows). execCore returns this as a real error — never the
-     *  old silent zero-lane success. */
-    laneResolutionError?: string;
     /** Maximum simultaneous workers; never a total-job limit (default 4). */
     concurrencyLimit?: number;
     /** Separator used to join lane outputs in child order (default "\n\n"). */
     joinSeparator?: string;
     /** Error handling strategy for parallel mode (default 'collect-all'). */
     errorStrategy?: 'fail-fast' | 'collect-all';
-    /** Result presentation mode for parallel subflows (issue #359):
-     *  'separate' or 'joined' (default 'joined' when absent for back-compat). */
-    resultPresentation?: 'separate' | 'joined';
     /** Durable parent join record backing this execution, when recoverable. */
     invocationId?: string;
     /** Issue #363: session scope for resumable child conversations.

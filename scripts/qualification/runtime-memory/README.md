@@ -44,7 +44,7 @@ release; disconnect and slow-consumer cleanup must remove the subscriptions and
 permits while the run still owns that request. The loopback provider retains
 fixed counters and bounded markers, never call histories.
 
-Restored invocations explicitly use separate presentation. The real graph must
+Each lane of a restored invocation gives its own message. The real graph must
 persist one deterministic fold message per lane, a matching fold receipt and an
 acknowledged continuation. The harness reloads that actual durable snapshot and
 passes stale success and failure results through production Subflow `post()`;

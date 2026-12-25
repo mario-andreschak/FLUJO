@@ -64,10 +64,9 @@ function assertChildOutcome(index, lane, state, provider, dispatchCount) {
 function foldIdentity(state, expected) {
   const invocation = state.subflowInvocations?.[expected.id];
   assert.equal(invocation?.status, 'folded'); assert(invocation.foldedAt > 0);
-  assert.equal(invocation.resultPresentation, 'separate');
   const receipt = invocation.foldReceipt;
   assert.equal(receipt?.version, 1); assert.equal(receipt.id, expected.id + ':fold:v1');
-  assert.equal(receipt.presentation, 'separate'); assert(receipt.continuedAt > 0, 'Continuation was not durably acknowledged');
+  assert(receipt.continuedAt > 0, 'Continuation was not durably acknowledged');
   assert.equal(state.activeSubflowInvocationByNode?.[expected.parentNodeId], undefined);
   const ids = expected.lanes.map((_, index) => expected.id + ':fold:v1:separate:' + index);
   assert.deepEqual(receipt.messageIds, ids);

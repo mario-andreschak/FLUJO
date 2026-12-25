@@ -15,7 +15,7 @@ function flow(model) {
 function parentFlow() {
   return { id: 'parent', name: 'parent', nodes: [node('start', 'start'), node('subflow', 'subflow', {
     subflowId: 'child-0', concurrencyLimit: 4, persistConversation: true, outputMode: 'result',
-    resultPresentation: 'separate', errorStrategy: 'collect-all', inputMode: 'full-history',
+    errorStrategy: 'collect-all', inputMode: 'full-history',
   })], edges: [{ id: 'start-subflow', source: 'start', target: 'subflow' }] };
 }
 function state(id, definition, messages, status = 'running') {
@@ -40,7 +40,7 @@ function family(batch) {
   });
   const invocation = { version: 1, id: prefix + '-invocation', parentConversationId: parent.conversationId,
     parentNodeId: 'subflow', parentRunId: parent.conversationId, status: 'running', depth: 1,
-    showSteps: false, concurrencyLimit: 4, joinSeparator: '\n', errorStrategy: 'collect-all', resultPresentation: 'separate',
+    showSteps: false, concurrencyLimit: 4, joinSeparator: '\n', errorStrategy: 'collect-all',
     createdAt: Date.now(), updatedAt: Date.now(), lanes: children.map(({ state: child }, index) => ({
       id: prefix + '-lane-' + index, laneId: prefix + '-lane-' + index, subflowId: child.flowId,
       conversationId: child.conversationId, index, count: 8,

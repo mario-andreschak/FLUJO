@@ -380,7 +380,7 @@ async function main(output) {
     assert.deepEqual(foldIdentity(restored, expected), identity);
     const before = (await providerControl('status')).totalRequests;
     const node = new SubflowNode();
-    const prep = { invocationId: expected.id, nodeId: expected.parentNodeId, resultPresentation: 'separate' };
+    const prep = { invocationId: expected.id, nodeId: expected.parentNodeId };
     for (const stale of [{ success: true, outputText: 'must-not-replace-committed-fold' },
       { success: false, error: 'must-not-replace-committed-error' }]) {
       assert.equal(await node.post(prep, stale, restored, { id: expected.parentNodeId }), identity.receipt.action);

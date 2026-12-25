@@ -351,13 +351,13 @@ test('durable fold identity rejects joined, duplicate, changed child identity an
     ({ id: 'lane-' + index, conversationId: 'child-' + index, subflowId: 'flow-' + index, status: 'completed' })) };
   const ids = [0, 1].map(index => 'invocation:fold:v1:separate:' + index);
   const state = { variables: {}, lastResponse: 'result', activeSubflowInvocationByNode: {}, subflowInvocations: {
-    invocation: { ...expected, status: 'folded', foldedAt: 1, resultPresentation: 'separate', foldReceipt: {
-      version: 1, id: 'invocation:fold:v1', presentation: 'separate', action: 'done', continuedAt: 2, messageIds: ids } } },
+    invocation: { ...expected, status: 'folded', foldedAt: 1, foldReceipt: {
+      version: 1, id: 'invocation:fold:v1', action: 'done', continuedAt: 2, messageIds: ids } } },
     messages: expected.lanes.map((lane, index) => ({ id: ids[index], role: 'assistant', processNodeId: 'subflow', content: 'result',
       subflowResult: { conversationId: lane.conversationId, subflowId: lane.subflowId, laneIndex: index, laneCount: 2, status: 'completed' } })) };
   const identity = foldIdentity(state, expected);
   assert.deepEqual(foldIdentity(JSON.parse(JSON.stringify(state)), expected), identity);
-  for (const mutate of [copy => { copy.subflowInvocations.invocation.foldReceipt.presentation = 'joined'; },
+  for (const mutate of [
     copy => { copy.messages.push(copy.messages[0]); }, copy => { copy.messages[0].subflowResult.conversationId = 'other'; },
     copy => { delete copy.subflowInvocations.invocation.foldReceipt.continuedAt; }]) {
     const copy = structuredClone(state); mutate(copy); assert.throws(() => foldIdentity(copy, expected));

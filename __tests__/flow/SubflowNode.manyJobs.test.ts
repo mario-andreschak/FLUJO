@@ -177,11 +177,11 @@ it('gives a follow-up its text and files whole, however large they are', () => {
   expect(message!.media![0].data).toHaveLength(35_000_000);
 });
 
-it('lets as many jobs work at once as the author or the AI chose', async () => {
+it('lets as many jobs work at once as the author chose', async () => {
   const shared = state();
-  shared.handoffInput = { targetNodeId: 'sub-node', prompt: '', tasks: Array.from({ length: 40 }, (_, index) => `job-${index}`), concurrencyLimit: 30 };
+  shared.handoffInput = { targetNodeId: 'sub-node', prompt: '', tasks: Array.from({ length: 40 }, (_, index) => `job-${index}`) };
   FlowExecutor.conversationStates.set(shared.conversationId!, shared);
-  const plan = await new SubflowNode().prep(shared, params());
+  const plan = await new SubflowNode().prep(shared, params({ concurrencyLimit: 30 }));
   let active = 0, peak = 0;
   const child = jest.fn(async ({ conversationId }: any) => {
     peak = Math.max(peak, ++active);
