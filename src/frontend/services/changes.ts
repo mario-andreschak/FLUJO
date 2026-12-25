@@ -4,6 +4,7 @@ import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
 import { onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
 import { CHANGE_TOPICS, type ChangeTopic } from '@/shared/types/changes';
 import { hearChanges, type HeardWord } from './changeConnection';
+import { answeredBy } from './pageBuild';
 
 /**
  * What FLUJO says changed, for everything on the page. The window listens while something watches and
@@ -54,6 +55,7 @@ function heard(): void {
 function hear(word: HeardWord): void {
   switch (word.type) {
     case 'hello':
+      answeredBy(word.data.build);
       patience = word.data.pingEvery * 2;
       failures = 0;
       waitForAWord();

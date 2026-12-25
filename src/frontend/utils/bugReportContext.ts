@@ -98,12 +98,7 @@ export async function collectBugReportContext(): Promise<SafeBugContext> {
       const data = await res.json();
       if (data && typeof data === 'object') {
         appVersion = typeof data.currentVersion === 'string' ? data.currentVersion : appVersion;
-        installMode =
-          typeof data.updateMode === 'string'
-            ? data.updateMode
-            : data.isGitRepo
-              ? 'git'
-              : installMode;
+        installMode = typeof data.kind === 'string' ? data.kind : installMode;
       }
     }
   } catch {

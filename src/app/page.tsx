@@ -29,6 +29,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { PageHead, QuietButton } from '@/frontend/components/ui';
 import FeedbackBanner from '@/frontend/components/FeedbackBanner';
+import NewVersionNotice from '@/frontend/components/NewVersion/NewVersionNotice';
 import { TicketsSection } from '@/frontend/components/Tickets/TicketsSection';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import UsageSignalNotice from '@/frontend/components/UsageSignalNotice';
@@ -45,7 +46,6 @@ import {
   type DashboardCardId,
 } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
-import { useReloadWhenServerReturns } from '@/frontend/hooks/useReloadWhenServerReturns';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 
 const log = createLogger('app/page');
@@ -82,12 +82,6 @@ export default function HomePage() {
   const { startTour, canStartTour, saveDashboardDismissals, isActive: tourActive = false, dashboardRestoreId = 0 } = useTour();
   const [encryptionKeySet, setEncryptionKeySet] = useState(true);
   const [isUserEncryption, setIsUserEncryption] = useState(false);
-  const [updateInfo, setUpdateInfo] = useState<{ behindBy: number; branch: string } | null>(null);
-  const [updateNotice, setUpdateNotice] = useState<{ message: string; pinned: boolean } | null>(null);
-  const [updating, setUpdating] = useState(false);
-  const [restarting, setRestarting] = useState(false);
-  useReloadWhenServerReturns(restarting);
-  const [updateError, setUpdateError] = useState<string | null>(null);
   const [workspaceStatus, setWorkspaceStatus] = useState<WorkspaceStatus>({
     models: null,
     assistants: 0,
@@ -96,7 +90,6 @@ export default function HomePage() {
     loading: true,
     conversationsLoading: true,
   });
-  const updateChecked = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -130,21 +123,6 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    if (!settings?.update?.checkOnStartup || updateChecked.current) return;
-    updateChecked.current = true;
-    void fetch('/api/update')
-      .then(async (response) => response.ok ? response.json() : null)
-      .then((data) => {
-        if (data?.updateAvailable) {
-          setUpdateInfo({ behindBy: data.behindBy, branch: data.branch });
-        } else if (data?.message && (data.updateMode === 'pinned' || data.updateMode === 'blocked')) {
-          setUpdateNotice({ message: data.message, pinned: data.updateMode === 'pinned' });
-        }
-      })
-      .catch((error) => log.warn('Update check failed', error));
-  }, [settings?.update?.checkOnStartup]);
-
-  useEffect(() => {
     const checkEncryptionStatus = async () => {
       try {
         const response = await fetch('/api/encryption/secure', {
@@ -168,35 +146,6 @@ export default function HomePage() {
     };
     void checkEncryptionStatus();
   }, []);
-
-  const handleUpdateNow = async () => {
-    setUpdating(true);
-    setUpdateError(null);
-    try {
-      const response = await fetch('/api/update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'apply' }),
-      });
-      const data = await response.json();
-      if (!response.ok || data.success === false) {
-        setUpdateInfo(null);
-        setUpdateError(data.error || t('home.updateFailed'));
-        setUpdating(false);
-        return;
-      }
-      if (data.restarting) {
-        setRestarting(true);
-      } else {
-        setUpdating(false);
-        setUpdateInfo(null);
-      }
-    } catch (error) {
-      log.error('Update failed', error);
-      setUpdateError(t('home.updateFailed'));
-      setUpdating(false);
-    }
-  };
 
   // Saved records establish configuration, not successful model or agent use.
   const aiReady = workspaceStatus.models !== null && workspaceStatus.models > 0;
@@ -320,34 +269,7 @@ export default function HomePage() {
       <Box sx={{ width: 'min(100%, 1320px)', mx: 'auto', px: { xs: 2, sm: 3, lg: 5 }, pb: { xs: 7, md: 10 } }}>
         <Stack spacing={1.2} sx={{ pt: { xs: 2, md: 3 } }}>
           {!tourActive && <UsageSignalNotice />}
-          {updateNotice && (
-            <Alert severity="info" action={updateNotice.pinned ? <Button color="inherit" size="small" href="https://github.com/mario-andreschak/FLUJO/releases/latest" target="_blank" rel="noreferrer">{t('settings.update.downloadInstaller')}</Button> : undefined}>
-              {updateNotice.pinned ? t('settings.update.pinned') : updateNotice.message}
-            </Alert>
-          )}
-          {updateInfo && (
-            <Alert
-              severity="info"
-              action={
-                <Button
-                  color="inherit"
-                  size="small"
-                  onClick={handleUpdateNow}
-                  disabled={updating}
-                  startIcon={updating ? <CircularProgress size={16} color="inherit" /> : undefined}
-                >
-                  {updating ? t('home.updating') : t('home.updateNow')}
-                </Button>
-              }
-            >
-              {updating
-                ? t('home.updateProgress')
-                : tp('home.updateReady', updateInfo.behindBy)}
-            </Alert>
-          )}
-
-          {updateError && <Alert severity="error" onClose={() => setUpdateError(null)}>{updateError}</Alert>}
-
+          {!tourActive && <NewVersionNotice />}
           {!encryptionKeySet ? (
             <Alert severity="warning" icon={<ShieldRounded />}>
               {t('home.passwordRequired')}{' '}

@@ -6,7 +6,6 @@ const mockCountConversations = jest.fn();
 const mockStartTour = jest.fn();
 const mockUpdateSettings = jest.fn();
 let mockSettings: {
-  update: { checkOnStartup: boolean };
   onboarding?: { completed: boolean; dashboardCardsHidden?: boolean; dashboardDismissedCards?: string[] };
 };
 
@@ -80,7 +79,6 @@ describe('setup-first home journey', () => {
     mockUpdateSettings.mockReset();
     mockUpdateSettings.mockResolvedValue(undefined);
     mockSettings = {
-      update: { checkOnStartup: false },
       onboarding: { completed: true },
     };
     Object.defineProperty(globalThis, 'fetch', {
@@ -254,7 +252,6 @@ describe('setup-first home journey', () => {
     expect(screen.queryByText('Create an agent')).not.toBeInTheDocument();
 
     expect(mockUpdateSettings).toHaveBeenCalledWith(expect.objectContaining({
-      update: { checkOnStartup: false },
       onboarding: expect.objectContaining({
         completed: true,
         dashboardDismissedCards: ['assistant'],
@@ -288,7 +285,6 @@ describe('setup-first home journey', () => {
 
   it('keeps persisted dismissals hidden after a reload', async () => {
     mockSettings = {
-      update: { checkOnStartup: false },
       onboarding: { completed: true, dashboardDismissedCards: ['talk', 'connectedApps'] },
     };
 
@@ -318,7 +314,6 @@ describe('setup-first home journey', () => {
 
   it('renders no empty setup grid once every setup card is dismissed', async () => {
     mockSettings = {
-      update: { checkOnStartup: false },
       onboarding: { completed: true, dashboardDismissedCards: ['ai', 'assistant', 'talk'] },
     };
     mockTryLoadModels.mockResolvedValue([{ id: 'model-1' }]);
@@ -333,7 +328,6 @@ describe('setup-first home journey', () => {
 
   it('honors the legacy collective hidden flag without hiding connected apps', async () => {
     mockSettings = {
-      update: { checkOnStartup: false },
       onboarding: { completed: true, dashboardCardsHidden: true },
     };
     mockTryLoadModels.mockResolvedValue([{ id: 'model-1' }]);
