@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
-import { crc32, createDeflateRaw, deflateRaw } from 'node:zlib';
+import { crc32, createDeflateRaw, deflateRaw, deflateRawSync } from 'node:zlib';
 import {
   CENTRAL, DEFLATED, DESCRIPTOR, DIRECTORY_TYPE, END, END64, FILE_TYPE, FULL16, FULL32, HAS_DESCRIPTOR, LARGE, LOCAL,
   LOCATOR64, STORED, UTF8_NAMES, type ZipMember,
@@ -27,7 +27,13 @@ const LEVEL = 3;
 const SAMPLE = 256 * 1024;
 /** Compressed data can be a little larger than its source. */
 const MAY_BE_LARGE = 0xff000000;
-const deflateSample = promisify<Buffer, { level: number }, Buffer>(deflateRaw);
+const deflateInBackground = promisify<Buffer, { level: number }, Buffer>(deflateRaw);
+/** Handing so few bytes to a background thread takes several times as long as packing them. */
+const PACKED_AT_ONCE = 16 * 1024;
+
+const deflateSample = async (sample: Buffer): Promise<Buffer> => sample.length <= PACKED_AT_ONCE
+  ? deflateRawSync(sample, { level: LEVEL })
+  : deflateInBackground(sample, { level: LEVEL });
 
 function dosTime(date: Date): number {
   const year = Math.min(Math.max(date.getUTCFullYear(), 1980), 2107);
@@ -160,7 +166,7 @@ export class ZipWriter {
 
   async file(name: string, content: Buffer | AsyncIterable<Buffer>, { size, mode = FILE_TYPE | 0o600, modified = new Date() }: ZipEntryOptions = {}): Promise<ZipMember> {
     const source = await sampled(Buffer.isBuffer(content) ? once(content) : content);
-    const packed = await deflateSample(source.sample, { level: LEVEL });
+    const packed = await deflateSample(source.sample);
     const method = packed.length < source.sample.length * 0.95 ? DEFLATED : STORED;
     const entry = { name, directory: false, method, mode, modified };
     if (source.whole) return this.whole(entry, source.sample, method === DEFLATED ? packed : source.sample);

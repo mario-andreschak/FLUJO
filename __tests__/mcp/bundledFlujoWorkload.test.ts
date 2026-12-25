@@ -13,6 +13,7 @@ import { APPROVED_BUNDLED_FLUJO_SETUP_MS, installApprovedBundledFlujo, type Appr
 import { assertMcpRuntimeAuthorityRetired, createStdioTransport, McpRuntimeAuthorityRetirementError, retireMcpRuntimeAuthority,
   settleMcpRuntimeAuthorityRetirement } from '@/backend/services/mcp/connection';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { forgetReadExecutables } from './fixtures/trustedHostFingerprint';
 import { trustedHostMcpPolicySchema, verifyTrustedHostMcp } from '@/backend/services/security/trustedHostMcp';
 import { previewBundledHostConsent } from '@/backend/services/security/bundledMcpConsent';
 
@@ -225,9 +226,10 @@ test.each(['lifecycle', 'transient-private-reads', 'crossgraph-positive','invent
         }
         return handle;
       });
-      // A check reads unchanged package files only once; new timestamps make this one read both for real.
+      // A check reads unchanged files only once; this makes it read all three for real.
       const touched = new Date();
       for (const file of [sourceFile, dependencyFile]) fs.utimesSync(file, touched, touched);
+      forgetReadExecutables();
       const verification = verifyTrustedHostMcp(approved.config, cancellation.signal);
       const outcome = verification.then(() => { settled = true; return undefined; }, error => { settled = true; return error; });
       let abort!: () => void;

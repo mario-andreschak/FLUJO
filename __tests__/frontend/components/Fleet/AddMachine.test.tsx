@@ -130,6 +130,7 @@ describe('a rented machine', () => {
   }
 
   it('starts with the account this computer already has, and its steps go on in its details until it is there', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
     const sheet = await withModal();
     fireEvent.change(within(sheet).getByLabelText(t('fleet.cloud.name')), { target: { value: 'Modal helper' } });
     fireEvent.click(await start(sheet, 'Modal'));

@@ -13,6 +13,7 @@ import { createRemoteTaskRecord, getMcpRemoteTaskSettings, patchRemoteTaskRecord
 import { cancelRemoteTask, fetchTaskPayload, fetchTaskStatus, updateRemoteTask } from '@/backend/services/mcp/tasksProtocol';
 import { getElicitationContext } from '@/backend/services/mcp/elicitationContext';
 import { DEFAULT_MCP_REMOTE_TASK_SETTINGS, type McpRemoteTaskRecord } from '@/shared/types/mcp/taskRecords';
+import { pausesAreOverAtOnce } from '../helpers/shortPauses';
 
 function options(extra: Partial<RemoteTaskLifecycleOptions> = {}): RemoteTaskLifecycleOptions {
   return { client: { listTools: jest.fn().mockResolvedValue({ tools: [{ name: 'tool', inputSchema: { type: 'object' } }] }) } as unknown as Client, serverName: 'synthetic', serverIdentity: 'identity', toolName: 'tool',
@@ -100,6 +101,7 @@ it('retains legacy result retrieval for historical handles without generation', 
 });
 
 it('never dispatches poll or cancel after the freshness guard rejects', async () => {
+  pausesAreOverAtOnce();
   jest.mocked(getMcpRemoteTaskSettings).mockResolvedValue({ ...DEFAULT_MCP_REMOTE_TASK_SETTINGS, maxTransientPollFailures: 1 });
   await expect(runRemoteTaskLifecycle(options({ assertCurrent: () => { throw new Error('stale caller'); } }))).rejects.toThrow('stale caller');
   expect(fetchTaskStatus).not.toHaveBeenCalled();

@@ -94,11 +94,12 @@ export class ProcessTree {
 
   /** What of the tree runs now. A computer too busy to list its programs changes nothing. */
   look() {
-    return this.#looking = this.#looking.then(() => this.#refresh());
+    return this.#looking = Promise.all([this.#list(), this.#looking]).then(([listed]) => this.#refresh(listed));
   }
 
-  async #refresh() {
-    const programs = new Map((await this.#list()).map((program) => [program.pid, program]));
+  /** @param {Program[]} listed */
+  #refresh(listed) {
+    const programs = new Map(listed.map((program) => [program.pid, program]));
     if (programs.size > 0) {
       for (const [pid, known] of this.#members) {
         const now = programs.get(pid);

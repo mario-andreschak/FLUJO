@@ -10,6 +10,9 @@ if (!workspaceId) throw new Error('A workspace id is required.');
 async function startPersonaFixture() {
 await importTasksPackage();
 
+const storeFile = path.join(repositoryRoot, 'src/backend/services/enduringAgents/store.ts');
+const store = { ...require(storeFile) };
+require.cache[storeFile].exports = store;
 const enduringAgents = require(path.join(
   repositoryRoot,
   'src/backend/services/enduringAgents/index.ts',
@@ -72,7 +75,6 @@ function countRetentionWrites(holdAfterWrites) {
   retentionHoldAfterWrites = holdAfterWrites;
   if (retentionSavesCounted) return;
   retentionSavesCounted = true;
-  const store = require(path.join(repositoryRoot, 'src/backend/services/enduringAgents/store.ts'));
   for (const name of ['savePersonaMailboxItem', 'savePersonaActivity']) {
     const save = store[name];
     store[name] = async (value) => {

@@ -20,6 +20,7 @@ import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { getWorkspaceDataDir } from '@/utils/workspace';
+import { pausesAreOverAtOnce } from '../helpers/shortPauses';
 import { addAndSave, messageFiles, newChat, restartFlujo, savedFile, saveChat, says, keepLogsNextToChats }
   from '../helpers/chatOnDisk';
 
@@ -144,6 +145,7 @@ describe('the files a chat is saved in', () => {
   });
 
   it('leaves no file behind when the disk is full, however often it is tried', async () => {
+    pausesAreOverAtOnce();
     const state = newChat('full-disk');
     await addAndSave(state, manySay(0, 250));
     const before = await messageFiles('full-disk');

@@ -17,7 +17,7 @@ import { answeredWithOtherKey } from './machineCertificate';
 import { ensureAwake, noteActivity } from './machines';
 import { FIRST_SIGN_MS, LONGEST_CALL_MS, patientFetch, type FleetFetch, type FleetRequestInit } from './patientFetch';
 import { pullingFetch } from './pull';
-import { reportLinkProblem, reportLinkReached } from './reachReports';
+import { isAway, reportLinkProblem, reportLinkReached } from './reachReports';
 import { forgetRelayPauses, pauseRelay, relayPaused, startRelayCall } from './relayPauses';
 import {
   carriesSecrets, CHECK_TIMEOUT_MS, lookBegan, machineCardAnswers, newRouteNotes, noteAddressFailed, sendDirect, usableAddresses, type RouteCall, type RouteNotes, type RouteStage,
@@ -632,7 +632,8 @@ export async function fleetFetch(machineId: string, path: string, init: FleetFet
   };
   const notes = newRouteNotes();
   const relayCall: RelayCall = newRelayCall(Boolean(init.background));
-  const attempts = idempotent ? GET_RETRY_DELAYS_MS.length + 1 : 1;
+  // The pauses are for a connection that breaks for a moment. A machine known to be away is read again soon anyway.
+  const attempts = idempotent && !(init.background && isAway(link)) ? GET_RETRY_DELAYS_MS.length + 1 : 1;
   try {
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       relayCall.isAgain = attempt > 0;

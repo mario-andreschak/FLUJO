@@ -216,6 +216,7 @@ describe('a team of FACTORY', () => {
   });
 
   it('is paused at once, says that FACTORY takes it up, then that it is done', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
     let isPaused = false;
     const team = await showFactory(() => ({ observedAt: 'now', control: true, by: 'owner', fleets: [factoryTeam(isPaused)] }));
     answerAlways(`GET ${CONTROL}?fleet=shop-a&request=req-1`, () => {
@@ -244,6 +245,7 @@ describe('a team of FACTORY', () => {
   });
 
   it('shows the order asked for while it is on its way, and FACTORY’s own once it answered', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
     let issues = [7, 412];
     const team = await showFactory(() => ({ observedAt: 'now', control: true, by: 'owner', fleets: [factoryTeam(false, { controls: { ...factoryTeam(false).controls, 'set-priority': { available: true, issues } } })] }));
     const orderShown = () => within(team).getAllByRole('link', { name: /^#\d+$/ }).map((link) => link.textContent);
