@@ -14,7 +14,7 @@ const KEPT_OUTPUT = 4_000;
 /** Whether the launcher that starts this one is a keeper: then it starts FLUJO again, not this one. */
 export const isKept = () => process.env.FLUJO_KEPT === '1' && typeof process.send === 'function';
 
-/** A page to sign in or to unlock counts as an answer; a server that is still starting gives none. @param {string} url */
+/** FLUJO has started. One that asks to sign in first counts too; one that cannot read its data does not. @param {string} url */
 async function answers(url) {
   try {
     const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
@@ -88,7 +88,7 @@ export async function keep({ dataRoot, installed, environment, port, opensPage }
     });
 
     if (patienceMs) {
-      const url = `http://localhost:${port}`;
+      const url = `http://localhost:${port}/api/init`;
       const until = Date.now() + patienceMs;
       let hasAnswered = false;
       while (!end && !hasAnswered && Date.now() < until) {
