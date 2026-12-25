@@ -3,6 +3,7 @@ import { isMachineId } from '@/backend/services/fleet/identity';
 import { followMachineMatters, machinesThatAsk, mattersOfMachine } from '@/backend/services/fleet/machineMatters';
 import { machineInId, type ChatPageWord, type Matter, type MattersAnswer } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
+import { readAhead } from '@/utils/readAhead';
 import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace, listKnownWorkspaceNames, runWithWorkspace } from '@/utils/workspace';
 import { chatOfMatter, chatsThatAsk, openMattersOf } from './openMatters';
 
@@ -119,19 +120,27 @@ async function lookAtMachine({ askedHere }: MatterNews, machineId: string): Prom
   });
 }
 
+async function lookAt(news: MatterNews, chatOrMachine: string) {
+  const open = isMachineId(chatOrMachine)
+    ? { matters: await lookAtMachine(news, chatOrMachine), onlyHere: false }
+    : await openMattersOf(chatOrMachine);
+  return { chatOrMachine, open };
+}
+
+/** The machines last: what a chat here asks for an agent on a machine decides what the machine still asks. */
 async function lookAtChanged(news: MatterNews): Promise<void> {
-  for (const chat of news.changed) {
-    news.changed.delete(chat);
+  while (news.changed.size > 0) {
+    const chats = [...news.changed].filter(chatOrMachine => !isMachineId(chatOrMachine));
+    const looked = new Set(chats.length > 0 ? chats : news.changed);
+    for (const chatOrMachine of looked) news.changed.delete(chatOrMachine);
     try {
-      if (isMachineId(chat)) {
-        take(news, chat, { matters: await lookAtMachine(news, chat), onlyHere: false });
-      } else {
-        const open = await openMattersOf(chat);
-        noteAskedHere(news, chat, open.standsFor);
-        take(news, chat, open);
+      for await (const { chatOrMachine, open } of readAhead([...looked], each => lookAt(news, each))) {
+        if (!isMachineId(chatOrMachine)) noteAskedHere(news, chatOrMachine, open.standsFor);
+        take(news, chatOrMachine, open);
+        looked.delete(chatOrMachine);
       }
     } catch (error) {
-      news.changed.add(chat);
+      for (const chatOrMachine of looked) news.changed.add(chatOrMachine);
       throw error;
     }
   }
@@ -155,7 +164,7 @@ const seenBy = (news: MatterNews, { personas, machines }: MatterViewer) => (id: 
 
 /** Everything that waits for a person now, read anew from every chat, and the number it was read at. */
 export async function listOpenMatters(viewer: MatterViewer): Promise<MattersAnswer> {
-  const news = await openNews();
+  const news = currentNews();
   await inTurn(news, () => readAll(news));
   const isSeen = seenBy(news, viewer);
   return {

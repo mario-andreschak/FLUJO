@@ -538,11 +538,9 @@ describe('the stream of a window', () => {
 
   it('looks at the changed chat only, in a list of ten thousand', async () => {
     await fs.mkdir(inDb('conversations'), { recursive: true });
-    const chats: Record<string, unknown> = {};
-    for (let at = 0; at < 10_000; at += 1) {
-      chats[`chat-${at}`] = { summary: { id: `chat-${at}`, title: `Chat ${at}`, flowId: null, status: 'completed', createdAt: 1, updatedAt: at } };
-    }
-    await fs.writeFile(inDb('conversation-index.json'), JSON.stringify({ summaryVersion: 11, chats }));
+    const chats = Array.from({ length: 10_000 }, (_none, at) =>
+      [`chat-${at}`, { id: `chat-${at}`, title: `Chat ${at}`, flowId: null, status: 'completed', createdAt: 1, updatedAt: at }, null]);
+    await fs.writeFile(inDb('conversation-index.json'), JSON.stringify([{ version: 11 }, ...chats]).replaceAll(',["chat', '\n,["chat').replace(/]$/, '\n]'));
     await saveChat(server, 'chat-77', { status: 'running' });
     const readdir = fs.readdir.bind(fs);
     jest.spyOn(fs, 'readdir').mockImplementation((async (...args: Parameters<typeof fs.readdir>) => {

@@ -617,14 +617,13 @@ export async function getFleetOverview({ ask = false }: { ask?: boolean } = {}):
   await startFleetEvents();
   const local = ask ? await describeThisMachine() : await knownThisMachine();
   const links = await listLinks();
-  const [views, accounts, introductions, secrets] = await Promise.all([
-    ask
-      ? Promise.all(links.map(link => machineView(link, local.card.publicKey, { force: true })))
-      : links.map(link => knownMachineView(link, local.card.publicKey)),
+  const [asked, accounts, introductions, secrets] = await Promise.all([
+    ask ? Promise.all(links.map(link => machineView(link, local.card.publicKey, { force: true }))) : undefined,
     accountViews(),
     introductionsView().catch(() => undefined),
     fleetSecretsView(),
   ]);
+  const views = asked ?? links.map(link => knownMachineView(link, local.card.publicKey));
   const machines = views.map(machine => namedIntroducer(machine, links));
   const swarms: FleetSwarmSummary[] = [...local.swarms];
   const seen = new Set(swarms.map(swarm => `${swarm.machineId}:${swarm.swarmId}`));

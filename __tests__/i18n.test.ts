@@ -1,5 +1,5 @@
 import { formatDate, formatNumber, translate, translatePlural } from '@/frontend/i18n/core';
-import { catalogs } from '@/frontend/i18n/messages';
+import { catalogs } from './helpers/catalogs';
 import { localizeFlowIssue } from '@/frontend/i18n/flowValidation';
 import { askFlujoMessageRows } from '@/frontend/i18n/catalogs/askFlujo';
 import { chatMessageRows } from '@/frontend/i18n/catalogs/chat';

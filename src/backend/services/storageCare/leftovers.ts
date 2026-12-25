@@ -69,7 +69,7 @@ async function idsInFile({ name, file }: StoredFile, wanted: ReadonlySet<string>
 async function recordOwners(): Promise<Map<string, string>> {
   const owners = new Map<string, string>();
   for (const task of await listTasks()) owners.set(`db/subflow-tasks/${task.taskId}.json`, task.originConversationId);
-  for (const [runId, run] of await workflowRunIndex()) owners.set(`db/conversation-workflows/${runId}.json`, run.conversationId);
+  for (const [runId, run] of await workflowRunIndex.checked()) owners.set(`db/conversation-workflows/${runId}.json`, run.conversationId);
   for (const task of await listRemoteTaskRecords()) {
     if (task.ownership?.conversationId) owners.set(`db/mcp-remote-tasks/${task.recordId}.json`, task.ownership.conversationId);
   }

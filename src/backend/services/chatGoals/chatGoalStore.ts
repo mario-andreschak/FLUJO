@@ -22,7 +22,7 @@ const activeGoals = goals.index((goal) => goal?.state === 'active' ? { retryAt: 
 
 /** The chats whose active goal may go on now. Only the first look reads the saved goals. */
 export async function listDueChatGoals(now: number): Promise<string[]> {
-  return [...await activeGoals()].filter(([, goal]) => goal.retryAt === undefined || goal.retryAt <= now).map(([conversationId]) => conversationId);
+  return [...await activeGoals.checked()].filter(([, goal]) => goal.retryAt === undefined || goal.retryAt <= now).map(([conversationId]) => conversationId);
 }
 
 /**

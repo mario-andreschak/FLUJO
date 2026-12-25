@@ -17,6 +17,7 @@ const load = () => ({
   deletion: jest.requireActual<typeof import('@/backend/execution/flow/deleteConversations')>(`${flow}/deleteConversations`),
   summaries: jest.requireActual<typeof import('@/backend/execution/flow/conversationSummaryStore')>(`${flow}/conversationSummaryStore`),
   states: jest.requireActual<typeof import('@/backend/execution/flow/conversationStateRegistry')>(`${flow}/conversationStateRegistry`),
+  indexes: jest.requireActual<typeof import('@/utils/storage/folderIndex')>('@/utils/storage/folderIndex'),
   bus: jest.requireActual<typeof import('@/backend/execution/flow/engine/ExecutionEventBus')>(`${flow}/engine/ExecutionEventBus`).executionEventBus,
 });
 export type ChatServer = ReturnType<typeof load>;
@@ -39,7 +40,7 @@ export async function removeChatFolder(): Promise<void> {
 
 function stopServer(): void {
   const memory = globalThis as unknown as Record<string, unknown>;
-  for (const index of (memory.__flujoConversationIndexes as Map<string, { saveTimer?: NodeJS.Timeout }> | undefined)?.values() ?? []) {
+  for (const index of (memory.__flujoUnsavedIndexes as Set<{ saveTimer?: NodeJS.Timeout }> | undefined) ?? []) {
     clearTimeout(index.saveTimer);
   }
   for (const name of Object.keys(memory).filter(name => /^__flujo(?!_workspace)/i.test(name))) {

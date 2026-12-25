@@ -595,7 +595,7 @@ async function listActiveWorkItemDispatches(
   const taskIds = [workItemId, ...(withTasksOfGoal
     ? (await listStoredPersonaWorkItems(personaId)).filter(({ parentGoalId }) => parentGoalId === workItemId).map(({ id }) => id)
     : [])];
-  return (await listPersonaFlowDispatches(personaId)).filter((record) => (
+  return (await listPersonaFlowDispatches(personaId, ({ state }) => state === 'open')).filter((record) => (
     taskIds.some((id) => isActiveWorkItemDispatch(record, personaId, id))
   ));
 }
@@ -732,7 +732,7 @@ export async function controlPersonaWorkItem(
       if ((ended && action === 'pause') || (current.goal.state === 'completed' && action === 'stop')) return;
       const records = await listStoredPersonaWorkItems(personaId);
       const ownedTaskIds = new Set([workItemId, ...records.filter((item) => item.parentGoalId === workItemId).map((item) => item.id)]);
-      const dispatches = (await listPersonaFlowDispatches(personaId)).filter((record) => (
+      const dispatches = (await listPersonaFlowDispatches(personaId, ({ state }) => state === 'open')).filter((record) => (
         record.admission.kind === 'assignment' && ownedTaskIds.has(record.admission.source.sourceId ?? '')
         && !['completed', 'error', 'cancelled'].includes(record.state)
       ));

@@ -21,7 +21,7 @@ async function filled(t) {
 /** Everything FLUJO saved, by file. Left out: the list of chats, which remembers when each file was written, and locks. */
 function savedIn(dir) {
   const db = path.join(dir, 'workspaces', 'default-workspace', 'db');
-  const files = readdirSync(db, { recursive: true }).filter((file) => statSync(path.join(db, file)).isFile() && !/conversation-(index|summaries)|\.runtime-locks/.test(file));
+  const files = readdirSync(db, { recursive: true }).filter((file) => statSync(path.join(db, file)).isFile() && !/conversation-(index|summaries)|indexes[\\/]|\.runtime-locks/.test(file));
   return Object.fromEntries(files.sort().map((file) => [file.replaceAll('\\', '/'), readFileSync(path.join(db, file), 'utf8').replaceAll(JSON.stringify(dir).slice(1, -1), 'DATA')]));
 }
 
@@ -33,9 +33,9 @@ test('a seeded folder holds every state, reads like any other in FLUJO, and come
   const changed = Object.keys(saved).filter((file) => savedAgain[file] !== saved[file]);
   assert.deepEqual(changed, [], changed.length ? `${savedAgain[changed[0]].slice(0, 2000)}\n--- the first time ---\n${saved[changed[0]].slice(0, 2000)}` : undefined);
 
-  const listed = JSON.parse(readFileSync(path.join(one.dir, 'workspaces', 'default-workspace', 'db', 'conversation-index.json'), 'utf8')).chats;
+  const [, ...listed] = JSON.parse(readFileSync(path.join(one.dir, 'workspaces', 'default-workspace', 'db', 'conversation-index.json'), 'utf8'));
   const chatFiles = Object.keys(saved).filter((file) => file.startsWith('conversations/')).map((file) => path.basename(file, '.json'));
-  assert.deepEqual(Object.keys(listed).sort(), chatFiles.sort(), 'the saved list names a chat that is not there, or misses one');
+  assert.deepEqual(listed.map(([id]) => id).sort(), chatFiles.sort(), 'the saved list names a chat that is not there, or misses one');
 
   process.env.FLUJO_DATA_DIR = one.dir;
   const { openChats, rowMaker } = appCode.load('@/backend/execution/flow/conversationList');

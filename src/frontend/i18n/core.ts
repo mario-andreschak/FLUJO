@@ -1,5 +1,6 @@
 import {
-  catalogs,
+  messageRows,
+  PLACE_IN_ROW,
   type PluralCategory,
   type PluralTranslationKey,
   type TranslationKey,
@@ -35,7 +36,8 @@ export function translate(
   key: TranslationKey,
   values: TranslationValues = {},
 ): string {
-  const template = catalogs[locale]?.[key] ?? catalogs[DEFAULT_LOCALE][key] ?? key;
+  const row: readonly string[] | undefined = messageRows[key];
+  const template = row?.[PLACE_IN_ROW[locale]] ?? row?.[PLACE_IN_ROW[DEFAULT_LOCALE]] ?? key;
   return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, name: string) => {
     const value = values[name];
     return value === undefined ? match : String(value);
@@ -49,10 +51,9 @@ export function translatePlural(
   values: TranslationValues = {},
 ): string {
   const category = formatterOf(Intl.PluralRules, locale).select(count) as PluralCategory;
-  const catalog = catalogs[locale];
   const localizedKey = `${key}.${category}` as TranslationKey;
   const fallbackKey = `${key}.other` as TranslationKey;
-  const resolvedKey = localizedKey in catalog ? localizedKey : fallbackKey;
+  const resolvedKey = localizedKey in messageRows ? localizedKey : fallbackKey;
   return translate(locale, resolvedKey, { ...values, count: formatNumber(locale, count) });
 }
 

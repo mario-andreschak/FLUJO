@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import CardPickerGrid from '@/frontend/components/shared/CardPickerGrid';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { LOCALE_STORAGE_KEY, SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
-import { catalogs } from '@/frontend/i18n/messages';
+import { catalogs } from '../../helpers/catalogs';
 
 beforeEach(() => window.localStorage.clear());
 

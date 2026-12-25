@@ -2,27 +2,21 @@ import { promises as fs } from 'fs';
 import path from 'path';
 
 import {
+  listFlatCollectionItems,
   migrateLegacyCollectionItem,
+  PERSONA_SHARDED_COLLECTIONS,
   type PersonaShardedCollection,
   writeFileAtomic,
 } from '@/utils/storage/backend';
 import { getWorkspaceDbDir } from '@/utils/workspace';
 
-import { ENDURING_AGENT_COLLECTIONS } from './collections';
-import {
-  getActivityIndex,
-  getLeaseHistoryIndex,
-  getMailboxIndex,
-  getMemoryIndex,
-  getWorkItemIndex,
-  type IndexEntry,
-} from './indexing';
+import { deleteSharedIndexes } from './indexing';
 import { withWorkspaceRuntimeLock } from './runtimeLock';
 
 const MIGRATION_ID = 'enduring-agent-directory-sharding-v2';
 const MIGRATION_VERSION = 2 as const;
 
-type MigrationPhase = 'planned' | 'source-removed' | 'conflict';
+type MigrationPhase = 'source-removed' | 'conflict';
 
 interface MigrationEntry {
   collection: PersonaShardedCollection;
@@ -87,113 +81,36 @@ async function saveState(state: DirectoryShardingMigrationState): Promise<void> 
   await writeFileAtomic(statePath(), JSON.stringify(state, null, 2));
 }
 
-function entryKey(collection: PersonaShardedCollection, recordId: string): string {
-  return `${collection}/${recordId}`;
-}
-
-async function indexedEntries(): Promise<Array<{
-  collection: PersonaShardedCollection;
-  entry: IndexEntry;
-}>> {
-  const [memories, mailbox, workItems, activities, leaseHistory] = await Promise.all([
-    getMemoryIndex(),
-    getMailboxIndex(),
-    getWorkItemIndex(),
-    getActivityIndex(),
-    getLeaseHistoryIndex(),
-  ]);
-  return [
-    ...memories.entries.map((entry) => ({
-      collection: ENDURING_AGENT_COLLECTIONS.memoryItems,
-      entry,
-    })),
-    ...mailbox.entries.map((entry) => ({
-      collection: ENDURING_AGENT_COLLECTIONS.mailboxItems,
-      entry,
-    })),
-    ...workItems.entries.map((entry) => ({
-      collection: ENDURING_AGENT_COLLECTIONS.workItems,
-      entry,
-    })),
-    ...activities.entries.map((entry) => ({
-      collection: ENDURING_AGENT_COLLECTIONS.activities,
-      entry,
-    })),
-    ...leaseHistory.entries.map((entry) => ({
-      collection: ENDURING_AGENT_COLLECTIONS.leaseHistory,
-      entry,
-    })),
-  ].sort((left, right) => (
-    left.collection.localeCompare(right.collection)
-    || left.entry.id.localeCompare(right.entry.id)
-  ));
-}
-
 /**
- * Relocate the five Persona-owned record collections before runtime writers
- * start. The durable journal is intentionally independent from record schema
- * migrations: it records filesystem progress and can recover a crash after the
- * destination write but before legacy cleanup.
+ * Moves the records that lie flat in the five Persona-owned collections into the folder of their Persona, before anything
+ * writes there. Each move can be repeated, so after a crash the next start goes on with what still lies flat.
  */
 export function migrateEnduringAgentDirectoryShards(): Promise<void> {
   return withWorkspaceRuntimeLock(MIGRATION_ID, async (lock) => {
+    await deleteSharedIndexes();
     const state = await loadState();
     if (state.status === 'completed') return;
 
-    const records = await indexedEntries();
-    state.status = 'in-progress';
-    await lock.assertOwned();
-    await saveState(state);
-
-    for (const { collection, entry } of records) {
-      const key = entryKey(collection, entry.id);
-      const prior = state.entries[key];
-      if (prior?.phase === 'source-removed') continue;
-      state.entries[key] = {
-        collection,
-        personaId: entry.personaId,
-        recordId: entry.id,
-        phase: 'planned',
-      };
+    const finish = async (status: DirectoryShardingMigrationState['status']) => {
+      state.status = status;
       await lock.assertOwned();
       await saveState(state);
-
-      try {
-        const result = await migrateLegacyCollectionItem(
-          collection,
-          entry.personaId,
-          entry.id,
-        );
-        if (result === 'missing') {
-          throw new Error(
-            `Indexed ${collection} record ${JSON.stringify(entry.id)} is missing from both layouts.`,
-          );
+    };
+    for (const collection of PERSONA_SHARDED_COLLECTIONS) {
+      for (const { id: recordId, personaId } of await listFlatCollectionItems(collection)) {
+        const record = { collection, personaId, recordId };
+        const key = `${collection}/${recordId}`;
+        try {
+          await lock.assertOwned();
+          await migrateLegacyCollectionItem(collection, personaId, recordId);
+          state.entries[key] = { ...record, phase: 'source-removed' };
+        } catch (error) {
+          state.entries[key] = { ...record, phase: 'conflict', error: error instanceof Error ? error.message : String(error) };
+          await finish('conflict');
+          throw error;
         }
-        state.entries[key] = {
-          collection,
-          personaId: entry.personaId,
-          recordId: entry.id,
-          phase: 'source-removed',
-        };
-        await lock.assertOwned();
-        await saveState(state);
-      } catch (error) {
-        state.status = 'conflict';
-        state.entries[key] = {
-          collection,
-          personaId: entry.personaId,
-          recordId: entry.id,
-          phase: 'conflict',
-          error: error instanceof Error ? error.message : String(error),
-        };
-        await lock.assertOwned();
-        await saveState(state);
-        throw error;
       }
     }
-
-    state.status = 'completed';
-    await lock.assertOwned();
-    await saveState(state);
+    await finish('completed');
   });
 }

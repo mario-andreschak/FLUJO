@@ -54,12 +54,15 @@ import { fleetReachMessageRows } from './catalogs/fleetReach';
 import { usageMessageRows } from './catalogs/usage';
 import type { MessageRow } from './schema';
 
+/** The place of each language in a row of messages. */
+export const PLACE_IN_ROW: Record<SupportedLocale, number> = { en: 0, es: 1, de: 2, fr: 3, it: 4, pt: 5, 'zh-CN': 6 };
+
 /**
  * Message order is English, Spanish, German, French, Italian, Portuguese,
  * Simplified Chinese. Keeping each translation beside its source makes missing
  * locale entries impossible and keeps copy reviews pleasantly mechanical.
  */
-const messageRows = {
+export const messageRows = {
   'common.settings': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
   'common.cancel': ['Cancel', 'Cancelar', 'Abbrechen', 'Annuler', 'Annulla', 'Cancelar', '取消'],
   'shell.skipToContent': ['Skip to content', 'Saltar al contenido', 'Zum Inhalt springen', 'Aller au contenu', 'Vai al contenuto', 'Ir para o conteúdo', '跳到内容'],
@@ -287,7 +290,6 @@ const messageRows = {
 } satisfies Record<string, MessageRow>;
 
 export type TranslationKey = keyof typeof messageRows;
-export type MessageCatalog = Record<TranslationKey, string>;
 export type PluralCategory = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other';
 export type PluralTranslationKey = {
   [Key in TranslationKey]: Key extends `${infer Base}.${PluralCategory}` ? Base : never;
@@ -308,14 +310,3 @@ export const messageContexts: Partial<Record<TranslationKey, string>> = {
   'home.updateReady.other': 'count is the number of changes since the installed version.',
   'language.current': 'Labels the language currently selected for the interface.',
 };
-
-const localeOrder: SupportedLocale[] = ['en', 'es', 'de', 'fr', 'it', 'pt', 'zh-CN'];
-
-export const catalogs = Object.fromEntries(
-  localeOrder.map((locale, index) => [
-    locale,
-    Object.fromEntries(
-      Object.entries(messageRows).map(([key, row]) => [key, row[index]]),
-    ) as MessageCatalog,
-  ]),
-) as Record<SupportedLocale, MessageCatalog>;

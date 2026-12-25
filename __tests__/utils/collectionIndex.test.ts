@@ -18,7 +18,7 @@ const previousRoot = process.env.FLUJO_DATA_DIR;
 let workspaces = 0;
 let workspace: string;
 const inWorkspace = <T>(task: () => Promise<T>) => () => runWithWorkspace(workspace, task);
-const names = async () => [...(await openJobs()).values()].sort();
+const names = async () => [...(await openJobs.checked()).values()].sort();
 
 beforeAll(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-collection-index-'));

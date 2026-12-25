@@ -307,7 +307,7 @@ export async function cancelAllRunningConversations(input: {
       cancelPersonaFlowDispatchById,
       listPersonaFlowDispatches,
     } = await import('@/backend/services/enduringAgents/personaDispatcher');
-    const dispatches = await listPersonaFlowDispatches();
+    const dispatches = await listPersonaFlowDispatches(undefined, ({ state }) => state === 'open');
     const active = dispatches.filter((dispatch) =>
       dispatch.state === 'queued'
       || dispatch.state === 'running'

@@ -38,12 +38,15 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import {
   assertSafeCollectionId,
   deleteCollectionItem,
+  findPersonaOfItem,
   listAllShardedCollectionItems,
   listCollectionItemEntriesStrict,
   listCollectionItemIds,
   listCollectionItems,
+  listShardedCollectionItems,
   loadCollectionItem,
   loadShardedCollectionItem,
+  openPersonaShard,
   runInWriteChain,
   saveCollectionItem,
   type PersonaShardedCollection,
@@ -73,7 +76,7 @@ import {
   syncIndexEntry,
 } from './indexing';
 import { leaseEnd } from './leaseEnd';
-import { loadPersonaRecords } from './personaRecordCache';
+import { invalidatePersonaRecordCache, loadPersonaRecords } from './personaRecordCache';
 import { personaAppGrantId, personaDeletionTombstoneId } from './ids';
 import {
   UnsupportedEnduringAgentSchemaError,
@@ -116,18 +119,18 @@ async function getRecord<T extends IdentifiedRecord>(options: {
   recordKind: string;
   schema: ZodType<T>;
   personaId?: string;
-  includeLegacyShardFallback?: boolean;
+  /** Reads the file; without it the record is looked up on its own. */
+  read?: (id: string) => Promise<unknown | null>;
   validate?: (record: T, raw: unknown) => void;
 }): Promise<T | null> {
   assertSafeCollectionId(options.id);
   if (options.personaId) assertSafeCollectionId(options.personaId);
-  const value = options.personaId
+  const value = options.read ? await options.read(options.id) : options.personaId
     ? await loadShardedCollectionItem<unknown | null>(
         options.collection as PersonaShardedCollection,
         options.personaId,
         options.id,
         null,
-        { includeLegacy: options.includeLegacyShardFallback !== false },
       )
     : await loadCollectionItem<unknown | null>(
         options.collection,
@@ -291,7 +294,7 @@ function selectPersonaIndexEntries<T extends QueryableIndexEntry>(
 async function listIndexedPersonaRecords<T extends IdentifiedRecord>(options: {
   personaId: string;
   query?: PersonaRecordQueryOptions;
-  collection: string;
+  collection: PersonaShardedCollection;
   recordKind: string;
   schema: ZodType<T>;
   index: { revision: number; entries: QueryableIndexEntry[] };
@@ -302,6 +305,7 @@ async function listIndexedPersonaRecords<T extends IdentifiedRecord>(options: {
     options.personaId,
     options.query ?? {},
   );
+  let shard: ReturnType<typeof openPersonaShard> | undefined;
   const records = await loadPersonaRecords<T>({
     collection: options.collection,
     personaId: options.personaId,
@@ -309,12 +313,14 @@ async function listIndexedPersonaRecords<T extends IdentifiedRecord>(options: {
     entries,
     load: async (id) => {
       try {
+        const { read } = await (shard ??= openPersonaShard(options.collection, options.personaId));
         const record = await getRecord({
           collection: options.collection,
           id,
           recordKind: options.recordKind,
           schema: options.schema,
           personaId: options.personaId,
+          read,
         });
         if (record && (record as T & { personaId?: string }).personaId !== options.personaId) {
           throw new Error(`${options.recordKind} ${id} belongs to another Persona.`);
@@ -327,6 +333,12 @@ async function listIndexedPersonaRecords<T extends IdentifiedRecord>(options: {
       }
     },
   });
+  try {
+    await (await shard)?.verify();
+  } catch (error) {
+    invalidatePersonaRecordCache(options.collection, options.personaId);
+    throw error;
+  }
   return records.filter((record): record is T => record !== null);
 }
 
@@ -619,7 +631,7 @@ const grantOwners = collectionIndex(ENDURING_AGENT_COLLECTIONS.appGrants, ownerO
  * known, because it is damaged, is opened too, so a strict read still stops at it.
  */
 async function mayBelongTo(personaId: string, owners: typeof bindingOwners): Promise<(id: string) => boolean> {
-  const known = await owners();
+  const known = await owners.known();
   return (id) => (known.get(id) ?? personaId) === personaId;
 }
 
@@ -664,15 +676,19 @@ export async function listPersonaSummaryRecords(
   }]));
   if (byPersona.size === 0) return byPersona;
 
-  const [bindings, grants, memories, workItems, activities, mailboxItems] = await Promise.all([
-    bindingOwners(), grantOwners(), getMemoryIndex(), getWorkItemIndex(), getActivityIndex(), getMailboxIndex(),
+  const [bindings, grants] = await Promise.all([
+    bindingOwners.known(), grantOwners.known(), ...[...byPersona].map(async ([personaId, records]) => {
+      const [memories, workItems, activities, mailboxItems] = await Promise.all([
+        getMemoryIndex(personaId), getWorkItemIndex(personaId), getActivityIndex(personaId), getMailboxIndex(personaId),
+      ]);
+      records.memoryItems = memories.entries;
+      records.workItems = workItems.entries;
+      records.activities = activities.entries;
+      records.mailboxItems = mailboxItems.entries;
+    }),
   ]);
   for (const [id, personaId] of bindings) byPersona.get(personaId)?.behaviorBindings.push(id);
   for (const [id, personaId] of grants) byPersona.get(personaId)?.appGrants.push(id);
-  for (const entry of memories.entries) byPersona.get(entry.personaId)?.memoryItems.push(entry);
-  for (const entry of workItems.entries) byPersona.get(entry.personaId)?.workItems.push(entry);
-  for (const entry of activities.entries) byPersona.get(entry.personaId)?.activities.push(entry);
-  for (const entry of mailboxItems.entries) byPersona.get(entry.personaId)?.mailboxItems.push(entry);
   return byPersona;
 }
 
@@ -1454,7 +1470,7 @@ export async function listPersonaActivities(
     personaId, query: options,
     collection: ENDURING_AGENT_COLLECTIONS.activities,
     recordKind: 'PersonaActivity', schema: PersonaActivitySchema,
-    index: await getActivityIndex(),
+    index: await getActivityIndex(personaId),
   });
 }
 
@@ -1485,16 +1501,12 @@ export async function listPersonaRuntimeRecordsStrict(personaId: string): Promis
 }> {
   assertSafeCollectionId(personaId);
   const [activityValues, mailboxValues] = await Promise.all([
-    listAllShardedCollectionItems<unknown>(ENDURING_AGENT_COLLECTIONS.activities),
-    listAllShardedCollectionItems<unknown>(ENDURING_AGENT_COLLECTIONS.mailboxItems),
+    listShardedCollectionItems<unknown>(ENDURING_AGENT_COLLECTIONS.activities, personaId),
+    listShardedCollectionItems<unknown>(ENDURING_AGENT_COLLECTIONS.mailboxItems, personaId),
   ]);
   return {
-    activities: activityValues
-      .map(value => parseRecord('PersonaActivity', PersonaActivitySchema, value))
-      .filter(item => item.personaId === personaId),
-    mailboxItems: mailboxValues
-      .map(value => parseRecord('PersonaMailboxItem', PersonaMailboxItemSchema, value))
-      .filter(item => item.personaId === personaId),
+    activities: activityValues.map(value => parseRecord('PersonaActivity', PersonaActivitySchema, value)),
+    mailboxItems: mailboxValues.map(value => parseRecord('PersonaMailboxItem', PersonaMailboxItemSchema, value)),
   };
 }
 
@@ -1537,7 +1549,7 @@ export async function listPersonaWorkItems(
     personaId, query: options,
     collection: ENDURING_AGENT_COLLECTIONS.workItems,
     recordKind: 'PersonaWorkItem', schema: PersonaWorkItemSchema,
-    index: await getWorkItemIndex(),
+    index: await getWorkItemIndex(personaId),
   });
 }
 
@@ -1758,7 +1770,7 @@ export async function listMemoryItems(
     personaId, query: options,
     collection: ENDURING_AGENT_COLLECTIONS.memoryItems,
     recordKind: 'MemoryItem', schema: MemoryItemSchema,
-    index: await getMemoryIndex(), tolerant: true,
+    index: await getMemoryIndex(personaId), tolerant: true,
   });
 }
 
@@ -1871,7 +1883,7 @@ export async function listPersonaMailboxItems(
     personaId, query: options,
     collection: ENDURING_AGENT_COLLECTIONS.mailboxItems,
     recordKind: 'PersonaMailboxItem', schema: PersonaMailboxItemSchema,
-    index: await getMailboxIndex(),
+    index: await getMailboxIndex(personaId),
   });
 }
 
@@ -1925,54 +1937,26 @@ export async function getPersonaLease(personaId: string): Promise<PersonaLease |
 /** Resolve the durable acquisition record referenced by PersonaActivity.leaseId. */
 export async function getPersonaLeaseRecord(id: string): Promise<PersonaLease | null> {
   assertSafeCollectionId(id);
-  const owner = (await getLeaseHistoryIndex()).entries
-    .find((entry) => entry.id === id)?.personaId;
-
-  if (owner) {
-    const indexedRecord = await getRecord({
-      collection: ENDURING_AGENT_COLLECTIONS.leaseHistory,
-      personaId: owner,
-      id,
-      recordKind: 'PersonaLease',
-      schema: PersonaLeaseSchema,
-      includeLegacyShardFallback: false,
-    });
-    if (indexedRecord) {
-      if (indexedRecord.workspaceId !== getCurrentWorkspace()) {
-        throw new Error(
-          `PersonaLease ${JSON.stringify(indexedRecord.id)} belongs to workspace `
-          + `${JSON.stringify(indexedRecord.workspaceId)}, not `
-          + `${JSON.stringify(getCurrentWorkspace())}.`,
-        );
-      }
-      return indexedRecord;
-    }
+  const owner = await findPersonaOfItem(ENDURING_AGENT_COLLECTIONS.leaseHistory, id);
+  const record = owner && await getRecord({
+    collection: ENDURING_AGENT_COLLECTIONS.leaseHistory,
+    personaId: owner,
+    id,
+    recordKind: 'PersonaLease',
+    schema: PersonaLeaseSchema,
+  });
+  if (!record) return null;
+  if (record.workspaceId !== getCurrentWorkspace()) {
+    throw new Error(
+      `PersonaLease ${JSON.stringify(record.id)} belongs to workspace `
+      + `${JSON.stringify(record.workspaceId)}, not `
+      + `${JSON.stringify(getCurrentWorkspace())}.`,
+    );
   }
-
-  // Recovery only: normal reads resolve the Persona shard through the index.
-  // This collision-aware scan includes both Persona shards and legacy flat records.
-  const shardedRecords = await listAllShardedCollectionItems<unknown>(
-    ENDURING_AGENT_COLLECTIONS.leaseHistory,
-  );
-  for (const value of shardedRecords) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-    if ((value as { id?: unknown }).id !== id) continue;
-
-    const record = parseRecord('PersonaLease', PersonaLeaseSchema, value);
-    if (record.workspaceId !== getCurrentWorkspace()) {
-      throw new Error(
-        `PersonaLease ${JSON.stringify(record.id)} belongs to workspace `
-        + `${JSON.stringify(record.workspaceId)}, not `
-        + `${JSON.stringify(getCurrentWorkspace())}.`,
-      );
-    }
-    // The collision-aware scan established this as the unique durable owner;
-    // repair only the stale sidecar instead of attempting a second record write.
+  if (!(await getLeaseHistoryIndex(record.personaId)).entries.some(entry => entry.id === id)) {
     await syncIndexEntry(ENDURING_AGENT_COLLECTIONS.leaseHistory, record);
-    return record;
   }
-
-  return null;
+  return record;
 }
 
 export async function listPersonaLeaseRecords(
@@ -1986,7 +1970,7 @@ export async function listPersonaLeaseRecords(
     collection: ENDURING_AGENT_COLLECTIONS.leaseHistory,
     recordKind: 'PersonaLease',
     schema: PersonaLeaseSchema,
-    index: await getLeaseHistoryIndex(),
+    index: await getLeaseHistoryIndex(personaId),
   });
   for (const record of records) {
     if (record.workspaceId !== getCurrentWorkspace()) {

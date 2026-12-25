@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import RoleEditor from '@/frontend/components/Roles/RoleEditor';
 import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';
-import { catalogs } from '@/frontend/i18n/messages';
+import { catalogs } from '../../helpers/catalogs';
 import { LOCALE_STORAGE_KEY, type SupportedLocale } from '@/frontend/i18n/locales';
 import { RolesApiError, rolesService } from '@/frontend/services/roles';
 import type { PublicRole } from '@/shared/types/enduringAgent';

@@ -338,7 +338,7 @@ describe('memory candidate lifecycle', () => {
           expect(read).not.toHaveBeenCalled();
           expect(open).not.toHaveBeenCalled();
           await sweepMemoryCandidates(Date.now() + 25 * 60 * 60 * 1000);
-          expect(read.mock.calls.map(([file]) => String(file)).filter(file => file.includes(personaId))).toEqual([]);
+          expect(read.mock.calls.map(([file]) => String(file)).filter(file => file.includes(`${personaId}${path.sep}`))).toEqual([]);
           expect(open).not.toHaveBeenCalled();
         } finally {
           read.mockRestore();
