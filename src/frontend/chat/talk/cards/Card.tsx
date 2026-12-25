@@ -2,6 +2,7 @@
 
 import { useId, useLayoutEffect, useRef, type FormEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
+import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
 import type { SvgIconComponent } from '@mui/icons-material';
 import { CutText } from '@/frontend/components/ui';
 import type { ChatProblem } from '../../store';
@@ -73,7 +74,7 @@ export function AskCard({ title, tone = 'needs-you', from, why, problem, buttons
       className={[styles.ask, tone === 'failed' && styles.failed, tone === 'plain' && styles.plain, tone === 'quiet' && styles.oneLine].filter(Boolean).join(' ')}
     >
       {from && <p className={styles.from}>{from}</p>}
-      <h3 id={titleId} className={styles.title} dir="auto">{title}</h3>
+      <h3 id={titleId} className={styles.title} dir="auto">{tone === 'failed' && <ErrorOutlineRounded aria-hidden />}{title}</h3>
       {why && <p className={styles.why} dir="auto">{why}</p>}
       {onSubmit ? <form noValidate onSubmit={submit}>{body}</form> : body}
     </section>

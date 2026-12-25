@@ -5,7 +5,8 @@ import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { useI18n, type I18nContextValue } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { getSelectedWorkspace, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
-import type { ChatListQuery } from '@/shared/types/chatPage';
+import { matterOfEnd, type ChatListQuery } from '@/shared/types/chatPage';
+import { putAway } from '../putAway';
 import { chatsWhereSaid } from '../store';
 import { useChatActions } from '../store/react';
 
@@ -78,6 +79,18 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
           undo: () => void store.markChats(ids, { archivedAt: null }),
         });
         if ((await answer).length) change();
+      },
+      putAway(ids: readonly string[]) {
+        putAway(store, ids);
+        done(ids);
+      },
+      retry(ids: readonly string[]) {
+        for (const id of ids) void store.answerMatter(matterOfEnd(id), { action: 'retry' });
+        done(ids);
+        store.offerUndo({
+          says: ({ tp }) => tp('chat.list.tryAgain', ids.length),
+          undo: () => ids.forEach(id => void store.stopChat(id)),
+        });
       },
       unarchive(ids: readonly string[]) {
         void store.markChats(ids, { archivedAt: null });

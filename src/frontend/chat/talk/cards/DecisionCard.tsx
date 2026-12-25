@@ -39,8 +39,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
   const {
     error, recovery, ai = answerer, startedAt, output, files = [], fileCount = files.length, tool, app, arguments: args,
   } = (matter.options ?? {}) as MatterOptions['decision'];
-  const wasClosed = recovery?.classification === 'interrupted';
-  const kind = wasClosed ? undefined : error && (error.errorClass ?? 'unknown');
+  const ended = endedWords({ lastError: error, recovery }, t);
   const machine = fleetErrorWords(error?.fleet, t);
   const call = tool ? { tool, app, arguments: args } : undefined;
   const request = call && toolRequestOf(call);
@@ -49,16 +48,17 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     error.details && JSON.stringify(error.details, null, 2),
   ].filter(Boolean).join('\n');
   const isHere = !matter.machine;
-  const canSignIn = isHere && !machine && (kind === 'authentication' || kind === 'authorization' || kind === 'configuration');
+  const canSignIn = isHere && !machine && !error?.app && recovery?.classification !== 'interrupted'
+    && ['authentication', 'authorization', 'configuration'].includes(error?.errorClass ?? '');
   const [first, ...others] = matter.actions;
   const words = (action: string) => actions[action] ? t(actions[action]) : action;
   return (
     <AskCard
       from={from}
-      tone={error || wasClosed ? 'failed' : 'needs-you'}
-      title={endedWords({ lastError: error, recovery }, t) ?? (startedAt ? t('chat.card.cutOff') : matter.text)}
+      tone={ended ? 'failed' : 'needs-you'}
+      title={ended?.title ?? (startedAt ? t('chat.card.cutOff') : matter.text)}
       why={[
-        machine ? machine.said : kind ? t(`chat.card.errorHelp.${kind}`)
+        ended?.help ? ended.help
           : startedAt ? t('chat.card.cutOffHelp', { time: formatDate(startedAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : matter.why,
         recovery?.sideEffectWarning && t('chat.card.mayHaveHappened'),
       ].filter(Boolean).join(' ') || undefined}

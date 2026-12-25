@@ -26,6 +26,10 @@ export type ChatRunStatus =
 /** The last step of a working chat: a sentence of the catalogs, or the words of the program that works. */
 export type ChatActivity = string | StepSentence;
 
+/** What a list needs to know of an error to say in a few words why a chat ended. */
+export const END_REASON = ['message', 'code', 'errorClass', 'httpStatus', 'providerType', 'provider', 'app', 'fleet'] as const;
+export type EndReason = Pick<NormalizedChatError, typeof END_REASON[number]>;
+
 export interface ConversationListItem {
   id: string;
   title: string;
@@ -50,7 +54,7 @@ export interface ConversationListItem {
   activity?: ChatActivity;
   finishedAt?: number;
   /** Why it ended, when it ended with an error. */
-  lastError?: Pick<NormalizedChatError, 'message' | 'code' | 'errorClass' | 'fleet'>;
+  lastError?: EndReason;
   helpers?: {
     total: number;
     working: number;
@@ -78,7 +82,7 @@ export interface ConversationListItem {
 }
 
 export function chatStateOf(row: ConversationListItem): ChatState {
-  if (row.waitingFor === 'decision' && (
+  if (row.waitingFor === 'decision' && row.status !== 'awaiting_tool_approval' && (
     row.status === 'error'
     || row.recovery?.classification === 'permanent_failure'
     || row.recovery?.manualActionRequired === true
@@ -104,11 +108,24 @@ export function isUnread(row: ConversationListItem): boolean {
 export type ChatGroup = 'needs-you' | 'working' | 'pinned' | 'others';
 const groupRank: Record<ChatGroup, number> = { 'needs-you': 0, working: 1, pinned: 2, others: 3 };
 
+/** A question stands under "Needs you" until it is answered, a chat that could not finish until somebody has seen that. */
 export function chatGroupOf(row: ConversationListItem): ChatGroup {
   const state = chatStateOf(row);
-  if (state === 'needs-you' || (state === 'failed' && row.waitingFor !== undefined)) return 'needs-you';
+  if (state === 'needs-you' || (state === 'failed' && isUnread(row))) return 'needs-you';
   if (state === 'working' || state === 'paused') return 'working';
   return row.pinned ? 'pinned' : 'others';
+}
+
+/** Chats that could not finish and that nobody has looked at. */
+export const isNewFailure = (row: ConversationListItem): boolean => chatStateOf(row) === 'failed' && isUnread(row);
+
+/** What runs without the person has the same trouble again and again: all of it for one automation or one agent is one. */
+export function troubleOf(row: ConversationListItem): string | undefined {
+  if (chatStateOf(row) !== 'failed' || row.elsewhere) return undefined;
+  if (row.plannedExecutionId) return `automation ${row.plannedExecutionId}`;
+  const source = sourceOf(row);
+  const agent = source === 'chat' || source === 'meeting' ? undefined : row.flowId ?? row.agentName;
+  return agent && `agent ${agent}`;
 }
 
 /** A helper that is called again and again has one chat for each thing it works on. */
@@ -124,10 +141,16 @@ export function sourceOf(row: ConversationListItem): NonNullable<ConversationLis
   return row.source ?? 'chat';
 }
 
+/** The states that stand behind the others of their group. */
+const comesLater: ReadonlySet<ChatState> = new Set(['failed', 'paused']);
+
 function compareInGroup(group: ChatGroup, left: ConversationListItem, right: ConversationListItem): number {
-  const byTime = group === 'needs-you'
-    ? (left.waitingSince ?? left.updatedAt) - (right.waitingSince ?? right.updatedAt)
-    : chatTimeOf(right) - chatTimeOf(left);
+  if (group === 'needs-you' || group === 'working') {
+    const byState = Number(comesLater.has(chatStateOf(left))) - Number(comesLater.has(chatStateOf(right)));
+    if (byState !== 0) return byState;
+  }
+  const timeOf = group === 'needs-you' ? (row: ConversationListItem) => chatNewsAt(row) || row.updatedAt : chatTimeOf;
+  const byTime = timeOf(right) - timeOf(left);
   if (byTime !== 0) return byTime;
   if (left.id === right.id) return 0;
   return left.id < right.id ? -1 : 1;
@@ -171,7 +194,7 @@ export function isInChatList(row: ConversationListItem, query: ChatListQuery): b
   if ((view === 'deleted') !== (row.deletedAt !== undefined)) return false;
   if (view === 'active' && row.archivedAt !== undefined) return false;
   if (view === 'archived' && row.archivedAt === undefined) return false;
-  if (query.state !== undefined && chatStateOf(row) !== query.state) return false;
+  if (query.state !== undefined && (query.state === 'needs-you' ? chatGroupOf(row) : chatStateOf(row)) !== query.state) return false;
   if (query.source !== undefined && sourceOf(row) !== query.source) return false;
   if (query.agent !== undefined && row.agentName !== query.agent) return false;
   if (query.ai !== undefined && row.ai !== query.ai) return false;
@@ -443,6 +466,8 @@ export interface Matter {
   workspace?: string;
   /** Of a linked machine: when it was answered here. The answer is on its way to that machine. */
   answeredAt?: number;
+  /** Of a chat that could not finish: up to when the person has seen it, here or on its machine. */
+  seenAt?: number;
 }
 
 /** The matter of a chat that ended before its work was done. It may be answered also when nobody is asked: after Stop. */

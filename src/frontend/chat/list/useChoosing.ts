@@ -1,9 +1,10 @@
+import difference from 'lodash/difference';
 import { useCallback, useMemo, useState } from 'react';
 
 const nothing: ReadonlySet<string> = new Set();
 
-/** Several chats at once. `order` are the chats of the list as they are shown. */
-export function useChoosing(order: readonly string[]) {
+/** Several chats at once. `order` are the chats of the list as they are shown, `known` are all it has. */
+export function useChoosing(order: readonly string[], known: readonly string[]) {
   const [marked, setMarked] = useState(nothing);
   const [asked, setAsked] = useState(false);
   /** Where a range begins: the chat that was chosen, opened or reached with the arrows last. */
@@ -11,25 +12,22 @@ export function useChoosing(order: readonly string[]) {
 
   const chosen = useMemo(() => {
     if (!marked.size) return nothing;
-    const known = new Set(order);
-    return new Set([...marked].filter(id => known.has(id)));
-  }, [marked, order]);
+    const there = new Set(known);
+    return new Set([...marked].filter(id => there.has(id)));
+  }, [marked, known]);
 
-  const toggle = useCallback((id: string) => {
-    setStart(id);
-    setMarked(before => {
-      const next = new Set(before);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
+  /** The chats of one row. */
+  const toggle = useCallback((ids: readonly string[]) => {
+    setStart(ids[0]);
+    setMarked(before => new Set(ids.every(id => before.has(id)) ? difference([...before], ids) : [...before, ...ids]));
   }, []);
 
-  const chooseUpTo = useCallback((id: string, from?: string) => {
-    const end = order.indexOf(id);
-    if (end < 0) return;
-    const begin = [start, from, id].map(chat => chat === undefined ? -1 : order.indexOf(chat)).find(place => place >= 0)!;
+  const chooseUpTo = useCallback((ids: readonly string[], from?: string) => {
+    const [first, last] = [order.indexOf(ids[0]), order.indexOf(ids.at(-1) ?? '')];
+    if (first < 0) return;
+    const begin = [start, from, ids[0]].map(chat => chat === undefined ? -1 : order.indexOf(chat)).find(place => place >= 0)!;
     setStart(order[begin]);
-    setMarked(new Set(order.slice(Math.min(begin, end), Math.max(begin, end) + 1)));
+    setMarked(new Set(order.slice(Math.min(begin, first), Math.max(begin, last) + 1)));
   }, [order, start]);
 
   const chooseAll = useCallback((ids: readonly string[]) => setMarked(new Set(ids)), []);

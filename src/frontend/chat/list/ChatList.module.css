@@ -17,23 +17,80 @@
 
 .heading {
   display: flex;
-  gap: 0.3em;
-  margin: 0;
+  gap: 8px;
   padding: 10px 10px 4px;
   color: var(--text-3);
   font-size: 12px;
-  font-weight: 600;
   line-height: 18px;
 }
 
-.heading > :first-child {
+.heading h3 {
+  display: flex;
+  flex: 1;
+  gap: 0.3em;
+  min-width: 0;
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+  line-height: inherit;
+}
+
+.heading h3 > :first-child {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.needsYou {
+.heading .needsYou {
   color: var(--wait);
+}
+
+.fewer,
+.showAll {
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-2);
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.fewer {
+  flex: none;
+  margin: -3px 0;
+  padding: 3px 4px;
+}
+
+.showAll {
+  grid-column: 1 / -1;
+  height: 100%;
+  margin: 0 -10px;
+  padding: 0 10px;
+  font-size: var(--font-small);
+  text-align: start;
+}
+
+.fewer:hover,
+.showAll:hover {
+  color: var(--text);
+}
+
+.tidy {
+  flex: none;
+  display: grid;
+  width: 28px;
+  height: 18px;
+  margin-inline-end: -6px;
+  place-items: center;
+}
+
+.tidy button {
+  width: 28px;
+  min-width: 0;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  color: inherit;
 }
 
 .items {
@@ -73,7 +130,11 @@
 .link {
   position: absolute;
   inset: 0;
+  padding: 0;
+  border: 0;
   border-radius: 8px;
+  background: none;
+  cursor: pointer;
 }
 
 .link:focus-visible {
@@ -82,6 +143,7 @@
 
 .title,
 .below,
+.times,
 .end {
   pointer-events: none;
 }
@@ -118,6 +180,7 @@
   grid-row: 1;
   grid-column: 3;
   display: flex;
+  gap: 6px;
   align-items: center;
   justify-content: flex-end;
   margin-inline-start: 8px;
@@ -144,6 +207,26 @@
   line-height: 19px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.times {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--text-2);
+  font-size: var(--font-small);
+  line-height: 19px;
+  white-space: nowrap;
+}
+
+.times svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 120ms ease;
+}
+
+.times[data-open] svg {
+  transform: rotate(180deg);
 }
 
 .helpers {
@@ -331,6 +414,23 @@
   .helpers {
     min-height: 36px;
     margin-block: -8.5px;
+  }
+
+  .fewer {
+    min-height: 36px;
+    margin-block: -9px;
+    padding-inline: 10px;
+  }
+
+  .tidy,
+  .tidy button {
+    width: 44px;
+    height: 36px;
+    margin-block: -9px;
+  }
+
+  .tidy button {
+    margin-block: 0;
   }
 
   .checkbox {

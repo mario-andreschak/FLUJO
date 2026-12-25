@@ -1,6 +1,8 @@
-import { chatStateOf, hasNoChatHere, type ConversationListItem } from '@/shared/types/chatPage';
+import { chatStateOf, hasNoChatHere, isNewFailure, type ConversationListItem } from '@/shared/types/chatPage';
 
 export type RowAction =
+  | 'put-away'
+  | 'retry'
   | 'restore'
   | 'rename'
   | 'pin'
@@ -13,12 +15,16 @@ export type RowAction =
 
 /** What can be done with these chats. The menu of a row, the bar for several chats and the keys all go by it. */
 export function actionsFor(rows: readonly ConversationListItem[]): ReadonlySet<RowAction> {
-  if (!rows.length || rows.some(row => hasNoChatHere(row.id))) return new Set();
+  const putAway = rows.every(isNewFailure) ? ['put-away'] as const : [];
+  if (!rows.length) return new Set();
+  if (rows.some(row => hasNoChatHere(row.id))) return new Set(putAway);
   if (rows.some(row => row.deletedAt !== undefined)) return new Set(['restore', 'delete']);
   const single = rows.length === 1;
   const stop = single && ['working', 'needs-you', 'paused'].includes(chatStateOf(rows[0])) ? ['stop'] as const : [];
   if (rows.some(row => row.parentConversationId)) return new Set(stop);
   return new Set([
+    ...putAway,
+    ...(rows.every(row => chatStateOf(row) === 'failed') ? ['retry'] as const : []),
     ...stop,
     ...(single ? ['rename'] as const : []),
     ...(single && rows[0].source !== 'meeting' ? ['duplicate'] as const : []),

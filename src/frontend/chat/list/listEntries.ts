@@ -1,11 +1,13 @@
 import groupBy from 'lodash/groupBy';
 import partition from 'lodash/partition';
-import { chatGroupOf, chatTimeOf, sourceOf, type ConversationListItem } from '@/shared/types/chatPage';
+import isEqual from 'lodash/isEqual';
+import sumBy from 'lodash/sumBy';
+import { chatGroupOf, chatStateOf, chatTimeOf, sourceOf, troubleOf, type ConversationListItem } from '@/shared/types/chatPage';
 import { startOfDay } from '../store/timeWords';
 
 export type GroupBy = 'day' | 'folder' | 'agent' | 'source';
 
-type GroupKind = 'needs-you' | 'working' | 'pinned' | 'said' | 'today' | 'yesterday' | 'week' | 'month' | Exclude<GroupBy, 'day'>;
+type GroupKind = 'needs-you' | 'working' | 'paused' | 'working-and-paused' | 'pinned' | 'said' | 'today' | 'yesterday' | 'week' | 'month' | Exclude<GroupBy, 'day'>;
 
 export interface ListGroup {
   key: string;
@@ -20,16 +22,25 @@ export interface ListEntry {
   id: string;
   group: ListGroup;
   twoLines: boolean;
+  /** One row for several chats with the same trouble, newest first. It opens to them. */
+  runs?: readonly string[];
+  /** The row that shows the rest of its group: so many chats there are in all. */
+  all?: number;
 }
+
+export const chatsOf = ({ id, runs, all }: Pick<ListEntry, 'id' | 'runs' | 'all'>): readonly string[] =>
+  all === undefined ? runs ?? [id] : [];
 
 type Rows = ReadonlyMap<string, ConversationListItem>;
 
 const plainGroup = (kind: GroupKind): ListGroup => ({ key: kind, kind });
-const standing = {
-  'needs-you': plainGroup('needs-you'),
-  working: plainGroup('working'),
-  pinned: plainGroup('pinned'),
-};
+const working: ListGroup = { key: 'working', kind: 'working' };
+const paused: ListGroup = { key: 'working', kind: 'paused' };
+const workingAndPaused: ListGroup = { key: 'working', kind: 'working-and-paused' };
+const needsYou = plainGroup('needs-you');
+const pinned = plainGroup('pinned');
+/** The groups that stand first however the list is grouped. */
+const standing: ReadonlySet<ListGroup> = new Set([needsYou, working, paused, workingAndPaused, pinned]);
 const said = plainGroup('said');
 const today = plainGroup('today');
 const yesterday = plainGroup('yesterday');
@@ -75,28 +86,59 @@ export function entriesOf({ order, foundIn, rows, by, startOfToday, hasTwoLines 
   hasTwoLines: (row: ConversationListItem) => boolean;
 }): ListEntry[] {
   const otherGroup = by === 'day' ? dayGroups(startOfToday) : namedGroups(by);
-  const entries = order.map(id => {
-    const row = rows.get(id)!;
+  const chats = order.map(id => rows.get(id)!);
+  const states = new Set(chats.filter(row => chatGroupOf(row) === 'working').map(chatStateOf));
+  const groupsOnTop = {
+    'needs-you': needsYou, working: states.size > 1 ? workingAndPaused : states.has('paused') ? paused : working, pinned,
+  };
+  const entries = byTrouble(chats.map(row => {
     const group = chatGroupOf(row);
-    return { id, group: group === 'others' ? otherGroup(row) : standing[group], twoLines: hasTwoLines(row) };
-  });
+    return { id: row.id, group: group === 'others' ? otherGroup(row) : groupsOnTop[group], twoLines: hasTwoLines(row) };
+  }), rows);
   return [
     ...(by === 'day' ? entries : together(entries)),
     ...foundIn.map(id => ({ id, group: said, twoLines: hasTwoLines(rows.get(id)!) })),
   ];
 }
 
+/** What failed again and again in the same way is one row, where the newest of it stands. */
+function byTrouble(entries: ListEntry[], rows: Rows): ListEntry[] {
+  const nameOf = ({ id, group }: ListEntry) => {
+    const trouble = troubleOf(rows.get(id)!);
+    return trouble === undefined ? `chat ${id}` : `runs ${group.key} ${trouble}`;
+  };
+  return Object.entries(groupBy(entries, nameOf)).map(([id, [first, ...others]]) =>
+    others.length ? { ...first, id, twoLines: true, runs: [first, ...others].map(entry => entry.id) } : first);
+}
+
+const ROWS_AT_MOST: Readonly<Record<string, number>> = { [needsYou.key]: 5, [working.key]: 3 };
+
+export const canFold = (group: ListGroup, rows: number): boolean => rows > (ROWS_AT_MOST[group.key] ?? Infinity);
+
+/** The groups on top with their first rows only, except those the person opened. The opened chat is always there. */
+export function foldedEntries(entries: ListEntry[], open: readonly string[], openedChat?: string): ListEntry[] {
+  return Object.values(groupBy(entries, entry => entry.group.key)).flatMap(rows => {
+    const [{ group }] = rows;
+    if (!canFold(group, rows.length) || open.includes(group.key)) return rows;
+    const [first, rest] = [rows.slice(0, ROWS_AT_MOST[group.key]), rows.slice(ROWS_AT_MOST[group.key])];
+    const opened = rest.filter(row => openedChat !== undefined && chatsOf(row).includes(openedChat));
+    if (opened.length === rest.length) return rows;
+    return [...first, ...opened, { id: `all ${group.key}`, group, twoLines: false, all: sumBy(rows, row => chatsOf(row).length) }];
+  });
+}
+
 /** Groups in the order of their newest chat; the chats that have no such name come last. */
 function together(entries: ListEntry[]): ListEntry[] {
   const groups = Object.values(groupBy(entries, entry => entry.group.key));
-  return partition(groups, ([{ group }]) => group.name !== undefined || group.kind in standing).flat(2);
+  return partition(groups, ([{ group }]) => group.name !== undefined || standing.has(group)).flat(2);
 }
 
 /** Whether every chat stands where it stood, under the same heading and as high. */
 export function isSameList(before: readonly ListEntry[], after: readonly ListEntry[]): boolean {
   return before === after || (before.length === after.length && before.every((entry, place) => {
     const other = after[place];
-    return entry.id === other.id && entry.group.key === other.group.key && entry.twoLines === other.twoLines;
+    return entry.id === other.id && entry.group.key === other.group.key && entry.group.kind === other.group.kind
+      && entry.twoLines === other.twoLines && entry.all === other.all && isEqual(entry.runs, other.runs);
   }));
 }
 

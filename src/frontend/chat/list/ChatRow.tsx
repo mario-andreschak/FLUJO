@@ -4,13 +4,14 @@ import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import PauseRounded from '@mui/icons-material/PauseRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
-import { hasNoChatHere, nameOfHelper } from '@/shared/types/chatPage';
+import { chatNewsAt, hasNoChatHere, nameOfHelper } from '@/shared/types/chatPage';
 import { nameOfRow } from '@/frontend/utils/waitingWords';
 import type { ChatDoing } from '../store/state';
 import { useChatStore } from '../store/react';
+import { timeWords } from '../store/timeWords';
 import type { PlacedRow } from './listLayout';
 import { NameField } from './NameField';
-import { secondLineOf, signName, signOf, timeOf, type RowSign, type WorthSaying } from './rowFacts';
+import { sayWhyFailed, secondLineOf, signName, signOf, timeOf, type RowSign, type WorthSaying } from './rowFacts';
 import styles from './ChatList.module.css';
 
 const signs: Record<RowSign, React.ReactNode> = {
@@ -51,7 +52,7 @@ export interface ChatRowProps {
 /** One chat. What is done with it is caught by the list, which knows the row by `data-chat`. */
 export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
   const { placed, top, startOfToday, reachable, renaming, onRename } = props;
-  const { id, helper } = placed;
+  const { id, helper, runOf } = placed;
   const i18n = useI18n();
   const { t, tp } = i18n;
   const row = useChatStore(state => state.rows.get(id));
@@ -60,13 +61,15 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
   const place = {
     top,
     height: placed.height,
-    ...(helper ? { paddingInlineStart: 10 + 16 * helper.depth } : {}),
+    ...(helper || runOf ? { paddingInlineStart: 10 + 16 * (helper?.depth ?? 1) } : {}),
   };
   if (!row) return <li className={styles.row} style={place} aria-hidden />;
 
   const sign = signOf(row);
   const signText = doing ? t(doingName[doing]) : sign && t(signName[sign]);
   const second = doing ? signText : said ?? secondLineOf(row, props.worthSaying, startOfToday, i18n);
+  const whole = doing || said !== undefined ? second : secondLineOf(row, props.worthSaying, startOfToday, i18n, true);
+  const isShort = whole !== second;
   const isMeeting = row.source === 'meeting';
   const helpers = row.helpers?.total ? tp(isMeeting ? 'chat.list.members' : 'chat.list.helpers', row.helpers.total) : undefined;
   const nameId = `chat-${id}-name`;
@@ -85,7 +88,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
       data-chat={id}
       aria-setsize={props.size}
       aria-posinset={props.position}
-      aria-level={helper ? helper.depth + 1 : undefined}
+      aria-level={helper ? helper.depth + 1 : runOf ? 2 : undefined}
     >
       <a
         className={styles.link}
@@ -94,6 +97,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
         draggable={false}
         aria-current={props.current ? 'page' : undefined}
         aria-labelledby={`${nameId} chat-${id}-sign chat-${id}-second`}
+        data-row
       />
       {props.choosing && !helper && !hasNoChatHere(id) && (
         <input
@@ -108,10 +112,18 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
       )}
       {renaming
         ? <NameField title={row.title} onEnd={title => onRename(id, title)} />
-        : <span id={nameId} className={styles.title} data-part="title">{helper ? nameOfHelper(row) : nameOfRow(row, t)}</span>}
+        : (
+          <span id={nameId} className={styles.title} data-part="title" data-whole={runOf ? whole : undefined}>
+            {helper ? nameOfHelper(row) : runOf ? sayWhyFailed(row, i18n) : nameOfRow(row, t)}
+          </span>
+        )}
       {placed.twoLines && (
         <span className={styles.below}>
-          {second && <span id={`chat-${id}-second`} className={styles.second} data-part="second">{second}</span>}
+          {second && (
+            <span id={`chat-${id}-second`} className={styles.second} data-part="second" data-whole={isShort ? whole : undefined}>
+              {isShort ? <><span aria-hidden>{second}</span><span className="sr-only">{whole}</span></> : second}
+            </span>
+          )}
           {helpers && (
             <button
               type="button"
@@ -143,8 +155,9 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
         </button>
       )}
       <span id={`chat-${id}-sign`} className={styles.end}>
-        {doing ? <span className={`${styles.ring} ${styles.doing}`} aria-hidden /> : sign && signs[sign]}
-        {signText ? <span className="sr-only">{signText}</span> : timeOf(row, startOfToday, i18n)}
+        {doing ? <span className={`${styles.ring} ${styles.doing}`} aria-hidden /> : !runOf && sign && signs[sign]}
+        {signText && <span className="sr-only">{signText}</span>}
+        {runOf && !doing ? timeWords(chatNewsAt(row), startOfToday, i18n) : !signText && timeOf(row, startOfToday, i18n)}
       </span>
     </li>
   );
