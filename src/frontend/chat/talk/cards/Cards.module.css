@@ -179,14 +179,12 @@
 }
 
 button.line {
-  width: calc(100% + 8px);
-  margin-inline: -4px;
-  padding-inline: 4px;
   cursor: pointer;
 }
 
 button.line:hover {
   background: var(--hover);
+  box-shadow: 0 0 0 4px var(--hover);
 }
 
 .words {

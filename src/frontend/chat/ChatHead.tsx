@@ -16,6 +16,7 @@ import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { DetailsButton } from './details/Details';
 import { fileNameOf, writtenTalk } from './exportTalk';
 import { actionsFor, NameField, RowMenu, useListActions, type MenuEntry } from './list';
+import { canBecomeAgent } from './setup/answerers';
 import type { SetupPlace } from './setup/SetupSheet';
 import { useChatActions, useChatStore } from './store/react';
 import styles from './ChatPage.module.css';
@@ -35,7 +36,8 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onExport }: {
   const { readMessages } = useChatActions();
   const row = useChatStore(({ rows }) => rows.get(chatId));
   const asker = useChatStore(({ rows }) => row?.parentConversationId && rows.get(row.parentConversationId));
-  const folder = useChatStore(({ chats }) => chats.get(chatId)?.setup?.folder);
+  const setup = useChatStore(({ chats }) => chats.get(chatId)?.setup);
+  const folder = setup?.folder;
   const { actions } = useListActions({ openedChat: chatId, addressOf: id => chatAddress(id), onOpen }, nothingMore);
   const renames = useId();
   const [isRenaming, setRenaming] = useState(false);
@@ -52,7 +54,9 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onExport }: {
   const more: MenuEntry[] = can.has('restore') ? [] : [
     { key: 'find', name: t('chat.find.title'), icon: <SearchRounded />, act: onFind },
     { key: 'setup', name: t('chat.head.setup'), icon: <TuneRounded />, act: () => onOpenSetup('setup') },
-    { key: 'agent', name: t('chat.setup.saveAsAgent'), icon: <SaveOutlined />, act: () => onOpenSetup('agent') },
+    ...(setup && canBecomeAgent(setup.answerer)
+      ? [{ key: 'agent', name: t('chat.setup.saveAsAgent'), icon: <SaveOutlined />, act: () => onOpenSetup('agent') }]
+      : []),
     { key: 'export', name: t('chat.head.export'), icon: <FileDownloadOutlined />, act: () => void exportTalk() },
   ];
 

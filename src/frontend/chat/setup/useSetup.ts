@@ -8,7 +8,7 @@ import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { chatTimeOf, type ChatSetup, type ConversationListItem } from '@/shared/types/chatPage';
 import { NEW_CHAT, problemId, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
-import { answererOfAi, isSomebody, NOBODY, type Answerer } from './answerers';
+import { answererOfAi, isAi, isSomebody, NOBODY, type Answerer } from './answerers';
 import { folderAt, folderOf, isSamePath, projectOf, type Folder } from './folders';
 import { readLastSetup, rememberSetup } from './lastSetup';
 import { useNeedsAgent } from './NeedsAgent';
@@ -34,7 +34,6 @@ function completed(chosen: Partial<ChatSetup> | undefined, first: ChatSetup): Ch
   return answerer && apps && level ? { ...chosen, answerer, apps, level } : { ...first, ...chosen };
 }
 
-const isAi = ({ kind }: Answerer) => kind === 'ai' || kind === 'choice';
 
 /** Another AI takes over how it should answer, as far as it knows these settings. Another agent has steps of its own. */
 function withChange(setup: ChatSetup, change: SetupChange): ChatSetup {

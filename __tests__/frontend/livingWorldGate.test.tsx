@@ -4,10 +4,7 @@ import { render } from '@testing-library/react';
 import '@testing-library/jest-dom';
 
 import RiverWorld from '@/frontend/components/AmbientWorld/RiverWorld';
-
-jest.mock('next/navigation', () => ({
-  usePathname: () => '/models',
-}));
+import { RIVER_SCENES } from '@/frontend/components/AmbientWorld/sceneMap';
 
 jest.mock('@/frontend/contexts/ThemeContext', () => ({
   useTheme: () => ({ isDarkMode: false }),
@@ -15,7 +12,7 @@ jest.mock('@/frontend/contexts/ThemeContext', () => ({
 
 describe('landscape', () => {
   it('marks the page while it is shown and leaves nothing behind', () => {
-    const { container, unmount } = render(<RiverWorld />);
+    const { container, unmount } = render(<RiverWorld scene={RIVER_SCENES.models} />);
 
     expect(container.querySelector('[data-living-world]')).toHaveAttribute('aria-hidden', 'true');
     expect(container).toHaveTextContent('');

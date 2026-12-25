@@ -18,7 +18,7 @@ jest.mock('next/navigation', () => ({
 }));
 
 jest.mock('@/frontend/lazy', () => {
-  const dynamicRiverWorldStub = jest.fn(() => <div data-living-world-stub />);
+  const dynamicRiverWorldStub = jest.fn(({ scene }) => <div data-living-world-stub={scene.id} />);
   return {
     lazyOptional: () => dynamicRiverWorldStub,
     dynamicRiverWorldStub,
@@ -49,10 +49,10 @@ describe('Living Watershed lazy gate', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it.each(['/', '/chat'])('shows the default landscape where a new chat begins, at %s', (pathname) => {
+  it.each(['/', '/chat'])('shows the same landscape wherever a new chat begins, at %s', (pathname) => {
     mockPathname = pathname;
     const start = render(<LivingWorldGate />);
-    expect(start.container.querySelector('[data-living-world-stub]')).toBeInTheDocument();
+    expect(start.container.querySelector('[data-living-world-stub=home]')).toBeInTheDocument();
   });
 
   it.each([['/settings', ''], ['/chat', 'conversation=a']])('shows no default landscape at %s?%s', (pathname, query) => {
@@ -67,7 +67,7 @@ describe('Living Watershed lazy gate', () => {
     mockPathname = '/models';
     mockTheme.landscapeMode = 'everywhere';
     const { container } = render(<LivingWorldGate />);
-    expect(container.querySelector('[data-living-world-stub]')).toBeInTheDocument();
+    expect(container.querySelector('[data-living-world-stub=models]')).toBeInTheDocument();
   });
 
   it('stays off on every page when switched off', () => {

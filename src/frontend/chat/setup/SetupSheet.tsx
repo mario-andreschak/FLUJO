@@ -18,7 +18,7 @@ import { Instructions } from './Instructions';
 import { LevelChooser } from './LevelChooser';
 import { SaveAsAgent } from './SaveAsAgent';
 import { SheetAt, SheetPages, useSheetPages } from './sheetPages';
-import { isSomebody, type Answerer } from './answerers';
+import { canBecomeAgent, isAi, isSomebody, type Answerer } from './answerers';
 import { Situation } from './useDoing';
 import { useSetupOfChat, type SetupInHand } from './useSetup';
 import styles from './Setup.module.css';
@@ -59,8 +59,6 @@ const ways = {
 } as const;
 
 export type SetupPlace = keyof typeof ways;
-
-const isAi = ({ kind }: Answerer) => kind === 'ai' || kind === 'choice';
 
 function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { at: SetupPlace }) {
   const { t } = useI18n();
@@ -156,7 +154,7 @@ function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { a
           <Part title={t('chat.setup.level')}>
             <LevelChooser level={level} onChange={next => void change({ level: next })} />
           </Part>
-          {isAi(answerer) && isSomebody(answerer) && (
+          {canBecomeAgent(answerer) && (
             <>
               <OpenRow
                 label={t('chat.setup.saveAsAgent')}

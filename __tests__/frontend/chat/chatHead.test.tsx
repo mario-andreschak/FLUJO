@@ -6,7 +6,7 @@ import { fileNameOf } from '@/frontend/chat/exportTalk';
 import { saveFile } from '@/frontend/utils/saveFile';
 import { completeWindow } from '../components/chatBox/boxWindow';
 import { showPart } from './setup/setupPage';
-import { StandInServer } from './standInServer';
+import { StandInServer, standInSetup } from './standInServer';
 import { letTheBrowserMeasure } from '../../helpers/browserParts';
 
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
@@ -66,6 +66,19 @@ test('a chat that could not be read completely makes no file, and says so', asyn
 test('a file has a name every computer takes', () => {
   expect(fileNameOf('a/b:c*?"<>|\n d')).toBe('a b c d.md');
   expect(fileNameOf('///')).toBe('chat.md');
+});
+
+test.each([
+  ['an AI', { kind: 'ai', id: 'sonnet', name: 'Sonnet' }, 1],
+  ['an agent', { kind: 'agent', id: 'gardener', name: 'Gardener' }, 0],
+] as const)('whether a chat with %s can be saved as an agent', async (_who, answerer, offers) => {
+  const server = new StandInServer();
+  server.addChat({ id: 'garden', title: 'Garden', setup: { ...standInSetup, answerer } });
+  window.history.replaceState(null, '', '/chat?conversation=garden');
+  await showPart(<ChatPage />, { server });
+  await screen.findByRole('button', { name: new RegExp(answerer.name) });
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for Garden' }));
+  expect(within(screen.getByRole('menu')).queryAllByRole('menuitem', { name: 'Save as agent' })).toHaveLength(offers);
 });
 
 test('the menu finds in the chat and opens its setup, and a press on the name changes it', async () => {
