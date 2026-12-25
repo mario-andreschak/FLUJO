@@ -965,6 +965,11 @@ tester.run('person-returns-through-helper', rules['person-returns-through-helper
   invalid: [{ code: "window.addEventListener('focus', load);", errors: [{ messageId: 'ownListener' }] }],
 });
 
+tester.run('process-alive-through-helper', rules['process-alive-through-helper'], {
+  valid: ["process.kill(pid, 'SIGTERM');", 'child.kill(0);', 'if (await isRuntimeProcessIdentityAlive(mark)) return;'],
+  invalid: [{ code: 'try { process.kill(pid, 0); } catch { release(); }', errors: [{ messageId: 'ownCheck' }] }],
+});
+
 tester.run('queue-through-helper', rules['queue-through-helper'], {
   valid: [
     'oneAfterTheOther(lanes, key, work);',

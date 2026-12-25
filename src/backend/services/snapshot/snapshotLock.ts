@@ -69,16 +69,6 @@ function lockDirectory(root: string): string {
   return `${path.resolve(root)}.operation-lock`;
 }
 
-function processAlive(pid: number): boolean {
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
-  }
-}
-
 function sameDirectory(first: BigIntStats, second: BigIntStats): boolean {
   return second.isDirectory() && !second.isSymbolicLink() && first.dev === second.dev && first.ino === second.ino
     && first.mode === second.mode && first.uid === second.uid && first.gid === second.gid;
@@ -139,9 +129,8 @@ async function ownerIsGone(root: string, { owner, digest }: ObservedOwner): Prom
     const release = JSON.parse((await readPlainFile(path.join(lockDirectory(root), 'retire.json'), { maxBytes: 4096, ownerOnly: true })).toString('utf8'));
     if (release?.targetDigest === digest) return true;
   } catch { /* No release is recorded, so only the owner's process can tell. */ }
-  if (!owner.identity) return !processAlive(owner.pid);
   const { isRuntimeProcessIdentityAlive } = await import('../enduringAgents/runtimeLock');
-  return !await isRuntimeProcessIdentityAlive(owner.identity);
+  return !await isRuntimeProcessIdentityAlive(owner.identity ?? owner);
 }
 
 function sameGeneration(first: ObservedOwner, second: ObservedOwner | undefined): boolean {

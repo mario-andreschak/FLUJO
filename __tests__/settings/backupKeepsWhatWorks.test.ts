@@ -133,7 +133,7 @@ it('puts back what was changed and deleted, and leaves what was added', async ()
   const file = await backup();
   await runWithWorkspace(HERE, async () => {
     const [router, home, shared] = await loadItem<Array<Record<string, unknown>>>(StorageKey.MODELS, []);
-    await putInTrash({ kind: 'model', itemId: 'home', name: 'At home', payload: { model: { ...home, ApiKey: 'encrypted:of-home' }, position: 1 } });
+    await putInTrash({ kind: 'model', itemId: 'home', label: 'At home', payload: { model: { ...home, ApiKey: 'encrypted:of-home' }, position: 1 } });
     const other = { id: 'other', name: 'other', provider: 'openai', ApiKey: 'encrypted:other', baseUrl: 'https://api.openai.com/v1' };
     await saveItem(StorageKey.MODELS, [{ ...router, displayName: 'Renamed' }, { ...shared, provider: 'openai', ApiKey: 'encrypted:moved', baseUrl: 'https://api.openai.com/v1' }, other]);
     const { github, bash: _bash, ...rest } = await loadItem<Stored>(StorageKey.MCP_SERVERS, {});

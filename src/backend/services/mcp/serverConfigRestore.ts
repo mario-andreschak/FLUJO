@@ -15,12 +15,12 @@ import { withServerConfigTurn } from './serverConfigTurn';
 
 const log = createLogger('backend/services/mcp/serverConfigRestore');
 
-type StoredApp = Record<string, unknown>;
+type StoredApp = Partial<MCPServerConfig> & Record<string, unknown>;
 
 const isStoredApp = (value: unknown): value is StoredApp =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const asConfig = (name: string, stored: StoredApp) => ({ transport: 'stdio', ...stored, name }) as unknown as MCPServerConfig;
+const asConfig = (name: string, stored: StoredApp) => ({ transport: 'stdio', ...stored, name }) as MCPServerConfig;
 
 /** How a person arranged an app. The rest of an app that is here, above all its keys, no backup knows better. */
 const ARRANGED = ['description', 'folder', 'favorite', 'disabled', 'alwaysOn', 'maxConcurrency'];

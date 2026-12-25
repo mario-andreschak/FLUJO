@@ -153,9 +153,10 @@ it.each(['null', '{"version":', '{"version":"0.163.0","directory":"../../elsewhe
     expect(await releases()).toHaveLength(1);
   });
 
-it('replaces a release that did not pass with a newer one', async () => {
+it.each(['', ', also when a FLUJO that ended hard had our number and left its lease'])('replaces a release that did not pass with a newer one%s', async mark => {
   request.mockRejectedValueOnce(new Error('candidate protocol is incompatible'));
   expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
+  if (mark) await fs.writeFile(path.join(mockWorkspace, 'db/codex-cli', `lease-${process.pid}-old.json`), JSON.stringify({ pid: process.pid, directory: '*' }));
   const ordinaryRun = mockRun.getMockImplementation()!;
   mockRun.mockImplementation(async (file, args, options) => {
     if (args[0] === '--version' && file.includes('release-0.164.0-')) return { stdout: 'codex-cli 0.164.0\n' };

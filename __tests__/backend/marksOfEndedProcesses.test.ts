@@ -1,0 +1,54 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive } from '@/backend/services/enduringAgents/runtimeLock';
+import { acquireDurableClaudeSession, sessionValueHash } from '@/backend/services/model/adapters/claudeSessionPersistence';
+import { _resetWorkspaceMigrationState, migrateWorkspaceLayout } from '@/backend/services/workspace/migration';
+import { getWorkspaceDataDir, getWorkspacesDir } from '@/utils/workspace';
+import { useTemporaryDataDir } from '../accounts/helpers';
+
+let data: Awaited<ReturnType<typeof useTemporaryDataDir>>;
+beforeEach(async () => {
+  data = await useTemporaryDataDir();
+  process.env.FLUJO_TEST_CLAUDE_SESSION_DIR = getWorkspaceDataDir();
+});
+afterEach(async () => {
+  delete process.env.FLUJO_TEST_CLAUDE_SESSION_DIR;
+  await data.restore();
+});
+
+/** What FLUJO had left behind when its container was ended hard: its number is ours again. */
+const marks = async () => {
+  const self = await getRuntimeProcessIdentity();
+  const birth = self.processBirthMarkerV2?.replace(/\d(?=\D*$)/, digit => String((Number(digit) + 1) % 10));
+  return { 'an earlier version': { pid: process.pid }, 'this version': { pid: process.pid, processInstanceId: randomUUID(), processBirthMarkerV2: birth } };
+};
+
+it('tells our own mark from the mark of a process that had our number', async () => {
+  const self = await getRuntimeProcessIdentity();
+  expect(await isRuntimeProcessIdentityAlive(self)).toBe(true);
+  expect(await isRuntimeProcessIdentityAlive({ ...self, processInstanceId: randomUUID() })).toBe(true);
+  for (const mark of Object.values(await marks())) expect(await isRuntimeProcessIdentityAlive(mark)).toBe(false);
+});
+
+it('opens the workspace folders although an ended start left its mark', async () => {
+  const lock = path.join(getWorkspacesDir(), '.workspace-layout.lock');
+  for (const mark of Object.values(await marks())) {
+    await fs.mkdir(lock, { recursive: true });
+    await fs.writeFile(path.join(lock, 'pid'), `${mark.pid}${'processInstanceId' in mark ? `\n${JSON.stringify(mark)}` : ''}`);
+    _resetWorkspaceMigrationState();
+    await migrateWorkspaceLayout();
+    await expect(fs.access(lock)).rejects.toMatchObject({ code: 'ENOENT' });
+  }
+});
+
+it('goes on with a chat whose answer was cut by a hard end', async () => {
+  for (const [name, mark] of Object.entries(await marks())) {
+    const lease = path.join(getWorkspaceDataDir(), 'db', 'claude-sessions-v2', 'leases', `${sessionValueHash(name)}.lock`);
+    const nonce = randomUUID();
+    await fs.mkdir(lease, { recursive: true });
+    await fs.writeFile(path.join(lease, `${process.pid}.${nonce}.json`), JSON.stringify({ ...mark, nonce }));
+    const release = await acquireDurableClaudeSession(name, AbortSignal.timeout(5_000));
+    await release();
+  }
+});

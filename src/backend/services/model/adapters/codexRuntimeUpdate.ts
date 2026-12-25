@@ -5,6 +5,7 @@ import * as nodeModule from 'node:module';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { ThreadOptions, TurnOptions } from '@openai/codex-sdk';
+import { getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, type RuntimeProcessIdentity } from '@/backend/services/enduringAgents/runtimeLock';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
 import { npmCli } from '@/utils/process/npmCli';
@@ -281,13 +282,14 @@ export async function acquireOrdinaryCodexExecutable(): Promise<{ executable: st
   const root = path.resolve(getWorkspaceDataDir(), 'db', 'codex-cli');
   const guard = await admitCodexDirectory(root, true);
   const file = path.join(root, `lease-${process.pid}-${randomUUID()}.json`);
-  await writeCodexRuntimeFile(root, file, JSON.stringify({ pid: process.pid, directory: '*' }), guard);
+  const self = await getRuntimeProcessIdentity();
+  await writeCodexRuntimeFile(root, file, JSON.stringify({ ...self, directory: '*' }), guard);
   const release = async () => { await guard(); await fs.rm(file, { force: true }); };
   try {
     const executable = await resolveOrdinaryCodexExecutable();
     const relative = path.relative(root, executable);
     const directory = relative.startsWith('release-') && !path.isAbsolute(relative) ? relative.split(path.sep)[0] : 'bundled';
-    await writeCodexRuntimeFile(root, file, JSON.stringify({ pid: process.pid, directory }), guard);
+    await writeCodexRuntimeFile(root, file, JSON.stringify({ ...self, directory }), guard);
     return { executable, release };
   } catch (error) { await release(); throw error; }
 }
@@ -306,12 +308,9 @@ async function retireUnusedReleases(root: string): Promise<void> {
   const candidate = await installedCandidate(root);
   if (candidate) used.add(candidate.directory);
   for (const name of entries.filter(name => /^lease-\d+-[a-f0-9-]+\.json$/.test(name))) {
-    const lease = JSON.parse((await readCodexRuntimeFile(root, path.join(root, name), 4096, guard)).toString()) as { pid: number; directory: string };
+    const lease = JSON.parse((await readCodexRuntimeFile(root, path.join(root, name), 4096, guard)).toString()) as RuntimeProcessIdentity & { directory: string };
     if (!Number.isInteger(lease.pid) || lease.pid < 1 || typeof lease.directory !== 'string') return;
-    let dead = false;
-    try { process.kill(lease.pid, 0); }
-    catch (error) { dead = (error as NodeJS.ErrnoException).code === 'ESRCH'; }
-    if (dead) { await guard(); await fs.rm(path.join(root, name), { force: true }); continue; }
+    if (!await isRuntimeProcessIdentityAlive(lease)) { await guard(); await fs.rm(path.join(root, name), { force: true }); continue; }
     if (lease.directory === '*') return;
     used.add(lease.directory);
   }
