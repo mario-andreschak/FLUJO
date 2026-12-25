@@ -74,7 +74,7 @@ import {
 } from "./mcpLeasePool";
 import { serverConfigInUse } from "./retiringServers";
 import { disconnectAllServers, type DisconnectAllResult } from "./disconnectAll";
-import { currentServerName } from "./renamedServers";
+import { currentServerName } from "./appNames";
 import { observeHostRequests } from "./runtimeActivity";
 import { forgetServerBusy } from "./serverBusy";
 import {
@@ -1654,7 +1654,7 @@ export class MCPService {
     trustedContext?: TrustedMcpToolInvocationContext,
     executionExtensionContext?: ExecutionExtensionContext,
   ): Promise<MCPServiceResponse> {
-    serverName = await currentServerName(serverName, async name => Boolean(await this.getServerConfig(name)));
+    serverName = await currentServerName(serverName);
     const protectedDispatch = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
     const answered = await answerWithoutServer(serverName, toolName, args, () => this.getServerConfig(serverName), source, trustedContext?.conversationId, signal);
     if (answered) return answered;

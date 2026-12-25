@@ -1,5 +1,6 @@
 import type { Flow } from '@/shared/types/flow';
 import type { MCPNodeReference } from '@/backend/execution/flow/types';
+import { appNamesAsNow } from '@/backend/services/mcp/appNames';
 import { bringBackDeletedApps } from '@/backend/services/mcp/deletedApps';
 import { mcpService } from '@/backend/services/mcp';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
@@ -105,9 +106,11 @@ export async function snapshotPersonaCoreAppRefs(
  */
 export async function authorizePersonaCoreAppAccess(
   personaId: string,
-  frozenAppRefs: readonly string[],
-  mcpServerName: string,
+  appRefsAtStart: readonly string[],
+  askedName: string,
+  begunAt = Date.now(),
 ): Promise<void> {
+  const [mcpServerName, ...frozenAppRefs] = await appNamesAsNow([askedName, ...appRefsAtStart], begunAt);
   if (!frozenAppRefs.includes(mcpServerName)) {
     throw new PersonaDomainConflictError(
       `MCP config ${JSON.stringify(mcpServerName)} was not projected into this Activity.`,
