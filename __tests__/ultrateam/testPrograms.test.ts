@@ -1,8 +1,8 @@
 /** @jest-environment node */
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { findProgramWithoutShell } from '@/backend/services/fleet/programCheck';
+import { findInTerminal, findProgramWithoutShell } from '@/backend/services/fleet/programCheck';
 import { leftOf } from '@/utils/process/windowsPrograms';
 
 const program = (pid: number, parent: number, started: number) => ({ pid, parent, started, used: 0, name: 'node.exe' });
@@ -45,5 +45,20 @@ describe('a program that starts without a shell on Windows', () => {
     await expect(findProgramWithoutShell('npm', env)).resolves.toBeNull();
     await expect(findProgramWithoutShell('npm.cmd', env)).resolves.toBeNull();
     await expect(findProgramWithoutShell(path.join(folder, 'python'), env)).resolves.toBe(path.join(folder, 'python.exe'));
+  });
+});
+
+describe('a program somebody can start in a terminal', () => {
+  it('is not one that only npm knows while it runs FLUJO', async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), 'programs-'));
+    const ofNpm = path.join(folder, 'node_modules', '.bin');
+    const ofThePerson = path.join(folder, 'bin');
+    for (const place of [ofNpm, ofThePerson]) await mkdir(place, { recursive: true });
+    await writeFile(path.join(ofNpm, 'codex-of-a-test'), '', { mode: 0o755 });
+    const env = { PATH: [ofNpm, ofThePerson].join(path.delimiter) } as unknown as NodeJS.ProcessEnv;
+    await expect(findInTerminal('codex-of-a-test', env)).resolves.toBeNull();
+    await writeFile(path.join(ofThePerson, 'codex-of-a-test'), '', { mode: 0o755 });
+    await expect(findInTerminal('codex-of-a-test', env)).resolves.toBe(path.join(ofThePerson, 'codex-of-a-test'));
+    await rm(folder, { recursive: true, force: true });
   });
 });
