@@ -31,8 +31,20 @@ describe('POST /api/mcp/resolve', () => {
   });
 
   it('says why something cannot be added', async () => {
-    const response = await resolve('format c:');
+    const response = await resolve('{ "command": ');
     expect(response.status).toBe(422);
-    expect((await response.json()).error).toEqual(expect.any(String));
+    expect(await response.json()).toEqual({ error: 'The MCP server JSON is not valid JSON.' });
+  });
+
+  it.each<[string, () => Promise<Response>]>([
+    ['GitHub cannot be reached', () => Promise.reject(new TypeError('fetch failed'))],
+    ['the server.json of a repository is broken', async () => Response.json({ sha: 'a'.repeat(40), content: btoa('{ broken') })],
+  ])('answers in plain words when %s', async (_reason, github) => {
+    const fetch = jest.spyOn(global, 'fetch').mockImplementation(github);
+    const response = await resolve('https://github.com/acme/tools');
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: 'FLUJO could not read this. Check it and your internet connection, then try again.' });
+    expect(fetch).toHaveBeenCalled();
+    fetch.mockRestore();
   });
 });

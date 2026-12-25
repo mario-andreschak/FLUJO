@@ -15,7 +15,7 @@ import {
   parseGithubRepositoryReference,
 } from '@/backend/services/mcp/githubInstall';
 import type { EnvVarValue, MCPServerConfig } from '@/shared/types/mcp';
-import { githubRepositoryUrl, isKnownRunner, remoteUrl } from '@/utils/mcp/pastedSource';
+import { githubRepositoryUrl, isKnownRunner, PastedSourceError, remoteUrl } from '@/utils/mcp/pastedSource';
 import { mcpValueRecord, mergeMcpValues, plainMcpValues } from '@/utils/mcp/values';
 import {
   applySpotlightEnvDefaults,
@@ -109,7 +109,7 @@ function nameOfCommand(command: string, args: readonly string[]): string {
 function normalizedName(value: string | undefined, fallback: string): string {
   const name = value?.trim() || sanitizeServerName(fallback).slice(0, 64);
   if (!SERVER_NAME.test(name)) {
-    throw new Error('The server name must be 1-64 characters and use only letters, numbers, hyphens, or underscores.');
+    throw new PastedSourceError('The server name must be 1-64 characters and use only letters, numbers, hyphens, or underscores.');
   }
   return name;
 }
@@ -120,13 +120,13 @@ function parseJsonString(value: string): unknown | undefined {
   try {
     return JSON.parse(trimmed);
   } catch {
-    throw new Error('The MCP server JSON is not valid JSON.');
+    throw new PastedSourceError('The MCP server JSON is not valid JSON.');
   }
 }
 
 function assertSupportedCommand(command: string): void {
   if (!isKnownRunner(command)) {
-    throw new Error(
+    throw new PastedSourceError(
       `Unsupported direct MCP command "${command}". Use a standard package/runtime launcher such as npx, node, uvx, Python, Docker, Bun, Deno, Java, .NET, Cargo, or Go.`,
     );
   }
@@ -139,7 +139,7 @@ function assertSupportedCommand(command: string): void {
  */
 export function parseMcpCommandLine(value: string): { command: string; args: string[] } {
   if (!value.trim() || value.length > 16_384 || /[\0\r\n]/.test(value)) {
-    throw new Error('The MCP command is empty or invalid.');
+    throw new PastedSourceError('The MCP command is empty or invalid.');
   }
   const tokens: string[] = [];
   let token = '';
@@ -192,11 +192,11 @@ export function parseMcpCommandLine(value: string): { command: string; args: str
     }
     // These are shell operators, not argv. Reject them rather than giving a
     // misleading preview; the process is spawned directly without a shell.
-    if (';&|<>'.includes(char)) throw new Error('Shell operators are not supported in MCP commands; pass one executable and its arguments.');
+    if (';&|<>'.includes(char)) throw new PastedSourceError('Shell operators are not supported in MCP commands; pass one executable and its arguments.');
     token += char;
     tokenStarted = true;
   }
-  if (quote) throw new Error('The MCP command contains an unfinished quote. Use single quotes or a command/args config for paths ending in a backslash.');
+  if (quote) throw new PastedSourceError('The MCP command contains an unfinished quote. Use single quotes or a command/args config for paths ending in a backslash.');
   if (tokenStarted) tokens.push(token);
   const [command = '', ...args] = tokens;
   assertSupportedCommand(command);
@@ -206,7 +206,7 @@ export function parseMcpCommandLine(value: string): { command: string; args: str
 function githubCoordinates(repositoryUrl: string): { owner: string; repo: string } {
   const parsed = new URL(repositoryUrl);
   const parts = parsed.pathname.replace(/\.git$/i, '').split('/').filter(Boolean);
-  if (parts.length !== 2) throw new Error('GitHub installation requires a repository-root URL such as https://github.com/owner/repo.');
+  if (parts.length !== 2) throw new PastedSourceError('GitHub installation requires a repository-root URL such as https://github.com/owner/repo.');
   return { owner: parts[0], repo: parts[1] };
 }
 
@@ -221,7 +221,7 @@ async function githubApiJson(url: string, optional = false): Promise<unknown> {
       cache: 'no-store',
     });
     if (optional && response.status === 404) return null;
-    if (!response.ok) throw new Error(`GitHub returned ${response.status}.`);
+    if (!response.ok) throw new PastedSourceError(`GitHub returned ${response.status}.`);
     return await response.json();
   } finally {
     clearTimeout(timeout);
@@ -249,9 +249,9 @@ async function previewGithubExecution(
   const base = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
   const commitBody = objectRecord(await githubApiJson(`${base}/commits/${encodeURIComponent(ref || 'HEAD')}`));
   const commit = typeof commitBody?.sha === 'string' ? commitBody.sha : '';
-  if (!/^[a-f0-9]{40}$/i.test(commit)) throw new Error('GitHub did not return an immutable commit for this repository.');
+  if (!/^[a-f0-9]{40}$/i.test(commit)) throw new PastedSourceError('GitHub did not return an immutable commit for this repository.');
   const directory = (subdirectory ?? '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-  if (directory.split('/').some((part) => part === '..')) throw new Error('GitHub subdirectory must stay inside the repository.');
+  if (directory.split('/').some((part) => part === '..')) throw new PastedSourceError('GitHub subdirectory must stay inside the repository.');
   // A published package is the author's install contract. package.json may only
   // contain dashboard build tools, even when the actual MCP runtime is Python.
   if (installOverride === undefined && buildOverride === undefined) {
@@ -268,12 +268,12 @@ async function previewGithubExecution(
   const packagePath = [directory, 'package.json'].filter(Boolean).map(encodeURIComponent).join('/');
   const packageBody = objectRecord(await githubApiJson(`${base}/contents/${packagePath}?ref=${encodeURIComponent(commit)}`));
   const encoded = typeof packageBody?.content === 'string' ? packageBody.content.replace(/\s/g, '') : '';
-  if (!encoded) throw new Error('GitHub package install requires a readable package.json in the selected directory.');
+  if (!encoded) throw new PastedSourceError('GitHub package install requires a readable package.json in the selected directory.');
   let packageJson: GithubPackageJson;
   try {
     packageJson = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8')) as GithubPackageJson;
   } catch {
-    throw new Error('The GitHub repository package.json is invalid.');
+    throw new PastedSourceError('The GitHub repository package.json is invalid.');
   }
   const contentsPath = directory ? `/contents/${directory.split('/').map(encodeURIComponent).join('/')}` : '/contents';
   const contents = await githubApiJson(`${base}${contentsPath}?ref=${encodeURIComponent(commit)}`).catch(() => []);
@@ -317,7 +317,7 @@ function configFromContainer(raw: Record<string, unknown>, requestedName?: strin
     ? entries.find(([name]) => name === requestedName)
     : entries.length === 1 ? entries[0] : undefined;
   if (!selected) {
-    throw new Error(requestedName
+    throw new PastedSourceError(requestedName
       ? `The MCP config has no server named "${requestedName}".`
       : 'The MCP config contains multiple servers; pass serverName to select one.');
   }
@@ -354,17 +354,17 @@ function normalizeConfig(
   };
   if (transport === 'stdio') {
     const command = typeof raw.command === 'string' ? raw.command.trim() : '';
-    if (!command || /[\0\r\n]/.test(command)) throw new Error('A stdio MCP config requires one executable in command.');
+    if (!command || /[\0\r\n]/.test(command)) throw new PastedSourceError('A stdio MCP config requires one executable in command.');
     assertSupportedCommand(command);
     const args = raw.args === undefined ? [] : raw.args;
     if (!Array.isArray(args) || args.some((item) => typeof item !== 'string' || /[\0\r\n]/.test(item))) {
-      throw new Error('MCP config args must be an array of strings.');
+      throw new PastedSourceError('MCP config args must be an array of strings.');
     }
     return { ...common, transport, command, args, source: { type: 'local' } } as Partial<MCPServerConfig>;
   }
   if (transport === 'streamable' || transport === 'sse') {
     const parsed = remoteUrl(url ?? '');
-    if (!parsed || !['http:', 'https:'].includes(parsed.protocol)) throw new Error(`${transport} MCP config requires an http(s) serverUrl.`);
+    if (!parsed || !['http:', 'https:'].includes(parsed.protocol)) throw new PastedSourceError(`${transport} MCP config requires an http(s) serverUrl.`);
     return {
       ...common,
       transport,
@@ -375,10 +375,10 @@ function normalizeConfig(
   }
   if (transport === 'websocket') {
     const parsed = remoteUrl(url ?? '');
-    if (!parsed || !['ws:', 'wss:'].includes(parsed.protocol)) throw new Error('A websocket MCP config requires a ws(s) websocketUrl.');
+    if (!parsed || !['ws:', 'wss:'].includes(parsed.protocol)) throw new PastedSourceError('A websocket MCP config requires a ws(s) websocketUrl.');
     return { ...common, transport, websocketUrl: parsed.toString(), source: { type: 'remote' } } as Partial<MCPServerConfig>;
   }
-  throw new Error(`Unsupported MCP transport "${String(transport)}".`);
+  throw new PastedSourceError(`Unsupported MCP transport "${String(transport)}".`);
 }
 
 function planFromConfig(kind: DirectInstallKind, reference: string, config: Partial<MCPServerConfig>): ResolvedInstallPlan {
@@ -410,7 +410,7 @@ function assertSecretsOutsidePlan(plan: ResolvedInstallPlan, input: DirectInstal
   const suppliedValues = [...Object.values(plainMcpValues(input.env)), ...Object.values(plainMcpValues(input.headers))]
     .filter((value) => value.length >= 4 && !value.startsWith('${global:'));
   if (suppliedValues.some((value) => serialized.includes(value))) {
-    throw new Error('Credential values must be passed only through env or headers, never embedded in a command, argument, URL, or install/build command.');
+    throw new PastedSourceError('Credential values must be passed only through env or headers, never embedded in a command, argument, URL, or install/build command.');
   }
 }
 
@@ -425,7 +425,7 @@ function registryServerFrom(value: Record<string, unknown>): RegistryServer | nu
 }
 
 function chooseServerJsonOption(server: RegistryServer, preferred?: DirectInstallInput['transport']): InstallOption {
-  if (preferred === 'websocket') throw new Error('Official server.json does not define websocket install options.');
+  if (preferred === 'websocket') throw new PastedSourceError('Official server.json does not define websocket install options.');
   const options = getInstallOptions(server);
   const desired = preferred === 'streamable' || preferred === 'sse' ? preferred : preferred === 'stdio' ? 'stdio' : undefined;
   const selected = desired
@@ -433,7 +433,7 @@ function chooseServerJsonOption(server: RegistryServer, preferred?: DirectInstal
       ? desired === 'stdio'
       : option.kind === 'remote' && (option.remote.type === 'sse' ? 'sse' : 'streamable') === desired)
     : options[0];
-  if (!selected) throw new Error('This server.json has no FLUJO-supported stdio package or hosted HTTP endpoint.');
+  if (!selected) throw new PastedSourceError('This server.json has no FLUJO-supported stdio package or hosted HTTP endpoint.');
   return selected;
 }
 
@@ -451,7 +451,7 @@ export async function resolveDirectMcpInstall(input: DirectInstallInput): Promis
 
   const repository = typeof source === 'string' ? githubRepositoryUrl(source) : null;
   if (repository) {
-    if (input.transport && input.transport !== 'stdio') throw new Error('A GitHub repository source installs as a local stdio MCP server.');
+    if (input.transport && input.transport !== 'stdio') throw new PastedSourceError('A GitHub repository source installs as a local stdio MCP server.');
     const parsed = parseGithubRepositoryReference(repository, input.ref);
     const fallback = parsed.repositoryUrl.replace(/\.git$/i, '').split('/').filter(Boolean).pop() || 'github-mcp';
     const serverName = normalizedName(input.serverName, fallback);
@@ -535,7 +535,7 @@ export async function resolveDirectMcpInstall(input: DirectInstallInput): Promis
   }
 
   const raw = objectRecord(source);
-  if (!raw) throw new Error('Pass a Registry name, GitHub URL, remote URL, command, server.json, or MCP server config.');
+  if (!raw) throw new PastedSourceError('Pass a Registry name, GitHub URL, remote URL, command, server.json, or MCP server config.');
   const server = registryServerFrom(raw);
   if (server) {
     const option = chooseServerJsonOption(server, input.transport);
