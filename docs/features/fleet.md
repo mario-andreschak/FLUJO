@@ -1389,9 +1389,11 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   addresses checked; any other machine gets its failed addresses checked
   first, so one lost call never sends the next one through (and wakes)
   another machine.
-- A check counts for every call whose try began before it ended. When many
-  machines are away, the calls that look for them in the same moment check each
-  address once, not once for every way to every machine.
+- When many machines are away, the calls that look for them share the checks of
+  the relays: a relay's address where any check found nobody since the relays'
+  turn in this call began is not checked again. The addresses of the machine
+  itself are always checked again before FLUJO says that it cannot be reached,
+  so a message to a machine that just came back arrives.
 - Relays are tried in this order: up to three machines that keep an open line
   here, then up to three machines with an address (in both, the one that passed
   the call on last time first),
