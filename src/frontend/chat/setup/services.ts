@@ -127,11 +127,12 @@ export function createSetupServices(): SetupServices {
       if (!Array.isArray(configs)) throw new Error(configs.error);
       const connected = (configs as Array<{ name: string; shownName?: string; disabled?: boolean }>)
         .filter(({ disabled }) => disabled !== true);
-      return Promise.all(connected.map(async ({ name }) => ({
+      const statuses = await mcpService.loadStatuses();
+      return connected.map(({ name }) => ({
         server: name,
         name: shownServerName(connected, name),
-        needsAttention: !serverIsUsable(await mcpService.getServerStatus(name)),
-      })));
+        needsAttention: statuses?.[name] !== undefined && !serverIsUsable(statuses[name]),
+      }));
     },
 
     async toolsOf(server) {
