@@ -28,14 +28,15 @@ function written(message: FlujoChatMessage, words: Words): string[] {
 export async function writtenTalk(
   chatId: string,
   title: string,
-  readMessages: ChatStore['readMessages'],
+  { ask, readMessages }: Pick<ChatStore, 'ask' | 'readMessages'>,
   words: Words,
   isWanted: (message: FlujoChatMessage) => boolean = () => true,
 ): Promise<Blob> {
   const newestFirst: string[] = [];
   let before: string | undefined;
   do {
-    const page = await readMessages(chatId, { limit: AT_ONCE, before });
+    const from = before;
+    const page = await ask(() => readMessages(chatId, { limit: AT_ONCE, before: from }));
     newestFirst.push(page.messages.filter(isWanted).flatMap(message => written(message, words)).map(part => `${part}\n\n`).join(''));
     before = page.before;
   } while (before !== undefined);

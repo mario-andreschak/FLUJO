@@ -10,6 +10,7 @@ import type { ChatRun } from '@/shared/types/chatPage';
 import type { OwnMessage } from '../store';
 import { MessageView } from './MessageView';
 import { saysSomething } from './messageContent';
+import { nameOfWriter, namesAbove } from './speaker';
 import { FoldLine, LastSteps, Steps, useUnfold } from './Steps';
 import { useTalk } from './talkContext';
 import { answersOf, canFold, idsToOpen, stepsOf } from './turns';
@@ -80,6 +81,8 @@ interface TurnViewProps {
   /** The person sees the end grow. Someone who reads further up keeps the work open they may be reading in. */
   isFollowing: boolean;
   own?: OwnMessage;
+  /** The name of who spoke last before this turn. */
+  spokeBefore?: string;
   /** Stands above this message. */
   mark?: { messageId: string; element: ReactNode };
 }
@@ -92,13 +95,13 @@ function isLine(part: TalkPart): boolean {
 }
 
 /** The to-do list stands below the text that is being written, as it does when the text is finished. */
-function withText(parts: readonly TalkPart[], message: FlujoChatMessage): TalkPart[] {
+function withText(parts: readonly TalkPart[], message: FlujoChatMessage, by: string | undefined): TalkPart[] {
   const [lists, others] = partition(parts, part => part.kind === 'slot' && part.slot.kind === 'checklist');
-  return [...others, { kind: 'text', id: message.id, message }, ...lists];
+  return [...others, { kind: 'text', id: message.id, message, ...(by ? { by } : {}) }, ...lists];
 }
 
 export const TurnView = memo(function TurnView({
-  turn, open, run, isStopping, needsPerson, isFollowing, own, mark,
+  turn, open, run, isStopping, needsPerson, isFollowing, own, spokeBefore, mark,
 }: TurnViewProps) {
   const { shownWork, renderSlot } = useTalk();
   const [isOpen, toggle] = useOpenedWork(turn);
@@ -110,12 +113,14 @@ export const TurnView = memo(function TurnView({
   const steps = useMemo(() => stepsOf(turn), [turn]);
   const answers = useMemo(() => answersOf(turn.parts), [turn]);
   const isWriting = open !== undefined && saysSomething(open) && !turn.parts.some(part => part.id === open.id);
-  const parts: readonly TalkPart[] = isWriting ? withText(turn.parts, open) : turn.parts;
+  const parts: readonly TalkPart[] = isWriting ? withText(turn.parts, open, nameOfWriter(run?.answeredBy, open)) : turn.parts;
   const lastSteps = parts.findLast(part => part.kind === 'steps');
   const isBusy = isWriting || needsPerson || steps.some(step => step.state === 'working');
   const saysNow = run !== undefined && (isStopping || isWaiting(run) || !isBusy);
   const isInWork = (part: TalkPart) => canFold(part) && !answers.has(part.id);
   const endsWithText = run !== undefined && parts.at(-1)?.kind === 'text';
+  const shownParts = parts.filter(part => !isFolded || turn.stepCount === 0 || isOpen || !isInWork(part));
+  const names = namesAbove(shownParts, spokeBefore);
   const workNow = saysNow && <WorkNow run={run} isStopping={isStopping} isAfterText={endsWithText} />;
 
   const show = (part: TalkPart): ReactNode => {
@@ -134,7 +139,7 @@ export const TurnView = memo(function TurnView({
           />;
     }
     const isAnswer = part.kind === 'text' && (isFolded ? !isInWork(part) : !turn.live && answers.has(part.id));
-    return <MessageView message={part.message} as={isAnswer ? 'answer' : 'words'} isOpen={part.message === open} />;
+    return <MessageView message={part.message} as={isAnswer ? 'answer' : 'words'} isOpen={part.message === open} name={names.get(part.id)} />;
   };
 
   return (
@@ -148,7 +153,7 @@ export const TurnView = memo(function TurnView({
       {isFolded && turn.stepCount > 0 && (isOpen || !isOnlyAnswer) && (
         <div role="listitem" className={styles.work}><WorkLine turn={turn} isOpen={isOpen} onToggle={toggle} /></div>
       )}
-      {parts.filter(part => !isFolded || turn.stepCount === 0 || isOpen || !isInWork(part)).map(part => {
+      {shownParts.map(part => {
         const shown = show(part);
         const isMessage = part.kind === 'text' || part.kind === 'note';
         return shown && (

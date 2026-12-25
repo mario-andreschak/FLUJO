@@ -1,10 +1,14 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import sortBy from 'lodash/sortBy';
+import uniqBy from 'lodash/uniqBy';
 import { Typography } from '@mui/material';
 import { ItemRow, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { chatNameOf, chatStateOf, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
+import {
+  chatGroupOf, chatNameOf, chatStateOf, compareChats, isInChatList, type ConversationListItem, type Matter,
+} from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
 import type { ChatPageState } from '../store';
 import { useChatStore } from '../store/react';
@@ -13,32 +17,34 @@ import styles from './Setup.module.css';
 /** More would turn the first page into a list, and the list stands beside it. */
 const AT_MOST = 3;
 
-const openMatters = ({ matters }: ChatPageState): Matter[] => [...matters.values()].filter(({ answeredAt }) => answeredAt === undefined);
-const longestWaitingFirst = (state: ChatPageState): Matter[] =>
-  openMatters(state).sort((left, right) => left.askedAt - right.askedAt).slice(0, AT_MOST);
+/** The oldest question of each chat. As in the list, an archived chat waits quietly. */
+const chatsThatAsk = ({ matters, rows }: ChatPageState): Matter[] => {
+  const isInList = (row: ConversationListItem | undefined) => row === undefined || isInChatList(row, {});
+  const open = [...matters.values()].filter(({ answeredAt, chat }) => answeredAt === undefined && isInList(rows.get(chat)));
+  return uniqBy(sortBy(open, 'askedAt'), 'chat');
+};
 
-const workingChats = ({ rows, list }: ChatPageState): ConversationListItem[] => list.order
-  .slice(0, list.needsYou + list.working)
-  .flatMap(id => rows.get(id) ?? [])
-  .filter(row => chatStateOf(row) === 'working')
-  .slice(0, AT_MOST);
+/** The chats the whole list has under "Working", whatever it shows now. */
+const chatsThatWork = ({ rows }: ChatPageState): ConversationListItem[] =>
+  [...rows.values()].filter(row => isInChatList(row, {}) && chatGroupOf(row) === 'working').sort(compareChats);
 
-/** At most three things that wait for the person or go on without them. */
+/** At most three chats that wait for the person or go on without them. */
 export function WhatGoesOn({ renderMatter, onOpenChat }: {
   renderMatter: (matter: Matter) => ReactNode;
   onOpenChat: (chatId: string) => void;
 }) {
   const { t, tp } = useI18n();
-  const waiting = useChatStore(longestWaitingFirst);
-  const working = useChatStore(workingChats).slice(0, AT_MOST - waiting.length);
+  const asking = useChatStore(chatsThatAsk);
+  const others = useChatStore(chatsThatWork).filter(({ id }) => !asking.some(({ chat }) => chat === id));
+  const waiting = asking.slice(0, AT_MOST);
+  const working = others.filter(row => chatStateOf(row) === 'working').slice(0, AT_MOST - waiting.length);
   const rows = useChatStore(state => state.rows);
   const titleOf = (matter: Matter) => rows.get(matter.chat)?.title || chatNameOf(matter);
-  const total = useChatStore(state => openMatters(state).length + state.list.working);
-  const more = total - waiting.length - working.length;
+  const more = asking.length + others.length - waiting.length - working.length;
   if (!waiting.length && !working.length) return null;
 
   return (
-    <section aria-label={t('chat.start.goesOn')} className={styles.goesOn}>
+    <section aria-label={t('chat.start.goesOn')} className={styles.goesOn} data-cards>
       {waiting.map(matter => (
         <div key={matter.id} role="group" aria-label={titleOf(matter)}>
           <QuietButton size="small" onClick={() => onOpenChat(matter.chat)}>{titleOf(matter)}</QuietButton>

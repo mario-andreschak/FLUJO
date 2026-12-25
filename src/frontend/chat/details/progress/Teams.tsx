@@ -3,9 +3,9 @@
 import { useCallback } from 'react';
 import { QuietButton } from '@/frontend/components/ui';
 import { actOnTeam, readChatTeams } from '@/frontend/components/Ultrateam/api';
-import { teamStatusText } from '@/frontend/components/Ultrateam/teamText';
+import { checklistText, teamStatusText } from '@/frontend/components/Ultrateam/teamText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
+import { ULTRATEAM_GOAL_TASK, type UltrateamAction, type UltrateamView } from '@/shared/types/ultrateam';
 import { Buttons, Card, LongList, Section, Took, Trouble, Waiting, type MarkState } from '../pieces';
 import { useDetails } from '../place';
 import { useDoing } from '../useDoing';
@@ -26,7 +26,7 @@ function Team({ team, onChanged }: { team: UltrateamView; onChanged: () => void 
   const facts = [
     teamStatusText(team, t),
     isLive && working > 0 && tp('chat.details.team.working', working),
-    team.checklist,
+    checklistText(team.tasks.find(({ taskId }) => taskId === ULTRATEAM_GOAL_TASK)?.checklistItems, t),
     ...failed.map(({ name }) => t('chat.details.team.memberFailed', { name })),
   ];
   return (

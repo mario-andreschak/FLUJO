@@ -13,6 +13,7 @@ export const chatListMessageRows = {
   'chat.list.found.one': ['{count} chat', '{count} chat', '{count} Chat', '{count} chat', '{count} chat', '{count} chat', '{count} 个聊天'],
   'chat.list.found.other': ['{count} chats', '{count} chats', '{count} Chats', '{count} chats', '{count} chat', '{count} chats', '{count} 个聊天'],
   'chat.list.foundAtLeast': ['More than {count} chats', 'Más de {count} chats', 'Mehr als {count} Chats', 'Plus de {count} chats', 'Più di {count} chat', 'Mais de {count} chats', '超过 {count} 个聊天'],
+  'chat.list.onlyTitles': ['Looking into the chats did not work. Only their names were searched.', 'No se pudo buscar dentro de los chats. Solo se buscó en sus nombres.', 'Das Suchen in den Chats hat nicht geklappt. Nur ihre Namen wurden durchsucht.', 'La recherche dans les chats n’a pas fonctionné. Seuls leurs noms ont été parcourus.', 'La ricerca nelle chat non è riuscita. Sono stati cercati solo i loro nomi.', 'Não foi possível buscar dentro dos chats. Só os nomes foram pesquisados.', '无法在聊天内容中搜索，只搜索了聊天名称。'],
   'chat.list.readingOlder': ['still reading older chats', 'aún se leen chats antiguos', 'ältere Chats werden noch gelesen', 'lecture des anciens chats en cours', 'lettura delle chat più vecchie in corso', 'ainda lendo chats antigos', '仍在读取较早的聊天'],
 
   'chat.list.group.needsYou': ['Needs you', 'Te necesita', 'Braucht dich', 'A besoin de vous', 'Ha bisogno di te', 'Precisa de você', '需要你'],

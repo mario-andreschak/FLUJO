@@ -67,6 +67,8 @@ export interface UltrateamViewTask {
   round?: number;
   /** The task's own tests on the current hand-in: FLUJO runs them once the reviewer accepted it. */
   tests?: 'waiting' | 'asking' | 'declined' | 'running' | 'passed' | 'failed';
+  /** The commands of the tests it has now. */
+  testCommands?: string[];
   /** The whole task as the board has it, for the task's details. */
   problem?: string;
   acceptance?: string;
@@ -91,12 +93,16 @@ export interface UltrateamTaskChange {
   /** Left out when it is not known. */
   by?: UltrateamChangeMaker;
 
-  what: Array<'given_out' | 'text' | 'assignee' | 'taken_back' | 'brought_back'>;
+  what: Array<'given_out' | 'text' | 'tests' | 'no_tests' | 'assignee' | 'taken_back' | 'brought_back'>;
   reason?: string;
   /** Who got it, when it went to somebody. */
   assignee?: string;
   /** The text before this change, when the text changed. */
   before?: { problem: string; acceptance: string };
+  /** The commands of the tests before this change, when the tests changed. */
+  testsBefore?: string[];
+  /** The task got a text back that it had before, so what was handed in for that text counts again. */
+  countsAgain?: true;
 }
 
 export interface UltrateamViewMessage {

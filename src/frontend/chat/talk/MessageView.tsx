@@ -74,13 +74,15 @@ interface MessageViewProps {
   /** It is being written, so there is nothing to do with it yet. */
   isOpen?: boolean;
   own?: OwnMessage;
+  /** Who writes it, where somebody else goes on. */
+  name?: string;
 }
 
-export const MessageView = memo(function MessageView({ message, as, isOpen, own }: MessageViewProps) {
+export const MessageView = memo(function MessageView({ message, as, isOpen, own, name }: MessageViewProps) {
   const { t } = useI18n();
   const { editor, meeting } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
-  const speaker = speakerOf(message, t);
+  const speaker = speakerOf(message, t) ?? name;
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && speaker === undefined;

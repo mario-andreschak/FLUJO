@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { contentDigest } from 'flujo-factory/workflows';
 import type { UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
 import { board } from './fakeFactoryTeam';
 
@@ -730,7 +731,7 @@ describe('the Ultrateam runner (#1706)', () => {
     /** Like FACTORY: a passed test accepts the task once all have passed, any other result sends it back. */
     const finishes = (args: Run, outcome = 'passed') => {
       const task = board.tasks.find((candidate) => (candidate.candidate as { id: string }).id === args.candidateId) as ReturnType<typeof inVerification>;
-      const result = { runId: args.runId, outcome, reason: outcome === 'passed' ? null : 'TAP reports failures despite exit zero.', diagnosticsRef: 'sha256:out' };
+      const result = { runId: args.runId, gateDigest: contentDigest(task.gates.find(({ id }) => id === (args.gateId ?? 'unit'))), outcome, reason: outcome === 'passed' ? null : 'TAP reports failures despite exit zero.', diagnosticsRef: 'sha256:out' };
       task.verifications.push(result);
       if (outcome !== 'passed') task.status = 'revision_required';
       else if (task.verifications.length === task.gates.length) task.status = 'accepted';
@@ -846,7 +847,8 @@ describe('the Ultrateam runner (#1706)', () => {
     it('without a time limit hold up only their own task', async () => {
       await start('team-t17');
       board.verify = (raw) => ((raw as Run).candidateId === 'part-2-v1' ? finishes(raw as Run) : { runId: (raw as Run).runId, status: 'running' });
-      board.tasks = [inVerification('part-1', [{ ...gate(), timeoutMs: undefined as never }]), inVerification('part-2')];
+      const { timeoutMs: _none, ...withoutLimit } = gate();
+      board.tasks = [inVerification('part-1', [withoutLimit as ReturnType<typeof gate>]), inVerification('part-2')];
       accepted();
       await until(() => board.tasks[1].status === 'accepted', 1_000);
       await settled(200);
@@ -854,14 +856,14 @@ describe('the Ultrateam runner (#1706)', () => {
       expect(isAnyTeamAtWork()).toBe(true);
     });
 
-    it('whose program is not on this computer wait for it, and the lead hears which one it is', async () => {
+    it('whose program is not on this computer wait for it, and the lead hears which one it is and that it can change the test', async () => {
       await start('team-t18');
       board.verify = (args) => finishes(args as Run);
       const missing = { ...gate(), command: 'no-such-program' };
       board.tasks = [inVerification('part-1', [missing])];
       accepted();
       await until(() => messages().length === 1, 1_000);
-      expect(messages()[0]).toMatchObject({ recipient: 'boss', text: expect.stringMatching(/cannot start: there is no program "no-such-program"[\s\S]*Tell the person/) });
+      expect(messages()[0]).toMatchObject({ recipient: 'boss', text: expect.stringMatching(/cannot start: there is no program "no-such-program"[\s\S]*factory_change_task[\s\S]*tell the person/) });
       expect(calls('start')).toEqual([]);
       expect(isAnyTeamAtWork()).toBe(false);
       missing.command = process.execPath;
@@ -1065,6 +1067,8 @@ describe('the Ultrateam runner (#1706)', () => {
       await expect(assign({ command: 'no-such-program' })).rejects.toThrow(/no program "no-such-program"[\s\S]*"\$node"/);
       await expect(assign({ timeoutMs: undefined })).rejects.toThrow(/"unit" a timeoutMs/);
       await expect(callMemberBoardTool('team-t14', handle as never, 'factory_workflow', { action: 'create', input: { taskId: 'part-1', gates: [{ ...gate(), command: 'no-such-program' }] } })).rejects.toThrow(/no program "no-such-program"/);
+      await expect(callMemberBoardTool('team-t14', handle as never, 'factory_change_task', { taskId: 'part-1', gates: [{ ...gate(), command: 'no-such-program' }] })).rejects.toThrow(/^The task was not changed\. .*no program "no-such-program"/);
+      await expect(callMemberBoardTool('team-t14', handle as never, 'factory_plan_parts', { parentTask: 'goal', parts: [{ id: 'one' }, { id: 'two', gates: [{ ...gate(), command: 'no-such-program' }] }] })).rejects.toThrow(/^The parts were not planned\. .*no program "no-such-program"/);
       await expect(callMemberBoardTool('team-t14', handle as never, 'factory_verification', { action: 'run', candidateId: 'part-1-v1', gateId: 'unit' })).rejects.toThrow(/FLUJO runs a task's tests by itself/);
       expect(handle.call).not.toHaveBeenCalled();
       await expect(assign({})).resolves.toMatchObject({ taskId: 'part-1' });

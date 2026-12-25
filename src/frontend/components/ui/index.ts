@@ -14,7 +14,7 @@ export { default as NumberField } from './NumberField';
 export { default as SettingRow } from './SettingRow';
 export type { SettingRowIds, SettingRowProps } from './SettingRow';
 export { default as QuietButton } from './QuietButton';
-export { default as MainButton } from './MainButton';
+export { default as MainButton, MainThingIsElsewhere } from './MainButton';
 export { default as CutText } from './CutText';
 export { default as EmptyState } from './EmptyState';
 export { default as UndoToast } from './UndoToast';

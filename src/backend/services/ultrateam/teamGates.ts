@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { FactoryTeam, FactoryTeamMember } from 'flujo-factory/team';
-import type { VerificationGate } from 'flujo-factory/workflows';
+import { contentDigest, type VerificationGate } from 'flujo-factory/workflows';
 import { createLogger } from '@/utils/logger';
 import type { RunningProgram } from '@/utils/process/windowsPrograms';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
@@ -40,7 +40,7 @@ const LOST_RUNS_BEFORE_NOTE = 2;
 const OUTPUT_CHARACTERS = 6_000;
 
 type Gate = VerificationGate;
-interface GateResult { runId: string; outcome: string; reason?: string | null; diagnosticsRef: string }
+interface GateResult { runId: string; gateDigest: string; outcome: string; reason?: string | null; diagnosticsRef: string }
 export interface GatedTask {
   taskId: string;
   assignee: string | null;
@@ -51,21 +51,21 @@ export interface GatedTask {
 }
 interface RunState { status: string; result?: GateResult }
 interface DueGate { task: GatedTask; gate: Gate; key: string; chat: SharedState; asks?: AskedCall }
-/** What goes on for one hand-in. `outdated` ends its question or its run once the hand-in no longer counts. */
-interface TestWork { state: 'waiting' | 'asking' | 'running'; outdated: AbortController }
+/** What goes on for one hand-in. `outdated` ends its question or its run once the hand-in or that test no longer counts. */
+interface TestWork { gate: Gate; state: 'waiting' | 'asking' | 'running'; outdated: AbortController }
 
-function commandLine(gate: Gate): string {
+export function commandLine(gate: Gate): string {
   return [gate.command === '$node' ? 'node' : gate.command, ...gate.args].join(' ');
 }
 
-/** Whether the task is still to be done and `candidateId` is its hand-in: a new text or taking the task back ends that. */
-function countsFor(task: GatedTask, candidateId: string): boolean {
-  return task.candidate?.id === candidateId && task.status !== 'cancelled';
+/** Whether the task still has this hand-in and this test: a new text, new tests or taking the task back ends that. */
+function countsFor(task: GatedTask, candidateId: string, gate: Gate): boolean {
+  return task.candidate?.id === candidateId && task.status !== 'cancelled' && Boolean(task.gates?.some((now) => contentDigest(now) === contentDigest(gate)));
 }
 
-/** The stable start of the names of a gate's runs on one hand-in. */
-function runNames(candidateId: string, gateId: string): string {
-  return `tests-${createHash('sha256').update(JSON.stringify([candidateId, gateId])).digest('hex').slice(0, 24)}`;
+/** The stable start of the names of a gate's runs on the task's hand-in. A changed test may keep its id, but not the runs and answers of the one before; an unchanged one keeps them, whatever happens to the others. */
+function runNames(task: GatedTask, gate: Gate): string {
+  return `tests-${createHash('sha256').update(JSON.stringify([task.candidate!.id, contentDigest(gate)])).digest('hex').slice(0, 24)}`;
 }
 
 /**
@@ -85,16 +85,22 @@ export async function unusableTests(toolName: string, args: Record<string, unkno
   if (toolName === 'factory_verification' && args.action !== 'capture') {
     return 'FLUJO runs a task\'s tests by itself once the reviewer accepted the hand-in. You need not start them: you are woken when there is something to do for you.';
   }
-  const given = toolName === 'factory_assign' ? args : toolName === 'factory_workflow' && args.action === 'create' ? args.input : undefined;
-  const gates = given && typeof given === 'object' ? (given as { gates?: unknown }).gates : undefined;
-  if (!Array.isArray(gates)) return undefined;
+  const { given, refused } = givenTests(toolName, args);
   const advice: string[] = [];
-  for (const gate of gates as Array<Partial<Gate> | null>) {
+  for (const gate of given.flatMap((task) => Array.isArray(task?.gates) ? task.gates as Array<Partial<Gate> | null> : [])) {
     if (gate && gate.timeoutMs === undefined) advice.push(`Give the test "${gate.id}" a timeoutMs (the longest it may take, in milliseconds), so the task goes on when the test hangs.`);
     const missing = typeof gate?.command === 'string' && await missingProgram(gate.command);
     if (missing) advice.push(`The test "${gate!.id}" cannot start: there is no program "${missing}" on this computer that starts without a shell. ${TEST_COMMANDS}`);
   }
-  return advice.length ? `The task was not given out. ${advice.join(' ')}` : undefined;
+  return advice.length ? `${refused} ${advice.join(' ')}` : undefined;
+}
+
+/** What a member's call gives tests to, and what did not happen when one of them could never run. */
+function givenTests(toolName: string, args: Record<string, unknown>): { given: Array<{ gates?: unknown } | null | undefined>; refused: string } {
+  if (toolName === 'factory_change_task') return { given: [args], refused: 'The task was not changed.' };
+  if (toolName === 'factory_plan_parts') return { given: Array.isArray(args.parts) ? args.parts : [], refused: 'The parts were not planned.' };
+  const isCreate = toolName === 'factory_workflow' && args.action === 'create';
+  return { given: toolName === 'factory_assign' ? [args] : isCreate ? [args.input as { gates?: unknown } | undefined] : [], refused: 'The task was not given out.' };
 }
 
 /** Tests run on handed-in files, so work with tests cannot be handed in as a Git commit. */
@@ -143,7 +149,7 @@ export class TeamGates {
   /** The person's answers, by hand-in and test: a yes also covers a run that has to start again. Kept in the team's record. */
   private answers: NonNullable<UltrateamRecord['testAnswers']> | undefined;
   private asksAgain = false;
-  private readonly lost = new Map<string, { times: number; notBefore: number; needsPerson: boolean }>();
+  private readonly lost = new Map<string, { times: number; notBefore: number; needsHelp: boolean }>();
 
   constructor(private readonly teamId: string, private readonly team: FactoryTeam, private readonly chatWasStopped: () => Promise<unknown>) {
     this.root = team.member('root', { allowedScopes: ['development', 'publication', 'release', 'live'] });
@@ -176,13 +182,13 @@ export class TeamGates {
   /** What happens right now with the tests of a task that waits for them. */
   stateOf(task: GatedTask): NonNullable<UltrateamViewTask['tests']> {
     return this.busy.get(task.candidate!.id)?.state
-      ?? (task.gates?.some((gate) => this.answers?.[runNames(task.candidate!.id, gate.id)]?.answer === 'no') ? 'declined' : 'waiting');
+      ?? (task.gates?.some((gate) => this.answers?.[runNames(task, gate)]?.answer === 'no') ? 'declined' : 'waiting');
   }
 
   /** Whether a test runs, or starts again by itself without anybody's help. */
   isAtWork(now = Date.now()): boolean {
     return [...this.busy.values()].some(({ state }) => state === 'running')
-      || [...this.lost.values()].some(({ notBefore, needsPerson }) => !needsPerson && notBefore > now);
+      || [...this.lost.values()].some(({ notBefore, needsHelp }) => !needsHelp && notBefore > now);
   }
 
   private async startDue(): Promise<void> {
@@ -196,7 +202,7 @@ export class TeamGates {
 
   private async work(due: DueGate): Promise<void> {
     const { taskId, candidate } = due.task;
-    const work: TestWork = { state: 'waiting', outdated: new AbortController() };
+    const work: TestWork = { gate: due.gate, state: 'waiting', outdated: new AbortController() };
     this.busy.set(candidate!.id, work);
     try {
       await this.settle(due, work);
@@ -220,9 +226,9 @@ export class TeamGates {
     return (await this.root.call('factory_workflow', { action: 'list' }) as { tasks: GatedTask[] }).tasks;
   }
 
-  /** The task as it is now, as long as the hand-in still counts. */
-  private async current({ candidate }: GatedTask): Promise<GatedTask | undefined> {
-    return (await this.tasks()).find((task) => countsFor(task, candidate!.id));
+  /** The task as it is now, as long as the hand-in and the test still count. */
+  private async current({ candidate }: GatedTask, gate: Gate): Promise<GatedTask | undefined> {
+    return (await this.tasks()).find((task) => countsFor(task, candidate!.id, gate));
   }
 
   /** The next test of every task that waits for one and has none under way. What is under way for an outdated hand-in ends. */
@@ -236,11 +242,11 @@ export class TeamGates {
     }
     if (!team && busy.size === 0) return [];
     const tasks = await this.tasks();
-    for (const [candidateId, { outdated }] of busy) if (!tasks.some((task) => countsFor(task, candidateId))) outdated.abort();
+    for (const [candidateId, { gate, outdated }] of busy) if (!tasks.some((task) => countsFor(task, candidateId, gate))) outdated.abort();
     if (!team) return [];
     const waiting = tasks.filter((task) => task.status === 'verification' && task.candidate && !busy.has(task.candidate.id)).flatMap((task) => (task.gates ?? []).map((gate) => ({
-      task, gate, key: runNames(task.candidate!.id, gate.id),
-    }))).filter(({ task, key }) => !task.verifications?.some((result) => result.runId.startsWith(key)) && Date.now() >= (this.lost.get(key)?.notBefore ?? 0));
+      task, gate, key: runNames(task, gate),
+    }))).filter(({ task, gate, key }) => !task.verifications?.some((result) => result.gateDigest === contentDigest(gate)) && Date.now() >= (this.lost.get(key)?.notBefore ?? 0));
     if (waiting.length === 0) return [];
     if ((await this.root.call('factory_status') as { control?: { status?: string } }).control?.status === 'paused') return [];
     const chat = getConversationStates().get(team.conversationId) ?? await loadConversationState(team.conversationId);
@@ -261,7 +267,7 @@ export class TeamGates {
     }
     const missing = await missingProgram(gate.command);
     if (missing) {
-      await this.tryLater(due, times, true, `The test "${gate.id}" of ${task.taskId} cannot start: there is no program "${missing}" on this computer that starts without a shell. The builder cannot change that, and neither can you: a test stays as it was given out. Tell the person (recipient root): FLUJO runs the test by itself once that program is installed. If it cannot be installed, the team has to be started again with another test. ${TEST_COMMANDS}`);
+      await this.tryLater(due, times, true, `The test "${gate.id}" of ${task.taskId} cannot start: there is no program "${missing}" on this computer that starts without a shell. You can solve this yourself: give ${task.taskId} a test that starts here with factory_change_task {taskId:"${task.taskId}", gates, reason}, where gates are all tests it has from then on. What was handed in and its review stay, and FLUJO runs the new test at once. Or take the task back (takenBack: true) and give it out anew. ${TEST_COMMANDS} Only when the work cannot be checked without "${missing}", tell the person (recipient root) that "${missing}" has to be installed: FLUJO then runs the test by itself.`);
       return;
     }
     if (due.asks && !this.answers?.[key]?.answer && !await this.wasStarted(key)) {
@@ -283,17 +289,17 @@ export class TeamGates {
       if (state.result.outcome !== 'passed') await this.tellBuilder(task, gate, state.result);
       return;
     }
-    if (!await this.current(task)) return;
+    if (!await this.current(task, gate)) return;
     log.warn('A team\'s test ended without a result; it is started again', { teamId: this.teamId, taskId: task.taskId, gate: gate.id, times, problem });
     await this.tryLater(due, times, false, `The test "${gate.id}" of ${task.taskId} ended ${times} times without a result${problem ? `: ${problem}` : '. The program that runs it stopped before it was done.'} FLUJO keeps starting it again by itself, and ${task.taskId} waits for it. You need not do anything; tell the person (recipient root) if the team cannot go on without it.`);
   }
 
-  /** The test waits for its next try, longer each time. The lead hears of it once: at once when a person has to help. */
-  private async tryLater({ task, key }: DueGate, times: number, needsPerson: boolean, text: string): Promise<void> {
+  /** The test waits for its next try, longer each time. The lead hears of it once: at once when the test cannot go on without help. */
+  private async tryLater({ task, key }: DueGate, times: number, needsHelp: boolean, text: string): Promise<void> {
     const team = await this.working();
     if (!team) return;
-    const tellAt = needsPerson ? 1 : LOST_RUNS_BEFORE_NOTE;
-    this.lost.set(key, { times, needsPerson, notBefore: times < tellAt ? 0 : Date.now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (times - tellAt)) });
+    const tellAt = needsHelp ? 1 : LOST_RUNS_BEFORE_NOTE;
+    this.lost.set(key, { times, needsHelp, notBefore: times < tellAt ? 0 : Date.now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (times - tellAt)) });
     if (times === tellAt) await this.tell(team.lead, task.taskId, text, `${key}-waits`);
   }
 
@@ -365,7 +371,7 @@ export class TeamGates {
 
   /** Whoever has the task by now hears of the failure, or the lead when nobody has it. */
   private async tellBuilder(task: GatedTask, gate: Gate, result: GateResult): Promise<void> {
-    const now = await this.current(task);
+    const now = await this.current(task, gate);
     if (!now) return;
     const output = await this.readOutput(result.diagnosticsRef).catch(() => '');
     const shown = output.length > OUTPUT_CHARACTERS ? `…${output.slice(-OUTPUT_CHARACTERS)}` : output;
@@ -373,7 +379,7 @@ export class TeamGates {
     if (recipient) await this.tell(recipient, task.taskId, [
       `The reviewer accepted ${task.taskId}, but its test "${gate.id}" ${result.outcome === 'timed_out' ? 'took too long and was stopped' : 'failed'}: ${commandLine(gate)}. ${result.reason ?? ''}`.trim(),
       ...(shown ? [`Its output:\n${shown}`, `The whole output: factory_artifact {action:"read", ref:"${result.diagnosticsRef}"} (base64).`] : []),
-      'Fix it and hand in again. The test sees only the files you hand in.',
+      'Fix it and hand in again. The test sees only the files you hand in. When the test itself is wrong or cannot start on this computer, tell the lead, who can give the task another one.',
     ].join('\n\n'));
   }
 

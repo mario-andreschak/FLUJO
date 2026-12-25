@@ -1914,6 +1914,7 @@ export class MeetingEngine {
    * it. It counts once, however often it is brought.
    */
   async hear(meetingId: string, wish: PersonsWish): Promise<void> {
+    await this.outlastEarlierRun(meetingId);
     while (!await this.tell(meetingId, wish)) {
       try {
         await this.resume(meetingId, undefined, { wish });
@@ -2053,11 +2054,15 @@ export class MeetingEngine {
     await this.start(meetingId);
   }
 
-  /** After a restart the run from before still holds its meeting for a moment. Only when that is over it shows that it is gone. */
+  /**
+   * After a restart the run from before still holds its meeting for a moment. Only when that is over it shows that it is
+   * gone, and its round ends.
+   */
   private async outlastEarlierRun(meetingId: string): Promise<void> {
     const meeting = await getMeeting(meetingId);
     const heldUntil = meeting?.personaReservationIntent?.expiresAt ?? 0;
     if (meeting?.status === 'running' && !this.isRunning(meetingId)) await pause(Math.max(0, heldUntil - Date.now()));
+    await this.reconcileInterrupted(meetingId, { startsWaiting: false });
   }
 
   /**
@@ -2075,7 +2080,6 @@ export class MeetingEngine {
     const normalizedDirection = direction?.trim();
     const key = runtimeKey(meetingId);
     await this.outlastEarlierRun(meetingId);
-    await this.reconcileInterrupted(meetingId, { startsWaiting: false });
     const ending = await withControlLock(meetingId, async () => {
       const meeting = await getMeeting(meetingId);
       if (!meeting) throw new Error(`Meeting ${meetingId} not found.`);

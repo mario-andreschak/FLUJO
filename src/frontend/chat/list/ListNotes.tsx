@@ -64,6 +64,7 @@ export function FoundNote({ view }: { view: ListView }) {
   const isKnown = list.loaded && isEqual(list.query, view.query) && (!list.query.q || said);
   const count = useMemo(() => list.total + chatsWhereSaid({ said, rows, list }).length, [said, rows, list]);
   const found = !isKnown ? t('chat.list.reading')
+    : said?.isRefused ? t('chat.list.onlyTitles')
     : said?.more ? t('chat.list.foundAtLeast', { count: formatNumber(count) }) : tp('chat.list.found', count);
   const name = { active: '', all: '', archived: t('chat.list.menu.archived'), deleted: t('chat.list.menu.deleted') };
   const { view: part = 'active', source } = view.filter;

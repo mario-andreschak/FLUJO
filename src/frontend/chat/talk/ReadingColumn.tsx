@@ -13,6 +13,7 @@ import { Announcer } from './Announcer';
 import { GapMark } from './GapMark';
 import { farMessages } from './pageWindow';
 import { TalkContext, type TalkContextValue } from './talkContext';
+import { spokeBeforeEach } from './speaker';
 import { firstNewMessage, newMessagesAfter, orderOf, shownMessages } from './talkMarks';
 import { createTalkScroll, messageElement, type TalkScroll } from './talkScroll';
 import { blockOfMessage, turnsOf } from './turns';
@@ -81,6 +82,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
   const [keepTurns] = useState(createTurnKeeper);
   const loaded = useMemo(() => keepTurns(pages, { run, matters }), [keepTurns, pages, run, matters]);
   const turns = useMemo(() => own?.length ? [...loaded, ...own.map(turnOfOwn)] : loaded, [loaded, own]);
+  const spokeBefore = useMemo(() => spokeBeforeEach(turns), [turns]);
   const live = loaded.at(-1)?.live ? loaded.at(-1) : undefined;
   const hasEnd = pages.at(-1)?.after === undefined;
   const isWaiting = Boolean(matters?.length);
@@ -221,6 +223,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
                     needsPerson={turn === live && isWaiting}
                     isFollowing={isFollowing}
                     own={own?.find(message => message.clientId === turn.key)}
+                    spokeBefore={spokeBefore[index]}
                     mark={mark && turn.messages.some(message => message.id === mark.messageId) ? mark : undefined}
                   />
                 </Fragment>

@@ -66,8 +66,12 @@ test('what waits for the person can be read and answered in full where a new cha
   expect(failed.getByText(/401 bad key/)).toBeVisible();
   fireEvent.click(failed.getByRole('button', { name: 'Details' }));
   expect(failed.queryByText(/401 bad key/)).toBeNull();
-  fireEvent.click(failed.getByRole('button', { name: 'Put away' }));
+  expect(document.querySelectorAll('.MuiButton-contained')).toHaveLength(0);
+  const putAway = failed.getByRole('button', { name: 'Put away' });
+  putAway.focus();
+  fireEvent.click(putAway);
   await waitFor(() => expect(screen.queryByRole('region', { name: 'The AI did not accept your sign-in' })).toBeNull());
+  expect(document.activeElement).toHaveAttribute('data-asks');
   fireEvent.click(screen.getByRole('button', { name: /whole/i }));
   expect(screen.getByText(/export const meta/)).toBeVisible();
 });
@@ -91,6 +95,23 @@ test('a link to an agent begins a chat with it, and shows its steps when it asks
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() => expect(stand.gotText('Begin')).toBe(true));
   expect(await screen.findByRole('tab', { name: 'Steps', selected: true })).toBeInTheDocument();
+});
+
+test('a link to an agent changes nothing else of the new chat that was being prepared', async () => {
+  const { store } = await openAt('/');
+  const folder = { path: '/projects/shop', name: 'shop' };
+  act(() => store.changeDraft(NEW_CHAT, { setup: { folder, level: 'ask', options: { effort: 'high' } } }));
+  act(() => window.history.pushState(null, '', '/chat?flow=tidy'));
+  await waitFor(() => expect(store.getState().drafts.get(NEW_CHAT)?.setup?.answerer?.id).toBe('tidy'));
+  expect(store.getState().drafts.get(NEW_CHAT)?.setup).toEqual({ folder, level: 'ask', answerer: expect.anything() });
+});
+
+test('a link to a part of the details opens it, also in the chat that is open already', async () => {
+  await openAt('/chat?conversation=garden');
+  expect(await screen.findByText('Plan the garden')).toBeInTheDocument();
+  expect(screen.queryByRole('complementary', { name: 'Details' })).toBeNull();
+  act(() => window.history.pushState(null, '', '/chat?conversation=garden&details=files'));
+  expect(await screen.findByRole('tab', { name: 'Files', selected: true })).toBeInTheDocument();
 });
 
 test('a link to an AI begins a chat with it', async () => {

@@ -1,10 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
 import { MainButton } from '@/frontend/components/ui';
 import type { AgentState } from '@/frontend/chat/api';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { onReturn } from '@/frontend/hooks/useOnReturn';
+import { useReading } from '@/frontend/hooks/useReading';
 import type { TranslationKey } from '@/frontend/i18n';
 import { useChatActions, useChatStore } from '../../store/react';
 import { useDoing } from '../useDoing';
@@ -24,25 +23,15 @@ export function useAgentRests(chatId: string) {
     const answerer = state.chats.get(chatId)?.setup?.answerer;
     return answerer?.kind === 'memory' ? answerer : undefined;
   });
-  const news = useChatStore(state => state.rows.get(chatId)?.updatedAt);
-  const [state, setState] = useState<AgentState>();
+  const id = agent?.id ?? null;
+  const { value: state, readAgain } = useReading(id && `state of ${id}`, () => stateOfAgent(id!), ['personas']);
   const { isBusy, problem, run } = useDoing();
-  const id = agent?.id;
-
-  const look = useCallback(async () => {
-    if (id !== undefined) setState(await stateOfAgent(id));
-  }, [id, stateOfAgent]);
-  useEffect(() => {
-    const lookAgain = () => { look().catch(() => undefined); };
-    lookAgain();
-    return onReturn(lookAgain);
-  }, [look, news]);
 
   const rests = agent && state && RESTS[state];
   if (!rests) return undefined;
   const wake = () => run(async () => {
     await wakeAgent(agent.id, state);
-    await look();
+    await readAgain();
   });
   return (
     <AskCard

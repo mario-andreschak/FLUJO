@@ -80,8 +80,9 @@ export interface StepGap extends TalkGap {
   steps: number;
 }
 
+/** `by`: the name of who says it, when it is known. */
 export type TalkPart =
-  | { kind: 'text'; id: string; message: FlujoChatMessage }
+  | { kind: 'text'; id: string; message: FlujoChatMessage; by?: string }
   /** What FLUJO, a goal or another agent said into the work. */
   | { kind: 'note'; id: string; message: FlujoChatMessage }
   | { kind: 'steps'; id: string; steps: readonly TalkStep[]; gaps?: readonly StepGap[] }

@@ -17,7 +17,7 @@ function waitOf({ kind, state }: ModelStatusEvent): ChatRun['waitsFor'] {
 }
 
 /** Only a run that begins says that these waits are over. */
-const heldBack = new Set<ChatRun['waitsFor']>(['automation', 'test']);
+const heldBack = new Set<ChatRun['waitsFor']>(['place', 'automation', 'test']);
 
 /** Any other wait is over with the next thing that happens. */
 function goesOn(run: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
@@ -59,6 +59,11 @@ function afterHelperEvent(run: ChatRun | undefined, event: ExecutionEvent): Chat
   });
 }
 
+/** The work that ended begins again with this answer of the person. */
+export const beginningAgain = (answerId: string, startedAt: number): ChatRun => ({ id: `begins-${answerId}`, startedAt, steps: [] });
+
+export const isBeginningAgain = (run: ChatRun | undefined): boolean => run?.id.startsWith('begins-') ?? false;
+
 /** What a chat is working on after this event. The page and the server both know it from here. */
 export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
   const run = goesOn(before, event);
@@ -68,7 +73,13 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
       if (event.over) return run?.id.startsWith('held-') ? undefined : run;
       return { ...(run ?? { id: `held-${event.seq}`, startedAt: event.timestamp, steps: [] }), waitsFor: 'automation' };
     }
-    case 'run:start': return { id: `run-${event.seq}`, startedAt: event.timestamp, steps: [] };
+    case 'run:begins': return {
+      ...beginningAgain(event.id, run?.startedAt ?? event.timestamp), ...(event.waitsFor ? { waitsFor: event.waitsFor } : {}),
+    };
+    case 'run:start': return {
+      id: `run-${event.seq}`, startedAt: event.timestamp, steps: [], ...(event.answeredBy ? { answeredBy: event.answeredBy } : {}),
+    };
+    case 'message': return run && event.message.answeredBy ? { ...run, answeredBy: event.message.answeredBy } : run;
     case 'run:paused': return run && { ...run, waitsFor: 'test' };
     case 'run:done': return undefined;
     case 'recovery:retry': return run && { ...run, retryAt: event.retryAt };

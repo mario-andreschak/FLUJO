@@ -65,11 +65,13 @@ interface Ways {
   onBecome: (chatId?: string) => void;
 }
 
-/** What is wrong with the whole chat. */
-function Problem({ chatId, own }: { chatId: string; own: TranslationKey | undefined }) {
+/** What is wrong with the whole chat. It may be deleted in another window. */
+function Problem({ chatId, own, onOpen }: Pick<Ways, 'onOpen'> & { chatId: string; own: TranslationKey | undefined }) {
   const { t } = useI18n();
   const { restoreChats } = useChatActions();
-  const key = useChatStore(({ problems }) => problems.get(problemId('chat', chatId))?.key) ?? own;
+  const isDeleted = useChatStore(({ rows }) => rows.get(chatId)?.deletedAt !== undefined);
+  const key = useChatStore(({ problems }) => problems.get(problemId('chat', chatId))?.key)
+    ?? (isDeleted ? 'chat.page.chatDeleted' : own);
   if (!key) return null;
   return (
     <p className={styles.problem} role="status">
@@ -77,6 +79,7 @@ function Problem({ chatId, own }: { chatId: string; own: TranslationKey | undefi
       {key === 'chat.page.chatDeleted' && (
         <QuietButton onClick={() => void restoreChats([chatId])}>{t('chat.list.restore')}</QuietButton>
       )}
+      {key === 'chat.page.chatNotHere' && <QuietButton onClick={() => onOpen()}>{t('chat.list.new')}</QuietButton>}
     </p>
   );
 }
@@ -98,7 +101,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
   const box = useRef<MessageBoxHandle>(null);
   const talk = useRef<ChatTalkHandle>(null);
   const { open: openDetails } = useDetails();
-  const [notExported, setNotExported] = useKeyedState<TranslationKey | undefined>(chatId, undefined);
+  const [notExported, setNotExported] = useKeyedState(chatId, false);
   const start = useStart({ isShown: isStart, box, onStarted: onBecome, onOpenChat: onOpen });
   const beginMeeting = useEffectEvent(start.openMeeting);
   useEffect(() => {
@@ -130,10 +133,10 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, setu
           onOpen={onOpen}
           onFind={() => talk.current?.find()}
           onOpenSetup={setSetupAt}
-          onExport={worked => setNotExported(worked === false ? 'chat.head.notExported' : undefined)}
+          onNotExported={setNotExported}
         />
       )}
-      {!isStart && <Problem chatId={chatId} own={notExported} />}
+      {!isStart && <Problem chatId={chatId} own={notExported ? 'chat.head.notExported' : undefined} onOpen={onOpen} />}
       {noneConnected && <p className={styles.problem} role="status">{t('chat.page.noneConnected')}</p>}
       {isStart ? start.above : (
         <div className={styles.talk}>

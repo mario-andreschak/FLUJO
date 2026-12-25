@@ -195,7 +195,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     request: readListsAgain,
     install(answers) {
       const oldestFirst = [...answers].sort((left, right) => left.answer.version - right.answer.version);
-      const rows = new Map(oldestFirst.flatMap(({ answer }) => rowsOf(answer)).map(row => [row.id, row]));
+      const rows = new Map(oldestFirst.flatMap(({ answer }) => [...answer.archivedThatWait ?? [], ...rowsOf(answer)]).map(row => [row.id, row]));
       removed = new Set();
       lists.clear();
       readAt = oldestFirst[0].answer.version;
@@ -222,8 +222,9 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
       }
       for (const id of word.removed) {
         removed.add(id);
-        const row = server.row(id);
-        server.setRow(id, row && id === openedChat() ? { ...row, deletedAt: row.deletedAt ?? Date.now() } : undefined);
+        const row = id === openedChat() ? server.row(id) : undefined;
+        server.setRow(id, row && { ...row, deletedAt: row.deletedAt ?? Date.now() });
+        if (row) core.setProblem('chat', id, { key: 'chat.page.chatNotHere' });
       }
       const whole = lists.get(keyOf(everything));
       if (whole) lists.set(keyOf(everything), { ...whole, total: word.total });

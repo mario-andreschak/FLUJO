@@ -50,10 +50,20 @@ test('the whole chat is saved as a text file, in the order it was said', async (
 
 test('a chat that could not be read completely makes no file, and says so', async () => {
   const { choose, network } = await openGarden();
-  network.refuseNext('messages', 500);
+  network.refuseNext('messages', 403);
   await choose('Export');
   expect(await screen.findByText(/could not be read completely, so no file was made/)).toBeInTheDocument();
   expect(saved).not.toHaveBeenCalled();
+});
+
+test('the file is made once, also when it is asked for twice and a part of the chat has to be read again', async () => {
+  const { choose, network } = await openGarden();
+  network.refuseNext('messages', 500);
+  await choose('Export');
+  await choose('Export');
+  await waitFor(() => expect(saved).toHaveBeenCalled(), { timeout: 5_000 });
+  expect(saved).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(/no file was made/)).not.toBeInTheDocument();
 });
 
 test('a file has a name every computer takes', () => {
@@ -77,7 +87,8 @@ test.each([
 test('the menu finds in the chat and opens its setup, and a press on the name changes it', async () => {
   const { choose, server } = await openGarden();
   await choose('Find in this chat');
-  expect(await screen.findByRole('search')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+  expect(screen.getByRole('searchbox', { name: 'Find in this chat' })).toHaveFocus();
   await choose('Setup');
   const sheet = await screen.findByRole('dialog', { name: 'Setup of this chat' });
   fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));

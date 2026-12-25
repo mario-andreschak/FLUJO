@@ -38,7 +38,8 @@ const log = createLogger('backend/execution/flow/chatDelivery');
 
 /** Work on a message, from the moment its turn has come until the work, or the inbox of an agent with memory, has ended with it. */
 interface Start {
-  message: string;
+  /** Missing when the work that ended begins again without a new one. */
+  message?: string;
   stop: AbortController;
   ended: Promise<void>;
   /** The agent with memory that gets the message, also when somebody else is chosen for the chat meanwhile. */
@@ -82,7 +83,7 @@ export function isStartingWith(chat: string, messageId: string): boolean {
 export async function stopStart(chat: string): Promise<void> {
   const start = starts.get(keyOf(chat));
   if (!start) return;
-  const isTaken = outboxOf(chat)?.given.has(start.message);
+  const isTaken = start.message === undefined || outboxOf(chat)?.given.has(start.message);
   start.stop.abort(new Error('The person stopped this work.'));
   if (isTaken) await start.ended;
 }
@@ -250,13 +251,15 @@ async function take(
 }
 
 /** Waits until FLUJO has room for work with these messages. */
-export async function freePlace(chat: string, messages: FlujoChatMessage[], signal?: AbortSignal): Promise<FlowRunAdmissionPermit> {
+export async function freePlace(
+  chat: string, messages: FlujoChatMessage[], signal: AbortSignal, onWait?: () => void,
+): Promise<FlowRunAdmissionPermit> {
   for (;;) {
     try {
       return await acquireFlowRunAdmissionWhenAvailable(
-        { conversationId: chat, messages }, { deadline: Date.now() + chatAdmissionWaitMs(), signal });
+        { conversationId: chat, messages }, { deadline: Date.now() + chatAdmissionWaitMs(), signal, onWait });
     } catch (error) {
-      if (signal?.aborted || !isFlowRunPressureError(error) || error.code === 'FLOW_RUN_INPUT_INVALID') throw error;
+      if (signal.aborted || !isFlowRunPressureError(error) || error.code === 'FLOW_RUN_INPUT_INVALID') throw error;
     }
   }
 }
@@ -345,24 +348,41 @@ async function startWith(chat: string, state: SharedState, waiting: WaitingMessa
   return personaId ? askPersona(personaId, chat, waiting, message, stop) : runWith(chat, waiting, message, stop);
 }
 
+async function begin<Result>(
+  chat: string, message: string | undefined, stop: AbortController, work: () => Promise<Result>,
+): Promise<Result> {
+  const key = keyOf(chat);
+  const going = (starts.get(key)?.ended ?? Promise.resolve()).then(work);
+  const start: Start = { message, stop, ended: going.then(() => undefined, () => undefined) };
+  starts.set(key, start);
+  try {
+    return await going;
+  } finally {
+    if (starts.get(key) === start) starts.delete(key);
+  }
+}
+
+/** Lets work begin again that no message begins. Stop ends it, and what waits goes out when it is over. */
+export function beginAgain(chat: string, work: (stop: AbortSignal) => Promise<void>): Promise<void> {
+  const stop = new AbortController();
+  return begin(chat, undefined, stop, () => work(stop.signal));
+}
+
 async function deliver(chat: string): Promise<void> {
   for (;;) {
+    await starts.get(keyOf(chat))?.ended;
     const found = await withConversationExecutionLock(chat, () => lookForNext(chat));
     if (!found) return;
     const { state, next } = found;
     const stop = new AbortController();
-    const work = startWith(chat, state, next, stop.signal);
-    starts.set(keyOf(chat), { message: next.clientId, stop, ended: work.then(() => undefined, () => undefined) });
     let hadItsTurn = true;
     let whyNot: unknown;
     try {
-      hadItsTurn = await work;
+      hadItsTurn = await begin(chat, next.clientId, stop, () => startWith(chat, state, next, stop.signal));
     } catch (error) {
       if (stop.signal.aborted || (isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_INVALID')) continue;
       log.warn(`The work on a message of chat ${chat} ended with an error.`, error);
       if (state.meetingRoom) whyNot = error;
-    } finally {
-      starts.delete(keyOf(chat));
     }
     if (hadItsTurn && !stop.signal.aborted) await failMessage(chat, next, whyNot);
   }

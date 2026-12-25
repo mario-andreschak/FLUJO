@@ -49,7 +49,7 @@ export const chatMeetingMessageRows = {
   'chat.meeting.cannotAnswer.stop': ['The meeting waits for you', 'La reunión te espera', 'Die Besprechung wartet auf dich', 'La réunion vous attend', 'La riunione ti aspetta', 'A reunião espera por você', '会议等你处理'],
   'chat.meeting.atOnce': ['How many work at once', 'Cuántos trabajan a la vez', 'Wie viele gleichzeitig arbeiten', 'Combien travaillent en même temps', 'Quanti lavorano insieme', 'Quantos trabalham ao mesmo tempo', '同时工作的数量'],
   'chat.meeting.atOnceHelp': ['Fewer take longer, but are gentler on the limits of your AI provider.', 'Con menos tarda más, pero cuida los límites de tu proveedor de IA.', 'Mit weniger dauert es länger, dafür schont es die Grenzen deines KI-Anbieters.', 'Moins il y en a, plus c’est long, mais cela ménage les limites de votre fournisseur d’IA.', 'Meno sono, più ci vuole, ma pesano meno sui limiti del tuo fornitore di IA.', 'Menos demoram mais, mas poupam os limites do seu provedor de IA.', '数量越少，耗时越长，但不容易达到 AI 服务商的限额。'],
-  'chat.meeting.atOnce.all': ['As many as this computer can', 'Tantos como pueda este equipo', 'So viele, wie dieser Rechner schafft', 'Autant que cet ordinateur le permet', 'Quanti ne regge questo computer', 'Tantos quantos este computador aguentar', '本机能承受的数量'],
+  'chat.meeting.atOnce.all': ['As many as possible', 'Tantos como sea posible', 'So viele wie möglich', 'Autant que possible', 'Quanti più possibile', 'Tantos quanto possível', '尽可能多'],
 
   'chat.meeting.toWhom': ['Who should answer', 'Quién debe responder', 'Wer antworten soll', 'Qui doit répondre', 'Chi deve rispondere', 'Quem deve responder', '谁来回答'],
   'chat.meeting.toEverybody': ['Everybody', 'Todos', 'Alle', 'Tout le monde', 'Tutti', 'Todos', '所有人'],

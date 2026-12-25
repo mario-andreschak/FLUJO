@@ -459,6 +459,26 @@ describe('the search', () => {
   });
 });
 
+describe('the search with the keyboard', () => {
+  const field = () => screen.getByRole('searchbox', { name: 'Search chats' });
+
+  it('opens the first chat with Enter, but not while a word is put together', async () => {
+    await openPage(serverWith({ id: 'Invoice March' }, { id: 'Holiday' }));
+    await searchFor('invoice');
+    fireEvent.keyDown(field(), { key: 'Enter', keyCode: 229 });
+    expect(window.location.search).toBe('');
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(window.location.search).toBe('?conversation=Invoice+March');
+  });
+
+  it('goes to the chats it found with the arrow down', async () => {
+    await openPage(serverWith({ id: 'Invoice March' }, { id: 'Holiday' }));
+    await searchFor('holi');
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(linkOf('Holiday')).toHaveFocus();
+  });
+});
+
 describe('the search in what was said', () => {
   const said = (server: StandInServer, chat: string, content: string) => server.addMessage(chat, { id: `in ${chat}`, content });
 
@@ -510,6 +530,23 @@ describe('the search in what was said', () => {
     await pass(1_100);
     expect(shownNames()).toEqual(['Holiday']);
     expect(screen.queryByText(/still reading/)).not.toBeInTheDocument();
+  });
+
+  it('goes on after an error of the server, and says when only the names could be searched', async () => {
+    const server = serverWith({ id: 'Lighthouse' }, { id: 'Holiday' });
+    said(server, 'Holiday', 'We met near the lighthouse.');
+    const { network } = await openPage(server);
+    network.refuseNext('searchChats', 500);
+    await searchFor('lighthouse');
+    expect(shownNames()).toEqual(['Lighthouse']);
+    expect(screen.queryByText('1 chat')).not.toBeInTheDocument();
+    await pass(2_000);
+    expect(shownNames()).toEqual(['Lighthouse', 'Holiday']);
+
+    network.refuseNext('searchChats', 400);
+    await searchFor('light');
+    expect(shownNames()).toEqual(['Lighthouse']);
+    expect(screen.getByText('Looking into the chats did not work. Only their names were searched.')).toBeInTheDocument();
   });
 
   it('loads the next chats when somebody comes near the end, and all of them for whoever chooses all', async () => {

@@ -141,35 +141,33 @@ test('an agent says that there is a newer version, and one button takes it', asy
 });
 
 test('the setup becomes an agent, and the chat stays as it is', async () => {
-  const saveAsAgent = jest.fn(async (_creationId: string, name: string) => ({ id: 'new', name }));
-  const { sheet, saved } = await openSetup({ instructions: 'Plan trips.' }, { saveAsAgent });
+  const { server, sheet, saved } = await openSetup({ instructions: 'Plan trips.' });
   const before = saved();
   fireEvent.click(sheet.getByRole('button', { name: /^Save as agent/ }));
   fireEvent.change(sheet.getByLabelText('Name of the agent'), { target: { value: 'Travel' } });
   fireEvent.click(sheet.getByRole('button', { name: 'Save as agent' }));
   expect(await sheet.findByText('Travel is saved.')).toBeTruthy();
-  expect(saveAsAgent).toHaveBeenCalledWith(expect.any(String), 'Travel', expect.objectContaining({ instructions: 'Plan trips.' }));
+  expect([...server.savedAgents.values()]).toEqual([
+    { chat: 'trip', name: 'Travel', setup: expect.objectContaining({ instructions: 'Plan trips.' }) },
+  ]);
   expect(saved()).toEqual(before);
 });
 
 test('an agent that is saved again after a lost answer is the same agent, and the next one is another', async () => {
-  const saveAsAgent = jest.fn(async (_creationId: string, name: string) => ({ id: 'new', name }))
-    .mockRejectedValueOnce(new Error('No connection'));
-  const { sheet } = await openSetup({}, { saveAsAgent });
+  const { server, network, sheet } = await openSetup();
+  network.loseNextAnswer('saveAsAgent');
   const save = (name: string) => {
     fireEvent.change(sheet.getByLabelText('Name of the agent'), { target: { value: name } });
     fireEvent.click(sheet.getByRole('button', { name: 'Save as agent' }));
   };
   fireEvent.click(sheet.getByRole('button', { name: /^Save as agent/ }));
   save('Travel');
-  expect(await sheet.findByText('No connection')).toBeTruthy();
+  expect(await sheet.findByRole('alert')).toBeTruthy();
   save('Travel');
   await sheet.findByText('Travel is saved.');
   save('Mail');
   await sheet.findByText('Mail is saved.');
-  const [first, again, next] = saveAsAgent.mock.calls.map(([creationId]) => creationId);
-  expect(again).toBe(first);
-  expect(next).not.toBe(first);
+  expect([...server.savedAgents.values()].map(({ name }) => name)).toEqual(['Travel', 'Mail']);
 });
 
 test('while the agent works, the sheet says from when a change counts', async () => {
@@ -440,7 +438,8 @@ test('an AI that is ready after its page was left is in the list', async () => {
     ais: jest.fn(async () => [{ id: 'late', name: 'late', displayName: 'Late one', ApiKey: '' }]).mockResolvedValueOnce([]),
   });
   fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
-  fireEvent.click(await sheet.findByRole('button', { name: 'Connect another AI' }));
+  expect(sheet.queryByRole('button', { name: 'Connect another AI' })).toBeNull();
+  fireEvent.click(await sheet.findByRole('button', { name: 'Connect an AI' }));
   fireEvent.click(sheet.getByRole('button', { name: /^OpenRouter/ }));
   fireEvent.change(sheet.getByLabelText(/OpenRouter/, { selector: 'input' }), { target: { value: 'made-up' } });
   fireEvent.click(sheet.getByRole('button', { name: 'Connect' }));
