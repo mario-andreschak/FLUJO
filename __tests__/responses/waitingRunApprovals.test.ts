@@ -40,7 +40,7 @@ it('lets a run a linked machine started go on for that machine once its approval
   expect(await decideRunApprovals('c', [{ toolCallId: 'r1', approve: true }], { fleet: { kind: 'agent' } })).toBe(true);
   const [data, flujo, requireApproval, , conversationId, , , , , , fleet] = jest.mocked(processChatCompletion).mock.calls[0];
   expect(data).toMatchObject({ model: 'flow-Writer' });
-  expect([flujo, requireApproval, conversationId, fleet]).toEqual([false, true, 'c', { kind: 'agent' }]);
+  expect([flujo, requireApproval, conversationId, fleet]).toEqual([false, 'ask', 'c', { kind: 'agent' }]);
 });
 
 it('keeps the linked machine\'s mark on its run when the person here decides', async () => {

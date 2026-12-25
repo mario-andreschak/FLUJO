@@ -77,7 +77,7 @@ describe('ClaudeSubscriptionAdapter — FLUJO approval is the only gate', () => 
     })());
     const result = await new ClaudeSubscriptionAdapter().createCompletion(baseInput({
       tools: localTool(), localToolExecutors: { local: execute },
-      requestToolApproval: async call => { approvals.push(call.id); return approved; },
+      requestToolApproval: async call => { approvals.push(call.id); return { approved }; },
     }));
     expect(approvals).toEqual(['skipped-call']);
     expect(execute).toHaveBeenCalledTimes(approved ? 1 : 0);
@@ -90,7 +90,7 @@ describe('ClaudeSubscriptionAdapter — FLUJO approval is the only gate', () => 
 
   it('asks only once when canUseTool already decided', async () => {
     const execute = jest.fn(async () => 'ran');
-    const approval = jest.fn(async () => true);
+    const approval = jest.fn(async () => ({ approved: true }));
     queryMock.mockImplementationOnce(({ options }: { options: SdkOptions }) => (async function* () {
       await preToolUse(options, 'local', 'asked-call');
       const decision = await options.canUseTool('mcp__flujo__local', {}, { toolUseID: 'asked-call', signal: options.abortController.signal });
@@ -113,7 +113,7 @@ describe('ClaudeSubscriptionAdapter — FLUJO approval is the only gate', () => 
       yield success('stayed here');
     })());
     const result = await new ClaudeSubscriptionAdapter().createCompletion(baseInput({
-      tools: localTool('handoff_to_next'), requestToolApproval: async () => false,
+      tools: localTool('handoff_to_next'), requestToolApproval: async () => ({ approved: false }),
     }));
     expect(result.completion.choices[0].finish_reason).toBe('stop');
     expect(result.completion.choices[0].message.tool_calls).toBeUndefined();

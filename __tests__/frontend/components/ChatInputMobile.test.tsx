@@ -44,22 +44,22 @@ import ChatInput from '@/frontend/components/Chat/ChatInput';
 
 describe('ChatInput phone layout', () => {
   it('moves advanced run controls into a bottom sheet', async () => {
-    const onRequireApprovalChange = jest.fn();
+    const onApprovalLevelChange = jest.fn();
     const onToggleDebugger = jest.fn();
 
     render(
       <ChatInput
         onSendMessage={() => undefined}
-        onRequireApprovalChange={onRequireApprovalChange}
+        onApprovalLevelChange={onApprovalLevelChange}
         onToggleDebugger={onToggleDebugger}
       />,
     );
 
-    expect(screen.queryByText('Require tool approvals')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('When it asks you')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Run options' }));
 
     const sheet = await screen.findByRole('dialog', { name: 'Run options' });
-    expect(within(sheet).getByText('Require tool approvals')).toBeInTheDocument();
+    expect(within(sheet).getByLabelText('When it asks you')).toBeInTheDocument();
     // The debugger is now ONE toggle (no "run in debugger" checkbox): pressing
     // it opens the debugger panel straight away.
     const debuggerChip = within(sheet).getByText(
@@ -67,15 +67,15 @@ describe('ChatInput phone layout', () => {
     );
     expect(debuggerChip).toBeInTheDocument();
 
-    fireEvent.click(within(sheet).getByLabelText('Require tool approvals'));
-    expect(onRequireApprovalChange).toHaveBeenCalledWith(true);
+    fireEvent.change(within(sheet).getByLabelText('When it asks you'), { target: { value: 'ask' } });
+    expect(onApprovalLevelChange).toHaveBeenCalledWith('ask');
 
     fireEvent.click(debuggerChip);
     expect(onToggleDebugger).toHaveBeenCalled();
   });
 
   it.each(['Attach files', 'Record audio', 'Run options', 'Send message'])('lets a click through the hint of "%s", which can lie on the button', async (name) => {
-    render(<ChatInput onSendMessage={() => undefined} onRequireApprovalChange={() => undefined} />);
+    render(<ChatInput onSendMessage={() => undefined} onApprovalLevelChange={() => undefined} />);
 
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Hello' } });
     fireEvent.mouseOver(screen.getByRole('button', { name }));

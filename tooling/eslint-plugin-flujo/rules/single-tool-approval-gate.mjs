@@ -6,7 +6,7 @@
 // `requireApproval ?? true` (and a new Human step route copied it), and
 // sub-flows ran tools unasked. Adding a decision point is a design change: add
 // it to the list below in the same review that changes
-// docs/architecture/tool-approval-single-gate-proposal.md.
+// docs/architecture/approval-levels.md.
 const GATE = 'src/backend/execution/flow/toolApprovalGate.ts';
 const DECISION_POINTS = {
   registerPendingApproval: [GATE],
@@ -60,9 +60,9 @@ export default {
     schema: [],
     messages: {
       fallback:
-        'Read {{name}} with requireApprovalOf() from @/backend/execution/flow/toolApprovalGate '
-        + '(in UI code: `?? false`). A missing setting means approval is off; any other fallback '
-        + 'turns approval on or off by surprise.',
+        'Read when a chat asks with approvalLevelOf() from @/backend/execution/flow/approvalSetting '
+        + '(in UI code: `approvalLevel` of the chat). {{name}} alone loses "asks when it matters", and a chat '
+        + 'without it never asks; any other fallback makes it ask more or less by surprise.',
       decisionPoint:
         '{{name}} is part of the one tool-approval gate and is only used by its fixed entry points. '
         + 'Give an answer with answerPendingInput, ask through createLiveToolApproval/waitForLiveToolDecision, or let runFlow pause the run, '

@@ -1,3 +1,4 @@
+import type { RequestedApproval } from '@/shared/types/approval';
 import { chatAdmissionWaitMs, claimChatIngress, type ChatIngressPermit } from '@/utils/http/chatIngress';
 import type { CapacityWaitOptions } from '@/utils/capacityWaitQueue';
 import { NextResponse } from 'next/server';
@@ -134,7 +135,7 @@ export type TokenUsage = OpenAI.CompletionUsage;
 async function processChatCompletionInternal(
   data: ChatCompletionRequest,
   flujo: boolean,
-  requireApproval: boolean | undefined,
+  requireApproval: RequestedApproval | undefined,
   flujodebug: boolean,
   conversationId?: string,
   // When true, bypass debugger single-stepping and run until a natural stop.
@@ -330,7 +331,7 @@ function personaIdempotencyKey(
   conversationId: string,
   flags: {
     flujo: boolean;
-    requireApproval: boolean | undefined;
+    requireApproval: RequestedApproval | undefined;
     flujodebug: boolean;
     continueDebug: boolean;
     userTurn: boolean;
@@ -481,7 +482,7 @@ async function processPersonaChatCompletion(
   data: ChatCompletionRequest,
   target: PersonaChatCompletionTarget,
   flujo: boolean,
-  requireApproval: boolean | undefined,
+  requireApproval: RequestedApproval | undefined,
   flujodebug: boolean,
   conversationId: string | undefined,
   continueDebug: boolean,
@@ -634,7 +635,7 @@ export interface ChatRunOptions {
 export async function processChatCompletion(
   data: ChatCompletionRequest,
   flujo: boolean,
-  requireApproval: boolean | undefined,
+  requireApproval: RequestedApproval | undefined,
   flujodebug: boolean,
   conversationId?: string,
   continueDebug: boolean = false,
@@ -655,7 +656,7 @@ export async function processChatCompletion(
 async function processAdmittedChatCompletion(
   data: ChatCompletionRequest,
   flujo: boolean,
-  requireApproval: boolean | undefined,
+  requireApproval: RequestedApproval | undefined,
   flujodebug: boolean,
   conversationId?: string,
   continueDebug: boolean = false,

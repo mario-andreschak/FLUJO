@@ -251,6 +251,11 @@ export function testFiles(listing) {
  */
 export const OPT_IN_JEST_SUITES = [
   {
+    file: '__tests__/approvals/realShell.test.ts',
+    enabled: (_env, platform) => platform !== 'win32',
+    requires: 'a POSIX host',
+  },
+  {
     file: '__tests__/enduringAgents/goalAcceptance.test.ts',
     enabled: (env) => ['offline', 'live'].includes(env.PERSONA_GOAL_ACCEPTANCE_MODE ?? ''),
     requires: 'PERSONA_GOAL_ACCEPTANCE_MODE=offline|live',

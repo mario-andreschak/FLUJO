@@ -1,13 +1,13 @@
-import type OpenAI from 'openai';
 import { randomUUID } from 'crypto';
+import type { HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { tellConversationIndex } from './conversationNews';
 
 /** Live delivery mailboxes for saved approvals owned by self-orchestrating adapters. */
 interface PendingApproval {
   conversationId: string;
-  toolCall: OpenAI.ChatCompletionMessageFunctionToolCall;
-  resolve: (approved: boolean) => void;
+  toolCall: HeldToolCall;
+  resolve: (decision: ToolDecision) => void;
   /** Opaque id the approval inbox lists for this one call (#1284); it stops working once the call is answered. */
   receipt: string;
   createdAt: number;
@@ -30,8 +30,8 @@ const registry: Map<string, Map<string, PendingApproval>> =
 /** Register a tool call awaiting approval, keyed by conversation + tool-call id. Returns its inbox receipt. */
 export function registerPendingApproval(
   conversationId: string,
-  toolCall: OpenAI.ChatCompletionMessageFunctionToolCall,
-  resolve: (approved: boolean) => void,
+  toolCall: HeldToolCall,
+  resolve: (decision: ToolDecision) => void,
 ): string {
   const key = workspaceCacheKey(conversationId);
   let perConv = registry.get(key);
@@ -52,7 +52,7 @@ export function registerPendingApproval(
 export function resolvePendingApproval(
   conversationId: string,
   toolCallId: string,
-  approved: boolean,
+  decision: ToolDecision,
 ): boolean {
   const key = workspaceCacheKey(conversationId);
   const perConv = registry.get(key);
@@ -61,7 +61,7 @@ export function resolvePendingApproval(
   perConv.delete(toolCallId);
   if (perConv.size === 0) registry.delete(key);
   tellConversationIndex({ type: 'approval:answered', conversationId });
-  pending.resolve(approved);
+  pending.resolve(decision);
   return true;
 }
 
@@ -78,7 +78,7 @@ export function withdrawPendingApproval(conversationId: string, toolCallId: stri
 /** The tool calls currently awaiting approval for a conversation. */
 export function listPendingToolCalls(
   conversationId: string
-): OpenAI.ChatCompletionMessageFunctionToolCall[] {
+): HeldToolCall[] {
   const perConv = registry.get(workspaceCacheKey(conversationId));
   if (!perConv) return [];
   return Array.from(perConv.values(), p => p.toolCall);
@@ -111,7 +111,7 @@ export function clearPendingApprovals(conversationId: string): void {
   const key = workspaceCacheKey(conversationId);
   const perConv = registry.get(key);
   if (!perConv) return;
-  for (const pending of perConv.values()) pending.resolve(false);
+  for (const pending of perConv.values()) pending.resolve({ approved: false });
   registry.delete(key);
   tellConversationIndex({ type: 'approval:answered', conversationId });
 }

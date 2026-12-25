@@ -400,6 +400,7 @@ test('OPT_IN_JEST_SUITES stays in sync with every whole-file conditionally skipp
 
 test('every OPT_IN_JEST_SUITES entry toggles on and off with its documented env or platform', () => {
   const cases = [
+    ['__tests__/approvals/realShell.test.ts', {}, 'linux', 'win32'],
     ['__tests__/enduringAgents/goalAcceptance.test.ts', { PERSONA_GOAL_ACCEPTANCE_MODE: 'offline' }, 'linux', 'linux'],
     ['__tests__/enduringAgents/goalEnduranceAcceptance.test.ts', { PERSONA_GOAL_ENDURANCE_PHASE: 'bootstrap' }, 'linux', 'linux'],
     ['__tests__/enduringAgents/memoryScanPerf.test.ts', { FLUJO_PERF_TESTS: '1' }, 'linux', 'linux'],
