@@ -95,7 +95,7 @@ import {
 } from './runDebugPause';
 import { accumulateUsage } from './runUsage';
 import { drainSteering } from './runSteeringDrain';
-import { decideHeldCallsLive, heldForApproval, questionsLast, whyNobodyCanAllow, withoutWaitingCalls } from './runToolApproval';
+import { decideHeldCallsLive, heldForApproval, questionsLast, runsWithoutAsking, whyNobodyCanAllow, withoutWaitingCalls } from './runToolApproval';
 import { nodeBreakpoints } from '@/utils/shared/debugBreakpoints';
 import {
   applyToolRepeatGuard,
@@ -906,11 +906,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           // the action instead so resuming still passes through the approval
           // approval gate rather than accidentally bypassing it.
           if ((singleStep || attached || !!toolBreakpointName) && !transparentControlHandoff) {
-            const { allowedCalls } = sharedState;
-            if (pendingCalls?.length && (await heldForApproval(sharedState, pendingCalls)).length === 0) {
+            if (await runsWithoutAsking(sharedState, pendingCalls)) {
               sharedState.debugPendingToolCalls = pendingCalls;
             } else {
-              sharedState.allowedCalls = allowedCalls;
               sharedState.debugPendingAction = {
                 action: currentAction,
                 nodeId: checkpointNodeId,

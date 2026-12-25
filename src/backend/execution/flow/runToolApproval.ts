@@ -41,6 +41,15 @@ export async function heldForApproval(sharedState: SharedState, calls: OpenAI.Ch
   return held.flat();
 }
 
+/** Whether a batch runs as it is. When something in it still asks, a yes that was given before stays for the real turn. */
+export async function runsWithoutAsking(sharedState: SharedState, calls: OpenAI.ChatCompletionMessageFunctionToolCall[] | undefined): Promise<boolean> {
+  if (!calls?.length) return false;
+  const { allowedCalls } = sharedState;
+  if ((await heldForApproval(sharedState, calls)).length === 0) return true;
+  sharedState.allowedCalls = allowedCalls;
+  return false;
+}
+
 /**
  * A saved run can wait for a person. One that is not saved has nothing to come
  * back to and no chat that shows the question, so it ends there (#115).
