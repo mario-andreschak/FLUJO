@@ -1,5 +1,3 @@
-'use client';
-
 import { createLogger } from '@/utils/logger';
 
 // Create a logger instance for this file

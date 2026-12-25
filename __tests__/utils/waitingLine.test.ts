@@ -88,6 +88,24 @@ it('lets the oldest one go ahead when nothing moves, so work that waits for a wa
   } finally { jest.useRealTimers(); }
 });
 
+it('lets nobody go ahead of work that always ends, however long it takes', async () => {
+  jest.useFakeTimers();
+  try {
+    const line = new WaitingLine({ places: () => 1, alwaysEnds: true });
+    const { opened, open } = gate();
+    const working = line.run(() => opened);
+    const next = jest.fn();
+    const waiting = line.run(next);
+    await jest.advanceTimersByTimeAsync(3 * 60 * 60_000);
+    expect(next).not.toHaveBeenCalled();
+    open();
+    await Promise.all([working, waiting]);
+    expect(next).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('gives the place back when the work fails', async () => {
   const line = new WaitingLine({ places: () => 1, room: () => 10 });
   const failure = new Error('disk trouble');

@@ -12,6 +12,7 @@ import { TestConnectionEvent } from '@/shared/types/streaming';
 import { readNdjsonStream } from '@/frontend/utils/ndjsonReader';
 import { createLogger } from '@/utils/logger';
 import type { DeletedSummary } from '@/shared/types/trash';
+import type { AppInstallation } from '@/shared/types/mcp/appInstallation';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import type { WhereUsed } from '@/utils/shared/whereUsed';
 import { isNoAnswer } from '@/frontend/chat/store/asking';
@@ -29,6 +30,21 @@ export interface SaveRefusal {
   isGone: boolean;
   hostAccessRequired: boolean;
 }
+/** An app is not updated or installed. */
+export type InstallationRefusal = Pick<SaveRefusal, 'error' | 'hostAccessRequired'>;
+
+const installationOf = (serverName: string) => `/api/mcp/servers/${encodeURIComponent(serverName)}/installation`;
+
+async function askInstallation(address: string, method: 'POST' | 'DELETE', body?: object): Promise<{ name: string } | InstallationRefusal> {
+  try {
+    const response = await fetch(address, { method, headers: { 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const answer = await response.json() as { name?: string; error?: string; code?: string };
+    return response.ok ? { name: answer.name ?? '' } : { error: answer.error ?? '', hostAccessRequired: answer.code === 'HOST_ACCESS_REQUIRED' };
+  } catch {
+    return { error: '', hostAccessRequired: false };
+  }
+}
+
 const NOT_SAVED: SaveRefusal = { success: false, error: '', isRefused: false, isGone: false, hostAccessRequired: false };
 
 import { announceEditConflict, baseRevisionHeaders, editConflictFrom } from '@/frontend/services/sharedItems';
@@ -809,6 +825,33 @@ class MCPService {
     } catch (error) {
       log.warn(`Failed to restart server ${serverName}:`, error);
       return { error: error instanceof Error ? error.message : `${serverName} did not start.` };
+    }
+  }
+
+  /** Adds the app a link to GitHub leads to. FLUJO downloads, installs and starts it by itself. Gives its name. */
+  installFromRepository(repositoryUrl: string): Promise<{ name: string } | InstallationRefusal> {
+    return askInstallation('/api/mcp/installations', 'POST', { repositoryUrl });
+  }
+
+  /** Lets FLUJO update an app, or install and build it again. */
+  async startInstallation(serverName: string, kind: AppInstallation['kind']): Promise<InstallationRefusal | undefined> {
+    const answer = await askInstallation(installationOf(serverName), 'POST', { kind });
+    return 'error' in answer ? answer : undefined;
+  }
+
+  /** Stops it, or puts away what it says after it ended. */
+  async endInstallation(serverName: string): Promise<InstallationRefusal | undefined> {
+    const answer = await askInstallation(installationOf(serverName), 'DELETE');
+    return 'error' in answer ? answer : undefined;
+  }
+
+  /** What the programs wrote after the first `from` bytes. */
+  async readInstallationLog(serverName: string, from: number): Promise<{ text: string; next: number } | undefined> {
+    try {
+      const response = await fetch(`${installationOf(serverName)}?from=${from}`);
+      return response.ok ? await response.json() as { text: string; next: number } : undefined;
+    } catch {
+      return undefined;
     }
   }
 

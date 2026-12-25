@@ -27,7 +27,8 @@ import { waitUntil } from '../helpers/waitFor';
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null, isLocked: async () => false }));
 
 const MB = 1024 ** 2;
-const host = globalThis as typeof globalThis & { __flujoBackupWork?: Map<string, { job: BackupJob; stop: AbortController; ended: Promise<void> }> };
+const host = globalThis as typeof globalThis & { __flujoLastingJobs?: Map<string, Map<string, { job: BackupJob; stop: AbortController; ended: Promise<void> }>> };
+const atWork = () => host.__flujoLastingJobs!.get('backups')!;
 
 describe('backups of any size', () => {
   let root: string;
@@ -42,7 +43,7 @@ describe('backups of any size', () => {
     keepLogsNextToChats();
   });
   afterEach(async () => {
-    for (const { stop, ended } of host.__flujoBackupWork?.values() ?? []) { stop.abort(); await ended; }
+    for (const { stop, ended } of atWork().values()) { stop.abort(); await ended; }
     jest.restoreAllMocks();
     process.env.FLUJO_DATA_DIR = before;
     await fs.rm(root, { recursive: true, force: true });
@@ -124,7 +125,7 @@ describe('backups of any size', () => {
     await waitUntil(async () => (await fs.readFile(journal, 'utf8').catch(() => '')).includes('run-resources/b-large'));
     expect((await list())[0]).toMatchObject({ state: 'running' });
 
-    const [work] = host.__flujoBackupWork!.values();
+    const [work] = atWork().values();
     work.stop.abort();
     await work.ended;
     const [small] = await runResourceFiles('a-small');
@@ -261,7 +262,7 @@ describe('backups of any size', () => {
     try {
       await addAndSave(newChat('shared'), [says('m-1')]);
       const { id } = await finished((await start({ selections: ['chatHistory'] })).id);
-      await host.__flujoBackupWork!.values().next().value?.ended;
+      await atWork().values().next().value?.ended;
       const record = path.join(path.dirname(archiveOf(id)), 'job.json');
       const worker = await captureRuntimeChildIdentity(other.pid!);
       await fs.writeFile(record, JSON.stringify({ ...JSON.parse(await fs.readFile(record, 'utf8')), state: 'running', worker }));
@@ -298,14 +299,14 @@ describe('backups of any size', () => {
       await reached(id, 'running');
     });
     await deleteWorkspace(workspace);
-    expect(host.__flujoBackupWork!.size).toBe(0);
+    expect(atWork().size).toBe(0);
     await expect(fs.access(getWorkspaceDataDir(workspace))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('starts once when it is asked twice at the same moment', async () => {
     await addAndSave(newChat('talk'), [says('m-1')]);
     const { id } = await finished((await start({ selections: ['chatHistory'] })).id);
-    await host.__flujoBackupWork!.values().next().value?.ended;
+    await atWork().values().next().value?.ended;
     const record = path.join(path.dirname(archiveOf(id)), 'job.json');
     await fs.writeFile(record, JSON.stringify({ ...JSON.parse(await fs.readFile(record, 'utf8')), state: 'failed' }));
     const read = fs.readFile.bind(fs) as (...args: unknown[]) => Promise<string>;
@@ -317,7 +318,7 @@ describe('backups of any size', () => {
       if (args[0] === record) { if (++reads === 2) goOn(); await bothRead; }
       return text;
     }) as never);
-    const starting = jest.spyOn(host.__flujoBackupWork!, 'set');
+    const starting = jest.spyOn(atWork(), 'set');
     await Promise.all([retryBackup(id), retryBackup(id)]);
     expect(starting).toHaveBeenCalledTimes(1);
     expect(await finished(id)).toMatchObject({ state: 'finished' });

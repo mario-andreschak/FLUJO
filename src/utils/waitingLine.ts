@@ -19,6 +19,8 @@ export interface WaitingLineSize {
   placesPerGroup?: () => number;
   /** How much all of them may use together, in the unit of `size`. */
   room?: () => number;
+  /** The work always comes to an end by itself, however long it takes. Then nobody goes ahead because nothing moved. */
+  alwaysEnds?: boolean;
 }
 
 export interface WaitRequest {
@@ -131,8 +133,8 @@ export class WaitingLine {
   }
 
   private takePlace(size: number, group: string | undefined, since: number): RoomShare {
-    const { places = onePerProcessor, placesPerGroup, room } = this.limits;
-    const moving = (workers: Workers) => workers.count > 0 && Date.now() - Math.max(since, workers.moved) < STANDSTILL_MS;
+    const { places = onePerProcessor, placesPerGroup, room, alwaysEnds } = this.limits;
+    const moving = (workers: Workers) => workers.count > 0 && (alwaysEnds || Date.now() - Math.max(since, workers.moved) < STANDSTILL_MS);
     if (moving(this.everybody) && (this.everybody.count >= places() || (room !== undefined && this.used + size > room()))) throw NO_PLACE;
     const inGroup = group === undefined ? undefined : this.groups.get(group);
     if (inGroup && placesPerGroup !== undefined && moving(inGroup) && inGroup.count >= placesPerGroup()) throw GROUP_FULL;

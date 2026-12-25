@@ -1,23 +1,65 @@
+import { spawn } from 'node:child_process';
 import fs from 'fs/promises';
 import path from 'path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { simpleGit } from 'simple-git';
+import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
+import { abortable } from '@/utils/abortable';
 import { normalizedRemoteUrl } from '@/utils/git/validation';
 import { getAppDir } from '@/utils/paths';
+import { untilProgramEnds, type ProgramWait } from '@/utils/process/untilProgramEnds';
 import { canonicalRealpath } from '@/utils/realpath';
 import { replaceFileWithRetry } from '@/utils/transientFileRetry';
+import { getWorkspaceDataDir, remapLegacyDefaultWorkspaceReference } from '@/utils/workspace';
 
-/** Git ends when nothing arrives any more. A long download that goes on says so all the time. */
-const gitIn = (baseDir?: string) => simpleGit({ ...(baseDir ? { baseDir } : {}), timeout: { block: 120_000 }, progress: () => undefined });
+const NOTHING_ARRIVES_MINUTES = 2;
+const LEFT_LOCK_MS = 2000;
+
+const gitIn = (baseDir: string) => simpleGit({ baseDir, timeout: { block: NOTHING_ARRIVES_MINUTES * 60_000 } });
+
+type GitWait = Pick<ProgramWait, 'signal' | 'onStarted'>;
+
+/** A download by Git. One that goes on says so all the time. When it is ended, all its programs are. */
+async function downloadWithGit(folder: string, args: string[], wait: GitWait): Promise<void> {
+  await assertHostAccess('github-install');
+  wait.signal?.throwIfAborted();
+  const git = spawn('git', args, { cwd: folder, env: process.env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
+  let said = '';
+  const code = await untilProgramEnds(git, 'git', { ...wait, quietMinutes: NOTHING_ARRIVES_MINUTES, onOutput: text => { said += text; } });
+  if (code === 0) return;
+  const isProgress = /%|, done\.$|^Cloning into/;
+  throw new Error(said.split(/[\r\n]+/).filter(line => line.trim() && !isProgress.test(line.trim())).join('\n') || `git (exit code ${code})`);
+}
+
+/**
+ * A Git that was cut off leaves its lock files, and every later one refuses to work because of them. One that somebody
+ * else runs in the folder right now changes or removes its own meanwhile.
+ */
+async function removeLeftLocks(repoRoot: string): Promise<void> {
+  const gitDir = path.resolve(repoRoot, (await gitIn(repoRoot).revparse(['--git-dir'])).trim());
+  const locks = (await fs.readdir(gitDir)).filter(name => name.endsWith('.lock')).map(name => path.join(gitDir, name));
+  const changedAt = (lock: string) => fs.stat(lock).then(({ mtimeMs }) => mtimeMs, () => undefined);
+  await Promise.all(locks.map(async lock => {
+    const before = await changedAt(lock);
+    await delay(LEFT_LOCK_MS);
+    if (await changedAt(lock) === before) await fs.rm(lock, { force: true, maxRetries: 5, retryDelay: 200 });
+  }));
+}
 
 const turns = new Map<string, Promise<unknown>>();
 
-/** Whatever changes the files of one folder goes one after the other. */
-function inTurn<Result>(folder: string, work: () => Promise<Result>): Promise<Result> {
-  const result = (turns.get(folder) ?? Promise.resolve()).then(work);
+/** Whatever changes the files of one folder goes one after the other. Who waits for its turn can leave. */
+export function inTurn<Result>(folder: string, work: () => Promise<Result>, signal?: AbortSignal): Promise<Result> {
+  const myTurn = turns.get(folder) ?? Promise.resolve();
+  const result = myTurn.then(() => { signal?.throwIfAborted(); return work(); });
   const turn = result.catch(() => undefined).finally(() => { if (turns.get(folder) === turn) turns.delete(folder); });
   turns.set(folder, turn);
-  return result;
+  return abortable(myTurn, signal).then(() => result);
 }
+
+/** Where the folder in the settings of an app is on this computer. */
+export const placeOfFolder = async (rootPath: string): Promise<string> =>
+  path.resolve(getWorkspaceDataDir(), await remapLegacyDefaultWorkspaceReference(rootPath, 'mcp-servers'));
 
 /**
  * The repository a folder belongs to, looked for upward as Git does it: an app can stand in a folder of a repository
@@ -48,27 +90,40 @@ export interface RepositoryUpdate {
 /** What FLUJO brought last. Commits after it are the person's. */
 const BROUGHT = 'refs/flujo/brought';
 
-async function update(repoRoot: string, tag?: string): Promise<RepositoryUpdate> {
+const isOnlyHere = async (git: ReturnType<typeof gitIn>): Promise<boolean> =>
+  (await git.raw(['rev-list', '--max-count=1', 'HEAD', '--not', '--remotes', '--tags', '--glob=refs/flujo/*'])).trim() !== '';
+
+/** Gets the newest state of the branch a repository is on, and changes no file of it. */
+export async function downloadNews(repoRoot: string, { tag, ...wait }: { tag?: string } & GitWait = {}): Promise<string> {
+  const git = gitIn(repoRoot);
+  await removeLeftLocks(repoRoot);
+  const branch = (await git.revparse(['--abbrev-ref', 'HEAD'])).trim() || 'HEAD';
+  // The news know nothing of the state before them, which would look like the person's own work then.
+  if (!await isOnlyHere(git)) await git.raw(['update-ref', BROUGHT, 'HEAD']);
+  // Downloads are shallow, where a plain `git pull` misbehaves.
+  await downloadWithGit(repoRoot, ['fetch', '--progress', '--depth', '1', '--', 'origin', branch === 'HEAD' && tag ? tag : branch], wait);
+  return (await git.revparse(['FETCH_HEAD'])).trim();
+}
+
+/**
+ * Puts downloaded news in place. Files Git does not know, like .env, stay. What the person changed in the others, or
+ * committed, is kept in the branch `keptAs`.
+ */
+export async function putNewsInPlace(repoRoot: string, news: string): Promise<RepositoryUpdate> {
+  await removeLeftLocks(repoRoot);
   const git = gitIn(repoRoot);
   const oldSha = (await git.revparse(['HEAD'])).trim();
-  const branch = (await git.revparse(['--abbrev-ref', 'HEAD'])).trim() || 'HEAD';
-  const ownCommits = (await git.raw(['rev-list', '--max-count=1', 'HEAD', '--not', '--remotes', '--tags', '--glob=refs/flujo/*'])).trim();
-  // Downloads are shallow, where a plain `git pull` misbehaves.
-  await git.raw(['fetch', '--depth', '1', 'origin', branch === 'HEAD' && tag ? tag : branch]);
-  const ownWork = (await git.raw(['stash', 'create'])).trim() || (ownCommits && oldSha);
+  const ownWork = (await git.raw(['stash', 'create'])).trim() || (await isOnlyHere(git) ? oldSha : '');
   const keptAs = ownWork ? `before-update-${ownWork.slice(0, 10)}` : undefined;
   if (keptAs) await git.raw(['branch', '--force', keptAs, ownWork]);
-  await git.raw(['reset', '--hard', 'FETCH_HEAD']);
+  await git.raw(['reset', '--hard', news]);
   await git.raw(['update-ref', BROUGHT, 'HEAD']);
   return { oldSha, newSha: (await git.revparse(['HEAD'])).trim(), keptAs };
 }
 
-/**
- * Brings a downloaded repository to the newest state of the branch it is on. Files Git does not know, like .env, stay.
- * What the person changed in the others, or committed, is kept in the branch `keptAs`.
- */
+/** Brings a downloaded repository to the newest state of the branch it is on. */
 export const bringUpToDate = async (repoRoot: string): Promise<RepositoryUpdate> =>
-  inTurn(await canonicalRealpath(repoRoot), () => update(repoRoot));
+  inTurn(await canonicalRealpath(repoRoot), async () => putNewsInPlace(repoRoot, await downloadNews(repoRoot)));
 
 /** Whether a folder holds this repository, on the branch that is wanted. Without one that is its main branch. */
 async function holds(repoRoot: string, repoUrl: string, branch?: string): Promise<boolean> {
@@ -82,38 +137,45 @@ async function holds(repoRoot: string, repoUrl: string, branch?: string): Promis
 
 interface Download {
   folder: string;
-  keptAs?: string;
+  /** The repository was there already. This is its newest state, which is not in place yet. */
+  news?: string;
 }
 
 /** Nothing when the folder holds another repository. */
-async function downloadInto(folder: string, repoUrl: string, branch?: string): Promise<Download | undefined> {
+async function downloadInto(folder: string, repoUrl: string, branch: string | undefined, wait: GitWait): Promise<Download | undefined> {
   const here = await canonicalRealpath(folder).catch(() => undefined);
   if (here) {
     const repoRoot = await resolveRepoRoot(here);
     const isRepository = repoRoot !== null && await canonicalRealpath(repoRoot) === here && !isFlujoAppRepo(repoRoot);
     const hasCommit = isRepository && await gitIn(here).revparse(['HEAD']).then(() => true, () => false);
-    if (hasCommit) return await holds(here, repoUrl, branch) ? { folder, keptAs: (await update(here, branch)).keptAs } : undefined;
+    if (hasCommit) return await holds(here, repoUrl, branch) ? { folder, news: await downloadNews(here, { tag: branch, ...wait }) } : undefined;
     const hasFiles = (await fs.readdir(here)).some(name => name !== '.git');
     if (hasFiles) return { folder };
   }
   const unfinished = `${folder}.unfinished`;
-  await fs.rm(unfinished, { recursive: true, force: true });
-  await gitIn().clone(repoUrl, unfinished, { '--depth': 1, ...(branch ? { '--branch': branch } : {}) });
+  const removeUnfinished = () => fs.rm(unfinished, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await removeUnfinished();
+  try {
+    await downloadWithGit(path.dirname(folder), ['clone', '--progress', '--depth', '1', ...(branch ? ['--branch', branch] : []), '--', repoUrl, unfinished], wait);
+  } catch (error) {
+    await removeUnfinished().catch(() => undefined);
+    throw error;
+  }
   await fs.rm(folder, { recursive: true, force: true });
   await replaceFileWithRetry(unfinished, folder, { label: 'finish the download of an app' });
   return { folder };
 }
 
 /**
- * Downloads a repository, or brings the one downloaded earlier to its newest state. A folder that somebody filled
+ * Downloads a repository, or only the newest state of the one that was downloaded earlier. A folder that somebody filled
  * otherwise stays as it is. When another repository is in the wanted folder, the next free one is taken.
  */
-export async function downloadRepository(repoUrl: string, wanted: string, branch?: string): Promise<Download> {
+export async function downloadRepository(repoUrl: string, wanted: string, branch?: string, wait: GitWait = {}): Promise<Download> {
   await fs.mkdir(path.dirname(wanted), { recursive: true });
   const parent = await canonicalRealpath(path.dirname(wanted));
   for (let number = 1; ; number += 1) {
     const folder = number === 1 ? wanted : `${wanted}-${number}`;
-    const download = await inTurn(path.join(parent, path.basename(folder)), () => downloadInto(folder, repoUrl, branch));
+    const download = await inTurn(path.join(parent, path.basename(folder)), () => downloadInto(folder, repoUrl, branch, wait), wait.signal);
     if (download) return download;
   }
 }
