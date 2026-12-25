@@ -2,7 +2,7 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { REVEAL_SECRETS_ACTION, decideWorkspaceAccess } from './access';
 import { currentAccountPrincipal } from './context';
 import { denialResponse } from './requestAccess';
-import { loadEnabledAccounts } from './store';
+import { loadAccountsState, loadEnabledAccounts } from './store';
 
 /**
  * Workspace `admin` steps that a route only recognises from its body or query
@@ -24,4 +24,10 @@ export async function workspaceAdminStepRefused(now = Date.now()): Promise<Respo
   const workspace = getCurrentWorkspace();
   const decision = decideWorkspaceAccess(accounts, principal, workspace, REVEAL_SECRETS_ACTION, now);
   return decision.allowed ? null : denialResponse(decision.denial, workspace);
+}
+
+/** Whether the person at work may see the stored keys of this workspace. Work without a person may not. */
+export async function maySeeStoredKeys(): Promise<boolean> {
+  if ((await loadAccountsState()).mode !== 'on') return true;
+  return currentAccountPrincipal() !== undefined && await workspaceAdminStepRefused() === null;
 }

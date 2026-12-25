@@ -62,6 +62,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/encryption/secure': 'workspace',
   '/api/encryption/system-key': 'admin', // the recovery key opens every workspace of the installation
   '/api/env': 'workspace',
+  '/api/env/places': 'workspace',
   '/api/factory-observatory': 'admin', // installation-wide FACTORY connection
   '/api/factory-observatory/fleets': 'admin', // the swarm fleets' connection and controls (#1817)
   '/api/fleet': 'admin', // the Fleet page: every machine linked with this installation (#1883)
@@ -446,6 +447,7 @@ export const WORKSPACE_ADMIN_STEPS: ReadonlyArray<{ readonly route: RoutePattern
   { route: '/api/backups/[backupId]/file', step: 'GET (the backup holds everything of the workspace)' },
   { route: '/api/encryption/secure', step: 'POST with action initialize or change_password (sets the workspace password; initialize_default never replaces a setup and stays open)' },
   { route: '/api/env', step: 'GET with includeSecrets=true (shows stored secrets in plain text)' },
+  { route: '/api/env/places', step: 'PUT (says that a shared value may go to a new place)' },
   { route: '/api/storage', step: 'POST and DELETE of the settings when that changes folder access, model access or network access (settingsReach.ts); every other setting stays open to editors' },
   { route: '/api/workspaces', step: 'PATCH and DELETE (rename or delete the named workspace)' },
 ]);

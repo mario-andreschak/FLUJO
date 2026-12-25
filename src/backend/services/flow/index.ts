@@ -49,6 +49,7 @@ import {
   readStoredFlow,
   withFlowMutationLock,
 } from './personaOwnedFlows';
+import { placesChosen } from '@/backend/services/sharedValues/agreedPlaces';
 
 export type { FlowExecutionSnapshot } from './executionSnapshot';
 
@@ -572,6 +573,7 @@ export class FlowService { // Add export keyword here
       // (FlowExecutor → PocketflowEngine → this flowService).
       await this.invalidateExecutionCache(flow.id);
       // The agents made for a new Persona belong to it, and so does the note about them.
+      await placesChosen({ others: [previous] }, { others: [flow] });
       if (previous || !flow.personaOwnership) await noteItemSave('agent', { itemId: flow.id, name: flow.name, before: previous, after: flow });
 
       log.info(`Flow ${flow.id} saved successfully`);

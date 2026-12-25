@@ -170,13 +170,13 @@ describe('resolveGlobalVars honours the server unlock state', () => {
     });
 
     // Unlocked: resolves to the plaintext.
-    const resolved = await resolve.resolveGlobalVars('${global:MY_SECRET}');
+    const resolved = await resolve.resolveGlobalVars('${global:MY_SECRET}', 'compared-here');
     expect(resolved).toBe('super-secret-key');
 
     // Locked: must NOT leak plaintext or emit DEFAULT-DEK garbage. The resolver
     // catches the locked error and keeps the unresolved reference.
     session.lockServer();
-    const lockedResult = await resolve.resolveGlobalVars('${global:MY_SECRET}');
+    const lockedResult = await resolve.resolveGlobalVars('${global:MY_SECRET}', 'compared-here');
     expect(lockedResult).not.toBe('super-secret-key');
     expect(lockedResult).toBe('${global:MY_SECRET}');
   });

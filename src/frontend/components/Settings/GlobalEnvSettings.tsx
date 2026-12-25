@@ -7,6 +7,7 @@ import {
 } from '@mui/material';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import EnvEditor, { type EnvChanges } from '../mcp/MCPEnvManager/EnvEditor';
+import WaitingValues from '@/frontend/components/shared/values/WaitingValues';
 import { MASKED_STRING } from '@/shared/types/constants';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isRefusal, useRefusalWords } from '@/frontend/hooks/useRefusalWords';
@@ -48,6 +49,7 @@ export default function GlobalEnvSettings() {
 
   return (
     <Box sx={{ width: '100%' }}>
+      <WaitingValues showsRefused />
       {message && (
         <Alert severity={message.type} sx={{ mb: 2 }}>
           {message.text}

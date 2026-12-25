@@ -12,6 +12,7 @@ import { supportsEmbeddings, EmbeddingCapabilityError, type EmbeddingInput, type
 import { createLogger } from '@/utils/logger';
 import { resolveAndDecryptApiKey } from './encryption';
 import { createOpenAIClient } from './openaiClient';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 const log = createLogger('backend/services/model/embeddings');
 
@@ -42,7 +43,7 @@ export class EmbeddingProvider {
     }
 
     // Resolve and decrypt the API key
-    const apiKey = await resolveAndDecryptApiKey(model.ApiKey);
+    const apiKey = await resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
     if (!apiKey) {
       throw new Error(`No API key configured for embedding model '${model.name}'`);
     }

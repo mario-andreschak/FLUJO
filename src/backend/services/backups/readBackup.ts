@@ -30,6 +30,10 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
 import { readChatFile } from './chatFile';
 import { APPS_FOLDER, BACKUP_INFO, BACKUP_VERSION, BackupFileError, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isDiskFull, isRecord } from './layout';
 import { LeftOutList } from './leftOut';
+import { loadServerConfigs } from '../mcp/config';
+import { loadStoredModels } from '../model/storedModels';
+import { placesChosen } from '../sharedValues/agreedPlaces';
+import type { SavedThings } from '../sharedValues/usedPlaces';
 
 const log = createLogger('backend/services/backups');
 const RUN_RESOURCE_KINDS: ReadonlySet<unknown> = new Set<RunResourceEntry['kind']>(['text', 'image', 'audio', 'blob', 'link']);
@@ -173,6 +177,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     await onEntry?.({ entry, selection, restored: count });
   };
 
+  const broughtBack: SavedThings = {};
   const restoreStored = async (selection: string, key: StorageKey, data: unknown): Promise<number> => {
     const result = results[selection];
     const leaveToHostAccess = (names: string[], reason: LeftOutReason) => {
@@ -185,6 +190,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       const flows = data.filter((flow): flow is Flow => isRecord(flow));
       result.failed += data.length - flows.length;
       const answers = await flowService.restoreFlows(flows);
+      broughtBack.others = flows;
       const refused = answers.filter(({ success }) => !success);
       result.failed += refused.length;
       for (const { error } of refused) log.warn('A flow was not restored', { error });
@@ -195,9 +201,14 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     if (key === StorageKey.MCP_SERVERS) {
       const { keptAsIs } = await restoreServerConfigs(data);
       leaveToHostAccess(keptAsIs, 'host-access');
+      const apps = await loadServerConfigs();
+      broughtBack.apps = Array.isArray(apps) ? apps : [];
     } else if (key === StorageKey.CHAT_HISTORY) {
       await saveItem(key, await historyBesideAgentMemory(data, newId));
-    } else if (key === StorageKey.MODELS) await withModelCatalogEdit(() => saveItem(key, data));
+    } else if (key === StorageKey.MODELS) {
+      await withModelCatalogEdit(() => saveItem(key, data));
+      broughtBack.models = (await loadStoredModels()).models;
+    }
     else if (key === StorageKey.GLOBAL_ENV_VARS) {
       const { values, keptAsIs } = await restoredSharedValues(await loadItem(key, {}), data);
       await saveItem(key, values);
@@ -217,6 +228,8 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     catch (error) { failed(selection, '', error); }
     progress(member.size);
   }
+
+  await placesChosen({}, broughtBack);
 
   const filesOfChats = new Map<string, StoredZipMember[]>();
   for (const member of wanted) {

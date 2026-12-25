@@ -40,6 +40,7 @@ import {
   updatePersonaAppGrant,
   updatePersonaWithinRuntimeLock,
 } from './store';
+import { placesChosen } from '@/backend/services/sharedValues/agreedPlaces';
 
 async function requireWritablePersona(personaId: string): Promise<Persona> {
   const persona = await getPersona(personaId);
@@ -139,6 +140,7 @@ export async function grantPersonaAppAccess(
       createdAt: now,
       updatedAt: now,
     }));
+    await placesChosen({}, { others: [grant] });
     await syncPersonaSelection(persona, input.mcpServerName, true, lock);
     return grant;
   });
@@ -154,6 +156,7 @@ async function changeGrant(
   });
   if (isSame(appChoiceOf(grant), appChoiceOf(updated))) return grant;
   await keepAppVersion(persona, grant, updated);
+  await placesChosen({ others: [grant] }, { others: [updated] });
   return updatePersonaAppGrant(updated);
 }
 
@@ -218,6 +221,7 @@ export async function replacePersonaAppAccess(
     try {
       if (present) await updatePersonaAppGrant(replacement);
       else await createPersonaAppGrant(replacement);
+      await placesChosen({ others: [grant, present] }, { others: [replacement] });
       const currentRefs = Array.from(new Set(
         persona.composition?.appRefs ?? (
           await listPersonaAppGrants(personaId)

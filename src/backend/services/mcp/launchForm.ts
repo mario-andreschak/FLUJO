@@ -16,7 +16,7 @@ import type { SharedValues } from '@/backend/utils/resolveGlobalVars';
  */
 export async function launchForm(config: MCPServerConfig, sharedValues?: SharedValues): Promise<MCPServerConfig> {
   const { resolveConfigHeaders } = await import('./connection');
-  return resolveConfigHeaders(config, sharedValues);
+  return resolveConfigHeaders(config, sharedValues, 'compared-here');
 }
 
 export async function stdioLaunchForm(config: MCPStdioConfig, sharedValues?: SharedValues): Promise<MCPStdioConfig> {

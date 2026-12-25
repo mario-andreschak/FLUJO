@@ -18,6 +18,7 @@ const TOPIC_OF_COLLECTION = new Map<string, ChangeTopic>([
   [StorageKey.MODELS, 'models'],
   [StorageKey.PENDING_APPROVALS, 'automations'],
   [StorageKey.PLANNED_EXECUTIONS, 'automations'],
+  [StorageKey.SHARED_VALUE_PLACES, 'values'],
   [WORKSPACE_METADATA_FILE, 'projects'],
   ...Object.values(ENDURING_AGENT_COLLECTIONS).map((collection): [string, ChangeTopic] => [collection, 'personas']),
 ]);

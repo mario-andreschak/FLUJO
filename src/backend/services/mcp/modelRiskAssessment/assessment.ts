@@ -6,6 +6,7 @@ import { resolveAndDecryptApiKey } from '@/backend/services/model/encryption';
 import { supportsMcpModelRiskAssessment, type McpModelRiskAssessment, type McpModelRiskEvidence } from '@/shared/mcpModelRiskAssessment';
 import type { Model } from '@/shared/types/model';
 import { fetchGithubRiskEvidence } from './githubEvidence';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 export const ASSESSMENT_LIMITS = { evidenceMs: 30_000, modelMs: 45_000, overallMs: 90_000, inputBytes: 64 * 1024, outputBytes: 12 * 1024, outputTokens: 2048 } as const;
 const jobs = globalThis as typeof globalThis & { __flujoMcpModelRiskJob?: symbol };
@@ -68,7 +69,7 @@ export async function assessMcpGithubRisk(repositoryUrl: string, modelId: string
     // Resolve before sending any repository data to the provider. Failed bindings
     // cannot select host login, a different model or an alternate provider.
     stage = 'credentials';
-    const apiKey = await resolveAndDecryptApiKey(model.ApiKey);
+    const apiKey = await resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
     signal.throwIfAborted();
     if (!apiKey) return { status: 'unavailable', reason: 'credentials', model: selected };
 

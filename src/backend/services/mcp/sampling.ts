@@ -15,6 +15,7 @@ import { normalizeMaxTokens } from '@/shared/types/model';
 import { resolveModelAdapter, supportsLocalModelAuth, getModelConfigurationCapabilities } from '@/shared/types/model/provider';
 
 import { registerTaskInputHandler, assertTaskInputCurrent, type TaskInputOptions } from './taskInputHandlers';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 const log = createLogger('backend/services/mcp/sampling');
 
@@ -132,7 +133,7 @@ export function createSamplingHandler(
       throw new McpError(ErrorCode.InvalidRequest, refusal.message, { code: refusal.code });
     }
     if (!getModelConfigurationCapabilities(model.provider, model.adapter, model.name).maxOutputTokens) throw noOutputLimit();
-    const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey);
+    const resolvedKey = await modelService.resolveAndDecryptApiKey(model.ApiKey, placeOfModel(model));
     await assertTaskInputCurrent(options);
     const apiKey = resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
     if (apiKey === null) {

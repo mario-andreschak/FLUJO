@@ -3,6 +3,7 @@ import { StorageKey } from '@/shared/types/storage';
 import type { AvatarVoiceChoice } from '@/shared/types/avatar';
 import { modelService } from '@/backend/services/model';
 import { resolveAndDecryptApiKey } from '@/backend/services/model/encryption';
+import { placeOfModel } from '@/backend/services/sharedValues/places';
 
 /** Every model that shared the chosen key, so the choice outlives the deletion of one of them. */
 interface VoicePreference { modelIds: string[] }
@@ -11,11 +12,14 @@ function administratorKey(): string {
   return process.env.FLUJO_AVATAR_OPENROUTER_KEY || process.env.OPENROUTER_API_KEY || '';
 }
 
+/** The voice speaks with OpenRouter itself, whatever address the AI has. */
+const OPENROUTER = { provider: 'openrouter', adapter: 'openrouter-agent' } as const;
+
 async function openRouterModels() {
   const found: Array<{ key: string; modelId: string; label: string }> = [];
   for (const model of await modelService.loadModels()) {
     if (model.provider !== 'openrouter' || !model.ApiKey) continue;
-    const key = await resolveAndDecryptApiKey(model.ApiKey);
+    const key = await resolveAndDecryptApiKey(model.ApiKey, placeOfModel({ ...OPENROUTER, name: model.displayName || model.name })).catch(() => null);
     if (key) found.push({ key, modelId: model.id, label: model.displayName || model.name });
   }
   return found;

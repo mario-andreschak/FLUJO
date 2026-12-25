@@ -3,6 +3,7 @@
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { refusalInWords } from '@/frontend/utils/mcpRefusalText';
 import type { ChatProblem } from '../store';
 import styles from './Trouble.module.css';
 
@@ -16,7 +17,7 @@ export function Trouble({ problem, onAgain }: { problem: ChatProblem | undefined
       {problem.detail && (
         <details>
           <summary>{t('chat.page.errorDetails')}</summary>
-          {problem.detail}
+          {refusalInWords(problem.detail, t) ?? problem.detail}
         </details>
       )}
       {onAgain && <QuietButton className={styles.again} onClick={onAgain}>{t('chat.talk.tryAgain')}</QuietButton>}

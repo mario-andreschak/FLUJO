@@ -3,6 +3,7 @@ import type { MCPEncryptedOAuthValue, MCPStreamableConfig } from '@/shared/types
 import { encryptWithPassword, decryptWithPassword, isEncryptionLocked } from '@/utils/encryption/secure';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { resolveAndDecryptApiKey } from '@/backend/utils/resolveGlobalVars';
+import { placeOfSignIn } from '@/backend/services/sharedValues/places';
 
 export type OAuthCredentialKind = 'tokens' | 'client' | 'verifier';
 type Kind = OAuthCredentialKind;
@@ -61,10 +62,10 @@ function envelope(value: unknown): boolean {
     || (Object.hasOwn(value, 'format') && Object.hasOwn(value, 'ciphertext') && Object.keys(value).length === 2));
 }
 
-async function readLegacySecret(value: string): Promise<string> {
+async function readLegacySecret(value: string, config: MCPStreamableConfig): Promise<string> {
   if (!value.startsWith('encrypted:') && !value.startsWith('encrypted_failed:') && !value.includes('${global:')) return value;
   try {
-    const plaintext = await resolveAndDecryptApiKey(value);
+    const plaintext = await resolveAndDecryptApiKey(value, placeOfSignIn(config));
     if (!plaintext || plaintext === '********' || plaintext.startsWith('encrypted:') || plaintext.includes('${global:')) throw failure();
     return plaintext;
   } catch { throw failure(); }
@@ -106,7 +107,7 @@ export async function readOAuthTokens(config: MCPStreamableConfig): Promise<OAut
   const tokens = { ...value as OAuthTokens };
   if (!envelope(config.oauthTokens)) {
     for (const field of ['access_token', 'refresh_token', 'id_token'] as const) {
-      if (typeof tokens[field] === 'string') tokens[field] = await readLegacySecret(tokens[field]);
+      if (typeof tokens[field] === 'string') tokens[field] = await readLegacySecret(tokens[field], config);
     }
   }
   return tokens;
@@ -118,7 +119,7 @@ export async function readOAuthClientInformation(config: MCPStreamableConfig): P
   validate('client', value);
   const client = { ...value as OAuthClientInformation };
   if (!envelope(config.oauthClientInformation) && client.client_secret !== undefined) {
-    client.client_secret = await readLegacySecret(client.client_secret);
+    client.client_secret = await readLegacySecret(client.client_secret, config);
   }
   return client;
 }
@@ -133,5 +134,5 @@ export async function leaveOutUnreadableSignIn(config: MCPStreamableConfig): Pro
 export async function readOAuthCodeVerifier(config: MCPStreamableConfig): Promise<string> {
   const value = await read('verifier', config.oauthCodeVerifier);
   validate('verifier', value);
-  return envelope(config.oauthCodeVerifier) ? value as string : readLegacySecret(value as string);
+  return envelope(config.oauthCodeVerifier) ? value as string : readLegacySecret(value as string, config);
 }

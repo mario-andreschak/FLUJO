@@ -13,6 +13,7 @@ import { createLogger } from '@/utils/logger';
 import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
 import { HostAccessRequiredError } from '@/backend/services/accounts/hostAccess';
 import { appsKeepingSharedValues } from '@/backend/services/mcp/launchChange';
+import { valuesChanged } from '@/backend/services/sharedValues/agreedPlaces';
 import { v4 } from 'uuid';
 import { readJsonBody } from '@/utils/http/jsonBody';
 const uuidv4 = v4;
@@ -45,12 +46,19 @@ async function encryptSecretForStorage(value: string): Promise<string> {
 }
 
 /** A value a local app starts with is changed only by who may change that app. */
-async function saveSharedValues(before: Record<string, EnvVarWithMetadata>, after: Record<string, EnvVarWithMetadata>): Promise<NextResponse> {
+async function saveSharedValues(
+  before: Record<string, EnvVarWithMetadata>, after: Record<string, EnvVarWithMetadata>, renamed: ReadonlyMap<string, string> = new Map(),
+): Promise<NextResponse> {
   const apps = await appsKeepingSharedValues(before, after);
   if (apps.length > 0) {
     const { code, status } = new HostAccessRequiredError('local-mcp-server-launch');
     return NextResponse.json({ error: `These apps start with a value you wanted to change: ${apps.join(', ')}. Only someone who may use the computer FLUJO runs on may change it.`, code, apps }, { status });
   }
+  await valuesChanged({
+    typed: Object.keys(after).filter(name => after[name].value !== before[name]?.value),
+    renamed,
+    removed: Object.keys(before).filter(name => !Object.hasOwn(after, name)),
+  });
   await saveItem(StorageKey.GLOBAL_ENV_VARS, after);
   return NextResponse.json({ success: true });
 }
@@ -331,6 +339,7 @@ async function POST_handler(req: NextRequest) {
       // Process each variable
       const varsToStore: Record<string, EnvVarWithMetadata> = { ...envVars };
       const renamedFrom = renamesFrom(renames, variables);
+      const kept = new Map<string, string>();
       
       for (const [varKey, varData] of Object.entries(variables)) {
         const varRecord = varData && typeof varData === 'object'
@@ -366,6 +375,7 @@ async function POST_handler(req: NextRequest) {
           }
           const stillSecret = isSecret || original.metadata?.isSecret === true || original.value.startsWith('encrypted');
           varsToStore[varKey] = { ...original, metadata: { isSecret: stillSecret } };
+          kept.set(varKey, oldKey);
           continue;
         }
 
@@ -396,7 +406,7 @@ async function POST_handler(req: NextRequest) {
       }
 
       // Save the updated environment variables
-      return await saveSharedValues(envVars, varsToStore);
+      return await saveSharedValues(envVars, varsToStore, kept);
     } else if (action === 'delete') {
       log.debug(`Deleting env var: ${key} [${requestId}]`);
       // Delete an environment variable

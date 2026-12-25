@@ -34,7 +34,7 @@ live.each(['codex', 'openrouter'] as const)('continues through an oversized tool
       const saved = models.find(model => model.name === 'openrouter/free' && model.provider === 'openrouter');
       if (!saved || new URL(saved.baseUrl!).origin !== 'https://openrouter.ai') throw new Error('Approved Free connection unavailable');
       process.env.FLUJO_DATA_DIR = source;
-      key = await modelService.resolveAndDecryptApiKey(saved.ApiKey) || '';
+      key = await modelService.resolveAndDecryptApiKey(saved.ApiKey, 'compared-here') || '';
       if (!key) throw new Error('Approved Free credential unavailable');
       model = { ...saved, id: 'live-openrouter', name: 'openrouter/free', adapter: 'openai-responses',
         contextWindow: 32_768, maxTokens: 4_000, fallbackPolicy: undefined, ApiKey: key };

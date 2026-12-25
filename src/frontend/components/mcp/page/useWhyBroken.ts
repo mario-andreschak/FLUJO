@@ -18,7 +18,7 @@ const CLOSED_AT_ONCE = /Connection closed|-32000/;
 export function useWhyBroken() {
   const { t } = useI18n();
   const sentence = (app: AppConfig, { reason, output, errorCode }: Extract<AppState, { kind: 'broken' }>): string => {
-    const refusal = mcpRefusalText({ errorCode }, t);
+    const refusal = mcpRefusalText({ errorCode, error: reason }, t);
     if (refusal) return refusal;
     if (errorCode === 'stopped') return t('apps.broken.stopped');
     if (errorCode === 'sign_in_check') return t('apps.broken.signInCheck');

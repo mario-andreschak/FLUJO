@@ -61,9 +61,9 @@ export function envRoots(envVarNames: string | string[]): string[] | null {
  * paths resolve against the FLUJO data directory — the same posture the tools
  * themselves use for relative user paths. Returns null for blank/invalid input.
  */
-async function resolveRootToPath(entry: string, dataDir: string): Promise<string | null> {
-  const { resolveGlobalVars } = await import('@/backend/utils/resolveGlobalVars');
-  const resolved = ((await resolveGlobalVars(entry)) as string).trim();
+async function resolveRootToPath(entry: string, dataDir: string, serverName: string): Promise<string | null> {
+  const { folderForApp } = await import('@/backend/services/mcp/valueForServer');
+  const resolved = (await folderForApp(entry, serverName)).trim();
   if (!resolved) return null;
   if (resolved.startsWith('file://')) {
     try {
@@ -134,7 +134,7 @@ export async function loadEffectiveRoots(
           })()
         : getNodeRoots(serverName);
     for (const raw of nodeRawRoots) {
-      const resolved = await resolveRootToPath(raw, dataDir);
+      const resolved = await resolveRootToPath(raw, dataDir, serverName);
       if (resolved) candidates.push(resolved);
     }
   } catch (err) {

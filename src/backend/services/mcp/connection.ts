@@ -77,7 +77,7 @@ import {
   registerElicitationHandler,
   elicitationConfigKey,
 } from "./elicitation";
-import { resolveAndDecryptApiKey, type SharedValues } from "@/backend/utils/resolveGlobalVars";
+import { resolveAndDecryptApiKey, type GoesTo, type SharedValues } from "@/backend/utils/resolveGlobalVars";
 import { isMaskedHeaderValue } from "@/utils/mcp/headers";
 import {
   isMcpEnvironmentName,
@@ -102,6 +102,7 @@ import {
   GOAL_ENDURANCE_FIXTURE_TOKEN_ENV,
   resolveGoalEnduranceFixtureToken,
 } from './goalEnduranceFixtureEnvironment';
+import { placeOfApp } from '@/backend/services/sharedValues/places';
 
 interface ClientWithProtectedFingerprint {
   __flujoProtectedConfigFingerprint?: string;
@@ -300,6 +301,7 @@ const log = createLogger("backend/services/mcp/connection");
 export async function resolveConfigHeaders(
   config: MCPServerConfig,
   sharedValues?: SharedValues,
+  to: GoesTo = placeOfApp(config),
 ): Promise<MCPServerConfig> {
   let resolvedConfig = config;
 
@@ -313,7 +315,7 @@ export async function resolveConfigHeaders(
       if (!isMcpEnvironmentName(key)) continue;
       const value = ownMcpStringValue(raw);
       if (!value || isMaskedHeaderValue(value)) continue;
-      const out = await resolveAndDecryptApiKey(value, 0, sharedValues);
+      const out = await resolveAndDecryptApiKey(value, to, sharedValues);
       if (out) resolvedEnv.set(key, out);
     }
     resolvedConfig = { ...resolvedConfig, env: mcpStringDataRecord(resolvedEnv) } as MCPServerConfig;
@@ -335,7 +337,7 @@ export async function resolveConfigHeaders(
     // point; any value still masked here (e.g. a masked secret with no stored counterpart)
     // must be dropped so the remote server can't reject it as "badly formatted".
     if (isMaskedHeaderValue(value)) continue;
-    const out = await resolveAndDecryptApiKey(value, 0, sharedValues);
+    const out = await resolveAndDecryptApiKey(value, to, sharedValues);
     if (out) {
       resolved.set(key, out);
     }

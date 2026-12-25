@@ -10,7 +10,7 @@ import { CutText } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useDuration } from '@/frontend/hooks/useDuration';
-import { appThatNeedsRight } from '@/shared/types/mcp/appUse';
+import { refusalInWords } from '@/frontend/utils/mcpRefusalText';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { GapMark } from './GapMark';
 import { useTalk } from './talkContext';
@@ -45,7 +45,7 @@ const StepRow = memo(function StepRow({ step }: { step: TalkStep }) {
   const id = `step:${step.id}`;
   const canOpen = step.helpers.length > 0 || renderStep !== undefined;
   const isOpen = canOpen && unfolded.has(id);
-  const app = step.state === 'failed' ? appThatNeedsRight(step.result ? textOf(step.result) : '') : undefined;
+  const refusal = step.state === 'failed' && step.result ? refusalInWords(textOf(step.result), t) : undefined;
   const { key, values } = stepLineOf({ ...step, helperName: step.helpers[0]?.name }, folder);
   const line = (
     <>
@@ -65,7 +65,7 @@ const StepRow = memo(function StepRow({ step }: { step: TalkStep }) {
       {canOpen
         ? <button type="button" className={className} aria-expanded={isOpen} onClick={() => onUnfold(id, !isOpen)}>{line}</button>
         : <div className={className}>{line}</div>}
-      {app !== undefined && <p className={styles.helperName}>{t('mcp.refused.needsRight')}</p>}
+      {refusal && <p className={styles.helperName}>{refusal}</p>}
       {isOpen && (
         <div className={styles.inside}>
           {step.helpers.map(helper => (

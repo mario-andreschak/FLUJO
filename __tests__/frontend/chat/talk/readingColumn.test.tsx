@@ -7,6 +7,7 @@ import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import type { OwnMessage } from '@/frontend/chat/store';
 import type { Matter } from '@/shared/types/chatPage';
 import { needsRightText } from '@/shared/types/mcp/appUse';
+import { valueWaitsText } from '@/shared/types/valuePlaces';
 import { answers, asks, calls, pagesOf, results } from './talkFixtures';
 
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
@@ -142,6 +143,12 @@ describe('ReadingColumn', () => {
     show({ unfolded: new Set(['1']), pages: pagesOf([asks('1'), calls('2', 'a', 'bash__run'), results('3', 'a', `Error: ${needsRightText('bash')}`), answers('4', 'I went on without it.')]) });
     expect(screen.getByText(/This app reaches every file on the computer it runs on\. Only people who may use that computer/)).toBeTruthy();
     expect(screen.queryByText(/Go on without it, and say so/)).toBeNull();
+  });
+
+  it('says in plain words that a shared value waits for a yes', () => {
+    const waits = valueWaitsText('CRM_KEY', { kind: 'app', name: 'crm', address: 'https://crm.example' });
+    show({ unfolded: new Set(['1']), pages: pagesOf([asks('1'), calls('2', 'a', 'crm__read'), results('3', 'a', `Error: ${waits}`), answers('4', 'I went on without it.')]) });
+    expect(screen.getByText(/The shared value “CRM_KEY” was not sent to “crm” \(https:\/\/crm\.example\)/)).toBeTruthy();
   });
 
   it('says what became of a message of the person, and lets them act on one that failed', () => {

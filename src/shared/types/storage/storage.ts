@@ -27,6 +27,8 @@ export enum StorageKey {
   ENCRYPTION_KEY = 'encryption_key',
   MCP_SERVERS = 'mcp_servers',
   GLOBAL_ENV_VARS = 'global_env_vars',
+  /** Where each shared value may go in a team, and what waits for a yes. */
+  SHARED_VALUE_PLACES = 'shared_value_places',
   CURRENT_CONVERSATION_ID = 'current_conversation_id',
   SELECTED_FLOW_ID = 'selected_flow_id',
   LAST_PICKED_FLOW_ID = 'last_picked_flow_id',
@@ -131,6 +133,7 @@ export const StorageKeys = {
   ENCRYPTION_KEY: StorageKey.ENCRYPTION_KEY,
   MCP_SERVERS: StorageKey.MCP_SERVERS,
   GLOBAL_ENV_VARS: StorageKey.GLOBAL_ENV_VARS,
+  SHARED_VALUE_PLACES: StorageKey.SHARED_VALUE_PLACES,
   CURRENT_CONVERSATION_ID: StorageKey.CURRENT_CONVERSATION_ID,
   SELECTED_FLOW_ID: StorageKey.SELECTED_FLOW_ID,
   LAST_PICKED_FLOW_ID: StorageKey.LAST_PICKED_FLOW_ID,

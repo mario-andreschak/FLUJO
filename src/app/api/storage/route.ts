@@ -21,6 +21,8 @@ const log = createLogger('app/api/storage/route');
 const RESERVED_INTERNAL_KEYS = new Set<StorageKey>([
   StorageKey.ENCRYPTION_KEY,
   StorageKey.GLOBAL_ENV_VARS,
+  StorageKey.SHARED_VALUE_PLACES,
+  StorageKey.A2A_AGENTS,
   StorageKey.MODELS,
   StorageKey.MCP_SERVERS,
   StorageKey.MCP_INTERNAL_OVERRIDES,

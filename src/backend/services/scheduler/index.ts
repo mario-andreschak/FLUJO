@@ -139,6 +139,7 @@ import {
   inspectWorkerRecovery, observeWorkerOccurrence, recordWorkerLocalCreation,
   recordWorkerTerminalObservation, reconcileWorkerTerminalObservation,
 } from './workerLocalRecovery';
+import { placesChosen } from '@/backend/services/sharedValues/agreedPlaces';
 
 const log = createLogger('backend/services/scheduler/index');
 
@@ -1473,6 +1474,7 @@ export class SchedulerService {
         await recordWorkerLocalCreation(execution);
       }
       await this.saveFile({ ...file, executions: [...file.executions, execution] });
+      await placesChosen({}, { others: [execution] });
       // A deliberate recreation establishes a new generation. Clear the
       // execution-wide admission fence while retaining old projection-id
       // tombstones, which continue fencing loaded old continuations.
@@ -1551,6 +1553,7 @@ export class SchedulerService {
       executions[index] = merged;
       await lock.assertOwned();
       await this.saveFile({ ...file, executions });
+      await placesChosen({ others: [current] }, { others: [merged] });
       return { execution: merged };
     });
     if (!mutation.execution) return mutation;
