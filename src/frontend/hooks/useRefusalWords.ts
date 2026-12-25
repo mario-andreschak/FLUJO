@@ -8,6 +8,7 @@ const WORDS: Readonly<Record<string, TranslationKey>> = {
   HOST_ACCESS_REQUIRED: 'refused.host',
   WORKSPACE_ADMIN_REQUIRED: 'refused.workspace',
   TEAM_VIEW_ONLY: 'refused.viewOnly',
+  THIS_COMPUTER_ONLY: 'refused.thisComputer',
 };
 
 const codeOf = (cause: unknown) => (cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '');

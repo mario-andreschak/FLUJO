@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { currentActor } from '../../backend/services/accounts/context';
 import { getExposureMode, type ExposureMode } from './exposureMode';
 
 /**
@@ -287,12 +288,18 @@ export function nonLocalResponse(): NextResponse {
  *   const notLocal = assertLocalRequest(request);
  *   if (notLocal) return notLocal;
  *
- * Reads only Host/Origin headers, so it works on both `NextRequest` and `Request`.
+ * `strictLoopback` asks for the person this FLUJO belongs to. Without sign-in that is whoever sits at this computer.
+ * When people sign in, it is the person (or the automation) this request works for, wherever they are:
+ * `gateAccountRequest` has already checked what they may do in this workspace, and that is the same at the computer
+ * and away from it.
+ * `thisComputerOnly` is for what a sign-in is not enough for: the screen, the key that opens every workspace, and
+ * proof that both programs run on the same computer.
  */
 export function assertLocalRequest(
   request: Request,
-  options: { strictLoopback?: boolean; ownerGate?: boolean } = {},
+  options: { strictLoopback?: boolean; ownerGate?: boolean; thisComputerOnly?: boolean } = {},
 ): NextResponse | null {
+  if (options.strictLoopback && !options.thisComputerOnly && currentActor()) return assertLocalRequest(request);
   const hasForwardingHeaders = hasUntrustedForwarding(request);
   // A read-only owner view may also be reached through the owner's own sign-in proxy (see hasOwnerGateProof).
   if (options.strictLoopback && options.ownerGate && getExposureMode() === 'localhost'
@@ -308,10 +315,10 @@ export function assertLocalRequest(
       && getExposureMode() === 'localhost'
       && isLoopbackRequest(request.headers.get('host'), request.headers.get('origin'))
     : isLocalRequest(request.headers.get('host'), request.headers.get('origin'));
-  if (!allowed) {
-    return nonLocalResponse();
-  }
-  return null;
+  if (allowed) return null;
+  return options.thisComputerOnly
+    ? NextResponse.json({ error: 'This works only on the computer FLUJO runs on.', code: 'THIS_COMPUTER_ONLY' }, { status: 403 })
+    : nonLocalResponse();
 }
 
 /**
@@ -327,6 +334,7 @@ export function assertLocalRequest(
  * `same-origin` (a same-site page or another site is refused); and the body must be `application/json` plus the
  * `X-Flujo-Owner-Action: 1` header, which another site cannot send without a CORS preflight FLUJO never grants.
  * A native client on the machine (no Sec-Fetch-Site) is still allowed by the loopback rule alone, as everywhere else.
+ * When people sign in, the signed-in person takes the place of the machine, as in `assertLocalRequest`.
  */
 export const OWNER_ACTION_HEADER = 'x-flujo-owner-action';
 
