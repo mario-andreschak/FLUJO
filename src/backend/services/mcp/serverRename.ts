@@ -12,6 +12,8 @@ import { currentSharedEditor } from '@/backend/services/sharedItems/guard';
 import { renameHistory } from '@/backend/services/sharedItems/history';
 import { createLogger } from '@/utils/logger';
 import { agentWithAppNames, appsNamedInAgent } from '@/utils/shared/appNamesInAgent';
+import { runInWriteChain } from '@/utils/storage/backend';
+import { currentServerName } from './appNames';
 import { McpRuntimeAuthorityRetirementError } from './connection';
 import { renameAppInSkillApprovals } from './skillApprovalRegistry';
 
@@ -39,16 +41,22 @@ const renameInAutomations = async (from: string, to: string): Promise<void> =>
 
 const renameInHistory = (from: string, to: string): Promise<void> => renameHistory('mcp-server', from, to);
 
-/** The app has its new name already, so what cannot follow now is only written to the log. */
-export async function followServerRename(from: string, to: string): Promise<void> {
+async function follow(from: string, to: string): Promise<void> {
   renameAppInChats(from, to);
-  for (const follow of [
+  for (const rename of [
     renameAppInPermissions, renameAppInSkillApprovals, renameAppInConsents, renameInHistory, renameAppInPackages,
     renameInAgents, renameInAgentsWithMemory, renameInAutomations,
   ]) {
-    await follow(from, to).catch((error: unknown) => {
+    await rename(from, to).catch((error: unknown) => {
       if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
       log.warn(`"${from}" is called "${to}" now, but not everything that uses it knows that yet`, error);
     });
   }
 }
+
+/**
+ * The app has its new name already, so what cannot follow now is only written to the log. Of two new names at once
+ * everybody follows the last: one after the other, and each to the name the app has by then.
+ */
+export const followServerRename = (from: string, to: string): Promise<void> =>
+  runInWriteChain('app-renames', async () => follow(from, await currentServerName(to)));

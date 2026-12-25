@@ -146,6 +146,14 @@ it('does not give the new app by the old name what was allowed for the renamed o
   expect((await permissionsFor({ app: `${app} new`, tool: 'echo', place })).permissions).toHaveLength(1);
 });
 
+it('is the app of its agent under the last of two names that came at once', async () => {
+  const changed = await Promise.all(['one', 'two'].map((name) => flujo.withApps((apps) => apps.updateServerConfig(app, { name: `${app} ${name}` }))));
+  expect(changed).toMatchObject([{ name: `${app} one` }, { name: `${app} two` }]);
+  const { flowService } = flujo.part<typeof import('@/backend/services/flow')>('backend/services/flow');
+  const agent = await flowService.getFlow(setup.answerer.id);
+  expect(agent?.nodes.find(({ id }) => id === 'tools')?.data.properties?.boundServer).toBe(`${app} two`);
+});
+
 it('is the app of an automation under its new name, also of one that is switched off', async () => {
   const scheduler = flujo.part<typeof import('@/backend/services/scheduler')>('backend/services/scheduler').getSchedulerService();
   const made = await scheduler.create({
