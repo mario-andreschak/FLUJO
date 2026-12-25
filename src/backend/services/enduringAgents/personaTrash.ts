@@ -1,6 +1,7 @@
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { putInTrash, type TrashEntry } from '@/backend/services/trash';
 import { EnduringAgentIdSchema, type Persona } from '@/shared/types/enduringAgent';
+import { createLogger } from '@/utils/logger';
 import { deleteCollectionItem } from '@/utils/storage/backend';
 
 import { quiescePersonaForDeletionWithinRuntimeLock } from './activityRuntime';
@@ -8,6 +9,8 @@ import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import { deletePersona, PersonaDeletionNotFoundError, previewPersonaDeletion } from './personaDeletion';
 import { withPersonaRuntimeLock } from './runtimeLock';
 import { createPersona, getPersona, getPersonaDeletionTombstone } from './store';
+
+const log = createLogger('backend/services/enduringAgents/personaTrash');
 
 /**
  * Deletes a Persona so that it can come back: its work stops, its own record waits in the trash, and
@@ -33,7 +36,7 @@ export async function movePersonaToTrash(personaId: string): Promise<TrashEntry>
     await deleteCollectionItem(ENDURING_AGENT_COLLECTIONS.personas, personaId);
     return entry;
   });
-  await scheduler.reconcile();
+  await scheduler.reconcile().catch(error => log.warn(`The automations of the deleted agent ${personaId} could not be told at once that they rest:`, error));
   return moved;
 }
 
