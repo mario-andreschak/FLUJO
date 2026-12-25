@@ -15,20 +15,14 @@ const root = path.resolve(__dirname, '../..');
 const COMMONJS = 1;
 const ES2022 = 9;
 const compilerOptions = { module: COMMONJS, target: ES2022, esModuleInterop: true };
-let nextCompiler;
-const withNextCompiler = (source, filename) => ({ outputText: nextCompiler.transformSync(source, {
-  filename, jsc: { parser: { syntax: 'typescript' }, target: 'es2022' }, module: { type: 'commonjs' },
-}).code });
-const compiler = {
+const kept = process.env.FLUJO_TEST_COMPILED_SOURCES;
+const compileWith = (compiler) => kept ? createTranspileCache(compiler, kept)
+  : (_kind, fileName, source, options) => compiler.transpileModule(source, { compilerOptions: options, fileName }).outputText;
+let compile = compileWith({
   version: require('typescript/package.json').version,
   // Loading the compiler takes longer than reading everything it compiled before.
-  transpileModule: (source, options) => nextCompiler
-    ? withNextCompiler(source, options.fileName)
-    : require('typescript').transpileModule(source, options),
-};
-const kept = process.env.FLUJO_TEST_COMPILED_SOURCES;
-const compile = kept ? createTranspileCache(compiler, kept)
-  : (_kind, fileName, source, options) => compiler.transpileModule(source, { compilerOptions: options, fileName }).outputText;
+  transpileModule: (...args) => require('typescript').transpileModule(...args),
+});
 
 /** One source file as CommonJS. */
 const compileSource = (file) => compile('ts', file, fs.readFileSync(file, 'utf8'), compilerOptions);
@@ -45,12 +39,18 @@ const TASK_MODULES = ['@modelcontextprotocol/ext-tasks/core', '@modelcontextprot
 
 /**
  * Needed before the sources of the engine or of the apps are required. These are hundreds of files, so from here on they
- * are compiled the way Next does it, seven times as fast as with TypeScript itself.
+ * are compiled the way Next does it, seven times as fast as with TypeScript itself. What they export cannot be replaced
+ * afterwards.
  */
 async function importTasksPackage() {
   const next = require('next/dist/build/swc');
   await next.loadBindings();
-  nextCompiler = next;
+  compile = compileWith({
+    version: `next ${require('next/package.json').version}`,
+    transpileModule: (source, { fileName }) => ({ outputText: next.transformSync(source, {
+      filename: fileName, jsc: { parser: { syntax: 'typescript' }, target: 'es2022' }, module: { type: 'commonjs' },
+    }).code }),
+  });
   const modules = new Map(await Promise.all(TASK_MODULES.map(async (name) => [name, await import(name)])));
   const load = Module._load;
   Module._load = function loadImported(request, ...rest) {
