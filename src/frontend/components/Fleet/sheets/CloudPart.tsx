@@ -5,6 +5,7 @@ import { MenuItem, RadioGroup, Stack, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { Field, Fold, MainButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useIsShown } from '@/frontend/hooks/useIsShown';
 import {
   FLEET_PROVIDERS, type FleetCopyItem, type FleetCreateMachineRequest, type FleetCreateMachineResult, type FleetMachineSize, type FleetMachineStorage,
   type FleetPowerMode, type FleetProblem, type FleetProvider, type FleetProviderAccountView,
@@ -14,6 +15,7 @@ import { FALLBACK_SIZES, STEP_LABELS, defaultSize, sameSize } from '../cloudStep
 import FleetProblemAlert from '../FleetProblemAlert';
 import { PROVIDER_NAMES, dollars } from '../fleetText';
 import type { PageParts } from '../page/pageParts';
+import { problemWords } from '../problemWords';
 import { PROVIDER_INFO } from '../providers';
 import type { useMachinesInfo } from '../useMachinesInfo';
 import AccountForm from './AccountForm';
@@ -43,6 +45,7 @@ interface CloudPartProps {
 function CloudForm({ provider, accounts, page, building, onStarted }: Omit<CloudPartProps, 'onAccountsChanged'> & { provider: FleetProvider }) {
   const words = useI18n();
   const { t } = words;
+  const isShown = useIsShown();
   const [accountId, setAccountId] = useState(accounts[0].accountId);
   const [name, setName] = useState('');
   const [region, setRegion] = useState('');
@@ -86,7 +89,8 @@ function CloudForm({ provider, accounts, page, building, onStarted }: Omit<Cloud
     };
     const result = await page.actions.run<FleetCreateMachineResult>('create', FLEET_API.machines, { method: 'POST', body, timeoutMs: CREATE_TIMEOUT_MS });
     if (!result.ok) {
-      setProblem(result.problem);
+      if (isShown.current) setProblem(result.problem);
+      else page.say(t('machines.several.reason', { machines: machineName, reason: problemWords(result.problem, t, words.locale).title }));
       return;
     }
     reload();

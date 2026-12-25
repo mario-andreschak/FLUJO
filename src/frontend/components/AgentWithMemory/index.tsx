@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useEffect } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { Box, CircularProgress, Stack } from '@mui/material';
 import { TabbedContent, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { AgentProvider, useAgentFeedback } from './AgentContext';
 import AgentGone from './AgentGone';
@@ -23,7 +23,7 @@ const CONTENT = { overview: Overview, setup: Setup, memory: Memory, tasks: Tasks
 /** The page of one agent with memory. Give it the id as `key`, so another agent starts with a fresh page. */
 export default function AgentWithMemory({ agentId }: { agentId: string }) {
   const { t } = useI18n();
-  const params = useSearchParams();
+  const params = useSearchOf(`/personas/${encodeURIComponent(agentId)}`);
   const place = agentPlace(params);
   const { load, reload, change, saveState } = useAgent(agentId);
   const { problem, forgetProblem, undoItems, dismissUndo, act, offerUndo } = useAgentFeedback(change);
@@ -33,7 +33,7 @@ export default function AgentWithMemory({ agentId }: { agentId: string }) {
     const asked = new URLSearchParams(window.location.search);
     const area = asked.get('area');
     if (area && (area !== place.tab || (asked.get('section') ?? undefined) !== place.section)) {
-      window.history.replaceState(null, '', here);
+      writeAddress('replaceState', here);
     }
   }, [here, place.section, place.tab]);
 
@@ -60,7 +60,7 @@ export default function AgentWithMemory({ agentId }: { agentId: string }) {
           label={t('agentPage.tabs', { name: load.detail.persona.name })}
           tabs={AGENT_TABS.map((key) => ({ key, label: t(`agentPage.tab.${key}`) }))}
           selected={place.tab}
-          onSelect={(tab) => window.history.pushState(null, '', agentHref(agentId, { tab }))}
+          onSelect={(tab) => writeAddress('pushState', agentHref(agentId, { tab }))}
         >
           <Stack spacing={3} sx={{ pt: 1.5, minWidth: 0 }}>
             {problem ? <ProblemNote problem={problem} onClose={forgetProblem} /> : null}

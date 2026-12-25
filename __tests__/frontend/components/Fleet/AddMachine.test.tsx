@@ -1,7 +1,7 @@
 /** Adding a machine on the page Machines (#1888): an invitation, a pasted invitation and a rented machine. */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { FIXTURE_INVITE_LINK, FIXTURE_INVITE_LINK_NETWORK, FIXTURE_INVITE_LINK_NO_ADDRESS, IDS } from '../../../fixtures/fleet/fleetFixture';
-import { FakeEventSource, WORDS, details, fixture, mock, openedAt, showPage, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { FakeEventSource, WORDS, answerOnce, details, fixture, hold, mock, openedAt, showPage, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 type Options = NonNullable<Parameters<typeof showPage>[0]>;
 const TITLES = { invite: 'machines.add.invite', paste: 'machines.add.paste', cloud: 'machines.add.cloud' } as const;
@@ -147,6 +147,17 @@ describe('a rented machine', () => {
     }, { timeout: 15_000, interval: 300 });
     expect(await details('Modal helper')).toBeInTheDocument();
   }, 20_000);
+
+  it('says why in one line when it could not begin and the window was closed meanwhile', async () => {
+    const sheet = await withModal();
+    const answer = hold('POST /api/fleet/machines');
+    fireEvent.click(await start(sheet, 'Modal'));
+    fireEvent.keyDown(sheet, { key: 'Escape' });
+    await waitFor(() => expect(sheet).not.toBeInTheDocument());
+    answerOnce('POST /api/fleet/machines', { status: 500, body: { problem: { code: 'INTERNAL', message: 'Modal refused the card.', at: new Date().toISOString() } } });
+    await act(async () => answer());
+    expect(await screen.findByText(`${t('fleet.cloud.defaultName', { provider: 'Modal' })}: Modal refused the card.`)).toBeInTheDocument();
+  });
 
   it('stops saying it goes on once the machine failed', async () => {
     const sheet = await withModal({ empty: true, failCreation: true });

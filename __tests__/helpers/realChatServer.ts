@@ -3,11 +3,12 @@ import childProcess, { type ChildProcess } from 'node:child_process';
 import type { EventEmitter } from 'node:events';
 import { existsSync, readdirSync, promises as fs } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { connect, createServer as createLine, type AddressInfo, type Server as Line, type Socket } from 'node:net';
+import net, { connect, createServer as createLine, type AddressInfo, type Server as Line, type Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import pauses from 'node:timers/promises';
 import { EventSource } from 'eventsource';
 import { createChatPageApi } from '@/frontend/chat/api';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -208,14 +209,20 @@ class Way {
 type Act = (...what: unknown[]) => unknown;
 const FILE_ACTS = ['appendFile', 'chmod', 'close', 'datasync', 'read', 'readFile', 'readv', 'stat', 'sync', 'truncate', 'utimes', 'write', 'writeFile', 'writev'];
 
-/** The process of one FLUJO, although all of them run in this one: once it ended, its work gets no answer from the disk, the network or a timer, and its programs end. */
+/**
+ * The process of one FLUJO, although all of them run in this one: once it ended, its work hears nothing any more from the
+ * disk, the network, a timer or a program. Work that went on would load its parts into the FLUJO that runs after it.
+ */
 class Life {
   private static readonly ofWork = new AsyncLocalStorage<Life>();
+  private readonly began = performance.now();
   private isOver = false;
   private diskWork = 0;
   private readonly files = new Set<fs.FileHandle>();
   private readonly timers = new Set<NodeJS.Timeout>();
   private readonly programs = new Set<ChildProcess>();
+  private readonly lines = new Set<Socket>();
+  private readonly contexts = new Set<AsyncLocalStorage<unknown>>();
 
   static ofThisWork(): Life | undefined { return Life.ofWork.getStore(); }
 
@@ -226,9 +233,16 @@ class Life {
   async end(): Promise<void> {
     this.isOver = true;
     for (const timer of this.timers) clearTimeout(timer);
-    for (const program of this.programs) program.kill('SIGKILL');
+    for (const program of this.programs) {
+      for (const part of [program, ...program.stdio]) part?.removeAllListeners();
+      program.kill('SIGKILL');
+    }
+    for (const line of this.lines) line.removeAllListeners().on('error', () => undefined).destroy();
     await waitUntil(() => this.diskWork === 0, { waitingFor: 'the disk to finish what it was told' });
     await Promise.all([...this.files].map(file => file.close()));
+    for (let turn = 0; turn < 20; turn += 1) await nextTurn();
+    // Node 22 copies each of them with every promise, for as long as it is switched on.
+    for (const context of this.contexts) context.disable();
   }
 
   /** An answer from outside, for as long as somebody is there to hear it. */
@@ -252,8 +266,29 @@ class Life {
     return () => { Object.assign(fs, real); };
   }
 
+  /** How long FLUJO runs tells it which files are left from before it started. */
+  static watchUptime(): () => void {
+    const { uptime } = process;
+    process.uptime = () => {
+      const life = Life.ofThisWork();
+      return life ? (performance.now() - life.began) / 1000 : uptime();
+    };
+    return () => { process.uptime = uptime; };
+  }
+
+  static watchContexts(): () => void {
+    const { run } = AsyncLocalStorage.prototype;
+    AsyncLocalStorage.prototype.run = function (this: AsyncLocalStorage<unknown>, ...what: Parameters<typeof run>) {
+      const life = this === Life.ofWork ? undefined : Life.ofThisWork();
+      if (life && this !== (globalThis as unknown as Memory).__flujo_workspace_als) life.contexts.add(this);
+      return run.apply(this, what);
+    } as typeof run;
+    return () => { AsyncLocalStorage.prototype.run = run; };
+  }
+
   static watchTimers(): () => void {
     const real = { setTimeout: globalThis.setTimeout, setInterval: globalThis.setInterval };
+    const pause = { setTimeout: pauses.setTimeout, setImmediate: pauses.setImmediate };
     const watched = (start: typeof setTimeout, isOnce: boolean) => Object.defineProperties((work: Act, ms?: number, ...what: unknown[]) => {
       const life = Life.ofThisWork();
       if (!life) return start(work, ms, ...what);
@@ -266,11 +301,14 @@ class Life {
       return timer;
     }, Object.getOwnPropertyDescriptors(start));
     Object.assign(globalThis, { setTimeout: watched(real.setTimeout, true), setInterval: watched(real.setInterval as typeof setTimeout, false) });
-    return () => { Object.assign(globalThis, real); };
+    pauses.setTimeout = (...what) => Life.ofThisWork()?.hear(() => pause.setTimeout(...what)) ?? pause.setTimeout(...what);
+    pauses.setImmediate = (...what) => Life.ofThisWork()?.hear(() => pause.setImmediate(...what)) ?? pause.setImmediate(...what);
+    return () => { Object.assign(globalThis, real); Object.assign(pauses, pause); };
   }
 
-  static watchPrograms(): () => void {
+  static watchProgramsAndLines(): () => void {
     const { spawn } = childProcess;
+    const call = net.connect;
     childProcess.spawn = ((...what: Parameters<typeof spawn>) => {
       const program = spawn(...what);
       const life = Life.ofThisWork();
@@ -279,7 +317,14 @@ class Life {
       program.once('exit', () => life?.programs.delete(program));
       return program;
     }) as typeof spawn;
-    return () => { childProcess.spawn = spawn; };
+    net.connect = ((...what: Parameters<typeof call>) => {
+      const line = call(...what);
+      const life = Life.ofThisWork();
+      life?.lines.add(line);
+      line.once('close', () => life?.lines.delete(line));
+      return line;
+    }) as typeof call;
+    return () => { childProcess.spawn = spawn; net.connect = call; };
   }
 
   private useDisk(act: () => Promise<unknown>): Promise<unknown> {
@@ -330,7 +375,10 @@ const agent = {
 
 export const realSetup: ChatSetup = { answerer: { kind: 'agent', id: 'agent', name: 'Agent' }, apps: [], level: 'never' };
 
-type Memory = Record<string, unknown>;
+type Memory = Record<string | symbol, unknown>;
+
+/** What FLUJO keeps for all of its parts, by a name or by a symbol. */
+const MEMORY_OF_FLUJO = /^(__flujo(?!_workspace_als$)|__mcp|flujo[.:])/i;
 
 /** A killed FLUJO starts again after a minute: until then an agent with memory keeps its place for the work that ended. */
 const OFF_MS = 60_000;
@@ -344,7 +392,7 @@ export class RealChatServer {
   private port = 0;
   private readonly killed: Server[] = [];
   private life = new Life();
-  private readonly stopWatching = [Life.watchDisk(), Life.watchTimers(), Life.watchPrograms()];
+  private readonly stopWatching = [Life.watchDisk(), Life.watchTimers(), Life.watchProgramsAndLines(), Life.watchContexts(), Life.watchUptime()];
   private busy = 0;
   readonly way = new Way(() => this.port);
   private address = '';
@@ -397,7 +445,6 @@ export class RealChatServer {
     this.killed.push(this.server);
     this.ai.forgetOpen();
     await this.life.end();
-    this.provider.closeAllConnections();
     await this.removeLocks();
     await meanwhile();
     await this.boot();
@@ -441,11 +488,8 @@ export class RealChatServer {
     for (const index of (memory.__flujoConversationIndexes as Map<string, { saveTimer?: NodeJS.Timeout }> | undefined)?.values() ?? []) {
       clearTimeout(index.saveTimer);
     }
-    for (const name of Object.keys(memory)) {
-      if (!/^__flujo(?!_workspace_als$)/i.test(name)) continue;
-      // Node hands every one of them on with every promise, for as long as it is switched on.
-      const kept = memory[name];
-      for (const one of [kept, ...(kept && typeof kept === 'object' ? Object.values(kept) : [])]) if (one instanceof AsyncLocalStorage) one.disable();
+    for (const name of Reflect.ownKeys(memory)) {
+      if (!MEMORY_OF_FLUJO.test(typeof name === 'symbol' ? name.description ?? '' : name)) continue;
       delete memory[name];
     }
     jest.resetModules();

@@ -115,6 +115,19 @@ it.each([
   await scheduler.delete(execution.id);
 });
 
+it('keeps the known reason while it looks again why an app does not answer', async () => {
+  callTool.mockResolvedValueOnce({ success: false, error: 'no answer' }).mockResolvedValue({ success: false, error: 'gone again' });
+  isServerDisabled.mockResolvedValue(false);
+  getServerStatus.mockResolvedValue({ status: 'requires_authentication' });
+  await scheduler.start();
+  const execution = await create({ trigger: { type: 'mcp-poll', serverName: 'gmail', toolName: 'list', args: {}, cron: '* * * * * *', evaluate: { mode: 'on-change' } } });
+  await waitUntil(() => scheduler.getStatus(execution).startProblem !== undefined);
+  isServerDisabled.mockReturnValue(new Promise(() => undefined));
+  await waitUntil(() => scheduler.getStatus(execution).lastTriggerError!.includes('gone again'));
+  expect(scheduler.getStatus(execution).startProblem).toEqual({ kind: 'app-signed-out', app: 'gmail' });
+  await scheduler.delete(execution.id);
+});
+
 it('says that a start is tried again when it could not begin, and not that something is wrong with its time', async () => {
   const execution = await create();
   jest.mocked(loadItem).mockRejectedValueOnce(new Error('disk busy'));

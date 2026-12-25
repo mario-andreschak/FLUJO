@@ -7,12 +7,13 @@ import { addressNameOf, ownTimeZone, statisticsService, todayIn, type Statistics
 import type { StatisticsSort } from '@/shared/types/statistics';
 import NothingUsed from './NothingUsed';
 import NumberCard, { NumberCards } from './NumberCard';
+import NumbersSearch from './NumbersSearch';
 import NumbersTable from './NumbersTable';
 import { addressOfPeriod, barsOf, periodNamed, type Period, type UsageBar } from './period';
 import PeriodChoice from './PeriodChoice';
 import PlanCards, { usePlans } from './PlanCards';
 import UsageChart from './UsageChart';
-import { ALL_NUMBERS_PAGE, USAGE_PAGE, useUsageAddress } from './useUsageAddress';
+import { ALL_NUMBERS_PAGE, SEARCH, USAGE_PAGE, useUsageAddress } from './useUsageAddress';
 import type { NumbersColumnName } from './useNumbersColumns';
 import { useNumbers } from './useNumbers';
 import { isNotReported, useUsageWords } from './useUsageWords';
@@ -44,7 +45,7 @@ const read = ({ period, by }: Question, signal: AbortSignal) =>
 export default function UsagePage() {
   const { t, tp } = useI18n();
   const words = useUsageWords();
-  const { params, period, hrefWith, hrefOfPeriod, change, choosePeriod } = useUsageAddress(USAGE_PAGE);
+  const { params, period, hrefWith, hrefOfPeriod, change, choosePeriod, search, changeSearch } = useUsageAddress(USAGE_PAGE);
   const by = BY.find(name => name === params.get('by')) ?? 'models';
   const { shown, isWaiting, hasFailed, isOld, again } = useNumbers({ period, by }, read);
   const plans = usePlans();
@@ -61,7 +62,7 @@ export default function UsagePage() {
     const table = TABLES[question.by];
     const { step, bars } = barsOf(answer.daily, question.period);
     const isNothing = runs + providerAttempts + toolCalls === 0;
-    const allNumbers = (changes = {}) => hrefWith({ ...addressOfPeriod(question.period), by: null, ...changes }, ALL_NUMBERS_PAGE);
+    const allNumbers = (changes = {}) => hrefWith({ ...addressOfPeriod(question.period), by: null, [SEARCH]: null, ...changes }, ALL_NUMBERS_PAGE);
     return (
       <Stack spacing={3} aria-busy={isWaiting}>
         {hasFailed && <ReadingFailed isOld={isOld} onRetry={again} />}
@@ -99,9 +100,10 @@ export default function UsagePage() {
                 label={t('usage.by')}
                 tabs={BY.map(key => ({ key, label: t(`usage.by.${key}`) }))}
                 selected={by}
-                onSelect={key => change({ by: key === 'models' ? null : key })}
+                onSelect={key => change({ by: key === 'models' ? null : key, [SEARCH]: null })}
                 action={<QuietButton href={allNumbers()}>{t('usage.all')}</QuietButton>}
               >
+                <NumbersSearch search={search} tables={[answer]} onSearch={changeSearch} />
                 <NumbersTable
                   key={JSON.stringify(question)}
                   kind={question.by}
@@ -111,7 +113,8 @@ export default function UsagePage() {
                   hrefOf={row => allNumbers({ [addressNameOf(table.filter)]: row.id })}
                   rows={answer.rows}
                   nextCursor={answer.nextCursor}
-                  readMore={cursor => statisticsService.getRanking({ range: question.period, sort: table.sort }, { dimension: question.by, cursor })}
+                  search={search}
+                  read={(page, signal) => statisticsService.getRanking({ range: question.period, sort: table.sort }, { dimension: question.by, ...page }, signal)}
                 />
               </TabbedContent>
             </div>

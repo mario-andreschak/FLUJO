@@ -27,7 +27,7 @@ function grouped(models: readonly Model[], titleOf: (model: Model) => string): M
 }
 
 /** The first one stands on top. Then come the starred ones, the others, and the folders. */
-function inOrder([first, ...others]: readonly Model[]): ModelSection[] {
+export function inOrder([first, ...others]: readonly Model[]): ModelSection[] {
   if (!first) return [];
   const starredFirst = [...others.filter(({ favorite }) => favorite), ...others.filter(({ favorite }) => !favorite)];
   const folders = grouped(starredFirst.filter(folderOf), folderOf)

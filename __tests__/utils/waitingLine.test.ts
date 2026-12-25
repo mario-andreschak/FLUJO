@@ -163,6 +163,15 @@ it('never lets work wait behind itself, however deep it is nested and however ma
   expect(line.state).toEqual({ working: 0, waiting: 0, used: 0 });
 });
 
+it('keeps the places of two lines apart, and knows its own again behind the other', async () => {
+  const [first, second] = [new WaitingLine({ places: () => 1 }), new WaitingLine({ places: () => 1 })];
+  await first.run(() => second.run(async () => {
+    expect([first.state.working, second.state.working]).toEqual([1, 1]);
+    await first.run(() => second.run(() => expect([first.state.working, second.state.working]).toEqual([1, 1])));
+  }));
+  expect([first.state.working, second.state.working]).toEqual([0, 0]);
+});
+
 it('does not lend a place to work that goes on after its owner finished', async () => {
   const line = new WaitingLine({ places: () => 1 });
   const { opened, open } = gate();

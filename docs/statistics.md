@@ -117,7 +117,7 @@ Ranking order is user-selectable (`sort` and `direction`) and always determinist
 
 - `view=usage`: what the Usage page shows of the chosen days in one answer: the `total`, one entry for each day on which something happened (`daily`), the `costs` each AI service reported, and a table by one dimension (`by`, with `sort`, `direction`, `cursor` and `limit`). `firstDay` is the first day there are numbers for. What is left of the plans comes from `/api/model/allowance`.
 - `view=aggregate` (default): aggregates, daily buckets, and the first 100 rows of every ranking except chats, with `rankingCursors` for those that go on.
-- `view=ranking`: further rows of one `dimension`, from `cursor` on.
+- `view=ranking`: further rows of one `dimension`, from `cursor` on. With `search`, only rows with these words in the name they have now or in their identifier, over all pages; several `search` find what fits any of them.
 - `view=detail`: single runs, tool calls or subflow calls (`kind=runs|tools|subflows`), newest first, 50 per page unless `limit` says otherwise (200 at most per page), with `nextCursor` until the last one. Rows contain only allowlisted metadata — identifiers, outcomes, error classes, durations, byte counts, categories, and cache outcomes.
 - `view=compare`: exactly two cohorts, each selected by revision id and/or its own date range, evaluated under the same dimension filters. The response returns each cohort's sample size and summary plus absolute and relative deltas for run count, run failure rate, run duration P95, tokens, tool calls, tool failure rate, provider failure rate, cache hit rate, and subflow failure rate.
 

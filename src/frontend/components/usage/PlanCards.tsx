@@ -39,6 +39,7 @@ export default function PlanCards({ plans, rows, now, loading }: Pick<ReturnType
             key={key}
             title={name}
             isText={!limit && !isChecking}
+            isWaiting={isChecking}
             value={limit ? words.left(limit.remainingPercent) : isChecking ? t('models.allowance.checking') : words.stateOf(plan)}
             note={(
               <>
