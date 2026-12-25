@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useInterval } from '@/frontend/hooks/timing';
+import { useServerNow } from '@/frontend/services/serverClock';
 import type { MatterMachine } from '@/shared/types/chatPage';
 
 type I18n = ReturnType<typeof useI18n>;
@@ -17,9 +16,7 @@ export function startOfDay(time: number, daysAgo = 0): number {
 }
 
 export function useStartOfToday(): number {
-  const [today, setToday] = useState(() => startOfDay(Date.now()));
-  useInterval(() => setToday(startOfDay(Date.now())), LOOK_AT_THE_CLOCK_MS);
-  return today;
+  return startOfDay(useServerNow(LOOK_AT_THE_CLOCK_MS));
 }
 
 /** The clock for today, with the day for any other day. */

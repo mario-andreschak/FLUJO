@@ -1,6 +1,7 @@
 "use client";
 
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { serverNow } from './serverClock';
 import { CHANGE_TOPICS, type ChangeTopic, type ChangeWord } from '@/shared/types/changes';
 import type { ChatPageWord } from '@/shared/types/chatPage';
 
@@ -43,7 +44,7 @@ export function hearChanges(hear: (word: HeardWord) => void, broke: () => void):
   };
   const answer = () => {
     if (!hello || changedAt.size === 0) return;
-    channel.postMessage(hello);
+    channel.postMessage({ ...hello, data: { ...hello.data, now: serverNow() } });
     channel.postMessage({ type: 'unchanged', data: Object.fromEntries([...changedAt].map(([topic, at]) => [topic, Date.now() - at])) });
   };
   channel.onmessage = ({ data }: MessageEvent<HeardWord | typeof ASKS>) => {

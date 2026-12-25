@@ -298,7 +298,7 @@ describe('a chat follows the server', () => {
     page.store.openChat('chat-0');
     await settle();
     page.store.openChat('chat-1');
-    page.network.say({ type: 'ping', data: { from: { chat: server.openChat('chat-0', {}).at.chat } } });
+    page.network.say({ type: 'ping', data: { now: Date.now(), from: { chat: server.openChat('chat-0', {}).at.chat } } });
     await settle();
     expect(page.network.count('openChat')).toBe(2);
   });

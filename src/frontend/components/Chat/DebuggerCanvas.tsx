@@ -39,6 +39,7 @@ import RunResourcesPanel from './RunResourcesPanel';
 import { useKeyChange, useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useInterval, useTimeout } from '@/frontend/hooks/timing';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { serverNow } from '@/frontend/services/serverClock';
 import { debugBoundaryEdgeIds } from '@/utils/shared/debugBoundaryGraph';
 
 // Import Canvas components if needed (or create simplified versions)
@@ -348,10 +349,10 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   }, [boundaryEdges, boundaryColor, theme.palette.background.paper]);
 
   // While something happened just now, a clock lets its highlight fade.
-  const [now, setNow] = useState<number>(() => Date.now());
-  useTimeout(() => setNow(Date.now()), 0, executionEvents.length);
+  const [now, setNow] = useState<number>(() => serverNow());
+  useTimeout(() => setNow(serverNow()), 0, executionEvents.length);
   const happened = Object.values(canvasFrame.nodeActivity).map(({ ts }) => ts);
-  useInterval(() => setNow(Date.now()), happened.some(ts => now - ts < LIVE_HIGHLIGHT_TTL_MS) ? 350 : null);
+  useInterval(() => setNow(serverNow()), happened.some(ts => now - ts < LIVE_HIGHLIGHT_TTL_MS) ? 350 : null);
 
   const liveActivityFor = useCallback((node: Node) => {
     const activity = canvasFrame.nodeActivity[node.id];

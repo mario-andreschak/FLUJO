@@ -9,8 +9,8 @@ import RemoveRounded from '@mui/icons-material/RemoveRounded';
 import { CutText } from '@/frontend/components/ui';
 import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useInterval } from '@/frontend/hooks/timing';
 import { useDuration } from '@/frontend/hooks/useDuration';
+import { useServerNow } from '@/frontend/services/serverClock';
 import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
 import { GapMark } from './GapMark';
 import { TalkContext, useTalk } from './talkContext';
@@ -25,9 +25,8 @@ const SECOND = 1000;
 
 function Took({ step }: { step: TalkStep }) {
   const duration = useDuration();
-  const [now, setNow] = useState(() => Date.now());
   const isWorking = step.state === 'working';
-  useInterval(() => setNow(Date.now()), isWorking ? SECOND : null);
+  const now = useServerNow(isWorking ? SECOND : null);
   const took = (isWorking ? now : step.endedAt ?? step.startedAt) - step.startedAt;
   return took >= SECOND ? <span className={styles.took}>{duration(took)}</span> : null;
 }

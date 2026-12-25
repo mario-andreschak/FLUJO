@@ -4,8 +4,9 @@ import { Fragment, useCallback, useImperativeHandle, useLayoutEffect, useMemo, u
 import isEqual from 'lodash/isEqual';
 import ArrowDownwardRounded from '@mui/icons-material/ArrowDownwardRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useBatchedCallback, useInterval } from '@/frontend/hooks/timing';
+import { useBatchedCallback } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
+import { useServerNow } from '@/frontend/services/serverClock';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun, Matter, MessagePage } from '@/shared/types/chatPage';
 import type { OwnMessage, ReadingPlace } from '../store';
@@ -90,8 +91,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
   const hasEnd = pages.at(-1)?.after === undefined;
   const isWaiting = Boolean(matters?.length);
 
-  const [today, setToday] = useState(() => new Date().toDateString());
-  useInterval(() => setToday(new Date().toDateString()), 60_000);
+  const today = new Date(useServerNow(60_000)).toDateString();
 
   const [lastVisit] = useState(seen);
   const [firstNew, setFirstNew] = useState<string | null | undefined>(lastVisit ? undefined : null);

@@ -100,6 +100,8 @@ const copy = <Value>(value: Value): Value => JSON.parse(JSON.stringify(value)) a
 
 export class StandInServer {
   pingEvery = 15_000;
+  /** How far the clock of the server is ahead of the one of the device. */
+  clockAhead = 0;
   /** Streams stay open but nothing comes any more, as behind a sleeping network card. */
   silent = false;
   readonly undeletable = new Set<string>();
@@ -768,7 +770,7 @@ export class StandInServer {
     };
     const ping = () => {
       const said = request.chat === undefined ? undefined : this.chats.get(request.chat)?.seq;
-      deliver({ type: 'ping', data: { from: { list: this.listVersion, matters: this.mattersVersion, chat: said } } });
+      deliver({ type: 'ping', data: { now: Date.now() + this.clockAhead, from: { list: this.listVersion, matters: this.mattersVersion, chat: said } } });
     };
     const pings = setInterval(ping, this.pingEvery);
     const goOn = <Item extends Word>(position: number | undefined, now: number, words: Array<Kept<Item>>) => {
@@ -786,6 +788,7 @@ export class StandInServer {
       data: {
         life: `life-${this.lives}`,
         pingEvery: this.pingEvery,
+        now: Date.now() + this.clockAhead,
         from: { list: list.from, matters: matters.from, ...(talk ? { chat: talk.from } : {}) },
       },
     });

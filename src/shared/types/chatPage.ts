@@ -592,13 +592,14 @@ export type ChatPageWord =
    * `life` is another one after every start of the server: numbers it had given but not kept may be given again, so
    * nothing counts on from the life before. A stream that is silent for two pings is broken.
    * `build` is another one after FLUJO was renewed: then the page belongs to a version that is gone.
+   * `now` is the time of the server, here and in every ping: the clock of the device can be wrong.
    */
-  | { type: 'hello'; data: { life: string; build?: string; pingEvery: number; from: Positions } }
+  | { type: 'hello'; data: { life: string; build?: string; pingEvery: number; now: number; from: Positions } }
   /**
    * Everything up to the numbers in `from` was said on this stream. A copy that is behind them missed a word. The first
    * one comes right behind the words that `hello` goes on from, so that the page knows when it has caught up.
    */
-  | { type: 'ping'; data: { from: Positions } }
+  | { type: 'ping'; data: { now: number; from: Positions } }
   | {
       type: 'list';
       data: {

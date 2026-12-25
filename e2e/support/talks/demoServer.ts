@@ -167,8 +167,8 @@ export function createDemoServer(chatId: string, chat: DemoChat): DemoServer {
     stream(_, handlers) {
       stream = handlers;
       void Promise.resolve().then(() => {
-        handlers.onWord({ type: 'hello', data: { life: 'demo', pingEvery: 0, from: at() } });
-        handlers.onWord({ type: 'ping', data: { from: at() } });
+        handlers.onWord({ type: 'hello', data: { life: 'demo', pingEvery: 0, now: Date.now(), from: at() } });
+        handlers.onWord({ type: 'ping', data: { now: Date.now(), from: at() } });
       });
       return () => { stream = undefined; };
     },

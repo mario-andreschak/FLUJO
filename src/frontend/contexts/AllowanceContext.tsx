@@ -7,6 +7,7 @@ import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
+import { serverNow } from '@/frontend/services/serverClock';
 
 /** The least time between two reads of the cached snapshot while runs report new readings. */
 const REREADS_APART_MS = 60_000;
@@ -18,7 +19,7 @@ interface AllowanceContextValue {
 }
 // Browsers run a timer at once when its delay does not fit in 32 bits.
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
-const Context = createContext<AllowanceContextValue>({ snapshot: null, loading: false, failed: false, now: Date.now(), refresh: async () => {}, ensureFresh: async () => {}, observe: () => () => {} });
+const Context = createContext<AllowanceContextValue>({ snapshot: null, loading: false, failed: false, now: serverNow(), refresh: async () => {}, ensureFresh: async () => {}, observe: () => () => {} });
 export const useAllowance = () => useContext(Context);
 
 interface Check { modelIds?: string[]; /** Asked by the page itself and not by a person. */ onlyOutdated?: boolean }
@@ -29,7 +30,7 @@ export function AllowanceProvider({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [now, setNow] = useState(Date.now);
+  const [now, setNow] = useState(serverNow);
   const [observers, setObservers] = useState(0);
   const [askedAt, setAskedAt] = useState<number | null>(null);
   const lastCollection = useRef(new Map<string, number>());
@@ -58,7 +59,7 @@ export function AllowanceProvider({ children }: { children: ReactNode }) {
         });
         if (!response.ok) throw new Error('Allowance snapshot unavailable');
         const data = await response.json() as Snapshot;
-        if (!controller.signal.aborted && current.current?.controller === controller) { setNow(Date.now()); setSnapshot(data); setFailed(false); }
+        if (!controller.signal.aborted && current.current?.controller === controller) { setNow(serverNow()); setSnapshot(data); setFailed(false); }
         return true;
       } catch {
         // A failed background re-read keeps the last good snapshot on screen.
@@ -101,7 +102,7 @@ export function AllowanceProvider({ children }: { children: ReactNode }) {
   // bars used to flash "Checking…" every 30 s and on every window focus (#1278).
   useUpToDate(['allowance', 'models'], () => load(getSelectedWorkspace(), undefined, snapshot !== null), { apartMs: REREADS_APART_MS, enabled: observers > 0 });
   useEffect(() => {
-    const seenAgain = () => { if (document.visibilityState !== 'hidden') setNow(Date.now()); };
+    const seenAgain = () => { if (document.visibilityState !== 'hidden') setNow(serverNow()); };
     document.addEventListener('visibilitychange', seenAgain);
     return () => document.removeEventListener('visibilitychange', seenAgain);
   }, []);
@@ -112,7 +113,7 @@ export function AllowanceProvider({ children }: { children: ReactNode }) {
     return deadlines.length ? Math.min(...deadlines) : null;
   }, [snapshot, now, askedAt]);
   useTimeout(
-    () => setNow(Date.now()),
+    () => setNow(serverNow()),
     nextDeadline === null ? null : Math.min(Math.max(1, nextDeadline - now + 1), MAX_TIMER_DELAY_MS),
     `${nextDeadline}:${now}`,
   );
@@ -121,8 +122,8 @@ export function AllowanceProvider({ children }: { children: ReactNode }) {
     const workspace = getSelectedWorkspace();
     const requested = snapshot?.models.filter(row => isSubscriptionAllowance(row) && (!modelIds || modelIds.includes(row.modelId))) ?? [];
     const keys = new Set(requested.map(row => accountKey(workspace, row)));
-    for (const key of keys) lastCollection.current.set(key, Date.now());
-    setAskedAt(Date.now());
+    for (const key of keys) lastCollection.current.set(key, serverNow());
+    setAskedAt(serverNow());
     const sharedIds = snapshot?.models.filter(row => keys.has(accountKey(workspace, row))).map(row => row.modelId);
     return load(workspace, { modelIds: modelIds && sharedIds, onlyOutdated });
   }, [load, snapshot, accountKey]);
@@ -134,7 +135,7 @@ export function AllowanceProvider({ children }: { children: ReactNode }) {
     const missing = snapshot?.models.filter(row => isSubscriptionAllowance(row) && row.reason !== 'unsupported'
       && (!row.retryAt || Date.parse(row.retryAt) <= now)
       && (!modelIds || modelIds.includes(row.modelId))
-      && Date.now() - (lastCollection.current.get(accountKey(workspace, row)) ?? 0) >= ALLOWANCE_MAX_AGE_MS
+      && serverNow() - (lastCollection.current.get(accountKey(workspace, row)) ?? 0) >= ALLOWANCE_MAX_AGE_MS
       && (row.status !== 'available' || !row.observedAt || now - Date.parse(row.observedAt) >= ALLOWANCE_MAX_AGE_MS
         || row.windows.some(window => window.resetAt && Date.parse(window.resetAt) <= now)));
     if (missing?.length) await check(missing.map(row => row.modelId), true);

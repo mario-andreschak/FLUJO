@@ -30,6 +30,16 @@ describe('a step of the talk', () => {
     expect(screen.queryByRole('button', { name: 'Stop this step' })).toBeNull();
   });
 
+  it.each([-10, 10])('counts by the clock of the server when the one of the device is %i minutes off', async minutes => {
+    const { server } = await openTalk([asks('1'), answers('2')], on => { on.clockAhead = minutes * 60_000; });
+    server.startRun('chat');
+    server.event('chat', { type: 'tool:call', toolCallId: 'c', name: 'bash__run', args: '{}', timestamp: Date.now() + server.clockAhead });
+    await wait(42_000);
+    expect(screen.getByRole('button', { name: /4[12] sec/ })).toBeTruthy();
+    server.clockAhead = 0;
+    await wait(server.pingEvery);
+  });
+
   it('leads to the page where its tool is tried, with what it got', async () => {
     await opened([asks('1'), { ...calls('2', 'c'), ...from() }, results('3', 'c'), answers('4')]);
     const { searchParams } = new URL(screen.getByRole('link', { name: 'Try this tool' }).getAttribute('href')!, 'http://flujo');

@@ -2,6 +2,7 @@
 
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { serverNow } from '@/frontend/services/serverClock';
 import { useChatActions, useChatStore } from '../../store/react';
 import { AskCard } from './Card';
 import { useOtherAi } from './OtherAi';
@@ -12,7 +13,7 @@ export function PausedCard({ chatId, resumesAt }: { chatId: string; resumesAt: n
   const { stopChat } = useChatActions();
   const { button, choice } = useOtherAi({ chatId });
   const ai = useChatStore(state => state.chats.get(chatId)?.setup?.answerer.name ?? state.rows.get(chatId)?.ai);
-  const isToday = new Date(resumesAt).toDateString() === new Date().toDateString();
+  const isToday = new Date(resumesAt).toDateString() === new Date(serverNow()).toDateString();
   const time = formatDate(resumesAt, {
     hour: 'numeric', minute: '2-digit', ...(isToday ? {} : { weekday: 'long', day: 'numeric', month: 'long' }),
   });
