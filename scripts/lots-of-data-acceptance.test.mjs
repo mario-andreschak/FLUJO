@@ -19,8 +19,12 @@ test('fails only what is plainly wrong: an error, more than five seconds of wait
   const step = { name: '/chat: send a message and watch the answer', reached: true, tookMs: 61_000 };
   assert.deepEqual(problemsOf({ ...step, waitMs: 4_900 }), []);
   assert.deepEqual(problemsOf({ ...step, waitMs: 40_000 }), ['the person waited 40.0 s']);
-  const [, , row] = tableOf([{ ...fine, quietMs: 6_000, moving: true }]).split('\n');
-  assert.match(row, /^\| \/ \| 1440 \| 4900 \| 6000\+ \| 3 \| 8000 \| 900 \|/);
+});
+
+test('marks a time that was not over when the page was measured', () => {
+  const rowOf = (result) => tableOf([{ name: '/', width: 1440, quietMs: 6_000, ...result }]).split('\n')[2];
+  assert.match(rowOf({ moving: true, slowest: [{ address: '/api/init', tookMs: 3_296, unfinished: true }] }), /\| 6000\+ \|.*\| \/api\/init 3296\+ \|/);
+  assert.match(rowOf({ moving: false, slowest: [{ address: '/api/init', tookMs: 3_296 }] }), /\| 6000 \|.*\| \/api\/init 3296 \|/);
 });
 
 test('names a page it does not know how to open, as the problem of that page', async () => {

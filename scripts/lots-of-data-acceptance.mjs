@@ -49,11 +49,13 @@ export function problemsOf(result) {
   ];
 }
 
+const soFar = (ms, goesOn) => (goesOn && ms !== undefined ? `${ms}+` : ms);
+
 const COLUMNS = [
-  ['Page', ({ name }) => name], ['Width', ({ width }) => width], ['First content', ({ firstContentMs }) => firstContentMs], ['Quiet after', ({ quietMs, moving }) => (moving ? `${quietMs}+` : quietMs)],
+  ['Page', ({ name }) => name], ['Width', ({ width }) => width], ['First content', ({ firstContentMs }) => firstContentMs], ['Quiet after', ({ quietMs, moving }) => soFar(quietMs, moving)],
   ['Shift', ({ shift }) => shift], ['Browser blocked', ({ browserBlockedMs }) => browserBlockedMs], ['Server blocked', ({ serverBlockedMs }) => serverBlockedMs],
   ['Server MB', ({ serverMemoryMb }) => serverMemoryMb], ['Page MB', ({ pageMemoryMb }) => pageMemoryMb], ['Cut', ({ cut }) => cut?.length], ['Shortened', ({ shortened }) => shortened],
-  ['Sticks out', ({ sticksOut }) => sticksOut?.length], ['Requests', ({ requests }) => requests], ['KB', ({ kilobytes }) => kilobytes], ['Slowest request', ({ slowest }) => (slowest?.[0] ? `${slowest[0].address} ${slowest[0].tookMs}` : undefined)], ['Problems', (result) => problemsOf(result).join('; ')],
+  ['Sticks out', ({ sticksOut }) => sticksOut?.length], ['Requests', ({ requests }) => requests], ['KB', ({ kilobytes }) => kilobytes], ['Slowest request', ({ slowest }) => (slowest?.[0] ? `${slowest[0].address} ${soFar(slowest[0].tookMs, slowest[0].unfinished)}` : undefined)], ['Problems', (result) => problemsOf(result).join('; ')],
 ];
 
 export function tableOf(results) {
@@ -62,10 +64,10 @@ export function tableOf(results) {
 }
 
 function reportOf({ size, seed, today, pages, chat }) {
-  const steps = chat.map((step) => `| ${[step.name, step.width, step.reached, step.waitMs, step.tookMs, step.browserBlockedMs, step.serverBlockedMs, step.shift, step.longestGapMs, [step.reached && step.note, ...problemsOf(step)].filter(Boolean).join('; ')]
+  const steps = chat.map((step) => `| ${[step.name, step.width, step.reached, step.waitMs, soFar(step.tookMs, !step.reached), step.browserBlockedMs, step.serverBlockedMs, step.shift, step.longestGapMs, [step.reached && step.note, ...problemsOf(step)].filter(Boolean).join('; ')]
     .map((cell) => String(cell ?? '–').replaceAll('|', '\\|').replace(/\s+/g, ' ')).join(' | ')} |`);
   return `# FLUJO with ${size} data\n\nNumber ${seed}, data up to ${today}. All times in milliseconds.\n\n## Pages\n\n${tableOf(pages)}\n\n`
-    + '"Quiet after": nothing in the page changed for a second; "+" means it was still changing. "Shift" is the sum of all jumps. '
+    + '"+" after a time means that it was not over then: the page was still changing, the request had no answer yet, or a step in the chat was given up. "Quiet after": nothing in the page changed for a second. "Shift" is the sum of all jumps. '
     + `"Cut" texts end without a sign, "Shortened" ones with "…" or with their full wording in a tooltip.\n\n## The chat page\n\n"Waited" is the longest the person waited for what they did, "With loading" the whole step from opening the page.\n\n`
     + `| What | Width | Got there | Waited | With loading | Browser blocked | Server blocked | Shift | Longest pause | Note |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n${steps.join('\n')}\n`;
 }
@@ -78,7 +80,7 @@ function watchedServer(folder) {
 async function onPage({ browser, baseUrl, server, screen, route }, work) {
   const context = await browser.newContext({ viewport: screen, locale: 'en-US' });
   const page = await context.newPage();
-  const seen = { requests: 0, bytes: 0, pageErrors: [] };
+  const seen = { requests: 0, bytes: 0, pageErrors: [], open: new Map() };
   try {
     await page.addInitScript(watchPage);
     page.on('pageerror', (error) => seen.pageErrors.push(error.message));
@@ -86,7 +88,14 @@ async function onPage({ browser, baseUrl, server, screen, route }, work) {
     page.on('requestfailed', (request) => { if (request.failure().errorText !== 'net::ERR_ABORTED') seen.pageErrors.push(`${request.failure().errorText} from ${new URL(request.url()).pathname}`); });
     const cdp = await context.newCDPSession(page);
     await cdp.send('Network.enable');
-    cdp.on('Network.requestWillBeSent', () => { seen.requests += 1; });
+    cdp.on('Network.requestWillBeSent', ({ requestId, request }) => {
+      seen.requests += 1;
+      seen.open.set(requestId, { address: request.url.replace(new URL(baseUrl).origin, ''), since: Date.now() });
+    });
+    const ended = ({ requestId }) => { seen.open.delete(requestId); };
+    cdp.on('Network.loadingFinished', ended);
+    cdp.on('Network.loadingFailed', ended);
+    cdp.on('Network.responseReceived', (answer) => { if (answer.response.mimeType === 'text/event-stream') ended(answer); });
     cdp.on('Network.dataReceived', ({ encodedDataLength, dataLength }) => { seen.bytes += encodedDataLength || dataLength; });
     const from = Date.now();
     await page.goto(new URL(route, baseUrl).toString(), { waitUntil: 'commit', timeout: PATIENCE_MS });
@@ -113,7 +122,8 @@ async function measurePage(session, screenshot) {
       const watch = await page.evaluate(() => ({ ...window.__watch, now: performance.now() }));
       const layout = await page.evaluate(measureLayout);
       const missing = await page.evaluate(() => document.querySelector('meta[name="robots"][content="noindex"]') !== null);
-      const slowest = await page.evaluate(slowestRequests);
+      const unfinished = [...seen.open.values()].map(({ address, since }) => ({ address, tookMs: Date.now() - since, unfinished: true }));
+      const slowest = [...unfinished, ...await page.evaluate(slowestRequests)].sort((left, right) => right.tookMs - left.tookMs).slice(0, 5);
       await page.screenshot({ path: screenshot });
       await cdp.send('HeapProfiler.collectGarbage');
       const { usedSize } = await cdp.send('Runtime.getHeapUsage');
