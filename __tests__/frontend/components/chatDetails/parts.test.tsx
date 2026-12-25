@@ -147,11 +147,14 @@ describe('Progress', () => {
     });
     await press('Set a goal');
     const field = () => screen.getByRole('textbox', { name: 'What should be reached?' });
+    const sections = () => screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent);
     expect(document.activeElement).toBe(field());
+    expect(sections().at(-1)).toBe('Goal');
     fireEvent.change(field(), { target: { value: 'My long text' } });
     const written = field();
     goal = { id: 'g', text: 'Of the agent', state: 'active', rounds: 1 };
     await says(chat, { type: 'goal:update' });
+    expect(sections()[0]).toBe('Goal');
     expect(field()).toBe(written);
     expect(document.activeElement).toBe(written);
     chat.page.unmount();

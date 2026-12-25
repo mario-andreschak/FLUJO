@@ -4,7 +4,7 @@ import { useLayoutEffect } from 'react';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useChatStore } from '../../store/react';
-import { Quiet, Section, sectionId } from '../pieces';
+import { Buttons, Quiet, Section, sectionId } from '../pieces';
 import { useDetails } from '../place';
 import type { PartProps } from '../types';
 import { hasNothing } from '../useServerCopy';
@@ -43,32 +43,37 @@ export default function Progress({ chatId }: PartProps) {
   /** What stands below the to-do list comes at once, so nothing moves away from somebody who has begun to read. */
   const isLoaded = copies.every(({ value, problem }) => value !== undefined || problem !== undefined);
   useWayToSection(isLoaded);
+  /** What nobody has set yet stands behind what goes on. Its key lets it move there and back without starting anew. */
+  const aim = <Goal key="goal" chatId={chatId} copy={goal} />;
   return (
     <div className={styles.progress}>
       <Todos chatId={chatId} />
       {isLoaded ? (
         <>
-          <div className={goal.value ? undefined : styles.last}><Goal chatId={chatId} copy={goal} /></div>
+          {goal.value && aim}
           <Teams copy={teams} />
           <Workflows copy={workflows} />
           <Helpers copy={helpers} />
           {!hasTodos && copies.every(hasNothing) && <Quiet>{t('chat.details.nothingYet')}</Quiet>}
           <AllowedHere chatId={chatId} />
-          {isConnected && <div className={styles.last}>
+          {!goal.value && aim}
+          {isConnected && (
             <Section title={t('chat.details.connected')}>
-              {parent && (
-                <QuietButton
-                  size="small"
-                  onClick={() => openItem({ kind: 'chat', id: parent, title: t('chat.details.startedBy') })}
-                >
-                  {t('chat.details.openStarter')}
+              <Buttons>
+                {parent && (
+                  <QuietButton
+                    size="small"
+                    onClick={() => openItem({ kind: 'chat', id: parent, title: t('chat.details.startedBy') })}
+                  >
+                    {t('chat.details.openStarter')}
+                  </QuietButton>
+                )}
+                <QuietButton size="small" onClick={() => openItem({ kind: 'map', id: chatId, title: t('chat.details.connected') })}>
+                  {t('chat.details.openMap')}
                 </QuietButton>
-              )}
-              <QuietButton size="small" onClick={() => openItem({ kind: 'map', id: chatId, title: t('chat.details.connected') })}>
-                {t('chat.details.openMap')}
-              </QuietButton>
+              </Buttons>
             </Section>
-          </div>}
+          )}
         </>
       ) : <Quiet>{t('chat.details.loading')}</Quiet>}
     </div>

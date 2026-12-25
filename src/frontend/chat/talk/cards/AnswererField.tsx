@@ -48,7 +48,7 @@ export function AnswererField({ offered: { known, problem, read }, label, chosen
       : [];
   };
   return (
-    <div>
+    <div style={{ minWidth: 0 }}>
       <Field
         select
         label={label}
