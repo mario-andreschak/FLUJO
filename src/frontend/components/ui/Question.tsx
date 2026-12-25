@@ -17,6 +17,8 @@ export interface QuestionProps {
   description: React.ReactNode;
   actionLabel: React.ReactNode;
   safeLabel: React.ReactNode;
+  /** The action was chosen and goes on. Closing the question does not stop it. */
+  isUnderWay?: boolean;
   onAction: () => void;
   onClose: () => void;
 }
@@ -27,6 +29,7 @@ export default function Question({
   description,
   actionLabel,
   safeLabel,
+  isUnderWay = false,
   onAction,
   onClose,
 }: QuestionProps) {
@@ -48,7 +51,7 @@ export default function Question({
         <QuietButton autoFocus onClick={onClose}>
           {safeLabel}
         </QuietButton>
-        <MainButton onClick={onAction}>{actionLabel}</MainButton>
+        <MainButton onClick={onAction} loading={isUnderWay}>{actionLabel}</MainButton>
       </DialogActions>
     </Dialog>
   );

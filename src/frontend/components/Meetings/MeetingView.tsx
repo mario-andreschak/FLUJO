@@ -161,7 +161,7 @@ export default function MeetingView({
           </Paper>
         </Box>
 
-        <Stack spacing={2} sx={{ position: { lg: 'sticky' }, top: { lg: 'calc(var(--app-bar-height) + 68px)' } }}>
+        <Stack spacing={2} sx={{ position: { lg: 'sticky' }, top: { lg: 'calc(var(--page-top) + 68px)' } }}>
           <MeetingMotions meeting={meeting} motions={motions} />
           <Paper variant="outlined" sx={{ p: 1.7 }}>
             <Typography variant="subtitle2" sx={{ fontWeight: 750 }}>{t('meetings.details')}</Typography>

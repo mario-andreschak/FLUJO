@@ -28,7 +28,7 @@ export default function StorageNotice() {
 
   const problems = [...new Set(waiting.map(save => save.problem))];
   return (
-    <Box role="status" sx={{ position: 'relative', zIndex: 1, bgcolor: 'background.paper' }}>
+    <Box role="status">
       {problems.map(problem => (
         <Alert key={problem} severity="warning" sx={{ borderRadius: 0 }}>
           {t(`storage.notSaved.${problem}`)}{' '}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { type AnchorHTMLAttributes } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { Button, type ButtonProps } from '@mui/material';
 

@@ -24,8 +24,7 @@ Usage answers four questions: what is left of each plan, what was spent, how muc
 
 ## How to get to it (user POV)
 
-- From any page in the More group (Automations, Meetings, Settings), choose the `Usage` section tab (`data-tour="nav-statistics"`).
-- On a window 1199 px wide or narrower, choose "Open navigation menu", then `Usage`.
+- Choose "Usage" in the left column (`data-tour="nav-statistics"`, at the bottom).
 - Open `http://127.0.0.1:<port>/statistics` directly, or `/statistics/all` for all numbers.
 - An address can name everything: `?period=today|30|90|month|year|all`, `?from=2026-07-01&to=2026-07-31`, `?by=flows|apps`, and on `/statistics/all` also `?show=apps`, `?flowId=<id>`, `?status=error` and `?sort=tokens&direction=desc`.
 

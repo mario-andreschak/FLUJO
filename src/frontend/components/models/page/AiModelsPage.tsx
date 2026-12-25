@@ -125,8 +125,16 @@ export default function AiModelsPage() {
   const test = useModelTest(open ?? null, (id, works) => setTested(results => ({ ...results, [id]: works })));
 
   if (!isLoaded) {
-    if (!loadFailed) return <Spinner />;
-    return <EmptyState title={t('models.error.description')} action={<QuietButton onClick={() => void load()}>{t('common.tryAgain')}</QuietButton>} />;
+    return (
+      <>
+        <PageHead title={t('aiModels.title')} description={t('aiModels.lead')} />
+        <Box sx={{ mt: 3 }}>
+          {loadFailed
+            ? <EmptyState title={t('models.error.description')} action={<QuietButton onClick={() => void load()}>{t('common.tryAgain')}</QuietButton>} />
+            : <Spinner className="after-a-second" />}
+        </Box>
+      </>
+    );
   }
 
   const repair = (model: Model, state: ModelState) => {

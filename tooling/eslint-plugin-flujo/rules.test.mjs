@@ -821,6 +821,19 @@ tester.run('no-floating-over-content', rules['no-floating-over-content'], {
   ],
 });
 
+tester.run('one-frame-around-pages', rules['one-frame-around-pages'], {
+  valid: [
+    ui("import { Box } from '@mui/material';"),
+    ui("const style = { minHeight: 'var(--page-height)', top: 'calc(var(--page-top) + 16px)' };"),
+  ],
+  invalid: [
+    uiBad("import { AppBar, Toolbar } from '@mui/material';", 'secondBar'),
+    uiBad("import Bar from '@mui/material/AppBar';", 'secondBar'),
+    uiBad("const style = { height: 'calc(100dvh - var(--app-bar-height))' };", 'noBar'),
+    uiBad('const style = { top: `calc(${top}px + var(--active-subnav-height))` };', 'noBar'),
+  ],
+});
+
 tester.run('no-blur-or-slow-motion', rules['no-blur-or-slow-motion'], {
   valid: [
     ui("const style = { transition: 'color 150ms ease', filter: 'none', backdropFilter: 'none' };"),

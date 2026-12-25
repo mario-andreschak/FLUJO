@@ -1,10 +1,9 @@
 /**
  * Reusable jest mock for `@/frontend/contexts/AskFlujoContext`.
  *
- * Any component rendered under test that calls `useAskFlujo()` /
- * `useAskFlujoPage()` — directly, or transitively via `AskFlujoButton`,
- * `BugReportButton`'s sibling, or `DialogHeaderActions` — needs the real
- * `AskFlujoProvider` in the tree or this mock, otherwise `useAskFlujo` throws
+ * Any component rendered under test that calls `useAskFlujo()` or
+ * `useAskFlujoPage()` needs the real `AskFlujoProvider` in the tree or this
+ * mock, otherwise `useAskFlujo` throws
  * ("must be used inside AskFlujoProvider").
  *
  * NOTE: `jest.mock(...)` factories are hoisted above imports by
@@ -28,10 +27,6 @@
 
 export function mockUseAskFlujo() {
   return {
-    open: false,
-    openDock: jest.fn(),
-    closeDock: jest.fn(),
-    toggleDock: jest.fn(),
     getPageContext: jest.fn(),
     applyPageAction: jest.fn(),
     registerPage: jest.fn(() => jest.fn()),

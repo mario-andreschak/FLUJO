@@ -11,7 +11,7 @@ jest.mock('@/frontend/components/AvatarWorld/Watershed', () => ({
 }));
 jest.mock('@/frontend/components/AvatarWorld/ConnectionSetup', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/AvatarWorld/ResourcePreview', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/frontend/components/Navigation/QuickActionsMenu', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/AvatarWorld/QuickActionsMenu', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/AvatarWorld/WorldLink', () => ({ __esModule: true,
   default: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));

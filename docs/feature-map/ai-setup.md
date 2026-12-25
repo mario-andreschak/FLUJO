@@ -26,7 +26,7 @@ The AIs that chats and agents use, in one list. "Answers new chats" stands at th
 
 ## How to get to it (user POV)
 
-- Choose "AI models" in the navigation (`data-tour="nav-models"`).
+- Choose "AI models" in the left column (`data-tour="nav-models"`).
 - Choose "Connect AI", "Test model" or "Open AI models" on step 1 of the home page.
 - Open `http://127.0.0.1:<port>/models` directly. `?add=1` opens "Add an AI", `?add=1&setup=<kind>` the page of one service, `?add=manual` another provider or address, and `?edit=<id>` one AI.
 

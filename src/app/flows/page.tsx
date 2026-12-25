@@ -865,8 +865,8 @@ const FlowsPage = () => {
   return (
     <Box
       sx={{
-        height: { xs: 'auto', md: 'calc(100dvh - var(--app-bar-height))' },
-        minHeight: 'calc(100dvh - var(--app-bar-height))',
+        height: { xs: 'auto', md: 'var(--page-height)' },
+        minHeight: 'var(--page-height)',
         display: 'flex',
         flexDirection: 'column',
         overflow: { xs: 'visible', md: 'hidden' },

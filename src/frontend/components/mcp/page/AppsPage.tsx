@@ -158,7 +158,7 @@ export default function AppsPage() {
     <>
       <PageHead title={t('apps.title')} description={t('apps.lead')} action={(apps.length > 0 || !isLoaded) && addButton} />
       <Box sx={{ mt: 3 }}>
-        <Box aria-live="polite" sx={{ position: 'sticky', top: 'calc(var(--app-bar-height) + var(--active-subnav-height))', zIndex: 2, display: 'grid', gap: 1, '&:not(:empty)': { mb: 2 } }}>
+        <Box aria-live="polite" sx={{ position: 'sticky', top: 'var(--page-top)', zIndex: 2, display: 'grid', gap: 1, '&:not(:empty)': { mb: 2 } }}>
           {isFileOver && <Alert severity="info">{t('apps.drop')}</Alert>}
           {gone && (
             <Alert severity="warning" onClose={forgetMissing}>

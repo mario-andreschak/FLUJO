@@ -51,7 +51,7 @@ test('everything that waits can be answered with the keyboard alone', async ({ p
     await expect(page.getByRole('radio', { name: 'On the new server' })).toBeChecked();
     await press('Enter');
   });
-  await goneAfter('Run this command?', async () => {
+  await goneAfter('Delete this?', async () => {
     await tabTo(page.getByRole('button', { name: 'Allow', exact: true }));
     await press('Tab', 'Tab', 'Enter');
     await expect(page.getByLabel('What should the AI do instead?')).toBeFocused();

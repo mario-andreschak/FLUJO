@@ -7,7 +7,6 @@ import React, {
   useEffect,
   useMemo,
   useRef,
-  useState,
 } from 'react';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { usePathname } from 'next/navigation';
@@ -27,10 +26,6 @@ interface PageRegistration {
 }
 
 interface AskFlujoContextValue {
-  open: boolean;
-  openDock: () => void;
-  closeDock: () => void;
-  toggleDock: () => void;
   getPageContext: () => AskFlujoPageContext;
   applyPageAction: (action: AskFlujoUiAction) => Promise<AskFlujoActionResult>;
   registerPage: (
@@ -45,7 +40,6 @@ const AskFlujoContext = createContext<AskFlujoContextValue | null>(null);
 
 export function AskFlujoProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
   const registrations = useRef(new Map<symbol, PageRegistration>());
   const sequence = useRef(0);
 
@@ -109,14 +103,10 @@ export function AskFlujoProvider({ children }: { children: React.ReactNode }) {
   }, [activeRegistration]);
 
   const value = useMemo<AskFlujoContextValue>(() => ({
-    open,
-    openDock: () => setOpen(true),
-    closeDock: () => setOpen(false),
-    toggleDock: () => setOpen(current => !current),
     getPageContext,
     applyPageAction,
     registerPage,
-  }), [open, getPageContext, applyPageAction, registerPage]);
+  }), [getPageContext, applyPageAction, registerPage]);
 
   return <AskFlujoContext.Provider value={value}>{children}</AskFlujoContext.Provider>;
 }
@@ -129,7 +119,7 @@ export function useAskFlujo() {
 
 /**
  * Register live page state without copying it into provider state. The refs are
- * read only when the dock sends a turn, so unsaved edits are always current and
+ * read only when somebody asks about the page, so unsaved edits are always current and
  * rapid page renders do not create a provider update loop.
  */
 export function useAskFlujoPage(

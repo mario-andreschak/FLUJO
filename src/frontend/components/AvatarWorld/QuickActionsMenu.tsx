@@ -38,7 +38,7 @@ import { createLogger } from '@/utils/logger';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
-const log = createLogger('frontend/components/Navigation/QuickActionsMenu');
+const log = createLogger('frontend/components/AvatarWorld/QuickActionsMenu');
 
 export interface QuickActionsMenuProps {
   /** Current route, used to decide between a route intent and an in-page event. */
