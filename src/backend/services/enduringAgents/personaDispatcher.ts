@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'crypto';
 import { BACKGROUND_PAUSE_RETRY_MS, backgroundWorkPause } from '@/backend/services/accounts/background';
 import { currentAccountPrincipal, currentAutomationStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
@@ -65,6 +66,8 @@ import {
 import { readConversationLog, withConversationLogEvents } from '@/backend/execution/flow/conversationLog';
 import { buildBehaviorToolRegistry } from '@/backend/execution/flow/handlers/behaviorToolInvocation';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
+import { lendExecutionAuthority } from '@/backend/execution/flow/executionAuthority';
+import { isInterruptedRun } from '@/backend/execution/flow/interruptedRun';
 import { isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
 import {
   enqueueSteeringMessage,
@@ -182,7 +185,7 @@ import {
   listPersonaFlowDispatchRecordsForReconciliation,
 } from './personaFlowDispatchRetention';
 import { areWorkspaceWritesHeld } from '@/backend/services/workspace/workspaceMutationGate';
-import { leaseEnd } from './leaseEnd';
+import { leaseTerm, noteLeaseAtWork } from './leaseEnd';
 import { describeProposedMemory } from './memoryDeduplication';
 import { getCoreMemory } from './memoryKernel';
 import {
@@ -480,7 +483,8 @@ export type PersonaFlowResumePreparationResult = 'resume' | 'yield' | void;
 
 export interface ResumePersonaFlowDispatchInput extends PersonaFlowDispatchIdentity {
   reason?: 'approval' | 'debug' | 'manual';
-  flowInputPatch?: Partial<SerializablePersonaFlowRunInput>;
+  /** The chat goes on where it stands, in the same turn, with the talk that is saved. */
+  flowInputPatch?: Omit<Partial<SerializablePersonaFlowRunInput>, 'messages' | 'resumeAsNewTurn'>;
   prepare?: (
     context: PersonaFlowResumeContext,
   ) => Promise<PersonaFlowResumePreparationResult> | PersonaFlowResumePreparationResult;
@@ -693,7 +697,7 @@ function leaseLostDispatchError(): PersonaFlowDispatchError {
   };
 }
 
-function isTerminalDispatch(state: PersonaFlowDispatchState): boolean {
+export function isTerminalDispatch(state: PersonaFlowDispatchState): boolean {
   return state === 'completed' || state === 'error' || state === 'cancelled';
 }
 
@@ -932,11 +936,15 @@ interface HeartbeatControl {
   lost: () => boolean;
   interrupted: () => boolean;
   cancelled: () => boolean;
+  /** Its work is over, so that others may take the lease once it has run out. */
+  end: () => Promise<void>;
 }
 
 interface PendingResumePreparation {
   requestedAt: number;
   prepare?: ResumePersonaFlowDispatchInput['prepare'];
+  /** The work that goes on is part of what resumed it, which holds the lock of its chat, no matter which pump gets it. */
+  withRightsOfCaller: <T>(run: () => T) => T;
   failure?: unknown;
 }
 
@@ -1156,7 +1164,7 @@ export class PersonaFlowDispatcher {
   async findByAttribution(
     identity: PersonaFlowDispatchIdentity,
   ): Promise<PersonaFlowDispatchRecord> {
-    return this.findOwningDispatch(identity);
+    return this.reconcileRecord(await this.findOwningDispatch(identity));
   }
 
   private async awaitPump(
@@ -1202,11 +1210,16 @@ export class PersonaFlowDispatcher {
     input: ResumePersonaFlowDispatchInput,
     options: ResumePersonaFlowDispatchOptions = {},
   ): Promise<PersonaFlowDispatchRecord> {
-    const existing = await this.findOwningDispatch(input);
+    const existing = await this.reconcileRecord(await this.findOwningDispatch(input));
     if (isTerminalDispatch(existing.state)) {
       throw new PersonaFlowDispatchStateError(existing.id, existing.state);
     }
-    const queued = await this.inWorkspace(() => withPersonaRuntimeLock(
+    const preparation: PendingResumePreparation = {
+      requestedAt: 0,
+      prepare: input.prepare,
+      withRightsOfCaller: AsyncLocalStorage.snapshot(),
+    };
+    const queue = () => this.inWorkspace(() => withPersonaRuntimeLock(
       input.personaId,
       async () => {
         const current = await this.get(existing.id);
@@ -1220,10 +1233,12 @@ export class PersonaFlowDispatcher {
         const requestedAt = Math.max(runtimeClock.now(), current.updatedAt + 1);
         const flowInput = cloneSerializableFlowInput({
           ...current.flowInput,
-          ...(input.flowInputPatch ?? {}),
+          ...(input.flowInputPatch && { ...input.flowInputPatch, messages: [], resumeAsNewTurn: false }),
           // The owning conversation is immutable across lifecycle resumes.
           ...(input.conversationId ? { conversationId: input.conversationId } : {}),
         });
+        preparation.requestedAt = requestedAt;
+        this.resumePreparations.set(current.id, preparation);
         return this.save({
           ...current,
           state: 'queued',
@@ -1241,20 +1256,16 @@ export class PersonaFlowDispatcher {
         });
       },
     ));
-    const preparation: PendingResumePreparation = {
-      requestedAt: queued.resumeRequestedAt!,
-      prepare: input.prepare,
-    };
-    this.resumePreparations.set(queued.id, preparation);
     try {
+      const queued = await queue();
       await this.awaitPump(queued.id, this.pump(queued.personaId), options);
       if (preparation.failure !== undefined) throw preparation.failure;
       const result = await this.get(queued.id);
       if (!result) throw new PersonaFlowDispatchNotFoundError(input);
       return result;
     } finally {
-      if (this.resumePreparations.get(queued.id) === preparation) {
-        this.resumePreparations.delete(queued.id);
+      if (this.resumePreparations.get(existing.id) === preparation) {
+        this.resumePreparations.delete(existing.id);
       }
     }
   }
@@ -1286,14 +1297,12 @@ export class PersonaFlowDispatcher {
     });
   }
 
-  private async cancelExisting(
+  private requestCancellation(
     existing: PersonaFlowDispatchRecord,
     reason: string | undefined,
-    controlId: string | undefined,
-    options: CancelPersonaFlowDispatchOptions = {},
+    controlId?: string,
   ): Promise<PersonaFlowDispatchRecord> {
-    if (isTerminalDispatch(existing.state)) return existing;
-    const requested = await this.inWorkspace(() => withPersonaRuntimeLock(
+    return this.inWorkspace(() => withPersonaRuntimeLock(
       existing.personaId,
       async (lock) => {
         const current = await this.get(existing.id);
@@ -1323,6 +1332,16 @@ export class PersonaFlowDispatcher {
         }), lock);
       },
     ));
+  }
+
+  private async cancelExisting(
+    existing: PersonaFlowDispatchRecord,
+    reason: string | undefined,
+    controlId: string | undefined,
+    options: CancelPersonaFlowDispatchOptions = {},
+  ): Promise<PersonaFlowDispatchRecord> {
+    if (isTerminalDispatch(existing.state)) return existing;
+    const requested = await this.requestCancellation(existing, reason, controlId);
     if (isTerminalDispatch(requested.state)) {
       // What waited behind it can go on now.
       this.startSubmittedPump(requested.personaId);
@@ -1939,6 +1958,11 @@ export class PersonaFlowDispatcher {
     let held = { renewedAt: runtimeClock.now(), expiresAt: runtimeClock.now() + this.leaseTtlMs };
     let timer: PersonaRuntimeTimer | undefined;
     let inFlight: Promise<void> | undefined;
+    const letGo = noteLeaseAtWork(fence.leaseId);
+    const lose = () => {
+      leaseLost = true;
+      letGo();
+    };
 
     const schedule = () => {
       if (stopped) return;
@@ -1957,8 +1981,8 @@ export class PersonaFlowDispatcher {
             }
             held = renewal.value;
           } catch (error) {
-            if (isPersonaActivityLost(error, fence) || runtimeClock.now() >= leaseEnd(held)) {
-              leaseLost = true;
+            if (isPersonaActivityLost(error, fence) || runtimeClock.now() >= leaseTerm(held)) {
+              lose();
               abortController.abort();
               inFlight = undefined;
               return;
@@ -1989,27 +2013,29 @@ export class PersonaFlowDispatcher {
     };
     schedule();
 
+    const stop = async () => {
+      stopped = true;
+      if (timer) timer.clear();
+      if (!inFlight) return;
+      const round = await this.withinLeaseLifetime(inFlight);
+      if (round.settled) return;
+      log.warn(`Persona heartbeat for dispatch ${dispatchId} did not finish within the lease's `
+        + `${this.leaseTtlMs} ms lifetime; stopping without it and treating the lease as lost.`);
+      lose();
+    };
     return {
       lost: () => leaseLost,
       interrupted: () => interruption,
       cancelled: () => cancellation,
-      stop: async () => {
-        stopped = true;
-        if (timer) timer.clear();
-        if (!inFlight) return;
-        const round = await this.withinLeaseLifetime(inFlight);
-        if (round.settled) return;
-        log.warn(`Persona heartbeat for dispatch ${dispatchId} did not finish within the lease's `
-          + `${this.leaseTtlMs} ms lifetime; stopping without it and treating the lease as lost.`);
-        leaseLost = true;
-      },
+      stop,
+      end: () => stop().finally(letGo),
     };
   }
 
   /** A lease call that outlives the lease it serves can no longer keep it. */
   private withinLeaseLifetime<T>(work: Promise<T>): Promise<ProgressWaitOutcome<T>> {
     return waitWhileProgressing(work, {
-      allowedQuietMs: this.leaseTtlMs, excludeFrozenTime: false, clock: runtimeClock,
+      allowedQuietMs: this.leaseTtlMs, clock: runtimeClock,
       heldUp: () => areWorkspaceWritesHeld(this.workspaceId),
     });
   }
@@ -2731,6 +2757,14 @@ export class PersonaFlowDispatcher {
       return false;
     }
 
+    const [asked] = (flowInput.messages ?? []) as FlujoChatMessage[];
+    if (!startedBefore && asked && claim.activity.kind === 'interactive_chat') {
+      const { isStillAsked } = await import('@/backend/execution/flow/chatDelivery');
+      if (!await this.inWorkspace(() => isStillAsked(record.personaId, conversationId, asked.id))) {
+        await this.requestCancellation(record, 'Somebody else answers in this chat now.');
+      }
+    }
+
     const abortController = new AbortController();
     const runningTransition = await this.enterRunning(
       record,
@@ -2945,9 +2979,10 @@ export class PersonaFlowDispatcher {
     if (lifecycle) record = lifecycle;
     if (record.cancellationRequestedAt) abortController.abort();
     const preparation = this.resumePreparations.get(record.id);
-    const waitsForPerson = startedBefore && !preparation
-      && isWaitingForPerson(await this.inWorkspace(() => loadConversationStateReadOnly(conversationId)));
-    if (waitsForPerson || (record.resumePreparationRequired && (
+    const chat = startedBefore && !preparation ? await this.inWorkspace(() => loadConversationStateReadOnly(conversationId)) : undefined;
+    const waitsForPerson = chat !== undefined && isWaitingForPerson(chat);
+    const waitsForChat = waitsForPerson || (chat !== undefined && isInterruptedRun(chat));
+    if (waitsForChat || (record.resumePreparationRequired && (
       !preparation
       || preparation.requestedAt !== record.resumeRequestedAt
       || !preparation.prepare
@@ -2970,7 +3005,7 @@ export class PersonaFlowDispatcher {
             state: 'waiting',
             waitingReason: waitsForPerson ? 'approval' : latest.resumeFromWaitingReason ?? 'running',
             resumeSettledAt: now,
-            lastError: waitsForPerson ? undefined : dispatchError(
+            lastError: waitsForChat ? undefined : dispatchError(
               'RESUME_PREPARATION_UNAVAILABLE',
               'The process-local resume preparation was lost before the Activity could be claimed.',
               'Persona resume preparation is no longer available; retry the lifecycle action.',
@@ -2995,18 +3030,12 @@ export class PersonaFlowDispatcher {
     if (preparation?.prepare && preparation.requestedAt === record.resumeRequestedAt) {
       try {
         await authority.assertCurrent();
-        const preparationResult = await preparation.prepare({
+        const prepare = preparation.prepare;
+        const preparationResult = await preparation.withRightsOfCaller(() => prepare({
           dispatch: record,
           executionAuthority: authority,
-          installExecutionAuthority(state) {
-            Object.defineProperty(state, 'executionAuthority', {
-              value: authority,
-              enumerable: false,
-              configurable: true,
-              writable: true,
-            });
-          },
-        });
+          installExecutionAuthority(state) { lendExecutionAuthority(state, authority); },
+        }));
         await authority.assertCurrent();
         if (preparationResult === 'yield') {
           await heartbeat.stop();
@@ -3150,6 +3179,7 @@ export class PersonaFlowDispatcher {
             record.personaId,
             coreAppRefs,
             structuredClone(revision.flowSnapshot),
+            record.startedAt,
           ));
       const originalInput = {
         personaId: record.personaId, activityId: claim.activity.id, dispatchId: record.id,
@@ -3165,7 +3195,8 @@ export class PersonaFlowDispatcher {
       await this.inWorkspace(() => bindPersonaNativeOriginalAuthority(authority, originalInput));
       await this.inWorkspace(() => captureOriginalOwnerAuthority(authority, originalInput));
       const asStarter = <T>(run: () => T) => record.startedBy ? runForAutomationStarter(record.startedBy, run) : run();
-      result = await this.inWorkspace(() => runForLinkedMachine(record.linkedMachine, () => asStarter(() => runOriginalOwnerNativeFlow({
+      const withRightsOfCaller = preparation?.withRightsOfCaller ?? (<T>(run: () => T) => run());
+      result = await withRightsOfCaller(() => this.inWorkspace(() => runForLinkedMachine(record.linkedMachine, () => asStarter(() => runOriginalOwnerNativeFlow({
         ...flowInput,
         // Persona Apps are projected only into this Activity-local Core clone.
         // The persisted Core revision and generic Behavior Flow remain unchanged.
@@ -3184,7 +3215,7 @@ export class PersonaFlowDispatcher {
         ...(instructionContext
           ? { personaInstructionContext: structuredClone(instructionContext) }
           : {}),
-      },input => this.dependencies.runFlow(input)))));
+      },input => this.dependencies.runFlow(input))))));
       if (
         record.maintenancePlan
         && claim.activity.kind === 'maintenance'
@@ -3355,7 +3386,7 @@ export class PersonaFlowDispatcher {
     }
     return true;
     } finally {
-      await heartbeat.stop();
+      await heartbeat.end();
       if (control.activeAbort === abortController) {
         control.activeAbort = undefined;
         control.activeDispatchId = undefined;
@@ -3508,6 +3539,8 @@ export class PersonaFlowDispatcher {
         }
         return current;
       }
+      const goesOnNow = current.state === 'queued' && current.resumeRequestedAt !== undefined && current.resumeSettledAt === undefined;
+      if (goesOnNow && activity.status === 'waiting') return current;
       if (activity.status === 'waiting') {
         const waitingReason = activity.interruptionRequestedByMailboxItemId
           ? 'interrupted'

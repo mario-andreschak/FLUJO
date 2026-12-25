@@ -29,6 +29,7 @@ describe('what a row says', () => {
   it.each([
     [{ waitingFor: 'question', waitingText: 'Which one?' }, 'Asks: Which one?', 'question'],
     [{ waitingFor: 'approval', waitingText: 'run_command' }, 'Wants to use run command', 'approval'],
+    [{ waitingFor: 'decision', waitingText: 'send_it' }, 'Asks: FLUJO was closed while this ran. Did it happen?', 'approval'],
     [{ waitingFor: 'question' }, 'Asks you something', 'question'],
     [{ status: 'error', waitingText: 'No connection.' }, 'Could not finish: No connection.', 'failed'],
     [{ status: 'error' }, 'Could not finish', 'failed'],
@@ -40,10 +41,17 @@ describe('what a row says', () => {
     expect(signOf(chat(more))).toBe(sign);
   });
 
+  it('names the time at which a paused chat goes on only as long as it lies ahead', () => {
+    const inAnHour = Date.now() + 60 * 60 * 1000;
+    expect(say({ status: 'running', resumesAt: inAnHour })).toMatch(/^Goes on: /);
+    expect(say({ status: 'running', resumesAt: inAnHour - 2 * 60 * 60 * 1000 })).toBe('Paused');
+  });
+
   it('is said in the language of the person, also for a chat that works', () => {
     const activity = { key: 'chat.step.read', values: { target: 'page.tsx' } } as const;
     expect(say({ status: 'running', activity }, nothing, 'de')).toContain('page.tsx');
     expect(say({ status: 'running', activity }, nothing, 'de')).not.toBe('Read page.tsx');
+    expect(say({ waitingFor: 'decision', waitingText: 'FLUJO was closed while this ran.' }, nothing, 'de')).toBe('Fragt: FLUJO wurde geschlossen, während das lief. Ist es passiert?');
   });
 
   it('has the folder and the archive only where they tell chats apart', () => {

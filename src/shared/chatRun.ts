@@ -33,14 +33,14 @@ function afterHelperEvent(run: ChatRun | undefined, event: ExecutionEvent): Chat
 export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
   let run = before;
   if (run?.retryAt !== undefined && event.type !== 'recovery:retry') {
-    const { retryAt: _over, ...goesOn } = run;
+    const { retryAt: _over, aiSaid: _said, ...goesOn } = run;
     run = goesOn;
   }
   if (event.depth) return afterHelperEvent(run, event);
   switch (event.type) {
     case 'run:start': return { id: `run-${event.seq}`, startedAt: event.timestamp, steps: [] };
     case 'run:done': return undefined;
-    case 'recovery:retry': return run && { ...run, retryAt: event.retryAt };
+    case 'recovery:retry': return run && { ...run, retryAt: event.retryAt, aiSaid: event.failure.message };
     case 'tool:call': return withStep(run, event, event.toolCallId, { toolName: event.name, arguments: event.args });
     case 'tool:result':
       return withStep(run, event, event.toolCallId, {

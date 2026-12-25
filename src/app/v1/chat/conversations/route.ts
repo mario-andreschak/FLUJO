@@ -34,8 +34,9 @@ import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSA
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { collectPinnedConversationIds } from '@/utils/shared/conversationPins';
 import { hasRunHere } from '@/backend/execution/flow/runsHere';
-import { isInterruptedRun, reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
-import type { StorageKey } from '@/shared/types/storage';
+import { isInterruptedRun } from '@/backend/execution/flow/interruptedRun';
+import { pausedUntil, shownStatus } from '@/backend/execution/flow/pendingInputs';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import {
   conversationSidebarTitle,
   persistConversationSummary,
@@ -311,14 +312,8 @@ async function GET_handler(request: NextRequest) {
           let state = await withSummaryMessages(conversationIdFromFile, JSON.parse(fileContent) as SharedState);
           if (isExecutionProtectedState(state)) return null;
           if (!personaControlAllowed && isPersonaOwnedConversationState(state)) return null;
-          // On the first sidebar load after a process restart, convert a running
-          // record owned by the prior process into a durable interrupted state.
           if (!isAnsweredByPersona(state) && isInterruptedRun(state)) {
-            state = await loadConversationFile(conversationIdFromFile, state);
-            await reconcileInterruptedRecovery(
-              `conversations/${state.conversationId || conversationIdFromFile}` as StorageKey,
-              state,
-            );
+            state = await loadConversationState(conversationIdFromFile, { throwOnReadError: true }) ?? state;
           }
 
           // Ensure ID consistency if possible
@@ -334,7 +329,8 @@ async function GET_handler(request: NextRequest) {
             createdAt: state.createdAt || 0,
             updatedAt: state.updatedAt || 0,
             lastUserMessageAt: state.lastUserMessageAt ?? null,
-            status: state.status,
+            status: shownStatus(state),
+            resumesAt: pausedUntil(state),
             recovery: state.recovery,
             // Invocation origin is persisted by runFlow. UI-created, not-yet-run
             // conversations are seeded as `chat` by POST below.
@@ -384,7 +380,8 @@ async function GET_handler(request: NextRequest) {
         )) {
           return null;
         }
-        let status = live?.status ?? base.status;
+        let status = live ? shownStatus(live) : base.status;
+        const resumesAt = live ? pausedUntil(live) : base.resumesAt;
         const title = live ? conversationSidebarTitle(live, base.title) : base.title;
         const updatedAt = live?.updatedAt ?? base.updatedAt;
         const lastUserMessageAt = live?.lastUserMessageAt ?? base.lastUserMessageAt ?? null;
@@ -394,15 +391,10 @@ async function GET_handler(request: NextRequest) {
         // Prefer the live in-memory wave id for a running scheduler run (#181).
         const plannedExecutionId = live?.plannedExecutionId ?? base.plannedExecutionId ?? null;
 
-        // Reconcile a stale 'running' status. A conversation persists as
-        // 'running' while a flow executes, but a process restart drops the
-        // in-memory run (and its event channel) without flipping the stored
-        // status. Such a run can never resume — re-attaching to it just hangs
-        // the live view on "Working…". If the status says 'running' but this
-        // process has no live event channel for it, the run is dead: report it
-        // as 'error' so the sidebar is honest and the client doesn't
-        // auto-reattach to a run that will never emit again.
-        if (status === 'running' && executionEventBus.currentSeq(base.id) === 0 && !hasRunHere(base.id)) {
+        // A run of this process that ended without saying so never goes on. One
+        // that another FLUJO left behind goes on by itself soon.
+        if (status === 'running' && resumesAt === undefined && executionEventBus.currentSeq(base.id) === 0 && !hasRunHere(base.id)
+          && !isInterruptedRun({ status, recovery: live?.recovery ?? base.recovery })) {
           log.warn(`Conversation ${base.id} is 'running' with no live run; reporting as interrupted ('error').`, { requestId });
           status = 'error';
         }
@@ -414,6 +406,7 @@ async function GET_handler(request: NextRequest) {
           updatedAt,
           lastUserMessageAt,
           status,
+          resumesAt,
           recovery: live?.recovery ?? base.recovery,
           source,
           plannedExecutionId,

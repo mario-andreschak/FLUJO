@@ -53,6 +53,7 @@ jest.mock('@/backend/execution/flow/conversationLog', () => ({
   warmConversationSequence: jest.fn(async () => undefined),
   reconcileConversationLog: jest.fn(async () => {}),
   recoverMessagesFromLog: jest.fn(async () => {}),
+  messagesNotLogged: () => [],
   appendRawForState: jest.fn(async () => {}),
 }));
 // Pre-run validation always passes; the tests exercise the loop guard, not

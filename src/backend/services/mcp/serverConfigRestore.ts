@@ -1,9 +1,11 @@
-// Bringing the app list back from a backup.
+// Bringing the app list, and the values apps share, back from a backup.
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { mayStartHostProgram } from '../accounts/hostAccess';
-import { launchChangeRefused } from './launchChange';
+import { mergeRestoredVariables } from '@/backend/services/workspace/backupExport';
+import type { SharedValues } from '@/backend/utils/resolveGlobalVars';
+import { appsKeepingSharedValues, launchChangeRefused } from './launchChange';
 import { withServerConfigTurn } from './serverConfigTurn';
 
 type StoredApps = Record<string, unknown>;
@@ -41,4 +43,21 @@ export function restoreServerConfigs(data: unknown): Promise<{ keptAsIs: string[
     await saveItem(StorageKey.MCP_SERVERS, Object.fromEntries(next));
     return { keptAsIs };
   });
+}
+
+/**
+ * The shared values once a backup is back. A value a local app starts with stays
+ * as it is now when this person may not change that app; the answer names those values.
+ */
+export async function restoredSharedValues(saved: SharedValues, archived: unknown): Promise<{ values: SharedValues; keptAsIs: string[] }> {
+  const all = mergeRestoredVariables(saved, archived) as SharedValues;
+  if ((await appsKeepingSharedValues(saved, all)).length === 0) return { values: all, keptAsIs: [] };
+  const keptAsIs: string[] = [];
+  let values = saved;
+  for (const [name, value] of Object.entries(all)) {
+    const next = { ...values, [name]: value } as SharedValues;
+    if ((await appsKeepingSharedValues(values, next)).length > 0) keptAsIs.push(name);
+    else values = next;
+  }
+  return { values, keptAsIs };
 }

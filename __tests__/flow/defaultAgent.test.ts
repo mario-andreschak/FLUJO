@@ -173,14 +173,16 @@ describe('default FLUJO Agent', () => {
   const versionOf = (flow: ReturnType<typeof buildDefaultFlujoAgent>) =>
     flow.nodes.find((node) => node.type === 'process')?.data.properties?.defaultAgentVersion;
   const fleetTools = DEFAULT_FLUJO_AGENT_TOOLS.flujo.filter((tool) => tool.startsWith('fleet_'));
-  const shipped = (version: 2 | 3 | 4) => {
+  const missingFrom = (version: number, tool: string) => tool === 'system_screenshot'
+    || (version < 5 && ['fleet_copy', 'fleet_remove'].includes(tool)) || (version < 4 && tool.startsWith('fleet_'));
+  const shipped = (version: 2 | 3 | 4 | 5) => {
     const flow = buildDefaultFlujoAgent();
     const process = flow.nodes.find((node) => node.type === 'process')!;
     process.data.properties = { ...process.data.properties, defaultAgentVersion: version, promptTemplate: 'Mine' };
     const flujo = flow.nodes.find((node) => node.data.properties?.boundServer === 'flujo')!;
     flujo.data.properties = {
       ...flujo.data.properties,
-      enabledTools: DEFAULT_FLUJO_AGENT_TOOLS.flujo.filter((tool) => version === 4 ? !['fleet_copy', 'fleet_remove'].includes(tool) : !tool.startsWith('fleet_')),
+      enabledTools: DEFAULT_FLUJO_AGENT_TOOLS.flujo.filter((tool) => !missingFrom(version, tool)),
     };
     if (version === 2) {
       const bash = flow.nodes.find((node) => node.data.properties?.boundServer === 'bash')!;
@@ -199,7 +201,7 @@ describe('default FLUJO Agent', () => {
       const upgraded = await ensureDefaultFlujoAgent();
       expect(toolsOf(upgraded, 'bash')).toContain('shell_info');
       expect(toolsOf(upgraded, 'flujo')).toEqual(expect.arrayContaining(fleetTools));
-      expect(upgraded.nodes.find((node) => node.type === 'process')?.data.properties).toMatchObject({ defaultAgentVersion: 5, promptTemplate: 'Mine' });
+      expect(upgraded.nodes.find((node) => node.type === 'process')?.data.properties).toMatchObject({ defaultAgentVersion: DEFAULT_FLUJO_AGENT_VERSION, promptTemplate: 'Mine' });
       expect(saveFlowMock).toHaveBeenCalledTimes(1);
     });
 
@@ -214,24 +216,27 @@ describe('default FLUJO Agent', () => {
     });
   });
 
-  describe('versions 4 and 5 add the fleet tools: work with the person\'s other FLUJO machines (#1894, #1917)', () => {
+  describe('later versions add work with the person\'s other FLUJO machines (#1894, #1917) and a look at the screen', () => {
     it('ships every fleet tool of the FLUJO tool server', () => {
-      expect(DEFAULT_FLUJO_AGENT_VERSION).toBe(5);
       expect(fleetTools).toEqual([...FLEET_TOOL_NAMES]);
       expect(toolsOf(buildDefaultFlujoAgent(), 'flujo')).toEqual(expect.arrayContaining(fleetTools));
     });
 
-    it.each([3, 4] as const)('gives an install with exactly the shipped version %i FLUJO tools the fleet tools it lacks, keeping everything else', async (version) => {
+    it('can ask to look at the screen, which Settings lets the person allow', () => {
+      expect(toolsOf(buildDefaultFlujoAgent(), 'flujo')).toContain('system_screenshot');
+    });
+
+    it.each([3, 4, 5] as const)('gives an install with exactly the shipped version %i FLUJO tools the ones it lacks, keeping everything else', async (version) => {
       getFlowMock.mockResolvedValueOnce(shipped(version));
       const upgraded = await ensureDefaultFlujoAgent();
       expect(toolsOf(upgraded, 'flujo')).toHaveLength(DEFAULT_FLUJO_AGENT_TOOLS.flujo.length);
       expect(toolsOf(upgraded, 'flujo')).toEqual(expect.arrayContaining([...DEFAULT_FLUJO_AGENT_TOOLS.flujo]));
       expect(toolsOf(upgraded, 'bash')).toEqual([...DEFAULT_FLUJO_AGENT_TOOLS.bash]);
-      expect(upgraded.nodes.find((node) => node.type === 'process')?.data.properties).toMatchObject({ defaultAgentVersion: 5, promptTemplate: 'Mine' });
+      expect(upgraded.nodes.find((node) => node.type === 'process')?.data.properties).toMatchObject({ defaultAgentVersion: DEFAULT_FLUJO_AGENT_VERSION, promptTemplate: 'Mine' });
       expect(saveFlowMock).toHaveBeenCalledTimes(1);
     });
 
-    it('leaves an edited FLUJO tool selection, and an agent already on version 5, alone', async () => {
+    it('leaves an edited FLUJO tool selection, and an agent already on the newest version, alone', async () => {
       const edited = shipped(3);
       const flujo = edited.nodes.find((node) => node.data.properties?.boundServer === 'flujo')!;
       flujo.data.properties = { ...flujo.data.properties, enabledTools: ['list_models'] };

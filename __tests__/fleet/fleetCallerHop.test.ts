@@ -44,6 +44,7 @@ jest.mock('@/backend/services/fleet/internalAuth', () => ({
   checkFleetPrincipal: (...args: unknown[]) => mockFleetPrincipal(...args),
   fleetAccountPrincipal: jest.fn(async () => ({ multiUser: false })),
 }));
+jest.mock('../../mcp-servers/flujo/src/patientFetch', () => ({ patientFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args) }));
 
 import fs from 'node:fs/promises';
 import path from 'node:path';

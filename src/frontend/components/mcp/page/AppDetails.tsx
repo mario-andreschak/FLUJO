@@ -24,6 +24,7 @@ import AppTrouble from './AppTrouble';
 import AppUpdate from './AppUpdate';
 import type { AppChanges, AppProblem } from './appsStore';
 import InstallationNews from './InstallationNews';
+import InstalledByItself from './InstalledByItself';
 import Part from './Part';
 import type { ToolToTry } from './useAppAddress';
 import { useAppUpdate } from './useAppUpdate';
@@ -103,6 +104,7 @@ export default function AppDetails({ app, status, state, line, usedBy, tool, men
       {!goesOn && !installation?.needsInstall && <AppUpdate updating={updating} onUpdate={() => act.onInstall('update')} />}
       <AppAbilities app={app} state={state} status={status} tool={tool} onTool={act.onTool} />
       {usedBy && usedBy.length > 0 && <UsedByList refs={usedBy} title={t('apps.usedBy')} />}
+      {app.installedByItself && <InstalledByItself about={app.installedByItself} />}
       <Stack component="section" aria-label={t('apps.settings')} spacing={2}>
         <Typography component="h3" sx={{ fontWeight: 600 }}>{t('apps.settings')}</Typography>
         <AppSettings app={app} onRename={act.onRename} onSave={act.onSave} />

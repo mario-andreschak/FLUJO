@@ -793,8 +793,10 @@ $0.10). The key is read from the file and never printed.
 - `update` (the "Update to <version>" button on a machine Fleet made that runs an older FLUJO) starts the machine
   again on the image of this FLUJO's version
   (`officialImage()`, or `FLUJO_FLEET_IMAGE`) and keeps its data; chats that
-  are working there stop, which the page says beside the button and, with their
-  number, under "Choose several". The link
+  are working there [go on by themselves](../architecture/goes-on-by-itself.md)
+  afterwards, which the page says beside the button and, with their
+  number, under "Choose several". Only the chats of a FLUJO that is older than
+  going on by itself stop once. The link
   stores the image it now runs (`managed.image`). It is refused with
   `IMAGE_NOT_PUBLISHED` when that image does not exist, before the machine is
   touched. Docker makes a new container from the new image on the same volume

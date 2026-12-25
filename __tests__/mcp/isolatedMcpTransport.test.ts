@@ -11,7 +11,7 @@ import { createRootsListHandler, unrestrictedHostRoots } from '@/backend/service
 import { registerExecutionExtension, type ExecutionExtensionAdapter } from '@/backend/execution/extensions';
 import { installTrustedHostProfile } from './fixtures/trustedHostProfile';
 import { createIsolatedMcpLaunch, isolatedMcpPolicyDigest, type IsolatedMcpLaunch } from '@/backend/services/security/isolatedMcp';
-import { approvedIsolationDigest, assertMcpIsolationDispatch, getManagedMcpIsolation, assertIsolatedMcpArguments } from '@/backend/services/mcp/isolation';
+import { approvedIsolationDigest, assertMcpIsolationDispatch, getManagedMcpIsolation } from '@/backend/services/mcp/isolation';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
 import { beginTeardown, _resetLifecycleForTests } from '@/backend/services/mcp/lifecycleCoordinator';
 import type { MCPStdioConfig } from '@/shared/types/mcp';
@@ -377,7 +377,8 @@ test('actual tool dispatch keeps literal arguments, denies host-secret interpola
     .toMatchObject({ success: true });
   expect(sdkCall.mock.calls[0][0].arguments).toEqual({ literal: 'approved caller input' });
   expect(await callTool(client, config.name, 'probe', { nested: ['${global:HOST_PRIVATE_KEY}'] }, 5))
-    .toMatchObject({ success: false, error: 'ISOLATION_POLICY_INVALID', statusCode: 403 });
+    .toEqual({ success: false, error: expect.stringContaining('does not get FLUJO’s global variables'),
+      errorCode: 'GLOBAL_VARIABLE_NOT_SENT', errorType: 'mcp-isolation', statusCode: 403 });
   approvals.approvals = []; persist();
   expect(await callTool(client, config.name, 'probe', {}, 5))
     .toMatchObject({ success: false, error: 'ISOLATION_RECONSENT_REQUIRED', statusCode: 403 });
@@ -460,12 +461,36 @@ test('close callback composition cannot recurse through the SDK previous-callbac
   expect(callback).toHaveBeenCalledTimes(1);
 });
 
-test('isolated arguments cannot interpolate global secrets or cause unbounded recursive scans', () => {
-  expect(() => assertIsolatedMcpArguments({ nested: [{ value: '${global:HOST_PRIVATE_KEY}' }] })).toThrow();
-  const cycle: Record<string, unknown> = {}; cycle.self = cycle;
-  expect(() => assertIsolatedMcpArguments(cycle)).toThrow();
-  expect(() => assertIsolatedMcpArguments(Array(4097).fill(1))).toThrow();
-  expect(() => assertIsolatedMcpArguments({ plain: 'approved literal', nested: [1, null, true] })).not.toThrow();
+test('a protected app gets every value it is given, however many, however deep and however often the same', async () => {
+  const transport = await createStdioTransport(config);
+  const sdkCall = jest.fn().mockResolvedValue({ content: [] });
+  const sdkPrompt = jest.fn().mockResolvedValue({ messages: [] });
+  const client = { transport, callTool: sdkCall, getPrompt: sdkPrompt } as unknown as Client;
+  const deep = {}; let inside: Record<string, unknown> = deep;
+  for (let level = 0; level < 10_000; level += 1) inside = inside.next = {};
+  const shared = { text: 'twice' };
+  const args = { many: Array.from({ length: 100_000 }, (_, index) => index), deep, first: shared, second: shared };
+
+  expect(await callTool(client, config.name, 'probe', args, 5)).toMatchObject({ success: true });
+  const sent = sdkCall.mock.calls[0][0].arguments;
+  expect(sent.many).toHaveLength(100_000);
+  expect([sent.first, sent.second]).toEqual([shared, shared]);
+  let levels = 0;
+  for (let at = sent.deep; at.next; at = at.next) levels += 1;
+  expect(levels).toBe(10_000);
+
+  expect(await getPrompt(client, config.name, 'greet', args as never)).toMatchObject({ success: true });
+  inside.next = '${global:HOST_PRIVATE_KEY}';
+  expect(await callTool(client, config.name, 'probe', args, 5)).toMatchObject({ success: false, errorCode: 'GLOBAL_VARIABLE_NOT_SENT' });
+});
+
+test('values that contain themselves end the call without blaming the protection', async () => {
+  const transport = await createStdioTransport(config);
+  const sdkCall = jest.fn();
+  const circle: Record<string, unknown> = {}; circle.self = circle;
+  const result = await callTool({ transport, callTool: sdkCall } as unknown as Client, config.name, 'probe', circle, 5);
+  expect(result).toMatchObject({ success: false, error: 'ISOLATED_TOOL_FAILED' });
+  expect(sdkCall).not.toHaveBeenCalled();
 });
 
 test('a second launch cannot remove an active same-server generation as a test probe', async () => {

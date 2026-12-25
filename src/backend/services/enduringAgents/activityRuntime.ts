@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import { z } from 'zod';
 
+import { workLeftInChat } from '@/backend/execution/flow/interruptedRun';
 import type { PersonaActivityMutationContext } from '@/backend/execution/flow/types';
 
 import {
@@ -33,6 +34,7 @@ import {
   assertSafeCollectionId,
   deleteCollectionItem,
   listCollectionItemEntriesStrict,
+  loadCollectionItem,
   saveCollectionItem,
 } from '@/utils/storage/backend';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -42,7 +44,7 @@ import { canonicalJson } from './behaviorRevisions';
 import { resolveEffectiveBehaviorRevision } from './behaviorFlowResolver';
 import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import { saveIndexedCollectionItem } from './indexing';
-import { leaseEnd } from './leaseEnd';
+import { hasEnded, leaseEnd, noteLeaseHolder } from './leaseEnd';
 import { isSamePersonaMailboxAdmission } from './mailboxAdmission';
 import {
   hashPersonaInstructionContext,
@@ -993,6 +995,15 @@ async function reconcileWaitingLease(
   await saveLeaseHead(lock, { ...lease, status: 'expired', releasedAt: undefined });
 }
 
+/** What a run that a gone FLUJO was to do or did came to. Undefined: nobody knows, or its chat does not go on by itself. */
+async function workLeftBehind({ payloadRef }: PersonaMailboxItem, activity: PersonaActivity): Promise<'new' | 'open' | undefined> {
+  const dispatch = payloadRef?.startsWith('dispatch_')
+    ? await loadCollectionItem<{ startedAt?: number } | null>(ENDURING_AGENT_COLLECTIONS.flowDispatches, payloadRef, null) : null;
+  if (!dispatch) return undefined;
+  if (dispatch.startedAt === undefined) return 'new';
+  return activity.kind === 'interactive_chat' ? workLeftInChat(activity) : undefined;
+}
+
 async function expireActiveLease(
   lock: PersonaRuntimeLock,
   persona: Persona,
@@ -1042,10 +1053,12 @@ async function expireActiveLease(
     );
   }
 
-  if (item.status === 'queued') {
+  const left = await workLeftBehind(item, activity);
+  if (item.status === 'queued' || left === 'new') {
     // The claim commit marker was never written, so the caller could not have
     // received a fence or dispatched side effects. Preserve the work and only
     // consume the abandoned acquisition token.
+    if (item.status !== 'queued') await saveMailboxItem(lock, { ...item, status: 'queued', claimedActivityId: undefined, updatedAt: Math.max(now, item.updatedAt) });
     await saveActivity(lock, {
       ...activity,
       status: 'queued',
@@ -1063,6 +1076,12 @@ async function expireActiveLease(
       activityId: lease.activityId,
       reasonCode: 'unpublished_claim',
     });
+    return;
+  }
+
+  if (left === 'open') {
+    const waiting = await saveActivity(lock, { ...activity, status: 'waiting', updatedAt: Math.max(now, activity.updatedAt) });
+    await reconcileWaitingLease(lock, persona, lease, waiting, items, now);
     return;
   }
 
@@ -1157,6 +1176,7 @@ async function acquireLeaseForActivity(
   while (true) {
     const workspaceId = getCurrentWorkspace();
     const id = leaseIdForAcquisition(workspaceId, input.personaId, activity.id, fencingToken);
+    await noteLeaseHolder({ id, personaId: input.personaId });
     const orphan = await getPersonaLeaseRecord(id);
     if (orphan) {
       if (
@@ -1359,7 +1379,7 @@ async function resolvePersonaRoutingState(
       await reconcileWaitingLease(lock, persona, head, activity, items);
     } else {
       const item = findMailboxForActivity(persona.id, items, activity.id);
-      if (item?.status === 'queued' || leaseEnd(head) <= runtimeClock.now()) {
+      if (item?.status === 'queued' || await hasEnded(head)) {
         await expireActiveLease(lock, persona, head, items);
       } else if (!item || item.status !== 'claimed' || item.claimedActivityId !== activity.id) {
         throw new PersonaRuntimeCorruptionError(
@@ -1919,7 +1939,7 @@ export async function claimNextPersonaActivity(
           await expireActiveLease(lock, persona, head, items);
           continue;
         }
-        if (leaseEnd(head) <= runtimeClock.now()) {
+        if (await hasEnded(head)) {
           await expireActiveLease(lock, persona, head, items);
           continue;
         }
@@ -2498,6 +2518,11 @@ export async function persistPersonaActivitySnapshot(
       updatedAt: now,
     });
   });
+}
+
+/** Lets go of a lease whose work is over or whose FLUJO is gone. */
+export async function reconcilePersonaLease(personaId: string): Promise<void> {
+  await withPersonaRuntimeLock(personaId, async (lock) => resolvePersonaRoutingState(lock, await requireReadyPersona(personaId, lock)));
 }
 
 export async function renewPersonaActivityLease(value: unknown): Promise<PersonaLease> {
@@ -3265,7 +3290,7 @@ export async function recoverPersonaRuntime(
     }
     let head = await reconcilePersonaLeaseHead(lock, persona.id);
     if (head?.status === 'active') {
-      if (leaseEnd(head) > runtimeClock.now()) {
+      if (!await hasEnded(head)) {
         throw new PersonaRuntimeRecoveryConflictError(
           persona.id,
           `Persona ${JSON.stringify(persona.id)} still has a live Activity lease.`,
@@ -3588,7 +3613,7 @@ export async function listPersonaRuntimeBundle(
         const item = findMailboxForActivity(persona.id, items, activity.id);
         if (!item) {
           await expireActiveLease(lock, persona, head, items);
-        } else if (item.status === 'queued' || leaseEnd(head) <= runtimeClock.now()) {
+        } else if (item.status === 'queued' || await hasEnded(head)) {
           await expireActiveLease(lock, persona, head, items);
         } else {
           // A live claimed acquisition is authoritative. Repair lagging

@@ -11,6 +11,8 @@ import {
 import { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { resumeSubflowOrchestrator } from './subflowCommunication';
+import { keepAppsOfRun, tellAboutMissingApps } from './appsOfRun';
+import { tellAboutRestart } from './interruptedRun';
 import { tellWorkingFolder } from './workingFolder';
 
 const log = createLogger('backend/execution/flow/runSteeringDrain');
@@ -50,10 +52,13 @@ export const hasUnansweredToolCalls = (sharedState: SharedState): boolean => {
  * including ephemeral children. Agent messages use this same safe boundary.
 */
 export const drainSteering = async (sharedState: SharedState, effectiveConvId: string, emitNewMessages: (inputMessageIds?: ReadonlySet<string>) => void): Promise<boolean> => {
+  const missingApps = await keepAppsOfRun(sharedState);
   if (hasUnansweredToolCalls(sharedState)) {
     log.debug(`Steering message(s) waiting for ${effectiveConvId} but a tool exchange is in flight; deferring.`);
     return false;
   }
+  if (tellAboutRestart(sharedState)) emitNewMessages();
+  if (tellAboutMissingApps(sharedState, missingApps)) emitNewMessages();
   // Persona deliveries remain pending in the durable mailbox until this
   // transcript-safe boundary consumes and acknowledges their stable ids.
   // Generic fence assertions intentionally have no delivery side effects.

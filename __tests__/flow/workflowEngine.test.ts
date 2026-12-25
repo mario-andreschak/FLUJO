@@ -38,7 +38,7 @@ jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({
 }));
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: jest.fn(async () => undefined) }));
 let owner = 'owner-now';
-jest.mock('@/backend/execution/flow/recoveryCheckpoint', () => ({ recoveryOwnerId: () => owner }));
+jest.mock('@/backend/execution/flow/runOwner', () => ({ recoveryOwnerId: () => owner }));
 const mockApp = { generation: 1, schema: { type: 'object' }, callTool: jest.fn(async () => ({ success: true, data: { content: [{ type: 'text', text: 'sent' }] } })) };
 jest.mock('@/backend/services/mcp', () => ({ mcpService: {
   callTool: (...args: unknown[]) => mockApp.callTool(...args as []),

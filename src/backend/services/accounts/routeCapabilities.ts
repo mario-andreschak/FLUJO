@@ -217,6 +217,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/packages/build': 'workspace',
   '/api/packages/derive-secrets': 'workspace',
   '/api/packages/install': 'host', // clones and builds MCP servers on the server
+  '/api/packages/install/changes': 'host',
   '/api/packages/install/status': 'workspace',
   '/api/packages/installed': 'workspace',
   '/api/packages/resolve': 'workspace',

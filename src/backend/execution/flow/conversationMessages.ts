@@ -79,3 +79,14 @@ export function latestAssistantText(messages: readonly FlujoChatMessage[]): stri
   }
   return '';
 }
+
+/** Results stand behind their call and in the order of the calls, whichever came first. */
+export function addToolResult(messages: FlujoChatMessage[], result: FlujoChatMessage): void {
+  const callOf = (message: FlujoChatMessage) => message.role === 'tool' ? message.tool_call_id : '';
+  const callsOf = (message?: FlujoChatMessage) => message?.role === 'assistant' ? message.tool_calls?.map(({ id }) => id) ?? [] : [];
+  const asked = messages.findLastIndex((message) => callsOf(message).includes(callOf(result)));
+  const order = callsOf(messages[asked]);
+  let at = asked < 0 ? messages.length : asked + 1;
+  while (messages[at]?.role === 'tool' && order.indexOf(callOf(messages[at])) < order.indexOf(callOf(result))) at += 1;
+  messages.splice(at, 0, result);
+}

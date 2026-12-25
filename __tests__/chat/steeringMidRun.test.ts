@@ -60,7 +60,7 @@ jest.mock('@/utils/storage/backend', () => ({
 jest.mock('@/backend/services/flow/index', () => ({
   flowService: {
     loadFlows: jest.fn(async () => [{ id: 'flow-1', name: 'TestFlow' }]),
-    getFlow: jest.fn(async () => ({ id: 'flow-1', name: 'TestFlow' })),
+    getFlow: jest.fn(async () => ({ id: 'flow-1', name: 'TestFlow', nodes: [], edges: [] })),
   },
 }));
 
@@ -78,6 +78,7 @@ jest.mock('@/backend/execution/flow/conversationLog', () => ({
   recoverMessagesFromLog: jest.fn(async () => undefined),
   repairDanglingToolCalls: jest.fn(() => []),
   flushConversationLog: jest.fn(async () => undefined),
+  messagesNotLogged: () => [],
   appendRawForState: jest.fn(async (_state: any, raws: any[]) => {
     for (const raw of raws) if (raw?.message) loggedMessages.push(raw.message);
   }),

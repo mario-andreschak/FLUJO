@@ -37,8 +37,9 @@ import { isConversationPublicationError, type ConversationPublicationError } fro
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { recordWaitingHumanTask } from '@/backend/services/humanTasks/humanTaskIndex';
 import { EmitFn } from '@/shared/types/execution/events';
+import { variablesSince } from './recoveryRecord';
 import OpenAI from 'openai';
-import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION, ERROR_ACTION, STAY_ON_NODE_ACTION } from '@/backend/execution/flow/types';
+import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION, ERROR_ACTION, STAY_ON_NODE_ACTION, type RunRecord } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { ensureMessageId } from './conversationMessages';
 import { levelForBatch } from './approvalSetting';
@@ -54,11 +55,10 @@ import { noteWhoAnswers } from '@/backend/execution/flow/chatSetup/recordOfAnswe
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
 import { createRunAbortGuard, endsWithoutError, isConversationDeleted } from '@/backend/execution/flow/cancellation';
-import { CIRCLE_MESSAGE, startsInACircle } from '@/backend/execution/flow/flowCallChain';
+import { endBeforeFirstStep } from '@/backend/execution/flow/runsThatEndAtOnce';
 import { nameChatByItsAi } from './chatName';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
 import { countStepNotice, logLandingMessages, pushStepNotice, turnLimitMessages } from './flujoControlMessage';
-import { withToolRoundNotice } from './toolRoundNotice';
 import { createRunPassGuard, landAfterRuntimeTurnLimit, landAtRunLimit, stopAtRunLimit } from './runPassGuard';
 import { isMeetingTurnSilent } from '@/backend/execution/flow/handlers/meetingTools';
 import {
@@ -95,12 +95,10 @@ import {
 } from './runDebugPause';
 import { accumulateUsage } from './runUsage';
 import { drainSteering } from './runSteeringDrain';
-import { decideHeldCallsLive, heldForApproval, questionsLast, whyNobodyCanAllow, withoutWaitingCalls } from './runToolApproval';
+import { decideHeldCallsLive, heldForApproval, questionsLast, whyNobodyCanAllow } from './runToolApproval';
+import { runToolRound } from './runToolRound';
+import { waitForAi } from './waitForAi';
 import { nodeBreakpoints } from '@/utils/shared/debugBreakpoints';
-import {
-  applyToolRepeatGuard,
-  TOOL_REPEAT_TEMPERATURE,
-} from '@/backend/execution/flow/toolRepeatGuard';
 
 const log = createLogger('backend/execution/flow/runFlow');
 
@@ -229,19 +227,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     state: () => sharedState, input, logicalRunId, effectiveConvId, startTime, runFlow,
   });
 
-  if (startsInACircle(sharedState, input.flowId ?? input.flowDefinition?.id)) {
-    log.error('runFlow stopped flows that start each other in a circle', { callers: sharedState.callerFlowIds, runDepth: sharedState.runDepth });
-    sharedState.status = 'error';
-    return finalizeRun({
-      status: 'error',
-      conversationId: effectiveConvId,
-      outputText: '',
-      messages: sharedState.messages,
-      error: { message: CIRCLE_MESSAGE, statusCode: 500 },
-      finalAction: ERROR_ACTION,
-      sharedState,
-    });
-  }
+  const endedAtOnce = endBeforeFirstStep(sharedState, input, effectiveConvId);
+  if (endedAtOnce) return finalizeRun(endedAtOnce);
 
   // Conversation GET responses may carry short display previews for large tool
   // bodies. Restore those references before the client history can replace the
@@ -268,7 +255,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   if (flowNotResolved) return flowNotResolved;
 
   await resolveRunFlowRevision(sharedState);
-  if (!resumingPausedLogicalRun && !ephemeral && !input.parentRunId) await noteWhoAnswers(effectiveConvId, sharedState);
+  if (!(resumingPausedLogicalRun && sharedState.answer) && !ephemeral && !input.parentRunId) await noteWhoAnswers(effectiveConvId, sharedState);
   ensureRunStarted();
 
   // --- Bring the append-only conversation log in line with this turn's input ---
@@ -302,12 +289,13 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   });
 
   // --- 2. Main Execution Logic ---
-  let currentAction: string | undefined = undefined;
+  let currentAction: string | undefined, currentStepName: string | undefined;
   // Set when the pre-run consistency check below fails. The execution loop is
   // skipped and the standard terminal/error path reports it.
   let preflightError = false;
   const runPassGuard = createRunPassGuard(() => sharedState);
   let internalIterations = 0;
+  let handedOver: Pick<Parameters<typeof commitRecoveryCheckpoint>[2], 'remembers' | 'durability'> = {};
   const unattendedNudges = new Map<string, UnattendedProgress>();
   // Graceful landing (issue #253): per-node agentic-turn counter for the
   // request/response tool loop. Incremented each time the loop re-enters with a
@@ -386,19 +374,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     }
   };
 
-  const applyRepeatGuard = (processedCalls: readonly import('./types').ToolCallInfo[] | undefined) => {
-    const guardState = sharedState.toolRepeatGuard
-      ?? { logicalRunId, entries: [] };
-    sharedState.toolRepeatGuard = guardState;
-    const decision = applyToolRepeatGuard(guardState, processedCalls);
-    if (decision.raiseTemperature) {
-      sharedState.temperatureOverrideOnce = TOOL_REPEAT_TEMPERATURE;
-      countStepNotice(sharedState, 'repeat_temperature');
-      log.info(`Repeated-tool guard raised the next model turn temperature for ${effectiveConvId}.`);
-    }
-    for (const content of decision.hints) pushStepNotice(sharedState, 'repeat_hint', content);
-  };
-
   // --- Elicitation context: bind active run to each MCP server in this flow ---
   // The elicitation handler (registered at connect time) looks up the active
   // conversationId + unattended flag here when a server calls elicitation/create.
@@ -442,6 +417,17 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     writable: true,
     enumerable: false,
   });
+  const record: RunRecord = {
+    messages: emitNewMessages,
+    toolCalls: (calls, phase, options) =>
+      commitToolCheckpoint(storageKey, sharedState, calls, phase, recoveryEmit, { ...options, giveMessages: emitNewMessages }).catch((error) => {
+        // A tool that failed stays the primary outcome; the save at the end of the run writes down that its effect is unknown.
+        if (phase !== 'unknown' || !isConversationDurabilityFailure(error)) throw error;
+        sequenceFailure ??= error;
+        return false;
+      }),
+  };
+  Object.defineProperty(sharedState, 'record', { value: record, configurable: true, writable: true, enumerable: false });
   const abortGuard = createRunAbortGuard(sharedState, runtimeAbortSignal, FlowExecutor.conversationStates);
   const runAborted = abortGuard.isAborted;
 
@@ -449,56 +435,27 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     args: Parameters<typeof ModelHandler.processToolCalls>[0],
     persistAfter = false,
   ): ReturnType<typeof ModelHandler.processToolCalls> => {
-    await commitToolCheckpoint(storageKey, sharedState, args.toolCalls, 'before', recoveryEmit);
-    const markUnknown = async () => {
+    const result = await runToolRound({ state: sharedState, record, signal: runtimeAbortSignal, roundsByStep: nodeTurnCounts }, {
+      ...args,
+      // The tool result size limit of the step and model that read these results (#1226).
+      ...(args.modelContextWindow === undefined ? await resolveStepToolResults(sharedState) : {}),
+      beforeToolDispatch: input.executionAuthority?.assertCurrent,
+      executionAuthority: sharedState.executionAuthority, refusedHandoffs: sharedState.refusedHandoffs,
+      executionExtensionContext: sharedState.executionExtensionContext,
+      personaAttribution: sharedState.personaAttribution,
+      // #1448: deferred tool descriptions, code mode, and dynamic tool learning.
+      ...stepToolLoadingHooks(sharedState),
+      approvalLevel: levelForBatch(sharedState),
+      onApprovalRequired: sharedState.onApprovalRequired,
+      approvalConversationId: sharedState.approvalConversationId,
+    });
+    if (result.success) FlowExecutor.conversationStates.set(effectiveConvId, sharedState);
+    if (result.success && persistAfter) {
       try {
-        await commitToolCheckpoint(storageKey, sharedState, args.toolCalls, 'unknown', recoveryEmit);
+        sharedState.updatedAt = Date.now();
+        await persistState(storageKey, sharedState);
       } catch (error) {
-        if (!isConversationDurabilityFailure(error)) throw error;
-        // The tool already failed. Keep that primary outcome; normal terminal
-        // persistence below saves this unknown-effect classification without
-        // recursively numbering it or masking the primary failure on a retry.
-        sequenceFailure ??= error;
-      }
-    };
-    let result: Awaited<ReturnType<typeof ModelHandler.processToolCalls>>;
-    try {
-      result = await ModelHandler.processToolCalls({
-        ...args,
-        // The tool result size limit of the step and model that read these results (#1226).
-        ...(args.modelContextWindow === undefined ? await resolveStepToolResults(sharedState) : {}),
-        signal: combineAbortSignals(args.signal, runtimeAbortSignal),
-        beforeToolDispatch: input.executionAuthority?.assertCurrent,
-        executionAuthority: sharedState.executionAuthority, refusedHandoffs: sharedState.refusedHandoffs,
-        executionExtensionContext: sharedState.executionExtensionContext,
-        personaAttribution: sharedState.personaAttribution,
-        // #1448: deferred tool descriptions, code mode, and dynamic tool learning.
-        ...stepToolLoadingHooks(sharedState),
-        approvalLevel: levelForBatch(sharedState),
-        onApprovalRequired: sharedState.onApprovalRequired,
-        approvalConversationId: sharedState.approvalConversationId,
-      });
-    } catch (error) {
-      await markUnknown();
-      throw error;
-    }
-    if (!result.success) await markUnknown();
-    else {
-      const messages: FlujoChatMessage[] = withoutWaitingCalls(result.value.toolCallMessages, sharedState, runtimeAbortSignal).map(msg => ({
-        ...msg, id: crypto.randomUUID(), timestamp: Date.now(), processNodeId: sharedState.currentNodeId,
-      }));
-      sharedState.messages.push(...withToolRoundNotice(messages, sharedState, nodeTurnCounts));
-      applyRepeatGuard(result.value.processedToolCalls);
-      FlowExecutor.conversationStates.set(effectiveConvId, sharedState);
-      emitNewMessages();
-      await commitToolCheckpoint(storageKey, sharedState, args.toolCalls, 'completed', recoveryEmit);
-      if (persistAfter) {
-        try {
-          sharedState.updatedAt = Date.now();
-          await persistState(storageKey, sharedState);
-        } catch (error) {
-          log.error(`Failed to save state after debug tool execution for conv ${effectiveConvId}:`, error);
-        }
+        log.error(`Failed to save state after debug tool execution for conv ${effectiveConvId}:`, error);
       }
     }
     return result;
@@ -809,12 +766,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           }
         }
 
-        if (sharedState.messages.length > 0) {
-          const lastFewMessages = sharedState.messages.slice(-3);
-          log.verbose(`Message history before step ${internalIterations}`, lastFewMessages);
-        } else {
-          log.verbose(`No messages in history before step ${internalIterations}`);
-        }
+        log.verbose(`Message history before step ${internalIterations}`, sharedState.messages.slice(-3));
 
         // 2a. Execute one step of the flow. Recovery checkpoints deliberately
         // order journal append before snapshot persistence, so a restart can
@@ -828,13 +780,16 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           nodeId: checkpointNodeId,
           safe: true,
           durability: 'untilNextSave',
+          ...handedOver,
         }, recoveryEmit);
+        handedOver = {};
+        const variablesBeforeStep = { ...sharedState.variables };
         const assistantMessageIdBeforeStep = [...sharedState.messages].reverse().find(
           message => message.role === 'assistant',
         )?.id;
         const stepResult = await FlowExecutor.executeStep(sharedState, emit);
         if (sequenceFailure) throw sequenceFailure;
-        sharedState = stepResult.sharedState;
+        ({ sharedState, stepName: currentStepName } = stepResult);
         runPassGuard.recordAction(currentAction = stepResult.action);
         emitNewMessages();
         if (currentAction === HUMAN_APPROVAL_ACTION) {
@@ -847,6 +802,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
             phase: 'node:after',
             nodeId: checkpointNodeId,
             safe: true,
+            action: currentAction,
+            remembers: variablesSince(variablesBeforeStep, sharedState),
             durability: 'untilNextSave',
           }, recoveryEmit);
         }
@@ -977,7 +934,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         }
 
         // 2b. Handle the action returned by the step
-        if (currentAction === ERROR_ACTION && await landAfterRuntimeTurnLimit(sharedState, sharedState.lastResponse)) {
+        if (await waitForAi(sharedState, currentAction, { signal: runtimeAbortSignal, emit })
+          || (currentAction === ERROR_ACTION && await landAfterRuntimeTurnLimit(sharedState, sharedState.lastResponse))) {
           emitNewMessages();
           continue;
         }
@@ -1201,7 +1159,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                 // #1783: handed to the caller, so the turn is over; 'running' would never send run:done.
                 sharedState.status = 'completed';
                 currentAction = FINAL_RESPONSE_ACTION;
-                log.info(`[flujo=false] Prepared XML for external tools. Exiting loop for conv ${effectiveConvId}.`);
                 break;
 
               } else {
@@ -1222,7 +1179,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         const handoff = await FlowExecutor.resolveHandoff(sharedState, currentAction);
 
         if (handoff.isSuccessorEdge) {
-          log.info(`[Action Handling] Step ${internalIterations}: Handling Handoff Action (Edge ID) for conv ${effectiveConvId}`);
           log.info(`Handoff action received for conv ${effectiveConvId}. Edge: ${currentAction}`);
           const nextNodeId = handoff.targetNodeId;
           if (typeof nextNodeId === 'string' && nextNodeId.length > 0) {
@@ -1471,8 +1427,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
             // and every later transition clears any previous marker.
             sharedState.pendingSubflowReturn = handoff.implicitSubflowReturn;
             sharedState.currentNodeId = nextNodeId;
-            if (advancedSubflow) await persistState(storageKey, sharedState);
             sharedState.handoffRequested = undefined;
+            const { handoffInput, pendingSubflowReturn } = sharedState;
+            handedOver = { remembers: { handoffInput, pendingSubflowReturn }, ...(advancedSubflow ? { durability: 'durable' } : {}) };
             emit({
               type: 'handoff',
               from: fromNodeId ? { nodeId: fromNodeId } : undefined,
@@ -1511,7 +1468,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
               });
               break;
             }
-            log.info(`Continuing loop for conv ${effectiveConvId} after handoff.`);
             continue;
           } else {
             log.error(`Handoff failed for conv ${effectiveConvId}: Successor node for edge ${currentAction} has invalid ID.`);
@@ -1523,12 +1479,12 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
         if (currentAction === STAY_ON_NODE_ACTION) {
           log.info(`[Action Handling] Step ${internalIterations}: Handling STAY_ON_NODE_ACTION for conv ${effectiveConvId}`);
-          log.info(`Stay on node action received for conv ${effectiveConvId} at step ${internalIterations}`);
           break;
         }
 
-        log.warn(`Unrecognized action '${currentAction}' received at step ${internalIterations} for conv ${effectiveConvId}. Treating as final response.`);
-        currentAction = FINAL_RESPONSE_ACTION;
+        log.error(`Unrecognized action '${currentAction}' received at step ${internalIterations} for conv ${effectiveConvId}.`);
+        sharedState.lastResponse = { success: false, error: `This agent has no step that comes after "${currentStepName ?? sharedState.currentNodeId}" here. Check how its steps are connected, then try again.` };
+        currentAction = ERROR_ACTION;
         break;
 
       } // --- End while loop ---
