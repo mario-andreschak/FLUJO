@@ -137,11 +137,11 @@ function liveInputs(conversationId: string): PendingInput[] {
 
 const savedStates = new WeakMap<ConversationSummary, Promise<WaitingChat | undefined>>();
 
-/** The saved state of a chat, read once for each line the list of chats has of it: every save gives it a new one. */
+/** The saved state of a chat, read once for each row the list of chats has of it: every save gives it a new one. */
 function savedState(id: string, row: ConversationSummary | undefined): Promise<WaitingChat | undefined> {
   const known = row && savedStates.get(row);
   if (known) return known;
-  const reading = loadConversationFileMetadata<SharedState>(id);
+  const reading = loadConversationFileMetadata<SharedState>(id).then((state) => state && { ...state, messages: undefined });
   if (row) {
     savedStates.set(row, reading);
     reading.catch(() => savedStates.delete(row));
