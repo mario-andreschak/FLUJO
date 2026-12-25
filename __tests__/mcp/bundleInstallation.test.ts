@@ -31,6 +31,20 @@ jest.mock('@/backend/utils/zip/zipReader', () => {
   };
 });
 
+/** Whether the file of a bundle was there each time a new installation was written down. */
+const mockFileWasThere: boolean[] = [];
+jest.mock('@/backend/services/workspace/backupRestoreFs', () => {
+  const real = jest.requireActual('@/backend/services/workspace/backupRestoreFs');
+  const { existsSync } = jest.requireActual('node:fs');
+  return {
+    ...real,
+    async atomicWriteWithoutLinks(root: string, file: string, bytes: Buffer) {
+      if (file.endsWith('job.json') && !existsSync(file)) mockFileWasThere.push(existsSync(file.replace(/job\.json$/, 'bundle.mcpb')));
+      return real.atomicWriteWithoutLinks(root, file, bytes);
+    },
+  };
+});
+
 const HELLO = path.join(__dirname, 'fixtures', 'mcpb-hello');
 let fixture: Awaited<ReturnType<typeof installPrivateProfileFixture>>;
 
@@ -173,6 +187,18 @@ it('stops an update and leaves the version before as it was', async () => {
   await waitUntil(async () => !await installation());
   expect(await config()).toEqual(before);
   expect(await folders()).toEqual(['hello-bundle']);
+  expect(await greet()).toMatchObject({ content: [{ type: 'text', text: 'Hello, Ada!' }] });
+}, 90_000);
+
+it('writes an installation down only once its file is there, also when it is tried again', async () => {
+  mockFileWasThere.length = 0;
+  mockBeforeFile = async () => { throw new Error('Cannot be unpacked'); };
+  await add(await bundle());
+  await ended();
+  mockBeforeFile = async () => {};
+  await START(send('/api/mcp/servers/hello-bundle/installation', 'POST', JSON.stringify({ kind: 'install' })), named);
+  await ended();
+  expect(mockFileWasThere).toEqual([true, true]);
   expect(await greet()).toMatchObject({ content: [{ type: 'text', text: 'Hello, Ada!' }] });
 }, 90_000);
 
