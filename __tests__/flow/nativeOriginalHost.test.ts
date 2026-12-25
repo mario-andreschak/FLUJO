@@ -276,15 +276,13 @@ beforeEach(async () => {
   }) => {
     if (fixtureCleanupStarted) throw new Error('Native fixture is closing.');
     const forwarded = new AbortController();
-    const pipeHolder = pipeHolderPidFile
-      && `require("node:fs").writeFileSync(${JSON.stringify(pipeHolderPidFile)},String(process.pid));setTimeout(()=>{},600000)`;
-    const childScript = pipeHolder
-      ? `process.stdin.resume();process.stdin.on("end",()=>{require("node:child_process").spawn(process.execPath,["-e",${JSON.stringify(pipeHolder)}],{stdio:["ignore",process.stdout,process.stderr],windowsHide:true});process.exit(0)});`
+    const childScript = pipeHolderPidFile
+      ? `process.stdin.resume();process.stdin.on("end",()=>{require("node:child_process").spawn(process.execPath,["-e",'require("node:fs").writeFileSync(process.argv[1],String(process.pid));setTimeout(()=>{},600000)',process.argv[1]],{stdio:["ignore",process.stdout,process.stderr],windowsHide:true});process.exit(0)});`
       : emitHandoff
       ? 'process.stdin.resume();process.stdin.on("end",()=>{require("node:child_process").spawn(process.execPath,["-e","setTimeout(()=>{},700)"],{stdio:["ignore",process.stdout,process.stderr],windowsHide:true});process.exit(0)});'
       : 'process.stdin.resume();process.stdin.on("end",()=>setTimeout(()=>process.exit(0),150));';
     const child = options.spawnClaudeCodeProcess({ command: process.execPath,
-      args: ['-e', childScript],
+      args: ['-e', childScript, ...(pipeHolderPidFile ? [pipeHolderPidFile] : [])],
       env: options.env, signal: forwarded.signal });
     childCloses.push(new Promise<void>(resolve => (child as ChildProcess).once('close', () => resolve())));
     children.push(child);
