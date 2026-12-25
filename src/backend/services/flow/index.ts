@@ -54,12 +54,6 @@ export type { FlowExecutionSnapshot } from './executionSnapshot';
 
 const log = createLogger('backend/services/flow/index');
 
-export interface ConvertProcessToSubflowResponse extends FlowServiceResponse {
-  parentFlow?: Flow;
-  childFlow?: Flow;
-  conflict?: boolean;
-}
-
 export interface MigrateMcpServerReferencesResponse extends FlowServiceResponse {
   migratedFlows: number;
   migratedReferences: number;
@@ -125,12 +119,16 @@ export interface FlowBehaviorRulesMigrationResult {
   failedFlowIds: string[];
 }
 
-// Serialize a flow's *content* (everything except the server-managed
-// createdAt/updatedAt) for the version-archiving no-op check, so refreshing a
-// timestamp on save is never mistaken for a real edit (#108).
-function stripTimestamps(flow: Flow): string {
-  const { createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = flow;
+/** What a version is about: how the agent works. Times (#108), the star and the folder are not part of it. */
+function versionedContent(flow: Flow): string {
+  const { createdAt: _createdAt, updatedAt: _updatedAt, favorite: _favorite, folder: _folder, ...rest } = flow;
   return JSON.stringify(rest);
+}
+
+interface SaveFlowOptions {
+  expectedUpdatedAt?: number;
+  /** Asked when a save changes how the agent works: whether what it replaces is kept as a version. Default: always. */
+  keepsVersion?: (previous: Flow) => boolean | Promise<boolean>;
 }
 
 // Run the one-time migration from the legacy single-file array to per-flow
@@ -433,7 +431,7 @@ export class FlowService { // Add export keyword here
   /**
    * Save a flow (create new or update existing)
    */
-  async saveFlow(flow: Flow, options: { expectedUpdatedAt?: number } = {}): Promise<FlowServiceResponse> {
+  async saveFlow(flow: Flow, options: SaveFlowOptions = {}): Promise<FlowServiceResponse> {
     try {
       return await withWorkspaceMutation(() => withFlowMutationLock(() => this.saveFlowWithinMutation(flow, options)));
     } catch (error) {
@@ -450,6 +448,7 @@ export class FlowService { // Add export keyword here
   async updateStoredFlow(
     flowId: string,
     rewrite: (flow: Flow) => Flow,
+    options: Pick<SaveFlowOptions, 'keepsVersion'> = {},
   ): Promise<FlowServiceResponse & { found: boolean; before?: Flow; flow?: Flow }> {
     try {
       return await withWorkspaceMutation(() => withFlowMutationLock(async () => {
@@ -464,7 +463,7 @@ export class FlowService { // Add export keyword here
         if (!stored) return { success: false, found: false };
         const before = canonicalizeFlow(stored);
         const next = rewrite(structuredClone(before));
-        const result = await this.saveFlowWithinMutation(next);
+        const result = await this.saveFlowWithinMutation(next, options);
         return { ...result, found: true, before, flow: next };
       }));
     } catch (error) {
@@ -495,7 +494,7 @@ export class FlowService { // Add export keyword here
 
   private async saveFlowWithinMutation(
     flow: Flow,
-    options: { expectedUpdatedAt?: number } = {},
+    options: SaveFlowOptions = {},
   ): Promise<FlowServiceResponse> {
     try {
       log.debug(`Saving flow: ${flow.id}`, { name: flow.name });
@@ -537,10 +536,8 @@ export class FlowService { // Add export keyword here
       flow.apiName = apiNameToStore(flow, await this.loadFlows(), item => item.name);
       if (!flow.apiName) delete flow.apiName;
 
-      // Compare content ONLY (excluding the server-managed timestamps), so a
-      // save that merely refreshes updatedAt is not treated as a real edit and
-      // does not archive a spurious version.
-      if (previous && stripTimestamps(previous) !== stripTimestamps(flow)) {
+      if (previous && versionedContent(previous) !== versionedContent(flow)
+        && (await options.keepsVersion?.(previous) ?? true)) {
         await archiveFlowVersion(previous, await itemChangedBy('agent', flow.id));
       }
 
@@ -702,89 +699,6 @@ export class FlowService { // Add export keyword here
     }
 
     return { success: true, migratedFlows, migratedReferences };
-  }
-
-  /**
-   * Persist a Process -> Subflow conversion as one compensated operation.
-   * The child is written first so the parent never references a missing flow.
-   * If the parent write fails (including after a partial write), restore the
-   * captured parent and remove the new child before reporting failure.
-   */
-  async convertProcessToSubflow(
-    parentDraft: Flow,
-    childDraft: Flow,
-    processNodeId: string,
-    expectedUpdatedAt?: number,
-  ): Promise<ConvertProcessToSubflowResponse> {
-    const existing = await this.getFlow(parentDraft.id);
-    if (!existing) {
-      return { success: false, error: `Flow "${parentDraft.id}" not found` };
-    }
-    if (
-      typeof expectedUpdatedAt === 'number' &&
-      typeof existing.updatedAt === 'number' &&
-      existing.updatedAt !== expectedUpdatedAt
-    ) {
-      return {
-        success: false,
-        conflict: true,
-        error: 'The parent flow changed after this editor was opened. Reload it and build the conversion preview again.',
-      };
-    }
-
-    const originalParent = JSON.parse(JSON.stringify(existing)) as Flow;
-    const currentProcess = existing.nodes.find(node => node.id === processNodeId);
-    const childProcess = childDraft.nodes.find(node => node.id === processNodeId);
-    const replacement = parentDraft.nodes.find(node => node.id === processNodeId);
-    const referencedChildId = replacement?.data?.properties?.subflowId;
-
-    if (currentProcess && currentProcess.type !== 'process' && currentProcess.data?.type !== 'process') {
-      return { success: false, error: 'The selected node is no longer a Process in the saved parent flow.' };
-    }
-    if (childProcess?.type !== 'process' && childProcess?.data?.type !== 'process') {
-      return { success: false, error: 'The child draft does not contain the selected Process node.' };
-    }
-    if (
-      (replacement?.type !== 'subflow' && replacement?.data?.type !== 'subflow') ||
-      referencedChildId !== childDraft.id
-    ) {
-      return { success: false, error: 'The rewritten parent does not contain a valid Subflow replacement.' };
-    }
-    if (!childDraft.id || childDraft.id === existing.id || !childDraft.name?.trim()) {
-      return { success: false, error: 'The child flow needs a distinct ID and a non-empty name.' };
-    }
-    if (await this.getFlow(childDraft.id)) {
-      return { success: false, error: `A flow with child ID "${childDraft.id}" already exists.` };
-    }
-
-    // Clone caller-owned drafts because saveFlow intentionally stamps and
-    // strips persistence-only fields in place.
-    const childFlow = JSON.parse(JSON.stringify(childDraft)) as Flow;
-    const parentFlow = JSON.parse(JSON.stringify({ ...parentDraft, id: existing.id })) as Flow;
-    const childResult = await this.saveFlow(childFlow);
-    if (!childResult.success) {
-      return { success: false, error: childResult.error || 'Failed to save the child flow.' };
-    }
-
-    const parentResult = await this.saveFlow(parentFlow);
-    if (parentResult.success) {
-      return { success: true, parentFlow, childFlow };
-    }
-
-    const rollbackErrors: string[] = [];
-    const childRollback = await this.deleteFlow(childFlow.id);
-    if (!childRollback.success) {
-      rollbackErrors.push(`child cleanup failed: ${childRollback.error || 'unknown error'}`);
-    }
-    const parentRollback = await this.saveFlow(originalParent);
-    if (!parentRollback.success) {
-      rollbackErrors.push(`parent restore failed: ${parentRollback.error || 'unknown error'}`);
-    }
-    const suffix = rollbackErrors.length > 0 ? ` Rollback warning: ${rollbackErrors.join('; ')}.` : '';
-    return {
-      success: false,
-      error: `${parentResult.error || 'Failed to save the rewritten parent flow.'}${suffix}`,
-    };
   }
 
   /**

@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, routeUrl, save, settle } from '../flujo-drive.mjs';
 import { chooseHowMuchItMayDo, messageBox, sendMessage, visible } from '../chat-page.mjs';
+import { buildAgentAndChat } from '../first-journey/build-agent.mjs';
 import { startProductionFlujo } from '../first-journey/production.mjs';
 import { STAGES as FIRST_USE_STAGES } from '../first-journey/run.mjs';
 import { STUB_CHAT_NAME, asksForChatName, planCompletion, startStubModel } from '../first-journey/stub-model.mjs';
@@ -213,19 +214,9 @@ export const STAGES = [
   ...FIRST_USE_STAGES.filter((stage) => stage.id === 'home' || stage.id === 'connect-ai'),
   {
     id: 'build-agent',
-    title: 'Build an agent with the filesystem app in the simple builder',
+    title: 'Build an agent with the filesystem app',
     async run({ page, baseUrl, log, notes }) {
-      await open(page, baseUrl, 'flows', log);
-      await button(page, 'Start simple').click();
-      await seeText(page, 'Build it like a simple recipe.');
-      await button(page, 'No, I’ll build it myself').click({ timeout: WAIT });
-      await visible(page.getByLabel('Workflow goal')).fill(NAMES.goal);
-      await button(page, 'Create goal step').click();
-      await button(page, 'Add an app').click();
-      await visible(page.getByRole('dialog', { name: 'Choose an app' }).getByRole('button', { name: /^filesystem\b/ })).click();
-      await visible(page.getByLabel('Agent name')).fill(NAMES.agent);
-      await button(page, 'Try my agent').click();
-      await page.waitForURL(/\/chat/, { timeout: WAIT });
+      await buildAgentAndChat({ page, baseUrl, log, agent: { name: NAMES.agent, instructions: NAMES.goal, app: 'filesystem' } });
       await settle(page, log);
       notes.agentFlowId = (await agentFlowId(baseUrl, NAMES.agent)).id;
     },

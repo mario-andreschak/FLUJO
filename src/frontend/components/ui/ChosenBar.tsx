@@ -1,7 +1,7 @@
 "use client";
 
 import React from 'react';
-import { Stack, Typography } from '@mui/material';
+import { Box, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import QuietButton from './QuietButton';
 
@@ -26,8 +26,9 @@ export default function ChosenBar({ count, onAll, children, onDone }: ChosenBarP
       spacing={0.5}
       sx={{ position: 'sticky', bottom: 0, zIndex: 1, flexWrap: 'wrap', alignItems: 'center', py: 1, px: 2, bgcolor: 'background.default', borderTop: 1, borderColor: 'divider' }}
     >
-      <Typography role="status" sx={{ mr: 'auto' }}>{count ? tp('ui.list.chosen', count) : t('ui.list.chooseSome')}</Typography>
-      {onAll ? <QuietButton onClick={onAll}>{t('ui.list.chooseAll')}</QuietButton> : null}
+      <Typography role="status">{count ? tp('ui.list.chosen', count) : t('ui.list.chooseSome')}</Typography>
+      {onAll && <QuietButton onClick={onAll}>{t('ui.list.chooseAll')}</QuietButton>}
+      <Box sx={{ flex: 1 }} />
       {count > 0 ? children : null}
       <QuietButton onClick={onDone}>{t('ui.list.chosenDone')}</QuietButton>
     </Stack>

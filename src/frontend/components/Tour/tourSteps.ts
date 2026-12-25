@@ -73,9 +73,9 @@ export const TOUR_STEPS: TourStep[] = [
     body: 'tour.agentsNav.body',
   },
   {
-    id: 'new-flow',
+    id: 'new-agent',
     path: '/flows',
-    target: '[data-tour="new-flow"]',
+    target: '[data-tour="new-agent"]',
     placement: 'bottom',
     title: 'tour.createAgent.title',
     body: 'tour.createAgent.body',

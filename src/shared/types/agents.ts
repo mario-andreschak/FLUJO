@@ -1,0 +1,30 @@
+import type { ConversationListItem } from './chatPage';
+import type { FlowUse } from './flow/flowUsage';
+
+/** What the list of agents shows of one agent. */
+export interface AgentRow {
+  id: string;
+  name: string;
+  description?: string;
+  folder?: string;
+  favorite?: boolean;
+  createdAt?: number;
+  updatedAt?: number;
+  /** The AI models of its steps, each once, in the order of the steps. */
+  models: string[];
+  /** A step that has to ask an AI has none. */
+  needsAi: boolean;
+  /** When somebody last wrote to it or an automation started it. */
+  usedAt?: number;
+  state?: 'working' | 'needs-you';
+  /** It belongs to this agent with memory and is opened from there. */
+  personaId?: string;
+}
+
+/** Who uses an agent, and what it did last. */
+export interface AgentUse {
+  uses: FlowUse[];
+  /** Programs outside FLUJO talked to it. */
+  hasOutsidePrograms: boolean;
+  chats: ConversationListItem[];
+}

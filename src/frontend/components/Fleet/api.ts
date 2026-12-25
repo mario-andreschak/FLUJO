@@ -1,5 +1,6 @@
 import type { FleetErrorCode, FleetProblem } from '@/shared/types/fleet';
 import type { Translator } from '@/frontend/i18n/core';
+import { fetchAndKeep } from '@/frontend/utils/fetchAndKeep';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 
 const id = (value: string) => encodeURIComponent(value);
@@ -67,8 +68,6 @@ export interface FleetRequestInit {
 /** How long most calls may take; creating a cloud machine waits much longer (its steps arrive as events). */
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const CREATE_TIMEOUT_MS = 2 * 60_000;
-/** The browser refuses a longer body with `keepalive`. */
-const KEEPALIVE_BYTES = 64 * 1024;
 
 const KNOWN_CODES: Record<FleetErrorCode, true> = {
   PEER_UNREACHABLE: true, PEER_TIMEOUT: true, PEER_REFUSED: true, SIGNATURE_REJECTED: true, NOT_LINKED: true, LINK_REVOKED: true,
@@ -140,12 +139,11 @@ export async function fleetRequest<T>(url: string, init: FleetRequestInit, t: Tr
   const body = write ? JSON.stringify(init.body ?? {}) : undefined;
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await (init.keepalive ? fetchAndKeep : fetch)(url, {
       method,
       cache: 'no-store',
       headers: write ? OWNER_ACTION_HEADERS : { Accept: 'application/json' },
       body,
-      keepalive: init.keepalive && (body?.length ?? 0) < KEEPALIVE_BYTES,
       signal: timeoutSignal(init.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
   } catch (error) {

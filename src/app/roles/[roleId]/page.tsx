@@ -1,6 +1,5 @@
-import { RoleDetail } from '@/frontend/components/Roles';
+import { toAgents, type OldAddressProps } from '../../flows/oldAddress';
 
-export default async function RoleDetailPage({ params }: { params: Promise<{ roleId: string }> }) {
-  const { roleId } = await params;
-  return <RoleDetail roleId={roleId} />;
+export default async function RolePage({ params, ...props }: OldAddressProps & { params: Promise<{ roleId: string }> }) {
+  return toAgents(props, { new: 'template', template: (await params).roleId });
 }

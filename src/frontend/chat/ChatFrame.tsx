@@ -5,8 +5,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { AppFrame } from '@/frontend/components/ui';
 import { WORLD } from '@/frontend/components/ui/columnWidth';
 import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
+import { writeAddress } from '@/frontend/hooks/useSearchOf';
 import { rememberPage } from '@/frontend/utils/bugReportContext';
-import { interceptNavigation } from '@/frontend/utils/navigationGuard';
 import { chatAddress, isChatPage } from '@/frontend/utils/chatAddresses';
 import { ChatColumn, useChatsThatNeedYou, useListView } from './list';
 import { ChatStoreProvider } from './store/react';
@@ -35,12 +35,9 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
 
   const open = useCallback((chatId?: string, message?: string) => {
     const address = addressOf(chatId, message);
-    const go = () => {
-      const here = window.location;
-      if (!isChatPage(here.pathname)) router.push(address);
-      else if (`${here.pathname}${here.search}` !== address) window.history.pushState(null, '', address);
-    };
-    if (!interceptNavigation(go)) go();
+    const here = window.location;
+    if (!isChatPage(here.pathname)) router.push(address);
+    else if (`${here.pathname}${here.search}` !== address) writeAddress('pushState', address);
   }, [router]);
 
   return (

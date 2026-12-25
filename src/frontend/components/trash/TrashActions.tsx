@@ -163,7 +163,7 @@ function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { 
   const nameOf = (item: TrashEntry) => {
     const event = readTicketEvent(item.ticketEvent);
     if (event) return ticketEventText(event, t).title;
-    return item.label || t('personas.create.untitledDraft');
+    return item.label || t('agents.untitled');
   };
 
   return (

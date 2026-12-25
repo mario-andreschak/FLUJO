@@ -36,6 +36,8 @@ import { validationMessageRows } from './catalogs/validation';
 import { ticketsMessageRows } from './catalogs/tickets';
 import { trashMessageRows } from './catalogs/trash';
 import { meetingsMessageRows } from './catalogs/meetings';
+import { agentEditMessageRows } from './catalogs/agentEdit';
+import { agentsMessageRows } from './catalogs/agents';
 import { agentMemoryMessageRows, agentPageMessageRows, agentSetupMessageRows } from './catalogs/agentPage';
 import { personasMessageRows } from './catalogs/personas';
 import { rolesMessageRows } from './catalogs/roles';
@@ -61,7 +63,6 @@ import type { MessageRow } from './schema';
  * locale entries impossible and keeps copy reviews pleasantly mechanical.
  */
 const messageRows = {
-  'common.settings': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
   'common.cancel': ['Cancel', 'Cancelar', 'Abbrechen', 'Annuler', 'Annulla', 'Cancelar', '取消'],
   'shell.loading': ['Opening your workspace', 'Abriendo tu espacio de trabajo', 'Arbeitsbereich wird geöffnet', 'Ouverture de votre espace de travail', 'Apertura dello spazio di lavoro', 'Abrindo seu espaço de trabalho', '正在打开工作区'],
   'shell.skipToContent': ['Skip to content', 'Saltar al contenido', 'Zum Inhalt springen', 'Aller au contenu', 'Vai al contenuto', 'Ir para o conteúdo', '跳到内容'],
@@ -172,6 +173,8 @@ const messageRows = {
   ...ticketsMessageRows,
   ...trashMessageRows,
   ...meetingsMessageRows,
+  ...agentEditMessageRows,
+  ...agentsMessageRows,
   ...agentPageMessageRows,
   ...agentMemoryMessageRows,
   ...agentSetupMessageRows,

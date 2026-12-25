@@ -5,16 +5,15 @@ import '@testing-library/jest-dom';
 
 import LivingWorldGate from '@/frontend/components/AmbientWorld/LivingWorldGate';
 
-let mockPathname = '/';
-let mockQuery = '';
+const goTo = (address: string) => window.history.replaceState(null, '', address);
 const mockTheme = {
   landscapeMode: 'start' as 'off' | 'start' | 'everywhere',
   themeHydrated: true,
 };
 
 jest.mock('next/navigation', () => ({
-  usePathname: () => mockPathname,
-  useSearchParams: () => new URLSearchParams(mockQuery),
+  usePathname: () => window.location.pathname,
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
 jest.mock('@/frontend/lazy', () => {
@@ -37,8 +36,7 @@ describe('Living Watershed lazy gate', () => {
   afterEach(() => {
     cleanup();
     mockDynamicRiverWorld.mockClear();
-    mockPathname = '/';
-    mockQuery = '';
+    goTo('/');
     mockTheme.landscapeMode = 'start';
     mockTheme.themeHydrated = true;
   });
@@ -49,22 +47,21 @@ describe('Living Watershed lazy gate', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it.each(['/', '/chat'])('shows the same landscape wherever a new chat begins, at %s', (pathname) => {
-    mockPathname = pathname;
+  it.each(['/', '/chat'])('shows the same landscape wherever a new chat begins, at %s', (address) => {
+    goTo(address);
     const start = render(<LivingWorldGate />);
     expect(start.container.querySelector('[data-living-world-stub=home]')).toBeInTheDocument();
   });
 
-  it.each([['/settings', ''], ['/chat', 'conversation=a']])('shows no default landscape at %s?%s', (pathname, query) => {
-    mockPathname = pathname;
-    mockQuery = query;
+  it.each(['/settings', '/chat?conversation=a'])('shows no default landscape at %s', (address) => {
+    goTo(address);
     const { container } = render(<LivingWorldGate />);
     expect(container).toBeEmptyDOMElement();
     expect(mockDynamicRiverWorld).not.toHaveBeenCalled();
   });
 
   it('can show around every ordinary page', () => {
-    mockPathname = '/models';
+    goTo('/models');
     mockTheme.landscapeMode = 'everywhere';
     const { container } = render(<LivingWorldGate />);
     expect(container.querySelector('[data-living-world-stub=models]')).toBeInTheDocument();

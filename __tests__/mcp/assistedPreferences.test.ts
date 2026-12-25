@@ -17,6 +17,7 @@ import path from 'node:path';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { compareMcpRecommendationPreferences, recommendationCost, recommendationSupport, recommendationTier, supportedRegistrySearches } from '@/shared/mcpRecommendationPreferences';
 import type { RegistryServer, InstallOption } from '@/utils/mcp/registry';
+import { waitUntil } from '../helpers/waitFor';
 
 const local = (name: string, identifier = '@fixture/connector'): RegistryServer => ({ name, title: 'Browser automation', description: 'browser automation', packages: [{ registryType: 'npm', identifier, transport: { type: 'stdio' } }] });
 const remote = (name: string): RegistryServer => ({ name, title: 'Browser automation', description: 'browser automation', remotes: [{ type: 'streamable-http', url: `https://${name.split('/')[0]}.example/mcp` }] });
@@ -343,7 +344,7 @@ describe('actual assisted preference discovery, without candidate execution', ()
     const controller = new AbortController();
     completionMock.mockImplementationOnce(({ signal }: { signal: AbortSignal }) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })));
     const pending = researchMcpServers({ query: 'browser', modelId: 'fixture', signal: controller.signal });
-    for (let i = 0; i < 20 && !completionMock.mock.calls.length; i++) await Promise.resolve();
+    await waitUntil(() => completionMock.mock.calls.length > 0);
     expect(completionMock).toHaveBeenCalledTimes(1);
     expect(completionMock.mock.calls[0][0]).toMatchObject({ readOnlyAssessment: true, directCompletion: true, maxTokens: 2048, maxTurns: 1 });
     expect(completionMock.mock.calls[0][0].tools).toBeUndefined();

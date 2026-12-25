@@ -20,7 +20,7 @@ import { Flow } from '@/shared/types/flow'; // Import shared Flow type
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { createLogger } from '@/utils/logger';
 
-import { nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/Canvas';
+import { nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
 import {
   buildDebuggerFrames,
   debuggerFramePath,

@@ -11,7 +11,6 @@ import type { ProcessNodeParams, ProcessNodeProperties, SharedState } from '@/ba
 import { FINAL_RESPONSE_ACTION } from '@/backend/execution/flow/types';
 import { compileFlowSpec, flowToSpec, type FlowSpec } from '@/utils/shared/flowSpecCompiler';
 import { validateFlow } from '@/utils/shared/flowValidation';
-import { flowUsesAdvancedFeatures } from '@/utils/shared/flowAuthoringProfile';
 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), verbose: jest.fn() }) }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { callTool: jest.fn(), loadServerConfigs: async () => [], listServerTools: async () => ({ tools: [] }), isMcpAppAccessEnabled: async () => false } }));
@@ -56,12 +55,11 @@ function fixture(explicit = true) {
   return { node, finish, params, shared, edge, authorizeHandoffs, graph };
 }
 
-test('explicit authored policy round-trips through compiled immutable snapshots and is Advanced', () => {
+test('explicit authored policy round-trips through compiled immutable snapshots', () => {
   const compiled = compileFlowSpec(spec, context);
   expect(compiled.errorCount).toBe(0);
   const snapshot = JSON.parse(JSON.stringify(compiled.flow));
   expect(flowToSpec(snapshot).nodes.find(node => node.type === 'process')?.terminalRouting).toBe('tool-free');
-  expect(flowUsesAdvancedFeatures(snapshot)).toBe(true);
   expect(validateFlow(snapshot, context).issues.filter(issue => issue.severity === 'error')).toEqual([]);
   const invalid = compileFlowSpec({ ...spec, nodes: spec.nodes.map(node => node.type === 'process' ? { ...node, terminalRouting: 'guess' as never } : node) }, context);
   expect(invalid.issues).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'invalid-terminal-routing', severity: 'error' })]));

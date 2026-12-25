@@ -8,7 +8,7 @@ const mockRestartBigTutorial = jest.fn(async () => {});
 const mockUseTour = jest.fn();
 
 jest.mock('next/navigation', () => ({
-  usePathname: () => '/chat',
+  usePathname: () => window.location.pathname,
   useRouter: () => ({ push: mockPush }),
 }));
 
@@ -26,7 +26,6 @@ function tutorialState(overrides: Record<string, unknown> = {}) {
     },
     bigTutorialBusy: false,
     bigTutorialError: null,
-    bigTutorialConnectedServer: null,
     nextBigTutorial: mockNextBigTutorial,
     backBigTutorial: jest.fn(async () => {}),
     runBigTutorialAction: jest.fn(async () => {}),
@@ -84,6 +83,18 @@ describe('BigTutorialOverlay', () => {
   it('does not mistake an old or unrelated completed conversation for the new answer', () => {
     render(<><div data-chat="conversation-1" data-state="working" /><div data-chat="other" data-state="done" /><BigTutorialOverlay /></>);
     expect(mockNextBigTutorial).not.toHaveBeenCalled();
+  });
+
+  it('goes on as soon as the step has the app, also when it had it before', async () => {
+    window.history.replaceState({}, '', '/flows?flow=agent-1&mode=edit');
+    mockUseTour.mockReturnValue(tutorialState({
+      bigTutorialProgress: { status: 'active', stepId: 'connect-app', flowId: 'agent-1', recommendedServerName: 'Brave Search' },
+    }));
+    const { rerender } = render(<BigTutorialOverlay />);
+    expect(screen.getByText('Use Brave Search')).toBeVisible();
+    expect(mockNextBigTutorial).not.toHaveBeenCalled();
+    rerender(<><div data-tutorial-app-added="Brave Search" /><BigTutorialOverlay /></>);
+    await waitFor(() => expect(mockNextBigTutorial).toHaveBeenCalledTimes(1));
   });
 
   it('offers a confirmed fresh restart', () => {

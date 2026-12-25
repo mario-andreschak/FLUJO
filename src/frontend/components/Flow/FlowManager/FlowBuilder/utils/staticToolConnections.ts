@@ -77,10 +77,8 @@ export function reconcileStaticToolConnections({
     const serverName = typeof node.data.properties?.boundServer === 'string'
       ? node.data.properties.boundServer
       : '';
-    if (keptByServer.get(serverName)?.id !== node.id) return node;
-    const enabled = new Set<string>(Array.isArray(node.data.properties?.enabledTools)
-      ? node.data.properties.enabledTools
-      : []);
+    if (keptByServer.get(serverName)?.id !== node.id || !Array.isArray(node.data.properties?.enabledTools)) return node;
+    const enabled = new Set<string>(node.data.properties.enabledTools);
     required.get(serverName)?.forEach((toolName) => enabled.add(toolName));
     return {
       ...node,

@@ -144,7 +144,7 @@ test('the release sweep picks up the step files the real feature map names', () 
   const checks = loadPlan(MAP_DIR).flatMap((entry) => entry.checks).filter((check) => check.stepFile);
   const auto = checks.filter((check) => check.status === 'auto');
   assert.ok(auto.some((check) => check.id === 'connected-apps/refuse-a-changed-bundle' && check.steps.some((step) => step.do === 'drop-file')));
-  assert.ok(auto.some((check) => check.id === 'agents/system-prompt-parts' && check.steps.length > 10));
+  assert.ok(auto.some((check) => check.id === 'agents/instructions-of-flujo' && check.steps.length > 10));
   assert.ok(checks.some((check) => check.id === 'connected-apps/check-a-signed-bundle' && check.status === 'needs'));
 });
 

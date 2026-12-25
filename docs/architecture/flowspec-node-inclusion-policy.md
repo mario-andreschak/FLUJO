@@ -91,11 +91,8 @@ through AI-Improve (`flowToSpec` silently drops unknown node types).
   `static-invalid-entry` warning, and invalid tool-call JSON is flagged with
   `static-toolcall-invalid-json`. Every valid entry is kept, however many there are.
 - Classified **Advanced** profile: it is documented in `FLOWSPEC_DOC` marked OPTIONAL/advanced,
-  and it is intentionally absent from the Guided allow-list in
-  `src/utils/shared/flowAuthoringProfile.ts` (`flowUsesAdvancedFeatures`) and from
-  `src/utils/shared/simpleFlowSpec.ts`'s `SimpleFlowStep` — a flow containing a `static` node is
-  correctly flagged as using advanced features, and Guided/simple authoring cannot emit one
-  directly. This matches how `resource` and `signal` are already handled.
+  and it is intentionally absent from `src/utils/shared/simpleFlowSpec.ts`'s `SimpleFlowStep`, so
+  simple authoring cannot emit one directly. This matches how `resource` and `signal` are already handled.
 - Runtime **re-entry semantics** for `injectOnce` — append on every traversal by default, and
   "once" meaning once per *logical run* keyed by `(logicalRunId, nodeId)` — are specified in
   [Static node → Re-entry semantics](../features/flows/static-node.md#re-entry-semantics)

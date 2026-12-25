@@ -1,7 +1,6 @@
 import type { Flow } from '@/shared/types/flow';
 import {
   analyzeFlowPlausibility,
-  applyPlausibilityPatches,
   applyStepAgentSelections,
   applyStepToolSelections,
   collectReferencedFlows,
@@ -119,25 +118,6 @@ describe('flow assistance', () => {
     expect(result.repairedFlow.nodes.find((node) => node.id === 'work')?.data.properties)
       .toEqual(expect.objectContaining({ inputMode: 'full-history', outputMode: 'latest-message' }));
     expect(result.patches).toHaveLength(1);
-  });
-
-  it('applies only the explicitly selected plausibility patches', () => {
-    const original = processFlow();
-    const updated = applyPlausibilityPatches([original], [{
-      flowId: original.id,
-      nodeId: 'work',
-      set: { inputMode: 'full-history' },
-      remove: ['promptTemplate'],
-      reason: 'Repair input mode.',
-    }]);
-
-    expect(updated[0].nodes.find((node) => node.id === 'work')?.data.properties).toEqual({
-      inputMode: 'full-history',
-    });
-    expect(original.nodes.find((node) => node.id === 'work')?.data.properties).toEqual({
-      promptTemplate: 'Read the project notes',
-      inputMode: 'latest-message',
-    });
   });
 
   it('classifies a bidirectional Process/Subflow connection as a queue-backed sub-agent', () => {

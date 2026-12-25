@@ -30,7 +30,7 @@ export default function Fold({ title, children, defaultOpen = false, open: openF
         aria-controls={open ? id : undefined}
         onClick={() => toggle(!open)}
         startIcon={<ChevronRightRounded sx={{ transform: open ? 'rotate(90deg)' : undefined }} />}
-        sx={{ ml: -1, px: 1, textAlign: 'left', justifyContent: 'flex-start' }}
+        sx={{ ml: -1, px: 1, textAlign: 'left', justifyContent: 'flex-start', color: 'text.secondary', fontWeight: 'fontWeightRegular' }}
       >
         {title}
       </QuietButton>

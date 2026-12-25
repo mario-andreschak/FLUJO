@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import {
-  cancelHarnessRun, continueHarnessRun, deleteHarnessRun, getHarnessRun, harnessExampleEvidence, harnessRunView, pauseHarnessRun, promoteHarnessRun,
+  cancelHarnessRun, continueHarnessRun, getHarnessRun, harnessExampleEvidence, harnessRunView, pauseHarnessRun, promoteHarnessRun, putHarnessRunInTrash,
 } from '@/backend/services/harness/service';
 import { harnessBody, harnessErrorResponse } from '../_helpers';
 import { contentDisposition } from '@/shared/contentDisposition';
@@ -42,7 +42,7 @@ export const DELETE = withWorkspaceRoute(async (_request: Request, context: Cont
   const locked = await assertUnlocked();
   if (locked) return locked;
   try {
-    await deleteHarnessRun(z.uuid().parse((await context.params).id));
-    return Response.json({ deleted: true });
+    const entry = await putHarnessRunInTrash(z.uuid().parse((await context.params).id));
+    return Response.json({ trashId: entry?.id });
   } catch (error) { return harnessErrorResponse(error); }
 });

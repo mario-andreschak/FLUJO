@@ -5,5 +5,5 @@ React registers wheel handlers as passive, so `preventDefault()` inside
 scrolled up and down inside itself and ended up half hidden (#1499).
 
 Enforced by:
-- `__tests__/frontend/components/Fleet/FleetPage.test.tsx`
-- `zoomAround` in `src/frontend/components/Fleet/FleetMap.tsx`
+- `flujo/wheel-stop-through-listener`
+- `tooling/eslint-plugin-flujo/rules.test.mjs`

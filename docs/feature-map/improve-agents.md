@@ -2,24 +2,25 @@
 
 Routes: `/harness`
 
-FLUJO writes better instructions for one step of an agent, tries them on examples (from the user's chats or written by hand) and says honestly what the result proves. The user puts the better version to use and can go back at any time. Tests run in the background, wait when the AI plan is empty and go on after a restart. A step can also improve by itself.
+FLUJO writes better instructions for one step of an agent, tries them on examples (from the user's chats or written by hand) and says honestly what the result proves. The user puts the better version to use and can go back at any time. Tests run in the background, wait when the AI plan is empty and go on after a restart. A step can also improve by itself. All this stands in the tab "Improve" of the agent's own page; the page "Improve agents" shows the same for any agent and all tests in one list.
 
 ## Sub-features
 
-- `improve-agents-target`: "Agent and step" chooses what to improve; "No agent, only instructions" tests plain text.
+- `improve-agents-target`: on the agent's page "Which step" chooses the step when several use an AI; on "Improve agents" it is "Agent and step", and "No agent, only instructions" tests plain text.
 - `improve-agents-from-chats`: "Make examples from my last chats" chooses the newest requests; the checklist changes the choice, "Show older ones" loads more.
-- `improve-agents-examples`: each example is used for "Learning" or the "Final check", with texts an answer has to or must not contain and "Write the answer of a tool"; "Add an example".
-- `improve-agents-run`: "Start the test"; "Pause", "Go on", "Stop", "Delete the test", "Change and test again", "Save as a file".
+- `improve-agents-examples`: each example is used for "Learning" or the "Final check", with texts an answer has to or must not contain and "Write the answer of a tool"; "Add an example" and "Remove". "More settings" has what a good answer does, the rounds and the tools that really run.
+- `improve-agents-run`: "Start the test"; "Pause", "Go on", "Stop", "Change and test again", "Save as a file".
 - `improve-agents-result`: what was found and what it proves, both versions side by side, each example with every answer; "Use the better version" (an agent) or "Make an agent from it" (only instructions).
 - `improve-agents-versions`: "Go back to this version", "Use this version", "Show its test", "What happened when".
-- `improve-agents-by-itself`: the switch "Improve by itself" and its settings.
-- `improve-agents-list`: "All tests" with "Show older ones"; each test can be deleted from the list.
+- `improve-agents-by-itself`: the switch "Improve by itself" and "Settings for improving by itself", which save when a field is left.
+- `improve-agents-list`: "All tests" with "Show older ones". "Delete the test" works at once and offers "Undo"; "Recently deleted" above the list restores it for 30 days.
 
 ## How to get to it (user POV)
 
-- Choose "Agents" in the left column, then "Improve agents", which stands under it while one of its pages is open.
-- In the agent editor and on the page of an agent with memory, the link to it opens the page with that agent chosen.
-- Open `http://127.0.0.1:<port>/harness` directly, or with `?flowId=<id>`.
+- "Agents" → "Edit" on an agent → the tab "Improve", or "Versions, tests and sharing" → "Improve" in its details.
+- On the page of an agent with memory: "More for <name>" → "Improve".
+- "Agents" → "More for this list" → "All tests".
+- Open `http://127.0.0.1:<port>/flows?flow=<id>&mode=edit&tab=improve`, or `/harness` for all tests. `/harness?flowId=<id>` has that agent chosen.
 
 ## Driving it with flujo-drive
 

@@ -34,7 +34,7 @@ export interface HandoffServerSummary {
   name: string;
   /** Whether the server was reachable when the summary was built. */
   connected: boolean;
-  /** Tool names the node uses (already capped by the caller; only meaningful when connected). */
+  /** Tool names the node uses (only meaningful when connected). Missing: it may use all of them. */
   tools?: string[];
 }
 
@@ -134,7 +134,7 @@ function renderLines(summary: HandoffNodeSummary, depth: number, lines: string[]
         const suffix = extra > 0 ? `, +${extra} more` : '';
         lines.push(`${indent}Tools (${server.name}): ${shown.join(', ')}${suffix}`);
       } else {
-        lines.push(`${indent}Tools (${server.name}): server not connected`);
+        lines.push(`${indent}Tools (${server.name}): ${server.connected ? server.tools ? 'none' : 'all' : 'server not connected'}`);
       }
     }
   }

@@ -5,11 +5,10 @@ import { Box, CircularProgress, Stack } from '@mui/material';
 import { TabbedContent, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useSearchOf, writeAddress } from '@/frontend/hooks/useSearchOf';
-import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { AgentProvider, useAgentFeedback } from './AgentContext';
 import AgentGone from './AgentGone';
 import AgentHead from './AgentHead';
-import { AGENT_TABS, agentHref, agentPlace } from './agentPlace';
+import { AGENT_TABS, agentHref, agentPlace, listHref } from './agentPlace';
 import History from './History';
 import Memory from './memory/Memory';
 import Overview from './Overview';
@@ -47,7 +46,7 @@ export default function AgentWithMemory({ agentId }: { agentId: string }) {
   if (load.kind !== 'ready') {
     return (
       <Box sx={{ maxWidth: 960, mx: 'auto', p: { xs: 2, sm: 3 } }}>
-        <AgentGone load={load} reload={reload} listHref={withWorkspaceUrl('/personas')} />
+        <AgentGone load={load} reload={reload} listHref={listHref()} />
       </Box>
     );
   }

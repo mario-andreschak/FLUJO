@@ -25,11 +25,11 @@ import {
   BIG_TUTORIAL_STEPS,
   BIG_TUTORIAL_STEP_BY_ID,
   resolveBigTutorialTarget,
+  resolveBigTutorialWait,
   resolveBigTutorialText,
   type BigTutorialStep,
 } from './bigTutorialSteps';
-import { emitBigTutorialEvent } from './bigTutorialEvents';
-import { useInterval, useLater, useTimeout } from '@/frontend/hooks/timing';
+import { useInterval, useLater } from '@/frontend/hooks/timing';
 import { followLayout, SPOTLIGHT_PADDING, useCardPlacement, visibleTargets, type Rect } from './cardPlacement';
 
 const CARD_WIDTH = 390;
@@ -50,7 +50,6 @@ export default function BigTutorialOverlay() {
     bigTutorialProgress,
     bigTutorialBusy,
     bigTutorialError,
-    bigTutorialConnectedServer,
     nextBigTutorial,
     backBigTutorial,
     runBigTutorialAction,
@@ -65,6 +64,7 @@ export default function BigTutorialOverlay() {
   const [isAnswerMissing, setAnswerMissing] = useState(false);
   const step = isBigTutorialActive ? BIG_TUTORIAL_STEP_BY_ID.get(bigTutorialProgress.stepId) : undefined;
   const target = step ? resolveBigTutorialTarget(step, bigTutorialProgress) : undefined;
+  const waitFor = step ? resolveBigTutorialWait(step, bigTutorialProgress) : undefined;
 
   const mainSteps = useMemo(() => BIG_TUTORIAL_STEPS.filter(candidate => !candidate.nested), []);
   const mainIndex = step ? Math.max(0, mainSteps.findIndex(candidate => candidate.id === step.id)) : 0;
@@ -76,24 +76,6 @@ export default function BigTutorialOverlay() {
     const routeChanged = step.route ? currentRoute !== destination : pathname !== step.path;
     if (routeChanged) router.push(destination);
   }, [bigTutorialProgress, pathname, router, step]);
-
-  // A step's page action runs shortly after the page opened, once it settled.
-  useTimeout(() => {
-    if (!step?.onEnter) return;
-      if (step.onEnter === 'filter-chat-agent') {
-        emitBigTutorialEvent({ type: 'filter-agent-search', query: 'Chat' });
-      } else if (
-        step.onEnter === 'prepare-app-picker'
-        && bigTutorialProgress.processNodeId
-        && bigTutorialProgress.recommendedServerName
-      ) {
-        emitBigTutorialEvent({
-          type: 'prepare-app-picker',
-          processNodeId: bigTutorialProgress.processNodeId,
-          query: bigTutorialProgress.recommendedServerName,
-        });
-      }
-  }, step?.onEnter && pathname === step.path ? 350 : null, `${step?.id}:${pathname}:${bigTutorialProgress.recommendedServerName}`);
 
   // The spotlight follows its target: measured at once, on every scroll and resize, and every 200 ms.
   const remeasure = useRef<(() => void) | undefined>(undefined);
@@ -141,19 +123,17 @@ export default function BigTutorialOverlay() {
     return () => document.removeEventListener('click', handler, { capture: true });
   }, [advanceLater, nextBigTutorial, pathname, step, target]);
 
-  // Waiting steps look every 200 ms until what they wait for shows up. An app that connects says so itself.
-  const waits = Boolean(step?.waitFor ?? step?.waitsForAnswer) && pathname === step?.path;
-  const { conversationId, recommendedServerName } = bigTutorialProgress;
+  // Waiting steps look every 200 ms until what they wait for shows up.
+  const waits = Boolean(waitFor ?? step?.waitsForAnswer) && pathname === step?.path;
+  const { conversationId } = bigTutorialProgress;
   const lookIfDone = useCallback(() => {
     if (!step || !waits) return;
-    if (step.id === 'wait-for-app-connection') {
-      if (bigTutorialConnectedServer === recommendedServerName) void nextBigTutorial();
-    } else if (step.waitsForAnswer) {
+    if (step.waitsForAnswer) {
       const chat = [...document.querySelectorAll<HTMLElement>('[data-chat]')].find(({ dataset }) => dataset.chat === conversationId);
       if (chat?.dataset.state === 'done') void nextBigTutorial();
       setAnswerMissing(chat?.dataset.state === 'failed');
-    } else if (document.querySelector(step.waitFor!)) void nextBigTutorial();
-  }, [step, waits, bigTutorialConnectedServer, recommendedServerName, conversationId, nextBigTutorial]);
+    } else if (document.querySelector(waitFor!)) void nextBigTutorial();
+  }, [step, waits, waitFor, conversationId, nextBigTutorial]);
   useInterval(lookIfDone, waits ? 200 : null);
 
   // The measured spotlight only belongs to a step whose target is on this page.
@@ -193,9 +173,6 @@ export default function BigTutorialOverlay() {
         ref={cardRef}
         elevation={10}
         style={cardStyle}
-        data-tutorial-app-connected={
-          bigTutorialConnectedServer === bigTutorialProgress.recommendedServerName ? 'true' : undefined
-        }
         sx={{
         position: 'absolute', width: CARD_WIDTH, maxWidth: 'calc(100vw - 16px)', maxHeight: 'calc(100dvh - 16px)', overflowY: 'auto', p: 2.5,
         pointerEvents: 'auto',

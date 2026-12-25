@@ -275,16 +275,30 @@ export const SETUPS = {
       return { cleanup: () => api(baseUrl, '/api/flow/live-output-helper', undefined, 'DELETE') };
     },
   },
+  'roles-template.json': WITH_AI,
+  'personas-create.json': {
+    provides: 'the stand-in model',
+    async before({ baseUrl, stub }) {
+      await connectStubModel({ baseUrl, stub });
+      return {};
+    },
+    async after({ baseUrl }) {
+      const personas = await api(baseUrl, '/v1/personas');
+      const bea = personas.find(({ name }) => name === 'Bea');
+      expect(bea?.mission === 'Keeps the garden notes.', `"Bea" should keep the garden notes, but there is ${JSON.stringify(bea)}`);
+      await deletePersona(baseUrl, bea.id);
+    },
+  },
   'personas-memory-bring-back.json': {
-    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    provides: 'the stand-in model and an agent with memory "Mia" made from the template "Reader"',
     before: withMia,
   },
   'personas-task-bring-back.json': {
-    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    provides: 'the stand-in model and an agent with memory "Mia" made from the template "Reader"',
     before: withMia,
   },
   'personas-version-bring-back.json': {
-    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    provides: 'the stand-in model and an agent with memory "Mia" made from the template "Reader"',
     before: withMia,
     async after({ baseUrl, prepared }) {
       const { persona } = await api(baseUrl, `/v1/personas/${prepared.personaId}`);
@@ -292,7 +306,7 @@ export const SETUPS = {
     },
   },
   'personas-delete-bring-back.json': {
-    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    provides: 'the stand-in model and an agent with memory "Mia" made from the template "Reader"',
     before: withMia,
     async after({ baseUrl, prepared }) {
       const { persona } = await api(baseUrl, `/v1/personas/${prepared.personaId}`);
@@ -301,7 +315,7 @@ export const SETUPS = {
   },
   'agents-delete-in-use.json': {
     provides: 'the stand-in model, an agent "Research", an agent "Coordinator" that asks "Research", '
-      + 'a switched-on automation "Morning research" that runs it, and a Persona "Jim" made from a Role "Researcher"',
+      + 'a switched-on automation "Morning research" that runs it, and an agent with memory "Jim" made from the template "Researcher"',
     async before({ baseUrl, stub }) {
       await connectStubModel({ baseUrl, stub });
       await api(baseUrl, '/api/flow', aiAgent('research', 'Research'));

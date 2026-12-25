@@ -35,12 +35,12 @@ afterEach(() => window.localStorage.clear());
 describe.each([
   {
     locale: 'en', resend: 'Resend confirmation email', resendFailed: 'Failed to resend confirmation.',
-    sent: 'Confirmation email sent.', save: 'Save', saveFailed: 'Failed to save.', saved: 'Registry URL saved.',
+    sent: 'Confirmation email sent.', save: 'Save', saveFailed: 'Failed to save.', saved: 'Address saved.',
     email: 'Email', password: 'Password', forgot: 'Forgot password?', resetFailed: 'Failed to request a password reset.',
   },
   {
     locale: 'es', resend: 'Reenviar correo de confirmación', resendFailed: 'No se pudo reenviar la confirmación.',
-    sent: 'Correo de confirmación enviado.', save: 'Guardar', saveFailed: 'No se pudo guardar.', saved: 'URL del registro guardada.',
+    sent: 'Correo de confirmación enviado.', save: 'Guardar', saveFailed: 'No se pudo guardar.', saved: 'Dirección guardada.',
     email: 'Correo electrónico', password: 'Contraseña', forgot: '¿Olvidaste la contraseña?', resetFailed: 'No se pudo solicitar el restablecimiento de contraseña.',
   },
 ])('catalogue account recovery in $locale', (copy) => {

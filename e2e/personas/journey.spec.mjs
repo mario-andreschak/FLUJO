@@ -33,10 +33,11 @@ test(journeyTestTitle, async ({ page, context }, testInfo) => {
   });
   try {
     await page.goto(`${environment.baseURL}/roles`);
-    await expect(page.getByRole('heading', { name: 'Roles', exact: true })).toBeVisible();
-    await step(journeySteps[0], () => journey.createRole(page));
+    await expect(page.getByRole('heading', { name: 'Start from a template', exact: true })).toBeVisible();
+    await step(journeySteps[0], () => journey.writeTemplate(page));
     await step(journeySteps[1], async () => {
-      await journey.createPersona(page);
+      await journey.makeAgentWithMemory(page);
+      await journey.replaceApp(page);
       const personas = await environment.request('/v1/personas');
       expect(personas).toHaveLength(1);
       personaId = personas[0].id;

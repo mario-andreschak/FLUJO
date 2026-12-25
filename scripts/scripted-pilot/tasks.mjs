@@ -5,6 +5,7 @@ import {
   chooseHowMuchItMayDo, closeDetails, connectByAddress, detailsPanel, messageBox, openDetails, question as questionCard,
   sendMessage, visible,
 } from '../chat-page.mjs';
+import { buildAgentAndChat } from '../first-journey/build-agent.mjs';
 import { STUB_MODEL_ID } from '../first-journey/stub-model.mjs';
 import { ANSWER_PREFIX, COULD_NOT_READ, PRACTICE_FILE, PRACTICE_PHRASE } from './pilot-model.mjs';
 import { checkPulse } from './pulse-collector.mjs';
@@ -171,19 +172,11 @@ export const TASKS = Object.freeze([
     title: 'Task 3: build an agent that uses the app',
     limitSeconds: 240,
     expected: `The agent calls ${NAMES.readTool} and answers with the phrase the tool returned (${PRACTICE_PHRASE}).`,
-    async run({ page, log }) {
+    async run({ page, baseUrl, log }) {
       await navigate(page, 'Agents', log);
-      await button(page, 'Start simple').click();
-      await settle(page, log);
-      await seeText(page, 'Build it like a simple recipe.');
-      await button(page, 'No, I’ll build it myself').click();
-      await visible(page.getByLabel('Workflow goal')).fill(NAMES.goal);
-      await button(page, 'Create goal step').click();
-      await button(page, 'Add an app').click();
-      await visible(page.getByRole('dialog', { name: 'Choose an app' }).getByRole('button', { name: new RegExp(`^${NAMES.app}\\b`) })).click();
-      await visible(page.getByLabel('Agent name')).fill(NAMES.agent);
-      await button(page, 'Try my agent').click();
-      await page.waitForURL(/\/chat/, { timeout: WAIT });
+      await button(page, 'New agent').click();
+      const agent = { name: NAMES.agent, instructions: NAMES.goal, app: NAMES.app };
+      await buildAgentAndChat({ page, baseUrl, log, agent, isSheetOpen: true });
       await settle(page, log);
       await ask(page, NAMES.question);
       await waitForReply(page, NAMES.question, `${ANSWER_PREFIX} ${PRACTICE_PHRASE}`);

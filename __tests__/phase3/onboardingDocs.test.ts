@@ -30,7 +30,7 @@ describe('onboarding tour steps (#4)', () => {
       ['add-model', '/models', undefined],
       ['ai-setup-wizard', '/models', '/models?add=1'],
       ['nav-flows', '/', undefined],
-      ['new-flow', '/flows', undefined],
+      ['new-agent', '/flows', undefined],
       ['chat-input', '/', undefined],
     ]);
     expect(TOUR_STEPS.map(({ target }) => target)).toEqual(TOUR_STEPS.map(({ id }) => `[data-tour="${id}"]`));

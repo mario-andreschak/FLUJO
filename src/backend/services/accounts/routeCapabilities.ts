@@ -118,8 +118,9 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/this': 'admin', // this machine's identity and name (#1883)
   '/api/flow': 'workspace',
   '/api/flow/[id]': 'workspace',
-  '/api/flow/[id]/convert-process-to-subflow': 'workspace',
+  '/api/flow/[id]/changes': 'workspace',
   '/api/flow/[id]/models': 'workspace',
+  '/api/flow/[id]/use': 'workspace',
   '/api/flow/[id]/versions': 'workspace',
   '/api/flow/[id]/versions/[versionId]': 'workspace',
   '/api/flow/assist': 'workspace',
@@ -127,6 +128,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/flow/generate': 'workspace',
   '/api/flow/generate/visual': 'workspace',
   '/api/flow/improve': 'workspace',
+  '/api/flow/list': 'workspace',
   '/api/flow/model-agent': 'workspace',
   '/api/flow/prompt-renderer': 'workspace',
   '/api/flow/quick-chat': 'workspace',
