@@ -56,7 +56,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
       );
     }
 
-    const approval = approveMcpSkill({
+    const approval = await approveMcpSkill({
       conversationId,
       serverName: name,
       skillUri: entry.uri,

@@ -1,3 +1,4 @@
+import { refusalText } from '@/backend/services/approvals/refusalText';
 import { setTimeout as delay } from 'node:timers/promises';
 import OpenAI from 'openai';
 import type { Usage } from '@agentclientprotocol/sdk/unstable';
@@ -279,14 +280,15 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     const gate = async (
       callId: string,
       name: string,
+      offeredAs: string,
       args: Record<string, unknown>,
       resolveRejectedUi?: (reason: string) => Promise<ToolUi | undefined>,
       programSignal?: AbortSignal,
     ): Promise<CallToolResult | null> => {
       if (!requestToolApproval) return null;
-      const approved = await awaitTool(() => requestToolApproval({ id: callId, name, args, programSignal }));
+      const { approved, said } = await awaitTool(() => requestToolApproval({ id: callId, name, offeredAs, args, programSignal }));
       if (approved && !abortController.signal.aborted && !shouldEndAgenticTurn?.()) return null;
-      const rejectionText = 'tool denied';
+      const rejectionText = refusalText(said);
       const ui = await resolveRejectedUi?.(rejectionText);
       recordToolResult({
         id: callId,
@@ -342,8 +344,9 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             inputSchema,
             handler: async (args) => {
               if (abortController.signal.aborted || shouldEndAgenticTurn?.()) return endedToolResult();
-              if (requestToolApproval && !await awaitTool(() => requestToolApproval({ id: `call_${uuidv4()}`, name: fnName, args: args ?? {} }))) {
-                return { content: [{ type: 'text', text: 'tool denied' }], isError: true };
+              const decision = requestToolApproval && await awaitTool(() => requestToolApproval({ id: `call_${uuidv4()}`, name: fnName, offeredAs: fnName, args: args ?? {} }));
+              if (decision && !decision.approved) {
+                return { content: [{ type: 'text', text: refusalText(decision.said) }], isError: true };
               }
               await checkToolFence();
               const toolStartedAt = Date.now();
@@ -391,7 +394,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               // so the existing UI renders a live pending tool card whose
               // arguments stream in (#337) instead of appearing all at once.
               await streamToolCall({ id: callId, name: fnName, argsJson });
-              const denied = await gate(callId, fnName, args ?? {}, undefined, requestSignal);
+              const denied = await gate(callId, fnName, fnName, args ?? {}, undefined, requestSignal);
               if (denied) return denied;
               await checkToolFence();
               log.debug('Antigravity CLI local tool call', { tool: fnName });
@@ -459,6 +462,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             const denied = await gate(
               callId,
               readableName,
+              fnName,
               args ?? {},
               async (reason) => {
                 const link = await resolveInvokedToolUiLink(

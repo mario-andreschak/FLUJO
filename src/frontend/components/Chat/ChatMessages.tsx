@@ -68,6 +68,8 @@ import { HANDOFF_TOOL_PREFIX, slugifyHandoffTarget } from '@/shared/utils/handof
 import { type CapturedToolResource, type ToolCallPair, groupToolCallsByAnchor, collectHandoffToolCallIds } from './toolCallPairing'; // #95: merge tool call + result onto the narration anchor
 import { CUSTOM_OPTION_LABEL } from '@/shared/questionTool';
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
+import type { HeldToolCall } from '@/shared/types/approval';
+import { whatAlwaysMeans, whyItAsks } from '@/frontend/components/approvals/words';
 import McpAppFrame from './McpAppFrame'; // #97: read-only, sandboxed MCP App (ui:// resource) renderer
 import { createLogger } from '@/utils/logger'; // Import the logger
 import { SEND_KEYS } from '@/shared/types/fleet';
@@ -146,7 +148,7 @@ interface ChatMessagesProps {
   messages: ChatMessage[];
   /** Live resource:write metadata keyed by its stable producing tool-call id. */
   capturedResourcesByToolCall?: Readonly<Record<string, CapturedToolResource>>;
-  pendingToolCalls?: OpenAI.ChatCompletionMessageFunctionToolCall[] | null; // Add pending calls prop
+  pendingToolCalls?: HeldToolCall[] | null; // Add pending calls prop
   /** Active elicitation request from the server, if any. */
   pendingElicitation?: PendingElicitation | null;
   availableNodes?: { id: string; label: string }[]; // Add available nodes for dropdown
@@ -177,6 +179,7 @@ interface ChatMessagesProps {
   onBeginEditMessage?: (messageId: string) => void;
   onApproveToolCall?: (toolCallId: string) => void;
   onRejectToolCall?: (toolCallId: string) => void;
+  onAllowToolCallForGood?: (toolCallId: string) => void;
   /** Answer a waiting Human step (#1095); resolves with the server's verdict for the card. */
   onAnswerHumanStep?: (
     target: { toolCallId: string; requestId: string },
@@ -1773,7 +1776,7 @@ const QuestionCard: React.FC<QuestionCardProps> = ({ question, onAnswer, onDecli
 
   const isCustom = (opt: string) => opt === CUSTOM_OPTION_LABEL;
   const promptText = ({ prompt, skill }: QuestionPrompt) => skill
-    ? t(skill.description ? 'chat.question.skillDescribed' : 'chat.question.skill', skill)
+    ? t(skill.description ? 'chat.question.skillDescribed' : 'chat.question.skill', { name: skill.name, description: skill.description })
     : prompt;
   const optionText = ({ options, skill }: QuestionPrompt, opt: string) => {
     if (skill) return t(opt === options[0] ? 'chat.question.skillAllow' : 'chat.question.skillDeny');
@@ -1912,6 +1915,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
   onBeginEditMessage,
   onApproveToolCall, // Destructure new prop
   onRejectToolCall, // Destructure new prop
+  onAllowToolCallForGood,
   onAnswerHumanStep,
   onCancelToolCall, // Issue #357
   onSubmitElicitation,
@@ -1940,7 +1944,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
   const { humanStepCalls, keyQuestions, toolCallsToApprove } = useMemo(() => {
     const human: Array<{ call: OpenAI.ChatCompletionMessageFunctionToolCall; task: NonNullable<ReturnType<typeof parseHumanTaskCall>> }> = [];
     const keys: OpenAI.ChatCompletionMessageFunctionToolCall[] = [];
-    const tools: OpenAI.ChatCompletionMessageFunctionToolCall[] = [];
+    const tools: HeldToolCall[] = [];
     for (const call of pendingToolCalls ?? []) {
       const task = parseHumanTaskCall(call);
       if (task) human.push({ call, task });
@@ -2416,6 +2420,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
                 />
               );
             }
+            const { asks } = toolCall;
             const toolName = displayToolName(toolCall.function.name);
             let formattedArgs = toolCall.function.arguments;
             try {
@@ -2450,6 +2455,8 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
                   }}>
                     {formattedArgs}
                   </Box>
+                  {asks && <Typography variant="body2" sx={{ my: 1 }}>{whyItAsks(t, asks)}</Typography>}
+                  {asks?.always && <Typography variant="body2" color="textSecondary">{whatAlwaysMeans(t, asks.always)}</Typography>}
                   <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mt: 1, flexWrap: 'wrap' }}>
                     <Button
                       variant="outlined" color="error" size="small" startIcon={<ThumbDownIcon />}
@@ -2459,6 +2466,14 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
                     >
                       {t('chat.approval.reject')}
                     </Button>
+                    {asks?.always && onAllowToolCallForGood && (
+                      <Button
+                        variant="outlined" size="small" onClick={() => onAllowToolCallForGood(toolCall.id)}
+                        aria-describedby={`${approvalCardId}-tool-${ptcIndex}`}
+                      >
+                        {t('chat.card.alwaysAllow')}
+                      </Button>
+                    )}
                     <Button
                       variant="contained" color="success" size="small" startIcon={<ThumbUpIcon />}
                       onClick={() => onApproveToolCall?.(toolCall.id)}

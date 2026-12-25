@@ -34,10 +34,10 @@ jest.mock('@/backend/execution/flow/toolApprovalRegistry', () => ({
   registerPendingApproval: (
     conversationId: string,
     toolCall: { function: { name: string; arguments: string } },
-    resolve: (approved: boolean) => void,
+    resolve: (decision: { approved: boolean }) => void,
   ) => {
     approvalCards.push({ conversationId, name: toolCall.function.name, args: JSON.parse(toolCall.function.arguments) });
-    queueMicrotask(() => resolve(approvalAnswer));
+    queueMicrotask(() => resolve({ approved: approvalAnswer }));
   },
   withdrawPendingApproval: () => true,
   listPendingToolCalls: () => [],
@@ -315,7 +315,7 @@ describe('code mode, full flow', () => {
     await new ProcessNode().prep(state, params({ codeMode: 'on', toolLoading: 'up-front' }));
     const answer = await run(loopInput(state, [toolCall('c1', 'run_tool_script', {
       code: 'return await tools.files.read_file({ path: "notes.txt" });',
-    })], { conversationId: 'conversation', requireToolApproval: true })) as { ok: boolean; result: string };
+    })], { conversationId: 'conversation', approvalLevel: 'ask' })) as { ok: boolean; result: string };
 
     expect(approvalCards.map((card) => card.name)).toEqual([READ_FILE]);
     expect(answer).toMatchObject({ ok: true, result: 'read_file done' });
@@ -341,7 +341,7 @@ describe('code mode, full flow', () => {
     await new ProcessNode().prep(state, params({ codeMode: 'on', toolLoading: 'up-front' }));
     const answer = await run(loopInput(state, [toolCall('c1', 'run_tool_script', {
       code: 'return await tools.files.read_file({ path: "notes.txt" });',
-    })], { conversationId: 'conversation', requireToolApproval: true, onApprovalRequired: 'fail' })) as { ok: boolean; error: string };
+    })], { conversationId: 'conversation', approvalLevel: 'ask', onApprovalRequired: 'fail' })) as { ok: boolean; error: string };
 
     expect(answer.ok).toBe(false);
     expect(answer.error).toMatch(/no approver/);

@@ -845,6 +845,7 @@ async function runParticipantTurn(
         processNodeId: startNodeId,
         flujo: true,
         requireApproval: false,
+        approvalConversationId: participant.conversationId,
         debug: false,
         userTurn: true,
         source: 'meeting',

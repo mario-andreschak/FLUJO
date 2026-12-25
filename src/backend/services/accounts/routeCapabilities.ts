@@ -142,6 +142,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/human-tasks': 'workspace',
   '/api/human-tasks/[requestId]': 'workspace',
   '/api/init': 'workspace',
+  '/api/keep-awake': 'admin', // whether the computer FLUJO runs on may fall asleep while agents work
   '/api/local-models/capability': 'workspace',
   '/api/local-models/pull': 'host', // downloads a model onto the server
   '/api/local-models/suggest': 'workspace',
@@ -218,6 +219,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/packages/scan-targets': 'workspace',
   '/api/packages/search': 'workspace',
   '/api/packages/uninstall': 'workspace',
+  '/api/permissions': 'workspace', // what the signed-in person allowed for good; how often the computer asks is checked in the route
   '/api/persona-recovery': 'workspace',
   '/api/planned-executions': 'workspace',
   '/api/planned-executions/[id]': 'workspace',

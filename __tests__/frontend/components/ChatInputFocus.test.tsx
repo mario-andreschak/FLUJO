@@ -48,18 +48,18 @@ describe('ChatInput composer focus', () => {
     expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
   });
 
-  it('keeps "Require tool approvals" usable while a card waits, unless the chat itself is unavailable (#1284)', () => {
-    const onRequireApprovalChange = jest.fn();
+  it('keeps "When it asks you" usable while a card waits, unless the chat itself is unavailable (#1284)', () => {
+    const onApprovalLevelChange = jest.fn();
     const { rerender } = render(
-      <ChatInput onSendMessage={() => undefined} disabled approvalSettingDisabled={false} requireApproval onRequireApprovalChange={onRequireApprovalChange} />,
+      <ChatInput onSendMessage={() => undefined} disabled approvalSettingDisabled={false} approvalLevel="ask" onApprovalLevelChange={onApprovalLevelChange} />,
     );
-    const box = () => screen.getByRole('checkbox', { name: 'Require tool approvals' });
+    const choice = () => screen.getByRole('combobox', { name: 'When it asks you' });
 
-    expect(box()).toBeEnabled();
-    fireEvent.click(box());
-    expect(onRequireApprovalChange).toHaveBeenCalledWith(false);
+    expect(choice()).toBeEnabled();
+    fireEvent.change(choice(), { target: { value: 'matters' } });
+    expect(onApprovalLevelChange).toHaveBeenCalledWith('matters');
 
-    rerender(<ChatInput onSendMessage={() => undefined} disabled requireApproval onRequireApprovalChange={onRequireApprovalChange} />);
-    expect(box()).toBeDisabled();
+    rerender(<ChatInput onSendMessage={() => undefined} disabled approvalLevel="ask" onApprovalLevelChange={onApprovalLevelChange} />);
+    expect(choice()).toBeDisabled();
   });
 });

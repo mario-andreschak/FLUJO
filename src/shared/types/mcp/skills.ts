@@ -114,7 +114,7 @@ export interface McpLoadedSkill {
   trust: "untrusted-external-content";
 }
 
-/** Process-memory approval bound to one workspace conversation and manifest. */
+/** What a person allowed: one version of a skill in one chat, for a while. */
 export interface McpSkillApproval {
   workspace: string;
   conversationId: string;

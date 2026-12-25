@@ -123,7 +123,7 @@ describe('a long tool call hands control back to the model', () => {
 
   describe.each([
     ['yes of the person', (id: string) => waitForLiveToolDecision(id, toolCall('ask', 'send_keys')),
-      (id: string) => resolvePendingApproval(id, 'ask', true)],
+      (id: string) => resolvePendingApproval(id, 'ask', { approved: true })],
     ['answer to a question', (id: string) => registerPendingQuestion(id, 'ask', [{ prompt: 'May I?', options: ['Yes', 'No'] }]),
       (id: string) => resolvePendingQuestion(id, 'ask', [['Yes']])],
     ['answer to a form', (id: string) => registerPendingElicitation('ask', { conversationId: id, message: 'Who are you?', mode: 'form', requestedSchema: { type: 'object', properties: {} } }),

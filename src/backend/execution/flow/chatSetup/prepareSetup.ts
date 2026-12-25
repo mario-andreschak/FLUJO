@@ -12,6 +12,7 @@ import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { isFleetModel } from '@/shared/fleetModels';
 import { standInModel } from '@/utils/shared/flowModelReplacement';
 import { isQuickChatFlowId, quickChatFlowId, withQuickChatModel } from '@/utils/shared/quickChat';
+import { savedLevel } from '../approvalSetting';
 import type { SharedState } from '../types';
 import { agentVersionOf, appsOfAgent, withAdditions, withoutAdditions } from './agentCopy';
 import { orNone, overridesOf } from './options';
@@ -170,11 +171,7 @@ export async function prepareSetup(
     : answerer.kind === 'memory' ? await withMemory(chat, wanted)
     : answerer.kind === 'agent' ? await withAgent(chat, wanted, options)
       : await withAi(conversationId, chat, await setupOfChat(conversationId, chat), wanted);
-  return {
-    ...fields,
-    requireApproval: level !== 'never',
-    ...(level === 'matters' ? { chosen: { ...fields.chosen, level } } : {}),
-  };
+  return { ...fields, ...savedLevel(level, fields) };
 }
 
 /** The newest version of the chat's agent with what this chat gives it on top. `undefined` when the agent is gone. */

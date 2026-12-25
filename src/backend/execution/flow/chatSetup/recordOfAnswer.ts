@@ -7,11 +7,12 @@ import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { createLogger } from '@/utils/logger';
 import { isQuickChatFlowId } from '@/utils/shared/quickChat';
+import { approvalLevelOf } from '../approvalSetting';
 import type { SharedState } from '../types';
 import { agentVersionOf, appsOfAgent, instructionsOfAgent, markOfInstructions, withoutAdditions } from './agentCopy';
 import { agentOfChat } from './agentOfChat';
 import { wordForMemoryAgent } from './memoryAgents';
-import { levelOf, memoryAgentOf, nameOf, nameOfAi, setupParts } from './setupOfChat';
+import { memoryAgentOf, nameOf, nameOfAi, setupParts } from './setupOfChat';
 
 const log = createLogger('backend/execution/flow/chatSetup/recordOfAnswer');
 
@@ -47,7 +48,7 @@ async function recordOfAnswer(conversationId: string, chat: SharedState): Promis
     ...(instructions ? { instructions } : {}),
     apps: [...own, ...apps],
     ...(folder ? { folder: folder.path } : {}),
-    level: levelOf(chat),
+    level: approvalLevelOf(chat),
     ...(options ? { options } : {}),
   };
 }

@@ -53,7 +53,7 @@ const TOOL_APPROVAL = 'npm run journey:tool-approval';
  * tester on that build, with nothing optional, and keeps its evidence even when it fails.
  * On the same build, an app view must show in a chat opened through a signed-in
  * front door (#1336), the tool result size limit is checked in the browser (#1226),
- * and so is "Require tool approvals" (#1284), which replaced eleven steps a person
+ * and so is when a chat asks before a tool runs (#1284), which replaced eleven steps a person
  * used to click through.
  */
 export function assertFirstUseJourneyJob(workflow) {

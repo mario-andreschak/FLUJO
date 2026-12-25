@@ -9,6 +9,7 @@ import {
   type FleetProvider, type FleetProviderMachineRef,
 } from '@/shared/types/fleet';
 import { openAccount, readAccountSoon } from './accounts';
+import { DEFAULT_IDLE_MINUTES } from './activity';
 import { base32 } from './encoding';
 import { FleetError, fleetProblem, isFleetError, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
@@ -49,7 +50,6 @@ const JOIN_RETRY_MS = 5_000;
 const COPY_WAIT_MS = 3 * 60_000;
 const COPY_RETRY_MS = 2_000;
 const CARD_PATH = '/api/fleet/protocol/card';
-const DEFAULT_IDLE_MINUTES = 30;
 
 const PROVIDER_NAMES: Record<FleetProvider, string> = { docker: 'Docker', modal: 'Modal', runpod: 'RunPod', fly: 'Fly.io' };
 

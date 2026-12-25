@@ -1,4 +1,5 @@
 import { FLEET_HEADERS, type FleetLinkRecord, type FleetRpcRequest } from '@/shared/types/fleet';
+import { asTaskOfMachine } from './activity';
 import { FleetError } from './errors';
 import { thisMachineId } from './identity';
 import { mintFleetInternalToken } from './internalAuth';
@@ -30,6 +31,11 @@ export interface FleetDispatchHooks {
 
 export async function runFleetRpc(rpc: FleetRpcRequest, link: FleetLinkRecord, signal: AbortSignal, hooks: FleetDispatchHooks): Promise<Response> {
   const method = rpc.method.toUpperCase();
+  const run = () => runHere(rpc, method, link, signal, hooks);
+  return rpc.background || method === 'GET' || method === 'HEAD' ? run() : asTaskOfMachine(run);
+}
+
+async function runHere(rpc: FleetRpcRequest, method: string, link: FleetLinkRecord, signal: AbortSignal, hooks: FleetDispatchHooks): Promise<Response> {
   if (method === 'POST' && rpc.path === UNLINK_PATH) {
     await hooks.onUnlinkNotice(link);
     return Response.json({ ok: true }, { headers: { [RPC_MARK]: rpc.id, 'cache-control': 'no-store' } });

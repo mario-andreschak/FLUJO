@@ -126,7 +126,7 @@ Every tool call a program makes goes through `invokeStepTool`
 |---|---|
 | Approval off, no step rule | No card. |
 | A step rule (`requireApprovalFor`, "Ask before tools that can change data") | A card for each covered call, with its real arguments. |
-| Require tool approvals on | A card for the program itself (the code), then one for each call it makes. This is how Claude Code treats its REPL outside auto mode. |
+| "Ask first" | A card for the program itself (the code), then one for each call it makes. This is how Claude Code treats its REPL outside auto mode. |
 | Nobody can answer (`approvalPolicy: fail`, unsaved run) | Covered calls fail and do not run; the program sees the error. |
 
 ### Live output
