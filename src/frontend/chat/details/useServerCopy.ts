@@ -12,7 +12,8 @@ export interface ServerCopy<Value> {
   refused?: true;
   /** The status of the refusal. */
   status?: number;
-  reload: () => void;
+  /** Ends when the answer is there. */
+  reload: () => Promise<void>;
 }
 
 type Shown<Value> = Omit<ServerCopy<Value>, 'reload'>;
@@ -38,7 +39,7 @@ function createReader<Value>(
   const gone = new AbortController();
   let value = known;
   let wanted = 0;
-  let isReading = false;
+  let reading: Promise<void> | undefined;
   let changesMeanwhile: Array<(value: Value) => Value> = [];
 
   const tell = (change: Partial<Shown<Value>>) => {
@@ -63,11 +64,11 @@ function createReader<Value>(
         tell({ problem: wordsOf(error), refused: true, status: (error as { status?: number }).status });
       }
     }
-    isReading = false;
+    reading = undefined;
   };
   /** Changes what is there, and what a reading under way brings. */
   const change = (next: (value: Value) => Value) => {
-    if (isReading) changesMeanwhile.push(next);
+    if (reading) changesMeanwhile.push(next);
     if (value === undefined) return;
     const changed = next(value);
     if (changed !== value) tell({ value: changed });
@@ -76,9 +77,7 @@ function createReader<Value>(
     value: () => value,
     again() {
       wanted += 1;
-      if (isReading) return;
-      isReading = true;
-      void readAll();
+      return reading ??= readAll();
     },
     change,
     /** Asks for something that belongs to it and puts the answer in. */
@@ -107,14 +106,14 @@ function useReader<Value>(read: Read<Value>) {
     reader.current = made;
     return made.stop;
   }, [ask, read]);
-  const reload = useCallback(() => reader.current?.again(), []);
+  const reload = useCallback(async () => reader.current?.again(), []);
   return { copy: useMemo(() => ({ ...shown, reload }), [shown, reload]), reader };
 }
 
 /** Reads something of the server when a part is shown, and again whenever `version` is another one. */
 export function useServerCopy<Value>(read: Read<Value>, version: unknown): ServerCopy<Value> {
   const { copy, reader } = useReader(read);
-  useEffect(() => reader.current?.again(), [reader, read, version]);
+  useEffect(() => { void reader.current?.again(); }, [reader, read, version]);
   return copy;
 }
 
@@ -127,10 +126,10 @@ export function useLiveCopy<Value>(
   const { listen } = useChatActions();
   const { copy, reader } = useReader(read);
   useEffect(() => {
-    reader.current?.again();
+    void reader.current?.again();
     return listen(chatId, word => {
       if (word) reader.current?.change(value => withWord(value, word));
-      else reader.current?.again();
+      else void reader.current?.again();
     });
   }, [reader, read, listen, chatId, withWord]);
   return { copy, reader };

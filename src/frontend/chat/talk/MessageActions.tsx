@@ -59,7 +59,7 @@ export function MessageActions({ message, isMine, menuAt, onMenu }: MessageActio
         const isCopied = action === 'copy' && copied === message.id;
         const Icon = isCopied ? CheckRounded : icons[action];
         return (
-          <Tooltip key={action} title={t(isCopied ? 'chat.talk.copied' : names[action])}>
+          <Tooltip key={action} disableInteractive title={t(isCopied ? 'chat.talk.copied' : names[action])}>
             <IconButton aria-label={t(names[action])} onClick={() => onAction(action, message.id)}>
               <Icon />
             </IconButton>
@@ -67,7 +67,7 @@ export function MessageActions({ message, isMine, menuAt, onMenu }: MessageActio
         );
       })}
       <span role="status" style={visuallyHidden}>{copied === message.id && t('chat.talk.copied')}</span>
-      <Tooltip title={t('chat.talk.more')}>
+      <Tooltip disableInteractive title={t('chat.talk.more')}>
         <IconButton
           aria-label={t('chat.talk.more')}
           aria-haspopup="menu"

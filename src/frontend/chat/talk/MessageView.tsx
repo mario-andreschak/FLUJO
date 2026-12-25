@@ -3,41 +3,29 @@
 import { memo, useState, type FocusEvent, type MouseEvent, type PointerEvent } from 'react';
 import { visuallyHidden } from '@mui/utils';
 import { QuietButton } from '@/frontend/components/ui';
+import { RichText } from '@/frontend/components/ui/RichText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { OwnMessage } from '../store';
 import { Media } from './cards/Media';
 import { MessageActions } from './MessageActions';
-import { mediaOf, remarkOf, textOf } from './messageContent';
+import { mediaOf, noteOf, remarkOf, textOf } from './messageContent';
+import { speakerOf } from './speaker';
 import { useTalk } from './talkContext';
-import { TalkText } from './TalkText';
 import styles from './ReadingColumn.module.css';
 
 function Content({ message }: { message: FlujoChatMessage }) {
   const { t } = useI18n();
+  const note = noteOf(message);
   const remark = remarkOf(message, t);
   return (
     <>
-      <TalkText text={textOf(message)} />
+      <RichText text={note ? t(note) : textOf(message)} />
       {mediaOf(message).map((part, index) => <Media key={index} part={part} />)}
       {remark && <p className={styles.remark}>{remark}</p>}
     </>
   );
-}
-
-/** Who speaks when it is neither the person nor the AI that answers here. */
-function useSpeaker({ agentMessage, triggerEvent, goalTurn, flujoNotice }: FlujoChatMessage): string | undefined {
-  const { t } = useI18n();
-  if (agentMessage) {
-    const sender = agentMessage.senderName ?? t('chat.messages.agent');
-    return t(agentMessage.kind === 'completion' ? 'chat.messages.agentCompletion' : 'chat.messages.agentMessage', { sender });
-  }
-  if (triggerEvent) {
-    return t('chat.messages.triggerEvent', { server: triggerEvent.executionName ?? triggerEvent.serverName });
-  }
-  if (goalTurn) return t('chat.messages.goalTurn', { round: goalTurn.round });
-  return flujoNotice && t('chat.messages.flujoNotice');
 }
 
 function useMessageTime(timestamp: number): { time: string; when: string } {
@@ -84,13 +72,15 @@ interface MessageViewProps {
   /** It is being written, so there is nothing to do with it yet. */
   isOpen?: boolean;
   own?: OwnMessage;
+  /** Who writes it, where somebody else goes on. */
+  name?: string;
 }
 
-export const MessageView = memo(function MessageView({ message, as, isOpen, own }: MessageViewProps) {
+export const MessageView = memo(function MessageView({ message, as, isOpen, own, name }: MessageViewProps) {
   const { t } = useI18n();
   const { editor } = useTalk();
   const { time, when } = useMessageTime(message.timestamp);
-  const speaker = useSpeaker(message);
+  const speaker = speakerOf(message, t) ?? name;
   const [isActive, setActive] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const isMine = as === 'request' && speaker === undefined;

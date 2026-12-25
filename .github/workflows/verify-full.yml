@@ -1279,7 +1279,7 @@ jobs:
       # The tool tester on that build: all 128 tools by keyboard, a run with its
       # embedded app, unfinished form input kept through slow and failed
       # refreshes with the "earlier list" warning, and seven languages.
-      # The reading column of the next chat page: nothing moves what a person reads
+      # The reading column of the chat page: nothing moves what a person reads
       # (0 px), and no pause above 50 ms while an answer is written. Its cards: every
       # answer with the keyboard alone, finding words, going back, German at 200 %.
       # Its panel at the right moves nothing either, comes back after a reload and asks

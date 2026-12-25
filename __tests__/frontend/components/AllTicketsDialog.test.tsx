@@ -57,19 +57,19 @@ beforeEach(() => {
 
 describe('AllTicketsDialog', () => {
   it('loads the full list when opened', async () => {
-    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
 
     await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
     expect(listTickets).toHaveBeenCalledWith(expect.objectContaining({ limit: 100 }));
   });
 
   it('does not query while closed', () => {
-    render(<AllTicketsDialog open={false} onClose={jest.fn()} onChanged={jest.fn()} />);
+    render(<AllTicketsDialog onAsk={jest.fn()} open={false} onClose={jest.fn()} onChanged={jest.fn()} />);
     expect(listTickets).not.toHaveBeenCalled();
   });
 
   it('re-queries the backend with the search term', async () => {
-    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
     await waitFor(() => expect(listTickets).toHaveBeenCalled());
 
     fireEvent.change(screen.getByLabelText('tickets.search.placeholder'), { target: { value: 'header' } });
@@ -79,7 +79,7 @@ describe('AllTicketsDialog', () => {
   });
 
   it('searches again in the new language when the language changes (#2020)', async () => {
-    const dialog = () => <AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />;
+    const dialog = () => <AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />;
     const { rerender } = render(dialog());
     fireEvent.change(screen.getByLabelText('tickets.search.placeholder'), { target: { value: 'lauf' } });
     await waitFor(() => expect(listTickets).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'lauf', locale: 'en' })));
@@ -93,7 +93,7 @@ describe('AllTicketsDialog', () => {
       ...tickets,
       { ...tickets[0], id: 'c', labels: ['saved-values'], event: { kind: 'saved-values-damaged', file: 'x' } },
     ], total: 3, hasMore: false });
-    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
     await waitFor(() => expect(screen.getByText('tickets.savedValues.title')).toBeInTheDocument());
     fireEvent.mouseDown(screen.getByRole('combobox'));
     fireEvent.click(screen.getByRole('option', { name: 'tickets.label.savedValues' }));
@@ -101,7 +101,7 @@ describe('AllTicketsDialog', () => {
   });
 
   it('re-queries with the status filter', async () => {
-    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
     await waitFor(() => expect(listTickets).toHaveBeenCalled());
 
     fireEvent.click(screen.getByText('tickets.filter.done'));
@@ -111,7 +111,7 @@ describe('AllTicketsDialog', () => {
 
   it('moves the selected tickets to trash immediately', async () => {
     const onChanged = jest.fn();
-    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={onChanged} />);
+    render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={onChanged} />);
     await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
 
     const checkboxes = screen.getAllByLabelText('tickets.action.select');
@@ -125,7 +125,7 @@ describe('AllTicketsDialog', () => {
   });
 
   it('deletes only the selected tickets the filter still shows (#1554)', async () => {
-    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
     await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
     const checkboxes = screen.getAllByLabelText('tickets.action.select');
     fireEvent.click(checkboxes[0]);
@@ -142,7 +142,7 @@ describe('AllTicketsDialog', () => {
   it('keeps the list of the latest search when an older answer arrives last (#1554)', async () => {
     const answers: Record<string, (page: unknown) => void> = {};
     listTickets.mockImplementation(({ search }: { search?: string }) => new Promise((resolve) => { answers[search ?? ''] = resolve; }));
-    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
     const box = screen.getByLabelText('tickets.search.placeholder');
     fireEvent.change(box, { target: { value: 'res' } });
     fireEvent.change(box, { target: { value: 'header' } });
@@ -163,7 +163,7 @@ describe('AllTicketsDialog', () => {
         : { items: tickets, total: 2, hasMore: false }));
     let finishUpdate!: () => void;
     updateTicket.mockReturnValue(new Promise<void>((resolve) => { finishUpdate = resolve; }));
-    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
     await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
 
     fireEvent.click(screen.getByLabelText('tickets.action.markDone'));
@@ -176,7 +176,7 @@ describe('AllTicketsDialog', () => {
   });
 
   it('restores the same trash operation when Undo is pressed', async () => {
-    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
     await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
     fireEvent.click(screen.getAllByLabelText('tickets.action.select')[0]);
     fireEvent.click(screen.getByText('tickets.bulk.deleteSelected'));
@@ -187,7 +187,7 @@ describe('AllTicketsDialog', () => {
   });
 
   it('keeps the bulk delete disabled until something is selected', async () => {
-    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
     await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
 
     expect(screen.getByText('tickets.bulk.deleteSelected').closest('button')).toBeDisabled();
@@ -199,7 +199,7 @@ describe('AllTicketsDialog', () => {
   it('renders empty instead of throwing on a malformed payload', async () => {
     listTickets.mockResolvedValue({});
 
-    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
 
     await waitFor(() => expect(screen.getByText('tickets.dialog.empty')).toBeInTheDocument());
   });
@@ -207,7 +207,7 @@ describe('AllTicketsDialog', () => {
   it('reports a failed load without wiping out the dialog', async () => {
     listTickets.mockRejectedValue(new Error('boom'));
 
-    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    render(<AllTicketsDialog onAsk={jest.fn()} open onClose={jest.fn()} onChanged={jest.fn()} />);
 
     await waitFor(() => expect(screen.getByText('tickets.toast.loadFailed')).toBeInTheDocument());
   });

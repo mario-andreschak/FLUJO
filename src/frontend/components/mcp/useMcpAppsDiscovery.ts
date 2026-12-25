@@ -39,7 +39,7 @@ export interface McpDiscoveredApp {
 
 export interface McpServerDiscovery {
   name: string;
-  /** Installed configuration retained so card pickers can reuse ServerCard. */
+  /** The app as it is installed, for lists that show more of it. */
   config?: MCPServerConfig;
   apps: McpDiscoveredApp[];
   error?: string;

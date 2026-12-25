@@ -6,7 +6,6 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { columnScript } from '@/frontend/components/ui/columnWidth';
 import { collectBugReportContext } from '@/frontend/utils/bugReportContext';
-import { subscribeNewChatRequests } from '@/frontend/utils/quickActions';
 import { StandInServer } from '../../chat/standInServer';
 import { closeBrowser, linkOf, openBrowser, openPage, pass, searchFor, serverWith, shownNames, threeChats } from './listPage';
 
@@ -31,7 +30,7 @@ describe('one frame for all pages', () => {
     const scroller = () => linkOf('Second').closest('.scroller')!;
     scroller().scrollTop = 120;
     fireEvent.scroll(scroller());
-    for (const address of ['/settings', '/flows?tab=2', '/', '/chat/new?conversation=Second', '/models']) await go(address);
+    for (const address of ['/settings', '/flows?tab=2', '/', '/chat?conversation=Second', '/models']) await go(address);
     expect(column()).toBe(before);
     expect(linkOf('Second')).toBe(row);
     await go('/world');
@@ -62,7 +61,7 @@ describe('one frame for all pages', () => {
     watcher.disconnect();
   });
 
-  it('leads to every page that has no way from another one yet, also while the chats are not in the column', async () => {
+  it('leads to every page that has no way from another one yet', async () => {
     await openPage(threeChats());
     const found = new Set<string>();
     const look = () => screen.getAllByRole('link').forEach(link => found.add(link.getAttribute('href')!));
@@ -72,7 +71,7 @@ describe('one frame for all pages', () => {
       await go(address);
       fireEvent.click(screen.getByRole('button', { name: 'More for the chat list' }));
       const pages = within(screen.getByRole('menu')).getAllByRole('menuitem').filter(item => item.matches('a'));
-      expect(pages.map(link => link.getAttribute('href'))).toEqual(['/meetings', '/chain-chat']);
+      expect(pages.map(link => link.getAttribute('href'))).toEqual(['/meetings', '/?details=map']);
       fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
       await pass(1_000);
     }
@@ -104,12 +103,12 @@ describe('the title of the window', () => {
   it('says how many chats need you and what is open', async () => {
     const server = serverWith({ id: 'a', title: 'Garden' }, { id: 'b', title: 'Taxes', waitingFor: 'question' });
     await openPage(server);
-    expect(document.title).toBe('(1) New chat · FLUJO');
+    expect(document.title).toBe('(1) FLUJO');
     await go('/automation/triggers');
     expect(document.title).toBe('(1) Automations · FLUJO');
-    await go('/chat/new?conversation=a');
+    await go('/chat?conversation=a');
     expect(document.title).toBe('(1) Garden · FLUJO');
-    await go('/chat/new?conversation=older-than-the-list');
+    await go('/chat?conversation=older-than-the-list');
     expect(document.title).toBe('(1) FLUJO');
     await go('/');
     expect(document.title).toBe('(1) FLUJO');
@@ -134,56 +133,20 @@ it('goes away over the page when the page changes, also with Back', async () => 
   fireEvent.click(screen.getByRole('button', { name: 'Open the menu' }));
   await pass();
   expect(screen.getByRole('dialog', { name: 'Left column' })).toBeInTheDocument();
-  await go('/chat/new');
+  await go('/chat');
   await pass(1_000);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
-describe('beside today’s page of the chats', () => {
-  it('has no list, because that page has one', async () => {
-    await openPage(threeChats());
-    expect(shownNames()).toEqual(['First', 'Second', 'Third']);
-    await go('/chat');
-    expect(shownNames()).toEqual([]);
-    expect(screen.queryByRole('button', { name: 'Search chats' })).not.toBeInTheDocument();
-    expect(linkTo('New chat')).toHaveAttribute('href', '/chat');
-    await go('/mcp');
-    expect(shownNames()).toEqual(['First', 'Second', 'Third']);
-  });
-
-  it('leads there from every other page, to a chat and to a new one', async () => {
-    await openPage(threeChats());
-    await go('/models');
-    expect(linkOf('Second')).toHaveAttribute('href', '/chat?conversation=Second');
-    fireEvent.click(linkOf('Second'));
-    expect(window.location.pathname + window.location.search).toBe('/chat?conversation=Second');
-    await go('/models');
-    fireEvent.click(linkTo('New chat'));
-    expect(window.location.pathname).toBe('/chat');
-    expect(new URLSearchParams(window.location.search).get('conversation')).toBeNull();
-  });
-
-  it('leads to the next page for a chat of another machine, because today’s cannot show it', async () => {
-    const studio = { id: `m_${'a'.repeat(26)}`, name: 'Studio' };
-    const server = threeChats();
-    server.askElsewhere(studio, 'Trip', 'day');
-    await openPage(server);
-    await go('/models');
-    const address = `/chat/new?conversation=${encodeURIComponent(`${studio.id}~Trip`)}`;
-    expect(linkOf('Trip')).toHaveAttribute('href', address);
-    fireEvent.click(linkOf('Trip'));
-    expect(window.location.pathname + window.location.search).toBe(address);
-  });
-
-  it('tells that page about a new chat while it is open', async () => {
-    await openPage(threeChats());
-    await go('/chat');
-    const asked = jest.fn();
-    const stop = subscribeNewChatRequests(asked);
-    fireEvent.click(linkTo('New chat'));
-    expect(asked).toHaveBeenCalledTimes(1);
-    stop();
-  });
+it('leads from every other page to a chat and to a new one', async () => {
+  await openPage(threeChats());
+  await go('/models');
+  expect(linkOf('Second')).toHaveAttribute('href', '/chat?conversation=Second');
+  fireEvent.click(linkOf('Second'));
+  expect(window.location.pathname + window.location.search).toBe('/chat?conversation=Second');
+  await go('/models');
+  fireEvent.click(linkTo('New chat'));
+  expect(window.location.pathname + window.location.search).toBe('/');
 });
 
 describe('the World', () => {

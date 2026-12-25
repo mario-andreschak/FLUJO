@@ -8,6 +8,7 @@ import { useCostWords } from '../Cost';
 import { Quiet, Section } from '../pieces';
 import type { PartProps } from '../types';
 import { useChangesOf } from '../useServerCopy';
+import { useStepEvents } from '../useStepEvents';
 import { useUsage } from '../useUsage';
 import { useWork } from '../useWork';
 import { WorkTree } from './WorkTree';
@@ -19,11 +20,19 @@ const ExecutedFlowPanel = lazyOptional(
 function Path({ chatId, agentId, visited }: { chatId: string; agentId: string; visited: string[] }) {
   const { t } = useI18n();
   const runId = useChatStore(state => state.chats.get(chatId)?.run?.id);
+  const entered = useStepEvents(chatId).findLast(event => event.type === 'node:enter' && !event.depth);
+  const workingNodeId = runId !== undefined && entered?.type === 'node:enter' ? entered.node.nodeId : undefined;
   return (
     <Section title={t('chat.details.steps.path')}>
       <div style={{ height: 320 }}>
         <Suspense>
-          <ExecutedFlowPanel conversationId={chatId} flowId={agentId} agentRevision={runId} executedNodeIds={visited} />
+          <ExecutedFlowPanel
+            conversationId={chatId}
+            flowId={agentId}
+            agentRevision={runId}
+            executedNodeIds={visited}
+            workingNodeId={workingNodeId}
+          />
         </Suspense>
       </div>
     </Section>

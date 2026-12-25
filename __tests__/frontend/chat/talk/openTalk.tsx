@@ -3,27 +3,20 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import { ChatTalk } from '@/frontend/chat/talk/ChatTalk';
+import { Undos } from '@/frontend/chat/Undos';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Matter } from '@/shared/types/chatPage';
 import { settle } from '../chatWindow';
 import { StandInDevice, StandInNetwork, StandInServer } from '../standInServer';
 import { answers, asks } from './talkFixtures';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
-beforeAll(() => {
-  global.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-  Element.prototype.scrollIntoView = () => {};
-  global.CSS = { escape: (text: string) => text } as typeof CSS;
-  window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;
-});
+beforeAll(letTheBrowserMeasure);
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
@@ -36,7 +29,7 @@ async function openPage(server: StandInServer, device: StandInDevice) {
   const onShow = jest.fn();
   function Page({ chat }: { chat: string }) {
     useEffect(() => store.openChat(chat), [chat]);
-    return <ChatTalk chatId={chat} onOpenChat={onOpenChat} onShow={onShow} />;
+    return <><ChatTalk chatId={chat} onOpenChat={onOpenChat} onMoved={onOpenChat} onShow={onShow} /><Undos /></>;
   }
   const talkOf = (chat: string) => (
     <I18nProvider><ChatStoreProvider create={() => store}><Page chat={chat} /></ChatStoreProvider></I18nProvider>

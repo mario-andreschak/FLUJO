@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { cutOff } from './page-checks.mjs';
+import { cutOff } from './page-checks.ts';
 
 let environment;
 
@@ -108,9 +108,12 @@ test('"Try it" opens one chat with exactly this agent, also when another one has
   await row(page, /^Invoices/).click();
   await page.getByRole('main').getByRole('button', { name: 'Edit', exact: true }).click();
   await page.getByRole('button', { name: 'Try it' }).click();
-  await expect(page.frameLocator('iframe[data-flujo-avatar-panel]').getByRole('textbox').last()).toBeVisible();
+  const talk = page.frameLocator('iframe[data-flujo-avatar-panel]');
+  await expect(talk.getByRole('button', { name: /^Who answers: Invoices/ })).toBeVisible();
+  await talk.getByRole('textbox', { name: 'Message' }).fill('Which ones are new?');
+  await talk.getByRole('textbox', { name: 'Message' }).press('Enter');
   await expect.poll(() => chatsWith('invoices')).toBe(tried + 1);
-  await page.waitForTimeout(1_000);
+  await expect(talk.getByRole('listitem').getByText('Which ones are new?')).toBeVisible();
   expect([await chatsWith('invoices'), await chatsWith('report')]).toEqual([tried + 1, starred]);
   if (project.name === '360px') {
     await page.goBack();
@@ -118,6 +121,34 @@ test('"Try it" opens one chat with exactly this agent, also when another one has
     await expect(page).toHaveURL(/flow=invoices&mode=edit$/);
   }
   await environment.request('/api/flow/report', { favorite: false }, undefined, 'PATCH');
+});
+
+test('"Try it" has a box of its own: what stands on Start stays there, with who answers it', async ({ page }) => {
+  const words = 'My half written question';
+  const box = place => place.getByRole('textbox', { name: 'Message' });
+  const isStartAsBefore = async () => {
+    await open(page, '/');
+    await expect(box(page)).toHaveValue(words);
+    await expect(page.getByRole('button', { name: /^Who answers: Weekly report/ })).toBeVisible();
+  };
+  const tryIt = async () => {
+    await open(page, '/flows?flow=invoices&mode=edit');
+    await page.getByRole('button', { name: 'Try it' }).click();
+    const panel = page.frameLocator('iframe[data-flujo-avatar-panel]');
+    await expect(panel.getByRole('button', { name: /^Who answers: Invoices/ })).toBeVisible();
+    return panel;
+  };
+  await open(page, '/chat?flow=report');
+  await box(page).fill(words);
+  await isStartAsBefore();
+  await expect(box(await tryIt())).toHaveValue('');
+  await isStartAsBefore();
+  const panel = await tryIt();
+  await box(panel).fill('Only a test');
+  await box(panel).press('Enter');
+  await expect(panel.getByRole('listitem').getByText('Only a test')).toBeVisible();
+  await isStartAsBefore();
+  await box(page).fill('');
 });
 
 test('the list keeps its search and its place while somebody looks into an agent', async ({ page }) => {

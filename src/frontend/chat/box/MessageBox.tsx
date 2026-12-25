@@ -1,18 +1,20 @@
 'use client';
 
-import { useId, useImperativeHandle, useState, type KeyboardEvent, type Ref } from 'react';
+import { useId, useImperativeHandle, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
+import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import { visuallyHidden } from '@mui/utils';
-import { useKeyedState } from '@/frontend/components/Chat/hooks/useKeyedState';
+import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
-import type { SendMessage } from '@/shared/types/chatPage';
+import { isPartOfWord, isSendKey } from '@/frontend/utils/keyboard';
+import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';
 import { NEW_CHAT } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import { Alongside, type AlongsidePart } from './Alongside';
-import { AnswererChooser, FolderChooser, LevelChooser } from './choosers';
 import { BoxText } from './BoxText';
+import { Chooser } from './Chooser';
 import { Files } from './Files';
-import { completeSetup, rememberSetup } from '../store/newChatSetup';
 import { Notes } from './Notes';
 import { optionId } from './OptionList';
 import { PlusMenu } from './PlusMenu';
@@ -20,9 +22,7 @@ import { SendButton, WhenChoice } from './SendButton';
 import { SkillChips } from './SkillChips';
 import { Suggestions } from './Suggestions';
 import { useAddedFiles } from './useAddedFiles';
-import { useAlongside } from './useAlongside';
-import { useBoxSetup } from './useBoxSetup';
-import { isTouchDevice, useBoxText } from './useBoxText';
+import { useBoxText } from './useBoxText';
 import { useCommands } from './useCommands';
 import { useOptionKeys } from './useOptionKeys';
 import { usePicks } from './usePicks';
@@ -45,21 +45,36 @@ export interface MessageBoxHandle {
   takeBack(messageId: string): void;
 }
 
+/** What is chosen under the text. */
+export type BoxChoice = 'answerer' | 'folder' | 'level';
+
 export interface MessageBoxProps {
   ref?: Ref<MessageBoxHandle>;
   /** Missing while there is no chat yet: the first message makes it. */
   chatId?: string;
-  /** This chat is there now. */
+  /** Missing while the chat is read. */
+  setup: ChatSetup | undefined;
+  onChange: (change: Partial<ChatSetup>) => void;
+  /** The choices themselves. `onDone` puts the cursor back into the text. */
+  renderChoices: (choice: BoxChoice, onDone: () => void) => ReactNode;
+  /** Whether there is somebody who can answer is not known yet. */
+  isLooking?: boolean;
+  /** The first message made this chat. */
   onStarted?: (chatId: string) => void;
-  /** The box of the new chat is wanted: by a command, or because the message that would have made this chat left it. */
-  onNewChat?: () => void;
-  /** Somebody sends and no AI is chosen. Without it the box asks who answers. */
-  onNoAnswerer?: () => void;
+  /** A command asks for another chat, or without one for a new one. */
+  onOpenChat?: (chatId?: string) => void;
+  /** The message that would have made this chat left it, or came back: its words are in the box of this chat now. */
+  onMoved?: (chatId: string | undefined) => void;
+  /** Nobody can answer, and somebody sends a first message or wants to choose who answers. */
+  onNoAnswerer?: (asks: 'before sending' | 'before writing') => void;
   onOpenDetails?: (part: AlongsidePart) => void;
 }
 
 /** Where the person writes. It is never locked: not while the agent works, not while the chat loads, not offline. */
-export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, onOpenDetails }: MessageBoxProps) {
+export function MessageBox({
+  ref, chatId, setup, onChange, renderChoices, isLooking = false, onStarted, onOpenChat, onMoved, onNoAnswerer,
+  onOpenDetails,
+}: MessageBoxProps) {
   const { t } = useI18n();
   const store = useChatActions();
   const listId = useId();
@@ -72,10 +87,8 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
   const { text, draft, cursor, focus, comeBack, insert } = boxText;
   const files = draft?.files ?? [];
   const problems = useChatStore(({ uploads }) => files.map(({ id }) => uploads.get(id)?.problem?.key));
-  const { setup, choose } = useBoxSetup(chatId);
   const skills = useSkills(chatId);
-  const { facts, readAgain } = useAlongside(chatId, run);
-  const [chooser, setChooser] = useKeyedState<'answerer' | 'folder' | 'level' | undefined>(box, undefined);
+  const [chooser, setChooser] = useKeyedState<BoxChoice | undefined>(box, undefined);
   const [when, setWhen] = useKeyedState<SendMessage['when']>(box, 'now');
   const [remark, setRemark] = useKeyedState<TranslationKey | undefined>(box, undefined);
 
@@ -93,19 +106,16 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
       setWhen('now');
       return chatId;
     }
-    const complete = completeSetup(setup ?? {});
-    if (!complete) {
-      if (onNoAnswerer) onNoAnswerer();
-      else setChooser('answerer');
+    if (!setup?.answerer.id) {
+      onNoAnswerer?.('before sending');
       return undefined;
     }
-    const started = store.startChat({ ...message, setup: complete });
-    rememberSetup(complete);
+    const started = store.startChat({ ...message, setup });
     onStarted?.(started);
     return started;
   };
 
-  const commands = useCommands({ box, chatId, setup, onSend: deliver, onNewChat, onChanged: readAgain });
+  const commands = useCommands({ box, chatId, setup, onSend: deliver, onOpenChat });
 
   const send = () => {
     const written = store.getState().drafts.get(box);
@@ -118,10 +128,7 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
     else deliver(commands.asText(written.text).trim());
   };
 
-  const goTo = (next: string) => {
-    if (next === NEW_CHAT) onNewChat?.();
-    else onStarted?.(next);
-  };
+  const goTo = (next: string) => onMoved?.(next === NEW_CHAT ? undefined : next);
   const edit = (messageId: string) => {
     if (chatId !== undefined) void store.editMessage(chatId, messageId, goTo);
     focus();
@@ -137,10 +144,11 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
     box, boxText, onRemark: setRemark,
   });
   const recorder = useRecorder({ onText: insert, onSound: file => addFiles([file]), onRemark: setRemark });
-  const picks = usePicks({ boxText, setup, onRun: command => void commands.run(command, ''), onChooseSetup: choose });
+  const picks = usePicks({ boxText, setup, onRun: command => void commands.run(command, ''), onChooseSetup: onChange });
   const search = cursor === undefined ? undefined : searchAt(text, cursor, draft?.mentions);
   const suggestions = useSuggestions({
     search,
+    chatId,
     folder: setup?.folder?.path,
     commands,
     skills,
@@ -152,7 +160,7 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
   const { index, mark, onKey } = useOptionKeys(suggestions.options, suggestions.typed);
 
   const press = (event: KeyboardEvent) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (isPartOfWord(event)) return;
     if (suggestions.isOpen) {
       const isEnter = event.key === 'Enter' && !event.shiftKey;
       if (event.key === 'Escape' || (isEnter && !suggestions.options.length)) {
@@ -163,25 +171,25 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
       }
       if (onKey(event)) return;
     }
-    if (event.key !== 'Enter' || event.shiftKey || event.altKey) return;
-    if (isTouchDevice() && !event.ctrlKey && !event.metaKey) return;
+    if (!isSendKey(event)) return;
     event.preventDefault();
     if (!event.repeat) send();
   };
 
-  const place = (name: NonNullable<typeof chooser>) => ({
-    open: chooser === name,
-    onOpen: () => setChooser(name),
-    onClose: () => {
-      setChooser(undefined);
-      comeBack();
-    },
-  });
-  const chooseFrom = (next: Parameters<typeof choose>[0]) => {
-    choose(next);
+  const isMissing = setup !== undefined && !isLooking && !setup.answerer.id;
+  const closeChooser = () => {
     setChooser(undefined);
     comeBack();
   };
+  const choice = (name: BoxChoice) => ({
+    open: chooser === name,
+    onOpen: () => {
+      if (name === 'answerer' && isMissing && onNoAnswerer) onNoAnswerer('before writing');
+      else setChooser(name);
+    },
+    onClose: closeChooser,
+    children: chooser === name && renderChoices(name, closeChooser),
+  });
 
   return (
     <div className={styles.dock} data-new={chatId === undefined || undefined}>
@@ -202,10 +210,10 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
             comeBack();
           }}
         />
-        {facts && <Alongside facts={facts} onOpen={onOpenDetails} />}
+        {chatId !== undefined && <Alongside chatId={chatId} onOpen={onOpenDetails} />}
         {chatId !== undefined && <WaitingMessages chatId={chatId} onEdit={edit} onTakeBack={takeBack} onGone={comeBack} />}
       </div>
-      <div className={styles.box} data-dropping={isDropping || undefined}>
+      <div className={styles.box} data-tour="chat-input" data-dropping={isDropping || undefined}>
         {suggestions.isOpen && <Suggestions id={listId} options={suggestions.options} marked={index} onMark={mark} />}
         <Files box={box} files={files} nameOfPastedText={nameOfPastedText} onIntoText={file => void putIntoText(file)} onRemoved={comeBack} />
         <SkillChips
@@ -238,18 +246,26 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
           />
           {setup && (
             <>
-              <AnswererChooser {...place('answerer')} answerer={setup.answerer} onChoose={answerer => chooseFrom({ answerer })} />
-              <FolderChooser
-                {...place('folder')}
-                className={styles.onlyWide}
-                folder={setup.folder}
-                onChoose={folder => chooseFrom({ folder })}
+              <Chooser
+                {...choice('answerer')}
+                label={t('chat.box.whoAnswers')}
+                tour="chat-answerer"
+                value={setup.answerer.name || t(isLooking ? 'chat.start.looking' : 'chat.setup.chooseAi')}
+                isMissing={isMissing}
               />
-              <LevelChooser
-                {...place('level')}
+              <Chooser
+                {...choice('folder')}
                 className={styles.onlyWide}
-                level={setup.level ?? 'matters'}
-                onChoose={level => chooseFrom({ level })}
+                label={t('chat.box.folder')}
+                value={setup.folder?.name ?? t('chat.box.noFolder')}
+                icon={<FolderOpenRounded />}
+              />
+              <Chooser
+                {...choice('level')}
+                className={styles.onlyWide}
+                label={t('chat.box.level')}
+                value={t(`chat.box.level.${setup.level}`)}
+                icon={<ShieldOutlined />}
               />
             </>
           )}

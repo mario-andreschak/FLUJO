@@ -1,5 +1,3 @@
-export const CONVERSATION_PINS_PREFERENCE = 'flujo-ui:chat-sidebar:pinned';
-
 interface ConversationLineage {
   id: string;
   parentConversationId?: string | null;

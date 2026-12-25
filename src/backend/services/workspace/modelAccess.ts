@@ -14,7 +14,7 @@ export const DIRECT_MODEL_CALLS_DISABLED_MESSAGE =
 
 export const QUICK_CHAT_DISABLED_CODE = 'quick_chat_disabled';
 export const QUICK_CHAT_DISABLED_MESSAGE =
-  'Quick Chat is switched off in this workspace. Use a flow instead, or change this in Settings.';
+  'Here every chat needs an agent. Choose one for this chat, or change this in Settings.';
 
 async function loadModelAccess(): Promise<Settings['modelAccess']> {
   const settings = await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined);

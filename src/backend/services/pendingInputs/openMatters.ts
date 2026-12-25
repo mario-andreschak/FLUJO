@@ -1,6 +1,7 @@
 // Everything that waits for a person right now, from every chat, helper, Persona, meeting and automation.
 import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import { assertExecutionConversationAccess, assertExecutionStateAccess } from '@/backend/execution/extensions';
+import { chatRunOf } from '@/backend/execution/flow/chatWork';
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
@@ -8,15 +9,18 @@ import { delegatedHumanTasks, humanTaskView } from '@/backend/execution/flow/hum
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { PendingApprovalInput, PendingInput } from '@/backend/execution/flow/pendingInputs';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { errorOf } from '@/backend/execution/flow/summarizeConversation';
 import { listLiveApprovals, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult } from '@/backend/services/humanTasks/answerHumanTask';
 import { listAllPendingElicitations, listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
 import { listAllPendingQuestions, listPendingQuestions } from '@/backend/services/questionRegistry';
-import type { Matter, MatterAnswer, MatterOptions } from '@/shared/types/chatPage';
+import { isBeginningAgain } from '@/shared/chatRun';
+import { matterOfEnd, type Matter, type MatterAnswer, type MatterOptions } from '@/shared/types/chatPage';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
+import { answerEndedChat } from './endedChat';
 import { answerPendingInput, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
 
 const log = createLogger('backend/services/pendingInputs/openMatters');
@@ -108,13 +112,20 @@ function placeOf(conversationId: string, state: WaitingChat | undefined): Pick<M
   return { source: state ? sourceOf(state) : 'chat', chat, title: state?.title ?? '', ...(chat !== conversationId ? { helper: conversationId } : {}) };
 }
 
-function mattersOf(conversationId: string, state: WaitingChat, waitingSince: number | undefined, appNames: AppNames): Matter[] {
+function mattersOf(conversationId: string, state: WaitingChat, { waitingFor, waitingSince }: ConversationSummary, appNames: AppNames): Matter[] {
   const matters = [...(state.pendingInputs ?? []), ...heldApprovals(state, waitingSince)].filter((input) => !input.helper).map((input) => matterOf(conversationId, state, input, appNames));
+  const error = waitingFor === 'decision' ? errorOf(state) : undefined;
+  if (error) {
+    matters.push({
+      ...placeOf(conversationId, state), id: matterOfEnd(conversationId), kind: 'decision', text: error.message, askedAt: waitingSince ?? 0,
+      options: { error, recovery: state.recovery } satisfies MatterOptions['decision'], actions: ['retry', 'put-away'],
+    });
+  }
   const task = state.status === 'awaiting_tool_approval' && !state.humanTask?.decision ? state.humanTask : undefined;
   if (!task) return matters;
   return [...matters, {
     ...placeOf(conversationId, state), id: matterId(conversationId, task.requestId), kind: 'task', title: task.title, text: task.prompt, askedAt: Date.parse(task.createdAt),
-    options: { ...humanTaskView(task), digest: task.digest } satisfies MatterOptions['task'], actions: task.mode === 'approval' ? ['approve', 'reject'] : ['submit', 'decline'],
+    options: { ...humanTaskView(task), digest: task.digest, expiresAt: task.expiresAt } satisfies MatterOptions['task'], actions: task.mode === 'approval' ? ['approve', 'reject'] : ['submit', 'decline'],
   }];
 }
 
@@ -179,9 +190,10 @@ export async function openMattersOf(id: string, namesOfApps: typeof shownAppName
   const chats = await openConversationIndex();
   const row = chats.get(id);
   const live = liveInputs(id);
-  if (!row?.waitingFor && live.length === 0) return { matters: [], onlyHere: false };
+  const waits = row?.waitingFor !== undefined && !isBeginningAgain(chatRunOf(id));
+  if (!waits && live.length === 0) return { matters: [], onlyHere: false };
   const [state, appNames] = await Promise.all([waitingChat(id, row), namesOfApps()]);
-  const saved = state && row?.waitingFor ? mattersOf(id, state, row.waitingSince, appNames) : [];
+  const saved = state && waits ? mattersOf(id, state, row, appNames) : [];
   const unsaved = live.map((input) => state?.pendingInputs?.find((known) => known.id === input.id) ?? input)
     .filter((input) => !input.helper && !saved.some((matter) => matter.id === matterId(id, input.id)));
   const matters = [...saved, ...unsaved.map((input) => matterOf(id, state, input, appNames))];
@@ -243,6 +255,10 @@ export async function answerMatter(
   const state = await loadConversationState(conversationId, { throwOnReadError: true });
   if (!fromThisComputer && (state ? isPersonaOwnedConversationState(state) : liveInputs(conversationId).length > 0)) {
     return { input: { outcome: 'refused', status: 403, error: 'Only the person at the computer that runs FLUJO can answer this.' } };
+  }
+  if (id === matterOfEnd(conversationId)) {
+    const input = await answerEndedChat(conversationId, answer);
+    return input && { input };
   }
   if (state?.humanTask?.requestId === inputId || state?.humanTaskLog?.some((step) => step.requestId === inputId)) {
     const task = await answerHumanTask({

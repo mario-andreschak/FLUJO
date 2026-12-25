@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useShownWork } from '@/frontend/hooks/useShownWork';
 import { mattersOf, messagesAtTheEnd, problemId } from '../store';
 import { useChatActions, useChatStore, useWithUploads } from '../store/react';
 import { ReadingColumn } from './ReadingColumn';
@@ -18,7 +19,7 @@ type TalkOfChatProps =
   & { chatId: string };
 
 /** The reading column of an opened chat, with what the store knows about it. */
-export function TalkOfChat({ chatId, onAction, ...rest }: TalkOfChatProps) {
+export function TalkOfChat({ chatId, ...rest }: TalkOfChatProps) {
   const store = useChatActions();
   const chat = useChatStore(state => state.chats.get(chatId));
   const unfolded = useChatStore(state => state.unfolded.get(chatId)) ?? nothing;
@@ -26,6 +27,7 @@ export function TalkOfChat({ chatId, onAction, ...rest }: TalkOfChatProps) {
   const hasProblem = useChatStore(state => state.problems.has(problemId('chat', chatId)));
   const own = useWithUploads(useChatStore(state => messagesAtTheEnd(state.chats.get(chatId))));
   const { t } = useI18n();
+  const [shownWork] = useShownWork();
   const actions = useMemo(() => ({
     onReadBefore: (messageId: string) => void store.readBefore(chatId, messageId),
     onReadAfter: (messageId: string) => void store.readAfter(chatId, messageId),
@@ -35,11 +37,7 @@ export function TalkOfChat({ chatId, onAction, ...rest }: TalkOfChatProps) {
     onPlace: (place: ReadingColumnProps['place']) => store.setReadingPlace(chatId, place),
     onSeen: (messageId: string) => store.setLastSeen(chatId, messageId),
     onUnfold: (id: string, open: boolean) => store.unfold(chatId, id, open),
-    onAction: ((action, messageId) => {
-      if (action === 'try-again') void store.tryAgain(chatId, messageId);
-      onAction(action, messageId);
-    }) satisfies ReadingColumnProps['onAction'],
-  }), [store, chatId, onAction]);
+  }), [store, chatId]);
   if (!chat || (!chat.setup && !own.length)) {
     return hasProblem ? null : <p role="status" className={`${styles.loading} ${styles.late}`}>{t('chat.talk.loading')}</p>;
   }
@@ -58,6 +56,7 @@ export function TalkOfChat({ chatId, onAction, ...rest }: TalkOfChatProps) {
       isCatchingUp={chat.catchingUp}
       place={store.readingPlace(chatId)}
       unfolded={unfolded}
+      shownWork={shownWork}
       folder={chat.setup?.folder?.path}
       onlyForward={chat.setup?.answerer.kind === 'memory'}
     />

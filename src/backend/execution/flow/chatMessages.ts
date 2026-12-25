@@ -14,7 +14,7 @@ import { ChatRequestError } from './chatRequestError';
 import { createChat } from './chatSetup/createChat';
 import { requestedSetup } from './chatSetup/requestedSetup';
 import { skillSelectionsOf } from './chatSkills';
-import { chatRunOf, isWorkingOn } from './chatWork';
+import { chatRunOf, isWorkingOn, isWorkOf } from './chatWork';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { touchConversationsInIndex } from './conversationIndex';
 import { currentSequence } from './conversationLog';
@@ -220,7 +220,7 @@ export async function stopWork(chat: string, { run, messages }: StopChat): Promi
   const state = await livingChat(chat);
   if (!state) throw noSuchChat();
   const working = chatRunOf(chat);
-  const isMeant = (working !== undefined && working.id === run)
+  const isMeant = (run !== undefined && isWorkOf(chat, run))
     || messages.some(id => isWorkingOn(chat, id) || isStartingWith(chat, id))
     || (working === undefined && run === undefined && isWaitingChat(state));
   if (isMeant) {

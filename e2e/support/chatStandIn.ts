@@ -2,36 +2,21 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { json } from 'node:stream/consumers';
 import type { Page } from '@playwright/test';
-import type { ChatPageStreamRequest, MatterAnswer, SendMessage, StopChat } from '@/shared/types/chatPage';
+import type { ChatPageApi, RestoreMode, WorkflowAction } from '@/frontend/chat/api';
+import type { ChatListQuery, ChatMarks, ChatPageStreamRequest, ChatSetup, MatterAnswer, SendMessage, StopChat } from '@/shared/types/chatPage';
+import type { UltrateamAction } from '@/shared/types/ultrateam';
 import { StandInNetwork, StandInServer } from '../../__tests__/frontend/chat/standInServer';
+import { installation, type Installation } from './installation';
 
-type Api = ReturnType<StandInNetwork['api']>;
 interface Asked {
   /** What stands in the brackets of the path. */
   ids: string[];
   query: Record<string, string>;
-  body: () => Promise<unknown>;
+  body: <Body>() => Promise<Body>;
   request: IncomingMessage;
 }
+type Route = [method: string, path: RegExp, answer: (asked: Asked) => Promise<unknown>];
 
-/** What the rest of FLUJO says to the box: somebody to answer, somebody to name, a folder with files. */
-const others: Record<string, unknown> = {
-  '/api/model': [
-    { id: 'model-1', name: 'claude', displayName: 'Claude Opus', provider: 'anthropic' },
-    { id: 'model-2', name: 'gpt', displayName: 'GPT 6.1', provider: 'openai' },
-  ],
-  '/api/flow': [
-    { id: 'flow-1', name: 'Sales agent', description: 'Writes offers and follows up on them', nodes: [], edges: [] },
-    { id: 'flow-2', name: 'Release check', description: 'Runs every test and writes the notes', nodes: [], edges: [] },
-  ],
-  '/v1/personas': [],
-  '/api/mcp/servers': [{ name: 'calendar' }, { name: 'github' }],
-  '/api/projects': { projects: [
-    { path: 'C:\\work\\shop', name: 'shop' },
-    { path: 'C:\\work\\annual-report-for-the-northern-region', name: 'annual-report-for-the-northern-region' },
-  ] },
-  '/api/workflow-commands': { commands: [{ name: 'review-everything', description: 'Reads every changed file with many helpers' }] },
-};
 const files = ['src/cart.ts', 'src/checkout/payment.ts', 'docs/cart.md'];
 
 /** The file search says what it found so far, line by line, until it has looked everywhere. */
@@ -44,53 +29,107 @@ function findFiles(query: string, response: ServerResponse) {
   response.end(`${JSON.stringify({ items, more: false, done: true })}\n`);
 }
 
-const routes = (api: Api, arrived: Map<string, number>): Array<[string, RegExp, (asked: Asked) => Promise<unknown>]> => {
-  const chat = '/v1/chat/conversations/([^/]+)';
+/** A page as long as the chat page asks for when it does not say how long. */
+const PAGE = 60;
+
+function routes(api: ChatPageApi, arrived: Map<string, number>, others: Installation): Route[] {
+  const on = (method: string, path: string, answer: Route[2]): Route => [method, new RegExp(`^${path}$`), answer];
+  const chats = '/v1/chat/conversations';
+  const chat = `${chats}/([^/]+)`;
   const message = `${chat}/messages/([^/]+)`;
-  const exactly = (path: string) => new RegExp(`^${path}$`);
+  const statusOf = { asking: 'running', resting: 'paused', answered: 'completed', failed: 'error' };
   return [
-    ['GET', exactly('/v1/chat/conversations/list'), ({ query }) => api.list({ ...query, limit: 60 })],
-    ['GET', exactly('/api/needs-you'), () => api.needsYou()],
-    ['POST', exactly('/api/needs-you/([^/]+)'), async ({ ids: [id], body }) => api.answerMatter(id, await body() as MatterAnswer)],
-    ['GET', exactly(`${chat}/open`), ({ ids: [id], query }) => api.openChat(id, { around: query.around })],
-    ['GET', exactly(`${chat}/messages`), ({ ids: [id], query }) => api.messages(id, query)],
-    ['POST', exactly(`${chat}/messages`), async ({ ids: [id], body }) => api.sendMessage(id, await body() as SendMessage)],
-    ['PATCH', exactly(message), async ({ ids: [id, sent], body }) => api.patchMessage(id, sent, await body() as object)],
-    ['DELETE', exactly(message), ({ ids: [id, sent] }) => api.deleteMessage(id, sent)],
-    ['POST', exactly(`${chat}/stop`), async ({ ids: [id], body }) => api.stopChat(id, await body() as StopChat)],
-    ['PATCH', exactly(`${chat}/setup`), async ({ ids: [id], body }) => api.changeSetup(id, await body() as Parameters<Api['changeSetup']>[1])],
-    ['PUT', exactly('/api/uploads/([^/]+)'), async ({ ids: [id], query, request }) => {
+    on('GET', `${chats}/list`, ({ query }) => api.list({ ...query, limit: PAGE })),
+    on('GET', `${chats}/search`, ({ query: { q, ...query } }) => api.searchChats({ ...query, q, limit: PAGE })),
+    on('GET', `${chats}/filters`, () => api.filterChoices()),
+    on('PATCH', `${chats}/marks`, async ({ body }) => {
+      const { updates } = await body<{ updates: Array<{ id: string; marks: ChatMarks }> }>();
+      return api.markChats(updates.map(({ id }) => id), updates[0].marks);
+    }),
+    on('POST', `${chats}/delete`, async ({ body }) => {
+      const { ids = [], forGood, filter } = await body<{ ids?: string[]; forGood?: boolean; filter?: ChatListQuery }>();
+      if (filter) return api.emptyTrash(filter);
+      return forGood ? api.deleteForGood(ids) : api.deleteChats(ids);
+    }),
+    on('POST', `${chats}/restore`, async ({ body }) => api.restoreChats((await body<{ ids: string[] }>()).ids)),
+    on('GET', '/api/needs-you', () => api.needsYou()),
+    on('POST', '/api/needs-you/([^/]+)', async ({ ids: [id], body }) => api.answerMatter(id, await body<MatterAnswer>())),
+    on('PATCH', chat, async ({ ids: [id], body }) => api.renameChat(id, (await body<{ title: string }>()).title)),
+    on('GET', `${chat}/open`, ({ ids: [id], query }) => api.openChat(id, { around: query.around })),
+    on('GET', `${chat}/helpers`, async ({ ids: [id] }) => ({ id, children: await api.helpers(id) })),
+    on('GET', `${chat}/messages`, ({ ids: [id], query }) => api.messages(id, { ...query, limit: Number(query.limit) })),
+    on('POST', `${chat}/messages`, async ({ ids: [id], body }) => api.sendMessage(id, await body<SendMessage>())),
+    on('PATCH', message, async ({ ids: [id, sent], body }) => api.patchMessage(id, sent, await body())),
+    on('DELETE', message, ({ ids: [id, sent] }) => api.deleteMessage(id, sent)),
+    on('POST', `${chat}/stop`, async ({ ids: [id], body }) => api.stopChat(id, await body<StopChat>())),
+    on('PATCH', `${chat}/setup`, async ({ ids: [id], body }) => api.changeSetup(id, await body<ChatSetup>())),
+    on('GET', `${chat}/search`, ({ ids: [id], query }) => api.findInChat(id, query.q)),
+    on('GET', `${chat}/revert`, ({ ids: [id], query }) => api.previewGoBack(id, query.messageId)),
+    on('POST', `${chat}/revert`, async ({ ids: [id], body }) => {
+      const back = await body<{ messageId: string; previewId: string; mode: RestoreMode; operationId: string; action?: 'undo' }>();
+      return back.action === 'undo'
+        ? api.undoGoBack(id, back.operationId)
+        : api.goBack(id, back.messageId, back.previewId, back.mode, back.operationId);
+    }),
+    on('POST', `${chat}/fork`, async ({ ids: [id], body }) => {
+      const branch = await body<{ messageId: string; title: string; id: string }>();
+      return { conversationId: await api.branchChat(id, branch.messageId, branch.title, branch.id) };
+    }),
+    on('PATCH', `${chat}/disabled-messages`, async ({ ids: [id], body }) => {
+      const { messageIds, disabled } = await body<{ messageIds: string[]; disabled: boolean }>();
+      return api.leaveOut(id, messageIds[0], disabled);
+    }),
+    on('POST', `${chat}/respond`, async ({ ids: [id], body }) =>
+      api.stopStep(id, (await body<{ toolCallId: string }>()).toolCallId)),
+    on('GET', `${chat}/goal`, async ({ ids: [id] }) => ({ goal: await api.goal(id) })),
+    on('GET', `${chat}/workflows`, async ({ ids: [id] }) => ({ runs: await api.workflows(id) })),
+    on('POST', `${chat}/workflows/([^/]+)`, async ({ ids: [id, run], body }) =>
+      api.actOnWorkflow(id, run, (await body<{ action: WorkflowAction }>()).action)),
+    on('GET', '/api/ultrateam', async ({ query }) => ({ teams: await api.teams(query.conversationId) })),
+    on('PATCH', '/api/ultrateam/([^/]+)', async ({ ids: [id], body }) => api.actOnTeam(id, await body<UltrateamAction>())),
+    on('GET', '/v1/meetings', async ({ query }) => (await api.secondOpinions(query.originConversationId))
+      .map(({ state, at, ...asked }) => ({
+        ...asked, status: statusOf[state], mode: 'consult', updatedAt: at, origin: { conversationId: query.originConversationId },
+      }))),
+    on('POST', '/v1/meetings/consult', async ({ body }) => {
+      const { conversationId, upToMessageId, ask: question, participants } = await body<{
+        conversationId: string; upToMessageId: string; ask?: string; participants?: Array<{ name: string; modelId: string }>;
+      }>();
+      await api.askAnotherAi(conversationId, upToMessageId, {
+        question, answerers: participants?.map(({ modelId: id, name }) => ({ kind: 'ai', id, name })),
+      });
+      return { meeting: {} };
+    }),
+    on('POST', '/v1/meetings/([^/]+)/cancel', async ({ ids: [id] }) => ({ meeting: await api.actOnSecondOpinion(id, 'stop') })),
+    on('PUT', '/api/uploads/([^/]+)', async ({ ids: [id], query, request }) => {
       let end = Number(query.offset);
       for await (const piece of request) end += (piece as Buffer).length;
       const received = Math.max(end, arrived.get(id) ?? 0);
       arrived.set(id, received);
       return { received };
-    }],
-    ['PUT', exactly('/api/chat/attachments/([^/]+)'), ({ ids: [id], query }) =>
+    }),
+    on('PUT', '/api/chat/attachments/([^/]+)', ({ ids: [id], query }) =>
       api.uploadFile({ id, name: query.name, type: query.type }, { size: arrived.get(id) ?? 0 } as Blob, {
         signal: new AbortController().signal, onProgress: () => undefined,
-      })],
-    ...Object.entries(others).map(([path, answer]): [string, RegExp, () => Promise<unknown>] =>
-      ['GET', exactly(path), async () => answer]),
+      })),
+    ...Object.entries(others).map(([address, answer]) => {
+      const [method, path] = address.split(' ');
+      return on(method, path, async ({ body }) => answer(method === 'POST' ? await body() : undefined));
+    }),
   ];
-};
+}
 
-/** The stand-in server of the chat page behind real requests, so that a browser can use it. */
-export async function startChatStandIn() {
-  const server = new StandInServer();
-  const network = new StandInNetwork(server);
-  const api = network.api();
+/** Everything the chat page asks for comes from `api`, through real requests. `others`: what other parts of FLUJO answer. */
+export async function serveChatPage(api: ChatPageApi, others = installation) {
   const arrived = new Map<string, number>();
-  const known = routes(api, arrived);
+  const known = routes(api, arrived, others);
 
   const stream = (request: ChatPageStreamRequest, response: ServerResponse) => {
     response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
-    const stop = server.listen(
-      request,
-      word => response.write(`event: ${word.type}\ndata: ${JSON.stringify(word.data)}\n\n`),
-      () => response.end(),
-    );
-    response.on('close', stop);
+    response.on('close', api.stream(request, {
+      onWord: word => response.write(`event: ${word.type}\ndata: ${JSON.stringify(word.data)}\n\n`),
+      onLost: () => response.end(),
+    }));
   };
   const numbers = (query: Record<string, string>): ChatPageStreamRequest => ({
     chat: query.chat,
@@ -120,26 +159,31 @@ export async function startChatStandIn() {
       say(404, { error: 'Nothing here' });
       return;
     }
-    found.answer({ ids: found.ids, query, request, body: () => json(request) }).then(
-      answer => say(200, answer),
+    Promise.resolve({ ids: found.ids, query, request, body: <Body>() => json(request) as Promise<Body> }).then(found.answer).then(
+      (answer = {}) => say(200, answer),
       (error: Error & { status?: number }) => say(error.status ?? 500, { error: error.message }),
     );
   });
   await new Promise<void>(resolve => { http.listen(0, '127.0.0.1', resolve); });
   const { port } = http.address() as AddressInfo;
 
-  const isOurs = ({ pathname }: URL) => pathname.startsWith('/v1/chat/') || pathname.startsWith('/api/needs-you')
-    || pathname.startsWith('/api/uploads/') || pathname.startsWith('/api/chat/attachments/') || pathname === '/api/reference-search/files' || pathname in others;
+  const chats = [
+    '/v1/chat/', '/v1/meetings', '/api/ultrateam', '/api/needs-you', '/api/uploads/', '/api/chat/attachments/',
+    '/api/reference-search/files',
+  ];
+  const isOfChats = ({ pathname, searchParams }: URL) =>
+    !searchParams.has('changes') && chats.some(path => pathname.startsWith(path));
+  const paths = new Set(Object.keys(others).map(address => address.split(' ')[1]));
   return {
-    server,
-    network,
     /** How much of each uploaded file is here. */
     arrived: arrived as ReadonlyMap<string, number>,
     /** Everything the chat page asks for in this window comes from here. */
     async use(page: Page) {
-      await page.context().route(isOurs, async route => {
-        const { pathname, search } = new URL(route.request().url());
-        await route.continue({ url: `http://127.0.0.1:${port}${pathname}${search}` });
+      await page.context().route(url => isOfChats(url) || paths.has(url.pathname), async route => {
+        const url = new URL(route.request().url());
+        if (isOfChats(url) || `${route.request().method()} ${url.pathname}` in others) {
+          await route.continue({ url: `http://127.0.0.1:${port}${url.pathname}${url.search}` });
+        } else await route.fallback();
       });
     },
     async close() {
@@ -147,4 +191,11 @@ export async function startChatStandIn() {
       await new Promise(resolve => { http.close(resolve); });
     },
   };
+}
+
+/** The stand-in server of the chat page, so that a browser can use it. */
+export async function startChatStandIn() {
+  const server = new StandInServer();
+  const network = new StandInNetwork(server);
+  return { server, network, ...await serveChatPage(network.api()) };
 }

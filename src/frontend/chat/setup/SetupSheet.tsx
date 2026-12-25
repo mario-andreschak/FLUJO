@@ -18,7 +18,7 @@ import { Instructions } from './Instructions';
 import { LevelChooser } from './LevelChooser';
 import { SaveAsAgent } from './SaveAsAgent';
 import { SheetAt, SheetPages, useSheetPages } from './sheetPages';
-import { isSomebody, type Answerer } from './answerers';
+import { canBecomeAgent, isAi, isSomebody, type Answerer } from './answerers';
 import { Situation } from './useDoing';
 import { useSetupOfChat, type SetupInHand } from './useSetup';
 import styles from './Setup.module.css';
@@ -55,13 +55,12 @@ const ways = {
   order: ['setup', 'who', 'order'],
   connect: ['setup', 'who', 'connect'],
   agent: ['setup', 'agent'],
+  folder: ['setup', 'folder'],
 } as const;
 
 export type SetupPlace = keyof typeof ways;
 
-const isAi = ({ kind }: Answerer) => kind === 'ai' || kind === 'choice';
-
-function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { at: SetupPlace }) {
+function SetupPages({ setup, change, saveAsAgent, isWorking, problem, at }: SetupInHand & { at: SetupPlace }) {
   const { t } = useI18n();
   const pages = useSheetPages<Page>(ways[at].map(name => ({ name })));
   const around = useContext(Situation);
@@ -113,7 +112,7 @@ function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { a
       );
       case 'tools': return <ToolsChooser server={page.server} apps={apps} onChange={next => void change({ apps: next })} />;
       case 'folder': return <FolderChooser folder={folder} onChange={next => void change({ folder: next })} />;
-      case 'agent': return <SaveAsAgent setup={setup} />;
+      case 'agent': return <SaveAsAgent save={saveAsAgent} />;
       case 'setup': return (
         <div className={styles.sheet}>
           {isWorking && <Typography color="textSecondary">{t('chat.setup.fromNextMessage')}</Typography>}
@@ -155,7 +154,7 @@ function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { a
           <Part title={t('chat.box.level')}>
             <LevelChooser level={level} onChange={next => void change({ level: next })} />
           </Part>
-          {isAi(answerer) && isSomebody(answerer) && (
+          {canBecomeAgent(answerer) && (
             <>
               <OpenRow
                 label={t('chat.setup.saveAsAgent')}

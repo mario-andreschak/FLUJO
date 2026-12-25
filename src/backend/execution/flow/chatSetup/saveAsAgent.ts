@@ -19,8 +19,10 @@ function startingAt(agent: Flow, stepId: string | undefined): Flow {
   return { ...agent, edges: [...agent.edges.filter(({ source }) => source !== start.id), controlEdge(start, step)] };
 }
 
-/** Makes a saved agent of who answers next in a chat. The chat goes on as it is. */
-export async function saveSetupAsAgent(chat: Readonly<SharedState>, name: string): Promise<SavedAgentAnswer['agent']> {
+/** Makes a saved agent of who answers next in a chat. The chat goes on as it is. Asked again with the same id it is one agent. */
+export async function saveSetupAsAgent(chat: Readonly<SharedState>, name: string, id: string = randomUUID()): Promise<SavedAgentAnswer['agent']> {
+  const made = await flowService.getFlow(id);
+  if (made) return { id, name: made.name };
   const next = asNextAnswerFinds(chat);
   if (memoryAgentOf(next)) throw new ChatSetupError('An agent with memory is an agent already.', 409);
   const agent = await agentOfChat(next);
@@ -30,12 +32,12 @@ export async function saveSetupAsAgent(chat: Readonly<SharedState>, name: string
   const { nodes, ...rest } = withOptions(own, next.modelOverrides);
   const flow: Flow = {
     ...rest,
-    id: randomUUID(),
+    id,
     name: sanitizeFlowName(name, names),
     nodes: computeAutoLayout(nodes, rest.edges, { direction: 'TB' }),
     personaOwnership: undefined,
   };
   const saved = await flowService.saveFlow(flow);
   if (!saved.success) throw new ChatSetupError(saved.error ?? 'Could not save the agent.', 500);
-  return { id: flow.id, name: flow.name };
+  return { id, name: flow.name };
 }

@@ -1,19 +1,9 @@
-.progress {
-  display: flex;
-  flex-direction: column;
-}
-
 .progress section > :last-child {
   margin-bottom: 0;
 }
 
 .progress section + p {
   margin-top: 16px;
-}
-
-/* What nobody has set yet stands behind what goes on, without starting anew when it is set. */
-.last {
-  order: 1;
 }
 
 .todos {
@@ -26,6 +16,16 @@
   display: flex;
   gap: 10px;
   padding: 4px 0;
+}
+
+.branch > ul {
+  margin-left: 7px;
+  padding-left: 9px;
+  border-left: 1px solid var(--line);
+}
+
+.branch[aria-current] > div {
+  border-color: var(--accent);
 }
 
 .over {

@@ -2,6 +2,7 @@ import isEqual from 'lodash/isEqual';
 import type { ChatPageApi } from '@/frontend/chat/api';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { isRefusal, type Asking } from './asking';
+import type { Chats } from './chats';
 import type { Core } from './core';
 import type { ChatWork } from './state';
 
@@ -11,6 +12,7 @@ interface Options {
   api: ChatPageApi;
   asking: Asking;
   core: Core;
+  chats: Chats;
 }
 
 interface Reading {
@@ -19,22 +21,27 @@ interface Reading {
   stop: () => void;
 }
 
-const LOOK_AGAIN_MS = 3_000;
-
-const movedBy: Partial<Record<ExecutionEvent['type'], readonly WorkTopic[]>> = {
-  'workflow:update': ['workflows'],
-  'team:update': ['teams'],
-  'run:start': ['workflows', 'teams', 'opinions'],
-  'run:done': ['workflows', 'teams', 'opinions'],
+const movedBy: { [Topic in WorkTopic]: ReadonlySet<ExecutionEvent['type']> } = {
+  goal: new Set(['goal:update', 'run:start', 'run:done']),
+  workflows: new Set(['workflow:update', 'run:start', 'run:done']),
+  teams: new Set(['team:update', 'run:start', 'run:done']),
+  opinions: new Set(['opinion:update']),
 };
 
 /**
  * Work beside the talk, such as a team. It is read once for everybody who shows it: when somebody begins to, when the
- * server says that it moved, and again and again only while it goes on and the page is seen.
+ * server says that it moved, and when the chat had to be read again.
  */
-export function createChatWork({ api, asking, core }: Options) {
+export function createChatWork({ api, asking, core, chats }: Options) {
   const readings = new Map<string, Reading>();
   const nameOf = (chatId: string, topic: WorkTopic) => `${topic}:${chatId}`;
+
+  const read: { [Topic in WorkTopic]: (chatId: string) => Promise<ChatWork> } = {
+    goal: async chatId => ({ goal: await api.goal(chatId) }),
+    workflows: async chatId => ({ workflows: await api.workflows(chatId) }),
+    teams: async chatId => ({ teams: await api.teams(chatId) }),
+    opinions: async chatId => ({ opinions: await api.secondOpinions(chatId) }),
+  };
 
   const show = (chatId: string, part: ChatWork) => {
     const { work } = core.state.getState();
@@ -45,73 +52,41 @@ export function createChatWork({ api, asking, core }: Options) {
     core.publish();
   };
 
-  const createReading = <Value>(
-    read: () => Promise<Value>, goesOn: (value: Value) => boolean, tell: (value: Value) => void,
-  ): Reading => {
+  const createReading = (chatId: string, topic: WorkTopic): Reading => {
     let isOver = false;
     let isReading = false;
     let hasMoved = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const lookLater = () => {
-      timer = setTimeout(() => {
-        if (document.visibilityState === 'visible') void look();
-        else lookLater();
-      }, LOOK_AGAIN_MS);
-    };
-
     const look = async () => {
       hasMoved = true;
       if (isReading) return;
       isReading = true;
-      clearTimeout(timer);
-      let value: Value | undefined;
       while (hasMoved && !isOver) {
         hasMoved = false;
-        value = await asking.until(read, { isFinal: error => isOver || isRefusal(error) })
+        const part = await asking.until(() => read[topic](chatId), { isFinal: error => isOver || isRefusal(error) })
           .catch(() => undefined);
-        if (value && !isOver) tell(value);
+        if (part && !isOver) show(chatId, part);
       }
       isReading = false;
-      if (value && !isOver && goesOn(value)) lookLater();
     };
-
+    const forget = chats.listen(chatId, word => {
+      if (word === undefined || (word.type === 'chat' && movedBy[topic].has(word.data.event.type))) void look();
+    });
     return {
       followers: 0,
       look,
       stop() {
         isOver = true;
-        clearTimeout(timer);
+        forget();
       },
     };
   };
 
-  const readingOf: Record<WorkTopic, (chatId: string) => Reading> = {
-    workflows: chatId => createReading(
-      () => api.workflows(chatId),
-      runs => runs.some(({ status }) => status === 'running'),
-      workflows => show(chatId, { workflows }),
-    ),
-    teams: chatId => createReading(
-      () => api.teams(chatId),
-      teams => teams.some(({ status }) => status === 'working'),
-      teams => show(chatId, { teams }),
-    ),
-    opinions: chatId => createReading(
-      () => api.secondOpinions(chatId),
-      opinions => opinions.length > 0,
-      opinions => show(chatId, { opinions }),
-    ),
-  };
-
-  const look = async (chatId: string, topic: WorkTopic) => readings.get(nameOf(chatId, topic))?.look();
-
   return {
-    look,
+    look: async (chatId: string, topic: WorkTopic) => readings.get(nameOf(chatId, topic))?.look(),
     /** Returns what ends it. What was known stays and is shown at once the next time. */
     follow(chatId: string, topic: WorkTopic): () => void {
       const name = nameOf(chatId, topic);
-      const reading = readings.get(name) ?? readingOf[topic](chatId);
+      const reading = readings.get(name) ?? createReading(chatId, topic);
       readings.set(name, reading);
       reading.followers += 1;
       void reading.look();
@@ -121,13 +96,6 @@ export function createChatWork({ api, asking, core }: Options) {
         reading.stop();
         readings.delete(name);
       };
-    },
-    /** The person or the server was away: what is shown may be old. */
-    lookAgain() {
-      for (const reading of readings.values()) void reading.look();
-    },
-    hear({ type, conversationId }: ExecutionEvent) {
-      for (const topic of movedBy[type] ?? []) void look(conversationId, topic);
     },
   };
 }

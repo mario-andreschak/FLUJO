@@ -301,6 +301,12 @@ button.step {
   font: inherit;
 }
 
+.lastLine {
+  flex: 1;
+  color: var(--text-3);
+  font: inherit;
+}
+
 .mark {
   display: grid;
   width: 16px;

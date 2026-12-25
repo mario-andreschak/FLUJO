@@ -18,7 +18,7 @@ export interface FlowNode extends Node {
 /**
  * Backend-only policy embedded in immutable Persona/Enduring-Agent Behavior
  * snapshots. It governs Persona-native abilities/questions during snapshot
- * execution; it is not ChatInput tool approval and has no editor UI.
+ * execution; it is not the tool approval of the chat and has no editor UI.
  */
 export interface BehaviorRule {
   effect: 'allow' | 'deny';

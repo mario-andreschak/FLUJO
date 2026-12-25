@@ -22,16 +22,14 @@ import {
   ChevronRightRounded,
 } from '@mui/icons-material';
 
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import {
   useMcpAppsDiscovery,
   type McpDiscoveredApp,
 } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import {
-  createQuickActionToken,
   emitLaunchGlobalMcpApp,
-  emitNewChatRequest,
-  newChatPath,
   type GlobalMcpAppLaunchRequest,
 } from '@/frontend/utils/quickActions';
 import { createLogger } from '@/utils/logger';
@@ -133,17 +131,7 @@ export default function QuickActionsMenu({
     onAction?.();
   };
 
-  const handleNewChat = () => runAction(() => {
-    // One token per click; whichever transport arrives first wins, the other
-    // becomes a no-op, so a click can never create two conversations.
-    const token = createQuickActionToken();
-    log.debug('Quick action: new chat requested', { token, pathname });
-    if (pathname === '/chat') {
-      emitNewChatRequest(token);
-      return;
-    }
-    onNavigate(newChatPath(token));
-  });
+  const handleNewChat = () => runAction(() => onNavigate(chatAddress()));
 
   const handleMcpTarget = (request: GlobalMcpAppLaunchRequest) => runAction(() => {
     log.debug('Quick action: starting MCP App in global surface', request);

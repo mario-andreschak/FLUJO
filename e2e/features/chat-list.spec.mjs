@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { CHATS, MINUTE, openWithManyChats } from './manyChats.mjs';
-import { workWithoutBreak } from './workWithoutBreak.mjs';
+import { workWithoutBreak } from './workWithoutBreak.ts';
 
 let environment;
 
@@ -37,7 +37,7 @@ async function openList(page) {
 }
 
 async function open(page) {
-  await page.goto(`${environment.baseURL}/chat/new`);
+  await page.goto(`${environment.baseURL}/chat`);
   await openList(page);
   await expect(rowOf(page, 'waiting')).toBeVisible();
   await expect(rowOf(page, 'chat-0')).toBeVisible();
@@ -48,14 +48,14 @@ const scroller = page => list(page).locator('xpath=..');
 test('10,000 chats scroll without a stutter and without an empty place', async ({ page }) => {
   await open(page);
   await scroller(page).hover();
-  await page.evaluate(() => {
+  await scroller(page).evaluate(box => {
     window.nextPicture = () => new Promise(resolve => { requestAnimationFrame(resolve); });
-    window.box = document.querySelector('section section').parentElement.closest('section').parentElement;
+    window.box = box;
     window.emptyPictures = 0;
     const look = () => {
-      const { left, top, width, height } = window.box.getBoundingClientRect();
-      const isEmpty = [0.1, 0.5, 0.9].some(part =>
-        !document.elementsFromPoint(left + width / 2, top + height * part).some(element => element.closest('section section')));
+      const { left, top, width, height } = box.getBoundingClientRect();
+      const isEmpty = [0.1, 0.5, 0.9].some(part => !document.elementsFromPoint(left + width / 2, top + height * part)
+        .some(element => box.contains(element) && element.closest('section section')));
       if (isEmpty) window.emptyPictures += 1;
       requestAnimationFrame(look);
     };
@@ -155,7 +155,7 @@ test('the list of the last visit is in the first picture, before the server answ
     });
     observer.observe(document, { childList: true, subtree: true });
   });
-  await page.goto(`${environment.baseURL}/chat/new`);
+  await page.goto(`${environment.baseURL}/chat`);
   await openList(page);
   await expect(rowOf(page, 'waiting')).toBeVisible();
   if (isWide(page)) {
@@ -191,7 +191,11 @@ test('a chat is renamed, chosen, deleted and brought back', async ({ page }) => 
   await expect(page.getByRole('status').filter({ hasText: '3 chosen' })).toBeVisible();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   for (const id of ['chat-6', 'chat-7', 'chat-8']) await expect(rowOf(page, id)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Undo' }).click();
+  const undo = page.getByRole('button', { name: 'Undo' });
+  await expect(undo).toBeVisible();
+  const [said, box] = await Promise.all([undo, page.locator('main').getByLabel('Message', { exact: true })].map(part => part.boundingBox()));
+  expect(said.y).toBeGreaterThan(box.y + box.height);
+  await undo.click();
   for (const id of ['chat-6', 'chat-7', 'chat-8']) await expect(rowOf(page, id)).toBeVisible();
   await page.reload();
   await openList(page);
@@ -301,7 +305,7 @@ for (const locale of ['en', 'es', 'de', 'fr', 'it', 'pt', 'zh']) {
     const { width, height } = page.viewportSize();
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: Math.max(320, width / zoom), height: height / zoom });
-      await page.goto(`${environment.baseURL}/chat/new`);
+      await page.goto(`${environment.baseURL}/chat`);
       if (!isWide(page)) await page.locator('header button').first().click();
       await expect(rowOf(page, 'waiting')).toBeVisible();
       const cut = await page.evaluate(() => {
