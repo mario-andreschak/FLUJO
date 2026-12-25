@@ -42,8 +42,9 @@ describe('a step of the talk', () => {
 
   it('leads to the page where its tool is tried, with what it got', async () => {
     await opened([asks('1'), { ...calls('2', 'c'), ...from() }, results('3', 'c'), answers('4')]);
-    const { searchParams } = new URL(screen.getByRole('link', { name: 'Try this tool' }).getAttribute('href')!, 'http://flujo');
-    expect(Object.fromEntries(searchParams)).toMatchObject({ server: 'files', tool: 'read_file', args: '{"path":"a.ts"}' });
+    const { searchParams, hash } = new URL(screen.getByRole('link', { name: 'Try this tool' }).getAttribute('href')!, 'http://flujo');
+    expect(Object.fromEntries(searchParams)).toMatchObject({ server: 'files', tool: 'read_file' });
+    expect(new URLSearchParams(hash.slice(1)).get('args')).toBe('{"path":"a.ts"}');
   });
 
   it('says what of its result stayed on another machine, in the words of the person', async () => {

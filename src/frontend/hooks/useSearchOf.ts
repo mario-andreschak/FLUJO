@@ -31,3 +31,9 @@ export function useSearchOf(...paths: string[]): URLSearchParams {
   );
   return useMemo(() => new URLSearchParams(search), [search]);
 }
+
+/** What stands behind the `#`, read like a search. The browser keeps this part for itself, so it may be longer than what a server takes. */
+export function useFragmentOf(path: string): URLSearchParams {
+  const fragment = useSyncExternalStore(listen, () => window.location.pathname === path ? window.location.hash.slice(1) : '', () => '');
+  return useMemo(() => new URLSearchParams(fragment), [fragment]);
+}

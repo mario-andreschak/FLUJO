@@ -17,7 +17,7 @@ authoritative.
 | New chat bound to a flow | `/chat?flow=<id>` | create a new conversation for that flow (one-shot) |
 | Model | `/models?edit=<id>` | open that AI beside the list |
 | App (MCP server) | `/mcp?server=<id>` | open that app beside the list |
-| Tool of an app | `/mcp?server=<id>&tool=<name>&args=<json>` | open that app with the tool filled in; it runs only when the person presses "Try" |
+| Tool of an app | `/mcp?server=<id>&tool=<name>&args=<json>` | open that app with the tool filled in (long arguments: `…&tool=<name>#args=<json>`, which stays in the browser); it runs only when the person presses "Try" |
 | Add an app | `/mcp?add=menu`, `?add=ai`, `?add=myself` | open the sheet that adds one |
 
 Rules:
