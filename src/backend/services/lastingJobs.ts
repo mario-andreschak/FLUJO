@@ -39,7 +39,10 @@ interface Work<Job> { job: Job; stop: AbortController; ended: Promise<void> }
 const LATER = Symbol.for('flujo.lastingJobs.later');
 export const goesOnLater = (signal: AbortSignal): boolean => signal.reason === LATER;
 
-const host = globalThis as typeof globalThis & { __flujoLastingJobs?: Map<string, unknown> };
+const host = globalThis as typeof globalThis & { __flujoLastingJobs?: Map<string, Map<string, unknown>> };
+
+/** Whether FLUJO is at any such work, in any workspace. */
+export const isAnyLastingJobAtWork = (): boolean => [...host.__flujoLastingJobs?.values() ?? []].some(({ size }) => size > 0);
 
 /** Work of the server that takes long. It is written down, so that it goes on after an interruption. */
 export class LastingJobs<Job extends LastingJob> {

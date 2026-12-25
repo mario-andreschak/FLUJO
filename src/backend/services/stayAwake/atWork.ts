@@ -5,6 +5,7 @@ import { everyCallWaits } from '@/backend/execution/flow/runParking';
 import { workflowsGoOnAt } from '@/backend/execution/flow/ultracode/workflowEngine';
 import { chatGoalsGoOnAt } from '@/backend/services/chatGoals/chatGoalRuntime';
 import { DEFAULT_IDLE_MINUTES, lastTaskOfMachineAt } from '@/backend/services/fleet/activity';
+import { isAnyLastingJobAtWork } from '@/backend/services/lastingJobs';
 import { isAnyTeamAtWork } from '@/backend/services/ultrateam/teamRunner';
 import { runWithWorkspace } from '@/utils/workspace';
 
@@ -26,7 +27,7 @@ const helpsAnotherMachine = (now: number): boolean => now - (lastTaskOfMachineAt
  * computer. Looks only into memory.
  */
 export async function isAnythingAtWork(now = Date.now()): Promise<boolean> {
-  if (isAnyTeamAtWork() || helpsAnotherMachine(now)) return true;
+  if (isAnyTeamAtWork() || isAnyLastingJobAtWork() || helpsAnotherMachine(now)) return true;
   const isSoon = (at: number): boolean => at - now < A_DAY_MS;
   const runs = runsGoingOn().map(({ workspace, conversationId }) => runWithWorkspace(workspace, () => runGoesOnAt(conversationId, now)));
   return [...runs, ...workflowsGoOnAt(now)].some(isSoon) || (await chatGoalsGoOnAt()).some(isSoon);
