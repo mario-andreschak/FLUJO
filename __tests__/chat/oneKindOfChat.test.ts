@@ -341,14 +341,13 @@ describe('an agent that was changed or deleted', () => {
     await chats.newChat('without-agent', { flowId: 'gone' });
     await chats.newChat('without-ai');
     await chats.setup('without-ai', { answerer: ai('leaving') });
-    await chats.ask('without-agent', 'Still there?');
     await chats.ask('without-ai', 'Still there?');
-    await flowService.deleteFlow('gone');
+    await flowService.moveToTrash('gone');
     await modelService.deleteModel('leaving');
 
     for (const [chat, kind, name] of [['without-agent', 'agent', 'Agent_gone'], ['without-ai', 'ai', 'AI leaving']]) {
       const { setup, messages } = await chats.read(chat);
-      expect(messages).toHaveLength(2);
+      expect(messages).toHaveLength(kind === 'agent' ? 0 : 2);
       expect(setup.missing).toMatchObject({ kind, name, instead: { kind: 'ai', id: 'one' } });
       const answer = await chats.send(chat, 'Hello?');
       if (kind === 'agent') expect(JSON.stringify(await answer.json())).toContain('Choose who answers');
@@ -362,8 +361,18 @@ describe('an agent that was changed or deleted', () => {
       expect((await chats.setup(chat, { answerer: setup.missing!.instead }))).not.toHaveProperty('missing');
       await chats.ask(chat, 'Hello again');
       expect(chats.asked.at(-1)!.said).toContain('Answer in rhyme.');
-      expect((await answersOf(chat)).map(({ name: who }) => who)).toEqual([name, ...(kind === 'ai' ? ['AI one'] : []), 'AI one']);
+      expect((await answersOf(chat)).map(({ name: who }) => who)).toEqual([...(kind === 'ai' ? [name, 'AI one'] : []), 'AI one']);
     }
+  });
+
+  it('answers with the last version of an agent that was deleted', async () => {
+    await chats.saveAgent('deleted', 'one', 'I was here before.');
+    await chats.newChat('goes-on', { flowId: 'deleted' });
+    await chats.ask('goes-on', 'Who are you?');
+    await flowService.moveToTrash('deleted');
+    await chats.ask('goes-on', 'And now?');
+    expect(chats.asked.at(-1)!.said).toContain('I was here before.');
+    expect((await chats.read('goes-on')).setup).not.toHaveProperty('missing');
   });
 
   it('asks for somebody else when no AI is left', async () => {

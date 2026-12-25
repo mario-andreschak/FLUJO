@@ -60,6 +60,10 @@ async function nameInTrash(kind: 'model' | 'flow', id: string): Promise<string> 
   return latest?.label ?? '';
 }
 
+/** The chat has no version of its agent for itself: every answer takes the newest one. */
+export const followsSavedAgent = (chat: Readonly<SharedState>): boolean => Boolean(chat.flowId) && !isQuickChatFlowId(chat.flowId)
+  && memoryAgentOf(chat) === undefined && (!chat.flowSnapshot || chat.chosen?.newest === 'always');
+
 /** The chat as the next answer will find it. */
 export function asNextAnswerFinds(chat: Readonly<SharedState>): Readonly<SharedState> {
   if (!chat.nextSetup) return chat;

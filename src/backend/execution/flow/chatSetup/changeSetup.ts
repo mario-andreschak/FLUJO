@@ -2,6 +2,7 @@ import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { getPersonaDeletionTombstone } from '@/backend/services/enduringAgents/store';
 import { isSameFolder, placeInFolder, withFolderOfChat } from '@/backend/services/projects/chatFolder';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import type { Flow } from '@/shared/types/flow';
 import type { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
@@ -21,7 +22,7 @@ import { releaseWaitingSubflows } from '../subflowHumanWait';
 import type { SharedState } from '../types';
 import { orNone } from './options';
 import { newestCopy, prepareSetup, type PrepareOptions } from './prepareSetup';
-import { asNextAnswerFinds, memoryAgentOf, savedAgentInstead, setupFieldsOf, setupOfChat, writeSetupFields } from './setupOfChat';
+import { asNextAnswerFinds, followsSavedAgent, memoryAgentOf, savedAgentInstead, setupFieldsOf, setupOfChat, writeSetupFields } from './setupOfChat';
 import { tellSetup } from './tellSetup';
 import { ChatSetupError, memoryAgentIsDeleted, type NextSetup, type SetupFields } from './types';
 
@@ -181,13 +182,20 @@ export async function takeNextSetup(conversationId: string, chat: SharedState, m
     putInPlace(chat, { flowId: '', personaTargetId: memory, requireApproval: chat.requireApproval });
     chat.nextSetup = chosen;
   }
-  if (!chat.chosen?.newest && !await savedAgentInstead(chat)) return;
-  const copy = await newestCopy(chat);
+  const follows = followsSavedAgent(chat);
+  if (!follows && !chat.chosen?.newest && !await savedAgentInstead(chat)) return;
+  let copy: Flow | undefined;
+  try {
+    copy = await newestCopy(chat);
+  } catch (error) {
+    log.warn('The newest version of the agent cannot be read now, so this answer comes from the one the chat has', { conversationId, error });
+    return;
+  }
   const { newest: _taken, ...chosen } = chat.chosen ?? {};
-  chat.chosen = orNone(chosen);
+  chat.chosen = orNone(follows && copy ? { ...chosen, newest: 'always' as const } : chosen);
   if (!copy || copy === chat.flowSnapshot) return;
+  if (chat.flowSnapshot) forgetPromptsOfAgent(chat);
   chat.flowSnapshot = copy;
-  forgetPromptsOfAgent(chat);
 }
 
 /**
