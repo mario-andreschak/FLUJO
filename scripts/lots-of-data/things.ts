@@ -18,9 +18,10 @@ import {
 } from '@/shared/types/enduringAgent';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
-import type { MeetingRecord, MeetingRound, MeetingStatus, RawMeetingEvent } from '@/shared/types/meeting';
+import type { CreateMeetingParticipantInput, MeetingRecord, MeetingRound, MeetingStatus, RawMeetingEvent } from '@/shared/types/meeting';
 import type { Model } from '@/shared/types/model';
 import type { PlannedExecution, RunCause, RunRecord, TriggerConfig, TriggerType } from '@/shared/types/plannedExecution';
+import { freeName } from '@/shared/utils/freeName';
 import { compileFlowSpec, type FlowSpec, type FlowSpecNode } from '@/utils/shared/flowSpecCompiler';
 import { generatedFlowName } from '@/utils/shared/flowNamePolicy';
 import { Dice, atMoment } from './repeatable';
@@ -261,10 +262,12 @@ const MEETING_ENDS: MeetingStatus[] = ['completed', 'draft', 'paused', 'cancelle
 
 export async function seedMeetings(plan: Plan, agents: Flow[], personas: string[]): Promise<MeetingRecord[]> {
   return eachOf(plan, 'meeting', plan.size.meetings, async (index, dice, at) => {
-    const participants = Array.from({ length: index === 0 ? plan.size.mostInAMeeting : dice.between(2, 6) }, (_, seat) => ({
-      id: `seat-${seat + 1}`, name: ownNameOf((index + seat) % 20, dice).slice(0, 80),
+    const participants: Array<CreateMeetingParticipantInput & { name: string }> = [];
+    const members = index === 0 ? plan.size.mostInAMeeting : dice.between(2, 6);
+    for (let seat = 0; seat < members; seat += 1) participants.push({
+      id: `seat-${seat + 1}`, name: freeName(ownNameOf((index + seat) % 20, dice).slice(0, 80), participants),
       ...(seat === 1 && personas.length ? { personaId: dice.oneOf(personas) } : { flowId: dice.oneOf(agents).id }),
-    }));
+    });
     const meeting = await createMeeting({ id: `meeting-${index + 1}`, title: nameOf(index, dice).slice(0, 160), openingPrompt: sentencesOf(4, dice), participants });
     const status = MEETING_ENDS[index % MEETING_ENDS.length];
     if (status === 'draft') return meeting;
