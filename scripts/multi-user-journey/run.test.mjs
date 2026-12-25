@@ -2,17 +2,20 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { validateSteps } from '../flujo-drive.mjs';
-import { journeyPeople, main, teamStages } from './run.mjs';
+import { STUB_FINAL_PREFIX } from '../first-journey/stub-model.mjs';
+import { journeyPeople, main, teamStages, turnsOf } from './run.mjs';
+
+const stepsOf = (stage) => turnsOf(stage).map(([, does]) => does).filter(Array.isArray);
 
 test('the team journey covers what a person checked by hand, in order', () => {
   const stages = teamStages(journeyPeople('abc123'));
   assert.deepEqual(stages.map((stage) => stage.id), [
     'anna-turns-on-sign-in', 'anna-adds-ben', 'ben-signs-in', 'anna-makes-team', 'anna-builds-team-agent', 'ben-opens-team-workspace', 'both-open-the-agent',
-    'both-change-it', 'same-text', 'history-and-restore', 'ben-copies-into-team', 'anna-removes-ben', 'ben-is-cut-off', 'anna-turns-off-sign-in',
+    'both-change-it', 'same-text', 'history-and-restore', 'ben-copies-into-team', 'ben-asks-flujo', 'ben-presses-what-is-offered',
+    'ben-becomes-a-viewer-while-writing', 'ben-is-removed-while-writing', 'ben-is-turned-off-while-writing', 'ben-looks-at-every-page', 'anna-removes-ben', 'ben-is-cut-off', 'anna-turns-off-sign-in',
   ]);
   for (const stage of stages) {
-    const lists = Array.isArray(stage.steps) ? [stage.steps] : Object.values(stage.steps);
-    for (const steps of lists) if (steps.length) assert.doesNotThrow(() => validateSteps(steps), stage.id);
+    for (const steps of stepsOf(stage)) assert.doesNotThrow(() => validateSteps(steps), stage.id);
   }
 });
 
@@ -22,6 +25,9 @@ const PUT_TOGETHER = {
   'Saved a change (newest)': ['Saved a change', '• (newest)'],
   'Brought back an older version (newest)': ['Brought back an older version', '• (newest)'],
   'Copy to a team workspace: •': ['Copy to a team workspace'],
+  'Who answers: •': ['Who answers'],
+  // The answer of the stand-in AI, not a text of the app.
+  [STUB_FINAL_PREFIX]: [],
 };
 
 test('every text the journey looks for is one the app shows', () => {
@@ -32,7 +38,7 @@ test('every text the journey looks for is one the app shows', () => {
   const editing = readFileSync(new URL('components/shared/sharedEditing/EditingNotice.tsx', frontend), 'utf8').match(/\} (editing this too\.)/)?.[1];
   const shown = [...texts.map((text) => text.replaceAll("\\'", "'").replace(/\{[^{}]+\}/g, '•')), `• is ${editing}`];
   const people = journeyPeople('abc123');
-  const stages = teamStages(people).flatMap(({ id, steps }) => (Array.isArray(steps) ? steps : Object.values(steps).flat()).map((step) => ({ id, step })));
+  const stages = teamStages(people).flatMap((stage) => stepsOf(stage).flat().map((step) => ({ id: stage.id, step })));
   const typed = [...Object.values(people).flatMap((value) => (typeof value === 'string' ? [value] : Object.values(value))),
     ...stages.filter(({ step }) => step.do === 'fill').map(({ step }) => step.value)].sort((a, b) => b.length - a.length);
   const known = (text) => {

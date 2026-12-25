@@ -1,0 +1,92 @@
+// What one person's browser goes through that no person should: a request FLUJO refuses, a window in the way, a red
+// line. Opens every page, and presses every button that a page offers.
+import { runStep } from '../flujo-drive.mjs';
+
+const REFUSED = [401, 403, 423];
+const SETTINGS = ['general', 'notifications', 'access', 'storage', 'people', 'running'];
+
+export const PAGES = [
+  '/', '/flows', '/flows?new=agent', '/automation/triggers', '/mcp', '/models', '/statistics', '/meetings', '/packages', '/harness', '/world', '/docs',
+  ...SETTINGS.map((group) => `/settings?section=${group}`),
+];
+
+/** Keeps every request of this page that FLUJO refused, until `take` hands them over. */
+export function watchRefusals(page) {
+  let refused = [];
+  page.on('response', (response) => {
+    const { pathname } = new URL(response.url());
+    if (REFUSED.includes(response.status())) refused.push(`${response.request().method()} ${pathname} (${response.status()})`);
+  });
+  return () => {
+    const seen = [...new Set(refused)];
+    refused = [];
+    return seen;
+  };
+}
+
+const nothing = () => {};
+
+/** What stands in the way on this page right now: windows, and lines that say something went wrong. */
+async function obstacles(page) {
+  const windows = await page.getByRole('dialog').filter({ visible: true }).allInnerTexts();
+  const lines = await page.locator('.MuiAlert-colorError, [role="alert"]').filter({ visible: true }).allInnerTexts();
+  return [...windows.map((text) => `window "${text}"`), ...lines.filter((text) => text.trim()).map((text) => `red line "${text}"`)]
+    .map((text) => text.replace(/\s+/g, ' ').slice(0, 200));
+}
+
+/** Opens every page as this person, and throws what they met on the way. */
+export async function openEveryPage({ page, baseUrl, inWorkspace, pages = PAGES, lineOnTop }) {
+  const taken = watchRefusals(page);
+  const problems = [];
+  for (const route of pages) {
+    await runStep(page, { do: 'goto', route: inWorkspace(route) }, baseUrl, nothing);
+    if (!await page.getByText(lineOnTop).count()) problems.push(`${route}: the line "${lineOnTop}" is missing`);
+    problems.push(...[...taken(), ...await obstacles(page)].map((problem) => `${route}: ${problem}`));
+  }
+  if (problems.length) throw new Error(problems.join(' · '));
+}
+
+const ENDS_THE_VISIT = /^(Sign out|Turn off sign-in)/;
+const SETTLES_MS = 700;
+
+async function namesOf(buttons) {
+  const names = await buttons.evaluateAll((elements) => elements
+    .filter((element) => element.checkVisibility() && !element.disabled && element.getAttribute('aria-disabled') !== 'true')
+    .map((element) => (element.getAttribute('aria-label') ?? element.textContent ?? '').replace(/\s+/g, ' ').trim()));
+  return [...new Set(names.filter((name) => name && !ENDS_THE_VISIT.test(name)))];
+}
+
+/**
+ * Presses every button each page offers, and every entry of the menus they open, each on a freshly opened page.
+ * Throws the ones that ended in a refusal. A button that asks something first is pressed, its question is not answered.
+ */
+export async function pressWhatIsOffered({ page, baseUrl, inWorkspace, pages = PAGES, log = nothing }) {
+  const taken = watchRefusals(page);
+  const pressed = new Set();
+  const problems = [];
+  const open = (route) => runStep(page, { do: 'goto', route: inWorkspace(route) }, baseUrl, nothing);
+  const press = async (route, path) => {
+    await open(route);
+    taken();
+    for (const { role, name } of path) {
+      const button = page.getByRole(role, { name, exact: true }).filter({ visible: true }).first();
+      if (!await button.count()) return [];
+      await button.click({ timeout: 10_000 }).catch(() => {});
+      await page.waitForTimeout(SETTLES_MS);
+    }
+    problems.push(...taken().map((refusal) => `${route}: "${path.map(({ name }) => name).join('" → "')}" ended in ${refusal}`));
+    return namesOf(page.getByRole('menuitem'));
+  };
+  for (const route of pages) {
+    await open(route);
+    const names = (await namesOf(page.locator('main').getByRole('button'))).filter((name) => !pressed.has(name));
+    log(`${route}: ${names.length} buttons`);
+    for (const name of names) {
+      pressed.add(name);
+      const button = { role: 'button', name };
+      for (const entry of await press(route, [button])) await press(route, [button, { role: 'menuitem', name: entry }]);
+    }
+  }
+  if (problems.length) throw new Error(problems.join(' · '));
+  return pressed.size;
+}
