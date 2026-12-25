@@ -75,7 +75,7 @@ describe('direct workspace migration startup behavior', () => {
     });
   });
 
-  it('prints a plain-English completion summary with moved and skipped reasons', async () => {
+  it('says in the summary what was moved and why, and nothing about what was never there', async () => {
     await fs.mkdir(path.join(root, 'userdata'), { recursive: true });
     await fs.writeFile(path.join(root, 'userdata', 'one.json'), 'userdata', 'utf8');
     const info = jest.spyOn(console, 'info').mockImplementation(() => undefined);
@@ -84,9 +84,8 @@ describe('direct workspace migration startup behavior', () => {
       const output = info.mock.calls.flat().join('\n');
       expect(output).toContain('Workspace migration summary');
       expect(output).toContain('MOVED');
-      expect(output).toContain('SKIPPED');
-      expect(output).toContain('Why:');
-      expect(output).toContain('legacy source does not exist');
+      expect(output.match(/Why:/g)).toHaveLength(1);
+      expect(output).not.toContain('SKIPPED');
       expect(output).toContain('renamed the legacy directory directly into the workspace');
       expect(output.indexOf('[FLUJO] MOVED')).toBeLessThan(
         output.indexOf('[FLUJO] Workspace migration summary'),
@@ -134,6 +133,23 @@ describe('direct workspace migration startup behavior', () => {
 
     await expect(fs.readFile(destination, 'utf8')).resolves.toBe('migrate-me');
     await expect(fs.lstat(source)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('writes one line at the first start, where there is nothing to move', async () => {
+    await fs.mkdir(path.join(root, 'db'));
+    await fs.mkdir(path.join(root, 'mcp-servers'));
+    const info = jest.spyOn(console, 'info').mockImplementation(() => undefined);
+    try {
+      await migrateWorkspaceLayout();
+      const summary = info.mock.calls.flat().map(String).filter(text => /\[FLUJO\] (?:Workspace|SKIPPED|MOVED|MERGED)/.test(text));
+      expect(summary).toHaveLength(1);
+      expect(summary[0].trim().split('\n')).toEqual([
+        expect.stringMatching(/^\[FLUJO\] Workspace migration: nothing to do \(.+\)$/),
+        '[FLUJO] Start FLUJO in the browser: [http://localhost:4310](http://localhost:4310)',
+      ]);
+    } finally {
+      info.mockRestore();
+    }
   });
 
   it('collapses an error-free all-skipped run to nothing-to-do and the browser link', async () => {

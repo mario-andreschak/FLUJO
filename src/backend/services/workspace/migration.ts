@@ -833,13 +833,6 @@ async function runDirectMigration(): Promise<WorkspaceLayoutMarker> {
         return undefined;
       });
       if (!stat) {
-        narration.push({
-          status: 'SKIPPED',
-          subject: candidate.subtree,
-          source: candidate.source,
-          destination: candidate.destination,
-          reason: 'legacy source does not exist',
-        });
         migrationConsole('preflight candidate ready', {
           subtree: candidate.subtree,
           outcome: 'skipped',
@@ -870,6 +863,7 @@ async function runDirectMigration(): Promise<WorkspaceLayoutMarker> {
       // lossless recursive merge below.
       const preserveMcpContainer = candidate.subtree === 'mcp-servers'
         && path.basename(candidate.source).toLowerCase() === 'mcp-servers';
+      const isEmpty = stat.isDirectory() && (await fs.readdir(candidate.source).catch(() => ['unreadable'])).length === 0;
       const outcome = await moveMerge(
         candidate.source,
         candidate.destination,
@@ -879,7 +873,7 @@ async function runDirectMigration(): Promise<WorkspaceLayoutMarker> {
       if (outcome) {
         moved.add(candidate.subtree);
         if (outcome === 'merged') merged.add(candidate.subtree);
-        narration.push({
+        if (!isEmpty) narration.push({
           status: outcome === 'merged' ? 'MERGED' : 'MOVED',
           subject: candidate.subtree,
           source: candidate.source,
@@ -1012,13 +1006,12 @@ function printCompletionSummary(marker: WorkspaceLayoutMarker, elapsed: string):
   const errorCount = marker.errors?.length ?? 0;
   const browserUrl = browserStartUrl();
   const onlySkipped = errorCount === 0
-    && lastNarration.length > 0
     && lastNarration.every(item => item.status === 'SKIPPED');
 
   if (onlySkipped) {
     console.info([
       '',
-      `[FLUJO] Workspace migration: nothing to do (${skipped} skipped, ${elapsed})`,
+      `[FLUJO] Workspace migration: nothing to do (${elapsed})`,
       `[FLUJO] Start FLUJO in the browser: [${browserUrl}](${browserUrl})`,
       '',
     ].join('\n'));
