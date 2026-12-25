@@ -26,7 +26,6 @@ import {
 } from '@/backend/services/enduringAgents/memoryEmbeddingStore';
 import { prepareSemanticRecall } from '@/backend/services/enduringAgents/memoryKernel';
 import { getMemorySettings } from '@/backend/services/enduringAgents/memorySettings';
-import { EmbeddingProvider } from '@/backend/services/model/embeddings';
 import type { MemoryEmbedding, MemoryItem } from '@/shared/types/enduringAgent';
 import type { Model } from '@/shared/types/model';
 import { mergeMemorySettings } from '@/shared/types/memorySettings';
@@ -171,12 +170,12 @@ describe('semantic memory recall integration (issue #471)', () => {
   });
 
   it.each([
-    [[1, 0], [0.8, 0.6]], [[3, 4], [4, 3]], [[0, 0], [1, 0]],
-    [[1, 0], [0, 0]], [[1, 0], [-1, 0]], [[1, 1], [1, 1]],
-  ])('preserves cosine scoring for query %j and candidate %j', (query, vector) => {
+    [[1, 0], [0.8, 0.6], 0.8], [[3, 4], [4, 3], 0.96], [[0, 0], [1, 0], 0],
+    [[1, 0], [0, 0], 0], [[1, 0], [-1, 0], 0], [[1, 1], [1, 1], 1],
+  ])('scores by the angle between query %j and candidate %j', (query, vector, expected) => {
     const score = buildSemanticMemoryScores(personaId, [item], [embedding({ vector })], query, model.name)
       .get(memoryId)?.score;
-    expect(score).toBeCloseTo(Math.max(0, Math.min(1, EmbeddingProvider.cosineSimilarity(query, vector))));
+    expect(score).toBeCloseTo(expected);
   });
 
   it.each([[[NaN, 1]], [[Infinity, 1]], [[1]], [[]]])('rejects non-finite or incompatible vectors %j', vector => {

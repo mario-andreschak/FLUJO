@@ -26,11 +26,7 @@ import type {
   RegistryPackageSearchResult,
   RegistryPackageDetail,
 } from '@/shared/types/package/registry';
-export type {
-  RegistryPackageSummary,
-  RegistryPackageSearchResult,
-  RegistryPackageDetail,
-} from '@/shared/types/package/registry';
+export type { RegistryPackageSearchResult, RegistryPackageDetail } from '@/shared/types/package/registry';
 import { createLogger } from '@/utils/logger';
 import { loadItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';

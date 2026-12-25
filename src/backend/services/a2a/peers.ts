@@ -36,8 +36,8 @@ type StoredAgents = Record<string, StoredA2APeerRecord>;
 type DiscoveryOptions = Pick<CardOptions, 'fetcher' | 'signal'>;
 
 export class A2APeerNotFoundError extends Error {
-  constructor() {
-    super('This outside agent is no longer connected to FLUJO. Connect it again to use it.');
+  constructor(message = 'This outside agent is no longer connected to FLUJO. Connect it again to use it.') {
+    super(message);
     this.name = 'A2APeerNotFoundError';
   }
 }
@@ -87,7 +87,7 @@ export async function a2aModelFor(peerId: string, skillId?: string): Promise<Mod
   const record = await getStoredA2APeer(peerId);
   if (!record) throw new A2APeerNotFoundError();
   const skill = skillId ? record.card.skills.find((item) => item.id === skillId) : undefined;
-  if (skillId && !skill) throw new Error(`${record.name} no longer offers what was picked. Pick again.`);
+  if (skillId && !skill) throw new A2APeerNotFoundError(`${record.name} no longer offers what was picked. Pick again.`);
   const id = a2aModelId(peerId, skillId);
   const models = await modelService.loadModels();
   const saved = models.find((model) => model.id === id);

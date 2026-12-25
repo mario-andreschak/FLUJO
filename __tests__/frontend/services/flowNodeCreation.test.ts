@@ -12,7 +12,6 @@ describe('FlowBuilder node creation', () => {
 
     expect(node.data.label).toBe('Subflow Node');
     expect(node.data.properties).toEqual({
-      resultPresentation: 'separate',
       sessionScope: 'per-key',
     });
   });

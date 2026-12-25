@@ -268,12 +268,6 @@ export const RoleDefinitionSchema = z.object({
   { message: 'updatedAt cannot precede createdAt.', path: ['updatedAt'] },
 );
 
-export const CreateRoleDefinitionInputSchema = z.object({
-  id: EnduringAgentIdSchema.optional(),
-  name: WrittenText,
-  description: z.string().trim().optional(),
-}).strict();
-
 export const RoleSuggestedAppReferenceSchema = z.object({
   mcpServerName: z.string().min(1).max(200).refine(
     (name) => name === name.trim() && name !== '.' && name !== '..' && !/[/\\\x00-\x1f]/.test(name),
@@ -406,21 +400,6 @@ export const RoleVersionSchema = z.object({
   (record) => new Set(record.behaviorSlots.map((slot) => slot.key)).size === record.behaviorSlots.length,
   { message: 'Behavior slot keys must be unique.', path: ['behaviorSlots'] },
 );
-
-export const CreateRoleVersionInputSchema = z.object({
-  id: EnduringAgentIdSchema.optional(),
-  roleDefinitionId: EnduringAgentIdSchema,
-  version: z.number().int().positive(),
-  name: WrittenText,
-  mission: WrittenText,
-  suggestedApps: RoleSuggestedAppsSchema.optional(),
-  coreFlowTemplate: FlowSnapshotSchema.optional(),
-  defaultModelId: z.string().trim().min(1).max(256).optional(),
-  behaviorSlots: z.array(RoleBehaviorSlotSchema).min(1),
-  capabilityRequirements: RoleCapabilityRequirementsSchema.optional(),
-  defaults: RoleDefaultsSchema.optional(),
-  migrationNotes: z.string().trim().optional(),
-}).strict();
 
 export const PersonaSchema = z.object({
   schemaVersion: PersonaRecordVersionSchema,
@@ -679,14 +658,6 @@ export const BehaviorRevisionSchema = z.object({
   createdAt: TimestampSchema,
 }).strict();
 
-export const CreateBehaviorRevisionInputSchema = BehaviorRevisionSchema.omit({
-  schemaVersion: true,
-  contentHash: true,
-  createdAt: true,
-}).extend({
-  id: EnduringAgentIdSchema.optional(),
-}).strict();
-
 export const BehaviorBindingSchema = z.object({
   schemaVersion: BehaviorBindingRecordVersionSchema,
   id: EnduringAgentIdSchema,
@@ -699,13 +670,6 @@ export const BehaviorBindingSchema = z.object({
   (record) => record.updatedAt >= record.createdAt,
   { message: 'updatedAt cannot precede createdAt.', path: ['updatedAt'] },
 );
-
-export const CreateBehaviorBindingInputSchema = z.object({
-  id: EnduringAgentIdSchema.optional(),
-  personaId: EnduringAgentIdSchema,
-  slotKey: BehaviorSlotKeySchema,
-  activeRevisionId: EnduringAgentIdSchema,
-}).strict();
 
 export const ActivateBehaviorRevisionInputSchema = z.object({
   revisionId: EnduringAgentIdSchema,
@@ -1080,15 +1044,6 @@ export const PersonaActivitySchema = z.object({
     }
   }
 });
-
-export const CreatePersonaActivityInputSchema = z.object({
-  id: EnduringAgentIdSchema.optional(),
-  personaId: EnduringAgentIdSchema,
-  kind: z.enum(PERSONA_ACTIVITY_KINDS),
-  source: PersonaActivitySourceSchema,
-  behaviorId: EnduringAgentIdSchema.optional(),
-  behaviorRevisionId: EnduringAgentIdSchema.optional(),
-}).strict();
 
 export const BehaviorMaintenanceRunSchema = z.object({
   schemaVersion: z.literal(BEHAVIOR_MAINTENANCE_RUN_SCHEMA_VERSION),

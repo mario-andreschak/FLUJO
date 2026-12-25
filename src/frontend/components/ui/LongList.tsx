@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Box } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useMoreOnScroll } from '@/frontend/hooks/useMoreOnScroll';
 import QuietButton from './QuietButton';
 
 const STEP = 50;
@@ -30,23 +31,12 @@ export default function LongList<Item>({ items, itemKey, children, label, main =
   const { t } = useI18n();
   const [grown, setGrown] = useState(step);
   const list = useRef<HTMLUListElement>(null);
-  const end = useRef<HTMLLIElement>(null);
   const inUse = useRef<{ key: string; index: number } | null>(null);
   const shown = atLeast < 0 ? grown : Math.max(grown, atLeast + step);
   const rest = items.length - shown;
   const growsItself = main && rest > 0;
 
-  useEffect(() => {
-    if (!growsItself || !end.current) return undefined;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setGrown(shown + GROWS_BY);
-      },
-      { rootMargin: '800px' },
-    );
-    observer.observe(end.current);
-    return () => observer.disconnect();
-  }, [growsItself, shown]);
+  const end = useMoreOnScroll(growsItself ? () => setGrown(shown + GROWS_BY) : null, 800);
 
   useLayoutEffect(() => {
     const row = inUse.current;
@@ -74,7 +64,7 @@ export default function LongList<Item>({ items, itemKey, children, label, main =
             </li>
           );
         })}
-        {growsItself ? <li ref={end} aria-hidden="true" /> : null}
+        {growsItself ? <li key={shown} ref={end} aria-hidden="true" /> : null}
       </Box>
       {!main && rest > 0 ? (
         <QuietButton onClick={() => setGrown(shown + step)}>

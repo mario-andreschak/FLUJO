@@ -178,36 +178,6 @@ Returns the current encryption type (default or user).
 
 ## Usage Examples
 
-### Frontend Usage via StorageContext
-
-```typescript
-import { useStorage } from '@/frontend/contexts/StorageContext';
-
-// In a component
-const { 
-  encryptValue, 
-  decryptValue, 
-  verifyKey, 
-  isEncryptionInitialized,
-  isUserEncryptionEnabled
-} = useStorage();
-
-// Encrypt a value
-const encrypted = await encryptValue('sensitive data');
-
-// Decrypt a value
-const decrypted = await decryptValue(encrypted);
-
-// Verify a password
-const isValid = await verifyKey('user-password');
-
-// Check if encryption is initialized
-const initialized = await isEncryptionInitialized();
-
-// Check if user encryption is enabled
-const userEncryption = await isUserEncryptionEnabled();
-```
-
 ### Direct API Usage
 
 ```typescript

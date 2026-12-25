@@ -9,6 +9,7 @@ import {
 import { assertSafeCollectionId, writeFileAtomic } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
 
 const log = createLogger('backend/services/meetings/eventLog');
 
@@ -22,6 +23,8 @@ const logDir = () =>
 /** What an append and a resumed reader need to know about a log; the events themselves stay in the file. */
 interface MeetingLogState {
   nextSeq: number;
+  /** When the newest event happened. */
+  lastAt?: number;
   seqById: Map<string, number>;
   /** Everything from `seq` on is behind the byte `at`. */
   positions: Array<{ seq: number; at: number }>;
@@ -172,6 +175,7 @@ function addRecord(state: MeetingLogState, at: number, events: readonly MeetingE
     // File order is authoritative. Preserve the first occurrence if a log
     // written by an older implementation contains a duplicate id.
     if (!state.seqById.has(event.eventId)) state.seqById.set(event.eventId, event.seq);
+    if (event.seq >= state.nextSeq) state.lastAt = event.timestamp;
     state.nextSeq = Math.max(state.nextSeq, event.seq + 1);
   }
 }
@@ -237,18 +241,8 @@ async function loadState(meetingId: string): Promise<MeetingLogState> {
   }
 }
 
-function enqueue<T>(meetingId: string, task: () => Promise<T>): Promise<T> {
-  const key = cacheKey(meetingId);
-  const previous = appendChains.get(key) ?? Promise.resolve();
-  const run = previous
-    .catch(() => { /* a failed earlier append must not wedge the log */ })
-    .then(task);
-  appendChains.set(key, run);
-  void run.catch(() => { /* surfaced to the caller */ }).finally(() => {
-    if (appendChains.get(key) === run) appendChains.delete(key);
-  });
-  return run;
-}
+const enqueue = <T>(meetingId: string, task: () => Promise<T>): Promise<T> =>
+  oneAfterTheOther(appendChains, cacheKey(meetingId), task);
 
 async function appendRecord(
   meetingId: string,
@@ -470,6 +464,13 @@ export async function latestMeetingSequence(meetingId: string): Promise<number> 
   await flushMeetingEventLog(meetingId);
   const state = await loadState(meetingId);
   return state.nextSeq - 1;
+}
+
+/** When something last happened in the meeting; undefined without an event log. */
+export async function lastMeetingEventAt(meetingId: string): Promise<number | undefined> {
+  assertSafeCollectionId(meetingId);
+  await flushMeetingEventLog(meetingId);
+  return (await currentState(meetingId)).lastAt;
 }
 
 /** Wait until appends already queued for this meeting settle. Never rejects. */
