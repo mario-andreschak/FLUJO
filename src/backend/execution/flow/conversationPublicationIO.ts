@@ -4,6 +4,7 @@ import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { processAlive } from '@/utils/process/processAlive';
+import { aSave } from '@/utils/savesUnderWay';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { assertWorkspaceMutationOwned } from '@/backend/services/workspace/workspaceMutationGate';
 import { assertBundledFlujoWorkloadEffectCurrent } from '@/backend/services/security/bundledFlujoWorkload';
@@ -247,7 +248,7 @@ export async function withConversationLogWriter<T>(filename: string, task: (writ
         try {
           if (separator) await writeAll(Buffer.from('\n'));
           for (const bytes of conversationJsonChunks(events, true)) await writeAll(bytes);
-          await handle.sync();
+          await aSave(() => handle.sync());
           witness = await handle.stat({ bigint: true });
           if (!sameFile(witness, original) || witness.size !== BigInt(position)) {
             throw fenceConversationPublication('conversation append completion has no owned suffix witness', undefined, false, receipt);

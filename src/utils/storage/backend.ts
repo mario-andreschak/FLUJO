@@ -23,6 +23,7 @@ import { withConversationPublicationIntent, conversationPublicationIO } from '@/
 import { canonicalRealpath } from '../realpath';
 import { SharedFreshChecks } from '../sharedFreshCheck';
 import { oneAfterTheOther } from '@/utils/oneAfterTheOther';
+import { aSave } from '@/utils/savesUnderWay';
 
 const log = createLogger('utils/storage/backend');
 
@@ -215,7 +216,7 @@ export async function writeFileAtomic(filePath: string, content: string | Iterab
           publicationHash = hash.digest('hex');
         }
         await authority(() => assertWorkspaceMutationOwned());
-        await handle.sync();
+        await aSave(() => handle.sync());
         await authority(() => assertWorkspaceMutationOwned());
         owned = await handle.stat({ bigint: true });
       } catch (error) {

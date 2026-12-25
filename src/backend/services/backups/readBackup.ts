@@ -1,6 +1,6 @@
-import { createWriteStream, promises as fs } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { pipeline } from 'node:stream/promises';
+import { writeEvenly } from '@/backend/utils/evenWrites';
 import { readZipMembers, zipMemberChunks, type StoredZipMember, type ZipInput } from '@/backend/utils/zip/zipReader';
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
@@ -344,8 +344,9 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
         if (!entry || done.has(member.name)) { passed(member); continue; }
         signal?.throwIfAborted();
         let unpacked = 0;
-        const counted = async function* (chunks: AsyncIterable<Buffer>) {
-          for await (const chunk of chunks) {
+        const counted = async function* () {
+          for await (const chunk of zipMemberChunks(input, member)) {
+            signal?.throwIfAborted();
             yield chunk;
             unpacked += chunk.length;
             shown(chunk.length);
@@ -353,7 +354,11 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
         };
         try {
           await fs.mkdir(path.dirname(unpackTo), { recursive: true });
-          await pipeline(zipMemberChunks(input, member), counted, createWriteStream(unpackTo, { mode: 0o600 }), { signal });
+          const file = await fs.open(unpackTo, 'w', 0o600);
+          try {
+            await writeEvenly(file, counted());
+            await file.datasync();
+          } finally { await file.close(); }
           await restoreRunResourceFile(target, here.get(entry.id) ?? entry, unpackTo);
         } catch (error) {
           shown(-unpacked);
