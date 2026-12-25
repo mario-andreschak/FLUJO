@@ -8,7 +8,7 @@ import { isFarAt, namesThatFit, type NameOnMap, type PlaceOnMap } from './names'
 import styles from './Places.module.css';
 
 /** In steps, so names are not drawn anew with every small movement. */
-const zoomOf = ({ transform }: ViewportStore) => 2 ** (Math.round(Math.log2(transform[2]) * 10) / 10);
+export const zoomOf = ({ transform }: ViewportStore) => 2 ** (Math.round(Math.log2(transform[2]) * 10) / 10);
 const columnOf = (state: ViewportStore) => Math.floor((-state.transform[0] / state.transform[2]) * (zoomOf(state) / state.width));
 const rowOf = (state: ViewportStore) => Math.floor((-state.transform[1] / state.transform[2]) * (zoomOf(state) / state.height));
 
@@ -77,15 +77,11 @@ export default function Places({ places, onOpen }: { places: readonly PlaceOnMap
   const row = useViewportStore(rowOf);
   const width = useViewportStore((state) => state.width);
   const height = useViewportStore((state) => state.height);
-  const names = useMemo(() => namesThatFit(places, zoom), [places, zoom]);
-  const isAround = (at: number, first: number, size: number) => at > (first - 0.5) * size && at < (first + 2.5) * size;
-  const isNear = ({ x, y }: PlaceOnMap) => !isFarAt(zoom) && (!width || !height || (isAround(x * zoom, column, width) && isAround(y * zoom, row, height)));
-  return (
-    <div style={{ '--zoom': zoom } as CSSProperties}>
-      {places.map((place) => {
-        const isDot = !isNear(place);
-        return <Place key={place.id} place={place} onOpen={onOpen} isDot={isDot} name={isDot && !isFarAt(zoom) ? undefined : names.get(place.id)} />;
-      })}
-    </div>
-  );
+  const near = useMemo(() => {
+    if (isFarAt(zoom)) return new Set<PlaceOnMap>();
+    const isAround = (at: number, first: number, size: number) => !size || (at > (first - 0.5) * size && at < (first + 2.5) * size);
+    return new Set(places.filter(({ x, y }) => isAround(x * zoom, column, width) && isAround(y * zoom, row, height)));
+  }, [places, zoom, column, row, width, height]);
+  const names = useMemo(() => namesThatFit(isFarAt(zoom) ? places : [...near], zoom, { width: width || Infinity, height: height || Infinity }), [places, near, zoom, width, height]);
+  return places.map((place) => <Place key={place.id} place={place} onOpen={onOpen} isDot={!near.has(place)} name={names.get(place.id)} />);
 }

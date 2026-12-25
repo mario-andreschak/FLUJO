@@ -30,6 +30,7 @@ export type Side = 'below' | 'above' | 'right' | 'left';
 /** Where a name stands beside its place, and its room in pixels. */
 export interface NameOnMap { side: Side; width: number; lines: number; says?: string }
 
+interface Size { width: number; height: number }
 interface Taken { id: string; left: number; right: number; top: number; bottom: number }
 
 export const NAME_LINE = 20;
@@ -43,6 +44,8 @@ const PADDING = 5;
 const GAP = 6;
 const WIDE = 160;
 const WIDEST = 260;
+/** A name with its state over more lines than this stands better at another side. */
+const EASY_TO_READ = 3;
 
 export const isFarAt = (zoom: number) => zoom < ZOOM_WITH_PICTURES;
 
@@ -86,8 +89,22 @@ const importance = ({ isOpen, isThis, shown }: PlaceOnMap) => (isOpen ? 3 : isTh
 const SIDES: Side[] = ['below', 'above', 'right', 'left'];
 const SIDES_OF_TEAM_ABOVE: Side[] = ['above', 'right', 'left', 'below'];
 
-/** The names that fit on the map in full. None runs into another one, or over a machine or team; what is open and this computer always have theirs. */
-export function namesThatFit(places: readonly PlaceOnMap[], zoom: number): ReadonlyMap<string, NameOnMap> {
+/** The edges of the view while it shows the whole map, which stands in its middle then. */
+function edgesOf(places: readonly PlaceOnMap[], zoom: number, view: Size) {
+  const sides = [places.map(({ x, r }) => [x - r, x + r]), places.map(({ y, r }) => [y - r, y + r])].map((spans, index) => {
+    const [from, to] = [Math.min(...spans.map(([start]) => start)) * zoom, Math.max(...spans.map(([, end]) => end)) * zoom];
+    const room = index === 0 ? view.width : view.height;
+    return to - from > room ? [-Infinity, Infinity] : [(from + to - room) / 2, (from + to + room) / 2];
+  });
+  return { left: sides[0][0], right: sides[0][1], top: sides[1][0], bottom: sides[1][1] };
+}
+
+/**
+ * The names that fit on the map in full. None runs into another one, over a machine or team, or out of the view of the
+ * whole map; what is open and this computer always have theirs.
+ */
+export function namesThatFit(places: readonly PlaceOnMap[], zoom: number, view: Size): ReadonlyMap<string, NameOnMap> {
+  const edges = edgesOf(places, zoom, view);
   const rows = new Map<number, Taken[]>();
   const rowsOf = ({ top, bottom }: Taken) => {
     const first = Math.floor(top / NAME_LINE);
@@ -98,7 +115,7 @@ export function namesThatFit(places: readonly PlaceOnMap[], zoom: number): Reado
     if (inRow) inRow.push(taken);
     else rows.set(row, [taken]);
   });
-  const isFree = (own: Taken) => !rowsOf(own).some((row) => rows.get(row)?.some((taken) => taken.id !== own.id
+  const isFree = (own: Taken) => own.left > edges.left && own.right < edges.right && own.top > edges.top && own.bottom < edges.bottom && !rowsOf(own).some((row) => rows.get(row)?.some((taken) => taken.id !== own.id
     && taken.top < own.bottom && taken.bottom > own.top && taken.left < own.right + GAP && taken.right > own.left - GAP));
   for (const place of places) {
     const [x, y, r] = [place.x * zoom, place.y * zoom, radiusAt(place, zoom)];
@@ -117,7 +134,7 @@ export function namesThatFit(places: readonly PlaceOnMap[], zoom: number): Reado
     };
     const { withState, alone } = shapesOf(place, place.isOpen || zoom >= ZOOM_WITH_STATES);
     const sides = place.isNameAbove ? SIDES_OF_TEAM_ABOVE : SIDES;
-    const forms = [withState, alone].flatMap((shapes) => sides.flatMap((side) => shapes.map((shape) => ({ side, shape }))));
+    const forms = [withState, alone].flatMap((shapes) => sides.flatMap((side) => shapes.map((shape) => ({ side, shape }))).toSorted((a, b) => Number(a.shape.lines > EASY_TO_READ) - Number(b.shape.lines > EASY_TO_READ)));
     const found = forms.find(({ side, shape }) => isFree(boxAt(side, shape))) ?? (importance(place) > 1 ? forms[0] : undefined);
     if (!found) continue;
     const { side, shape } = found;

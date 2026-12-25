@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Box } from '@mui/material';
 import { visuallyHidden } from '@mui/utils';
 import { Controls, MiniMap, ReactFlow, ReactFlowProvider, useNodesData, useReactFlow, useViewportStore, type MiniMapNodeProps, type Node, type NodeProps, type NodeTypes } from '@xyflow/react';
@@ -16,7 +16,7 @@ import type { Opened } from '../page/useMachinesAddress';
 import type { FleetEventListener } from '../useFleetOverview';
 import Links from './Links';
 import type { PlaceOnMap } from './names';
-import Places from './Places';
+import Places, { zoomOf } from './Places';
 
 type MachinesNode = Node<{
   layout: FleetLayout;
@@ -28,8 +28,9 @@ type MachinesNode = Node<{
 
 /** All machines and teams with the lines between them: one part of the map, so it moves as one however many there are. */
 function Machines({ data: { layout, places, openId, onOpen, subscribe }, positionAbsoluteX, positionAbsoluteY }: NodeProps<MachinesNode>) {
+  const zoom = useViewportStore(zoomOf);
   return (
-    <div style={{ position: 'absolute', left: -positionAbsoluteX, top: -positionAbsoluteY }}>
+    <div style={{ position: 'absolute', left: -positionAbsoluteX, top: -positionAbsoluteY, '--zoom': zoom } as CSSProperties}>
       <Links layout={layout} openId={openId} subscribe={subscribe} />
       <Places places={places} onOpen={onOpen} />
     </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { useTheme } from '@mui/material/styles';
 import { useTimeout } from '@/frontend/hooks/timing';
 import type { FleetEvent, FleetRoute } from '@/shared/types/fleet';
@@ -20,10 +20,8 @@ function Lines({ links, route, color, width = 1.5 }: { links: readonly MapLink[]
       d={links.map(({ from, control, to }) => `M ${from.x} ${from.y} Q ${control.x} ${control.y} ${to.x} ${to.y}`).join(' ')}
       fill="none"
       stroke={color}
-      strokeWidth={width}
       strokeLinecap="round"
-      strokeDasharray={ROUTE_DASHES[route]}
-      vectorEffect="non-scaling-stroke"
+      style={{ strokeWidth: `min(${width}px, ${width}px / var(--zoom))`, strokeDasharray: ROUTE_DASHES[route] }}
     />
   );
 }
@@ -52,7 +50,7 @@ function LitLines({ layout, subscribe }: { layout: FleetLayout; subscribe: Subsc
 }
 
 /** The rings the machines stand on, and a line to every machine and team. */
-export default function Links({ layout, openId, subscribe }: { layout: FleetLayout; openId?: string; subscribe: Subscribe }) {
+export default memo(function Links({ layout, openId, subscribe }: { layout: FleetLayout; openId?: string; subscribe: Subscribe }) {
   const { palette } = useTheme();
   const colorOf = (link: MapLink) => {
     const target = layout.byId.get(link.toId);
@@ -65,10 +63,10 @@ export default function Links({ layout, openId, subscribe }: { layout: FleetLayo
   return (
     <svg aria-hidden="true" width={1} height={1} style={{ position: 'absolute', overflow: 'visible', pointerEvents: 'none' }}>
       {layout.rings.map((radius) => (
-        <circle key={radius} r={radius} fill="none" stroke={palette.divider} strokeDasharray="2 7" vectorEffect="non-scaling-stroke" />
+        <circle key={radius} r={radius} fill="none" stroke={palette.divider} strokeDasharray="2 7" />
       ))}
       {alike.map((links = []) => <Lines key={links[0].id} links={links} route={links[0].route} color={colorOf(links[0])} />)}
       <LitLines layout={layout} subscribe={subscribe} />
     </svg>
   );
-}
+});

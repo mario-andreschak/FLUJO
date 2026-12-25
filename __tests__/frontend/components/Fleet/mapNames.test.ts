@@ -19,6 +19,7 @@ function placesOf(count: number, nameOf: (index: number) => string, { open, show
 }
 
 const worker = (index: number) => `Fleet worker node ${String(index + 1).padStart(2, '0')}`;
+const VIEW = { width: 1_100, height: 700 };
 interface Box { left: number; right: number; top: number; bottom: number }
 const touch = (a: Box, b: Box) => a.top < b.bottom && b.top < a.bottom && a.left < b.right && b.left < a.right;
 
@@ -32,7 +33,7 @@ function boxOf(place: PlaceOnMap, { side, width, lines }: NameOnMap, zoom: numbe
 it.each([3, 12, 47, 200])('of %d machines never run into each other or over another machine, at any distance', (count) => {
   const places = placesOf(count, worker);
   for (const zoom of [0.1, 0.25, 0.35, 0.45, 0.6, 0.8, 1, 1.3, 2]) {
-    const named = namesThatFit(places, zoom);
+    const named = namesThatFit(places, zoom, VIEW);
     const names = places.flatMap((place) => (named.has(place.id) ? [{ place, box: boxOf(place, named.get(place.id)!, zoom) }] : []));
     const circles = places.map((place) => {
       const [x, y, r] = [place.x * zoom, place.y * zoom, radiusAt(place, zoom)];
@@ -47,13 +48,13 @@ it.each([3, 12, 47, 200])('of %d machines never run into each other or over anot
 
 it('are there for every machine as soon as there is room', () => {
   const places = placesOf(47, worker);
-  const named = namesThatFit(places, 1);
+  const named = namesThatFit(places, 1, VIEW);
   expect(places.filter(({ id, machine }) => machine && !named.has(id))).toEqual([]);
 });
 
 it('stand in full, over two lines where one is too long', () => {
   const places = placesOf(7, () => 'Büro-Rechner von Annegret Schwarzenbacher');
-  const named = namesThatFit(places, 1);
+  const named = namesThatFit(places, 1, VIEW);
   const wide = places.filter(({ machine }) => machine && !machine.isThis).map(({ id }) => named.get(id)!);
   expect(wide).toHaveLength(7);
   wide.forEach(({ lines, width }) => {
@@ -62,13 +63,26 @@ it('stand in full, over two lines where one is too long', () => {
   });
 });
 
+it('stay in the view while it shows the whole map', () => {
+  const places = placesOf(47, worker);
+  const [left, right] = [Math.min(...places.map(({ x, r }) => x - r)), Math.max(...places.map(({ x, r }) => x + r))];
+  const view = { width: 356, height: 600 };
+  const zoom = (view.width - 112) / (right - left);
+  const named = namesThatFit(places, zoom, view);
+  places.filter(({ id, isThis }) => !isThis && named.has(id)).forEach((place) => {
+    const box = boxOf(place, named.get(place.id)!, zoom);
+    expect(box.left).toBeGreaterThan(((left + right) * zoom - view.width) / 2);
+    expect(box.right).toBeLessThan(((left + right) * zoom + view.width) / 2);
+  });
+});
+
 it('say in few words what a longer message is about', () => {
   const shown: Shown = { state: 'failed', text: 'RunPod GPU can’t start: the RunPod balance is too low to keep this machine running' };
   const places = placesOf(3, worker, { shown });
-  expect(new Set([...namesThatFit(places, 1).values()].map(({ says }) => says))).toEqual(new Set(['Needs attention']));
+  expect(new Set([...namesThatFit(places, 1, VIEW).values()].map(({ says }) => says))).toEqual(new Set(['Needs attention']));
 });
 
 it('are there for this computer and the open machine also far away', () => {
   const places = placesOf(200, worker, { open: 150 });
-  expect([...namesThatFit(places, 0.15).keys()]).toEqual(['fm-150', places.find(({ isThis }) => isThis)!.id]);
+  expect([...namesThatFit(places, 0.15, VIEW).keys()]).toEqual(['fm-150', places.find(({ isThis }) => isThis)!.id]);
 });
