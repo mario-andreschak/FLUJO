@@ -152,7 +152,7 @@ export default function MeetingControlRail({ meeting, onPrivateNote, onSteer, on
       </Paper>
 
       <Dialog open={motionOpen} onClose={() => setMotionOpen(false)} fullWidth maxWidth="sm">
-        <DialogHeaderActions title={t('meetings.control.motionTitle')} onClose={() => setMotionOpen(false)} showAskFlujo={false} showBugReport={false} />
+        <DialogHeaderActions title={t('meetings.control.motionTitle')} onClose={() => setMotionOpen(false)} showBugReport={false} />
         <DialogContent dividers>
           <Stack spacing={2}>
             <FormControl fullWidth>

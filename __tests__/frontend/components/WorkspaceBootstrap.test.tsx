@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import WorkspaceBootstrap from '@/frontend/components/WorkspaceBootstrap';
+import WorkspaceMenu from '@/frontend/components/WorkspaceMenu';
 import {
   WORKSPACE_STORAGE_KEY,
   __resetWorkspaceSelectionForTests,
@@ -28,6 +29,17 @@ describe('WorkspaceBootstrap deep links', () => {
   afterEach(() => {
     jest.useRealTimers();
     jest.restoreAllMocks();
+  });
+
+  it('shows the name of the workspace from the first picture on', async () => {
+    window.localStorage.setItem(WORKSPACE_STORAGE_KEY, 'kunden-projekte');
+    const answer = { ok: true, status: 200, json: async () => ({ workspaces: [{ name: 'kunden-projekte', title: 'Kunden & Projekte' }] }) };
+    const fetchMock = jest.fn().mockResolvedValueOnce(answer).mockReturnValue(new Promise(() => undefined));
+    Object.defineProperty(window, 'fetch', { configurable: true, writable: true, value: fetchMock });
+
+    render(<WorkspaceBootstrap><WorkspaceMenu /></WorkspaceBootstrap>);
+
+    expect(await screen.findByRole('button', { name: /^Current workspace/ })).toHaveTextContent('Kunden & Projekte');
   });
 
   const serverError = { ok: false, status: 500, json: async () => ({}) };

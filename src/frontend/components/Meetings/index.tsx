@@ -6,7 +6,6 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   CircularProgress,
   Stack,
   Typography,
@@ -323,13 +322,12 @@ function MeetingsPage() {
   const meetingError = meetingErrors.change ?? meetingErrors.load ?? null;
 
   return (
-    <Box sx={{ minHeight: 'calc(100vh - var(--app-bar-height))' }}>
+    <Box sx={{ minHeight: 'var(--page-height)' }}>
       <PageHeader
         maxWidth={1440}
         icon={GroupsRounded}
         title={selectedMeeting ? meetingTitle(selectedMeeting, t) : t('meetings.title')}
         description={selectedMeeting ? t('meetings.detailDescription') : t('meetings.description')}
-        badge={<Chip size="small" color="warning" variant="outlined" label={t('meetings.experimental')} />}
         actions={(
           <>
             {!selectedId && listError && (
@@ -342,7 +340,7 @@ function MeetingsPage() {
         )}
       />
 
-      <Box component="main" sx={{ width: '100%', maxWidth: 1440, mx: 'auto', px: { xs: 2, sm: 3, lg: 4 }, py: { xs: 2.5, sm: 3.5 } }}>
+      <Box sx={{ width: '100%', maxWidth: 1440, mx: 'auto', px: { xs: 2, sm: 3, lg: 4 }, py: { xs: 2.5, sm: 3.5 } }}>
         {!selectedId && listError && <Alert severity="error" sx={{ mb: 2 }}>{listError}</Alert>}
         {selectedId ? (
           detailLoading && !selectedMeeting ? (

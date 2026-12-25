@@ -65,12 +65,13 @@ it('keeps the text and tries again when FLUJO did not answer, but not when the v
   expect(result.current.failure).toBeNull();
 });
 
+const mayLeave = () => {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return !event.defaultPrevented;
+};
+
 it('keeps what could not be saved while its field is not on the page, and warns before the window is closed', async () => {
-  const mayLeave = () => {
-    const event = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(event);
-    return !event.defaultPrevented;
-  };
   const save = jest.fn().mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(undefined);
   const open = () => renderHook(() => useSavedValue<string>('kept', 'old', save));
   const first = open();
@@ -86,8 +87,13 @@ it('keeps what could not be saved while its field is not on the page, and warns 
 
 it('does not save a value that is not ready', async () => {
   const save = jest.fn().mockResolvedValue(undefined);
-  const { result } = renderHook(() => useSavedValue<string>('ready', 'old', save, (value) => value !== ''));
-  act(() => { result.current.change(''); result.current.flush(); });
+  const open = () => renderHook(() => useSavedValue<string>('ready', 'old', save, (value) => value !== ''));
+  const first = open();
+  act(() => { first.result.current.change(''); first.result.current.flush(); });
   await pass(1_000);
+  expect(first.result.current.value).toBe('');
+  first.unmount();
+  expect(open().result.current.value).toBe('old');
+  expect(mayLeave()).toBe(true);
   expect(save).not.toHaveBeenCalled();
 });

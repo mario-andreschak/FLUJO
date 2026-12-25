@@ -38,7 +38,7 @@ export default function PageHeader({
   return (
     <Box
       data-page-header
-      sx={{ borderBottom: 1, borderColor: 'divider', px: compact ? 1.5 : { xs: 2, md: 3 }, py: compact ? 0.25 : 2 }}
+      sx={{ borderBottom: 1, borderColor: 'divider', px: compact ? 1.5 : { xs: 2, md: 3 }, py: compact ? 0.75 : 2 }}
     >
       <Box sx={{ maxWidth, mx: 'auto' }}>
         <PageHead

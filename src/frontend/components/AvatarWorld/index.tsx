@@ -16,9 +16,10 @@ import { useAvatarWork } from './useAvatarWork';
 import { useWorldPanel } from './useWorldPanel';
 import { useNativeRouterVoice, usePocketSpeech, voiceHeaders, type NativeVoiceTransport } from '@flujo-ai/avatar-sdk/native-voice';
 import ResourcePreview from './ResourcePreview';
-import QuickActionsMenu from '@/frontend/components/Navigation/QuickActionsMenu';
+import QuickActionsMenu from './QuickActionsMenu';
 import VoiceChoice from './VoiceChoice';
 import WorldLink from './WorldLink';
+import { MenuButton } from '@/frontend/components/ui';
 import WorldScene from './WorldScene';
 import '@flujo-ai/avatar-sdk/styles.css';
 import styles from './world.module.css';
@@ -71,7 +72,7 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
   const snapshotRequest = useRef(0);
   const requestVoice = useCallback((endpoint: Parameters<NativeVoiceTransport['request']>[0], init: RequestInit) =>
     voiceTransport ? voiceTransport.request(endpoint, init) : fetch(endpoint === 'voice' ? '/api/avatar/voice' : `/api/avatar/${endpoint}`, init), [voiceTransport]);
-  const { iframeRef: panelFrame, ...panel } = useWorldPanel(() => input.current?.focus());
+  const { iframeRef: panelFrame, ...panel } = useWorldPanel();
   const reload = useCallback((): Promise<AvatarWorldSnapshot | undefined> => {
     const generation = ++snapshotRequest.current;
     return readWorld()
@@ -178,7 +179,10 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
     <WorldScene snapshot={snapshot} phase={phase} level={voice.audioLevel} exploring={exploring} />
     <div className={styles.grain} aria-hidden="true" />
     <header className={styles.topbar}>
-      <Link href="/" className={styles.wordmark} aria-label="Flujo">flujo<span>◌</span></Link>
+      <div className={styles.topStart}>
+        <MenuButton />
+        <Link href="/" className={styles.wordmark} aria-label="Flujo">flujo<span>◌</span></Link>
+      </div>
       <div className={styles.topActions}>
         <button onClick={() => { setExploring(value => !value); setControls(false); setDetails(false); }} className={styles.mapToggle} aria-pressed={exploring} aria-label={t('world.world')}>{exploring ? '×' : '◌'}<span>{t('world.world')}</span></button>
         <button className={styles.menuToggle} aria-label={t('world.controls')} aria-expanded={controls} onClick={() => setControls(value => !value)}>···</button>

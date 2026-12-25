@@ -17,10 +17,8 @@ FLUJO writes better instructions for one step of an agent, tries them on example
 
 ## How to get to it (user POV)
 
-- On a wide window, choose "More" in the top navigation, then "Improve agents" (`data-tour="nav-harness"`).
-- On a window 1199 px wide or narrower, choose "Open navigation menu", then "Improve agents".
+- Choose "Agents" in the left column, then "Improve agents", which stands under it while one of its pages is open.
 - In the agent editor and on the page of an agent with memory, the link to it opens the page with that agent chosen.
-- Under "More" → "Help" → "FLUJO help", "Improve agents" opens its online guide (not this page).
 - Open `http://127.0.0.1:<port>/harness` directly, or with `?flowId=<id>`.
 
 ## Driving it with flujo-drive
