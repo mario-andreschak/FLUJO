@@ -252,7 +252,7 @@ class MCPService {
     }
   }
 
-  async listServerSkills(serverName: string, cursor?: string): Promise<McpServerSkillsResult> {
+  async listServerSkills(serverName: string, cursor?: string, signal?: AbortSignal): Promise<McpServerSkillsResult> {
     const now = Date.now();
     const cached = cursor === undefined ? this.skillsCache.get(serverName) : undefined;
     if (cached && now - cached.timestamp < this.CACHE_TTL) return cached.data;
@@ -261,6 +261,7 @@ class MCPService {
       const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
       const response = await fetch(
         `/api/mcp/servers/${encodeURIComponent(serverName)}/skills${query}`,
+        { signal },
       );
       const data = await response.json() as McpServerSkillsResult;
       if (!response.ok) {
