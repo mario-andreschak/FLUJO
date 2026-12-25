@@ -67,7 +67,7 @@ const withoutShownState = <T extends Partial<MCPServerConfig>>(config: T) =>
 
 /** They change nothing about what starts an app or how it is reached, so an app that rests goes on resting. */
 const NEEDS_NO_START = new Set([
-  'name', 'folder', 'favorite', 'icons', 'source', 'requiredValues', '_installCommand', '_buildCommand', 'roots', 'sampling', 'elicitation',
+  'name', 'folder', 'favorite', 'icons', 'source', 'installedByItself', 'requiredValues', '_installCommand', '_buildCommand', 'roots', 'sampling', 'elicitation',
   'enableMcpApps', 'enableMcpSkills', 'exposeAsMcpServer', 'maxConcurrency', 'toolParameterPresets', 'alwaysOn',
 ]);
 

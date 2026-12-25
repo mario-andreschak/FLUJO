@@ -1961,7 +1961,7 @@ export async function internalCallTool(
 ): Promise<CallToolResult> {
   try {
     if (isAuthoringTool(toolName)) {
-      return await authoringCallTool(toolName, args);
+      return await authoringCallTool(toolName, args, ownerScope);
     }
     if (isHarnessTool(toolName)) return await callHarnessTool(toolName, args);
     if (isPersonaCompositionTool(toolName)) {

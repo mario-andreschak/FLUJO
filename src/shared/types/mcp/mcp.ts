@@ -126,6 +126,8 @@ export type MCPManagerConfig = {
    * packageable-vs-abort purely from `source.type`.
    */
   source?: MCPServerSource;
+  /** An AI added this app without the person: when, the agent and the chat it worked in, and what for. */
+  installedByItself?: { at: string; agent?: string; chat?: string; why?: string };
   /** Optional logo variants displayed by MCP management and picker cards. */
   icons?: MCPServerIcon[];
   /** Name-independent host-path security metadata supplied by an installer. */
