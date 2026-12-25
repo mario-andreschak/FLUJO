@@ -1070,8 +1070,9 @@ repeated in one direction, not a merge:
   is added once when it is missing there and never replaced.
 - Apps that come with FLUJO, its FLUJO agent as long as nobody edited it,
   outside agents connected here, and models and apps made by "Use here" belong
-  to their machine and are left out. Agents with memory are not copied yet
-  (#1916).
+  to their machine and are left out. Agents with memory stay where they are,
+  because each has a memory of its own; "Copy to it" takes one over, and the
+  switch "Agents" says so.
 - When `keep-in-step.json` is damaged and its copy too, both are moved aside
   (`.damaged`), everything is off, and the activity list says so.
 - It never wakes a machine. A machine made by Fleet that sleeps is not called;
