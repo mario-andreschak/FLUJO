@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
+import { loadConversationMetadataReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { readModelTurnMedia, readModelTurnSnapshotResponse } from '@/backend/execution/flow/modelTurnArchive';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { GET as timelineGet } from '@/app/v1/chat/conversations/[conversationId]/model-turns/route';
-import { withConversationLogEvents } from '@/backend/execution/flow/conversationLog';
+import { foldConversationLog } from '@/backend/execution/flow/conversationLog';
 import { getConversationLogReadAdmission, withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { GET as snapshotGet } from '@/app/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/route';
 import { GET as mediaGet } from '@/app/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/media/[mediaId]/route';
 
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
-jest.mock('@/backend/execution/flow/conversationLog', () => ({ flushConversationLog: jest.fn(), withConversationLogEvents: jest.fn() }));
-jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationStateReadOnly: jest.fn() }));
+jest.mock('@/backend/execution/flow/conversationLog', () => ({ flushConversationLog: jest.fn(), foldConversationLog: jest.fn() }));
+jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationMetadataReadOnly: jest.fn() }));
 jest.mock('@/backend/execution/flow/modelTurnArchive', () => ({ readModelTurnSnapshotResponse: jest.fn(), readModelTurnMedia: jest.fn() }));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn() }));
 jest.mock('@/utils/http/localRequest', () => ({ assertLocalRequest: jest.fn() }));
@@ -22,7 +22,7 @@ describe('model-turn archive responses', () => {
     jest.resetAllMocks();
     jest.mocked(assertUnlocked).mockResolvedValue(null);
     jest.mocked(assertLocalRequest).mockReturnValue(null);
-    jest.mocked(loadConversationStateReadOnly).mockResolvedValue({ conversationId: 'conversation' } as SharedState);
+    jest.mocked(loadConversationMetadataReadOnly).mockResolvedValue({ conversationId: 'conversation' } as SharedState);
   });
 
   const invoke = (route: 'snapshot' | 'media') => {
@@ -60,7 +60,7 @@ describe('model-turn archive responses', () => {
   });
 
   it.each(['snapshot', 'media'] as const)('checks the conversation before reading %s', async route => {
-    jest.mocked(loadConversationStateReadOnly).mockResolvedValueOnce(undefined);
+    jest.mocked(loadConversationMetadataReadOnly).mockResolvedValueOnce(undefined);
     expect((await invoke(route)).status).toBe(404);
     expect(reader(route)).not.toHaveBeenCalled();
   });
@@ -84,7 +84,7 @@ describe('canonical model-turn timeline admission', () => {
     jest.resetAllMocks();
     jest.mocked(assertUnlocked).mockResolvedValue(null);
     jest.mocked(assertLocalRequest).mockReturnValue(null);
-    jest.mocked(loadConversationStateReadOnly).mockResolvedValue({ conversationId: 'conversation' } as SharedState);
+    jest.mocked(loadConversationMetadataReadOnly).mockResolvedValue({ conversationId: 'conversation' } as SharedState);
   });
   const invoke = () => timelineGet(new NextRequest('http://localhost/v1/chat/conversations/conversation/model-turns'), { params: Promise.resolve({ conversationId: 'conversation' }) });
   it('projects dispatches/results in order while reservation remains held', async () => {
@@ -93,22 +93,23 @@ describe('canonical model-turn timeline admission', () => {
       { get type() { expect(getConversationLogReadAdmission().active).toBe(1); return 'model:dispatch'; }, turn, timestamp: 2 },
       { type: 'model:dispatch-result', dispatchId: 'dispatch', outcome: 'completed' },
     ];
-    jest.mocked(withConversationLogEvents).mockImplementationOnce(async (_id, consume) => withConversationLogReadAdmission(100, () => consume(events as never)));
+    jest.mocked(foldConversationLog).mockImplementationOnce((async (_id: string, _covered: unknown, accept: (event: never) => void) =>
+      withConversationLogReadAdmission(100, async () => { events.forEach(event => accept(event as never)); })) as typeof foldConversationLog);
     const response = await invoke();
     expect(await response.json()).toEqual({ conversationId: 'conversation', turns: [{ ...turn, timestamp: 2, outcome: 'completed' }] });
     expect(getConversationLogReadAdmission()).toEqual({ active: 0, bytes: 0 });
   });
   it('reports a history that cannot be read instead of an empty timeline', async () => {
     const failure = new Error('disk trouble');
-    jest.mocked(withConversationLogEvents).mockRejectedValueOnce(failure);
+    jest.mocked(foldConversationLog).mockRejectedValueOnce(failure);
     await expect(invoke()).rejects.toBe(failure);
   });
   it('keeps security and missing-state checks ahead of canonical read admission', async () => {
     jest.mocked(assertLocalRequest).mockReturnValueOnce(new NextResponse('forbidden', { status: 403 }));
     expect((await invoke()).status).toBe(403);
-    expect(withConversationLogEvents).not.toHaveBeenCalled();
-    jest.mocked(loadConversationStateReadOnly).mockResolvedValueOnce(undefined);
+    expect(foldConversationLog).not.toHaveBeenCalled();
+    jest.mocked(loadConversationMetadataReadOnly).mockResolvedValueOnce(undefined);
     expect((await invoke()).status).toBe(404);
-    expect(withConversationLogEvents).not.toHaveBeenCalled();
+    expect(foldConversationLog).not.toHaveBeenCalled();
   });
 });

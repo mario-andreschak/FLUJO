@@ -1,6 +1,6 @@
 import { getConversationStates } from './conversationStateRegistry';
 import { assertSafeCollectionId } from '@/utils/storage/backend';
-import { withConversationFile } from './conversationFiles';
+import { loadConversationFileMetadata, withConversationFile, type ConversationMetadata } from './conversationFiles';
 import { StorageKey } from '@/shared/types/storage';
 import { SharedState } from './types';
 import { recoverMessagesFromLog, repairDanglingToolCalls, appendRawForState } from './conversationLog';
@@ -36,11 +36,29 @@ export function mayRepairSavedState(state: Omit<SharedState, 'messages'>): boole
  * With `throwOnReadError` a failed read is thrown instead of looking like an
  * unknown conversation.
  */
-export async function loadConversationStateReadOnly(
+export function loadConversationStateReadOnly(
   conversationId: string,
   assertGuardEligibility?: (state?: unknown) => void,
   options: { throwOnReadError?: boolean } = {},
 ): Promise<Readonly<SharedState> | undefined> {
+  return readWithoutRepair<Readonly<SharedState>>(conversationId, withConversationFile, assertGuardEligibility, options);
+}
+
+/** The same without the messages, for callers that ask whether a chat is there, whose it is or how it is set up. */
+export function loadConversationMetadataReadOnly(
+  conversationId: string,
+  options: { throwOnReadError?: boolean } = {},
+): Promise<Readonly<ConversationMetadata<SharedState>> | undefined> {
+  return readWithoutRepair<Readonly<ConversationMetadata<SharedState>>>(conversationId,
+    async (id, consume) => consume(await loadConversationFileMetadata<SharedState>(id)), undefined, options);
+}
+
+async function readWithoutRepair<Chat extends object>(
+  conversationId: string,
+  withSavedChat: (id: string, consume: (state: Chat | undefined) => Promise<Chat | undefined>) => Promise<Chat | undefined>,
+  assertGuardEligibility: ((state?: unknown) => void) | undefined,
+  options: { throwOnReadError?: boolean },
+): Promise<Chat | undefined> {
   assertGuardEligibility?.();
   await assertExecutionConversationAccess(conversationId);
   try {
@@ -55,12 +73,12 @@ export async function loadConversationStateReadOnly(
     assertGuardEligibility?.(live);
     await assertExecutionStateAccess(live, conversationId);
     log.debug('Read state from memory without cache mutation', { conversationId });
-    return live;
+    return live as Readonly<SharedState> & Chat;
   }
 
   let guardEligibilityFailed = false;
   try {
-    return await withConversationFile<SharedState, Readonly<SharedState> | undefined>(conversationId, async state => {
+    return await withSavedChat(conversationId, async state => {
       try { assertGuardEligibility?.(state); }
       catch (error) { guardEligibilityFailed = true; throw error; }
       await assertExecutionStateAccess(state, conversationId);

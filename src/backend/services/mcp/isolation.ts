@@ -225,7 +225,7 @@ export function attachMcpIsolation(transport: IsolationTransport, config: MCPStd
 
 /** Re-read policy/config at final tool dispatch; never treat stored approval as authority. */
 async function currentServerConfig(serverName: string): Promise<MCPServerConfig | undefined> {
-  const configs = await (await import('./config')).loadServerConfigs();
+  const configs = await (await import('./config')).loadServerConfigs(serverName);
   if (!Array.isArray(configs)) throw new McpIsolationError('ISOLATION_UNAVAILABLE');
   return serverConfigInUse(configs, serverName);
 }

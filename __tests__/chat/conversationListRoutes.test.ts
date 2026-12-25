@@ -200,6 +200,29 @@ it('changes marks, and says no to marks it does not know', async () => {
   expect((await call('conversations/list', 'GET')).json.rows).toMatchObject([{ id: 'chat-a', pinned: true }]);
 });
 
+it('makes the row of a chat at rest once, until the chat, its marks or its helpers change', async () => {
+  for (const id of ['chat-a', 'chat-b', 'chat-c']) await saveChat(server, id);
+  const lookedAt = async () => {
+    const looks = jest.spyOn(server.states.getConversationStates(), 'get');
+    const { rows, groups } = (await call('conversations/list', 'GET')).json;
+    const ids = new Set(looks.mock.calls.map(([id]) => id));
+    looks.mockRestore();
+    return { rows: [...groups.working, ...rows] as ConversationListItem[], ids: [...ids].sort() };
+  };
+  expect((await lookedAt()).ids).toEqual(['chat-a', 'chat-b', 'chat-c']);
+  expect((await lookedAt()).ids).toEqual([]);
+
+  await call('conversations/marks', 'PATCH', { updates: [{ id: 'chat-b', marks: { pinned: true } }] });
+  await saveChat(server, 'chat-c', { title: 'Another name' });
+  const changed = await lookedAt();
+  expect(changed.ids).toEqual(['chat-b', 'chat-c']);
+  expect(changed.rows).toContainEqual(expect.objectContaining({ id: 'chat-b', pinned: true }));
+  expect(changed.rows).toContainEqual(expect.objectContaining({ id: 'chat-c', title: 'Another name' }));
+
+  await saveChat(server, 'chat-h', { parentConversationId: 'chat-a' });
+  expect((await lookedAt()).rows).toContainEqual(expect.objectContaining({ id: 'chat-a', helpers: { total: 1, working: 0, waiting: 0 } }));
+});
+
 it('says no to a filter of the list that it does not know', async () => {
   expect((await call('conversations/list', 'GET', undefined, '?view=old')).status).toBe(400);
 });

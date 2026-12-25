@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { readAhead } from '@/utils/readAhead';
 import { isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
 
 export interface StoredFile {
@@ -36,11 +37,11 @@ export async function* storedFiles(root: string, { skip = () => false, leaveOutU
       if (entry.isDirectory()) open.push(name);
       else if (entry.isFile()) files.push(name);
     }
-    const stored = await Promise.all(files.map(async (name) => {
+    const stored = readAhead(files, async (name) => {
       const file = path.join(root, name);
       const stats = await look(() => fs.stat(file));
       return stats && { name, file, size: stats.size, mtimeMs: stats.mtimeMs };
-    }));
-    for (const file of stored) if (file) yield file;
+    });
+    for await (const file of stored) if (file) yield file;
   }
 }

@@ -37,8 +37,8 @@ opt-in; clients rated Partial document only one mode, or need a switch.
 
 ## Remaining scope
 
-- A request that arrives outside any run (for example a tool test on the
-  Connected Apps page) is cancelled, because no chat can show it.
+- A request that arrives outside any run (for example a tool tried on the
+  page Apps) is cancelled, because no chat can show it.
 - The wait limits are fixed (5 and 10 minutes). They heal by themselves: the
   request cancels and the run goes on.
 - Browser proof for the end-of-day run: see "Server input" in

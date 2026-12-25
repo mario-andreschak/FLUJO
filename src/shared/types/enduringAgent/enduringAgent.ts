@@ -474,7 +474,7 @@ export interface PersonaComposition {
   coreFlowRef?: string;
   core?: PersonaFlowCard;
   appRefs: string[];
-  /** Listed Connected Apps that are gone or turned off; reading never fails because of them. */
+  /** Listed apps that are gone or turned off; reading never fails because of them. */
   appIssues?: PersonaAppIssue[];
   memories: PersonaCompositionMemory[];
   behaviors: PersonaBehaviorComposition[];

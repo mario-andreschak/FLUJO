@@ -195,7 +195,6 @@ const ServerTools: React.FC<ServerToolsProps> = ({
       path={server.rootPath || ''}
       enabled={!server.disabled}
       transport={toServerCardTransport(server.transport)}
-      pickerMode
       onClick={() => handleConnectServer(server.name)}
     />
   );

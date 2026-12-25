@@ -1,10 +1,11 @@
 [
-  { "do": "click", "role": "button", "name": "Delete app", "within": { "role": "article", "name": "browser", "exact": true } },
-  { "do": "expect-text", "text": "Deleted." },
-  { "do": "wait-for", "role": "button", "name": "Undo" },
+  { "do": "click", "role": "link", "name": "browser" },
+  { "do": "click", "role": "button", "name": "More for browser", "exact": true },
+  { "do": "click", "role": "menuitem", "name": "Delete", "exact": true },
+  { "do": "wait-for", "role": "button", "name": "Undo", "exact": true },
   { "do": "expect-no-text", "text": "This can’t be undone." },
   { "do": "shot", "out": "connected-apps/delete-undo.png" },
   { "do": "aria", "out": "connected-apps/delete-undo.yml" },
-  { "do": "click", "role": "button", "name": "Undo" },
-  { "do": "wait-for", "role": "article", "name": "browser", "exact": true }
+  { "do": "click", "role": "button", "name": "Undo", "exact": true },
+  { "do": "wait-for", "role": "link", "name": "browser" }
 ]

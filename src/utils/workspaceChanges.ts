@@ -104,6 +104,27 @@ export class ToldMap<Value> extends Map<string, Value> {
   }
 }
 
+/** The same for a set. */
+export class ToldSet extends Set<string> {
+  constructor(private readonly topic: ChangeTopic) {
+    super();
+  }
+
+  add(key: string): this {
+    if (!this.has(key)) {
+      super.add(key);
+      tellChange(this.topic);
+    }
+    return this;
+  }
+
+  delete(key: string): boolean {
+    const deleted = super.delete(key);
+    if (deleted) tellChange(this.topic);
+    return deleted;
+  }
+}
+
 /** Calls `follower` with each part of the current workspace that changes, until the returned function is called. */
 export function followWorkspaceChanges(follower: Follower): () => void {
   const { followers, changedAt } = changes();

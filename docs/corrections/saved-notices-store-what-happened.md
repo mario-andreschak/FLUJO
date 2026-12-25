@@ -17,5 +17,5 @@ Enforced by:
 - `__tests__/flow/problemReportTickets.test.ts`
 - `__tests__/flow/kvStore.test.ts`
 - `__tests__/frontend/components/TicketCard.test.tsx`
-- `__tests__/frontend/components/MCPCapabilitiesManager.test.tsx`
+- `__tests__/frontend/components/AppsPage/refusedApp.test.tsx`
 - `ticketEventText` in `src/frontend/utils/ticketText.ts`
