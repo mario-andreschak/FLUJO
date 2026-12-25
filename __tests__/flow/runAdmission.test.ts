@@ -14,6 +14,7 @@ import {
   isFlowRunPressureError,
   onRunSlotsFull,
   recheckFlowRunAdmission,
+  withClaimedFlowRunAdmission,
   withFlowRunAdmission,
   type FlowRunAdmissionInput,
   type FlowRunAdmissionPermit,
@@ -333,10 +334,10 @@ it('does not release live work merely because its AbortSignal was cancelled', as
 });
 
 it('lets a helper wait for a place of its own and share its parent\'s when none becomes free', async () => {
-  process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS = '1';
+  process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS = '2';
   jest.useFakeTimers();
   const input = { conversationId: 'parent' };
-  const permit = acquire(input);
+  const permit = acquire(input), other = acquire({ conversationId: 'other' });
   await withFlowRunAdmission(permit, async () => {
     expect(await claim(input)).toBe(permit);
     let started = false;
@@ -345,10 +346,30 @@ it('lets a helper wait for a place of its own and share its parent\'s when none 
     expect(started).toBe(false);
     await jest.advanceTimersByTimeAsync(20_000);
     expect(started).toBe(true);
-    expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(2);
+    expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(3);
     (await child).release();
+    other.release();
     expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(1);
   });
+});
+
+it('lets a helper of a helper share its place without a wait when every run waits for its helpers', async () => {
+  process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS = '1';
+  jest.useFakeTimers();
+  const start = <T,>(conversationId: string, work: () => Promise<T>) => withClaimedFlowRunAdmission({ conversationId }, work);
+  let deepest = 0;
+  const work = start('parent', () => start('child', async () => {
+    const [first, second] = ['first', 'second'].map(name => start(name, async () => {
+      deepest = Math.max(deepest, getFlowRunAdmissionDiagnostics().activeRuns);
+      await new Promise(resolve => setTimeout(resolve, 1_000));
+    }));
+    await first;
+    await second;
+  }));
+  await jest.advanceTimersByTimeAsync(5_000);
+  await work;
+  expect(deepest).toBe(3);
+  expect(getFlowRunAdmissionDiagnostics()).toMatchObject({ activeRuns: 0, waitingRuns: 0 });
 });
 
 it('lets the helpers of one parent share its place one after the other, however many there are', async () => {
