@@ -117,6 +117,7 @@ it('shows how much of a large file is there, and stops sending when it is closed
   const part = 16 * 1024 ** 2;
   fetchMock.mockImplementationOnce(() => respond(200, { received: part })).mockImplementationOnce(() => new Promise(() => {}));
   const { unmount } = render(<I18nProvider><BundlePage bundle={large} onAdded={onAdded} /></I18nProvider>);
+  expect(screen.getByText('Looking at large.mcpb…')).toBeInTheDocument();
   expect(await screen.findByText('large.mcpb is on its way to FLUJO: 40%')).toBeInTheDocument();
   expect(screen.getByRole('progressbar', { name: 'How much of the file FLUJO has' })).toHaveAttribute('aria-valuenow', '40');
   const { signal } = fetchMock.mock.calls[1][1] as { signal: AbortSignal };
