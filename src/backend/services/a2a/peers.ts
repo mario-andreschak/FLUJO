@@ -6,6 +6,8 @@ import { StorageKey } from '@/shared/types/storage';
 import { A2A_MODEL_PROVIDER } from '@/shared/a2aModels';
 import { modelService } from '@/backend/services/model';
 import { encryptApiKey, resolveAndDecryptApiKey } from '@/backend/services/model/encryption';
+import { discardTrashItem, putInTrash } from '@/backend/services/trash';
+import type { TrashEntry } from '@/shared/types/trash';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { agentAddress, discoverA2AAgentCard, type CardOptions } from './agentCard';
 import { invokeA2AEndpoint, METHOD_NOT_FOUND, type A2ACallOptions } from './client';
@@ -184,18 +186,39 @@ export async function getA2APeer(peerId: string): Promise<A2APeerView | null> {
   return record ? viewOf(record, await modelService.loadModels()) : null;
 }
 
+function moveToTrash(peerId: string): Promise<TrashEntry | null> {
+  return runInWriteChain(StorageKey.A2A_AGENTS, async () => {
+    const agents = await loadAgents();
+    if (!Object.hasOwn(agents, peerId)) return null;
+    const { [peerId]: agent, ...others } = agents;
+    const entry = await putInTrash({ kind: 'outside-agent', itemId: peerId, label: agent.name, payload: agent });
+    try {
+      await saveItem(StorageKey.A2A_AGENTS, others);
+    } catch (error) {
+      await discardTrashItem(entry.id);
+      throw error;
+    }
+    return entry;
+  });
+}
+
 /**
- * Removes an agent at once and then the AIs made for it. An answer that is being written goes on. Answers the names of
- * AIs that stay because something else still needs them, or null when there is no such agent.
+ * Puts an agent in the trash at once, and then the AIs made for it, which come back with it. An answer that is being
+ * written goes on. Answers the names of AIs that could not be deleted, or null when there is no such agent.
  */
-export async function deleteA2APeer(peerId: string): Promise<{ modelsLeft: string[] } | null> {
-  const removed = await changeAgents((agents) => Object.hasOwn(agents, peerId) && delete agents[peerId]);
-  if (!removed) return null;
+export async function deleteA2APeer(peerId: string): Promise<{ trashId: string; modelsLeft: string[] } | null> {
+  const entry = await moveToTrash(peerId);
+  if (!entry) return null;
   const modelsLeft: string[] = [];
   for (const model of (await modelService.loadModels()).filter((item) => item.a2a?.peerId === peerId)) {
-    if (!(await modelService.deleteModel(model.id)).success) modelsLeft.push(model.displayName ?? model.name);
+    if (!(await modelService.deleteModel(model.id, entry.id)).success) modelsLeft.push(model.displayName ?? model.name);
   }
-  return { modelsLeft };
+  return { trashId: entry.id, modelsLeft };
+}
+
+/** Connects a deleted agent again, with its access key. One that has the same id by now stays as it is. */
+export async function restoreA2APeer(agent: StoredA2APeerRecord): Promise<void> {
+  await changeAgents((agents) => { agents[agent.id] ??= agent; });
 }
 
 /** Whether the program of a connected agent answers at all now; any answer counts. */
