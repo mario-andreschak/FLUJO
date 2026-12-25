@@ -1,13 +1,10 @@
 /**
- * Where MCP bundles live and how their folders are replaced and removed (#1230).
+ * Where MCP bundles live and how their folders are removed (#1230).
  *
- * Each bundle gets `mcp-servers/mcpb/<server name>` in the selected workspace,
- * or `<server name>-2` and so on while a deleted app still needs that folder.
- * An install unpacks into a `.staging-…` folder next to it and an upgrade moves
- * the old folder to `.old-…` before swapping, so a failed step never leaves a
- * half-written server. Leftover `.staging-…`/`.old-…` folders (a crash, or a
- * file Windows kept busy) are removed by the next install or uninstall after
- * {@link LEFTOVER_AGE_MS}; nothing needs a restart.
+ * Each version of a bundle gets a folder of its own in `mcp-servers/mcpb` in
+ * the selected workspace. One that Windows keeps busy is renamed to `.old-…`
+ * and removed by the next removal after {@link LEFTOVER_AGE_MS}; nothing needs
+ * a restart. `.staging-…` folders are from earlier versions of FLUJO.
  *
  * This module must not import the MCP service: the service calls
  * {@link removeMcpbServerFiles} once nothing needs a deleted bundle server.
@@ -18,7 +15,6 @@ import { randomUUID } from 'crypto';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { createLogger } from '@/utils/logger';
-import type { MCPServerConfig } from '@/shared/types/mcp';
 
 const log = createLogger('backend/services/mcp/mcpb/files');
 
@@ -37,16 +33,6 @@ export function mcpbInstallDir(serverName: string): string {
 export function isMcpbServerDir(target: string): boolean {
   const relative = path.relative(mcpbRoot(), path.resolve(target));
   return Boolean(relative) && !relative.startsWith('..') && !path.isAbsolute(relative) && !relative.includes(path.sep);
-}
-
-/** Folders an install in this process is still working in; the sweep leaves them alone. */
-const foldersInUse = new Set<string>();
-
-/** A new `.staging-…`/`.old-…` folder name, kept from the sweep until `release` runs. */
-export function siblingDir(prefix: (typeof LEFTOVER_PREFIXES)[number], serverName: string): { dir: string; release: () => void } {
-  const dir = path.join(mcpbRoot(), `${prefix}${serverName}-${randomUUID()}`);
-  foldersInUse.add(dir);
-  return { dir, release: () => { foldersInUse.delete(dir); } };
 }
 
 export async function removeTree(target: string): Promise<void> {
@@ -76,7 +62,6 @@ export async function sweepMcpbLeftovers(now: number = Date.now()): Promise<void
   }
   await Promise.all(names.filter((name) => LEFTOVER_PREFIXES.some((prefix) => name.startsWith(prefix))).map(async (name) => {
     const target = path.join(mcpbRoot(), name);
-    if (foldersInUse.has(target)) return;
     try {
       const stats = await fs.stat(target);
       if (now - stats.mtimeMs >= LEFTOVER_AGE_MS) await removeTree(target);
@@ -86,21 +71,16 @@ export async function sweepMcpbLeftovers(now: number = Date.now()): Promise<void
   }));
 }
 
-/**
- * Delete the files of a bundle server that was just removed. A folder Windows
- * keeps busy is renamed to `.old-…` so the next sweep finishes the job. Never throws.
- */
-export async function removeMcpbServerFiles(config: Pick<MCPServerConfig, 'name' | 'rootPath' | 'source'> | undefined): Promise<void> {
-  if (!config || config.source?.type !== 'mcpb' || typeof config.rootPath !== 'string' || !isMcpbServerDir(config.rootPath)) return;
-  const target = path.resolve(config.rootPath);
+/** Delete a folder FLUJO made for a bundle. Never throws. */
+export async function removeMcpbServerFiles(folder: string): Promise<void> {
+  if (!isMcpbServerDir(folder)) return;
+  const target = path.resolve(folder);
   try {
     await removeTree(target);
   } catch (error) {
-    log.warn(`Could not remove the files of ${config.name} now; they are removed later.`, error);
-    const leftover = siblingDir('.old-', path.basename(target));
-    leftover.release();
-    await moveDir(target, leftover.dir)
-      .catch((renameError: unknown) => log.warn(`The folder of ${config.name} is still in use: ${target}`, renameError));
+    log.warn(`Could not remove ${target} now; it is removed later.`, error);
+    await moveDir(target, path.join(mcpbRoot(), `.old-${path.basename(target)}-${randomUUID()}`))
+      .catch((renameError: unknown) => log.warn(`The folder is still in use: ${target}`, renameError));
   }
   await sweepMcpbLeftovers();
 }

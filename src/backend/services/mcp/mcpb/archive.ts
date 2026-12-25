@@ -1,72 +1,43 @@
 /**
- * Opening and unpacking an MCP bundle file (#1230) without trusting it.
+ * Opening and unpacking an MCP bundle file (#1230) without trusting it. The
+ * file is read from the disk piece by piece, so its size does not matter.
  *
  * - Every name in the zip is checked before anything is written: no absolute
  *   paths, no `..`, no drive letters, no names Windows cannot store. A bad
  *   name refuses the whole bundle ("zip slip").
- * - Sizes are checked twice: the sizes the zip claims (before unpacking) and
- *   the bytes that really come out (while unpacking). A file that grows past
- *   the size it claims stops the unpacking at once, so a zip bomb stops early.
+ * - What the zip says it unpacks to must fit on the disk, and unpacking stops
+ *   at the first byte a file has more than that, so an archive that blows up
+ *   ends early.
  * - Files are streamed to disk, a few at a time, and never executed here.
- *
- * Limits: the upload passes FLUJO's request proxy, which keeps at most
- * `proxyClientMaxBodySize` (next.config.mjs) of a request body, and the whole
- * file sits in memory while it is read, so the file limit follows the smaller
- * of that and the computer's memory. The unpacked limit is disk space and
- * scales with memory too. A bundle that is too big is refused with its size and
- * the limit; nothing stays blocked, so the next file can be tried at once.
  */
-import os from 'os';
 import path from 'path';
 import fs from 'fs/promises';
 import { createWriteStream } from 'fs';
 import { createHash } from 'crypto';
-import { Transform } from 'stream';
+import { text } from 'stream/consumers';
 import { pipeline } from 'stream/promises';
-import JSZip from 'jszip';
+import { openZipInput } from '@/backend/utils/zip/zipFile';
+import { readZipMembers, ZipFormatError, zipMemberChunks, type StoredZipMember, type ZipInput } from '@/backend/utils/zip/zipReader';
 import type { McpbSignature } from '@/shared/types/mcp/mcpb';
 import { McpbError } from './manifest';
-import { checkMcpbSignature, feedInChunks, splitMcpbSignature } from './signature';
+import { checkMcpbSignature, signatureProblemText, splitMcpbSignature } from './signature';
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
 const WRITE_CONCURRENCY = 8;
+const MANIFEST_BYTES = 4 * MIB;
+const LEFT_FREE_BYTES = 64 * MIB;
 
-export interface McpbLimits {
-  /** Largest bundle file accepted. */
-  bundleBytes: number;
-  /** Largest total size after unpacking. */
-  unpackedBytes: number;
-  /** Most files in one bundle. */
-  entries: number;
-  /** Largest manifest.json. */
-  manifestBytes: number;
-}
-
-/** Must stay below `proxyClientMaxBodySize` in next.config.mjs (checked by a test). */
-export const MCPB_UPLOAD_CEILING_BYTES = 99 * MIB;
-
-/**
- * File: 1/32 of the memory, at least 32 MB, at most {@link MCPB_UPLOAD_CEILING_BYTES}.
- * Unpacked: 1/4 of the memory, between 1 GB and 8 GB.
- */
-export function mcpbLimits(totalMemory: number = os.totalmem()): McpbLimits {
-  const bundleBytes = Math.min(MCPB_UPLOAD_CEILING_BYTES, Math.max(32 * MIB, Math.floor(totalMemory / 32)));
-  const unpackedBytes = Math.min(8 * GIB, Math.max(GIB, Math.floor(totalMemory / 4)));
-  return { bundleBytes, unpackedBytes, entries: 200_000, manifestBytes: 4 * MIB };
-}
-
-export function formatBytes(bytes: number): string {
+function formatBytes(bytes: number): string {
   if (bytes >= GIB) return `${(bytes / GIB).toFixed(1)} GB`;
   if (bytes >= MIB) return `${(bytes / MIB).toFixed(1)} MB`;
   if (bytes >= 1024) return `${Math.ceil(bytes / 1024)} KB`;
   return `${bytes} bytes`;
 }
 
-/** SHA-256 of the whole file, in chunks so a big bundle never stalls the app. */
-export async function digestBytes(bytes: Buffer): Promise<string> {
+async function digestOf(file: ZipInput): Promise<string> {
   const hash = createHash('sha256');
-  await feedInChunks([bytes], (chunk) => hash.update(chunk));
+  for await (const bytes of file.range(0, file.size)) hash.update(bytes);
   return hash.digest('hex');
 }
 
@@ -92,115 +63,83 @@ export function checkEntryPath(name: string): string {
   return segments.join('/');
 }
 
-export interface McpbArchiveEntry {
+export interface McpbFile {
   path: string;
-  /** The size the zip claims; undefined when JSZip does not expose it. */
-  declaredBytes?: number;
   executable: boolean;
-  object: JSZip.JSZipObject;
+  member: StoredZipMember;
 }
 
-export interface OpenedMcpbArchive {
-  digest: string;
-  packedBytes: number;
-  signature: McpbSignature;
+export interface McpbContents {
   manifestText: string;
-  entries: McpbArchiveEntry[];
+  entries: McpbFile[];
   files: ReadonlySet<string>;
   unpackedBytes: number;
 }
 
-function declaredSize(object: JSZip.JSZipObject): number | undefined {
-  const data: unknown = Reflect.get(object, '_data');
-  const size = data && typeof data === 'object' ? Reflect.get(data, 'uncompressedSize') : undefined;
-  return typeof size === 'number' && Number.isFinite(size) && size >= 0 ? size : undefined;
-}
-
-function unixMode(object: JSZip.JSZipObject): number | undefined {
-  const raw = object.unixPermissions;
-  const mode = typeof raw === 'string' ? Number.parseInt(raw, 8) : raw;
-  return typeof mode === 'number' && Number.isFinite(mode) ? mode : undefined;
+export interface OpenedMcpbArchive extends McpbContents {
+  digest: string;
+  packedBytes: number;
+  signature: McpbSignature;
 }
 
 const SYMLINK_TYPE = 0o120000;
 const FILE_TYPE_MASK = 0o170000;
 
-async function loadZip(bytes: Buffer, content: Buffer): Promise<JSZip> {
-  const notZip = () => new McpbError('This file is not an MCP bundle: it is not a readable zip file.', 'not-a-bundle');
+/** Newer `mcpb sign` versions make the signature a part of the zip, older ones leave it behind the zip. */
+async function membersOf(file: ZipInput, contentLength: number): Promise<StoredZipMember[]> {
   try {
-    return await JSZip.loadAsync(bytes, { checkCRC32: false, createFolders: false });
-  } catch {
-    if (content === bytes) throw notZip();
-  }
-  try {
-    return await JSZip.loadAsync(content, { checkCRC32: false, createFolders: false });
-  } catch {
-    throw notZip();
+    return await readZipMembers(file).catch((error: unknown) => {
+      if (contentLength === file.size) throw error;
+      return readZipMembers({ ...file, size: contentLength });
+    });
+  } catch (error) {
+    if (!(error instanceof ZipFormatError)) throw error;
+    throw new McpbError('This file is not an MCP bundle: it is not a readable zip file.', 'not-a-bundle');
   }
 }
 
-/** Read the zip's table of contents, manifest.json and signature. Nothing is written. */
-export async function openMcpbArchive(bytes: Buffer, limits: McpbLimits = mcpbLimits()): Promise<OpenedMcpbArchive> {
-  if (bytes.length > limits.bundleBytes) {
-    throw new McpbError(
-      `This bundle is ${formatBytes(bytes.length)}. FLUJO accepts bundles up to ${formatBytes(limits.bundleBytes)} on this computer.`,
-      'too-large',
-      413,
-    );
-  }
-  if (bytes.length < 22 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
-    throw new McpbError('This file is not an MCP bundle: it is not a zip file.', 'not-a-bundle');
-  }
-  const split = splitMcpbSignature(bytes);
-  const [digest, zip, signature] = await Promise.all([
-    digestBytes(bytes),
-    loadZip(bytes, split.content),
-    checkMcpbSignature(bytes, split),
-  ]);
-
-  const entries: McpbArchiveEntry[] = [];
-  const files = new Set<string>();
-  let unpackedBytes = 0;
-  let manifestObject: JSZip.JSZipObject | undefined;
-  for (const object of Object.values(zip.files)) {
-    const entryPath = checkEntryPath(object.unsafeOriginalName ?? object.name);
-    if (object.dir) continue;
-    const mode = unixMode(object);
-    if (mode !== undefined && (mode & FILE_TYPE_MASK) === SYMLINK_TYPE) continue;
-    if (entries.length >= limits.entries) {
-      throw new McpbError(`This bundle holds more than ${limits.entries.toLocaleString('en-US')} files, more than FLUJO unpacks.`, 'too-large', 413);
-    }
-    const declaredBytes = declaredSize(object);
-    unpackedBytes += declaredBytes ?? 0;
-    entries.push({
-      path: entryPath,
-      ...(declaredBytes !== undefined ? { declaredBytes } : {}),
-      executable: mode !== undefined && (mode & 0o111) !== 0,
-      object,
-    });
-    files.add(entryPath);
-    if (entryPath === 'manifest.json') manifestObject = object;
-  }
-  if (unpackedBytes > limits.unpackedBytes) {
-    throw new McpbError(
-      `This bundle unpacks to ${formatBytes(unpackedBytes)}. FLUJO unpacks at most ${formatBytes(limits.unpackedBytes)} on this computer.`,
-      'too-large',
-      413,
-    );
-  }
-  if (!manifestObject) {
-    throw new McpbError('This file has no manifest.json at its top level, so it is not an MCP bundle.', 'not-a-bundle');
-  }
-  if ((declaredSize(manifestObject) ?? 0) > limits.manifestBytes) {
-    throw new McpbError('The bundle’s manifest.json is too large to be real.', 'invalid-manifest');
-  }
-  let manifestText: string;
+async function manifestTextOf(file: ZipInput, member: StoredZipMember | undefined): Promise<string> {
+  if (!member) throw new McpbError('This file has no manifest.json at its top level, so it is not an MCP bundle.', 'not-a-bundle');
+  if (member.size > MANIFEST_BYTES) throw new McpbError('The bundle’s manifest.json is too large to be real.', 'invalid-manifest');
   try {
-    manifestText = await manifestObject.async('string');
-  } catch {
+    return await text(zipMemberChunks(file, member));
+  } catch (error) {
+    if (!(error instanceof ZipFormatError)) throw error;
     throw new McpbError('The bundle’s manifest.json cannot be read; the file may be damaged.', 'not-a-bundle');
   }
-  return { digest, packedBytes: bytes.length, signature, manifestText, entries, files, unpackedBytes };
+}
+
+/** Read the zip's table of contents and manifest.json. Nothing is written. */
+async function readContents(file: ZipInput, contentLength: number): Promise<McpbContents> {
+  const entries: McpbFile[] = [];
+  for (const member of await membersOf(file, contentLength)) {
+    const entryPath = checkEntryPath(member.name);
+    if (member.directory || (member.mode & FILE_TYPE_MASK) === SYMLINK_TYPE) continue;
+    entries.push({ path: entryPath, executable: (member.mode & 0o111) !== 0, member });
+  }
+  return {
+    entries,
+    manifestText: await manifestTextOf(file, entries.find((entry) => entry.path === 'manifest.json')?.member),
+    files: new Set(entries.map((entry) => entry.path)),
+    unpackedBytes: entries.reduce((sum, { member }) => sum + member.size, 0),
+  };
+}
+
+/** Read what is in a bundle, and who signed it. Nothing is written. */
+export async function openMcpbArchive(filename: string): Promise<OpenedMcpbArchive> {
+  const file = await openZipInput(filename);
+  try {
+    if (file.size < 22 || (await file.read(0, 2)).toString('latin1') !== 'PK') {
+      throw new McpbError('This file is not an MCP bundle: it is not a zip file.', 'not-a-bundle');
+    }
+    const split = await splitMcpbSignature(file);
+    if (split.damaged) throw new McpbError(`This file is not complete. ${signatureProblemText({ status: 'invalid', problem: 'damaged' })}`, 'invalid-signature');
+    const contents = await readContents(file, split.contentLength);
+    const [digest, signature] = await Promise.all([digestOf(file), checkMcpbSignature(file, split)]);
+    return { ...contents, digest, packedBytes: file.size, signature };
+  } finally {
+    await file.close();
+  }
 }
 
 /** Free space where the bundle goes, or undefined when the system cannot tell. */
@@ -215,8 +154,7 @@ async function freeBytes(directory: string): Promise<number | undefined> {
 
 export async function assertFreeSpace(directory: string, neededBytes: number): Promise<void> {
   const available = await freeBytes(directory);
-  const margin = 64 * MIB;
-  if (available !== undefined && available < neededBytes + margin) {
+  if (available !== undefined && available < neededBytes + LEFT_FREE_BYTES) {
     throw new McpbError(
       `Not enough free disk space: the bundle needs about ${formatBytes(neededBytes)}, and ${formatBytes(available)} is free.`,
       'disk-full',
@@ -225,74 +163,54 @@ export async function assertFreeSpace(directory: string, neededBytes: number): P
   }
 }
 
-/**
- * Write every file into `targetDir`, which must be new and empty. Counts the
- * real bytes as they come out and stops when they pass the limit.
- */
-export async function unpackMcpbArchive(
-  archive: OpenedMcpbArchive,
-  targetDir: string,
-  limits: McpbLimits = mcpbLimits(),
-): Promise<void> {
-  await fs.mkdir(targetDir, { recursive: true });
+function placeOf(entry: McpbFile, root: string): string {
+  const target = path.resolve(root, ...entry.path.split('/'));
+  const relative = path.relative(root, target);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+    throw new McpbError(`This bundle tries to put a file outside its own folder ("${entry.path}"). FLUJO will not install it.`, 'unsafe-path');
+  }
+  return target;
+}
+
+async function writeEntry(file: ZipInput, entry: McpbFile, target: string, signal: AbortSignal): Promise<void> {
+  const mode = process.platform === 'win32' ? undefined : entry.executable ? 0o755 : 0o644;
+  try {
+    await pipeline(zipMemberChunks(file, entry.member), createWriteStream(target, { flags: 'wx', ...(mode ? { mode } : {}) }), { signal });
+  } catch (error) {
+    if (error instanceof ZipFormatError) {
+      throw new McpbError(`"${entry.path}" in this bundle is not what the bundle says. The file is damaged or unsafe; FLUJO stopped unpacking it.`, 'unsafe-path');
+    }
+    const code = error && typeof error === 'object' ? Reflect.get(error, 'code') : undefined;
+    if (code === 'EEXIST' || code === 'ENOTDIR' || code === 'EISDIR') {
+      throw new McpbError(`This bundle lists "${entry.path}" twice, or as both a file and a folder. FLUJO will not install it.`, 'unsafe-path');
+    }
+    if (code === 'ENOSPC') throw new McpbError('The disk ran out of space while unpacking the bundle.', 'disk-full', 507);
+    throw error;
+  }
+}
+
+/** Write every file of a bundle into `targetDir`, which must be new. */
+export async function unpackMcpbArchive(filename: string, targetDir: string, signal?: AbortSignal): Promise<void> {
   const root = path.resolve(targetDir);
-  const madeDirectories = new Set<string>([root]);
-  let written = 0;
-  const tooLarge = () => new McpbError(
-    `This bundle unpacks to more than ${formatBytes(limits.unpackedBytes)}, more than it claims. FLUJO stopped unpacking it.`,
-    'too-large',
-    413,
-  );
-
-  const writeEntry = async (entry: McpbArchiveEntry): Promise<void> => {
-    const target = path.resolve(root, ...entry.path.split('/'));
-    const relative = path.relative(root, target);
-    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
-      throw new McpbError(`This bundle tries to put a file outside its own folder ("${entry.path}"). FLUJO will not install it.`, 'unsafe-path');
-    }
-    const directory = path.dirname(target);
-    if (!madeDirectories.has(directory)) {
-      await fs.mkdir(directory, { recursive: true });
-      madeDirectories.add(directory);
-    }
-    let entryWritten = 0;
-    const counter = new Transform({
-      transform(chunk: Buffer, _encoding, callback) {
-        written += chunk.length;
-        entryWritten += chunk.length;
-        if (written > limits.unpackedBytes) callback(tooLarge());
-        else if (entry.declaredBytes !== undefined && entryWritten > entry.declaredBytes) {
-          callback(new McpbError(`"${entry.path}" in this bundle is bigger than the bundle says. The file is damaged or unsafe; FLUJO stopped unpacking it.`, 'unsafe-path'));
-        } else callback(null, chunk);
-      },
-    });
-    const mode = process.platform === 'win32' ? undefined : entry.executable ? 0o755 : 0o644;
-    try {
-      await pipeline(entry.object.nodeStream('nodebuffer'), counter, createWriteStream(target, { flags: 'wx', ...(mode ? { mode } : {}) }));
-    } catch (error) {
-      if (error instanceof McpbError) throw error;
-      const code = error && typeof error === 'object' ? Reflect.get(error, 'code') : undefined;
-      if (code === 'EEXIST' || code === 'ENOTDIR' || code === 'EISDIR') {
-        throw new McpbError(`This bundle lists "${entry.path}" twice, or as both a file and a folder. FLUJO will not install it.`, 'unsafe-path');
+  const file = await openZipInput(filename);
+  try {
+    const { entries, unpackedBytes } = await readContents(file, (await splitMcpbSignature(file)).contentLength);
+    await fs.mkdir(root, { recursive: true });
+    await assertFreeSpace(root, unpackedBytes);
+    for (const folder of new Set(entries.map((entry) => path.dirname(placeOf(entry, root))))) await fs.mkdir(folder, { recursive: true });
+    const failed = new AbortController();
+    const ending = AbortSignal.any([failed.signal, ...(signal ? [signal] : [])]);
+    const queue = entries.values();
+    const worker = async (): Promise<void> => {
+      for (const entry of queue) {
+        ending.throwIfAborted();
+        await writeEntry(file, entry, placeOf(entry, root), ending);
       }
-      if (code === 'ENOSPC') throw new McpbError('The disk ran out of space while unpacking the bundle.', 'disk-full', 507);
-      throw error;
-    }
-  };
-
-  const queue = [...archive.entries];
-  const worker = async (): Promise<void> => {
-    for (let entry = queue.shift(); entry; entry = queue.shift()) {
-      try {
-        await writeEntry(entry);
-      } catch (error) {
-        queue.length = 0;
-        throw error;
-      }
-    }
-  };
-  const workers = Array.from({ length: Math.min(WRITE_CONCURRENCY, queue.length) }, worker);
-  const results = await Promise.allSettled(workers);
-  const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
-  if (failure) throw failure.reason;
+    };
+    await Promise.all(Array.from({ length: WRITE_CONCURRENCY }, () => worker().catch((error: unknown) => failed.abort(error))));
+    signal?.throwIfAborted();
+    failed.signal.throwIfAborted();
+  } finally {
+    await file.close();
+  }
 }

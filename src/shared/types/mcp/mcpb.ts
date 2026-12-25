@@ -122,10 +122,7 @@ export interface McpbReview {
 }
 
 export interface McpbInstallResult {
-  installed: true;
   serverName: string;
-  upgraded: boolean;
-  version: string;
 }
 
 /** What the bundles route answers on failure. `code` lets the browser pick its words. */
@@ -140,7 +137,6 @@ export type McpbErrorCode =
   | 'not-a-bundle'
   | 'invalid-manifest'
   | 'unsafe-path'
-  | 'too-large'
   | 'disk-full'
   | 'wrong-platform'
   | 'unsupported-command'
@@ -149,6 +145,5 @@ export type McpbErrorCode =
   | 'invalid-name'
   | 'missing-config'
   | 'invalid-config'
-  | 'in-use'
   | 'host-install-blocked'
   | 'invalid-signature';

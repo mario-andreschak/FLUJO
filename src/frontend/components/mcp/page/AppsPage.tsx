@@ -35,6 +35,7 @@ import { useAppDeletion } from './useAppDeletion';
 import { useAppLine } from './useAppLine';
 import { useApps } from './useApps';
 import { useFileDrop } from './useFileDrop';
+import { useWaitingBundles } from './useWaitingBundles';
 
 const reasonOf = (error: unknown) => error instanceof Error ? error.message : '';
 
@@ -62,7 +63,7 @@ export default function AppsPage() {
   const [savedView, setView] = useUiPreference<AppView>('flujo-ui:apps:view', 'folders');
   const view = APP_VIEWS.includes(savedView) ? savedView : 'folders';
   const [chosen, setChosen] = useState<ReadonlySet<string>>();
-  const [bundles, setBundles] = useState<readonly File[]>([]);
+  const { bundle, addBundles, forgetBundle } = useWaitingBundles();
   const [failed, setFailed] = useState<{ text: string; reason: string }>();
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   const [isComputerOpen, setIsComputerOpen] = useState(false);
@@ -103,11 +104,10 @@ export default function AppsPage() {
     await adding.add(found.apps, found.skipped).catch((error: unknown) => setFailed({ text: t('apps.add.failed'), reason: reasonOf(error) }));
   };
   const takeFiles = async (files: readonly File[]) => {
-    setBundles(waiting => [...waiting, ...files.filter(({ name }) => isMcpbFileName(name))]);
+    addBundles(files.filter(({ name }) => isMcpbFileName(name)));
     for (const file of files) if (!isMcpbFileName(file.name)) await takeFile(file);
   };
   const isFileOver = useFileDrop(files => void takeFiles(files));
-  const forgetBundle = () => setBundles(([, ...waiting]) => waiting);
 
   const restart = async (name: string) => {
     const reason = await store.restart(name);
@@ -281,10 +281,10 @@ export default function AppsPage() {
         )}
       </Box>
       <AddAppSheet
-        at={bundles[0] ?? address.addPage}
-        onClose={bundles.length ? forgetBundle : address.closeAdd}
+        at={bundle ?? address.addPage}
+        onClose={bundle ? () => forgetBundle(bundle) : address.closeAdd}
         onAdd={adding.add}
-        onAdded={async name => { await load(); forgetBundle(); address.openApp(name); }}
+        onAdded={async name => { await load(); if (bundle) forgetBundle(bundle); address.openApp(name); }}
         onOpen={address.openApp}
       />
       <Sheet open={isComputerOpen} title={t('apps.computer')} onClose={() => setIsComputerOpen(false)}><ComputerPermissions /></Sheet>
