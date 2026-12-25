@@ -54,6 +54,8 @@ describe('what an update takes over', () => {
     const moved = { ...before, baseUrl: 'https://b.example' };
     expect(takeOver(before, moved, { ...before, name: 'mine' }, together)).toMatchObject({ settings: { name: 'mine', baseUrl: 'https://b.example' }, stays: [] });
     expect(takeOver(before, moved, { ...before, name: 'mine' }, { ...together, asOne: true })).toEqual({ settings: {}, kept: [{ path: ['name'] }], stays: ['name', 'baseUrl'] });
+    expect(takeOver(before, { ...before, window: 3 }, { ...before, name: 'mine' }, together)).toMatchObject({ settings: { name: 'mine' }, kept: [], stays: [] });
+    expect(takeOver(before, { ...before, window: 3 }, { ...before, name: 'mine' }, together).settings).not.toHaveProperty('window');
     expect(takeOver(before, now, before, { ...together, asOne: true })).toEqual({ settings: now, kept: [], stays: [] });
   });
 
