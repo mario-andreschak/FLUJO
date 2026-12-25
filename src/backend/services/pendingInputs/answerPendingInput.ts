@@ -106,9 +106,10 @@ function answerLive(chats: string[], inputId: string, answer: PersonAnswer): boo
  */
 function runnableCall(state: SharedState, call: OpenAI.ChatCompletionMessageFunctionToolCall): OpenAI.ChatCompletionMessageFunctionToolCall | undefined {
   const tools = state.toolNameMap ?? {};
-  if (tools[call.function.name] || state.staticHold?.toolCallId === call.id) return call;
-  const clean = (name: string) => name.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const names = Object.keys(tools).filter((name) => `${clean(tools[name].server)}__${clean(tools[name].tool)}` === call.function.name);
+  const { name } = call.function;
+  if (tools[name] || state.offeredToolNames?.includes(name) || state.staticHold?.toolCallId === call.id) return call;
+  const clean = (text: string) => text.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const names = Object.keys(tools).filter((known) => `${clean(tools[known].server)}__${clean(tools[known].tool)}` === name);
   return names.length === 1 ? { ...call, function: { ...call.function, name: names[0] } } : undefined;
 }
 

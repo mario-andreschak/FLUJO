@@ -278,6 +278,14 @@ describe('chat slash commands (#1225)', () => {
         .toBe('The agent starts on it once the current reply is done, and keeps going until it says the goal is met.');
     });
 
+    it('says the agent starts now when the goal is what it answers', async () => {
+      const { host } = setup({ ...flowChat, isAnsweringGoal: true }, {
+        setChatGoal: jest.fn(async () => ({ goal: chatGoal(), running: true })),
+      });
+      expect((await host.run('goal', 'Ship the release notes'))?.lines?.[0])
+        .toBe('The agent starts now and keeps going until it says the goal is met.');
+    });
+
     it('shows the goal, where it stands and what to do next', async () => {
       const none = setup(flowChat);
       expect(await none.host.run('goal', '')).toEqual({

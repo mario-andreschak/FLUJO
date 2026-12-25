@@ -2,7 +2,7 @@
 
 import { CutText, QuietButton, Raw } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { stepLineOf } from '@/shared/utils/stepLineOf';
+import { sayStep, stepLineOf } from '@/shared/utils/stepLineOf';
 import { useChatStore } from '../../store/react';
 import { useCostWords } from '../Cost';
 import { Buttons, EarlierWork, Fold, Mark, Quiet, Took, Trouble, Waiting } from '../pieces';
@@ -40,14 +40,14 @@ function HelperWork({ chatId, name, ...rest }: TreeProps & { chatId: string; nam
 function Step({ step, ...rest }: TreeProps & { step: WorkStep }) {
   const { t } = useI18n();
   const folder = useChatStore(state => state.chats.get(rest.openedChatId)?.setup?.folder?.path);
-  const { key, values } = stepLineOf({ ...step, helperName: step.helpers[0]?.name }, folder);
+  const sentence = stepLineOf({ ...step, helperName: step.helpers[0]?.name }, folder);
   return (
     <li>
       <Fold
         title={(
           <>
             <Mark state={step.state} />
-            <CutText className={styles.line}>{t(key, values)}</CutText>
+            <CutText className={styles.line}>{sayStep(sentence, t, step.state === 'working')}</CutText>
             <Took from={step.startedAt} to={step.state === 'working' ? undefined : step.endedAt ?? step.startedAt} />
           </>
         )}

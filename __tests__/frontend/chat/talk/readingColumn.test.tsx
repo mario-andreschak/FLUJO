@@ -170,7 +170,7 @@ describe('ReadingColumn', () => {
       helpers: new Map([['h', [asks('1'), calls('2', 'x', 'bash__run', { command: 'npm test' })]]]),
       unfolded: new Set(['step:a']),
     });
-    const step = screen.getByText('Ran npm test').closest('li')!;
+    const step = screen.getByText('Running npm test').closest('li')!;
     expect(within(step).getByText('still working')).toBeTruthy();
     expect(screen.queryByText('stopped')).toBeNull();
   });

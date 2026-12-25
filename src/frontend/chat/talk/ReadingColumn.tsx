@@ -27,8 +27,8 @@ const TELL_EVERY = 250;
 
 function createTurnKeeper() {
   let turns: TalkTurn[] = [];
-  return (pages: readonly MessagePage[], run: ReadingColumnProps['run']) => {
-    turns = turnsOf(pages, run, turns);
+  return (pages: readonly MessagePage[], { run, matters }: Pick<ReadingColumnProps, 'run' | 'matters'>) => {
+    turns = turnsOf(pages, run, turns, matters);
     return turns;
   };
 }
@@ -79,7 +79,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
   const scroll = useRef<TalkScroll>(undefined);
 
   const [keepTurns] = useState(createTurnKeeper);
-  const loaded = useMemo(() => keepTurns(pages, run), [keepTurns, pages, run]);
+  const loaded = useMemo(() => keepTurns(pages, { run, matters }), [keepTurns, pages, run, matters]);
   const turns = useMemo(() => own?.length ? [...loaded, ...own.map(turnOfOwn)] : loaded, [loaded, own]);
   const live = loaded.at(-1)?.live ? loaded.at(-1) : undefined;
   const hasEnd = pages.at(-1)?.after === undefined;

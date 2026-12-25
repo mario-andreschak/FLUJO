@@ -73,7 +73,7 @@ function sayFact(fact: RowFact, today: number, { t, formatDate }: I18n): string 
       return startOfDay(fact.until) === today
         ? t('chat.list.goesOn', { time: formatDate(fact.until, clock) })
         : t('chat.list.goesOnLater', { time: formatDate(fact.until, { ...clock, day: 'numeric', month: 'short' }) });
-    case 'step': return sayStep(fact.step, t);
+    case 'step': return sayStep(fact.step, t, true);
     case 'archived': return t('chat.list.archivedMark');
     case 'folder': return fact.name;
   }

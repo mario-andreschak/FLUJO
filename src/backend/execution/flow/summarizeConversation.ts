@@ -10,7 +10,7 @@ import { knownBranch } from '@/backend/services/projects/projectBranches';
 import type { ChatProjectBinding } from '@/backend/services/projects/chatProjectBindings';
 import { findLastSavedMessage } from './conversationFiles';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
-import { hasAllAnswers, shownStatus } from './pendingInputs';
+import { hasAllAnswers, plainToolName, shownStatus } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { tellsMachine } from './shownMessages';
 import type { SharedState } from './types';
@@ -46,7 +46,8 @@ export function savedWaitOf(state: SharedState): ChatWait {
     };
   }
   if (state.status !== 'awaiting_tool_approval' || hasAllAnswers(state)) return {};
-  const text = lineOf(state.humanTask?.prompt || state.humanTask?.title || state.pendingToolCalls?.[0]?.function?.name);
+  const held = state.pendingToolCalls?.[0]?.function?.name;
+  const text = lineOf(state.humanTask?.prompt || state.humanTask?.title || (held && plainToolName(state, held)));
   return {
     waitingFor: state.humanTask ? 'question' : 'approval',
     waitingSince: state.updatedAt || 0,

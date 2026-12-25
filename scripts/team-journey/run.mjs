@@ -12,7 +12,7 @@ import {
   EVIDENCE_DIR, gotoWithRetry, loadChromium, parseArgs, parseViewport, readState, routeUrl, save, settle,
 } from '../flujo-drive.mjs';
 import {
-  closeDetails, detailsPanel, messageBox, question, sendMessage, showEverything, visible,
+  chooseHowMuchItMayDo, closeDetails, detailsPanel, messageBox, question, sendMessage, showEverything, visible,
 } from '../chat-page.mjs';
 import { STUB_MODEL_ID, startStubModel } from '../first-journey/stub-model.mjs';
 import { ANSWER, FINAL_PREFIX, PARTS, QUESTION, TEAM, planTeamCompletion } from './team-brain.mjs';
@@ -71,6 +71,7 @@ export const STAGES = [
       await settle(page, log);
       // The saved agent's name (FLUJO may have tidied it) stands under the message box.
       await visible(page.getByRole('button', { name: `Who answers: ${agent.name}` })).waitFor({ timeout: WAIT });
+      await chooseHowMuchItMayDo(page, 'Don’t ask');
     },
   },
   {

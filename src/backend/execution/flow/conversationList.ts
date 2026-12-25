@@ -173,8 +173,9 @@ function openQuestions(): Map<string, ChatWait> {
     const asked = listPendingElicitations(form.conversationId).find(item => item.elicitationId === form.elicitationId);
     add(form.conversationId, 'form', form.createdAt, saying(asked?.message));
   }
-  for (const approval of listLiveApprovals()) {
-    add(approval.conversationId, 'approval', approval.createdAt, saying(approval.toolCall.name));
+  for (const { conversationId, createdAt, toolCall: { id, name } } of listLiveApprovals()) {
+    const saved = getConversationStates().get(conversationId)?.pendingInputs?.find(input => input.id === id);
+    add(conversationId, 'approval', createdAt, saying(saved?.text ?? name));
   }
   return found;
 }

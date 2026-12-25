@@ -247,7 +247,7 @@ describe('Progress', () => {
     expect(helpers.getByRole('button', { name: /Helper asks.*Wants to use files run npm/ })).toBeVisible();
     const busy = within(helpers.getAllByRole('listitem')[1]);
     await doing(() => chat.server.changeRow('busy', { activity: { key: 'chat.step.read', values: { target: 'a.ts' } } }));
-    expect(busy.getByRole('button', { name: /Helper busy.*Read a\.ts/ })).toBeVisible();
+    expect(busy.getByRole('button', { name: /Helper busy.*Reading a\.ts/ })).toBeVisible();
     await press('Stop', busy);
     expect(chat.server.row('busy').status).not.toBe('running');
     await press(/Helper done/, helpers);

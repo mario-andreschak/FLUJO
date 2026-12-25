@@ -62,7 +62,10 @@ describe('what needs the person', () => {
   });
 
   it('is a saved approval, also after a restart, since the time it was asked', async () => {
-    const parked = { status: 'awaiting_tool_approval' as const, pendingToolCalls: [call('c1', 'pay')] as never };
+    const parked = {
+      status: 'awaiting_tool_approval' as const, pendingToolCalls: [call('c1', 'mcp_pay_ab12cd')] as never,
+      toolNameMap: { mcp_pay_ab12cd: { server: 'bank', tool: 'pay' } },
+    };
     await saveChat(server, 'chat', { ...parked, updatedAt: 5_000 });
     await saveChat(server, 'chat', { ...parked, title: 'Renamed', updatedAt: 9_000 });
     await server.index.saveConversationIndexNow();

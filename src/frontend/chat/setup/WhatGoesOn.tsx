@@ -48,7 +48,7 @@ export function WhatGoesOn({ renderMatter, onOpenChat }: {
         <ItemRow
           key={row.id}
           primary={row.title}
-          secondary={<StatusLabel state="working" label={t('chat.start.working')} detail={row.activity && sayStep(row.activity, t)} />}
+          secondary={<StatusLabel state="working" label={t('chat.start.working')} detail={row.activity && sayStep(row.activity, t, true)} />}
           onSelect={() => onOpenChat(row.id)}
         />
       ))}

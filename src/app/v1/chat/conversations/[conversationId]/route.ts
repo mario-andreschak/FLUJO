@@ -374,7 +374,7 @@ async function PATCH_handler(
     }
     let updated = chat;
     if (changesAnswerer || hasModelOverridesUpdate || requireApproval !== undefined) {
-      updated = await changeSetupOfChat(conversationId, withRequested, { followsAgent: Boolean(flowId), asksAtOnce: requireApproval !== undefined });
+      updated = await changeSetupOfChat(conversationId, withRequested, { followsAgent: Boolean(flowId) });
     }
     if (title !== undefined) {
       updated = await withConversationExecutionLock(conversationId, async () => {

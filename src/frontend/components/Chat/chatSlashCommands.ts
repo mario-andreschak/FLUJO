@@ -32,6 +32,8 @@ export interface ChatSlashContext {
   runState: ChatRunState;
   nextNodeLabel?: string;
   queuedCount: number;
+  /** The goal is what the agent answers now, not something for later. */
+  isAnsweringGoal?: boolean;
   requireApproval: boolean;
   usage?: { promptTokens: number; completionTokens: number };
   contextInfo?: ConversationContextInfo;
@@ -289,7 +291,7 @@ export function createChatSlashCommands(
       return {
         tone: 'success',
         title: t('chat.slash.goal.set', { text: shortGoalText(goal?.text ?? args) }),
-        lines: [t(running ? 'chat.slash.goal.afterReply' : 'chat.slash.goal.startsNow'), t('chat.slash.goal.howTo')],
+        lines: [t(running && !context.isAnsweringGoal ? 'chat.slash.goal.afterReply' : 'chat.slash.goal.startsNow'), t('chat.slash.goal.howTo')],
       };
     } catch (error) {
       const reason = errorReason(error);

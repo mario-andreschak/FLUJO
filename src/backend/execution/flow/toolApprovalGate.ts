@@ -10,7 +10,7 @@ import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
 import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
 import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
-import { approvalResult, savePendingInput, savePendingInputAnswer, useAllowedCall } from './pendingInputs';
+import { approvalResult, plainToolName, savePendingInput, savePendingInputAnswer, useAllowedCall } from './pendingInputs';
 import { parkRun, parkUnwatchedRun } from './runParking';
 
 /**
@@ -109,7 +109,7 @@ export async function waitForLiveToolDecision(
     programSignal?.addEventListener('abort', onLetGo, { once: true });
   });
   const saved = savePendingInput(asking, {
-    kind: 'approval', id: toolCall.id, toolCallId, text: toolCall.function.name, toolCall,
+    kind: 'approval', id: toolCall.id, toolCallId, text: plainToolName(asking, toolCall.function.name), toolCall,
   });
   const show = () => {
     announce(conversationId);

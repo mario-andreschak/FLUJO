@@ -21,11 +21,6 @@ import { asNextAnswerFinds, memoryAgentOf, savedAgentInstead, setupFieldsOf, set
 import { tellSetup } from './tellSetup';
 import { ChatSetupError, memoryAgentIsDeleted, type NextSetup, type SetupFields } from './types';
 
-interface ChangeOptions extends PrepareOptions {
-  /** Whether the chat asks counts for an answer that goes on, too. */
-  asksAtOnce?: boolean;
-}
-
 const log = createLogger('backend/execution/flow/chatSetup/changeSetup');
 const LOOK_AGAIN_MS = 20;
 
@@ -76,12 +71,13 @@ async function installAtRest(conversationId: string, chat: SharedState, next: Ne
   return await loadConversationState(conversationId, { throwOnReadError: true }) ?? chat;
 }
 
-function leaveForNextAnswer(chat: SharedState, next: NextSetup, asksAtOnce: boolean): void {
+/** Only whether the chat asks also counts for the answer that goes on: "Ask first" is for the tool it would use next. */
+function leaveForNextAnswer(chat: SharedState, next: NextSetup): void {
   chat.nextSetup = next;
-  if (asksAtOnce) chat.requireApproval = next.fields.requireApproval;
+  chat.requireApproval = next.fields.requireApproval;
 }
 
-async function keepAtRest(conversationId: string, next: NextSetup, asksAtOnce: boolean): Promise<SharedState> {
+async function keepAtRest(conversationId: string, next: NextSetup): Promise<SharedState> {
   const chat = await loadConversationState(conversationId, { throwOnReadError: true });
   if (!chat) throw new ChatSetupError('Conversation not found', 404);
   // Deleting an agent with memory leaves its mark first and then waits for this lock, so it finds what is saved here.
@@ -90,7 +86,7 @@ async function keepAtRest(conversationId: string, next: NextSetup, asksAtOnce: b
     throw memoryAgentIsDeleted();
   }
   if (!waitsForPerson(chat)) return installAtRest(conversationId, chat, next);
-  await changeAtRest(conversationId, chat, () => leaveForNextAnswer(chat, next, asksAtOnce));
+  await changeAtRest(conversationId, chat, () => leaveForNextAnswer(chat, next));
   return chat;
 }
 
@@ -98,11 +94,11 @@ async function keepAtRest(conversationId: string, next: NextSetup, asksAtOnce: b
  * An answer that goes on keeps what it started with, so the change is put into its own state and saved with it.
  * Without one the change is made at once. A run that is only just starting holds the lock before it shows itself.
  */
-async function keep(conversationId: string, next: NextSetup, asksAtOnce = false): Promise<SharedState> {
+async function keep(conversationId: string, next: NextSetup): Promise<SharedState> {
   const intoTheRun = async (chat: SharedState): Promise<SharedState> => {
-    const save = () => changeAndSave(chat, () => leaveForNextAnswer(chat, next, asksAtOnce),
+    const save = () => changeAndSave(chat, () => leaveForNextAnswer(chat, next),
       () => persistConversationState(`conversations/${conversationId}` as StorageKey, chat));
-    await (asksAtOnce ? saveApprovalSetting(conversationId, save) : save());
+    await (chat.requireApproval === next.fields.requireApproval ? save() : saveApprovalSetting(conversationId, save));
     return chat;
   };
   const answering = answerInProgress(conversationId);
@@ -111,7 +107,7 @@ async function keep(conversationId: string, next: NextSetup, asksAtOnce = false)
   const atRest = withConversationExecutionLock(conversationId, async () => {
     if (isTaken) return undefined;
     isTaken = true;
-    return keepAtRest(conversationId, next, asksAtOnce);
+    return keepAtRest(conversationId, next);
   });
   while (!isTaken) {
     await Promise.race([atRest, new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS))]);
@@ -146,7 +142,7 @@ async function oneByOne<T>(conversationId: string, change: () => Promise<T>): Pr
 export function changeSetupOfChat(
   conversationId: string,
   change: (now: ChatSetup) => ChatSetup,
-  { asksAtOnce, ...options }: ChangeOptions = {},
+  options: PrepareOptions = {},
 ): Promise<SharedState> {
   return oneByOne(conversationId, async () => {
     const chat = await loadConversationState(conversationId, { throwOnReadError: true });
@@ -159,7 +155,7 @@ export function changeSetupOfChat(
     const changed = await keep(conversationId, {
       fields: await prepareSetup(conversationId, asNextAnswerFinds(chat), wanted, options),
       ...(folder === undefined ? {} : { folder }),
-    }, asksAtOnce);
+    });
     await tellSetup(conversationId);
     return changed;
   });

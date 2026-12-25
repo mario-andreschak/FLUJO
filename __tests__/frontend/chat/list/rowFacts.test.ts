@@ -34,7 +34,7 @@ describe('what a row says', () => {
     [{ status: 'error', waitingText: 'No connection.' }, 'Could not finish: No connection.', 'failed'],
     [{ status: 'error' }, 'Could not finish', 'failed'],
     [{ status: 'running', activity: 'Half done' }, 'Half done', 'working'],
-    [{ status: 'running', activity: { key: 'chat.step.read', values: { target: 'page.tsx' } } }, 'Read page.tsx', 'working'],
+    [{ status: 'running', activity: { key: 'chat.step.read', values: { target: 'page.tsx' } } }, 'Reading page.tsx', 'working'],
   ] as Array<[Partial<ConversationListItem>, string, string]>)('%j', (more, line, sign) => {
     expect(hasTwoLines(chat(more), nothing)).toBe(true);
     expect(say(more)).toBe(line);
@@ -44,7 +44,7 @@ describe('what a row says', () => {
   it('is said in the language of the person, also for a chat that works', () => {
     const activity = { key: 'chat.step.read', values: { target: 'page.tsx' } } as const;
     expect(say({ status: 'running', activity }, nothing, 'de')).toContain('page.tsx');
-    expect(say({ status: 'running', activity }, nothing, 'de')).not.toBe('Read page.tsx');
+    expect(say({ status: 'running', activity }, nothing, 'de')).toBe('Liest page.tsx');
   });
 
   it('has the folder and the archive only where they tell chats apart', () => {

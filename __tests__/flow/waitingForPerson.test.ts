@@ -682,6 +682,14 @@ describe('an approval', () => {
     expect(toolCalls('send_it')).toHaveLength(1);
   });
 
+  it('lets a tool of FLUJO itself run, which no app has', async () => {
+    script = { 'Ask main.': [[{ name: 'todo', args: { items: [{ content: 'Look', status: 'pending' }] } }]] };
+    void start('own-tool', chatFlow('own-tool', 'Ask main.', { step: { enableTodoTool: true } }), { requireApproval: true });
+    const [open] = await matters();
+    await answer(open.id, { action: 'approve' });
+    expect(resultOf(await finished('own-tool'), 'Askmain_0_0')).toEqual([expect.stringContaining('Look')]);
+  });
+
   it.each(['the list', 'the card in the chat'])('is there after the answer to a question, and its tool runs once from %s', async (from) => {
     script = { 'Ask main.': [[question('Which colour?')], [{ name: flujo.encodeToolName('srv', 'send_it') }]] };
     const id = from === 'the list' ? 'question-then-approval' : 'question-then-card';
@@ -849,6 +857,7 @@ describe.each(Object.keys(mockPrograms))('%s, which runs its own tool loop', (pr
     const id = `${program}-approval`;
     void start(id, flowOf(id), { requireApproval: true });
     const [open] = await matters();
+    expect(flujo.getConversationStates().get(id)?.pendingInputs?.[0].text).toBe('send_it');
     expect(open).toMatchObject({ kind: 'approval', actions: ['approve', 'reject'] });
     await restart();
     expect(toolCalls('send_it')).toHaveLength(0);

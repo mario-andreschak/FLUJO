@@ -535,7 +535,7 @@ test('three things that wait or go on stand on Start, the one that waits longest
   expect(goesOn.getAllByRole('group', { name: /^(One|Two|Three|Four)$/ }).map(card => card.textContent)).toEqual([
     expect.stringMatching(/^Three.*Asked first/), expect.stringMatching(/^One.*Asked second/),
   ]);
-  expect(goesOn.getByRole('button', { name: /Read page.tsx/ })).toBeTruthy();
+  expect(goesOn.getByRole('button', { name: /Reading page.tsx/ })).toBeTruthy();
   expect(goesOn.getByText('1 more is in your chat list.')).toBeTruthy();
   expect(screen.queryByRole('group', { name: 'Examples' })).toBeNull();
   fireEvent.click(goesOn.getByRole('button', { name: 'Three' }));

@@ -5,7 +5,7 @@ import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import { answersOf, canFold, stepsOf, turnsOf } from '@/frontend/chat/talk/turns';
 import type { TalkPart, TalkTurn } from '@/frontend/chat/talk/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { ChatRun, ChatSnapshot } from '@/shared/types/chatPage';
+import type { ChatRun, ChatSnapshot, Matter } from '@/shared/types/chatPage';
 import { DECLINED_QUESTION_REPLY, LATE_QUESTION_REPLY, NEW_MESSAGE_REPLY, UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { turnsCutBy } from '@/shared/utils/talkTurns';
@@ -151,6 +151,19 @@ describe('what the person decided', () => {
     expect(kindOf('{"error":"questions must be a list"}')).toEqual(['failed']);
     expect(kindOf('approved', HUMAN_STEP_TOOL_NAME, { title: 'Send it?' })).toBe('yes');
     expect(kindOf('{"error":"No such step"}', HUMAN_STEP_TOOL_NAME, { title: 'Send it?' })).toEqual(['failed']);
+  });
+
+  it('is only in its card while it is asked, and a step again afterwards', () => {
+    const waits = [asks('1'), calls('2', 'a', 'read_file'), results('3', 'a'), calls('4', 'b', 'run_workflow')];
+    const partsWith = (matters: Matter[], live: boolean) => {
+      const [turn] = turnsOf(pagesOf(waits), live ? run() : undefined, turnsOf(pagesOf(waits), undefined, []), matters);
+      return { steps: stepsOf(turn).map(({ id }) => id), count: turn.stepCount, slots: turn.parts.filter(({ kind }) => kind === 'slot').length };
+    };
+    const asked = { id: 'chat~b', kind: 'approval' } as Matter;
+    for (const live of [true, false]) {
+      expect(partsWith([asked], live)).toEqual({ steps: ['a'], count: 1, slots: 0 });
+      expect(partsWith([], live)).toEqual({ steps: ['a', 'b'], count: 2, slots: 1 });
+    }
   });
 
   it('tells what the person typed or changed for a step that waited for them', () => {

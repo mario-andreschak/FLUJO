@@ -21,9 +21,16 @@ export interface StepSentence {
   values?: Record<string, string>;
 }
 
-/** A step in the language of the person, or in the words of the program that works. */
-export function sayStep(step: StepSentence | string, t: (key: StepSentence['key'], values?: StepSentence['values']) => string) {
-  return typeof step === 'string' ? step : t(step.key, step.values);
+type Word = StepSentence['key'] extends `chat.step.${infer Name}` ? Name : never;
+
+/** A step in the language of the person, or in the words of the program that works. `isNow`: it goes on. */
+export function sayStep(
+  step: StepSentence | string,
+  t: (key: StepSentence['key'] | `chat.step.now.${Word}`, values?: StepSentence['values']) => string,
+  isNow: boolean,
+) {
+  if (typeof step === 'string') return step;
+  return t(isNow ? `chat.step.now.${step.key.slice('chat.step.'.length) as Word}` : step.key, step.values);
 }
 
 type Kind =

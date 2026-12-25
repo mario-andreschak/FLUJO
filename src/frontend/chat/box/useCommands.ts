@@ -127,7 +127,7 @@ export function useCommands({ box, chatId, setup, onSend, onOpenChat }: Options)
       const work = async () => {
         if (beginsChat && !await store.isWithServer(place)) return false;
         let isSent = true;
-        const facts = chat !== undefined && needsFacts.has(command.id) ? await readFacts(chat) : {};
+        const facts = chat !== undefined && needsFacts.has(command.id) ? await readFacts(chat) : { isAnsweringGoal: beginsChat };
         const answer = await hostFor(chat, facts, text => { isSent = onSend(text) !== undefined; })
           .run(command.id, command.id === 'goal' ? withWords(args, written?.mentions) : args, command.name);
         setNote(answer ? { ...answer, box: answer.conversationId ?? place } : undefined);
