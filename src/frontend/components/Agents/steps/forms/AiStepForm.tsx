@@ -1,0 +1,40 @@
+'use client';
+
+import { Box, FormLabel, Stack } from '@mui/material';
+import { ItemRow } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { FlowNode } from '@/shared/types/flow';
+import { useAgentEditor } from '../editor';
+import { instructionsOf, ownWaysOf, withInstructions } from '../instructions';
+import { stepName } from '../stepWords';
+import InstructionsField from './InstructionsField';
+import ModelField from './ModelField';
+import { StepApps, StepFiles, StepHelpers } from './StepApps';
+
+/** What an AI does in this step. */
+export default function AiStepForm({ step }: { step: FlowNode }) {
+  const { t } = useI18n();
+  const { agent, change, open } = useAgentEditor();
+  const ways = ownWaysOf(agent, step);
+  return (
+    <Stack spacing={2.5}>
+      <InstructionsField
+        step={step}
+        label={t('agentEdit.instructions')}
+        placeholder={t('agentEdit.instructions.example')}
+        value={instructionsOf(agent, step)}
+        onChange={text => change(current => withInstructions(current, step.id, text), `${step.id}:instructions`)}
+      />
+      {ways.length > 0 && (
+        <Box role="group" aria-label={t('agentEdit.way.when')}>
+          <FormLabel component="div" sx={{ mb: 0.75, color: 'text.primary', fontWeight: 570 }}>{t('agentEdit.way.when')}</FormLabel>
+          {ways.map(({ id, to, words }) => <ItemRow key={id} primary={words} secondary={stepName(to, t)} onSelect={() => open(id)} />)}
+        </Box>
+      )}
+      <ModelField step={step} />
+      <StepApps step={step} />
+      <StepHelpers step={step} />
+      <StepFiles step={step} />
+    </Stack>
+  );
+}

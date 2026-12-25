@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import { mcpEdge } from '@/utils/shared/flowSpecCompiler';
+import { mayUseTool } from '@/shared/utils/enabledTools';
 
 type Apps = ChatSetup['apps'];
 
@@ -16,9 +17,6 @@ const ADDED_APP = 'chat-app-';
 const promptOf = (node: FlowNode): string =>
   typeof node.data.properties?.promptTemplate === 'string' ? node.data.properties.promptTemplate : '';
 
-const enabledTools = (node: FlowNode): string[] =>
-  Array.isArray(node.data.properties?.enabledTools) ? node.data.properties.enabledTools as string[] : [];
-
 function withPrompt(node: FlowNode, promptTemplate: string): FlowNode {
   const { promptTemplate: _before, ...properties } = node.data.properties ?? {};
   return { ...node, data: { ...node.data, properties: { ...properties, ...(promptTemplate ? { promptTemplate } : {}) } } };
@@ -28,9 +26,9 @@ function withPrompt(node: FlowNode, promptTemplate: string): FlowNode {
 const holdsInstructions = (node: FlowNode): boolean =>
   node.type === 'start' || (node.type === 'process' && Boolean(node.data.properties?.excludeStartNodePrompt));
 
-function toolsOfStep(agent: Flow, step: FlowNode, server: string): string[] {
+function appsOfStep(agent: Flow, step: FlowNode, server: string): FlowNode[] {
   const attached = new Set(agent.edges.flatMap(({ source, target }) => source === step.id ? [target] : target === step.id ? [source] : []));
-  return agent.nodes.flatMap(node => attached.has(node.id) && node.data.properties?.boundServer === server ? enabledTools(node) : []);
+  return agent.nodes.filter(node => attached.has(node.id) && node.data.properties?.boundServer === server);
 }
 
 /** The agent with the additions of a chat. `tools` are the names of the tools each added app has. */
@@ -41,8 +39,8 @@ export function withAdditions(agent: Flow, { instructions, apps = [] }: Addition
   const edges = [...agent.edges];
   for (const step of agent.nodes.filter(node => node.type === 'process')) {
     apps.forEach(({ server }, index) => {
-      const own = toolsOfStep(agent, step, server);
-      const added = (tools[server] ?? []).filter(tool => !own.includes(tool));
+      const own = appsOfStep(agent, step, server);
+      const added = (tools[server] ?? []).filter(tool => !own.some(node => mayUseTool(node.data.properties?.enabledTools, tool)));
       if (added.length === 0) return;
       const app: FlowNode = {
         id: `${ADDED_APP}${step.id}-${index}`,
@@ -109,13 +107,13 @@ export function markOfInstructions(instructions: Array<string | undefined>): str
 
 /** The apps and tools the steps of an agent have. */
 export function appsOfAgent(agent: Flow): Apps {
-  const apps = new Map<string, Set<string>>();
+  const apps = new Map<string, Apps[number]>();
   for (const node of agent.nodes) {
     const server = node.data.properties?.boundServer;
     if (node.type !== 'mcp' || typeof server !== 'string' || !server) continue;
-    const tools = apps.get(server) ?? new Set<string>();
-    enabledTools(node).forEach(tool => tools.add(tool));
-    apps.set(server, tools);
+    const own = node.data.properties?.enabledTools as string[] | undefined;
+    const { tools } = apps.get(server) ?? { tools: [] };
+    apps.set(server, { server, ...(own && tools ? { tools: [...new Set([...tools, ...own])] } : {}) });
   }
-  return [...apps].map(([server, tools]) => ({ server, tools: [...tools] }));
+  return [...apps.values()];
 }

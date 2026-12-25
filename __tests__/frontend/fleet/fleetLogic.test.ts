@@ -252,7 +252,7 @@ describe('calling the fleet routes', () => {
     for (const count of [1, 5_000]) {
       await fleetRequest(FLEET_API.machinesAction, { method: 'POST', body: { machineIds: Array.from({ length: count }, (_, index) => `m_a_machine_id_${index}`) }, keepalive: true }, t);
     }
-    expect(fetchMock.mock.calls.map(([, init]) => init?.keepalive)).toEqual([true, false]);
+    expect(fetchMock.mock.calls.map(([, init]) => init?.keepalive === true)).toEqual([true, false]);
   });
 
   it('passes the server problem on unchanged', async () => {

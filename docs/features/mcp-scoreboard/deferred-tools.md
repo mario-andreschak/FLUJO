@@ -51,14 +51,14 @@ are never deferred: they are few, small and steer the run.
 
 ### When it is on
 
-Each Process step has a **Tool descriptions** setting (Expert view → step →
-Full settings → Input / output; FlowSpec field `toolLoading`):
+Each AI step has the setting **How tools are described** (More options for this
+step → How it uses tools; FlowSpec field `toolLoading`):
 
 | Setting | What the model gets |
 |---|---|
-| Automatic (`auto`, default) | Names first once the step's MCP tool descriptions would take more than 5% of the model's context window (at least 2,000 tokens; 128K window assumed when unknown). Small tool sets keep their full descriptions, because a search would only cost an extra turn. |
+| Short when there are many (`auto`, default) | Names first once the step's MCP tool descriptions would take more than 5% of the model's context window (at least 2,000 tokens; 128K window assumed when unknown). Small tool sets keep their full descriptions, because a search would only cost an extra turn. |
 | Names first, details when needed (`on-demand`) | Always names first. |
-| All details on every turn (`up-front`) | Every description on every turn, as before. |
+| Always in full (`up-front`) | Every description on every turn, as before. |
 
 With a 128K-token model, `auto` defers a step whose MCP tools need more than
 about 6,500 tokens, which is roughly 25 to 40 typical tools. This follows

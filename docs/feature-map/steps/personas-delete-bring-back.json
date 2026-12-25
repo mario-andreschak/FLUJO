@@ -1,5 +1,6 @@
 [
-  { "do": "click", "role": "link", "name": "Open desk" },
+  { "do": "click", "role": "link", "name": "Mia" },
+  { "do": "click", "role": "link", "name": "Open", "exact": true },
   { "do": "wait-for", "role": "tab", "name": "Overview", "timeout": 120000 },
   { "do": "click", "role": "button", "name": "More for Mia" },
   { "do": "click", "role": "menuitem", "name": "Delete agent" },

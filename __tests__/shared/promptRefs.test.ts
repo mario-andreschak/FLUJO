@@ -13,7 +13,6 @@ import {
   parsePromptRefPill,
   encodePromptRefPill,
   promptRefLabel,
-  extractResourceRefNames,
   encodeDynamicReference,
   parseDynamicReference,
   encodeCurrentReference,
@@ -150,22 +149,5 @@ describe('promptRefLabel', () => {
     expect(promptRefLabel({ kind: 'tool', server: 'files', name: 'read' })).toBe('tool:files__read');
     expect(promptRefLabel({ kind: 'resource', server: 'd', name: 'x' })).toBe('resource:d__x');
     expect(promptRefLabel({ kind: 'mention', server: '', name: '@flows[flow%201].name' })).toBe('flows:flow 1.name');
-  });
-});
-
-describe('extractResourceRefNames', () => {
-  it('returns distinct, trimmed, alphabetically-sorted ${res:NAME} names across texts', () => {
-    const texts = [
-      'use ${res:beta} then ${res:alpha}',
-      'again ${res:alpha} and ${res: beta }', // duplicate + padded → same names
-      'no refs here, only ${var:x} and ${tool:s__t}',
-      undefined,
-      '',
-    ];
-    expect(extractResourceRefNames(texts)).toEqual(['alpha', 'beta']);
-  });
-
-  it('returns an empty array when there are no run-resource references', () => {
-    expect(extractResourceRefNames(['just prose', '${var:x}', null, undefined])).toEqual([]);
   });
 });

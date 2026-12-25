@@ -119,7 +119,7 @@ describe('setup-first home journey', () => {
     expect(screen.queryByRole('heading', { name: /What would you like AI to help with/i })).not.toBeInTheDocument();
   });
 
-  it('unlocks the simple builder with saved AI settings while pointing to model testing and keeping Talk gated', async () => {
+  it('lets the person make an agent with saved AI settings while pointing to model testing and keeping Talk gated', async () => {
     mockTryLoadModels.mockResolvedValue([{ id: 'model-1' }]);
     mockLoadFlows.mockResolvedValue([]);
 
@@ -127,9 +127,9 @@ describe('setup-first home journey', () => {
 
     await waitFor(() => expect(screen.getByText('Saved')).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Test model' })).toHaveAttribute('href', '/models');
-    expect(screen.getByRole('link', { name: 'Open simple builder' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'New agent' })).toHaveAttribute(
       'href',
-      '/flows?create=assistant',
+      '/flows?new=agent',
     );
     expect(screen.getByRole('button', { name: 'Create an agent first' })).toBeDisabled();
   });
@@ -160,7 +160,7 @@ describe('setup-first home journey', () => {
 
     await waitFor(() => expect(screen.getByText('FLUJO agent included')).toBeInTheDocument());
     expect(screen.queryByText('1 created')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open simple builder' })).toHaveAttribute('href', '/flows?create=assistant');
+    expect(screen.getByRole('link', { name: 'New agent' })).toHaveAttribute('href', '/flows?new=agent');
     expect(screen.queryByRole('link', { name: 'Create another' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Start talking' })).toHaveAttribute('href', '/chat');
   });
@@ -172,7 +172,7 @@ describe('setup-first home journey', () => {
     render(<HomePage />);
 
     await waitFor(() => expect(screen.getByText('1 created')).toBeInTheDocument());
-    expect(screen.getByRole('link', { name: 'Create another' })).toHaveAttribute('href', '/flows?create=assistant');
+    expect(screen.getByRole('link', { name: 'Create another' })).toHaveAttribute('href', '/flows?new=agent');
   });
 
   it('unlocks Talk after both a model and an agent exist', async () => {
@@ -184,7 +184,7 @@ describe('setup-first home journey', () => {
     await waitFor(() => expect(screen.getByText('1 created')).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Create another' })).toHaveAttribute(
       'href',
-      '/flows?create=assistant',
+      '/flows?new=agent',
     );
     expect(screen.getByRole('link', { name: 'Start talking' })).toHaveAttribute('href', '/chat');
     expect(screen.getByText('Not started')).toBeInTheDocument();

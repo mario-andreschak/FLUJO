@@ -67,7 +67,7 @@ export function ListHead({ view, actions, onChoose, newChat, withChats }: ListHe
       href={path}
       onClick={(event: React.MouseEvent) => {
         setMenuAt(null);
-        going(event, path);
+        going(event);
       }}
     >
       <ListItemText>{name}</ListItemText>

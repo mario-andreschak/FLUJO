@@ -1,5 +1,6 @@
 [
-  { "do": "click", "role": "link", "name": "Open desk" },
+  { "do": "click", "role": "link", "name": "Mia" },
+  { "do": "click", "role": "link", "name": "Open", "exact": true },
   { "do": "wait-for", "role": "tab", "name": "Tasks", "timeout": 120000 },
   { "do": "click", "role": "tab", "name": "Tasks" },
   { "do": "click", "role": "button", "name": "New task" },
@@ -8,6 +9,7 @@
   { "do": "click", "role": "button", "name": "Close", "within": { "role": "dialog", "name": "Read chapter one" } },
   { "do": "click", "role": "button", "name": "More for Read chapter one" },
   { "do": "click", "role": "menuitem", "name": "Delete" },
+  { "do": "expect-text", "text": "No tasks yet" },
   { "do": "click", "role": "button", "name": "More options" },
   { "do": "click", "role": "menuitem", "name": "Recently deleted" },
   { "do": "expect-text", "text": "Read chapter one", "within": { "role": "dialog", "name": "Recently deleted" } },

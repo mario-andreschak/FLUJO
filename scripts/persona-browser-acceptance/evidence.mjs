@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 
-export const journeyTestTitle = 'Role → Persona → Core/Behavior/Apps → Memory → Chat → queued Task → restart → History/export';
+export const journeyTestTitle = 'Template → agent with memory → Core/Behavior/Apps → Memory → Chat → queued Task → restart → History/export';
 export const journeySteps = Object.freeze([
-  'Create a Role with two suggested Apps',
-  'Create a Persona, accept one suggested App and replace another',
+  'Write a template with two Apps',
+  'Make an agent with memory from it, keep one App and replace another',
   'Select a model-ready Core and add a shared Behavior',
   'Make a Persona-owned Behavior copy',
   'Add, correct, pin/unpin and forget a Memory, take forgetting back, retaining earlier history',

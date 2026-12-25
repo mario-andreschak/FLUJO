@@ -2,13 +2,12 @@
 
 import React, { useLayoutEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { Tooltip, useMediaQuery } from '@mui/material';
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { interceptNavigation } from '@/frontend/utils/navigationGuard';
 import { useFrame, WaitingBadge } from './AppFrame';
 import { isAt, morePlaces, places, type Place } from './places';
 import styles from './Sidebar.module.css';
@@ -30,15 +29,10 @@ function keepScrollPlace(scroller: HTMLElement, scrolled: React.RefObject<number
   return () => scroller.removeEventListener('scroll', remember);
 }
 
-/** For the click on a link in the column: a page with unsaved work is asked first, and a column over the page goes away. */
+/** For the click on a link in the column: a column over the page goes away. */
 export function useGoing() {
   const frame = useFrame();
-  const router = useRouter();
-  return (event: React.MouseEvent, path: string) => {
-    if (!isPlainClick(event)) return;
-    if (interceptNavigation(() => router.push(path))) event.preventDefault();
-    frame?.done();
-  };
+  return (event: React.MouseEvent) => { if (isPlainClick(event)) frame?.done(); };
 }
 
 function PlaceLinks({ of, className, iconsOnly, onIcons }: {
@@ -53,10 +47,8 @@ function PlaceLinks({ of, className, iconsOnly, onIcons }: {
   const pathname = usePathname();
   return (
     <ul className={className}>
-      {of.map(({ within = [], icon: Icon, tour, ...place }) => {
+      {of.map(({ icon: Icon, tour, ...place }) => {
         const name = t(place.name);
-        const open = within.find(page => isAt(page, pathname));
-        const isHere = open !== undefined || isAt(place, pathname);
         return (
           <li key={place.path}>
             <Tooltip title={iconsOnly ? name : ''} placement="right">
@@ -65,31 +57,14 @@ function PlaceLinks({ of, className, iconsOnly, onIcons }: {
                 prefetch
                 className={styles.place}
                 data-tour={tour}
-                aria-current={isHere ? (open && !iconsOnly ? 'true' : 'page') : undefined}
+                aria-current={isAt(place, pathname) ? 'page' : undefined}
                 aria-label={iconsOnly ? name : undefined}
-                onClick={event => going(event, place.path)}
+                onClick={going}
               >
                 {onIcons && <Icon aria-hidden />}
                 {!iconsOnly && <span>{name}</span>}
               </Link>
             </Tooltip>
-            {isHere && !iconsOnly && within.length > 0 && (
-              <ul className={styles.within}>
-                {within.map(page => (
-                  <li key={page.path}>
-                    <Link
-                      href={page.path}
-                      prefetch
-                      className={styles.place}
-                      aria-current={page === open ? 'page' : undefined}
-                      onClick={event => going(event, page.path)}
-                    >
-                      <span>{t(page.name)}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
           </li>
         );
       })}
@@ -148,7 +123,7 @@ export default function Sidebar({ workspace, head, isSearching, children, below 
   );
   const brand = (name: string) => (
     <Tooltip title={narrow ? t('frame.start') : ''} placement="right">
-      <Link href={START} prefetch className={styles.brand} aria-label={t('frame.start')} onClick={event => going(event, START)}>
+      <Link href={START} prefetch className={styles.brand} aria-label={t('frame.start')} onClick={going}>
         {name}
       </Link>
     </Tooltip>

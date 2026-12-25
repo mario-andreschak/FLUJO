@@ -129,7 +129,7 @@ jest.mock('@xyflow/react', () => {
     useEdgesState: useItems,
   };
 });
-jest.mock('@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/Canvas', () => ({ nodeTypes: {}, edgeTypes: {} }));
+jest.mock('@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes', () => ({ nodeTypes: {}, edgeTypes: {} }));
 jest.mock('@/frontend/components/shared/Spinner', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/utils/logger', () => ({
   createLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), verbose: jest.fn() }),

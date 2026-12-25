@@ -17,8 +17,6 @@ interface Page {
 }
 
 export interface Place extends Page {
-  /** Pages of this place that its own page has no way to yet. They stand under it while one is there. */
-  within?: Page[];
   icon: ElementType;
   /** What the tour points at. */
   tour: string;
@@ -28,12 +26,7 @@ export const places: Place[] = [
   {
     name: 'frame.agents',
     path: '/flows',
-    within: [
-      { name: 'frame.withMemory', path: '/personas' },
-      { name: 'roles.title', path: '/roles' },
-      { name: 'harness.title', path: '/harness' },
-      { name: 'packages.page.title', path: '/packages' },
-    ],
+    others: ['/personas', '/roles', '/packages', '/harness'],
     icon: PersonOutlineRounded,
     tour: 'nav-flows',
   },
@@ -67,6 +60,4 @@ export const isAt = ({ path, others = [] }: Page, pathname: string): boolean =>
 
 /** Start has no name of its own. */
 export const nameOfPage = (pathname: string): TranslationKey | undefined =>
-  [...places, ...morePlaces, ...otherPages]
-    .flatMap((page: Place | Page) => [page, ...('within' in page ? page.within ?? [] : [])])
-    .find(page => isAt(page, pathname))?.name;
+  [...places, ...morePlaces, ...otherPages].find(page => isAt(page, pathname))?.name;

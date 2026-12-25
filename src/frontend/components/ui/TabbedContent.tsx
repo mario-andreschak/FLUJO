@@ -19,7 +19,7 @@ export default function TabbedContent<Key extends string>({ label, tabs, selecte
   const id = useId();
   return (
     <>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 1, pb: 1, borderBottom: 1, borderColor: 'divider' }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 1, pb: 1, borderBottom: 1, borderColor: 'divider' }}>
         <Tabs
           value={selected}
           onChange={(_event, key: Key) => onSelect(key)}

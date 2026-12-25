@@ -73,7 +73,7 @@ const GuestAnswer: React.FC<{ guest: MeetingParticipant; outcome: GuestOutcome }
 const Consult: React.FC<{
   bundle: ConsultBundle;
   /** Reads the new state; settles when that read has ended. */
-  onChanged: () => Promise<void>;
+  onChanged: () => Promise<unknown>;
   /** Whether the question field holds text that was not sent. */
   onDraft: (unsent: boolean) => void;
   onProgress?: () => void;

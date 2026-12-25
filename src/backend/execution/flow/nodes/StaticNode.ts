@@ -32,6 +32,7 @@ import {
   type DecisionRule,
 } from '@/utils/shared/decisionRules';
 import { HUMAN_GATE_APPROVED_RESULT, HUMAN_GATE_REJECTED_RESULT, HUMAN_GATE_TOOL_NAME } from '@/utils/shared/flowApproval';
+import { mayUseTool } from '@/shared/utils/enabledTools';
 import {
   PERSONA_MEMORY_GATEWAY_SERVER,
   executePersonaMemoryMaintenanceCommit,
@@ -426,7 +427,7 @@ export class StaticNode extends BaseNode<
                   const binding = node_params?.properties?.mcpNodes?.find(
                     (candidate) => candidate.properties?.boundServer === serverName,
                   );
-                  if (!binding || !binding.properties.enabledTools?.includes(toolName)) {
+                  if (!binding || !mayUseTool(binding.properties.enabledTools, toolName)) {
                     throw new Error(
                       `Static node ${nodeId}: real tool call "${toolName}" is not enabled on its connected MCP server "${serverName}".`,
                     );

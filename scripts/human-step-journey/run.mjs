@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The Human step (#1095) as one repeatable browser check: add a Human step in the Easy view and on
-// the Expert canvas, then run Draft -> Review and edit -> Send in a real chat and answer the card,
+// The Human step (#1095) as one repeatable browser check: add a step that asks a
+// person in the list, see it on the map, then run Draft -> Review and edit -> Send in a real chat and answer the card,
 // and answer a Fill-in step at phone width, with a wrong answer first and a reload afterwards.
 // It drives a throwaway FLUJO like a user and answers with a free local stand-in model, so it needs
 // no account or key. How to run it: docs/feature-map/agents.md ("Human step journey").
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import {
   EVIDENCE_DIR, gotoWithRetry, isAlive, loadChromium, parseArgs, readState, routeUrl, save, settle,
 } from '../flujo-drive.mjs';
+import { SAVED, doSteps, newAgentSteps } from '../first-journey/build-agent.mjs';
 import { startProductionFlujo } from '../first-journey/production.mjs';
 import { STAGES as FIRST_USE_STAGES } from '../first-journey/run.mjs';
 import { planCompletion, startStubModel } from '../first-journey/stub-model.mjs';
@@ -18,8 +19,7 @@ const WAIT = 120_000;
 export const DRAFT = 'Dear Ben, the meeting moves to Friday.';
 export const EDITED = 'Dear Ben, the meeting moves to Monday at ten.';
 export const NAMES = Object.freeze({
-  easyAgent: 'Review before sending',
-  expertAgent: 'Ask before acting',
+  agent: 'Review before sending',
   reviewFlow: 'Draft review send',
   phoneFlow: 'Order copies',
 });
@@ -122,55 +122,38 @@ async function startChat(page, baseUrl, flowId, log) {
 export const STAGES = [
   ...FIRST_USE_STAGES.filter((stage) => stage.id === 'home' || stage.id === 'connect-ai'),
   {
-    id: 'easy-view',
-    title: 'Add a Human step in the Easy view and save the agent',
+    id: 'ask-in-the-list',
+    title: 'Add a step that asks a person in the list; it saves by itself',
     async run({ page, baseUrl, log, notes }) {
-      await open(page, baseUrl, 'flows', log);
-      await button(page, 'Start simple').click();
-      await seeText(page, 'Build it like a simple recipe.');
-      // With an AI connected, the Easy view first asks whether it may help; it asks once the models are loaded.
-      await button(page, 'No, I’ll build it myself').click({ timeout: WAIT });
-      await visible(page.getByLabel('Workflow goal')).fill('Write a short email to Ben.');
-      await button(page, 'Create goal step').click();
-      await button(page, 'Add human step').click();
-      const dialog = visible(page.getByRole('dialog', { name: /Human step/ }));
-      await dialog.waitFor({ timeout: WAIT });
-      for (const mode of ['Approve', 'Fill in', 'Review and edit']) await visible(dialog.getByRole('button', { name: mode, exact: true })).waitFor();
-      await visible(dialog.getByRole('button', { name: 'Review and edit', exact: true })).click();
-      const question = visible(dialog.getByLabel('Question for the person'));
+      await doSteps(page, [
+        { do: 'goto', route: '/flows?new=agent' },
+        ...newAgentSteps({ name: NAMES.agent, instructions: 'Write a short email to Ben.' }),
+        { do: 'click', role: 'button', name: 'Add a step', exact: true },
+        { do: 'click', role: 'menuitem', name: 'Ask me' },
+      ], baseUrl, log);
+      for (const option of ['Approve', 'Fill in', 'Review and edit']) await doSteps(page, [{ do: 'select', label: 'What should the person do?', option }], baseUrl, log);
+      const question = visible(page.getByLabel('Question for the person'));
       await question.fill('');
-      if (await visible(dialog.getByRole('button', { name: 'Save', exact: true })).isEnabled()) throw new Error('Save is on while the question is empty.');
+      await seeText(page, 'Write the question for the person.');
       await question.fill('Check the email before it goes out.');
-      await visible(dialog.getByRole('button', { name: 'Save', exact: true })).click();
-      await dialog.waitFor({ state: 'hidden', timeout: WAIT });
-      await seeText(page, 'Review and edit');
-      await visible(page.getByLabel('Agent name')).fill(NAMES.easyAgent);
-      await button(page, 'Save agent', true).click();
-      await seeText(page, 'Agent saved.');
+      await doSteps(page, [SAVED], baseUrl, log);
       const flows = await json(await fetch(routeUrl(baseUrl, 'api/flow')));
-      const saved = (Array.isArray(flows) ? flows : flows.flows ?? []).find((flow) => flow.name === NAMES.easyAgent);
+      const saved = (Array.isArray(flows) ? flows : flows.flows ?? []).find((flow) => flow.name === NAMES.agent);
       const human = saved?.nodes?.find((node) => node.type === 'human');
       if (human?.data?.properties?.mode !== 'edit') throw new Error('The saved agent has no Review and edit step.');
-      notes.easyHumanPrompt = human.data.properties.prompt;
+      if (human.data.properties.prompt !== 'Check the email before it goes out.') throw new Error(`The question was not saved: ${human.data.properties.prompt}`);
+      notes.agentId = saved.id;
     },
   },
   {
-    id: 'expert-canvas',
-    title: 'Add "Ask a person" on the Expert canvas and fill its settings',
-    async run({ page, baseUrl, log }) {
-      await open(page, baseUrl, 'flows', log);
-      await button(page, 'Start expert').click();
-      await visible(page.getByRole('button', { name: /^Ask a person/ })).click();
-      await button(page, 'Full settings').click();
-      const dialog = visible(page.getByRole('dialog', { name: /Human step/ }));
-      await dialog.waitFor({ timeout: WAIT });
-      const question = visible(dialog.getByLabel('Question for the person'));
-      await question.fill('');
-      if (await visible(dialog.getByRole('button', { name: 'Save', exact: true })).isEnabled()) throw new Error('Save is on while the question is empty.');
-      await question.fill('May the agent go on?');
-      await visible(dialog.getByRole('button', { name: 'Save', exact: true })).click();
-      await dialog.waitFor({ state: 'hidden', timeout: WAIT });
-      await seeText(page, 'May the agent go on?');
+    id: 'map',
+    title: 'The map opens the same step with the same settings',
+    async run({ page, baseUrl, log, notes }) {
+      await doSteps(page, [
+        { do: 'goto', route: `/flows?flow=${encodeURIComponent(notes.agentId)}&mode=edit&view=map` },
+        { do: 'click', role: 'group', name: 'Ask me', exact: true },
+        { do: 'expect-text', text: 'The person can change the result before the agent uses it.' },
+      ], baseUrl, log);
     },
   },
   {

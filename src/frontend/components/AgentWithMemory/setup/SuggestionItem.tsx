@@ -71,7 +71,7 @@ export default function SuggestionItem({ suggestion, onUse, onReject, onStop, on
         {status === 'activated' ? <QuietButton onClick={onStop}>{t('agentPage.suggestions.stop')}</QuietButton> : null}
         {status === 'activated' && !promotedRoleVersionId ? <QuietButton onClick={onShare}>{t('agentPage.suggestions.share')}</QuietButton> : null}
         {promotedRoleVersionId ? (
-          <QuietButton href={withWorkspaceUrl(`/roles/${encodeURIComponent(detail.roleVersion.roleDefinitionId)}`)}>{t('agentPage.suggestions.openTemplate')}</QuietButton>
+          <QuietButton href={withWorkspaceUrl(`/flows?new=template&template=${encodeURIComponent(detail.roleVersion.roleDefinitionId)}`)}>{t('agentPage.suggestions.openTemplate')}</QuietButton>
         ) : null}
       </Box>
       <Fold title={t('ui.details')}>
