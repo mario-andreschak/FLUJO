@@ -639,6 +639,105 @@
       "reason": "Test code. The flagged pattern /^Fly\\.io/ finds a choice on the \"Add a machine\" window by the name a person reads, which begins with the words \"Fly.io\". It checks no address and lets no request through, so a missing end of the pattern cannot let a foreign host pass.",
       "reviewed": "2026-12-24",
       "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 572,
+      "rule": "js/path-injection",
+      "location": "src/utils/mcp/utils.ts",
+      "decision": "false-positive",
+      "flagged": "candidate",
+      "reason": "The scan follows the server name in the arguments of FLUJO's own tool call_mcp_tool, which a fixed step or a model fills in. That name is only compared with the names of the saved apps (getServerConfig); an unknown name ends there. The program, its folder and its variables come from the saved app, which only the person changes. After a failed start this line only asks whether the program of that app exists, to explain the failure.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 573,
+      "rule": "js/path-injection",
+      "location": "src/backend/services/mcp/connection.ts",
+      "decision": "false-positive",
+      "flagged": "candidate",
+      "reason": "The scan follows the server name in the arguments of FLUJO's own tool call_mcp_tool, which a fixed step or a model fills in. That name is only compared with the names of the saved apps (getServerConfig); an unknown name ends there. The program, its folder and its variables come from the saved app, which only the person changes. This line only asks whether a file of that app exists.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 574,
+      "rule": "js/path-injection",
+      "location": "src/backend/services/mcp/connection.ts",
+      "decision": "false-positive",
+      "flagged": "cwd",
+      "reason": "The scan follows the server name in the arguments of FLUJO's own tool call_mcp_tool, which a fixed step or a model fills in. That name is only compared with the names of the saved apps (getServerConfig); an unknown name ends there. The program, its folder and its variables come from the saved app, which only the person changes. This line creates the folder mcp-servers/<name> of an app that was saved without a folder, with the saved name.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 575,
+      "rule": "js/path-injection",
+      "location": "src/backend/services/mcp/mcpb/userConfigPaths.ts",
+      "decision": "false-positive",
+      "flagged": "resolved",
+      "reason": "The path the scan shows cannot happen: it enters the shared helper src/utils/realpath.ts from protectedPackageRunner.ts with the folder of a saved app, and leaves it in userConfigPaths.ts, another caller that has nothing to do with it. This function itself gets a file or folder that the person chose for an app, checks that it exists and refuses the private folders of FLUJO.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 576,
+      "rule": "js/path-injection",
+      "location": "src/backend/services/originalOwner/nativeToolEffects.ts",
+      "decision": "false-positive",
+      "flagged": "cwd",
+      "reason": "The path the scan shows cannot happen: it enters the shared helper src/utils/realpath.ts from protectedPackageRunner.ts with the folder of a saved app, and leaves it in nativeToolEffects.ts, another caller that has nothing to do with it. This function itself runs only a command the person approved, in a folder below the approved one, and refuses links and folders that changed since they were checked.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 577,
+      "rule": "js/path-injection",
+      "location": "src/backend/services/projects/projectGit.ts",
+      "decision": "false-positive",
+      "flagged": "path.join(dir, '.git')",
+      "reason": "The path the scan shows cannot happen: it enters the shared helper src/utils/realpath.ts from protectedPackageRunner.ts with the folder of a saved app, and leaves it in projectGit.ts, another caller that has nothing to do with it. This function itself gets the folder of a project the person opened and only asks whether there is a .git folder in it or above it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 578,
+      "rule": "js/path-injection",
+      "location": "src/backend/services/projects/projectGit.ts",
+      "decision": "false-positive",
+      "flagged": "folder",
+      "reason": "The path the scan shows cannot happen: it enters the shared helper src/utils/realpath.ts from protectedPackageRunner.ts with the folder of a saved app, and leaves it in projectGit.ts, another caller that has nothing to do with it. This function itself gets the folder of a project the person opened and only asks whether it is a folder.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 579,
+      "rule": "js/path-injection",
+      "location": "src/backend/services/security/protectedPackageRunner.ts",
+      "decision": "false-positive",
+      "flagged": "current",
+      "reason": "The scan follows the server name in the arguments of FLUJO's own tool call_mcp_tool, which a fixed step or a model fills in. That name is only compared with the names of the saved apps (getServerConfig); an unknown name ends there. The program, its folder and its variables come from the saved app, which only the person changes. This line is itself the check: it looks at the folder of an app the person approved, and at every folder above it, and refuses links. It writes and runs nothing.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 580,
+      "rule": "js/path-injection",
+      "location": "src/backend/services/security/protectedPackageRunner.ts",
+      "decision": "false-positive",
+      "flagged": "filename",
+      "reason": "The scan follows the server name in the arguments of FLUJO's own tool call_mcp_tool, which a fixed step or a model fills in. That name is only compared with the names of the saved apps (getServerConfig); an unknown name ends there. The program, its folder and its variables come from the saved app, which only the person changes. This helper only says whether a file is there, for the same check of an app the person approved.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
     }
   ]
 }
