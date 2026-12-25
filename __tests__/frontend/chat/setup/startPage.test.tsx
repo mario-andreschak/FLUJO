@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ChatPage } from '@/frontend/chat/ChatPage';
 import type { SetupServices } from '@/frontend/chat/setup/services';
+import { readLastSetup } from '@/frontend/chat/setup/lastSetup';
 import { NEW_CHAT } from '@/frontend/chat/store';
 import StorageContext from '@/frontend/contexts/StorageContext';
 import type { ProjectInfo } from '@/frontend/hooks/useProjects';
@@ -550,6 +551,23 @@ test('three things that wait or go on stand on Start, the one that waits longest
   expect(screen.queryByRole('group', { name: 'Examples' })).toBeNull();
   fireEvent.click(goesOn.getByRole('button', { name: 'Three' }));
   expect(opened()).toBe('Three');
+});
+
+test('beside the steps of an agent it is only about this chat, and the next new chat starts as before', async () => {
+  const around = document.createElement('iframe');
+  around.setAttribute('data-flujo-avatar-panel', 'true');
+  const inside = jest.spyOn(window, 'frameElement', 'get').mockReturnValue(around);
+  const server = new StandInServer();
+  server.addChat({ id: 'One', title: 'One' });
+  server.startRun('One');
+  await start({ server });
+  await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });
+  expect(screen.queryByRole('region', { name: 'Waiting or working' })).toBeNull();
+  write('Try this');
+  send();
+  await waitFor(() => expect(opened()).not.toBeNull());
+  expect(readLastSetup()).toEqual({});
+  inside.mockRestore();
 });
 
 test('a chat whose folder is gone says so until the folder is back, and offers another one', async () => {

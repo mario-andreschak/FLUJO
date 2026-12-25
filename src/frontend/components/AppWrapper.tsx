@@ -14,6 +14,7 @@ import { AllowanceProvider } from '@/frontend/contexts/AllowanceContext';
 import PhoneHostBoundary from './PhoneHostBoundary';
 import AvatarPanelBridge from './AvatarWorld/AvatarPanelBridge';
 import { isChatPage } from '@/frontend/utils/chatAddresses';
+import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import AppLoading from './AppLoading';
 import { WORLD } from './ui/columnWidth';
@@ -148,11 +149,9 @@ export default function AppWrapper({ children, phoneHost = false }: AppWrapperPr
   );
 }
 
-const isAvatarPanelFrame = () => window.frameElement?.getAttribute('data-flujo-avatar-panel') === 'true';
-
 function LocalizedAppShell({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
-  const isAlone = useBrowserValue(isAvatarPanelFrame, false);
+  const isAlone = useBrowserValue(isInsideOtherPage, false);
   const pathname = usePathname();
   const isWorld = pathname === WORLD;
   const page = <main id="main-content" className="app-main" tabIndex={-1}>{children}</main>;

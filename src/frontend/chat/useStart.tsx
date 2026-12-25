@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Typography } from '@mui/material';
+import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { TicketsSection } from '@/frontend/components/Tickets/TicketsSection';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useOptionalTheme } from '@/frontend/contexts/ThemeContext';
+import { isInsideOtherPage } from '@/frontend/utils/insideOtherPage';
 import { isSomebody, type Answerer } from './setup/answerers';
 import type { Connection } from './setup/ConnectPages';
 import { ConnectSheet } from './setup/ConnectSheet';
@@ -49,7 +51,8 @@ export interface Start {
 
 /**
  * Where a new chat begins: one question above the message box, and below it what waits or goes on. The box is the same one
- * as in a chat, so what goes on in it goes on when the first message has made the chat.
+ * as in a chat, so what goes on in it goes on when the first message has made the chat. Inside another page, where somebody
+ * tries an agent, it is only about this one chat.
  */
 export function useStart({ isShown, box, onStarted, onOpenChat }: {
   isShown: boolean;
@@ -59,6 +62,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
 }): Start {
   const { t } = useI18n();
   const { landscapeMode } = useOptionalTheme();
+  const isInside = useBrowserValue(isInsideOtherPage, false);
   const services = useSetupServices();
   const needsAgent = useNeedsAgent();
   const { changeDraft, getState } = useChatActions();
@@ -119,7 +123,7 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     inHand,
     isLooking,
     onStarted(chatId) {
-      rememberSetup();
+      if (!isInside) rememberSetup();
       if (typedSince.current) changeDraft(chatId, { text: typedSince.current });
       typedSince.current = '';
       onStarted(chatId);
@@ -163,12 +167,16 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
             ))}
           </div>
         )}
-        <WhatGoesOn renderMatter={matter => <MatterCard matter={matter} />} onOpenChat={onOpenChat} />
-        <div className={styles.notices}>
-          <Notices />
-          <TicketsSection onAsk={writeAbout} />
-        </div>
-        {landscapeMode !== 'off' && <QuietButton href="/world">{t('settings.worldOpen')}</QuietButton>}
+        {!isInside && (
+          <>
+            <WhatGoesOn renderMatter={matter => <MatterCard matter={matter} />} onOpenChat={onOpenChat} />
+            <div className={styles.notices}>
+              <Notices />
+              <TicketsSection onAsk={writeAbout} />
+            </div>
+            {landscapeMode !== 'off' && <QuietButton href="/world">{t('settings.worldOpen')}</QuietButton>}
+          </>
+        )}
         <SetupSheet inHand={inHand} at={setupAt} onClose={() => setSetupAt(undefined)} />
         <ConnectSheet at={connectAt} onClose={() => setConnectAt(undefined)} onConnected={who => use(who, 'focus')} />
       </div>
