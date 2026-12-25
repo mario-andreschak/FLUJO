@@ -80,7 +80,15 @@ the upkeep and the page of an agent open only the dispatches that concern them.
 
 Persona gallery projections use the memory, mailbox, Activity, and work-item
 indexes of the Personas on the requested page, and open only the record of what a Persona does
-right now. Role versions, behavior bindings and app grants are global collections;
+right now. Its entries of Activities say what a list and its filters need (what kind of work it was, how it
+ended, which chat and which task it belongs to), so older ones are completed once from their records.
+
+The page of an agent asks for the parts it shows: `GET /v1/personas/{id}/page` for its state and its tasks,
+`/notes` for its memory and `/history` for its chats and what it did. Search, filters and counts are answered from the
+indexes, and only the records of the shown entries are opened, so an agent with 10,000 finished works opens as fast
+as a new one.
+
+Role versions, behavior bindings and app grants are global collections;
 a small index of owners ([quiet at rest](./quiet-at-rest.md)) names the bindings
 and grants of the Personas on the page, so only those are read.
 

@@ -27,12 +27,13 @@ export function useReading<Answer extends object>(
   topics = NO_TOPICS,
 ): Reading<Answer> {
   const known = useContext(KnownAnswers);
-  const [value, setValue] = useState(() => (address === null ? undefined : known?.get(address) as Answer | undefined));
+  const [{ of, value }, setHeld] = useState<{ of: string | null; value: Answer | undefined }>(
+    () => ({ of: address, value: address === null ? undefined : known?.get(address) as Answer | undefined }));
   const [failure, setFailure] = useState<unknown>();
   const asked = useLatest(address);
   const readAgain = useCallback(() => (address === null ? Promise.resolve(true) : read(address).then((answer) => {
     if (asked.current !== address) return true;
-    setValue(answer);
+    setHeld({ of: address, value: answer });
     setFailure(undefined);
     return true;
   }, (cause: unknown) => {
@@ -41,11 +42,11 @@ export function useReading<Answer extends object>(
     return !mayWorkLater(cause);
   })), [address, asked, read]);
   const show = useCallback((next: Answer | ((now: Answer) => Answer)) => {
-    setValue((now) => (typeof next !== 'function' ? next : now && next(now)));
-  }, []);
+    setHeld((now) => (typeof next !== 'function' ? { of: address, value: next } : { ...now, value: now.value && next(now.value) }));
+  }, [address]);
   useUpToDate(topics, readAgain, { of: address });
   useEffect(() => {
-    if (address !== null && value) known?.set(address, value);
-  }, [address, known, value]);
+    if (of !== null && value) known?.set(of, value);
+  }, [known, of, value]);
   return { value, failure, show, readAgain };
 }
