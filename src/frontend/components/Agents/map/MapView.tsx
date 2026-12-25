@@ -59,7 +59,7 @@ function TheMap({ shown }: { shown?: string }) {
   const { t, formatList } = useI18n();
   const theme = useTheme();
   const isSmall = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
-  const { agent, change, open, models, apps, agents } = useAgentEditor();
+  const { agent, change, changeWithUndo, open, models, apps, agents } = useAgentEditor();
   const actionsFor = useStepActions();
   const textOf = useCallback((id: string) => {
     const step = agent.nodes.find(node => node.id === id);
@@ -86,7 +86,10 @@ function TheMap({ shown }: { shown?: string }) {
     if (only) follow(only, origin, position);
     else setMenu({ kind: 'follow', origin, position, at });
   };
-  const remove = (nodeIds: readonly string[], edgeIds: readonly string[]) => change(current => removeFromMap(current, nodeIds, edgeIds));
+  const remove = (nodeIds: readonly string[], edgeIds: readonly string[]) => {
+    const gone = nodeIds.length ? agent.nodes.filter(({ id }) => nodeIds.includes(id)) : agent.edges.filter(({ id }) => edgeIds.includes(id));
+    changeWithUndo(current => removeFromMap(current, nodeIds, edgeIds), formatList(gone.map(nameOf)), t('agentEdit.removed'));
+  };
   const paste = () => {
     const { agent: next, ids } = pasteSteps(agent);
     if (!ids.length) return;

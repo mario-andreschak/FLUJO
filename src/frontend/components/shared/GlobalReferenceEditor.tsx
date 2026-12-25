@@ -874,7 +874,7 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
       }) : undefined;
       const label = selected && dynamic
         ? `@${dynamic.kind === 'flows' ? 'flow' : dynamic.kind}[${selected.label}].${dynamic.field}`
-        : undefined;
+        : reference.server === 'handoff' ? pickerSuggestions.find(({ value }) => value === serialized)?.label : undefined;
       return (
         <span {...attributes} className="tool-reference-wrapper">
           <ReferencePill

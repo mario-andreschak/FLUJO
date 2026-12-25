@@ -1,5 +1,5 @@
 import {
-  addApp, addHelper, addStep, appsOf, changeStep, copyStep, detach, helpersOf, makeStep, moveStep, neighbourOf, ownerOf, removeSteps, renameStep, withValues,
+  addApp, addHelper, addStep, appsOf, changeStep, copyStep, detach, helpersOf, makeStep, moveStep, neighbourOf, ownerOf, removeSteps, renameStep, withToolsOfApp, withValues,
 } from '@/frontend/components/Agents/steps/stepEdits';
 import { agentOf, simpleAgent, step, waysOf } from './testAgent';
 
@@ -39,6 +39,16 @@ describe('Changing the steps of an agent', () => {
     expect(left.nodes.filter(node => node.data.type === 'mcp').map(node => node.data.properties?.boundServer)).toEqual(['files']);
   });
 
+  it('lets the AI before a removed step choose among the ways that step had', () => {
+    const sorting = agentOf([step('start', 'start'), step('look'), step('sort'), step('a'), step('b'), step('end', 'finish')], ['start>look', 'look>sort', 'sort>a', 'sort>b', 'a>end', 'b>end']);
+    const rule = { kind: 'contains', value: 'urgent' };
+    const withRule = { ...sorting, edges: sorting.edges.map(edge => edge.id === 'sort>a' ? { ...edge, data: { ...edge.data, condition: rule } } : edge) };
+    const left = removeSteps(withRule, ['sort']);
+    expect(waysOf(left)).toEqual(['a>end', 'b>end', 'look>a', 'look>b', 'start>look']);
+    expect(left.edges.find(({ source, target }) => source === 'look' && target === 'a')?.data?.condition).toEqual(rule);
+    expect(waysOf(removeSteps(removeSteps(withRule, ['look']), ['sort']))).toEqual(['a>end', 'b>end', 'start>a']);
+  });
+
   it('keeps an app another step still uses', () => {
     const agent = addApp(simpleAgent(step('look'), step('write')), 'look', web);
     const app = appsOf(agent, 'look')[0];
@@ -63,6 +73,16 @@ describe('Changing the steps of an agent', () => {
     const [own] = appsOf(next, copy!.id);
     expect(own.data.properties?.boundServer).toBe('web');
     expect(own.id).not.toBe(appsOf(next, 'look')[0].id);
+  });
+
+  it('gives a step an app once, and notes its tools when it says which ones it has', () => {
+    const silent = addApp(simpleAgent(step('look')), 'look', { server: 'web', name: 'Web search' });
+    expect(addApp(silent, 'look', web)).toBe(silent);
+    const toolsIn = (agent: typeof silent) => appsOf(agent, 'look')[0].data.properties;
+    expect(toolsIn(silent)).not.toHaveProperty('enabledTools');
+    const known = withToolsOfApp(silent, 'web', ['search']);
+    expect(toolsIn(known)?.enabledTools).toEqual(['search']);
+    expect(toolsIn(withToolsOfApp(known, 'web', ['search', 'new']))?.enabledTools).toEqual(['search']);
   });
 
   it('gives a step a helper once, never the agent itself', () => {

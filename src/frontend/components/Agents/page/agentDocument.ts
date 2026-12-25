@@ -51,25 +51,22 @@ export class AgentDocument {
 
   getState = () => this.state;
 
-  /** Changes with the same `group` that follow each other are undone together. */
-  change = (edit: (agent: Flow) => Flow, group?: string) => {
+  /** Changes with the same `group` that follow each other are undone together. Gives back what undoes just this change. */
+  change = (edit: (agent: Flow) => Flow, group?: string): (() => void) | undefined => {
     const before = this.state.agent;
     const after = edit(before);
-    if (isSame(before, after)) return;
+    if (isSame(before, after)) return undefined;
     const last = this.undoable.at(-1);
     const at = Date.now();
-    if (last && group !== undefined && last.group === group && at - last.at < SAME_CHANGE_MS) Object.assign(last, { after, at });
-    else this.undoable.push({ before, after, group, at });
+    const isMore = last && group !== undefined && last.group === group && at - last.at < SAME_CHANGE_MS;
+    const change = isMore ? Object.assign(last, { after, at }) : { before, after, group, at };
+    if (!isMore) this.undoable.push(change);
     this.redoable = [];
     this.show(after);
+    return () => this.takeBack(change);
   };
 
-  undo = () => {
-    const change = this.undoable.pop();
-    if (!change) return;
-    this.redoable.push(change);
-    this.show(mergeFlows(change.after, change.before, this.state.agent).flow);
-  };
+  undo = () => this.takeBack(this.undoable.at(-1));
 
   redo = () => {
     const change = this.redoable.pop();
@@ -99,13 +96,24 @@ export class AgentDocument {
 
   /** Takes in what others saved meanwhile. */
   learn = (theirs: Flow) => {
-    if (this.underWay || (theirs.updatedAt ?? 0) < (this.stored.updatedAt ?? 0)) return;
+    if (this.underWay) {
+      void this.underWay.then(() => this.learn(theirs));
+      return;
+    }
+    if ((theirs.updatedAt ?? 0) < (this.stored.updatedAt ?? 0)) return;
     const { flow } = mergeFlows(this.stored, this.state.agent, theirs);
     this.stored = theirs;
     this.update({ agent: isSame(flow, this.state.agent) ? this.state.agent : flow, isGone: false });
   };
 
   wasDeleted = () => this.update({ isGone: true });
+
+  private takeBack(change: Change | undefined) {
+    if (!change || !this.undoable.includes(change)) return;
+    this.undoable = this.undoable.filter(other => other !== change);
+    this.redoable.push(change);
+    this.show(mergeFlows(change.after, change.before, this.state.agent).flow);
+  }
 
   private async send(base: Flow, mine: Flow) {
     this.update({ saving: 'saving' });

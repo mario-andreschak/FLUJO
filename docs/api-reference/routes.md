@@ -113,7 +113,6 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/flow/repair` | POST | [source](../../src/app/api/flow/repair/route.ts) |
 | `/api/flow/{id}` | DELETE, GET, PATCH, PUT | [source](../../src/app/api/flow/[id]/route.ts) |
 | `/api/flow/{id}/changes` | POST | [source](../../src/app/api/flow/[id]/changes/route.ts) |
-| `/api/flow/{id}/convert-process-to-subflow` | POST | [source](../../src/app/api/flow/[id]/convert-process-to-subflow/route.ts) |
 | `/api/flow/{id}/models` | GET | [source](../../src/app/api/flow/[id]/models/route.ts) |
 | `/api/flow/{id}/use` | GET | [source](../../src/app/api/flow/[id]/use/route.ts) |
 | `/api/flow/{id}/versions` | GET | [source](../../src/app/api/flow/[id]/versions/route.ts) |

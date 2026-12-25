@@ -10,11 +10,11 @@ import { useAgentEditor } from '../steps/editor';
 import { stepName } from '../steps/stepWords';
 
 /** Tests of this agent, and improving by itself. */
-export default function ImproveTab() {
+export default function ImproveTab({ shown }: { shown?: string }) {
   const { t } = useI18n();
   const { agent, save } = useAgentEditor();
   const steps = agent.nodes.filter(({ data }) => data.type === 'process');
-  const [chosen, setChosen] = useState<string>();
+  const [chosen, setChosen] = useState(shown);
   const [isSaved, setSaved] = useState(false);
   const step = steps.find(({ id }) => id === chosen) ?? steps[0];
 

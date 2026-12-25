@@ -71,7 +71,12 @@ export default function DescribeAgent({ wish, onWish, building, models, onConnec
         )}
       </Stack>
       <Stack component="section" aria-label={t('agents.new.other')} sx={{ borderTop: 1, borderColor: 'divider', pt: 1.5 }}>
-        <ItemRow onSelect={() => void empty.run(onEmpty)} primary={t('agents.new.empty')} secondary={t('agents.new.empty.about')} />
+        <ItemRow
+          onSelect={empty.isBusy ? undefined : () => void empty.run(onEmpty)}
+          primary={t('agents.new.empty')}
+          secondary={t('agents.new.empty.about')}
+          state={empty.isBusy && <Typography role="status" variant="body2" color="textSecondary">{t('common.loading')}</Typography>}
+        />
         {OTHER_WAYS.map(page => <ItemRow key={page} onSelect={() => onOther(page)} primary={t(`agents.new.${page}`)} secondary={t(`agents.new.${page}.about`)} />)}
         <Failed reason={empty.failed}>{t('agents.new.notMade')}</Failed>
       </Stack>

@@ -26,11 +26,6 @@ export interface StepAgentSuggestionResult {
   suggestions: StepAgentSuggestion[];
 }
 
-export interface StepPromptImprovementResult {
-  nodeId: string;
-  prompt: string;
-}
-
 export interface FlowUsageContext {
   kind: 'chat' | 'subflow-chain' | 'subagent' | 'planned-execution' | 'trigger-wave';
   label: string;

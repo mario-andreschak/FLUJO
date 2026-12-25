@@ -53,7 +53,12 @@ export default function AgentDetails({ row, at, menu, onChat, onEdit }: {
         <div>
           <Typography id={titleId} component="h2" variant="h2" sx={{ overflowWrap: 'anywhere' }}>{row.name}</Typography>
           {row.description && <Typography color="textSecondary" sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{row.description}</Typography>}
-          {row.needsAi && <StatusLabel state="needs-you" label={t('agents.needsAi')} />}
+          {row.needsAi && (
+            <Stack sx={{ alignItems: 'flex-start' }}>
+              <StatusLabel state="needs-you" label={t('agents.needsAi')} />
+              <QuietButton onClick={onEdit}>{t('agentEdit.model.choose')}</QuietButton>
+            </Stack>
+          )}
         </div>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
           <MainButton onClick={onChat}>{t('agents.chat')}</MainButton>

@@ -71,11 +71,17 @@ interface Steps {
   all: number;
   /** How many of them opened something in "New agent". */
   sheet: number;
+  /** How many of them opened something on the page of one agent. */
+  inside: number;
+  /** The address the last of those came from. */
+  before?: string;
 }
+
+const NO_STEPS: Steps = { all: 0, sheet: 0, inside: 0 };
 
 /** An answer that comes late never changes the address of another page. */
 const isHere = () => window.location.pathname === '/flows';
-const stepsBack = (): Steps => (window.history.state as { agents?: Steps } | null)?.agents ?? { all: 0, sheet: 0 };
+const stepsBack = (): Steps => ({ ...NO_STEPS, ...(window.history.state as { agents?: Partial<Steps> } | null)?.agents });
 
 /** What is open stands in the address, so Back closes it and a link opens it again. */
 export function useAgentsAddress() {
@@ -89,11 +95,10 @@ export function useAgentsAddress() {
   const replace = (next: Partial<AgentsAddress>, agents = stepsBack()) => {
     if (isHere()) window.history.replaceState({ agents }, '', hrefOf(next));
   };
-  const open = (next: Partial<AgentsAddress>) => {
-    if (!isHere()) return;
-    const { all, sheet } = stepsBack();
-    window.history.pushState({ agents: { all: all + 1, sheet: next.creating ? sheet + 1 : 0 } }, '', hrefOf(next));
+  const push = (next: Partial<AgentsAddress>, more: Partial<Steps>) => {
+    if (isHere()) window.history.pushState({ agents: { ...NO_STEPS, all: stepsBack().all + 1, ...more } }, '', hrefOf(next));
   };
+  const open = (next: Partial<AgentsAddress>) => push(next, { sheet: next.creating ? stepsBack().sheet + 1 : 0 });
   return {
     ...address,
     hrefOf,
@@ -101,9 +106,19 @@ export function useAgentsAddress() {
     open,
     /** Shows the details of one agent. From one agent to the next, Back still leads to the list. */
     show: (agent: string) => (address.agent && !address.isPage && !address.creating ? replace({ agent }) : open({ agent })),
-    /** Changes what is open without a step back. */
-    change: (next: Partial<AgentsAddress>) => replace({ ...address, ...next }),
-    close: (next: Partial<AgentsAddress> = {}) => (stepsBack().all > 0 ? window.history.back() : replace(next)),
+    /** Changes what is open. What covers the page gets a step back of its own, and closing it is that step. */
+    change: (next: Partial<AgentsAddress>, covers = false) => {
+      const changed = { ...address, ...next };
+      const { before, inside } = stepsBack();
+      if (before === hrefOf(changed)) window.history.back();
+      else if (covers) push(changed, { inside: inside + 1, before: hrefOf(address) });
+      else replace(changed);
+    },
+    close: (next: Partial<AgentsAddress> = {}) => {
+      const { all, inside } = stepsBack();
+      if (all > inside) window.history.go(-inside - 1);
+      else replace(next);
+    },
     /** Closes "New agent", however many pages were opened in it. */
     closeSheet: () => {
       const { sheet } = stepsBack();
@@ -111,7 +126,7 @@ export function useAgentsAddress() {
       else replace({ ...address, creating: undefined, template: undefined, unfinished: undefined });
     },
     /** Shows the page of an agent in the place of the sheet it was made in. From there the list is next. */
-    become: (agent: string) => replace({ agent, isPage: true }, { all: 0, sheet: 0 }),
+    become: (agent: string) => replace({ agent, isPage: true }, NO_STEPS),
   };
 }
 

@@ -7,24 +7,28 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import { decisionRuleIssues, type DecisionRule } from '@/utils/shared/decisionRules';
 import { appLabel, useAgentEditor, useStep } from '../editor';
-import { moved } from '../stepEdits';
+import { changeStep, moved, withValues } from '../stepEdits';
+import type { StepData } from '../stepWords';
 import FixedCheck from './FixedCheck';
 import FixedMessage from './FixedMessage';
 import FixedPerson from './FixedPerson';
 import FixedTool from './FixedTool';
-import { NEW_ENTRIES, isUnfinished, type FixedEntry } from './fixedEntries';
+import { NEW_ENTRIES, isUnfinished, type FixedEntry, type Patch } from './fixedEntries';
 import { CheckedField, Group, SavedName, Toggle } from './parts';
 
 const KINDS = ['message', 'toolCall', 'modelDecision', 'humanGate'] as const;
 
+const entriesOf = ({ properties }: StepData): FixedEntry[] => Array.isArray(properties?.entries) ? properties.entries : [];
+const withEntries = (data: StepData, edit: (entries: FixedEntry[]) => FixedEntry[]) => withValues(data, { entries: edit(entriesOf(data)) });
+
 /** Texts and tool calls that are the same every time, one after the other. */
 export default function FixedStepForm({ step }: { step: FlowNode }) {
   const { t } = useI18n();
-  const { apps } = useAgentEditor();
-  const { values, set } = useStep(step);
-  const entries: FixedEntry[] = Array.isArray(values.entries) ? values.entries : [];
+  const { apps, changeWithUndo } = useAgentEditor();
+  const { changeData } = useStep(step);
+  const entries = entriesOf(step.data);
   const [open, setOpen] = useState<number | undefined>(entries.length === 1 ? 0 : undefined);
-  const store = (next: FixedEntry[]) => set({ entries: next });
+  const store = (edit: (entries: FixedEntry[]) => FixedEntry[], field?: string) => changeData(data => withEntries(data, edit), field);
 
   const titleOf = (entry: FixedEntry) => {
     if (entry.kind === 'message') return t(`agentEdit.fixed.message.${entry.role}`);
@@ -38,7 +42,8 @@ export default function FixedStepForm({ step }: { step: FlowNode }) {
       <Typography color="textSecondary">{t('agentEdit.fixed.help')}</Typography>
       {entries.map((entry, index) => {
         const title = titleOf(entry);
-        const change = (patch: Partial<FixedEntry>) => store(entries.map((item, at) => at === index ? { ...item, ...patch } as FixedEntry : item));
+        const change = <Entry extends FixedEntry>(patch: Patch<Entry>) => store(current => current.map((item, at) => at !== index || item.kind !== entry.kind ? item
+          : { ...item, ...(typeof patch === 'function' ? patch(item as Entry) : patch) } as FixedEntry), `entry:${index}`);
         return (
           <Box key={index} sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }}>
             <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -53,16 +58,16 @@ export default function FixedStepForm({ step }: { step: FlowNode }) {
               {open !== index && isUnfinished(entry) && <FormHelperText error>{t('agentEdit.fixed.unfinished')}</FormHelperText>}
             </Box>
             <MoreMenu label={t('agentEdit.moreFor', { name: title })} items={[
-              ...(index > 0 ? [{ key: 'up', label: t('flows.human.moveUp'), onSelect: () => { setOpen(undefined); store(moved(entries, index, index - 1)); } }] : []),
-              ...(index < entries.length - 1 ? [{ key: 'down', label: t('flows.human.moveDown'), onSelect: () => { setOpen(undefined); store(moved(entries, index, index + 1)); } }] : []),
-              { key: 'remove', label: t('agentEdit.remove'), onSelect: () => { setOpen(undefined); store(entries.filter((_, at) => at !== index)); } },
+              ...(index > 0 ? [{ key: 'up', label: t('flows.human.moveUp'), onSelect: () => { setOpen(undefined); store(current => moved(current, index, index - 1)); } }] : []),
+              ...(index < entries.length - 1 ? [{ key: 'down', label: t('flows.human.moveDown'), onSelect: () => { setOpen(undefined); store(current => moved(current, index, index + 1)); } }] : []),
+              { key: 'remove', label: t('agentEdit.remove'), onSelect: () => { setOpen(undefined); changeWithUndo(agent => changeStep(agent, step.id, data => withEntries(data, current => current.filter((_, at) => at !== index))), title, t('agentEdit.removed')); } },
             ]} />
           </Box>
         );
       })}
       <Stack direction="row" useFlexGap spacing={0.5} sx={{ flexWrap: 'wrap' }}>
         {KINDS.map(kind => (
-          <QuietButton key={kind} onClick={() => { store([...entries, NEW_ENTRIES[kind]]); setOpen(entries.length); }}>{t(`agentEdit.fixed.add.${kind}`)}</QuietButton>
+          <QuietButton key={kind} onClick={() => { store(current => [...current, NEW_ENTRIES[kind]]); setOpen(entries.length); }}>{t(`agentEdit.fixed.add.${kind}`)}</QuietButton>
         ))}
       </Stack>
     </Stack>

@@ -19,6 +19,7 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import { offerBrowser } from '@/backend/services/agentPermissions';
 import { toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
 import { ExecutionExtensionError, assertExecutionExtensionCurrent, executionExtensionProtectedServer } from '@/backend/execution/extensions';
+import { mayUseTool } from '@/shared/utils/enabledTools';
 
 const log = createLogger('backend/flow/execution/handlers/ToolHandler');
 
@@ -265,7 +266,6 @@ export class ToolHandler {
             && boundServer !== executionExtensionProtectedServer(input.executionExtensionContext)) {
             throw new ExecutionExtensionError('execution_mcp_server_forbidden');
           }
-          const enabledTools = properties.enabledTools || [];
           const toolTimeout = properties.toolTimeout;
           const serverConfig = serverConfigs.find((config) => config.name === boundServer);
 
@@ -326,7 +326,7 @@ export class ToolHandler {
           // An empty list with no error is valid (server exposes none / none are enabled).
           // Filter and format tools
           const serverTools = (toolsResult.tools || [])
-            .filter(tool => enabledTools.includes(tool.name))
+            .filter(tool => mayUseTool(properties.enabledTools, tool.name))
             .map(tool => {
               const presetArgs = mergeToolParameterPresets(
                 serverConfig?.toolParameterPresets,

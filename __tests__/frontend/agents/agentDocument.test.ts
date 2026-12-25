@@ -49,6 +49,30 @@ describe('An agent while a person works on it', () => {
     expect(textOf(document.getState().agent, 'look')).toBe('all');
   });
 
+  it('takes back one earlier change and keeps what came after it', () => {
+    const document = new AgentDocument(first, server(first).save);
+    const takeBack = document.change(text('look', 'mine'));
+    document.change(text('write', 'later'));
+    takeBack?.();
+    expect([textOf(document.getState().agent, 'look'), textOf(document.getState().agent, 'write')]).toEqual(['a', 'later']);
+    takeBack?.();
+    document.undo();
+    expect(textOf(document.getState().agent, 'write')).toBe('b');
+  });
+
+  it('takes in what others saved while its own change was on the way', async () => {
+    let answer: (saved: Flow) => void = () => undefined;
+    const document = new AgentDocument(first, () => new Promise(resolve => { answer = resolve; }));
+    document.change(text('look', 'mine'));
+    const saving = document.flush();
+    const mine = document.getState().agent;
+    document.learn({ ...text('write', 'theirs')(mine), updatedAt: 2 });
+    answer({ ...mine, updatedAt: 1 });
+    await saving;
+    await Promise.resolve();
+    expect([textOf(document.getState().agent, 'look'), textOf(document.getState().agent, 'write')]).toEqual(['mine', 'theirs']);
+  });
+
   it('undoes only what this person did, not what somebody else saved meanwhile', () => {
     const { save, byOthers } = server(first);
     const document = new AgentDocument(first, save);

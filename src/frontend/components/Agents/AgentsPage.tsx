@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { Activity, useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { v4 as uuidv4 } from 'uuid';
 import { Alert } from '@mui/material';
@@ -30,8 +30,10 @@ import { useAgents, useAgentsWithMemory, useAis, useApps, type FoundWithMemory }
 interface Undo {
   id: string;
   message: ReactNode;
-  run: () => Promise<unknown>;
+  run: () => unknown;
 }
+
+type Named = Pick<AgentItem, 'id' | 'name'>;
 
 const messageFrom = (error: unknown) => error instanceof Error ? error.message : String(error);
 const deleteOne = async (id: string, withMemory?: FoundWithMemory) => {
@@ -66,11 +68,13 @@ export default function AgentsPage() {
   const [undos, setUndos] = useState<Undo[]>([]);
   const [failed, setFailed] = useState<{ text: string; reason: string }>();
   const [ready, setReady] = useState<{ id: string; name: string }>();
+  const [deletedHere, setDeletedHere] = useState<ReadonlySet<string>>(new Set());
+  const [hasShownList, setHasShownList] = useState(false);
 
   const readAgain = async () => { await Promise.all([list.readAgain(), memory.readAgain()]); };
   const deletion = useDeletion({
-    idOf: ({ id }: AgentItem) => id,
-    nameOf: ({ name }: AgentItem) => name || t('agents.noName'),
+    idOf: ({ id }: Named) => id,
+    nameOf: ({ name }: Named) => name || t('agents.noName'),
     deleteOne: id => deleteOne(id, memory.found),
     severalText: ({ length }) => tp('agents.deletedSeveral', length),
     failedText: t('trash.deleteFailed'),
@@ -78,7 +82,7 @@ export default function AgentsPage() {
   });
   const offerUndo = (message: ReactNode, run: Undo['run']) => setUndos(shown => [...shown, { id: uuidv4(), message, run }]);
   const dismiss = (id: string) => { setUndos(shown => shown.filter(undo => undo.id !== id)); deletion.dismiss(id); };
-  const attempt = async (action: () => Promise<unknown>, sentence: string) => {
+  const attempt = async (action: () => unknown, sentence: string) => {
     setFailed(undefined);
     try {
       await action();
@@ -88,17 +92,13 @@ export default function AgentsPage() {
     await readAgain();
   };
 
-  const remove = (items: readonly AgentItem[]) => {
-    if (navigation.agent && items.some(({ id }) => id === navigation.agent)) navigation.close();
+  const remove = (items: readonly Named[]) => {
+    setDeletedHere(before => new Set([...before, ...items.map(({ id }) => id)]));
     void deletion.remove(items);
-  };
-  const removeAgent = (id: string) => {
-    const row = list.agents?.find(agent => agent.id === id);
-    remove([{ id, kind: 'agent', name: row?.name ?? '', about: '', folder: '', isStarred: false, ais: [], needsAi: false }]);
   };
   const duplicate = (id: string) => attempt(async () => {
     const original = await flowService.readFlow(id);
-    if (!original) throw new Error('This agent is gone.');
+    if (!original) throw new Error(t('agentEdit.missing'));
     const { personaOwnership: _owner, apiName: _name, createdAt: _created, updatedAt: _updated, ...agent } = original;
     const copy = { ...agent, id: uuidv4(), name: t('agents.copyName', { name: agent.name }) };
     const saved = await flowService.addFlow(copy);
@@ -107,10 +107,15 @@ export default function AgentsPage() {
   }, t('agents.notCopied'));
   const label = (ids: string[], change: FlowLabelsChange) => attempt(async () => {
     const answers = await Promise.all(ids.map(id => flowService.setFlowLabels(id, change)));
-    if (answers.some(({ success }) => !success)) throw new Error('Not every agent was changed.');
+    if (ids.length > 1) {
+      const before = list.agents?.filter(({ id }) => ids.includes(id)) ?? [];
+      offerUndo(tp('agents.changedSeveral', ids.length), () => Promise.all(before.map(({ id, favorite = false, folder = null }) =>
+        flowService.setFlowLabels(id, change.folder === undefined ? { favorite } : { folder }))));
+    }
+    const refused = answers.find(answer => !answer.success);
+    if (refused) throw new Error(refused.error);
   }, t('agents.notChanged'));
   const aiChanged = (changed: ChangedAgent[]) => {
-    setChanging(undefined);
     void readAgain();
     if (changed.length) offerUndo(tp('agents.changeAi.done', changed.length), async () => { for (const { before, after } of changed) await flowService.saveChanges(after, { ...after, nodes: before.nodes }); });
   };
@@ -123,6 +128,13 @@ export default function AgentsPage() {
 
   const failure = failed ?? deletion.failed;
 
+  const isThere = (id: string) => [list.agents, memory.found?.agents, memory.found?.unfinished].some(items => items?.some(item => item.id === id));
+  const wasDeleted = navigation.agent !== undefined && deletedHere.has(navigation.agent) && (deletion.leaving.has(navigation.agent) || !isThere(navigation.agent));
+  const leaveDeleted = useEffectEvent(() => navigation.close());
+  useEffect(() => { if (wasDeleted) leaveDeleted(); }, [wasDeleted, navigation.agent, navigation.isPage]);
+  const opened = navigation.isPage && !wasDeleted ? navigation.agent : undefined;
+  if (!opened && !hasShownList) setHasShownList(true);
+
   return (
     <>
       <Failed reason={failure?.reason} onClose={() => { setFailed(undefined); deletion.forgetFailure(); }}>{failure?.text}</Failed>
@@ -132,10 +144,10 @@ export default function AgentsPage() {
           <QuietButton size="small" onClick={() => { setReady(undefined); navigation.open({ agent: ready.id, isPage: true }); }}>{t('agents.new.show')}</QuietButton>
         </Alert>
       )}
-      {navigation.agent && navigation.isPage ? (
+      {opened && (
         <AgentPage
-          key={navigation.agent}
-          id={navigation.agent}
+          key={opened}
+          id={opened}
           navigation={navigation}
           agents={list.agents}
           owner={owner && { name: owner.name, href: agentHref(owner.id, { tab: 'setup' }) }}
@@ -143,24 +155,29 @@ export default function AgentsPage() {
           apps={apps}
           onConnectAi={() => setConnecting(true)}
           onDuplicate={id => void duplicate(id)}
-          onDelete={removeAgent}
+          onDelete={name => remove([{ id: opened, name }])}
+          offerUndo={offerUndo}
+          onFailed={(text, reason) => setFailed({ text, reason })}
         />
-      ) : (
-        <ListPage
-          navigation={navigation}
-          list={list}
-          memory={memory}
-          models={ais.models}
-          leaving={deletion.leaving}
-          actions={{
-            chat: id => router.push(`/chat?flow=${encodeURIComponent(id)}`),
-            duplicate: id => void duplicate(id),
-            changeAi: setChanging,
-            share: setSharing,
-            label: (ids, change) => void label(ids, change),
-            remove,
-          }}
-        />
+      )}
+      {hasShownList && (
+        <Activity mode={opened ? 'hidden' : 'visible'}>
+          <ListPage
+            navigation={wasDeleted ? { ...navigation, agent: undefined } : navigation}
+            list={list}
+            memory={memory}
+            models={ais.models}
+            leaving={deletion.leaving}
+            actions={{
+              chat: id => router.push(`/chat?flow=${encodeURIComponent(id)}`),
+              duplicate: id => void duplicate(id),
+              changeAi: setChanging,
+              share: setSharing,
+              label: (ids, change) => void label(ids, change),
+              remove,
+            }}
+          />
+        </Activity>
       )}
       <NewAgentSheet
         navigation={navigation}

@@ -4,15 +4,18 @@ import { useRef } from 'react';
 import { Chip, Stack } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { readAttachment, type MessageEntry } from './fixedEntries';
+import { readAttachment, type MessageEntry, type Patch } from './fixedEntries';
 import InstructionsField from './InstructionsField';
 import { Choice } from './parts';
 
-export default function FixedMessage({ entry, onChange }: { entry: MessageEntry; onChange: (patch: Partial<MessageEntry>) => void }) {
+export default function FixedMessage({ entry, onChange }: { entry: MessageEntry; onChange: (patch: Patch<MessageEntry>) => void }) {
   const { t } = useI18n();
   const picker = useRef<HTMLInputElement>(null);
   const files = entry.attachments ?? [];
-  const attach = async (picked: File[]) => onChange({ attachments: [...files, ...await Promise.all(picked.map(readAttachment))] });
+  const attach = async (picked: File[]) => {
+    const read = await Promise.all(picked.map(readAttachment));
+    onChange(({ attachments = [] }) => ({ attachments: [...attachments, ...read] }));
+  };
   return (
     <Stack spacing={2}>
       <Choice

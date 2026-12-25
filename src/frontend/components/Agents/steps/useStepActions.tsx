@@ -4,25 +4,24 @@ import type { MoreMenuItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
 import type { FlowNode } from '@/shared/types/flow';
-import { buildProcessToSubflowDraft } from '@/frontend/components/Flow/FlowManager/FlowBuilder/utils/convertProcessToSubflow';
+import { mergeFlows } from '@/shared/utils/mergeFlows';
 import { useAgentEditor } from './editor';
+import { canBeAgent, stepAsAgent } from './stepAsAgent';
 import { copyStep, moveStep, neighbourOf, removeSteps } from './stepEdits';
 import { stepName } from './stepWords';
 
 /** What can be done with a step besides changing it. Undo brings everything back. */
 export function useStepActions(): (step: FlowNode) => MoreMenuItem[] {
   const { t } = useI18n();
-  const { agent, change, open } = useAgentEditor();
+  const { agent, change, changeWithUndo, tellFailure, open } = useAgentEditor();
 
   const makeAgent = async (step: FlowNode) => {
-    const draft = buildProcessToSubflowDraft({ parentFlow: agent, processNodeId: step.id, subflowName: stepName(step, t) });
-    if (!draft.valid || !draft.childFlow || !draft.parentFlow) return;
-    const { nodes, edges } = draft.parentFlow;
-    const { success } = await flowService.addFlow(draft.childFlow);
-    if (success) change(current => ({ ...current, nodes, edges }));
+    const name = stepName(step, t);
+    const { made, asker } = stepAsAgent(agent, step.id, name);
+    const saved = await flowService.addFlow(made);
+    if (saved.success) changeWithUndo(current => mergeFlows(agent, asker, current).flow, name, t('agentEdit.makeAgent.done'));
+    else tellFailure(t('agentEdit.makeAgent.failed'), saved.error ?? '');
   };
-  const canBeAgent = (step: FlowNode) => step.data.type === 'process'
-    && buildProcessToSubflowDraft({ parentFlow: agent, processNodeId: step.id, subflowName: stepName(step, t) }).valid;
 
   return step => [
     ...(neighbourOf(agent, step.id, -1) ? [{ key: 'up', label: t('flows.human.moveUp'), onSelect: () => change(current => moveStep(current, step.id, -1)) }] : []),
@@ -32,7 +31,7 @@ export function useStepActions(): (step: FlowNode) => MoreMenuItem[] {
       change(() => next);
       open(copy?.id);
     } },
-    ...(canBeAgent(step) ? [{ key: 'agent', label: t('agentEdit.makeAgent'), onSelect: () => void makeAgent(step) }] : []),
-    { key: 'remove', label: t('agentEdit.remove'), onSelect: () => change(current => removeSteps(current, [step.id])) },
+    ...(canBeAgent(agent, step.id) ? [{ key: 'agent', label: t('agentEdit.makeAgent'), onSelect: () => void makeAgent(step) }] : []),
+    { key: 'remove', label: t('agentEdit.remove'), onSelect: () => changeWithUndo(current => removeSteps(current, [step.id]), stepName(step, t), t('agentEdit.removed')) },
   ];
 }

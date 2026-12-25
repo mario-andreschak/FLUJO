@@ -17,15 +17,19 @@ export default function VersionsTab() {
   const { agent, change, save } = useAgentEditor();
   const [versions, setVersions] = useState<FlowVersionSummary[]>();
   const latest = useRef('');
+  const [reading, setReading] = useState<string>();
   const [compared, setCompared] = useState<{ time: string; record: FlowVersionRecord | null }>();
   const { readNow } = useFreshRead(() => save().then(() => flowService.listFlowVersions(agent.id)), setVersions, () => undefined);
   useEffect(() => { void readNow(); }, [readNow, agent.updatedAt]);
 
   const timeOf = ({ madeAt, savedAt }: FlowVersionSummary) => formatDate(madeAt ?? savedAt, { dateStyle: 'medium', timeStyle: 'short' });
-  const look = async (version: FlowVersionSummary, onRead: (record: FlowVersionRecord | null) => void) => {
-    latest.current = version.versionId;
+  const look = async (version: FlowVersionSummary, button: string, onRead: (record: FlowVersionRecord | null) => void) => {
+    latest.current = button;
+    setReading(button);
     const record = await flowService.getFlowVersion(agent.id, version.versionId);
-    if (latest.current === version.versionId) onRead(record);
+    if (latest.current !== button) return;
+    setReading(undefined);
+    onRead(record);
   };
   const bringIn = ({ flow: { name, description, nodes, edges } }: FlowVersionRecord) => {
     setCompared(undefined);
@@ -47,14 +51,15 @@ export default function VersionsTab() {
       <LongList items={versions} itemKey={({ versionId }) => versionId} label={t('agentEdit.tab.versions')}>
         {version => {
           const who = version.changedBy?.name ?? version.person;
+          const [compare, use] = ['compare', 'use'].map(button => `${button}:${version.versionId}`);
           return (
             <ItemRow
               primary={who ? t('agentEdit.versions.by', { time: timeOf(version), name: who }) : timeOf(version)}
               secondary={version.difference ? words(version.difference) : t('agentEdit.versions.first')}
               trailing={(
                 <>
-                  <QuietButton size="small" onClick={() => void look(version, record => setCompared({ time: timeOf(version), record }))}>{t('agentEdit.versions.compare')}</QuietButton>
-                  <QuietButton size="small" onClick={() => void look(version, record => record ? bringIn(record) : setCompared({ time: timeOf(version), record }))}>{t('agentEdit.versions.use')}</QuietButton>
+                  <QuietButton size="small" loading={reading === compare} onClick={() => void look(version, compare, record => setCompared({ time: timeOf(version), record }))}>{t('agentEdit.versions.compare')}</QuietButton>
+                  <QuietButton size="small" loading={reading === use} onClick={() => void look(version, use, record => record ? bringIn(record) : setCompared({ time: timeOf(version), record }))}>{t('agentEdit.versions.use')}</QuietButton>
                 </>
               )}
             />

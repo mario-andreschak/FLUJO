@@ -53,6 +53,9 @@ export interface PersonEntry {
 
 export type FixedEntry = MessageEntry | ToolEntry | CheckEntry | PersonEntry;
 
+/** What changes in an entry. An answer that comes late says it of the entry as it is by then. */
+export type Patch<Entry> = Partial<Entry> | ((entry: Entry) => Partial<Entry>);
+
 export const NEW_ENTRIES: Record<FixedEntry['kind'], FixedEntry> = {
   message: { kind: 'message', role: 'user', content: '' },
   toolCall: { kind: 'toolCall', executionMode: 'real', serverName: '', toolName: '', argumentsJson: '{}', result: '' },

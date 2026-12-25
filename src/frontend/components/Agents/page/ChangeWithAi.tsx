@@ -1,42 +1,49 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
 import { Field, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useOnScreen } from '@/frontend/hooks/useFreshRead';
 import { flowService } from '@/frontend/services/flow';
+import { mergeFlows } from '@/shared/utils/mergeFlows';
 import { Toggle } from '../steps/forms/parts';
 import { useAgentEditor } from '../steps/editor';
 
-/** Somebody says what should be different, and an AI changes the agent. Undo brings back what it was. */
-export default function ChangeWithAi({ onClose }: { onClose: () => void }) {
+/** Somebody says what should be different, and an AI changes the agent. It goes on while the sheet is closed. Undo brings back what it was. */
+export default function ChangeWithAi({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
   const { t } = useI18n();
-  const { agent, change, models = [], connectAi } = useAgentEditor();
+  const { agent, changeWithUndo, tellFailure, models = [], connectAi } = useAgentEditor();
   const [wish, setWish] = useState('');
   const [ai, setAi] = useState<string>();
   const [mayInstall, setMayInstall] = useState(false);
   const [state, setState] = useState<'idle' | 'working' | { failed: string }>('idle');
-  const isOpen = useOnScreen();
+  const isShown = useRef(false);
+  useEffect(() => {
+    isShown.current = isOpen;
+    return () => { isShown.current = false; };
+  }, [isOpen]);
   const model = models.find(({ id }) => id === ai) ?? models[0];
 
   const changeIt = async () => {
     if (!model || !wish.trim()) return;
     setState('working');
     const answer = await flowService.improveFlow(agent, wish.trim(), model.id, { allowInstall: mayInstall });
-    if (!isOpen.current) return;
     if (!answer.success) {
       setState({ failed: answer.error });
+      if (!isShown.current) tellFailure(t('agentEdit.changeWithAi.notDone', { name: agent.name }), answer.error);
       return;
     }
     const { name, description, nodes, edges } = answer.flow;
-    change(current => ({ ...current, name: name || current.name, ...(description ? { description } : {}), nodes, edges }));
-    onClose();
+    const changed = { ...agent, name: name || agent.name, ...(description ? { description } : {}), nodes, edges };
+    changeWithUndo(current => mergeFlows(agent, changed, current).flow, agent.name, t('agentEdit.changeWithAi.done'));
+    setState('idle');
+    setWish('');
+    if (isShown.current) onClose();
   };
 
   return (
-    <Sheet open title={t('agentEdit.changeWithAi')} onClose={onClose}>
+    <Sheet open={isOpen} title={t('agentEdit.changeWithAi')} onClose={onClose}>
       {models.length === 0 ? (
         <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
           <Typography>{t('agentEdit.model.none')}</Typography>
@@ -52,7 +59,7 @@ export default function ChangeWithAi({ onClose }: { onClose: () => void }) {
           {typeof state === 'object' && <Typography role="alert" color="error" sx={{ overflowWrap: 'anywhere' }}>{t('agentEdit.changeWithAi.failed', { reason: state.failed })}</Typography>}
           <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
             <MainButton type="submit" loading={state === 'working'} disabled={!wish.trim()}>{t('agentEdit.changeWithAi.do')}</MainButton>
-            <QuietButton onClick={onClose}>{t('common.cancel')}</QuietButton>
+            <QuietButton onClick={onClose}>{t(state === 'working' ? 'ui.close' : 'common.cancel')}</QuietButton>
           </Stack>
           {state === 'working' && <Typography role="status" variant="body2" color="textSecondary">{t('agentEdit.changeWithAi.working')}</Typography>}
         </Stack>

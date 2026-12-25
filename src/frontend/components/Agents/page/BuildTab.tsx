@@ -34,7 +34,8 @@ export default function BuildTab({ view, shown }: { view?: View; shown?: string 
   const { t } = useI18n();
   const { agent, open } = useAgentEditor();
   const items = useMemo(() => stepList(agent), [agent]);
-  const only = onlyStepOf(items);
+  const isForAll = agent.nodes.some(({ id, data }) => data.type === 'start' && (id === shown || data.properties?.promptTemplate));
+  const only = isForAll ? undefined : onlyStepOf(items);
   const isThere = shown !== undefined && (agent.nodes.some(({ id }) => id === shown) || agent.edges.some(({ id }) => id === shown));
 
   if (view === 'map' || items === null) {

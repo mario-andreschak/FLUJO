@@ -1,29 +1,46 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { Box, Paper, Stack, Typography } from '@mui/material';
-import { ItemRow, MoreMenu, QuietButton, SIDE_BY_SIDE, StatusLabel } from '@/frontend/components/ui';
+import AddRounded from '@mui/icons-material/AddRounded';
+import { CutText, ItemRow, MoreMenu, QuietButton, SIDE_BY_SIDE, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { Translator } from '@/frontend/i18n/core';
 import type { FlowNode } from '@/shared/types/flow';
 import AddStep from './AddStep';
 import { useAgentEditor } from './editor';
+import { ownWaysOf } from './instructions';
 import type { ListItem, Way } from './stepTree';
 import { stepProblem, stepSummary } from './stepSummary';
-import { stepName } from './stepWords';
+import { aboutStep, kindName, stepName } from './stepWords';
 import { useStepActions } from './useStepActions';
 import { ruleInWords } from './wayWords';
 
-/** When this way is taken, in words. */
-export function wayTitle({ edge, answer }: Pick<Way, 'edge' | 'answer'>, from: FlowNode, t: Translator): string {
-  if (answer) return t(`agentEdit.answer.${answer}`);
-  return ruleInWords((edge.data as { condition?: unknown } | undefined)?.condition, t) ?? t(from.data.type === 'process' ? 'agentEdit.way.ai' : 'agentEdit.way.otherwise');
-}
-
 export default function StepList({ items, selected }: { items: readonly ListItem[]; selected?: string }) {
   return (
-    <Box>
+    <Stack spacing={1}>
+      <ForEveryStep selected={selected} />
       <Items items={items} selected={selected} />
-    </Box>
+    </Stack>
+  );
+}
+
+function Card({ isSelected, children }: { isSelected: boolean; children: ReactNode }) {
+  return <Paper variant="outlined" sx={{ [SIDE_BY_SIDE]: isSelected ? { borderColor: 'primary.main' } : {} }}>{children}</Paper>;
+}
+
+/** What holds for the whole agent stands above its steps. Without it there is a way to add it. */
+function ForEveryStep({ selected }: { selected?: string }) {
+  const { t, formatList } = useI18n();
+  const { agent, open } = useAgentEditor();
+  const start = agent.nodes.find(({ data }) => data.type === 'start');
+  if (!start) return null;
+  const about = aboutStep({ ...start.data, label: '' }, new Map(), { t, formatList });
+  const isSelected = selected === start.id;
+  if (!about && !isSelected) return <QuietButton startIcon={<AddRounded />} onClick={() => open(start.id)} sx={{ alignSelf: 'flex-start' }}>{t('agentEdit.addForEveryStep')}</QuietButton>;
+  return (
+    <Card isSelected={isSelected}>
+      <ItemRow roomy selected={isSelected} onSelect={() => open(start.id)} primary={<Box component="span" sx={{ fontWeight: 570 }}>{kindName('start', t)}</Box>} secondary={about && <CutText variant="body2">{about}</CutText>} />
+    </Card>
   );
 }
 
@@ -70,7 +87,7 @@ function StepCard({ step, isSelected }: { step: FlowNode; isSelected: boolean })
   const problem = stepProblem(step, editor, t);
   const name = stepName(step, t);
   return (
-    <Paper variant="outlined" sx={{ [SIDE_BY_SIDE]: isSelected ? { borderColor: 'primary.main' } : {} }}>
+    <Card isSelected={isSelected}>
       <ItemRow
         roomy
         selected={isSelected}
@@ -80,7 +97,7 @@ function StepCard({ step, isSelected }: { step: FlowNode; isSelected: boolean })
         state={problem && <StatusLabel state="needs-you" label={problem} />}
         trailing={<MoreMenu label={t('agentEdit.moreFor', { name })} items={actionsFor(step)} />}
       />
-    </Paper>
+    </Card>
   );
 }
 
@@ -112,8 +129,11 @@ function BackTo({ to }: { to: FlowNode }) {
 
 function WayGroup({ way, from, selected }: { way: Way; from: FlowNode; selected?: string }) {
   const { t } = useI18n();
-  const { open } = useAgentEditor();
-  const title = wayTitle(way, from, t);
+  const { agent, open } = useAgentEditor();
+  const title = way.answer ? t(`agentEdit.answer.${way.answer}`)
+    : ownWaysOf(agent, from).find(({ id }) => id === way.edge.id)?.words
+      ?? ruleInWords((way.edge.data as { condition?: unknown } | undefined)?.condition, t)
+      ?? t(from.data.type === 'process' ? 'agentEdit.way.ai' : 'agentEdit.way.otherwise');
   return (
     <Box role="group" aria-label={title} sx={{ pl: 2, borderLeft: 2, borderColor: 'divider' }}>
       {way.answer

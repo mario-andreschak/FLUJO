@@ -14,6 +14,7 @@ const about = (...data: Parameters<typeof step>) => aboutStep(step(...data).data
 describe('What a step says about itself', () => {
   it('names steps nobody has named in the words of the person', () => {
     expect(stepName(step('a', 'process', {}, 'Process Node'), en.t)).toBe('AI');
+    expect(stepName(step('a', 'start', {}, 'Start'), en.t)).toBe('For every step');
     expect(translate('de', 'agentEdit.kind.subflow')).toBe(stepName(step('a', 'subflow', {}, 'Subflow Node'), key => translate('de', key)));
     expect(stepName(step('a', 'process', {}, 'Look it up'), en.t)).toBe('Look it up');
   });
@@ -29,7 +30,7 @@ describe('What a step says about itself', () => {
 
   it('copes with a step from a package that is not what it should be', () => {
     expect(aboutStep({ label: 5, type: 'process', properties: { promptTemplate: 7 } } as never, new Map(), en)).toBe('');
-    expect(aboutStep({ label: 'Tools', type: 'mcp', properties: { enabledTools: 'all' } } as never, new Map(), en)).toBe('App');
+    expect(aboutStep({ label: 'Tools', type: 'mcp', properties: { enabledTools: 'all' } } as never, new Map(), en)).toBe('All tools');
   });
 
   it('puts the AI and the apps of an AI step in one line, with the names the lists show', () => {

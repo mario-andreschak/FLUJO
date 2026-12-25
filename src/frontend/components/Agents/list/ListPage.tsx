@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Stack, Typography } from '@mui/material';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
@@ -67,9 +67,21 @@ function ForChosen({ items, folders, actions, onDone }: { items: AgentItem[]; fo
   );
 }
 
+/** Somebody who comes back from the page of an agent finds the list where it was. */
+function useKeepsItsPlace() {
+  const place = useRef(0);
+  useLayoutEffect(() => {
+    if (place.current) window.scrollTo(0, place.current);
+    const remember = () => { place.current = window.scrollY; };
+    window.addEventListener('scroll', remember, { passive: true });
+    return () => window.removeEventListener('scroll', remember);
+  }, []);
+}
+
 /** Everything that can answer and work: agents, agents with memory, and those somebody began to make. */
 export default function ListPage({ navigation, list, memory, models, leaving, actions }: ListPageProps) {
   const { t } = useI18n();
+  useKeepsItsPlace();
   const [search, setSearch] = useState('');
   const [savedView, saveView] = useWorkspaceUiPreference<AgentView>('flujo-ui:agents:view', 'all');
   const view = navigation.isOnlyMemory ? 'memory' : AGENT_VIEWS.includes(savedView) ? savedView : 'all';
@@ -117,6 +129,7 @@ export default function ListPage({ navigation, list, memory, models, leaving, ac
     { key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => setChosen(new Set()) },
     { key: 'install', label: t('agents.readyMade'), onSelect: () => navigation.open({ creating: 'package' }) },
     { key: 'templates', label: t('agents.templates'), onSelect: () => navigation.open({ creating: 'template' }) },
+    { key: 'tests', label: t('harness.history'), href: '/harness' },
     { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setTrashOpen(true) },
   ];
 

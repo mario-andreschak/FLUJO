@@ -9,7 +9,7 @@ import type { NodeType } from '@/shared/types/flow';
 import { useAgentEditor } from './editor';
 import { addStep, makeStep, type Place } from './stepEdits';
 
-export const ADDABLE_STEPS = ['process', 'human', 'subflow', 'static', 'signal'] as const satisfies readonly NodeType[];
+const ADDABLE_STEPS = ['process', 'human', 'subflow', 'static', 'signal'] as const satisfies readonly NodeType[];
 
 /** Adds a step at the end, or between two steps when it says where. */
 export default function AddStep({ place, between }: { place?: Place; between?: string }) {

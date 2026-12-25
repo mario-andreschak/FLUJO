@@ -12,10 +12,11 @@ import type { AgentRow } from '@/shared/types/agents';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { standInModel } from '@/utils/shared/flowModelReplacement';
-import { withAi } from '../steps/stepEdits';
+import { changeStep, withAi } from '../steps/stepEdits';
 
 const AS_IT_IS = '';
 const NO_AI = '';
+const ALL = 'all-of-them';
 
 export interface ChangedAgent {
   before: Flow;
@@ -31,20 +32,18 @@ function aiNow({ type, properties }: FlowNode['data'], models: readonly Model[],
 }
 
 /** Gives the steps of all agents another AI. Steps with an AI that was not chosen stay as they are. */
-async function changeAis(ids: readonly string[], models: readonly Model[], instead: ReadonlyMap<string, Model>): Promise<ChangedAgent[]> {
-  const changed: ChangedAgent[] = [];
+async function changeAis(ids: readonly string[], models: readonly Model[], instead: ReadonlyMap<string, Model>, onEach: (changed: ChangedAgent) => void): Promise<void> {
   for (const id of ids) {
     const before = await flowService.readFlow(id);
     if (!before) continue;
     const standIn = standInModel(models, before.allowedModels);
-    const nodes = before.nodes.map(node => {
+    const mine = before.nodes.reduce((agent, node) => {
       const now = aiNow(node.data, models, standIn);
       const model = now === undefined ? undefined : instead.get(now);
-      return model ? { ...node, data: withAi(node.data, model, models.find(item => item.id === now)) } : node;
-    });
-    if (nodes.some((node, index) => node !== before.nodes[index])) changed.push({ before, after: await flowService.saveChanges(before, { ...before, nodes }) });
+      return model ? changeStep(agent, node.id, data => withAi(data, model, models.find(item => item.id === now))) : agent;
+    }, before);
+    if (mine !== before) onEach({ before, after: await flowService.saveChanges(before, mine) });
   }
-  return changed;
 }
 
 /** Another AI for all chosen agents, one choice for each AI they use now. */
@@ -52,6 +51,7 @@ export default function ChangeAiSheet({ agents, models, onClose, onChanged }: {
   agents: readonly AgentRow[];
   models: readonly Model[];
   onClose: () => void;
+  /** Also when it did not work for all of them. */
   onChanged: (changed: ChangedAgent[]) => void;
 }) {
   const { t, tp } = useI18n();
@@ -66,6 +66,8 @@ export default function ChangeAiSheet({ agents, models, onClose, onChanged }: {
       count: agents.filter(row => row.models.includes(id)).length,
     })),
   ];
+  const names = models.map(model => ({ id: model.id, name: nameOfModel(model) })).toSorted((left, right) => left.name.localeCompare(right.name));
+  const forAll = used.every(({ id }) => instead[id] === instead[used[0].id]) ? instead[used[0]?.id] : undefined;
   const chosen = new Map(Object.entries(instead).flatMap(([id, other]) => {
     const model = other === id ? undefined : models.find(item => item.id === other);
     return model ? [[id, model] as const] : [];
@@ -75,21 +77,22 @@ export default function ChangeAiSheet({ agents, models, onClose, onChanged }: {
     <Sheet open title={t('agents.changeAi')} onClose={onClose}>
       <Stack component="form" spacing={2.5} onSubmit={event => {
         event.preventDefault();
-        void doing.run(() => changeAis(agents.map(({ id }) => id), models, chosen), onChanged);
+        const changed: ChangedAgent[] = [];
+        void doing.run(() => changeAis(agents.map(({ id }) => id), models, chosen, one => changed.push(one)).finally(() => onChanged(changed)), onClose);
       }}>
         {used.length === 0 && <Typography>{t('agents.changeAi.none')}</Typography>}
-        {used.map(({ id, name, count }) => (
+        {[...(used.length > 1 ? [{ id: ALL, name: t('agents.changeAi.all'), count: agents.length }] : []), ...used].map(({ id, name, count }) => (
           <Field
             key={id}
             select
             label={name}
             help={tp('agents.changeAi.in', count)}
-            value={instead[id] ?? AS_IT_IS}
-            onChange={event => setInstead(current => ({ ...current, [id]: event.target.value }))}
+            value={(id === ALL ? forAll : instead[id]) ?? AS_IT_IS}
+            onChange={event => setInstead(current => ({ ...current, ...Object.fromEntries((id === ALL ? used.map(one => one.id) : [id]).map(one => [one, event.target.value])) }))}
             slotProps={{ select: { displayEmpty: true } }}
           >
             <MenuItem value={AS_IT_IS}>{t('agents.changeAi.stays')}</MenuItem>
-            {models.filter(model => model.id !== id).map(model => <MenuItem key={model.id} value={model.id}>{nameOfModel(model)}</MenuItem>)}
+            {names.filter(model => id === ALL || model.id !== id || model.id === instead[id]).map(model => <MenuItem key={model.id} value={model.id}>{model.name}</MenuItem>)}
           </Field>
         ))}
         <Failed reason={doing.failed}>{t('agents.changeAi.failed')}</Failed>

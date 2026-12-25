@@ -8,10 +8,10 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useServerTools } from '@/frontend/hooks/useServerTools';
 import { mcpService } from '@/frontend/services/mcp';
 import { appLabel, useAgentEditor } from '../editor';
-import { areUsableArguments, readArguments, type ToolEntry } from './fixedEntries';
+import { areUsableArguments, readArguments, type Patch, type ToolEntry } from './fixedEntries';
 import { CheckedField, Choice, SavedName, Toggle } from './parts';
 
-export default function FixedTool({ entry, onChange }: { entry: ToolEntry; onChange: (patch: Partial<ToolEntry>) => void }) {
+export default function FixedTool({ entry, onChange }: { entry: ToolEntry; onChange: (patch: Patch<ToolEntry>) => void }) {
   const { t } = useI18n();
   const { apps } = useAgentEditor();
   const [showsRaw, setShowsRaw] = useState(false);
@@ -86,7 +86,7 @@ export default function FixedTool({ entry, onChange }: { entry: ToolEntry; onCha
   );
 }
 
-function RealCall({ entry, onChange }: { entry: ToolEntry; onChange: (patch: Partial<ToolEntry>) => void }) {
+function RealCall({ entry, onChange }: { entry: ToolEntry; onChange: (patch: Patch<ToolEntry>) => void }) {
   const { t } = useI18n();
   return (
     <>
@@ -110,7 +110,7 @@ function RealCall({ entry, onChange }: { entry: ToolEntry; onChange: (patch: Par
 }
 
 /** A result that is always the same: written by hand, or taken from calling the tool once. */
-function FixedResult({ entry, onChange }: { entry: ToolEntry; onChange: (patch: Partial<ToolEntry>) => void }) {
+function FixedResult({ entry, onChange }: { entry: ToolEntry; onChange: (patch: Patch<ToolEntry>) => void }) {
   const { t } = useI18n();
   const [state, setState] = useState<'calling' | { problem: string }>();
   const call = async () => {
@@ -119,7 +119,9 @@ function FixedResult({ entry, onChange }: { entry: ToolEntry; onChange: (patch: 
       const answer = await mcpService.callTool(entry.serverName!, entry.toolName, readArguments(entry.argumentsJson) ?? {});
       if (answer.error || answer.success === false) setState({ problem: answer.error || t('agentEdit.fixed.callFailed') });
       else {
-        onChange({ result: JSON.stringify(answer.data ?? answer, null, 2) });
+        const isSameCall = ({ serverName, toolName, argumentsJson }: ToolEntry) =>
+          serverName === entry.serverName && toolName === entry.toolName && argumentsJson === entry.argumentsJson;
+        onChange(current => isSameCall(current) ? { result: JSON.stringify(answer.data ?? answer, null, 2) } : {});
         setState(undefined);
       }
     } catch (cause) {

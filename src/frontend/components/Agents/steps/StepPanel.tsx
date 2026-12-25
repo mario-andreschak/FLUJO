@@ -76,7 +76,7 @@ function NameField({ step }: { step: FlowNode }) {
   const [typed, setTyped] = useState<string>();
   return (
     <Field
-      label={t('agentEdit.name')}
+      label={t(step.data.type === 'resource' ? 'agentEdit.name' : 'agentEdit.stepName')}
       value={typed ?? (hasOwnName(step) ? step.data.label : '')}
       placeholder={kindName(step.data.type, t)}
       onChange={event => {

@@ -1,19 +1,21 @@
 'use client';
 
-import { useState } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import ToolParameterPresetsEditor from '@/frontend/components/mcp/ToolParameterPresetsEditor';
 import RootsManager from '@/frontend/components/mcp/RootsManager';
 import { Field, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { Failed } from '@/frontend/chat/setup/Failed';
+import { useDoing } from '@/frontend/chat/setup/useDoing';
 import { useServerTools } from '@/frontend/hooks/useServerTools';
 import { mcpService } from '@/frontend/services/mcp';
 import type { FlowNode } from '@/shared/types/flow';
 import { TOOL_CALL_TIMEOUT_INFINITE, type MCPToolParameterPresets } from '@/shared/types/mcp';
+import { mayUseTool } from '@/shared/utils/enabledTools';
 import { appLabel, useAgentEditor, useStep } from '../editor';
 import { changeApp } from '../stepEdits';
 import { NumberValue } from './parts';
-import { toolsOfApp } from './StepApps';
+import { useBringApp } from './StepApps';
 import ToolChoices from './ToolChoices';
 
 const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
@@ -21,46 +23,40 @@ const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): 
 /** What a step may do with one app. */
 export default function AppForm({ step }: { step: FlowNode }) {
   const { t } = useI18n();
-  const { apps, change } = useAgentEditor();
+  const { apps } = useAgentEditor();
+  const bring = useBringApp();
   const { values, set } = useStep(step);
   const server = typeof values.boundServer === 'string' ? values.boundServer : '';
   const app = apps?.find(({ name }) => name === server);
-  const [isStarting, setStarting] = useState(false);
+  const starting = useDoing();
   const { tools, isLoading, error, loadTools } = useServerTools(server && app && !app.disabled ? server : null);
 
-  const choose = async (name: string) => {
-    const chosen = apps?.find(item => item.name === name);
-    if (!chosen) return;
-    const found = await toolsOfApp(name);
-    change(agent => changeApp(agent, step.id, { server: name, name: appLabel(chosen), tools: found }));
-  };
   const start = async () => {
-    setStarting(true);
-    try {
-      if (app?.disabled) await mcpService.updateServerConfig(app.name, { disabled: false });
-      await mcpService.retryServer(server);
-      await loadTools(true);
-    } finally {
-      setStarting(false);
+    if (app?.disabled) {
+      const saved = await mcpService.updateServerConfig(app.name, { disabled: false });
+      if (!saved.success) throw new Error(saved.error);
     }
+    await mcpService.retryServer(server);
+    await loadTools(true);
   };
 
   return (
     <Stack spacing={2.5}>
       {(!app || Boolean(values.nameIsCustom)) && (
-        <Field select label={t('agentEdit.app.which')} value={app ? server : ''} error={apps && !app ? t(server ? 'agentEdit.app.gone' : 'agentEdit.app.choose') : undefined} onChange={event => void choose(event.target.value)}>
+        <Field select label={t('agentEdit.app.which')} value={app ? server : ''} error={apps && !app ? t(server ? 'agentEdit.app.gone' : 'agentEdit.app.choose') : undefined} onChange={event => bring(event.target.value, (agent, chosen) => changeApp(agent, step.id, chosen))}>
           {apps?.map(item => <MenuItem key={item.name} value={item.name}>{appLabel(item)}</MenuItem>)}
         </Field>
       )}
       {app && (app.disabled || error) && (
         <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
           <StatusLabel state="needs-you" label={t(app.disabled ? 'agentEdit.app.isOff' : 'agentEdit.app.noTools')} detail={app.disabled ? undefined : error ?? undefined} />
-          <QuietButton loading={isStarting} onClick={() => void start()}>{t(app.disabled ? 'agentEdit.app.switchOn' : 'common.tryAgain')}</QuietButton>
+          <Failed reason={starting.failed}>{t('agentEdit.app.notStarted')}</Failed>
+          <QuietButton loading={starting.isBusy} onClick={() => void starting.run(start)}>{t(app.disabled ? 'agentEdit.app.switchOn' : 'common.tryAgain')}</QuietButton>
         </Stack>
       )}
       {app && !app.disabled && !error && (isLoading && !tools.length
         ? <Typography color="textSecondary">{t('common.loading')}</Typography>
-        : <ToolChoices tools={tools} chosen={strings(values.enabledTools)} onChange={enabledTools => set({ enabledTools })} />)}
+        : <ToolChoices tools={tools} chosen={Array.isArray(values.enabledTools) ? strings(values.enabledTools) : tools.map(({ name }) => name)} onChange={enabledTools => set({ enabledTools })} />)}
     </Stack>
   );
 }
@@ -70,7 +66,6 @@ export function AppOptions({ step }: { step: FlowNode }) {
   const { values, set } = useStep(step);
   const server = typeof values.boundServer === 'string' ? values.boundServer : '';
   const { tools } = useServerTools(server || null);
-  const enabled = strings(values.enabledTools);
   const roots = strings(values.roots);
   const timeout = typeof values.toolTimeout === 'number' && values.toolTimeout !== TOOL_CALL_TIMEOUT_INFINITE ? values.toolTimeout : undefined;
   return (
@@ -85,7 +80,7 @@ export function AppOptions({ step }: { step: FlowNode }) {
       />
       <RootsManager roots={roots} onChange={next => set({ roots: next.length ? next : undefined })} />
       <ToolParameterPresetsEditor
-        tools={tools.filter(({ name }) => enabled.includes(name))}
+        tools={tools.filter(({ name }) => mayUseTool(values.enabledTools, name))}
         value={values.toolParameterPresets as MCPToolParameterPresets | undefined}
         workspaceRoots={roots}
         title={t('agentEdit.app.presets')}

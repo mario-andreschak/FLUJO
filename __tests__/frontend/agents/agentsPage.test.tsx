@@ -1,6 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 
-import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
@@ -9,6 +9,8 @@ import { plannedExecutionsService } from '@/frontend/services/plannedExecutions'
 import { rolesService } from '@/frontend/services/roles';
 import { trashService } from '@/frontend/services/trash';
 import type { PersonaCreationDraftPayload } from '@/shared/types/enduringAgent';
+import type { Flow } from '@/shared/types/flow';
+import type { TrashEntry } from '@/shared/types/trash';
 import { installChangeStream } from '../../helpers/changeStream';
 import { startAfresh } from '../models/aiModelsPage';
 import type { navigationOfTheWindow } from '../navigationOfTheWindow';
@@ -32,6 +34,10 @@ const click = (element: HTMLElement) => { fireEvent.click(element); };
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const type = (element: HTMLElement, value: string) => { fireEvent.change(element, { target: { value } }); };
 const report = (id = 'report', name = 'Weekly report') => ({ ...simpleAgent(step('write', 'process', { boundModel: 'Claude', promptTemplate: 'Write it.' }, 'Write')), id, name });
+const steps = () => ({
+  ...simpleAgent(step('write', 'process', { boundModel: 'Claude', promptTemplate: 'Write it.' }, 'Write'), step('check', 'process', { boundModel: 'Claude', promptTemplate: 'Check it.' }, 'Check')),
+  id: 'report', name: 'Weekly report',
+});
 const valuesOf = (flow: { nodes: { id: string; data: { properties?: object } }[] }, id: string) => flow.nodes.find(node => node.id === id)?.data.properties;
 
 beforeAll(() => {
@@ -114,6 +120,64 @@ describe('the list', () => {
     await waitFor(() => expect(flujo.agents.map(agent => valuesOf(agent, 'write'))).toEqual([expect.objectContaining({ boundModel: 'Other' }), expect.objectContaining({ boundModel: 'Other' })]));
   });
 
+  it('lets a person choose several agents by keyboard, and says which ones are chosen', async () => {
+    renderAgents({ agents: [report(), report('mail', 'Read my mail')] });
+    click(await screen.findByRole('button', { name: 'More for this list' }));
+    click(screen.getByRole('menuitem', { name: 'Choose several' }));
+    const row = screen.getByRole('checkbox', { name: /^Read my mail/ });
+    expect(row).toHaveAttribute('aria-checked', 'false');
+    expect(row.tagName).toBe('BUTTON');
+    click(row);
+    expect(screen.getByRole('checkbox', { name: /^Read my mail/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^Weekly report/ })).not.toBeChecked();
+    expect(screen.getByText('1 chosen')).toBeInTheDocument();
+  });
+
+  it('takes back a star given to several agents, and leaves the one that had it before', async () => {
+    const { flujo } = renderAgents({ agents: [{ ...report(), favorite: true }, report('mail', 'Read my mail')] });
+    jest.spyOn(flowService, 'setFlowLabels').mockImplementation(async (id, { favorite }) => {
+      flujo.agents = flujo.agents.map(agent => agent.id === id ? { ...agent, favorite } : agent);
+      return { success: true, flow: flujo.agents[0] };
+    });
+    click(await screen.findByRole('button', { name: 'More for this list' }));
+    click(screen.getByRole('menuitem', { name: 'Choose several' }));
+    click(button('Choose all'));
+    click(button('Add a star'));
+    expect(await screen.findByText('2 agents changed')).toBeInTheDocument();
+    expect(flujo.agents.map(({ favorite }) => favorite)).toEqual([true, true]);
+    click(button(/^Undo/));
+    await waitFor(() => expect(flujo.agents.map(({ favorite }) => favorite)).toEqual([true, false]));
+  });
+
+  it('has a way to all tests', async () => {
+    renderAgents({ agents: [report()] });
+    click(await screen.findByRole('button', { name: 'More for this list' }));
+    expect(screen.getByRole('menuitem', { name: 'All tests' })).toHaveAttribute('href', '/harness');
+  });
+
+  it('is as it was when somebody comes back from an agent', async () => {
+    renderAgents({ agents: [report(), report('mail', 'Read my mail')] });
+    type(await screen.findByRole('searchbox'), 'mail');
+    click(screen.getByRole('button', { name: 'Edit' }));
+    click(await screen.findByRole('button', { name: 'Agents' }));
+    expect(await screen.findByRole('searchbox')).toHaveValue('mail');
+    expect(screen.queryByRole('link', { name: /^Weekly report/ })).not.toBeInTheDocument();
+  });
+
+  it('is what a person sees after deleting an agent on its own page', async () => {
+    const { flujo } = renderAgents({ agents: [report(), report('mail', 'Read my mail')] });
+    click(await screen.findByRole('link', { name: /^Read my mail/ }));
+    click(screen.getByRole('button', { name: 'Edit' }));
+    await screen.findByRole('heading', { level: 1, name: 'Read my mail' });
+    click(screen.getAllByRole('button', { name: 'More for Read my mail' })[0]);
+    click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await waitFor(() => expect(flujo.agents.map(({ name }) => name)).toEqual(['Weekly report']));
+    await waitFor(() => expect(window.location.search).toBe(''));
+    expect(screen.getByRole('link', { name: /^Weekly report/ })).toBeInTheDocument();
+    expect(screen.queryByText('This link points to something that no longer exists.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Undo/ })).toBeInTheDocument();
+  });
+
   it('sends only the star, never the agent as the page read it', async () => {
     const { flujo } = renderAgents({ agents: [report()] });
     const label = jest.spyOn(flowService, 'setFlowLabels').mockResolvedValue({ success: true, flow: flujo.agents[0] });
@@ -185,6 +249,113 @@ describe('the page of an agent', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('tries exactly this agent, in a new chat each time', async () => {
+    renderAgents({ agents: [report('other', 'Starred'), report()], address: `${page}&try=1` });
+    const chat = await screen.findByTitle(/Weekly report/);
+    const opened = [...new URL(chat.getAttribute('src')!, window.location.href).searchParams].filter(([name]) => name !== 'workspace');
+    expect(opened).toEqual([['flow', 'report']]);
+    click(button('Start again'));
+    expect(screen.getByTitle(/Weekly report/)).toHaveAttribute('src', chat.getAttribute('src'));
+    expect(screen.getByTitle(/Weekly report/)).not.toBe(chat);
+  });
+
+  it('closes the open step with Back, and leaves the agent only with the next Back', async () => {
+    renderAgents({ agents: [steps()] });
+    click(await screen.findByRole('button', { name: 'Edit' }));
+    click(await screen.findByRole('button', { name: /^Check/ }));
+    expect(window.location.search).toContain('step=check');
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.search).toBe('?flow=report&mode=edit'));
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.search).toBe(''));
+  });
+
+  it('leaves what a person wrote for an AI as it is when a step is added, and asks when it goes there', async () => {
+    const { flujo } = renderAgents({ agents: [steps()], address: `${page}&step=write` });
+    expect(await screen.findByRole('textbox', { name: 'What should it do?' })).toHaveTextContent(/^Write it\.$/);
+    click(button('Add a step after Write'));
+    click(within(screen.getByRole('menu')).getByText('An AI does what you write.'));
+    await waitFor(() => expect(flujo.agents[0].nodes).toHaveLength(5), { timeout: 3_000 });
+    click(button(/^Write/));
+    expect(await screen.findByRole('textbox', { name: 'What should it do?' })).toHaveTextContent(/^Write it\.$/);
+  });
+
+  it('brings a removed step back with Undo, with everything it had', async () => {
+    const { flujo } = renderAgents({ agents: [steps()], address: page });
+    click(await screen.findByRole('button', { name: 'More for Check' }));
+    click(screen.getByRole('menuitem', { name: 'Remove' }));
+    expect(screen.queryByRole('button', { name: /^Check/ })).not.toBeInTheDocument();
+    click(button(/^Undo/));
+    expect(screen.getByRole('button', { name: /^Check/ })).toBeInTheDocument();
+    await waitFor(() => expect(valuesOf(flujo.agents[0], 'check')).toMatchObject({ promptTemplate: expect.stringContaining('Check it.') }), { timeout: 3_000 });
+  });
+
+  it('has a way to instructions for every step', async () => {
+    renderAgents({ agents: [steps()], address: page });
+    click(await screen.findByRole('button', { name: 'Add instructions for every step' }));
+    expect(window.location.search).toContain('step=start');
+    expect(screen.getByRole('textbox', { name: 'Instructions for every step' })).toBeInTheDocument();
+  });
+
+  it('says why a step could not become an agent of its own, and changes nothing', async () => {
+    const { flujo } = renderAgents({ agents: [steps()], address: page });
+    jest.spyOn(flowService, 'addFlow').mockResolvedValue({ success: false, error: 'The disk is full.' });
+    click(await screen.findByRole('button', { name: 'More for Check' }));
+    click(screen.getByRole('menuitem', { name: 'Make it an agent of its own' }));
+    expect(await screen.findByText('This step could not become an agent of its own. Nothing was changed.')).toBeInTheDocument();
+    expect(screen.getByText('The disk is full.')).toBeInTheDocument();
+    expect(flujo.agents[0].nodes.map(({ data }) => data.type)).not.toContain('subflow');
+  });
+
+  it('keeps what a person changes while the AI works on the agent, and Undo takes back only the AI', async () => {
+    const { flujo } = renderAgents({ agents: [steps()], address: page });
+    let answer: (flow: Flow) => void = () => undefined;
+    jest.spyOn(flowService, 'improveFlow').mockImplementation(flow => new Promise(resolve => {
+      answer = next => resolve({ success: true, flow: { ...flow, ...next } } as Awaited<ReturnType<typeof flowService.improveFlow>>);
+    }));
+    click(await screen.findByRole('button', { name: 'More for Weekly report' }));
+    click(screen.getByRole('menuitem', { name: 'Change it with AI' }));
+    type(screen.getByRole('textbox', { name: 'What should be different?' }), 'Look twice');
+    click(button('Change it'));
+    click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Close' }).at(-1)!);
+    click(button(/^Write/));
+    type(screen.getByRole('textbox', { name: 'Name of this step' }), 'Mine');
+    await act(async () => answer({ ...steps(), nodes: steps().nodes.map(node => node.id === 'check' ? { ...node, data: { ...node.data, label: 'By the AI' } } : node) }));
+    const names = () => flujo.agents[0].nodes.map(({ data }) => data.label);
+    await waitFor(() => expect(names()).toEqual(expect.arrayContaining(['Mine', 'By the AI'])), { timeout: 3_000 });
+    click(button(/^Undo/));
+    await waitFor(() => expect(names()).toEqual(expect.arrayContaining(['Mine', 'Check'])), { timeout: 3_000 });
+  });
+
+  it('keeps what a person writes in a fixed step while a tool of it works', async () => {
+    const fixed = step('fixed', 'static', { entries: [
+      { kind: 'toolCall', serverName: 'files', toolName: 'read', argumentsJson: '{}', result: '', executionMode: 'mock' },
+      { kind: 'message', role: 'user', content: 'Old' },
+    ] });
+    const { flujo } = renderAgents({ agents: [{ ...simpleAgent(fixed), id: 'report', name: 'Weekly report' }], apps: [app('files')], address: page });
+    let answer: () => void = () => undefined;
+    jest.spyOn(mcpService, 'listServerTools').mockResolvedValue({ tools: [] });
+    jest.spyOn(mcpService, 'callTool').mockImplementation(() => new Promise(resolve => { answer = () => resolve({ success: true, data: 'Found' }); }));
+    click(await screen.findByRole('button', { name: '1. files · read' }));
+    click(button('Use the tool once now and take its result'));
+    click(button('2. Message of the person'));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'It looks like it comes from' }));
+    click(await screen.findByRole('option', { name: 'The agent' }));
+    await act(async () => answer());
+    await waitFor(() => expect(valuesOf(flujo.agents[0], 'fixed')).toMatchObject({ entries: [{ result: '"Found"' }, { role: 'assistant', content: 'Old' }] }), { timeout: 3_000 });
+  });
+
+  it('gives a step an app that does not answer yet, with all its tools', async () => {
+    const { flujo } = renderAgents({ agents: [report()], apps: [app('calendar')], address: `${page}&step=write` });
+    jest.spyOn(mcpService, 'listServerTools').mockResolvedValue({ tools: [], error: 'It is starting.' });
+    click(await screen.findByRole('button', { name: 'Add an app' }));
+    click(await screen.findByRole('menuitem', { name: /calendar/ }));
+    expect(screen.getByRole('button', { name: 'Remove calendar' })).toBeInTheDocument();
+    const added = () => flujo.agents[0].nodes.find(({ data }) => data.type === 'mcp')?.data.properties;
+    await waitFor(() => expect(added()).toMatchObject({ boundServer: 'calendar' }), { timeout: 3_000 });
+    expect(added()).not.toHaveProperty('enabledTools');
+  });
+
   it('gives a step an app that is connected', async () => {
     const { flujo } = renderAgents({ agents: [report()], apps: [app('calendar')], address: `${page}&step=write` });
     click(await screen.findByRole('button', { name: 'Add an app' }));
@@ -217,10 +388,19 @@ describe('the page of an agent', () => {
     expect(screen.queryByText(/Written on monday\./)).not.toBeInTheDocument();
   });
 
-  it('brings an agent back that was deleted meanwhile', async () => {
+  it('brings an agent back that was deleted meanwhile, and offers it only for one that was there', async () => {
+    const { flujo } = renderAgents({ agents: [], address: page });
+    flujo.trash.set('trash-report', report());
+    const list = jest.spyOn(trashService, 'list').mockResolvedValue([{ id: 'trash-report', kind: 'flow', itemId: 'report', name: 'Weekly report' } as unknown as TrashEntry]);
+    expect(await screen.findByText('This agent does not exist any more')).toBeInTheDocument();
+    click(await screen.findByRole('button', { name: 'Bring back' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Weekly report' })).toBeInTheDocument();
+    cleanup();
+    list.mockResolvedValue([]);
     renderAgents({ agents: [], address: page });
     expect(await screen.findByText('This agent does not exist any more')).toBeInTheDocument();
-    expect(button('Bring back')).toBeInTheDocument();
+    await act(async () => { await list.mock.results.at(-1)?.value; });
+    expect(screen.queryByRole('button', { name: 'Bring back' })).not.toBeInTheDocument();
   });
 });
 
@@ -248,7 +428,7 @@ describe('a new agent', () => {
     const reader = { ...template('reader', 'Reader'), suggestedApps: ['books', 'gone'].map(mcpServerName => ({ mcpServerName, status: 'available' as const })) };
     const { flujo } = renderAgents({ templates: [reader], apps: [app('books')], address: '/flows?new=template&template=reader' });
     jest.spyOn(rolesService, 'impact').mockResolvedValue({ personaCount: 0 } as Awaited<ReturnType<typeof rolesService.impact>>);
-    jest.spyOn(mcpService, 'listServerTools').mockRejectedValue(new Error('It is off.'));
+    jest.spyOn(mcpService, 'listServerTools').mockResolvedValue({ tools: [], error: 'It is off.' });
     click(await screen.findByRole('button', { name: 'Create an agent' }));
     expect(await screen.findByRole('textbox', { name: 'What should it do?' })).toHaveTextContent('Reader does it.');
     expect(flujo.agents[0]).toMatchObject({ name: 'Reader' });

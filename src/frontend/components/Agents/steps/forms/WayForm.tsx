@@ -10,18 +10,30 @@ import {
   type EdgeCondition, type EdgeConditionKind, type EdgeConditionTarget, type VariableSource,
 } from '@/utils/shared/edgeConditions';
 import { useAgentEditor, withoutEmpty } from '../editor';
+import { ownWaysOf, withWordsOfWay } from '../instructions';
+import { helpersOf, withChoicesInInstructions } from '../stepEdits';
+import { stepName } from '../stepWords';
 import { CheckedField, Choice } from './parts';
 
-/** When the agent takes this way. Without a rule it is the one for everything else. */
+/** When the agent takes this way. Without a rule an AI decides, and after any other step it is the way for everything else. */
 export default function WayForm({ edge }: { edge: Edge }) {
   const { t } = useI18n();
   const { agent, change } = useAgentEditor();
-  const stored = (edge.data as { condition?: unknown } | undefined)?.condition;
+  const { condition: stored, bidirectional } = (edge.data ?? {}) as { condition?: unknown; bidirectional?: boolean };
   const rule = isEdgeCondition(stored) ? stored : undefined;
-  const usual = defaultConditionTarget(agent.nodes.find(({ id }) => id === edge.source)?.data.type);
+  const nodeOf = (id: string) => agent.nodes.find(node => node.id === id);
+  const usual = defaultConditionTarget(nodeOf(edge.source)?.data.type);
   const target = rule?.target ?? usual;
+  const isAi = nodeOf(edge.source)?.data.type === 'process';
+  const isToHelper = [[edge.source, edge.target], [edge.target, edge.source]].some(([id, helper]) => helpersOf(agent, id).some(node => node.id === helper));
+  const decidedByAi = [[edge.source, edge.target], ...(bidirectional ? [[edge.target, edge.source]] : [])].flatMap(([from, to]) => {
+    const [step, next] = [nodeOf(from), nodeOf(to)];
+    if (!next || step?.data.type !== 'process') return [];
+    const words = ownWaysOf(agent, step).find(way => way.to === next)?.words;
+    return words || !rule || from !== edge.source ? [{ from, next, words }] : [];
+  });
 
-  const store = (next: EdgeCondition | undefined) => change(current => ({
+  const store = (next: EdgeCondition | undefined) => change(current => withChoicesInInstructions(current, {
     ...current,
     edges: current.edges.map(item => {
       if (item.id !== edge.id) return item;
@@ -36,16 +48,27 @@ export default function WayForm({ edge }: { edge: Edge }) {
 
   return (
     <Stack spacing={2.5}>
-      <Choice<EdgeConditionKind | 'otherwise'>
-        label={t('agentEdit.way.when')}
-        value={rule?.kind ?? 'otherwise'}
-        options={(['otherwise', ...EDGE_CONDITION_KINDS] as const).map(value => ({ value, label: t(`agentEdit.way.${value}`) }))}
-        onChange={kind => {
-          if (kind === 'otherwise') store(undefined);
-          else if (rule) set({ kind, value: VALUELESS_CONDITION_KINDS.includes(kind) ? undefined : rule.value });
-          else store({ kind });
-        }}
-      />
+      {!isToHelper && (
+        <Choice<EdgeConditionKind | 'otherwise'>
+          label={t('agentEdit.way.when')}
+          value={rule?.kind ?? 'otherwise'}
+          options={(['otherwise', ...EDGE_CONDITION_KINDS] as const).map(value => ({ value, label: t(`agentEdit.way.${isAi && value === 'otherwise' ? 'ai' : value}`) }))}
+          onChange={kind => {
+            if (kind === 'otherwise') store(undefined);
+            else if (rule) set({ kind, value: VALUELESS_CONDITION_KINDS.includes(kind) ? undefined : rule.value });
+            else store({ kind });
+          }}
+        />
+      )}
+      {decidedByAi.map(({ from, next, words = '' }) => (
+        <Field
+          key={from}
+          label={t('agentEdit.way.to', { name: stepName(next, t) })}
+          help={t('agentEdit.way.to.help')}
+          value={words}
+          onChange={event => change(current => withWordsOfWay(current, from, next.id, event.target.value), `${edge.id}:${from}`)}
+        />
+      ))}
       {rule && rule.kind !== 'always' && (
         <>
           {needsValue && (

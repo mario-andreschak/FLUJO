@@ -7,9 +7,9 @@ import CloseRounded from '@mui/icons-material/CloseRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { mcpService } from '@/frontend/services/mcp';
-import type { FlowNode } from '@/shared/types/flow';
+import type { Flow, FlowNode } from '@/shared/types/flow';
 import { appLabel, useAgentEditor } from '../editor';
-import { addApp, addHelper, appsOf, detach, filesOf, helpersOf } from '../stepEdits';
+import { addApp, addHelper, appsOf, detach, filesOf, helpersOf, withToolsOfApp, type AppForStep } from '../stepEdits';
 import { stepName } from '../stepWords';
 
 /** From this many on, the menu can be searched. */
@@ -88,23 +88,35 @@ export function Attached({ label, help, items, onOpen, onRemove, addLabel, addab
   );
 }
 
-/** All tools an app has now. An app that cannot say it gives none, and they can be chosen once it runs. */
-export async function toolsOfApp(server: string): Promise<string[]> {
-  const { tools } = await mcpService.listServerTools(server).catch(() => ({ tools: [] }));
-  return (tools ?? []).map(({ name }) => name);
+/** All tools an app has now. Nothing from an app that cannot say it. */
+export async function toolsOfApp(server: string): Promise<string[] | undefined> {
+  const { tools, error } = await mcpService.listServerTools(server);
+  return error === undefined ? tools.map(({ name }) => name) : undefined;
+}
+
+/** Brings an app into the agent at once, and writes down which tools it has as soon as it says so. */
+export function useBringApp() {
+  const { change, apps } = useAgentEditor();
+  return (server: string, edit: (agent: Flow, app: AppForStep) => Flow) => {
+    const app = apps?.find(({ name }) => name === server);
+    if (!app) return;
+    const group = `app:${server}`;
+    change(current => edit(current, { server, name: appLabel(app) }), group);
+    void toolsOfApp(server).then(tools => { if (tools) change(current => withToolsOfApp(current, server, tools), group); });
+  };
 }
 
 export function StepApps({ step }: { step: FlowNode }) {
   const { t } = useI18n();
-  const { agent, change, apps, open } = useAgentEditor();
+  const { agent, changeWithUndo, apps, open } = useAgentEditor();
+  const bring = useBringApp();
   const used = appsOf(agent, step.id);
   const serverOf = (node: FlowNode) => apps?.find(({ name }) => name === node.data.properties?.boundServer);
-  const add = async (server: string) => {
-    const app = apps?.find(({ name }) => name === server);
-    if (!app) return;
-    const tools = await toolsOfApp(server);
-    change(current => addApp(current, step.id, { server, name: appLabel(app), tools }));
+  const nameOf = (node: FlowNode) => {
+    const app = serverOf(node);
+    return app ? appLabel(app) : stepName(node, t);
   };
+  const hasNoTool = ({ data }: FlowNode) => Array.isArray(data.properties?.enabledTools) && data.properties.enabledTools.length === 0;
   return (
     <Box data-tour="agent-apps">
       <Attached
@@ -114,17 +126,17 @@ export function StepApps({ step }: { step: FlowNode }) {
           const isMissing = apps !== undefined && !app;
           return {
             id: node.id,
-            name: app ? appLabel(app) : stepName(node, t),
-            problem: isMissing ? t('agentEdit.apps.missing') : app?.disabled ? t('agentEdit.apps.off') : undefined,
+            name: nameOf(node),
+            problem: isMissing ? t('agentEdit.apps.missing') : app?.disabled ? t('agentEdit.apps.off') : hasNoTool(node) ? t('agentEdit.apps.noTool') : undefined,
             app: app?.name,
           };
         })}
         onOpen={open}
-        onRemove={id => change(current => detach(current, step.id, id))}
+        onRemove={id => changeWithUndo(current => detach(current, step.id, id), nameOf(used.find(node => node.id === id)!), t('agentEdit.removed'))}
         addLabel={t('agentEdit.apps.add')}
         addable={apps?.filter(({ name }) => !used.some(node => node.data.properties?.boundServer === name))
           .map(app => ({ id: app.name, name: appLabel(app) })).toSorted((left, right) => left.name.localeCompare(right.name))}
-        onAdd={server => void add(server)}
+        onAdd={server => bring(server, (current, app) => addApp(current, step.id, app))}
         emptyMenu={t('agentEdit.apps.none')}
       />
     </Box>
@@ -149,18 +161,17 @@ export function StepFiles({ step }: { step: FlowNode }) {
 
 export function StepHelpers({ step }: { step: FlowNode }) {
   const { t } = useI18n();
-  const { agent, change, agents, open } = useAgentEditor();
+  const { agent, change, changeWithUndo, agents, open } = useAgentEditor();
   const used = helpersOf(agent, step.id);
+  const helperOf = (node: FlowNode) => agents?.find(({ id }) => id === node.data.properties?.subflowId);
+  const nameOf = (node: FlowNode) => helperOf(node)?.name ?? stepName(node, t);
   return (
     <Attached
       label={t('agentEdit.helpers')}
       help={used.length ? undefined : t('agentEdit.helpers.help')}
-      items={used.map(node => {
-        const helper = agents?.find(({ id }) => id === node.data.properties?.subflowId);
-        return { id: node.id, name: helper?.name ?? stepName(node, t), problem: agents && !helper ? t('agentEdit.helpers.missing') : undefined };
-      })}
+      items={used.map(node => ({ id: node.id, name: nameOf(node), problem: agents && !helperOf(node) ? t('agentEdit.helpers.missing') : undefined }))}
       onOpen={open}
-      onRemove={id => change(current => detach(current, step.id, id))}
+      onRemove={id => changeWithUndo(current => detach(current, step.id, id), nameOf(used.find(node => node.id === id)!), t('agentEdit.removed'))}
       addLabel={t('agentEdit.helpers.add')}
       addable={agents?.filter(({ id }) => id !== agent.id && !used.some(node => node.data.properties?.subflowId === id))
         .map(({ id, name, description }) => ({ id, name, about: description }))}

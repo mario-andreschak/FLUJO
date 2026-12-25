@@ -5,14 +5,14 @@ import type { Model } from '@/shared/types/model';
 import { flowService } from '@/frontend/services/flow';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
 import { createEdgeFromConnection } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/edgeUtils';
-import { migrateHandoffPills } from '@/frontend/components/Flow/FlowManager/FlowBuilder/utils/handoffPillMigration';
 import { reconcileStaticToolConnections } from '@/frontend/components/Flow/FlowManager/FlowBuilder/utils/staticToolConnections';
+import { isSame } from '@/shared/utils/mergeFlows';
 import { resolveAutoNodeLabel } from '@/shared/utils/nodeLabel';
 import { defaultTargetHandleFor, isAttachmentEdge } from '@/utils/shared/connectionRules';
 import {
   configureGuidedSubagentEdge, configureGuidedSubagentNode, getGuidedSubagentLinks,
 } from '@/utils/shared/guidedSubagents';
-import { reconcileHandoffPromptForTopologyChange } from '@/utils/shared/handoffPrompt';
+import { promptHandoffsForNode, reconcileHandoffPromptForTopologyChange } from '@/utils/shared/handoffPrompt';
 import { stepConnections } from './stepTree';
 
 type StepData = FlowNode['data'];
@@ -25,7 +25,7 @@ export function makeStep(type: NodeType, data: Partial<StepData> = {}, position 
   return { ...step, data: { ...step.data, ...data, properties: { ...step.data.properties, ...data.properties } } };
 }
 
-/** An AI that chooses the next step reads the choices in its instructions, so they follow every change of the connections. */
+/** An AI that chooses the next step reads the choices in its instructions, so they follow every change of its ways and of the names they lead to. */
 export function withChoicesInInstructions(before: Flow, after: Flow): Flow {
   const known = new Set(before.nodes.map(node => node.id));
   return {
@@ -33,8 +33,7 @@ export function withChoicesInInstructions(before: Flow, after: Flow): Flow {
     nodes: after.nodes.map(node => {
       const prompt = node.data.properties?.promptTemplate;
       if (node.data.type !== 'process' || !known.has(node.id) || typeof prompt !== 'string') return node;
-      const choices = ({ edges }: Flow) => edges.filter(edge => edge.source === node.id || edge.target === node.id).map(edge => edge.id).join();
-      if (choices(before) === choices(after)) return node;
+      if (isSame(promptHandoffsForNode(before, node.id), promptHandoffsForNode(after, node.id))) return node;
       const promptTemplate = reconcileHandoffPromptForTopologyChange({ prompt, nodeId: node.id, previous: before, next: after });
       return promptTemplate === prompt ? node : { ...node, data: { ...node.data, properties: { ...node.data.properties, promptTemplate } } };
     }),
@@ -97,7 +96,7 @@ export function addStep(agent: Flow, step: FlowNode, place: Place = {}): Flow {
 }
 
 /** What only this step used: its apps, files and helpers. */
-function belongingsOf(agent: Flow, id: string): Set<string> {
+export function belongingsOf(agent: Flow, id: string): Set<string> {
   const helpers = new Set(getGuidedSubagentLinks(agent.nodes, agent.edges).map(link => link.subflowNodeId));
   const beside = agent.edges.flatMap(edge => {
     const other = edge.source === id ? edge.target : edge.target === id ? edge.source : undefined;
@@ -106,7 +105,7 @@ function belongingsOf(agent: Flow, id: string): Set<string> {
   return new Set(beside.filter(other => agent.edges.every(edge => (edge.source !== other && edge.target !== other) || edge.source === id || edge.target === id)));
 }
 
-/** Takes steps out. What led to one of them leads to the step after it. */
+/** Takes steps out. What led to one of them leads to the step after it. Only an AI can take over several ways. */
 export function removeSteps(agent: Flow, ids: readonly string[]): Flow {
   return ids.reduce((current, id) => {
     const step = current.nodes.find(node => node.id === id);
@@ -117,12 +116,17 @@ export function removeSteps(agent: Flow, ids: readonly string[]): Flow {
     const gone = new Set([id, ...belongingsOf(current, id)]);
     const nodes = current.nodes.filter(node => !gone.has(node.id));
     const edges = current.edges.filter(edge => !gone.has(edge.source) && !gone.has(edge.target));
-    const target = after.length === 1 ? nodes.find(node => node.id === after[0].target) : undefined;
-    const bridges = target ? before.flatMap(edge => {
+    const bridges = before.flatMap(edge => {
       const source = nodes.find(node => node.id === edge.source);
-      const isThere = edges.some(other => other.source === edge.source && other.target === target.id);
-      return source && source !== target && !isThere ? [connect(nodes, source, target, edge)] : [];
-    }) : [];
+      if (!source) return [];
+      const onward = after.filter(way => way.target !== source.id);
+      const ways = source.data.type === 'process' ? onward : onward.slice(0, 1);
+      return ways.flatMap(way => {
+        const target = nodes.find(node => node.id === way.target);
+        const isThere = edges.some(other => other.source === source.id && other.target === way.target);
+        return target && !isThere ? [connect(nodes, source, target, ways.length > 1 ? { ...way, sourceHandle: edge.sourceHandle } : edge)] : [];
+      });
+    });
     return withChoicesInInstructions(current, { ...current, nodes, edges: [...edges, ...bridges] });
   }, agent);
 }
@@ -196,7 +200,8 @@ export function changeStep(agent: Flow, id: string, change: (data: StepData) => 
   const step = agent.nodes.find(node => node.id === id);
   if (!step) return agent;
   const data = change(step.data);
-  const nodes = migrateHandoffPills(agent.nodes, agent.nodes.map(node => node.id === id ? { ...node, data } : node), agent.edges);
+  const changed = { ...agent, nodes: agent.nodes.map(node => node.id === id ? { ...node, data } : node) };
+  const { nodes } = data.label === step.data.label ? changed : withChoicesInInstructions(agent, changed);
   if (step.data.type !== 'static' || data.properties?.entries === step.data.properties?.entries) return { ...agent, nodes };
   return {
     ...agent,
@@ -259,10 +264,17 @@ export function ownerOf(agent: Pick<Flow, 'nodes' | 'edges'>, id: string): FlowN
   return agent.nodes.find(node => appsOf(agent, node.id).concat(filesOf(agent, node.id), helpersOf(agent, node.id)).some(other => other.id === id));
 }
 
-export function addApp(agent: Flow, id: string, app: { server: string; name: string; tools: string[] }): Flow {
+export interface AppForStep {
+  server: string;
+  name: string;
+  /** Missing while the app has not said which ones it has: the step may use all of them. */
+  tools?: string[];
+}
+
+export function addApp(agent: Flow, id: string, app: AppForStep): Flow {
   const step = agent.nodes.find(node => node.id === id);
-  if (!step) return agent;
-  const node = makeStep('mcp', { label: app.name, properties: { boundServer: app.server, enabledTools: app.tools } }, {
+  if (!step || appsOf(agent, id).some(node => node.data.properties?.boundServer === app.server)) return agent;
+  const node = makeStep('mcp', { label: app.name, properties: { boundServer: app.server, ...(app.tools ? { enabledTools: app.tools } : {}) } }, {
     x: step.position.x + 350, y: step.position.y + appsOf(agent, id).length * 120,
   });
   const nodes = [...agent.nodes, node];
@@ -275,8 +287,14 @@ export function addApp(agent: Flow, id: string, app: { server: string; name: str
   };
 }
 
+/** The app said which tools it has. A choice somebody made stays. */
+export function withToolsOfApp(agent: Flow, server: string, tools: string[]): Flow {
+  return { ...agent, nodes: agent.nodes.map(node => node.data.type === 'mcp' && node.data.properties?.boundServer === server && !node.data.properties.enabledTools
+    ? { ...node, data: withValues(node.data, { enabledTools: tools }) } : node) };
+}
+
 /** Another app in the place of this one, with all of its tools. */
-export function changeApp(agent: Flow, appId: string, app: { server: string; name: string; tools: string[] }): Flow {
+export function changeApp(agent: Flow, appId: string, app: AppForStep): Flow {
   return changeStep(agent, appId, data => withValues({
     ...data,
     label: resolveAutoNodeLabel({

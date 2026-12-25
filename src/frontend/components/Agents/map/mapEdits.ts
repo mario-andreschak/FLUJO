@@ -18,14 +18,14 @@ export const canGoBothWays = ({ nodes, edges }: Flow, edge: Edge) =>
 
 /** Lets the agent also go back along a connection, or no longer. */
 export function setBothWays(agent: Flow, edgeId: string, isOn: boolean): Flow {
-  return {
+  return withChoicesInInstructions(agent, {
     ...agent,
     edges: agent.edges.map(edge => {
       if (edge.id !== edgeId) return edge;
       const { markerStart: _arrow, ...rest } = edge;
       return { ...rest, data: { ...edge.data, bidirectional: isOn }, ...(isOn ? { markerStart: ARROW_BACK } : {}) };
     }),
-  };
+  });
 }
 
 /** A connection drawn on the map. Drawn back over one that is there, it goes both ways. */

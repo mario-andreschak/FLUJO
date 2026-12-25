@@ -23,13 +23,18 @@ export interface ListRowProps {
   onGoOn: () => void;
 }
 
-/** "Claude Opus and 2 more" */
-export function useAiText() {
+const NAME = '\u0000';
+
+/** "Claude Opus and 2 more". A name that is too long is cut, how many more there are is not. */
+function Ais({ ais: [first, ...others], needsAi }: AgentItem) {
   const { t } = useI18n();
-  return ({ ais: [first, ...others], needsAi }: AgentItem) => {
-    if (!first) return needsAi ? t('agents.noAi') : '';
-    return others.length ? t('agents.andMore', { name: first, count: others.length }) : first;
-  };
+  if (!first) return needsAi && <CutText variant="body2" color="warning.main">{t('agents.noAi')}</CutText>;
+  const [before, after] = others.length ? t('agents.andMore', { name: NAME, count: others.length }).split(NAME) : [];
+  return (
+    <Typography component="span" variant="body2" color={needsAi ? 'warning.main' : 'textSecondary'} sx={{ display: 'flex', maxWidth: '100%', whiteSpace: 'pre' }}>
+      {before}<CutText variant="body2" color="inherit">{first}</CutText>{after && <Box component="span" sx={{ flexShrink: 0 }}>{after}</Box>}
+    </Typography>
+  );
 }
 
 function Now({ item, at }: { item: AgentItem; at: number }) {
@@ -43,23 +48,22 @@ function Now({ item, at }: { item: AgentItem; at: number }) {
 /** One agent: its name, what it does, who answers and what it does now. */
 export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, onGoOn }: ListRowProps) {
   const { t } = useI18n();
-  const aiText = useAiText();
   const isChoosing = isChosen !== undefined;
   const isUnfinished = item.kind === 'unfinished';
   const name = item.name || t('agents.noName');
   const kind = item.kind === 'agent' ? '' : t(isUnfinished ? 'agents.unfinished' : 'agents.withMemory');
   const Icon = isUnfinished ? EditNoteRounded : PersonOutlineRounded;
-  const ai = aiText(item);
 
   return (
     <Box component="li" data-agent-id={item.id}>
       <ItemRow
         roomy
-        href={href}
+        href={isChoosing ? undefined : href}
+        checked={isChosen}
         onSelect={onSelect}
         selected={isChosen ?? isOpen}
         leading={isChoosing ? (
-          <Checkbox checked={isChosen} tabIndex={-1} slotProps={{ input: { 'aria-label': name } }} sx={{ p: 0.75 }} />
+          <Checkbox aria-hidden="true" checked={isChosen} tabIndex={-1} slotProps={{ input: { tabIndex: -1 } }} sx={{ p: 0.75 }} />
         ) : item.pictureUrl ? <Avatar src={item.pictureUrl} alt="" variant="rounded" sx={{ width: 36, height: 36 }} /> : (
           <Box aria-hidden="true" sx={{ width: 36, height: 36, display: 'grid', placeItems: 'center', borderRadius: 1, bgcolor: 'action.hover', color: 'text.secondary', ...(isOpen ? { [SIDE_BY_SIDE]: { bgcolor: 'background.paper' } } : {}) }}>
             <Icon fontSize="small" />
@@ -82,7 +86,7 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
             direction={{ xs: 'row', sm: 'column' }}
             sx={{ columnGap: 1.5, flexBasis: { xs: '100%', sm: 'auto' }, minWidth: 0, maxWidth: { sm: 220 }, alignItems: { sm: 'flex-end' }, justifyContent: { xs: 'space-between', sm: 'flex-start' } }}
           >
-            {ai && <CutText variant="body2" color={item.needsAi ? 'warning.main' : 'textSecondary'}>{ai}</CutText>}
+            <Ais {...item} />
             <Now item={item} at={at} />
           </Stack>
         )}

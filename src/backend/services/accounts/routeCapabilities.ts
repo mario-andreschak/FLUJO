@@ -119,7 +119,6 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/flow': 'workspace',
   '/api/flow/[id]': 'workspace',
   '/api/flow/[id]/changes': 'workspace',
-  '/api/flow/[id]/convert-process-to-subflow': 'workspace',
   '/api/flow/[id]/models': 'workspace',
   '/api/flow/[id]/use': 'workspace',
   '/api/flow/[id]/versions': 'workspace',

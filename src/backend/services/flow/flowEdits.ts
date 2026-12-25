@@ -12,7 +12,7 @@ export interface FlowEdit {
   mine: Flow;
 }
 
-export type FlowEditOutcome =
+type FlowEditOutcome =
   | { status: 'saved'; flow: Flow }
   | { status: 'not-found' }
   | { status: 'refused'; error: string };

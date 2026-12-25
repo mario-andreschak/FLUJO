@@ -22,7 +22,7 @@ export interface PackageToInstall {
 }
 
 /** Whether a package was published by this account. The directory shows it as `@publisher/package`. */
-export function isPackageOwnedBy({ id, handle }: Pick<RegistryPackageSummary, 'id' | 'handle'>, publisher: string | null): boolean {
+function isPackageOwnedBy({ id, handle }: Pick<RegistryPackageSummary, 'id' | 'handle'>, publisher: string | null): boolean {
   const plain = (text: string) => text.trim().replace(/^@/, '').toLocaleLowerCase();
   const owner = plain(publisher ?? '');
   const shown = plain(handle ?? '') || (id.includes('/') ? plain(id) : '');

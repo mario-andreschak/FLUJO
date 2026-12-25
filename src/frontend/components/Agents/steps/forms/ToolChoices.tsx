@@ -6,7 +6,7 @@ import SearchRounded from '@mui/icons-material/SearchRounded';
 import { GrowingList, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { MCPToolResponse } from '@/shared/types/mcp';
-import { getMCPToolDisplayName, getMCPToolSection } from './toolWords';
+import { getMCPToolDisplayName, getMCPToolSection } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Modals/mcpToolPresentation';
 
 const LONG_LIST = 8;
 const SECTIONS = ['readOnly', 'otherChanges', 'destructive'] as const;
