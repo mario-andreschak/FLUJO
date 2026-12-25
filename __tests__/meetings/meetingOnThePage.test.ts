@@ -62,6 +62,33 @@ it('stops a meeting in which somebody has spoken, and lets it go on with whoever
   expect(await said()).toEqual(['Ada: Short ones.', 'Ben: Long ones.']);
 });
 
+it.each([
+  ['lets it go on', () => page.goOnWithMeeting(chat)],
+  ['writes something new', () => flujo.api().sendMessage(chat, { clientId: 'third', text: 'Then the last word.', when: 'now' })],
+])('keeps what somebody did beside speaking when the person stops the meeting and %s', async (_how, goOn) => {
+  await flujo.ai.goOn('You are Ben', 'Long ones.');
+  await ends();
+  await flujo.api().sendMessage(chat, { clientId: 'second', text: 'Decide now.', when: 'now' });
+  await flujo.ai.goOn('You are Ada', [
+    { name: 'meeting_propose_motion', args: { kind: 'followup', proposal: 'Ask a poet.' } },
+    { name: 'meeting_send_private', args: { to: ['Ben'], content: 'I like yours.' } },
+    { name: 'meeting_control', args: { action: 'leave', reason: 'I have to go.' } },
+  ]);
+  await flujo.ai.goOn('You are Ada', 'My last words.');
+  await isSaid('Ada: My last words.');
+  await waitUntil(() => page.getState().chats.get(chat)?.run !== undefined, { waitingFor: 'the page to show the meeting' });
+  await page.stopChat(chat);
+  await ends();
+  flujo.ai.forgetOpen();
+  await goOn();
+  await flujo.ai.goOn('You are Ben', 'I stay.');
+  await ends();
+  expect(await said()).toEqual(['Ada: Short ones.', 'Ben: Long ones.', 'Ada: My last words.', 'Ben: I stay.']);
+  const news = (await talk()).flatMap(({ meetingEvent }) => (meetingEvent ? [meetingEvent.type] : []));
+  for (const type of ['motion:opened', 'private-message', 'participant:left']) expect(news.filter((one) => one === type)).toHaveLength(1);
+  expect((await flujo.api().openChat(chat, {})).setup?.meeting?.participants.map(({ name }) => name)).toEqual(['Ben']);
+});
+
 it('asks somebody again who was taken out and put back while they were thinking', async () => {
   await page.changeSetup(chat, { ...setup, meeting: meetingOf(['Ada'], 2) });
   await page.changeSetup(chat, { ...setup, meeting: meetingOf(['Ada', 'Ben'], 2) });

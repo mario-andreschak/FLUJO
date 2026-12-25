@@ -6,6 +6,7 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import omit from 'lodash/omit';
 import type { FlowRunInput, FlowRunResult } from '@/backend/execution/flow/runFlow';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -53,7 +54,7 @@ import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { bringToRoom } from '@/backend/execution/meeting/room/meetingRoom';
 import { flowService } from '@/backend/services/flow';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
-import { getMeeting } from '@/backend/services/meetings/store';
+import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
 import { afterPowerLoss } from '../helpers/powerLoss';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -99,7 +100,20 @@ const goOn = async (chat: string, rounds?: number) => {
   await meetingEngine.resume(chat, undefined, { maxRounds: rounds });
   await isOver(chat);
 };
-const seatOf = async (chat: string, id: string) => (await getMeeting(chat))!.participants.find((seat) => seat.id === id);
+const seatOf = async (chat: string, id: string) => (await getMeeting(chat))?.participants.find((seat) => seat.id === id);
+const changePlan = (chat: string, change: (meeting: MeetingPlan) => Partial<MeetingPlan>) =>
+  changeSetupOfChat(chat, (now) => ({ ...now, meeting: { ...now.meeting!, ...change(now.meeting!) } }));
+const takeOut = (chat: string, id: string) => changePlan(chat, ({ participants }) => ({ participants: participants.filter((seat) => seat.id !== id) }));
+const putIn = (chat: string, name: string) => changePlan(chat, ({ participants }) => ({ participants: [...participants, ...plan([name]).participants] }));
+/** Does something at the last moment before the next round begins, or before the meeting ends. */
+const rightBefore = (step: 'executeRound' | 'finalize', act: () => Promise<unknown>) => {
+  const engine = meetingEngine as unknown as Record<typeof step, (...what: unknown[]) => Promise<unknown>>;
+  const real = engine[step].bind(meetingEngine);
+  jest.spyOn(engine, step).mockImplementationOnce(async (...what) => {
+    await act();
+    return real(...what);
+  });
+};
 const has = (chat: string, type: MeetingEvent['type']) => waitUntil(async () => (await readMeetingEvents(chat)).some((event) => event.type === type));
 
 beforeEach(async () => {
@@ -425,6 +439,40 @@ describe('a meeting that goes on after it was stopped', () => {
     expect(names()).toEqual(['Ben']);
   });
 
+  it('goes on right after a restart, as soon as the run from before lets go of the meeting', async () => {
+    const chat = newChat();
+    holdBack(({ name }) => name === 'Ben');
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'])) });
+    await waitUntil(async () => (await linesOf(chat)).includes('Ada: Ada 1'));
+    const restarted = await afterPowerLoss(chat, `${dataDir}-later`);
+    const cutOff = (await getMeeting(chat))!;
+    await saveMeeting({ ...cutOff, personaReservationIntent: { ...cutOff.personaReservationIntent!, expiresAt: Date.now() + 500 } });
+    turns = [];
+    answer = ({ name }) => ({ text: `${name} is back` });
+    await restarted.resume(chat);
+    expect(await restarted.runToCompletion(chat)).toMatchObject({ status: 'completed', roundNumber: 1 });
+    expect(names()).toEqual(['Ben']);
+  });
+
+  it('says each time why somebody could not answer', async () => {
+    const chat = newChat();
+    let reason = 'no key';
+    answer = ({ name }, signal) => {
+      if (name === 'Ben') throw new Error(reason);
+      return new Promise((_resolve, reject) => signal!.addEventListener('abort', () => reject(new Error('stopped'))));
+    };
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'])) });
+    await waitUntil(async () => (await seatOf(chat, 'ben'))?.status === 'error');
+    await stop(chat);
+    reason = 'no money';
+    answer = ({ name }) => {
+      if (name === 'Ben') throw new Error(reason);
+      return { text: 'Ada is back' };
+    };
+    await goOn(chat);
+    expect((await roomOf(chat)).messages.flatMap(({ meetingEvent }) => (meetingEvent?.type === 'participant:error' ? [meetingEvent.error] : []))).toEqual(['no key', 'no money']);
+  });
+
   it('finishes the same round when it is stopped and goes on twice', async () => {
     const chat = await stopped(['Ada', 'Ben'], ({ name }) => name === 'Ben', 1, 2);
     holdBack(() => true);
@@ -445,8 +493,6 @@ describe('what the person changes and writes while a round goes on', () => {
     await waitUntil(() => turns.length === members.length);
     return { chat, letAnswer };
   };
-  const changePlan = (chat: string, change: (meeting: MeetingPlan) => Partial<MeetingPlan>) =>
-    changeSetupOfChat(chat, (now) => ({ ...now, meeting: { ...now.meeting!, ...change(now.meeting!) } }));
 
   it('keeps the new name of somebody who is answering', async () => {
     const { chat, letAnswer } = await begun(['Ada', 'Ben'], ({ name }) => name === 'Ben');
@@ -458,12 +504,85 @@ describe('what the person changes and writes while a round goes on', () => {
 
   it('keeps somebody who was taken out and put back', async () => {
     const { chat, letAnswer } = await begun(['Ada', 'Ben'], ({ said }) => !said, 2);
-    await changePlan(chat, ({ participants }) => ({ participants: participants.filter(({ id }) => id !== 'ben') }));
-    await changePlan(chat, () => ({ participants: plan(['Ada', 'Ben']).participants }));
+    await takeOut(chat, 'ben');
+    await putIn(chat, 'Ben');
     for (const answers of letAnswer.values()) answers();
     await isOver(chat);
     expect(await seatOf(chat, 'ben')).toMatchObject({ status: 'idle' });
     expect(names()).toEqual(['Ada', 'Ben', 'Ada', 'Ben']);
+  });
+
+  it.each(['this', 'an earlier'])('asks somebody again who could not answer in %s round and was taken out and put back', async (which) => {
+    let hasKey = false;
+    const letAda: Array<() => void> = [];
+    answer = ({ name, said }) => {
+      if (name === 'Ada') return new Promise((resolve) => { letAda.push(() => resolve({ text: `Ada ${said + 1}` })); });
+      if (!hasKey) throw new Error('no key');
+      return { text: 'Ben has a key now' };
+    };
+    const chat = newChat();
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'], { policy: { maxRounds: 3 } })) });
+    await waitUntil(async () => (await seatOf(chat, 'ben'))?.status === 'error');
+    if (which === 'an earlier') {
+      letAda[0]();
+      await waitUntil(() => letAda.length === 2);
+    }
+    hasKey = true;
+    await takeOut(chat, 'ben');
+    await putIn(chat, 'Ben');
+    letAda.at(-1)!();
+    await waitUntil(async () => (await voicesOf(chat)).includes('Ben: Ben has a key now'));
+    expect(await seatOf(chat, 'ben')).toMatchObject({ status: expect.not.stringMatching('error') });
+    expect((await seatOf(chat, 'ben'))!.error).toBeUndefined();
+    await meetingEngine.cancel(chat);
+    for (const answers of letAda) answers();
+    await isOver(chat);
+  });
+
+  it('does not ask somebody any more who was taken out right before the next round', async () => {
+    const { chat, letAnswer } = await begun(['Ada', 'Ben'], ({ said }) => !said, 2);
+    rightBefore('executeRound', () => takeOut(chat, 'ben'));
+    for (const answers of letAnswer.values()) answers();
+    await isOver(chat);
+    expect(names()).toEqual(['Ada', 'Ben', 'Ada']);
+    expect(await seatOf(chat, 'ben')).toMatchObject({ status: 'left' });
+  });
+
+  it('asks whoever comes instead of the only one who is left', async () => {
+    const { chat, letAnswer } = await begun(['Ada', 'Ben'], ({ name, said }) => name !== 'Cleo' && !said, 2);
+    rightBefore('executeRound', async () => {
+      await putIn(chat, 'Cleo');
+      await takeOut(chat, 'ada');
+      await takeOut(chat, 'ben');
+    });
+    for (const answers of letAnswer.values()) answers();
+    await isOver(chat);
+    expect(names()).toEqual(['Ada', 'Ben', 'Cleo']);
+  });
+
+  it('ends when nobody is left right before the next round', async () => {
+    const { chat, letAnswer } = await begun(['Ada', 'Ben'], ({ said }) => !said, 2);
+    rightBefore('executeRound', async () => {
+      await takeOut(chat, 'ada');
+      await takeOut(chat, 'ben');
+    });
+    for (const answers of letAnswer.values()) answers();
+    await isOver(chat);
+    expect(names()).toEqual(['Ada', 'Ben']);
+    expect(await getMeeting(chat)).toMatchObject({ status: 'completed', roundNumber: 1 });
+  });
+
+  it('brings the message to somebody who comes at the moment the meeting ends', async () => {
+    const chat = newChat();
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'])) });
+    await isOver(chat);
+    turns = [];
+    rightBefore('finalize', () => putIn(chat, 'Cleo'));
+    await send(chat, 'second', 'Is that short?');
+    await waitUntil(() => turns.length > 0);
+    await isOver(chat);
+    expect(names()).toEqual(['Ada', 'Ben', 'Cleo']);
+    expect(turns[2].heard).toContain('Is that short?');
   });
 
   it('brings a message in the last round to whoever it is for, also after their answer', async () => {
@@ -498,6 +617,16 @@ describe('how long a meeting goes on', () => {
     await goOn(chat, 1);
     expect(names()).toEqual(['Ada', 'Ben']);
     expect((await getMeeting(chat))!.policy.maxRounds).toBe(3);
+  });
+
+  it('lets as many work at once as the computer can when the person takes their number away', async () => {
+    const chat = newChat();
+    await send(chat, 'first', 'Which name?', { setup: setupWith(plan(['Ada', 'Ben'], { policy: { maxRounds: 1, concurrencyLimit: 2, finishThreshold: 'unanimous' } })) });
+    await isOver(chat);
+    await changePlan(chat, ({ policy }) => ({ policy: omit(policy, 'concurrencyLimit') }));
+    const { policy } = (await getMeeting(chat))!;
+    expect(policy).toMatchObject({ maxRounds: 1, finishThreshold: 'unanimous' });
+    expect(policy).not.toHaveProperty('concurrencyLimit');
   });
 
   it('answers a message after the end in one round', async () => {

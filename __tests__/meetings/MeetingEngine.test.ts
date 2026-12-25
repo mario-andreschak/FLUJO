@@ -632,6 +632,15 @@ describe('MeetingEngine', () => {
     await saveMeeting(meeting);
     await meetingEventBus.emitBatch(meeting.id, `${roundId}:commit`, [
       {
+        type: 'participant:error',
+        audience: 'public',
+        roundId,
+        participantId: 'alpha',
+        participantName: 'Alpha',
+        error: 'It answered when the person let the round go on.',
+        eventId: `${roundId}:alpha:error:1`,
+      },
+      {
         type: 'participant:spoke',
         audience: 'public',
         roundId,

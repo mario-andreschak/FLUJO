@@ -86,7 +86,8 @@ interface Piece {
 }
 type SaidPiece = Piece & { message: FlujoChatMessage };
 
-const textOf = ({ role, content }: FlujoChatMessage) => role === 'user' || role === 'assistant' ? messageText(content).trim() : '';
+const textOf = ({ role, content, notForAll }: FlujoChatMessage) =>
+  !notForAll && (role === 'user' || role === 'assistant') ? messageText(content).trim() : '';
 
 function endOfCharacter(text: string, end: number): number {
   return end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1]) ? end - 1 : end;

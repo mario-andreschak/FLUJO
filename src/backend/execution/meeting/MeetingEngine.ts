@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { setTimeout as pause } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
 import { runFlow } from '@/backend/execution/flow/runFlow';
@@ -154,6 +155,9 @@ interface PersonsWish {
 }
 
 const GROUP_ROUNDS = 2;
+
+/** Who takes a turn in the round that begins. */
+type ChooseSeats = (meeting: MeetingRecord) => MeetingParticipant[] | Promise<MeetingParticipant[]>;
 
 export interface MeetingEngineOptions {
   /** Test/process-boundary harness: use a distinct process-local runtime map. */
@@ -330,9 +334,10 @@ function carryForwardDurableState(target: MeetingRecord, durable: MeetingRecord,
       target.participants.push(now);
       continue;
     }
-    const { name, role, behaviorSlotKey, behaviorName, behaviorRevisionId, leftByItself, status } = now;
+    const { name, role, behaviorSlotKey, behaviorName, behaviorRevisionId, leftByItself, status, error, errorCode, triesAgainAt } = now;
     Object.assign(known, { name, role, behaviorSlotKey, behaviorName, behaviorRevisionId, leftByItself });
-    if (status === 'left' || known.status === 'left') known.status = status;
+    const isPutBack = known.status === 'left' || (known.status === 'error' && status === 'idle');
+    if (status === 'left' || isPutBack) Object.assign(known, { status, error, errorCode, triesAgainAt });
   }
   target.motions.push(...durable.motions.filter(({ id }) => !target.motions.some((motion) => motion.id === id)));
   for (const motion of target.motions) {
@@ -1047,7 +1052,7 @@ function errorEvent(
     turnId: outcome.turnId,
     ...savedError(outcome.error),
     ...(outcome.fleetRun ? { fleetRun: outcome.fleetRun } : {}),
-    eventId: `${round.id}:${participant.id}:error`,
+    eventId: `${round.id}:${participant.id}:error:${round.startedAt}`,
   };
 }
 
@@ -1119,26 +1124,17 @@ function projectCommittedRound(
   const completed = roundEvents.find((event) => event.type === 'round:completed');
   if (!completed) return false;
 
-  const failedIds = new Set(roundEvents.flatMap((event) => (event.type === 'participant:error' ? [event.participantId] : [])));
+  const answers = answersOf(round, roundEvents);
   for (const participantId of round.eligibleParticipantIds) {
     const participant = meeting.participants.find((candidate) => candidate.id === participantId);
     if (!participant) continue;
-    participant.status = 'idle';
-    if (!failedIds.has(participantId)) participant.lastDeliveredSeq = round.snapshotSeq;
-    participant.error = undefined;
+    const error = answers.get(participantId)?.error;
+    if (error === undefined) participant.lastDeliveredSeq = round.snapshotSeq;
+    Object.assign(participant, error === undefined ? { status: 'idle', error: undefined } : { status: 'error', ...savedError(error) });
   }
 
   for (const event of roundEvents) {
     switch (event.type) {
-      case 'participant:error': {
-        const participant = meeting.participants.find((candidate) =>
-          candidate.id === event.participantId);
-        if (participant) {
-          participant.status = 'error';
-          Object.assign(participant, savedError(event.error));
-        }
-        break;
-      }
       case 'participant:left': {
         const participant = meeting.participants.find((candidate) =>
           candidate.id === event.participantId);
@@ -1231,21 +1227,29 @@ function projectUncommittedRoundStart(
   return orphanedStart;
 }
 
+/** What everybody last brought to a round. */
 function answersOf(round: MeetingRound, events: readonly MeetingEvent[]): Map<string, ParticipantTurnOutcome> {
   const outcomes = new Map<string, ParticipantTurnOutcome>();
   for (const event of events) {
-    if ((event.type !== 'participant:spoke' && event.type !== 'participant:error') || event.roundId !== round.id) continue;
+    if ((event.type !== 'participant:spoke' && event.type !== 'participant:silent' && event.type !== 'participant:error') || event.roundId !== round.id) continue;
     outcomes.set(event.participantId, {
       participantId: event.participantId,
       turnId: event.turnId ?? round.participantTurnIds[event.participantId],
       content: event.type === 'participant:spoke' ? event.content : '',
       actions: [],
       ...(event.type === 'participant:spoke' && event.media ? { media: event.media } : {}),
-      ...(event.fleetRun ? { fleetRun: event.fleetRun } : {}),
+      ...('fleetRun' in event && event.fleetRun ? { fleetRun: event.fleetRun } : {}),
       ...(event.type === 'participant:error' ? { error: event.error } : {}),
     });
   }
   return outcomes;
+}
+
+/** An earlier answer with what else was done in that turn: motions, votes, private words, a goodbye. The own chat of a seat keeps it. */
+async function wholeAnswer({ participants }: MeetingRecord, answer: ParticipantTurnOutcome): Promise<ParticipantTurnOutcome> {
+  const { conversationId } = participants.find(({ id }) => id === answer.participantId)!;
+  const turn = (await loadConversationState(conversationId))?.meetingTurn;
+  return turn?.turnId === answer.turnId ? { ...answer, actions: turn.actions } : answer;
 }
 
 /** Whether the outside agent of a seat may still be working on its answer, from before FLUJO was restarted. */
@@ -2028,7 +2032,7 @@ export class MeetingEngine {
         if (seat) Object.assign(seat, asWanted(seat, wanted, meeting.participants));
       }
       const { maxRounds } = meeting.policy;
-      meeting.policy = normalizeMeetingPolicy({ ...meeting.policy, ...policy });
+      if (policy) meeting.policy = normalizeMeetingPolicy(policy);
       if (meeting.policy.maxRounds !== maxRounds) meeting.roundsNow = undefined;
       if (!meeting.moderatorParticipantId) meeting.policy.moderatorMode = 'none';
       return saveMeeting(meeting);
@@ -2049,6 +2053,13 @@ export class MeetingEngine {
     await this.start(meetingId);
   }
 
+  /** After a restart the run from before still holds its meeting for a moment. Only when that is over it shows that it is gone. */
+  private async outlastEarlierRun(meetingId: string): Promise<void> {
+    const meeting = await getMeeting(meetingId);
+    const heldUntil = meeting?.personaReservationIntent?.expiresAt ?? 0;
+    if (meeting?.status === 'running' && !this.isRunning(meetingId)) await pause(Math.max(0, heldUntil - Date.now()));
+  }
+
   /**
    * Goes on with a meeting that rests: one that has ended, that was stopped, or that never got to start or waits. It
    * keeps its id, its events, the participants' conversations and what each of them has read. Every continuation has
@@ -2063,6 +2074,7 @@ export class MeetingEngine {
   ): Promise<MeetingRecord> {
     const normalizedDirection = direction?.trim();
     const key = runtimeKey(meetingId);
+    await this.outlastEarlierRun(meetingId);
     await this.reconcileInterrupted(meetingId, { startsWaiting: false });
     const ending = await withControlLock(meetingId, async () => {
       const meeting = await getMeeting(meetingId);
@@ -2106,10 +2118,7 @@ export class MeetingEngine {
       const unfinished = normalizedDirection || options.wish || rounds !== undefined ? undefined : takeUpRound(meeting, events);
       if (!unfinished) {
         meeting.roundsNow = rounds ?? (isOver && message ? 1 : undefined);
-        if (meeting.activeRound?.status === 'running') {
-          meeting.activeRound.status = 'error';
-          meeting.activeRound.completedAt ??= Date.now();
-        }
+        if (!isWaitingToStart) await this.endUnfinishedRound(meeting, events);
       }
       const asked = this.stageWish(meeting, options.wish ?? {});
       const only = asked.find((event) => event.type === 'moderator:intervention')?.to;
@@ -2228,7 +2237,7 @@ export class MeetingEngine {
         if (wasHere) {
           Object.assign(wasHere, {
             ...asWanted(wasHere, normalized, meeting.participants),
-            status: 'idle', error: undefined, errorCode: undefined, leftByItself: undefined, ...(behaviorRevisionId ? { behaviorRevisionId } : {}),
+            status: 'idle', error: undefined, errorCode: undefined, triesAgainAt: undefined, leftByItself: undefined, ...(behaviorRevisionId ? { behaviorRevisionId } : {}),
           });
         } else {
           normalized.name = freeName(normalized.name, meeting.participants.filter(({ status }) => status !== 'left'));
@@ -2588,7 +2597,7 @@ export class MeetingEngine {
       )).length;
 
     const activeParticipants = () => meeting.participants.filter(canTakeTurn);
-    const activeModerator = () => activeParticipants().find((participant) =>
+    const activeModerator = () => activeParticipants().filter((participant) =>
       participant.id === meeting.moderatorParticipantId);
     const discussionParticipants = () => {
       if (onlyOne) return activeParticipants().filter(({ id }) => id === onlyOne);
@@ -2620,15 +2629,11 @@ export class MeetingEngine {
         terminationReason = ENDS.silence;
         return true;
       }
-      if (outcome.attemptedCount === 0) {
-        terminationReason = 'No participant could take another turn.';
-        return true;
-      }
       return false;
     };
     const isStopped = () => handle.cancelRequested || meeting.status === 'cancelled';
-    const hold = async (seats: MeetingParticipant[], phase: MeetingRoundPhase): Promise<RoundOutcome> => {
-      const outcome = await this.executeRound(meeting, seats, phase, handle);
+    const hold = async (choose: ChooseSeats, phase: MeetingRoundPhase): Promise<RoundOutcome> => {
+      const outcome = await this.executeRound(meeting, choose, phase, handle);
       if (runtimeOwnershipLost(handle)) {
         throw new Error('A Persona reservation lease was lost during the meeting.');
       }
@@ -2640,16 +2645,13 @@ export class MeetingEngine {
     // summary rather than a race with the moderator's parallel response.
     const endsAfter = async (discussion: RoundOutcome): Promise<boolean> => {
       if (isStopped() || acceptOutcome(discussion, true)) return true;
-      const moderator = meeting.policy.moderatorMode === 'facilitated' && !onlyOne ? activeModerator() : undefined;
-      if (!moderator) return false;
-      const synthesis = await hold([moderator], 'ballot');
+      if (meeting.policy.moderatorMode !== 'facilitated' || onlyOne) return false;
+      const synthesis = await hold(activeModerator, 'ballot');
       return isStopped() || acceptOutcome(synthesis, false);
     };
     const answerThePerson = async () => {
       while (!isStopped()) {
-        const seats = await this.notReachedBy(meeting, segmentStartSeq, handle);
-        if (!seats.length) return;
-        const answers = await hold(seats, 'discussion');
+        const answers = await hold(() => this.notReachedBy(meeting, segmentStartSeq, handle), 'discussion');
         if (isStopped() || !answers.attemptedCount) return;
         acceptOutcome(answers, false);
       }
@@ -2664,11 +2666,8 @@ export class MeetingEngine {
     // Moderator bookends are outside the configured discussion-round budget.
     // This guarantees maxRounds=1 still gives every non-moderator a turn.
     if (moderated && !openingAlreadyStarted && !onlyOne && !handle.cancelRequested) {
-      const moderator = activeModerator();
-      if (moderator) {
-        const opening = await hold([moderator], 'opening');
-        if (!isStopped()) acceptOutcome(opening, false);
-      }
+      const opening = await hold(activeModerator, 'opening');
+      if (!isStopped()) acceptOutcome(opening, false);
     }
 
     while (!isOver && !isStopped() && !acceptedMotion && discussionRounds < (onlyOne ? 1 : roundsOf(meeting))) {
@@ -2677,13 +2676,11 @@ export class MeetingEngine {
         meeting = await this.talkInGroups(meeting, segmentStartSeq, handle);
         if (isStopped()) break;
       }
-      const eligible = discussionParticipants();
-      if (!eligible.length) {
+      const outcome = await hold(discussionParticipants, 'discussion');
+      if (!outcome.attemptedCount) {
         terminationReason = 'No active discussion participants remain.';
         break;
       }
-
-      const outcome = await hold(eligible, 'discussion');
       discussionRounds += 1;
       isOver = await endsAfter(outcome);
     }
@@ -2702,9 +2699,7 @@ export class MeetingEngine {
     if (!onlyOne && !acceptedMotion && !wasClosing) meeting = await this.talkInGroups(meeting, segmentStartSeq, handle);
     await answerThePerson();
     if (!onlyOne && !wasClosing && isModerated(meeting)) {
-      const moderator = meeting.participants.find((participant) =>
-        participant.id === meeting.moderatorParticipantId && canTakeTurn(participant));
-      if (moderator) {
+      if (activeModerator().length) {
         const closingMeeting = await withControlLock(meeting.id, async () => {
           const latest = (await getMeeting(meeting.id)) ?? meeting;
           if (
@@ -2728,9 +2723,7 @@ export class MeetingEngine {
         });
         if (closingMeeting) {
           meeting = closingMeeting;
-          const closingModerator = meeting.participants.find((participant) =>
-            participant.id === moderator.id)!;
-          await hold([closingModerator], 'closing');
+          await hold(activeModerator, 'closing');
         }
       }
     }
@@ -2833,11 +2826,9 @@ export class MeetingEngine {
       const group = { participantIds: wanted.participantIds, topic: wanted.topic };
       const held = events.filter((event) => event.type === 'round:started' && event.seq > wanted.seq && isDeepStrictEqual(event.round.group, group));
       for (let round = held.length; round < wanted.maxRounds; round += 1) {
-        const there = now.participants.filter((participant) => group.participantIds.includes(participant.id)
-          && participant.status !== 'left' && participant.status !== 'error'
-          && (!participant.personaId || this.hasReservation(handle, participant.id)));
-        if (!there.length || handle.cancelRequested) break;
-        const { spokeCount } = await this.executeRound(now, there, 'breakout', handle, group);
+        const { spokeCount } = await this.executeRound(now, ({ participants }) => participants.filter((participant) =>
+          group.participantIds.includes(participant.id) && participant.status !== 'left' && participant.status !== 'error'
+          && (!participant.personaId || this.hasReservation(handle, participant.id))), 'breakout', handle, group);
         now = (await getMeeting(now.id)) ?? now;
         if (!spokeCount) break;
       }
@@ -2944,16 +2935,17 @@ export class MeetingEngine {
     await this.bringAnswersToChat(meeting.id);
   }
 
+  /** Holds a round with whoever `choose` finds in the meeting as it is when the round begins; without anybody there is none. */
   private async executeRound(
     meeting: MeetingRecord,
-    eligibleParticipants: MeetingParticipant[],
+    choose: ChooseSeats,
     phase: MeetingRoundPhase,
     handle: RuntimeHandle,
     group?: MeetingRound['group'],
   ): Promise<RoundOutcome> {
     const roundNumber = meeting.roundNumber + 1;
     const roundId = `${meeting.id}-round-${roundNumber}`;
-    const eligible = participantOrder(meeting, eligibleParticipants);
+    let eligible: MeetingParticipant[] = [];
     let round!: MeetingRound;
     const initialized = await withControlLock(meeting.id, async () => {
       const durable = await getMeeting(meeting.id);
@@ -2965,6 +2957,8 @@ export class MeetingEngine {
         return false;
       }
       if (durable) carryForwardDurableState(meeting, durable, handle);
+      eligible = participantOrder(meeting, await choose(meeting));
+      if (!eligible.length) return false;
 
       // Freeze and publish the whole round-start batch under the control lock.
       // If cancellation arrives after entry it waits, so participant:start can
@@ -3038,11 +3032,15 @@ export class MeetingEngine {
   private async finishRound(meeting: MeetingRecord, round: MeetingRound, handle: RuntimeHandle): Promise<RoundOutcome> {
     const events = await readMeetingEvents(meeting.id);
     const answered = answersOf(round, events);
-    const isDone = (id: string) => answered.has(id) && !(handle.asksAgain && answered.get(id)?.error);
+    const answerOf = (id: string) => {
+      const answer = answered.get(id);
+      return handle.asksAgain && answer?.error ? undefined : answer;
+    };
     const seats = meeting.participants.filter((seat) => round.eligibleParticipantIds.includes(seat.id)
-      && (!handle.asksAgain || isDone(seat.id) || (canTakeTurn(seat) && (!seat.personaId || this.hasReservation(handle, seat.id)))));
+      && (!handle.asksAgain || answerOf(seat.id) || (canTakeTurn(seat) && (!seat.personaId || this.hasReservation(handle, seat.id)))));
     const outcomes = await takeTurns(meeting, round, seats, async (seat, goOnWithout): Promise<ParticipantTurnOutcome> => {
-      if (isDone(seat.id)) return answered.get(seat.id)!;
+      const answer = answerOf(seat.id);
+      if (answer) return wholeAnswer(meeting, answer);
       const goesOn = handle.asksAgain || (meeting.mode === 'consult' ? await canGoOnByItself(seat, round) : await stillWorksElsewhere(seat));
       if (goesOn) return this.takeTurn(meeting, seat, round, events, handle, goOnWithout);
       return {
@@ -3056,14 +3054,22 @@ export class MeetingEngine {
     return this.commitRound(meeting, round, outcomes, handle);
   }
 
+  /** Ends a round that was stopped or cut off with what came until then, because the person goes on with something new. */
+  private async endUnfinishedRound(meeting: MeetingRecord, events: MeetingEvent[]): Promise<void> {
+    projectUncommittedRoundStart(meeting, events);
+    const round = meeting.activeRound;
+    if (round?.status !== 'running') return;
+    const answers = [...answersOf(round, events).values()].filter(({ error }) => error === undefined);
+    if (answers.length) await this.closeRound(meeting, round, await Promise.all(answers.map((answer) => wholeAnswer(meeting, answer))));
+    else Object.assign(round, { status: 'error', completedAt: Date.now() });
+  }
+
   private async commitRound(
     meeting: MeetingRecord,
     round: MeetingRound,
     outcomes: readonly ParticipantTurnOutcome[],
     handle: RuntimeHandle,
   ): Promise<RoundOutcome> {
-    const { id: roundId, number: roundNumber } = round;
-
     // Cancellation may complete through the API while provider calls are
     // unwinding. Never let this round's older in-memory snapshot overwrite the
     // durable cancelled record on its way out.
@@ -3087,102 +3093,113 @@ export class MeetingEngine {
       if (durableAtCommit) carryForwardDurableState(meeting, durableAtCommit, handle);
       const cameBack = new Set(durableAtCommit?.participants.filter(({ status }) => status === 'idle').map(({ id }) => id));
 
-      let spokeCount = 0;
-      let errorCount = 0;
-      const stagedEvents: RawMeetingEvent[] = [];
-      for (const outcome of outcomes) {
-        const participant = meeting.participants.find((item) => item.id === outcome.participantId)!;
-        // What a failed turn did not bring to the participant comes again with its next one.
-        if (!outcome.error) participant.lastDeliveredSeq = round.snapshotSeq;
-        const hasLeft = participant.status === 'left';
-        if ((hasLeft || cameBack.has(participant.id)) && (outcome.error || !outcome.content)) continue;
-        if (outcome.error) {
-          errorCount += 1;
-          participant.status = 'error';
-          Object.assign(participant, savedError(outcome.error), { triesAgainAt: outcome.triesAgainAt });
-          stagedEvents.push(errorEvent(round, participant, { ...outcome, error: outcome.error }));
-          continue;
-        }
-
-        const silent = isSilent(outcome);
-        const leaveIndex = outcome.actions.findIndex((action) =>
-          action.type === 'control' && action.action === 'leave');
-        for (let index = 0; index < outcome.actions.length; index++) {
-          const action = outcome.actions[index];
-          if (action.type === 'control' && action.action === 'leave') continue;
-          this.commitAction(meeting, round, participant, action, index, stagedEvents);
-        }
-
-        if (silent || (!outcome.content && !outcome.media?.length)) {
-          stagedEvents.push({
-            type: 'participant:silent',
-            audience: round.group?.participantIds ?? 'public',
-            roundId,
-            participantId: participant.id,
-            participantName: participant.name,
-            turnId: outcome.turnId,
-            reason: silent?.type === 'control' ? silent.reason : undefined,
-            eventId: `${roundId}:${participant.id}:silent`,
-          });
-        } else {
-          spokeCount += 1;
-          stagedEvents.push(spokeEvent(round, participant, outcome));
-        }
-        if (leaveIndex >= 0) {
-          this.commitAction(
-            meeting,
-            round,
-            participant,
-            outcome.actions[leaveIndex],
-            leaveIndex,
-            stagedEvents,
-          );
-          Object.assign(participant, { status: 'left', leftByItself: true });
-        } else if (!hasLeft) {
-          participant.status = 'idle';
-        }
-      }
-
-      let acceptedMotion: MeetingMotion | undefined;
-      for (const motion of meeting.motions.filter((candidate) => candidate.status === 'open')) {
-        const status = evaluateMotion(meeting, motion);
-        if (status === 'open') continue;
-        motion.status = status;
-        motion.resolvedAt = Date.now();
-        stagedEvents.push({
-          type: 'motion:resolved',
-          audience: 'public',
-          roundId,
-          motionId: motion.id,
-          outcome: status,
-          tally: motionTally(meeting, motion),
-          eventId: `${roundId}:motion:${motion.id}:resolved`,
-        });
-        if (status === 'accepted' && motion.kind !== 'commission-team' && (!acceptedMotion || motion.kind === 'cancel')) {
-          acceptedMotion = motion;
-        }
-      }
-
-      round.status = 'completed';
-      round.completedAt = Date.now();
-      meeting.activeRound = round;
-      meeting.usage = await meetingUsage(meeting);
-      stagedEvents.push({
-        type: 'round:completed',
-        audience: 'public',
-        roundId,
-        roundNumber,
-        participantTurnIds: { ...round.participantTurnIds },
-        eventId: `${roundId}:completed`,
-      });
-      await this.emitBatch(meeting, `${roundId}:commit`, stagedEvents);
-      await saveMeeting(meeting);
-      return { spokeCount, attemptedCount: outcomes.length, errorCount, acceptedMotion };
+      return this.closeRound(meeting, round, outcomes, cameBack);
     });
     await startAcceptedTeams(meeting.id);
     await this.bringAnswersToChat(meeting.id);
     if (outcomes.some(({ actions }) => actions.some((action) => action.type === 'control' && action.action === 'leave'))) await tellSetup(meeting.id);
     return committed;
+  }
+
+  /** Writes down what a round brought: what everybody said and did in it, and what became of the motions. */
+  private async closeRound(
+    meeting: MeetingRecord,
+    round: MeetingRound,
+    outcomes: readonly ParticipantTurnOutcome[],
+    cameBack: ReadonlySet<string> = new Set(),
+  ): Promise<RoundOutcome> {
+    const { id: roundId, number: roundNumber } = round;
+    let spokeCount = 0;
+    let errorCount = 0;
+    const stagedEvents: RawMeetingEvent[] = [];
+    for (const outcome of outcomes) {
+      const participant = meeting.participants.find((item) => item.id === outcome.participantId)!;
+      // What a failed turn did not bring to the participant comes again with its next one.
+      if (!outcome.error) participant.lastDeliveredSeq = round.snapshotSeq;
+      const hasLeft = participant.status === 'left';
+      if ((hasLeft || cameBack.has(participant.id)) && (outcome.error || !outcome.content)) continue;
+      if (outcome.error) {
+        errorCount += 1;
+        participant.status = 'error';
+        Object.assign(participant, savedError(outcome.error), { triesAgainAt: outcome.triesAgainAt });
+        stagedEvents.push(errorEvent(round, participant, { ...outcome, error: outcome.error }));
+        continue;
+      }
+
+      const silent = isSilent(outcome);
+      const leaveIndex = outcome.actions.findIndex((action) =>
+        action.type === 'control' && action.action === 'leave');
+      for (let index = 0; index < outcome.actions.length; index++) {
+        const action = outcome.actions[index];
+        if (action.type === 'control' && action.action === 'leave') continue;
+        this.commitAction(meeting, round, participant, action, index, stagedEvents);
+      }
+
+      if (silent || (!outcome.content && !outcome.media?.length)) {
+        stagedEvents.push({
+          type: 'participant:silent',
+          audience: round.group?.participantIds ?? 'public',
+          roundId,
+          participantId: participant.id,
+          participantName: participant.name,
+          turnId: outcome.turnId,
+          reason: silent?.type === 'control' ? silent.reason : undefined,
+          eventId: `${roundId}:${participant.id}:silent`,
+        });
+      } else {
+        spokeCount += 1;
+        stagedEvents.push(spokeEvent(round, participant, outcome));
+      }
+      if (leaveIndex >= 0) {
+        this.commitAction(
+          meeting,
+          round,
+          participant,
+          outcome.actions[leaveIndex],
+          leaveIndex,
+          stagedEvents,
+        );
+        Object.assign(participant, { status: 'left', leftByItself: true });
+      } else if (!hasLeft) {
+        participant.status = 'idle';
+      }
+    }
+
+    let acceptedMotion: MeetingMotion | undefined;
+    for (const motion of meeting.motions.filter((candidate) => candidate.status === 'open')) {
+      const status = evaluateMotion(meeting, motion);
+      if (status === 'open') continue;
+      motion.status = status;
+      motion.resolvedAt = Date.now();
+      stagedEvents.push({
+        type: 'motion:resolved',
+        audience: 'public',
+        roundId,
+        motionId: motion.id,
+        outcome: status,
+        tally: motionTally(meeting, motion),
+        eventId: `${roundId}:motion:${motion.id}:resolved`,
+      });
+      if (status === 'accepted' && motion.kind !== 'commission-team' && (!acceptedMotion || motion.kind === 'cancel')) {
+        acceptedMotion = motion;
+      }
+    }
+
+    round.status = 'completed';
+    round.completedAt = Date.now();
+    meeting.activeRound = round;
+    meeting.usage = await meetingUsage(meeting);
+    stagedEvents.push({
+      type: 'round:completed',
+      audience: 'public',
+      roundId,
+      roundNumber,
+      participantTurnIds: { ...round.participantTurnIds },
+      eventId: `${roundId}:completed`,
+    });
+    await this.emitBatch(meeting, `${roundId}:commit`, stagedEvents);
+    await saveMeeting(meeting);
+    return { spokeCount, attemptedCount: outcomes.length, errorCount, acceptedMotion };
   }
 
   private commitAction(
