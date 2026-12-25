@@ -4,11 +4,13 @@ import { RUNTIME_ENVIRONMENT_DEFINITIONS } from '@/shared/runtimeEnvironment';
 import AccessSettings from './AccessSettings';
 import AgentCapacitySettings from './AgentCapacitySettings';
 import AppearanceSettings from './AppearanceSettings';
+import ApprovalSettings from './ApprovalSettings';
 import AppsKeptReadySettings from './AppsKeptReadySettings';
 import CreateBackupSettings from './CreateBackupSettings';
 import EncryptionSettings from './EncryptionSettings';
 import FileStatesSettings from './FileStatesSettings';
 import GlobalEnvSettings from './GlobalEnvSettings';
+import KeepAwakeSettings from './KeepAwakeSettings';
 import LimitSettings from './LimitSettings';
 import NetworkExposureSettings from './NetworkExposureSettings';
 import NotificationSettings from './NotificationSettings';
@@ -84,6 +86,14 @@ export const SECTIONS: readonly SettingsSection[] = [
     Component: SpeechRecognitionSettings,
   },
   {
+    id: 'approvals',
+    group: 'access',
+    title: 'settings.section.approvals',
+    description: 'settings.section.approvalsDescription',
+    words: ['chat.box.level.ask', 'chat.box.level.matters', 'chat.box.level.never', 'chat.card.alwaysAllow', 'settings.words.approvals'],
+    Component: ApprovalSettings,
+  },
+  {
     id: 'folderAccess',
     group: 'access',
     title: 'settings.section.folderAccess',
@@ -155,6 +165,13 @@ export const SECTIONS: readonly SettingsSection[] = [
     title: 'settings.section.users',
     words: ['settings.users.people.title', 'settings.users.teams.title', 'settings.users.tokens.title', 'settings.users.password', 'settings.words.users'],
     Component: UserAccountsSettings,
+  },
+  {
+    id: 'keepAwake',
+    group: 'running',
+    title: 'settings.section.keepAwake',
+    words: ['settings.keepAwake.label', 'settings.words.keepAwake'],
+    Component: KeepAwakeSettings,
   },
   {
     id: 'agentCapacity',

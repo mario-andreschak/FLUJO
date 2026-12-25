@@ -36,7 +36,7 @@ describe('what needs the person', () => {
     expect(chatStateOf(await row('chat'))).toBe('needs-you');
 
     const from = server.index.touchConversationsInIndex([]);
-    if (how === 'answered') registry().resolvePendingApproval('chat', 'c1', true);
+    if (how === 'answered') registry().resolvePendingApproval('chat', 'c1', { approved: true });
     else if (how === 'withdrawn') registry().withdrawPendingApproval('chat', 'c1');
     else registry().clearPendingApprovals('chat');
     expect(server.index.conversationsChangedSince(from)).toEqual(['chat']);

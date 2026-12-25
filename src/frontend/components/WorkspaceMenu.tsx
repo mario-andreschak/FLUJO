@@ -103,6 +103,7 @@ function DescribeWorkspace({ workspace, name, edit }: {
         error={Boolean(nameProblem)}
         onChange={event => title.change(event.target.value)}
         onBlur={title.flush}
+        onKeyDown={({ key }) => { if (key === 'Enter') title.flush(); }}
       />
       <Section title={t('workspace.folders')} description={t('workspace.folders.help')}>
         <Stack component="ul" divider={<Divider component="li" aria-hidden />} sx={{ m: 0, p: 0, listStyle: 'none' }}>

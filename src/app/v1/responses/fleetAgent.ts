@@ -1,3 +1,4 @@
+import type { RequestedApproval } from '@/shared/types/approval';
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { attachToRunStream, decideRunApprovals } from '@/app/v1/agentRuns/waitingRuns';
@@ -31,8 +32,8 @@ import { continuedTurn, type WaitingResponse } from './waitingResponses';
  *
  * Rights are those of fleet_ask: a linked machine whose link allows `models` (or `impersonate`, which allows
  * everything) may already ask this machine's agents, which run their tools. Tool approvals follow the asking chat's
- * "Require tool approvals" setting (`metadata.requireApproval`): when it is on, the run here asks before each tool,
- * and the asking machine shows the question in its chat and sends the answer back. Any other caller gets an ordinary
+ * level (`metadata.requireApproval` and `metadata.approvalLevel`), and this machine's own minimum counts on top: the
+ * asking machine shows each question in its chat and sends the answer back. Any other caller gets an ordinary
  * answer, so "Allow direct model calls" never lets an outside program run this machine's tools.
  */
 
@@ -128,7 +129,7 @@ export interface FleetRequest {
   chat: ChatCompletionRequest;
   peerId: string;
   ingress: ChatIngressPermit;
-  requireApproval?: boolean;
+  requireApproval?: RequestedApproval;
   /** The response this request continues (`previous_response_id`). */
   waiting?: WaitingResponse;
   approvals: readonly ApprovalResponse[];

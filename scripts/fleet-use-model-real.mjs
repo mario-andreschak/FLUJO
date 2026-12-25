@@ -10,7 +10,7 @@
 // - a Quick Chat on A reads marker B with B's tool, A shows B's tool steps "<server> · machine B" and the tokens B
 //   used, B keeps the conversation and a second turn continues it, and B was asked over /v1/responses only;
 // - a Quick Chat on A with A's filesystem tool server reads marker A: the model on B calls A's tool, it runs on A;
-// - with "Require tool approvals" on, B's tool step asks in A's chat, and the run goes on once A approves;
+// - when A's chat asks about every tool, B's tool step asks in A's chat, and the run goes on once A approves;
 // - Stop on A while B's run waits for A stops the run on B, as does Stop while B's run calls its tools;
 // - a machine C started from a published FLUJO older than FLEET_CALLER_TOOLS_SINCE fails the card Test saying it
 //   needs an update for tools, instead of answering without them (--older-version, --skip-older).
@@ -372,7 +372,7 @@ async function approveAsTheyAskUntil(a, conversationId, settled, approvedHere) {
 const wasStopped = (state) => state?.status === 'stopped'
   || (state?.status === 'error' && (state.isCancelled === true || state.recovery?.classification === 'cancelled'));
 
-/** With "Require tool approvals" on in A's chat, B's tool step asks in A's chat, and runs once A approves. */
+/** When A's chat asks about every tool, B's tool step asks in A's chat, and runs once A approves. */
 async function approvalsAskInTheChat(a, b, used, marker, markerFile) {
   const chat = await startQuickChat(a, used.localId);
   if (!check('A starts a Quick Chat that requires tool approvals', chat.conversationId, chat.problem ?? chat.conversationId)) return undefined;

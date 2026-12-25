@@ -77,6 +77,13 @@ describe('the menu of the workspaces', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   });
 
+  it('saves a name with the Enter key', async () => {
+    const field = within(openSheet('Name and folders: research')).getByLabelText('Name');
+    fireEvent.change(field, { target: { value: 'Kunden' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(editWorkspace).toHaveBeenCalledWith('research', { title: 'Kunden' }));
+  });
+
   it('leaves a name alone while it is typed, also after a pause with a space at its end', async () => {
     jest.useFakeTimers();
     try {

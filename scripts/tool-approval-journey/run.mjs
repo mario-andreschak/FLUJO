@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// How much an AI may do on its own (#1284) as one repeatable browser check, in place of the eleven
-// steps a person used to click through: "Don't ask" runs tools unasked; "Ask first" asks per call
-// with mixed decisions; each chat keeps its own choice; "Don't ask" keeps a waiting question and
-// lets the next call run; a reload brings the question back and a double click runs a tool once;
-// Stop drops the question; a failed save puts the choice back; a sub-flow asks in the parent chat,
-// its question survives a reload, shows in the approval inbox and "Don't ask" lets its next call
-// run; the question works by keyboard; a Claude subscription model asks in the same way; and an
-// automation that pauses is answered once through the inbox.
+// When a chat asks before it uses a tool (#1284), as one repeatable browser check, in place of the
+// eleven steps a person used to click through: "Don’t ask" runs tools unasked; "Ask first" asks per
+// call with mixed decisions; each chat keeps its own choice; a freer choice keeps a waiting question
+// and lets the next call run; a reload brings the question back and a double click runs a tool once;
+// Stop drops the question; a failed save puts the choice back; "Ask when it matters" says why it
+// asks, "Always allow here" lets the next call of that kind run, the settings list it and take it
+// back; a sub-flow asks in the parent chat, its question survives a reload, shows in the approval
+// inbox and a freer choice lets its next call run; the question works by keyboard; a Claude
+// subscription model asks in the same way; and an automation that pauses is answered once through
+// the inbox.
 // It drives a throwaway FLUJO from the production build with local stand-ins for an OpenAI-style
 // model and for Anthropic's service, so it needs no account or key. Proof: screenshots, page
 // snapshots and report.json per stage. How to run it: docs/feature-map/talk.md.
@@ -36,14 +38,15 @@ export const NAMES = Object.freeze({
   automation: 'Approval automation',
 });
 const ASK_FIRST = 'Ask first';
+const WHEN_IT_MATTERS = 'Ask when it matters';
 const NEVER_ASK = 'Don’t ask';
 const NOT_SAVED = 'The new settings of this chat were not saved. The old ones are back.';
 
 export const USAGE = `Usage: node scripts/tool-approval-journey/run.mjs [--out FOLDER]
 
 Starts its own FLUJO from the production build ("npm run build" first) with an empty data folder, a
-local stand-in model and a local stand-in for Anthropic's service, then checks in the browser how much
-an AI may do on its own, the way a person uses it. Proof is saved under
+local stand-in model and a local stand-in for Anthropic's service, then checks in the browser, the way
+a person uses it, when a chat asks before it uses a tool. Proof is saved under
 ${path.join(EVIDENCE_DIR, 'tool-approval-journey')}. Exit code 0 means every stage passed without a
 crash on the page.`;
 
@@ -134,12 +137,12 @@ async function refuse(question, press = () => question.getByRole('button', { nam
 }
 
 /** The button under the message box that says how much the AI may do. */
-const levelIs = (page, level, timeout = WAIT) => visible(page.getByRole('button', { name: `How much it may do on its own: ${level}` })).waitFor({ timeout });
+const levelIs = (page, level, timeout = WAIT) => visible(page.getByRole('button', { name: `When it asks you: ${level}` })).waitFor({ timeout });
 
 /** Chooses it and waits until its save has answered (a new chat has nothing to save yet). */
 async function setLevel(page, level) {
   const isSaved = new URL(page.url()).searchParams.has('conversation');
-  const answered = isSaved && !await visible(page.getByRole('button', { name: `How much it may do on its own: ${level}` })).isVisible()
+  const answered = isSaved && !await visible(page.getByRole('button', { name: `When it asks you: ${level}` })).isVisible()
     ? page.waitForResponse((response) => /\/v1\/chat\/conversations\/[^/]+\/setup/.test(response.url()) && response.ok(), { timeout: WAIT })
     : undefined;
   await chooseHowMuchItMayDo(page, level);
@@ -354,8 +357,36 @@ export const STAGES = [
     },
   },
   {
+    id: 'asks-when-it-matters',
+    title: 'Step 8: "Ask when it matters" reads without a question, says why it asks, and "Always allow here" counts until it is taken back in the settings',
+    async run({ page, baseUrl, log, folder, notes }) {
+      await setLevel(page, WHEN_IT_MATTERS);
+      await ask(page, 'TWO-CALLS matters-one.txt');
+      await isAsked(page);
+      await staysFor(async () => (await page.getByRole('region', { name: /get_allowed_directories/ }).count()) === 0, 'A tool that only reads asked.');
+      await firstQuestion(page).getByText(/^This changes .*matters-one\.txt/).first().waitFor({ timeout: WAIT });
+      await firstQuestion(page).getByRole('button', { name: 'Always allow here' }).click();
+      await seeText(page, 'Finished TWO-CALLS matters-one.txt');
+      await ask(page, 'WRITE-FILE matters-two.txt');
+      await seeText(page, 'Finished WRITE-FILE matters-two.txt');
+      for (const name of ['matters-one.txt', 'matters-two.txt']) {
+        if (!existsSync(path.join(folder, name))) throw new Error(`${name} was not written.`);
+      }
+      await open(page, baseUrl, 'settings?section=approvals', log);
+      await visible(page.getByRole('button', { name: `Take back: ${folder}` })).click();
+      await seeText(page, 'Taken back. The next time, you are asked again.');
+      await open(page, baseUrl, `chat?conversation=${encodeURIComponent(notes.conversationA)}`, log);
+      await levelIs(page, WHEN_IT_MATTERS);
+      await ask(page, 'WRITE-FILE matters-three.txt');
+      await isAsked(page);
+      if (existsSync(path.join(folder, 'matters-three.txt'))) throw new Error('The tool ran although the permission was taken back.');
+      await allow(firstQuestion(page));
+      await seeText(page, 'Finished WRITE-FILE matters-three.txt');
+    },
+  },
+  {
     id: 'subflow-live-wait',
-    title: 'Step 8: a sub-flow asks in the parent chat; its question survives a reload and shows in the inbox; "Don’t ask" lets its next call run',
+    title: 'Step 9: a sub-flow asks in the parent chat; its question survives a reload and shows in the inbox; "Don’t ask" lets its next call run',
     async run({ page, baseUrl, log, folder, notes }) {
       notes.subflowId = 'tool-approval-journey-parent';
       await api(baseUrl, 'api/flow', { method: 'POST', body: JSON.stringify(subflowParent(notes.subflowId, notes.agentFlowId)) });
@@ -387,7 +418,7 @@ export const STAGES = [
   },
   {
     id: 'claude-subscription',
-    title: 'Step 9: a Claude subscription model asks in the same way; "Allow" runs the tool',
+    title: 'Step 10: a Claude subscription model asks in the same way; "Allow" runs the tool',
     async run({ page, baseUrl, log, folder }) {
       await api(baseUrl, 'api/model', { method: 'POST', body: JSON.stringify({ id: 'tool-approval-journey-claude', name: 'haiku',
         displayName: NAMES.claudeModel, provider: 'claude-subscription', adapter: 'claude-cli', ApiKey: CLAUDE_TOKEN }) });
@@ -405,7 +436,7 @@ export const STAGES = [
   },
   {
     id: 'keyboard',
-    title: 'Step 10: reach "Allow" and "Don’t allow" with the keyboard, press Enter; focus stays visible',
+    title: 'Step 11: reach "Allow" and "Don’t allow" with the keyboard, press Enter; focus stays visible',
     async run({ page, baseUrl, log, folder, notes }) {
       await open(page, baseUrl, `chat?conversation=${encodeURIComponent(notes.conversationA)}`, log);
       await setLevel(page, ASK_FIRST);
@@ -441,7 +472,7 @@ export const STAGES = [
   },
   {
     id: 'automation-inbox',
-    title: 'Step 11: an automation that pauses is listed in the inbox; one approval runs it, the same request again is refused',
+    title: 'Step 12: an automation that pauses is listed in the inbox; one approval runs it, the same request again is refused',
     async run({ baseUrl, folder, notes }) {
       const created = await api(baseUrl, 'api/planned-executions', { method: 'POST', body: JSON.stringify({
         name: NAMES.automation, enabled: false, flowId: notes.agentFlowId, prompt: 'WRITE-FILE automation.txt',

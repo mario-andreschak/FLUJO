@@ -1,0 +1,73 @@
+import type OpenAI from 'openai';
+
+/** When a chat asks before a tool runs, from the strictest to the freest. */
+export const APPROVAL_LEVELS = ['ask', 'matters', 'never'] as const;
+export type ApprovalLevel = typeof APPROVAL_LEVELS[number];
+/** A level, or what outside programs say with `requireApproval`: yes is "asks before everything", no is "never asks". */
+export type RequestedApproval = boolean | ApprovalLevel;
+
+export const isRequestedApproval = (value: unknown): value is RequestedApproval =>
+  typeof value === 'boolean' || APPROVAL_LEVELS.some((level) => level === value);
+
+/** What matters to a person, in the order the settings show it. */
+export const WHAT_MATTERS = [
+  'delete', 'change', 'system', 'publish', 'send', 'download', 'secret', 'signIn', 'unclear', 'typing', 'page',
+  'appDelete', 'appSend', 'appPay', 'appInvite', 'appChange', 'appUnknown', 'agent', 'flujo',
+] as const;
+/** What a call does that asks: something that matters, or any call where a chat asks before everything. */
+export type AskedKind = typeof WHAT_MATTERS[number] | 'every';
+/** Why a call needs a person. Each one has a sentence in the catalog `approvals.ts`. */
+export type AskReason = AskedKind | 'step' | 'changed' | 'computer' | 'machine' | 'test';
+
+/** What a person allows for good: one kind of action of one tool, in one folder or chat. */
+export interface PermissionScope {
+  /** The app's id. Several apps can have the same shown name. FLUJO's own tools have none. */
+  app?: string;
+  tool: string;
+  reason: AskedKind;
+  /** A command with its subcommand ("git push"), or the folder outside the chat's own that may be changed. */
+  only?: string;
+  place: { folder: string } | { chat: string };
+  /** What the tool was when it was allowed. A tool that changed since is asked about again. */
+  definition?: string;
+}
+
+/** What a waiting approval says about the call: which tool, why it asks, and what "Always allow here" would allow. */
+export interface AskedCall {
+  tool: string;
+  app?: string;
+  reason: AskReason;
+  /** The path, address, program or name the reason is about. */
+  about?: string;
+  /** This computer asks about it in every chat, so nobody can allow it for good. */
+  isDemanded?: boolean;
+  always?: PermissionScope;
+}
+
+/** A call that waits for a person, with what it asks. */
+export type HeldToolCall = OpenAI.ChatCompletionMessageFunctionToolCall & { asks?: AskedCall };
+
+/** What a person decided. `said` is what they wrote to the AI with a no. */
+export interface ToolDecision {
+  approved: boolean;
+  said?: string;
+}
+
+export interface Permission extends PermissionScope {
+  id: string;
+  person: string;
+  allowedAt: number;
+}
+
+/** A permission as a person sees it, with the shown name of the app. */
+export interface PermissionView extends Pick<Permission, 'id' | 'app' | 'tool' | 'reason' | 'only' | 'allowedAt'> {
+  place: { folder: string } | { chat: string; title: string };
+}
+
+export interface PermissionsAnswer {
+  permissions: PermissionView[];
+  /** This computer asks at least this often, whatever a chat says. */
+  atLeast: ApprovalLevel;
+  /** Whether this person may change `atLeast`. */
+  mayChangeAtLeast: boolean;
+}

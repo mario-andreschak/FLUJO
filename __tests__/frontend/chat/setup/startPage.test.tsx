@@ -23,7 +23,7 @@ beforeAll(completeWindow);
 beforeAll(letTheBrowserMeasure);
 beforeEach(() => window.localStorage.clear());
 
-const level = () => screen.getByRole('button', { name: /^How much it may do on its own/ });
+const level = () => screen.getByRole('button', { name: /^When it asks you/ });
 const opened = () => new URLSearchParams(window.location.search).get('conversation');
 
 type Installation = ComponentProps<typeof StorageContext.Provider>['value'];

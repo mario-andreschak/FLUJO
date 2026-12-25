@@ -17,7 +17,7 @@ describe('what is chosen below the text', () => {
   it('folder and level of a chat change in place, by keyboard too', async () => {
     const server = openedChat();
     await openBox({ server, chat: 'a' });
-    await user.click(screen.getByRole('button', { name: 'How much it may do on its own: Ask first' }));
+    await user.click(screen.getByRole('button', { name: 'When it asks you: Ask first' }));
     screen.getByRole('radio', { name: /^Ask first/ }).focus();
     await user.press('ArrowDown');
     fireEvent.click(screen.getByRole('radio', { name: /^Ask when it matters/ }));

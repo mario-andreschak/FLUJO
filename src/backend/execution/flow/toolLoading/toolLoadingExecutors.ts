@@ -1,3 +1,4 @@
+import type { ToolDecision } from '@/shared/types/approval';
 import { v4 as uuidv4 } from 'uuid';
 import { createLogger } from '@/utils/logger';
 import type { MCPNodeReference, ToolDefinition } from '../types';
@@ -54,7 +55,7 @@ export interface ToolLoadingContext {
   /** Records MCP tools dynamically learned via `register_tools` for direct calling on subsequent turns. */
   registerLearnedTools?: (server: string, tools: readonly string[]) => void;
   /** The one approval gate for each tool a program or `call_tool` runs. */
-  approve?: (call: ToolApprovalCall) => Promise<boolean>;
+  approve?: (call: ToolApprovalCall) => Promise<ToolDecision>;
   service: StepToolService;
   conversationId?: string;
   runId?: string;

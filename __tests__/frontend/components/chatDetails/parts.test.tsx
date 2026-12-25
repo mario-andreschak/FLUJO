@@ -175,6 +175,28 @@ describe('Progress', () => {
     expect(chat.reads.count('/goal')).toBeGreaterThan(1);
   });
 
+  it('shows what the person always allowed in this chat, reads it again after an answer, and takes it back', async () => {
+    const given = { id: 'one', app: 'Shell', tool: 'run', reason: 'publish', only: 'git push', allowedAt: 1, place: { folder: '/shop' } };
+    let permissions: unknown[] = [];
+    const chat = await openedAt('progress', ({ reads, server }) => {
+      reads.give('/api/permissions', () => ({ permissions, atLeast: 'never', mayChangeAtLeast: false }));
+      reads.give('DELETE /api/permissions', () => {
+        permissions = [];
+        return { permissions, atLeast: 'never', mayChangeAtLeast: false };
+      });
+      server.ask('a', 'push', { kind: 'approval', text: 'run', actions: ['approve', 'always'] });
+    });
+    await waitFor(() => expect(chat.reads.count('/api/permissions')).toBeGreaterThan(0));
+    expect(screen.queryByRole('region', { name: 'Always allowed here' })).toBeNull();
+    permissions = [given];
+    await doing(() => chat.server.answer('push', { action: 'approve' }));
+    const allowed = await waitFor(() => section('Always allowed here'));
+    expect(allowed.getByText('git push')).toBeVisible();
+    await press('Take back: git push', allowed);
+    await waitFor(() => expect(allowed.queryByText('git push')).toBeNull());
+    expect(allowed.getByRole('status')).toHaveTextContent('Taken back. The next time, you are asked again.');
+  });
+
   it('shows the to-do list as it is now', async () => {
     const todo = (id: string, status: string) => ({ id, content: `Task ${id}`, status, createdAt: 1, updatedAt: 1 });
     const chat = await openedAt('progress', ({ server }) => {

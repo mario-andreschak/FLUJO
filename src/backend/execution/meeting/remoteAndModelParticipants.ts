@@ -283,7 +283,8 @@ export async function runModelParticipantTurn(params: {
     processNodeId: startNodeId,
     flujo: true,
     requireApproval: false,
-    onApprovalRequired: 'fail',
+    // The turn waits for the answer, as it does for a question of the participant.
+    approvalConversationId: participant.conversationId,
     debug: false,
     userTurn: true,
     source: 'meeting',

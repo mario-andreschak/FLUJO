@@ -108,20 +108,22 @@
 /* Small messages with Undo stand above the box, so that they never cover Send. On Start they stand at the end of the window. */
 .messages {
   position: relative;
+  z-index: 1;
   height: 0;
 }
 
 .messages > * {
   position: absolute;
-  z-index: 1;
   right: 8px;
   bottom: 0;
   width: min(420px, calc(100% - 16px));
 }
 
-.chat[data-new] > .messages > * {
-  position: fixed;
+.chat[data-new] > .messages {
+  position: sticky;
   bottom: 8px;
+  order: 1;
+  margin-top: auto;
 }
 
 .cards {

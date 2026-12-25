@@ -80,7 +80,7 @@ export function PlusMenu({ onFiles, onBegin, onFolder, onLevel, isMeeting, onMee
     { icon: <TerminalRounded fontSize="small" />, name: 'chat.box.allCommands', act: () => onBegin('/') },
     ...(isNarrow ? [
       { icon: <FolderOpenRounded fontSize="small" />, name: 'chat.box.folder' as const, isApart: true, act: onFolder },
-      ...(isMeeting ? [] : [{ icon: <ShieldOutlined fontSize="small" />, name: 'chat.setup.level' as const, act: onLevel }]),
+      ...(isMeeting ? [] : [{ icon: <ShieldOutlined fontSize="small" />, name: 'chat.box.level' as const, act: onLevel }]),
     ] : []),
   ];
 

@@ -1,4 +1,5 @@
 import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
+import { forgetPermissionsOf } from '@/backend/services/approvals/permissions';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
@@ -127,6 +128,7 @@ async function deleteNow(
         getConversationStates().delete(id);
         await moveConversationToTrash(id, deletedAt);
         await forgetWaitingResponsesOf(id);
+        await forgetPermissionsOf(id);
         clearFlowCache(quickChatFlowId(id));
         result.deleted.add(id);
       });

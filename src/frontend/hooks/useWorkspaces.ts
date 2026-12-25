@@ -97,6 +97,7 @@ export function useWorkspaces(): {
     method: 'POST' | 'PATCH' | 'DELETE',
     body: Record<string, unknown>,
   ): Promise<{ workspace?: WorkspaceInfo; workspaces: WorkspaceInfo[] }> => {
+    const before = knownWorkspaces.get();
     const response = await fetch('/api/workspaces', {
       method,
       headers: { 'Content-Type': 'application/json' },
@@ -116,9 +117,11 @@ export function useWorkspaces(): {
     if (valid.length === 0) {
       throw new Error('The server returned an invalid workspace list.');
     }
-    knownWorkspaces.set(valid);
+    const isOutdated = knownWorkspaces.get() !== before;
+    if (isOutdated) await refresh();
+    else knownWorkspaces.set(valid);
     return { workspace: data.workspace, workspaces: valid };
-  }, []);
+  }, [refresh]);
 
   const create = useCallback(async (workspace: string) => {
     const result = await mutate('POST', { name: workspace });

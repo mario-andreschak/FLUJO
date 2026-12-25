@@ -1,22 +1,14 @@
 import {
-  mcpSkillCacheKey,
   parseMcpSkillUri,
   type McpSkillApproval,
   type McpSkillDigest,
   validateMcpSkillDigest,
 } from '@/shared/types/mcp';
+import { StorageKey } from '@/shared/types/storage';
+import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { getCurrentWorkspace } from '@/utils/workspace';
 
 const APPROVAL_TTL_MS = 8 * 60 * 60 * 1000;
-
-declare global {
-  var __mcp_skill_approvals: Map<string, McpSkillApproval> | undefined;
-}
-
-function approvalStore(): Map<string, McpSkillApproval> {
-  global.__mcp_skill_approvals ??= new Map<string, McpSkillApproval>();
-  return global.__mcp_skill_approvals;
-}
 
 export interface McpSkillApprovalRequest {
   conversationId: string;
@@ -42,84 +34,34 @@ function normalizedRequest(request: McpSkillApprovalRequest): McpSkillApprovalRe
   };
 }
 
-function approvalIdentity(
-  workspace: string,
-  request: Omit<McpSkillApprovalRequest, 'manifestDigest'>,
-): string {
-  return JSON.stringify([
-    workspace,
-    request.conversationId,
-    request.serverName,
-    request.skillUri,
-  ]);
-}
+const isSameSkill = (a: McpSkillApprovalRequest, b: McpSkillApprovalRequest) =>
+  a.conversationId === b.conversationId && a.serverName === b.serverName && a.skillUri === b.skillUri;
 
-export function approveMcpSkill(
+const readApprovals = () => loadItem<McpSkillApproval[]>(StorageKey.MCP_SKILL_APPROVALS, []);
+
+/** Saved, so that a restart of FLUJO does not ask again. */
+export async function approveMcpSkill(
   request: McpSkillApprovalRequest,
   now = Date.now(),
-): McpSkillApproval {
-  const normalized = normalizedRequest(request);
-  const workspace = getCurrentWorkspace();
+): Promise<McpSkillApproval> {
   const approval: McpSkillApproval = {
-    workspace,
-    ...normalized,
+    workspace: getCurrentWorkspace(),
+    ...normalizedRequest(request),
     approvedAt: now,
     expiresAt: now + APPROVAL_TTL_MS,
   };
-  approvalStore().set(approvalIdentity(workspace, normalized), approval);
+  await runInWriteChain('mcp-skill-approvals', async () => {
+    const others = (await readApprovals()).filter((given) => given.expiresAt > now && !isSameSkill(given, approval));
+    await saveItem(StorageKey.MCP_SKILL_APPROVALS, [...others, approval]);
+  });
   return approval;
 }
 
-export function getApprovedMcpSkill(
+export async function getApprovedMcpSkill(
   request: McpSkillApprovalRequest,
   now = Date.now(),
-): McpSkillApproval | undefined {
-  const normalized = normalizedRequest(request);
-  const workspace = getCurrentWorkspace();
-  const key = approvalIdentity(workspace, normalized);
-  const approval = approvalStore().get(key);
-  if (!approval) return undefined;
-
-  const expectedContentIdentity = mcpSkillCacheKey(
-    normalized.serverName,
-    normalized.skillUri,
-    normalized.manifestDigest,
-  );
-  const approvedContentIdentity = mcpSkillCacheKey(
-    approval.serverName,
-    approval.skillUri,
-    approval.manifestDigest,
-  );
-  if (
-    approval.expiresAt <= now ||
-    approval.workspace !== workspace ||
-    approval.conversationId !== normalized.conversationId ||
-    approvedContentIdentity !== expectedContentIdentity
-  ) {
-    approvalStore().delete(key);
-    return undefined;
-  }
-  return approval;
-}
-
-export function revokeMcpSkillApproval(
-  request: McpSkillApprovalRequest,
-): void {
-  const normalized = normalizedRequest(request);
-  const workspace = getCurrentWorkspace();
-  approvalStore().delete(approvalIdentity(workspace, normalized));
-}
-
-export function clearConversationMcpSkillApprovals(
-  conversationId: string,
-): void {
-  const workspace = getCurrentWorkspace();
-  for (const [key, approval] of approvalStore()) {
-    if (
-      approval.workspace === workspace &&
-      approval.conversationId === conversationId
-    ) {
-      approvalStore().delete(key);
-    }
-  }
+): Promise<McpSkillApproval | undefined> {
+  const wanted = normalizedRequest(request);
+  return (await readApprovals()).find((given) =>
+    given.expiresAt > now && isSameSkill(given, wanted) && given.manifestDigest === wanted.manifestDigest);
 }

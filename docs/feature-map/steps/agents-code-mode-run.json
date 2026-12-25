@@ -1,6 +1,6 @@
 [
   { "do": "wait-for", "role": "textbox", "name": "Message", "timeout": 120000 },
-  { "do": "click", "role": "button", "name": "How much it may do on its own" },
+  { "do": "click", "role": "button", "name": "When it asks you" },
   { "do": "click", "role": "radio", "name": "Don’t ask" },
   { "do": "press", "key": "Escape" },
   { "do": "fill", "label": "Message", "value": "run_tool_script: const greeting = await tools.hello_app.hello({ name: \"code mode\" }); return \"The script got: \" + greeting;", "exact": true },

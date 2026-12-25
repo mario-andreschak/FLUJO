@@ -688,7 +688,7 @@ describe('A2A server and connected outside agents', () => {
       expect(body.result.status.message.parts[0].text).not.toBe(unfinishedAnswer.content);
     }
     if (runStatus === 'awaiting_tool_approval') {
-      expect(runFlowMock.mock.calls.at(-1)?.[0].onApprovalRequired).toBe('fail');
+      expect(runFlowMock.mock.calls.at(-1)?.[0].onApprovalRequired).toBe('pause');
     }
   });
 

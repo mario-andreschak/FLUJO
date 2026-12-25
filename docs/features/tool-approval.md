@@ -1,54 +1,85 @@
-# Tool approval
+# When the agent asks you
 
-## Overview
+An agent works with tools: it runs commands, changes files, uses your apps. Each
+chat has one choice for when it asks you first. It is called "When it asks you"
+(below the text of the message box) and counts for every AI, helper, AI team and
+automation that works for this chat.
 
-**How much it may do on its own**, below the text of the message box, is the one
-approval setting of a chat. With **Ask first**, every tool call waits for a yes
-or a no before it runs. With **Don't ask** (the default, and what older chats
-without the setting get), tool calls run right away.
+| Choice | What happens |
+|---|---|
+| **Ask first** | Asks before every use of a tool. |
+| **Ask when it matters** | Reads and works by itself in the folder of the chat. Asks before it deletes or changes something elsewhere, publishes, sends, signs in, pays, shows passwords to the AI, or does something FLUJO cannot judge. |
+| **Don’t ask** | Does everything by itself, also what cannot be undone. This is what a chat does that never chose anything. |
 
-## What the person sees
+What exactly matters stands in Settings → Privacy and access → "When agents ask
+you". The same place says how often this computer asks at least, whatever a chat
+says; only an admin of the computer can change that.
 
-- **Ask first:** each tool call shows a card in the chat that asks in plain
-  words, for example "Run this command?", and shows the whole call. **Allow**
-  runs it, **Don't allow** does not. The AI then gets the fixed answer
-  `tool denied`, never a reason.
+It is a question, not a lock: a script that lies in the folder of the chat may run
+without a question, and it can do whatever you can do.
+
+Three things never ask: asking you something, reading what FLUJO itself keeps of
+this chat, and waiting for a tool that still works.
+
+## The card
+
+- It names the tool or shows the whole command, and says in a sentence what
+  happens and what can go wrong.
+- **Allow** runs it. **Don’t allow** does not, and you can tell the AI what to do
+  instead.
+- **Always allow here** also allows every later action of this kind: for a command
+  the program with its subcommand ("git push"), for deleting the one file or
+  folder with everything in it, for changing the folder the file lies in, for an
+  app that tool. "Here" is the folder of the chat, or this chat when it has none.
+  The card says which. It is not offered for passwords, signing in, paying, a push
+  that overwrites or deletes, a command whose options say where it acts
+  (`fly deploy --app other`) or that runs another one (`docker run`), and where
+  this computer asks in every chat.
+- What you allowed for good stands in the settings and in the details of the chat,
+  each with **Take back**. If the app changes the tool later, FLUJO asks again.
 - **Several calls at once:** each call is decided on its own. The AI continues
   only after every call of that batch has an answer.
-- **Don't ask:** no card, no pause.
-- **Choosing "Don't ask" while cards are open** does not run them. They still
-  need a click, or the run can be stopped.
-- **Changing it while the agent works** is saved at once and applies from the
-  agent's next tool call. Calls already on a card keep waiting.
+- **A freer choice while cards are open** does not run them. They still need a
+  click, or the run can be stopped.
+- **A change while the agent works** is saved at once and applies from the
+  agent's next tool call.
 - **Reloading the page or restarting FLUJO** brings the card back, also while an
   agent that runs its own tools (Claude, Codex, Antigravity, a sub-flow) waits.
-- **Saving the setting failed:** the box shows the saved setting again and the
-  chat says "The new settings of this chat were not saved. The old ones are
-  back." Nothing else appears on success.
+- **Saving the choice failed:** the box shows the saved choice again and the chat
+  says "The new settings of this chat were not saved. The old ones are back."
+  Nothing else appears on success.
 - **Everywhere:** the chat stands under "Needs you" in the list, the question
   shows on Start and can be answered there, and the title of the browser tab
   counts it.
 - **Keyboard and screen readers:** the question is read out when it appears, and
   every button works with Tab and Enter.
 
-Approval is never remembered for a tool, server, folder or later call.
+## Where the choice comes from
 
-## Where the setting comes from
+The saved choice of the conversation is the only source:
 
-The saved setting of the conversation is the only source:
+- The chat saves it when it changes, and sends it with a message.
+- `/v1/chat/completions` takes `metadata.requireApproval` as `"true"` ("Ask
+  first") or `"false"` ("Don’t ask"; the JSON booleans work too). `"true"`
+  together with `metadata.approvalLevel: "matters"` means "Ask when it matters".
+  A value saves that choice for this run and the ones after it. **Left out, the
+  saved one applies.** Any other value is refused with
+  `400 invalid_require_approval`.
+- **With a message, a program from outside can make a chat ask more, never less.**
+- `PATCH /v1/chat/conversations/{id}` takes `requireApproval` as `true`, `false`,
+  `"ask"`, `"matters"` or `"never"`. This and `PATCH /v1/chat/conversations/{id}/setup`
+  are how the page saves your click, and FLUJO takes them from every caller it lets
+  change chats. So a program you gave that right can also choose less. How often
+  this computer asks at least still counts then.
+- A run reads the choice each time it accepts a batch of tool calls, and an agent
+  that runs its own tools reads it before each call, so a change saved mid-run
+  applies from the next batch. While such a save is still being written, the next
+  batch asks.
 
-- The chat saves it when it changes, and it goes with the first message of a new
-  chat.
-- `/v1/chat/completions` takes `metadata.requireApproval` as `"true"` or
-  `"false"` (the JSON booleans work too). A value saves that choice for this run
-  and the ones after it. **Left out, the conversation's saved setting applies**;
-  a new conversation starts with approval off. Any other value is refused with
-  `400 invalid_require_approval`. Before #1284 a request that left it out ran
-  tools unasked and switched the saved box off.
-- A run reads the setting each time it accepts a batch of tool calls, and an
-  agent that runs its own tools reads it before each call, so a change saved
-  mid-run applies from the next batch. While such a save is still being written,
-  the next batch asks.
+`GET /api/permissions` lists what you allowed for good (`?chat=` only what counts
+in one chat), `DELETE /api/permissions?id=` takes one back, and
+`PUT /api/permissions` with `{"atLeast": "matters"}` sets how often this computer
+asks at least.
 
 ## One gate for every path (#1284)
 
@@ -63,9 +94,10 @@ the call comes in:
 | A tool called from a code-mode program (`run_tool_script`) or through `call_tool` (#1448) | The program waits live and is saved; the card shows the real tool and its arguments | The same chat card and `/respond` route |
 | Static node with "wait for a person", Human step | The run pauses and is saved | The chat card, the approval inbox, or `/api/human-tasks`; a Human step also through an MCP task's input form |
 
-The gate code is `src/backend/execution/flow/toolApprovalGate.ts` and runFlow's
-pause. The lint rule `flujo/single-tool-approval-gate` fails when other code
-reads the setting with another default, adds a new place that answers
+Whether a call asks is one decision for all of them:
+[approval levels](../architecture/approval-levels.md). The gate code is
+`src/backend/execution/flow/toolApprovalGate.ts` and runFlow's pause. The lint rule
+`flujo/single-tool-approval-gate` fails when other code reads the choice itself, adds a new place that answers
 approvals, or pauses a run for approval itself.
 
 ### When nobody answers
@@ -99,14 +131,18 @@ The gate never says yes on its own.
 ## Automations and the approval inbox
 
 An automation sets the gate once, when it creates its conversation:
-`approvalPolicy: auto` means off, `pause` and `fail` mean on. After that the
-conversation's saved setting decides.
+`approvalPolicy: auto` means "Don’t ask", `pause` and `fail` mean "Ask first". After
+that the conversation's saved choice decides.
 
 | Run | A call that needs approval |
 |---|---|
 | `approvalPolicy: pause` | Waits in the approval inbox (`GET /api/approvals`) |
 | `approvalPolicy: fail` | The run fails with `approval_required`. The tool does not run. |
-| Any other run that is not saved | The run fails with `approval_required`. The tool does not run. |
+| Any other run that is not saved, such as the agent that checks a trigger | The run fails with `approval_required`. The tool does not run. |
+
+Where this computer asks in every chat, an agent another program starts as a tool
+is saved first, so its question waits in its chat. An automation has no "Ask when it
+matters" of its own yet.
 
 `GET /api/approvals` lists each waiting batch with an `approvalId`. Send the
 decision to `POST /api/approvals/{approvalId}` with
@@ -130,7 +166,7 @@ answers any of them.
 
 ## Approval required by a flow step
 
-The checkbox is a choice for one conversation. A flow author can also state
+The choice counts for one conversation. A flow author can also state
 what must never run unasked, in the Process step:
 
 - `requireApprovalFor`: a list of MCP tool names. Calls to them in this step
@@ -140,24 +176,27 @@ what must never run unasked, in the Process step:
   hint counts as one that can change data. In the step editor this is the
   switch **Ask a person before tools that can change data**.
 
-A step rule can only add to the checkbox. With the checkbox on, every call
-still asks. When only some calls of a batch need approval, the others run
-first and the run then waits for the rest. The rule uses the same gate as the
-checkbox, so it also asks live inside a sub-flow. A tool a server wrongly marks
+A step rule can only add to the choice of the chat, and no "Always allow here"
+takes it away. With "Ask first" every call still asks. When only some calls of a batch need approval, the others run
+first and the run then waits for the rest. The rule uses the same gate, so it also asks live inside a sub-flow. A tool a server wrongly marks
 read-only does not wait, because the hint comes from the server.
 
 ## Not part of the approval decision
 
 - Persona Behavior rules (`behaviorRules`): they decide which abilities a
   Persona has, never whether a call may run.
-- Saved "always allow" or "always deny" decisions, per-tool `autoApprove`,
-  protected-folder rules or default policies by tool, server or path. These
-  were removed in commit `9c99e755` (#438) and must not come back.
+- Per-tool `autoApprove`, "always deny" decisions and default policies by the name of
+  a tool, server or path. They were removed in commit `9c99e755` (#438) and must not
+  come back: they lived beside the gate, went by names, and nobody could see them.
+  "Always allow here" is part of the one decision, goes by ids, and stands in a list.
 
 ## Design and tests
 
-- Design: [single-gate proposal](../architecture/tool-approval-single-gate-proposal.md)
-- `__tests__/flow/toolApprovalGate.test.ts`: live waits, the 30-minute end, no
+- Design: [approval levels](../architecture/approval-levels.md),
+  [single-gate proposal](../architecture/tool-approval-single-gate-proposal.md)
+- `__tests__/approvals`: what asks at which level, hostile commands and paths,
+  "Always allow here", what this computer demands.
+- `__tests__/flow/toolApprovalGate.test.ts`: live waits without an end, no
   approver means no run.
 - `__tests__/chat/respondApprovalGate.test.ts`: missing setting means off on
   resume, restart during a wait, no second run after a crash.
@@ -169,13 +208,13 @@ read-only does not wait, because the hint comes from the server.
 - `__tests__/chat/applyApprovalDecision.test.ts`: the decision is saved before
   the tool starts, in a form a rolled-back version also honours.
 - `__tests__/flow/toolApprovalDuringRun.test.ts`: real runs; the saved setting
-  when a request says nothing, ticking and unticking mid-run, a sub-flow's wait
-  answered from the inbox.
+  when a request says nothing, another choice mid-run, a sub-flow's wait
+  answered from the inbox, runs that are not saved where this computer asks.
 - `__tests__/chat/requireApprovalMetadata.test.ts`: `metadata.requireApproval`.
-- `__tests__/chat/conversationPatchStatus.test.ts`: saving the box during a run,
+- `__tests__/chat/conversationPatchStatus.test.ts`: saving the choice during a run,
   the card after a reload.
 - `__tests__/frontend/components/ToolApprovalCard.test.tsx`: names, arguments,
-  the region and its read-out line.
+  the reason, the region and its read-out line.
 - `npm run journey:tool-approval` (`scripts/tool-approval-journey/run.mjs`): the
   whole thing in a browser on a production build, in the `First-use journey`
   job of `verify-full.yml`.

@@ -6,7 +6,7 @@ import type { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { forgetPromptsOfAgent, forgetWorkOfAgent } from '../agentWork';
-import { saveApprovalSetting } from '../approvalSetting';
+import { approvalLevelOf, saveApprovalSetting, savedLevel } from '../approvalSetting';
 import { hasRegisteredRun } from '../cancellationCoordinator';
 import { changeAndSave, changeAtRest } from '../conversationChange';
 import { withConversationExecutionLock } from '../conversationExecutionLock';
@@ -72,10 +72,10 @@ async function installAtRest(conversationId: string, chat: SharedState, next: Ne
   return await loadConversationState(conversationId, { throwOnReadError: true }) ?? chat;
 }
 
-/** Only whether the chat asks also counts for the answer that goes on: "Ask first" is for the tool it would use next. */
+/** Only when the chat asks also counts for the answer that goes on: "Ask first" is for the tool it would use next. */
 function leaveForNextAnswer(chat: SharedState, next: NextSetup): void {
   chat.nextSetup = next;
-  chat.requireApproval = next.fields.requireApproval;
+  Object.assign(chat, savedLevel(approvalLevelOf(next.fields), chat));
 }
 
 async function keepAtRest(conversationId: string, next: NextSetup): Promise<SharedState> {
@@ -99,7 +99,7 @@ async function keep(conversationId: string, next: NextSetup): Promise<SharedStat
   const intoTheRun = async (chat: SharedState): Promise<SharedState> => {
     const save = () => changeAndSave(chat, () => leaveForNextAnswer(chat, next),
       () => persistConversationState(`conversations/${conversationId}` as StorageKey, chat));
-    await (chat.requireApproval === next.fields.requireApproval ? save() : saveApprovalSetting(conversationId, save));
+    await (approvalLevelOf(chat) === approvalLevelOf(next.fields) ? save() : saveApprovalSetting(conversationId, save));
     return chat;
   };
   const answering = answerInProgress(conversationId);

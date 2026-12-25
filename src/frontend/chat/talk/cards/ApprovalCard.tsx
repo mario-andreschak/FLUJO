@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import { whatAlwaysMeans, whyItAsks } from '@/frontend/components/approvals/words';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { RichText } from '@/frontend/components/ui/RichText';
 import { secretWords } from '@/frontend/components/Fleet/secretWords';
@@ -108,19 +109,21 @@ function SendKeysCard({ matter, machine, keys }: { matter: Matter } & SendKeysQu
 /** The agent wants to do something it may not do without the person. */
 export function ApprovalCard({ matter }: { matter: Matter }) {
   const { t } = useI18n();
-  const asked = (matter.options ?? { tool: matter.text }) as MatterOptions['approval'];
-  if (asked.tool === SEND_KEYS) return <SendKeysCard matter={matter} {...JSON.parse(asked.arguments!) as SendKeysQuestion} />;
-  const request = toolRequestOf(asked);
+  const call = (matter.options ?? { tool: matter.text }) as MatterOptions['approval'];
+  if (call.tool === SEND_KEYS) return <SendKeysCard matter={matter} {...JSON.parse(call.arguments!) as SendKeysQuestion} />;
+  const request = toolRequestOf(call);
+  const { asks, app } = call;
   return (
     <Decide
       matter={matter}
       title={t(request.key, request.values)}
-      why={matter.why}
+      why={asks && whyItAsks(t, asks, app)}
       yes={t('chat.card.allow')}
       no={t('chat.card.dontAllow')}
     >
       {request.by && <p className={styles.small}>{request.by}</p>}
       {request.whole && <RequestView id={matter.id} request={request} />}
+      {asks?.always && <p className={styles.small}>{whatAlwaysMeans(t, asks.always, app)}</p>}
     </Decide>
   );
 }

@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import OpenAI from 'openai';
 import { ChatCompletionMetadata } from '@/shared/types'; // Import the new shared type
+import type { RequestedApproval } from '@/shared/types/approval';
 import type { McpAppModelContextMap } from '@/shared/types/chat';
 import type { McpSkillSelection } from '@/shared/types/mcp';
 import {
@@ -29,7 +30,7 @@ export class InvalidApprovalMetadataError extends Error {
   readonly code = 'invalid_require_approval';
 
   constructor() {
-    super('metadata.requireApproval must be "true" or "false". Leave it out to keep the saved "Require tool approvals" setting of the conversation.');
+    super('metadata.requireApproval must be "true" or "false". Leave it out to keep what the chat is set to.');
     this.name = 'InvalidApprovalMetadataError';
   }
 }
@@ -38,10 +39,11 @@ export class InvalidApprovalMetadataError extends Error {
  * The request's approval choice. Left out (or null) keeps the conversation's
  * saved setting; "true" or "false" (or the JSON booleans) saves that choice for
  * this run and the ones after it. Anything else is refused rather than guessed.
+ * With "true", the level "matters" asks only when it matters.
  */
-export function parseRequireApproval(value: unknown): boolean | undefined {
+export function parseRequireApproval(value: unknown, level?: unknown): RequestedApproval | undefined {
   if (value === undefined || value === null) return undefined;
-  if (value === true || value === 'true') return true;
+  if (value === true || value === 'true') return level === 'matters' ? level : true;
   if (value === false || value === 'false') return false;
   throw new InvalidApprovalMetadataError();
 }
@@ -137,7 +139,7 @@ export interface ParsedChatCompletionRequest extends Omit<ChatCompletionRequest,
   flujo: boolean;
   conversation_id?: string; // Keep conversation_id here for the result
   /** Undefined when the request left it out: the run keeps the conversation's saved setting. */
-  requireApproval: boolean | undefined;
+  requireApproval: RequestedApproval | undefined;
   flujodebug: boolean; // Add flujodebug here
   processNodeId?: string; // Add processNodeId for message edits
   compactToolPayloads: boolean;
@@ -260,7 +262,8 @@ async function parseAdmittedRequest(request: NextRequest, permit: ChatIngressPer
       const flujo = data.metadata?.flujo === "true";
       // Prefer conversationId (camelCase) from metadata, fallback to deprecated body field
       const conversationId = data.metadata?.conversationId || data.conversation_id;
-      const requireApproval = parseRequireApproval((data.metadata as { requireApproval?: unknown } | undefined)?.requireApproval);
+      const approval = data.metadata as { requireApproval?: unknown; approvalLevel?: unknown } | undefined;
+      const requireApproval = parseRequireApproval(approval?.requireApproval, approval?.approvalLevel);
       const flujodebug = data.metadata?.flujodebug === "true"; // Extract flujodebug
       const compactToolPayloads = data.metadata?.compactToolPayloads === "true";
       const appendMessages = data.metadata?.appendMessages === "true";

@@ -1,4 +1,5 @@
 import { act, render } from '@testing-library/react';
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { createChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import ChatNotifier from '@/frontend/notifications/ChatNotifier';
@@ -7,9 +8,10 @@ import { settle } from '../chat/chatWindow';
 import { StandInDevice, StandInNetwork, StandInServer } from '../chat/standInServer';
 import { standInLocks } from '../../helpers/windowLocks';
 
+const mockPush = jest.fn();
 let mockAddress = '/models';
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: mockPush }),
   usePathname: () => mockAddress.split('?')[0],
   useSearchParams: () => new URLSearchParams(mockAddress.split('?')[1]),
 }));
@@ -19,6 +21,7 @@ jest.mock('@/frontend/notifications/preferences', () => ({
 }));
 
 const said: string[] = [];
+const notes: Array<{ onclick?: () => void }> = [];
 beforeEach(() => {
   jest.useFakeTimers();
   standInLocks();
@@ -27,7 +30,14 @@ beforeEach(() => {
   mockAlways = false;
   Object.defineProperty(window, 'Notification', {
     configurable: true,
-    value: class { constructor(title: string) { said.push(title); } },
+    value: class {
+      onclick?: () => void;
+      constructor(title: string) {
+        said.push(title);
+        notes.push(this);
+      }
+      close = jest.fn();
+    },
   });
   jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
 });
@@ -96,4 +106,19 @@ it('tells nothing while a window is in front, or on wish about every chat but th
   await ask(server, 'a');
   await ask(server, 'c');
   expect(said).toEqual(['Chat c']);
+});
+
+it('opens the chat it tells about on a page that can show it, also one of another machine', async () => {
+  jest.spyOn(window, 'focus').mockReturnValue();
+  const elsewhere = `m_${'a'.repeat(26)}~trip`;
+  const server = new StandInServer();
+  server.addChat({ id: 'a', title: 'Garden' });
+  server.addChat({ id: elsewhere, title: 'Trip' });
+  await openWindow(server);
+  await ask(server, 'a');
+  notes.at(-1)?.onclick?.();
+  expect(mockPush).toHaveBeenLastCalledWith(chatAddress('a'));
+  await ask(server, elsewhere);
+  notes.at(-1)?.onclick?.();
+  expect(mockPush).toHaveBeenLastCalledWith(chatAddress(elsewhere));
 });

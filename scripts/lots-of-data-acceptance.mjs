@@ -15,18 +15,24 @@ import { measureLayout, slowestRequests, watchPage } from './lots-of-data/watch-
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCREENS = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
 const LONGEST_WAIT_MS = 5_000;
+/** In the longest chat a place or a word is there within a second, and what the page holds does not grow with reading. */
+const PLACE_MS = 1_000;
+const MOST_PAGE_MB = 400;
+const MOST_GROWTH = 1.1;
 const SERVER_BLOCKED_MS = 1_000;
 const QUIET_MS = 1_000;
 const PATIENCE_MS = 60_000;
 const MESSAGES_TO_PASS = 2_000;
 const SCROLL_MS = 5 * 60_000;
+const ROUNDS = 10;
+const TURNS_A_ROUND = 60;
 
 const USAGE = `Usage: node scripts/lots-of-data-acceptance.mjs [--size little|much|huge] [--seed N] [--only /route,/route] [--out DIR]
 
 Starts a throwaway FLUJO from the production build with that much data (default: huge), opens every page at 1440 px and
 390 px, works in its longest chat, and writes results.json, results.md and a screenshot of each page to DIR
 (default: lots-of-data/<size> in flujo-drive's evidence folder). Fails when a page or a step in the chat fails, lets the person wait
-for more than ${LONGEST_WAIT_MS / 1000} s, or blocks the server for more than ${SERVER_BLOCKED_MS / 1000} s; the other numbers are there to compare.`;
+for more than ${LONGEST_WAIT_MS / 1000} s (${PLACE_MS / 1000} s for a place in the chat), holds more than ${MOST_PAGE_MB} MB or more and more of the chat, or blocks the server for more than ${SERVER_BLOCKED_MS / 1000} s; the other numbers are there to compare.`;
 
 /** What the server did between two moments, from the lines watch-server.cjs writes. */
 export function serverBetween(lines, from, to) {
@@ -44,7 +50,8 @@ export function problemsOf(result) {
     ...(result.missing ? ['says "This page does not exist"'] : []),
     ...(result.pageErrors ?? []),
     ...(result.firstContentMs > LONGEST_WAIT_MS ? [`the first content took ${(result.firstContentMs / 1000).toFixed(1)} s`] : []),
-    ...(result.waitMs > LONGEST_WAIT_MS ? [`the person waited ${(result.waitMs / 1000).toFixed(1)} s`] : []),
+    ...(result.problem ? [result.problem] : []),
+    ...(result.waitMs > (result.mostMs ?? LONGEST_WAIT_MS) ? [`the person waited ${(result.waitMs / 1000).toFixed(1)} s`] : []),
     ...(result.serverBlockedMs > SERVER_BLOCKED_MS ? [`the server was blocked for ${(result.serverBlockedMs / 1000).toFixed(1)} s`] : []),
   ];
 }
@@ -74,6 +81,13 @@ function reportOf({ size, seed, today, pages, chat }) {
 
 function watchedServer(folder) {
   return () => readdirSync(folder).flatMap((file) => readFileSync(path.join(folder, file), 'utf8').split('\n').filter((line) => line.endsWith('}')).map((line) => JSON.parse(line)));
+}
+
+/** What the page itself holds in memory, in MB. */
+async function heldBy(cdp) {
+  await cdp.send('HeapProfiler.collectGarbage');
+  const { usedSize } = await cdp.send('Runtime.getHeapUsage');
+  return Math.round(usedSize / 1024 ** 2);
 }
 
 /** Opens a page in a fresh browser session with everything watched, and lets `work` do something in it. */
@@ -125,13 +139,12 @@ async function measurePage(session, screenshot) {
       const unfinished = [...seen.open.values()].map(({ address, since }) => ({ address, tookMs: Date.now() - since, unfinished: true }));
       const slowest = [...unfinished, ...await page.evaluate(slowestRequests)].sort((left, right) => right.tookMs - left.tookMs).slice(0, 5);
       await page.screenshot({ path: screenshot });
-      await cdp.send('HeapProfiler.collectGarbage');
-      const { usedSize } = await cdp.send('Runtime.getHeapUsage');
+      const pageMemoryMb = await heldBy(cdp);
       const moving = watch.now - watch.lastChangeAt < QUIET_MS;
       return {
         ...result, ...(failure ? { error: failure } : {}), ...(missing ? { missing } : {}), firstContentMs: Math.round(watch.firstContentAt ?? watch.now), quietMs: Math.round(moving ? watch.now : watch.lastChangeAt), moving,
         ...(moving ? { stillChanging: Object.entries(watch.changes).sort(([, left], [, right]) => right - left).slice(0, 5) } : {}),
-        shift: Number(watch.shift.toFixed(3)), jumps: watch.jumps, browserBlockedMs: Math.round(watch.longTask), ...server(), pageMemoryMb: Math.round(usedSize / 1024 ** 2),
+        shift: Number(watch.shift.toFixed(3)), jumps: watch.jumps, browserBlockedMs: Math.round(watch.longTask), ...server(), pageMemoryMb,
         ...layout, slowest, requests: seen.requests, kilobytes: Math.round(seen.bytes / 1024), pageErrors: seen.pageErrors,
       };
     });
@@ -201,6 +214,18 @@ const showsWords = (words) => document.querySelector('main')?.innerText.includes
 function chatSteps(seeded, baseUrl) {
   const longest = `/chat?conversation=${seeded.chats.longest}`;
   let opened;
+  const saysOnce = (page) => page.waitForFunction(showsWords, seeded.words.once, { timeout: PATIENCE_MS }).then(() => true, () => false);
+  const findOnce = async (page) => {
+    await messageBox(page).press('Control+f');
+    const field = page.getByRole('searchbox', { name: 'Find in this chat' });
+    const asked = Date.now();
+    await field.fill(seeded.words.once);
+    await field.press('Enter');
+    const reached = await saysOnce(page);
+    const waitMs = Date.now() - asked;
+    await field.press('Escape');
+    return { reached, waitMs };
+  };
   const atFirstMessage = (page) => page.evaluate(chatBeginsWith, [MESSAGES, seeded.words.first]);
   return [
     { name: 'open the longest chat at its end', route: longest, async work(page) {
@@ -215,6 +240,40 @@ function chatSteps(seeded, baseUrl) {
       await page.getByRole('searchbox', { name: 'Find in this chat' }).press('Enter');
       const reached = await page.waitForFunction(chatBeginsWith, [MESSAGES, seeded.words.first], { timeout: PATIENCE_MS }).then(() => true, () => false);
       return { reached, ...(reached ? { waitMs: Date.now() - asked } : { note: `not there after ${PATIENCE_MS / 1000} s` }) };
+    } },
+    { name: 'jump to its middle by a link', route: longest, async work(page) {
+      await untilQuiet(page);
+      const { hits } = await (await fetch(new URL(`/v1/chat/conversations/${seeded.chats.longest}/search?q=${seeded.words.once}`, baseUrl))).json();
+      const asked = Date.now();
+      await page.evaluate((address) => window.history.pushState(null, '', address), `${longest}&message=${hits[0].messageId}`);
+      return { reached: await saysOnce(page), waitMs: Date.now() - asked, mostMs: PLACE_MS };
+    } },
+    { name: 'find a word in its middle, the second time', route: longest, async work(page) {
+      await untilQuiet(page);
+      const first = await findOnce(page);
+      await page.getByRole('button', { name: 'Go to the end' }).click();
+      await page.waitForFunction((words) => !document.querySelector('main').innerText.includes(words), seeded.words.once, { timeout: PATIENCE_MS });
+      return { ...await findOnce(page), mostMs: PLACE_MS, note: `the first time took ${first.waitMs} ms` };
+    } },
+    { name: `scroll back and forth ${ROUNDS} times`, route: longest, async work(page, { heldMb }) {
+      await untilQuiet(page);
+      const { x, y } = await page.evaluate(scrollMessages);
+      await page.mouse.move(x, y);
+      const held = [];
+      for (let round = 0; round < ROUNDS; round += 1) {
+        for (const way of [-1, 1]) {
+          for (let turn = 0; turn < TURNS_A_ROUND; turn += 1) {
+            await page.mouse.wheel(0, way * 1_200);
+            await page.waitForTimeout(16);
+          }
+        }
+        held.push(await heldMb());
+      }
+      const [most, grown] = [Math.max(...held), held.at(-1) / held[0]];
+      return {
+        reached: true, note: `the page held ${held.join(', ')} MB after each`,
+        ...(most > MOST_PAGE_MB ? { problem: `the page held ${most} MB` } : grown > MOST_GROWTH ? { problem: 'the page holds more after each time' } : {}),
+      };
     } },
     { name: `scroll up through ${MESSAGES_TO_PASS.toLocaleString('en')} messages`, route: longest, async work(page) {
       await untilQuiet(page);
@@ -294,8 +353,8 @@ async function measureStep(session, { name, route, prepare, work }) {
   try {
     const address = prepare ? await prepare() : route;
     const started = Date.now();
-    return await onPage({ ...session, route: address }, async (page, { seen, server }) => {
-      const did = await work(page).catch((error) => ({ reached: false, error: error.message.split('\n')[0] }));
+    return await onPage({ ...session, route: address }, async (page, { seen, cdp, server }) => {
+      const did = await work(page, { heldMb: () => heldBy(cdp) }).catch((error) => ({ reached: false, error: error.message.split('\n')[0] }));
       const tookMs = Date.now() - started;
       await page.screenshot({ path: path.join(session.out, `${session.page.replaceAll('/', '-').slice(1)}-${name.replace(/\W+/g, '-')}-${session.screen.width}.png`) });
       const { shift, longTask } = await page.evaluate(() => window.__watch);
