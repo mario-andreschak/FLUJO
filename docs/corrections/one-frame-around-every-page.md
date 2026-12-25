@@ -13,9 +13,12 @@ page changes, and no page has a bar of its own.
   `src/frontend/components/AppWrapper.tsx`, not something that floats.
 - What fills the window carries `data-fullscreen="true"`, which lifts it above
   the column.
+- An app beside the page tells the frame the size it is drawn at, not the one it
+  wished for. Its limits stand only in the style of `DevCanvasDock`.
 
 Enforced by:
 - `flujo/one-frame-around-pages`
 - `tooling/eslint-plugin-flujo/rules.test.mjs`
 - `__tests__/architecture/oneFrame.test.ts`
+- `__tests__/frontend/components/FloatingMcpPanel.test.tsx`
 - `e2e/features/app-frame.spec.mjs`
