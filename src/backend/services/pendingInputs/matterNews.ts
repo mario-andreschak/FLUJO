@@ -1,6 +1,7 @@
 import { watchConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { isMachineId } from '@/backend/services/fleet/identity';
 import { followMachineMatters, machinesThatAsk, mattersOfMachine } from '@/backend/services/fleet/machineMatters';
+import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { machineInId, type ChatPageWord, type Matter, type MattersAnswer } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { readAhead } from '@/utils/readAhead';
@@ -120,10 +121,10 @@ async function lookAtMachine({ askedHere }: MatterNews, machineId: string): Prom
   });
 }
 
-async function lookAt(news: MatterNews, chatOrMachine: string) {
+async function lookAt(news: MatterNews, chatOrMachine: string, namesOfApps: typeof shownAppNames) {
   const open = isMachineId(chatOrMachine)
     ? { matters: await lookAtMachine(news, chatOrMachine), onlyHere: false }
-    : await openMattersOf(chatOrMachine);
+    : await openMattersOf(chatOrMachine, namesOfApps);
   return { chatOrMachine, open };
 }
 
@@ -133,8 +134,10 @@ async function lookAtChanged(news: MatterNews): Promise<void> {
     const chats = [...news.changed].filter(chatOrMachine => !isMachineId(chatOrMachine));
     const looked = new Set(chats.length > 0 ? chats : news.changed);
     for (const chatOrMachine of looked) news.changed.delete(chatOrMachine);
+    let names: ReturnType<typeof shownAppNames> | undefined;
+    const namesOfApps = () => names ??= shownAppNames();
     try {
-      for await (const { chatOrMachine, open } of readAhead([...looked], each => lookAt(news, each))) {
+      for await (const { chatOrMachine, open } of readAhead([...looked], each => lookAt(news, each, namesOfApps))) {
         if (!isMachineId(chatOrMachine)) noteAskedHere(news, chatOrMachine, open.standsFor);
         take(news, chatOrMachine, open);
         looked.delete(chatOrMachine);

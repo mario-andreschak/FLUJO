@@ -160,12 +160,12 @@ export async function chatsThatAsk(): Promise<Set<string>> {
  * What is open in one chat, not in its helpers. `onlyHere`: only the person at this computer sees and answers it, as
  * all that a Persona asks. `standsFor`: the ids at the end of the matters of linked machines it asks for.
  */
-export async function openMattersOf(id: string): Promise<{ matters: Matter[]; onlyHere: boolean; standsFor?: string[] }> {
-  const [chats, appNames] = await Promise.all([openConversationIndex(), shownAppNames()]);
+export async function openMattersOf(id: string, namesOfApps: typeof shownAppNames): Promise<{ matters: Matter[]; onlyHere: boolean; standsFor?: string[] }> {
+  const chats = await openConversationIndex();
   const row = chats.get(id);
   const live = liveInputs(id);
   if (!row?.waitingFor && live.length === 0) return { matters: [], onlyHere: false };
-  const state = await waitingChat(id);
+  const [state, appNames] = await Promise.all([waitingChat(id), namesOfApps()]);
   const saved = state && row?.waitingFor ? mattersOf(id, state, row.waitingSince, appNames) : [];
   const unsaved = live.filter((input) => !saved.some((matter) => matter.id === matterId(id, input.id)));
   const matters = [...saved, ...unsaved.map((input) => matterOf(id, state, state?.pendingInputs?.find((known) => known.id === input.id) ?? input, appNames))];

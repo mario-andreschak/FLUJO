@@ -14,8 +14,10 @@ Enforced by:
 - `__tests__/mcp/oneServerRead.test.ts`
 - `__tests__/scheduler/schedulerService.test.ts`
 - `__tests__/backend/services/ticketList.test.ts`
-- `__tests__/enduringAgents/dispatchIndex.test.ts`
-- `__tests__/enduringAgents/startLooksAtOpenWork.test.ts`
 - `__tests__/flow/chatFiles.test.ts`
 - `__tests__/chat/conversationListRoutes.test.ts`
 - `__tests__/projects/projectsRoute.test.ts`
+
+Verified by:
+- `__tests__/enduringAgents/dispatchIndex.test.ts`
+- `__tests__/enduringAgents/startLooksAtOpenWork.test.ts`
