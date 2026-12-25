@@ -22,6 +22,7 @@ import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { getThisMachine } from '@/backend/services/fleet/identity';
 import { mutateLinks } from '@/backend/services/fleet/linkStore';
+import { followMatters } from '@/backend/services/pendingInputs/matterNews';
 import type { StorageKey } from '@/shared/types/storage';
 import { runWithWorkspace } from '@/utils/workspace';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -102,6 +103,13 @@ describe('GET /api/needs-you', () => {
     expect(listed[4]).toMatchObject({ text: 'write_file', options: { tool: 'write_file', app: 'Shop files' } });
     expect(await matters()).toEqual(listed);
   });
+});
+
+it('has what was asked in the same moment in one order everywhere', async () => {
+  await save('chat', { status: 'running', pendingInputs: ['z', 'b'].map(id => ({ ...question, id, toolCallId: `call-${id}` })) });
+  const inTheList = (await matters()).map(({ id }) => id);
+  const inTheChat = (await followMatters({ personas: true, machines: true })).of('chat');
+  expect(inTheChat.map(({ id }) => id)).toEqual(inTheList);
 });
 
 it('names the chat, also when one of its helpers asks', async () => {
