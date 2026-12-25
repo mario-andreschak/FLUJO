@@ -2,7 +2,7 @@ import type { WaitingSaveKind } from '@/shared/types/waitingSave';
 import { isStorageError, saveUntilStored } from '@/utils/durableSave';
 import { createLogger } from '@/utils/logger';
 import { deleteCollectionItem, listCollectionItems, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
-import { collectionIndex } from '@/utils/storage/collectionIndex';
+import { collectionIndex, type CollectionIndex } from '@/utils/storage/collectionIndex';
 import { tellStoredChange } from '@/utils/storage/storedChanges';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { workspaceCacheKey } from '@/utils/workspace';
@@ -51,10 +51,9 @@ export class HeldCollection<T extends object> {
   }
 
   /** A `collectionIndex` of the newest records, those the storage refuses included. */
-  index<Entry>(describe: (record: T) => Entry | undefined): () => Promise<ReadonlyMap<string, Entry>> {
+  index<Entry>(describe: (record: T) => Entry | undefined): CollectionIndex<Entry> {
     const stored = collectionIndex<T, Entry>(this.collection, describe);
-    return async () => {
-      const entries = await stored();
+    const withHeld = (entries: ReadonlyMap<string, Entry>) => {
       const held = this.held();
       if (!held.size) return entries;
       const newest = new Map(entries);
@@ -64,6 +63,10 @@ export class HeldCollection<T extends object> {
         else newest.set(id, entry);
       }
       return newest;
+    };
+    return {
+      known: async () => withHeld(await stored.known()),
+      checked: async () => withHeld(await stored.checked()),
     };
   }
 

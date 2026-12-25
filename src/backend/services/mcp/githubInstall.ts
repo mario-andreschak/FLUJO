@@ -13,6 +13,7 @@ import { mcpService } from '@/backend/services/mcp';
 import type { EnvVarValue, MCPServerConfig, MCPServerSource } from '@/shared/types/mcp';
 import type { McpArgTemplate } from '@/shared/types/package';
 import { canonicalRealpath } from '@/utils/realpath';
+import { PastedSourceError } from '@/utils/mcp/pastedSource';
 
 export interface GithubInstallInput {
   name: string;
@@ -89,10 +90,10 @@ export function parseGithubRepositoryReference(
   }
 
   if (!isSafeRepoUrl(repositoryUrl)) {
-    throw new Error('Unsafe or unsupported GitHub repository URL');
+    throw new PastedSourceError('Unsafe or unsupported GitHub repository URL');
   }
   if (ref && !isSafeBranchName(ref)) {
-    throw new Error('Unsafe or unsupported Git ref');
+    throw new PastedSourceError('Unsafe or unsupported Git ref');
   }
   return { repositoryUrl, ...(ref ? { ref } : {}) };
 }

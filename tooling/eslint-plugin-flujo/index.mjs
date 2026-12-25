@@ -27,6 +27,7 @@ import noLiteralOutputCap from './rules/no-literal-output-cap.mjs';
 import noNodeVm from './rules/no-node-vm.mjs';
 import noRawColourInUi from './rules/no-raw-colour-in-ui.mjs';
 import noRawTimers from './rules/no-raw-timers.mjs';
+import noServerActions from './rules/no-server-actions.mjs';
 import noSyncChildProcess from './rules/no-sync-child-process.mjs';
 import noSyncFs from './rules/no-sync-fs.mjs';
 import noUnboundedChildWait from './rules/no-unbounded-child-wait.mjs';
@@ -71,6 +72,7 @@ const flujoPlugin = {
     'no-node-vm': noNodeVm,
     'no-raw-colour-in-ui': noRawColourInUi,
     'no-raw-timers': noRawTimers,
+    'no-server-actions': noServerActions,
     'no-sync-child-process': noSyncChildProcess,
     'no-sync-fs': noSyncFs,
     'no-unbounded-child-wait': noUnboundedChildWait,

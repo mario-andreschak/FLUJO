@@ -31,6 +31,26 @@ it('shows only what a chosen name did, and everything again without it', async (
   expect(screen.queryByText('Agent: Newsletter')).not.toBeInTheDocument();
 });
 
+it('asks only for the tables it shows and for the names of what the numbers are limited to', async () => {
+  const asked = answers(() => aggregate({ rankings: { apps: [row('files')] } }));
+  open('/statistics/all?personId=person-1&status=error');
+  fireEvent.click(await screen.findByRole('tab', { name: 'Apps and tools' }));
+  expect(await screen.findByRole('table', { name: 'Apps' })).toBeInTheDocument();
+  expect(asked.map(({ searchParams }) => searchParams.getAll('rankings'))).toEqual([['people'], ['apps', 'tools', 'people']]);
+});
+
+it('says so while older days are still being added up', async () => {
+  let isPreparing: true | undefined = true;
+  answers(() => aggregate({ isPreparing }));
+  const { unmount } = open();
+  expect(await screen.findByText(/The numbers are right/)).toBeInTheDocument();
+  unmount();
+  isPreparing = undefined;
+  open();
+  await screen.findByRole('tab', { name: 'Overview' });
+  expect(screen.queryByText(/The numbers are right/)).not.toBeInTheDocument();
+});
+
 it('sorts by a column and keeps that in the address', async () => {
   const asked = answers(() => aggregate({ rankings: { models: [row('claude')] } }));
   open('/statistics/all?show=models');
@@ -109,11 +129,16 @@ it('lists single tool uses page by page and says from which day on there are any
   expect(await screen.findByText('files · Took too long')).toBeInTheDocument();
   expect(screen.getByText(/1.5 min · Sent: 1.5 kB/)).toBeInTheDocument();
   expect(screen.getByText(/^Single uses can be shown from Jul 28, 2026 on/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  const more = screen.getByRole('button', { name: 'Show more' });
+  fireEvent.click(more);
+  fireEvent.click(more);
+  expect(more).toHaveAttribute('aria-disabled', 'true');
+  expect(more).not.toHaveAttribute('disabled');
   expect(await screen.findByText('mail · Done')).toBeInTheDocument();
   expect(screen.getByText('files · Took too long')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
   expect(asked.at(-1)!.searchParams.get('flowId')).toBe('flow-1');
+  expect(asked.filter(address => address.searchParams.has('cursor'))).toHaveLength(1);
 });
 
 it('compares two versions as soon as both are chosen', async () => {

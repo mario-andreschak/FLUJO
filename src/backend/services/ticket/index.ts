@@ -82,7 +82,7 @@ export class TicketService {
   async listTickets(query: TicketQuery = {}, searchTexts = savedTexts): Promise<TicketPage> {
     const label = query.label?.toLocaleLowerCase();
     const search = query.search?.trim().toLocaleLowerCase();
-    const ids = [...await ticketMarks()]
+    const ids = [...await ticketMarks.known()]
       .filter(([, mark]) => (!query.status || mark.status === query.status) && (!label || mark.labels.some((own) => own.toLocaleLowerCase() === label)))
       .sort(([, left], [, right]) => right.createdAt - left.createdAt)
       .map(([id]) => id);
@@ -154,7 +154,7 @@ export class TicketService {
     if (!parsed.success) return { success: false, error: 'Ticket message or context is invalid.' };
     try {
       return await withTicketMutationLock(async (lock) => {
-        const known = [...await ticketMarks()].find(([, mark]) =>
+        const known = [...await ticketMarks.checked()].find(([, mark]) =>
           mark.conversationId === input.conversationId && mark.labels.includes(input.label));
         const existing = known && await this.getTicket(known[0]);
         if (!existing) return this.createUnderLock(lock, parsed.data, event);

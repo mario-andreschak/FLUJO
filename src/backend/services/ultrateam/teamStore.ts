@@ -153,7 +153,7 @@ export const ultrateamIndex = teams.index<UltrateamIndexEntry>((record) =>
 /** The saved teams of the current workspace, or only those `wanted` asks for; an unreadable one is skipped. */
 export async function listUltrateams(wanted: (team: UltrateamIndexEntry) => boolean = () => true): Promise<UltrateamRecord[]> {
   const records: UltrateamRecord[] = [];
-  for (const [teamId, team] of [...await ultrateamIndex()]) {
+  for (const [teamId, team] of [...await ultrateamIndex.checked()]) {
     const record = wanted(team) && await loadUltrateam(teamId).catch(() => null);
     if (record) records.push(record);
   }

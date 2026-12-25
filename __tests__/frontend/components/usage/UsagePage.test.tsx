@@ -8,6 +8,7 @@ jest.mock('next/navigation', () => jest.requireActual('../../navigationOfTheWind
 
 const realFetch = global.fetch;
 afterEach(() => {
+  jest.useRealTimers();
   global.fetch = realFetch;
 });
 
@@ -131,8 +132,6 @@ async function openAt(time: string) {
 }
 
 describe('while the page stays open', () => {
-  afterEach(() => jest.useRealTimers());
-
   it('asks for the numbers again only after something was counted', async () => {
     const { asked, stream, passTime } = await openAt('2026-06-10T12:00:00');
     await stream.quiet(60 * 60_000, passTime);
@@ -150,6 +149,7 @@ describe('while the page stays open', () => {
 });
 
 it('loses no row when one changes its place between two pages', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
   const stream = installChangeStream();
   let isLater = false;
   const line = (from: number) => ['Claude', 'GPT', 'Qwen', 'Llama'].slice(from, from + 2);
@@ -231,6 +231,27 @@ it('keeps the numbers it has when reading again fails, and tries again', async (
   isDown = false;
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument());
+});
+
+it('says so while older days are still being added up', async () => {
+  answers(() => usage({ isPreparing: true }));
+  open();
+  expect(await screen.findByText(/The numbers are right/)).toBeInTheDocument();
+});
+
+it('says why when reading takes very long', async () => {
+  jest.useFakeTimers();
+  try {
+    answers(() => new Promise(() => undefined));
+    open();
+    await act(() => jest.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByRole('progressbar', { name: 'Reading the numbers' })).toBeInTheDocument();
+    expect(screen.queryByText(/adding up older days/)).not.toBeInTheDocument();
+    await act(() => jest.advanceTimersByTimeAsync(4_000));
+    expect(screen.getByText(/adding up older days/)).toBeInTheDocument();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('says when days are counted in world time', async () => {

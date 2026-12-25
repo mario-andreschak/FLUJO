@@ -129,12 +129,8 @@ describePerf('semantic memory recall 50k performance (opt-in)', () => {
       // Persona creation initializes an empty memory index. The benchmark seeds
       // shards in bulk to keep fixture setup O(n), then exercises the production
       // missing-index recovery path to build the authoritative 50k index once.
-      const databaseDirectory = path.join(getWorkspaceDataDir(), 'db');
-      await Promise.all([
-        'persona-memories.index.json',
-        'persona-memories.generation.json',
-      ].map(file => fs.rm(path.join(databaseDirectory, file), { force: true })));
-      const memoryIndex = await getMemoryIndex();
+      await fs.rm(path.join(getWorkspaceDataDir(), 'db', 'indexes', 'persona-memories'), { recursive: true, force: true });
+      const memoryIndex = await getMemoryIndex(persona.id);
       expect(memoryIndex.collection).toBe(ENDURING_AGENT_COLLECTIONS.memoryItems);
       expect(memoryIndex.sourceCount).toBe(ITEM_COUNT);
       expect(memoryIndex.entries).toHaveLength(ITEM_COUNT);

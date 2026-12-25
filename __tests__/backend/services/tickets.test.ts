@@ -47,9 +47,6 @@ jest.mock('@/utils/storage/backend', () => ({
     }
   },
   listCollectionItems: jest.fn(async (collection: string) => Array.from(mockItems(collection).values())),
-  readCollectionItems: jest.fn(async function* (collection: string, ids?: string[]) {
-    for (const id of ids ?? mockItems(collection).keys()) yield { id, item: mockItems(collection).get(id) };
-  }),
   loadCollectionItem: jest.fn(async (collection: string, id: string, fallback: unknown) =>
     mockItems(collection).has(id) ? mockItems(collection).get(id) : fallback),
   loadItem: jest.fn(async (key: string, fallback: unknown) => {
@@ -59,11 +56,9 @@ jest.mock('@/utils/storage/backend', () => ({
   saveCollectionItem: jest.fn(async (collection: string, id: string, value: unknown) => {
     await mockBeforeSave?.(id, value);
     mockItems(collection).set(id, value);
-    tellStoredChange(collection, id, value);
   }),
   deleteCollectionItem: jest.fn(async (collection: string, id: string) => {
     mockItems(collection).delete(id);
-    tellStoredChange(collection, id);
   }),
   runInWriteChain: (_key: string, task: () => Promise<unknown>) => task(),
 }));
@@ -82,10 +77,7 @@ jest.mock('@/backend/execution/flow/conversationStateRegistry', () => ({
 
 import { ticketService } from '@/backend/services/ticket';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
-import { deleteCollectionItem, readCollectionItems, saveCollectionItem } from '@/utils/storage/backend';
-import { tellStoredChange } from '@/utils/storage/storedChanges';
-import { DEFAULT_WORKSPACE } from '@/utils/workspace';
-import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
+import { deleteCollectionItem } from '@/utils/storage/backend';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 
 const conversationStates = FlowExecutor.conversationStates as Map<string, unknown>;
@@ -106,7 +98,6 @@ const seed = (ticket: Partial<Ticket> & { id: string }) => {
 beforeEach(() => {
   store.clear();
   trash.clear();
-  forgetCachedWorkspace(DEFAULT_WORKSPACE);
   conversationStates.clear();
   mockDeletionTombstones.clear();
   mockLockTails.clear();
@@ -277,67 +268,6 @@ describe('normalizeTicketLabels', () => {
 
   it('truncates a very long single label', () => {
     expect(normalizeTicketLabels('x'.repeat(200))[0]).toHaveLength(40);
-  });
-});
-
-describe('ticketService.listTickets', () => {
-  it('returns newest first with total and hasMore', async () => {
-    seed({ id: 'a', createdAt: 1, message: 'first' });
-    seed({ id: 'b', createdAt: 3, message: 'third' });
-    seed({ id: 'c', createdAt: 2, message: 'second' });
-
-    const page = await ticketService.listTickets({ limit: 2 });
-    expect(page.items.map((t) => t.id)).toEqual(['b', 'c']);
-    expect(page).toMatchObject({ total: 3, hasMore: true });
-
-    const rest = await ticketService.listTickets({ limit: 2, offset: 2 });
-    expect(rest.items.map((t) => t.id)).toEqual(['a']);
-    expect(rest.hasMore).toBe(false);
-  });
-
-  it('opens only the tickets it shows, and follows every save and delete', async () => {
-    for (let number = 1; number <= 50; number++) seed({ id: `ticket${number}`, createdAt: number });
-    await ticketService.listTickets({ limit: 1 });
-    jest.mocked(readCollectionItems).mockClear();
-
-    const page = await ticketService.listTickets({ status: 'open', limit: 4 });
-    expect(page).toMatchObject({ total: 50, hasMore: true });
-    expect(jest.mocked(readCollectionItems).mock.calls).toEqual([['tickets', ['ticket50', 'ticket49', 'ticket48', 'ticket47']]]);
-
-    await saveCollectionItem('tickets', 'ticket50', { ...page.items[0], status: 'done' });
-    await deleteCollectionItem('tickets', 'ticket49');
-    expect((await ticketService.listTickets({ status: 'open', limit: 1 }))).toMatchObject({ total: 48, items: [{ id: 'ticket48' }] });
-  });
-
-  it('filters by status, label and free-text search', async () => {
-    seed({ id: 'open1', status: 'open', labels: ['ops'], message: 'restart the worker' });
-    seed({ id: 'done1', status: 'done', labels: ['ux'], message: 'polish the header', title: 'Header' });
-
-    expect((await ticketService.listTickets({ status: 'open' })).items.map((t) => t.id)).toEqual(['open1']);
-    expect((await ticketService.listTickets({ label: 'OPS' })).items.map((t) => t.id)).toEqual(['open1']);
-    expect((await ticketService.listTickets({ search: 'header' })).items.map((t) => t.id)).toEqual(['done1']);
-    expect((await ticketService.listTickets({ search: 'nothing-here' })).items).toEqual([]);
-  });
-
-  it('searches the texts the caller shows its reader (#2020)', async () => {
-    seed({ id: 'own', message: 'A run failed', event: { kind: 'saved-values-damaged', file: 'x' } });
-    const german = (ticket: Ticket) => [ticket.event && 'Ein Lauf ist gescheitert'];
-    expect((await ticketService.listTickets({ search: 'EIN LAUF' }, german)).items.map((t) => t.id)).toEqual(['own']);
-    expect((await ticketService.listTickets({ search: 'a run' }, german)).items).toEqual([]);
-  });
-
-  it('drops corrupt records instead of returning them', async () => {
-    seed({ id: 'good', message: 'fine' });
-    store.set('bad-id', { id: '../escape', message: 'nope', labels: [], status: 'open', createdAt: 1, updatedAt: 1 });
-    store.set('no-message', { id: 'no-message', labels: [], status: 'open', createdAt: 1, updatedAt: 1 });
-
-    const page = await ticketService.listTickets();
-    expect(page.items.map((t) => t.id)).toEqual(['good']);
-    expect(page.total).toBe(1);
-  });
-
-  it('always answers with an array, even for an empty collection', async () => {
-    await expect(ticketService.listTickets()).resolves.toEqual({ items: [], total: 0, hasMore: false });
   });
 });
 

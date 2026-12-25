@@ -5,6 +5,7 @@ import { createPersona, listPersonas } from '@/backend/services/enduringAgents/s
 import { createPersonaWorkItem, updatePersonaWorkItem } from '@/backend/services/enduringAgents/workItems';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { deleteCollectionItem } from '@/utils/storage/backend';
+import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import { runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from './fixtures/personaFactory';
 
@@ -62,6 +63,7 @@ it('opens the same files again however much finished work a Persona has', async 
       }
     };
     const filesOpened = async () => {
+      await saveIndexesNow();
       await listPersonaSummaries({ pageSize: 10 });
       const readFile = jest.spyOn(fs, 'readFile');
       const open = jest.spyOn(fs, 'open');

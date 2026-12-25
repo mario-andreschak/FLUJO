@@ -29,6 +29,7 @@ import {
   statisticsDir,
 } from './files';
 import { loadInstallationKey } from './installationKey';
+import { addUpFinishedMonths } from './months';
 import { knownStatisticsRun } from './runContext';
 
 const log = createLogger('backend/services/statistics');
@@ -201,8 +202,25 @@ export async function readStatisticsEvents(day: string): Promise<StatisticsEvent
   return events;
 }
 
-/** Part of the hourly clean-up of each workspace. */
-export const packStatistics = (): Promise<{ packed: number }> => packFinishedDays(statisticsDir());
+const packing = new Map<string, Promise<{ packed: number }>>();
+
+/** Part of the hourly clean-up of each workspace. The first one after an update can take longer than an hour. */
+export function packStatistics(): Promise<{ packed: number }> {
+  const directory = statisticsDir();
+  const workspace = getCurrentWorkspace();
+  let running = packing.get(directory);
+  if (!running) {
+    running = packFinishedDays(directory)
+      .then(async (result) => {
+        // An open page asks again and answers faster now.
+        if (await addUpFinishedMonths(directory)) tellChange('usage', workspace);
+        return result;
+      })
+      .finally(() => packing.delete(directory));
+    packing.set(directory, running);
+  }
+  return running;
+}
 
 /** Stable installation-local grouping. Neither the credential nor HMAC key is serialized. */
 export async function credentialFingerprint(credential: string | undefined | null): Promise<string | undefined> {

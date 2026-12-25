@@ -1,7 +1,8 @@
 /**
- * A question with filters is answered from the columns of each finished day.
- * On any history and for any filters the answer is the one that comes from
- * reading every single run, which is what happens while a day has no columns.
+ * A question is answered from the totals of finished months, or from the
+ * columns of finished days. On any history and for any filters the answer is
+ * the one that comes from reading every single run, which is what happens
+ * while those files are not there.
  */
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -14,14 +15,17 @@ import {
   statisticsRanking,
 } from '@/backend/services/statistics/aggregation';
 import { statisticsDetails } from '@/backend/services/statistics/details';
-import type { StatisticsFilters } from '@/shared/types/statistics';
+import type { StatisticsDateRange, StatisticsFilters } from '@/shared/types/statistics';
 
 type Input = Parameters<typeof createStatisticsEvent>[0];
 
 const DAYS = 4;
-const FIRST = Date.UTC(2026, 6, 10);
+/** Two days before the end of a month. */
+const FIRST = Date.UTC(2026, 6, 30);
 const KEYS = ['a', 'b'].map(letter => `cred_${letter.repeat(22)}`);
-const RANGE = { from: '2026-07-10', to: '2026-07-13' };
+const RANGES = [
+  { from: '2026-07-01', to: '2026-08-31' }, { from: '2026-07-01', to: '2026-07-31' }, { from: '2026-07-31', to: '2026-08-31' }, { from: '2026-07-30', to: '2026-08-02' },
+];
 
 const id = (name: string) => fc.integer({ min: 1, max: 3 }).map(number => `${name}-${number}`);
 const item = (name: string) => id(name).map(value => ({ id: value, name: value.toUpperCase() }));
@@ -113,19 +117,24 @@ const FILTERS: { [Key in keyof Required<StatisticsFilters>]: fc.Arbitrary<unknow
   statuses: some('completed', 'error', 'capped', 'paused', 'skipped'), subflowModes: some('inline', 'detached'),
   cacheOutcomes: some('hit', 'miss', 'mixed', 'unknown'), contentCategories: some('json', 'text'),
 };
-const filters = fc.subarray(Object.keys(FILTERS) as Array<keyof typeof FILTERS>, { minLength: 1, maxLength: 3 })
+const one = <Key extends keyof typeof FILTERS>(key: Key, name: string) => id(name).map((value): StatisticsFilters => ({ [key]: [value] }));
+const single = fc.oneof(
+  one('modelIds', 'ai'), one('flowIds', 'agent'), one('appIds', 'app'), one('personIds', 'person'), one('conversationIds', 'chat'),
+  fc.constant<StatisticsFilters>({ machineIds: ['this'] }),
+);
+const several = fc.subarray(Object.keys(FILTERS) as Array<keyof typeof FILTERS>, { minLength: 1, maxLength: 3 })
   .chain(keys => fc.record(Object.fromEntries(keys.map(key => [key, FILTERS[key]])))) as fc.Arbitrary<StatisticsFilters>;
 
-it('answers filtered questions from columns exactly as from every single run', async () => {
+it('answers from months and from days exactly as from every single run', async () => {
   const parent = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-filtered-'));
   const previous = _setStatisticsDirForTests(undefined);
   const roomy = { blocks: 10, bsize: 1, bavail: 10 } as Awaited<ReturnType<typeof fs.statfs>>;
   const disk = jest.spyOn(fs, 'statfs').mockResolvedValue(roomy);
   let round = 0;
-  const answers = async (questions: readonly StatisticsFilters[], timeZone?: string) => Promise.all(questions.map(async (asked) => {
-    const request = { range: RANGE, filters: asked, timeZone };
+  const answers = async (range: StatisticsDateRange, questions: readonly StatisticsFilters[], timeZone?: string) => Promise.all(questions.map(async (asked) => {
+    const request = { range, filters: asked, timeZone };
     return {
-      all: await aggregateStatistics(request),
+      all: { ...await aggregateStatistics(request), isPreparing: undefined },
       chats: await statisticsRanking({ ...request, dimension: 'chats' }),
       runs: await statisticsDetails({ ...request, kind: 'runs', limit: 3 }),
       tools: await statisticsDetails({ ...request, kind: 'tools' }),
@@ -133,8 +142,8 @@ it('answers filtered questions from columns exactly as from every single run', a
   }));
   try {
     await fc.assert(fc.asyncProperty(
-      history, fc.array(filters, { minLength: 1, maxLength: 5 }), fc.constantFrom(undefined, 'America/Bogota'),
-      async (past, questions, timeZone) => {
+      history, fc.array(fc.oneof(single, several), { minLength: 1, maxLength: 5 }), fc.constantFrom(...RANGES), fc.constantFrom(undefined, 'America/Bogota'),
+      async (past, questions, range, timeZone) => {
         const folder = path.join(parent, `${round += 1}`);
         await fs.mkdir(folder);
         _setStatisticsDirForTests(folder);
@@ -143,11 +152,15 @@ it('answers filtered questions from columns exactly as from every single run', a
         }
         await packStatistics();
         _clearStatisticsAggregateCacheForTests();
-        const fromColumns = await answers([...questions, {}], timeZone);
+        const fromMonths = await answers(range, [...questions, {}], timeZone);
+        await fs.rm(path.join(folder, 'months'), { recursive: true });
+        _clearStatisticsAggregateCacheForTests();
+        const fromColumns = await answers(range, [...questions, {}], timeZone);
+        expect(fromMonths).toEqual(fromColumns);
         await fs.rm(path.join(folder, 'columns'), { recursive: true });
         _clearStatisticsAggregateCacheForTests();
         const everything = { sources: ['chat', 'schedule', 'subflow'] } satisfies StatisticsFilters;
-        const fromRuns = await answers([...questions, everything], timeZone);
+        const fromRuns = await answers(range, [...questions, everything], timeZone);
         for (const { all, runs, tools } of [fromColumns.at(-1)!, fromRuns.at(-1)!]) for (const answer of [all, runs, tools]) answer.filters = {};
         expect(fromColumns).toEqual(fromRuns);
       },

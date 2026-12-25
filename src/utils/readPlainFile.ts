@@ -14,12 +14,6 @@ export class PlainFileReadError extends Error {
   }
 }
 
-/** A save puts another file in the place of this one, so a read can meet the old one at one look and the new one at the next. */
-export function replacedWhileRead(error: unknown): boolean {
-  return error instanceof PlainFileReadError && (error.code === 'FILE_CHANGED' || (error.code === 'UNSAFE_FILE'
-    && (error.detail?.startsWith('expected:') === true || error.detail?.startsWith('descriptor-path:') === true)));
-}
-
 function identityDetail(first: BigIntStats, second: BigIntStats): IdentityField | undefined {
   for (const field of ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'mode', 'uid', 'gid', 'nlink'] as const) {
     if (first[field] !== second[field]) return field;

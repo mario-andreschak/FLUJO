@@ -6,16 +6,20 @@ import { ticketService } from '@/backend/services/ticket';
 import { CreateTicketInputSchema } from '@/backend/services/ticket/schema';
 import { json } from './_helpers';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
-import { resolveLocale, translate, type SupportedLocale, type Translator } from '@/frontend/i18n';
+import type { Translator } from '@/frontend/i18n';
+import { resolveLocale, type SupportedLocale } from '@/frontend/i18n/locales';
 import { ticketLabelText, ticketText } from '@/frontend/utils/ticketText';
 import type { Ticket } from '@/shared/types/ticket';
 
 /** What the ticket card shows in this language. */
-const shownTexts = (locale: SupportedLocale) => (ticket: Ticket) => {
+async function shownTexts(locale: SupportedLocale) {
+  const { translate } = await import('@/frontend/i18n');
   const t: Translator = (key, values) => translate(locale, key, values);
-  const { title, message } = ticketText(ticket, t);
-  return [title, message, ...ticket.labels.map((label) => ticketLabelText(ticket, label, t))];
-};
+  return (ticket: Ticket) => {
+    const { title, message } = ticketText(ticket, t);
+    return [title, message, ...ticket.labels.map((label) => ticketLabelText(ticket, label, t))];
+  };
+}
 
 async function GET_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;
@@ -28,13 +32,14 @@ async function GET_handler(request: NextRequest) {
   const status = searchParams.get('status');
   const limit = Number(searchParams.get('limit') ?? 20);
   const offset = Number(searchParams.get('offset') ?? 0);
+  const search = searchParams.get('search');
   const locale = resolveLocale(searchParams.get('locale'));
   return json(await ticketService.listTickets({
     ...(status === 'open' || status === 'done' ? { status } : {}),
     ...(searchParams.get('label') ? { label: searchParams.get('label')! } : {}),
-    ...(searchParams.get('search') ? { search: searchParams.get('search')! } : {}),
+    ...(search ? { search } : {}),
     limit: Number.isFinite(limit) ? limit : 20, offset: Number.isFinite(offset) ? offset : 0,
-  }, locale ? shownTexts(locale) : undefined));
+  }, search && locale ? await shownTexts(locale) : undefined));
 }
 
 async function POST_handler(request: NextRequest) {

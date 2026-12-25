@@ -9,7 +9,6 @@ jest.mock('node:zlib', () => {
 
 import { execFileSync } from 'child_process';
 import { promises as fs } from 'fs';
-import os from 'os';
 import path from 'path';
 import { z } from 'zod';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -17,6 +16,7 @@ import { freezeFinishedMessage } from '@/backend/execution/flow/conversationMess
 import { withWorkspaceRecoveryCapture, workspaceMutationStatus } from '@/backend/services/workspace/workspaceMutationGate';
 import { frameAt, type Frame } from '@/backend/execution/flow/modelTurnFrames';
 import { getCurrentWorkspace, normalizeWorkspaceName } from '@/utils/workspace';
+import { placeForLargeFiles } from '../helpers/placeForLargeFiles';
 import { waitUntil } from '../helpers/waitFor';
 import { formerRequest, withPlainMedia, writeFormerTurn } from './fixtures/formerModelTurnArchive';
 import {
@@ -50,22 +50,25 @@ const wireOf = (messages: readonly FlujoChatMessage[]) => messages.map(({ role, 
 describe('modelTurnArchive', () => {
   let tempDir: string;
   let previousDir: string | undefined;
+  const dataDir = process.env.FLUJO_DATA_DIR;
 
   beforeEach(async () => {
-    tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-model-turn-'));
+    tempDir = await fs.mkdtemp(path.join(await placeForLargeFiles(500 * 1024 * 1024), 'flujo-model-turn-'));
     previousDir = _setModelTurnArchiveDirForTests(tempDir);
+    process.env.FLUJO_DATA_DIR = path.join(tempDir, 'flujo-data');
   });
 
   afterEach(async () => {
     jest.restoreAllMocks();
     _setModelTurnArchiveDirForTests(previousDir);
+    process.env.FLUJO_DATA_DIR = dataDir;
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
-  const requestOf = (messages: readonly FlujoChatMessage[], conversationId = 'chat') => ({
+  const requestOf = (messages: readonly FlujoChatMessage[], conversationId = 'chat', wire = wireOf(messages)) => ({
     conversationId, nodeId: 'model_node', modelId: 'model_test', modelName: 'Test model',
     adapter: 'openai', operation: 'create', attempt: 1,
-    canonicalMessages: messages, genericWire: wireOf(messages), sdkRequest: { model: 'test', messages: wireOf(messages) },
+    canonicalMessages: messages, genericWire: wire, sdkRequest: { model: 'test', messages: wire },
   });
   const bytesOf = async (conversationId = 'chat') => {
     let size = 0;
@@ -79,20 +82,19 @@ describe('modelTurnArchive', () => {
 
   it('writes only what is new while a chat grows to 100,000 messages in 1,000 answers', async () => {
     const answers = 1_000, messagesAnAnswer = 100, window = 200;
-    const messages: FlujoChatMessage[] = [], sizes: number[] = [];
+    const messages: FlujoChatMessage[] = [], sizes = new Map<number, number>();
     let first = '', last = '';
-    for (let answer = 0; answer < answers; answer++) {
+    for (let answer = 1; answer <= answers; answer++) {
       for (let count = 0; count < messagesAnAnswer; count++) messages.push(message(messages.length));
-      const wire = wireOf(messages.slice(-window));
-      const { id } = await archiveModelDispatch({ ...requestOf(messages), genericWire: wire, sdkRequest: { model: 'test', messages: wire } });
+      const { id } = await archiveModelDispatch(requestOf(messages, 'chat', wireOf(messages.slice(-window))));
       first ||= id;
       last = id;
-      sizes.push(await bytesOf());
+      if (answer % 100 === 0) sizes.set(answer, await bytesOf());
     }
-    const grownIn = (from: number, to: number) => sizes[to - 1] - sizes[from];
+    const grownIn = (from: number, to: number) => sizes.get(to)! - sizes.get(from)!;
     expect(grownIn(900, 1_000) / grownIn(100, 200)).toBeLessThan(1.5);
     // Every message is kept as it is in the chat and as it was sent, and both together fit into what the messages are.
-    expect(sizes.at(-1)!).toBeLessThan(JSON.stringify(messages).length);
+    expect(sizes.get(answers)!).toBeLessThan(JSON.stringify(messages).length);
     expect((await readModelTurnSnapshot('chat', last))!.canonicalMessages).toEqual(messages);
     expect((await readModelTurnSnapshot('chat', first))!.canonicalMessages).toEqual(messages.slice(0, messagesAnAnswer));
   }, 300_000);
@@ -147,7 +149,7 @@ describe('modelTurnArchive', () => {
   it('keeps what came after a write that a power cut ended, and what is said again', async () => {
     const said = [message(0), message(1, 3_000)], log = path.join(tempDir, 'chat', 'turns.log');
     await archiveModelDispatch(requestOf([message(9)]));
-    const { size } = await fs.stat(log);
+    const { length: size } = await fs.readFile(log);
     await archiveModelDispatch(requestOf(said));
     const bytes = await fs.readFile(log);
     bytes.fill(0, (frameAt(bytes, size) as Frame).textsAt);

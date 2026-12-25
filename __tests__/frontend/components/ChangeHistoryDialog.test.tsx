@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import ChangeHistoryDialog from '@/frontend/components/shared/sharedEditing/ChangeHistoryDialog';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { translate } from '@/frontend/i18n/core';
-import { catalogs } from '@/frontend/i18n/messages';
+import { catalogs } from '../../helpers/catalogs';
 import { SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
 
 const mockRestore = jest.fn();

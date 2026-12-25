@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  FOLDER_UNKNOWN, HOST_INSTANCE_VARIABLES, dataFolderVerdict, defaultDriveHome, evidencePath, instanceEnv, isAlive, servesFromDataDir, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, startupProblem, startupStillFailing, stateFileFor, stopPlan, validateSteps, waitForExit,
+  FOLDER_UNKNOWN, HOST_INSTANCE_VARIABLES, dataFolderVerdict, defaultDriveHome, evidencePath, instanceEnv, isAlive, servesFromDataDir, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, runStep, startupProblem, startupStillFailing, stateFileFor, stopPlan, validateSteps, waitForExit,
 } from './flujo-drive.mjs';
 import {
   MEMORY_SHARE, buildFreshness, buildInProgress, distDir, fileStat, inputFingerprint, memoryReport, parseCimProcesses, parsePs, processTreeBytes, recordBuild, withBuildLock,
@@ -438,4 +438,11 @@ test('warm says it is not needed for an instance running the production build (#
   } finally {
     rmSync(sandbox, { recursive: true, force: true });
   }
+});
+
+test('a visit to an address FLUJO has no page for fails instead of looking at the "not found" page', async () => {
+  const visited = [];
+  const page = { goto: async (url) => { visited.push(url); return { status: () => 404 }; } };
+  await assert.rejects(runStep(page, { do: 'goto', route: '/chat/old' }, 'http://127.0.0.1:9/', () => {}), /no page at \/chat\/old \(404\)/);
+  assert.deepEqual(visited, ['http://127.0.0.1:9/chat/old']);
 });

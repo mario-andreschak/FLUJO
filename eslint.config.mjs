@@ -116,6 +116,7 @@ export default defineConfig([
       'flujo/disable-needs-reason': 'error',
       'flujo/no-double-cast': 'error',
       'flujo/no-node-vm': 'error',
+      'flujo/no-server-actions': 'error',
       'flujo/no-sync-child-process': 'error',
       'flujo/no-sync-fs': 'error',
       'flujo/no-unbounded-child-wait': 'error',
@@ -141,6 +142,19 @@ export default defineConfig([
       'react-hooks/static-components': 'error',
       'react-hooks/use-memo': 'error',
       'react-hooks/error-boundaries': 'error',
+    },
+  },
+  {
+    // Holding the texts of all languages is what made the first look at the tickets stop everything (#2119).
+    files: ['src/backend/**/*.ts', 'src/app/{api,v1}/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': ['error', {
+        paths: [{
+          name: '@/frontend/i18n',
+          allowTypeImports: true,
+          message: "FLUJO's texts in all languages hold the server up while they load. Load them where a text is needed, with `await import('@/frontend/i18n')`; the languages alone are in '@/frontend/i18n/locales'.",
+        }],
+      }],
     },
   },
   {

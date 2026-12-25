@@ -9,7 +9,7 @@ import { ItemRow, LongList, MoreMenu, QuietButton, Section } from '@/frontend/co
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { DeletedSummary } from '@/shared/types/trash';
 import type { PackageToInstall } from './FindPackages';
-import { readInstalled, readUpdates, uninstall, type InstalledPackage } from './installedPackages';
+import { readInstalled, readUpdates, uninstall, type InstalledPackage } from './packageRequests';
 
 /** Packages that are here already: what they brought, a newer version, and taking them away. */
 export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDeleted }: {

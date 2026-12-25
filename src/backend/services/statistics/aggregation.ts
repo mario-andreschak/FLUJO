@@ -20,8 +20,9 @@ import {
   type StatisticsSummary,
 } from '@/shared/types/statistics';
 import { clipRun, SLOT_MS, type DayRecords } from './dayRecords';
-import { dayRecords, readWholeDay } from './days';
-import { dayName, dayNumber, listDays, statisticsDir, utcToday, type DayFiles } from './files';
+import { dayRecords, isRoomy, readWholeDay, type ReadDays } from './days';
+import { dayName, dayNumber, listDays, monthOf, monthStamps, statisticsDir, utcToday, type DayFiles } from './files';
+import { isSaved, readMonth } from './months';
 import { describedRows, foundRows } from './names';
 import { emptyTotals, numbersOf, round, sortValue, summaryOf } from './numbers';
 import { RangeTotals, type TotalsRow } from './rangeTotals';
@@ -47,7 +48,7 @@ const BEFORE_FLUJO = '2025-01-01';
 export const STATISTICS_MIN_COMPARISON_SAMPLES = 10;
 
 /** Finished days added up for a question asked again a moment later; today is added to it live. */
-const finishedTotals = new Map<string, { createdAt: number; totals: RangeTotals }>();
+const finishedTotals = new Map<string, { createdAt: number; totals: RangeTotals; isPreparing: boolean }>();
 
 export function _clearStatisticsAggregateCacheForTests(): void {
   finishedTotals.clear();
@@ -91,21 +92,42 @@ export async function openRange(
   return { directory, local, days, known: all, firstDay: all[0]?.day ?? null };
 }
 
-async function readDay(directory: string, day: RangeDay, filters: StatisticsFilters): Promise<(totals: RangeTotals) => void> {
+async function readDay(directory: string, day: RangeDay, filters: StatisticsFilters): Promise<ReadDays> {
   if (day.whole) return readWholeDay(directory, day.files, filters);
   const records = cutToRange(await dayRecords(directory, day.files, { filters }), day);
-  return totals => totals.addRuns(day.files.day, records);
+  return { isReady: true, add: totals => totals.addRuns(day.files.day, records) };
 }
 
-/** Days are read a few at a time and added up in their order; other work gets its turn after each. */
-async function addDays(directory: string, days: readonly RangeDay[], filters: StatisticsFilters, totals: RangeTotals): Promise<void> {
-  for (let first = 0; first < days.length; first += DAYS_AT_ONCE) {
-    const some = days.slice(first, first + DAYS_AT_ONCE);
-    for (const add of await Promise.all(some.map(day => readDay(directory, day, filters)))) {
-      add(totals);
-      await setImmediate();
+/** Finished months that belong to a range as a whole come added up; other days are read a few at a time. */
+async function* readDays(
+  { directory, known }: Range, days: readonly RangeDay[], filters: StatisticsFilters, totals: RangeTotals,
+): AsyncGenerator<ReadDays> {
+  const thisMonth = monthOf(utcToday());
+  // Its totals are made by the next hourly clean-up, and so few days need none.
+  const lastMonth = monthOf(dayName(dayNumber(`${thisMonth}-01`) - 1));
+  const daysKnown = Map.groupBy(known, ({ day }) => monthOf(day));
+  for (const [month, some] of Map.groupBy(days, ({ files }) => monthOf(files.day))) {
+    const isWhole = month < thisMonth && some.length === daysKnown.get(month)!.length && some.every(({ whole }) => whole);
+    if (isWhole && isSaved(filters, totals)) {
+      const add = await readMonth(directory, some.map(({ files }) => files), filters);
+      yield { add: add ?? (() => undefined), isReady: add !== undefined || month === lastMonth };
+      if (add) continue;
+    }
+    for (let first = 0; first < some.length; first += DAYS_AT_ONCE) {
+      yield* await Promise.all(some.slice(first, first + DAYS_AT_ONCE).map(day => readDay(directory, day, filters)));
     }
   }
+}
+
+/** Adds days up in their order; other work gets its turn after each. False while some of them still wait for the clean-up. */
+async function addDays(range: Range, days: readonly RangeDay[], filters: StatisticsFilters, totals: RangeTotals): Promise<boolean> {
+  let areReady = true;
+  for await (const { add, isReady } of readDays(range, days, filters, totals)) {
+    add(totals);
+    areReady &&= isReady;
+    await setImmediate();
+  }
+  return areReady;
 }
 
 /** What a day holds inside the range; the first and last day of a time zone are only parts of UTC days. */
@@ -117,11 +139,15 @@ export function cutToRange(records: DayRecords, { from, to, whole }: RangeDay): 
   };
 }
 
-/** Adds up a range. Only today is read again when the same range is asked for once more. */
+/**
+ * Adds up a range. Only today is read again when the same range is asked for
+ * once more. `isPreparing` says that the clean-up is still adding up some of
+ * the days: the numbers are right, but they took longer than they will.
+ */
 export async function totalsOf(
   request: Pick<StatisticsAggregateRequest, 'range' | 'timeZone' | 'filters'>,
   wanted: readonly StatisticsDimension[],
-): Promise<Range & { totals: RangeTotals }> {
+): Promise<Range & { totals: RangeTotals; isPreparing: boolean }> {
   const opened = await openRange(request);
   const { directory, local, days } = opened;
   const filters = canonicalFilters(request.filters);
@@ -133,18 +159,19 @@ export async function totalsOf(
   for (const [key, { createdAt }] of finishedTotals) if (now - createdAt > CACHE_TTL_MS) finishedTotals.delete(key);
   const key = JSON.stringify([directory, local.from, local.to, request.timeZone, filters, wanted, finished.map(({ files }) => [
     files.day, files.recordStamp, files.runsStamp,
-  ])]);
+  ]), await monthStamps(directory)]);
   let known = finishedTotals.get(key);
   if (!known) {
-    known = { createdAt: now, totals: sums() };
-    await addDays(directory, finished, filters, known.totals);
+    const finishedSums = sums();
+    const isPreparing = !await addDays(opened, finished, filters, finishedSums) && await isRoomy();
+    known = { createdAt: now, totals: finishedSums, isPreparing };
     while (finishedTotals.size >= CACHE_MAX_ENTRIES) finishedTotals.delete(finishedTotals.keys().next().value!);
     finishedTotals.set(key, known);
   }
   const totals = sums();
   totals.addTotals(known.totals);
-  await addDays(directory, days.slice(finished.length), filters, totals);
-  return { ...opened, totals: totals.settle() };
+  await addDays(opened, days.slice(finished.length), filters, totals);
+  return { ...opened, totals: await totals.settle(), isPreparing: known.isPreparing };
 }
 
 /** One entry per day of the range, also for days on which nothing happened. */
@@ -204,7 +231,8 @@ const FIRST_ROWS = STATISTICS_DIMENSIONS.filter(
  */
 export async function aggregateStatistics(request: StatisticsAggregateRequest): Promise<StatisticsAggregateResponse> {
   assertRequest(request);
-  const range = await totalsOf(request, FIRST_ROWS);
+  const wanted = request.rankings ?? FIRST_ROWS;
+  const range = await totalsOf(request, wanted);
   const pages = await Promise.all(FIRST_ROWS.map(async (dimension) => {
     const { rows, nextCursor } = rankingPage(range.totals.rows(dimension), dimension, request);
     return [dimension, { rows: await describedRows(dimension, rows), nextCursor }] as const;
@@ -216,6 +244,7 @@ export async function aggregateStatistics(request: StatisticsAggregateRequest): 
     filters: canonicalFilters(request.filters),
     ...(request.sort ? { sort: { ...request.sort } } : {}),
     firstDay: range.firstDay,
+    ...(range.isPreparing ? { isPreparing: true } : {}),
     summary: summaryOf(range.totals.total),
     daily: dailyOf(range),
     rankings: Object.fromEntries(pages.map(([dimension, { rows }]) => [dimension, rows])) as StatisticsRankings,

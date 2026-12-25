@@ -135,7 +135,7 @@ class SelectionReporter {
   getLastError() { return this.error; }
 }
 
-function main() {
+async function main() {
   let dependencies;
   try {
     assertSupportedTestRuntime();
@@ -154,7 +154,10 @@ function main() {
     process.exitCode = 1;
     return;
   }
+  const { serverNodeArgs } = await import('./launch-next.mjs');
   const child = spawn(process.execPath, [
+    // Tests keep async context the way the FLUJO server does; Jest hands these arguments on to its workers.
+    ...serverNodeArgs(),
     dependencies.jestBin,
     ...selection.args,
   ], {
@@ -212,4 +215,4 @@ Object.assign(module.exports, {
   assertTestExecution,
 });
 
-if (require.main === module) main();
+if (require.main === module) void main();

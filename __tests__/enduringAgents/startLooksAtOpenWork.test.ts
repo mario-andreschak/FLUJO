@@ -52,7 +52,7 @@ async function recordsOpenedBy(task: () => Promise<unknown>): Promise<string[]> 
   try {
     await task();
     return spies.flatMap((spy) => spy.mock.calls.map(([file]) => String(file).replace(/\\/g, '/')))
-      .filter((file) => RECORDS.some((collection) => file.includes(`/${collection}/`)));
+      .filter((file) => RECORDS.some((collection) => file.includes(`/db/${collection}/`)));
   } finally {
     spies.forEach((spy) => spy.mockRestore());
   }

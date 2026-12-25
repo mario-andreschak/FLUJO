@@ -201,6 +201,7 @@ import {
   type MemoryMaintenancePlan,
   type MemoryMaintenanceResult,
 } from './memoryMaintenance';
+import { dispatchesOfUpkeep, dispatchesWhere } from './dispatchIndex';
 import { conversationOfDispatch, upkeepOfConversation } from './memoryUpkeepReading';
 import { getPersonaRuntimeClock, type PersonaRuntimeTimer } from './runtimeClock';
 import {
@@ -775,10 +776,14 @@ async function loadDispatchRecord(
   });
 }
 
-async function listDispatchRecords(workspaceId: string): Promise<PersonaFlowDispatchRecord[]> {
+async function listDispatchRecords(
+  workspaceId: string,
+  concerns: () => Promise<((id: string) => boolean) | undefined>,
+): Promise<PersonaFlowDispatchRecord[]> {
   return runWithWorkspace(workspaceId, async () => {
     const entries = await listCollectionItemEntriesStrict<unknown>(
       ENDURING_AGENT_COLLECTIONS.flowDispatches,
+      await concerns(),
     );
     return entries
       .map(({ id, item }) => parseDispatchRecord(id, item, workspaceId))
@@ -1103,9 +1108,12 @@ export class PersonaFlowDispatcher {
     return loadDispatchRecord(this.workspaceId, dispatchId);
   }
 
-  async list(personaId?: string): Promise<PersonaFlowDispatchRecord[]> {
+  /** `isWanted` leaves out dispatches unopened, so what comes back may still hold others than the wanted ones. */
+  async list(personaId?: string, isWanted: Parameters<typeof dispatchesWhere>[0] = () => true): Promise<PersonaFlowDispatchRecord[]> {
     if (personaId !== undefined) EnduringAgentIdSchema.parse(personaId);
-    const records = await listDispatchRecords(this.workspaceId);
+    const records = await listDispatchRecords(this.workspaceId, () => dispatchesWhere(
+      (facts) => (personaId === undefined || facts.personaId === personaId) && isWanted(facts),
+    ));
     return personaId === undefined
       ? records
       : records.filter((record) => record.personaId === personaId);
@@ -1127,7 +1135,7 @@ export class PersonaFlowDispatcher {
     identity: PersonaFlowDispatchIdentity,
   ): Promise<PersonaFlowDispatchRecord> {
     this.validateIdentity(identity);
-    const candidates = (await this.list(identity.personaId)).filter((record) => (
+    const candidates = (await this.list(identity.personaId, ({ activityId = identity.activityId }) => activityId === identity.activityId)).filter((record) => (
       record.activityId === identity.activityId
       // Steered/coalesced envelopes reference somebody else's Activity and are
       // deliveries, never owners of that conversation lifecycle.
@@ -1379,7 +1387,7 @@ export class PersonaFlowDispatcher {
     EnduringAgentIdSchema.parse(input.workItemId);
     z.enum(PERSONA_PRIORITIES).parse(input.priority);
     return this.inWorkspace(() => withPersonaRuntimeLock(input.personaId, async (lock) => {
-      const matching = (await this.list(input.personaId)).filter((record) => (
+      const matching = (await this.list(input.personaId, ({ state }) => state === 'open')).filter((record) => (
         !isTerminalDispatch(record.state)
         && record.admission.kind === 'assignment'
         && record.admission.source.kind === 'assignment'
@@ -1418,7 +1426,7 @@ export class PersonaFlowDispatcher {
     EnduringAgentIdSchema.parse(input.workItemId);
     z.enum(['earlier', 'later']).parse(input.direction);
     return this.inWorkspace(() => withPersonaRuntimeLock(input.personaId, async (lock) => {
-      const matching = (await this.list(input.personaId))
+      const matching = (await this.list(input.personaId, ({ state }) => state === 'open'))
         .filter((record) => (
           record.state === 'queued'
           && record.admission.kind === 'assignment'
@@ -2471,7 +2479,9 @@ export class PersonaFlowDispatcher {
     const candidateLimit = after.memoryCandidateLimit ?? 0;
     if (candidateLimit === 0) return null;
     // One run reads a chat at a time. When it ends, it asks here again for what is still unread.
-    const upkeep = conversationId ? upkeepOfConversation(conversationId, await this.list(after.personaId)) : undefined;
+    const upkeep = conversationId ? upkeepOfConversation(conversationId, await listDispatchRecords(
+      this.workspaceId, () => dispatchesOfUpkeep(after.personaId, conversationId),
+    )) : undefined;
     if (upkeep?.underWay || (failed && upkeep?.lastFailure?.id !== after.id)) return null;
     const pause = failed && upkeep!.tryAgainAt > runtimeClock.now();
     if (pause && !upkeep!.progress.passOver) return later(upkeep!.tryAgainAt);
@@ -3853,9 +3863,9 @@ export function getPersonaFlowDispatch(
 }
 
 export function listPersonaFlowDispatches(
-  personaId?: string,
+  ...which: Parameters<PersonaFlowDispatcher['list']>
 ): Promise<PersonaFlowDispatchRecord[]> {
-  return currentDispatcher().list(personaId);
+  return currentDispatcher().list(...which);
 }
 
 export function findPersonaFlowDispatchByAttribution(

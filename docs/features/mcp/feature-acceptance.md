@@ -65,8 +65,8 @@ node scripts/run-local-jest.cjs --selectProjects jsdom --runInBand --runTestsByP
 
 ## Checked automatically on every broad run (#572)
 
-The `First-use journey` job of `.github/workflows/verify-full.yml` builds FLUJO
-with `npm run build`, starts that production build on a fresh data folder with
+The `First-use journey` job of `.github/workflows/verify-full.yml` takes the
+production build of the same run, starts it on a fresh data folder with
 the memory capped at 4 GB, and walks the newcomer path with
 `npm run journey:first-use` on a desktop and a phone screen: connect and test an
 AI, inspect and test an app's tool, build an agent on its page, run it
@@ -78,7 +78,7 @@ stand-in AI answers, so no account or key is needed.
 | --- | --- |
 | A newcomer finishes a model-plus-app agent run within 15 minutes, without coding or coaching | The journey uses only what a newcomer sees (labels and buttons, no code) and fails when the path takes longer than 15 minutes on the production build. |
 | Record where people drop off | `report.json` per screen size records the seconds for each stage, the stage where a run stopped and every error on the page; the job keeps it with a screenshot and an accessibility snapshot per stage, also after a failure. |
-| On the built candidate, complex forms stay stable and all 128 tools of a big app are reachable | The same job connects the 128-tool fixture through the screens over Streamable HTTP and SSE on that production build (`playwright.features-first-use.config.mjs`, desktop and 360px), reaches the last tool by keyboard, fills its form and runs one test with no page errors. The tool tester check (`playwright.features.config.mjs`) then keeps unfinished form input, the result and the embedded app through slow and failed refreshes, shows the "Using cached tools" warning, and renders the tool selector in all seven languages. An app whose tool pages loop now fails discovery instead of showing a shortened list (`__tests__/mcp/toolDiscoveryModernSdk.test.ts`). |
+| On the built candidate, complex forms stay stable and all 128 tools of a big app are reachable | The same job connects the 128-tool fixture through the screens over Streamable HTTP and SSE on that production build (`playwright.features-first-use.config.mjs`, desktop and 360px), reaches the last tool by keyboard, fills its form and runs one test with no page errors. The tool tester check (`playwright.features.config.mjs`, in the `Browser checks` jobs on the same build) keeps unfinished form input, the result and the embedded app through slow and failed refreshes, shows the "Using cached tools" warning, and renders the tool selector in all seven languages. An app whose tool pages loop now fails discovery instead of showing a shortened list (`__tests__/mcp/toolDiscoveryModernSdk.test.ts`). |
 | Saved settings, forms and history survive an upgrade | `Back up, restart, upgrade and restore the installed npm package` in the same workflow upgrades the last published package to the candidate (`scripts/packaged-acceptance.mjs`). |
 | A documented provider/transport/API smoke matrix | The table at the top of this page; the journey covers `/v1` and the MCP proxy on every run. |
 

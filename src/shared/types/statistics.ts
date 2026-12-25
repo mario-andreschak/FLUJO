@@ -727,6 +727,8 @@ export interface StatisticsAggregateRequest {
   timeZone?: string;
   filters?: StatisticsFilters;
   sort?: StatisticsSort;
+  /** The rankings that are needed; every one without it. The fewer, the faster on a large history. */
+  rankings?: ReadonlyArray<keyof StatisticsRankings>;
 }
 
 export interface StatisticsDurationTotals {
@@ -863,9 +865,12 @@ export interface StatisticsAggregateResponse {
   sort?: StatisticsSort;
   /** The first day there are numbers for. */
   firstDay: string | null;
+  /** Set while older days are still being added up in the background: the numbers are right, but took longer. */
+  isPreparing?: true;
   summary: StatisticsSummary;
   /** One entry per day, from the first day there are records of. */
   daily: StatisticsDailyBucket[];
+  /** Empty for a ranking nobody asked for. */
   rankings: StatisticsRankings;
   /** Where `view=ranking` goes on, for each ranking that has more rows. */
   rankingCursors?: Partial<Record<keyof StatisticsRankings, string>>;
@@ -1037,6 +1042,8 @@ export interface StatisticsUsageResponse {
   filters: StatisticsFilters;
   /** The first day there are numbers for. */
   firstDay: string | null;
+  /** Set while older days are still being added up in the background: the numbers are right, but took longer. */
+  isPreparing?: true;
   total: StatisticsSummary;
   /** The days on which something happened. */
   daily: StatisticsDailyBucket[];

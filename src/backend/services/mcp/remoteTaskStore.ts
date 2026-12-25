@@ -390,7 +390,7 @@ const openTasksExpireAt = collectionIndex<McpRemoteTaskRecord, number>(
 export async function expireMcpRemoteTasks(now = Date.now()): Promise<{ expired: number }> {
   let expired = 0;
 
-  for (const [recordId, expiresAt] of [...await openTasksExpireAt()]) {
+  for (const [recordId, expiresAt] of [...await openTasksExpireAt.checked()]) {
     if (expiresAt > now) continue;
     const patched = await patchRemoteTaskRecord(recordId, {
       status: 'failed',

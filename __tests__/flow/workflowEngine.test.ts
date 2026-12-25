@@ -4,27 +4,15 @@
  * resume, replay guards, waiting, stalled helpers, usage limits and schema
  * answers.
  */
-const items = new Map<string, string>();
 let workflowSaveFailure: Error | undefined;
 const mockSaveCollectionItem = jest.fn(async (collection: string, id: string, value: unknown) => {
   if (collection === 'conversation-workflows' && workflowSaveFailure) throw workflowSaveFailure;
-  items.set(`${collection}/${id}`, JSON.stringify(value));
-  jest.requireActual('@/utils/storage/storedChanges').tellStoredChange(collection, id, value);
+  await jest.requireActual('@/utils/storage/backend').saveCollectionItem(collection, id, value);
 });
-jest.mock('@/utils/storage/backend', () => {
-  const actual = jest.requireActual('@/utils/storage/backend');
-  return {
-    ...actual,
-    saveCollectionItem: (...args: unknown[]) => mockSaveCollectionItem(...args as [string, string, unknown]),
-    loadCollectionItem: jest.fn(async (collection: string, id: string, fallback: unknown) => {
-      const hit = items.get(`${collection}/${id}`);
-      return hit === undefined ? fallback : JSON.parse(hit);
-    }),
-    async* readCollectionItems(collection: string) {
-      for (const [key, value] of items) if (key.startsWith(`${collection}/`)) yield { id: key.slice(collection.length + 1), item: JSON.parse(value) };
-    },
-  };
-});
+jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('@/utils/storage/backend'),
+  saveCollectionItem: (...args: unknown[]) => mockSaveCollectionItem(...args as [string, string, unknown]),
+}));
 const tasks = new Map<string, Record<string, unknown>>();
 jest.mock('@/backend/services/subflowTasks', () => ({
   createTask: jest.fn(async (input: Record<string, unknown>) => {
@@ -63,7 +51,9 @@ jest.mock('@/backend/services/mcp', () => ({ mcpService: {
 } }));
 jest.mock('@/backend/execution/flow/subflowCommunication', () => ({ publishSubflowCompletion: jest.fn() }));
 
+import { rm } from 'node:fs/promises';
 import os from 'node:os';
+import path from 'node:path';
 import { setAgentCapacitySettings } from '@/backend/execution/flow/agentCapacityNow';
 import { runBackgroundChildJob } from '@/backend/execution/flow/backgroundChildJob';
 import { backgroundPlaceDiagnostics } from '@/backend/execution/flow/backgroundPlaces';
@@ -88,6 +78,8 @@ import { mcpService } from '@/backend/services/mcp';
 import { createTask } from '@/backend/services/subflowTasks';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { HelperRequest, HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
+import { loadCollectionItem } from '@/utils/storage/backend';
+import { getWorkspaceDbDir } from '@/utils/workspace';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(60_000);
@@ -113,8 +105,8 @@ async function run(script: string, args?: unknown) {
 
 const promptsAsked = () => startHelper.mock.calls.map(([request]) => (request as HelperRequest).prompt);
 
-beforeEach(() => {
-  items.clear();
+beforeEach(async () => {
+  await rm(path.join(getWorkspaceDbDir(), 'conversation-workflows'), { recursive: true, force: true });
   tasks.clear();
   events.length = 0;
   startHelper.mockReset();
@@ -272,7 +264,7 @@ return [a, b, c];`;
     workflowSaveFailure = Object.assign(new Error('disk full'), { code: 'ENOSPC' });
     expect(await stopWorkflowRun(started.run.runId, 'chat')).toMatchObject({ ok: true, run: { status: 'stopped' } });
     workflowSaveFailure = undefined;
-    await until(() => items.get(`conversation-workflows/${started.run.runId}`)?.includes('"status":"stopped"') ?? false);
+    await until(async () => (await loadCollectionItem<{ status?: string }>('conversation-workflows', started.run.runId, {})).status === 'stopped');
   });
 
   it('reruns the first changed call and every call after it', async () => {

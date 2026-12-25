@@ -7,7 +7,7 @@ import { v4 as uuid } from 'uuid';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
-import { named, problemOf, sharedNameIn, sharedValue, withSecrecy, type ValuePlace, type ValueRow } from './valueRows';
+import { named, problemOf, sharedNameIn, sharedValue, withSecrecy, type ValuePlace, type ValueRow } from './valuesInRows';
 
 interface RowProps {
   row: ValueRow;

@@ -152,7 +152,7 @@ export const workflowRunIndex = runLogs.index<WorkflowRunIndexEntry>((run) => ru
 export async function listWorkflowRuns(wanted: (run: WorkflowRunIndexEntry) => boolean): Promise<WorkflowRunRecord[]> {
   const runs: WorkflowRunRecord[] = [];
   try {
-    for (const [runId, entry] of [...await workflowRunIndex()]) {
+    for (const [runId, entry] of [...await workflowRunIndex.checked()]) {
       const run = wanted(entry) && await loadWorkflowRun(runId);
       if (run) runs.push(run);
     }

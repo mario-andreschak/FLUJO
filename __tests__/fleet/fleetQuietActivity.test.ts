@@ -171,7 +171,14 @@ describe('a linked machine that is switched off', () => {
     expect(await readDesktop()).toBe('OK');
     const since = recentFleetEvents(500).length;
     offline.add(ADDRESS.desktop);
-    for (let read = 0; read < 4; read += 1) expect(await readDesktop()).toBe('PEER_UNREACHABLE');
+    const timers = jest.spyOn(globalThis, 'setTimeout');
+    const pausedToTryAgain = () => timers.mock.calls.some(([, ms]) => ms === 300);
+    expect(await readDesktop()).toBe('PEER_UNREACHABLE');
+    expect(pausedToTryAgain()).toBe(true);
+    timers.mockClear();
+    for (let read = 0; read < 3; read += 1) expect(await readDesktop()).toBe('PEER_UNREACHABLE');
+    expect(pausedToTryAgain()).toBe(false);
+    timers.mockRestore();
     expect(awayLines(since)).toHaveLength(1);
     expect(awayLines(since)[0].text).toContain('cannot be reached right now');
     await fleetSavesSettled();

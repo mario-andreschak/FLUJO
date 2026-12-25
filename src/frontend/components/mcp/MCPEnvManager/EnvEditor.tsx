@@ -8,9 +8,9 @@ import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import ValueRows from '@/frontend/components/shared/values/ValueRows';
 import {
   changesBetween, problemOf, rowsOf, valuesOf, type SavedValues, type ValueChanges, type ValuePlace, type Values,
-} from '@/frontend/components/shared/values/valueRows';
+} from '@/frontend/components/shared/values/valuesInRows';
 
-export type { ValueChanges as EnvChanges } from '@/frontend/components/shared/values/valueRows';
+export type { ValueChanges as EnvChanges } from '@/frontend/components/shared/values/valuesInRows';
 
 /** Named values with one Save, because an app starts anew with them. */
 export default function EnvEditor({ serverName, initialEnv, place = 'env', canRename = false, missing, onSave }: {

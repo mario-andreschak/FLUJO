@@ -12,7 +12,7 @@ import type { MemoryItem } from '@/shared/types/enduringAgent';
 import type { MemorySettings } from '@/shared/types/memorySettings';
 import { StorageKey } from '@/shared/types/storage/storage';
 import { createLogger } from '@/utils/logger';
-import { writeFileAtomic } from '@/utils/storage/backend';
+import { listCollectionItemIds, writeFileAtomic } from '@/utils/storage/backend';
 import { onStoredChange } from '@/utils/storage/storedChanges';
 import { getCurrentWorkspace, getWorkspaceDbDir } from '@/utils/workspace';
 import {
@@ -104,14 +104,13 @@ async function confirmationRules(personaId: string, settings: Required<MemorySet
 
 /** One value per Persona that differs as soon as one of its notes was added, changed or removed. */
 async function fingerprintNotes(): Promise<Map<string, string>> {
-  const totals = new Map<string, { count: number; hash: number }>();
-  for (const { personaId, updatedAt } of (await getMemoryIndex()).entries) {
-    const total = totals.get(personaId) ?? { count: 0, hash: 0 };
-    total.count += 1;
-    total.hash = (Math.imul(total.hash, 31) + (updatedAt % 0x7fffffff)) | 0;
-    totals.set(personaId, total);
-  }
-  return new Map([...totals].map(([personaId, { count, hash }]) => [personaId, `${count}:${hash}`]));
+  const personaIds = await listCollectionItemIds(ENDURING_AGENT_COLLECTIONS.personas);
+  const fingerprints = await Promise.all(personaIds.map(async (personaId): Promise<Array<[string, string]>> => {
+    const { entries } = await getMemoryIndex(personaId);
+    const hash = entries.reduce((total, { updatedAt }) => (Math.imul(total, 31) + (updatedAt % 0x7fffffff)) | 0, 0);
+    return entries.length ? [[personaId, `${entries.length}:${hash}`]] : [];
+  }));
+  return new Map(fingerprints.flat());
 }
 
 function mayBecomeActive(note: MemoryItem): boolean {

@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { acceptanceParent, makeAcceptanceFolder } from './acceptance-folder.mjs';
+import { acceptanceParent, assertNewReport, makeAcceptanceFolder, readOwnFile } from './acceptance-folder.mjs';
 import { loadJSZip, parseOptions } from './packaged-acceptance.mjs';
 import { CHECKS, isTransient, planChecks, runAcceptance, untilRecovered } from './packaged-acceptance/checks.mjs';
 import { AnswerError, assertChangeOutcome, assertSameData, assertScheduleRuns, changeValues, semanticView } from './packaged-acceptance/flujo-probe.mjs';
@@ -336,6 +336,32 @@ test('on GitHub\'s Windows machines the checks install on the fast disk, everywh
   assert.ok(path.basename(made).startsWith('flujo-check-'));
 });
 
+test('a check says before it begins that its report is there already, and reads only plain files that nobody else has a name for', async t => {
+  const directory = await sandbox(t);
+  const report = path.join(directory, 'report.json');
+  await assertNewReport(report, `${report}.log`);
+  await writeFile(`${report}.log`, 'an earlier run');
+  await assert.rejects(assertNewReport(report, `${report}.log`), /report\.json\.log is there already/);
+
+  await writeFile(report, '{}');
+  assert.equal(String(await readOwnFile(report, 2)), '{}');
+  await assert.rejects(readOwnFile(report, 1), /at most 1 bytes/);
+  await link(report, path.join(directory, 'second-name.json'));
+  await assert.rejects(readOwnFile(report, 2), /not a plain file/);
+});
+
+test('a link to a report is not read, on Windows too', async t => {
+  const directory = await sandbox(t);
+  const report = path.join(directory, 'report.json');
+  const pointer = path.join(directory, 'pointer.json');
+  await writeFile(report, '{}');
+  try { await symlink(report, pointer); } catch (error) {
+    if (process.platform === 'win32' && error.code === 'EPERM') return t.skip('this Windows account may not make links');
+    throw error;
+  }
+  await assert.rejects(readOwnFile(pointer, 2), process.platform === 'win32' ? /not a plain file/ : { code: 'ELOOP' });
+});
+
 test('containers restart in place on the small volume, reach the stand-ins and report a stop that needed SIGKILL', async () => {
   const calls = [];
   let exitCode = '143';
@@ -465,6 +491,18 @@ test('jszip comes from this checkout or from the installed app', () => {
   assert.throws(() => loadJSZip([path.join(os.tmpdir(), 'no-such-folder')]), /jszip was not found/);
 });
 
+test('a port for a later start is never one the system hands out by itself, and one in use is passed over', async t => {
+  for (let count = 0; count < 20; count += 1) {
+    const port = await unusedPort();
+    assert.ok(port >= 20_000 && port < 32_000, String(port));
+  }
+  const taken = createServer();
+  t.after(() => taken.close());
+  const port = await unusedPort({ start: 11_999 });
+  await new Promise(resolve => taken.listen(port, '127.0.0.1', resolve));
+  assert.notEqual(await unusedPort({ start: port - 20_000 }), port);
+});
+
 test('a faithful app passes every check with real processes, and nothing keeps running', async t => {
   const directory = await sandbox(t);
   const port = await unusedPort();
@@ -498,16 +536,16 @@ test('a change that a crash loses fails the crash check and skips the rest', asy
 test('accepting a damaged backup fails the check', async t => {
   const directory = await sandbox(t);
   const report = await acceptance(t, directory, { candidate: fixtureTarget(directory, await unusedPort(), { mode: 'accept-damaged' }) });
-  assert.equal(outcome(report)['damaged-backup-refused'], 'failed');
+  assert.equal(outcome(report)['damaged-backup-refused'], 'failed', report.failure);
   assert.match(report.failure, /damaged\.json was answered with 200/);
 });
 
 test('a backup lock that outlives a forced stop fails the backup check', async t => {
   const directory = await sandbox(t);
   const report = await acceptance(t, directory, { candidate: fixtureTarget(directory, await unusedPort(), { mode: 'backup-lock' }) });
-  assert.equal(outcome(report)['kill-during-backup'], 'failed');
+  assert.equal(outcome(report)['kill-during-backup'], 'failed', report.failure);
   assert.match(report.failure, /backup answered 423/);
-  assert.equal(outcome(report)['disk-full'], 'not-run');
+  assert.equal(outcome(report)['disk-full'], 'not-run', report.failure);
 });
 
 for (const [mode, message] of [
@@ -521,7 +559,7 @@ for (const [mode, message] of [
     const port = await unusedPort();
     const report = await acceptance(t, directory, { candidate: fixtureTarget(directory, port, { mode }) });
     assert.equal(outcome(report)['kill-during-backup'], 'passed', report.failure);
-    assert.equal(outcome(report)['disk-full'], 'failed');
+    assert.equal(outcome(report)['disk-full'], 'failed', report.failure);
     assert.match(report.failure, message);
     await assert.rejects(readFile(path.join(directory, 'disk-full')), { code: 'ENOENT' });
     assert.equal(await portOpen(port), false);
@@ -531,8 +569,8 @@ for (const [mode, message] of [
 test('a schedule that does not start again after a restart fails the schedule check', async t => {
   const directory = await sandbox(t);
   const report = await acceptance(t, directory, { candidate: fixtureTarget(directory, await unusedPort(), { mode: 'forget-schedules' }) });
-  assert.equal(outcome(report)['disk-full'], 'passed');
-  assert.equal(outcome(report)['schedules-and-approvals'], 'failed');
+  assert.equal(outcome(report)['disk-full'], 'passed', report.failure);
+  assert.equal(outcome(report)['schedules-and-approvals'], 'failed', report.failure);
   assert.match(report.failure, /schedule did not run within 10 s of a restart that nobody followed/);
 });
 
@@ -571,30 +609,30 @@ test('a release that ignores older data fails the upgrade check', async t => {
   const previous = fixtureTarget(directory, port, { label: 'previous release', version: '1' });
   const candidate = fixtureTarget(directory, port, { version: '2', mode: 'ignore-old-data' });
   const report = await acceptance(t, directory, { candidate, previous });
-  assert.equal(outcome(report).upgrade, 'failed');
+  assert.equal(outcome(report).upgrade, 'failed', report.failure);
   assert.equal(await portOpen(port), false);
 });
 
 test('an app that exits while starting is reported with its own output', async t => {
   const directory = await sandbox(t);
   const report = await acceptance(t, directory, { candidate: fixtureTarget(directory, await unusedPort(), { mode: 'exit-early' }) });
-  assert.equal(outcome(report).start, 'failed');
+  assert.equal(outcome(report).start, 'failed', report.failure);
   assert.match(report.failure, /stopped before it was ready[\s\S]*boom/);
 });
 
 test('a different program on the port is never changed', async t => {
   const directory = await sandbox(t);
   const report = await acceptance(t, directory, { candidate: fixtureTarget(directory, await unusedPort(), { appRoot: path.join(directory, 'elsewhere') }) });
-  assert.equal(outcome(report).start, 'failed');
+  assert.equal(outcome(report).start, 'failed', report.failure);
   assert.match(report.failure, /Another program answered/);
-  assert.equal(outcome(report)['seed-and-backup'], 'not-run');
+  assert.equal(outcome(report)['seed-and-backup'], 'not-run', report.failure);
 });
 
 test('an app that ignores a normal stop request fails, and is then ended', { skip: process.platform === 'win32' && 'Windows has no gentle stop signal for console programs' }, async t => {
   const directory = await sandbox(t);
   const port = await unusedPort();
   const report = await acceptance(t, directory, { candidate: fixtureTarget(directory, port, { mode: 'ignore-stop', stopGraceMs: 1_000 }) });
-  assert.equal(outcome(report)['restart-after-stop'], 'failed');
+  assert.equal(outcome(report)['restart-after-stop'], 'failed', report.failure);
   assert.match(report.failure, /did not stop on its own/);
   assert.equal(await portOpen(port), false);
 });

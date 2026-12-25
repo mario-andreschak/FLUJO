@@ -15,7 +15,7 @@ const FILE_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
 const JEST_TEST = /^__tests__\/.+\.test\.tsx?$/;
 const ANY_TEST = /\.test\.[cm]?[jt]sx?$/;
 const FILE_LIKE = /^[^\s/][^\s]*\.[A-Za-z][A-Za-z0-9]{0,5}$/;
-const LINT_RULE = /^(?:@[\w-]+\/)?[\w-]+\/(?:[\w-]+|\*)$/;
+const LINT_RULE = /^(?:@[\w-]+\/(?:[\w-]+\/)?|[\w-]+\/)(?:[\w-]+|\*)$/;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*(?:\(\))?$/;
 const FIX_ADOPT = `Run \`node scripts/check-corrections.mjs --adopt\` to move them into ${CORRECTIONS_DIR}/.`;
 

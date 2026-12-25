@@ -9,7 +9,7 @@ import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults'
 import { packStatistics } from '@/backend/services/statistics';
 import { sweepAbandonedUploads } from '@/backend/services/uploads';
 import { sweepSnapshotFolders } from '@/backend/services/workspace/snapshotInput';
-import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { closeConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
@@ -22,6 +22,8 @@ import { refreshSpotlightServers } from '@/backend/services/spotlight';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { describeWorkerEncryptionLock, getEncryptionStatus, hasUnlockStep, isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
+import { openCollectionIndexes } from '@/utils/storage/collectionIndex';
+import { saveIndexesNow } from '@/utils/storage/folderIndex';
 import { lookWhenSaved } from '@/utils/storage/lookWhenSaved';
 import { adoptSavedModelForDefaultAgent, ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import {
@@ -148,23 +150,23 @@ export function shutdownBackendServices(reason: string): Promise<void> {
     } catch {
       workspaces = [DEFAULT_WORKSPACE];
     }
-    await Promise.all(workspaces.map(async workspace => {
+    await Promise.all([saveIndexesNow(), ...workspaces.map(async workspace => {
       try {
         runWithWorkspace(workspace, () => stopPersonaGoalRuntime());
         await Promise.all([
           import('@/backend/services/mcp/appInstallations').then(({ pauseInstallations }) => runWithWorkspace(workspace, pauseInstallations)),
-          runWithWorkspace(workspace, () => saveConversationIndexNow()),
           runWithWorkspace(workspace, () => closeConversationSearch()),
           runWithWorkspace(workspace, () => mcpService.disconnectAll(reason)),
         ]);
       } catch (error) {
         log.warn(`MCP teardown failed for workspace ${workspace}:`, error);
       }
-    }));
+    })]);
     // A server that stopped by itself started its cleanup without anyone
     // waiting. Finish it here, while the process may still run async work.
     await settleMcpRuntimeRetirements();
     await activitySaved;
+    await saveIndexesNow();
   })().catch(error => {
     log.warn('Backend shutdown encountered an error:', error);
   });
@@ -362,11 +364,14 @@ function armRetentionSweep(): void {
       .then(({ removeAbandonedPersonaRecoveries }) => lookWhenSaved('Persona recovery', removeAbandonedPersonaRecoveries))
       .catch(error => log.warn('Unfinished Persona recoveries are removed on the next hourly sweep:', error));
     void sweepRecoveries();
+    // Usage records make room only when removing leftovers was not enough.
+    const makeRoomAndAddUpUsage = () => sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort())
+      .then(() => sweepWhereSaved('finished day of usage numbers', () => packStatistics()));
+    // Now too: FLUJO may never be open at a full hour, and after an update there can be a year of old days to add up.
+    void makeRoomAndAddUpUsage();
     global.__flujo_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
       void sweepRecoveries();
-      // Usage records make room only when removing leftovers was not enough.
-      void sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort())
-        .then(() => sweepWhereSaved('finished day of usage numbers', () => packStatistics()));
+      void makeRoomAndAddUpUsage();
       void sweepSnapshotFolders();
       void sweepWhereSaved('unsaved-run tool result', () => sweepUnsavedRunStores());
       void sweepWhereSaved('abandoned upload', () => sweepAbandonedUploads());
@@ -508,6 +513,7 @@ export function ensureWorkspaceInitialized(workspace: string): Promise<void> {
   return runWithWorkspace(workspace, async () => {
     await ensureWorkspaceDirs(workspace);
     startConversationIndex();
+    void openCollectionIndexes();
     startConversationTrash();
     if (!isWorkerMode()) startConversationSearch();
     void clearExpiredTrash().catch(error => log.warn('Could not clear the trash yet', error));

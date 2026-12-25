@@ -35,7 +35,10 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = () => {};
 });
 beforeEach(startAfresh);
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
 
 it('says where one is before the AIs are read', async () => {
   renderPage(three());
@@ -192,6 +195,7 @@ it('closes only "Add an AI" above an open one', async () => {
 });
 
 it('shows an AI that another window added', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
   const stream = installChangeStream();
   const { flujo } = renderPage([model('Claude')]);
   await waitFor(() => expect(rowNames()).toEqual(['Claude']));

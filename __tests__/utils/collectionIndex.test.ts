@@ -6,7 +6,9 @@ import { StorageKey } from '@/shared/types/storage';
 import {
   clearItem, deleteCollectionItem, saveCollectionItem, saveItem,
 } from '@/utils/storage/backend';
-import { collectionIndex, rememberedItem } from '@/utils/storage/collectionIndex';
+import { collectionIndex, openCollectionIndexes, rememberedItem } from '@/utils/storage/collectionIndex';
+import { saveIndexesNow } from '@/utils/storage/folderIndex';
+import { onStoredChange } from '@/utils/storage/storedChanges';
 import { getWorkspaceDbDir, runWithWorkspace } from '@/utils/workspace';
 import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
 
@@ -18,7 +20,7 @@ const previousRoot = process.env.FLUJO_DATA_DIR;
 let workspaces = 0;
 let workspace: string;
 const inWorkspace = <T>(task: () => Promise<T>) => () => runWithWorkspace(workspace, task);
-const names = async () => [...(await openJobs()).values()].sort();
+const names = async () => [...(await openJobs.checked()).values()].sort();
 
 beforeAll(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-collection-index-'));
@@ -90,6 +92,46 @@ it('starts again after the folder itself could not be listed', inWorkspace(async
   spy.mockRestore();
   expect(await names()).toEqual(['A']);
 }));
+
+describe('after a start', () => {
+  const restart = async () => {
+    await saveIndexesNow();
+    forgetCachedWorkspace(workspace);
+  };
+  const known = async () => [...(await openJobs.known()).values()].sort();
+
+  it('answers from what was saved, opens only what changed meanwhile, and tells it', inWorkspace(async () => {
+    for (const id of ['a', 'b', 'c']) await saveCollectionItem('test-jobs', id, { state: 'open' });
+    await names();
+    await restart();
+    const inJobs = (id: string) => path.join(getWorkspaceDbDir(workspace), 'test-jobs', `${id}.json`);
+    await fs.writeFile(inJobs('b'), '{"state":"done"}');
+    await fs.writeFile(inJobs('new'), '{"state":"open"}');
+    await fs.unlink(inJobs('c'));
+    const told: Array<string | undefined> = [];
+    const stop = onStoredChange(({ collection, id }) => { if (collection === 'test-jobs') told.push(id); });
+    const reads = jest.spyOn(fs, 'readFile');
+    expect(await known()).toEqual(['A', 'B', 'C']);
+    expect(await names()).toEqual(['A', 'NEW']);
+    stop();
+    expect(told.sort()).toEqual(['b', 'c', 'new']);
+    expect(reads.mock.calls.filter(([file]) => /test-jobs.+\.json$/.test(String(file))).map(([file]) => path.basename(String(file))).sort())
+      .toEqual(['b.json', 'new.json']);
+    expect(await known()).toEqual(['A', 'NEW']);
+  }));
+
+  it('opens nothing at all when nothing changed, also not what it leaves out', inWorkspace(async () => {
+    await saveCollectionItem('test-jobs', 'a', { state: 'open' });
+    await saveCollectionItem('test-jobs', 'b', { state: 'done' });
+    await names();
+    await saveCollectionItem('test-jobs', 'c', { state: 'open' });
+    await restart();
+    const reads = jest.spyOn(fs, 'readFile');
+    await openCollectionIndexes();
+    expect(await names()).toEqual(['A', 'C']);
+    expect(reads.mock.calls.filter(([file]) => /test-jobs.+\.json$/.test(String(file)))).toEqual([]);
+  }));
+});
 
 it('keeps workspaces apart and forgets a deleted one', async () => {
   await runWithWorkspace('jobs-one', () => saveCollectionItem('test-jobs', 'a', { state: 'open' }));

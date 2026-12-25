@@ -37,7 +37,10 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = () => {};
 });
 beforeEach(() => window.localStorage.clear());
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
 
 it('shows one sentence and one button while there is no app', async () => {
   renderPage([]);
@@ -79,6 +82,7 @@ it('fills a tool from the address and runs it only after Try', async () => {
 });
 
 it('keeps an open tool and what was typed into it while the app does not answer for a moment', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
   const { flujo, stream } = renderPage(three(), { address: `/mcp?server=mail&tool=find&args=${encodeURIComponent('{"words":"cats"}')}` });
   const typed = await screen.findByText('cats');
   flujo.statuses = { mail: { status: 'error', message: 'Port 80 is taken' } };
@@ -105,6 +109,7 @@ it('says in one line what an app has and whether it works, with the reason when 
 });
 
 it('shows by itself what was added somewhere else', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
   const { flujo, stream } = renderPage(three());
   await heading('calendar');
   flujo.apps = [...flujo.apps, app('weather')];
@@ -458,7 +463,7 @@ it('adds an app from GitHub at once and shows it, without waiting for its instal
     return { name: 'notes' };
   });
   type(await wantedField(), 'https://github.com/acme/notes');
-  click(await screen.findByRole('button', { name: /github\.com\/acme\/notes/ }));
+  click(await screen.findByText('github.com/acme/notes'));
   click(await screen.findByRole('button', { name: 'Download and set up' }));
   await waitFor(() => expect(window.location.search).toBe('?server=notes'));
   expect(await screen.findAllByText('Downloading')).toHaveLength(2);

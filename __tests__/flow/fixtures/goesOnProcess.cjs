@@ -127,7 +127,7 @@ async function firstStart() {
       const { state, messages } = page;
       seen[id] = {
         status: isStoppedConversation(state) ? 'stopped' : shownStatus(state), listed: conversationNow(list.get(id)).status, parent: state.parentRunId, error: state.lastError?.message,
-        matters: (await openMattersOf(id)).matters.map(({ id: matter, kind, actions, options }) => ({ id: matter, kind, actions, options })),
+        matters: (await openMattersOf(id, async () => new Map())).matters.map(({ id: matter, kind, actions, options }) => ({ id: matter, kind, actions, options })),
         messages: messages.filter((message) => !isNestedStep(message)).map(({ id: message, role, content, tool_calls: calls, tool_call_id: call, flujoNotice, outOfContext }) => ({
           id: message, role, content, calls: calls?.map((each) => [each.id, each.function.name, each.function.arguments]), call, flujoNotice, outOfContext,
         })),

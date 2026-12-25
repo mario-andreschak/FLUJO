@@ -66,6 +66,7 @@ import { getConversationPublicationDiagnostics } from '@/backend/execution/flow/
 import { getAllocationReservationSnapshot } from '@/backend/execution/flow/allocationReservations';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { flushStatisticsEvents } from '@/backend/services/statistics';
+import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(90_000);
 let server: Server;
@@ -279,7 +280,7 @@ it.each([[1, 0], [16, 1], [16, 2]])('profiles real saved-model dispatch (concurr
     expect(getConversationPublicationDiagnostics()).toMatchObject({ owners: 0, writers: 0, allocationBytes: 0,
       retainedBytes: 0, queuedWriters: 0, openBatches: 0, chains: 0, fences: 0, receipts: 0, quarantinedWriterSlots: 0 });
     expect(getAllocationReservationSnapshot().total).toBe(0);
-    expect(globalThis.__flujo_workspace_writer_admission_chains?.size ?? 0).toBe(0);
+    await waitUntil(() => !globalThis.__flujo_workspace_writer_admission_chains?.size, { waitingFor: 'the last save in the background to let go of the queue' });
     await expect(withWorkspaceRecoveryCapture(async () => 'drained')).resolves.toBe('drained');
   });
 });

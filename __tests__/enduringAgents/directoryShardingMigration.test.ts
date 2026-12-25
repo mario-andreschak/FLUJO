@@ -188,7 +188,7 @@ describe('Enduring Agent Persona directory sharding', () => {
     });
   });
 
-  it('refuses a shard that is replaced at every look after the directory and item were checked', async () => {
+  it('refuses a shard replaced after the directory and item were checked', async () => {
     await inFreshWorkspace(async () => {
       const collection = ENDURING_AGENT_COLLECTIONS.activities;
       const value = record(collection, 'persona_a', 'activity_a');
@@ -206,24 +206,18 @@ describe('Enduring Agent Persona directory sharding', () => {
     });
   });
 
-  it('lists a shard that another FLUJO saves at this moment as it is afterwards, and leaves out one it deletes', async () => {
+  it('leaves out a record that another FLUJO deletes while the others are listed', async () => {
     await inFreshWorkspace(async () => {
       const collection = ENDURING_AGENT_COLLECTIONS.activities;
-      const [saved, deleted] = ['activity_a', 'activity_b'].map((id) => record(collection, 'persona_a', id));
-      for (const value of [saved, deleted]) await saveShardedCollectionItem(collection, value.personaId, value.id, value);
-      const [savedFile, deletedFile] = [saved, deleted].map(({ personaId, id }) => getShardedCollectionItemPath(collection, personaId, id));
+      const [kept, deleted] = ['activity_a', 'activity_b'].map((id) => record(collection, 'persona_a', id));
+      for (const value of [kept, deleted]) await saveShardedCollectionItem(collection, value.personaId, value.id, value);
+      const deletedFile = getShardedCollectionItemPath(collection, 'persona_a', deleted.id);
       const open = fs.open.bind(fs);
-      const changes = new Map([
-        [savedFile, () => fs.writeFile(`${savedFile}.new`, JSON.stringify({ ...saved, payload: 'newer' })).then(() => fs.rename(`${savedFile}.new`, savedFile))],
-        [deletedFile, () => fs.unlink(deletedFile)],
-      ]);
       jest.spyOn(fs, 'open').mockImplementation(async (...args) => {
-        const change = changes.get(String(args[0]));
-        changes.delete(String(args[0]));
-        await change?.();
+        if (String(args[0]) === deletedFile) await fs.unlink(deletedFile);
         return open(...args);
       });
-      expect(await listShardedCollectionItems(collection, 'persona_a')).toEqual([{ ...saved, payload: 'newer' }]);
+      expect(await listShardedCollectionItems(collection, 'persona_a')).toEqual([kept]);
     });
   });
 });

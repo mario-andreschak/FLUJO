@@ -1,5 +1,5 @@
 import { TOUR_STEPS } from '@/frontend/components/Tour/tourSteps';
-import { API_GROUPS } from '@/frontend/components/Docs/apiReference';
+import { API_GROUPS } from '@/frontend/components/Docs/apiEndpoints';
 
 describe('onboarding tour steps (#4)', () => {
   it('has unique step ids', () => {

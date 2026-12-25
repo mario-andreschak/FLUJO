@@ -115,17 +115,27 @@ export function sourceOf(row: ConversationListItem): NonNullable<ConversationLis
   return row.source ?? 'chat';
 }
 
-/** The one order of the chat list. The server cuts its pages by it and the page places changed rows by it. */
-export function compareChats(left: ConversationListItem, right: ConversationListItem): number {
-  const group = chatGroupOf(left);
-  const byGroup = groupRank[group] - groupRank[chatGroupOf(right)];
-  if (byGroup !== 0) return byGroup;
+function compareInGroup(group: ChatGroup, left: ConversationListItem, right: ConversationListItem): number {
   const byTime = group === 'needs-you'
     ? (left.waitingSince ?? left.updatedAt) - (right.waitingSince ?? right.updatedAt)
     : chatTimeOf(right) - chatTimeOf(left);
   if (byTime !== 0) return byTime;
   if (left.id === right.id) return 0;
   return left.id < right.id ? -1 : 1;
+}
+
+/** The one order of the chat list. The server cuts its pages by it and the page places changed rows by it. */
+export function compareChats(left: ConversationListItem, right: ConversationListItem): number {
+  const group = chatGroupOf(left);
+  return groupRank[group] - groupRank[chatGroupOf(right)] || compareInGroup(group, left, right);
+}
+
+/** Many chats in that order, by group. The group of each is worked out once. */
+export function groupChats(rows: readonly ConversationListItem[]): Record<ChatGroup, ConversationListItem[]> {
+  const groups: Record<ChatGroup, ConversationListItem[]> = { 'needs-you': [], working: [], pinned: [], others: [] };
+  for (const row of rows) groups[chatGroupOf(row)].push(row);
+  for (const [group, own] of Object.entries(groups)) own.sort((left, right) => compareInGroup(group as ChatGroup, left, right));
+  return groups;
 }
 
 export interface ChatListQuery {

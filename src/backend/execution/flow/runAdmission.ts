@@ -13,7 +13,7 @@ import { agentCapacityNow } from './agentCapacityNow';
 const MiB = 1024 * 1024;
 const MIN_RESERVATION_BYTES = MiB;
 const INPUT_EXPANSION = 4;
-/** A helper's run waits this long for a place, then may share the one its parent keeps, one helper at a time. */
+/** While other runs could still end, a helper's run waits this long for a place, then may share the one its parent keeps, one helper at a time. */
 const HELPER_WAIT_MS = 30_000;
 /** Waiting for memory is normal while other work ends. Only when it takes longer does every page say it. */
 const TELL_WAIT_AFTER_MS = 10_000;
@@ -64,6 +64,10 @@ interface Reservation {
   claimed: boolean;
   /** A helper runs in this place besides its owner. */
   shared: boolean;
+  /** The runs its owner started that wait or work. */
+  helpers: number;
+  /** Tells the run that started this one that it has ended. */
+  leaveParent?: () => void;
 }
 interface AdmissionRuntime {
   active: number;
@@ -77,6 +81,8 @@ interface AdmissionRuntime {
   waiting?: CapacityWaitQueue;
   /** The runs that have waited for memory long enough that every page says it. */
   shortOfMemory?: Set<object>;
+  /** The runs whose helpers wait or work. */
+  parents?: Set<Reservation>;
 }
 const globalRuntime = globalThis as typeof globalThis & { __flujoFlowRunAdmission?: AdmissionRuntime };
 const runtime: AdmissionRuntime = globalRuntime.__flujoFlowRunAdmission ??= {
@@ -86,6 +92,7 @@ const runtime: AdmissionRuntime = globalRuntime.__flujoFlowRunAdmission ??= {
 setAllocationReservation('run', runtime.bytes);
 const waiting = runtime.waiting ??= new CapacityWaitQueue();
 const shortOfMemory = runtime.shortOfMemory ??= new Set();
+const parents = runtime.parents ??= new Set();
 
 function configured(name: string, fallback: number): number {
   const value = Number(testSetting(`FLUJO_RUN_ADMISSION_${name}`));
@@ -260,12 +267,14 @@ function takePlace(input: FlowRunAdmissionInput, parent?: Reservation): FlowRunA
     runtime.workspaces.set(workspace, usage);
   }
   const owner = usage;
-  const reservation: Reservation = { workspace, conversationId, bytes, open: true, scoped: false, claimed: false, shared: false };
+  const reservation: Reservation = { workspace, conversationId, bytes, open: true, scoped: false, claimed: false, shared: false, helpers: 0 };
   if (parent) parent.shared = true;
   const permit = Object.freeze({ release: () => {
     if (!reservation.open) return;
     reservation.open = false;
     if (parent) parent.shared = false;
+    reservation.leaveParent?.();
+    parents.delete(reservation);
     runtime.active--; runtime.bytes -= reservation.bytes;
     setAllocationReservation('run', runtime.bytes);
     owner.active--; owner.bytes -= reservation.bytes;
@@ -302,13 +311,16 @@ export function onRunSlotsFull(free: (full: RunSlotsFull) => boolean): void {
   slotFreers.add(free);
 }
 
-function freeWaitingSlot(reason: RunSlotsFull['reason']): boolean {
+function slotsTaken(): { workspace: string; processFull: boolean; full: boolean } {
   const config = limits();
   const workspace = getCurrentWorkspace();
   const processFull = runtime.active >= config.maxProcessRuns;
-  if (reason === 'slots'
-    && !processFull
-    && (runtime.workspaces.get(workspace)?.active ?? 0) < config.maxWorkspaceRuns) return false;
+  return { workspace, processFull, full: processFull || (runtime.workspaces.get(workspace)?.active ?? 0) >= config.maxWorkspaceRuns };
+}
+
+function freeWaitingSlot(reason: RunSlotsFull['reason']): boolean {
+  const { workspace, processFull, full } = slotsTaken();
+  if (reason === 'slots' && !full) return false;
   for (const free of slotFreers) if (free({ workspace, processFull, reason })) return true;
   return false;
 }
@@ -369,22 +381,38 @@ async function waitForPlace(input: FlowRunAdmissionInput, options: CapacityWaitO
   }
 }
 
+/** Counts a run among the helpers of the one that started it, until the returned function is called. */
+function joinParent(parent: Reservation | undefined): (() => void) | undefined {
+  if (!parent?.open) return undefined;
+  parent.helpers += 1;
+  parents.add(parent);
+  return () => {
+    parent.helpers -= 1;
+    if (!parent.helpers) parents.delete(parent);
+  };
+}
+
 /**
  * A preflight authorizes exactly one run. Every other run waits for a place of its own. A helper's
  * parent keeps its place meanwhile, so when none becomes free one helper at a time shares that one:
- * enough for the work to go on, and the others stay in the line, within the limits.
+ * at once when every run has helpers that wait or work, because hardly any of them ends before. That is enough
+ * for the work to go on, and the others stay in the line, within the limits.
  */
 export async function claimFlowRunAdmission<T extends FlowRunAdmissionInput>(input: T, signal?: AbortSignal): Promise<FlowRunAdmissionPermit> {
   const inherited = runtime.scope.getStore();
   const reservation = inherited && runtime.reservations.get(inherited);
   if (!inherited || reservation?.claimed) {
     const sharesFrom = Date.now() + HELPER_WAIT_MS;
-    const shareParentsPlace = () => (reservation?.open && !reservation.shared && Date.now() >= sharesFrom ? takePlace(input, reservation) : undefined);
+    const hasEveryRunHelpers = () => parents.size === runtime.active && slotsTaken().full;
+    const shareParentsPlace = () => (reservation?.open && !reservation.shared && (hasEveryRunHelpers() || Date.now() >= sharesFrom)
+      ? takePlace(input, reservation) : undefined);
+    const leaveParent = joinParent(reservation);
     const permit = await waitForPlace(input, { signal }, shareParentsPlace).catch((error: unknown) => {
+      leaveParent?.();
       signal?.throwIfAborted();
       throw error;
     });
-    runtime.reservations.get(permit)!.claimed = true;
+    Object.assign(runtime.reservations.get(permit)!, { claimed: true, leaveParent });
     return permit;
   }
   if (!reservation?.open) throw new Error('Flow run admission scope has expired.');

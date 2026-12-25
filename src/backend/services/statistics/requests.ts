@@ -17,6 +17,7 @@ import {
   type StatisticsDimension,
   type StatisticsFilters,
   type StatisticsRankingRequest,
+  type StatisticsRankings,
   type StatisticsRunSource,
   type StatisticsSort,
   type StatisticsSortDirection,
@@ -142,6 +143,10 @@ export function assertRequest(request: StatisticsAggregateRequest): void {
   }
 }
 
+const unknownDimension = () => new StatisticsRequestError('invalid_dimension', 'Unknown statistics dimension.');
+const isFirstRanking = (value: string): value is keyof StatisticsRankings =>
+  value !== 'chats' && STATISTICS_DIMENSIONS.includes(value as StatisticsDimension);
+
 const unknownTimeZone = () => new StatisticsRequestError('invalid_time_zone', 'Unknown time zone.');
 
 function parseTimeZone(searchParams: URLSearchParams): { timeZone?: string } {
@@ -213,6 +218,13 @@ function parseSort(searchParams: URLSearchParams): StatisticsSort | undefined {
   };
 }
 
+function parseRankings(searchParams: URLSearchParams): Pick<StatisticsAggregateRequest, 'rankings'> {
+  if (!searchParams.has('rankings')) return {};
+  const rankings = searchParams.getAll('rankings').filter(Boolean);
+  if (!rankings.every(isFirstRanking)) throw unknownDimension();
+  return { rankings };
+}
+
 function parseAggregateRequest(searchParams: URLSearchParams, now: Date): StatisticsAggregateRequest {
   const sort = parseSort(searchParams);
   return { ...parseRange(searchParams, now), filters: parseFilters(searchParams), ...(sort ? { sort } : {}) };
@@ -220,14 +232,14 @@ function parseAggregateRequest(searchParams: URLSearchParams, now: Date): Statis
 
 /** Strictly parses the documented GET query into a canonical aggregate request. */
 export function parseStatisticsRequest(searchParams: URLSearchParams, now = new Date()): StatisticsAggregateRequest {
-  assertAllowedKeys(searchParams, ...SORT_KEYS);
-  return parseAggregateRequest(searchParams, now);
+  assertAllowedKeys(searchParams, ...SORT_KEYS, 'rankings');
+  return { ...parseAggregateRequest(searchParams, now), ...parseRankings(searchParams) };
 }
 
 function parseDimension(searchParams: URLSearchParams, key: 'dimension' | 'by'): StatisticsDimension {
   const dimension = searchParams.get(key) ?? 'models';
   if (!STATISTICS_DIMENSIONS.includes(dimension as StatisticsDimension)) {
-    throw new StatisticsRequestError('invalid_dimension', 'Unknown statistics dimension.');
+    throw unknownDimension();
   }
   return dimension as StatisticsDimension;
 }

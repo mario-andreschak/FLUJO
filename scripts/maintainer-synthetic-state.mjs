@@ -279,10 +279,13 @@ export async function mutateSyntheticState(request, JSZip, original) {
   assertSyntheticState(await readSyntheticState(request, JSZip), expected); return expected;
 }
 
+/**
+ * Backups FLUJO refuses as a whole: one that says nothing about itself, and one whose download or copy broke off. A chat
+ * that claims to belong to an agent is no reason to refuse (__tests__/settings/backupRestoreRoutes.test.ts): it comes
+ * back to read, without any authority.
+ */
 export async function invalidSyntheticStateArchives(bytes, JSZip) {
   const missing = await JSZip.loadAsync(bytes); missing.remove('backup-info.json');
-  const marked = await JSZip.loadAsync(bytes); const conversation = await readStateZipJson(marked, conversationPath);
-  conversation.personaOwned = true; marked.file(conversationPath, JSON.stringify(conversation));
   return [{ name: 'missing-metadata.zip', bytes: await missing.generateAsync({ type: 'nodebuffer' }) },
-    { name: 'forbidden-ownership.zip', bytes: await marked.generateAsync({ type: 'nodebuffer' }) }];
+    { name: 'broken-off.zip', bytes: bytes.subarray(0, Math.floor(bytes.length / 2)) }];
 }

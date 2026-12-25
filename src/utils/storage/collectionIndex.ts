@@ -1,18 +1,25 @@
-import { workspaceCacheKey } from '@/utils/workspace';
+import path from 'node:path';
+import { createLogger } from '@/utils/logger';
+import { getWorkspaceDbDir, workspaceCacheKey } from '@/utils/workspace';
 import { registerWorkspaceCache } from '@/utils/workspaceCaches';
 import type { StorageKey } from '@/shared/types/storage';
+import applicationPackage from '../../../package.json';
 import { loadItem, readCollectionItems } from './backend';
-import { onStoredChange } from './storedChanges';
+import { FolderIndex, type ChangedFile } from './folderIndex';
+import { onStoredChange, tellStoredChange } from './storedChanges';
+
+const log = createLogger('utils/storage/collectionIndex');
 
 type Describe = (item: unknown, id: string) => unknown;
 
 interface IndexState {
-  entries: Map<string, unknown>;
-  /** Items that could not be read when the index was built; the next caller tries them again. */
-  unread: Set<string>;
-  /** Items saved or deleted while the index was being built. */
+  index: FolderIndex<unknown>;
+  /** Items saved or deleted while files are read. */
   changed: Set<string>;
-  built?: Promise<void>;
+  /** Items that could not be read; the next caller tries them again. */
+  unread: ChangedFile[];
+  isCompared: boolean;
+  checking?: Promise<void>;
 }
 
 interface SharedIndexes {
@@ -33,69 +40,104 @@ function indexes(): SharedIndexes {
   shared.__flujoCollectionIndexes = created;
   registerWorkspaceCache(created.states);
   registerWorkspaceCache(created.items);
-  onStoredChange(({ collection, id, value }) => {
+  onStoredChange(({ collection, id, value, file }) => {
     if (id === undefined && created.items.has(stateKey(collection))) created.items.set(stateKey(collection), Promise.resolve(value));
     const describe = created.describe.get(collection);
     const state = describe && created.states.get(stateKey(collection));
     if (!state || id === undefined) return;
     state.changed.add(id);
-    state.unread.delete(id);
-    set(state, id, value === undefined ? undefined : describe(value, id));
+    state.unread = state.unread.filter((item) => item.id !== id);
+    state.index.set(id, value === undefined ? undefined : describe(value, id), file);
   });
   return created;
 }
 
-function set(state: IndexState, id: string, entry: unknown): void {
-  if (entry === undefined) state.entries.delete(id);
-  else state.entries.set(id, entry);
-}
-
-async function read(collection: string, state: IndexState, describe: Describe, ids?: string[]): Promise<void> {
-  state.changed.clear();
-  for await (const { id, item, error } of readCollectionItems(collection, ids)) {
-    if (state.changed.has(id)) continue;
-    if (error && !(error instanceof SyntaxError)) state.unread.add(id);
-    else {
-      state.unread.delete(id);
-      set(state, id, item === undefined ? undefined : describe(item, id));
+async function read(collection: string, state: IndexState, describe: Describe, files: readonly ChangedFile[]): Promise<void> {
+  const { index, changed } = state;
+  const isNews = await index.load();
+  const marks = new Map(files.map(({ id, file }) => [id, file]));
+  changed.clear();
+  for await (const { id, item, error } of readCollectionItems(collection, [...marks.keys()])) {
+    if (changed.has(id)) continue;
+    const file = marks.get(id);
+    if (error && !(error instanceof SyntaxError)) {
+      state.unread.push({ id, file });
+      continue;
     }
+    if (isNews) tellStoredChange(collection, id, item);
+    index.set(id, item === undefined ? undefined : describe(item, id), file);
   }
 }
 
+function stateOf(collection: string, describe: Describe): IndexState {
+  const { states } = indexes();
+  const key = stateKey(collection);
+  let state = states.get(key);
+  if (!state) {
+    const created: IndexState = {
+      changed: new Set(), unread: [], isCompared: false,
+      index: new FolderIndex({
+        indexFile: path.join(getWorkspaceDbDir(), 'indexes', `${collection}.json`),
+        folder: path.join(getWorkspaceDbDir(), collection),
+        version: `${applicationPackage.version} ${describe}`,
+        read: (files) => read(collection, created, describe, files),
+        remove: (id) => tellStoredChange(collection, id),
+      }),
+    };
+    states.set(key, state = created);
+  }
+  return state;
+}
+
+function check(collection: string, state: IndexState, describe: Describe): Promise<void> {
+  return state.checking ??= (async () => {
+    if (state.isCompared) {
+      if (state.unread.length > 0) await read(collection, state, describe, state.unread.splice(0));
+      return;
+    }
+    await state.index.compare();
+    state.isCompared = true;
+  })().finally(() => { state.checking = undefined; });
+}
+
+export interface CollectionIndex<Entry> {
+  /** What is known now, for a page that shows it. When a file changed without FLUJO, a stored change is told soon after. */
+  known(): Promise<ReadonlyMap<string, Entry>>;
+  /** The same once every file was looked at since the start, for whoever acts on it. */
+  checked(): Promise<ReadonlyMap<string, Entry>>;
+}
+
 /**
- * A small list of what one collection holds, kept in memory for each workspace: it reads every
- * item once, then follows each save and delete. So a job that runs every minute, or a page that
- * wants the items of one chat, never opens the items that do not concern it.
+ * A small list of what one collection holds, for each workspace: it is saved in `db/indexes`, follows each save and
+ * delete, and is compared with the files in the background after a start. So a job that runs every minute, or a page
+ * that wants the items of one chat, never opens the items that do not concern it.
  *
- * `describe` keeps what the callers ask for; `undefined` leaves an item out.
+ * `describe` keeps what the callers ask for, as plain JSON; `undefined` leaves an item out.
  */
-export function collectionIndex<T, E>(
+export function collectionIndex<Item, Entry>(
   collection: string,
-  describe: (item: T, id: string) => E | undefined,
-): () => Promise<ReadonlyMap<string, E>> {
+  describe: (item: Item, id: string) => Entry | undefined,
+): CollectionIndex<Entry> {
   indexes().describe.set(collection, describe as Describe);
-  return async () => {
-    const { states } = indexes();
-    const key = stateKey(collection);
-    let state = states.get(key);
-    if (!state) {
-      state = { entries: new Map(), unread: new Set(), changed: new Set() };
-      states.set(key, state);
-    }
-    const current = state;
-    if (!current.built || current.unread.size > 0) {
-      const again = current.built ? [...current.unread] : undefined;
-      const before = current.built;
-      current.built = (before ?? Promise.resolve())
-        .then(() => read(collection, current, describe as Describe, again))
-        .catch((error) => {
-          if (states.get(key) === current) states.delete(key);
-          throw error;
-        });
-    }
-    await current.built;
-    return current.entries as ReadonlyMap<string, E>;
+  const open = async (waits: boolean) => {
+    const state = stateOf(collection, describe as Describe);
+    const checking = check(collection, state, describe as Describe);
+    if (waits || !await state.index.load()) await checking;
+    else checking.catch((error) => log.warn('Could not compare an index with its files; the next caller tries again.', { collection, error }));
+    return state.index.entries as ReadonlyMap<string, Entry>;
   };
+  return { known: () => open(false), checked: () => open(true) };
+}
+
+/** Opens the indexes of the current workspace after a start, so the first page or job that needs one finds it ready. */
+export async function openCollectionIndexes(): Promise<void> {
+  await Promise.all([...indexes().describe].map(async ([collection, describe]) => {
+    try {
+      await check(collection, stateOf(collection, describe), describe);
+    } catch (error) {
+      log.warn('Could not open an index yet; its first user tries again.', { collection, error });
+    }
+  }));
 }
 
 /** What a single saved file holds: read once, then followed with each save. Callers must not change it. */

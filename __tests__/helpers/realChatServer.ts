@@ -488,7 +488,7 @@ export class RealChatServer {
 
   private forget(): void {
     const memory = globalThis as unknown as Memory;
-    for (const index of (memory.__flujoConversationIndexes as Map<string, { saveTimer?: NodeJS.Timeout }> | undefined)?.values() ?? []) {
+    for (const index of (memory.__flujoUnsavedIndexes as Set<{ saveTimer?: NodeJS.Timeout }> | undefined) ?? []) {
       clearTimeout(index.saveTimer);
     }
     for (const name of Reflect.ownKeys(memory)) {

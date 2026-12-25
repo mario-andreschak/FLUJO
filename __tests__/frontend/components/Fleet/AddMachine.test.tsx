@@ -130,6 +130,7 @@ describe('a rented machine', () => {
   }
 
   it('starts with the account this computer already has, and its steps go on in its details until it is there', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
     const sheet = await withModal();
     fireEvent.change(within(sheet).getByLabelText(t('fleet.cloud.name')), { target: { value: 'Modal helper' } });
     fireEvent.click(await start(sheet, 'Modal'));
@@ -171,7 +172,7 @@ describe('a rented machine', () => {
 
   it('says for each place what it is and whether its account works', async () => {
     const sheet = await showAdd('cloud', {});
-    expect(await within(sheet).findByRole('radio', { name: /^Fly\.io/ })).toHaveAccessibleName(expect.stringContaining(t('fleet.cloud.accountReady')));
+    expect(await within(sheet).findByRole('radio', { name: startsWith('Fly.io') })).toHaveAccessibleName(expect.stringContaining(t('fleet.cloud.accountReady')));
     expect(within(sheet).getByRole('radio', { name: /^RunPod/ })).toHaveAccessibleName(expect.stringContaining(t('fleet.cloud.accountBroken')));
   });
 

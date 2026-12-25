@@ -727,7 +727,7 @@ describe('Flow run admission at the public execution boundary', () => {
       expect(persistedStates).toHaveLength(0);
       drained();
     } finally { execute.mockImplementation(previousExecute); }
-  }, 60_000);
+  });
 
   it('runs a subflow of the run that holds the start barrier, while an unrelated run waits without a run place', async () => {
     const execute = FlowExecutor.executeStep as jest.Mock;
