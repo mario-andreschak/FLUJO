@@ -37,8 +37,8 @@ const mockI18n = {
 };
 
 jest.mock('@/frontend/contexts/I18nContext', () => ({ useI18n: () => mockI18n }));
-jest.mock('@/frontend/components/Chat/ChatMarkdown', () => ({
-  ChatMarkdownContent: ({ children }: { children: ReactNode }) => <p>{children}</p>,
+jest.mock('@/frontend/components/ui/RichText', () => ({
+  RichText: ({ text }: { text: string }) => <p>{text}</p>,
 }));
 
 // Keep the real react-window List. Only supply the browser layout and observer

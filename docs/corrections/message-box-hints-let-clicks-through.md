@@ -1,10 +1,10 @@
-# The hints of the buttons around the message box let clicks through
+# The hint of a button lets clicks through to what it lies on
 
-The message box sits at the bottom edge of the window. A button's hint often has
-no room there and lies on the button itself. It caught the clicks, so "Run
-options" did nothing on a narrow screen until the mouse moved away. Give the
-`Tooltip` of a button in or under the message box `disableInteractive`.
+A hint opens below its button, or above it where the window ends. There it lies
+on other buttons or on the message box and caught the clicks: "Run options" did
+nothing on a narrow screen until the mouse moved away. Give the `Tooltip` of a
+button `disableInteractive`. `CutText` does so by itself inside a button.
 
 Enforced by:
-- `__tests__/frontend/components/ChatInputMobile.test.tsx`
-- `scripts/first-journey/chat-model-check.mjs`
+- `__tests__/frontend/components/uiFoundation.test.tsx`
+- `__tests__/frontend/chat/talk/places.test.tsx`

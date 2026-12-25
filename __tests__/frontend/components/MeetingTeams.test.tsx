@@ -5,8 +5,8 @@ import MeetingTeams, { CommissionTeamDialog } from '@/frontend/components/Meetin
 import type { MeetingRecord } from '@/shared/types/meeting';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 
-jest.mock('@/frontend/components/Chat/ChatMarkdown', () => ({
-  ChatMarkdownContent: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
+jest.mock('@/frontend/components/ui/RichText', () => ({
+  RichText: ({ text }: { text: string }) => <p>{text}</p>,
 }));
 const mockListTeams = jest.fn();
 const mockCommission = jest.fn();

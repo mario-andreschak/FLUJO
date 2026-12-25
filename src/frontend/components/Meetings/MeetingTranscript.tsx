@@ -35,7 +35,7 @@ import type { MeetingEvent, MeetingMotionKind, MeetingRecord } from '@/shared/ty
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isTranscriptVisibleEvent } from './meetingTranscriptProjection';
 import { meetingErrorText } from './meetingWords';
-import { ChatMarkdownContent } from '@/frontend/components/Chat/ChatMarkdown';
+import { RichText } from '@/frontend/components/ui/RichText';
 import FleetRunNote, { FLEET_NOTICES_SAID_ONCE } from '@/frontend/components/Chat/FleetRunNote';
 import { useLater } from '@/frontend/hooks/timing';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
@@ -234,9 +234,7 @@ function TranscriptListRow({ index, style, data, ariaAttributes }: RowComponentP
                 </Box>
               </AccordionSummary>
               <AccordionDetails sx={{ pt: 0, pb: 1.6 }}>
-                <Box className="meeting-markdown" sx={{ overflowWrap: 'anywhere', '& > :first-of-type': { mt: 0 }, '& > :last-child': { mb: 0 }, '& p': { my: 1 }, '& pre': { overflowX: 'auto', p: 1.5, borderRadius: 1.5, bgcolor: alpha(theme.palette.common.black, theme.palette.mode === 'dark' ? 0.25 : 0.055) }, '& code': { fontFamily: 'monospace' }, '& table': { display: 'block', maxWidth: '100%', overflowX: 'auto', borderCollapse: 'collapse' }, '& th, & td': { p: 0.75, border: 1, borderColor: 'divider' } }}>
-                  <ChatMarkdownContent>{event.content}</ChatMarkdownContent>
-                </Box>
+                <RichText text={event.content} />
                 <MediaStrip media={event.media} />
                 {event.fleetRun && <FleetRunNote run={event.fleetRun} showNotice={!data.repeatedNotices.has(event.eventId)} />}
               </AccordionDetails>
@@ -267,9 +265,7 @@ function TranscriptListRow({ index, style, data, ariaAttributes }: RowComponentP
                 <Typography variant="caption" sx={{ fontWeight: 780 }} color="primary.main">{t('meetings.transcript.you')}</Typography>
                 <Typography variant="caption" color="text.disabled">{data.formatDate(event.timestamp, { hour: '2-digit', minute: '2-digit' })}</Typography>
               </Stack>
-              <Box className="meeting-markdown" sx={{ overflowWrap: 'anywhere', '& > :first-of-type': { mt: 0 }, '& > :last-child': { mb: 0 }, '& p': { my: 0.7 } }}>
-                <ChatMarkdownContent>{event.content}</ChatMarkdownContent>
-              </Box>
+              <RichText text={event.content} />
             </Paper>
           </Stack>
         </Box>

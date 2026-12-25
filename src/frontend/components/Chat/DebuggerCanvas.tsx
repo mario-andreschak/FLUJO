@@ -7,13 +7,8 @@ import {
     IconButton, Tooltip, Menu, MenuItem, ListItemIcon, Chip, alpha
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'; // Import icon for Accordion
-import CloseIcon from '@mui/icons-material/Close';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import FullscreenIcon from '@mui/icons-material/Fullscreen';
-import FullscreenExitIcon from '@mui/icons-material/FullscreenExit';
-import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
-import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord';
 import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutlined';
 import DeleteSweepOutlinedIcon from '@mui/icons-material/DeleteSweepOutlined';
@@ -26,7 +21,6 @@ import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { createLogger } from '@/utils/logger';
 
 import { nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
-import { LiveActivity, LIVE_HIGHLIGHT_TTL_MS, resourceActivityKey } from '@/utils/shared/liveActivity';
 import {
   buildDebuggerFrames,
   debuggerFramePath,
@@ -42,7 +36,7 @@ import {
 } from '@/utils/shared/debugBreakpoints';
 import { loadChatAgent } from './chatAgent';
 import RunResourcesPanel from './RunResourcesPanel';
-import { useKeyChange, useKeyedState } from './hooks/useKeyedState';
+import { useKeyChange, useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useInterval, useTimeout } from '@/frontend/hooks/timing';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { debugBoundaryEdgeIds } from '@/utils/shared/debugBoundaryGraph';
@@ -57,38 +51,28 @@ interface DebuggerCanvasProps {
   debugState: DebuggerStateView;
   conversationId: string;
   onStep: () => void; // Callback for Next Step button
-  onStepOver?: () => void; // Callback for Step Over (skip a node's internal iterations)
   onContinue: () => void; // Callback for Continue button
   onCancel: () => void; // Callback for Cancel button
   isLoading: boolean; // To disable buttons during API calls
-  /** This tab's step request has not answered yet: the panel still shows the previous stop (#1647). */
-  stepPending?: boolean;
   breakpoints?: string[]; // Node IDs with active breakpoints (+ `tool:` entries)
   onToggleBreakpoint?: (nodeId: string) => void; // Toggle a breakpoint on node click
   /** Replace the whole breakpoint set — used by the canvas context menu for
    *  bulk actions (clear all, arm/disarm the tool-call breakpoint). */
   onSetBreakpoints?: (breakpoints: string[]) => void;
-  onClose?: () => void; // Callback to dismiss/hide the debugger panel
-  /** It stands in a panel with its own title: no frame, and everything below each other. */
-  isHosted?: boolean;
-  /** Whether the debugger is currently shown in the large (modal) layout. */
-  isExpanded?: boolean;
-  /** Toggle between the docked side panel and the large modal layout. */
-  onToggleExpand?: () => void;
-  /** Live node/resource activity from the SSE stream (Tier 3): highlights the
-   *  node currently executing and the artifacts being read/written, fading
-   *  over LIVE_HIGHLIGHT_TTL_MS. Absent ⇒ trace-driven highlighting only. */
-  liveActivity?: LiveActivity;
-  /** Ordered, deduplicated events from the owning SSE subscription. */
+  /** What happened in the chat and its helpers since the debugger is shown, in order. */
   executionEvents?: readonly ExecutionEvent[];
-  /** Keeps the regular chat's model-input view aligned with the trace row the
-   *  user is inspecting in the debugger. */
-  onStepSelectionChange?: (index: number) => void;
 }
 
 // Teal, matching RESOURCE_COLOR in CustomNodes.
 const RESOURCE_HIGHLIGHT = '#009688';
+/** So long a step or a resource stays marked after something happened there. */
+const LIVE_HIGHLIGHT_TTL_MS = 4_000;
 const EMPTY_EXECUTION_EVENTS: readonly ExecutionEvent[] = [];
+
+const RAW: React.CSSProperties = {
+  whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '260px', overflowY: 'auto', background: 'var(--surface-raised)',
+  color: 'var(--foreground)', padding: '8px', borderRadius: '4px', fontSize: '0.75rem', margin: 0,
+};
 
 function escapeCssAttribute(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -109,107 +93,6 @@ type FlowCacheEntry =
 
 const agentKeyOf = (frame: DebuggerFrame): string => frame.conversationId ?? frame.flowId;
 
-// --- Debugger layout (issue #162) ---------------------------------------------
-// The model-facing conversation now lives in the regular chat transcript. The
-// debugger itself keeps the two execution-focused sections: tracker + canvas,
-// and detail. Both can be hidden/reordered and the detail width is persisted.
-type SectionKey = 'tracker' | 'detail';
-const SECTION_KEYS: SectionKey[] = ['tracker', 'detail'];
-const DETAIL_WIDTH_DEFAULT = 320;
-const SECTION_MIN_WIDTH = 240;
-const SECTION_MAX_WIDTH = 1100;
-
-const LS_ORDER = 'flujo-debugger-section-order';
-const LS_VISIBLE = 'flujo-debugger-section-visible';
-const LS_DETAIL_WIDTH = 'flujo-debugger-detail-width';
-
-function readOrder(): SectionKey[] {
-  if (typeof window === 'undefined') return [...SECTION_KEYS];
-  try {
-    const raw = JSON.parse(window.localStorage.getItem(LS_ORDER) || 'null');
-    if (Array.isArray(raw)) {
-      const filtered = raw.filter((k): k is SectionKey => SECTION_KEYS.includes(k));
-      // Repair: keep every known key exactly once, preserving saved order.
-      const missing = SECTION_KEYS.filter((k) => !filtered.includes(k));
-      if (filtered.length + missing.length === SECTION_KEYS.length) return [...filtered, ...missing];
-    }
-  } catch { /* ignore malformed */ }
-  return [...SECTION_KEYS];
-}
-
-function readVisible(): Record<SectionKey, boolean> {
-  const base: Record<SectionKey, boolean> = { tracker: true, detail: true };
-  if (typeof window === 'undefined') return base;
-  try {
-    const raw = JSON.parse(window.localStorage.getItem(LS_VISIBLE) || 'null');
-    if (raw && typeof raw === 'object') {
-      for (const k of SECTION_KEYS) if (typeof raw[k] === 'boolean') base[k] = raw[k];
-    }
-  } catch { /* ignore malformed */ }
-  return base;
-}
-
-function readWidth(key: string, fallback: number): number {
-  if (typeof window === 'undefined') return fallback;
-  const saved = Number(window.localStorage.getItem(key));
-  return Number.isFinite(saved) && saved >= SECTION_MIN_WIDTH ? saved : fallback;
-}
-
-// Styled component for the main container
-const DebuggerContainer = styled(Paper)(({ theme }) => ({
-  display: 'flex',
-  flexDirection: 'column',
-  height: '100%',
-  overflow: 'hidden',
-  padding: theme.spacing(1),
-}));
-
-const Header = styled(Box)(({ theme }) => ({
-  padding: theme.spacing(1, 2),
-  borderBottom: `1px solid ${theme.palette.divider}`,
-}));
-
-const ContentArea = styled(Box)({
-  flexGrow: 1,
-  display: 'flex',
-  overflow: 'hidden', // Prevent content overflow
-  minHeight: 0,
-});
-
-const TracePanel = styled(Box)(({ theme }) => ({
-  width: '200px', // Fixed width for trace list
-  flexShrink: 0,
-  borderRight: `1px solid ${theme.palette.divider}`,
-  overflowY: 'auto',
-  padding: theme.spacing(1),
-}));
-
-const FlowDisplayPanel = styled(Box)({
-  flexGrow: 1,
-  position: 'relative', // Needed for ReactFlow attribution
-  height: '100%', // Ensure it takes full height
-});
-
-const ControlsPanel = styled(Box)(({ theme }) => ({
-    padding: theme.spacing(1, 2),
-    borderTop: `1px solid ${theme.palette.divider}`,
-    display: 'flex',
-    gap: theme.spacing(1),
-    justifyContent: 'center',
-}));
-
-// A thin draggable divider used to resize the side sections.
-const SectionResizer = styled(Box)(({ theme }) => ({
-  width: '6px',
-  flexShrink: 0,
-  cursor: 'col-resize',
-  backgroundColor: theme.palette.divider,
-  transition: 'background-color 120ms',
-  touchAction: 'none',
-  '&:hover': { backgroundColor: theme.palette.primary.main },
-}));
-
-
 const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   debugState,
   conversationId,
@@ -217,35 +100,19 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   onContinue,
   onCancel,
   isLoading,
-  stepPending = false,
   breakpoints,
   onToggleBreakpoint,
   onSetBreakpoints,
-  onClose,
-  isHosted = false,
-  isExpanded,
-  onToggleExpand,
-  liveActivity,
   executionEvents = EMPTY_EXECUTION_EVENTS,
-  onStepSelectionChange,
 }) => {
   const theme = useTheme();
   const { t, tp, formatDate: formatLocalizedDate } = useI18n();
-  const sectionTitles: Record<SectionKey, string> = {
-    tracker: t('chat.debug.section.tracker'),
-    detail: t('chat.debug.section.detail'),
-  };
   // The selected step follows the newest step whenever the trace changes (a
   // step was added, or the trace was cleared); -1 when there is no trace.
   const [currentStepIndex, setCurrentStepIndex] = useKeyedState<number>(
     debugState.executionTrace,
     (debugState.executionTrace?.length ?? 0) - 1,
   );
-
-  // --- Section layout state (issue #162) ---
-  const [order, setOrder] = useState<SectionKey[]>(() => readOrder());
-  const [visible, setVisible] = useState<Record<SectionKey, boolean>>(() => readVisible());
-  const [detailWidth, setDetailWidth] = useState<number>(() => readWidth(LS_DETAIL_WIDTH, DETAIL_WIDTH_DEFAULT));
 
   const frameState = useMemo(
     () => buildDebuggerFrames(debugState.flowId ?? '', executionEvents, conversationId),
@@ -268,24 +135,6 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   // State for React Flow nodes and edges with correct explicit types
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]); // Use Node, not Node[]
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]); // Use Edge, not Edge[]
-
-  // Persist layout preferences so the split survives reloads.
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    window.localStorage.setItem(LS_ORDER, JSON.stringify(order));
-  }, [order]);
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    window.localStorage.setItem(LS_VISIBLE, JSON.stringify(visible));
-  }, [visible]);
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    window.localStorage.setItem(LS_DETAIL_WIDTH, String(Math.round(detailWidth)));
-  }, [detailWidth]);
-
-  useEffect(() => {
-    onStepSelectionChange?.(currentStepIndex);
-  }, [currentStepIndex, onStepSelectionChange]);
 
   useEffect(() => {
     flowSessionRef.current += 1;
@@ -498,52 +347,16 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
     return selectors;
   }, [boundaryEdges, boundaryColor, theme.palette.background.paper]);
 
-  // Decay repaint (Tier 3 live highlighting): while any live-activity entry is
-  // younger than the TTL, a low-frequency interval bumps `now` so highlights
-  // fade out; it self-stops once everything has aged out.
+  // While something happened just now, a clock lets its highlight fade.
   const [now, setNow] = useState<number>(() => Date.now());
-  // New events read the clock again right after they commit.
   useTimeout(() => setNow(Date.now()), 0, executionEvents.length);
-  // Each new activity map starts the fade again.
-  const [fading, setFading] = useKeyedState(liveActivity, Boolean(liveActivity));
-  useInterval(() => {
-    const current = Date.now();
-    setNow(current);
-    const young = !!liveActivity && [
-      ...Object.values(liveActivity.byNode),
-      ...Object.values(liveActivity.byResource),
-      ...Object.values(liveActivity.byResourceName),
-    ].some(entry => current - entry.ts < LIVE_HIGHLIGHT_TTL_MS);
-    if (!young) setFading(false);
-  }, fading ? 350 : null);
+  const happened = Object.values(canvasFrame.nodeActivity).map(({ ts }) => ts);
+  useInterval(() => setNow(Date.now()), happened.some(ts => now - ts < LIVE_HIGHLIGHT_TTL_MS) ? 350 : null);
 
-  // Resolve a node's live activity: process/subflow nodes match by node id;
-  // resource nodes ALSO match by their artifact identity (server+uri for
-  // static, runName for run artifacts) since most resource events carry the
-  // artifact, not a node id.
-  const liveActivityFor = useCallback((node: Node): { kind: 'active' | 'resource-read' | 'resource-write'; ts: number } | null => {
-    const qualified = canvasFrame.nodeActivity[node.id];
-    if (qualified && now - qualified.ts < LIVE_HIGHLIGHT_TTL_MS) return qualified;
-
-    // The legacy liveActivity map is node-id-only, so use it for the root frame
-    // only. Child frames rely on qualified frame activity to prevent identical
-    // parent/child node IDs or fan-out lanes from lighting each other up.
-    if (canvasFrame.key !== DEBUGGER_ROOT_FRAME_KEY || !liveActivity) return null;
-    const byNode = liveActivity.byNode[node.id];
-    if (byNode && now - byNode.ts < LIVE_HIGHLIGHT_TTL_MS) return byNode;
-    const data = node.data as { type?: string; properties?: Record<string, unknown> } | undefined;
-    if ((data?.type ?? node.type) !== 'resource') return null;
-    const props = (data?.properties ?? {}) as Record<string, unknown>;
-    const entry = props.scope === 'run'
-      ? (typeof props.runName === 'string' ? liveActivity.byResourceName[props.runName] : undefined)
-      : (typeof props.boundServer === 'string' && typeof props.uri === 'string'
-          ? liveActivity.byResource[resourceActivityKey(props.boundServer, props.uri)]
-          : undefined);
-    if (entry && now - entry.ts < LIVE_HIGHLIGHT_TTL_MS) {
-      return { kind: entry.kind === 'read' ? 'resource-read' : 'resource-write', ts: entry.ts };
-    }
-    return null;
-  }, [canvasFrame, liveActivity, now]);
+  const liveActivityFor = useCallback((node: Node) => {
+    const activity = canvasFrame.nodeActivity[node.id];
+    return activity && now - activity.ts < LIVE_HIGHLIGHT_TTL_MS ? activity : null;
+  }, [canvasFrame, now]);
 
   const breakpointKeyForNode = useCallback((node: Node): string | null => {
     // Child runs currently stream into the parent debugger but execute in their
@@ -669,87 +482,9 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
     return frame.laneIndex == null ? base : `${base} · lane ${frame.laneIndex + 1}`;
   }, [flowCache]);
 
-  // The visible sections, in the user's chosen order.
-  const visibleOrder = useMemo(() => isHosted ? SECTION_KEYS : order.filter((k) => visible[k]), [isHosted, order, visible]);
-
-  // Toggle a section's visibility.
-  const toggleSection = useCallback((key: SectionKey) => {
-    setVisible((prev) => ({ ...prev, [key]: !prev[key] }));
-  }, []);
-
-  // Move a section left (-1) or right (+1) within the ordering.
-  const moveSection = useCallback((key: SectionKey, dir: -1 | 1) => {
-    setOrder((prev) => {
-      const i = prev.indexOf(key);
-      const j = i + dir;
-      if (i < 0 || j < 0 || j >= prev.length) return prev;
-      const next = [...prev];
-      [next[i], next[j]] = [next[j], next[i]];
-      return next;
-    });
-  }, []);
-
-  // Resize a fixed-width side section by dragging. `sign` is +1 when dragging
-  // right should grow the target (target is on the left of the divider) and -1
-  // when it should shrink it (target is on the right of the divider).
-  const startResize = useCallback((sign: 1 | -1, e: React.PointerEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startWidth = detailWidth;
-    const previousUserSelect = document.body.style.userSelect;
-    const previousCursor = document.body.style.cursor;
-    document.body.style.userSelect = 'none';
-    document.body.style.cursor = 'col-resize';
-    const onMove = (ev: PointerEvent) => {
-      const width = Math.min(Math.max(startWidth + sign * (ev.clientX - startX), SECTION_MIN_WIDTH), SECTION_MAX_WIDTH);
-      setDetailWidth(width);
-    };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      document.body.style.userSelect = previousUserSelect;
-      document.body.style.cursor = previousCursor;
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  }, [detailWidth]);
-
-  // Per-section header with title + move-left / move-right controls.
-  const sectionHeader = (key: SectionKey) => {
-    const idx = visibleOrder.indexOf(key);
-    return (
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 1, py: 0.5, borderBottom: `1px solid ${theme.palette.divider}` }}>
-        <Typography variant="subtitle2" noWrap>{sectionTitles[key]}</Typography>
-        <Box sx={{ display: 'flex' }}>
-          <Tooltip title={t('chat.debug.moveLeft', { section: sectionTitles[key] })}>
-            <span>
-              <IconButton size="small" onClick={() => moveSection(key, -1)} disabled={idx <= 0} aria-label={t('chat.debug.moveLeft', { section: sectionTitles[key] })}>
-                <ChevronLeftIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title={t('chat.debug.moveRight', { section: sectionTitles[key] })}>
-            <span>
-              <IconButton size="small" onClick={() => moveSection(key, 1)} disabled={idx < 0 || idx >= visibleOrder.length - 1} aria-label={t('chat.debug.moveRight', { section: sectionTitles[key] })}>
-                <ChevronRightIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title={t('chat.debug.hideSection', { section: sectionTitles[key] })}>
-            <IconButton size="small" onClick={() => toggleSection(key)} aria-label={t('chat.debug.hideSection', { section: sectionTitles[key] })}>
-              <CloseIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-        </Box>
-      </Box>
-    );
-  };
-
-  // --- Section bodies ---
-
   const trackerBody = (
-    <Box sx={isHosted ? undefined : { flexGrow: 1, display: 'flex', overflow: 'hidden', minHeight: 0 }}>
-      <TracePanel sx={isHosted ? { width: 'auto', borderRight: 0, p: 0 } : undefined}>
+    <Box>
+      <Box>
         <Typography variant="caption" color="textSecondary" gutterBottom sx={{ display: 'block' }}>{t('chat.debug.executionTrace')}</Typography>
         <List dense disablePadding>
           {debugState.executionTrace?.map((step, index) => (
@@ -782,14 +517,14 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
               </ListItemButton>
             </ListItem>
           )}
-          {(isLoading || stepPending) && ( // Show loading indicator at the end if stepping
+          {isLoading && ( // Show loading indicator at the end if stepping
                <ListItem>
                   <CircularProgress size={20} sx={{ margin: 'auto' }}/>
                </ListItem>
           )}
         </List>
-      </TracePanel>
-      <FlowDisplayPanel sx={isHosted ? { height: 320, my: 1 } : undefined}>
+      </Box>
+      <Box sx={{ position: 'relative', height: 320, my: 1 }}>
         <Box sx={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           <Box sx={{ px: 1, py: 0.5, borderBottom: `1px solid ${theme.palette.divider}`, flexShrink: 0 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, overflowX: 'auto' }}>
@@ -959,12 +694,12 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
             </Menu>
           </Box>
         </Box>
-      </FlowDisplayPanel>
+      </Box>
     </Box>
   );
 
   const detailBody = (
-    <Box sx={isHosted ? undefined : { flexGrow: 1, overflowY: 'auto', minHeight: 0, p: 2 }}>
+    <Box>
       {debugBoundary && (
         <Box data-testid="debug-boundary-detail" sx={{ mb: currentStepData ? 2 : 0 }}>
           <Alert
@@ -1010,9 +745,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                     <Typography variant="caption" sx={{ fontWeight: 700, wordBreak: 'break-all' }}>
                       {call.function.name}
                     </Typography>
-                    <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '180px', overflowY: 'auto', background: 'var(--surface-raised)', color: 'var(--foreground)', padding: '8px', borderRadius: '4px', fontSize: '0.75rem', margin: 0 }}>
-                      {formatToolArguments(call.function.arguments)}
-                    </pre>
+                    <pre style={RAW}>{formatToolArguments(call.function.arguments)}</pre>
                   </Box>
                 ))}
               </AccordionDetails>
@@ -1025,9 +758,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                 <Typography variant="caption">{t('chat.debug.boundary.modelInput')}</Typography>
               </AccordionSummary>
               <AccordionDetails sx={{ p: 0 }}>
-                <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '260px', overflowY: 'auto', background: 'var(--surface-raised)', color: 'var(--foreground)', padding: '8px', borderRadius: '4px', fontSize: '0.75rem', margin: 0 }}>
-                  {JSON.stringify(debugBoundary.modelInput, null, 2)}
-                </pre>
+                <pre style={RAW}>{JSON.stringify(debugBoundary.modelInput, null, 2)}</pre>
               </AccordionDetails>
             </Accordion>
           )}
@@ -1037,9 +768,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
               <Typography variant="caption">{t('chat.debug.boundary.state')}</Typography>
             </AccordionSummary>
             <AccordionDetails sx={{ p: 0 }}>
-              <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '220px', overflowY: 'auto', background: 'var(--surface-raised)', color: 'var(--foreground)', padding: '8px', borderRadius: '4px', fontSize: '0.75rem', margin: 0 }}>
-                {JSON.stringify(debugBoundary.stateSnapshot, null, 2)}
-              </pre>
+              <pre style={RAW}>{JSON.stringify(debugBoundary.stateSnapshot, null, 2)}</pre>
             </AccordionDetails>
           </Accordion>
         </Box>
@@ -1060,9 +789,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
               <Typography variant="caption">{t('chat.debug.prepResult')}</Typography>
             </AccordionSummary>
             <AccordionDetails sx={{ p: 0 }}>
-              <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '200px', overflowY: 'auto', background: 'var(--surface-raised)', color: 'var(--foreground)', padding: '8px', borderRadius: '4px', fontSize: '0.75rem', margin: 0 }}>
-                {JSON.stringify(currentStepData.prepResultSnapshot, null, 2)}
-              </pre>
+              <pre style={RAW}>{JSON.stringify(currentStepData.prepResultSnapshot, null, 2)}</pre>
             </AccordionDetails>
           </Accordion>
 
@@ -1081,15 +808,11 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
                     {typeof execResultSnapshot.error === 'string' ? execResultSnapshot.error : t('chat.debug.unknownError')}
                   </Typography>
                   {execResultSnapshot.errorDetails !== undefined && (
-                     <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '150px', overflowY: 'auto', background: 'var(--surface-raised)', color: 'var(--foreground)', padding: '4px', borderRadius: '4px', fontSize: '0.75rem', margin: 0 }}>
-                       {JSON.stringify(execResultSnapshot.errorDetails, null, 2)}
-                     </pre>
+                     <pre style={RAW}>{JSON.stringify(execResultSnapshot.errorDetails, null, 2)}</pre>
                   )}
                 </Box>
               ) : (
-                <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '200px', overflowY: 'auto', background: 'var(--surface-raised)', color: 'var(--foreground)', padding: '8px', borderRadius: '4px', fontSize: '0.75rem', margin: 0 }}>
-                  {JSON.stringify(currentStepData.execResultSnapshot, null, 2)}
-                </pre>
+                <pre style={RAW}>{JSON.stringify(currentStepData.execResultSnapshot, null, 2)}</pre>
               )}
             </AccordionDetails>
           </Accordion>
@@ -1100,9 +823,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
               <Typography variant="caption">{t('chat.debug.stateBefore')}</Typography>
             </AccordionSummary>
             <AccordionDetails sx={{ p: 0 }}>
-              <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '200px', overflowY: 'auto', background: 'var(--surface-raised)', color: 'var(--foreground)', padding: '8px', borderRadius: '4px', fontSize: '0.75rem', margin: 0 }}>
-                {JSON.stringify(currentStepData.stateBefore, null, 2)}
-              </pre>
+              <pre style={RAW}>{JSON.stringify(currentStepData.stateBefore, null, 2)}</pre>
             </AccordionDetails>
           </Accordion>
 
@@ -1112,9 +833,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
               <Typography variant="caption">{t('chat.debug.stateAfter')}</Typography>
             </AccordionSummary>
             <AccordionDetails sx={{ p: 0 }}>
-              <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all', maxHeight: '200px', overflowY: 'auto', background: 'var(--surface-raised)', color: 'var(--foreground)', padding: '8px', borderRadius: '4px', fontSize: '0.75rem', margin: 0 }}>
-                {JSON.stringify(currentStepData.stateAfter, null, 2)}
-              </pre>
+              <pre style={RAW}>{JSON.stringify(currentStepData.stateAfter, null, 2)}</pre>
             </AccordionDetails>
           </Accordion>
         </Box>
@@ -1124,7 +843,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
 
       {/* Run data (Tier 3): the run-scoped resources captured so far —
           auto-captured tool results, captureResource outputs, links.
-          Refetches whenever a resource:write arrives (resourceVersion). */}
+          Read again whenever the debugger stops somewhere else. */}
       <Accordion defaultExpanded sx={{ mt: 2, boxShadow: 'none', '&:before': { display: 'none' } }}>
         <AccordionSummary expandIcon={<ExpandMoreIcon />} sx={{ minHeight: '36px', '& .MuiAccordionSummary-content': { margin: '8px 0' } }}>
           <Typography variant="caption">{t('chat.debug.runData')}</Typography>
@@ -1132,173 +851,80 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
         <AccordionDetails sx={{ p: 0 }}>
           <RunResourcesPanel
             conversationId={conversationId}
-            refreshToken={liveActivity?.resourceVersion}
+            refreshToken={(debugState.executionTrace?.length ?? 0) + (debugState.debugBoundary?.index ?? 0)}
           />
         </AccordionDetails>
       </Accordion>
     </Box>
   );
 
-  const sectionBodies: Record<SectionKey, React.ReactNode> = {
-    tracker: trackerBody,
-    detail: detailBody,
-  };
-
-  // The detail inspector is fixed-width; the tracker fills the remainder.
-  const renderSection = (key: SectionKey) => {
-    if (isHosted) return <Box>{sectionBodies[key]}</Box>;
-    const isFixed = key === 'detail';
-    const width = isFixed ? detailWidth : undefined;
-    return (
-      <Box
-        key={key}
-        sx={{
-          ...(isFixed
-            ? { width, flexShrink: 0 }
-            : { flexGrow: 1, minWidth: 300 }),
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-          minHeight: 0,
-        }}
-      >
-        {sectionHeader(key)}
-        {sectionBodies[key]}
-      </Box>
-    );
-  };
-
-  // A resizer between the flexible tracker and fixed detail inspector.
-  const renderResizer = (left: SectionKey, right: SectionKey) => {
-    const sign: 1 | -1 = left !== 'tracker' ? 1 : -1;
-    return (
-      <SectionResizer
-        key={`resizer-${left}-${right}`}
-        onPointerDown={(e) => startResize(sign, e)}
-        aria-label={t('chat.debug.resizeSection', { section: sectionTitles.detail })}
-      />
-    );
-  };
-
   return (
-    <DebuggerContainer elevation={isHosted ? 0 : 2} sx={isHosted ? { p: 0, background: 'none' } : undefined}>
-      <Header sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', ...(isHosted && { px: 0, pt: 0 }) }}>
-        <Box>
-          {!isHosted && <Typography variant="h6">{t('chat.debug.title')}</Typography>}
-          <Typography variant="caption" color="textSecondary" sx={{ display: "block" }}>
-            {t('chat.debug.breakpointHelp')}
-            {activeBreakpoints.length > 0 ? ` · ${tp('chat.debug.activeBreakpoints', activeBreakpoints.length)}` : ''}
-          </Typography>
-          {/* Legend + the breakpoints that have no node to sit on (tool
-              breakpoints), so an armed tool break is never invisible. */}
-          {activeBreakpoints.length > 0 && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5, flexWrap: 'wrap' }}>
-              {nodeBreakpoints(activeBreakpoints).length > 0 && (
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  color="error"
-                  icon={<FiberManualRecordIcon />}
-                  label={tp('chat.debug.nodeBreakpoints', nodeBreakpoints(activeBreakpoints).length)}
-                />
-              )}
-              {toolBreakpointNames(activeBreakpoints).map(name => (
-                <Chip
-                  key={name}
-                  size="small"
-                  variant="outlined"
-                  color="error"
-                  icon={<BuildOutlinedIcon />}
-                  label={name === '*' ? t('chat.debug.anyToolBreakpoint') : name}
-                  onDelete={onSetBreakpoints
-                    ? () => onSetBreakpoints(activeBreakpoints.filter(b => b !== `tool:${name}`))
-                    : undefined}
-                />
-              ))}
-              {toolNodeBreakpointIds(activeBreakpoints).map(nodeId => (
-                <Chip
-                  key={`tool-node:${nodeId}`}
-                  size="small"
-                  variant="outlined"
-                  color="error"
-                  icon={<BuildOutlinedIcon />}
-                  label={t('chat.debug.toolNodeBreakpoint', { id: nodeId.slice(0, 8) })}
-                  onDelete={onSetBreakpoints
-                    ? () => onSetBreakpoints(activeBreakpoints.filter(b => b !== `${TOOL_NODE_BREAKPOINT_PREFIX}${nodeId}`))
-                    : undefined}
-                />
-              ))}
-            </Box>
-          )}
-        </Box>
-        {!isHosted && <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-          {/* Section visibility toggles */}
-          <Tooltip title={visible.tracker ? t('chat.debug.hideSection', { section: sectionTitles.tracker }) : t('chat.debug.showSection', { section: sectionTitles.tracker })}>
-            <IconButton
-              size="small"
-              onClick={() => toggleSection('tracker')}
-              color={visible.tracker ? 'primary' : 'default'}
-              aria-label={visible.tracker ? t('chat.debug.hideSection', { section: sectionTitles.tracker }) : t('chat.debug.showSection', { section: sectionTitles.tracker })}
-            >
-              <AccountTreeOutlinedIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title={visible.detail ? t('chat.debug.hideSection', { section: sectionTitles.detail }) : t('chat.debug.showSection', { section: sectionTitles.detail })}>
-            <IconButton
-              size="small"
-              onClick={() => toggleSection('detail')}
-              color={visible.detail ? 'primary' : 'default'}
-              aria-label={visible.detail ? t('chat.debug.hideSection', { section: sectionTitles.detail }) : t('chat.debug.showSection', { section: sectionTitles.detail })}
-            >
-              <InfoOutlinedIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-          {onToggleExpand && (
-            <Tooltip title={isExpanded ? t('chat.debug.exitFullscreen') : t('chat.debug.enterFullscreen')}>
-              <IconButton size="small" onClick={onToggleExpand} aria-label={isExpanded ? t('chat.debug.exitFullscreen') : t('chat.debug.enterFullscreen')}>
-                {isExpanded ? <FullscreenExitIcon fontSize="small" /> : <FullscreenIcon fontSize="small" />}
-              </IconButton>
-            </Tooltip>
-          )}
-          {onClose && (
-            <Tooltip title={t('chat.debug.close')}>
-              <IconButton size="small" onClick={onClose} aria-label={t('chat.debug.close')}>
-                <CloseIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          )}
-        </Box>}
-      </Header>
-      <ContentArea sx={isHosted ? { display: 'block', overflowY: 'auto' } : undefined}>
-        {visibleOrder.length === 0 ? (
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', p: 3 }}>
-            <Typography variant="body2" color="textSecondary">
-              {t('chat.debug.allHidden')}
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+        <Box sx={{ pb: 1 }}>
+            <Typography variant="caption" color="textSecondary" sx={{ display: "block" }}>
+              {t('chat.debug.breakpointHelp')}
+              {activeBreakpoints.length > 0 ? ` · ${tp('chat.debug.activeBreakpoints', activeBreakpoints.length)}` : ''}
             </Typography>
-          </Box>
-        ) : (
-          visibleOrder.map((key, idx) => (
-            <React.Fragment key={key}>
-              {renderSection(key)}
-              {!isHosted && idx < visibleOrder.length - 1 && renderResizer(key, visibleOrder[idx + 1])}
-            </React.Fragment>
-          ))
-        )}
-      </ContentArea>
-       <ControlsPanel sx={isHosted ? { px: 0, flexWrap: 'wrap', justifyContent: 'flex-start' } : undefined}>
-            <Button variant="outlined" size="small" onClick={handlePreviousStep} disabled={isLoading || stepPending || currentStepIndex <= 0}>
+            {/* Legend + the breakpoints that have no node to sit on (tool
+                breakpoints), so an armed tool break is never invisible. */}
+            {activeBreakpoints.length > 0 && (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5, flexWrap: 'wrap' }}>
+                {nodeBreakpoints(activeBreakpoints).length > 0 && (
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    color="error"
+                    icon={<FiberManualRecordIcon />}
+                    label={tp('chat.debug.nodeBreakpoints', nodeBreakpoints(activeBreakpoints).length)}
+                  />
+                )}
+                {toolBreakpointNames(activeBreakpoints).map(name => (
+                  <Chip
+                    key={name}
+                    size="small"
+                    variant="outlined"
+                    color="error"
+                    icon={<BuildOutlinedIcon />}
+                    label={name === '*' ? t('chat.debug.anyToolBreakpoint') : name}
+                    onDelete={onSetBreakpoints
+                      ? () => onSetBreakpoints(activeBreakpoints.filter(b => b !== `tool:${name}`))
+                      : undefined}
+                  />
+                ))}
+                {toolNodeBreakpointIds(activeBreakpoints).map(nodeId => (
+                  <Chip
+                    key={`tool-node:${nodeId}`}
+                    size="small"
+                    variant="outlined"
+                    color="error"
+                    icon={<BuildOutlinedIcon />}
+                    label={t('chat.debug.toolNodeBreakpoint', { id: nodeId.slice(0, 8) })}
+                    onDelete={onSetBreakpoints
+                      ? () => onSetBreakpoints(activeBreakpoints.filter(b => b !== `${TOOL_NODE_BREAKPOINT_PREFIX}${nodeId}`))
+                      : undefined}
+                  />
+                ))}
+              </Box>
+            )}
+        </Box>
+        {trackerBody}
+        {detailBody}
+      </Box>
+       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, py: 1 }}>
+            <Button variant="outlined" size="small" onClick={handlePreviousStep} disabled={isLoading || currentStepIndex <= 0}>
                 {t('chat.debug.previous')}
             </Button>
-            <Button variant="contained" size="small" onClick={handleNextStep} disabled={isLoading || stepPending || (currentStepIndex === -1 && !debugBoundary)}>
+            <Button variant="contained" size="small" onClick={handleNextStep} disabled={isLoading || (currentStepIndex === -1 && !debugBoundary)}>
                 {/* Adjust button text based on whether we are at the end of the current trace */}
                 {debugState.executionTrace && currentStepIndex < debugState.executionTrace.length - 1 ? t('chat.debug.nextTrace') : t('chat.debug.stepNext')}
             </Button>
-            <Button variant="contained" color="secondary" size="small" onClick={onContinue} disabled={isLoading || stepPending}>
+            <Button variant="contained" color="secondary" size="small" onClick={onContinue} disabled={isLoading}>
                 {t('chat.debug.continue')}
             </Button>
-            <Button variant="outlined" color="error" size="small" onClick={onCancel} disabled={isLoading}>{t('chat.debug.stop')}</Button>
-       </ControlsPanel>
-    </DebuggerContainer>
+            <Button variant="outlined" color="error" size="small" onClick={onCancel}>{t('chat.debug.stop')}</Button>
+       </Box>
+    </Box>
   );
 };
 

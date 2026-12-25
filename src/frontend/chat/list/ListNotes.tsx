@@ -1,8 +1,9 @@
 import isEqual from 'lodash/isEqual';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { chatsWhereSaid } from '../store';
 import type { ChatProblem, ProblemAbout } from '../store/state';
 import { useChatActions, useChatStore } from '../store/react';
 import type { ListView } from './listView';
@@ -53,17 +54,22 @@ export function ListProblems() {
 
 /** Above the chats: which ones they are, when these are not all. */
 export function FoundNote({ view }: { view: ListView }) {
-  const { t, tp } = useI18n();
+  const { t, tp, formatNumber } = useI18n();
   const list = useChatStore(state => state.list);
-  const isKnown = list.loaded && isEqual(list.query, view.query);
-  const found = isKnown ? tp('chat.list.found', list.total) : t('chat.list.reading');
+  const said = useChatStore(state => state.said);
+  const rows = useChatStore(state => state.rows);
+  const isKnown = list.loaded && isEqual(list.query, view.query) && (!list.query.q || said);
+  const count = useMemo(() => list.total + chatsWhereSaid({ said, rows, list }).length, [said, rows, list]);
+  const found = !isKnown ? t('chat.list.reading')
+    : said?.isRefused ? t('chat.list.onlyTitles')
+    : said?.more ? t('chat.list.foundAtLeast', { count: formatNumber(count) }) : tp('chat.list.found', count);
   const name = { active: '', all: '', archived: t('chat.list.menu.archived'), deleted: t('chat.list.menu.deleted') };
 
   return (
     <div role="status">
       {!view.isWhole && (
         <div className={styles.found}>
-          <span>{[name[view.filter.view ?? 'active'], found].filter(Boolean).join(' · ')}</span>
+          <span>{[name[view.filter.view ?? 'active'], found, said?.isReading && t('chat.list.readingOlder')].filter(Boolean).join(' · ')}</span>
           {view.text === undefined && (
             <QuietButton size="small" onClick={view.showEverything}>{t('chat.list.filter.clear')}</QuietButton>
           )}

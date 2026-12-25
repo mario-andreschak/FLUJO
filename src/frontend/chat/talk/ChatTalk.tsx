@@ -2,44 +2,47 @@
 
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
-import { UndoToast } from '@/frontend/components/ui';
-import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { magicLinkUrl } from '@/frontend/utils/magicLink';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { isFromPerson } from '@/shared/utils/talkTurns';
 import { messageOf, NEW_CHAT, problemOf, type ChatPageState, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
-import type { AppContext } from './cards/AppCard';
 import { SlotCard } from './cards/SlotCard';
 import { useEndCards } from './cards/useEndCards';
 import { textOf } from './messageContent';
+import { AskSheet } from './places/AskSheet';
 import { BranchSheet } from './places/BranchSheet';
 import { FindPanel } from './places/FindPanel';
 import { GoBackSheet } from './places/GoBackSheet';
 import { MessageEditor } from './places/MessageEditor';
 import { useMarkedWords } from './places/useMarkedWords';
 import { useReadAloud } from './places/useReadAloud';
+import { StepResult } from './StepResult';
 import { TalkNotice } from './TalkNotice';
 import { TalkOfChat } from './TalkOfChat';
 import { messageElement } from './talkScroll';
-import type { MessageAction, ReadingColumnProps, TalkHandle, TalkSlot, TalkTarget } from './types';
+import type { MessageAction, TalkHandle, TalkSlot, TalkStep, TalkTarget } from './types';
+import { useHelperTalks } from './useHelperTalks';
 import styles from './ChatTalk.module.css';
 
 const SAYS_COPIED = 2000;
+const TALK = 'data-talk';
 
 export interface ChatTalkHandle extends TalkHandle {
   find(): void;
 }
 
-interface ChatTalkProps extends Pick<ReadingColumnProps, 'helpers' | 'renderStep' | 'onReadHelper'> {
+interface ChatTalkProps {
   ref?: Ref<ChatTalkHandle>;
   chatId: string;
-  /** Without an id: the chat that does not exist yet. */
-  onOpenChat: (chatId: string | undefined) => void;
+  onOpenChat: (chatId: string) => void;
+  /** The message that would have made this chat left it, or came back: its words are in the box of this chat now. */
+  onMoved?: (chatId: string | undefined) => void;
+  /** The message the person used a button of is gone, so they write on. */
+  onWriteOn?: () => void;
   /** Shows something of the talk in full beside it. */
-  onShow: (target: TalkTarget) => void;
-  onAppContext?: AppContext;
+  onShow: (target: TalkTarget) => void | Promise<void>;
 }
 
 function newestIn(state: ChatPageState, chatId: string): number | undefined {
@@ -61,19 +64,17 @@ export function ChatTalk(props: ChatTalkProps) {
   return <Talk key={props.chatId} {...props} />;
 }
 
-function Talk({ ref, chatId, onOpenChat, onShow, onAppContext, ...rest }: ChatTalkProps) {
-  const { t } = useI18n();
+function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkProps) {
   const store = useChatActions();
   const talk = useRef<TalkHandle>(null);
   const element = useRef<HTMLDivElement>(null);
   const openedAt = useOpenedAt(chatId);
   const [words, setWords] = useState<string>();
-  const [opened, setOpened] = useState<{ as: 'edit' | 'go-back' | 'branch'; message: FlujoChatMessage }>();
+  const [opened, setOpened] = useState<{ as: 'edit' | 'go-back' | 'branch' | 'compare'; message: FlujoChatMessage }>();
   const [copied, setCopied] = useState<string>();
   const [problem, setProblem] = useState<ChatProblem>();
-  const [isAsking, setAsking] = useState(false);
-  const wentBack = useChatStore(state => [...state.wentBack.values()].filter(({ chat }) => chat === chatId));
-  const end = useEndCards(chatId, isAsking);
+  const end = useEndCards(chatId, onShow);
+  const { helpers, onReadHelper } = useHelperTalks();
   const { messageId: readAloud, read, stop } = useReadAloud();
   const isFinding = words !== undefined;
 
@@ -96,6 +97,8 @@ function Talk({ ref, chatId, onOpenChat, onShow, onAppContext, ...rest }: ChatTa
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'f' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
       if (event.defaultPrevented || document.activeElement?.closest('[aria-modal="true"]')) return;
+      const meant = document.activeElement?.closest(`[${TALK}]`) ?? document.querySelector(`[${TALK}]`);
+      if (meant !== element.current) return;
       event.preventDefault();
       find();
     };
@@ -117,9 +120,11 @@ function Talk({ ref, chatId, onOpenChat, onShow, onAppContext, ...rest }: ChatTa
   const act = useCallback((action: MessageAction, messageId: string) => {
     const message = messageOf(store.getState(), chatId, messageId);
     if (!message) {
-      const onMove = (box: string) => onOpenChat(box === NEW_CHAT ? undefined : box);
+      const onMove = (box: string) => onMoved?.(box === NEW_CHAT ? undefined : box);
       if (action === 'edit') void store.editMessage(chatId, messageId, onMove);
       if (action === 'take-back') void store.removeMessage(chatId, messageId, onMove);
+      if (action === 'try-again') void store.tryAgain(chatId, messageId);
+      onWriteOn?.();
       return;
     }
     const copy = async (text: string) => {
@@ -131,23 +136,23 @@ function Talk({ ref, chatId, onOpenChat, onShow, onAppContext, ...rest }: ChatTa
       case 'copy-link': void copy(magicLinkUrl({ kind: 'message', id: messageId, extra: { conversation: chatId } })); break;
       case 'edit':
       case 'go-back':
+      case 'compare':
       case 'branch': setOpened({ as: action, message }); break;
       case 'leave-out':
       case 'take-in': void store.leaveOut(chatId, messageId, action === 'leave-out'); break;
       case 'read-aloud': read(messageId, textOf(message)); break;
       case 'stop-reading': stop(); break;
-      case 'open-request': onShow({ kind: 'request', messageId }); break;
-      case 'compare':
-        setAsking(true);
-        store.askAnotherAi(chatId, messageId)
-          .catch(error => setProblem(problemOf(error)))
-          .finally(() => setAsking(false));
+      case 'open-request':
+        void Promise.resolve(onShow({ kind: 'request', messageId })).catch(error => setProblem(problemOf(error)));
+        break;
     }
-  }, [store, chatId, onOpenChat, onShow, read, stop]);
+  }, [store, chatId, onMoved, onWriteOn, onShow, read, stop]);
 
   const renderSlot = useCallback((slot: TalkSlot) => (
-    <SlotCard slot={slot} chatId={chatId} openedAt={openedAt} onShow={onShow} onAppContext={onAppContext} />
-  ), [chatId, openedAt, onShow, onAppContext]);
+    <SlotCard slot={slot} chatId={chatId} openedAt={openedAt} onShow={onShow} />
+  ), [chatId, openedAt, onShow]);
+
+  const renderStep = useCallback((step: TalkStep) => <StepResult step={step} chatId={chatId} />, [chatId]);
 
   const openedAbout = opened?.message.id;
   const close = useCallback(() => {
@@ -164,7 +169,7 @@ function Talk({ ref, chatId, onOpenChat, onShow, onAppContext, ...rest }: ChatTa
   } : undefined, [opened, chatId, goToBranch, close]);
 
   return (
-    <div ref={element} className={styles.talk}>
+    <div ref={element} className={styles.talk} {...{ [TALK]: '' }}>
       {isFinding && (
         <FindPanel
           chatId={chatId}
@@ -182,13 +187,15 @@ function Talk({ ref, chatId, onOpenChat, onShow, onAppContext, ...rest }: ChatTa
       )}
       <div className={styles.column}>
         <TalkOfChat
-          {...rest}
           ref={talk}
           chatId={chatId}
           editor={editor}
           readAloud={readAloud}
           copied={copied}
+          helpers={helpers}
           renderSlot={renderSlot}
+          renderStep={renderStep}
+          onReadHelper={onReadHelper}
           onAction={act}
           end={end}
         />
@@ -203,15 +210,10 @@ function Talk({ ref, chatId, onOpenChat, onShow, onAppContext, ...rest }: ChatTa
           onDone={close}
         />
       )}
+      {opened?.as === 'compare' && <AskSheet chatId={chatId} messageId={opened.message.id} onClose={close} />}
       {opened?.as === 'branch' && (
         <BranchSheet chatId={chatId} messageId={opened.message.id} onClose={close} onDone={goToBranch} />
       )}
-      <UndoToast
-        items={wentBack.map(({ operationId }) => ({
-          id: operationId, message: t('chat.goBack.done'), onUndo: id => void store.undoGoBack(id),
-        }))}
-        onDismiss={store.keepGoneBack}
-      />
     </div>
   );
 }

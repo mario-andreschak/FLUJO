@@ -2,15 +2,18 @@
 
 import { useEffect, useEffectEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { chatAddress } from '@/frontend/chat/addresses';
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { useChatActions, useChatStore } from '@/frontend/chat/store/react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
 import type { TranslationKey } from '@/frontend/i18n';
+import { waitingWords } from '@/frontend/utils/waitingWords';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { createChatNews, type ChatNews } from './chatNews';
 import { useNotificationPreferences } from './preferences';
 
 const IN_FRONT = 'flujo-in-front';
+const onScreen = (chat: string) => `${IN_FRONT}:${chat}`;
 
 const TEXTS: Readonly<Record<ChatNews['state'], TranslationKey>> = {
   'needs-you': 'notifications.needsYou',
@@ -18,11 +21,11 @@ const TEXTS: Readonly<Record<ChatNews['state'], TranslationKey>> = {
   failed: 'notifications.failed',
 };
 
-function sayWhileInFront(): () => void {
+function sayWhileInFront(name: string): () => void {
   let leave: (() => void) | undefined;
   const look = () => {
     const isInFront = document.visibilityState === 'visible' && document.hasFocus();
-    if (isInFront) leave ??= holdLock(IN_FRONT, 'shared', () => undefined);
+    if (isInFront) leave ??= holdLock(name, 'shared', () => undefined);
     else {
       leave?.();
       leave = undefined;
@@ -40,12 +43,15 @@ function sayWhileInFront(): () => void {
   };
 }
 
-async function isAnyWindowInFront(): Promise<boolean> {
+async function whatIsInFront(): Promise<ReadonlySet<string | undefined>> {
   const { held = [] } = await navigator.locks.query();
-  return held.some(({ name }) => name === IN_FRONT);
+  return new Set(held.map(({ name }) => name));
 }
 
-/** Of all open windows of a workspace, the one that keeps watch tells about the chats while the person is elsewhere. */
+/**
+ * Of all open windows of a workspace, the one that keeps watch tells about the chats while the person is elsewhere, or
+ * always when they want that, but never about the chat they look at.
+ */
 export default function ChatNotifier() {
   const { permission, wanted } = useNotificationPreferences();
   const keepsWatch = useChatStore(state => state.keepsWatch);
@@ -55,13 +61,16 @@ export default function ChatNotifier() {
 function Tell({ keepsWatch }: { keepsWatch: boolean }) {
   const store = useChatActions();
   const { t } = useI18n();
-  const { sound } = useNotificationPreferences();
+  const { sound, always } = useNotificationPreferences();
   const router = useRouter();
+  const openedChat = useOpenedChatId();
 
   const tell = useEffectEvent(async (news: ChatNews[]) => {
-    if (news.length === 0 || await isAnyWindowInFront()) return;
-    for (const { chat, title, state, text } of news) {
-      const looks = { body: text || t(TEXTS[state]), tag: chat, renotify: true, icon: '/favicon.ico', silent: !sound };
+    if (news.length === 0) return;
+    const inFront = await whatIsInFront();
+    for (const { chat, title, state, asks } of news) {
+      if (inFront.has(always ? onScreen(chat) : IN_FRONT)) continue;
+      const looks = { body: (asks && waitingWords(asks, t)) || t(TEXTS[state]), tag: chat, renotify: true, icon: '/favicon.ico', silent: !sound };
       const note = new Notification(title, looks);
       note.onclick = () => {
         window.focus();
@@ -71,7 +80,8 @@ function Tell({ keepsWatch }: { keepsWatch: boolean }) {
     }
   });
 
-  useEffect(() => sayWhileInFront(), []);
+  useEffect(() => sayWhileInFront(IN_FRONT), []);
+  useEffect(() => openedChat === undefined ? undefined : sayWhileInFront(onScreen(openedChat)), [openedChat]);
   useEffect(() => {
     if (!keepsWatch) return undefined;
     const newsIn = createChatNews();

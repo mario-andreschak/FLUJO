@@ -13,6 +13,7 @@ import { Announcer } from './Announcer';
 import { GapMark } from './GapMark';
 import { farMessages } from './pageWindow';
 import { TalkContext, type TalkContextValue } from './talkContext';
+import { spokeBeforeEach } from './speaker';
 import { firstNewMessage, newMessagesAfter, orderOf, shownMessages } from './talkMarks';
 import { createTalkScroll, messageElement, type TalkScroll } from './talkScroll';
 import { blockOfMessage, turnsOf } from './turns';
@@ -27,8 +28,8 @@ const TELL_EVERY = 250;
 
 function createTurnKeeper() {
   let turns: TalkTurn[] = [];
-  return (pages: readonly MessagePage[], run: ReadingColumnProps['run']) => {
-    turns = turnsOf(pages, run, turns);
+  return (pages: readonly MessagePage[], { run, matters }: Pick<ReadingColumnProps, 'run' | 'matters'>) => {
+    turns = turnsOf(pages, run, turns, matters);
     return turns;
   };
 }
@@ -70,7 +71,7 @@ function DayMark({ at, today }: { at: number; today: string }) {
 /** The talk of one chat. The page gives every chat a column of its own with `key`. */
 export function ReadingColumn(props: ReadingColumnProps) {
   const {
-    ref, pages, open, run, stopping = false, own, matters, seen, isCatchingUp = false, place, unfolded, folder, helpers,
+    ref, pages, open, run, stopping = false, own, matters, seen, isCatchingUp = false, place, unfolded, shownWork, folder, helpers,
     editor, readAloud, copied, onlyForward, end, renderSlot, renderStep, onReadHelper, onUnfold, onAction,
   } = props;
   const { t, tp } = useI18n();
@@ -79,8 +80,9 @@ export function ReadingColumn(props: ReadingColumnProps) {
   const scroll = useRef<TalkScroll>(undefined);
 
   const [keepTurns] = useState(createTurnKeeper);
-  const loaded = useMemo(() => keepTurns(pages, run), [keepTurns, pages, run]);
+  const loaded = useMemo(() => keepTurns(pages, { run, matters }), [keepTurns, pages, run, matters]);
   const turns = useMemo(() => own?.length ? [...loaded, ...own.map(turnOfOwn)] : loaded, [loaded, own]);
+  const spokeBefore = useMemo(() => spokeBeforeEach(turns), [turns]);
   const live = loaded.at(-1)?.live ? loaded.at(-1) : undefined;
   const hasEnd = pages.at(-1)?.after === undefined;
   const isWaiting = Boolean(matters?.length);
@@ -147,16 +149,16 @@ export function ReadingColumn(props: ReadingColumnProps) {
     const block = wished !== undefined && blockOfMessage(shown, wished);
     if (block && !opened.has(block)) openBlock(block, true);
   }, [latest]);
-  const goTo = useCallback((messageId: string, offset = ROOM_ABOVE) => {
+  const goTo = useCallback((messageId: string, offset = ROOM_ABOVE, isShown = false) => {
     if (!messageElement(content.current!, messageId)) latest.current.props.onReadAround(messageId);
-    scroll.current?.goTo({ messageId, offset });
+    scroll.current?.goTo({ messageId, offset }, isShown);
     unfoldWished();
   }, [latest, unfoldWished]);
   const goToEnd = useCallback(() => {
     if (!latest.current.hasEnd) latest.current.props.onReadNewest();
     scroll.current?.goToEnd();
   }, [latest]);
-  useImperativeHandle(ref, () => ({ goTo, goToEnd }), [goTo, goToEnd]);
+  useImperativeHandle(ref, () => ({ goTo: messageId => goTo(messageId, ROOM_ABOVE, true), goToEnd }), [goTo, goToEnd]);
 
   const [cameBack] = useState(isCatchingUp);
   useLayoutEffect(() => {
@@ -179,13 +181,14 @@ export function ReadingColumn(props: ReadingColumnProps) {
   }, [sentNow, sentBefore, goToEnd]);
 
   const talk = useMemo<TalkContextValue>(() => ({
-    unfolded, folder, helpers, editor, readAloud, copied, onlyForward, renderSlot, renderStep, onReadHelper, onAction,
+    unfolded, shownWork, folder, helpers, editor, readAloud, copied, onlyForward, renderSlot, renderStep, onReadHelper, onAction,
     onUnfold(id, isOpen) {
       scroll.current?.hold();
       onUnfold(id, isOpen);
     },
   }), [
-    unfolded, folder, helpers, editor, readAloud, copied, onlyForward, renderSlot, renderStep, onReadHelper, onAction, onUnfold,
+    unfolded, shownWork, folder, helpers, editor, readAloud, copied, onlyForward, renderSlot, renderStep, onReadHelper, onAction,
+    onUnfold,
   ]);
 
   const written = useMemo(
@@ -193,7 +196,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
     [loaded, hasEnd],
   );
   const news = isFollowing || lastSeen === undefined ? undefined : newMessagesAfter(loaded, lastSeen, live ? open : undefined);
-  const state = isWaiting ? 'waiting' : !live ? 'done' : stopping ? 'stopping' : run?.retryAt ? 'retry' : 'working';
+  const state = isWaiting ? 'waiting' : !live ? 'done' : stopping ? 'stopping' : run?.retryAt ? 'retry' : run?.waitsFor ?? 'working';
   const mark = useMemo(() => firstNew && {
     messageId: firstNew,
     element: <div role="listitem" className={styles.newSince}>{t('chat.talk.newSince')}</div>,
@@ -217,9 +220,10 @@ export function ReadingColumn(props: ReadingColumnProps) {
                     turn={turn}
                     {...(turn === live ? { open, run } : {})}
                     isStopping={turn === live && stopping}
-                    isWaiting={turn === live && isWaiting}
+                    needsPerson={turn === live && isWaiting}
                     isFollowing={isFollowing}
                     own={own?.find(message => message.clientId === turn.key)}
+                    spokeBefore={spokeBefore[index]}
                     mark={mark && turn.messages.some(message => message.id === mark.messageId) ? mark : undefined}
                   />
                 </Fragment>
@@ -254,6 +258,7 @@ export function ReadingColumn(props: ReadingColumnProps) {
           open={live ? open : undefined}
           endedAt={loaded.at(-1)?.endedAt ?? 0}
           state={state}
+          app={run?.app}
         />
       </div>
     </TalkContext>

@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { useAvatarWork } from '@/frontend/components/AvatarWorld/useAvatarWork';
 import { chatService } from '@/frontend/services/chat';
 import { mcpService } from '@/frontend/services/mcp';
-import type { Conversation } from '@/frontend/components/Chat';
+import type { Conversation } from '@/shared/types/conversation';
 import type { EventStreamHandlers } from '@/frontend/services/chat';
 jest.mock('@/frontend/services/chat', () => ({ chatService: { getConversation: jest.fn(), createConversation: jest.fn(), synthesizeQuickChat: jest.fn(), subscribeToEvents: jest.fn(), cancel: jest.fn() } }));
 jest.mock('@/frontend/services/mcp', () => ({ mcpService: { loadServerConfigs: jest.fn() } }));

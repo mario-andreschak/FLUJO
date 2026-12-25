@@ -24,5 +24,5 @@ it('leaves out helpers and finished automations, but tells when an automation ne
   news([]);
   expect(news([row('helper', 5, { parentConversationId: 'main' }), row('automation', 5, { source: 'schedule' })])).toEqual([]);
   const waiting = row('automation', 5, { source: 'schedule', waitingFor: 'decision', waitingSince: 6, waitingText: 'May I send it?' });
-  expect(news([waiting])).toEqual([{ chat: 'automation', title: 'Title of automation', state: 'needs-you', text: 'May I send it?' }]);
+  expect(news([waiting])).toEqual([{ chat: 'automation', title: 'Title of automation', state: 'needs-you', asks: waiting }]);
 });

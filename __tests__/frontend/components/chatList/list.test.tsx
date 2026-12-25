@@ -97,6 +97,17 @@ describe('the chats in the left column', () => {
   });
 });
 
+it('the full words of a chat stand beside its row and never catch the click on another one', async () => {
+  await openPage(serverWith({ id: 'A long name' }, { id: 'Another' }));
+  const name = rowOf('A long name').querySelector('[data-part="title"]')!;
+  Object.defineProperty(name, 'scrollWidth', { value: 500 });
+  fireEvent.pointerOver(name);
+  await pass(1_000);
+  const hint = screen.getByRole('tooltip');
+  expect(hint).toHaveTextContent('A long name');
+  expect(getComputedStyle(hint).pointerEvents).toBe('none');
+});
+
 describe('under the pointer', () => {
   const holdThree = async () => {
     const page = await openPage(threeChats());
@@ -271,9 +282,9 @@ describe('what is done with a chat', () => {
     await openPage(server);
     await menuOf('Talk');
     await choose('Duplicate');
-    expect(server.talk('Talk-copy').messages).toHaveLength(2);
-    expect(server.row('Talk-copy').title).toBe('Talk (copy)');
-    expect(window.location.search).toBe('?conversation=Talk-copy');
+    const copy = new URLSearchParams(window.location.search).get('conversation')!;
+    expect(server.talk(copy).messages).toHaveLength(2);
+    expect(server.row(copy).title).toBe('Talk (copy)');
   });
 
   it('what did not work is said, and the chat is as it was', async () => {
@@ -300,7 +311,7 @@ describe('the trash', () => {
     await choose('Deleted chats');
     expect(shownNames().sort()).toEqual(['Gone 1', 'Gone 2']);
     await menuOf('Gone 1');
-    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Restore']);
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Restore', 'Delete for good']);
     await choose('Restore');
     expect(server.row('Gone 1').deletedAt).toBeUndefined();
     expect(shownNames()).toEqual(['Gone 2']);
@@ -329,15 +340,34 @@ describe('the trash', () => {
     expect(server.wholeList({ view: 'deleted' })).toEqual(['Holiday']);
   });
 
-  it('has no key that deletes or renames', async () => {
+  it('gives back or deletes for good only the chosen ones', async () => {
+    const { server } = await openPage(serverWith(...['One', 'Two', 'Three', 'Four'].map(id => ({ id, deletedAt: 5 }))));
+    await chooseMore('Deleted chats');
+    const chooseTwo = (first: string, second: string) => {
+      for (const name of [first, second]) fireEvent.click(linkOf(name), { ctrlKey: true });
+      return within(screen.getByRole('group', { name: '2 chosen' }));
+    };
+    fireEvent.click(chooseTwo('One', 'Two').getByRole('button', { name: 'Restore' }));
+    await pass();
+    expect(server.wholeList().sort()).toEqual(['One', 'Two']);
+    fireEvent.click(chooseTwo('Three', 'Four').getByRole('button', { name: 'Delete for good' }));
+    expect(server.wholeList({ view: 'deleted' })).toHaveLength(2);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete 2 chats for good?' })).getByRole('button', { name: 'Delete for good' }));
+    await pass();
+    expect(server.wholeList({ view: 'deleted' })).toEqual([]);
+    expect(shownNames()).toEqual([]);
+  });
+
+  it('asks when a key deletes, and has no key that renames', async () => {
     const { server, network } = await openPage(serverWith({ id: 'Gone', deletedAt: 5 }));
     await chooseMore('Deleted chats');
     act(() => linkOf('Gone').focus());
-    fireEvent.keyDown(linkOf('Gone'), { key: 'Delete' });
     fireEvent.keyDown(linkOf('Gone'), { key: 'F2' });
     await pass();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(network.count('deleteChats')).toBe(0);
+    fireEvent.keyDown(linkOf('Gone'), { key: 'Delete' });
+    expect(screen.getByRole('dialog', { name: 'Delete 1 chat for good?' })).toBeInTheDocument();
+    expect(network.count('deleteChats') + network.count('deleteForGood')).toBe(0);
     expect(server.wholeList({ view: 'deleted' })).toEqual(['Gone']);
   });
 });
@@ -429,6 +459,109 @@ describe('the search', () => {
   });
 });
 
+describe('the search with the keyboard', () => {
+  const field = () => screen.getByRole('searchbox', { name: 'Search chats' });
+
+  it('opens the first chat with Enter, but not while a word is put together', async () => {
+    await openPage(serverWith({ id: 'Invoice March' }, { id: 'Holiday' }));
+    await searchFor('invoice');
+    fireEvent.keyDown(field(), { key: 'Enter', keyCode: 229 });
+    expect(window.location.search).toBe('');
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(window.location.search).toBe('?conversation=Invoice+March');
+  });
+
+  it('goes to the chats it found with the arrow down', async () => {
+    await openPage(serverWith({ id: 'Invoice March' }, { id: 'Holiday' }));
+    await searchFor('holi');
+    fireEvent.keyDown(field(), { key: 'ArrowDown' });
+    expect(linkOf('Holiday')).toHaveFocus();
+  });
+});
+
+describe('the search in what was said', () => {
+  const said = (server: StandInServer, chat: string, content: string) => server.addMessage(chat, { id: `in ${chat}`, content });
+
+  it('shows below the titles the chats in which somebody said it, with the sentence, and goes there', async () => {
+    const server = serverWith({ id: 'Lighthouse' }, { id: 'Holiday' }, { id: 'Trip' }, { id: 'Shopping' });
+    server.addChat({ id: 'Scout', title: 'Scout', parentConversationId: 'Trip' });
+    said(server, 'Lighthouse', 'The lighthouse is white.');
+    said(server, 'Holiday', 'We met near the lighthouse.');
+    said(server, 'Scout', 'I found a lighthouse.');
+    const { network } = await openPage(server);
+    network.held = [];
+    await searchFor('lighthouse');
+    expect(shownNames()).toEqual(['Lighthouse']);
+    act(() => network.release());
+    await pass();
+    expect(shownGroups()).toEqual({ Today: ['Lighthouse'], 'Said in the chat': ['Holiday', 'Trip'] });
+    expect(rowOf('Holiday')).toHaveTextContent('We met near the lighthouse.');
+    expect(screen.getByText('3 chats')).toBeInTheDocument();
+    fireEvent.click(linkOf('Trip'));
+    expect(window.location.search).toBe('?conversation=Scout&message=in+Scout');
+
+    await searchFor('');
+    expect(shownNames()).toHaveLength(4);
+    expect(rowOf('Holiday')).not.toHaveTextContent('We met');
+  });
+
+  it('finds chats by the name of their agent, and none that the filter leaves out', async () => {
+    const server = serverWith({ id: 'Old', archivedAt: 5 }, { id: 'New', agentName: 'Bookkeeper' });
+    said(server, 'Old', 'The bookkeeper was here.');
+    await openPage(server);
+    await searchFor('bookkeeper');
+    expect(shownNames().sort()).toEqual(['New', 'Old']);
+    expect(rowOf('New')).toHaveTextContent('Bookkeeper');
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
+    await chooseMore('Archived chats');
+    await searchFor('bookkeeper');
+    expect(shownNames()).toEqual(['Old']);
+  });
+
+  it('says that older chats are still being read, looks again by itself, and never says too early that nothing fits', async () => {
+    const server = serverWith({ id: 'Holiday' });
+    server.indexed = 0.5;
+    await openPage(server);
+    await searchFor('lighthouse');
+    expect(screen.getByText(/still reading older chats/)).toBeInTheDocument();
+    expect(screen.queryByText('No chat fits.')).not.toBeInTheDocument();
+    said(server, 'Holiday', 'We met near the lighthouse.');
+    server.indexed = 1;
+    await pass(1_100);
+    expect(shownNames()).toEqual(['Holiday']);
+    expect(screen.queryByText(/still reading/)).not.toBeInTheDocument();
+  });
+
+  it('goes on after an error of the server, and says when only the names could be searched', async () => {
+    const server = serverWith({ id: 'Lighthouse' }, { id: 'Holiday' });
+    said(server, 'Holiday', 'We met near the lighthouse.');
+    const { network } = await openPage(server);
+    network.refuseNext('searchChats', 500);
+    await searchFor('lighthouse');
+    expect(shownNames()).toEqual(['Lighthouse']);
+    expect(screen.queryByText('1 chat')).not.toBeInTheDocument();
+    await pass(2_000);
+    expect(shownNames()).toEqual(['Lighthouse', 'Holiday']);
+
+    network.refuseNext('searchChats', 400);
+    await searchFor('light');
+    expect(shownNames()).toEqual(['Lighthouse']);
+    expect(screen.getByText('Looking into the chats did not work. Only their names were searched.')).toBeInTheDocument();
+  });
+
+  it('loads the next chats when somebody comes near the end, and all of them for whoever chooses all', async () => {
+    const server = serverWith(...Array.from({ length: 150 }, (_, index) => ({ id: `Chat ${index}`, createdAt: hoursAgo(1) - index })));
+    for (const id of server.wholeList()) said(server, id, 'A lighthouse.');
+    const { network } = await openPage(server);
+    await searchFor('lighthouse');
+    expect(screen.getByText(/^More than \d+ chats$/)).toBeInTheDocument();
+    expect(network.calls.searchChats).toBeLessThan(3);
+    fireEvent.keyDown(linkOf('Chat 0'), { key: 'a', ctrlKey: true });
+    await pass(aMoment);
+    expect(screen.getByText('150 chosen')).toBeInTheDocument();
+  });
+});
+
 it('a search says how many it found, also when a letter is typed and taken back', async () => {
   await openPage(serverWith({ id: 'Invoice March' }, { id: 'Invoice May' }, { id: 'Holiday' }));
   for (const [text, found] of [['invoice', '2 chats'], ['invoice mar', '1 chat'], ['invoice', '2 chats']]) {
@@ -464,6 +597,35 @@ describe('filter and groups', () => {
     view.unmount();
     await openPage(server);
     expect(Object.keys(shownGroups())).toEqual(['shop', 'site', 'Without a folder']);
+  });
+});
+
+describe('what one can filter by', () => {
+  it('comes from the server, without reading the whole list', async () => {
+    const chats = Array.from({ length: 400 }, (_, index) => ({ id: `Chat ${index}`, createdAt: hoursAgo(1) - index }));
+    const { network } = await openPage(serverWith(
+      ...chats, { id: 'Oldest', createdAt: 1, agentName: 'Gardener', folder: { name: 'shop', path: '/old/shop' } },
+      { id: 'Archived', createdAt: 2, archivedAt: 3, folder: { name: 'shop', path: '/new/shop' } },
+    ));
+    await chooseMore('Filter and group…');
+    const choicesOf = (name: string) =>
+      within(screen.getByRole('combobox', { name })).getAllByRole('option').map(option => option.textContent);
+    expect(choicesOf('Agent')).toEqual(['All', 'Gardener']);
+    expect(choicesOf('Folder')).toEqual(['All', 'shop (/new/shop)', 'shop (/old/shop)']);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Agent' }), { target: { value: 'Gardener' } });
+    await pass();
+    expect(shownNames()).toEqual(['Oldest']);
+    expect(network.count('list')).toBeLessThan(4);
+  });
+
+  it('is also whether a chat has helpers', async () => {
+    await openPage(serverWith(
+      { id: 'Alone' }, { id: 'Boss', helpers: { working: 0, total: 1, waiting: 0 } }, { id: 'Reader', parentConversationId: 'Boss' },
+    ));
+    await chooseMore('Filter and group…');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Only chats with helpers' }));
+    await pass();
+    expect(shownNames()).toEqual(['Boss']);
   });
 });
 

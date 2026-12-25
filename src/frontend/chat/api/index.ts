@@ -8,12 +8,15 @@ import type {
   AnsweredMatter,
   ChangeAnswer,
   ChatHelper,
+  ChatFilterChoices,
   ChatListAnswer,
   ChatListQuery,
   ChatMarks,
   ChatPageStreamRequest,
   ChatPageWord,
+  ChatSearchAnswer,
   ChatSetup,
+  SavedAgentAnswer,
   ChatSnapshot,
   DeleteAnswer,
   FileReference,
@@ -65,6 +68,9 @@ export type * from './talk';
 
 export interface ChatPageApi extends TalkApi {
   list(query: ListPageQuery): Promise<ChatListAnswer>;
+  /** Chats in which somebody said the words, or whose agent has them in its name. Not those with the words in their title. */
+  searchChats(query: ListPageQuery & { q: string }): Promise<ChatSearchAnswer>;
+  filterChoices(): Promise<ChatFilterChoices>;
   helpers(chatId: string): Promise<ChatHelper[]>;
   openChat(chatId: string, query: Pick<MessagePageQuery, 'around' | 'limit'>): Promise<ChatSnapshot>;
   messages(chatId: string, query: MessagePageQuery): Promise<MessagePageAnswer>;
@@ -75,14 +81,16 @@ export interface ChatPageApi extends TalkApi {
   uploadFile(file: FileToUpload, bytes: Blob, handlers: UploadHandlers): Promise<FileReference>;
   stopChat(chatId: string, work: StopChat): Promise<ChangeAnswer>;
   changeSetup(chatId: string, setup: ChatSetup): Promise<ChangeAnswer>;
+  /** Makes an agent of who answers next in this chat. The same `creationId` makes no second one. */
+  saveAsAgent(chatId: string, creationId: string, name: string): Promise<SavedAgentAnswer['agent']>;
   renameChat(chatId: string, title: string): Promise<ChangeAnswer>;
   markChats(chatIds: readonly string[], marks: ChatMarks): Promise<ChangeAnswer>;
   deleteChats(chatIds: readonly string[]): Promise<DeleteAnswer>;
   restoreChats(chatIds: readonly string[]): Promise<ChangeAnswer>;
+  /** Deletes chats that are in the trash already. */
+  deleteForGood(chatIds: readonly string[]): Promise<ChangeAnswer>;
   /** Deletes the deleted chats that fit for good. */
   emptyTrash(query: ChatListQuery): Promise<ChangeAnswer>;
-  /** Makes a chat with everything up to this message. */
-  copyChat(chatId: string, messageId: string, title: string): Promise<{ conversationId: string }>;
   needsYou(): Promise<MattersAnswer>;
   answerMatter(matterId: string, answer: MatterAnswer): Promise<AnsweredMatter>;
   /** Opens the stream and returns what closes it. The handlers are called later, never before it returns. */
@@ -188,6 +196,8 @@ export function createChatPageApi(): ChatPageApi {
   return {
     ...createTalkApi(ask, chat),
     list: query => ask(withQuery(`${chats}/list`, query)),
+    searchChats: query => ask(withQuery(`${chats}/search`, { ...query, without: 'title' })),
+    filterChoices: () => ask(`${chats}/filters`),
     helpers: async chatId => (await ask<{ children: ChatHelper[] }>(`${chat(chatId)}/helpers`)).children,
     openChat: (chatId, query) => ask(withQuery(`${chat(chatId)}/open`, query)),
     messages: (chatId, query) => ask(withQuery(`${chat(chatId)}/messages`, query)),
@@ -197,12 +207,14 @@ export function createChatPageApi(): ChatPageApi {
     uploadFile,
     stopChat: (chatId, work) => ask(`${chat(chatId)}/stop`, 'POST', work),
     changeSetup: (chatId, setup) => ask(`${chat(chatId)}/setup`, 'PATCH', setup),
+    saveAsAgent: async (chatId, creationId, name) =>
+      (await ask<SavedAgentAnswer>(`${chat(chatId)}/save-as-agent`, 'POST', { creationId, name })).agent,
     renameChat: (chatId, title) => ask(chat(chatId), 'PATCH', { title }),
     markChats: (ids, marks) => ask(`${chats}/marks`, 'PATCH', { updates: ids.map(id => ({ id, marks })) }),
     deleteChats: ids => ask(`${chats}/delete`, 'POST', { ids }),
     restoreChats: ids => ask(`${chats}/restore`, 'POST', { ids }),
+    deleteForGood: ids => ask(`${chats}/delete`, 'POST', { ids, forGood: true }),
     emptyTrash: query => ask(`${chats}/delete`, 'POST', { filter: { ...query, view: 'deleted' } }),
-    copyChat: (chatId, messageId, title) => ask(`${chat(chatId)}/fork`, 'POST', { messageId, half: 'head', title }),
     needsYou: () => ask('/api/needs-you'),
     answerMatter: (matterId, answer) => ask(`/api/needs-you/${encodeURIComponent(matterId)}`, 'POST', answer),
     stream(request, handlers) {

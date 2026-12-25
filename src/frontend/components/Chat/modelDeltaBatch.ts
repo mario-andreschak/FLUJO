@@ -4,8 +4,7 @@ import type { ModelDeltaEvent } from '@/shared/types/execution/events';
 /**
  * Fold a burst of append-only model deltas into one immutable conversation
  * update. The SSE transport can emit dozens of chunks per second; applying
- * each chunk through React state separately repeatedly clones the transcript
- * and re-runs all of ChatMessages' full-history projections.
+ * each chunk separately repeatedly clones the transcript.
  */
 export function applyModelDeltaBatch<
   Message extends FlujoChatMessage,

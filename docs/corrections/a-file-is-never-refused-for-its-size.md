@@ -13,7 +13,7 @@ Enforced by:
 - `__tests__/api/uploadsRoute.test.ts`, `__tests__/api/chatAttachmentsRoute.test.ts`
 - `__tests__/flow/storedResultSearch.test.ts`, `__tests__/flow/mcpResourceTools.test.ts`, `__tests__/mcp/mcpSkillTools.test.ts`
 - `__tests__/chat/chatAttachmentPrepare.test.ts`, `__tests__/workspace/snapshotArchive.test.ts`
-- `__tests__/frontend/utils/uploadInParts.test.ts`, `__tests__/frontend/utils/keepAttachments.test.ts`
-- `__tests__/frontend/components/ChatFilesNotKept.test.tsx`
+- `__tests__/frontend/utils/uploadInParts.test.ts`, `__tests__/frontend/chat/chatPageApi.test.ts`
+- `__tests__/frontend/components/chatStore/files.test.ts`
 - `__tests__/packages/importManifest.test.ts`
 - `__tests__/settings/backupsOfAnySize.test.ts`, `__tests__/backend/zip/zipFiles.test.ts`

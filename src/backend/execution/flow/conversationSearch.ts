@@ -15,6 +15,8 @@ interface ChatSearch {
   words: string[];
   inTitle: boolean;
   inText: boolean;
+  /** Chats with the words in their title are left out: whoever asks has them from the chat list. */
+  withoutTitles: boolean;
   /** The chat of a helper is found on its own. Otherwise what a helper said counts for the chat it helps. */
   eachHelper: boolean;
   limit: number;
@@ -37,18 +39,22 @@ export function chatSearchOfUrl(params: URLSearchParams): ChatSearch {
   const others = new URLSearchParams(params);
   const places = (others.get('in') ?? 'title,text').split(',');
   const helpers = others.get('helpers');
+  const without = others.get('without');
   others.delete('in');
   others.delete('helpers');
+  others.delete('without');
   if (places.some(place => place !== 'title' && place !== 'text')) {
     throw new ChatListQueryError('Chats can be searched in "title", in "text" or in "title,text".');
   }
   if (helpers !== null && helpers !== 'own') throw new ChatListQueryError('The only choice for "helpers" is "own".');
+  if (without !== null && without !== 'title') throw new ChatListQueryError('The only choice for "without" is "title".');
   const { query: { q = '', ...filter }, limit, cursor } = chatListQueryOfUrl(others);
   const words = searchWords(q);
   return {
     filter, words, limit,
     inTitle: places.includes('title'),
     inText: places.includes('text') && filter.view !== 'deleted' && areLookedForInText(words),
+    withoutTitles: without === 'title',
     eachHelper: helpers === 'own',
     ...(cursor === undefined ? {} : { after: cursorOf(cursor) }),
   };
@@ -83,7 +89,7 @@ const comparePlaces = (left: NamePlace, right: NamePlace) =>
 
 /** Chats whose name has the words, and behind them chats in which somebody said them. Each chat once. */
 export async function searchChats(search: ChatSearch, personas: boolean, signal: AbortSignal): Promise<ChatSearchAnswer> {
-  const { filter, words, inTitle, inText, eachHelper, limit, after } = search;
+  const { filter, words, inTitle, inText, withoutTitles, eachHelper, limit, after } = search;
   if (words.length === 0) return { hits: [] };
   const { rows, chats } = await chatsInList(filter, personas, eachHelper);
   const named = inTitle ? await chatsByName(rows, chats, words) : [];
@@ -91,7 +97,8 @@ export async function searchChats(search: ChatSearch, personas: boolean, signal:
     const { personaId, personaArchived }: NonNullable<FoundChat['persona']> = chats.get(chat.id) ?? {};
     return { chat, ...(eachHelper && (personaId || personaArchived) ? { persona: { personaId, personaArchived } } : {}) };
   };
-  const left = named.filter(({ place }) => after === undefined || ('name' in after && comparePlaces(after.name, place) < 0));
+  const left = named.filter(({ place }) => !(withoutTitles && place[0] === 0)
+    && (after === undefined || ('name' in after && comparePlaces(after.name, place) < 0)));
   const shown = left.slice(0, limit);
   const cursorTo = (cursor: Cursor) => ({ nextCursor: Buffer.from(JSON.stringify(cursor)).toString('base64url') });
   const hits = shown.map(({ chat }) => foundChat(chat));

@@ -8,6 +8,11 @@ export const NOBODY: Answerer = { kind: 'ai', id: '', name: '' };
 
 export const isSomebody = (answerer: Answerer): boolean => answerer.id !== '';
 
+export const isAi = ({ kind }: Answerer): boolean => kind === 'ai' || kind === 'choice';
+
+/** An agent can be made of what the AI of this chat has. A chat with an agent has one already. */
+export const canBecomeAgent = (answerer: Answerer): boolean => isAi(answerer) && isSomebody(answerer);
+
 export const nameOfAi = (model: Model): string => model.displayName || model.name;
 
 export const isFirstThisThenThat = (model: Model): boolean => model.fallbackPolicy !== undefined;

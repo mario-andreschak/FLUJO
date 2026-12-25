@@ -1,7 +1,6 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
 import { useEffect, useState } from 'react';
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { createDemoServices } from '@/frontend/chat/setup/demo/demoServices';
 import { SetupSheetOfChat } from '@/frontend/chat/setup/SetupSheet';
 import { useChatActions } from '@/frontend/chat/store/react';
 import type { SetupServices } from '@/frontend/chat/setup/services';
@@ -12,7 +11,9 @@ import type { Model } from '@/shared/types/model';
 import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import { installChangeStream } from '../../../helpers/changeStream';
 import { StandInServer } from '../standInServer';
-import { heldAnswer, letTheBrowserMeasure, showPart, tryAgainNow } from './setupPage';
+import { heldAnswer, showPart, tryAgainNow } from './setupPage';
+import { standInServices } from './standInServices';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
 beforeAll(letTheBrowserMeasure);
 beforeEach(() => {
@@ -92,13 +93,17 @@ test('words typed right before the sheet is closed are saved', async () => {
   await waitFor(() => expect(saved().instructions).toBe('Only in Spanish.'));
 });
 
-test('another AI does not keep the settings only the first one has', async () => {
+test('another AI goes on with the settings of the chat, and an agent does not', async () => {
   const { sheet, saved } = await openSetup({ options: { effort: 'high' } });
   fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
   fireEvent.click(await sheet.findByRole('button', { name: /^ChatGPT/ }));
   await waitFor(() => expect(saved().answerer).toMatchObject({ kind: 'ai', id: 'chatgpt' }));
-  expect(saved().options).toBeUndefined();
+  expect(saved().options).toEqual({ effort: 'high' });
   expect(sheet.getByRole('button', { name: /^Who answers/ }).textContent).toContain('ChatGPT');
+  fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
+  fireEvent.click(await sheet.findByRole('button', { name: /^Mail helper/ }));
+  await waitFor(() => expect(saved().answerer).toMatchObject({ kind: 'agent' }));
+  expect(saved().options).toBeUndefined();
 });
 
 test('single tools of an app are chosen on a page of their own', async () => {
@@ -136,35 +141,33 @@ test('an agent says that there is a newer version, and one button takes it', asy
 });
 
 test('the setup becomes an agent, and the chat stays as it is', async () => {
-  const saveAsAgent = jest.fn(async (_creationId: string, name: string) => ({ id: 'new', name }));
-  const { sheet, saved } = await openSetup({ instructions: 'Plan trips.' }, { saveAsAgent });
+  const { server, sheet, saved } = await openSetup({ instructions: 'Plan trips.' });
   const before = saved();
   fireEvent.click(sheet.getByRole('button', { name: /^Save as agent/ }));
   fireEvent.change(sheet.getByLabelText('Name of the agent'), { target: { value: 'Travel' } });
   fireEvent.click(sheet.getByRole('button', { name: 'Save as agent' }));
   expect(await sheet.findByText('Travel is saved.')).toBeTruthy();
-  expect(saveAsAgent).toHaveBeenCalledWith(expect.any(String), 'Travel', expect.objectContaining({ instructions: 'Plan trips.' }));
+  expect([...server.savedAgents.values()]).toEqual([
+    { chat: 'trip', name: 'Travel', setup: expect.objectContaining({ instructions: 'Plan trips.' }) },
+  ]);
   expect(saved()).toEqual(before);
 });
 
 test('an agent that is saved again after a lost answer is the same agent, and the next one is another', async () => {
-  const saveAsAgent = jest.fn(async (_creationId: string, name: string) => ({ id: 'new', name }))
-    .mockRejectedValueOnce(new Error('No connection'));
-  const { sheet } = await openSetup({}, { saveAsAgent });
+  const { server, network, sheet } = await openSetup();
+  network.loseNextAnswer('saveAsAgent');
   const save = (name: string) => {
     fireEvent.change(sheet.getByLabelText('Name of the agent'), { target: { value: name } });
     fireEvent.click(sheet.getByRole('button', { name: 'Save as agent' }));
   };
   fireEvent.click(sheet.getByRole('button', { name: /^Save as agent/ }));
   save('Travel');
-  expect(await sheet.findByText('No connection')).toBeTruthy();
+  expect(await sheet.findByRole('alert')).toBeTruthy();
   save('Travel');
   await sheet.findByText('Travel is saved.');
   save('Mail');
   await sheet.findByText('Mail is saved.');
-  const [first, again, next] = saveAsAgent.mock.calls.map(([creationId]) => creationId);
-  expect(again).toBe(first);
-  expect(next).not.toBe(first);
+  expect([...server.savedAgents.values()].map(({ name }) => name)).toEqual(['Travel', 'Mail']);
 });
 
 test('while the agent works, the sheet says from when a change counts', async () => {
@@ -319,6 +322,16 @@ test('a branch that comes too late does not bring back a folder the person has l
   await waitFor(() => expect(saved().folder).toMatchObject({ branch: 'new-look' }));
 });
 
+test('the path of the folder is copied, also the one of a separate copy', async () => {
+  const writeText = jest.fn(async () => undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  const { sheet } = await openSetup({ folder: { path: '/copies/my-idea', name: 'website', branch: 'my-idea' } });
+  fireEvent.click(sheet.getByRole('button', { name: /^Folder and branch/ }));
+  fireEvent.click(await sheet.findByRole('button', { name: 'Copy path' }));
+  expect(await sheet.findByText('Path copied')).toBeTruthy();
+  expect(writeText).toHaveBeenCalledWith('/copies/my-idea');
+});
+
 test('branches that could not be read say so and can be read again', async () => {
   const unreadable: ProjectInfo = { path: '/projects/website', name: 'website', git: null, gitFailed: true };
   const projects = jest.fn(async () => [websiteOn('main')]).mockResolvedValueOnce([unreadable]);
@@ -367,6 +380,39 @@ test('one AI of this computer is connected at a time, and one sees which', async
   await waitFor(() => expect(saved().answerer).toMatchObject({ id: 'small' }));
 });
 
+test('an AI that another machine shares answers here, and one hears why that did not work', async () => {
+  const machineId = 'm_abcdefghijklmnopqrstuvwxyz';
+  let isAwake = false;
+  const asked: unknown[] = [];
+  const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, headers: new Headers(), text: async () => JSON.stringify(body), json: async () => body });
+  global.fetch = (async (url: string, init?: RequestInit) => {
+    if (url.startsWith('/api/fleet/directory')) {
+      return answer({ machines: [{
+        machineId, name: 'Workshop', kind: 'desktop', isThis: false, state: 'online', scopesHeld: ['models'],
+        offers: { models: [{ id: 'big', name: 'Big', callAs: 'model-Big' }], agents: [], tools: [] },
+      }] });
+    }
+    if (!url.startsWith(`/api/fleet/machines/${machineId}/use`)) return answer([]);
+    asked.push(JSON.parse(String(init?.body)));
+    return isAwake
+      ? answer({ kind: 'model', machineId, localId: 'here', name: 'Big', updated: false })
+      : answer({ error: { code: 'PEER_UNREACHABLE', message: 'No answer', retryable: true } }, 502);
+  }) as unknown as typeof fetch;
+  const { sheet, saved } = await openSetup();
+  fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
+  fireEvent.click(await sheet.findByRole('button', { name: 'Connect another AI' }));
+  fireEvent.click(sheet.getByRole('button', { name: /^From another machine/ }));
+  const machine = within(await sheet.findByRole('group', { name: 'Workshop' }));
+  fireEvent.click(machine.getByRole('button', { name: 'Big' }));
+  expect(await sheet.findByRole('alert')).toBeTruthy();
+  expect(saved().answerer.id).not.toBe('here');
+
+  isAwake = true;
+  fireEvent.click(machine.getByRole('button', { name: 'Big' }));
+  await waitFor(() => expect(saved().answerer).toEqual({ kind: 'ai', id: 'here', name: 'Big · Workshop' }));
+  expect(asked.at(-1)).toEqual({ kind: 'model', id: 'model-Big' });
+});
+
 test('an Ollama on another machine is found through its address', async () => {
   let address = '';
   flujoKeepsAddresses(value => { address = value; });
@@ -387,12 +433,13 @@ test('an AI that is ready after its page was left is in the list', async () => {
   const { sheet, saved } = await openSetup({}, {
     connectWithKey: async kind => {
       await connecting.answer;
-      return createDemoServices({ isNew: true }).connectWithKey(kind, { apiKey: '' });
+      return standInServices({ isNew: true }).connectWithKey(kind, { apiKey: '' });
     },
     ais: jest.fn(async () => [{ id: 'late', name: 'late', displayName: 'Late one', ApiKey: '' }]).mockResolvedValueOnce([]),
   });
   fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
-  fireEvent.click(await sheet.findByRole('button', { name: 'Connect another AI' }));
+  expect(sheet.queryByRole('button', { name: 'Connect another AI' })).toBeNull();
+  fireEvent.click(await sheet.findByRole('button', { name: 'Connect an AI' }));
   fireEvent.click(sheet.getByRole('button', { name: /^OpenRouter/ }));
   fireEvent.change(sheet.getByLabelText(/OpenRouter/, { selector: 'input' }), { target: { value: 'made-up' } });
   fireEvent.click(sheet.getByRole('button', { name: 'Connect' }));
@@ -432,4 +479,30 @@ test('what could not be read says so and can be read again', async () => {
   fireEvent.click(sheet.getByRole('button', { name: 'Try again' }));
   expect(await sheet.findByRole('button', { name: 'Mail helper' })).toBeTruthy();
   expect(agents).toHaveBeenCalledTimes(2);
+});
+
+test('a folder that is gone says so, and it can be taken off the list', async () => {
+  const gone: ProjectInfo = { path: '/projects/old', name: 'old', git: null, missing: true };
+  const changeProjects = jest.fn(async () => ({ projects: [websiteOn('main')] }));
+  const { sheet, saved } = await openSetup({ folder: { path: '/projects/old', name: 'old' } }, {
+    projects: async () => [gone, websiteOn('main')], changeProjects,
+  });
+  fireEvent.click(sheet.getByRole('button', { name: /^Folder and branch/ }));
+  expect((await sheet.findByRole('button', { name: /^old/ })).textContent).toMatch(/“\/projects\/old” cannot be found/);
+  fireEvent.click(sheet.getByRole('button', { name: 'Take “old” off this list' }));
+  await waitFor(() => expect(saved().folder).toBeUndefined());
+  expect(changeProjects).toHaveBeenCalledWith('remove', { path: '/projects/old' });
+  expect(sheet.queryByRole('button', { name: /^old/ })).toBeNull();
+});
+
+test('a separate copy can be deleted, and the chat goes back to the folder itself', async () => {
+  const changeProjects = jest.fn(async () => ({ projects: [websiteOn('main')] }));
+  const { sheet, saved } = await openSetup({ folder: { path: '/copies/idea', name: 'website', branch: 'idea' } }, {
+    projects: async () => [websiteOn('main', ['idea'])], changeProjects,
+  });
+  fireEvent.click(sheet.getByRole('button', { name: /^Folder and branch/ }));
+  fireEvent.click(await sheet.findByRole('button', { name: 'Delete this copy, keep its branch' }));
+  await waitFor(() => expect(saved().folder).toEqual({ path: '/projects/website', name: 'website', branch: 'main' }));
+  expect(changeProjects).toHaveBeenCalledWith('removeWorktree', { path: '/projects/website', worktree: '/copies/idea' });
+  expect(sheet.queryByRole('button', { name: 'Delete this copy, keep its branch' })).toBeNull();
 });

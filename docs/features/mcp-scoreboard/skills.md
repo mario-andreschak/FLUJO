@@ -27,7 +27,7 @@ a person could load a skill, from the server's details dialog.
 | Not opt-in, not experimental | On by default ("MCP Skills" on the server card turns it off) | `src/shared/utils/mcpClientFeatures.ts`; lint rule `flujo/mcp-feature-defaults` |
 | Listing: `skills/list` with cursors, metadata only | Live on every step whose servers offer skills, and in the server's "Skills" tab | `listMcpSkillCatalog` in `mcpSkillTools.ts`; `__tests__/mcp/mcpSkillTools.test.ts`, `skillsProtocol.test.ts` |
 | Progressive disclosure: name and description up front | The agent's `load_mcp_skill` tool lists `server:name`, URI and description; no file is read | `buildLoadMcpSkillTool`; `mcpSkillTools.test.ts` |
-| Selection by the model or by the person | The agent calls `load_mcp_skill`; a person loads one in the Skills tab and picks it per turn | `executeMcpSkillTool`; `MCPSkillsManager`, `ApprovedMcpSkillsContext.tsx` |
+| Selection by the model or by the person | The agent calls `load_mcp_skill`; a person loads one in the Skills tab and picks it per turn | `executeMcpSkillTool`; `src/frontend/components/mcp/page/AppPermissions.tsx`, `src/frontend/chat/box/useSkills.ts` |
 | Lookup with `skills/get` | Before loading, FLUJO gets the current entry and manifest digest | `MCPService.getServerSkill`; `skillsRoutes.test.ts` |
 | Approval bound to the content | Asked once per conversation and manifest digest; a changed skill asks again | `skillApprovalRegistry.ts`; `skillApprovalRegistry.test.ts`, `mcpSkillTools.test.ts` |
 | Load: `resources/read`, size, SHA-256 and frontmatter checked, only listed files | Yes; dynamic skills cannot be loaded | `loadVerifiedMcpSkill` in `skills.ts`; `skillsFunctions.test.ts` |

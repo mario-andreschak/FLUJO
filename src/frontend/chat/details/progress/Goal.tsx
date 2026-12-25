@@ -3,10 +3,12 @@
 import { useCallback, useLayoutEffect, useRef, type Ref } from 'react';
 import { TextField } from '@mui/material';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
+import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
 import { chatGoalStateText } from '@/frontend/components/Chat/chatGoalText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import type { ChatGoal } from '@/shared/types/chatGoal';
+import { useChatStore } from '../../store/react';
 import { Buttons, Quiet, Section, Trouble, Waiting } from '../pieces';
 import { useDetails } from '../place';
 import { useDoing } from '../useDoing';
@@ -61,6 +63,7 @@ export function Goal({ chatId, copy }: { chatId: string; copy: ServerCopy<ChatGo
     wasWriting.current = isWriting;
   }, [isWriting]);
   const goal = copy.value;
+  const answerer = useChatStore(state => state.chats.get(chatId)?.setup?.answerer);
   const act = async (work: () => Promise<unknown>) => {
     const isDone = await start(work);
     copy.reload();
@@ -69,6 +72,14 @@ export function Goal({ chatId, copy }: { chatId: string; copy: ServerCopy<ChatGo
   const save = async (text: string) => {
     if (await act(() => chatService.setChatGoal(chatId, text))) writeGoal(undefined);
   };
+  if (answerer?.kind === 'memory' && answerer.id) {
+    return (
+      <Section title={t('chat.details.goal.title')} section="goal">
+        <Quiet>{t('chat.details.goal.ofAgent')}</Quiet>
+        <QuietButton size="small" href={agentHref(answerer.id, { tab: 'tasks' })}>{t('chat.details.goal.openAgent')}</QuietButton>
+      </Section>
+    );
+  }
   if (!goal && isNotForThisChat(copy)) {
     return (
       <Section title={t('chat.details.goal.title')} section="goal">

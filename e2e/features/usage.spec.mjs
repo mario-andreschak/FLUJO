@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { cutOff } from './page-checks.mjs';
+import { cutOff } from './page-checks.ts';
 import { writeUsage } from './usage-records.mjs';
 
 let environment;

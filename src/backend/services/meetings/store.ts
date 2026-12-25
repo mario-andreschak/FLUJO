@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import type {
   CreateMeetingInput,
   CreateMeetingParticipantInput,
@@ -703,7 +704,9 @@ function meetingNotes(): Promise<Map<string, MeetingNote>> {
   return notes;
 }
 
+/** The chat a meeting was asked from shows it anew. */
 function noteMeeting(meeting: MeetingRecord): void {
+  if (meeting.origin) void executionEventBus.announce(meeting.origin.conversationId, { type: 'opinion:update' });
   void globals.__flujoMeetingNotes?.get(workspaceCacheKey('meeting-notes'))?.then((notes) => notes.set(meeting.id, noteOf(meeting)));
 }
 

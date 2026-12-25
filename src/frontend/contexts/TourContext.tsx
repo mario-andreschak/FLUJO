@@ -25,7 +25,7 @@ import { mcpService } from '@/frontend/services/mcp';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { TutorialProgress } from '@/shared/types/storage/storage';
-import { LEGACY_HIDDEN_DASHBOARD_CARD_IDS, type DashboardCardId, type Settings } from '@/shared/types/storage';
+import type { Settings } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 
@@ -36,18 +36,19 @@ const DEFAULT_BIG_PROGRESS: TutorialProgress = {
   stepId: 'intro',
 };
 
+/** The place somebody reached in the tutorial, unless the step is no longer part of it. */
+function savedTutorialOf({ onboarding }: Settings): TutorialProgress | undefined {
+  const saved = onboarding?.tutorials?.bigTutorialStage1;
+  return saved && BIG_TUTORIAL_STEP_BY_ID.has(saved.stepId) ? saved : undefined;
+}
+
 class TutorialModelRequiredError extends BigTutorialError {}
 
 interface TourContextType {
-  /** True while the first-run guided tour is running. */
+  /** True while the guided tour is running. */
   isActive: boolean;
   /** Index of the current step within TOUR_STEPS. */
   stepIndex: number;
-  /** Changes on replay so mounted Home cards can discard older setup dismissals. */
-  dashboardRestoreId: number;
-  saveDashboardDismissals: (cards: DashboardCardId[]) => void;
-  /** Replay requires the real workspace settings, including saved dismissals. */
-  canStartTour: boolean;
   startTour: () => void;
   next: () => void;
   back: () => void;
@@ -57,7 +58,6 @@ interface TourContextType {
   bigTutorialProgress: TutorialProgress;
   bigTutorialBusy: boolean;
   bigTutorialError: string | null;
-  bigTutorialRunStatus: 'running' | 'completed' | 'error' | null;
   startBigTutorial: () => Promise<void>;
   resumeBigTutorial: () => Promise<void>;
   nextBigTutorial: () => Promise<void>;
@@ -70,9 +70,6 @@ interface TourContextType {
 const TourContext = createContext<TourContextType>({
   isActive: false,
   stepIndex: 0,
-  dashboardRestoreId: 0,
-  saveDashboardDismissals: () => {},
-  canStartTour: false,
   startTour: () => {},
   next: () => {},
   back: () => {},
@@ -81,7 +78,6 @@ const TourContext = createContext<TourContextType>({
   bigTutorialProgress: DEFAULT_BIG_PROGRESS,
   bigTutorialBusy: false,
   bigTutorialError: null,
-  bigTutorialRunStatus: null,
   startBigTutorial: async () => {},
   resumeBigTutorial: async () => {},
   nextBigTutorial: async () => {},
@@ -106,43 +102,24 @@ function webCapabilityScore(value: string): number {
 export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { t } = useI18n();
   const { settings, updateSettings, isLoading, settingsHydrated } = useStorage();
-  const canStartTour = settingsHydrated && !isLoading;
   const settingsRef = useLatest(settings);
 
   const [isActive, setIsActive] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
-  const [dashboardRestoreId, setDashboardRestoreId] = useState(0);
   const [isBigTutorialActive, setIsBigTutorialActive] = useState(false);
   const [bigTutorialProgress, setBigTutorialProgress] = useState<TutorialProgress>(
-    settings.onboarding?.tutorials?.bigTutorialStage1 ?? DEFAULT_BIG_PROGRESS,
+    savedTutorialOf(settings) ?? DEFAULT_BIG_PROGRESS,
   );
   const bigProgressRef = useRef(bigTutorialProgress);
   const [bigTutorialBusy, setBigTutorialBusy] = useState(false);
   const [bigTutorialError, setBigTutorialError] = useState<string | null>(null);
-  const [bigTutorialRunStatus, setBigTutorialRunStatus] = useState<'running' | 'completed' | 'error' | null>(null);
-
-  const persistTourSettings = useCallback((update: (current: Settings) => Settings) => {
-    updateSettings(update).catch((error) => log.warn('Failed to persist guided tour settings', error));
-  }, [updateSettings]);
 
   const persistCompleted = useCallback(() => {
-    persistTourSettings((current) => ({
+    updateSettings((current) => ({
       ...current,
       onboarding: { ...(current.onboarding ?? {}), completed: true },
-    }));
-  }, [persistTourSettings]);
-
-  const saveDashboardDismissals = useCallback((cards: DashboardCardId[]) => {
-    persistTourSettings((current) => ({
-      ...current,
-      onboarding: {
-        ...(current.onboarding ?? {}),
-        completed: current.onboarding?.completed ?? false,
-        dashboardCardsHidden: false,
-        dashboardDismissedCards: cards,
-      },
-    }));
-  }, [persistTourSettings]);
+    })).catch((error) => log.warn('Failed to persist guided tour settings', error));
+  }, [updateSettings]);
 
   const persistBigProgress = useCallback((progress: TutorialProgress) => updateSettings((current) => ({
     ...current,
@@ -162,37 +139,12 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await persistBigProgress(progress);
   }, [persistBigProgress]);
 
-  const applyTourStart = useCallback(() => {
+  const startTour = useCallback(() => {
     log.info('Starting guided tour');
-    setDashboardRestoreId((id) => id + 1);
     setIsBigTutorialActive(false);
     setStepIndex(0);
     setIsActive(true);
   }, []);
-
-  const persistTourStart = useCallback(() => {
-    persistTourSettings((current) => {
-      const onboarding = current.onboarding;
-      const dismissed = Array.isArray(onboarding?.dashboardDismissedCards) ? onboarding.dashboardDismissedCards : [];
-      if (onboarding?.dashboardCardsHidden !== true
-        && !dismissed.some((id) => LEGACY_HIDDEN_DASHBOARD_CARD_IDS.includes(id))) return current;
-      return {
-        ...current,
-        onboarding: {
-          ...(onboarding ?? {}),
-          completed: onboarding?.completed ?? false,
-          dashboardCardsHidden: false,
-          dashboardDismissedCards: dismissed.filter((id) => !LEGACY_HIDDEN_DASHBOARD_CARD_IDS.includes(id)),
-        },
-      };
-    });
-  }, [persistTourSettings]);
-
-  const startTour = useCallback(() => {
-    if (!canStartTour) return;
-    applyTourStart();
-    persistTourStart();
-  }, [canStartTour, applyTourStart, persistTourStart]);
 
   const endTour = useCallback(() => {
     log.info('Ending guided tour');
@@ -282,7 +234,6 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const progress: TutorialProgress = { ...DEFAULT_BIG_PROGRESS };
     setIsActive(false);
     setBigTutorialError(null);
-    setBigTutorialRunStatus(null);
     await commitBigProgress(progress);
     setIsBigTutorialActive(true);
   }, [commitBigProgress]);
@@ -292,7 +243,7 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [startBigTutorial]);
 
   const resumeBigTutorial = useCallback(async () => {
-    const stored = settingsRef.current.onboarding?.tutorials?.bigTutorialStage1;
+    const stored = savedTutorialOf(settingsRef.current);
     const progress = stored && stored.status === 'paused'
       ? { ...atKnownStep(stored), status: 'active' as const }
       : { ...DEFAULT_BIG_PROGRESS };
@@ -429,10 +380,8 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (step.next) await moveBigTutorialTo(step.next);
       } else if (step.action === 'send-example') {
         await ensureTutorialChat();
-        const conversationId = bigProgressRef.current.conversationId;
-        if (!conversationId) throw new BigTutorialError('tour.big.error.needsConversation');
-        setBigTutorialRunStatus(null);
-        emitBigTutorialEvent({ type: 'send-example', conversationId, message: TUTORIAL_WEB_QUESTION });
+        emitBigTutorialEvent({ type: 'send-example', message: TUTORIAL_WEB_QUESTION });
+        if (!bigProgressRef.current.conversationId) throw new BigTutorialError('tour.big.error.needsConversation');
         if (step.next) await moveBigTutorialTo(step.next);
       } else if (step.action === 'check-apps') {
         await checkForWebApp();
@@ -469,34 +418,18 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ...bigProgressRef.current,
           conversationId: event.detail.conversationId,
         });
-      } else if (event.detail.type === 'chat-run-status') {
-        if (event.detail.conversationId === bigProgressRef.current.conversationId) {
-          setBigTutorialRunStatus(event.detail.status);
-        }
       }
     };
     window.addEventListener(BIG_TUTORIAL_EVENT, listener);
     return () => window.removeEventListener(BIG_TUTORIAL_EVENT, listener);
   }, [commitBigProgress, isBigTutorialActive]);
 
-  // Once settings have loaded, decide while rendering whether to start the tour
-  // and whether to restore a big tutorial; saving and reopening its chat follow
-  // in effects.
+  // The settings say whether a tutorial was left open. Its chat is opened again in the effect below.
   const [settingsChecked, setSettingsChecked] = useState(false);
-  const [autoStartedTour, setAutoStartedTour] = useState(false);
   const [restoredTutorial, setRestoredTutorial] = useState<TutorialProgress | null>(null);
   if (!settingsChecked && !isLoading && settingsHydrated) {
     setSettingsChecked(true);
-    // A first visit may be a Persona/Role setup link. Do not redirect that
-    // explicit destination to the tour's home step or discard an open form.
-    if (settings.onboarding?.completed !== true && window.location.pathname === '/') {
-      log.info('First run detected — auto-starting guided tour');
-      applyTourStart();
-      setAutoStartedTour(true);
-    }
-    // The long hands-on tutorial is opt-in from Help. Only
-    // restore a tutorial that the user explicitly started and left active.
-    const stored = settings.onboarding?.tutorials?.bigTutorialStage1;
+    const stored = savedTutorialOf(settings);
     if (stored?.status === 'active') {
       const progress = atKnownStep(stored);
       setBigTutorialProgress(progress);
@@ -504,10 +437,6 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setRestoredTutorial(progress);
     }
   }
-
-  useEffect(() => {
-    if (autoStartedTour) persistTourStart();
-  }, [autoStartedTour]);
 
   useEffect(() => {
     if (!restoredTutorial) return;
@@ -518,8 +447,7 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [restoredTutorial]);
 
   // While no big tutorial runs, its progress follows the saved settings.
-  const storedBigProgress = settings.onboarding?.tutorials?.bigTutorialStage1;
-  const followedBigProgress = settingsHydrated && !isBigTutorialActive ? storedBigProgress ?? null : null;
+  const followedBigProgress = settingsHydrated && !isBigTutorialActive ? savedTutorialOf(settings) ?? null : null;
   useResetOnChange(followedBigProgress, (stored) => {
     if (stored) setBigTutorialProgress(stored);
   });
@@ -531,9 +459,6 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
     <TourContext.Provider value={{
       isActive,
       stepIndex,
-      dashboardRestoreId,
-      saveDashboardDismissals,
-      canStartTour,
       startTour,
       next,
       back,
@@ -542,7 +467,6 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
       bigTutorialProgress,
       bigTutorialBusy,
       bigTutorialError,
-      bigTutorialRunStatus,
       startBigTutorial,
       resumeBigTutorial,
       nextBigTutorial,

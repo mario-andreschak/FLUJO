@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from 'react';
-import { usePathname } from 'next/navigation';
+import { useEffect, useRef } from 'react';
 
 import { useTheme } from '@/frontend/contexts/ThemeContext';
 
@@ -12,7 +11,7 @@ import {
   type RiverCamera,
   type RiverPointer,
 } from './riverRenderer';
-import { RIVER_SCENES, resolveRiverScene, type RiverScene } from './sceneMap';
+import { RIVER_SCENES, type RiverScene } from './sceneMap';
 import { frameLoop } from '@/frontend/hooks/timing';
 
 const WORLD_SCENES = Object.values(RIVER_SCENES) as RiverScene[];
@@ -25,10 +24,8 @@ const clamp = (value: number, minimum: number, maximum: number) => (
 
 const mix = (from: number, to: number, amount: number) => from + (to - from) * amount;
 
-export default function RiverWorld() {
-  const pathname = usePathname();
+export default function RiverWorld({ scene }: { scene: RiverScene }) {
   const { isDarkMode } = useTheme();
-  const scene = useMemo(() => resolveRiverScene(pathname), [pathname]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef(scene);

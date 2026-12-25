@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Box, CircularProgress, Stack } from '@mui/material';
 import { TeamHeader } from '@/frontend/components/Chat/UltrateamCard';
-import { ChatMarkdownContent } from '@/frontend/components/Chat/ChatMarkdown';
 import Field from '@/frontend/components/ui/Field';
 import MainButton from '@/frontend/components/ui/MainButton';
 import QuietButton from '@/frontend/components/ui/QuietButton';
+import { RichText } from '@/frontend/components/ui/RichText';
 import Sheet from '@/frontend/components/ui/Sheet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
@@ -75,7 +75,7 @@ function TeamsOfMeeting({ meeting, onProgress, revealTeam }: MeetingTeamsProps) 
       {problem && <Alert severity="warning" sx={{ mb: 1 }}>{t('ultrateam.card.readFailed', { error: problem })}</Alert>}
       {teams.map((team) => (
         <TeamHeader key={team.teamId} team={team} onChanged={() => { void readNow(); }}>
-          {team.result && <Box sx={{ mt: 0.5, overflowWrap: 'anywhere' }}><ChatMarkdownContent>{team.result}</ChatMarkdownContent></Box>}
+          {team.result && <Box sx={{ mt: 0.5, overflowWrap: 'anywhere' }}><RichText text={team.result} /></Box>}
         </TeamHeader>
       ))}
     </Box>

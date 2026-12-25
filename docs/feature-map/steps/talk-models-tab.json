@@ -1,9 +1,0 @@
-[
-  { "do": "click", "role": "button", "name": "Select an agent, Persona or model" },
-  { "do": "click", "role": "tab", "name": "Models" },
-  { "do": "expect-text", "text": "Choose a model to chat directly with automatic tool discovery." },
-  { "do": "expect-text", "text": "Connect an AI to start", "within": { "role": "dialog", "name": "Select an agent, Persona or model" } },
-  { "do": "wait-for", "role": "link", "name": "Connect AI", "within": { "role": "dialog", "name": "Select an agent, Persona or model" } },
-  { "do": "shot", "out": "talk/models-tab.png" },
-  { "do": "aria", "out": "talk/models-tab.yml" }
-]

@@ -8,6 +8,7 @@ import { refusalText } from '@/backend/services/approvals/refusalText';
 import type { HeldToolCall, ToolDecision } from '@/shared/types/approval';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { StorageKey } from '@/shared/types/storage';
+import { toolAndAppOf } from '@/shared/utils/stepLineOf';
 import type { NodeRef } from '@/shared/types/execution/events';
 import type { QuestionSpec } from '@/backend/services/questionRegistry';
 import { createLogger } from '@/utils/logger';
@@ -225,6 +226,10 @@ export async function savePendingInputAnswer(
   if (settled) await saveChats(settled.changed);
   return settled;
 }
+
+/** The tool as its app calls it. An AI gets a name of its own for it. */
+export const plainToolName = (state: Pick<SharedState, 'toolNameMap'> | undefined, { asks, function: { name } }: HeldToolCall): string =>
+  asks?.tool ?? state?.toolNameMap?.[name]?.tool ?? toolAndAppOf({ toolName: name }).tool;
 
 /** What an open tool call of a parked chat gets once the last thing it asked is answered. */
 export function answerOpenCall(state: SharedState, toolCallId: string | undefined): FlujoChatMessage[] {

@@ -4,19 +4,27 @@
  * between it and a window lies a network that can hold, repeat and lose what travels.
  */
 import type {
-  ChatPageApi, ChatPageStreamHandlers, FileToUpload, MessagePageQuery, RestoreMode, RevertPreview, SecondOpinion,
+  AgentState, AskedForOpinion, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MessagePageQuery, RestoreMode, RevertPreview,
+  SecondOpinion,
 } from '@/frontend/chat/api';
 import type { DeviceNews, DeviceStorage, SavedList, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
+import { beginningAgain, isBeginningAgain } from '@/shared/chatRun';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { ChatGoal } from '@/shared/types/chatGoal';
 import { isEmptyDraft, type ChatDraft, type DraftFile } from '@/frontend/chat/store/state';
 import {
   chatGroupOf,
   compareChats,
   isInChatList,
+  chatOfEnd,
   isUnread,
+  matterOfEnd,
+  type ChatFilterChoices,
   type ChatHelper,
   type ChatListQuery,
   type ChatPageWord,
+  type ChatSearchAnswer,
+  type FoundChat,
   type ChatRun,
   type ChatSetup,
   type ChatSnapshot,
@@ -35,6 +43,7 @@ import {
 import type { ExecutionEvent, TodoEventItem } from '@/shared/types/execution/events';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
+import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import { turnsCutBy } from '@/shared/utils/talkTurns';
 
 export class StandInApiError extends Error {
@@ -98,8 +107,14 @@ export class StandInServer {
   answerers: Array<ChatSetup['answerer']> = [standInSetup.answerer];
   /** The files that change when somebody goes back. */
   changedFiles: RevertPreview['files'] = [];
+  /** Work beside the talk. `setWork` changes it and says so, as the real server does. */
   opinions = new Map<string, SecondOpinion[]>();
+  askedForOpinion: Array<[messageId: string, asked: AskedForOpinion]> = [];
   workflows = new Map<string, WorkflowRunView[]>();
+  goals = new Map<string, ChatGoal>();
+  /** Agents with memory, and how they are. */
+  agents = new Map<string, AgentState>();
+  readonly stoppedSteps: Array<[chat: string, step: string]> = [];
   teams = new Map<string, UltrateamView[]>();
   private wentBack = new Map<string, { taken: FlujoChatMessage[]; head: string[]; isUndone?: true }>();
   /** While set, messages wait before the agent takes them, as when every place for work is taken. */
@@ -116,6 +131,9 @@ export class StandInServer {
   /** What the server says about an answer. Like the real one it does not repeat what the person typed into a form. */
   private answers = new Map<string, MatterAnswer>();
   private answeredOn = new Map<string, string>();
+  private answersToEnd = new Set<string | undefined>();
+  /** Agents that were made of a chat, by the id the page gave them. */
+  readonly savedAgents = new Map<string, { chat: string; name: string; setup: ChatSetup }>();
   /** The answers that count, as they came. */
   readonly given = new Map<string, MatterAnswer>();
   private files = new Map<string, FileReference>();
@@ -180,6 +198,16 @@ export class StandInServer {
     if (event.type === 'todo:update' && !event.depth) chat.todos = event.todos;
     this.sayChat(chatId, chat.seq, { type: 'chat', data: { from, event } });
     if (changesRow.has(event.type)) this.sayList([this.rows.get(chatId)!], []);
+  }
+
+  setWork(chatId: string, work: { goal?: ChatGoal; opinions?: SecondOpinion[]; workflows?: WorkflowRunView[]; teams?: UltrateamView[] }): void {
+    if (work.goal) this.goals.set(chatId, work.goal);
+    if (work.opinions) this.opinions.set(chatId, work.opinions);
+    if (work.workflows) this.workflows.set(chatId, work.workflows);
+    if (work.teams) this.teams.set(chatId, work.teams);
+    for (const [name, value] of Object.entries(work)) {
+      if (value) this.event(chatId, { type: `${name.replace(/s$/, '')}:update` } as EventFacts);
+    }
   }
 
   /** The AI writes. The text is kept only when the message is finished. */
@@ -286,7 +314,7 @@ export class StandInServer {
   branchChat(chatId: string, messageId: string, title: string, id: string): string {
     if (this.chats.has(id)) return id;
     const { messages, setup } = this.chat(chatId);
-    this.addChat({ id, title, setup, messages: copy(messages.slice(0, messages.findIndex(({ id }) => id === messageId) + 1)) });
+    this.addChat({ id, title, setup, source: 'chat', messages: copy(messages.slice(0, messages.findIndex(({ id }) => id === messageId) + 1)) });
     return id;
   }
 
@@ -315,7 +343,7 @@ export class StandInServer {
 
   startRun(chatId: string): void {
     const chat = this.chat(chatId);
-    if (chat.run) return;
+    if (chat.run && !isBeginningAgain(chat.run)) return;
     chat.run = { id: `run-${chat.seq + 1}`, startedAt: this.clock + 1, steps: [] };
     this.event(chatId, { type: 'run:start', flowId: 'flow-1' });
     this.changeRow(chatId, { status: 'running', run: chat.run.id });
@@ -333,6 +361,15 @@ export class StandInServer {
     if (!step) return;
     Object.assign(step, { state: 'done', endedAt: this.clock + 1 });
     this.event(chatId, { type: 'tool:result', toolCallId: id, name: step.toolName, result: 'ok', isError: false });
+  }
+
+  /** The work ends early, and the chat asks how it goes on. */
+  failRun(chatId: string, lastError: NonNullable<ConversationListItem['lastError']>): void {
+    if (!this.endRun(chatId)) return;
+    this.changeRow(chatId, { status: 'error', lastError });
+    this.ask(chatId, matterOfEnd(chatId), {
+      kind: 'decision', text: lastError.message, actions: ['retry', 'put-away'], options: { error: lastError },
+    });
   }
 
   /** The agent is finished: the next message that waits is its next work. */
@@ -356,7 +393,8 @@ export class StandInServer {
     };
     this.matters.set(id, matter);
     this.sayMatters([matter], []);
-    this.changeRow(chatId, { waitingFor: 'question', waitingSince: matter.askedAt, waitingText: matter.text });
+    const waitingFor = matter.kind === 'decision' ? 'decision' : 'question';
+    this.changeRow(chatId, { waitingFor, waitingSince: matter.askedAt, waitingText: matter.text });
   }
 
   /** Something waits on a linked machine. The list of chats has none of its chats. */
@@ -447,8 +485,10 @@ export class StandInServer {
       .filter(row => chatGroupOf(row) !== 'needs-you' && chatGroupOf(row) !== 'working')
       .filter(row => !last || compareChats(row, last) > 0);
     const rows = others.slice(0, limit);
+    const archivedThatWait = [...this.rows.values()].filter(row => chatGroupOf(row) === 'needs-you' && isInChatList(row, { view: 'archived' }));
     return {
       groups: { needsYou, working },
+      archivedThatWait,
       rows,
       ...(rows.length < others.length ? { nextCursor: JSON.stringify(rows.at(-1)) } : {}),
       total: all.length,
@@ -463,7 +503,7 @@ export class StandInServer {
   }
 
   openChat(chatId: string, query: MessagePageQuery): ChatSnapshot {
-    const chat = this.chat(chatId);
+    const chat = this.living(chatId);
     const seen = this.seen(chatId);
     return {
       ...this.page(chat, query),
@@ -579,6 +619,12 @@ export class StandInServer {
     return { at: this.at(chatId) };
   }
 
+  saveAsAgent(chatId: string, id: string, name: string) {
+    const { setup } = this.living(chatId);
+    if (!this.savedAgents.has(id)) this.savedAgents.set(id, { chat: chatId, name, setup: copy(setup) });
+    return { id, name: this.savedAgents.get(id)!.name };
+  }
+
   changeRows(ids: readonly string[], change: (row: ConversationListItem) => ConversationListItem) {
     const rows = ids.flatMap(id => {
       const row = this.rows.get(id);
@@ -613,20 +659,75 @@ export class StandInServer {
     return { at: { list: this.listVersion } };
   }
 
-  copyChat(chatId: string, messageId: string, title: string) {
-    const { messages, setup } = this.chat(chatId);
-    const conversationId = `${chatId}-copy`;
-    const end = messages.findIndex(message => message.id === messageId) + 1;
-    this.addChat({ id: conversationId, title, setup, messages: messages.slice(0, end), source: 'chat' });
-    return { conversationId };
+  deleteForGood(ids: readonly string[]) {
+    for (const id of ids) if (this.row(id)?.deletedAt !== undefined) this.purge(id);
+    return { at: { list: this.listVersion } };
+  }
+
+  /** Below 1 while this server still reads older chats. */
+  indexed = 1;
+
+  searchChats({ q, limit = 60, cursor = '0', ...filter }: Parameters<ChatPageApi['searchChats']>[0]): ChatSearchAnswer {
+    const words = searchWords(q);
+    const found = [...this.rows.values()]
+      .filter(row => isInChatList(row, filter) && !holdsWords(row.title, words)).sort(compareChats)
+      .flatMap((chat): FoundChat[] => {
+        if (holdsWords(chat.agentName ?? '', words)) return [{ chat }];
+        for (const id of [chat.id, ...this.helpers(chat.id).map(helper => helper.id)]) {
+          const said = this.chats.get(id)?.messages.findLast(({ content }) => holdsWords(String(content), words));
+          if (said) return [{ chat, hit: { chat: id, messageId: said.id, role: said.role, at: said.timestamp, text: String(said.content) } }];
+        }
+        return [];
+      });
+    const end = Number(cursor) + limit;
+    return copy({
+      hits: found.slice(Number(cursor), end),
+      ...(end < found.length ? { nextCursor: String(end) } : {}),
+      ...(this.indexed < 1 ? { indexed: this.indexed } : {}),
+    });
+  }
+
+  filterChoices(): ChatFilterChoices {
+    const rows = [...this.wholeList({ view: 'all' }), ...this.wholeList({ view: 'deleted' })].map(id => this.row(id));
+    const of = (read: (row: ConversationListItem) => string | undefined) =>
+      [...new Set(rows.map(read))].flatMap(name => name ? [{ value: name, name }] : []);
+    return {
+      agent: of(row => row.agentName),
+      ai: of(row => row.ai),
+      machine: of(row => row.machine),
+      folder: of(row => row.folder?.path)
+        .map(({ value }) => ({ value, name: rows.find(row => row.folder?.path === value)!.folder!.name })),
+    };
   }
 
   needsYou() {
     return { version: this.mattersVersion, matters: [...this.matters.values()] };
   }
 
+  /** A chat that ended early goes on, or stays as it is. The same answer sent again changes nothing. */
+  private answerToEnd(chatId: string, { action, id }: MatterAnswer): void {
+    if (this.answersToEnd.has(id)) return;
+    this.answersToEnd.add(id);
+    const asksNothing = { waitingFor: undefined, waitingSince: undefined, waitingText: undefined, lastError: undefined };
+    if (action !== 'retry') {
+      this.changeRow(chatId, { ...asksNothing, status: 'completed', recovery: { classification: 'cancelled' } as ConversationListItem['recovery'] });
+      return;
+    }
+    const chat = this.chat(chatId);
+    const place = this.isFull ? { waitsFor: 'place' as const } : {};
+    chat.run = { ...beginningAgain(id!, this.now()), ...place };
+    this.event(chatId, { type: 'run:begins', id, ...place });
+    this.changeRow(chatId, { ...asksNothing, status: 'running', run: chat.run.id, recovery: undefined });
+    if (!this.isFull) this.startRun(chatId);
+  }
+
   /** `on`: the linked machine on which the person answers, when it is not this one. */
   answer(matterId: string, given: MatterAnswer, on?: string) {
+    const ended = chatOfEnd(matterId);
+    if (ended !== undefined && this.chats.has(ended)) {
+      this.answerToEnd(ended, given);
+      this.answers.set(matterId, copy(given));
+    }
     const matter = this.matters.get(matterId);
     const by = this.answeredOn.get(matterId);
     if (matter) {
@@ -896,6 +997,8 @@ export class StandInNetwork {
     const ask = <Value>(route: Route, work: () => Value) => this.travel(route, work);
     return {
       list: query => ask('list', () => server.list(query)),
+      searchChats: query => ask('searchChats', () => server.searchChats(query)),
+      filterChoices: () => ask('filterChoices', () => server.filterChoices()),
       helpers: id => ask('helpers', () => server.helpers(id)),
       openChat: (id, query) => ask('openChat', () => server.openChat(id, query)),
       messages: (id, query) => ask('messages', () => server.messages(id, query)),
@@ -911,15 +1014,16 @@ export class StandInNetwork {
       },
       stopChat: (id, work) => ask('stopChat', () => server.stop(id, work)),
       changeSetup: (id, setup) => ask('changeSetup', () => server.changeSetup(id, setup)),
+      saveAsAgent: (id, creationId, name) => ask('saveAsAgent', () => server.saveAsAgent(id, creationId, name)),
       renameChat: (id, title) => ask('renameChat', () => server.changeRows([id], row => ({ ...row, title }))),
       markChats: (ids, marks) => ask('markChats', () => {
         const given = Object.fromEntries(Object.entries(marks).map(([mark, value]) => [mark, value ?? undefined]));
         return server.changeRows(ids, row => ({ ...row, ...given }));
       }),
       deleteChats: ids => ask('deleteChats', () => server.delete(ids)),
+      deleteForGood: ids => ask('deleteForGood', () => server.deleteForGood(ids)),
       restoreChats: ids => ask('restoreChats', () => server.restore(ids)),
       emptyTrash: query => ask('emptyTrash', () => server.emptyTrash(query)),
-      copyChat: (id, messageId, title) => ask('copyChat', () => server.copyChat(id, messageId, title)),
       needsYou: () => ask('needsYou', () => server.needsYou()),
       answerMatter: (id, answer) => ask('answerMatter', () => server.answer(id, answer)),
       findInChat: (id, words, signal) => {
@@ -932,23 +1036,41 @@ export class StandInNetwork {
       undoGoBack: (id, operationId) => ask('undoGoBack', () => server.undoGoBack(id, operationId)),
       branchChat: (id, messageId, title, branch) => ask('branchChat', () => server.branchChat(id, messageId, title, branch)),
       leaveOut: (id, messageId, disabled) => ask('leaveOut', () => server.leaveOut(id, messageId, disabled)),
-      askAnotherAi: id => ask('askAnotherAi', () => {
-        server.opinions.set(id, [{ id: `opinion-${id}`, participantNames: ['Gemini'] }]);
+      stopStep: (id, step) => ask('stopStep', () => { server.stoppedSteps.push([id, step]); }),
+      stateOfAgent: id => ask('stateOfAgent', () => server.agents.get(id)),
+      wakeAgent: id => ask('wakeAgent', () => { server.agents.set(id, 'idle'); }),
+      askAnotherAi: (id, messageId, asked) => ask('askAnotherAi', () => {
+        server.askedForOpinion.push([messageId, asked]);
+        server.setWork(id, {
+          opinions: [{
+            id: `opinion-${id}`, participantNames: asked.answerers?.length ? asked.answerers.map(({ name }) => name) : ['Gemini'], state: 'asking', at: Date.now(),
+          }],
+        });
       }),
       secondOpinions: id => ask('secondOpinions', () => server.opinions.get(id) ?? []),
-      stopSecondOpinion: id => ask('stopSecondOpinion', () => {
-        for (const [chat, asked] of server.opinions) server.opinions.set(chat, asked.filter(one => one.id !== id));
+      actOnSecondOpinion: (id, action) => ask('actOnSecondOpinion', () => {
+        for (const [chat, asked] of server.opinions) {
+          const others = asked.filter(one => one.id !== id);
+          const again = action === 'go-on' ? asked.filter(one => one.id === id) : [];
+          server.setWork(chat, { opinions: [...others, ...again.map(one => ({ ...one, state: 'asking' as const }))] });
+        }
       }),
       workflows: id => ask('workflows', () => server.workflows.get(id) ?? []),
       actOnWorkflow: (id, runId, action) => ask('actOnWorkflow', () => {
         const run = server.workflows.get(id)?.find(one => one.runId === runId);
         if (!run) throw new StandInApiError('This workflow is gone.', 404);
         run.status = action === 'pause' ? 'paused' : action === 'stop' ? 'stopped' : 'running';
+        server.setWork(id, { workflows: server.workflows.get(id) });
       }),
+      goal: id => ask('goal', () => server.goals.get(id) ?? null),
       teams: id => ask('teams', () => server.teams.get(id) ?? []),
       actOnTeam: (teamId, { action }) => ask('actOnTeam', () => {
-        const team = [...server.teams.values()].flat().find(one => one.teamId === teamId);
-        if (team) team.status = action === 'pause' ? 'paused' : action === 'stop' ? 'stopped' : 'working';
+        for (const [chat, teams] of server.teams) {
+          const team = teams.find(one => one.teamId === teamId);
+          if (!team) continue;
+          team.status = action === 'pause' ? 'paused' : action === 'stop' ? 'stopped' : 'working';
+          server.setWork(chat, { teams });
+        }
       }),
       answerers: () => ask('answerers', () => server.answerers),
       stream: (request, handlers) => this.stream(request, handlers),
@@ -1014,12 +1136,14 @@ export class StandInDevice {
   readonly writtenFiles: string[] = [];
   /** While set, the device can neither read nor write. */
   broken = false;
+  /** While it is open, the device takes its time to read and write. */
+  busy: Promise<void> = Promise.resolve();
   private windows = new Set<(news: DeviceNews) => void>();
 
   storage(): DeviceStorage {
     const listeners = new Set<(news: DeviceNews) => void>();
     const later = async <Value>(work: () => Value): Promise<Value> => {
-      await Promise.resolve();
+      await this.busy;
       if (this.broken) throw new Error('The disk is full.');
       return work();
     };

@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
+import type { McpAppFrameProps } from '@/frontend/components/Chat/McpAppFrame';
 import { createChatStore, type ChatStore } from '.';
 import { createAsking } from './asking';
 import { uploadedShare, type ChatPageState, type ChatWork, type OwnMessage } from './state';
@@ -49,4 +50,19 @@ export function useWithUploads(messages: readonly OwnMessage[]): readonly OwnMes
     () => messages.map((message, index) => shares[index] === undefined ? message : { ...message, uploaded: shares[index] }),
     [messages, shares],
   );
+}
+
+/** What the view of an app may do in its chat: write for the person, and tell the AI something with the next message. */
+export function useAppVoice(chatId: string): Pick<McpAppFrameProps, 'onAppMessage' | 'onUpdateModelContext'> {
+  const { sendBeside, setAppContext } = useChatActions();
+  return useMemo(() => ({
+    onAppMessage(text) {
+      sendBeside(chatId, { text, when: 'now' });
+      return true;
+    },
+    onUpdateModelContext(app, context) {
+      setAppContext(chatId, app, context);
+      return true;
+    },
+  }), [sendBeside, setAppContext, chatId]);
 }

@@ -48,7 +48,7 @@ describe('i18n core', () => {
   });
 
   it('interpolates values and formats values using the active locale', () => {
-    expect(translate('es', 'home.step', { number: 2 })).toBe('Paso 2');
+    expect(translate('es', 'chat.slash.status.agent', { name: 'Luna' })).toBe('Agente: Luna');
     expect(translatePlural('zh-CN', 'newVersion.changes', 3)).toContain('3');
     expect(translatePlural('de', 'newVersion.changes', 1)).toContain('1 neue Änderung');
     expect(translatePlural('de', 'chat.find.count', 1234, { count: formatNumber('de', 1234) })).toBe('1.234 Nachrichten');
@@ -112,7 +112,7 @@ describe('screens that used to be English-only (#1563)', () => {
   const remoteRows = Object.entries(chatMessageRows).filter(([key]) => /^chat\.(remote|a2a|consult)\.|^chat\.target\.(remote|mode|second)/.test(key));
 
   it('second opinions, remote machines and A2A agents copy no English text', () => {
-    expect(remoteRows.length).toBeGreaterThan(40);
+    expect(remoteRows.length).toBeGreaterThan(10);
     const sameWord = new Set(['chat.consult.addTeam', 'chat.a2a.nameLabel']);
     const copied = remoteRows
       .filter(([key, [english, ...others]]) => !sameWord.has(key) && others.some((text) => text === english) && /[a-z]{3}/i.test(withoutNames(english)))

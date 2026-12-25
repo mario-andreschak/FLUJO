@@ -218,6 +218,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/planned-executions/{id}/runs` | GET | [source](../../src/app/api/planned-executions/[id]/runs/route.ts) |
 | `/api/planned-executions/{id}/worker-recovery` | POST | [source](../../src/app/api/planned-executions/[id]/worker-recovery/route.ts) |
 | `/api/projects` | GET, POST | [source](../../src/app/api/projects/route.ts) |
+| `/api/reference-search/apps` | GET | [source](../../src/app/api/reference-search/apps/route.ts) |
 | `/api/reference-search/files` | GET | [source](../../src/app/api/reference-search/files/route.ts) |
 | `/api/registry/auth` | DELETE, GET, POST | [source](../../src/app/api/registry/auth/route.ts) |
 | `/api/registry/auth/resend` | POST | [source](../../src/app/api/registry/auth/resend/route.ts) |
@@ -278,6 +279,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/v1/chat/conversation-chains` | GET | [source](../../src/app/v1/chat/conversation-chains/route.ts) |
 | `/v1/chat/conversations` | DELETE, GET, POST | [source](../../src/app/v1/chat/conversations/route.ts) |
 | `/v1/chat/conversations/delete` | POST | [source](../../src/app/v1/chat/conversations/delete/route.ts) |
+| `/v1/chat/conversations/filters` | GET | [source](../../src/app/v1/chat/conversations/filters/route.ts) |
 | `/v1/chat/conversations/list` | GET | [source](../../src/app/v1/chat/conversations/list/route.ts) |
 | `/v1/chat/conversations/marks` | PATCH | [source](../../src/app/v1/chat/conversations/marks/route.ts) |
 | `/v1/chat/conversations/restore` | POST | [source](../../src/app/v1/chat/conversations/restore/route.ts) |

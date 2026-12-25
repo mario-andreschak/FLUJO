@@ -60,6 +60,7 @@ export function CutNameHint({ list }: { list: HTMLElement | null }) {
       open={hint !== undefined && hint.row.isConnected}
       title={hint?.texts.map((text, index) => <div key={index}>{text}</div>)}
       placement="right"
+      disableInteractive
       slotProps={{ popper: { anchorEl: hint?.row } }}
     >
       <span aria-hidden />
