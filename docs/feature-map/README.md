@@ -146,6 +146,17 @@ drives a `launch` instance while one runs, or else starts its own FLUJO from the
 production build and removes it afterwards. Evidence lands in
 `human-step-journey/`. The steps are listed in [Agents](agents.md).
 
+## Meetings journey
+
+`npm run journey:meetings` holds two meetings the way a person does, on two
+throwaway FLUJOs from the production build that are linked to each other, with
+the free local stand-in model: it opens the panel "Meeting" on the other machine
+from the page Machines, chooses an agent with memory and AIs of both, follows the
+meeting from the first machine until it is over, opens it again, and then brings
+an agent of the other machine into a meeting on this one. `--proof-dir <folder>`
+keeps the pictures. The steps are listed in [Meetings](meetings.md) and
+[Machines](fleet.md) (`fleet-meetings`).
+
 ## Step files and the two-person journey
 
 `npm run journey:feature-steps` (after `npm run build`) runs every step file

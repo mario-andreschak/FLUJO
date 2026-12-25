@@ -33,7 +33,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A meeting needs
 - **Old addresses**: `steps` on `/meetings?new=1`: expect-text "What it is about".
 - **See who can come from elsewhere**: `steps` on `/?meeting=`: click button "Add somebody", click button "On other machines and services", expect-text "No other machine is connected yet.", expect-text "Agents of other programs".
 - **Start a meeting and follow it** (needs an AI): `node scripts/flujo-drive.mjs steps / --file docs/feature-map/steps/meetings-start-and-follow.json` starts one with a sentence, waits for the end of its round, asks for one more, puts something to the vote, writes a note and finds it under "All meetings" (`meetings/over.png`, `meetings/list.png`).
-- **Two machines**: `node scripts/fleet-meetings-real.mjs --proof-dir <folder>` after `npm run build` (see `fleet-meetings`).
+- **Two machines**: `npm run journey:meetings -- --proof-dir <folder>` after `npm run build` (see `fleet-meetings`).
 - **Proof**: an ARIA snapshot and a screenshot of the running or finished meeting.
 
 ## Gotchas
