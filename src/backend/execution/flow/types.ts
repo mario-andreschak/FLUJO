@@ -1278,6 +1278,8 @@ export interface SharedState extends DebuggerStateView {
     modelCaller?: ModelCaller;
     /** The mark of the linked machine that set this run going, set on every entry beside `modelCaller`. */
     linkedMachine?: string;
+    /** The person this run is done for, set on every entry. It goes on for the same one. */
+    startedBy?: string;
     /** Who wrote each run variable, for conditions that demand a source. */
     variableSources?: Record<string, RecordedVariableSource>;
     /** The connected tools model steps may use, from the latest decision. */
@@ -1450,6 +1452,8 @@ export interface SharedState extends DebuggerStateView {
     pendingInputAnswers?: import('./pendingInputs').PendingInputAnswer[];
     // The helper chat behind an open call of this chat, so that the call goes on with that chat after a restart.
     helperCalls?: Record<string, string>;
+    // The agents that hear what this chat came to when it has ended.
+    resultFor?: import('./bringResult').ResultReceiver[];
     // How often the AI of the current step gave no answer in a row, and since when.
     unanswered?: { tries: number; since: number };
     // FLUJO was closed in the middle of this run. The AI and the person are told when it goes on.

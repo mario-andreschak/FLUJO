@@ -3,7 +3,7 @@ import type {
 } from '@/shared/types/chatPage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { parseMcpAppModelContexts } from '@/backend/mcpApps/modelContext';
-import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/services/accounts/context';
+import { currentStarter } from '@/backend/services/accounts/context';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 import { isConversationDeleted } from './cancellation';
 import { deliverSoon, goesOutAtOnce, isStartingWith, isWaitingChat, takeFromAgent } from './chatDelivery';
@@ -137,7 +137,7 @@ export interface AgentLetter { id: string; content: string; agentMessage: NonNul
 export async function writeToAgent(
   chat: string,
   { id, content, agentMessage }: AgentLetter,
-  sentBy = currentAccountPrincipal()?.userId ?? currentAutomationStarter(),
+  sentBy = currentStarter(),
 ): Promise<void> {
   await inOutboxLane(chat, () => take(chat, { clientId: id, text: content, when: 'now' }, { sentBy, from: agentMessage }));
   deliverSoon(chat);

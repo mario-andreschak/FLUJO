@@ -244,7 +244,59 @@ export async function requestCancel(taskId: string): Promise<SubflowTaskRecord |
   return patchTask(taskId, { status: 'cancelled', cancelRequestedAt: Date.now(), failureReason: 'cancelled' }, { ifStatus: current.status });
 }
 
-/** Reconcile only proven local launches; imported and legacy tasks stay untouched. */
+const isChildOf = (task: SubflowTaskRecord, child: SharedState): boolean =>
+  child.conversationId === task.childConversationId && child.flowId === task.flowId && child.parentRunId === task.originConversationId
+  && (!task.originLogicalRunId || child.parentLogicalRunId === task.originLogicalRunId)
+  && child.recovery !== undefined && child.recovery.startedAt >= task.createdAt;
+
+const loadChild = (task: SubflowTaskRecord) => loadConversationFile<SharedState | undefined>(task.childConversationId, undefined);
+
+/** How a helper ended whose FLUJO is gone. Undefined while its chat goes on by itself or waits for a person. */
+async function endOfLostHelper(task: SubflowTaskRecord): Promise<TaskPatch | undefined> {
+  let child = await loadChild(task);
+  if (!child) return { status: 'failed', failureReason: 'process-restart', error: 'FLUJO was closed before this helper began. Start it again if you still need it.' };
+  if (!isChildOf(task, child)) return undefined;
+  // Persona/extension snapshots require their own runtime authority.
+  if (!child.personaAttribution && !child.executionExtensionOwned && !child.ephemeral) {
+    const { isInterruptedRun, takeOverInterruptedRun } = await import('@/backend/execution/flow/interruptedRun');
+    if (isInterruptedRun(child)) {
+      await takeOverInterruptedRun(`conversations/${task.childConversationId}` as StorageKey, child);
+      // Persistence can legitimately refuse a deleted/ephemeral snapshot.
+      // An in-memory transition alone is never evidence for task recovery.
+      child = await loadChild(task);
+    }
+  }
+  if (!child || !isChildOf(task, child)) return undefined;
+  const { status, isCancelled, recovery } = child;
+  if (status === 'completed' || status === 'capped') {
+    const { completedOutputFromState } = await import('@/backend/execution/flow/subflowRecovery');
+    return { status: 'completed', ...completedOutputFromState(child) };
+  }
+  if (status !== 'error') return undefined;
+  if (isCancelled) return { status: 'cancelled', failureReason: 'cancelled' };
+  if (recovery?.classification !== 'interrupted') {
+    const { describeRunError } = await import('@/backend/execution/flow/runFlowResult');
+    return { status: 'failed', failureReason: 'child-error', error: describeRunError(child).errorMessage };
+  }
+  return {
+    status: 'failed',
+    failureReason: 'process-restart',
+    error: 'Detached subflow task was interrupted by a process restart. Manual recovery is required; interrupted work was not replayed.',
+    interruption: {
+      childConversationId: task.childConversationId,
+      recoveryOwnerId: recovery.ownerId ?? '',
+      terminalAt: recovery.terminalAt ?? Date.now(),
+      reconciledAt: Date.now(),
+      classification: 'interrupted',
+      manualActionRequired: true,
+    },
+  };
+}
+
+/**
+ * The record of a helper whose FLUJO is gone follows the chat of that helper, which goes on by itself
+ * (docs/architecture/goes-on-by-itself.md). Only proven local launches; imported and legacy tasks stay untouched.
+ */
 async function reconcileTaskInterruption(task: SubflowTaskRecord): Promise<SubflowTaskRecord> {
   if (task.status !== 'working' || !task.launchOwner) return task;
   try {
@@ -254,54 +306,11 @@ async function reconcileTaskInterruption(task: SubflowTaskRecord): Promise<Subfl
       const live = getConversationStates().get(current.childConversationId);
       if (live && ['running', 'paused_debug', 'awaiting_tool_approval'].includes(live.status ?? '')) return current;
       assertSafeCollectionId(current.childConversationId);
-      const key = `conversations/${current.childConversationId}` as StorageKey;
-      let child = await loadConversationFile<SharedState | undefined>(current.childConversationId, undefined);
-      if (!child && current.waitingSince) {
-        // It waited in line for a free place when FLUJO stopped and never started.
-        const now = Date.now();
-        const never: SubflowTaskRecord = { ...current, status: 'failed', failureReason: 'process-restart', statusMessage: undefined, waitingSince: undefined,
-          error: 'FLUJO stopped while this background child waited for a free place, so it never started.', completedAt: current.completedAt ?? now, updatedAt: now };
-        await saveCollectionItem(COLLECTION, current.taskId, never);
-        return never;
-      }
-      if (!child || child.conversationId !== current.childConversationId || child.flowId !== current.flowId
-        || child.parentRunId !== current.originConversationId
-        || (current.originLogicalRunId && child.parentLogicalRunId !== current.originLogicalRunId)
-        || child.recovery?.ownerId !== current.launchOwner!.recoveryOwnerId
-        || child.recovery.startedAt < current.createdAt) return current;
-
-      // Proven dead, locally owned ordinary children can use normal interruption
-      // recovery. Persona/extension snapshots require their own runtime authority.
-      if (child.status === 'running' && !child.personaAttribution && !child.executionExtensionOwned && !child.ephemeral) {
-        const { takeOverInterruptedRun } = await import('@/backend/execution/flow/interruptedRun');
-        await takeOverInterruptedRun(key, child);
-        // Persistence can legitimately refuse a deleted/ephemeral snapshot.
-        // An in-memory transition alone is never evidence for task recovery.
-        child = await loadConversationFile<SharedState | undefined>(current.childConversationId, undefined);
-      }
-      const recovery = child?.recovery;
-      if (child?.conversationId !== current.childConversationId || child.flowId !== current.flowId
-        || child.parentRunId !== current.originConversationId
-        || (current.originLogicalRunId && child.parentLogicalRunId !== current.originLogicalRunId)
-        || recovery?.ownerId !== current.launchOwner!.recoveryOwnerId
-        || child.status !== 'error' || recovery.classification !== 'interrupted'
-        || !recovery.terminalAt || recovery.manualActionRequired !== true || recovery.failure?.retryable !== false) return current;
+      const end = await endOfLostHelper(current);
+      if (!end) return current;
       const now = Date.now();
       const next: SubflowTaskRecord = {
-        ...current,
-        status: 'failed',
-        failureReason: 'process-restart',
-        error: 'Detached subflow task was interrupted by a process restart. Manual recovery is required; interrupted work was not replayed.',
-        completedAt: current.completedAt ?? now,
-        updatedAt: now,
-        interruption: {
-          childConversationId: current.childConversationId,
-          recoveryOwnerId: recovery.ownerId!,
-          terminalAt: recovery.terminalAt,
-          reconciledAt: now,
-          classification: 'interrupted',
-          manualActionRequired: true,
-        },
+        ...current, statusMessage: undefined, waitingSince: undefined, ...end, completedAt: current.completedAt ?? now, updatedAt: now,
       };
       await saveCollectionItem(COLLECTION, current.taskId, next);
       return next;
@@ -310,6 +319,12 @@ async function reconcileTaskInterruption(task: SubflowTaskRecord): Promise<Subfl
     log.warn('Could not reconcile detached task interruption', { taskId: task.taskId, error });
     return task;
   }
+}
+
+/** One of these tasks runs this chat in the background and has not ended. */
+export async function isHelperAtWork(taskIds: readonly string[], conversationId: string): Promise<boolean> {
+  const tasks = await Promise.all(taskIds.map((taskId) => loadCollectionItem<SubflowTaskRecord | null>(COLLECTION, taskId, null)));
+  return tasks.some((task) => task?.status === 'working' && task.helper === undefined && task.childConversationId === conversationId);
 }
 
 export async function reconcileOrphanedTasks(): Promise<{ failed: number }> {

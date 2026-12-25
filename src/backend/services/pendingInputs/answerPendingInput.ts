@@ -25,9 +25,10 @@ import { markOwnRun } from '@/backend/execution/flow/runOwner';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { continueWorkOf } from '@/backend/services/accounts/context';
 import { resumePersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
 import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
-import { reconcileScheduledRun } from '@/backend/services/humanTasks/continueHumanTask';
+import { tellWhoWaited } from '@/backend/services/humanTasks/continueHumanTask';
 import { formResult } from '@/backend/services/mcp/elicitation';
 import {
   hasPendingElicitation, InvalidElicitationResponseError, resolveConversationElicitation, validateElicitationResponse,
@@ -35,6 +36,7 @@ import {
 import {
   declinePendingQuestion, hasPendingQuestion, InvalidQuestionAnswerError, resolvePendingQuestion, validateQuestionAnswers, type QuestionResolution,
 } from '@/backend/services/questionRegistry';
+import { isUnattendedFlowInvocation, type FlowInvocationSource } from '@/shared/types/execution/invocation';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
@@ -129,6 +131,7 @@ async function answerParkedChat(
 ): Promise<PendingInputAnswer> {
   const resolution = resolutionOf(state, input, answer, true);
   if (state.status === 'running') parkWaitingChat(state);
+  if (answer.kind !== 'pause') state.unattended = false;
   const { answer: receipt, changed, takeBack } = settlePendingInput(state, input.id, resolution)!;
   const held = state.pendingToolCalls ?? [];
   const approved = answer.kind === 'approval' && answer.approved;
@@ -195,7 +198,13 @@ async function startAnsweredRun(conversationId: string, onStart: () => void): Pr
   const waiting = await loadConversationState(conversationId);
   if (!waiting || !hasAllAnswers(waiting)) return;
   await withWorkspaceRunAdmission({ runId: waiting.logicalRunId, superExclusive: waiting.superExclusive }, () => runWhenPlaceIsFree(conversationId, onStart));
-  await reconcileScheduledRun(conversationId);
+  await tellWhoWaited(conversationId);
+}
+
+/** A run that nobody watches stays such a run until a person answers it. */
+function sourceOf({ unattended, source = 'internal' }: SharedState): FlowInvocationSource {
+  if (!unattended) return 'chat';
+  return isUnattendedFlowInvocation(source) ? source : 'internal';
 }
 
 async function runWhenPlaceIsFree(conversationId: string, onStart: () => void): Promise<void> {
@@ -213,9 +222,9 @@ async function runWhenPlaceIsFree(conversationId: string, onStart: () => void): 
     return withFlowRunAdmission(permit, () => withConversationExecutionLock(conversationId, async () => {
       onStart();
       if (!hasAllAnswers(state)) return;
-      await continueLinkedWork(state, () => runFlow({
-        conversationId, mode: 'conversation', flujo: state.modelCaller !== 'outside-app', requireApproval: requireApprovalOf(state.requireApproval), userTurn: false, source: 'chat',
-      }));
+      await continueWorkOf(state, () => continueLinkedWork(state, () => runFlow({
+        conversationId, mode: 'conversation', flujo: state.modelCaller !== 'outside-app', requireApproval: requireApprovalOf(state.requireApproval), userTurn: false, source: sourceOf(state),
+      })));
     }));
   }
 }

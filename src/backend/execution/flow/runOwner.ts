@@ -16,8 +16,8 @@ export function recoveryOwnerId(): string {
 }
 
 /** Asks the operating system once who this process is. From then on every run it works on names it. */
-export async function learnRunOwner(): Promise<void> {
-  globalThis.__flujoRunOwner ??= await getRuntimeProcessIdentity();
+export async function learnRunOwner(): Promise<RunOwner> {
+  return globalThis.__flujoRunOwner ??= await getRuntimeProcessIdentity();
 }
 
 export type OwnerMark = Pick<RecoveryRecord, 'ownerId' | 'owner'>;

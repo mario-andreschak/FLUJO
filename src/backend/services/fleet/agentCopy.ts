@@ -3,13 +3,13 @@ import { SEND_KEYS, type FleetAgentCall, type FleetTransferItem, type SendKeysQu
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
 import { createLiveToolApproval, ToolApprovalUnavailableError } from '@/backend/execution/flow/toolApprovalGate';
+import { runOfOwnerScope } from '@/backend/services/mcp/ownerScope';
 import { toolCallInFlightOf } from '@/backend/services/mcp/toolCallsInFlight';
 import { FleetError } from './errors';
 
 function askingRun({ run }: FleetAgentCall) {
-  const [, kind, id] = /^(run|conversation):(.+)$/.exec(run ?? '') ?? [];
-  if (!id) return undefined;
-  return liveRunState(kind === 'run' ? { runId: id } : { conversationId: id });
+  const asking = runOfOwnerScope(run);
+  return asking && liveRunState(asking);
 }
 
 /**

@@ -8,6 +8,7 @@ import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
 import { createLogger } from '@/utils/logger';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getCurrentWorkspace, runWithWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { bringResult, promiseResult, takeBackResult } from './bringResult';
 import { isConversationDeleted } from './cancellation';
 import { talkMessageOf } from './chatFiles';
 import { readChatNews, type FollowedEvent } from './chatNews';
@@ -26,7 +27,6 @@ import { isAnsweredByPersona } from './personaConversationOwnership';
 import { recordFailedRun } from './recordFailedRun';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
 import { enqueueSteeringMessage, withdrawSteeringMessage } from './steeringInbox';
-import { resultForChat } from './stepToolResults';
 import { savedWaitOf } from './summarizeConversation';
 import { requireApprovalOf } from './toolApprovalGate';
 import type { SharedState } from './types';
@@ -231,28 +231,6 @@ async function freePlace(chat: string, message: FlujoChatMessage, signal: AbortS
   }
 }
 
-const couldNotFinish = (why = 'It was stopped.') => `This agent could not finish. ${why}`;
-
-/** An agent that wrote to one that had ended hears how that went, also when it has ended itself meanwhile. */
-async function answerAgent(chat: string, state: SharedState, waiting: WaitingMessage, answer: string): Promise<void> {
-  const { clientId, from } = waiting;
-  if (from?.kind !== 'message') return;
-  const { writeToAgent } = await import('./chatMessages');
-  const asker = from.senderConversationId;
-  const id = `${clientId}-answer`;
-  const senderName = state.title ?? chat;
-  try {
-    const result = await resultForChat(await loadConversationState(asker), asker, id, answer);
-    await asSentBy(waiting, () => writeToAgent(asker, {
-      id,
-      content: `[Agent result from ${senderName} (${chat})]\n${result}`,
-      agentMessage: { senderConversationId: chat, senderName, recipientConversationId: asker, kind: 'completion' },
-    }));
-  } catch (error) {
-    log.warn(`The answer of chat ${chat} could not be brought back.`, error);
-  }
-}
-
 /** Works on a message in a run of its own. False when it was not its turn any more. */
 async function runWith(chat: string, waiting: WaitingMessage, message: FlujoChatMessage, stop: AbortSignal): Promise<boolean> {
   const permit = await freePlace(chat, message, stop);
@@ -260,16 +238,21 @@ async function runWith(chat: string, waiting: WaitingMessage, message: FlujoChat
   return withFlowRunAdmission(permit, () => withConversationExecutionLock(chat, async () => {
     const state = await take(chat, waiting, undefined, stop);
     if (!state) return false;
+    const { clientId, from, sentBy, linkedMachine } = waiting;
+    const messageId = `${clientId}-answer`;
+    if (from?.kind === 'message') {
+      promiseResult(state, { conversationId: from.senderConversationId, messageId, startedBy: sentBy, linkedMachine });
+    }
     try {
-      const result = await asSentBy(waiting, () => runFlow({
-        conversationId: chat, abortSignal: stop, ...turnOf(state, waiting, message),
-      }));
-      await answerAgent(chat, state, waiting, result.status === 'completed' ? result.outputText : couldNotFinish(result.error?.message));
+      await asSentBy(waiting, () => runFlow({ conversationId: chat, abortSignal: stop, ...turnOf(state, waiting, message) }));
+      await bringResult(chat);
       return true;
     } catch (error) {
-      if (!isFlowRunPressureError(error)) {
+      if (isFlowRunPressureError(error)) {
+        takeBackResult(state, messageId);
+      } else {
         await recordFailedRun(chat, error);
-        await answerAgent(chat, state, waiting, couldNotFinish(error instanceof Error ? error.message : undefined));
+        await bringResult(chat);
       }
       throw error;
     }

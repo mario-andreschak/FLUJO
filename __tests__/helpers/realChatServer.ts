@@ -11,6 +11,7 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import type { StorageKey } from '@/shared/types/storage';
 import { CHAT_NAME_INSTRUCTION } from '@/utils/shared/conversationTitle';
+import { goneProcess } from './goneProcess';
 import { nextTurn, waitUntil } from './waitFor';
 
 /**
@@ -321,6 +322,7 @@ export class RealChatServer {
 
   private async boot(prepare: () => Promise<void> = async () => undefined): Promise<void> {
     this.forget();
+    globalThis.__flujoRunOwner = goneProcess(this.killed.length);
     this.part<typeof import('@/backend/services/workspace/layoutReadiness')>('backend/services/workspace/layoutReadiness')
       .setWorkspaceLayoutPreparation(Promise.resolve());
     await prepare();
@@ -338,6 +340,7 @@ export class RealChatServer {
     const agents = this.part<typeof import('@/backend/services/enduringAgents')>('backend/services/enduringAgents');
     for (const { id } of await agents.listPersonas()) await agents.inspectAndReconcilePersonaRuntime(id);
     await agents.startPersonaFlowDispatcher();
-    await this.part<typeof import('@/backend/execution/flow/chatDelivery')>('backend/execution/flow/chatDelivery').startChatDelivery();
+    await this.part<typeof import('@/backend/services/pendingInputs/goOnAfterRestart')>('backend/services/pendingInputs/goOnAfterRestart')
+      .goOnAfterRestart({ full: true });
   }
 }

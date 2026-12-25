@@ -38,6 +38,11 @@ export function savedWaitOf(state: SharedState): Pick<ConversationSummary, 'wait
   };
 }
 
+export const hasEnded = ({ status }: Pick<SharedState, 'status'>): boolean => status === 'completed' || status === 'capped' || status === 'error';
+
+/** It has ended, and an agent has not heard yet what it came to. */
+export const owesResult = (state: Pick<SharedState, 'status' | 'resultFor'>): boolean => hasEnded(state) && Boolean(state.resultFor?.length);
+
 function machineOf(state: SharedState): string | undefined {
   return state.messages?.findLast(tellsMachine)?.fleetRun?.machineName;
 }
@@ -128,6 +133,7 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
       ? { behaviorRevisionId: state.personaAttribution.behaviorRevisionId }
       : {}),
     ...savedWaitOf(state),
+    ...(owesResult(state) ? { owesResult: true as const } : {}),
     ...(agentName && !isQuickChatFlowId(state.flowId) ? { agentName } : {}),
     ...(machine ? { machine } : {}),
     ...(state.status === 'error' && !isStoppedConversation(state) ? (() => {

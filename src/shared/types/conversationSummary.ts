@@ -38,6 +38,8 @@ export interface ConversationSummary {
   waitingSince?: number;
   waitingText?: string;
   resumesAt?: number;
+  /** It has ended, and an agent has not heard yet what it came to. */
+  owesResult?: true;
   finishedAt?: number;
   folder?: ConversationListItem['folder'];
   ai?: string;

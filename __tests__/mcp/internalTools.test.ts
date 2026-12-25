@@ -442,6 +442,7 @@ describe('execute_flow', () => {
     expect(text(r)).toContain('waiting for a person ("Check it")');
     expect(text(r)).toContain(input.conversationId!);
     expect(text(r)).toContain('/api/human-tasks/req-1');
+    expect(text(r)).not.toContain('comes to this chat by itself');
   });
 
   it('errors for an unknown flow without running anything', async () => {

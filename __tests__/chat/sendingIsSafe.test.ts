@@ -28,7 +28,7 @@ const message = (clientId: string, more: Partial<SendMessage> = {}): SendMessage
   ({ clientId, text: `${clientId} of ${chat}`, when: 'after', setup: realSetup, ...more });
 const send = (clientId: string, more?: Partial<SendMessage>) => flujo.api().sendMessage(chat, message(clientId, more));
 const open = () => flujo.api().openChat(chat, { limit: 1_000 });
-const said = async () => (await open()).messages.filter(({ role }) => role === 'user').map(({ id }) => id);
+const said = async () => (await open()).messages.filter(({ role, flujoNotice }) => role === 'user' && !flujoNotice).map(({ id }) => id);
 const waiting = async () => (await open()).outbox.map(({ clientId, state }) => `${clientId} ${state}`);
 const isSaid = (...ids: string[]) => waitUntil(async () => (await said()).join() === ids.join(), { waitingFor: `${ids.join()} in the talk` });
 const isWorkingOn = (clientId: string) =>
@@ -230,9 +230,11 @@ describe('a restart', () => {
     await isWorkingOn('first');
     for (const id of ['second', 'third']) await send(id);
     await flujo.restart();
+    await finish('first');
     await isWorkingOn('second');
     await isSaid('first', 'second');
     await flujo.restart();
+    await finish('second');
     await isWorkingOn('third');
     await finish('third');
     await flujo.rest();
@@ -495,6 +497,7 @@ it('a file with what waits that cannot be read at this moment is tried again unt
     return readFile(...args);
   }) as typeof readFile);
   await flujo.restart();
+  await finish('first');
   await isWorkingOn('second');
   expect(refusals).toBe(0);
 });

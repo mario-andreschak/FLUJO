@@ -4,7 +4,7 @@ import path from 'node:path';
 import { getDataDir } from '@/utils/paths';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
-import { getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive } from '../enduringAgents/runtimeLock';
+import { isRuntimeProcessIdentityAlive } from '../enduringAgents/runtimeLock';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const runtime = globalThis as typeof globalThis & {
@@ -82,12 +82,9 @@ export function getDetachedInstallationId(): Promise<string> {
 }
 
 export async function getDetachedTaskLaunchOwner(): Promise<NonNullable<SubflowTaskRecord['launchOwner']>> {
-  const [{ recoveryOwnerId }, installationId, processIdentity] = await Promise.all([
-    import('@/backend/execution/flow/runOwner'),
-    getDetachedInstallationId(),
-    getRuntimeProcessIdentity(),
-  ]);
-  return { installationId, workspace: getCurrentWorkspace(), recoveryOwnerId: recoveryOwnerId(), ...processIdentity };
+  const { learnRunOwner, recoveryOwnerId } = await import('@/backend/execution/flow/runOwner');
+  const [installationId, owner] = await Promise.all([getDetachedInstallationId(), learnRunOwner()]);
+  return { installationId, workspace: getCurrentWorkspace(), recoveryOwnerId: recoveryOwnerId(), ...owner };
 }
 
 export async function isPriorLocalTaskOwner(owner: SubflowTaskRecord['launchOwner']): Promise<boolean> {

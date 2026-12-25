@@ -4,6 +4,7 @@
 import type OpenAI from 'openai';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import type { RecoveryClassification } from '@/shared/types/execution/events';
+import { isHelperAtWork } from '@/backend/services/subflowTasks';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { StorageKey, type Settings } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
@@ -80,10 +81,15 @@ async function mayGoOn(state: SharedState): Promise<boolean> {
 async function isExpected({ conversationId, parentRunId }: SharedState): Promise<boolean> {
   if (!parentRunId) return true;
   const parent = await loadConversationFileMetadata<SharedState>(parentRunId);
-  return Object.values(parent?.helperCalls ?? {}).includes(conversationId!)
-    || Object.values(parent?.subflowInvocations ?? {}).some(({ lanes }) =>
-      lanes.some((lane) => lane.conversationId === conversationId && (lane.status === 'running' || lane.status === 'waiting')));
+  if (!parent) return false;
+  const { helperCalls = {}, subflowInvocations = {}, launchedTaskIds = [], status } = parent;
+  return Object.values(helperCalls).includes(conversationId!)
+    || Object.values(subflowInvocations).some(({ lanes }) =>
+      lanes.some((lane) => lane.conversationId === conversationId && (lane.status === 'running' || lane.status === 'waiting')))
+    || (isUnderWay(status) && await isHelperAtWork(launchedTaskIds, conversationId!));
 }
+
+const isUnderWay = (status: SharedState['status']): boolean => status === 'running' || status === 'awaiting_tool_approval';
 
 async function settle(storageKey: StorageKey, state: SharedState): Promise<void> {
   await recoverMessagesFromLog(state);

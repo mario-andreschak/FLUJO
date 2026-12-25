@@ -172,18 +172,23 @@ it('does not reconcile a worker record from another workspace or overwrite manua
   expect(await runWithWorkspace('another-worker', () => getTask(task.taskId))).toBeNull();
 });
 
-it('requires a persisted terminal child and refuses to manufacture success or terminalize a missing child', async () => runWithWorkspace('worker', async () => {
+it('follows the saved chat of a helper: working while that did not end, completed with it, and never begun without one', async () => runWithWorkspace('worker', async () => {
   const refused = await seed('refused-child', { terminal: false });
   jest.mocked(persistConversationState).mockResolvedValueOnce(undefined);
   expect(await getTask(refused.taskId)).toMatchObject({ status: 'working' });
   expect(JSON.parse(items.get('worker:conversations/refused-child')!)).toMatchObject({ status: 'running' });
   const missing = await seed('missing-child');
   items.delete('worker:conversations/missing-child');
-  expect(await getTask(missing.taskId)).toMatchObject({ status: 'working' });
+  expect(await getTask(missing.taskId)).toMatchObject({ status: 'failed', failureReason: 'process-restart', error: expect.stringContaining('before this helper began') });
   const completed = await seed('completed-child');
   const key = 'worker:conversations/completed-child';
-  items.set(key, JSON.stringify({ ...JSON.parse(items.get(key)!), status: 'completed' }));
-  expect(await getTask(completed.taskId)).toMatchObject({ status: 'working' });
+  items.set(key, JSON.stringify({ ...JSON.parse(items.get(key)!), status: 'completed', lastResponse: 'All read.' }));
+  expect(await getTask(completed.taskId)).toMatchObject({ status: 'completed', outputText: 'All read.' });
+  const failed = await seed('failed-child');
+  const failedKey = 'worker:conversations/failed-child';
+  const saved = JSON.parse(items.get(failedKey)!);
+  items.set(failedKey, JSON.stringify({ ...saved, recovery: { ...saved.recovery, classification: 'failed' }, lastResponse: { success: false, error: 'No such file.' } }));
+  expect(await getTask(failed.taskId)).toMatchObject({ status: 'failed', failureReason: 'child-error', error: 'No such file.' });
   expect(runSubflowLanes).not.toHaveBeenCalled();
 }));
 
