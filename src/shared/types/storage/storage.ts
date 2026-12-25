@@ -18,9 +18,6 @@ export enum StorageKey {
   TRASH = 'trash',
   CHAT_HISTORY = 'history',
   THEME = 'theme',
-  // Visual generation is stored separately from light/dark for backwards
-  // compatibility with every existing theme preference.
-  THEME_STYLE = 'theme_style',
   // The Modern theme's animated landscape is an independent, default-on
   // appearance preference rather than a feature switch.
   LIVING_WORLD_ENABLED = 'living_world_enabled',
@@ -28,7 +25,6 @@ export enum StorageKey {
   MCP_SERVERS = 'mcp_servers',
   GLOBAL_ENV_VARS = 'global_env_vars',
   CURRENT_CONVERSATION_ID = 'current_conversation_id',
-  SELECTED_FLOW_ID = 'selected_flow_id',
   LAST_PICKED_FLOW_ID = 'last_picked_flow_id',
   SPEECH_SETTINGS = 'speech_settings',
   SPOTLIGHT_SERVERS = 'spotlight_servers',
@@ -62,9 +58,6 @@ export enum StorageKey {
   // Durable marker for the one-time migration of shipped internal MCP servers
   // into ordinary MCP_SERVERS records (issue #346).
   MCP_INTERNAL_SERVERS_MIGRATION_V1 = 'mcp_internal_servers_migration_v1',
-  // Adds immutable package ids/capabilities to shipped records without claiming
-  // a user-defined configuration that happens to reuse a former built-in name.
-  MCP_INTERNAL_CAPABILITIES_MIGRATION_V2 = 'mcp_internal_capabilities_migration_v2',
   // Seeds the browser package for installations whose original built-in migration
   // completed before the browser server shipped (issue #334).
   MCP_INTERNAL_BROWSER_MIGRATION_V3 = 'mcp_internal_browser_migration_v3',
