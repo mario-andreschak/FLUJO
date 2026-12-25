@@ -69,7 +69,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     id: 'updates',
     group: 'general',
     title: 'settings.section.updates',
-    words: ['settings.update.checkStartup', 'settings.update.version', 'settings.words.updates'],
+    words: ['settings.version.say', 'settings.version.before', 'newVersion.renew', 'settings.words.updates'],
     Component: UpdateSettings,
   },
   {

@@ -40,4 +40,7 @@
    npm start
    ```
 
+When there are newer changes, a FLUJO that runs compiled says so and [renews itself with one
+click](new-versions.md), without touching your files or your branch.
+
 [Back to installation](install.md) · [Start here](README.md)

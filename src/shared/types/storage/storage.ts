@@ -185,14 +185,6 @@ export interface SpeechSettings {
 }
 
 /**
- * Auto-update settings interface
- */
-export interface UpdateSettings {
-  /** When true, the landing page checks GitHub for a newer commit on startup. */
-  checkOnStartup: boolean;
-}
-
-/**
  * Stable identifiers for the individually dismissible dashboard cards. These
  * never depend on translated titles or array positions so persisted state stays
  * valid across copy and layout changes.
@@ -351,7 +343,6 @@ export interface Settings {
   speech: SpeechSettings;
   /** Work that a closed FLUJO left behind goes on by itself after the start. Missing: it does. */
   goOnAfterRestart?: boolean;
-  update?: UpdateSettings;
   onboarding?: OnboardingSettings;
   telemetry?: TelemetrySettings;
   /** Missing on existing installs; the secure default is localhost-only. */

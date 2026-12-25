@@ -17,4 +17,6 @@ curl -fsSL https://raw.githubusercontent.com/mario-andreschak/FLUJO/main/scripts
 
 See [`scripts/install.sh`](../../scripts/install.sh) for all options.
 
+FLUJO says when there is a newer version and [renews itself with one click](new-versions.md).
+
 [Back to installation](install.md) · [Start here](README.md)

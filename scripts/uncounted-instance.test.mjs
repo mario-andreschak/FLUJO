@@ -70,7 +70,10 @@ test('the shared environments of throwaway instances carry the switch', () => {
     instanceEnv(inherited, { dataDir: 'data', port: 5000 }, () => {}),
     drillEnvironment(inherited, 'sandbox'),
     hostEnvironment({ sandbox: 'sandbox', dataDir: 'data', sandboxPort: 5001, inherited }),
-  ]) assert.equal(env[SWITCH], UNCOUNTED_INSTANCE[SWITCH]);
+  ]) {
+    assert.equal(env[SWITCH], UNCOUNTED_INSTANCE[SWITCH]);
+    assert.ok(env.NO_UPDATE_NOTIFIER, 'a throwaway FLUJO never looks for newer versions');
+  }
   assert.ok(UNCOUNTED_CONTAINER.includes(`${SWITCH}=${UNCOUNTED_INSTANCE[SWITCH]}`));
   assert.equal(instanceEnv({ [SWITCH]: 'http://127.0.0.1:5/stand-in' }, { dataDir: 'data', port: 5000 }, () => {})[SWITCH], 'http://127.0.0.1:5/stand-in',
     'a check of the signal itself may name its own stand-in');

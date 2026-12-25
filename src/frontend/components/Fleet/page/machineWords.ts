@@ -59,7 +59,7 @@ function placeOf({ route, routes = [] }: FleetMachineView, { t }: Words): string
 /** What a machine is, in one line: "Linux · in the home network". */
 export function machineWhat(machine: FleetMachineView, words: Words, thisVersion?: string): string {
   const { t } = words;
-  const { kind, managed } = machine;
+  const { kind, managed, newerVersion } = machine;
   const version = machine.flujoVersion && t('machines.what.version', { version: machine.flujoVersion });
   if (machine.isThis) return [machine.name, systemName(machine.platform), version].filter(Boolean).join(' · ');
   const parts = kind === 'desktop' || kind === 'server'
@@ -68,7 +68,11 @@ export function machineWhat(machine: FleetMachineView, words: Words, thisVersion
         kind === 'docker' ? t('machines.what.docker') : t('machines.what.rented', { provider: PROVIDER_NAMES[kind] }),
         managed && t(managed.power === 'always-on' ? 'machines.what.alwaysOn' : 'machines.what.sleeps'),
       ];
-  return [...parts, isOlderVersion(machine.flujoVersion, thisVersion) && version].filter(Boolean).join(' · ');
+  return [
+    ...parts,
+    (newerVersion || isOlderVersion(machine.flujoVersion, thisVersion)) && version,
+    newerVersion && t('machines.what.newerVersion', { version: newerVersion }),
+  ].filter(Boolean).join(' · ');
 }
 
 function asleep({ cost }: FleetMachineView, words: Words): string {

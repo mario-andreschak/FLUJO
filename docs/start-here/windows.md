@@ -25,6 +25,7 @@ winget catalog, npm and Python package sources. It is not an offline package.
 FLUJO is installed into `%LOCALAPPDATA%\FLUJO` unless you choose another folder:
 
 - `app\` holds the program. Setup replaces it on every update.
+- `versions\` holds a version FLUJO fetched itself, and the one before.
 - Everything else in the folder is your data: `workspaces\` with flows,
   conversations, tool servers and keys, and `.env.local` with the settings from
   Settings → Running and limits → How FLUJO is started.
@@ -33,6 +34,9 @@ The `flujo` command (in `%LOCALAPPDATA%\FLUJO-cli`) starts FLUJO from any
 folder and opens `http://localhost:4200`.
 
 ## Updating
+
+FLUJO says when there is a newer version and [renews itself with one
+click](new-versions.md). Setup is not needed for that. It works by hand too:
 
 Run the newest `flujo-setup.exe` (or the PowerShell command) and choose the same
 folder. Setup stops a running FLUJO, installs the new release into `app\` and
