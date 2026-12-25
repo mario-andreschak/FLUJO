@@ -119,6 +119,14 @@ describe('backups of any size', () => {
     await chatWithFile('a-small', 1000);
     await chatWithFile('b-large', 2200 * MB);
     await chatWithFile('c-large', 700 * MB);
+    const [large] = await runResourceFiles('c-large');
+    const stat = fs.stat.bind(fs);
+    let interrupt!: () => void;
+    const interrupted = new Promise<void>(resolve => { interrupt = resolve; });
+    const lastFile = jest.spyOn(fs, 'stat').mockImplementation((async (...args: Parameters<typeof fs.stat>) => {
+      if (args[0] === large.file) await interrupted;
+      return stat(...args);
+    }) as typeof fs.stat);
     const { id } = await start({ selections: ['chatHistory'] });
     const journal = path.join(getWorkspaceDataDir(), 'backups', id, 'journal.jsonl');
     await waitUntil(async () => (await fs.readFile(journal, 'utf8').catch(() => '')).includes('run-resources/b-large'));
@@ -126,7 +134,10 @@ describe('backups of any size', () => {
 
     const [work] = host.__flujoBackupWork!.values();
     work.stop.abort();
+    interrupt();
     await work.ended;
+    lastFile.mockRestore();
+    await fs.appendFile(archiveOf(id), Buffer.alloc(MB, 'half a file'));
     const [small] = await runResourceFiles('a-small');
     await fs.rm(small.file!);
     expect(await resumeInterruptedBackups()).toEqual({ resumed: 1 });
@@ -144,8 +155,8 @@ describe('backups of any size', () => {
       await fs.copyFile(source, uploadPath(uploadId));
       const restored = await finished((await start({ selections: ['chatHistory'], from: { uploadId, fileName: 'mine.zip' } })).id);
       expect(restored.restore).toMatchObject({ status: 'complete', selectionResults: { chatHistory: { restored: 3 } } });
-      const [large] = await runResourceFiles('b-large');
-      expect((await fs.stat(large.file!)).size).toBe(2200 * MB);
+      const [restoredLarge] = await runResourceFiles('b-large');
+      expect((await fs.stat(restoredLarge.file!)).size).toBe(2200 * MB);
     });
   }, 300_000);
 
