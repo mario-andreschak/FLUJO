@@ -2,7 +2,7 @@
 
 Routes: `/`
 
-The start page walks a new user through three steps in order: connect an AI, create an agent, and talk to it. Each step is a card that shows its status (for example "Required", "Saved", "After AI setup", "FLUJO agent included", "1 created", "Started") and a button for the next action. The page also shows a notice about protecting saved credentials with a private password, tickets that agents left for the user, an optional "Connected Apps are optional" card, a button to replay the setup guide, and a short "Are you happy with FLUJO?" feedback box.
+The start page walks a new user through three steps in order: connect an AI, create an agent, and talk to it. Each step is a card that shows its status (for example "Required", "Saved", "After AI setup", "FLUJO agent included", "1 created", "Started") and a button for the next action. The page also shows a notice about protecting saved credentials with a private password, tickets that agents left for the user, an optional "Apps are optional" card, a button to replay the setup guide, and a short "Are you happy with FLUJO?" feedback box.
 
 ## Sub-features
 
@@ -11,7 +11,7 @@ The start page walks a new user through three steps in order: connect an AI, cre
 - `home-create-agent`: step 2 button. "Connect AI first" (disabled) until a model exists, then "Open simple builder", then "Create another".
 - `home-talk`: step 3 button. "Finish AI setup first" or "Create an agent first" (disabled), then "Start talking" (opens Chats).
 - `home-dismiss-card`: close buttons on each card, for example "Dismiss Connect your AI card" and "Dismiss connected apps notice". Dismissals are saved.
-- `home-connected-apps-card`: "Connected Apps are optional" card with a "Connected Apps" link to `/mcp`.
+- `home-connected-apps-card`: "Apps are optional" card with an "Apps" link to `/mcp`.
 - `home-tickets`: "Tickets for you" section with "See all (N)". Hidden when there are no tickets. FLUJO files one itself when a file with saved values (`${kv:...}`) was damaged; the ticket says where the damaged file is kept. Tickets FLUJO files itself, their labels and the search follow the chosen language. Opening `/?tickets=<label>` (for example from an automation run's "See the ticket on Home") opens the full list filtered to that label.
 - `home-password-notice`: notice that links to "Settings" to add a private password for stored credentials. While no password is set it is only a hint: "Close" hides it for good in this browser.
 - `home-update-banner`: "A FLUJO update is ready …" with "Update now". Only shown when update checks on startup are switched on and an update exists.

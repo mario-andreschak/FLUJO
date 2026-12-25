@@ -34,6 +34,8 @@ export interface PullUpdateResult {
   oldSha?: string;
   newSha?: string;
   updated?: boolean;
+  /** The branch that holds the changes the person had made to the files. */
+  keptAs?: string;
   error?: string;
 }
 
@@ -111,7 +113,7 @@ export async function pullServerUpdate(path: string): Promise<PullUpdateResult> 
     if (!response.ok) {
       return { success: false, error: result.error || 'Failed to pull updates' };
     }
-    return { success: true, oldSha: result.oldSha, newSha: result.newSha, updated: result.updated };
+    return { success: true, oldSha: result.oldSha, newSha: result.newSha, updated: result.updated, keptAs: result.keptAs };
   } catch (error) {
     return { success: false, error: (error as Error).message || 'Failed to pull updates' };
   }

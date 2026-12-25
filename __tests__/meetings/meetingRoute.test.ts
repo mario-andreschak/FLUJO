@@ -10,7 +10,7 @@ jest.mock('@/backend/execution/meeting', () => ({
 }));
 
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({
-  loadConversationStateReadOnly: (...args: unknown[]) => readChatMock(...args),
+  loadConversationMetadataReadOnly: (...args: unknown[]) => readChatMock(...args),
 }));
 
 jest.mock('@/backend/services/meetings/store', () => ({

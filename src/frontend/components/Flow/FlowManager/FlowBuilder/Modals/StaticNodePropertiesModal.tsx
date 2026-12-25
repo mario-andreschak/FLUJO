@@ -914,7 +914,6 @@ export const StaticNodePropertiesModal = ({ open, node, onClose, onSave }: Stati
       path={server.path || server.rootPath || ''}
       enabled={!server.disabled}
       transport={server.transport}
-      pickerMode
       selected={serverPickerEntry !== null && entries[serverPickerEntry]?.kind === 'toolCall'
         && entries[serverPickerEntry].serverName === server.name}
       onClick={() => {

@@ -7,7 +7,7 @@ import { loadServerConfigs, replaceServerConfigs } from '@/backend/services/mcp/
 import { lockServer } from '@/utils/encryption/session';
 import { authenticate } from '@/utils/encryption/secure';
 import { encryptApiKey } from '@/backend/services/model/encryption';
-import { parseOAuthCredential, serializeOAuthCredential } from '@/backend/services/mcp/oauthCredentialStorage';
+import { leaveOutUnreadableSignIn, parseOAuthCredential, serializeOAuthCredential } from '@/backend/services/mcp/oauthCredentialStorage';
 import type { MCPStreamableConfig } from '@/shared/types/mcp';
 
 let fixture: Awaited<ReturnType<typeof installPrivateProfileFixture>>;
@@ -63,6 +63,25 @@ test('lock and unlock after persisted restart release no credential until the pr
   await expect(restarted.tokens()).resolves.toMatchObject(tokens);
   await expect(restarted.clientInformation()).resolves.toEqual(client);
   await expect(restarted.codeVerifier()).resolves.toBe('verifier-canary');
+});
+
+test('a new sign-in begins without an old one that cannot be read, and keeps one that can, also while locked', async () => {
+  await provider().saveTokens(tokens);
+  await provider().saveClientInformation(client);
+  const readable = await reloaded();
+  await leaveOutUnreadableSignIn(readable);
+  expect(readable).toEqual(await reloaded());
+
+  const foreign = { format: 'flujo-oauth-v1', ciphertext: 'v2:from-another-computer' } as const;
+  const unreadable = { ...readable, oauthTokens: foreign, oauthClientInformation: foreign };
+  await expect(provider(unreadable).clientInformation()).rejects.toThrow('unavailable');
+  await leaveOutUnreadableSignIn(unreadable);
+  await expect(provider(unreadable).clientInformation()).resolves.toBeUndefined();
+  await expect(provider(unreadable).tokens()).resolves.toBeUndefined();
+
+  lockServer();
+  await expect(leaveOutUnreadableSignIn(readable)).rejects.toThrow('unavailable');
+  expect(readable.oauthTokens).toBeDefined();
 });
 
 test('a separate OS process unlocks persisted OAuth credentials without borrowing the source process key', async () => {

@@ -1,11 +1,13 @@
 [
-  { "do": "click", "role": "button", "name": "Delete app", "within": { "role": "article", "name": "bash", "exact": true } },
-  { "do": "expect-text", "text": "Deleted." },
-  { "do": "wait-for", "role": "button", "name": "Undo" },
-  { "do": "expect-no-text", "text": "Delete “bash”?" },
+  { "do": "click", "role": "link", "name": "bash" },
+  { "do": "expect-text", "text": "used by", "within": { "role": "region", "name": "bash", "exact": true } },
+  { "do": "click", "role": "button", "name": "More for bash", "exact": true },
+  { "do": "click", "role": "menuitem", "name": "Delete", "exact": true },
+  { "do": "wait-for", "role": "button", "name": "Undo", "exact": true },
   { "do": "shot", "out": "connected-apps/delete-in-use-undo.png" },
   { "do": "aria", "out": "connected-apps/delete-in-use-undo.yml" },
-  { "do": "click", "role": "button", "name": "Undo" },
-  { "do": "wait-for", "role": "article", "name": "bash", "exact": true },
-  { "do": "expect-text", "text": "Connected", "within": { "role": "article", "name": "bash", "exact": true } }
+  { "do": "click", "role": "button", "name": "Undo", "exact": true },
+  { "do": "wait-for", "role": "link", "name": "bash" },
+  { "do": "click", "role": "link", "name": "bash" },
+  { "do": "expect-text", "text": "Works", "within": { "role": "region", "name": "bash", "exact": true } }
 ]

@@ -5,6 +5,7 @@ import {
   confirmExternalAuthorization,
   declineExternalAuthorization,
   getExternalAuthorizationStatus,
+  knownExternalAuthorizationStatus,
   prepareExternalAuthorization,
   registerExternalAuthorizationClient,
 } from "@/backend/services/mcp/externalAuthorization";
@@ -12,6 +13,7 @@ import {
   STDIO_OAUTH_EXTENSION_CAPABILITY,
   STDIO_OAUTH_EXTENSION_ID,
 } from "mcp-stdio-oauth/protocol";
+import { followWorkspaceChanges } from "@/utils/workspaceChanges";
 
 function fakeClient(
   serverName: string,
@@ -57,6 +59,40 @@ describe("MCP external authorization extension", () => {
 
     expect(status.supported).toBe(true);
     expect(status.blockingAuthorization?.id).toBe("google-workspace");
+  });
+
+  it("gives a page the last answer without waiting, and tells the pages only when the next one is different", async () => {
+    const answers: Array<(value: unknown) => void> = [];
+    const client = fakeClient("slow-app", () => new Promise((resolve) => answers.push(resolve)));
+    const heard: string[] = [];
+    const stop = followWorkspaceChanges((topic) => heard.push(topic));
+    const known = () => knownExternalAuthorizationStatus(client, "slow-app");
+    const answer = async (state: string) => {
+      answers.shift()!({ authorizations: [{ id: "mail", label: "Mail", state, blocksUnattendedUse: true }] });
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    const now = jest.spyOn(Date, "now");
+    try {
+      expect(await known()).toBeUndefined();
+      expect(await known()).toBeUndefined();
+      expect(answers).toHaveLength(1);
+      await answer("authorization_required");
+      expect(heard).toEqual(["servers"]);
+
+      now.mockReturnValue(Date.now() + 60_000);
+      expect((await known())?.blockingAuthorization?.id).toBe("mail");
+      await answer("authorization_required");
+      expect(heard).toEqual(["servers"]);
+
+      now.mockReturnValue(Date.now() + 60_000);
+      await known();
+      await answer("ready");
+      expect(heard).toEqual(["servers", "servers"]);
+      expect((await known())?.blockingAuthorization).toBeUndefined();
+    } finally {
+      now.mockRestore();
+      stop();
+    }
   });
 
   it("does not infer support from an incompatible extension capability", async () => {

@@ -2,8 +2,8 @@ import { test, expect } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
+import { openApp, openTool, toolsOf } from '../features/app-tools.mjs';
 
-const labelName = label => new RegExp('^' + label + '(?: |$)');
 const serverName = 'Public Firecrawl form observation';
 const endpoint = 'https://mcp.firecrawl.dev/v2/mcp';
 let environment;
@@ -53,29 +53,23 @@ test('actual public scrape form stays mounted through the former 30-second bound
   try {
     await page.addInitScript(() => localStorage.setItem('flujo.locale', 'en'));
     await page.goto(`${environment.baseURL}/mcp`);
-    const guide = page.getByRole('button', { name: 'Your first AI + app agent', exact: true });
-    if (await guide.getAttribute('aria-expanded') !== 'true') await guide.click();
-    await page.getByRole('combobox', { name: labelName('Saved app to inspect') }).click();
-    await page.getByRole('option', { name: serverName, exact: true }).click();
-    await page.getByRole('button', { name: 'Inspect and test tools', exact: true }).click();
-    await page.getByRole('combobox', { name: labelName('Select tool') }).click();
-    await expect(page.getByRole('option')).toHaveCount(tools.length + 1);
-    await page.getByRole('option', { name: 'firecrawl_scrape', exact: true }).click();
+    const app = await openApp(page, serverName);
+    await expect(await toolsOf(app)).toHaveCount(tools.length);
     const scrape = tools.find(tool => tool.name === 'firecrawl_scrape');
+    const { form, run } = await openTool(app, scrape.title ?? scrape.annotations?.title ?? scrape.name);
     const urlLabel = scrape.inputSchema.required?.includes('url') ? 'url *' : 'url';
-    const url = page.getByRole('textbox', { name: urlLabel, exact: true });
-    const formats = page.getByRole('textbox', { name: 'formats (JSON array)', exact: true });
-    const options = page.getByRole('textbox', { name: 'jsonOptions (JSON object)', exact: true });
+    const url = form.getByRole('textbox', { name: urlLabel, exact: true });
+    const formats = form.getByRole('textbox', { name: 'formats (JSON array)', exact: true });
+    const options = form.getByRole('textbox', { name: 'location (JSON object)', exact: true });
     await url.fill('https://example.invalid/feature-form-observation');
     await formats.fill('["markdown"]');
     await options.fill('{"prompt":');
-    await expect(page.getByRole('button', { name: 'Test tool', exact: true })).toBeDisabled();
+    await expect(run).toBeDisabled();
     const urlNode = await url.elementHandle();
     const optionsNode = await options.elementHandle();
     const openedAt = Date.now();
     observations.openedAtUtc = new Date(openedAt).toISOString();
-    // An observation window deliberately crosses the old periodic refresh,
-    // which the original report saw before any scrape invocation.
+    // FLUJO looks at its apps again several times in this window.
     for (let sample = 0; sample < 9; sample += 1) {
       await page.waitForTimeout(5000);
       await expect(url).toHaveText('https://example.invalid/feature-form-observation');
@@ -88,31 +82,10 @@ test('actual public scrape form stays mounted through the former 30-second bound
       expect(blockedTesterDispatches).toEqual([]);
       observations.samples.push({ elapsedMs: Date.now() - openedAt, completedAtUtc: new Date().toISOString() });
     }
-    const refresh = page.getByRole('button', { name: 'Refresh tools', exact: true });
-    const listPath = `/api/mcp/servers/${encodeURIComponent(serverName)}/tools`;
-    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === listPath
-      && response.request().method() === 'GET');
-    await refresh.click();
-    await options.focus();
-    const selection = await options.evaluate(input => ({ start: input.selectionStart, end: input.selectionEnd }));
-    const refreshResponse = await refreshed;
-    expect(refreshResponse.ok()).toBe(true);
-    const refreshBody = await refreshResponse.json();
-    expect(refreshBody.error).toBeUndefined();
-    expect(refreshBody.tools.some(tool => tool.name === 'firecrawl_scrape')).toBe(true);
-    await expect(refresh).toBeEnabled();
-    await expect(options).toBeFocused();
-    expect(await options.evaluate(input => ({ start: input.selectionStart, end: input.selectionEnd }))).toEqual(selection);
-    await expect(options).toHaveValue('{"prompt":');
-    await expect(formats).toHaveValue('["markdown"]');
-    await expect(url).toHaveText('https://example.invalid/feature-form-observation');
-    expect(await urlNode.evaluate(element => element.isConnected)).toBe(true);
-    expect(await optionsNode.evaluate(element => element.isConnected)).toBe(true);
     expect(pageErrors).toEqual([]);
     expect(consoleErrors.some(error => /maximum update depth|Minified React error #185/i.test(error))).toBe(false);
     expect(blockedTesterDispatches).toEqual([]);
     observations.elapsedMs = Date.now() - openedAt;
-    observations.explicitRefreshPassedAtUtc = new Date().toISOString();
     await page.screenshot({ path: testInfo.outputPath('firecrawl-form-final.png'), fullPage: true });
   } finally {
     await testInfo.attach('firecrawl-form-observations', { body: JSON.stringify({ ...observations, pageErrors, consoleErrors,

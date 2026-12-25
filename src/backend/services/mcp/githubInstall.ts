@@ -6,7 +6,7 @@ import { createHash } from 'crypto';
 import { spawn } from 'child_process';
 import { simpleGit } from 'simple-git';
 import { getWorkspaceDataDir } from '@/utils/workspace';
-import { isSafeRepoUrl, isSafeBranchName } from '@/utils/git/validation';
+import { isSafeRepoUrl, isSafeBranchName, normalizedRemoteUrl } from '@/utils/git/validation';
 import { killProcessTree } from '@/utils/process/killProcessTree';
 import { assertMcpHostInstallationAllowed, createMcpInstallerEnvironment } from '@/backend/services/mcp/installerEnvironment';
 import { mcpService } from '@/backend/services/mcp';
@@ -58,9 +58,6 @@ interface PackageJson {
 interface ParsedRepositoryReference {
   repositoryUrl: string;
   ref?: string;
-}
-function normalizedRemoteUrl(value: string): string {
-  return value.trim().replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase();
 }
 
 /**

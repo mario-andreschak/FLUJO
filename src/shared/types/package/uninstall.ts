@@ -1,5 +1,5 @@
 /**
- * Removing a package whose flows or Connected Apps are still used outside the
+ * Removing a package whose flows or apps are still used outside the
  * package (#1389). Places inside the package leave with it; every other place
  * gets the person's answer first, exactly as when deleting one flow or app.
  */
@@ -13,7 +13,7 @@ export interface PackageUsage {
   packageName: string;
   /** The package's flows that something outside the package still uses, with only those places. */
   flows: FlowUsage[];
-  /** The package's Connected Apps that something outside the package still uses, with only those places. */
+  /** The package's apps that something outside the package still uses, with only those places. */
   servers: McpServerUsage[];
   /** What leaves with the package, so it cannot be chosen to take over a place. */
   leaving: { flowIds: string[]; serverNames: string[] };

@@ -55,7 +55,10 @@ The API exposes a single POST endpoint that supports multiple actions:
 }
 ```
 
-Clones a Git repository to the specified path.
+Clones a Git repository. It gets its place only when it is complete, so a download that was broken off is
+done again the next time. When the repository is there already, it is brought to the newest version like
+`pullUpdates` does. When another repository or branch is in `savePath`, the next free folder is used
+(`repo-2`), and the answer names it. A folder with other files in it stays as it is.
 
 #### Response
 
@@ -64,7 +67,8 @@ Clones a Git repository to the specified path.
   "success": true,
   "path": "/path/to/save/repo",
   "relativePath": "/path/to/save/repo",
-  "envExample": "EXAMPLE_VAR=value" // Optional, if .env.example exists
+  "envExample": "EXAMPLE_VAR=value", // Optional, if .env.example exists
+  "keptAs": "before-update-abc123" // Optional, the branch that holds what was changed in an earlier download
 }
 ```
 
@@ -230,8 +234,8 @@ clones; this is not an error.
 Updates a cloned repository to the latest remote commit. Because clones are shallow
 (`--depth 1`), this runs `git fetch --depth 1 origin <branch>` followed by
 `git reset --hard FETCH_HEAD` rather than a plain `git pull`. The hard reset only touches
-tracked files, so untracked files (e.g. a user-created `.env`) survive; local modifications
-to tracked files are discarded (the UI warns first, based on `checkUpdates`' `dirtyFiles`).
+tracked files, so untracked files (e.g. a user-created `.env`) survive. Local modifications to tracked
+files and local commits are kept in the branch `keptAs`.
 
 #### Response
 
@@ -240,7 +244,8 @@ to tracked files are discarded (the UI warns first, based on `checkUpdates`' `di
   "success": true,
   "oldSha": "abc123...",
   "newSha": "def456...",
-  "updated": true
+  "updated": true,
+  "keptAs": "before-update-abc123" // Optional
 }
 ```
 

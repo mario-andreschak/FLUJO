@@ -19,7 +19,7 @@ async function start(answer?: (id: string, changes: ModelChanges) => Promise<{ s
   await store.load();
   return { store, changeModel, others: { delete: (gone: string) => { saved = saved.filter(({ id }) => id !== gone); } } };
 }
-const names = (store: ModelsStore) => store.getView().models.map(({ displayName }) => displayName);
+const names = (store: ModelsStore) => store.getView().items.map(({ displayName }) => displayName);
 
 it('shows a change at once and saves everything of one pause together', async () => {
   const { store, changeModel } = await start();
@@ -70,7 +70,7 @@ it('keeps a change while FLUJO is away and saves it by itself when FLUJO answers
 it('loses no typed name when the connection saved beside it is refused', async () => {
   const { store, changeModel } = await start(async (_id, { baseUrl }) => baseUrl ? { success: false, refused: true, error: 'No.' } : { success: true });
   store.change('b', { displayName: 'New' });
-  expect(await store.saveTogether('b', { baseUrl: 'x' })).toBe('No.');
+  expect((await store.saveTogether('b', { baseUrl: 'x' })).problem?.message).toBe('No.');
   expect(names(store)[1]).toBe('New');
   await store.flush();
   expect(changeModel).toHaveBeenLastCalledWith('b', { displayName: 'New' });
@@ -86,6 +86,22 @@ it('saves the other fields while one was refused', async () => {
   await store.flush();
   await store.load();
   expect(names(store)).toEqual(['a', 'New', 'c']);
+});
+
+it('goes on saying why a change was refused after one that had to wait is saved', async () => {
+  let isAway = true;
+  const { store } = await start(async (_id, { standInId }) => {
+    if (standInId) return { success: false, refused: true, error: 'No.' };
+    return isAway ? { success: false, error: 'away' } : { success: true };
+  });
+  store.change('b', { standInId: 'b' });
+  await store.flush();
+  store.change('b', { displayName: 'New' });
+  await store.flush();
+  expect(store.getView().problems.b).toEqual({ message: 'away', refused: false });
+  isAway = false;
+  await store.flush();
+  expect(store.getView().problems.b).toEqual({ message: 'No.', refused: true });
 });
 
 it('says which one was deleted elsewhere and lets its changes go', async () => {

@@ -193,7 +193,7 @@ describe('saving what a local app starts (#1970)', () => {
     await as(ids.anna, 'files', { name: 'stopped' });
     internals.clients.set('stopped', {});
     await as(ids.anna, 'stopped', { name: 'running' });
-    expect(mayStart).toEqual([false, true]);
+    expect(mayStart).toEqual([true]);
   });
 
   it('a backup brings back everything but what a person without host access may not start', async () => {

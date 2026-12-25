@@ -27,7 +27,7 @@ jest.mock('@/frontend/components/mcp/MCPServerManager/ServerCard', () => ({
     <button type="button" aria-pressed={selected} onClick={onClick}>Server card {name}</button>
   ),
 }));
-jest.mock('@/frontend/components/mcp/MCPServerManager/Modals/ServerModal/tabs/ConfigureTab/RootsManager', () => ({
+jest.mock('@/frontend/components/mcp/RootsManager', () => ({
   __esModule: true,
   default: () => <div>Workspace folders</div>,
 }));
@@ -96,7 +96,7 @@ beforeEach(() => {
     ],
     isLoading: false,
     loadError: null,
-    retryServer: jest.fn(),
+    refreshStatuses: jest.fn(),
   } as any);
   mockUseServerTools.mockReturnValue({
     tools,
@@ -148,7 +148,7 @@ describe('MCPNodePropertiesModal', () => {
   it('names the chosen app as the app list does', () => {
     mockUseServerStatus.mockReturnValue({
       servers: [{ name: 'records', shownName: 'records · Studio PC', status: 'connected', transport: 'stdio' }],
-      isLoading: false, loadError: null, retryServer: jest.fn(),
+      isLoading: false, loadError: null, refreshStatuses: jest.fn(),
     } as any);
     renderModal();
     expect(screen.getByTestId('mcp-server-pane')).toHaveTextContent('records · Studio PC');
@@ -244,7 +244,7 @@ describe('MCPNodePropertiesModal', () => {
         ],
         isLoading: false,
         loadError: null,
-        retryServer: jest.fn(),
+        refreshStatuses: jest.fn(),
       } as any);
       mockUseServerTools.mockReturnValue({
         tools: [],
@@ -280,7 +280,7 @@ describe('MCPNodePropertiesModal', () => {
       ],
       isLoading: false,
       loadError: null,
-      retryServer: jest.fn(),
+      refreshStatuses: jest.fn(),
     } as any);
 
     const view = renderModal();
@@ -293,7 +293,7 @@ describe('MCPNodePropertiesModal', () => {
       servers: [{ name: 'records', status: 'disconnected', transport: 'stdio', disabled: true }],
       isLoading: false,
       loadError: null,
-      retryServer: jest.fn(),
+      refreshStatuses: jest.fn(),
     } as any);
     renderModal();
     expect(screen.getByText(/The server is disconnected/)).toBeInTheDocument();
