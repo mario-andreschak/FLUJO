@@ -68,6 +68,27 @@ const hasTalked = async () => {
   await isAnswered('Hi.');
 };
 
+it('goes on with it when it gets another name while the chat works', async () => {
+  await send('begin');
+  await waitUntil(() => flujo.ai.isThinkingAbout('begin'), { waitingFor: 'the AI to think' });
+  await rename(app, `${app} new`);
+  await flujo.ai.goOn('begin', callOf(app));
+  await flujo.ai.goOn(`answer of ${app}`, callOf(`${app} new`));
+  await waitUntil(() => flujo.ai.told.at(-1)!.split(`answer of ${app}`).length === 3, { waitingFor: 'the second answer of the app' });
+  await flujo.ai.goOn(`answer of ${app}`, 'Both came.');
+  await isAnswered('Both came.');
+});
+
+it('ends its work with it when it gets another name and is deleted then', async () => {
+  await send('begin');
+  await waitUntil(() => flujo.ai.isThinkingAbout('begin'), { waitingFor: 'the AI to think' });
+  await rename(app, `${app} new`);
+  const deleted = await fetch(`/api/mcp/servers/${encodeURIComponent(`${app} new`)}?confirm=1`, { method: 'DELETE' });
+  expect(deleted.status).toBe(200);
+  await hearsFrom('begin', app, `answer of ${app}`);
+  expect(await talk()).not.toContain('missing_app');
+});
+
 it.each(['running', 'restarted'])('has it for the next message, after one new name and after two (%s)', async (kind) => {
   await hasTalked();
   await rename(app, `${app} second`);

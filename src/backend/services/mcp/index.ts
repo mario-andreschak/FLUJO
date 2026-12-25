@@ -26,7 +26,7 @@ import { createLogger } from "@/utils/logger";
 import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace } from "@/utils/workspace";
 import { isProtectedExecutionServer } from '@/backend/execution/extensions';
 import { assertExecutionExtensionCurrent, assertExecutionServerConfig, assertExecutionToolDispatch, executionExtensionProtectedServer, executionProtectedServerConfig, type ExecutionExtensionContext } from '@/backend/execution/extensions';
-import { assertMcpIsolationDispatch } from './isolation';
+import { assertMcpIsolationDispatch, startedWithSavedSettings } from './isolation';
 import { answerWithoutServer } from './callWithoutServer';
 import { McpIsolationError } from '../security/isolatedMcp';
 import { ExecutionExtensionError } from '@/backend/execution/extensions';
@@ -1654,7 +1654,7 @@ export class MCPService {
     trustedContext?: TrustedMcpToolInvocationContext,
     executionExtensionContext?: ExecutionExtensionContext,
   ): Promise<MCPServiceResponse> {
-    serverName = await currentServerName(serverName);
+    if (!executionExtensionContext) serverName = await currentServerName(serverName);
     const protectedDispatch = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
     const answered = await answerWithoutServer(serverName, toolName, args, () => this.getServerConfig(serverName), source, trustedContext?.conversationId, signal);
     if (answered) return answered;
@@ -1712,7 +1712,13 @@ export class MCPService {
     // call is demand, so while it runs neither the idle sweep nor LRU eviction may
     // close the server underneath it. Acquiring also connects a cold server on
     // demand, which is what makes lazy pooling transparent here.
-    const acquired = await withHarnessOutsideWork(() => this.acquireServerLease(serverName, executionExtensionContext));
+    let acquired = await withHarnessOutsideWork(() => this.acquireServerLease(serverName, executionExtensionContext));
+    if (acquired.lease && !protectedDispatch && !await startedWithSavedSettings(acquired.lease.client, serverName)) {
+      log.info(`callTool: ${serverName} got other settings; it starts with them before it gets this call`);
+      acquired.lease.release();
+      await this.connectServer(serverName);
+      acquired = await withHarnessOutsideWork(() => this.acquireServerLease(serverName));
+    }
     const lease = acquired.lease;
     if (lease) {
       client = lease.client;
