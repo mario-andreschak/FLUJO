@@ -241,13 +241,13 @@ export async function readCodexTokenSnapshot(home: string, threadId: string): Pr
     for (let attempt = 0; attempt < 2; attempt++) {
       const file = await representation(path.resolve(home), plain);
       if (!file) return undefined;
-      const before = await fs.lstat(file);
       let handle;
       try { handle = await fs.open(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0)); }
       catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error; }
       try {
         const stats = await handle.stat();
-        if (!stats.isFile() || before.dev !== stats.dev || before.ino !== stats.ino) return undefined;
+        const named = await fs.lstat(file);
+        if (!stats.isFile() || named.dev !== stats.dev || named.ino !== stats.ino) return undefined;
         await safeParents(path.resolve(home), file);
         if (!samePath(await realpath(file), file)) return undefined;
         const { size } = stats;

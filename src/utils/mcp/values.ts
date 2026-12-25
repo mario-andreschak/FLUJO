@@ -1,10 +1,11 @@
 import type { EnvVarValue, MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
+import { PastedSourceError } from './pastedSource';
 
 /** Accept the persisted MCP value shape without dropping explicit secret metadata. */
 export function mcpValueRecord(value: unknown, secretNames: readonly string[] = []): Record<string, EnvVarValue> {
   if (value === undefined) return {};
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('MCP environment variables and headers must be objects.');
+    throw new PastedSourceError('MCP environment variables and headers must be objects.');
   }
   return Object.fromEntries(Object.entries(value).map(([name, raw]) => {
     if (typeof raw === 'string') {
@@ -14,7 +15,7 @@ export function mcpValueRecord(value: unknown, secretNames: readonly string[] = 
       && raw.metadata && typeof raw.metadata.isSecret === 'boolean') {
       return [name, { value: raw.value, metadata: { isSecret: raw.metadata.isSecret || secretNames.includes(name) } }];
     }
-    throw new Error('Each MCP environment variable or header must be a string or a value with boolean secret metadata.');
+    throw new PastedSourceError('Each MCP environment variable or header must be a string or a value with boolean secret metadata.');
   }));
 }
 

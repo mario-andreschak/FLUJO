@@ -674,12 +674,14 @@ async function applicationSharesDataRoot(): Promise<boolean> {
   // data directory. Its bundled packages are still application source, even
   // though they do not belong to the process currently performing migration.
   try {
-    const manifestPath = path.join(canonicalData, 'package.json');
-    const stat = await fs.stat(manifestPath);
-    if (!stat.isFile() || stat.size > 1024 * 1024) return false;
-    const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));
-    return manifest.name === 'flujo-ai' && Array.isArray(manifest.workspaces)
-      && manifest.workspaces.some((workspace: unknown) => typeof workspace === 'string' && workspace.startsWith('mcp-servers/'));
+    const file = await fs.open(path.join(canonicalData, 'package.json'), 'r');
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile() || stat.size > 1024 * 1024) return false;
+      const manifest = JSON.parse(await file.readFile('utf8'));
+      return manifest.name === 'flujo-ai' && Array.isArray(manifest.workspaces)
+        && manifest.workspaces.some((workspace: unknown) => typeof workspace === 'string' && workspace.startsWith('mcp-servers/'));
+    } finally { await file.close(); }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT' || error instanceof SyntaxError) return false;
     throw error;

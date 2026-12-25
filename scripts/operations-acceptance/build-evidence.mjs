@@ -5,6 +5,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
+import { assertNewReport, readOwnFile } from '../acceptance-folder.mjs';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export async function sourceInputs(application) {
@@ -38,9 +39,7 @@ export async function builtInputs(application) {
 }
 export async function verifyBuildEvidence(application, filename) {
   assert.ok(path.isAbsolute(filename), 'Build evidence must have an absolute path.');
-  const stat = await fs.lstat(filename);
-  assert.ok(stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1 && stat.size <= 256 * 1024, 'Invalid build evidence file.');
-  const bytes = await fs.readFile(filename);
+  const bytes = await readOwnFile(filename, 256 * 1024);
   const evidence = JSON.parse(bytes);
   assert.equal(evidence.schemaVersion, 1); assert.equal(evidence.kind, 'source-application-build');
   assert.equal(evidence.outcome, 'passed'); assert.match(evidence.sourceRevision, /^[a-f0-9]{40}$/);
@@ -59,7 +58,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     'Usage: node scripts/operations-acceptance/build-evidence.mjs --report <new-absolute-build-receipt> [--application <absolute-source-checkout>]');
   const application = await fs.realpath(args.length === 4 ? args[3] : fileURLToPath(new URL('../../', import.meta.url)));
   const report = path.resolve(args[1]);
-  await assert.rejects(fs.access(report), { code: 'ENOENT' });
+  await assertNewReport(report);
   const manifest = JSON.parse(await fs.readFile(path.join(application, 'package.json'), 'utf8'));
   assert.equal(manifest.scripts.build,
     'npm run build:mcp && node --require ./scripts/exclude-workspaces-from-next-glob.cjs node_modules/next/dist/bin/next build --webpack',
@@ -77,13 +76,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const before = await sourceInputs(application);
   const sourceRevision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: application, encoding: 'utf8' }).trim();
   const startedAt = new Date().toISOString(), start = performance.now();
-  const logPath = `${report}.log`, log = await fs.open(logPath, 'wx', 0o600);
+  const logPath = `${report}.log`, log = await fs.open(logPath, 'wx+', 0o600), logSha256 = createHash('sha256');
   const command = [npm, 'run', 'build'];
   let code;
   try {
     const child = spawn(process.execPath, command, { cwd: application, windowsHide: true, stdio: ['ignore', log.fd, log.fd],
       env: { ...process.env, NEXT_TELEMETRY_DISABLED: '1' } });
     code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve); });
+    for await (const chunk of log.createReadStream({ start: 0, autoClose: false })) logSha256.update(chunk);
   } finally { await log.close(); }
   assert.equal(code, 0, `Application build failed; inspect ${logPath}.`);
   const after = await sourceInputs(application);
@@ -92,7 +92,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     startedAt, completedAt: new Date().toISOString(), seconds: (performance.now() - start) / 1000,
     sourceInputs: after, builtInputs: await builtInputs(application),
     buildId: (await fs.readFile(path.join(application, '.next/BUILD_ID'), 'utf8')).trim(), command,
-    logSha256: sha256(await fs.readFile(logPath)) };
+    logSha256: logSha256.digest('hex') };
   await fs.writeFile(report, `${JSON.stringify(evidence, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
   console.log(JSON.stringify({ outcome: 'passed', buildId: evidence.buildId, seconds: evidence.seconds, report }));
 }

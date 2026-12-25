@@ -8,6 +8,7 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import JSZip from 'jszip';
+import { assertNewReport } from '../acceptance-folder.mjs';
 import { verifyBuildEvidence } from './build-evidence.mjs';
 import { createPrivateSmokeProfile } from '../smoke-cloud-worker-profile.mjs';
 import { createSmokeOperator } from '../smoke-bundled-operator.mjs';
@@ -21,7 +22,7 @@ assert.ok((args.length === 4 || args.length === 6 && args[4] === '--fail-at' && 
 'Usage: node scripts/operations-acceptance/worker-recovery.mjs --report <new-absolute-report> --build-evidence <absolute-build-receipt> [--fail-at first-ready]');
 const application = fileURLToPath(new URL('../../', import.meta.url));
 const report = path.resolve(args[1]);
-await assert.rejects(fs.access(report), { code: 'ENOENT' });
+await assertNewReport(report);
 const build = await verifyBuildEvidence(application, args[3]);
 assert.equal(execFileSync('git', ['diff', 'HEAD', '--', 'src', 'package.json', 'package-lock.json', 'next.config.mjs'],
   { cwd: application, encoding: 'utf8' }), '', 'Application code must match its recorded revision.');
