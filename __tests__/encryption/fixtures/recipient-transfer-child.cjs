@@ -6,7 +6,13 @@ const { root } = require('../../helpers/runSources.cjs');
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   if (input.operation === 'restore') {
     const { restoreCredentialTransfer } = require(path.join(root, 'src/backend/services/workspace/credentialTransfer.ts'));
-    await restoreCredentialTransfer(fs.readFileSync(input.file), input.transferPassphrase, input.workspace, input.localPassphrase);
+    await restoreCredentialTransfer(fs.readFileSync(input.file), input.transferPassphrase, input.workspace, input.localPassphrase, {
+      checkpoint: async step => {
+        if (step !== input.holdAt) return;
+        process.stdout.write('RECIPIENT_HOLDS\n');
+        while (!fs.existsSync(input.goOnFile)) await new Promise(resolve => { setTimeout(resolve, 20); });
+      },
+    });
     process.stdout.write('RECIPIENT_SOURCE_PASS\n');
   } else {
     const { runWithWorkspace, getWorkspaceDir } = require(path.join(root, 'src/utils/workspace.ts'));
