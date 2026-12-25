@@ -38,8 +38,8 @@ export const REVIEWED: Readonly<Record<string, string>> = {
   connectServer: STARTS, disconnectServer: STARTS, pinServer: STARTS, unpinServer: STARTS, forceReconnect: STARTS,
   setNodeRoots: SETUP, notifyRootsChanged: SETUP, updateServerConfig: SETUP, deleteServerConfig: SETUP,
   listServerTools: 'shows which tools there are, so an agent can go on without them',
-  getExternalAuthorizationStatus: SIGN_IN, prepareExternalAuthorization: SIGN_IN, confirmExternalAuthorization: SIGN_IN,
+  prepareExternalAuthorization: SIGN_IN, confirmExternalAuthorization: SIGN_IN,
   declineExternalAuthorization: SIGN_IN, cancelExternalAuthorization: SIGN_IN,
-  getServerSkillsCapability: SKILLS, listServerSkills: SKILLS, getServerSkill: SKILLS, readServerSkillDirectory: SKILLS,
+  listServerSkills: SKILLS, getServerSkill: SKILLS, readServerSkillDirectory: SKILLS,
   readVerifiedSkillResource: SKILLS, loadVerifiedSkill: SKILLS,
 };
