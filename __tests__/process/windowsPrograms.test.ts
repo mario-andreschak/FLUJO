@@ -13,7 +13,8 @@ const fileTime = (milliseconds: number) => String(BigInt(milliseconds + 11_644_4
 
 beforeEach(() => {
   ended = []; listings = 0; failures = 0;
-  jest.mocked(execFile).mockImplementation(((file: string, args: string[], _options: unknown, done: (error: unknown, stdout?: string) => void) => {
+  jest.mocked(execFile).mockImplementation(((file: string, args: string[], _options: unknown, answer: (error: unknown, stdout?: string) => void) => {
+    const done = (error: unknown, stdout?: string) => setImmediate(answer, error, stdout);
     if (file === 'taskkill') {
       const pid = Number(args[args.indexOf('/PID') + 1]);
       ended.push(pid);
