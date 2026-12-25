@@ -149,6 +149,7 @@ type CaptureRequest = {
  * there is no way for a call's arguments to change what code executes.
  */
 const WINDOWS_SCRIPT = `
+$env:PSModulePath = "$PSHOME\\Modules"
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $mode = $env:FLUJO_CAPTURE_MODE

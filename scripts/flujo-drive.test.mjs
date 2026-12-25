@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -279,6 +279,16 @@ test('a throwaway FLUJO launched from a shell inside FLUJO keeps to its own data
   assert.equal(servesFromDataDir('/tmp/flujo-drive-data-x/workspaces/default-workspace/mcp-servers', '/tmp/flujo-drive-data-x'), true);
   assert.equal(servesFromDataDir('/data/flujo/workspaces/default-workspace/mcp-servers', '/tmp/flujo-drive-data-x'), false);
   assert.equal(servesFromDataDir('/tmp/flujo-drive-data-x', '/tmp/flujo-drive-data-x'), false);
+});
+
+test('a FLUJO that names the real place of its data folder is still the one that was started, also behind a link as on a Mac', (t) => {
+  const root = mkdtempSync(path.join(realpathSync(os.tmpdir()), 'flujo-drive-link-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(path.join(root, 'real', 'data'), { recursive: true });
+  symlinkSync(path.join(root, 'real'), path.join(root, 'link'), 'junction');
+  const reported = path.join(root, 'real', 'data', 'workspaces', 'default-workspace', 'mcp-servers');
+  assert.equal(servesFromDataDir(reported, path.join(root, 'link', 'data')), true);
+  assert.equal(servesFromDataDir(path.join(root, 'real', 'other'), path.join(root, 'link', 'data')), false);
 });
 
 test('a server counts as the started FLUJO only once it reports a data folder inside its own; one that reports none is waited on', () => {
