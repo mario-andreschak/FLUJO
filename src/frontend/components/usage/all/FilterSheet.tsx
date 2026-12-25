@@ -52,7 +52,7 @@ function ThingField({ label, values, names, onChange }: ThingFieldProps) {
   );
 }
 
-const readAll = ({ from, to }: Period, signal: AbortSignal) => statisticsService.get({ range: { from, to } }, signal);
+const readAll = ({ from, to }: Period, signal: AbortSignal) => statisticsService.get({ range: { from, to } }, Object.values(ROWS_OF), signal);
 
 function ThingFields({ period, filters, onChange }: Pick<FilterSheetProps, 'period' | 'filters' | 'onChange'>) {
   const { t } = useI18n();

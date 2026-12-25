@@ -136,8 +136,16 @@ it('installs an app from a link and starts it, without a page that waits', async
 it('updates a running app and has it on again', async () => {
   await installed();
   await publish('second');
+  const { rm } = fs;
+  const shownToTheEnd: (AppInstallation | undefined)[] = [];
+  const removal = jest.spyOn(fs, 'rm').mockImplementation(async (place, options) => {
+    if (path.basename(path.dirname(String(place))) === 'app-installations') shownToTheEnd.push(await installation());
+    return rm(place, options);
+  });
   expect(await start('update')).toBe(202);
   await ended();
+  removal.mockRestore();
+  expect(shownToTheEnd).toEqual([expect.objectContaining({ state: 'running', step: 'start' })]);
   expect(await installation()).toBeUndefined();
   expect(await tools()).toEqual(['second']);
   expect((await fs.readdir(folder('..'))).sort()).toEqual(['acme-notes']);

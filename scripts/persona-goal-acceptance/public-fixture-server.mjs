@@ -305,7 +305,7 @@ export async function startPublicFixtureServer({
     } catch (error) {
       const status = Number(error?.statusCode) || 500;
       await appendAudit('request_failed', { ...requestIdentity, error: error instanceof Error ? error.message : String(error) }).catch(() => undefined);
-      if (!response.headersSent) sendJson(response, status, { error: error instanceof Error ? error.message : String(error) });
+      if (!response.headersSent) sendJson(response, status, { error: status < 500 ? error.message : 'The controlled service failed; its audit log says why.' });
       else response.destroy(error instanceof Error ? error : undefined);
     }
   });

@@ -107,6 +107,46 @@ export function addTally(totals: Totals, tally: Tally): void {
   }
 }
 
+/** For each metric that occurs its numbers in all of the tallies, one after another. */
+export function numberLists(tallies: readonly Tally[]): Array<[metric: number, values: number[]]> {
+  const lists = new Map<number, number[]>();
+  for (const [index, { n }] of tallies.entries()) {
+    for (let position = 0; position < n.length; position += 2) {
+      let values = lists.get(n[position]);
+      if (!values) lists.set(n[position], values = new Array<number>(tallies.length).fill(0));
+      values[index] = n[position + 1];
+    }
+  }
+  return [...lists];
+}
+
+/** Puts metrics with the same lists together; the one that is no sum stays by itself. */
+export function sharedLists<Lists>(entries: ReadonlyArray<[metric: number, lists: Lists]>): Array<Lists & { metrics: number[] }> {
+  return [...Map.groupBy(entries, ([metric, lists]) => JSON.stringify([isPeak(metric), lists])).values()]
+    .map(same => ({ ...same[0][1], metrics: same.map(([metric]) => metric) }));
+}
+
+/** Many tallies as a file keeps them. Lists are smaller than tallies one by one and are read several times as fast. */
+export type TallyTable = Array<{ metrics: number[]; values: number[] }>;
+
+export const tableOf = (tallies: readonly Tally[]): TallyTable =>
+  sharedLists(numberLists(tallies).map(([metric, values]) => [metric, { values }]));
+
+/** Adds each tally of a table to the totals in the same place; `written` are the metrics its file listed. */
+export function addTable(totals: ReadonlyArray<Totals | undefined>, table: TallyTable, written: readonly string[]): void {
+  const places = metricPlaces(written);
+  for (const { metrics, values } of table) {
+    for (const metric of metrics) {
+      const place = places[metric];
+      if (place === undefined) continue;
+      for (let index = 0; index < values.length; index += 1) {
+        const some = values[index] === 0 ? undefined : totals[index];
+        if (some) addMetric(some, place, values[index]);
+      }
+    }
+  }
+}
+
 export function addSpread(totals: Totals, tally: Tally): void {
   const spread = tally.s ?? [];
   for (let position = 0; position < spread.length; position += 3) {

@@ -447,7 +447,7 @@ describe('recoverMessagesFromLog (crash recovery: snapshot behind the log)', () 
     live.messages = [original];
     await appendRawForState(live, [{ type: 'message', message: original }]);
     const filename = path.join(tmpDir, `${convId}.jsonl`);
-    const covered = { offset: (await fs.stat(filename)).size, sequence: await latestSequence(convId) };
+    const covered = { offset: (await fs.readFile(filename)).length, sequence: await latestSequence(convId) };
     const snapshot = { ...makeState(convId), messages: [original] };
     setChatHistory(snapshot, [original], covered);
 

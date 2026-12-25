@@ -77,6 +77,7 @@ export function armMcpPoll(config: McpPollTriggerConfig, deps: McpPollDeps): Arm
   const cron = config.cron || intervalMsToCron(config.intervalMs);
   let busy = false;
   let disposed = false;
+  const onError: typeof deps.onError = (...problem) => { if (!disposed) deps.onError(...problem); };
   let consecutiveFailures = 0;
   let skipsRemaining = 0;
 
@@ -120,7 +121,7 @@ export function armMcpPoll(config: McpPollTriggerConfig, deps: McpPollDeps): Arm
         await deps.saveState(evaluation.newState);
       }
       if (evaluation.error) {
-        deps.onError(evaluation.error, evaluation.reason);
+        onError(evaluation.error, evaluation.reason);
       } else if (!evaluation.fire) {
         deps.onSuccess?.();
       } else {
@@ -161,7 +162,7 @@ export function armMcpPoll(config: McpPollTriggerConfig, deps: McpPollDeps): Arm
             saveState: deps.saveState,
           });
           if (giveUpError) {
-            deps.onError(giveUpError, { kind: 'gave-up', tries: MAX_PENDING_DELIVERY_FAILURES });
+            onError(giveUpError, { kind: 'gave-up', tries: MAX_PENDING_DELIVERY_FAILURES });
           }
         }
       }
@@ -172,7 +173,7 @@ export function armMcpPoll(config: McpPollTriggerConfig, deps: McpPollDeps): Arm
       log.warn(
         `Poll failed for ${config.serverName}/${config.toolName} (backing off ${skipsRemaining} check(s)): ${message}`
       );
-      deps.onError(message);
+      onError(message);
     } finally {
       busy = false;
     }

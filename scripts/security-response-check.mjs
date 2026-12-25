@@ -223,7 +223,8 @@ const WHAT_TO_DO = `What to do:
   Open each link; it needs a login that can see the security alerts of this repository.
   Fix it: raise the package to its fixed version ("overrides" in package.json reaches a package that another one brings in), or
   repair the flagged code. The alert closes by itself after the fix is on main.
-  Or, when nothing is to be fixed, write down why in docs/security/alert-triage.json.
+  Or, when nothing can go wrong there, settle a code scanning alert on GitHub with two or three true sentences about that place.
+  An alert that has to wait gets its reason in docs/security/alert-triage.json.
   "npm run check:security-response" on your computer names the rule and the place of every alert.
   More: docs/security/vulnerability-response.md`;
 

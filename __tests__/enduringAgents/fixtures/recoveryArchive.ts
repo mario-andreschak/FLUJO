@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,9 +17,12 @@ export interface RecoveryEntry { path: string; bytes: Buffer }
 const asFiles = (entries: readonly RecoveryEntry[]) => entries.map(entry => personaRecoveryFile(entry.path, entry.bytes));
 
 async function withArchive<T>(look: (file: string) => Promise<T>, bytes?: Buffer): Promise<T> {
-  const file = path.join(os.tmpdir(), `flujo-recovery-${randomUUID()}.zip`);
-  if (bytes) await fs.writeFile(file, bytes);
-  try { return await look(file); } finally { await fs.rm(file, { force: true }); }
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-recovery-'));
+  const file = path.join(folder, 'archive.zip');
+  try {
+    if (bytes) await fs.writeFile(file, bytes);
+    return await look(file);
+  } finally { await fs.rm(folder, { recursive: true, force: true }); }
 }
 
 export const capturePersonaRecovery = (options?: PersonaRecoveryCaptureOptions) =>
