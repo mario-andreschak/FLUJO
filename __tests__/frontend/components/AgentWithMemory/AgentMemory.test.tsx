@@ -132,6 +132,17 @@ it('shows an earlier text that was brought back as the text of the note, and und
   await waitFor(() => expect(restore).toHaveBeenLastCalledWith('ada', 'second'));
 });
 
+it('says that the agent concluded a note, and leads to the chat it comes from', async () => {
+  serveNotes([note({
+    id: 'guess', status: 'candidate', trust: 'model_inference',
+    sourceRefs: [{ kind: 'user_statement', id: 'e1', uri: 'flujo://conversation/friday' }],
+  })]);
+  await openAgent('?area=memory&section=guess');
+  const sheet = await screen.findByRole('dialog', { name: 'Note' });
+  expect(within(sheet).getByText('The agent concluded this')).toBeInTheDocument();
+  expect(within(sheet).getByRole('link', { name: 'Open chat' })).toHaveAttribute('href', expect.stringContaining('friday'));
+});
+
 it('forgets several remembered notes; a second try goes on with the rest, and each part has its Undo', async () => {
   serveNotes(['a', 'b', 'c'].map((id) => note({ id })));
   const forget = jest.mocked(personasService.forgetMemory);

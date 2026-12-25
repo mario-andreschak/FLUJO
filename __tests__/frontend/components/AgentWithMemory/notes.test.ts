@@ -1,5 +1,5 @@
 import {
-  contradictions, daysLeft, dayTime, earlierTexts, earlierVersions, mayBeImportant, newestVersion, noteGroups, searchNotes,
+  chatsOf, contradictions, daysLeft, dayTime, earlierTexts, earlierVersions, mayBeImportant, newestVersion, noteGroups, noteSource, searchNotes,
 } from '@/frontend/components/AgentWithMemory/memory/notes';
 import { dayInputValue } from '@/frontend/utils/dayInput';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
@@ -87,4 +87,19 @@ it('takes a day from its start or to its end, and keeps the exact time of a day 
   expect(dayTime('2026-12-24', 'start', start + 5)).toBe(start + 5);
   expect(dayTime('', 'end')).toBeUndefined();
   expect(dayInputValue(start)).toBe('2026-12-24');
+});
+
+it('says "From you" only at what the person wrote or confirmed', () => {
+  const sourceRefs = [
+    { kind: 'user_statement', id: 'e1', uri: 'flujo://conversation/monday', observedAt: 1 },
+    { kind: 'user_statement', id: 'e2', uri: 'flujo://conversation/friday', observedAt: 5 },
+  ] as MemoryItem['sourceRefs'];
+  const concluded = note({ id: 'concluded', status: 'candidate', trust: 'model_inference', sourceRefs });
+  expect(noteSource(concluded)).toBe('agentPage.memory.fromAgent');
+  expect(chatsOf(concluded)).toEqual(['friday', 'monday']);
+  expect(noteSource({ ...concluded, status: 'active' } as MemoryItem)).toBe('agentPage.memory.fromAgent');
+  expect(noteSource({ ...concluded, status: 'active', reviewedAt: 9 } as MemoryItem)).toBe('agentPage.memory.fromYou');
+  expect(noteSource(note({ id: 'written' }))).toBe('agentPage.memory.fromYou');
+  expect(noteSource(note({ id: 'app', trust: 'verified_tool', sourceRefs }))).toBe('agentPage.memory.fromApp');
+  expect(noteSource(note({ id: 'outside', trust: 'external_untrusted', sourceRefs, reviewedAt: 9 }))).toBe('agentPage.memory.fromOutside');
 });

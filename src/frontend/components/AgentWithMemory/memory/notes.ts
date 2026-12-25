@@ -75,10 +75,19 @@ export function newestVersion(noteId: string, notes: readonly MemoryItem[]): Mem
     ?? byId.get(noteId);
 }
 
-export function noteSource(note: MemoryItem): TranslationKey {
-  if (note.trust === 'explicit_user' || note.sourceRefs.some(({ kind }) => kind === 'user_statement')) return 'agentPage.memory.fromYou';
-  if (note.trust === 'verified_tool') return 'agentPage.memory.fromApp';
-  return note.trust === 'model_inference' ? 'agentPage.memory.fromAgent' : 'agentPage.memory.fromOutside';
+/** A person's own words are theirs, and so is what they confirmed. What an agent made of them is not. */
+export function noteSource({ trust, reviewedAt }: Pick<MemoryItem, 'trust' | 'reviewedAt'>): TranslationKey {
+  if (trust === 'explicit_user' || (trust === 'model_inference' && reviewedAt !== undefined)) return 'agentPage.memory.fromYou';
+  if (trust === 'verified_tool') return 'agentPage.memory.fromApp';
+  return trust === 'model_inference' ? 'agentPage.memory.fromAgent' : 'agentPage.memory.fromOutside';
+}
+
+const CHAT = 'flujo://conversation/';
+
+/** The chats a note comes from, the latest first. */
+export function chatsOf({ sourceRefs }: Pick<MemoryItem, 'sourceRefs'>): string[] {
+  const latestFirst = sourceRefs.toSorted((left, right) => (right.observedAt ?? 0) - (left.observedAt ?? 0));
+  return [...new Set(latestFirst.flatMap(({ uri }) => (uri?.startsWith(CHAT) ? [uri.slice(CHAT.length)] : [])))];
 }
 
 /** Whole days until nobody has confirmed the note in time; 0 on the last day, undefined when it does not run out. */

@@ -9,7 +9,8 @@ import { personasService } from '@/frontend/services/personas';
 import { dayInputValue } from '@/frontend/utils/dayInput';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
-import { dayTime, earlierTexts, noteSource } from './notes';
+import RecordLinks from '../RecordLinks';
+import { chatsOf, dayTime, earlierTexts, noteSource } from './notes';
 
 function NoteForm({ note, onClose }: { note?: MemoryItem; onClose: () => void }) {
   const { t } = useI18n();
@@ -92,12 +93,14 @@ function WhereFrom({ note }: { note: MemoryItem }) {
       offerUndo({ message: t('agentPage.memory.earlierBackNote'), run: () => personasService.restoreMemory(id, note.id) });
     }
   });
+  const [chat] = chatsOf(note);
   const earlier = earlierTexts(note, new Map(detail.memoryItems.map((item) => [item.id, item])));
   const at = (time: number) => formatDate(time, { dateStyle: 'medium', timeStyle: 'short' });
   return (
     <Stack useFlexGap spacing={1}>
       <Typography component="h3" variant="h3">{t('agentPage.memory.whereFrom')}</Typography>
       <Typography>{t(noteSource(note))}</Typography>
+      {chat ? <Box sx={{ ml: -1.25 }}><RecordLinks links={[{ kind: 'conversation', id: chat }]} /></Box> : null}
       <Typography variant="body2" color="textSecondary">{t('agentPage.memory.changedAt', { date: at(note.updatedAt) })}</Typography>
       {earlier.length > 0 ? (
         <Fold title={t('agentPage.memory.earlier', { count: earlier.length })}>
