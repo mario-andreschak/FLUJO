@@ -3,7 +3,7 @@ import { loadAccountsState } from '@/backend/services/accounts/store';
 import { isOwnerPolicyConfigured } from '@/backend/services/security/ownerAccess';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { StorageKey } from '@/shared/types/storage';
-import type { TurnedAwayWebsite, WebsitesAnswer } from '@/shared/types/websites';
+import { NAMELESS_WEBSITE, type TurnedAwayWebsite, type WebsitesAnswer } from '@/shared/types/websites';
 import { createLogger } from '@/utils/logger';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { fileErrorCode } from '@/utils/transientFileRetry';
@@ -38,6 +38,13 @@ const change = (next: (now: string[]) => string[]): Promise<void> => runInWriteC
   });
   await runWithWorkspace(DEFAULT_WORKSPACE, () => saveItem(StorageKey.WEBSITES, next(now)));
 });
+
+/** A website as browsers name it: `https://example.com`, with the port when it has one of its own. */
+const NAME = /^(?:file:\/\/|[a-z][a-z\d+.-]*:\/\/[^\s/?#@*]+)$/;
+
+/** Everything the list shows can be allowed, except what is no website of its own. */
+export const canBeAllowed = (website: unknown): website is string =>
+  typeof website === 'string' && website !== NAMELESS_WEBSITE && (NAME.test(website) || turnedAway.has(website));
 
 export async function isWebsiteAllowed(website: string): Promise<boolean> {
   return (await allowed()).includes(website);

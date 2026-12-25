@@ -1,14 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { allowWebsite, readWebsites, takeWebsiteBack } from '@/backend/services/websites';
+import { allowWebsite, canBeAllowed, readWebsites, takeWebsiteBack } from '@/backend/services/websites';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 
 export const runtime = 'nodejs';
-
-/** A website as browsers name it: `https://example.com`, with the port when it has one of its own. */
-const isWebsite = (value: unknown): value is string => typeof value === 'string' && /^[a-z][a-z\d+.-]*:\/\/[^\s/?#@*]+$/.test(value);
 
 /** Which other websites may use the AI and agent addresses of this FLUJO, and which ones asked last. */
 async function GET_handler(request: NextRequest) {
@@ -22,7 +19,7 @@ async function POST_handler(request: NextRequest) {
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;
   const { website } = body.value;
-  if (!isWebsite(website)) return NextResponse.json({ error: 'Name the website like "https://example.com".' }, { status: 400 });
+  if (!canBeAllowed(website)) return NextResponse.json({ error: 'Name the website like "https://example.com".' }, { status: 400 });
   return NextResponse.json(await allowWebsite(website));
 }
 

@@ -12,11 +12,17 @@ decides by the website that sends it:
 | A page on this computer: `http://localhost:<port>`, `http://127.0.0.1:<port>`, `http://[::1]:<port>` | Let in |
 | Any other website that sends a valid key, where this FLUJO uses keys | Let in |
 | Any other website the person allowed in **Settings → Privacy and access → Websites that may use FLUJO** | Let in |
+| A program whose page has no website (`Origin: file://`), once the person allowed it there | Let in |
 | Every other website, with any method and any kind of content | 403 |
 | A browser that reached FLUJO under a host name it does not know | 403 |
 
 Where FLUJO uses keys (`FLUJO_OWNER_AUTH_FILE`, sign-in for several people), only the key
 counts for another website: neither the list nor the sign-in cookie of the person lets it in.
+What was allowed before counts again when nobody needs a key any more.
+
+`GET /v1/chat/completions` gives an agent work with the address alone. Over plain http a browser
+does not say that a website is behind it, so FLUJO takes such a request of a browser only from its
+own page or a website that may use it. Programs can use it as before, and everybody can use `POST`.
 A worker takes its token from any website.
 
 `Access-Control-Allow-Origin` always names the one website that was let in. All other

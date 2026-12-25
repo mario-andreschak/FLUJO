@@ -724,6 +724,7 @@ tester.run('websites-through-door', rules['websites-through-door'], {
   invalid: [
     { code: "const corsHeaders = { 'Access-Control-Allow-Origin': '*' };", errors: [{ messageId: 'ownHeader' }] },
     { code: "response.headers.set('access-control-allow-origin', origin);", errors: [{ messageId: 'ownHeader' }] },
+    { code: 'response.headers.set(`Access-Control-Allow-Origin`, origin);', errors: [{ messageId: 'ownHeader' }] },
   ],
 });
 

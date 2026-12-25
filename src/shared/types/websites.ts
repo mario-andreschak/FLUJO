@@ -1,6 +1,9 @@
 /** A page without an address of its own, such as a file opened in the browser. Browsers name it so. */
 export const NAMELESS_WEBSITE = 'null';
 
+/** A program with a page of its own names it so. The page of a browser cannot. */
+export const PROGRAM_PAGE = 'file://';
+
 export interface TurnedAwayWebsite {
   website: string;
   /** When it asked last. */

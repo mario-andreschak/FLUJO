@@ -12,10 +12,12 @@ export default {
     messages: { ownHeader: MESSAGE },
   },
   create(context) {
+    const check = (node, text) => {
+      if (typeof text === 'string' && text.toLowerCase() === HEADER) context.report({ node, messageId: 'ownHeader' });
+    };
     return {
-      Literal(node) {
-        if (typeof node.value === 'string' && node.value.toLowerCase() === HEADER) context.report({ node, messageId: 'ownHeader' });
-      },
+      Literal: (node) => check(node, node.value),
+      TemplateElement: (node) => check(node, node.value.cooked),
     };
   },
 };

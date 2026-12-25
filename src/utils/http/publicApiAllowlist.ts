@@ -106,6 +106,9 @@ export function isPublicOpenAiPath(pathname: string): boolean {
   return PUBLIC_OPENAI_EXACT_PATHS.includes(normalizePath(pathname));
 }
 
+/** The one address where already a GET gives an agent work. */
+export const isChatPath = (pathname: string): boolean => normalizePath(pathname) === '/v1/chat/completions';
+
 /** The addresses other programs use for the AIs and agents of this FLUJO. `services/websites` says which websites may. */
 export function isAiOrAgentPath(pathname: string): boolean {
   return isPublicOpenAiPath(pathname) || isPublicWellKnownPath(pathname);

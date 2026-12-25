@@ -22,6 +22,7 @@ import { TEST_LOG_N, useTemporaryDataDir } from '../accounts/helpers';
 
 const DOORS = [...PUBLIC_OPENAI_EXACT_PATHS, ...PUBLIC_WELL_KNOWN_EXACT_PATHS];
 const SITE = 'https://shop.example';
+const BROWSER = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0';
 type Headers = Record<string, string>;
 
 const ask = (address: string, headers: Headers = {}, method = 'GET') =>
@@ -148,7 +149,8 @@ it('lets a website with a key use a worker, and none without', async () => {
   expect(readableBy(without)).toBeNull();
 });
 
-it('lets a website in with the key of a person, not because the person is signed in', async () => {
+it('lets a website in with the key of a person, not because the person is signed in or allowed it before', async () => {
+  await allow(SITE);
   const now = Date.now();
   const anna: AccountUser = {
     id: 'u_anna000000000000000', name: 'anna', displayName: 'Anna', passwordHash: await hashPassword('a long enough test passphrase', TEST_LOG_N),
@@ -162,17 +164,39 @@ it('lets a website in with the key of a person, not because the person is signed
   }));
   process.env.FLUJO_EXPOSURE_MODE = 'network';
   const home: Headers = { host: '192.168.1.20:4200' };
-  const signedIn: Headers = { ...home, cookie: `flujo-session=${(await createAccountSession(anna)).token}` };
+  const signedIn: Headers = { ...home, 'user-agent': BROWSER, cookie: `flujo-session=${(await createAccountSession(anna)).token}` };
 
   expect(isLetIn(await ask('/v1/models', { ...home, origin: SITE, authorization: `Bearer ${key.token}` }))).toBe(true);
   expect(isLetIn(await ask('/v1/models', { ...home, authorization: `Bearer ${key.token}` }))).toBe(true);
   expect(isLetIn(await ask('/v1/models', { ...signedIn, referer: 'http://192.168.1.20:4200/chat' }))).toBe(true);
   expect(isLetIn(await ask('/v1/chat/completions', { ...signedIn, origin: 'http://192.168.1.20:4200' }, 'POST'))).toBe(true);
   expect(isLetIn(await ask('/v1/chat/completions', signedIn, 'POST'))).toBe(true);
-  expect((await ask('/v1/chat/completions', { ...signedIn, origin: SITE }, 'POST')).status).toBe(403);
+  expect(isLetIn(await ask('/v1/models', signedIn))).toBe(true);
+  const refused = await ask('/v1/chat/completions', { ...signedIn, origin: SITE }, 'POST');
+  expect(refused.status).toBe(403);
+  expect((await refused.json()).error).toMatch(/needs a key/);
   for (const page of [{ origin: SITE }, { referer: `${SITE}/` }, {}] as Headers[]) {
     expect((await ask('/v1/chat/completions', { ...signedIn, ...page })).status).toBe(403);
   }
+  const question = { ...home, origin: SITE, 'access-control-request-method': 'POST' };
+  expect((await ask('/v1/chat/completions', { ...question, 'access-control-request-headers': 'content-type' }, 'OPTIONS')).status).toBe(403);
+  expect((await ask('/v1/chat/completions', { ...question, 'access-control-request-headers': 'authorization' }, 'OPTIONS')).status).toBe(204);
+});
+
+it('lets no other website start a chat with an address alone, also where the browser does not name it', async () => {
+  process.env.FLUJO_EXPOSURE_MODE = 'network';
+  const home: Headers = { host: '192.168.1.20:4200' };
+  const chat = '/v1/chat/completions?model=a&message=b';
+  for (const method of ['GET', 'HEAD']) {
+    expect(isLetIn(await ask(chat, home, method))).toBe(true);
+    expect(isLetIn(await ask(chat, { ...home, 'user-agent': BROWSER, referer: 'http://192.168.1.20:4200/chat' }, method))).toBe(true);
+    for (const page of [{}, { referer: `${SITE}/` }] as Headers[]) {
+      expect((await ask(chat, { ...home, 'user-agent': BROWSER, ...page }, method)).status).toBe(403);
+    }
+  }
+  await allow(SITE);
+  expect(isLetIn(await ask(chat, { ...home, 'user-agent': BROWSER, referer: `${SITE}/` }))).toBe(true);
+  expect(isLetIn(await ask('/v1/models', { ...home, 'user-agent': BROWSER }))).toBe(true);
 });
 
 it('keeps every other address for FLUJO itself, also for an allowed website', async () => {
@@ -207,6 +231,13 @@ it('keeps what is allowed, one website at a time, and only real ones', async () 
     expect((await allow(website)).status).toBe(400);
   }
   expect((await ask('/v1/models', { origin: 'null' })).status).toBe(403);
+});
+
+it.each(['file://', 'tauri://localhost', 'https://shop.example/'])('can allow what the list shows: %s', async (origin) => {
+  expect((await ask('/v1/models', { origin })).status).toBe(403);
+  const [{ website }] = (await list()).turnedAway;
+  expect(await (await allow(website)).json()).toMatchObject({ allowed: [origin], turnedAway: [] });
+  expect(readableBy(await ask('/v1/models', { origin }))).toBe(origin);
 });
 
 it('lets no website in while the list is damaged, and allowing one again repairs it', async () => {

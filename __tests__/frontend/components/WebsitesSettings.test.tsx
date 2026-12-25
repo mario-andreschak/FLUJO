@@ -44,6 +44,15 @@ it('says when a choice was not saved and keeps the website where it was', async 
   expect(screen.getByRole('button', { name: `Allow: ${SITE}` })).toBeInTheDocument();
 });
 
+it('says in words what a program with a page of its own is', async () => {
+  const program = 'A program with a page of its own (file://)';
+  await show({ ...nothing, turnedAway: [{ website: 'file://', at: 0 }] }, { ...nothing, allowed: ['file://'] });
+  await click(`Allow: ${program}`);
+  expect(mockRequest).toHaveBeenLastCalledWith('/api/websites', 'POST', { website: 'file://' });
+  expect(screen.getByRole('status')).toHaveTextContent(`${program} may use FLUJO now.`);
+  expect(screen.getByRole('button', { name: `Take back: ${program}` })).toBeInTheDocument();
+});
+
 it('explains why a page without an address cannot be allowed', async () => {
   await show({ ...nothing, turnedAway: [{ website: 'null', at: 0 }] });
   expect(screen.getByText('A page without an address')).toBeInTheDocument();

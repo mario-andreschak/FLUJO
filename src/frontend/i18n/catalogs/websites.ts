@@ -53,6 +53,7 @@ export const websitesMessageRows = {
     'Por exemplo, um arquivo aberto no navegador. O FLUJO não consegue distinguir essas páginas, por isso elas não podem ser permitidas. Abra a página por um endereço como http://localhost.',
     '例如在浏览器中打开的文件。FLUJO 无法区分这类网页，因此不能允许它们。请改用 http://localhost 这样的地址打开网页。',
   ],
+  'websites.program': ['A program with a page of its own ({website})', 'Un programa con una página propia ({website})', 'Ein Programm mit einer eigenen Seite ({website})', 'Un programme avec sa propre page ({website})', 'Un programma con una pagina propria ({website})', 'Um programa com uma página própria ({website})', '带有自己页面的程序（{website}）'],
   'websites.allow': ['Allow', 'Permitir', 'Erlauben', 'Autoriser', 'Consenti', 'Permitir', '允许'],
   'websites.allowWhat': ['Allow: {website}', 'Permitir: {website}', 'Erlauben: {website}', 'Autoriser : {website}', 'Consenti: {website}', 'Permitir: {website}', '允许：{website}'],
   'websites.nowAllowed': ['{website} may use FLUJO now.', '{website} ya puede usar FLUJO.', '{website} darf FLUJO jetzt benutzen.', '{website} peut maintenant utiliser FLUJO.', '{website} ora può usare FLUJO.', '{website} já pode usar o FLUJO.', '{website} 现在可以使用 FLUJO。'],

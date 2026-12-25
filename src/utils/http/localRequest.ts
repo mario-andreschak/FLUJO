@@ -182,10 +182,9 @@ export function isLocalRequest(host: string | null, origin: string | null): bool
  * Browsers name the page in Origin. They leave it out when a page only opens an address or shows a picture, and then
  * say in Sec-Fetch-Site that another website is behind it.
  */
-export function otherWebsiteOf(request: Request, byBrowser = request.headers.has('sec-fetch-site')): string | undefined {
-  const { headers } = request;
+export function otherWebsiteOf({ headers }: Request, byBrowser = false): string | undefined {
   const site = headers.get('sec-fetch-site');
-  const namesNoOther = !byBrowser || site === 'same-origin' || site === 'none';
+  const namesNoOther = !(byBrowser || site) || site === 'same-origin' || site === 'none';
   const website = headers.get('origin') ?? (namesNoOther ? undefined : addressOfPage(headers.get('referer')));
   return !website || isLocalRequest(headers.get('host'), website) ? undefined : website;
 }

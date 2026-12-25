@@ -151,12 +151,8 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   }
 
   if (forAiOrAgent) {
-    const principal = multiUser ? accountGate.principal : null;
-    return await turnAwayWebsite(request, {
-      hasKey: multiUser ? principal?.kind === 'api-token' : isOwnerPolicyConfigured() && request.headers.has('authorization'),
-      // Over plain http a browser names no website when it only opens an address, but sends the sign-in along.
-      byBrowser: principal?.kind === 'session' && request.method === 'GET' || undefined,
-    }) ?? goOn();
+    const hasKey = multiUser ? accountGate.principal?.kind === 'api-token' : isOwnerPolicyConfigured() && request.headers.has('authorization');
+    return await turnAwayWebsite(request, hasKey) ?? goOn();
   }
 
   // External webhooks and OAuth redirects come from elsewhere by design, but

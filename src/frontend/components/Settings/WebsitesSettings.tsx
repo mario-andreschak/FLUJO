@@ -8,7 +8,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReading } from '@/frontend/hooks/useReading';
 import { request } from '@/frontend/utils/request';
 import type { ChangeTopic } from '@/shared/types/changes';
-import { NAMELESS_WEBSITE, type WebsitesAnswer } from '@/shared/types/websites';
+import { NAMELESS_WEBSITE, PROGRAM_PAGE, type WebsitesAnswer } from '@/shared/types/websites';
 
 const ADDRESS = '/api/websites';
 const TOPICS: readonly ChangeTopic[] = ['websites'];
@@ -19,13 +19,14 @@ export default function WebsitesSettings() {
   const reading = useReading<WebsitesAnswer>(ADDRESS, request, TOPICS);
   const [said, setSaid] = useState<{ text: string; failed?: boolean }>();
 
+  const nameOf = (website: string) => website === PROGRAM_PAGE ? t('websites.program', { website }) : website;
   const change = (answer: Promise<WebsitesAnswer>, text: string) => answer.then((list) => {
     reading.show(list);
     setSaid({ text });
   }, () => setSaid({ text: t('settings.save.failed'), failed: true }));
-  const allow = (website: string) => change(request(ADDRESS, 'POST', { website }), t('websites.nowAllowed', { website }));
+  const allow = (website: string) => change(request(ADDRESS, 'POST', { website }), t('websites.nowAllowed', { website: nameOf(website) }));
   const takeBack = (website: string) =>
-    change(request(`${ADDRESS}?${new URLSearchParams({ website })}`, 'DELETE'), t('websites.nowTakenBack', { website }));
+    change(request(`${ADDRESS}?${new URLSearchParams({ website })}`, 'DELETE'), t('websites.nowTakenBack', { website: nameOf(website) }));
 
   return (
     <WhenRead from={reading}>
@@ -39,10 +40,10 @@ export default function WebsitesSettings() {
               const when = t('websites.askedLast', { when: formatDate(at, { dateStyle: 'medium', timeStyle: 'short' }) });
               return (
                 <ItemRow
-                  primary={nameless ? t('websites.nameless') : website}
+                  primary={nameless ? t('websites.nameless') : nameOf(website)}
                   secondary={nameless ? <>{when}<br />{t('websites.namelessHelp')}</> : when}
                   trailing={nameless ? undefined : (
-                    <QuietButton size="small" aria-label={t('websites.allowWhat', { website })} onClick={() => void allow(website)}>
+                    <QuietButton size="small" aria-label={t('websites.allowWhat', { website: nameOf(website) })} onClick={() => void allow(website)}>
                       {t('websites.allow')}
                     </QuietButton>
                   )}
@@ -55,9 +56,9 @@ export default function WebsitesSettings() {
           <LongList items={allowed} itemKey={(website) => website} label={t('websites.allowed')}>
             {(website) => (
               <ItemRow
-                primary={website}
+                primary={nameOf(website)}
                 trailing={(
-                  <QuietButton size="small" aria-label={t('approvals.takeBackWhat', { what: website })} onClick={() => void takeBack(website)}>
+                  <QuietButton size="small" aria-label={t('approvals.takeBackWhat', { what: nameOf(website) })} onClick={() => void takeBack(website)}>
                     {t('approvals.takeBack')}
                   </QuietButton>
                 )}
