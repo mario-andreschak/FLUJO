@@ -251,13 +251,3 @@ export type PluralCategory = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other';
 export type PluralTranslationKey = {
   [Key in TranslationKey]: Key extends `${infer Base}.${PluralCategory}` ? Base : never;
 }[TranslationKey];
-
-/** Translator guidance for messages whose meaning is not obvious from the key. */
-export const messageContexts: Partial<Record<TranslationKey, string>> = {
-  'nav.quickActions': 'Title of the menu in the World with a couple of frequent actions.',
-  'nav.quickActions.mcpApp': 'Entry that drills into favorited MCP servers, their published apps and the tools linked to them.',
-  'nav.quickActions.linkedTools': 'Opens the child menu listing tools associated with one MCP App.',
-  'nav.quickActions.openTool': 'Starts or focuses the linked MCP App; it does not invoke the selected tool.',
-  'home.openToCheck': 'Status/action inviting the user to open AI settings so FLUJO can check them.',
-  'home.afterAi': 'A disabled step becomes available after AI setup is complete.',
-};

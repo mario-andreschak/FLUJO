@@ -133,5 +133,3 @@ export function TicketsSection() {
     </Box>
   );
 }
-
-export default TicketsSection;

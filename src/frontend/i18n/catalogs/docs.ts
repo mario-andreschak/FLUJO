@@ -43,5 +43,3 @@ export const docsMessageRows = {
   'docs.group.system.name': ['System and updates', 'Sistema y actualizaciones', 'System und Updates', 'Système et mises à jour', 'Sistema e aggiornamenti', 'Sistema e atualizações', '系统与更新'],
   'docs.group.system.description': ['Initialize the app, inspect working-directory information, perform repository operations, and update FLUJO.', 'Inicializa la aplicación, consulta el directorio de trabajo, realiza operaciones de repositorio y actualiza FLUJO.', 'Initialisiere die App, prüfe Informationen zum Arbeitsverzeichnis, führe Repository-Vorgänge aus und aktualisiere FLUJO.', 'Initialisez l’application, consultez le répertoire de travail, effectuez des opérations sur le dépôt et mettez FLUJO à jour.', 'Inizializza l’app, consulta le informazioni sulla directory di lavoro, esegui operazioni sul repository e aggiorna FLUJO.', 'Inicialize o aplicativo, consulte informações do diretório de trabalho, execute operações de repositório e atualize o FLUJO.', '初始化应用、查看工作目录信息、执行仓库操作并更新 FLUJO。'],
 } satisfies Record<string, MessageRow>;
-
-export default docsMessageRows;

@@ -53,12 +53,6 @@ import {
   type StreamingToolResult,
 } from './streamingToolCall';
 
-export type {
-  StreamingToolCallOptions,
-  StreamingToolProgress,
-  StreamingToolResult,
-} from './streamingToolCall';
-
 // Create a logger instance for this file
 const log = createLogger('frontend/services/mcp/index');
 

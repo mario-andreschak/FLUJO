@@ -210,5 +210,3 @@ export function TicketCard({
     </Paper>
   );
 }
-
-export default TicketCard;

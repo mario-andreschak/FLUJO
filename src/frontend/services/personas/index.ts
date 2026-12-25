@@ -152,18 +152,6 @@ export interface PromotePersonaImprovementResult {
 
 export type PersonaBundle = Omit<PersonaDetail, 'runtime' | 'presentation'>;
 
-export interface MemoryConflictSummary {
-  id: string;
-  content: string;
-  kind: MemoryItem['kind'];
-  scope: MemoryItem['scope'];
-  status: MemoryItem['status'];
-  trust: MemoryItem['trust'];
-  confidence: number;
-  importance: number;
-  updatedAt: number;
-}
-
 export interface ResolvePersonaMemoryConflictInput {
   counterpartId: string;
   action: MemoryConflictResolutionAction;

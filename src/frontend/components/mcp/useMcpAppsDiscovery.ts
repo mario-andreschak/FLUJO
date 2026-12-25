@@ -75,14 +75,6 @@ export interface McpAppsDiscoveryState {
   refresh: () => void;
 }
 
-/**
- * Stable identity of an app across renders and surfaces. The separator is a
- * NUL character, which cannot appear in a server name or a URI.
- */
-const APP_KEY_SEPARATOR = String.fromCharCode(0);
-export const mcpAppKey = (serverName: string, uri: string) =>
-  `${serverName}${APP_KEY_SEPARATOR}${uri}`;
-
 export const appNameFromUri = (uri: string): string => {
   const tail = uri.replace(/^ui:\/\//i, '').split('/').filter(Boolean).at(-1);
   if (!tail) return uri;

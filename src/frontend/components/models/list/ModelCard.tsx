@@ -33,7 +33,7 @@ export interface ModelCardProps {
 }
 
 /** One AI in a picker: the whole card is one selection target. */
-export const ModelCard = ({ model, selected = false, onSelect, selectionMode = 'single', disabled = false }: ModelCardProps) => {
+const ModelCard = ({ model, selected = false, onSelect, selectionMode = 'single', disabled = false }: ModelCardProps) => {
   const { t, formatNumber } = useI18n();
   const theme = useTheme();
   const providerProfile = getProviderProfile(model.provider, model.adapter);

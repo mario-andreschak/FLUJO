@@ -284,5 +284,3 @@ export const meetingsMessageRows = {
   'meetings.wizard.sourceRemoteHelp': m('AI models and agents on your other machines, and outside agents.', 'Modelos de IA y agentes de tus otras máquinas, y agentes externos.', 'KI-Modelle und Agenten auf deinen anderen Rechnern und externe Agenten.', 'Modèles d’IA et agents de vos autres machines, et agents externes.', 'Modelli IA e agenti delle tue altre macchine, e agenti esterni.', 'Modelos de IA e agentes das suas outras máquinas, e agentes externos.', '你其他机器上的 AI 模型和智能体，以及外部智能体。'),
   'meetings.team.defaultTitle': m('Team for: {title}', 'Equipo para: {title}', 'Team für: {title}', 'Équipe pour : {title}', 'Squadra per: {title}', 'Equipe para: {title}', '团队：{title}'),
 } satisfies Record<string, MessageRow>;
-
-export default meetingsMessageRows;

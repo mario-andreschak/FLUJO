@@ -122,5 +122,3 @@ export const flowMessageRows = {
   'flows.human.issue.timeout': ['Wait at least 1 minute and at most 365 days, as a whole number.', 'Espera entre 1 minuto y 365 días, con un número entero.', 'Warte mindestens 1 Minute und höchstens 365 Tage, als ganze Zahl.', 'Attendez entre 1 minute et 365 jours, en nombre entier.', 'Attendi da 1 minuto a 365 giorni, con un numero intero.', 'Espere entre 1 minuto e 365 dias, com um número inteiro.', '等待时间为 1 分钟到 365 天之间的整数。'],
   'flows.human.issue.noFields': ['Add at least one question to fill in.', 'Añade al menos una pregunta para completar.', 'Füge mindestens eine Frage zum Ausfüllen hinzu.', 'Ajoutez au moins une question à remplir.', 'Aggiungi almeno una domanda da compilare.', 'Adicione pelo menos uma pergunta para preencher.', '请至少添加一个要填写的问题。'],
 } satisfies Record<string, MessageRow>;
-
-export default flowMessageRows;

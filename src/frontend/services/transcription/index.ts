@@ -1,4 +1,3 @@
-import { checkWebSpeechSupport } from './webSpeech';
 import {
   createTranscriptionFile,
   transcribeFile,
@@ -6,19 +5,7 @@ import {
   type TranscriptionFailureCode,
 } from './fileTranscription';
 
-export {
-  startLiveTranscription,
-  type LiveTranscriptionSession,
-  type LiveTranscriptionOptions,
-} from './webSpeech';
-
-export {
-  createTranscriptionFile,
-  transcribeFile,
-  type FileTranscriptionOptions,
-  type FileTranscriptionResult,
-  type TranscriptionFailureCode,
-} from './fileTranscription';
+export { createTranscriptionFile, transcribeFile, type FileTranscriptionResult } from './fileTranscription';
 
 export interface TranscriptionOptions {
   modelId?: string;
@@ -30,12 +17,6 @@ export interface TranscriptionOptions {
 }
 
 export type TranscriptionResult = FileTranscriptionResult;
-
-export const isSpeechSupported = checkWebSpeechSupport;
-
-export function checkSpeechSupport() {
-  return checkWebSpeechSupport();
-}
 
 /**
  * Transcribe a prerecorded Blob through the configured file-capable provider.

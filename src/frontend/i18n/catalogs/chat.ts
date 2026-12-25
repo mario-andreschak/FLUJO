@@ -999,5 +999,3 @@ export const chatMessageRows = {
   'chat.consult.readFailed': ['Could not read the second opinions: {error}', 'No se pudieron leer las segundas opiniones: {error}', 'Die Zweitmeinungen konnten nicht gelesen werden: {error}', 'Impossible de lire les deuxièmes avis : {error}', 'Impossibile leggere i secondi pareri: {error}', 'Não foi possível ler as segundas opiniões: {error}', '无法读取第二意见：{error}'],
   'chat.consult.readSomeFailed': ['Not every second opinion could be read: {error}', 'No se pudieron leer todas las segundas opiniones: {error}', 'Nicht alle Zweitmeinungen konnten gelesen werden: {error}', 'Certains deuxièmes avis n’ont pas pu être lus : {error}', 'Non è stato possibile leggere tutti i secondi pareri: {error}', 'Não foi possível ler todas as segundas opiniões: {error}', '部分第二意见无法读取：{error}'],
 } satisfies Record<string, MessageRow>;
-
-export default chatMessageRows;

@@ -191,4 +191,4 @@ const lazyPackageService = lazyBrowserService('PackageService', () => new Packag
 export const getPackageService = lazyPackageService.get;
 export const packageService = lazyPackageService.service;
 
-export type { PackageSelection, PackageMetadataInput, BuildManifestResult, ResolvedSelection, InstallSummary, RegistryPackageSearchResult };
+export type { PackageSelection, ResolvedSelection, InstallSummary };

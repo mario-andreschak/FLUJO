@@ -264,5 +264,3 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
     </>
   );
 }
-
-export default AllTicketsDialog;

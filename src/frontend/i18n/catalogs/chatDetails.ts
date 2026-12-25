@@ -142,5 +142,3 @@ export const chatDetailsMessageRows = {
   'chat.details.test.pauseNext': ['Pause at my next message', 'Pausar en mi próximo mensaje', 'Bei meiner nächsten Nachricht anhalten', 'Mettre en pause à mon prochain message', 'Metti in pausa al mio prossimo messaggio', 'Pausar na minha próxima mensagem', '在我的下一条消息时暂停'],
   'chat.details.test.dont': ['Do not pause', 'No pausar', 'Nicht anhalten', 'Ne pas mettre en pause', 'Non mettere in pausa', 'Não pausar', '不暂停'],
 } satisfies Record<string, MessageRow>;
-
-export default chatDetailsMessageRows;
