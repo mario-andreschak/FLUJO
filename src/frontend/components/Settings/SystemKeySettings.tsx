@@ -135,6 +135,7 @@ export default function SystemKeySettings({ protection, locked, status }: {
 }) {
   const { t } = useI18n();
   const mayUseRecoveryKey = useMay('installation');
+  const mayLockKeys = useMay('admin');
   if (protection === 'os-store') {
     const store = t(STORE_NAME_KEYS[status?.keptIn ?? status?.available ?? 'windows']);
     return (
@@ -153,7 +154,7 @@ export default function SystemKeySettings({ protection, locked, status }: {
   if (protection === 'uninitialized' && !status?.available) {
     return <Alert severity="warning" sx={{ mb: 1 }}>{t('settings.systemKey.unavailableHere')}</Alert>;
   }
-  if (protection !== 'legacy-default') return null;
+  if (protection !== 'legacy-default' || !mayLockKeys) return null;
   return status?.available
     ? <Alert severity="info" sx={{ mb: 1 }}>{t('settings.systemKey.movePending', { store: t(STORE_NAME_KEYS[status.available]) })}</Alert>
     : <Alert severity="warning" sx={{ mb: 1 }}>{t('settings.encryption.migrationRequired')}</Alert>;

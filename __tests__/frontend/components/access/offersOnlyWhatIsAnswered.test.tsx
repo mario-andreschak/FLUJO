@@ -1,8 +1,10 @@
-import { act, render, renderHook } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { useMachineChanges } from '@/frontend/components/MachineChanges/machineChanges';
 import { useAppUpdate } from '@/frontend/components/mcp/page/useAppUpdate';
 import UsageSignal from '@/frontend/components/UsageSignal';
 import { knownWorkspaces } from '@/frontend/utils/knownWorkspaces';
+import { useListedModels } from '@/frontend/components/models/page/useListedModels';
+import SystemKeySettings from '@/frontend/components/Settings/SystemKeySettings';
 import { collectBugReportContext } from '@/frontend/utils/bugReportContext';
 import { version } from '../../../../package.json';
 import type { AppConfig } from '@/frontend/components/mcp/page/appFacts';
@@ -41,4 +43,22 @@ it('a report about a problem names the version for everybody, and how FLUJO was 
   knownWorkspaces.set([here]);
   asked.mockResolvedValueOnce({ ok: true, status: 200, url: '', json: async () => ({ kind: 'npm' }) });
   expect(await collectBugReportContext()).toMatchObject({ appVersion: version, installMode: 'npm' });
+});
+
+it('asks a provider for its models only for a person who may choose one', async () => {
+  const connection = { id: 'm1', name: 'local', baseUrl: 'http://localhost:1234/v1' };
+  knownWorkspaces.set([{ ...here, may: ['read'] }]);
+  const { result } = renderHook(() => useListedModels(connection, { wanted: true, keyIsMissing: false }));
+  expect(result.current.listed.kind).toBe('none');
+  act(() => knownWorkspaces.set([here]));
+  expect(result.current.listed.kind).toBe('loading');
+  await waitFor(() => expect(asked.mock.calls.map(([url]) => url)).toEqual(['/api/model/provider']));
+});
+
+it('warns of keys that are hardly protected whoever can lock them anew', () => {
+  knownWorkspaces.set([{ ...here, may: ['read', 'edit', 'run'] }]);
+  render(<SystemKeySettings protection="legacy-default" locked={false} status={null} />);
+  expect(screen.queryByRole('alert')).toBeNull();
+  act(() => knownWorkspaces.set([here]));
+  expect(screen.getByRole('alert')).toHaveTextContent('Your keys are still locked with the password every FLUJO starts with');
 });
