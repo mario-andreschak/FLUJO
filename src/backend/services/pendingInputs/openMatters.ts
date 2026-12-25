@@ -18,7 +18,8 @@ import { listAllPendingQuestions, listPendingQuestions } from '@/backend/service
 import type { Matter, MatterAnswer, MatterOptions } from '@/shared/types/chatPage';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
-import { answerPendingInput, loadWaitingParents, rootOf, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
+import { answerPendingInput, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
+import { loadWaitingParents, rootOf } from './continueChat';
 
 const log = createLogger('backend/services/pendingInputs/openMatters');
 

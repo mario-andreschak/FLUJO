@@ -22,7 +22,7 @@ import { deriveLastErrorFromLastResponse } from './normalizeError';
 import { addHelperInput, askWhetherItHappened, hasAllAnswers, isWaitingForPerson, parkWaitingChat, pausedUntil } from './pendingInputs';
 import { persistConversationState } from './persistConversationState';
 import { commitRecoveryTransition, markCallsCutOff, setRecoveryTransition } from './recoveryCheckpoint';
-import { isOwnerAlive, markOwnRun, recoveryOwnerId } from './runOwner';
+import { isAtWorkElsewhere, isOwnerAlive, markOwnRun, recoveryOwnerId } from './runOwner';
 import { shownMessages } from './shownMessages';
 import { FINAL_RESPONSE_ACTION, TOOL_CALL_ACTION, type SharedState, type SubflowInvocationLane } from './types';
 import { isLedElsewhere } from './whenToAskAgain';
@@ -43,8 +43,8 @@ export function isInterruptedRun(
 
 /**
  * Settles a run that another FLUJO left behind, and returns the chat as it is then. Only one process does that, and it
- * takes a chat together with the helpers that chat waits for. While another one still works on it there is nothing to
- * settle: undefined.
+ * takes a chat together with the helpers that chat waits for. While another one still works on it, or when the chat was
+ * deleted meanwhile, there is nothing to settle: undefined.
  */
 export async function takeOverInterruptedRun(storageKey: StorageKey, state: SharedState): Promise<SharedState | undefined> {
   if (!isInterruptedRun(state)) return state;
@@ -69,9 +69,9 @@ async function takeOver(storageKey: StorageKey, state: SharedState): Promise<Sha
   const id = state.conversationId;
   if (!id || !isInterruptedRun(state)) return state;
   return withWorkspaceRuntimeLock(`run-${id}`, async () => {
-    const saved = (await loadConversationFileMetadata<SharedState>(id))?.recovery;
-    if (saved && saved.ownerId !== recoveryOwnerId() && await isOwnerAlive(saved)) return undefined;
-    const current = !saved || saved.ownerId === state.recovery!.ownerId ? state : await loadConversationFile(id, state);
+    const saved = await loadConversationFileMetadata<SharedState>(id);
+    if (!saved || await isAtWorkElsewhere(saved.recovery)) return undefined;
+    const current = !saved.recovery || saved.recovery.ownerId === state.recovery!.ownerId ? state : await loadConversationFile(id, state);
     lendExecutionAuthority(current, state.executionAuthority);
     if (isInterruptedRun(current)) await settle(storageKey, current);
     return current;

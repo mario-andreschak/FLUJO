@@ -2,11 +2,13 @@ import { promises as fs } from 'node:fs';
 import { listConversationSummaries } from '@/backend/execution/flow/conversationIndex';
 import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { takeOverInterruptedRun } from '@/backend/execution/flow/interruptedRun';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { commitRecoveryCheckpoint, initializeRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { loadRunState } from '@/backend/execution/flow/runStateLoading';
 import type { SharedState } from '@/backend/execution/flow/types';
+import type { StorageKey } from '@/shared/types/storage';
 import { CONVERSATION_LOG_READ_CONCURRENCY } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { addAndSave, keepLogsNextToChats, newChat, restartFlujo, saveChat, says } from '../helpers/chatOnDisk';
 import { goneProcess } from '../helpers/goneProcess';
@@ -41,6 +43,15 @@ it('ends a helper as stopped when the chat it helped knows nothing of it and ask
   await restartFlujo();
   const left = await Promise.all(['expected', 'forgotten'].map((id) => loadConversationState(id, { throwOnReadError: true })));
   expect(left.map((helper) => [helper!.recovery!.classification, Boolean(helper!.isCancelled)])).toEqual([['interrupted', false], ['cancelled', true]]);
+});
+
+it('does not bring a chat back that another FLUJO deleted while this one read it', async () => {
+  const chat: SharedState = { ...newChat('deleted-meanwhile'), status: 'running' };
+  Object.assign(initializeRecovery(chat, 'run'), { ownerId: 'a FLUJO that is gone', owner: goneProcess(1) });
+  await addAndSave(chat, [says('question')]);
+  await fs.rm(conversationStateFile('deleted-meanwhile'));
+  expect(await takeOverInterruptedRun('conversations/deleted-meanwhile' as StorageKey, chat)).toBeUndefined();
+  await expect(fs.stat(conversationStateFile('deleted-meanwhile'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 describe('where a chat goes on', () => {

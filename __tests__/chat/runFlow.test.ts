@@ -2384,10 +2384,10 @@ describe('resume after error — turn replay (issue #151)', () => {
   });
 
   it('ends with an error instead of working on for ever when no step comes next', async () => {
-    (FlowExecutor.executeStep as jest.Mock).mockImplementationOnce(async (sharedState: SharedState) => ({ sharedState, action: 'a way that is not there' }));
+    (FlowExecutor.executeStep as jest.Mock).mockImplementationOnce(async (sharedState: SharedState) => ({ sharedState, action: 'a way that is not there', stepName: 'Write the letter' }));
     const result = await runFlow({ flowId: FLOW_ID, prompt: 'Hi', mode: 'conversation' });
     expect(result.status).toBe('error');
-    expect(result.sharedState.lastError?.message).toContain('has no step that comes after');
+    expect(result.sharedState.lastError?.message).toContain('has no step that comes after "Write the letter"');
     expect(persistedStates.at(-1)?.status).toBe('error');
   });
 

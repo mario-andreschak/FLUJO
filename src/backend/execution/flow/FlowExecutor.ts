@@ -71,6 +71,12 @@ function slimResultSnapshot<T>(result: T | undefined): T | undefined {
  * (PocketflowEngine today) so the framework can be swapped without touching
  * the API routes or UI that depend on this class.
  */
+export interface ExecutedStep {
+  sharedState: SharedState;
+  action: string;
+  stepName?: string;
+}
+
 export class FlowExecutor {
   // Store conversation states globally - accessible for step-by-step execution.
   //
@@ -138,11 +144,11 @@ export class FlowExecutor {
    * @param emit Optional callback for fine-grained execution events. When
    *   omitted (e.g. legacy callers), execution behaves exactly as before.
    */
-  static async executeStep(sharedState: SharedState, emit?: EmitFn): Promise<{ sharedState: SharedState, action: string }> {
+  static async executeStep(sharedState: SharedState, emit?: EmitFn): Promise<ExecutedStep> {
     return traceSpan('flow.step', () => this.executeStepUntraced(sharedState, emit));
   }
 
-  private static async executeStepUntraced(sharedState: SharedState, emit?: EmitFn): Promise<{ sharedState: SharedState, action: string }> {
+  private static async executeStepUntraced(sharedState: SharedState, emit?: EmitFn): Promise<ExecutedStep> {
     const { conversationId, flowId, currentNodeId } = sharedState;
 
     // Ensure conversationId is valid before proceeding
@@ -270,7 +276,7 @@ export class FlowExecutor {
       }
 
       log.debug(`[FlowExecutor] Returning from executeStep for node ${node.id} with action: "${action}"`);
-      return { sharedState, action };
+      return { sharedState, action, stepName: node.name };
 
     } catch (error) {
       const nodeIdentifier = attemptedNodeId || 'unknown node';

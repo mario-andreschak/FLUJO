@@ -74,18 +74,21 @@ it('say what they do until each of them is done, in the list and in their detail
   expect(await box('Fly edge')).not.toHaveTextContent(doing);
 });
 
-it('say before an update that chats stop, when chats work on one of them', async () => {
+it.each([
+  ['stop', '3.51.4', 'An update stops 2 chats that are working there.'],
+  ['go on', '3.52.0', '2 chats are working there. They go on after the update.'],
+])('say before an update that chats %s, when chats work on one of them that has FLUJO %s', async (_, flujoVersion, atWork) => {
   showPage({
     prepare: ({ overview }) => {
+      for (const machine of [overview.thisMachine, ...overview.machines]) machine.flujoVersion = '3.53.0';
       const backup = overview.machines.find(({ machineId }) => machineId === IDS.flyBackup)!;
-      Object.assign(backup, { state: 'online', resources: { ...overview.thisMachine.resources, runningChats: 2 } });
+      Object.assign(backup, { state: 'online', flujoVersion, resources: { ...overview.thisMachine.resources, runningChats: 2 } });
     },
   });
   await row('Home server');
   await startChoosing();
   fireEvent.click(await box('Docker sandbox'));
-  const atWork = '2 chats are working there. They go on after the update.';
-  expect(screen.queryByText(/go on after the update/)).toBeNull();
+  expect(screen.queryByText(atWork)).toBeNull();
   fireEvent.click(await box('Fly backup'));
   expect(bar().getByText(atWork)).toBeInTheDocument();
 });

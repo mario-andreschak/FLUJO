@@ -290,6 +290,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
   // --- 2. Main Execution Logic ---
   let currentAction: string | undefined = undefined;
+  let currentStepName: string | undefined;
   // Set when the pre-run consistency check below fails. The execution loop is
   // skipped and the standard terminal/error path reports it.
   let preflightError = false;
@@ -790,6 +791,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         const stepResult = await FlowExecutor.executeStep(sharedState, emit);
         if (sequenceFailure) throw sequenceFailure;
         sharedState = stepResult.sharedState;
+        currentStepName = stepResult.stepName;
         runPassGuard.recordAction(currentAction = stepResult.action);
         emitNewMessages();
         if (currentAction === HUMAN_APPROVAL_ACTION) {
@@ -1483,7 +1485,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         }
 
         log.error(`Unrecognized action '${currentAction}' received at step ${internalIterations} for conv ${effectiveConvId}.`);
-        sharedState.lastResponse = { success: false, error: `This agent has no step that comes after "${sharedState.currentNodeId}" here. Check how its steps are connected, then try again.` };
+        sharedState.lastResponse = { success: false, error: `This agent has no step that comes after "${currentStepName ?? sharedState.currentNodeId}" here. Check how its steps are connected, then try again.` };
         currentAction = ERROR_ACTION;
         break;
 

@@ -6,7 +6,7 @@ import { listConversationSummaries, openConversationIndex } from '@/backend/exec
 import { holdLeftBehindChat, isInterruptedRun, mayGoOn } from '@/backend/execution/flow/interruptedRun';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
-import { isOwnerAlive, learnRunOwner } from '@/backend/execution/flow/runOwner';
+import { isAtWorkElsewhere, isOwnerAlive, learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { hasRunHere } from '@/backend/execution/flow/runsHere';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { reconcilePersonaLease } from '@/backend/services/enduringAgents/activityRuntime';
@@ -16,7 +16,8 @@ import {
 } from '@/backend/services/enduringAgents/personaDispatcher';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
-import { answerPendingInput, goOn, goOnWithLeftWork, loadWaitingParents, rootOf, workOfPersona } from './answerPendingInput';
+import { answerPendingInput } from './answerPendingInput';
+import { continueAnsweredChat, continueLeftWork, loadWaitingParents, rootOf, workOfPersona } from './continueChat';
 
 const log = createLogger('backend/services/pendingInputs/goOnAfterRestart');
 
@@ -35,7 +36,7 @@ async function openWork(work: PersonaFlowDispatchIdentity): Promise<PersonaFlowD
  * A chat says that an agent with memory works in it, and it does not. Its work goes on through its dispatcher. Where that
  * is over or may not go on, the chat says that it stopped. A helper goes on with the chat that waits for it.
  */
-async function goOnWithPersona(state: SharedState): Promise<void> {
+async function settleWorkOfPersona(state: SharedState): Promise<void> {
   const goesOn = await mayGoOn(state);
   if (!state.parentRunId) {
     const work = workOfPersona(state);
@@ -44,14 +45,14 @@ async function goOnWithPersona(state: SharedState): Promise<void> {
       await reconcilePersonaLease(work.personaId);
     }
     if (await openWork(work)) {
-      if (goesOn) return goOnWithLeftWork(state.conversationId!);
+      if (goesOn) return continueLeftWork(state.conversationId!);
       await cancelPersonaFlowDispatch(work, { waitForCompletion: true });
     }
   } else if (goesOn) return;
   await holdLeftBehindChat(state.conversationId!);
 }
 
-async function goOnWith(conversationId: string): Promise<void> {
+async function lookAfter(conversationId: string): Promise<void> {
   const state = await loadConversationState(conversationId);
   if (!state || hasRunHere(conversationId)) return;
   const isLeft = isInterruptedRun(state);
@@ -60,8 +61,8 @@ async function goOnWith(conversationId: string): Promise<void> {
   const over = (state.pendingInputs ?? []).filter((input) => input.kind === 'pause' && input.resumesAt <= Date.now());
   for (const { id } of over) await answerPendingInput(conversationId, id, { kind: 'pause' });
   if (over.length > 0) return;
-  if (isPersona && (isLeft || state.status === 'running')) return goOnWithPersona(state);
-  goOn(rootOf(state, await loadWaitingParents(state)));
+  if (isPersona && (isLeft || state.status === 'running')) return settleWorkOfPersona(state);
+  continueAnsweredChat(rootOf(state, await loadWaitingParents(state)));
   await bringResult(conversationId);
 }
 
@@ -80,8 +81,9 @@ export async function goOnAfterRestart({ full }: { full: boolean }): Promise<voi
     const isDue = row?.resumesAt === undefined || row.resumesAt <= Date.now();
     return row && isDue && (row.status === 'running' || row.owesResult || isInterruptedRun(row)) && !hasRunHere(id) ? [row] : [];
   }).sort((a, b) => a.updatedAt - b.updatedAt);
-  for (const { id } of left) {
-    await goOnWith(id).catch((error) => log.warn('A chat could not go on after the start yet; the next look tries again', { conversationId: id, error }));
+  for (const { id, recovery } of left) {
+    if (await isAtWorkElsewhere(recovery)) continue;
+    await lookAfter(id).catch((error) => log.warn('A chat could not go on after the start yet; the next look tries again', { conversationId: id, error }));
   }
   await startChatDelivery();
 }
