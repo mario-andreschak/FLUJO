@@ -2443,12 +2443,12 @@ export class MeetingEngine {
 
   /** Heals the meetings FLUJO was stopped in, and brings answers that are still due to their chats. */
   async healMeetings(): Promise<void> {
-    if (await isEncryptionLocked()) return;
     bringOldRooms();
+    const meetingIds = (await meetingsToHeal()).filter((id) => !this.isRunning(id));
+    if (meetingIds.length === 0 || await isEncryptionLocked()) return;
     const deleted = await deletedConversations();
-    const meetingIds = (await meetingsToHeal()).filter((id) => !deleted.has(id));
     for (const meetingId of meetingIds) {
-      if (this.isRunning(meetingId)) continue;
+      if (deleted.has(meetingId) || this.isRunning(meetingId)) continue;
       await this.reconcileInterrupted(meetingId).catch((error) =>
         log.warn('A meeting could not be healed yet; FLUJO tries again in a minute', { meetingId, error }));
     }

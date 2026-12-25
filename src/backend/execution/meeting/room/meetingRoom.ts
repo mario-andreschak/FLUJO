@@ -5,6 +5,7 @@ import { getMeeting, isPersonaScopedMeeting, listMeetings } from '@/backend/serv
 import type { MeetingOrigin } from '@/shared/types/conversationSummary';
 import type { MeetingEvent, MeetingParticipant, MeetingRecord } from '@/shared/types/meeting';
 import type { StorageKey } from '@/shared/types/storage';
+import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { isConversationDeleted } from '../../flow/cancellation';
@@ -256,6 +257,10 @@ export function bringOldRooms(): void {
   if (looked.has(workspace)) return;
   looked.add(workspace);
   void (async () => {
+    if (await isEncryptionLocked()) {
+      looked.delete(workspace);
+      return;
+    }
     const chats = await openConversationIndex();
     for (const { id, mode, lastEventSeq } of await listMeetings()) {
       if (mode === 'consult' || chats.get(id)?.meetingHeardUpTo === lastEventSeq) continue;
