@@ -82,14 +82,15 @@ also while it is paused:
 The team hears of a change at once. A member that works on the task stops and goes on in the
 same conversation with what the board says now; an outside member (Claude Code or Codex) is
 started again for that. Work on the old text never counts for the new one, also when it was
-handed in already, and its tests stop. **Undo** brings the old text back, not the old
-hand-in: the member hands its work in once more. Work that waits for the reviewer when its
-task gets another owner is still reviewed.
+handed in already, and its tests stop. **Undo** brings the old text back, and what was
+handed in for it counts again, with its review: nobody does the same work twice. Work that
+waits for the reviewer when its task gets another owner is still reviewed.
 
 A task that is done stays as it is: a new text for it becomes a new task. Of the whole job
 you can change the text, which is also the team's goal, until the reviewer has accepted it.
-The details of a changed task show **Changes**: what was changed and when, whether you, the
-AI in the chat, another machine or a member of the team did it, and the earlier text.
+The details of a task show its text and its tests as they are now, and of a changed task also **Changes**: what was changed and when, whether you, the
+AI in the chat, another machine or a member of the team did it, and the earlier text or
+tests.
 
 All of this also works for a team on another machine. If the FLUJO there is too old for it,
 FLUJO says so.
@@ -106,8 +107,10 @@ pause and resume the team.
 
 A test can only start when its program is on your computer. Tests start without a
 shell, so `npm test` does not work on Windows; the lead is told to write `node --test …`
-instead. If a program is missing later, the task waits, the lead tells you which one it
-is, and FLUJO runs the test by itself once it is installed.
+instead. If a program is missing later, the lead gives the task another test, or takes it
+back and gives it out anew; what was handed in and its review stay. You hear of it only
+when the work cannot be checked without that program: then the lead tells you which one to
+install, and FLUJO runs the test by itself once it is there.
 
 Tests go on after FLUJO restarts. A run that ends without a result (FLUJO was closed,
 the computer went to sleep) is started again by itself.
@@ -119,6 +122,9 @@ chat (from another machine or through the API) gets a chat with the tools of the
 built-in FLUJO agent: a shell, files, a browser and FLUJO itself. Members that run on
 another machine work with the job board only; FLUJO runs their tests on the machine
 the team belongs to.
+
+Members can write each other messages of any length. A long one arrives whole; its reader
+gets it in parts.
 
 ## How it ends
 
@@ -161,20 +167,21 @@ The agent then names the program and the folder for that member.
 - Changing a task is `{"action": "change-task", "taskId": "<task>"}` with any of `text`,
   `acceptance`, `name` (`null` for nobody) and `takenBack` (`true` or `false`). `taskChanges.ts`
   hands it to FACTORY's `factory_change_task`, which the lead can use too; FACTORY keeps every
-  earlier text (`factory_workflow {"action": "history"}`) and writes to the members. Its event
+  earlier text and test (`factory_workflow {"action": "history"}`) and writes to the members. A hand-in
+  belongs to the text it was made for, so Undo sends the earlier text exactly as it was. Its event
   `task_changed` says whose work ended (`ended`), and `teamRunner.ts` ends that member's turn,
   unless the member made the change itself. An outside member's worker is stopped and started
-  again. `teamGates.ts` ends the question and the run of a hand-in that no longer counts.
+  again. `teamGates.ts` ends the question and the run of a hand-in or a test that no longer counts.
 - The answer to `change-task` is `{ team, task }`: `task` is the id of the changed task, or of
   the new one made from a task that was done.
 - `GET /api/ultrateam/[teamId]?changesOf=<task>` adds `changes` to that task: every change with
-  the text before it. The page asks for it when the person opens **Changes**, so the regular
+  the text (`before`) or the tests (`testsBefore`) before it, and `countsAgain` when earlier work counts again. The page asks for it when the person opens **Changes**, so the regular
   reads stay small. FACTORY knows who changed a task only for members; the team's record keeps
   whether it was the person, the chat or a linked machine (`taskChangeMakers`).
 - Tests are FACTORY gates. `teamGates.ts` runs them as the board's supervisor, one at a
   time per task, for every task in `verification`. The lead must write a `timeoutMs` and
-  a program that starts without a shell; otherwise the task is refused with what to write
-  instead. A task handed in as a Git commit goes back to its builder, who is told to hand
+  a program that starts without a shell; otherwise the task, or the change of its tests, is
+  refused with what to write instead. The lead changes them with `factory_change_task {"gates": [...]}`. A task handed in as a Git commit goes back to its builder, who is told to hand
   in files.
 - FACTORY ends a test and everything it started at the time limit. On Windows it leaves alone
   what a test that ended by itself left running; `testPrograms.ts` ends that. If the program
