@@ -802,6 +802,19 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
           </Box>
         )}
 
+        {!fullscreen && compactDock && (
+          <Tooltip title={t(collapsed ? 'chat.canvas.expand' : 'chat.canvas.fold')}>
+            <IconButton
+              onClick={() => setCollapsed(!collapsed)}
+              aria-expanded={!collapsed}
+              aria-label={t(collapsed ? 'chat.canvas.expand' : 'chat.canvas.fold')}
+              sx={{ width: 44, height: 44 }}
+            >
+              {collapsed ? <KeyboardArrowUpIcon /> : <KeyboardArrowDownIcon />}
+            </IconButton>
+          </Tooltip>
+        )}
+
         {!isRail && (
         <Tooltip
           title={fullscreen
