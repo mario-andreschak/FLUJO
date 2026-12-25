@@ -3,8 +3,7 @@ import type { OutboxEntry } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { readChatNews, type FollowedEvent } from './chatNews';
-import { ChatWorksElsewhereError } from './chatRequestError';
-import { inOutboxLane, readOutbox, saveOutbox, type SavedOutbox, type WaitingMessage } from './chatOutboxStore';
+import { changeSavedOutbox, inOutboxLane, readOutbox, type SavedOutbox, type WaitingMessage } from './chatOutboxStore';
 import { flushConversationLog, warmConversationSequence } from './conversationLog';
 import { executionEventBus } from './engine/ExecutionEventBus';
 import { loadConversationState } from './loadConversationState';
@@ -19,8 +18,10 @@ export interface Outbox extends SavedOutbox {
    * stand in the talk, so none is lost when the run ends before it took them.
    */
   given: Map<string, 'inbox' | 'run'>;
-  /** Another FLUJO that still runs delivers what waits in this chat. */
+  /** Another FLUJO that still runs delivers what waits in this chat, and what is added to it. */
   isElsewhere?: true;
+  /** The messages the file held when it was read or saved last. Any other one in it was added by another FLUJO. */
+  inFile: ReadonlySet<string>;
   /** It stands in the talk, and the run it started is not saved yet. After a crash it starts one again. */
   starting?: WaitingMessage;
 }
@@ -37,17 +38,32 @@ export function outboxOf(chat: string): Outbox | undefined {
   return outboxes.get(keyOf(chat));
 }
 
-/** Call it in the lane of the outbox. A message that reached the talk before a crash does not wait any more, unless its run never began. */
+const idsOf = (messages: WaitingMessage[]) => new Set(messages.map(({ clientId }) => clientId));
+const addedTo = ({ inFile }: Outbox, { messages }: SavedOutbox) => messages.filter(({ clientId }) => !inFile.has(clientId));
+const allOf = (...lists: ReadonlyArray<readonly string[]>): string[] => [...new Set(lists.flat())];
+
+/**
+ * Call it in the lane of the outbox. A message that reached the talk before a crash does not wait any more, unless its run
+ * never began. What another FLUJO did to the file meanwhile counts.
+ */
 export async function openOutbox(chat: string): Promise<Outbox> {
+  const { whose, ...saved } = await readOutbox(chat);
   const known = outboxOf(chat);
-  if (known) return known;
-  const saved = await readOutbox(chat);
-  if (!saved) return { messages: [], takenBack: [], given: new Map(), isElsewhere: true };
+  if (known && (whose === 'ours' || !(known.messages.length || saved.messages.length))) {
+    const added = addedTo(known, saved);
+    known.messages = [...known.messages, ...added];
+    known.takenBack = allOf(known.takenBack, saved.takenBack);
+    known.inFile = idsOf(saved.messages);
+    if (added.length) tell(chat);
+    return known;
+  }
   const state = saved.messages.length ? await loadConversationState(chat, { throwOnReadError: true }) : undefined;
   const messages = saved.messages.filter(({ clientId }) =>
     !state || !shownMessage(state, clientId) || chatHistory(state).notStarted?.has(clientId));
   await warmConversationSequence(chat);
-  const outbox: Outbox = { ...saved, messages, given: new Map() };
+  const outbox: Outbox = {
+    ...saved, messages, inFile: idsOf(saved.messages), given: new Map(), ...(whose === 'elsewhere' ? { isElsewhere: true } : {}),
+  };
   outboxes.set(keyOf(chat), outbox);
   return outbox;
 }
@@ -69,21 +85,31 @@ function tell(chat: string): void {
   executionEventBus.change(chat, { type: 'outbox', entries: outboxEntries(chat) });
 }
 
-const save = (chat: string, outbox: Outbox): Promise<void> =>
-  saveOutbox(chat, outbox.starting ? { ...outbox, messages: [outbox.starting, ...outbox.messages] } : outbox);
-
 export interface OutboxChange {
   messages?: (now: WaitingMessage[]) => WaitingMessage[];
   takenBack?: readonly string[];
 }
 
+/** Saves the change with everything another FLUJO did to the file, and only then makes it here. */
+async function save(chat: string, outbox: Outbox, { messages: change = now => now, takenBack = [] }: OutboxChange = {}): Promise<void> {
+  let messagesNow = () => outbox.messages;
+  let taken = outbox.takenBack;
+  let inFile = outbox.inFile;
+  await changeSavedOutbox(chat, ({ whose, ...file }) => {
+    const added = addedTo(outbox, file);
+    const isTheirs = whose === 'elsewhere' || outbox.isElsewhere;
+    messagesNow = isTheirs ? () => change(file.messages) : () => change([...outbox.messages, ...added]);
+    const messages = outbox.starting ? [outbox.starting, ...messagesNow()] : messagesNow();
+    taken = allOf(outbox.takenBack, file.takenBack, takenBack);
+    inFile = idsOf(messages);
+    return { messages, takenBack: taken, held: isTheirs ? file.held : outbox.held };
+  });
+  Object.assign(outbox, { messages: messagesNow(), takenBack: taken, inFile });
+}
+
 /** Saves the change and tells it. When it cannot be saved, everything stays as it was. Call it in the lane. */
-export async function changeOutbox(chat: string, outbox: Outbox, { messages = now => now, takenBack = [] }: OutboxChange): Promise<void> {
-  if (outbox.isElsewhere) throw new ChatWorksElsewhereError();
-  const taken = [...outbox.takenBack, ...takenBack];
-  await save(chat, { ...outbox, messages: messages(outbox.messages), takenBack: taken });
-  outbox.messages = messages(outbox.messages);
-  outbox.takenBack = taken;
+export async function changeOutbox(chat: string, outbox: Outbox, change: OutboxChange): Promise<void> {
+  await save(chat, outbox, change);
   if (!outbox.messages.length) outbox.held = undefined;
   tell(chat);
 }
@@ -100,12 +126,12 @@ export function rememberTakenOut(chat: string, removed: readonly FlujoChatMessag
  */
 export async function holdMessages(chat: string): Promise<void> {
   const known = outboxOf(chat);
-  if (known?.messages.length) known.held = true;
+  if (known?.messages.length && !known.isElsewhere) known.held = true;
   try {
     await inOutboxLane(chat, async () => {
-      if (!known && !(await readOutbox(chat))?.messages.length) return;
+      if (!known && !(await readOutbox(chat)).messages.length) return;
       const outbox = await openOutbox(chat);
-      if (!outbox.messages.length) return;
+      if (!outbox.messages.length || outbox.isElsewhere) return;
       outbox.given.clear();
       outbox.held = true;
       outbox.messages = outbox.messages.map(message => ({ ...message, when: 'after' }));

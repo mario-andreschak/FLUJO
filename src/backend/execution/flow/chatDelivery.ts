@@ -23,6 +23,7 @@ import { chatRunOf } from './chatWork';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { getConversationStates } from './conversationStateRegistry';
 import { forgetOutdatedCopy } from './conversationStateCache';
+import { isInterruptedRun } from './interruptedRun';
 import { loadConversationState } from './loadConversationState';
 import { isWaitingForPerson } from './pendingInputs';
 import { giveToPersona, hearsWhileItWorks, takeFromPersona, untilPersonaTookIt } from './personaChatDelivery';
@@ -30,6 +31,7 @@ import { isAnsweredByPersona } from './personaConversationOwnership';
 import { recordFailedRun } from './recordFailedRun';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
 import { enqueueSteeringMessage, withdrawSteeringMessage } from './steeringInbox';
+import { isOwnerAlive } from './runOwner';
 import { savedWaitOf } from './summarizeConversation';
 import { approvalLevelOf } from './approvalSetting';
 import type { SharedState } from './types';
@@ -158,7 +160,7 @@ function needsWorkOfItsOwn({ skills, appContexts, linkedMachine }: WaitingMessag
 async function giveToWorkingAgent(chat: string): Promise<void> {
   const state = getConversationStates().get(chat);
   const outbox = outboxOf(chat);
-  if (!state || !outbox || !isAtWork(chat)) return;
+  if (!state || !outbox || outbox.isElsewhere || !isAtWork(chat)) return;
   const personaId = memoryAgentOf(state);
   const hears = takesMessages(chat, state) && (!personaId || await hearsWhileItWorks(personaId));
   for (const waiting of hears ? outbox.messages : []) {
@@ -184,6 +186,7 @@ async function giveToWorkingAgent(chat: string): Promise<void> {
 /** Makes a message wait again that lies in the inbox of the agent. False when the agent has begun with it. */
 export async function takeFromAgent(chat: string, messageId: string): Promise<boolean> {
   const outbox = outboxOf(chat);
+  if (outbox?.isElsewhere) return false;
   const place = outbox?.given.get(messageId);
   const inboxOf = outbox?.messages.find(({ clientId }) => clientId === messageId)?.inboxOf;
   if (place === 'inbox' && !withdrawSteeringMessage(chat, messageId)) return false;
@@ -192,14 +195,18 @@ export async function takeFromAgent(chat: string, messageId: string): Promise<bo
   return true;
 }
 
-/** Call it while nobody works in the chat. What the last run left in its inbox waits again. */
+/**
+ * Call it while nobody works in the chat. What the last run left in its inbox waits again. While another FLUJO works in the
+ * chat or delivers its messages, this one waits and looks again every minute.
+ */
 async function lookForNext(chat: string): Promise<{ state: SharedState; next: WaitingMessage } | undefined> {
   if (outboxOf(chat)?.messages.length === 0) return undefined;
   await forgetOutdatedCopy(chat);
   const state = await loadConversationState(chat, { throwOnReadError: true });
-  if (!state || isConversationDeleted(chat)) return undefined;
+  if (!state || isConversationDeleted(chat) || (isInterruptedRun(state) && await isOwnerAlive(state.recovery!))) return undefined;
   return inOutboxLane(chat, async () => {
     const outbox = await openOutbox(chat);
+    if (outbox.isElsewhere) return undefined;
     if (!isWaitingChat(state)) {
       for (const [id, place] of outbox.given) if (place === 'inbox') withdrawSteeringMessage(chat, id);
       outbox.given.clear();
