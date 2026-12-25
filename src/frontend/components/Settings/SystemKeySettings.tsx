@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Alert, Box, TextField, Typography } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
+import { useMay } from '@/frontend/access/rights';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
@@ -133,6 +134,7 @@ export default function SystemKeySettings({ protection, locked, status }: {
   status: SystemKeyStatus | null;
 }) {
   const { t } = useI18n();
+  const mayUseRecoveryKey = useMay('installation');
   if (protection === 'os-store') {
     const store = t(STORE_NAME_KEYS[status?.keptIn ?? status?.available ?? 'windows']);
     return (
@@ -144,7 +146,7 @@ export default function SystemKeySettings({ protection, locked, status }: {
         ) : (
           <Typography color="textSecondary">{t('settings.systemKey.help', { store })}</Typography>
         )}
-        {!locked && <RecoveryKeyPanel store={store} saved={status?.recoveryKeySaved === true} />}
+        {!locked && mayUseRecoveryKey && <RecoveryKeyPanel store={store} saved={status?.recoveryKeySaved === true} />}
       </>
     );
   }
