@@ -420,12 +420,14 @@ function mediaReferencePart(part: ModelMediaPart): WireUserContentPart | undefin
  * model can consume the bytes. Same-host tools need the materialized path;
  * video/image-capable providers additionally receive the binary attachment
  * below. The run-resource URI is only model-facing when no host path could be
- * materialized and `read_resource` is genuinely required.
+ * materialized and `read_resource` is genuinely required. An outside agent can
+ * open neither: `withAddresses` is false for it.
  */
-function mediaArtifactSummary(media: ModelMediaPart[]): string {
+function mediaArtifactSummary(media: ModelMediaPart[], withAddresses: boolean): string {
   const lines = media.map((part, index) => {
     const label = part.name?.trim() || `${part.type} ${index + 1}`;
     const mime = part.mimeType ? ` (${part.mimeType})` : '';
+    if (!withAddresses) return `- ${label}${mime}: attached media`;
     if (part.localPath) return `- ${label}${mime}: ${part.localPath}`;
     if (part.resourceUri) {
       return `- ${label}${mime}: ${part.resourceUri} (use read_resource to obtain a host-local path)`;
@@ -439,12 +441,13 @@ function mediaArtifactSummary(media: ModelMediaPart[]): string {
 export function userContentWithMedia(
   content: OpenAI.ChatCompletionUserMessageParam['content'],
   media: ModelMediaPart[],
+  withAddresses: boolean,
 ): WireUserContentPart[] {
   const parts: WireUserContentPart[] = Array.isArray(content)
     ? content.map(part => ({ ...part }))
     : (content ? [{ type: 'text', text: content }] : []);
   const seen = new Set(parts.map(mediaPartKey));
-  const artifactSummary = mediaArtifactSummary(media);
+  const artifactSummary = mediaArtifactSummary(media, withAddresses);
   const existingText = [...parts].reverse().filter(isTextPart).find(part => typeof part.text === 'string');
   const existingTextValue = existingText?.text;
   if (existingText && existingTextValue && !existingTextValue.includes(artifactSummary)) {
@@ -503,6 +506,7 @@ export function toApiMessages(
   messages: FlujoChatMessage[],
   preserveProviderMetadata = false,
   sourceMessageIndexes?: Array<number | undefined>,
+  withMediaAddresses = true,
 ): OpenAI.ChatCompletionMessageParam[] {
   const out: OpenAI.ChatCompletionMessageParam[] = [];
   let pendingMedia: ModelMediaPart[] = [];
@@ -518,7 +522,7 @@ export function toApiMessages(
     if (pendingMedia.length === 0) return;
     push({
       role: 'user',
-      content: userContentWithMedia('[Media produced in the preceding turn]', pendingMedia),
+      content: userContentWithMedia('[Media produced in the preceding turn]', pendingMedia, withMediaAddresses),
     } as OpenAI.ChatCompletionMessageParam);
     pendingMedia = [];
   };
@@ -528,7 +532,7 @@ export function toApiMessages(
   for (let index = 0; index < stripped.length; index++) {
     const message = stripped[index];
     const sourceIndex = strippedIndexes?.[index];
-    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, toolsLeftOut, fleetRun, fleetText, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, afterCutOff, workingFolder, refusedHandoff, toolFailed, changedFiles, executionOrigin, answeredBy, outOfContext, written, meetingEvent, meetingTo, notForAll, ...wire } = message;
+    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, toolsLeftOut, filesLeftOut, fleetRun, fleetText, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, afterCutOff, workingFolder, refusedHandoff, toolFailed, changedFiles, executionOrigin, answeredBy, outOfContext, written, meetingEvent, meetingTo, notForAll, ...wire } = message;
     const rest = preserveProviderMetadata && providerMetadata ? { ...wire, providerMetadata } : wire;
     if (rest.role === 'user') rest.content = withFlujoLines(rest.content, message);
 
@@ -567,7 +571,7 @@ export function toApiMessages(
     if (rest.role === 'user' && pendingMedia.length > 0) {
       push({
         ...rest,
-        content: userContentWithMedia(rest.content, pendingMedia),
+        content: userContentWithMedia(rest.content, pendingMedia, withMediaAddresses),
       } as OpenAI.ChatCompletionMessageParam, sourceIndex);
       pendingMedia = [];
       continue;

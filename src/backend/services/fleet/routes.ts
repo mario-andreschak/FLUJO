@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
-import type { FleetAddressKind, FleetLinkRecord, FleetProblem, FleetReachCardAnswer } from '@/shared/types/fleet';
+import type { FleetLinkRecord, FleetProblem, FleetReachCardAnswer, FleetRouteView } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { encryptedHomeAddress, fleetAddressKind, isEncryptedRoute, isPlainHomeAddress } from './addressKinds';
 import { checkChallengeAnswer } from './challenge';
@@ -45,10 +45,13 @@ export interface RouteCheck {
   state: 'verified' | 'mismatch' | 'failed';
   /** How long the check took, in milliseconds. */
   ms?: number;
-  checkedAt: number;
+  /** For the person to see. What passed since then is measured with `at`. */
+  checkedAt: string;
+  /** The same moment in the time of `performance.now()`, which goes on when the computer's clock is set back. */
+  at: number;
   failures: number;
   problem?: FleetProblem;
-  /** When a check found nobody there, in the time of `performance.now()`, which goes on when the computer's clock is set back. Missing when a signed call failed there since. */
+  /** When a check found nobody there, in the time of `performance.now()`. Missing when a signed call failed there since. */
   foundAwayAt?: number;
 }
 
@@ -62,8 +65,9 @@ interface RouteState {
 const shared = (): RouteState => installState<RouteState>('routes', () => ({
   checks: new Map(), running: new Map(), rereadAt: new Map(), mismatchEventAt: new Map(),
 }));
+const checkedNow = () => ({ checkedAt: new Date().toISOString(), at: performance.now() });
 /** When a signed call last went through on each address. */
-const answered = (): Map<string, number> => installState<Map<string, number>>('route-answers', () => new Map());
+const answered = (): Map<string, string> => installState<Map<string, string>>('route-answers', () => new Map());
 const keyOf = (machineId: string, address: string) => `${machineId} ${address}`;
 /**
  * Set while this machine asks its other links where a machine went, so those calls never ask again in turn: when the
@@ -141,11 +145,11 @@ async function forgetLearned(link: FleetLinkRecord, address: string): Promise<vo
 async function noteMismatch(link: FleetLinkRecord, address: string, detail: string, ms: number): Promise<RouteCheck> {
   const state = shared();
   const key = keyOf(link.machineId, address);
-  const mismatch: RouteCheck = { state: 'mismatch', ms, checkedAt: Date.now(), failures: 0, problem: mismatchProblem(link, detail) };
+  const mismatch: RouteCheck = { state: 'mismatch', ms, ...checkedNow(), failures: 0, problem: mismatchProblem(link, detail) };
   state.checks.set(key, mismatch);
-  const lastEvent = state.mismatchEventAt.get(key) ?? 0;
-  if (Date.now() - lastEvent > MISMATCH_EVENT_MS) {
-    state.mismatchEventAt.set(key, Date.now());
+  const lastEvent = state.mismatchEventAt.get(key) ?? -Infinity;
+  if (mismatch.at - lastEvent > MISMATCH_EVENT_MS) {
+    state.mismatchEventAt.set(key, mismatch.at);
     recordFleetEvent({ kind: 'problem', machineId: link.machineId, text: `${linkName(link)}: ${mismatch.problem!.message}`, problem: mismatch.problem });
   }
   await forgetLearned(link, address);
@@ -166,11 +170,12 @@ async function runCheck(link: FleetLinkRecord, address: string, fetcher: FleetFe
   const key = keyOf(link.machineId, address);
   const previous = state.checks.get(key);
   const nonce = randomBytes(18).toString('base64url');
-  const started = Date.now();
+  const started = performance.now();
+  const took = () => Math.round(performance.now() - started);
   const peerKey = peerKeyAt(link, address);
   const nobodyThere = (detail: string): RouteCheck => {
     const failed: RouteCheck = {
-      state: 'failed', checkedAt: Date.now(), foundAwayAt: performance.now(), failures: (previous?.state === 'failed' ? previous.failures : 0) + 1,
+      state: 'failed', ...checkedNow(), foundAwayAt: performance.now(), failures: (previous?.state === 'failed' ? previous.failures : 0) + 1,
       problem: fleetProblem('PEER_UNREACHABLE', `${linkName(link)} does not answer at ${address}.`, { detail }),
     };
     state.checks.set(key, failed);
@@ -186,17 +191,17 @@ async function runCheck(link: FleetLinkRecord, address: string, fetcher: FleetFe
     answer = await response.json().catch(() => null);
   } catch (error) {
     if (peerKey && answeredWithOtherKey(error)) {
-      return noteMismatch(link, address, `${address} is answered by a machine that does not hold the key of ${link.machineId}.`, Date.now() - started);
+      return noteMismatch(link, address, `${address} is answered by a machine that does not hold the key of ${link.machineId}.`, took());
     }
     const somebodyThere = !(error instanceof Error && error.name === 'TimeoutError');
     if (peerKey && somebodyThere) await readCardInPlain(link, address, fetcher);
     const cause = (error as { cause?: { message?: string } })?.cause?.message;
     return nobodyThere(cause ?? (error instanceof Error ? error.message : String(error)));
   }
-  const ms = Date.now() - started;
+  const ms = took();
   const verdict = checkChallengeAnswer(answer, { machineId: link.machineId, publicKey: link.card.publicKey }, nonce, address);
   if (verdict.ok) {
-    const verified: RouteCheck = { state: 'verified', ms, checkedAt: Date.now(), failures: 0 };
+    const verified: RouteCheck = { state: 'verified', ms, ...checkedNow(), failures: 0 };
     state.checks.set(key, verified);
     await learnNewerCard(link, verdict.card);
     return verified;
@@ -228,7 +233,7 @@ export function noteAddressFailed(machineId: string, address: string, why: strin
   const key = keyOf(machineId, address);
   const previous = state.checks.get(key);
   state.checks.set(key, {
-    state: 'failed', checkedAt: Date.now(), failures: (previous?.state === 'failed' ? previous.failures : 0) + 1,
+    state: 'failed', ...checkedNow(), failures: (previous?.state === 'failed' ? previous.failures : 0) + 1,
     problem: fleetProblem('PEER_UNREACHABLE', 'The call did not arrive.', { detail: why }),
   });
 }
@@ -245,20 +250,10 @@ export function forgetRoutes(machineId: string, keep: readonly string[] = []): v
   }
 }
 
-export interface RouteView {
-  address: string;
-  kind: FleetAddressKind;
-  state: RouteCheck['state'] | 'unchecked';
-  ms?: number;
-  checkedAt?: number;
-  answeredAt?: number;
-  problem?: FleetProblem;
-}
-
 /** What is known about each address of `link`, fastest first. */
-export function routeViews(link: FleetLinkRecord): RouteView[] {
+export function routeViews(link: FleetLinkRecord): FleetRouteView[] {
   const state = shared();
-  return linkAddresses(link).map((address): RouteView => {
+  return linkAddresses(link).map((address): FleetRouteView => {
     const check = state.checks.get(keyOf(link.machineId, address));
     const answeredAt = answered().get(keyOf(link.machineId, address));
     return {
@@ -300,7 +295,7 @@ export type RouteStage = 'first' | 'last' | 'checked';
  */
 async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: FleetFetch, notes: RouteNotes, tried: Set<string>, stage: RouteStage, since = Infinity): AsyncGenerator<string> {
   const state = shared();
-  const now = Date.now();
+  const now = performance.now();
   const secret = carriesSecrets(call);
   const ready: Array<{ address: string; ms: number }> = [];
   const checkNow: string[] = [];
@@ -313,12 +308,12 @@ async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: Flee
       continue;
     }
     const check = state.checks.get(keyOf(link.machineId, address));
-    if (check?.state === 'verified' && now - check.checkedAt < VERIFIED_FOR_MS) ready.push({ address, ms: check.ms ?? Infinity });
-    else if (check?.state === 'mismatch' && now - check.checkedAt < MISMATCH_SKIP_MS) {
+    if (check?.state === 'verified' && now - check.at < VERIFIED_FOR_MS) ready.push({ address, ms: check.ms ?? Infinity });
+    else if (check?.state === 'mismatch' && now - check.at < MISMATCH_SKIP_MS) {
       tried.add(address);
       notes.failures.push(`${address}: ${check.problem?.detail ?? 'another machine answers there'}`);
     } else if (check?.state === 'failed' && (stage !== 'last' || (check.foundAwayAt ?? 0) > since)) {
-      if (now - check.checkedAt >= skipFor(check.failures)) checkAddress(link, address, fetcher).catch(error => log.warn(`Could not check ${address} of ${link.machineId} again`, error));
+      if (now - check.at >= skipFor(check.failures)) checkAddress(link, address, fetcher).catch(error => log.warn(`Could not check ${address} of ${link.machineId} again`, error));
     } else if (stage !== 'checked') checkNow.push(address);
   }
   for (const { address } of ready.sort((a, b) => a.ms - b.ms)) {
@@ -365,8 +360,8 @@ export async function* usableAddresses(relays: readonly FleetLinkRecord[], call:
 
 async function rereadAddresses(link: FleetLinkRecord, fetcher: FleetFetch, began: number): Promise<FleetLinkRecord | null> {
   const state = shared();
-  const now = Date.now();
-  if (now - (state.rereadAt.get(link.machineId) ?? 0) < REREAD_EVERY_MS) return null;
+  const now = performance.now();
+  if (now - (state.rereadAt.get(link.machineId) ?? -Infinity) < REREAD_EVERY_MS) return null;
   state.rereadAt.set(link.machineId, now);
   const others = (await readAllLinks())
     .filter(other => !other.revokedAt && other.machineId !== link.machineId)
@@ -425,7 +420,7 @@ export async function sendDirect(link: FleetLinkRecord, call: RouteCall, options
     for await (const address of candidates(target, call, options.fetcher, options.notes, options.tried, options.stage, since)) {
       try {
         const response = await options.post(address, target);
-        answered().set(keyOf(target.machineId, address), Date.now());
+        answered().set(keyOf(target.machineId, address), new Date().toISOString());
         return { response, address };
       } catch (error) {
         if (!options.notDelivered(error)) throw error;

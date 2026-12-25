@@ -169,7 +169,7 @@ async function sweepOne(link: FleetLinkRecord & { managed: FleetProviderMachineR
     entry.lastKeepAlive = undefined;
     return;
   }
-  await machineAction(link.machineId, { action: 'sleep' });
+  await machineAction(link.machineId, { action: 'sleep' }, { byItself: true });
   entry.unreachable = 0;
   recordFleetEvent({ kind: 'machine.state', machineId: link.machineId, text: `"${machineName(link)}" went to sleep after ${ref.idleMinutes} minutes without use.` });
 }

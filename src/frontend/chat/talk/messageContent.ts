@@ -1,5 +1,6 @@
 import type { TranslationKey } from '@/frontend/i18n';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { Translator } from '@/frontend/i18n/core';
 import type { FileReference } from '@/shared/types/chatPage';
 import type { FlujoNoticeKind } from '@/shared/types/flujoNotice';
 import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
@@ -72,14 +73,21 @@ export function noteOf({ flujoNotice }: FlujoChatMessage): TranslationKey | unde
   return flujoNotice && notes[flujoNotice];
 }
 
-/** What stopped an answer early or left it empty. */
-export function remarkOf(message: FlujoChatMessage) {
-  if (message.cutOff) return 'chat.messages.cutOffLength';
-  if (message.noAnswer) return 'chat.messages.noAnswer';
-  if (message.toolsLeftOut) return 'chat.messages.toolsLeftOutMediaModel';
-  return undefined;
+/** The files of the question that did not go to the outside agent that answers. */
+function leftOutWords({ filesLeftOut }: FlujoChatMessage, t: Translator): string | undefined {
+  return filesLeftOut?.length
+    ? t('chat.messages.filesLeftOut', { files: filesLeftOut.map(({ name, type }) => name ?? t(`chat.messages.unnamed.${type}`)).join(', ') })
+    : undefined;
+}
+
+/** What stopped an answer early, left it empty or was missing for it. */
+export function remarkOf(message: FlujoChatMessage, t: Translator): string | undefined {
+  if (message.cutOff) return t('chat.messages.cutOffLength');
+  if (message.noAnswer) return t('chat.messages.noAnswer');
+  if (message.toolsLeftOut) return t('chat.messages.toolsLeftOutMediaModel');
+  return leftOutWords(message, t);
 }
 
 export function saysSomething(message: FlujoChatMessage): boolean {
-  return textOf(message).trim() !== '' || mediaOf(message).length > 0 || remarkOf(message) !== undefined;
+  return textOf(message).trim() !== '' || mediaOf(message).length > 0 || remarkOf(message, (key) => key) !== undefined;
 }
